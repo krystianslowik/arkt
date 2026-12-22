@@ -606,7 +606,7 @@ public final class SidebarContainerView: NSView {
   /// Recolors the chrome in this pass. No-op when `flavor` is already applied.
   ///
   /// A swipe or a keyboard switch flips the chrome inside one of its frames (#275), so only what shows is recolored
-  /// there: hidden views take the flavor when they are shown (`recolorHiddenViews`), and the inherited `appearance`,
+  /// there: hidden views take the flavor when they are shown (`recolorShownNotices`), and the inherited `appearance`,
   /// which invalidates every descendant and which none of the chrome's own drawing reads, waits until the pager rests.
   public func setFlavor(_ flavor: ThemeFlavor) {
     guard flavor != appliedFlavor else { return }

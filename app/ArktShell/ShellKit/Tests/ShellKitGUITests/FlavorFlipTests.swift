@@ -91,6 +91,14 @@ final class FlavorFlipTests: XCTestCase {
     XCTAssertEqual(container.appearance?.name, .aqua)
   }
 
+  /// The pager stopped mid-swipe (its view left the window) never settles; the appearance still follows.
+  func testASwipeStoppedMidwayStillAppliesTheAppearance() {
+    drag(to: 0.6)
+    controller.pager.stopInteraction()
+    runAfterRest()
+    XCTAssertEqual(container.appearance?.name, .darkAqua)
+  }
+
   func testAFlipAtRestAppliesTheAppearanceAtOnce() {
     container.setFlavor(.dark)
     XCTAssertEqual(container.appearance?.name, .darkAqua)

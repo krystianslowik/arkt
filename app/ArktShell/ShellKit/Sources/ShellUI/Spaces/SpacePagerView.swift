@@ -51,7 +51,7 @@ public final class SpacePagerView: NSView {
   /// A swipe or a settle is under way, including a settle frozen by a new touch.
   var isInteracting: Bool { isTracking || driver.isRunning || frozenTarget != nil }
 
-  /// The interaction has really ended (after `onSettle`, when there is one): work held back from its frames runs now.
+  /// The interaction has really ended, by a settle (after `onSettle`) or a stop: work held back from its frames runs now.
   var onRest: (@MainActor () -> Void)?
 
   /// Keeps one request per host until the interaction has really ended, including a frozen settle.
@@ -500,6 +500,7 @@ public final class SpacePagerView: NSView {
     syncStripFrame()
     updatePageVisibility()
     if !changedHiddenPages.isEmpty { needsLayout = true }   // built at rest, in the next layout (#676)
+    onRest?()
   }
 
   private func settle(to target: Int, velocity: CGFloat) {
