@@ -262,6 +262,7 @@ final class FavoriteTileCloseTests: XCTestCase {
     pointer.pointInWindow = middle.convert(NSPoint(x: middle.bounds.maxX - 6, y: middle.bounds.midY), to: nil)
     harness.grid.hoverPointerLookup = pointer.lookup
     harness.grid.hoverResyncEnqueue = pointer.enqueue
+    harness.grid.hoverResyncEnqueueWhenStill = pointer.enqueueWhenStill
     harness.grid.resyncHoverWithPointer()
     XCTAssertTrue(middle.isHovered)
 
@@ -270,6 +271,7 @@ final class FavoriteTileCloseTests: XCTestCase {
     harness.grid.collectionView.layoutSubtreeIfNeeded()
     // No run-loop pass here: the grid asks by itself. AppKit's own tracking-area update comes later, and on macOS 27
     // not at all while the pointer rests (#1005).
+    pointer.becomeStill()
     XCTAssertEqual(pointer.pendingTurns.count, 1, "coalesced into one resync on the next turn")
     pointer.runNextTurn()
 

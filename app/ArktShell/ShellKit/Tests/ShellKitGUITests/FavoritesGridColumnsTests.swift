@@ -190,18 +190,40 @@ final class FavoritesGridColumnsTests: XCTestCase {
     let pointer = HoverPointerStub(window: window)
     grid.hoverPointerLookup = pointer.lookup
     grid.hoverResyncEnqueue = pointer.enqueue
+    grid.hoverResyncEnqueueWhenStill = pointer.enqueueWhenStill
     resize(window, to: 400)
     XCTAssertTrue(grid.columnMotion.isRunning)
-    pointer.runNextTurn()
-    let atStart = pointer.windowServerQueries
     for _ in 0..<5 { advance(grid, by: 1.0 / 120) }
     XCTAssertTrue(grid.columnMotion.isRunning)
     XCTAssertEqual(pointer.pendingTurns.count, 0, "no resync per spring frame")
     advance(grid, by: 5)
     XCTAssertFalse(grid.columnMotion.isRunning)
+    pointer.becomeStill()
     XCTAssertEqual(pointer.pendingTurns.count, 1, "one resync at rest")
     pointer.runNextTurn()
-    XCTAssertEqual(pointer.windowServerQueries, atStart + 1)
+    XCTAssertEqual(pointer.windowServerQueries, 1)
+  }
+
+  /// Dragging the sidebar wider lays the grid out on every frame: no frame reads the pointer, even when AppKit updates
+  /// the tiles' tracking areas, and one read follows once the width is still (#1015).
+  func testDraggingTheWidthResyncsHoverOnceItIsStill() throws {
+    let (controller, _) = makeSidebar(favorites: 3, width: 190)      // one row of 3 at every width
+    let grid = controller.view.favorites
+    let window = try XCTUnwrap(grid.window)
+    let pointer = HoverPointerStub(window: window)
+    grid.hoverPointerLookup = pointer.lookup
+    grid.hoverResyncEnqueue = pointer.enqueue
+    grid.hoverResyncEnqueueWhenStill = pointer.enqueueWhenStill
+    for step in 1...5 {
+      resize(window, to: 190 + CGFloat(step) * 4)
+      XCTAssertFalse(grid.columnMotion.isRunning)
+      for case let item as FavoriteTileItem in grid.collectionView.visibleItems() { item.tileView.updateTrackingAreas() }
+      XCTAssertEqual(pointer.pendingTurns.count, 0, "no read during the drag")
+    }
+    pointer.becomeStill()
+    XCTAssertEqual(pointer.pendingTurns.count, 1, "one read once the width is still")
+    pointer.runNextTurn()
+    XCTAssertEqual(pointer.windowServerQueries, 1)
   }
 
   /// Under Reduce Motion the columns switch at once, with no frame in between.

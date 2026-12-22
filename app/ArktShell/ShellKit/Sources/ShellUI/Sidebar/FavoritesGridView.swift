@@ -583,6 +583,11 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
     get { hoverResync.enqueue }
     set { hoverResync.enqueue = newValue }
   }
+  /// How a hover resync waits until the grid stops laying out; tests run it by hand.
+  var hoverResyncEnqueueWhenStill: @MainActor (@escaping @MainActor () -> Void) -> Void {
+    get { hoverResync.enqueueWhenStill }
+    set { hoverResync.enqueueWhenStill = newValue }
+  }
 
   public init(source: any SidebarSource, profile: String) {
     self.source = source
@@ -712,15 +717,15 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
 
   // MARK: Hover
 
-  func setNeedsHoverResync() { hoverResync.setNeeded() }
+  func setNeedsHoverResync() {
+    guard !hoverResync.isWaitingForStillness else { return }     // the read that follows covers the tile
+    hoverResync.setNeeded()
+  }
 
   /// Tiles that shift under a still pointer get no enter or exit event, and macOS 27 does not update their tracking
-  /// areas while the pointer rests, so the grid asks for the resync itself (#1005). Not on each frame of the column
-  /// spring: its last frame lays out once more with every tile in its slot.
-  private func tilesWereLaidOut() {
-    guard !columnMotion.isRunning else { return }
-    setNeedsHoverResync()
-  }
+  /// areas while the pointer rests, so the grid asks for the resync itself (#1005). Dragging the sidebar wider and the
+  /// column spring lay out on every frame, so it asks once they stop (#1015).
+  private func tilesWereLaidOut() { hoverResync.setNeededOnceStill() }
 
   /// Reads the pointer once and sets the hover state of every visible tile from it.
   func resyncHoverWithPointer() { hoverResync.resyncNow() }

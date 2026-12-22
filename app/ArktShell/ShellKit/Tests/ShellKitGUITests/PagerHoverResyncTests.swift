@@ -32,6 +32,7 @@ final class PagerHoverResyncTests: XCTestCase {
       outline.hoverResyncEnqueueWhenStill = rowPointer.enqueueWhenStill
       grid.hoverPointerLookup = tilePointer.lookup
       grid.hoverResyncEnqueue = tilePointer.enqueue
+      grid.hoverResyncEnqueueWhenStill = tilePointer.enqueueWhenStill
       controller.pager.reduceMotionForTesting = false
       controller.pager.driver.drivesDisplayLink = false
       self.controller = controller
