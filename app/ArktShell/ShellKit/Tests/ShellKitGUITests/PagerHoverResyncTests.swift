@@ -29,6 +29,7 @@ final class PagerHoverResyncTests: XCTestCase {
       let tilePointer = HoverPointerStub(window: window)
       outline.hoverPointerLookup = rowPointer.lookup
       outline.hoverResyncEnqueue = rowPointer.enqueue
+      outline.hoverResyncEnqueueWhenStill = rowPointer.enqueueWhenStill
       grid.hoverPointerLookup = tilePointer.lookup
       grid.hoverResyncEnqueue = tilePointer.enqueue
       controller.pager.reduceMotionForTesting = false
@@ -94,6 +95,7 @@ final class PagerHoverResyncTests: XCTestCase {
     let pointer = HoverPointerStub(window: try XCTUnwrap(h.controller.window))
     target.hoverPointerLookup = pointer.lookup
     target.hoverResyncEnqueue = pointer.enqueue
+    target.hoverResyncEnqueueWhenStill = pointer.enqueueWhenStill
     XCTAssertTrue(h.controller.pager.isSettling)
     pointer.runNextTurn()
     XCTAssertEqual(pointer.windowServerQueries, 0, "settling must not query the window server")

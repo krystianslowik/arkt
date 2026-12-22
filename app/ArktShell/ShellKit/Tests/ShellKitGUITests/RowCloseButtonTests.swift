@@ -372,6 +372,7 @@ final class RowCloseButtonTests: XCTestCase {
     pointer.move(toCenterOf: row)
     outline.hoverPointerLookup = pointer.lookup
     outline.hoverResyncEnqueue = pointer.enqueue
+    outline.hoverResyncEnqueueWhenStill = pointer.enqueueWhenStill
     var rows: [SidebarRowView] = []
     outline.enumerateAvailableRowViews { rowView, _ in
       if let rowView = rowView as? SidebarRowView { rows.append(rowView) }
@@ -401,6 +402,7 @@ final class RowCloseButtonTests: XCTestCase {
     pointer.move(toCenterOf: row)
     outline.hoverPointerLookup = pointer.lookup
     outline.hoverResyncEnqueue = pointer.enqueue
+    outline.hoverResyncEnqueueWhenStill = pointer.enqueueWhenStill
     outline.resyncHoverWithPointer()
     XCTAssertTrue(row.isHovered)
     XCTAssertFalse(next.isHovered)
@@ -425,6 +427,7 @@ final class RowCloseButtonTests: XCTestCase {
     pointer.move(toCenterOf: row)
     outline.hoverPointerLookup = pointer.lookup
     outline.hoverResyncEnqueue = pointer.enqueue
+    outline.hoverResyncEnqueueWhenStill = pointer.enqueueWhenStill
     outline.resyncHoverWithPointer()
     XCTAssertTrue(row.isHovered)
     let before = row.convert(row.bounds, to: nil)
@@ -437,14 +440,16 @@ final class RowCloseButtonTests: XCTestCase {
     }
     harness.controller.window?.contentView?.layoutSubtreeIfNeeded()
     XCTAssertNotEqual(row.convert(row.bounds, to: nil), before, "the page moved")
+    pointer.becomeStill()
     XCTAssertEqual(pointer.pendingTurns.count, 1)
     pointer.runNextTurn()
     XCTAssertFalse(row.isHovered, "moved out from under the pointer")
     harness.controller.close()
   }
 
-  /// A scroll too short to bring in a row still moves the rows under a still pointer (#1015).
-  func testAScrollResyncsTheHover() throws {
+  /// A scroll too short to bring in a row still moves the rows under a still pointer (#1015). A read can take most of
+  /// a frame, so no step reads the pointer, even when AppKit updates the rows' tracking areas: one read at the end.
+  func testAScrollResyncsTheHoverOnceItEnds() throws {
     let world = try Self.makeWorld()
     let harness = Harness(world.sidebar)
     harness.source.mutate { sidebar in
@@ -463,14 +468,20 @@ final class RowCloseButtonTests: XCTestCase {
                                                                                        : row.bounds.maxY - 1), to: nil)
     outline.hoverPointerLookup = pointer.lookup
     outline.hoverResyncEnqueue = pointer.enqueue
+    outline.hoverResyncEnqueueWhenStill = pointer.enqueueWhenStill
     outline.resyncHoverWithPointer()
     XCTAssertTrue(row.isHovered)
     let before = pointer.windowServerQueries
 
     let clip = scrollView.contentView
-    clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY - 3))
-    scrollView.reflectScrolledClipView(clip)
-    scrollView.layoutSubtreeIfNeeded()
+    for _ in 0..<3 {
+      clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY - 1))
+      scrollView.reflectScrolledClipView(clip)
+      scrollView.layoutSubtreeIfNeeded()
+      row.updateTrackingAreas()
+      XCTAssertEqual(pointer.pendingTurns.count, 0, "no read during the scroll")
+    }
+    pointer.becomeStill()
     XCTAssertEqual(pointer.pendingTurns.count, 1)
     pointer.runNextTurn()
 

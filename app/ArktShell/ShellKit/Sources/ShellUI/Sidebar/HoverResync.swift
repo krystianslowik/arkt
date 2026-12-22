@@ -62,6 +62,15 @@ final class HoverResyncScheduler {
       isScheduled = false
     }
   }
+  /// How long the host's layout must have been still before `setNeededOnceStill` reads the pointer.
+  static let stillness: TimeInterval = 0.1
+  /// Runs work once `stillness` has passed; tests run it by hand. Replacing it drops a wait the old one still holds.
+  var enqueueWhenStill: @MainActor (@escaping @MainActor () -> Void) -> Void = HoverResyncScheduler.afterStillness {
+    didSet { stopWaitingForStillness() }
+  }
+  /// The host is moving: its rows' own requests can wait for the read that follows.
+  private(set) var isWaitingForStillness = false
+  private var stillnessGeneration = 0
   private weak var view: NSView?
   private let sync: (NSPoint?) -> Void
   private var isScheduled = false
@@ -90,6 +99,29 @@ final class HoverResyncScheduler {
     }
   }
 
+  /// For what can repeat every frame (a scroll, a live resize): one read after the last request, not one per frame.
+  /// The window-server query in a read can take most of a 120 Hz frame (#1015).
+  func setNeededOnceStill() {
+    guard view?.window != nil else { return }
+    isWaitingForStillness = true
+    stillnessGeneration += 1
+    let generation = stillnessGeneration
+    enqueueWhenStill { [weak self] in
+      guard let self, generation == self.stillnessGeneration else { return }
+      self.isWaitingForStillness = false
+      self.setNeeded()
+    }
+  }
+
+  private func stopWaitingForStillness() {
+    stillnessGeneration += 1
+    isWaitingForStillness = false
+  }
+
+  private static func afterStillness(_ work: @escaping @MainActor () -> Void) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + stillness) { work() }
+  }
+
   private static func nextMainQueueTurn(_ work: @escaping @MainActor () -> Void) {
     DispatchQueue.main.async { work() }
   }
@@ -99,6 +131,7 @@ final class HoverResyncScheduler {
     generation += 1
     isScheduled = false
     requestedWindow = nil
+    stopWaitingForStillness()
   }
 
   func flushDeferred(in pager: SpacePagerView) {

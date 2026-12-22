@@ -64,14 +64,24 @@ public final class SidebarOutlineView: NSOutlineView, HoverResyncHost {
     set { hoverResync.enqueue = newValue }
   }
 
-  /// Rows ask on every tracking-area update (a scroll updates all of them); one lookup serves them all.
-  func setNeedsHoverResync() { hoverResync.setNeeded() }
+  /// How a hover resync waits until the outline stops laying out; tests run it by hand.
+  var hoverResyncEnqueueWhenStill: @MainActor (@escaping @MainActor () -> Void) -> Void {
+    get { hoverResync.enqueueWhenStill }
+    set { hoverResync.enqueueWhenStill = newValue }
+  }
+
+  /// Rows ask on every tracking-area update (a scroll updates all of them); one lookup serves them all, after the
+  /// scroll.
+  func setNeedsHoverResync() {
+    guard !hoverResync.isWaitingForStillness else { return }
+    hoverResync.setNeeded()
+  }
 
   /// Rows that move under a still pointer get no enter or exit event, and macOS 27 does not update their tracking areas
   /// while the pointer rests, so the outline asks for the resync itself (#1015). A hidden page asks when it is shown.
-  private func rowsMayHaveMoved() {
+  private func rowsMayHaveMoved(onceStill: Bool = false) {
     guard !isHiddenOrHasHiddenAncestor else { return }
-    setNeedsHoverResync()
+    if onceStill { hoverResync.setNeededOnceStill() } else { hoverResync.setNeeded() }
   }
 
   /// A row's hover state changed (the pointer entered or left it); the controller turns it into Folder Preview's
@@ -318,7 +328,7 @@ public final class SidebarOutlineView: NSOutlineView, HoverResyncHost {
   public override func layout() {
     super.layout()
     if keyboardFocusRow != nil { updateKeyboardFocusRing() }
-    rowsMayHaveMoved()                             // a scroll too
+    rowsMayHaveMoved(onceStill: true)              // a scroll lays out on every step
   }
 
   /// A Space's page comes on screen under a still pointer; the pager holds the resync until the strip rests.
