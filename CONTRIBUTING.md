@@ -294,6 +294,28 @@ comment (a fix, or a reason not to) before merging.
   jobs (`swift test -j 2`, `xcodebuild ... -jobs 2`), and at most two Swift builds run at once.
 - **Processes.** Stop processes you started by their PID; never `pkill` or `killall`.
 
+### Testing one fix
+
+While you work, run only the tests of the code you change; run the full commands below once, before the pull request.
+The filter is a regular expression over `<target>.<class>/<test>`:
+
+```zsh
+cd app/ArktShell/ShellKit
+swift test --filter 'ShellUITests.SplitReflowTests'                 # one class
+swift test --filter 'ToastMotionTests/.reduce motion fades only'    # one test
+swift test --filter 'ShellKitGUITests.DialogLabelColorTests'        # one GUI class; opens windows
+swift test --filter 'LintTests|IsolationTests'                      # the lints
+cd ../../ArktCore
+swift test --filter 'ArchiveTests.ArchiveSettingsTests'
+```
+
+- Read the count in the last line. A filter that matches nothing still exits 0, so "no failures" can mean "no tests".
+  `swift test list` prints the names.
+- Keep `.build` between runs. On a busy Mac with `-j 4`, the first ShellKit build took 2 minutes. After an edit inside
+  one `ShellUI` function the whole command took 22 s, and with nothing to build 4 to 11 s. Adding, removing or
+  renaming a declaration in `ShellUI` took over 2 minutes, because the files that depend on the module compile again.
+- A UI test: `-only-testing` (below), or in CI with `ui_test_filter` (section 12).
+
 ### Before opening a pull request
 
 ```zsh
@@ -489,6 +511,7 @@ Recommendations only; repository settings are changed by the maintainer.
   | "App build (Debug)" | macOS | app, shell, core, ci |
   | "ShellKit GUI tests (informative)" | macOS | shell, app, ci (pull requests only) |
   | "UI tests (informative)" | macOS | never on a change: nightly and by hand |
+  | "Prune build caches" | Ubuntu | never on a pull request: runs on `main` only |
 
   Areas: core is `app/ArktCore`; shell is `app/ArktShell/ShellKit`; app is the rest of `app/ArktShell` (`App`,
   `project.yml`, `Engine.xcconfig`, `UITests`); engine is `engine/`; design is `design/`; ci is `.github/`. ShellKit
@@ -496,7 +519,14 @@ Recommendations only; repository settings are changed by the maintainer.
   brand tests read `design/brand/tokens`, which is why so many areas run it. Anything else (`docs/`, `README.md`,
   this file, `scripts/`) is docs only and starts no macOS job. A pull request is compared with its base (only its own
   changes count); a push to `main` with the commit before it, and a push to `main` runs the required jobs only.
-  Nightly and manual runs run every job.
+  Nightly and manual runs run every job, except a manual run with `ui_test_filter` (below).
+
+  **Build caches.** "ArktCore tests" and "ShellKit tests" restore the newest SwiftPM build of `main` and compile only
+  what changed and what depends on it; the driver compares files by content, not by time. A change to a
+  `Package.swift` or `Package.resolved` builds from nothing. Only `main` saves caches, and it keeps two of each. The
+  nightly run builds from nothing, but it does not replace a cache that has the same key. If you suspect a stale
+  build, delete all caches of that package (`gh cache list --key shellkit-build`, `gh cache delete <id>`) and rerun;
+  the next run on `main` that builds the package saves a new one.
 
   "Isolation greps and lint" holds the import layering rules of section 6 as a source grep, the UI test source lint
   (no sleeps, no network) and the parity report script tests. "ArktCore tests" runs `swift test` in `app/ArktCore`,
@@ -522,6 +552,10 @@ Recommendations only; repository settings are changed by the maintainer.
   gh workflow run swift-tests.yml --ref <branch>
   gh run list --workflow swift-tests.yml --event workflow_dispatch --limit 1
   ```
+
+  For one UI test class, add `-f ui_test_filter=ArktShellUITests/<Class>`. That run starts the UI test job alone, and
+  it does not report the **`Swift tests`** check, so it says nothing about whether a pull request may merge. It does not
+  cancel a full manual run on the same branch either.
 
   It is not part of the gate and may fail without blocking. When it fails it uploads the result bundle
   (`ui-tests-xcresult`, kept 7 days) with the failing test's window screenshot, accessibility tree and sandbox file
