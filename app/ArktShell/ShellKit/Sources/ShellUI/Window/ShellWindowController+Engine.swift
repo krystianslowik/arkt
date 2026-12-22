@@ -166,7 +166,7 @@ extension ShellWindowController {
     expectsEngineReactivation = true
     reactivationGeneration += 1
     let generation = reactivationGeneration
-    DispatchQueue.main.asyncAfter(deadline: .now() + Self.reactivationGrace) { [weak self] in
+    scheduleReactivationLapse(Self.reactivationGrace) { [weak self] in
       guard let self, self.reactivationGeneration == generation else { return }
       self.expectsEngineReactivation = false
     }

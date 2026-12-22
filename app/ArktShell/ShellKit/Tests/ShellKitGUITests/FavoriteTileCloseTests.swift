@@ -262,13 +262,16 @@ final class FavoriteTileCloseTests: XCTestCase {
     pointer.pointInWindow = middle.convert(NSPoint(x: middle.bounds.maxX - 6, y: middle.bounds.midY), to: nil)
     harness.grid.hoverPointerLookup = pointer.lookup
     harness.grid.hoverResyncEnqueue = pointer.enqueue
+    harness.grid.hoverResyncEnqueueWhenStill = pointer.enqueueWhenStill
     harness.grid.resyncHoverWithPointer()
     XCTAssertTrue(middle.isHovered)
 
+    XCTAssertTrue(pointer.pendingTurns.isEmpty)
     harness.source.mutate { $0.remove(world.favorites[0]) }
     harness.grid.collectionView.layoutSubtreeIfNeeded()
-    // AppKit updates the moved tiles' tracking areas on a later run-loop pass; each tile then asks the grid.
-    XCTAssertTrue(pointer.runLoopUntilResyncIsPending(), "the shifted tiles ask for a resync")
+    // No run-loop pass here: the grid asks by itself. AppKit's own tracking-area update comes later, and on macOS 27
+    // not at all while the pointer rests (#1005).
+    pointer.becomeStill()
     XCTAssertEqual(pointer.pendingTurns.count, 1, "coalesced into one resync on the next turn")
     pointer.runNextTurn()
 

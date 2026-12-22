@@ -12,19 +12,26 @@ struct ArchiveLoad {
     case firstPage(changed: Bool)
     /// The page after the shown rows is on its way (the loading row shows).
     case nextPage
+    /// The last read failed (#1008). Nothing loads by itself until the user scrolls, selects or presses a navigation key,
+    /// or a read succeeds.
+    case failed
   }
 
   enum Event: Equatable {
     /// The list starts over, whatever was loading.
     case startOver
-    /// The next page is wanted; only while nothing else loads.
+    /// The next page is wanted; only while nothing else loads. Asked for outright, it also starts after a failure.
     case loadMore
     /// The archive changed. Only recorded during a first page; otherwise the window refreshes.
     case changed
     /// The first page came back and the recorded change is being read.
     case readingChange
     /// The page asked for under `generation` came back.
-    case landed(generation: Int)
+    case landed(generation: Int, failed: Bool)
+    /// A refresh came back.
+    case refreshed(failed: Bool)
+    /// The user scrolled, selected or pressed a navigation key: what failed may be tried again.
+    case retry
   }
 
   private(set) var phase = Phase.idle
@@ -41,14 +48,18 @@ struct ArchiveLoad {
     case (_, .startOver):
       generation += 1
       phase = .firstPage(changed: false)
-    case (.idle, .loadMore):
+    case (.idle, .loadMore), (.failed, .loadMore):
       phase = .nextPage
     case (.firstPage(changed: false), .changed):
       phase = .firstPage(changed: true)
     case (.firstPage(changed: true), .readingChange):
       phase = .firstPage(changed: false)
-    case (.firstPage, .landed(let landed)) where accepts(generation: landed),
-         (.nextPage, .landed(let landed)) where accepts(generation: landed):
+    case (.firstPage, .landed(let landed, let failed)) where accepts(generation: landed),
+         (.nextPage, .landed(let landed, let failed)) where accepts(generation: landed):
+      phase = failed ? .failed : .idle
+    case (.idle, .refreshed(failed: true)):
+      phase = .failed
+    case (.failed, .refreshed(failed: false)), (.failed, .retry):
       phase = .idle
     default:
       return

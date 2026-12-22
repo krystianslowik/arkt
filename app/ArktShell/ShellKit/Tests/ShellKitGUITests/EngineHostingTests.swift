@@ -340,28 +340,86 @@ final class EngineTabRoutingTests: XCTestCase {
     XCTAssertEqual(harness.engine.activeTab(in: window), harness.controller.engineTab(of: world.today[0]))
   }
 
-  /// When the engine's pick after a close is the shell's successor, no stray event follows; a later engine
-  /// activation (an extension's `chrome.tabs.update`) is followed again.
-  func testAnEngineActivationIsFollowedAfterAgreeingSuccessors() throws {
-    let world = try EngineWorld.make()
-    let harness = EngineHarnessWindow(world.sidebar)
-    for node in world.today { harness.controller.activate(node: node) }
-    harness.controller.activate(node: world.today[1])
-    let held = try XCTUnwrap(harness.controller.currentTab)
-    let first = try XCTUnwrap(harness.controller.engineTab(of: world.today[0]))
-    harness.engine.holdClose(held)
-    harness.controller.closeTab(nil)
-    XCTAssertTrue(harness.engine.answerDialog(held, accept: true))
-    XCTAssertEqual(harness.controller.currentNode, world.today[2])
+  /// A window whose current tab, `today[1]`, closed behind a prompt while `today[2]` was both the engine's pick and the
+  /// shell's successor. `lapses` holds the scheduled ends of the reactivation grace, for a test to run by hand.
+  @MainActor
+  private final class AgreeingSuccessors {
+    let world: EngineWorld
+    let harness: EngineHarnessWindow
+    /// The tab of `today[0]`, which the engine can activate later (an extension's `chrome.tabs.update`).
+    let first: TabID
+    private(set) var lapses: [(delay: TimeInterval, run: @MainActor () -> Void)] = []
 
-    let lapsed = expectation(description: "reactivation grace lapsed")
-    DispatchQueue.main.asyncAfter(deadline: .now() + ShellWindowController.reactivationGrace + 0.1) {
-      lapsed.fulfill()
+    /// `silent`: the engine reports nothing for the successor, so only the grace ends the shell's expectation.
+    init(silent: Bool) throws {
+      world = try EngineWorld.make()
+      harness = EngineHarnessWindow(world.sidebar)
+      harness.engine.activatesSuccessorBeforeReportingClose = silent
+      for node in world.today { harness.controller.activate(node: node) }
+      first = try XCTUnwrap(harness.controller.engineTab(of: world.today[0]))
+      harness.controller.scheduleReactivationLapse = { [unowned self] in lapses.append(($0, $1)) }
+      harness.controller.activate(node: world.today[1])
+      let held = try XCTUnwrap(harness.controller.currentTab)
+      harness.engine.holdClose(held)
+      harness.controller.closeTab(nil)
+      XCTAssertTrue(harness.engine.answerDialog(held, accept: true))
+      XCTAssertEqual(harness.controller.currentNode, world.today[2])
     }
-    wait(for: [lapsed], timeout: ShellWindowController.reactivationGrace + 2)
-    harness.engine.engineActivate(first)
+  }
 
-    XCTAssertEqual(harness.controller.currentNode, world.today[0])
+  /// When the engine's pick after a close is the shell's successor, no stray event follows; a later engine
+  /// activation (an extension's `chrome.tabs.update`) is followed again once the grace is over.
+  func testAnEngineActivationIsFollowedAfterAgreeingSuccessors() throws {
+    let closed = try AgreeingSuccessors(silent: true)
+    XCTAssertEqual(closed.lapses.map(\.delay), [ShellWindowController.reactivationGrace])
+
+    try XCTUnwrap(closed.lapses.first).run()
+    closed.harness.engine.engineActivate(closed.first)
+
+    XCTAssertEqual(closed.harness.controller.currentNode, closed.world.today[0])
+  }
+
+  /// Until the grace is over, an engine activation is taken for the engine's own pick and answered with the shell's tab.
+  func testAnEngineActivationWithinTheGraceIsAnsweredWithTheShellsTab() throws {
+    let closed = try AgreeingSuccessors(silent: true)
+    let controller = closed.harness.controller
+
+    closed.harness.engine.engineActivate(closed.first)
+
+    XCTAssertEqual(controller.currentNode, closed.world.today[2])
+    XCTAssertEqual(closed.harness.engine.activeTab(in: try XCTUnwrap(controller.engineWindow)), controller.currentTab)
+  }
+
+  /// The end of an earlier close's grace does not cut a later one short.
+  func testAnEarlierGraceDoesNotEndALaterOne() throws {
+    let closed = try AgreeingSuccessors(silent: true)
+    let controller = closed.harness.controller
+    controller.expectEngineReactivation()
+    XCTAssertEqual(closed.lapses.count, 2)
+
+    closed.lapses[0].run()
+    XCTAssertTrue(controller.expectsEngineReactivation)
+    closed.lapses[1].run()
+    XCTAssertFalse(controller.expectsEngineReactivation)
+  }
+
+  /// An engine that does report the agreed successor ends the expectation with that report, without the grace.
+  func testAReportedAgreeingSuccessorEndsTheExpectationWithoutTheGrace() throws {
+    let closed = try AgreeingSuccessors(silent: false)
+    waitUntil("the reported successor to end the expectation") { !closed.harness.controller.expectsEngineReactivation }
+
+    closed.harness.engine.engineActivate(closed.first)
+
+    XCTAssertEqual(closed.harness.controller.currentNode, closed.world.today[0])
+  }
+
+  /// The app's scheduler runs what it is given; the tests above replace it.
+  func testTheDefaultGraceSchedulerRunsItsWork() throws {
+    let harness = EngineHarnessWindow(try EngineWorld.make().sidebar)
+    var ran = false
+    harness.controller.scheduleReactivationLapse(0) { ran = true }
+    XCTAssertFalse(ran, "never at once")
+    waitUntil("the scheduled work") { ran }
   }
 
   // MARK: Close reasons
