@@ -36,6 +36,24 @@ struct ThemeContrastTests {
     }
   }
 
+  /// The stored fields of an import (#624) change nothing that is drawn, whatever they hold.
+  @Test(arguments: [ThemeFlavor.light, .dark])
+  func importedFieldsDoNotChangeTheDrawing(appearance: ThemeFlavor) {
+    let context = ThemeContext(appearance: appearance)
+    let plain = SpaceThemeInfo(baseColors: [Self.blue, Self.copper], overlayColors: [.white(0.3)], texture: "grain",
+                               noiseFactor: 0.5, opacity: 0.8, isDark: false)
+    var imported = plain
+    imported.intensity = -2.5
+    imported.isVibrant = true
+    imported.translucencyStyle = "synthetic-style"
+    imported.contentAppearance = "synthetic-appearance"
+    let drawn = ThemeContrast.drawn(imported, in: context)
+    let expected = ThemeContrast.drawn(plain, in: context)
+    #expect(drawn.baseColors == expected.baseColors && drawn.overlayColors == expected.overlayColors)
+    #expect(drawn.isDark == expected.isDark && drawn.opacity == expected.opacity)
+    #expect(drawn.textureOpacity == expected.textureOpacity)
+  }
+
   /// A pale theme in dark mode keeps its colours and takes dark text: light text would need more than 50 %.
   @Test func paleThemeInDarkModeFlipsToDarkText() throws {
     let pale = ThemePad.color(ThemePadPoint(hue: 200, tone: 0.1))

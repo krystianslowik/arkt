@@ -44,7 +44,8 @@ public enum ImportWarning: Hashable, Sendable {
   case unrecognizedProfile(String)
   /// The space's theme has a shape the importer does not know; the space was imported without a theme.
   case unsupportedTheme(spaceID: String)
-  /// An item field had an unknown value and a default was used, for example an unknown split `layoutOrientation`.
+  /// An item or space field had an unknown value and a default was used, for example an unknown split
+  /// `layoutOrientation`, or a theme field of the wrong type that was left unset.
   case unsupportedValue(itemID: String, field: String)
   /// An archived item's source Space was not imported; its source became unknown.
   case archiveSpaceNotImported(itemID: String)
@@ -142,10 +143,12 @@ private struct Builder {
   // MARK: Spaces
 
   mutating func importSpace(_ space: ArcSpace) {
-    let theme = Self.theme(from: space.customInfo)
+    var unsupportedFields: [String] = []
+    let theme = Self.theme(from: space.customInfo, unsupportedFields: &unsupportedFields)
     if theme == nil, Self.hasWindowTheme(space.customInfo) {
       report.warnings.append(.unsupportedTheme(spaceID: space.id))
     }
+    report.warnings += unsupportedFields.map { .unsupportedValue(itemID: space.id, field: $0) }
     // Stable ids (Track E decision 6c): a re-import maps Arc spaces and archive entry sources to the same Spaces.
     let spaceID = StableID.uuid(forArcID: space.id)
     do {
@@ -291,9 +294,34 @@ private struct Builder {
   }
 
   /// Reads `windowTheme.background.single._0`. Returns nil for any other shape.
-  static func theme(from customInfo: JSONValue?) -> SpaceTheme? {
+  ///
+  /// The intensity, vibrancy, translucency style and content appearance (#624) are carried as the file holds them. One
+  /// of the wrong type is left nil and named in `unsupportedFields`, as is a `modifiers` that is not an object; neither
+  /// costs the theme its colors. The texture strength next to the intensity is not read yet (#420).
+  static func theme(from customInfo: JSONValue?, unsupportedFields: inout [String]) -> SpaceTheme? {
     guard let background = customInfo?["windowTheme"]?["background"]?["single"]?["_0"],
-          let color = background["style"]?["color"]?["_0"] else { return nil }
+          let color = background["style"]?["color"]?["_0"],
+          let (colors, body) = colorTheme(background: background, color: color) else { return nil }
+    var theme = colors
+    func read<T>(_ field: String, of object: JSONValue?, as convert: (JSONValue) -> T?) -> T? {
+      guard let value = object?[field], value != .null else { return nil }
+      let converted = convert(value)
+      if converted == nil { unsupportedFields.append(field) }
+      return converted
+    }
+    let modifiers = read("modifiers", of: body) { value -> JSONValue? in
+      if case .object = value { value } else { nil }
+    }
+    theme.intensity = read("intensityFactor", of: modifiers, as: \.double)
+    theme.isVibrant = read("isVibrant", of: background, as: \.bool)
+    theme.translucencyStyle = read("translucencyStyle", of: body, as: \.string)
+    theme.contentAppearance = read("contentOverBackgroundAppearance", of: background, as: \.string)
+    return theme
+  }
+
+  /// The theme's colors, texture and text tone, and the body they were read from; nil for a shape the importer does
+  /// not know.
+  private static func colorTheme(background: JSONValue, color: JSONValue) -> (theme: SpaceTheme, body: JSONValue)? {
     let isDark = background["contentOverBackgroundAppearance"] == .string("dark")
     if let gradient = color["blendedGradient"]?["_0"] {
       guard case .array(let base)? = gradient["baseColors"] else { return nil }
@@ -307,11 +335,13 @@ private struct Builder {
       }
       let overlayColors = overlay.compactMap(rgba)
       guard overlayColors.count == overlay.count else { return nil }
-      return SpaceTheme(baseColors: baseColors, overlayColors: overlayColors, texture: texture(gradient), isDark: isDark)
+      let theme = SpaceTheme(
+        baseColors: baseColors, overlayColors: overlayColors, texture: texture(gradient), isDark: isDark)
+      return (theme, gradient)
     }
     if let single = color["blendedSingleColor"]?["_0"] {
       guard let base = single["color"].flatMap(rgba) else { return nil }
-      return SpaceTheme(baseColors: [base], texture: texture(single), isDark: isDark)
+      return (SpaceTheme(baseColors: [base], texture: texture(single), isDark: isDark), single)
     }
     return nil
   }
@@ -331,6 +361,16 @@ private struct Builder {
 extension JSONValue {
   fileprivate subscript(key: String) -> JSONValue? {
     if case .object(let fields) = self { return fields[key] }
+    return nil
+  }
+
+  fileprivate var bool: Bool? {
+    if case .bool(let value) = self { return value }
+    return nil
+  }
+
+  fileprivate var string: String? {
+    if case .string(let value) = self { return value }
     return nil
   }
 

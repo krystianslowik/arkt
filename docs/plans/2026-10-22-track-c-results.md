@@ -3676,3 +3676,18 @@ Section stay as built; F12 stays reserved; the recorder rules and the Reset All 
   icon cache is keyed by id and compares the PNG bytes. A caption that appears or goes rebuilds the row. Settings'
   browser links go to the most recent regular window (`ShellWindowSet.primaryRegular`).
 - Not in this change: the per-extension incognito allowance (after #558).
+
+## Imported theme fields: intensity, vibrancy, translucency, content appearance (#624) (2026-12-22)
+
+- **Model.** `SidebarModel.SpaceTheme` gains `intensity`, `isVibrant`, `translucencyStyle` and `contentAppearance`, all
+  optional; nil means the source had no value. The sidebar document is format version 6 (frozen `sidebar-v6.json`),
+  which writes each only when set. Versions 3 to 5 decode through the older theme shape and leave them nil.
+- **Import.** The values are stored as the file holds them, for one-color and gradient themes. Unknown strings and any
+  number are kept, because their sets and ranges are not established (questions on #624). A value of the wrong type is
+  left nil and reported as `unsupportedValue`; the theme is kept. The texture strength is still #420.
+  A re-import leaves existing Spaces as they are, so they do not gain the fields.
+- **Rendering.** None of the four is drawn: the theme creator has controls for colours, texture, amount and opacity
+  only. `isDark` still comes from the content appearance, as before.
+- **Edits.** `SpaceThemeInfo` carries the fields through the bridge, so an edit in the theme creator writes them back.
+  New colours clear `contentAppearance`, which described the imported ones.
+- **Chrome palette.** `docs/design/theme-palette-comparison.md` compares fixed alphas with a per-theme palette.

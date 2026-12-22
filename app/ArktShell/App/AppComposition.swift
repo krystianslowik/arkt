@@ -135,33 +135,10 @@ final class AppComposition {
   func flushBlocking() -> Bool { session?.flushBlocking() ?? true }
 }
 
-/// What the launch-failure alert says; plain values, so the alert can be built in a run-loop callout. The shared Arkt
-/// alert (alerts design 3.3, 3.4): the plain app icon, Try Again (Return), Quit and Show Data Folder; a newer schema
-/// offers Quit only.
-private struct LaunchFailureText: Sendable {
-  let content: DialogContent
-  let canRetry: Bool
-  let dataFolder: URL?
-
-  init(_ error: any Error, dataFolder: URL?) {
-    self.dataFolder = dataFolder
-    if case ArktDatabaseError.newerSchema = error {
-      content = .newerSchema
-      canRetry = false
-    } else {
-      content = .launchFailure(errorCode: "\(type(of: error)) \((error as NSError).code)")
-      canRetry = true
-    }
-  }
-
-  /// Runs the alert modally; true for Try Again. Show Data Folder reveals the folder and leaves the alert up.
-  @MainActor
-  func runAlert() -> Bool {
-    let alert = DialogAlert(content: content)
-    alert.onFooterLink = { [dataFolder] in
-      guard let dataFolder else { return }
-      NSWorkspace.shared.activateFileViewerSelecting([dataFolder])
-    }
-    return canRetry && alert.runModal() == .primary
+extension LaunchFailureText {
+  fileprivate init(_ error: any Error, dataFolder: URL?) {
+    let isNewerSchema = if case ArktDatabaseError.newerSchema = error { true } else { false }
+    self.init(isNewerSchema: isNewerSchema, errorCode: "\(type(of: error)) \((error as NSError).code)",
+              dataFolder: dataFolder)
   }
 }

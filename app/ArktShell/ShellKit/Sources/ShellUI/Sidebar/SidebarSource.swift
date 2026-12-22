@@ -36,12 +36,22 @@ public struct SpaceThemeInfo: Equatable, Sendable {
   public var opacity: Double
   /// The stored text tone. The drawn tone comes from `ThemeContrast`, which starts from the appearance.
   public var isDark: Bool
+  /// What an import found next to the colors (#624; Track B: the same names in `SpaceTheme`). Nil when it found
+  /// nothing. Carried so that a theme edit writes them back; nothing draws them and the theme creator has no control
+  /// for them.
+  public var intensity: Double?
+  public var isVibrant: Bool?
+  public var translucencyStyle: String?
+  public var contentAppearance: String?
   public var flavor: ThemeFlavor { isDark ? .dark : .light }
 
   public init(baseColors: [RGBA], overlayColors: [RGBA] = [], texture: String? = nil, noiseFactor: Double = 0,
-              opacity: Double = 1, isDark: Bool) {
+              opacity: Double = 1, isDark: Bool, intensity: Double? = nil, isVibrant: Bool? = nil,
+              translucencyStyle: String? = nil, contentAppearance: String? = nil) {
     self.baseColors = baseColors; self.overlayColors = overlayColors
     self.texture = texture; self.noiseFactor = noiseFactor; self.opacity = opacity; self.isDark = isDark
+    self.intensity = intensity; self.isVibrant = isVibrant
+    self.translucencyStyle = translucencyStyle; self.contentAppearance = contentAppearance
   }
 
   /// The texture's overlay alpha for this theme (0 without a texture): the gradient is multiplied by
