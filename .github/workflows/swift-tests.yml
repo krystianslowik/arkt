@@ -5,6 +5,16 @@
 # Only the jobs a change needs run (CONTRIBUTING, section 12): the "Changes" job diffs the change and the macOS jobs
 # skip themselves when none of their inputs changed. Hosted macOS runners are capped at 5 at once, so every skipped
 # macOS job shortens the queue for everyone. The UI tests run nightly and by hand, never on a pull request.
+#
+# SwiftPM build caches (ArktCore, ShellKit). A checkout gives every source a new modification time, and by default the
+# Swift driver recompiles a file whose time changed. SWIFT_TEST_FLAGS makes it compare the file's SHA-256 with the one
+# recorded in the cache instead, so only changed files, and what depends on them, compile. File times are never
+# rewritten: a time from the checkout always differs from the cached one, so every file is compared by content.
+#   - The key ends in a hash of the package's files. Pull requests restore the newest cache of main by prefix and never
+#     save. Main saves one when its content is new, and "Prune build caches" keeps the newest two of each.
+#   - The nightly run builds from nothing, as a check on the incremental builds of the day, and saves its build when
+#     main has no cache of that content (a cache unused for 7 days is evicted).
+#   - Every job that shares a cache must build with the same flags; other flags recompile everything.
 name: Swift tests
 
 on:
@@ -17,7 +27,9 @@ on:
   workflow_dispatch:
     inputs:
       ui_test_filter:
-        description: Optional xcodebuild UI test selector (for example ArktShellUITests/ShortcutWiringTests)
+        description: >-
+          Optional xcodebuild UI test selector (for example ArktShellUITests/ShortcutWiringTests). Runs the UI test job
+          alone and does not report the "Swift tests" check.
         required: false
         default: ""
         type: string
@@ -37,6 +49,7 @@ env:
   XCODE_VERSION: "26.6"
   XCODEGEN_VERSION: "2.46.0"
   XCODEGEN_SHA256: "4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806"
+  SWIFT_TEST_FLAGS: -Xswiftc -enable-incremental-file-hashing
 
 defaults:
   run:
@@ -45,7 +58,7 @@ defaults:
 jobs:
   # Which areas the change touched, and from them which jobs run. Pull request: the merge commit against its first
   # parent, the base tip (the pull request's own changes, not what main gained since it branched). Push to main: the
-  # pushed range. Nightly and manual runs run everything.
+  # pushed range. Nightly and manual runs run everything; a manual run with ui_test_filter runs the UI tests alone.
   #   core   app/ArktCore
   #   shell  app/ArktShell/ShellKit (ChromiumEngineKit and ArktEngineABI live here too)
   #   app    the rest of app/ArktShell: App, project.yml, Engine.xcconfig, UITests
@@ -79,8 +92,15 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
+          FILTERED: ${{ inputs.ui_test_filter != '' }}
         run: |
           set -euo pipefail
+          if [[ $FILTERED == true ]]; then
+            printf '%s=false\n' core shellkit app gui >> "$GITHUB_OUTPUT"
+            echo "ui=true" >> "$GITHUB_OUTPUT"
+            echo "Filtered manual run: the UI tests alone"
+            exit 0
+          fi
           core=false shell=false app=false engine=false design=false ci=false all=false
           case $EVENT in
             pull_request)
@@ -125,6 +145,7 @@ jobs:
   # Source-only checks, cheap enough to run on every change, on Linux so they never wait for a macOS runner.
   isolation:
     name: Isolation greps and lint
+    if: ${{ inputs.ui_test_filter == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -206,14 +227,24 @@ jobs:
         with:
           xcode-version: ${{ env.XCODE_VERSION }}
       - run: swift --version
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The key is worked out before the build, so .build is not part of the hash. See "SwiftPM build caches" above.
+      - name: Restore the build cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: app/ArktCore/.build
-          key: arktcore-build-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/Package.resolved') }}
-          restore-keys: arktcore-build-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-
+          key: arktcore-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/**') }}
+          restore-keys: arktcore-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-
+          lookup-only: ${{ github.event_name == 'schedule' }}
       - name: swift test
         working-directory: app/ArktCore
-        run: swift test
+        run: swift test ${=SWIFT_TEST_FLAGS}
+      - name: Save the build cache (main only)
+        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/ArktCore/.build
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   shellkit:
     name: ShellKit tests
@@ -228,14 +259,24 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: ${{ env.XCODE_VERSION }}
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The key is worked out before the build, so .build is not part of the hash. See "SwiftPM build caches" above.
+      - name: Restore the build cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: app/ArktShell/ShellKit/.build
-          key: shellkit-build-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktShell/ShellKit/Package.resolved') }}
-          restore-keys: shellkit-build-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-
+          key: shellkit-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/**', 'app/ArktShell/ShellKit/**') }}
+          restore-keys: shellkit-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-
+          lookup-only: ${{ github.event_name == 'schedule' }}
       - name: swift test (pure, no windows)
         working-directory: app/ArktShell/ShellKit
-        run: swift test --skip ShellKitGUITests
+        run: swift test --skip ShellKitGUITests ${=SWIFT_TEST_FLAGS}
+      - name: Save the build cache (main only)
+        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/ArktShell/ShellKit/.build
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # Hosted macOS runners have a window server, so the GUI tests can open windows, but the display is a 60 Hz virtual
   # one and the machine is shared (1-minute load far above its 3 cores). The frame-timing gates (command bar
@@ -256,12 +297,15 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: ${{ env.XCODE_VERSION }}
-      # Restore only: the shellkit job saves this key, a second save from here would only fail with "already exists".
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Restore only: the shellkit job saves this cache.
+      - name: Restore the build cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: app/ArktShell/ShellKit/.build
-          key: shellkit-build-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktShell/ShellKit/Package.resolved') }}
-          restore-keys: shellkit-build-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-
+          key: shellkit-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/**', 'app/ArktShell/ShellKit/**') }}
+          restore-keys: shellkit-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-
+          lookup-only: ${{ github.event_name == 'schedule' }}
       - name: GUI tests
         working-directory: app/ArktShell/ShellKit
         env:
@@ -269,7 +313,7 @@ jobs:
           ARKT_RESTORE_SHOTS_DIR: ${{ runner.temp }}/restore-pages-screenshots
           ARKT_EXTENSION_SHORTCUTS_SHOTS_DIR: ${{ runner.temp }}/extension-shortcuts-screenshots
           ARKT_EXTENSIONS_SETTINGS_SHOTS_DIR: ${{ runner.temp }}/extensions-settings-screenshots
-        run: swift test --filter ShellKitGUITests
+        run: swift test --filter ShellKitGUITests ${=SWIFT_TEST_FLAGS}
       - name: Upload synthetic custom icon screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -429,8 +473,11 @@ jobs:
   # The one check to require on main. "Changes" and the isolation job always run and must pass; the macOS jobs pass or
   # are skipped because none of their inputs changed. A failed or cancelled job fails the gate, so a docs-only change
   # goes green without a macOS runner and a broken "Changes" job can never skip its way to green.
+  # A manual run with ui_test_filter skips the required jobs, so it must not report "Swift tests" at all: a success would
+  # unblock the pull request of that commit untested, a failure would block a tested one. The job takes another name
+  # there. It is not skipped with `if:` instead, because GitHub reports a skipped required check as success.
   gate:
-    name: Swift tests
+    name: ${{ inputs.ui_test_filter == '' && 'Swift tests' || 'Filtered UI run (required jobs not run)' }}
     if: ${{ always() }}
     needs: [changes, isolation, arktcore, shellkit, app]
     runs-on: ubuntu-latest
@@ -444,9 +491,40 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           ISOLATION: ${{ needs.isolation.result }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          FILTERED: ${{ inputs.ui_test_filter != '' }}
         run: |
           echo "Results: $RESULTS"
+          if [ "$FILTERED" = true ]; then
+            echo "Filtered manual run: the required jobs did not run, so this says nothing about the commit."
+            [ "$CHANGES" = success ]; exit
+          fi
           [ "$CHANGES" = success ] && [ "$ISOLATION" = success ] || exit 1
           for r in $RESULTS; do
             case $r in success|skipped) ;; *) exit 1 ;; esac
+          done
+
+  # Keeps the newest two build caches of each package on main, so they stay far below the repository's 10 GB cache
+  # quota. It holds the only write token of this workflow and runs no code from the repository.
+  prune-caches:
+    name: Prune build caches
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && inputs.ui_test_filter == '' }}
+    needs: [arktcore, shellkit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Delete older build caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for prefix in arktcore-build shellkit-build; do
+            gh cache list --ref refs/heads/main --key "$prefix" --sort created_at --order desc --limit 100 \
+              --json id,key --jq '.[2:][] | "\(.id) \(.key)"' |
+              while read -r id key; do echo "Deleting $key"; gh cache delete "$id"; done
           done
