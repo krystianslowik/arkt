@@ -45,16 +45,26 @@ final class PacingEnvironmentTests: XCTestCase {
   // MARK: Verdict
 
   func testTheVerdictAssertsOnlyWhenGatedOnAMeasurableLoad() {
-    XCTAssertEqual(PacingEnvironment.frameGateVerdict(gated: true, load1: 4, cores: 10), .asserts)
-    XCTAssertEqual(PacingEnvironment.frameGateVerdict(gated: false, load1: 4, cores: 10), .reportsInBatch)
-    XCTAssertEqual(PacingEnvironment.frameGateVerdict(gated: true, load1: 10, cores: 10),
+    XCTAssertEqual(PacingEnvironment.frameGateVerdict(gated: true, load1: 4, cores: 10, nice: 0), .asserts)
+    XCTAssertEqual(PacingEnvironment.frameGateVerdict(gated: false, load1: 4, cores: 10, nice: 0), .reportsInBatch)
+    XCTAssertEqual(PacingEnvironment.frameGateVerdict(gated: true, load1: 10, cores: 10, nice: 0),
                    .reportsUnderLoad("load 10.00 on 10 cores"))
-    XCTAssertEqual(PacingEnvironment.frameGateVerdict(gated: false, load1: 12.5, cores: 10),
+    XCTAssertEqual(PacingEnvironment.frameGateVerdict(gated: false, load1: 12.5, cores: 10, nice: 0),
                    .reportsUnderLoad("load 12.50 on 10 cores"))
-    XCTAssertEqual(PacingEnvironment.frameGateVerdict(gated: true, load1: nil, cores: 10),
+    XCTAssertEqual(PacingEnvironment.frameGateVerdict(gated: true, load1: nil, cores: 10, nice: 0),
                    .reportsUnderLoad("load unknown on 10 cores"))
-    XCTAssertEqual(PacingEnvironment.frameGateVerdict(gated: true, informational: true, load1: 1, cores: 10),
+    XCTAssertEqual(PacingEnvironment.frameGateVerdict(gated: true, informational: true, load1: 1, cores: 10, nice: 0),
                    .informational)
+  }
+
+  func testANicedRunOnlyReports() {
+    XCTAssertEqual(PacingEnvironment.frameGateVerdict(gated: true, load1: 4, cores: 10, nice: 20),
+                   .reportsNiced("nice 20"))
+    XCTAssertEqual(PacingEnvironment.frameGateVerdict(gated: true, load1: 12.5, cores: 10, nice: 20),
+                   .reportsUnderLoad("load 12.50 on 10 cores"))
+    XCTAssertEqual(PacingEnvironment.frameGateVerdict(gated: true, load1: 4, cores: 10, nice: -5), .asserts)
+    XCTAssertEqual(PacingEnvironment.FrameGateVerdict.reportsNiced("nice 20").notMeasurableReason, "nice 20")
+    XCTAssertNil(PacingEnvironment.FrameGateVerdict.reportsInBatch.notMeasurableReason)
   }
 
   func testTheSummaryLineSaysWhetherItAsserted() {
@@ -84,7 +94,7 @@ final class PacingEnvironmentTests: XCTestCase {
 
   func testAReportingGateDoesNotFailOnAHitch() {
     for verdict in [PacingEnvironment.FrameGateVerdict.reportsInBatch, .reportsUnderLoad("load 12.00 on 10 cores"),
-                    .informational] {
+                    .reportsNiced("nice 20"), .informational] {
       let result = PacingEnvironment.checkFrameGate(
         "gatetest", results: [("hitch", stats(Array(repeating: 0.0083, count: 11) + [0.0095]))],
         gate: GateOwner.self, in: self, fps: 120, verdict: verdict)
@@ -98,5 +108,26 @@ final class PacingEnvironmentTests: XCTestCase {
     XCTExpectFailure("too few frames fail even a reporting gate", options: options)
     PacingEnvironment.checkFrameGate("gatetest", results: [("short", stats([0.0083, 0.0083]))],
                                      gate: GateOwner.self, in: self, fps: 120, verdict: .reportsInBatch)
+  }
+
+  // MARK: The CPU gate (#842)
+
+  private func check(_ seconds: Double) -> PacingEnvironment.CPUCheck {
+    .init(label: "pass", seconds: seconds, budget: 0.00834, failure: "took a whole frame")
+  }
+
+  func testAnAssertingCPUGateFailsOverItsBudget() {
+    let options = XCTExpectedFailure.Options()
+    options.issueMatcher = { $0.compactDescription.contains("pass: took a whole frame") }
+    XCTExpectFailure("a CPU time over its budget fails an asserting gate", options: options)
+    PacingEnvironment.checkCPUGate("gatetest", [check(0.009)], gate: GateOwner.self, in: self, verdict: .asserts)
+  }
+
+  func testAReportingCPUGateDoesNotFailOverItsBudget() {
+    for verdict in [PacingEnvironment.FrameGateVerdict.reportsInBatch, .reportsUnderLoad("load 12.00 on 10 cores"),
+                    .reportsNiced("nice 20")] {
+      XCTAssertEqual(PacingEnvironment.checkCPUGate("gatetest", [check(0.009)], gate: GateOwner.self, in: self,
+                                                    verdict: verdict), verdict)
+    }
   }
 }

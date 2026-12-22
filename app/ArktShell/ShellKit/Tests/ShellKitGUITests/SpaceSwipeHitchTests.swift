@@ -30,7 +30,7 @@ private final class SteppedSwipe: NSObject {
 }
 
 /// #24: main-thread cost of each frame of a scripted Space swipe, per frame index and direction, measured with the
-/// pacer's run loop probe (thread CPU time, so it holds on a loaded machine where wall-clock pacing does not).
+/// pacer's run loop probe (thread CPU time, so time the thread was preempted does not count).
 @MainActor
 final class SpaceSwipeHitchTests: XCTestCase {
   var controller: ShellWindowController!
@@ -348,8 +348,8 @@ final class SpaceSwipeHitchTests: XCTestCase {
   private static let labels = ["swipe-next", "key-flavor-next", "swipe-flavor-back", "swipe-back", "key-next",
                                "key-previous"]
 
-  /// The screen-only pacing gate looks at the display, not at load: a test that measures thread CPU time is
-  /// measurable on a loaded machine, unlike the wall-clock pacing tests.
+  /// The screen-only pacing gate looks at the display, not at load: a test that measures thread CPU time still
+  /// prints its numbers on a loaded machine, unlike the wall-clock pacing tests.
   func testScreenOnlyPacingGateIgnoresLoad() throws {
     XCTAssertNil(PacingEnvironment.screenNotMeasurableReason(fps: 120))
     XCTAssertEqual(PacingEnvironment.screenNotMeasurableReason(fps: 60), "screen 60 Hz")
@@ -360,14 +360,13 @@ final class SpaceSwipeHitchTests: XCTestCase {
   }
 
   /// #24: main-thread CPU of every run loop pass during scripted swipes and keyboard switches both ways stays under
-  /// one 120 Hz refresh. Thread CPU time does not include time the thread was preempted, so this holds on a loaded machine where the
-  /// wall-clock pacing test reports NOT-MEASURABLE. Before the fix (strip moved with `setFrameOrigin`) single passes
+  /// one 120 Hz refresh. Asserted when this class runs alone on a quiet machine, printed otherwise
+  /// (`PacingEnvironment.checkCPUGate`, #842). Before the fix (strip moved with `setFrameOrigin`) single passes
   /// took 10-15 ms of CPU and about 1 in 20 passes of a swipe-back went over 8.3 ms; after it the maximum was
   /// under 5 ms.
   func testSpaceSwitchPassesStayUnderOneFrameOfMainThreadCPU() async throws {
-    // CPU time does not depend on load, but it does on the hardware: a virtualized runner below 120 Hz (CI) is not
-    // the machine this budget is for, and its display link ticks too rarely to drive the scripted frames. The
-    // screen-only gate is deliberate: thread CPU time is the load-independent number of #24.
+    // A virtualized runner below 120 Hz (CI) is not the machine this budget is for, and its display link ticks too
+    // rarely to drive the scripted frames.
     try PacingEnvironment.skipIfScreenBelow120Hz(fps: controller.window?.screen?.maximumFramesPerSecond ?? 0)
     await checkSpaceSwitchPasses()
   }
@@ -439,7 +438,10 @@ final class SpaceSwipeHitchTests: XCTestCase {
     var load = [0.0]
     _ = getloadavg(&load, 1)
     print(prefix + String(format: "spaceswipe.summary rounds=%d hitches=%d load1=%.2f", rounds, hitches.count, load[0]))
-    XCTAssertLessThan(worst, FrameStats().designBudget, "a Space switch pass took a whole 120 Hz frame of main-thread CPU")
+    PacingEnvironment.checkCPUGate(prefix + "spaceswipe", [
+      .init(label: "worst-pass", seconds: worst, budget: FrameStats().designBudget,
+            failure: "a Space switch pass took a whole 120 Hz frame of main-thread CPU"),
+    ], gate: Self.self, in: self)
   }
 
   // MARK: Imported profile (#605)
@@ -617,10 +619,12 @@ final class SpaceSwipeHitchTests: XCTestCase {
                  worst(split(cold).begin), worst(split(cold).frames), frame0(cold), worst(split(warm).begin),
                  worst(split(warm).frames), frame0(warm)))
     XCTAssertFalse(split(cold).begin.isEmpty, "the probe saw the pass that begins the first swipe")
-    XCTAssertLessThan(worst(split(cold).begin) / 1000, FrameStats().designBudget,
-                      "the pass that begins the first swipe into the imported Space took a whole 120 Hz frame of "
-                      + "main-thread CPU")
-    XCTAssertLessThan(worst(split(cold).frames) / 1000, FrameStats().designBudget,
-                      "a frame of the first swipe into the imported Space took a whole 120 Hz frame of main-thread CPU")
+    PacingEnvironment.checkCPUGate("importedswipe", [
+      .init(label: "first-swipe-begin", seconds: worst(split(cold).begin) / 1000, budget: FrameStats().designBudget,
+            failure: "the pass that begins the first swipe into the imported Space took a whole 120 Hz frame of "
+              + "main-thread CPU"),
+      .init(label: "first-swipe-frame", seconds: worst(split(cold).frames) / 1000, budget: FrameStats().designBudget,
+            failure: "a frame of the first swipe into the imported Space took a whole 120 Hz frame of main-thread CPU"),
+    ], gate: Self.self, in: self)
   }
 }
