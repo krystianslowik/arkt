@@ -83,6 +83,10 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// the active tab, so the expectation also lapses after `reactivationGrace` (`expectEngineReactivation()`).
   var expectsEngineReactivation = false
   var reactivationGeneration = 0
+  /// Runs the end of `reactivationGrace` after its delay. Tests replace it to end the grace by hand.
+  var scheduleReactivationLapse: @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Void = { delay, lapse in
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { lapse() }
+  }
   /// A close was requested for the whole window and is held behind a prompt: tabs the engine opens in it meanwhile get
   /// no row (they would outlive the window in the sidebar).
   var isWindowCloseRequested = false

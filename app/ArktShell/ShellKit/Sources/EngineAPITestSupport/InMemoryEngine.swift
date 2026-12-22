@@ -83,6 +83,11 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Tabs whose page info panel is open, from `pageInfoDidOpen(tab:)` until `pageInfoDidClose(tab:)` (#782).
   public internal(set) var openPageInfoPanels: Set<TabID> = []
 
+  /// Whether a closed active tab's successor is already active when the close is reported. Activating it then changes
+  /// nothing and reports nothing, as Chromium does when its own pick and the client's agree. Off: the successor is
+  /// activated, and reported, after the close.
+  public var activatesSuccessorBeforeReportingClose = false
+
   /// Builds hosts for `openEngineWindow(_:)`, as the app's provider does for a real engine.
   public var windowHostProvider: EngineWindowHostProvider?
   /// Commands that reached the engine through a host's `forward.execute`, in order.
@@ -848,6 +853,11 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     pendingReloads.remove(id)
     openPageInfoPanels.remove(id)
     selections[id] = nil
+    if activatesSuccessorBeforeReportingClose, let next = successor, let window = removed.window {
+      activeTabs[window] = next
+      snapshots[next]?.isActive = true
+      successor = nil
+    }
     hub.emit(.tabClosed(id, reason: reason))
     if let successor { setActive(successor) }
   }
