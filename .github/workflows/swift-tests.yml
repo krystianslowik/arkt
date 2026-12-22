@@ -14,7 +14,9 @@
 #     save. Main saves one when its content is new, and "Prune build caches" keeps the newest two of each.
 #   - The nightly run builds from nothing, as a check on the incremental builds of the day, and saves its build when
 #     main has no cache of that content (a cache unused for 7 days is evicted).
-#   - Every job that shares a cache must build with the same flags; other flags recompile everything.
+#   - Every job that shares a cache must build with the same flags; other flags recompile everything. When you change
+#     SWIFT_TEST_FLAGS, raise the number in the keys (build2) too: the key does not know the flags, so main would keep
+#     the cache built with the old ones until its sources change.
 name: Swift tests
 
 on:
@@ -504,7 +506,9 @@ jobs:
           done
 
   # Keeps the newest two build caches of each package on main, so they stay far below the repository's 10 GB cache
-  # quota. It holds the only write token of this workflow and runs no code from the repository.
+  # quota. It holds the only write token of this workflow and runs no code from the repository. The prefixes leave out
+  # the number after "build", so caches of an older numbering go too. A delete may fail because another run on main did
+  # it first; that must not turn main red, and the next run tries again.
   prune-caches:
     name: Prune build caches
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && inputs.ui_test_filter == '' }}
@@ -526,5 +530,5 @@ jobs:
           for prefix in arktcore-build shellkit-build; do
             gh cache list --ref refs/heads/main --key "$prefix" --sort created_at --order desc --limit 100 \
               --json id,key --jq '.[2:][] | "\(.id) \(.key)"' |
-              while read -r id key; do echo "Deleting $key"; gh cache delete "$id"; done
+              while read -r id key; do echo "Deleting $key"; gh cache delete "$id" || echo "::warning::Not deleted: $key"; done
           done

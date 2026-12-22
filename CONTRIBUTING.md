@@ -511,6 +511,7 @@ Recommendations only; repository settings are changed by the maintainer.
   | "App build (Debug)" | macOS | app, shell, core, ci |
   | "ShellKit GUI tests (informative)" | macOS | shell, app, ci (pull requests only) |
   | "UI tests (informative)" | macOS | never on a change: nightly and by hand |
+  | "Prune build caches" | Ubuntu | never on a pull request: runs on `main` only |
 
   Areas: core is `app/ArktCore`; shell is `app/ArktShell/ShellKit`; app is the rest of `app/ArktShell` (`App`,
   `project.yml`, `Engine.xcconfig`, `UITests`); engine is `engine/`; design is `design/`; ci is `.github/`. ShellKit
