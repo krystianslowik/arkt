@@ -14,6 +14,7 @@ final class CommandBarTests: XCTestCase {
     NSApp.setActivationPolicy(.accessory)
     NSApp.activate()
     shell = ShellWindowController(engine: InMemoryEngine(), sidebar: StubSidebar.sample())
+    shell.commandBar.clipboardURLProvider = { nil }                // no Paste and Go row unless a test asks (#899)
     let window = try XCTUnwrap(shell.window)
     window.setFrame(NSRect(x: 100, y: 100, width: 1400, height: 900), display: true)
     shell.showWindow(nil)

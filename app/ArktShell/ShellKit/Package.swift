@@ -71,10 +71,12 @@ let package = Package(
       // Synthetic Arc files only (copies of ArktCore's ArcImportTests fixtures); never real Arc data.
       resources: [.copy("Fixtures")]
     ),
+    // Test-only: gives the GUI test process its own general pasteboard, so no test reaches the user's clipboard (#899).
+    .target(name: "PrivatePasteboard", path: "Tests/PrivatePasteboard", linkerSettings: [.linkedFramework("AppKit")]),
     .testTarget(
       name: "ShellKitGUITests",
       dependencies: [
-        "ShellUI", "FakeEngineKit", "EngineAPITestSupport", "Motion", "CoreBridge",
+        "ShellUI", "FakeEngineKit", "EngineAPITestSupport", "Motion", "CoreBridge", "PrivatePasteboard",
         .product(name: "SidebarModel", package: "ArktCore"),
         .product(name: "Archive", package: "ArktCore"),
       ]
