@@ -48,9 +48,15 @@ public final class SpacePagerView: NSView {
   }
   private var pendingHover: [PendingHover] = []
 
+  /// A swipe or a settle is under way, including a settle frozen by a new touch.
+  var isInteracting: Bool { isTracking || driver.isRunning || frozenTarget != nil }
+
+  /// The interaction has really ended (after `onSettle`, when there is one): work held back from its frames runs now.
+  var onRest: (@MainActor () -> Void)?
+
   /// Keeps one request per host until the interaction has really ended, including a frozen settle.
   func deferHoverResync(_ scheduler: HoverResyncScheduler) -> Bool {
-    guard isTracking || driver.isRunning || frozenTarget != nil else { return false }
+    guard isInteracting else { return false }
     if !pendingHover.contains(where: { $0.scheduler === scheduler }) {
       pendingHover.append(PendingHover(scheduler))
     }
@@ -58,6 +64,7 @@ public final class SpacePagerView: NSView {
   }
 
   private func flushHoverResyncs() {
+    onRest?()
     let pending = pendingHover
     pendingHover.removeAll()
     for entry in pending { entry.scheduler?.flushDeferred(in: self) }

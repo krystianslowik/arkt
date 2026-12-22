@@ -521,6 +521,7 @@ public final class SidebarContainerView: NSView {
     addSubview(privatePages)
     banner.autoresizingMask = []
     addSubview(banner)
+    pager.onRest = { [weak self] in self?.applyAppearanceAfterRest() }
   }
 
   /// A blank or incognito window's sidebar (#668): the Pages list, and the window's kind in the footer band where the
@@ -531,8 +532,8 @@ public final class SidebarContainerView: NSView {
     windowKindLabel.stringValue = kind
     windowKindLabel.setAccessibilityLabel(kind)
     windowKindLabel.isHidden = !isPrivate
-    windowKindLabel.textColor = ShellTokens.sidebarForeground.resolve(flavor).nsColor()
     privatePages.isHidden = !isPrivate
+    recolorShownNotices()
     bottomBar.isHidden = isPrivate
     updateExtensionsButtonHost()
     needsLayout = true
@@ -602,19 +603,52 @@ public final class SidebarContainerView: NSView {
 
   private var appliedFlavor: ThemeFlavor?
 
-  /// No-op when `flavor` is already applied: a new appearance invalidates every descendant's drawing.
+  /// Recolors the chrome in this pass. No-op when `flavor` is already applied.
+  ///
+  /// A swipe or a keyboard switch flips the chrome inside one of its frames (#275), so only what shows is recolored
+  /// there: hidden views take the flavor when they are shown (`recolorHiddenViews`), and the inherited `appearance`,
+  /// which invalidates every descendant and which none of the chrome's own drawing reads, waits until the pager rests.
   public func setFlavor(_ flavor: ThemeFlavor) {
     guard flavor != appliedFlavor else { return }
     appliedFlavor = flavor
     self.flavor = flavor
-    appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
     favorites.flavor = flavor
     spaceDots.flavor = flavor
     urlBar.flavor = flavor
-    banner.flavor = flavor
-    windowKindLabel.textColor = ShellTokens.sidebarForeground.resolve(flavor).nsColor()
-    privatePages.flavor = flavor
+    recolorShownNotices()
     applyButtonImages()
+    if !pager.isInteracting { applyAppearance() }
+  }
+
+  /// Runs work a moment after the pager came to rest, apart from the settle's own work. Tests run it by hand.
+  var afterRest: @MainActor (@escaping @MainActor () -> Void) -> Void = { work in
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { MainActor.assumeIsolated(work) }
+  }
+
+  /// A swipe that begins before then keeps the appearance waiting for its own rest.
+  private func applyAppearanceAfterRest() {
+    guard let appliedFlavor, appearance?.name != Self.appearanceName(appliedFlavor) else { return }
+    afterRest { [weak self] in
+      guard let self, !self.pager.isInteracting else { return }
+      self.applyAppearance()
+    }
+  }
+
+  private static func appearanceName(_ flavor: ThemeFlavor) -> NSAppearance.Name { flavor == .dark ? .darkAqua : .aqua }
+
+  /// The appearance menus, tooltips and drop previews opened from the chrome inherit.
+  private func applyAppearance() {
+    guard appliedFlavor != nil else { return }
+    let name = Self.appearanceName(flavor)
+    if appearance?.name != name { appearance = NSAppearance(named: name) }
+  }
+
+  /// The flavor of the views most windows keep hidden: the banner, a private window's kind and its Pages list. Called
+  /// on a flip and before any of them is shown; a hidden one costs nothing.
+  func recolorShownNotices() {
+    if !banner.isHidden { banner.flavor = flavor }
+    if !windowKindLabel.isHidden { windowKindLabel.textColor = ShellTokens.sidebarForeground.resolve(flavor).nsColor() }
+    if !privatePages.isHidden { privatePages.flavor = flavor }
   }
 
   private func bottomButtons(_ archive: NSButton, _ newTab: NSButton) -> [(NSButton, String, String)] {
