@@ -33,6 +33,29 @@ struct ThemeCreatorModelTests {
     #expect(model.theme.baseColors == [.white(1), ThemePad.color(Self.copper)])
   }
 
+  /// The stored fields of an import (#624) have no control here. Texture, amount and opacity keep them all. New
+  /// colours drop only the content appearance, which described the imported colours; a preset drops everything.
+  @Test func importedFieldsStayUntilTheColoursTheyDescribeChange() {
+    var imported = Self.padTheme([Self.blue, Self.copper])
+    imported.intensity = 0.6
+    imported.isVibrant = true
+    imported.translucencyStyle = "light"
+    imported.contentAppearance = "dark"
+    var model = ThemeCreatorModel(theme: imported, isNew: false)
+    #expect(model.theme == imported)
+    model.setTexture("grain")
+    model.setAmount(0.2)
+    model.setOpacity(0.5)
+    #expect(model.theme.intensity == 0.6 && model.theme.isVibrant == true)
+    #expect(model.theme.translucencyStyle == "light" && model.theme.contentAppearance == "dark")
+    model.moveDot(0, to: Self.copper)
+    #expect(model.theme.intensity == 0.6 && model.theme.isVibrant == true)
+    #expect(model.theme.translucencyStyle == "light")
+    #expect(model.theme.contentAppearance == nil)
+    model.replace(with: SpaceThemeCatalog.paper)
+    #expect(model.theme == SpaceThemeCatalog.paper)
+  }
+
   /// A Space without a theme of its own starts from the given colours at the nearest pad points, at 80 %.
   @Test func aNewThemeStartsAtEightyPercent() {
     let model = ThemeCreatorModel(theme: SpaceThemeInfo(baseColors: [.srgb(hex: 0xF2F0EE)], isDark: false), isNew: true)

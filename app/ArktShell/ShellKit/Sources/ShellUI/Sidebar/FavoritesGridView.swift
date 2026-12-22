@@ -396,6 +396,13 @@ final class FavoritesCollectionView: NSCollectionView {
   var restoreKeyboardCursor: (@MainActor (NodeID) -> Bool)?
   /// The context menu of the tile at an index path (design 3.3); nil: none.
   var menuProvider: (@MainActor (IndexPath) -> NSMenu?)?
+  /// The tiles were laid out: they may have moved, come or gone.
+  var onLayout: (@MainActor () -> Void)?
+
+  override func layout() {
+    super.layout()
+    onLayout?()
+  }
 
   /// A right-click or Ctrl-click on a tile opens that Favorite's menu; elsewhere in the grid there is none.
   override func menu(for event: NSEvent) -> NSMenu? {
@@ -576,6 +583,11 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
     get { hoverResync.enqueue }
     set { hoverResync.enqueue = newValue }
   }
+  /// How a hover resync waits until the grid stops laying out; tests run it by hand.
+  var hoverResyncEnqueueWhenStill: @MainActor (@escaping @MainActor () -> Void) -> Void {
+    get { hoverResync.enqueueWhenStill }
+    set { hoverResync.enqueueWhenStill = newValue }
+  }
 
   public init(source: any SidebarSource, profile: String) {
     self.source = source
@@ -604,6 +616,7 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
       favoritesCollectionView.onMouseDownEnded = { [weak self] downIndexPath, point, modifiers in
         self?.mouseDownEnded(downIndexPath: downIndexPath, at: point, modifiers: modifiers)
       }
+      favoritesCollectionView.onLayout = { [weak self] in self?.tilesWereLaidOut() }
       favoritesCollectionView.menuProvider = { [weak self] indexPath in
         guard let self, let id = self.nodeID(at: indexPath) else { return nil }
         return self.contextMenu(for: id)
@@ -704,7 +717,15 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
 
   // MARK: Hover
 
-  func setNeedsHoverResync() { hoverResync.setNeeded() }
+  func setNeedsHoverResync() {
+    guard !hoverResync.isWaitingForStillness else { return }     // the read that follows covers the tile
+    hoverResync.setNeeded()
+  }
+
+  /// Tiles that shift under a still pointer get no enter or exit event, and macOS 27 does not update their tracking
+  /// areas while the pointer rests, so the grid asks for the resync itself (#1005). Dragging the sidebar wider and the
+  /// column spring lay out on every frame, so it asks once they stop (#1015).
+  private func tilesWereLaidOut() { hoverResync.setNeededOnceStill() }
 
   /// Reads the pointer once and sets the hover state of every visible tile from it.
   func resyncHoverWithPointer() { hoverResync.resyncNow() }

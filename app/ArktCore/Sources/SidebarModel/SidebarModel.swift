@@ -23,6 +23,10 @@ public struct RGBA: Hashable, Sendable, Codable {
 ///
 /// Stored since format version 3 with `noiseFactor` and `opacity` (`SidebarStorageFormat`). Older documents decode
 /// with `defaultNoiseFactor(texture:)` and an opacity of 1, which is how they drew before the fields existed.
+///
+/// Stored since format version 6 (#624): `intensity`, `isVibrant`, `translucencyStyle` and `contentAppearance`, which
+/// only an import sets. Nil means the source had no value, or the document is older. They hold what the source file
+/// holds, unchecked: nothing draws them yet, and code that starts to must handle unknown strings and any number.
 public struct SpaceTheme: Hashable, Sendable, Codable {
   public var baseColors: [RGBA]
   public var overlayColors: [RGBA]
@@ -33,16 +37,30 @@ public struct SpaceTheme: Hashable, Sendable, Codable {
   /// How strongly the theme covers the window surface, 0 (the plain surface) to 1 (the colors at full strength).
   public var opacity: Double
   public var isDark: Bool
+  /// Arc: `Modifiers.intensityFactor`. Its range is not established.
+  public var intensity: Double?
+  /// Arc: the background's `isVibrant`.
+  public var isVibrant: Bool?
+  /// Arc: `translucencyStyle`, for example "light".
+  public var translucencyStyle: String?
+  /// Arc: `contentOverBackgroundAppearance`, "light" or "dark". The imported `isDark` comes from it; it is kept as
+  /// well because `isDark` cannot say that the source had no value or an unknown one.
+  public var contentAppearance: String?
 
   /// `noiseFactor` nil takes `defaultNoiseFactor(texture:)`.
   public init(baseColors: [RGBA], overlayColors: [RGBA] = [], texture: String? = nil, noiseFactor: Double? = nil,
-              opacity: Double = 1, isDark: Bool = false) {
+              opacity: Double = 1, isDark: Bool = false, intensity: Double? = nil, isVibrant: Bool? = nil,
+              translucencyStyle: String? = nil, contentAppearance: String? = nil) {
     self.baseColors = baseColors
     self.overlayColors = overlayColors
     self.texture = texture
     self.noiseFactor = noiseFactor ?? Self.defaultNoiseFactor(texture: texture)
     self.opacity = opacity
     self.isDark = isDark
+    self.intensity = intensity
+    self.isVibrant = isVibrant
+    self.translucencyStyle = translucencyStyle
+    self.contentAppearance = contentAppearance
   }
 
   /// The strength a theme without a stored `noiseFactor` draws at: 0.5 with a texture, 0 without (the values the

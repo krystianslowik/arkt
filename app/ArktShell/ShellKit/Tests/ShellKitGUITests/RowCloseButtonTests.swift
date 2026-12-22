@@ -372,6 +372,7 @@ final class RowCloseButtonTests: XCTestCase {
     pointer.move(toCenterOf: row)
     outline.hoverPointerLookup = pointer.lookup
     outline.hoverResyncEnqueue = pointer.enqueue
+    outline.hoverResyncEnqueueWhenStill = pointer.enqueueWhenStill
     var rows: [SidebarRowView] = []
     outline.enumerateAvailableRowViews { rowView, _ in
       if let rowView = rowView as? SidebarRowView { rows.append(rowView) }
@@ -386,6 +387,106 @@ final class RowCloseButtonTests: XCTestCase {
     XCTAssertEqual(pointer.windowServerQueries, 1)
     XCTAssertTrue(row.isHovered)
     XCTAssertEqual(rows.filter(\.isHovered).count, 1)
+    harness.controller.close()
+  }
+
+  /// Rows moved under a still pointer (#1015): the outline asks for the resync in its own layout. No run-loop pass
+  /// here, so AppKit's own tracking-area update, which macOS 27 leaves out while the pointer rests, cannot ask.
+  func testARemovedRowResyncsTheHoverOfTheRowThatTakesItsPlace() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    let outline = try XCTUnwrap(harness.controller.sidebarController.view.currentOutline)
+    let row = try harness.rowView(world.today[0])
+    let next = try harness.rowView(world.today[1])
+    let pointer = HoverPointerStub(window: try XCTUnwrap(outline.window))
+    pointer.move(toCenterOf: row)
+    outline.hoverPointerLookup = pointer.lookup
+    outline.hoverResyncEnqueue = pointer.enqueue
+    outline.hoverResyncEnqueueWhenStill = pointer.enqueueWhenStill
+    outline.resyncHoverWithPointer()
+    XCTAssertTrue(row.isHovered)
+    XCTAssertFalse(next.isHovered)
+
+    harness.source.mutate { $0.remove(world.today[0]) }
+    outline.layoutSubtreeIfNeeded()
+    XCTAssertEqual(pointer.pendingTurns.count, 1, "one resync for all the rows that moved")
+    pointer.runNextTurn()
+
+    XCTAssertTrue(try harness.rowView(world.today[1]).isHovered, "moved under the pointer")
+    XCTAssertTrue(try harness.cell(world.today[1]).isCloseButtonShown)
+    harness.controller.close()
+  }
+
+  /// The first Favorites push the whole page down under a still pointer (#1015).
+  func testRowsPushedDownByTheFavoritesResyncTheirHover() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    let outline = try XCTUnwrap(harness.controller.sidebarController.view.currentOutline)
+    let row = try harness.rowView(world.today[1])
+    let pointer = HoverPointerStub(window: try XCTUnwrap(outline.window))
+    pointer.move(toCenterOf: row)
+    outline.hoverPointerLookup = pointer.lookup
+    outline.hoverResyncEnqueue = pointer.enqueue
+    outline.hoverResyncEnqueueWhenStill = pointer.enqueueWhenStill
+    outline.resyncHoverWithPointer()
+    XCTAssertTrue(row.isHovered)
+    let before = row.convert(row.bounds, to: nil)
+
+    harness.source.mutate { sidebar in
+      for index in 0..<3 {
+        _ = try? sidebar.addTab(url: URL(string: "https://example.com/fav\(index)")!, title: "Fav \(index)",
+                                in: .favorites(profile: "default"))
+      }
+    }
+    harness.controller.window?.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertNotEqual(row.convert(row.bounds, to: nil), before, "the page moved")
+    pointer.becomeStill()
+    XCTAssertEqual(pointer.pendingTurns.count, 1)
+    pointer.runNextTurn()
+    XCTAssertFalse(row.isHovered, "moved out from under the pointer")
+    harness.controller.close()
+  }
+
+  /// A scroll too short to bring in a row still moves the rows under a still pointer (#1015). A read can take most of
+  /// a frame, so no step reads the pointer, even when AppKit updates the rows' tracking areas: one read at the end.
+  func testAScrollResyncsTheHoverOnceItEnds() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    harness.source.mutate { sidebar in
+      for index in 0..<60 {
+        _ = try? sidebar.addTab(url: URL(string: "https://example.com/long\(index)")!, title: "Long \(index)",
+                                in: .today(world.space))
+      }
+    }
+    let outline = try XCTUnwrap(harness.controller.sidebarController.view.currentOutline)
+    let scrollView = try XCTUnwrap(outline.enclosingScrollView)
+    harness.controller.window?.contentView?.layoutSubtreeIfNeeded()
+    let row = try harness.rowView(world.today[0])
+    let pointer = HoverPointerStub(window: try XCTUnwrap(outline.window))
+    // One point above the row's lower edge as drawn, so a 3 pt scroll takes the row away from the pointer.
+    pointer.pointInWindow = row.convert(NSPoint(x: row.bounds.midX, y: row.isFlipped ? row.bounds.minY + 1
+                                                                                       : row.bounds.maxY - 1), to: nil)
+    outline.hoverPointerLookup = pointer.lookup
+    outline.hoverResyncEnqueue = pointer.enqueue
+    outline.hoverResyncEnqueueWhenStill = pointer.enqueueWhenStill
+    outline.resyncHoverWithPointer()
+    XCTAssertTrue(row.isHovered)
+    let before = pointer.windowServerQueries
+
+    let clip = scrollView.contentView
+    for _ in 0..<3 {
+      clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY - 1))
+      scrollView.reflectScrolledClipView(clip)
+      scrollView.layoutSubtreeIfNeeded()
+      row.updateTrackingAreas()
+      XCTAssertEqual(pointer.pendingTurns.count, 0, "no read during the scroll")
+    }
+    pointer.becomeStill()
+    XCTAssertEqual(pointer.pendingTurns.count, 1)
+    pointer.runNextTurn()
+
+    XCTAssertFalse(row.isHovered, "scrolled away from the pointer")
+    XCTAssertEqual(pointer.windowServerQueries, before + 1)
     harness.controller.close()
   }
 

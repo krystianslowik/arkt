@@ -30,6 +30,9 @@ final class ArchiveTableView: NSTableView {
   var isSelectableRow: (Int) -> Bool = { _ in true }
   /// Return or keypad Enter on the table.
   var onReturn: (@MainActor () -> Void)?
+  /// After an arrow, Page Up, Page Down, Home or End was handled, whether or not anything moved. AppKit posts no live
+  /// scroll for these.
+  var onNavigationKey: (@MainActor () -> Void)?
   /// The row under the pointer, for the hover fill; -1 when none.
   private(set) var hoveredRow = -1
   private var hoverArea: NSTrackingArea?
@@ -62,7 +65,11 @@ final class ArchiveTableView: NSTableView {
     case 126: moveSelection(by: -1)                 // Up
     default: super.keyDown(with: event)
     }
+    if Self.navigationKeys.contains(event.keyCode) { onNavigationKey?() }
   }
+
+  /// Home, Page Up, End, Page Down, Down, Up.
+  private static let navigationKeys: Set<UInt16> = [115, 116, 119, 121, 125, 126]
 
   /// Selects the next (or previous) selectable row and scrolls it into view; at the ends nothing changes.
   func moveSelection(by step: Int) {

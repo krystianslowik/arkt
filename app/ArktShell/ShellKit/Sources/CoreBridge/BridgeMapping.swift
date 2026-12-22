@@ -87,13 +87,15 @@ enum BridgeMapping {
   }
 
   /// Colors are stored as sRGB components (`modelColor`), and `theme(_:)` reads them back as sRGB; `noiseFactor` and
-  /// `opacity` are stored as they are (#410). A theme with sRGB colors round-trips equal, which is what the header
-  /// menu's checkmark compares.
+  /// `opacity` are stored as they are (#410), and so are the fields an import set (#624). A theme with sRGB colors
+  /// round-trips equal, which is what the header menu's checkmark compares.
   static func modelTheme(_ theme: SpaceThemeInfo) -> SidebarModel.SpaceTheme {
     SidebarModel.SpaceTheme(
       baseColors: theme.baseColors.map { modelColor($0) },
       overlayColors: theme.overlayColors.map { modelColor($0) },
-      texture: theme.texture, noiseFactor: theme.noiseFactor, opacity: theme.opacity, isDark: theme.isDark)
+      texture: theme.texture, noiseFactor: theme.noiseFactor, opacity: theme.opacity, isDark: theme.isDark,
+      intensity: theme.intensity, isVibrant: theme.isVibrant, translucencyStyle: theme.translucencyStyle,
+      contentAppearance: theme.contentAppearance)
   }
 
   private static let logger = Logger(subsystem: "dev.arkt.shell", category: "bridge")
@@ -132,7 +134,9 @@ enum BridgeMapping {
     guard let theme, !theme.baseColors.isEmpty else { return .bridgeDefault }
     return SpaceThemeInfo(
       baseColors: theme.baseColors.map(rgba), overlayColors: theme.overlayColors.map(rgba), texture: theme.texture,
-      noiseFactor: theme.noiseFactor, opacity: theme.opacity, isDark: theme.isDark)
+      noiseFactor: theme.noiseFactor, opacity: theme.opacity, isDark: theme.isDark, intensity: theme.intensity,
+      isVibrant: theme.isVibrant, translucencyStyle: theme.translucencyStyle,
+      contentAppearance: theme.contentAppearance)
   }
 
   /// Arc stores `extendedSRGB` components; values outside 0...1 are kept.
