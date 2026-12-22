@@ -180,6 +180,30 @@ final class FavoritesGridColumnsTests: XCTestCase {
     XCTAssertEqual(grid.frame.height, FavoritesLayout.height(itemCount: 4, contentWidth: 174))
   }
 
+  /// The tiles move under a still pointer while the column spring runs: one hover resync once they rest, none (a
+  /// window-server query each) per frame (#1005).
+  func testColumnSpringResyncsHoverOnceAtRest() throws {
+    let (controller, _) = makeSidebar(favorites: 4, width: 190)
+    let grid = controller.view.favorites
+    let window = try XCTUnwrap(grid.window)
+    try animate(grid)
+    let pointer = HoverPointerStub(window: window)
+    grid.hoverPointerLookup = pointer.lookup
+    grid.hoverResyncEnqueue = pointer.enqueue
+    resize(window, to: 400)
+    XCTAssertTrue(grid.columnMotion.isRunning)
+    pointer.runNextTurn()
+    let atStart = pointer.windowServerQueries
+    for _ in 0..<5 { advance(grid, by: 1.0 / 120) }
+    XCTAssertTrue(grid.columnMotion.isRunning)
+    XCTAssertEqual(pointer.pendingTurns.count, 0, "no resync per spring frame")
+    advance(grid, by: 5)
+    XCTAssertFalse(grid.columnMotion.isRunning)
+    XCTAssertEqual(pointer.pendingTurns.count, 1, "one resync at rest")
+    pointer.runNextTurn()
+    XCTAssertEqual(pointer.windowServerQueries, atStart + 1)
+  }
+
   /// Under Reduce Motion the columns switch at once, with no frame in between.
   func testReduceMotionSwitchesColumnsAtOnce() throws {
     let (controller, ids) = makeSidebar(favorites: 4, width: 190)

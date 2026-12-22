@@ -43,15 +43,6 @@ final class HoverPointerStub {
     for turn in turns { turn() }
   }
 
-  /// Runs main run-loop passes without waiting until the host has a resync pending, at most `maxPasses` of them:
-  /// bounded by passes, never by wall time.
-  func runLoopUntilResyncIsPending(maxPasses: Int = 200) -> Bool {
-    for _ in 0..<maxPasses where pendingTurns.isEmpty {
-      RunLoop.main.run(mode: .default, before: .distantPast)
-    }
-    return !pendingTurns.isEmpty
-  }
-
   /// Places the pointer at the center of `view`.
   func move(toCenterOf view: NSView) {
     pointInWindow = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)

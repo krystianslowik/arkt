@@ -396,6 +396,13 @@ final class FavoritesCollectionView: NSCollectionView {
   var restoreKeyboardCursor: (@MainActor (NodeID) -> Bool)?
   /// The context menu of the tile at an index path (design 3.3); nil: none.
   var menuProvider: (@MainActor (IndexPath) -> NSMenu?)?
+  /// The tiles were laid out: they may have moved, come or gone.
+  var onLayout: (@MainActor () -> Void)?
+
+  override func layout() {
+    super.layout()
+    onLayout?()
+  }
 
   /// A right-click or Ctrl-click on a tile opens that Favorite's menu; elsewhere in the grid there is none.
   override func menu(for event: NSEvent) -> NSMenu? {
@@ -604,6 +611,7 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
       favoritesCollectionView.onMouseDownEnded = { [weak self] downIndexPath, point, modifiers in
         self?.mouseDownEnded(downIndexPath: downIndexPath, at: point, modifiers: modifiers)
       }
+      favoritesCollectionView.onLayout = { [weak self] in self?.tilesWereLaidOut() }
       favoritesCollectionView.menuProvider = { [weak self] indexPath in
         guard let self, let id = self.nodeID(at: indexPath) else { return nil }
         return self.contextMenu(for: id)
@@ -705,6 +713,14 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
   // MARK: Hover
 
   func setNeedsHoverResync() { hoverResync.setNeeded() }
+
+  /// Tiles that shift under a still pointer get no enter or exit event, and macOS 27 does not update their tracking
+  /// areas while the pointer rests, so the grid asks for the resync itself (#1005). Not on each frame of the column
+  /// spring: its last frame lays out once more with every tile in its slot.
+  private func tilesWereLaidOut() {
+    guard !columnMotion.isRunning else { return }
+    setNeedsHoverResync()
+  }
 
   /// Reads the pointer once and sets the hover state of every visible tile from it.
   func resyncHoverWithPointer() { hoverResync.resyncNow() }
