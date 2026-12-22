@@ -161,7 +161,9 @@ final class OnboardingStepView: NSView {
     return views + [secondaryButton, primaryButton].compactMap { $0 }.filter(\.isEnabled)
   }
 
-  override func accessibilityChildren() -> [Any]? { readingOrder }
+  override func accessibilityChildren() -> [Any]? {
+    readingOrder.flatMap { ($0 as? NSControl)?.listedAccessibilityElements ?? [$0] }
+  }
 
   // MARK: - Layout (section 4)
 

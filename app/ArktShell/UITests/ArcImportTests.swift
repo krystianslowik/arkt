@@ -143,9 +143,7 @@ final class ArcImportTests: ArktUITestCase {
     in app: XCUIApplication, expectsNothingNew: Bool = false, file: StaticString = #filePath, line: UInt = #line
   ) {
     let primary = app.buttons[AXID.BrowserDataImport.primary]
-    XCTAssertTrue(Waits.until("the sheet's Import", file: file, line: line) {
-      primary.exists && primary.isEnabled && primary.label == "Import"
-    }, file: file, line: line)
+    XCTAssertTrue(waitForEnabled(primary, title: "Import", file: file, line: line), file: file, line: line)
     primary.click()
     let root = Shell.element(app, AXID.BrowserDataImport.root)
     XCTAssertTrue(Waits.until("the result", file: file, line: line) { root.exists && root.label == "Import finished" },
@@ -159,7 +157,7 @@ final class ArcImportTests: ArktUITestCase {
                       && row.label != "Spaces and tabs, 0, imported", row.label, file: file, line: line)
     }
     let done = app.buttons[AXID.BrowserDataImport.primary]
-    XCTAssertEqual(done.label, "Done", file: file, line: line)
+    XCTAssertEqual(done.title, "Done", file: file, line: line)
     done.click()
     XCTAssertTrue(waitUntilGone(root, file: file, line: line), file: file, line: line)
   }
