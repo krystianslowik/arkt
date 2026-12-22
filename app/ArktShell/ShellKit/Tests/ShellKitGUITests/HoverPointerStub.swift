@@ -36,13 +36,6 @@ final class HoverPointerStub {
     { [weak self] work in self?.pendingTurns.append(work) }
   }
 
-  /// Runs what the host scheduled for the next main-queue turn.
-  func runNextTurn() {
-    let turns = pendingTurns
-    pendingTurns = []
-    for turn in turns { turn() }
-  }
-
   /// Resyncs the host holds until its layout is still; `becomeStill()` runs them instead of a timer.
   private var pendingStillness: [@MainActor () -> Void] = []
 
@@ -56,6 +49,13 @@ final class HoverPointerStub {
     let waits = pendingStillness
     pendingStillness = []
     for wait in waits { wait() }
+  }
+
+  /// Runs what the host scheduled for the next main-queue turn.
+  func runNextTurn() {
+    let turns = pendingTurns
+    pendingTurns = []
+    for turn in turns { turn() }
   }
 
   /// Runs main run-loop passes without waiting until the host has a resync pending, at most `maxPasses` of them:
