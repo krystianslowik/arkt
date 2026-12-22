@@ -66,7 +66,8 @@ struct ArcImportCoordinatorTests {
     #expect(summary.folders == 1)
     #expect(summary.splits == 1)
     #expect(summary.favorites == 2)
-    #expect(summary.skipped >= 1)                           // the easel
+    #expect(summary.skipped == 1)                           // the easel
+    #expect(summary.archiveSkipped == 3)                    // an easel, a bad address, an entry with no date
     #expect(sidebar.spaces.values.allSatisfy { $0.profile == "default" })
     #expect(await harness.archive.addCalls.map(\.policy) == [.keepExisting])
     let stored = await harness.archive.stored.count
@@ -95,6 +96,8 @@ struct ArcImportCoordinatorTests {
     #expect(outcome.summary.duplicateFavorites == 0)
     #expect(outcome.summary.previouslyImportedFavorites == 2)
     #expect(outcome.summary.archiveImported == 0)
+    #expect(outcome.summary.tabs == 0)
+    #expect(outcome.summary.skipped == 1 && outcome.summary.archiveSkipped == 3)   // reported again
     #expect(outcome.favicons.isEmpty)
     #expect(await harness.archive.addCalls.map(\.policy) == [.keepExisting, .keepExisting])
     #expect(await harness.state.resets.count == 1)          // archive-only re-imports keep the clock
