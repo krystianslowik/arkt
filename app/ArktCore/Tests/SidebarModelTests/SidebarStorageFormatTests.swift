@@ -112,7 +112,7 @@ struct SidebarStorageFormatTests {
       try #require(try JSONSerialization.jsonObject(with: fixture) as? [String: Any]))
     expected["version"] = SidebarStorageFormat.currentVersion
     let actual = try #require(try JSONSerialization.jsonObject(with: reencoded) as? NSDictionary)
-    #expect(SidebarStorageFormat.currentVersion == 5)
+    #expect(SidebarStorageFormat.currentVersion == 6)
     #expect(actual == (expected as NSDictionary))
   }
 
@@ -166,21 +166,69 @@ struct SidebarStorageFormatTests {
     #expect(actual == (expected as NSDictionary))
   }
 
-  /// Golden test: decoding and re-encoding the frozen v5 fixture reproduces it (compared as JSON values, not bytes),
-  /// including a split's title (#787) next to node icons (#339).
-  @Test func reencodingVersion5FixtureReproducesIt() throws {
+  /// Version 5 (#787) has split titles and none of the four theme fields of version 6 (#624). Reading the frozen v5
+  /// fixture leaves them unset, and writing it back stores the current version with nothing else changed.
+  @Test func reencodingVersion5FixtureMigratesToTheCurrentVersion() throws {
     let fixture = try Self.fixtureData(version: "sidebar-v5")
     let sidebar = try SidebarStorageFormat.decode(fixture)
+    let alpha = try #require(UUID(uuidString: "D1000000-0000-4000-8000-0000000000A1"))
+    let theme = try #require(sidebar.spaces[alpha]?.theme)
+    #expect(theme == SpaceTheme(baseColors: [RGBA(red: 0.2, green: 0.4, blue: 0.6)], texture: "grain",
+                                noiseFactor: 0.35, opacity: 0.8, isDark: true))
+    #expect(theme.intensity == nil && theme.isVibrant == nil)
+    #expect(theme.translucencyStyle == nil && theme.contentAppearance == nil)
     let split = try #require(UUID(uuidString: "D1000000-0000-4000-8000-000000000103"))
     guard case .split(let item)? = sidebar.nodes[split]?.kind else { Issue.record("not a split"); return }
     #expect(item.title == "Research")
     let folder = try #require(UUID(uuidString: "D1000000-0000-4000-8000-000000000101"))
     #expect(sidebar.nodes[folder]?.customIcon == .symbol("star"))
     let reencoded = try SidebarStorageFormat.encode(sidebar)
+    var expected = try #require(try JSONSerialization.jsonObject(with: fixture) as? [String: Any])
+    expected["version"] = SidebarStorageFormat.currentVersion
+    let actual = try #require(try JSONSerialization.jsonObject(with: reencoded) as? NSDictionary)
+    #expect(actual == (expected as NSDictionary))
+  }
+
+  /// Golden test: decoding and re-encoding the frozen v6 fixture reproduces it (compared as JSON values, not bytes),
+  /// including the four imported theme fields (#624) next to a split's title and node icons.
+  @Test func reencodingVersion6FixtureReproducesIt() throws {
+    let fixture = try Self.fixtureData(version: "sidebar-v6")
+    let sidebar = try SidebarStorageFormat.decode(fixture)
+    let alpha = try #require(UUID(uuidString: "D1000000-0000-4000-8000-0000000000A1"))
+    let theme = try #require(sidebar.spaces[alpha]?.theme)
+    #expect(theme.intensity == 0.6)
+    #expect(theme.isVibrant == true)
+    #expect(theme.translucencyStyle == "light")
+    #expect(theme.contentAppearance == "dark")
+    let reencoded = try SidebarStorageFormat.encode(sidebar)
     let expected = try #require(try JSONSerialization.jsonObject(with: fixture) as? NSDictionary)
     let actual = try #require(try JSONSerialization.jsonObject(with: reencoded) as? NSDictionary)
-    #expect(SidebarStorageFormat.currentVersion == 5)
+    #expect(SidebarStorageFormat.currentVersion == 6)
     #expect(actual == expected)
+  }
+
+  /// The version 6 theme keys are not part of versions 3 to 5: an older document that holds them, whatever their
+  /// type, reads as if they were not there.
+  @Test(arguments: [3, 4, 5], [false, true])
+  func olderDocumentsIgnoreTheVersion6ThemeKeys(version: Int, wrongTypes: Bool) throws {
+    func document(_ change: (inout [String: Any]) -> Void) throws -> Sidebar {
+      var json = try #require(
+        try JSONSerialization.jsonObject(with: Self.fixtureData(version: "sidebar-v6")) as? [String: Any])
+      json["version"] = version
+      var spaces = try #require(json["spaces"] as? [[String: Any]])
+      var space = try #require(spaces[0]["space"] as? [String: Any])
+      var theme = try #require(space["theme"] as? [String: Any])
+      change(&theme)
+      space["theme"] = theme
+      spaces[0]["space"] = space
+      json["spaces"] = spaces
+      return try SidebarStorageFormat.decode(try JSONSerialization.data(withJSONObject: json))
+    }
+    let keys = ["intensity", "isVibrant", "translucencyStyle", "contentAppearance"]
+    let plain = try document { theme in for key in keys { theme[key] = nil } }
+    let withKeys = try document { theme in if wrongTypes { for key in keys { theme[key] = [1] } } }
+    #expect(withKeys == plain)
+    #expect(plain.spaces.values.contains { $0.theme?.noiseFactor == 0.35 && $0.theme?.opacity == 0.8 })
   }
 
   /// A split `title` key is not part of versions 1 to 4: an older document that holds one is read without it. A version

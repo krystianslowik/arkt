@@ -133,6 +133,158 @@ struct ArcSidebarImporterTests {
     #expect(beta.theme?.isDark == true)
   }
 
+  // MARK: Theme fields stored for later (#624)
+
+  /// Changes a Space's `background.single._0` and, inside it, the colour body (`blendedGradient` or
+  /// `blendedSingleColor`).
+  static func mutateTheme(
+    _ spaceID: String, of global: inout [String: Any],
+    background change: (inout [String: Any]) -> Void = { _ in }, colour changeColour: (inout [String: Any]) -> Void = { _ in }
+  ) throws {
+    func edit(_ object: inout [String: Any], _ path: ArraySlice<String>, _ change: (inout [String: Any]) -> Void) {
+      guard let key = path.first else { return change(&object) }
+      var child = object[key] as? [String: Any] ?? [:]
+      edit(&child, path.dropFirst(), change)
+      object[key] = child
+    }
+    try mutateEntry(spaceID, in: "spaces", of: &global) { space in
+      edit(&space, ["customInfo", "windowTheme", "background", "single", "_0"]) { background in
+        change(&background)
+        edit(&background, ["style", "color", "_0"]) { colour in
+          for key in Array(colour.keys) { edit(&colour, [key, "_0"], changeColour) }
+        }
+      }
+    }
+  }
+
+  @Test func carriesTheStoredThemeFieldsOfBothThemeShapes() throws {
+    let (sidebar, report) = try Self.importFixture()
+    let gradient = try #require(sidebar.spaces[try Self.spaceID(sidebar, titled: "Alpha")]?.theme)
+    #expect(gradient.intensity == 0.6)
+    #expect(gradient.isVibrant == false)
+    #expect(gradient.translucencyStyle == "light")
+    #expect(gradient.contentAppearance == "light")
+    let single = try #require(sidebar.spaces[try Self.spaceID(sidebar, titled: "Beta")]?.theme)
+    #expect(single.intensity == 0.5)
+    #expect(single.isVibrant == false)
+    #expect(single.translucencyStyle == "light")
+    #expect(single.contentAppearance == "light")
+    #expect(!report.warnings.contains { if case .unsupportedValue = $0 { true } else { false } })
+  }
+
+  /// Import, save, load: the four fields come back as the file held them.
+  @Test func importedThemeFieldsSurviveASaveAndLoad() throws {
+    let (sidebar, _) = try Self.importMutated { global in
+      try Self.mutateTheme(Self.alphaID, of: &global, background: {
+        $0["isVibrant"] = true
+        $0["contentOverBackgroundAppearance"] = "dark"
+      }, colour: {
+        $0["translucencyStyle"] = "dark"
+        $0["modifiers"] = ["intensityFactor": 1, "overlay": "grain"] as [String: Any]
+      })
+    }
+    let id = try Self.spaceID(sidebar, titled: "Alpha")
+    let loaded = try SidebarStorageFormat.decode(SidebarStorageFormat.encode(sidebar))
+    #expect(loaded == sidebar)
+    let theme = try #require(loaded.spaces[id]?.theme)
+    #expect(theme.intensity == 1)
+    #expect(theme.isVibrant == true)
+    #expect(theme.translucencyStyle == "dark")
+    #expect(theme.contentAppearance == "dark")
+    #expect(theme.isDark)
+  }
+
+  /// Values this importer has never seen are kept as they are, not mapped to a known one. The text tone keeps its
+  /// rule: light text only for "dark".
+  @Test func unknownThemeFieldValuesAreKeptAsTheyAre() throws {
+    let (sidebar, report) = try Self.importMutated { global in
+      try Self.mutateTheme(Self.betaID, of: &global, background: {
+        $0["contentOverBackgroundAppearance"] = "synthetic-appearance"
+      }, colour: {
+        $0["translucencyStyle"] = "synthetic-style"
+        $0["modifiers"] = ["intensityFactor": -2.5]
+      })
+    }
+    let theme = try #require(sidebar.spaces[try Self.spaceID(sidebar, titled: "Beta")]?.theme)
+    #expect(theme.contentAppearance == "synthetic-appearance")
+    #expect(theme.isDark == false)
+    #expect(theme.translucencyStyle == "synthetic-style")
+    #expect(theme.intensity == -2.5)
+    #expect(report.warnings.isEmpty)
+  }
+
+  @Test(arguments: [false, true])
+  func absentOrNullThemeFieldsAreNotSetAndNotReported(null: Bool) throws {
+    let (sidebar, report) = try Self.importMutated { global in
+      let absent: Any? = null ? NSNull() : nil
+      try Self.mutateTheme(Self.betaID, of: &global, background: {
+        $0["isVibrant"] = absent
+        $0["contentOverBackgroundAppearance"] = absent
+      }, colour: {
+        $0["translucencyStyle"] = absent
+        $0["modifiers"] = absent
+      })
+    }
+    let theme = try #require(sidebar.spaces[try Self.spaceID(sidebar, titled: "Beta")]?.theme)
+    #expect(theme.intensity == nil && theme.isVibrant == nil)
+    #expect(theme.translucencyStyle == nil && theme.contentAppearance == nil)
+    #expect(report.warnings.isEmpty)
+  }
+
+  /// A field of the wrong JSON type is left out and reported by name; the colours and texture are still imported.
+  @Test func wronglyTypedThemeFieldsAreReportedAndTheThemeIsKept() throws {
+    let (sidebar, report) = try Self.importMutated { global in
+      try Self.mutateTheme(Self.betaID, of: &global, background: {
+        $0["isVibrant"] = "yes"
+        $0["contentOverBackgroundAppearance"] = 1
+      }, colour: {
+        $0["translucencyStyle"] = ["light": [:] as [String: Any]]
+        $0["modifiers"] = ["intensityFactor": "0.5", "overlay": "sand"]
+      })
+    }
+    let theme = try #require(sidebar.spaces[try Self.spaceID(sidebar, titled: "Beta")]?.theme)
+    #expect(theme.baseColors == [RGBA(red: 0.1, green: 0.7, blue: 0.4, alpha: 1)])
+    #expect(theme.texture == "sand")
+    #expect(theme.intensity == nil && theme.isVibrant == nil)
+    #expect(theme.translucencyStyle == nil && theme.contentAppearance == nil)
+    #expect(report.warnings == ["intensityFactor", "isVibrant", "translucencyStyle", "contentOverBackgroundAppearance"]
+      .map { .unsupportedValue(itemID: Self.betaID, field: $0) })
+  }
+
+  /// `modifiers` that is not an object cannot hold an intensity or a texture: reported once, and the theme is kept.
+  @Test(arguments: [0, 1])
+  func modifiersOfTheWrongTypeAreReported(variant: Int) throws {
+    let modifiers: Any = variant == 0 ? "synthetic" : [0.5]
+    let (sidebar, report) = try Self.importMutated { global in
+      try Self.mutateTheme(Self.betaID, of: &global, colour: { $0["modifiers"] = modifiers })
+    }
+    let theme = try #require(sidebar.spaces[try Self.spaceID(sidebar, titled: "Beta")]?.theme)
+    #expect(theme.baseColors == [RGBA(red: 0.1, green: 0.7, blue: 0.4, alpha: 1)])
+    #expect(theme.intensity == nil && theme.texture == nil)
+    #expect(theme.translucencyStyle == "light")
+    #expect(report.warnings == [.unsupportedValue(itemID: Self.betaID, field: "modifiers")])
+  }
+
+  /// The fields come from the body the colours came from: a null gradient beside a one-colour theme hides nothing.
+  @Test func aNullGradientBesideASingleColourKeepsTheFields() throws {
+    let (sidebar, report) = try Self.importMutated { global in
+      try Self.mutateEntry(Self.betaID, in: "spaces", of: &global) { space in
+        func edit(_ object: inout [String: Any], _ path: ArraySlice<String>) {
+          guard let key = path.first else { return object["blendedGradient"] = NSNull() }
+          var child = object[key] as? [String: Any] ?? [:]
+          edit(&child, path.dropFirst())
+          object[key] = child
+        }
+        edit(&space, ["customInfo", "windowTheme", "background", "single", "_0", "style", "color", "_0"])
+      }
+    }
+    let theme = try #require(sidebar.spaces[try Self.spaceID(sidebar, titled: "Beta")]?.theme)
+    #expect(theme.baseColors == [RGBA(red: 0.1, green: 0.7, blue: 0.4, alpha: 1)])
+    #expect(theme.intensity == 0.5)
+    #expect(theme.translucencyStyle == "light")
+    #expect(report.warnings.isEmpty)
+  }
+
   @Test func unknownThemeShapeIsNilAndReported() throws {
     let (sidebar, report) = try Self.importMutated { global in
       try Self.mutateEntry(Self.betaID, in: "spaces", of: &global) { space in

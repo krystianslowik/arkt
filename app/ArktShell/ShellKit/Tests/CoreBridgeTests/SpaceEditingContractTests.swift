@@ -165,6 +165,25 @@ struct SpaceEditingContractTests {
     #expect(fixture.source.space(id)?.theme.noiseFactor == 0.4)
   }
 
+  /// The fields only an import sets (#624) survive a write from the shell, which sends the whole theme back: an
+  /// opacity change in the creator must not erase them from the saved sidebar.
+  @Test func importedThemeFieldsSurviveAThemeEdit() throws {
+    let source = ModelSidebarSource()
+    let id = try source.addSpace(title: "A")
+    let imported = SidebarModel.SpaceTheme(
+      baseColors: [SidebarModel.RGBA(red: 0.2, green: 0.4, blue: 0.6)], texture: "grain", isDark: true, intensity: 0.6,
+      isVibrant: true, translucencyStyle: "synthetic-style", contentAppearance: "dark")
+    source.mutate { $0.setTheme(id, to: imported) }
+    var edited = try #require(source.space(id)?.theme)
+    #expect(edited.intensity == 0.6 && edited.isVibrant == true)
+    #expect(edited.translucencyStyle == "synthetic-style" && edited.contentAppearance == "dark")
+    edited.opacity = 0.7
+    source.setTheme(id, to: edited)
+    var expected = imported
+    expected.opacity = 0.7
+    #expect(source.sidebar.spaces[id]?.theme == expected)
+  }
+
   /// The bridge stores both fields in the model and no longer supplies a fixed 0.5.
   @Test func theModelKeepsTheCreatorsFields() throws {
     let source = ModelSidebarSource()

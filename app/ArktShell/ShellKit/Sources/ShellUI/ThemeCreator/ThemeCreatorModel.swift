@@ -6,6 +6,9 @@ import Foundation
 /// A theme from elsewhere (a preset, an import, more than two colours) opens with each dot at the nearest pad point
 /// and is written back unchanged until a dot moves: an unmoved dot keeps the colour it came from. With more than two
 /// colours the dots show the first and last, and moving either writes a two-colour theme.
+///
+/// The fields an import set (#624) have no control here and are written back as they came, except
+/// `contentAppearance`: it described the imported colours, so new colours clear it.
 public struct ThemeCreatorModel: Equatable, Sendable {
   public struct Dot: Equatable, Sendable {
     public var point: ThemePadPoint
@@ -93,6 +96,7 @@ public struct ThemeCreatorModel: Equatable, Sendable {
   private mutating func writeColors() {
     theme.baseColors = dots.map(\.color)
     theme.isDark = Self.prefersLightText(theme.baseColors)
+    theme.contentAppearance = nil
   }
 
   /// The stored tone flag: true when light text reads better than dark text over the colours (worst case of each).
