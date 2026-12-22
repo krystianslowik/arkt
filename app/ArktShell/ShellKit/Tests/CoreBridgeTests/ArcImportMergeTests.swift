@@ -101,6 +101,38 @@ struct ArcImportMergeTests {
     #expect(second.handled.favoriteItemIDs == ["arc-folder", "arc-split"])
   }
 
+  /// The imported theme fields (#624) and re-import, over the synthetic file: the first import brings them in. The
+  /// second changes nothing: the user's theme edits stay, a Space imported before the fields existed does not gain
+  /// them, and no Space, tab or Favorite is added twice.
+  @Test func reimportKeepsThemeEditsAndAddsNothing() throws {
+    let file = try ArcSidebarFile.decode(ArcFixtureFolder.fixture("StorableSidebar-synthetic"))
+    var sidebar = Sidebar()
+    let first = ArcImportMerge.merge(try ArcSidebarImporter.makeSidebar(from: file), into: &sidebar)
+    let alpha = try #require(sidebar.spaceOrder.first { sidebar.spaces[$0]?.title == "Alpha" })
+    let beta = try #require(sidebar.spaceOrder.first { sidebar.spaces[$0]?.title == "Beta" })
+    var edited = try #require(sidebar.spaces[alpha]?.theme)
+    #expect(edited.intensity == 0.6 && edited.isVibrant == false)
+    #expect(edited.translucencyStyle == "light" && edited.contentAppearance == "light")
+    edited.baseColors = [RGBA(red: 0.3, green: 0.2, blue: 0.1)]
+    edited.opacity = 0.7
+    edited.contentAppearance = nil
+    sidebar.setTheme(alpha, to: edited)
+    var older = try #require(sidebar.spaces[beta]?.theme)
+    older.intensity = nil
+    older.isVibrant = nil
+    older.translucencyStyle = nil
+    older.contentAppearance = nil
+    sidebar.setTheme(beta, to: older)
+    let before = sidebar
+
+    let second = ArcImportMerge.merge(
+      try ArcSidebarImporter.makeSidebar(from: file), into: &sidebar, record: first.handled)
+
+    #expect(sidebar == before)
+    #expect(first.spaces == 2 && second.spaces == 0 && second.existingSpaces == 2)
+    #expect(second.favorites == 0 && second.addedNodes.isEmpty)
+  }
+
   @Test func deletedSpaceIsNotRestored() throws {
     let id = SpaceID()
     var imported = Sidebar()

@@ -28,6 +28,11 @@ import Foundation
 /// Version 5 adds `SplitItem.title` (#787), written only when a split has a name. Versions 1 to 4 have no split
 /// titles: decoding them leaves every split unnamed, and a split `title` key inside one is ignored.
 ///
+/// Version 6 adds four optional theme fields that an import sets (#624): `SpaceTheme.intensity`, `isVibrant`,
+/// `translucencyStyle` and `contentAppearance`, each written only when set. Versions 3 to 5 decode their themes
+/// through the older shape (`SpaceThemeV5`): the fields stay nil and nothing else changes. Those keys inside an older
+/// document are ignored.
+///
 /// Equality: two stored documents hold the same sidebar when their decoded values are equal. Byte equality is only a
 /// fast path (the encoding is deterministic for a given build), never the definition.
 ///
@@ -35,13 +40,13 @@ import Foundation
 /// `Sidebar.maximumNestingDepth`, enforced by `insert`, bounds how deep the decoded tree may be, and is reported as
 /// `.invalidTree(.nestingTooDeep(id))`.
 public enum SidebarStorageFormat {
-  public static let currentVersion = 5
+  public static let currentVersion = 6
 
   /// Documents this build reads. Version 1 migrates by leaving `Space.icon` nil (the field did not exist); versions
-  /// 1 and 2 give themes the version 3 defaults; versions 1 to 3 leave splits unnamed. `SidebarStorageFormat`
-  /// versions only the sidebar document; archived
+  /// 1 and 2 give themes the version 3 defaults; versions 1 to 4 leave splits unnamed; versions 1 to 5
+  /// leave the imported theme fields nil. `SidebarStorageFormat` versions only the sidebar document; archived
   /// `NodeSnapshot`s carry no Space data and are versioned on their own (`ArchiveStore.snapshotFormatVersion`).
-  public static let readableVersions: Set<Int> = [1, 2, 3, 4, 5]
+  public static let readableVersions: Set<Int> = [1, 2, 3, 4, 5, 6]
 
   /// Same value as `Sidebar.maximumNestingDepth`, the model invariant that decoding enforces through `insert`.
   public static let maximumNestingDepth = Sidebar.maximumNestingDepth
@@ -145,11 +150,51 @@ private struct SpaceEntryV2: Decodable {
   }
 }
 
+/// A Space theme as versions 3 to 5 store it: without the imported fields of version 6. Read only.
+private struct SpaceThemeV5: Decodable {
+  var baseColors: [RGBA]
+  var overlayColors: [RGBA]
+  var texture: String?
+  var noiseFactor: Double
+  var opacity: Double
+  var isDark: Bool
+
+  /// The migration: the imported fields stay nil.
+  var theme: SpaceTheme {
+    SpaceTheme(baseColors: baseColors, overlayColors: overlayColors, texture: texture, noiseFactor: noiseFactor,
+               opacity: opacity, isDark: isDark)
+  }
+}
+
+/// A Space as versions 3 to 5 store it. Read only.
+private struct SpaceV5: Decodable {
+  var id: SpaceID
+  var title: String
+  var profile: String
+  var theme: SpaceThemeV5?
+  var icon: SpaceIcon?
+
+  var space: Space { Space(id: id, title: title, profile: profile, theme: theme?.theme, icon: icon) }
+}
+
+/// A version 3 Space entry: nodes without icons. Read only.
 private struct SpaceEntryV3: Decodable {
-  var space: Space
+  var space: SpaceV5
   var pinned: [LegacyNode]
   var today: [LegacyNode]
-  var entry: SpaceEntry { SpaceEntry(space: space, pinned: pinned.map(\.snapshot), today: today.map(\.snapshot)) }
+
+  var entry: SpaceEntry {
+    SpaceEntry(space: space.space, pinned: pinned.map(\.snapshot), today: today.map(\.snapshot))
+  }
+}
+
+/// A version 4 or 5 Space entry. Read only.
+private struct SpaceEntryV5: Decodable {
+  var space: SpaceV5
+  var pinned: [NodeSnapshot]
+  var today: [NodeSnapshot]
+
+  var entry: SpaceEntry { SpaceEntry(space: space.space, pinned: pinned, today: today) }
 }
 
 private struct FavoritesEntryLegacy: Decodable {
@@ -173,11 +218,13 @@ extension Sidebar: Codable {
       throw SidebarDocumentError.unsupportedVersion(version)
     }
     // Older Spaces decode through their own shapes: an `icon` key in a version 1 document, or a theme's
-    // `noiseFactor` or `opacity` in a version 1 or 2 document, is never read, whatever it holds.
+    // `noiseFactor` or `opacity` in a version 1 or 2 document, or its version 6 fields in a version 3 to 5 document,
+    // is never read, whatever it holds.
     let spaces: [SpaceEntry] = switch version {
     case 1: try container.decode([SpaceEntryV1].self, forKey: .spaces).map(\.entry)
     case 2: try container.decode([SpaceEntryV2].self, forKey: .spaces).map(\.entry)
     case 3: try container.decode([SpaceEntryV3].self, forKey: .spaces).map(\.entry)
+    case 4, 5: try container.decode([SpaceEntryV5].self, forKey: .spaces).map(\.entry)
     default: try container.decode([SpaceEntry].self, forKey: .spaces)
     }
     let favorites = version < 4
