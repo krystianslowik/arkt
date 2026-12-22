@@ -472,9 +472,11 @@ final class ExtensionsSettingsTests: XCTestCase {
     let controller = open(engine)
     let folder = URL(fileURLWithPath: "/tmp/Tidy Clips", isDirectory: true)
     var asked = 0
-    controller.unpackedFolderPicker = { window, done in
+    // The controller keeps this closure, so a strong capture would keep the controller and its window alive (#995).
+    controller.unpackedFolderPicker = { [weak controller] window, done in
       asked += 1
-      XCTAssertTrue(window === controller.window)
+      XCTAssertNotNil(window)
+      XCTAssertTrue(window === controller?.window)
       done(folder)
     }
     try find(id("loadUnpacked"), in: controller, as: NSButton.self).performClick(nil)
