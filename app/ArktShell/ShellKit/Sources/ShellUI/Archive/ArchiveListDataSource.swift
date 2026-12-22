@@ -157,8 +157,8 @@ public struct ArchiveBanner: Equatable, Sendable {
 // MARK: - Data source
 
 /// What the Archive window reads and restores through. The app's implementation is CoreBridge's `ArchiveListModel`.
-/// Loads may overlap; the window applies every page it gets back, so a load that returns after a newer one started
-/// must report the newer state, never its own older rows.
+/// Loads may overlap; the window drops the pages of a list it has since replaced and applies every other one, so a
+/// load that returns after a newer one started must report the newer state, never its own older rows.
 @MainActor
 public protocol ArchiveListDataSource: AnyObject {
   /// Called when the list or `canRestore` may have changed outside the window (an entry archived, its archive write
