@@ -12,9 +12,8 @@ import XCTest
 /// line and not asserted (see the pull request).
 ///
 /// CPU time, not wall time, so no clock decides the result. It still depends on the machine: a run under `nice` or
-/// with the cores saturated lands on slower cores and reads high. The gate follows `CONTRIBUTING.md` section 7: it
-/// asserts when its class runs alone (`ARKT_PACING_GATE=1` lifts only this rule), on a machine below its core count
-/// in load and not deprioritized; otherwise it prints and attaches its numbers.
+/// with the cores saturated lands on slower cores and reads high. The gate follows `CONTRIBUTING.md` section 7
+/// (`PacingEnvironment.checkCPUGate`, #842).
 @MainActor
 final class CommandBarKeystrokeBudgetTests: XCTestCase {
   static let spaceCount = 10
@@ -106,22 +105,6 @@ final class CommandBarKeystrokeBudgetTests: XCTestCase {
     XCTAssertGreaterThan(rows, 0, file: file, line: line)
   }
 
-  /// Why this run only reports, or nil when it asserts.
-  private static func reportsOnly() -> String? {
-    let environment = ProcessInfo.processInfo.environment
-    guard environment["ARKT_PACING_GATE"] == "1" || PacingEnvironment.gateAsserts(for: Self.self) else {
-      return "run in a batch"
-    }
-    var load = [0.0]
-    let cores = ProcessInfo.processInfo.activeProcessorCount
-    if getloadavg(&load, 1) != 1 || load[0] >= Double(cores) {
-      return String(format: "load %.2f on %d cores", load[0], cores)
-    }
-    let nice = getpriority(PRIO_PROCESS, 0)
-    if nice > 0 { return "nice \(nice)" }
-    return nil
-  }
-
   func testTypedKeystrokesTwoToTwelveOfATwelveCharacterQueryStayUnderEightMilliseconds() throws {
     XCTAssertEqual(Self.query.count, 12)
     let openTabs = bar.openTabsProvider()
@@ -148,20 +131,12 @@ final class CommandBarKeystrokeBudgetTests: XCTestCase {
                    String(Self.query.prefix(index + 1)), medians[index] * 1000, (values.max() ?? 0) * 1000))
     }
     let typed = medians.dropFirst()
-    let reportsOnly = Self.reportsOnly()
-    let summary = String(format: "commandbar.keystroke tabs=%d spaces=%d passes=%d first=%.3f worstTyped=%.3f "
-                         + "budget=%.1f ms gate=%@", openTabs.count, Self.spaceCount, Self.measuredPasses,
-                         medians[0] * 1000, (typed.max() ?? 0) * 1000, Self.budget * 1000,
-                         reportsOnly.map { "reports (\($0))" } ?? "asserts")
-    print(summary)
-    let attachment = XCTAttachment(string: summary)
-    attachment.name = "commandbar.keystroke"
-    attachment.lifetime = .keepAlways
-    add(attachment)
-    guard reportsOnly == nil else { return }
-    for (index, median) in typed.enumerated() {
-      XCTAssertLessThan(median, Self.budget, "keystroke \(index + 2) over 8 ms of main-thread CPU time")
-    }
+    print(String(format: "commandbar.keystroke tabs=%d spaces=%d passes=%d first=%.3f worstTyped=%.3f ms",
+                 openTabs.count, Self.spaceCount, Self.measuredPasses, medians[0] * 1000, (typed.max() ?? 0) * 1000))
+    PacingEnvironment.checkCPUGate("commandbar.keystroke", typed.enumerated().map { index, median in
+      .init(label: "keystroke-\(index + 2)", seconds: median, budget: Self.budget,
+            failure: "over 8 ms of main-thread CPU time")
+    }, gate: Self.self, in: self)
   }
 
   // MARK: The open tabs kept between keystrokes

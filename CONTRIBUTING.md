@@ -307,23 +307,24 @@ build the app (`xcodegen generate`, then `xcodebuild`, see `README.md`) when you
 
 ### Speed gates
 
-The rule on `main` today, from #804: a gate asserts when its class runs alone, or when `ARKT_PACING_GATE=1` is set,
-and the 1-minute load is below the core count. Otherwise it prints its numbers and passes, so a longer batch and CI
-only report.
+One rule for every speed gate, frame time and main-thread CPU (#804, #842): a gate asserts when its class runs alone,
+or when `ARKT_PACING_GATE=1` is set, and only when the 1-minute load is below the core count and the run is not niced
+(for example under `nice -n 20`, see "Capacity" above). Otherwise it prints its numbers and passes, so a longer batch,
+a busy machine and CI only report. `ARKT_PACING_GATE=1` lifts only the class-alone part.
 
-On 2026-11-08 the maintainer decided this rule applies to every CPU gate too, and that a niced run (for example under
-`nice -n 20`, see "Capacity" above) only reports. That work is planned in #842, which is still open: it adds the
-niced check to the shared helper and moves the first-swipe CPU gates in `SpaceSwipeHitchTests` onto it. Until #842
-lands, those gates assert in any batch and at any load.
+CPU gates (`SpaceSwipeHitchTests`, `FolderMotionBudgetTests`, `CommandBarKeystrokeBudgetTests`, the `show()` budget in
+`CommandBarTests`, the drop preview in `SidebarDragDropTests`) apply it through `PacingEnvironment.checkCPUGate`, which
+prints a `<name>.cpu` line per budget with `asserted=yes`, or `asserted=no` and the reason. Assertions that do not
+depend on speed always run.
 
 Frame-time gates (no frame over 8.6 ms at 120 Hz: Space pager, split divider and reflow, sidebar reveal, Peek) apply
 this rule through `PacingEnvironment.checkFrameGate`. Every run measures and prints a `<name>.pacing` summary line per
 interaction, with `asserted=yes` or `asserted=no`. The test is skipped as NOT-MEASURABLE on a screen below 120 Hz or
-at a 1-minute load at or above the core count, and the hitch count is reported but not asserted when the load read
-after measuring reaches the core count. Inside a longer GUI batch a gate only reports, because the tests before it
-leave main-thread work in its frames; it asserts when its class runs alone or when `ARKT_PACING_GATE=1` is set. On a
-quiet 120 Hz machine, check the gates one class at a time; each run is its class alone, so it asserts without the
-switch:
+at a 1-minute load at or above the core count or in a niced run, and the hitch count is reported but not asserted when
+the load read after measuring reaches the core count. Inside a longer GUI batch a gate only reports, because the tests
+before it leave main-thread work in its frames; it asserts when its class runs alone or when `ARKT_PACING_GATE=1` is
+set. On a quiet 120 Hz machine, check the gates one class at a time; each run is its class alone, so it asserts
+without the switch:
 
 ```zsh
 cd app/ArktShell/ShellKit
