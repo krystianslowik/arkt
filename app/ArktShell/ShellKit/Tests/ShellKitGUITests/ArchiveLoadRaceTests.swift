@@ -29,7 +29,7 @@ final class ArchiveLoadRaceTests: XCTestCase {
     let controller: ArchiveWindowController
   }
 
-  private func made() -> Harness {
+  private func made() throws -> Harness {
     let now = Date(timeIntervalSinceReferenceDate: 900_000_000)
     func tab(_ title: String, _ reason: ArchiveReason, ago: TimeInterval) -> ArchivedItem {
       ArchivedItem(reason: reason, archivedAt: now.addingTimeInterval(-ago), source: .unknown, section: .today,
@@ -39,6 +39,7 @@ final class ArchiveLoadRaceTests: XCTestCase {
     let store = GatedArchiveStore(items: (0..<250).map { tab("Closed \($0)", .manual, ago: Double($0 + 1)) }
       + (0..<3).map { tab("Auto \($0)", .auto, ago: Double($0 + 1000)) })
     let source = ModelSidebarSource(now: { now })
+    _ = try source.addSpace(title: "Work")           // a restore needs a Space to land in
     let model = ArchiveListModel(
       source: source, store: store, coordinator: ArchiveCoordinator(source: source, store: store, now: { now }),
       banner: store, now: { now })
@@ -48,7 +49,7 @@ final class ArchiveLoadRaceTests: XCTestCase {
   }
 
   private func shown() async throws -> Harness {
-    let harness = made()
+    let harness = try made()
     harness.controller.show()
     await harness.controller.pendingLoad?.value
     XCTAssertEqual(harness.controller.rows.count, 200, "the first page")
@@ -230,7 +231,7 @@ final class ArchiveLoadRaceTests: XCTestCase {
   /// A change reported while the first page is read must not overtake it. Its own read fails here, so whatever the
   /// first page left on screen stays: the archive, not "No Archived Tabs".
   func testAChangeDuringTheFirstOpeningKeepsTheFirstPage() async throws {
-    let harness = made()
+    let harness = try made()
     harness.store.holdsReads = true
     harness.store.failingReads = [2]
     harness.controller.show()
@@ -271,7 +272,7 @@ final class ArchiveLoadRaceTests: XCTestCase {
   /// Window > Clear Archive awaits only the load `show()` started, then asks with its count: a change during that
   /// load is in it.
   func testTheOpeningLoadCountsAChangeForClearArchive() async throws {
-    let harness = made()
+    let harness = try made()
     harness.store.holdsReads = true
     harness.controller.show()
     let opening = try XCTUnwrap(harness.controller.pendingLoad)
@@ -336,18 +337,148 @@ final class ArchiveLoadRaceTests: XCTestCase {
 
   /// A first page that fails ends its load: the footer says so, and the next change and the next page load again.
   func testAFailedFirstPageEndsItsLoad() async throws {
-    let harness = made()
-    harness.store.failingReads = [1]
+    let harness = try made()
+    harness.store.failingReads = [1, 2]
     harness.controller.show()
     await harness.controller.pendingLoad?.value
     XCTAssertEqual(harness.controller.footerLabel.stringValue, "The Archive could not be read.")
-    XCTAssertEqual(harness.controller.load.phase, .idle)
+    XCTAssertEqual(harness.controller.load.phase, .failed)
+    await harness.controller.loadMore()
+    XCTAssertEqual(harness.store.limits.count, 2, "asked for outright, the next page is tried")
 
     harness.model.onChange?()
     await harness.controller.pendingLoad?.value
     XCTAssertEqual(summary(harness), "200 from Closed 0")
     await (try startLoadMore(harness)).value
     XCTAssertEqual(summary(harness), "253 from Closed 0")
+  }
+
+  // MARK: - Errors (#1008)
+
+  /// Typing on while a search is read does not cancel that read, which showed as "The Archive could not be read."
+  func testTypingDuringASearchShowsNoFailure() async throws {
+    let harness = try await shown()
+    harness.controller.searchDebounce = .zero
+    harness.store.holdsReads = true
+    harness.controller.setSearchText("Auto")
+    let first = try XCTUnwrap(harness.controller.pendingLoad)
+    try await until("the search's read") { harness.store.heldReads == 1 }
+
+    harness.controller.searchDebounce = .seconds(3600)     // never over: the next search does not start here
+    harness.controller.setSearchText("Auto 1")
+    harness.store.releaseReads()
+    await first.value
+    XCTAssertEqual(harness.controller.footerLabel.stringValue, "3 results")
+    XCTAssertEqual(summary(harness), autoRows)
+    XCTAssertEqual(harness.controller.load.phase, .idle)
+
+    harness.controller.searchDebounce = .zero
+    harness.controller.setSearchText("Auto 1")
+    await harness.controller.pendingLoad?.value
+    XCTAssertEqual(harness.controller.footerLabel.stringValue, "1 result")
+  }
+
+  /// A failed load-more is not tried again by itself, not even when the loading row's removal moves the list; the
+  /// user's scroll tries again.
+  func testAFailedLoadMoreWaitsForAScroll() async throws {
+    let harness = try await shown()
+    harness.store.failingReads = Set(2...40)
+    let clip = try XCTUnwrap(harness.controller.tableView.enclosingScrollView?.contentView)
+    harness.controller.tableView.scrollRowToVisible(199)
+    await harness.controller.pendingLoad?.value
+    harness.controller.window?.contentView?.layoutSubtreeIfNeeded()
+    NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: clip)
+    await settleTurns()
+    XCTAssertEqual(harness.store.limits, [200, 400], "one try")
+    XCTAssertEqual(harness.controller.footerLabel.stringValue, "The Archive could not be read.")
+    XCTAssertEqual(harness.controller.load.phase, .failed)
+
+    harness.store.failingReads = []
+    NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification,
+                                    object: harness.controller.tableView.enclosingScrollView)
+    await harness.controller.pendingLoad?.value
+    XCTAssertEqual(summary(harness), "253 from Closed 0")
+    XCTAssertEqual(harness.controller.footerLabel.stringValue, "253 items")
+  }
+
+  /// The same from the keyboard: keeping the selection while the failure shows is not a retry, moving it is.
+  func testAFailedLoadMoreWaitsForASelectionChange() async throws {
+    let harness = try await shown()
+    harness.store.failingReads = Set(2...40)
+    await (try startLoadMore(harness)).value
+    await settleTurns()
+    XCTAssertEqual(harness.store.limits, [200, 400], "one try")
+    XCTAssertEqual(harness.controller.tableView.selectedRow, 199)
+
+    harness.store.failingReads = []
+    harness.controller.tableView.selectRowIndexes([198], byExtendingSelection: false)
+    await harness.controller.pendingLoad?.value
+    XCTAssertEqual(summary(harness), "253 from Closed 0")
+  }
+
+  /// Keys that ask to go further retry too, though they post no live scroll and here change no selection: Page Down,
+  /// End, and Down on the last item.
+  func testAFailedLoadMoreIsRetriedByNavigationKeys() async throws {
+    let keys: [(name: String, code: UInt16, characters: String)] = [
+      ("Page Down", 121, "\u{F72D}"), ("End", 119, "\u{F72B}"), ("Down", 125, "\u{F701}"),
+    ]
+    for key in keys {
+      let harness = try await shown()
+      let window = try XCTUnwrap(harness.controller.window)
+      harness.store.failingReads = Set(2...40)
+      await (try startLoadMore(harness)).value
+      await settleTurns()
+      XCTAssertEqual(harness.store.limits, [200, 400], key.name)
+
+      harness.store.failingReads = []
+      XCTAssertTrue(window.firstResponder === harness.controller.tableView)
+      window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .function, timestamp: 0, windowNumber: window.windowNumber,
+        context: nil, characters: key.characters, charactersIgnoringModifiers: key.characters, isARepeat: false,
+        keyCode: key.code)))
+      XCTAssertTrue(harness.controller.isLoadingMore, key.name)
+      await harness.controller.pendingLoad?.value
+      XCTAssertEqual(summary(harness), "253 from Closed 0", key.name)
+    }
+  }
+
+  /// A change that is read successfully after a failure ends the pause.
+  func testARefreshAfterAFailedLoadMoreLoadsOn() async throws {
+    let harness = try await shown()
+    harness.store.failingReads = Set(2...40)
+    await (try startLoadMore(harness)).value
+    await settleTurns()
+    harness.store.failingReads = []
+    harness.model.onChange?()
+    await harness.controller.pendingLoad?.value            // the refresh, which starts the next page
+    await harness.controller.pendingLoad?.value
+    XCTAssertEqual(summary(harness), "253 from Closed 0")
+    XCTAssertEqual(harness.store.limits, [200, 400, 200, 400])
+  }
+
+  /// Restoring while a reload has replaced a load-more: the loading row is still in the table, so it stays in the
+  /// entries until the reload lands.
+  func testRestoringDuringAReloadKeepsTheTableAndItsEntriesInStep() async throws {
+    let harness = try await shown()
+    let controller = harness.controller
+    harness.store.holdsReads = true
+    let more = try startLoadMore(harness)
+    try await until("the load-more read") { harness.store.heldReads == 1 }
+    controller.setCloseTypeFilter(.closed)
+    let reload = try XCTUnwrap(controller.pendingLoad)
+    try await until("the reload's read") { harness.store.heldReads == 2 }
+
+    controller.tableView.selectRowIndexes([0], byExtendingSelection: false)
+    controller.restoreSelected(nil)
+    XCTAssertEqual(summary(harness), "199 from Closed 1")
+    XCTAssertEqual(controller.entries.count, 200, "199 items and the loading row")
+    XCTAssertEqual(controller.tableView.numberOfRows, controller.entries.count)
+
+    harness.store.releaseReads()
+    await more.value
+    await reload.value
+    XCTAssertEqual(summary(harness), "199 from Closed 1")
+    XCTAssertEqual(controller.tableView.numberOfRows, controller.entries.count)
   }
 }
 
@@ -402,6 +533,7 @@ private final class GatedArchiveStore: ArchiveStoring, ArchiveBannerStoring {
     limits.append(limit)
     let number = limits.count
     if holdsReads { await withCheckedContinuation { reads.append($0) } }
+    try Task.checkCancellation()                     // as the database does
     if failingReads.contains(number) { throw ReadFailure() }
     let items = Array(stored.filter(filter.matches).prefix(limit ?? stored.count))
     changesDuringRead[number]?()

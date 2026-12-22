@@ -48,6 +48,8 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
   public var isLoadingMore: Bool { load.phase == .nextPage }
   /// What is loading, and the list it is loading for; tests read it.
   private(set) var load = ArchiveLoad()
+  /// A page is being put on screen: the selection it restores is not the user's.
+  private var isApplying = false
   /// The debounce between a keystroke and the search it starts (design section 4).
   public var searchDebounce: Duration = .milliseconds(150)
   /// Open Settings in the education banner (Settings > Spaces); the link is hidden while nil.
@@ -127,7 +129,7 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
 
   /// Loads the next page, unless something is loading already.
   public func loadMore() async {
-    guard load.phase == .idle else { return }
+    guard load.phase == .idle || load.phase == .failed else { return }
     load.send(.loadMore)
     await loadNextPage(generation: load.generation)
   }
@@ -142,7 +144,7 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
   /// Ends the load started under `generation` and shows its page, unless the list started over since.
   private func land(_ page: ArchiveListPage, generation: Int) {
     guard load.accepts(generation: generation) else { return }
-    load.send(.landed(generation: generation))
+    load.send(.landed(generation: generation, failed: page.failed))
     apply(page)
   }
 
@@ -169,6 +171,7 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
       guard let self, self.load.accepts(generation: generation) else { return }
       let page = await self.dataSource.refresh()
       guard self.load.accepts(generation: generation) else { return }
+      self.load.send(.refreshed(failed: page.failed))
       self.apply(page)
     }
   }
@@ -186,6 +189,8 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
     scheduleSearch()
   }
 
+  /// Typing on cancels the pause before a search, never a search that is being read: its rows show until the next
+  /// ones arrive, where a cancelled read would show as a failure (#1008).
   private func scheduleSearch() {
     searchTask?.cancel()
     let text = searchField.stringValue
@@ -195,6 +200,7 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
         do { try await Task.sleep(for: debounce) } catch { return }
       }
       guard let self, !Task.isCancelled else { return }
+      self.searchTask = nil
       await self.run(ArchiveQuery(text: text, space: self.query.space, closeType: self.query.closeType))
     }
     searchTask = task
@@ -371,6 +377,8 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
 
   /// Applies a page; the selected row stays selected when it is still listed.
   private func apply(_ page: ArchiveListPage) {
+    isApplying = true
+    defer { isApplying = false }
     let selected = selectedItemIndex.map { rows[$0].id }
     rows = page.rows
     mayHaveMore = page.mayHaveMore
@@ -378,7 +386,7 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
     matching = page.matching
     unreadable = page.unreadable
     failed = page.failed
-    rebuildEntries()
+    rebuildEntries(showsLoading: isLoadingMore)
     tableView.reloadData()
     if let selected, let index = entries.firstIndex(where: { $0.itemIndex.map { rows[$0].id } == selected }) {
       tableView.selectRowIndexes([index], byExtendingSelection: false)
@@ -390,13 +398,13 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
     checkAutoLoad()
   }
 
-  private func rebuildEntries() {
+  private func rebuildEntries(showsLoading: Bool) {
     var built: [ArchiveListEntry] = []
     for (index, row) in rows.enumerated() {
       built.append(.item(index))
       for child in row.matchedChildren.indices { built.append(.child(item: index, child: child)) }
     }
-    if isLoadingMore { built.append(.loading) }
+    if showsLoading { built.append(.loading) }
     entries = built
   }
 
@@ -455,7 +463,8 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
 
   // MARK: Auto-load
 
-  /// Starts the next page when the list shows a row within 10 of its end (design section 11), unless a page is loading.
+  /// Starts the next page when the list shows a row within 10 of its end (design section 11), unless a page is loading
+  /// or the last read failed.
   func checkAutoLoad() {
     guard mayHaveMore, load.phase == .idle, !rows.isEmpty, window?.isVisible == true else { return }
     let visible = tableView.rows(in: tableView.visibleRect)
@@ -469,7 +478,16 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
     pendingLoad = Task { [weak self] in await self?.loadNextPage(generation: generation) }
   }
 
+  /// The list moved, by the user or because its height changed.
   @objc private func listDidScroll(_ notification: Notification) {
+    checkAutoLoad()
+  }
+
+  @objc private func userDidScroll(_ notification: Notification) { userDidMove() }
+
+  /// The user scrolled or pressed a navigation key: a failed load is tried again when the end is near.
+  private func userDidMove() {
+    load.send(.retry)
     checkAutoLoad()
   }
 
@@ -536,7 +554,8 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
     rows.remove(at: index)
     total = total.map { max(0, $0 - 1) }
     matching = matching.map { max(0, $0 - 1) }
-    rebuildEntries()
+    // The loading row stays as long as the table has it: a reload may have replaced its load already (#1008).
+    rebuildEntries(showsLoading: entries.last == .loading)
     tableView.removeRows(at: IndexSet(integersIn: row...(row + childCount)), withAnimation: [])
     updateFooter()
     updateEmptyState()
@@ -667,6 +686,7 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
 
   public func tableViewSelectionDidChange(_ notification: Notification) {
     updateRestoreButton()
+    if !isApplying { load.send(.retry) }
     checkAutoLoad()
   }
 
@@ -714,6 +734,7 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
       guard let self, self.entries.indices.contains(row) else { return false }
       return self.entries[row].itemIndex != nil
     }
+    archiveTable.onNavigationKey = { [weak self] in self?.userDidMove() }
     archiveTable.onReturn = { [weak self] in self?.restoreSelected(nil) }
 
     let frame = NSRect(origin: .zero, size: window.frame.size)
@@ -729,6 +750,8 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
     scrollView.contentView.postsBoundsChangedNotifications = true
     NotificationCenter.default.addObserver(self, selector: #selector(listDidScroll(_:)),
                                            name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
+    NotificationCenter.default.addObserver(self, selector: #selector(userDidScroll(_:)),
+                                           name: NSScrollView.didLiveScrollNotification, object: scrollView)
 
     titleLabel.font = ShellType.bodyEmphasis.font
     titleLabel.setAccessibilityElement(false)
