@@ -278,14 +278,19 @@ final class ArchiveLoadRaceTests: XCTestCase {
     try await until("the first read") { harness.store.heldReads == 1 }
     harness.model.onChange?()
     await settleTurns()
-    // Another change while the first one is read again.
-    harness.store.changesDuringRead = [2: { [store = harness.store, model = harness.model] in
+    // Another change while the first one is read again; the first page is on screen by then.
+    var rowsDuringSecondRead: Int?
+    harness.store.changesDuringRead = [2: { [store = harness.store, model = harness.model,
+                                            table = harness.controller.tableView] in
+      rowsDuringSecondRead = table.numberOfRows
       store.addCopyOfLast()
       model.onChange?()
     }]
 
     harness.store.releaseReads()
     await opening.value
+    XCTAssertEqual(rowsDuringSecondRead, 200, "the first page shows while the change is read")
+    XCTAssertEqual(harness.store.limits, [200, 200, 200], "the second change is read too")
     harness.controller.confirmClearArchive()
 
     let sheet = try XCTUnwrap(harness.controller.clearSheet)
