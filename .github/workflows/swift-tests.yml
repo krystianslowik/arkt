@@ -8,12 +8,18 @@
 #
 # SwiftPM build caches (ArktCore, ShellKit). A checkout gives every source a new modification time, and by default the
 # Swift driver recompiles a file whose time changed. SWIFT_TEST_FLAGS makes it compare the file's SHA-256 with the one
-# recorded in the cache instead, so only changed files, and what depends on them, compile. File times are never
-# rewritten: a time from the checkout always differs from the cached one, so every file is compared by content.
-#   - The key ends in a hash of the package's files. Pull requests restore the newest cache of main by prefix and never
-#     save. Main saves one when its content is new, and "Prune build caches" keeps the newest two of each.
+# recorded in the cache instead, so only changed files, and what depends on them, compile. A file whose time equals the
+# recorded one is taken as unchanged without a look at its content. File times are never rewritten here, and the
+# checkout is newer than the cached build, so on CI the times differ and the content decides.
+#   - The key holds a hash of the manifests (Package.swift, Package.resolved), then one of all the package's files. Pull
+#     requests restore the newest cache of main with the same manifests and never save. A manifest change builds from
+#     nothing: a restored build keeps the modules and resources of a removed target, so a leftover import of it would
+#     still compile.
+#   - Main saves a cache when its content is new, and "Prune build caches" keeps the newest two of each.
 #   - The nightly run builds from nothing, as a check on the incremental builds of the day, and saves its build when
-#     main has no cache of that content (a cache unused for 7 days is evicted).
+#     main has no cache of that content (a cache unused for 7 days is evicted). It does not replace a cache with the
+#     same key, not even a bad one. To discard a suspect cache, delete every cache of that package on main
+#     (`gh cache list --key shellkit-build`, `gh cache delete <id>`); the next run on main that builds it saves a new one.
 #   - Every job that shares a cache must build with the same flags; other flags recompile everything. When you change
 #     SWIFT_TEST_FLAGS, raise the number in the keys (build2) too: the key does not know the flags, so main would keep
 #     the cache built with the old ones until its sources change.
@@ -38,9 +44,10 @@ on:
 
 # A newer push cancels the run it supersedes, on a pull request and on main. A cancelled main run leaves its areas
 # untested on main until the next push that touches them; the nightly run covers everything. Nightly and manual runs
-# have their own group so they never cancel, or get cancelled by, a push to main.
+# have their own group so they never cancel, or get cancelled by, a push to main. A manual run with ui_test_filter has a
+# group per filter, so it never cancels a full manual run on the same branch, whose "Swift tests" would then fail.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}-${{ inputs.ui_test_filter }}
   cancel-in-progress: true
 
 permissions:
@@ -235,8 +242,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: app/ArktCore/.build
-          key: arktcore-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/**') }}
-          restore-keys: arktcore-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-
+          key: arktcore-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/Package.swift', 'app/ArktCore/Package.resolved') }}-${{ hashFiles('app/ArktCore/**') }}
+          restore-keys: arktcore-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/Package.swift', 'app/ArktCore/Package.resolved') }}-
           lookup-only: ${{ github.event_name == 'schedule' }}
       - name: swift test
         working-directory: app/ArktCore
@@ -267,8 +274,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: app/ArktShell/ShellKit/.build
-          key: shellkit-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/**', 'app/ArktShell/ShellKit/**') }}
-          restore-keys: shellkit-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-
+          key: shellkit-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/Package.swift', 'app/ArktCore/Package.resolved', 'app/ArktShell/ShellKit/Package.swift', 'app/ArktShell/ShellKit/Package.resolved') }}-${{ hashFiles('app/ArktCore/**', 'app/ArktShell/ShellKit/**') }}
+          restore-keys: shellkit-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/Package.swift', 'app/ArktCore/Package.resolved', 'app/ArktShell/ShellKit/Package.swift', 'app/ArktShell/ShellKit/Package.resolved') }}-
           lookup-only: ${{ github.event_name == 'schedule' }}
       - name: swift test (pure, no windows)
         working-directory: app/ArktShell/ShellKit
@@ -305,8 +312,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: app/ArktShell/ShellKit/.build
-          key: shellkit-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/**', 'app/ArktShell/ShellKit/**') }}
-          restore-keys: shellkit-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-
+          key: shellkit-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/Package.swift', 'app/ArktCore/Package.resolved', 'app/ArktShell/ShellKit/Package.swift', 'app/ArktShell/ShellKit/Package.resolved') }}-${{ hashFiles('app/ArktCore/**', 'app/ArktShell/ShellKit/**') }}
+          restore-keys: shellkit-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/Package.swift', 'app/ArktCore/Package.resolved', 'app/ArktShell/ShellKit/Package.swift', 'app/ArktShell/ShellKit/Package.resolved') }}-
           lookup-only: ${{ github.event_name == 'schedule' }}
       - name: GUI tests
         working-directory: app/ArktShell/ShellKit

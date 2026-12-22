@@ -522,9 +522,11 @@ Recommendations only; repository settings are changed by the maintainer.
   Nightly and manual runs run every job, except a manual run with `ui_test_filter` (below).
 
   **Build caches.** "ArktCore tests" and "ShellKit tests" restore the newest SwiftPM build of `main` and compile only
-  what changed and what depends on it; the driver compares files by content, not by time. Only `main` saves caches,
-  and it keeps two of each. The nightly run ignores them and builds from nothing. If you suspect a stale build, delete
-  the caches (`gh cache list`, `gh cache delete <id>`) and rerun.
+  what changed and what depends on it; the driver compares files by content, not by time. A change to a
+  `Package.swift` or `Package.resolved` builds from nothing. Only `main` saves caches, and it keeps two of each. The
+  nightly run builds from nothing, but it does not replace a cache that has the same key. If you suspect a stale
+  build, delete all caches of that package (`gh cache list --key shellkit-build`, `gh cache delete <id>`) and rerun;
+  the next run on `main` that builds the package saves a new one.
 
   "Isolation greps and lint" holds the import layering rules of section 6 as a source grep, the UI test source lint
   (no sleeps, no network) and the parity report script tests. "ArktCore tests" runs `swift test` in `app/ArktCore`,
@@ -552,7 +554,8 @@ Recommendations only; repository settings are changed by the maintainer.
   ```
 
   For one UI test class, add `-f ui_test_filter=ArktShellUITests/<Class>`. That run starts the UI test job alone, and
-  it does not report the **`Swift tests`** check, so it can neither unblock nor block a pull request.
+  it does not report the **`Swift tests`** check, so it says nothing about whether a pull request may merge. It does not
+  cancel a full manual run on the same branch either.
 
   It is not part of the gate and may fail without blocking. When it fails it uploads the result bundle
   (`ui-tests-xcresult`, kept 7 days) with the failing test's window screenshot, accessibility tree and sandbox file
