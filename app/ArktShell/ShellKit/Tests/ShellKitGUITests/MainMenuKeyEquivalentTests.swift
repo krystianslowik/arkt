@@ -19,7 +19,8 @@ final class AppCommands: NSObject {
   @objc func showLibrary(_ sender: Any?) {}
   @objc func clearArchive(_ sender: Any?) {}
   @objc func showWelcome(_ sender: Any?) {}
-  @objc func quit(_ sender: Any?) {}
+  @objc func quit(_ sender: Any?) { quits += 1 }
+  private(set) var quits = 0
   let undoRouter = ReopenUndoRouter()
   let reopenRouter = ReopenClosedRouter(windows: { nil })
 }

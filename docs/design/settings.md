@@ -43,7 +43,7 @@ engine bridge), **out** (deliberately not offered; see section 9).
 |---|---|---|---|---|---|---|
 | General | Arkt is (not) your default browser | button "Make Default" / "Default" seal | none (LaunchServices) | n/a | planned | onboarding #303 |
 | General | When Arkt opens | popup: Restore last windows / Open a new window | `windowRestorationSetting` | Restore last windows | planned | BH-173, RT-30 |
-| General | Warn before quitting | toggle | `shouldWarnBeforeQuitting` | off | planned | BH-177, RT-30 |
+| General | Warn before quitting | toggle | `shouldWarnBeforeQuitting` | off | **exists**: the Quit Arkt? dialog asks, whatever key Quit has (#487, #560) | BH-177, RT-30 |
 | General | Open a Peek window when clicking on links to other sites (note "Only affects Favorites and pinned tabs") | toggle | `modalEnabled` | on | **exists** (#348) | BH-144, BH-056 |
 | General | Open a Peek window when clicking on links with Shift held | toggle | `disableShiftClickToOpenLinksInModal` (inverted) | on | **exists** (#348) | BH-145 |
 | General | Open Little Arkt when clicking on links with ⌥⌘ held (also a sidebar tab) | toggle | `optionCommandClickLittleArcEntryPointEnabled` | on | **exists** (#356) | BH-132, GS-028 |
@@ -62,7 +62,7 @@ engine bridge), **out** (deliberately not offered; see section 9).
 | Appearance | Command-9 opens the ninth tab | toggle | `switchToNinthSidebarItemEnabled` | off | planned | BH-015 |
 | Appearance | Haptic feedback when reordering tabs | toggle | `tabReorderingHapticsDisabled` (inverted) | on | planned | BH-024 |
 | Appearance | Play sound effects | toggle | `playUserInterfaceSoundsDisabled` (inverted) | on | planned (Arkt has no sounds yet) | BH-207 |
-| Shortcuts | Every menu action: view, record, reset | recorder per row | `StorableKeyBindings` (overrides only) | menu defaults | view: exists as menus; rebind: six commands (#119), the rest planned (#946) | BH-198, BH-199, BH-202 |
+| Shortcuts | Every menu action: view, record, reset | recorder per row | `StorableKeyBindings` (overrides only) | menu defaults | **exists** (#119, #946); read-only with a reason: text editing commands and numbered items (Go to Sidebar Item, Space, Split View), one row per family. Hidden second keys (Cmd-}, Cmd-{, Cmd-=, F12, Cmd-Left, Cmd-Right) stay when their command changes | BH-198, BH-199, BH-202 |
 | Shortcuts | Arkt first / Website first / Press twice for Arkt | popup per customized row and in the row's context menu | per-binding priority | Arkt first | planned | BH-200, BH-201 |
 | Shortcuts | Extension Shortcuts, first row: Cycle through pinned extensions, Cmd-E | keycaps (read-only) | none | Cmd-E | **exists** (row #597, behaviour #599) | KB-047 |
 | Shortcuts | Extension Shortcuts: one group per extension, record, clear, In Arkt or All Apps | recorder or Set Shortcut pill, scope pop-up per command | Chromium `CommandService` (engine) | the extension's suggestion | **exists** (#597; suspension while recording: engine side #954) | BH-202 |

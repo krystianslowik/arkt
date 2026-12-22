@@ -15,6 +15,11 @@ class ShortcutRecorderButton: NSButton {
   }
 }
 
+/// A label that a row can place by its intrinsic size: a plain one leaves out the text's side insets and is clipped.
+final class ShortcutRangeLabel: NSTextField {
+  override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
+}
+
 extension SettingsWindowController {
   /// BH-199's system-shortcut warning.
   static let systemShortcutWarning = "System shortcuts may take priority over this shortcut."
@@ -88,7 +93,19 @@ extension SettingsWindowController {
       button.setAccessibilityValue(button.title)
     }
     shortcutResetAll?.isEnabled = !editor.overrides.isEmpty
+    warnBeforeQuittingSwitch?.enclosingSettingsRow?.setCaption(quitWarningCaption)
     syncExtensionShortcutSuspension()
+  }
+
+  /// The quit warning asks whichever way Arkt is quit; the caption names Quit's key while it has one.
+  var quitWarningCaption: String {
+    let editor = services.shortcutEditor
+    let binding = editor == nil ? ShortcutBinding(key: "q", modifiers: .command)
+      : editor?.binding(for: ShortcutCommands.quit)
+    guard let binding, let keys = ShortcutCatalog.entry(for: binding) else { return "Arkt asks before it quits." }
+    // "Option-Command-Y": hyphens between the modifiers and the key, not inside "Right Arrow".
+    let words = keys.spoken.split(separator: " ", maxSplits: keys.keys.count - 1).joined(separator: "-")
+    return "\(words) asks before Arkt quits."
   }
 
   private func refreshShortcutPresentation() {
@@ -98,9 +115,7 @@ extension SettingsWindowController {
   }
 
   func shortcutDescription(_ binding: ShortcutBinding) -> String {
-    let item = NSMenuItem(title: "", action: nil, keyEquivalent: binding.key)
-    item.keyEquivalentModifierMask = binding.modifiers
-    return ShortcutCatalog.entry(for: item)?.spoken ?? binding.key.uppercased()
+    ShortcutCatalog.entry(for: binding)?.spoken ?? binding.key.uppercased()
   }
 
   func handleShortcutKey(_ event: NSEvent) -> Bool {
@@ -191,7 +206,8 @@ extension SettingsWindowController {
       editor.catalog.first(where: { $0.id == id })?.title
     } ?? editor.extensionConflicts.first?.title
     guard let title else { return }
-    var explanation = protected == nil ? "" : " This command cannot be changed here; keep the existing shortcut and try another."
+    var explanation = protected == nil ? "" : " " + (protected?.remedy
+      ?? "This command cannot be changed here; keep the existing shortcut and try another.")
     if protected == nil, !editor.extensionConflicts.isEmpty { explanation = " Using it here removes it there." }
     // Ctrl-Space and Ctrl-1 ... 9 are both Arkt items and macOS shortcuts, so the notice carries the system warning too.
     let system = services.isSystemShortcut(binding) ? " \(Self.systemShortcutWarning)" : ""

@@ -2,36 +2,34 @@ import AppKit
 import Carbon.HIToolbox
 import ObjectiveC
 
-/// Settings > Shortcuts: the main menu's key equivalents by top-level menu (read-only until the shortcut editor,
-/// #119), and the search over them.
+/// Settings > Shortcuts: the main menu's commands and their key equivalents by top-level menu, what the shortcut editor
+/// can change of them (#119, #946), and the search over them.
 @MainActor
 public enum ShortcutCatalog {
-  // Only selectors audited as unique commands are editable. Dynamic and tagged commands remain read-only.
+  /// The id of a command the editor can change (`ShortcutCommands`).
   private static func actionID(_ item: NSMenuItem) -> ShortcutActionID? {
-    guard item.tag == 0, let action = item.action else { return nil }
-    switch NSStringFromSelector(action) {
-    case "newTab:": return ShortcutActionID("newTab")
-    case "toggleSidebarVisibility:": return ShortcutActionID("toggleSidebarVisibility")
-    case "copyCurrentURL:": return ShortcutActionID("copyCurrentURL")
-    case "copyCurrentURLAsMarkdown:": return ShortcutActionID("copyCurrentURLAsMarkdown")
-    case "copyCurrentURLAsQuote:": return ShortcutActionID("copyCurrentURLAsQuote")
-    case "pasteURLAsNewTab:": return ShortcutActionID("pasteURLAsNewTab")
-    default: return nil
-    }
+    guard let command = ShortcutCommands.command(for: item), command.readOnlyReason == nil else { return nil }
+    return command.id
+  }
+
+  /// The item's key, "" for none. A key the user removed in System Settings (App Shortcuts) reads as U+0000.
+  private static func key(of item: NSMenuItem) -> String { item.keyEquivalent == "\0" ? "" : item.keyEquivalent }
+
+  private static func title(of item: NSMenuItem) -> String {
+    ShortcutCommands.command(for: item)?.title ?? item.title
   }
 
   private static func items(in menu: NSMenu) -> [NSMenuItem] {
     menu.items.flatMap { item in [item] + (item.submenu.map { items(in: $0) } ?? []) }
   }
 
-  /// The first visible, non-alternate occurrence supplies the original default for each supported action.
+  /// The first visible occurrence supplies the original default for each supported action.
   /// Binding changes key equivalents, so capture the original before either reading or applying an override.
   public static func definitions(from menu: NSMenu) -> [ShortcutDefinition] {
     var seen: Set<ShortcutActionID> = []
     return items(in: menu).compactMap { item in
-      guard !item.isHidden, !item.isAlternate, item.submenu == nil,
-            let id = actionID(item), seen.insert(id).inserted else { return nil }
-      return ShortcutDefinition(id: id, title: item.title, defaultBinding: originalBinding(for: item))
+      guard let id = actionID(item), seen.insert(id).inserted else { return nil }
+      return ShortcutDefinition(id: id, title: title(of: item), defaultBinding: originalBinding(for: item))
     }
   }
 
@@ -120,7 +118,7 @@ public enum ShortcutCatalog {
       if !(index[binding] ?? []).contains(title) { index[binding, default: []].append(title) }
     }
     for item in menu.map(items(in:)) ?? [] where item.submenu == nil && !item.isSeparatorItem
-      && !item.keyEquivalent.isEmpty {
+      && !key(of: item).isEmpty {
       if let id = actionID(item), editable.contains(id) { continue }
       add(item.title, ShortcutBinding(key: item.keyEquivalent, modifiers: item.keyEquivalentModifierMask))
     }
@@ -136,11 +134,20 @@ public enum ShortcutCatalog {
     init(_ value: ShortcutBinding?) { self.value = value }
   }
 
+  private static var alternateKey: UInt8 = 0
+
+  /// Whether the menu was built with the item as an alternate; asked before a binding changes it.
+  private static func isAlternateByDefault(_ item: NSMenuItem) -> Bool {
+    if let original = objc_getAssociatedObject(item, &alternateKey) as? NSNumber { return original.boolValue }
+    objc_setAssociatedObject(item, &alternateKey, NSNumber(value: item.isAlternate), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    return item.isAlternate
+  }
+
   private static func originalBinding(for item: NSMenuItem) -> ShortcutBinding? {
     if let original = objc_getAssociatedObject(item, &originalBindingKey) as? OriginalBinding {
       return original.value
     }
-    let binding = item.keyEquivalent.isEmpty ? nil : ShortcutBinding(key: item.keyEquivalent,
+    let binding = key(of: item).isEmpty ? nil : ShortcutBinding(key: item.keyEquivalent,
                                                                     modifiers: item.keyEquivalentModifierMask)
     objc_setAssociatedObject(item, &originalBindingKey, OriginalBinding(binding), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     return binding
@@ -157,13 +164,13 @@ public enum ShortcutCatalog {
         let editable = Set(self.model.catalog.map(\.id))
         let inMenu = ShortcutCatalog.items(in: menu).compactMap { item -> ShortcutEditorModel.ProtectedConflict? in
           guard item.submenu == nil, !item.isSeparatorItem,
-                !item.keyEquivalent.isEmpty else { return nil }
+                !ShortcutCatalog.key(of: item).isEmpty else { return nil }
           if let id = ShortcutCatalog.actionID(item), editable.contains(id) { return nil }
           let binding = ShortcutBinding(key: item.keyEquivalent, modifiers: item.keyEquivalentModifierMask)
-          guard binding == candidate else { return nil }
+          guard binding.canonical == candidate.canonical else { return nil }
           return ShortcutEditorModel.ProtectedConflict(title: item.title, binding: binding)
         }
-        return inMenu.isEmpty ? ShortcutCatalog.ownersOutsideTheMenu.filter { $0.binding == candidate } : inMenu
+        return inMenu.isEmpty ? ShortcutCatalog.ownersOutsideTheMenu.filter { $0.binding.canonical == candidate.canonical } : inMenu
       }
       observer = model.observe { [weak self] in self?.apply() }
       apply()
@@ -171,12 +178,21 @@ public enum ShortcutCatalog {
     func apply() {
       guard let menu else { return }
       let supported = Set(model.catalog.map(\.id))
+      var alternates: [NSMenuItem] = []
       for item in ShortcutCatalog.items(in: menu) {
         guard let id = ShortcutCatalog.actionID(item), supported.contains(id) else { continue }
         _ = ShortcutCatalog.originalBinding(for: item)
+        if ShortcutCatalog.isAlternateByDefault(item) { alternates.append(item) }
         let binding = model.binding(for: id)
         item.keyEquivalent = binding?.key ?? ""
         item.keyEquivalentModifierMask = binding?.modifiers ?? []
+      }
+      // AppKit pairs an alternate with the item before it by their common key. Without one it is an item of its own.
+      for item in alternates {
+        guard let menu = item.menu, case let index = menu.index(of: item), index > 0,
+              let previous = menu.item(at: index - 1) else { continue }
+        item.isAlternate = !item.keyEquivalent.isEmpty && item.keyEquivalent == previous.keyEquivalent
+          && item.keyEquivalentModifierMask != previous.keyEquivalentModifierMask
       }
     }
   }
@@ -188,6 +204,17 @@ public enum ShortcutCatalog {
     public var keys: [String]
     /// The keys as VoiceOver reads them: "Shift Command D".
     public var spoken: String
+    /// Why the row cannot be changed, for a command the editor leaves alone.
+    public var reason: String? = nil
+    /// A numbered family's last key ("1" to "8"); nil for a row with one key.
+    public var lastKeys: [String]? = nil
+    /// What the search finds a numbered family by: each member's title and spoken keys.
+    var members: [Member] = []
+
+    struct Member: Equatable, Sendable {
+      var title: String
+      var spoken: String
+    }
 
     /// The title without a trailing ellipsis.
     public var displayTitle: String {
@@ -202,7 +229,7 @@ public enum ShortcutCatalog {
   }
 
   /// Every visible item with a key equivalent, submenus included, grouped by top-level menu; menus without one are
-  /// left out.
+  /// left out. A numbered family is one entry.
   public static func sections(from menu: NSMenu, includeEditableWithoutBindings: Bool = false) -> [Section] {
     menu.items.compactMap { top in
       guard let submenu = top.submenu, !top.isHidden else { return nil }
@@ -213,19 +240,46 @@ public enum ShortcutCatalog {
   }
 
   private static func collect(_ menu: NSMenu, into entries: inout [Entry], includeEditableWithoutBindings: Bool) {
-    for item in menu.items where !item.isHidden && !item.isSeparatorItem && !item.isAlternate {
-      if let submenu = item.submenu {
+    // The Spaces menu lists the main window's Spaces, none while Settings is main; their keys are listed regardless.
+    let spaces = menu as? SpacesMenu
+    for (index, item) in menu.items.enumerated() {
+      if index == spaces?.leadingCount { entries.append(entry(for: .space)) }
+      guard !item.isHidden, !item.isSeparatorItem else { continue }
+      if item.isAlternate, actionID(item) == nil { continue }
+      if let family = ShortcutCommands.family(for: item) {
+        let entry = entry(for: family)
+        if !entries.contains(entry) { entries.append(entry) }
+      } else if let submenu = item.submenu {
         collect(submenu, into: &entries, includeEditableWithoutBindings: includeEditableWithoutBindings)
       } else if let entry = entry(for: item) {
         entries.append(entry)
       } else if includeEditableWithoutBindings, let id = actionID(item) {
-        entries.append(Entry(title: item.title, actionID: id, keys: [], spoken: "None"))
+        entries.append(Entry(title: title(of: item), actionID: id, keys: [], spoken: "None"))
       }
     }
   }
 
+  private static func entry(for family: ShortcutFamily) -> Entry {
+    let members = family.members.compactMap { member in
+      entry(for: member.binding).map { (title: member.title, keys: $0.keys, spoken: $0.spoken) }
+    }
+    let first = members[0], last = members[members.count - 1]
+    let isRange = members.count > 1
+    return Entry(title: family.title, keys: first.keys,
+                 spoken: isRange ? "\(first.spoken) to \(last.spoken)" : first.spoken, reason: family.reason,
+                 lastKeys: isRange ? last.keys : nil,
+                 members: members.map { Entry.Member(title: $0.title, spoken: $0.spoken) })
+  }
+
+  /// The keycaps and words of a binding on its own; nil without a key.
+  static func entry(for binding: ShortcutBinding) -> Entry? {
+    let item = NSMenuItem(title: "", action: nil, keyEquivalent: binding.key)
+    item.keyEquivalentModifierMask = binding.modifiers
+    return entry(for: item)
+  }
+
   static func entry(for item: NSMenuItem) -> Entry? {
-    let key = item.keyEquivalent
+    let key = key(of: item)
     guard !key.isEmpty else { return nil }
     var modifiers = item.keyEquivalentModifierMask
     if key.count == 1, key.lowercased() != key { modifiers.insert(.shift) }   // "D" is Shift-Command-D
@@ -242,7 +296,8 @@ public enum ShortcutCatalog {
     let (glyph, word) = name(of: key)
     keys.append(glyph)
     words.append(word)
-    return Entry(title: item.title, actionID: actionID(item), keys: keys, spoken: words.joined(separator: " "))
+    return Entry(title: title(of: item), actionID: actionID(item), keys: keys, spoken: words.joined(separator: " "),
+                 reason: ShortcutCommands.command(for: item)?.readOnlyReason)
   }
 
   private static func name(of key: String) -> (glyph: String, word: String) {
@@ -278,8 +333,10 @@ public enum ShortcutCatalog {
     let combination = Combination(query: trimmed)
     return sections.compactMap { section in
       let entries = section.entries.filter { entry in
-        if let combination, combination == Combination(entry: entry) { return true }
-        return entry.title.lowercased().contains(trimmed)          // "command bar" still finds Open Command Bar
+        let names = entry.members.isEmpty ? [Entry.Member(title: entry.title, spoken: entry.spoken)] : entry.members
+        if let combination, names.contains(where: { combination == Combination(spoken: $0.spoken) }) { return true }
+        // "command bar" still finds Open Command Bar
+        return entry.title.lowercased().contains(trimmed) || names.contains { $0.title.lowercased().contains(trimmed) }
       }
       return entries.isEmpty ? nil : Section(title: section.title, entries: entries)
     }
@@ -298,8 +355,8 @@ public enum ShortcutCatalog {
       "\u{2318}": "command", "\u{21E7}": "shift", "\u{2325}": "option", "\u{2303}": "control",
     ]
 
-    init(entry: Entry) {
-      let words = entry.spoken.lowercased().split(separator: " ").map(String.init)
+    init(spoken: String) {
+      let words = spoken.lowercased().split(separator: " ").map(String.init)
       let modifiers = words.prefix { Self.words[$0] != nil }
       self.modifiers = Set(modifiers.compactMap { Self.words[$0] })
       key = words.dropFirst(modifiers.count).joined(separator: " ")

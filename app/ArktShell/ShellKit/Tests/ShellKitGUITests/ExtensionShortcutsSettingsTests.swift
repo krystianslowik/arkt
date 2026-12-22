@@ -374,9 +374,9 @@ final class ExtensionShortcutsSettingsTests: XCTestCase {
     controller.show(pane: .shortcuts)
     let window = try XCTUnwrap(controller.window)
     try recorder(read, in: controller).performClick(nil)
-    window.sendEvent(try key("T", [.command, .shift], code: 17, in: window))
+    window.sendEvent(try key("c", .command, code: 8, in: window))
     let message = try find("settings.shortcuts.conflict.message", in: controller, as: NSTextField.self)
-    XCTAssertTrue(message.stringValue.hasPrefix("\u{21E7}\u{2318}T is already used by \u{201C}Reopen Closed Tab\u{201D}."),
+    XCTAssertTrue(message.stringValue.hasPrefix("\u{2318}C is already used by \u{201C}Copy\u{201D}."),
                   message.stringValue)
     XCTAssertFalse(try find("settings.shortcuts.conflict.use", in: controller, as: NSButton.self).isEnabled)
     window.sendEvent(try key("\u{1B}", [], code: 53, in: window))

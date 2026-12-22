@@ -369,7 +369,7 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertEqual(control.alphaValue, 1, accuracy: 0.001)
     let row = try XCTUnwrap(control.enclosingSettingsRow)
     XCTAssertFalse(row.isPlanned)
-    XCTAssertEqual(row.captionText, "Hold Command-Q to quit while a window is open.")
+    XCTAssertEqual(row.captionText, "Command-Q asks before Arkt quits.")
     XCTAssertFalse(row.captionText.contains("Not available yet."))
 
     control.performClick(nil)
@@ -600,6 +600,7 @@ final class SettingsWindowTests: XCTestCase {
     let menu = MainMenu.make(commands: AppCommands()).menu
     let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
     let system = ShortcutBinding(key: " ", modifiers: .control)
+    model.setBinding(nil, for: ShortcutActionID("revealCurrentTab"))      // its default is Ctrl-Space
     let controller = make(menu: menu, editor: model, isSystemShortcut: { $0 == system })
     controller.show(pane: .shortcuts)
     let window = try XCTUnwrap(controller.window)
@@ -619,6 +620,7 @@ final class SettingsWindowTests: XCTestCase {
     let system = ShortcutBinding(key: " ", modifiers: .control)
     let sidebar = ShortcutActionID("toggleSidebarVisibility")
     let tab = ShortcutActionID("newTab")
+    model.setBinding(nil, for: ShortcutActionID("revealCurrentTab"))      // its default is Ctrl-Space
     model.setBinding(system, for: tab)
     let controller = make(menu: menu, editor: model, isSystemShortcut: { $0 == system })
     controller.show(pane: .shortcuts)
@@ -698,6 +700,137 @@ final class SettingsWindowTests: XCTestCase {
     let notice = try find("settings.shortcuts.conflict.message", in: controller, as: NSTextField.self)
     XCTAssertEqual(notice.stringValue, "Command T is already used by New Tab.", "Cmd-T is not a system shortcut")
     try find("settings.shortcuts.conflict.keep", in: controller, as: NSButton.self).performClick(nil)
+  }
+
+  // MARK: Every menu command (#946)
+
+  private func row(_ title: String, in controller: SettingsWindowController) throws -> SettingsRowView {
+    func find(_ view: NSView) -> SettingsRowView? {
+      if let row = view as? SettingsRowView, row.labelText == title { return row }
+      return view.subviews.lazy.compactMap(find).first
+    }
+    return try XCTUnwrap(find(try XCTUnwrap(controller.window?.contentView)), title)
+  }
+
+  /// The Spaces menu lists nothing while Settings is the main window; the pane still shows the Space keys.
+  func testNumberedCommandsAreOneReadOnlyRowEachWithAReason() throws {
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
+    let controller = make(menu: menu, editor: model)
+    controller.show(pane: .shortcuts)
+    NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: controller.window)
+    XCTAssertFalse(NSApp.mainWindow?.windowController is ShellWindowController)
+    let spaces = try XCTUnwrap(menu.items.first { $0.title == SpacesMenu.menuTitle }?.submenu)
+    XCTAssertFalse(spaces.items.contains { $0.action == #selector(ShellWindowController.goToSpace(_:)) })
+    let expected = [("Go to Sidebar Item 1 to 8", "Command 1 to Command 8", "Command-3"),
+                    ("Go to Last Sidebar Item", "Command 9", "Command-9"),
+                    ("Go to Space 1 to 9", "Control 1 to Control 9", "Control-5"),
+                    ("Switch to Split View 1 to 4", "Control Shift 1 to Control Shift 4", "Control-Shift-2")]
+    for (title, spoken, search) in expected {
+      controller.setShortcutSearch("")
+      XCTAssertEqual(controller.visibleShortcutTitles.filter { $0 == title }.count, 1, title)
+      controller.setShortcutSearch(search)
+      XCTAssertEqual(controller.visibleShortcutTitles, [title], search)
+      let row = try row(title, in: controller)
+      XCTAssertTrue(row.captionText.hasSuffix("can\u{2019}t be changed."), row.captionText)
+      XCTAssertEqual(row.accessibilityLabel(), "\(title), \(spoken), \(row.captionText)")
+      XCTAssertFalse(row.trailing.contains { $0 is NSButton }, title)
+      row.layoutSubtreeIfNeeded()
+      for case let label as NSTextField in row.trailing {
+        XCTAssertGreaterThanOrEqual(label.frame.width, try XCTUnwrap(label.cell).cellSize.width, "\(title): clipped")
+      }
+    }
+    controller.setShortcutSearch("sidebar item 3")
+    XCTAssertEqual(controller.visibleShortcutTitles, ["Go to Sidebar Item 1 to 8"])
+  }
+
+  func testTextEditingCommandsAreReadOnlyWithAReason() throws {
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
+    ShortcutCatalog.bind(model: model, to: menu)
+    defer { ShortcutCatalog.unbind(from: menu) }
+    let controller = make(menu: menu, editor: model)
+    controller.show(pane: .shortcuts)
+    for title in ["Undo", "Redo", "Cut", "Copy", "Paste", "Select All"] {
+      let row = try row(title, in: controller)
+      XCTAssertEqual(row.captionText, "Used for text editing.", title)
+      XCTAssertFalse(row.trailing.contains { $0 is NSButton }, title)
+    }
+    try record("c", .command, code: 8, in: controller)
+    XCTAssertFalse(try find("settings.shortcuts.conflict.use", in: controller, as: NSButton.self).isEnabled)
+    try find("settings.shortcuts.conflict.keep", in: controller, as: NSButton.self).performClick(nil)
+  }
+
+  /// Settings retitles Archive Tab to Close Window while it is key; the list and the notice keep the command's name.
+  func testCommandWCanBeTakenFromArchiveTab() throws {
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
+    ShortcutCatalog.bind(model: model, to: menu)
+    defer { ShortcutCatalog.unbind(from: menu) }
+    let controller = make(menu: menu, editor: model)
+    controller.show(pane: .shortcuts)
+    let file = try XCTUnwrap(menu.items.first { $0.title == "File" }?.submenu)
+    let item = try XCTUnwrap(file.items.first { $0.action == #selector(ShellWindowController.closeTab(_:)) })
+    XCTAssertTrue(controller.validateMenuItem(item))
+    XCTAssertEqual(item.title, "Close Window")
+    controller.setShortcutSearch("")
+    XCTAssertEqual(controller.visibleShortcutTitles.filter { $0 == "Archive Tab" }.count, 1)
+    XCTAssertEqual(controller.visibleShortcutTitles.filter { $0 == "Close Window" }.count, 1)
+    try record("w", .command, code: 13, in: controller)
+    let notice = try find("settings.shortcuts.conflict.message", in: controller, as: NSTextField.self)
+    XCTAssertEqual(notice.stringValue, "Command W is already used by Archive Tab.")
+    try find("settings.shortcuts.conflict.use", in: controller, as: NSButton.self).performClick(nil)
+    XCTAssertEqual(item.keyEquivalent, "")
+    XCTAssertEqual(try find("settings.shortcuts.record.closeTab", in: controller, as: NSButton.self).title, "None")
+  }
+
+  /// The system-wide Little Arkt shortcut takes its key before the menu, so nothing else can use it while it is on.
+  func testTheLittleArktHotKeyIsNamedAsTheOwnerWhileItIsOn() throws {
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
+    ShortcutCatalog.bind(model: model, to: menu)
+    defer { ShortcutCatalog.unbind(from: menu) }
+    let little = ShortcutActionID("newLittleArktWindow"), sidebar = ShortcutActionID("toggleSidebarVisibility")
+    let hotKey = ShortcutBinding(key: "n", modifiers: [.command, .option])
+    model.setBinding(nil, for: little)
+    model.setLittleArktHotKey(isOn: true)
+    let controller = make(menu: menu, editor: model)
+    controller.show(pane: .shortcuts)
+    try record("n", hotKey.modifiers, code: 45, in: controller)
+    let notice = try find("settings.shortcuts.conflict.message", in: controller, as: NSTextField.self)
+    XCTAssertEqual(notice.stringValue, "Option Command N is already used by the system-wide Little Arkt shortcut. "
+      + "Turn it off in General, Links, or keep the existing shortcut and try another.")
+    let needed = try XCTUnwrap(notice.cell).cellSize(forBounds: NSRect(x: 0, y: 0, width: notice.bounds.width,
+                                                                       height: .greatestFiniteMagnitude))
+    XCTAssertLessThanOrEqual(needed.height, notice.bounds.height)
+    XCTAssertFalse(try find("settings.shortcuts.conflict.use", in: controller, as: NSButton.self).isEnabled)
+    try find("settings.shortcuts.conflict.keep", in: controller, as: NSButton.self).performClick(nil)
+    model.reset(little)
+    XCTAssertFalse(model.hasConflict, "New Little Arkt Window shares the key")
+    XCTAssertEqual(model.binding(for: little), hotKey)
+
+    model.setBinding(nil, for: little)
+    model.setLittleArktHotKey(isOn: false)
+    try record("n", hotKey.modifiers, code: 45, in: controller)
+    XCTAssertEqual(model.binding(for: sidebar), hotKey, "free while the setting is off")
+    model.setLittleArktHotKey(isOn: true)
+    XCTAssertNil(model.binding(for: sidebar), "turning it on makes the saved key Unavailable")
+    XCTAssertEqual(try find("settings.shortcuts.record.toggleSidebarVisibility", in: controller, as: NSButton.self).title,
+                   "Unavailable")
+  }
+
+  func testTheQuitWarningNamesQuitsCurrentKey() throws {
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
+    let controller = make(menu: menu, editor: model)
+    controller.show(pane: .general)
+    let row = try XCTUnwrap(try find(AXID.Settings.control("general", "warnBeforeQuitting"), in: controller,
+                                     as: SettingsSwitch.self).enclosingSettingsRow)
+    XCTAssertEqual(row.captionText, "Command-Q asks before Arkt quits.")
+    model.setBinding(ShortcutBinding(key: "y", modifiers: [.command, .option]), for: ShortcutActionID("quit"))
+    XCTAssertEqual(row.captionText, "Option-Command-Y asks before Arkt quits.")
+    model.setBinding(nil, for: ShortcutActionID("quit"))
+    XCTAssertEqual(row.captionText, "Arkt asks before it quits.")
   }
 
   // MARK: Review fixes (#828)
@@ -904,9 +1037,9 @@ final class SettingsWindowTests: XCTestCase {
     let window = try XCTUnwrap(controller.window)
     let id = ShortcutActionID("newTab")
     try find("settings.shortcuts.record.newTab", in: controller, as: NSButton.self).performClick(nil)
-    XCTAssertTrue(window.performKeyEquivalent(with: try shortcutEvent("n", .command, code: 45, in: window)))
+    XCTAssertTrue(window.performKeyEquivalent(with: try shortcutEvent("c", .command, code: 8, in: window)))
     let notice = try find("settings.shortcuts.conflict.message", in: controller, as: NSTextField.self)
-    XCTAssertEqual(notice.stringValue, "Command N is already used by New Window. This command cannot be changed here; keep the existing shortcut and try another.")
+    XCTAssertEqual(notice.stringValue, "Command C is already used by Copy. This command cannot be changed here; keep the existing shortcut and try another.")
     let use = try find("settings.shortcuts.conflict.use", in: controller, as: NSButton.self)
     XCTAssertFalse(use.isEnabled)
     try find("settings.shortcuts.conflict.keep", in: controller, as: NSButton.self).performClick(nil)
