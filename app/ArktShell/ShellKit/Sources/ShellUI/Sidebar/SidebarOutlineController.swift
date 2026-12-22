@@ -67,6 +67,13 @@ public final class SidebarOutlineView: NSOutlineView, HoverResyncHost {
   /// Rows ask on every tracking-area update (a scroll updates all of them); one lookup serves them all.
   func setNeedsHoverResync() { hoverResync.setNeeded() }
 
+  /// Rows that move under a still pointer get no enter or exit event, and macOS 27 does not update their tracking areas
+  /// while the pointer rests, so the outline asks for the resync itself (#1015). A hidden page asks when it is shown.
+  private func rowsMayHaveMoved() {
+    guard !isHiddenOrHasHiddenAncestor else { return }
+    setNeedsHoverResync()
+  }
+
   /// A row's hover state changed (the pointer entered or left it); the controller turns it into Folder Preview's
   /// hover (BH-093).
   var onRowHover: (@MainActor (_ row: Int, _ hovered: Bool) -> Void)?
@@ -102,7 +109,12 @@ public final class SidebarOutlineView: NSOutlineView, HoverResyncHost {
 
   /// Moves on every change of which item sits at which row (reload, expand, collapse, insert, remove, move), so the
   /// folder motion captures its rows again only then, never per frame (#603).
-  private(set) var rowsGeneration = 0 { didSet { onRowsChanged?() } }
+  private(set) var rowsGeneration = 0 {
+    didSet {
+      onRowsChanged?()
+      rowsMayHaveMoved()
+    }
+  }
   /// Runs on every change of `rowsGeneration` (the sidebar banner checks whether the rows reach its fade, #648).
   var onRowsChanged: (@MainActor () -> Void)?
 
@@ -306,6 +318,13 @@ public final class SidebarOutlineView: NSOutlineView, HoverResyncHost {
   public override func layout() {
     super.layout()
     if keyboardFocusRow != nil { updateKeyboardFocusRing() }
+    rowsMayHaveMoved()                             // a scroll too
+  }
+
+  /// A Space's page comes on screen under a still pointer; the pager holds the resync until the strip rests.
+  public override func viewDidUnhide() {
+    super.viewDidUnhide()
+    rowsMayHaveMoved()
   }
 
   /// Up / Down move the focus row, Return opens it, Esc gives focus back to the page. Without keyboard focus the

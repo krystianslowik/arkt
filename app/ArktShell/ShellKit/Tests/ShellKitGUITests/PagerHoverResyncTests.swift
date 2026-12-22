@@ -84,6 +84,24 @@ final class PagerHoverResyncTests: XCTestCase {
     XCTAssertEqual(h.counts, [1, 1])
   }
 
+  /// The page a switch brings under a still pointer resyncs once, at rest, though no row asked (#1015).
+  func testThePageThatComesOnScreenResyncsItsHoverAtRest() throws {
+    let h = try Harness()
+    defer { h.controller.close() }
+    h.controller.nextSpace(nil)
+    let target = try XCTUnwrap(h.controller.pager.pages[h.controller.pager.targetIndex] as? SpacePageView).outlineView
+    XCTAssertFalse(target === h.outline)
+    let pointer = HoverPointerStub(window: try XCTUnwrap(h.controller.window))
+    target.hoverPointerLookup = pointer.lookup
+    target.hoverResyncEnqueue = pointer.enqueue
+    XCTAssertTrue(h.controller.pager.isSettling)
+    pointer.runNextTurn()
+    XCTAssertEqual(pointer.windowServerQueries, 0, "settling must not query the window server")
+    h.settle()
+    pointer.runNextTurn()
+    XCTAssertEqual(pointer.windowServerQueries, 1)
+  }
+
   func testKeyboardSettleInterruptedBySwipeFlushesOnlyAtFinalRest() throws {
     let h = try Harness()
     defer { h.controller.close() }
