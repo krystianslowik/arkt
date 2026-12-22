@@ -12,7 +12,8 @@ struct ArchiveLoad {
     case firstPage(changed: Bool)
     /// The page after the shown rows is on its way (the loading row shows).
     case nextPage
-    /// The last read failed (#1008). Nothing loads by itself until the user scrolls or selects, or a read succeeds.
+    /// The last read failed (#1008). Nothing loads by itself until the user scrolls, selects or presses a navigation key,
+    /// or a read succeeds.
     case failed
   }
 
@@ -29,7 +30,7 @@ struct ArchiveLoad {
     case landed(generation: Int, failed: Bool)
     /// A refresh came back.
     case refreshed(failed: Bool)
-    /// The user scrolled or selected: what failed may be tried again.
+    /// The user scrolled, selected or pressed a navigation key: what failed may be tried again.
     case retry
   }
 

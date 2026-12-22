@@ -416,6 +416,32 @@ final class ArchiveLoadRaceTests: XCTestCase {
     XCTAssertEqual(summary(harness), "253 from Closed 0")
   }
 
+  /// Keys that ask to go further retry too, though they post no live scroll and here change no selection: Page Down,
+  /// End, and Down on the last item.
+  func testAFailedLoadMoreIsRetriedByNavigationKeys() async throws {
+    let keys: [(name: String, code: UInt16, characters: String)] = [
+      ("Page Down", 121, "\u{F72D}"), ("End", 119, "\u{F72B}"), ("Down", 125, "\u{F701}"),
+    ]
+    for key in keys {
+      let harness = try await shown()
+      let window = try XCTUnwrap(harness.controller.window)
+      harness.store.failingReads = Set(2...40)
+      await (try startLoadMore(harness)).value
+      await settleTurns()
+      XCTAssertEqual(harness.store.limits, [200, 400], key.name)
+
+      harness.store.failingReads = []
+      XCTAssertTrue(window.firstResponder === harness.controller.tableView)
+      window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .function, timestamp: 0, windowNumber: window.windowNumber,
+        context: nil, characters: key.characters, charactersIgnoringModifiers: key.characters, isARepeat: false,
+        keyCode: key.code)))
+      XCTAssertTrue(harness.controller.isLoadingMore, key.name)
+      await harness.controller.pendingLoad?.value
+      XCTAssertEqual(summary(harness), "253 from Closed 0", key.name)
+    }
+  }
+
   /// A change that is read successfully after a failure ends the pause.
   func testARefreshAfterAFailedLoadMoreLoadsOn() async throws {
     let harness = try await shown()

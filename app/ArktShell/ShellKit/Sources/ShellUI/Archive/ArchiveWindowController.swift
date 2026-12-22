@@ -483,8 +483,10 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
     checkAutoLoad()
   }
 
-  /// The user scrolled: a failed load is tried again when the end is near.
-  @objc private func userDidScroll(_ notification: Notification) {
+  @objc private func userDidScroll(_ notification: Notification) { userDidMove() }
+
+  /// The user scrolled or pressed a navigation key: a failed load is tried again when the end is near.
+  private func userDidMove() {
     load.send(.retry)
     checkAutoLoad()
   }
@@ -732,6 +734,7 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
       guard let self, self.entries.indices.contains(row) else { return false }
       return self.entries[row].itemIndex != nil
     }
+    archiveTable.onNavigationKey = { [weak self] in self?.userDidMove() }
     archiveTable.onReturn = { [weak self] in self?.restoreSelected(nil) }
 
     let frame = NSRect(origin: .zero, size: window.frame.size)
