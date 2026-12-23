@@ -172,7 +172,7 @@ final class ShortcutCommandsMenuTests: XCTestCase {
 
   private static let shiftedKeys: [(plain: String, shifted: String, code: Int)] = [
     ("1", "!", kVK_ANSI_1), ("8", "*", kVK_ANSI_8), ("=", "+", kVK_ANSI_Equal), (";", ":", kVK_ANSI_Semicolon),
-    ("'", "\"", kVK_ANSI_Quote), ("`", "~", kVK_ANSI_Grave), ("u", "U", kVK_ANSI_U),
+    ("'", "\"", kVK_ANSI_Quote), ("`", "~", kVK_ANSI_Grave), (",", "<", kVK_ANSI_Comma), (".", ">", kVK_ANSI_Period), ("u", "U", kVK_ANSI_U),
   ]
 
   /// Recorded, found, run and reset with real key events.
@@ -189,8 +189,13 @@ final class ShortcutCommandsMenuTests: XCTestCase {
         let cgFlags = CGEventFlags(rawValue: UInt64(flags.rawValue))
         model.beginRecording(id)
         model.record(event: try press(code, cgFlags))
-        if model.hasConflict { model.keepExisting(); continue }           // taken by default, such as Zoom In
         let what = "\(shifted) \(flags.rawValue)"
+        if shifted == "+", flags == [.command, .shift] {                 // tested below, with Zoom In moved
+          XCTAssertEqual(model.conflictingActions, [ShortcutActionID("page.zoomIn")])
+          model.keepExisting()
+          continue
+        }
+        XCTAssertFalse(model.hasConflict, "\(what): \(model.conflictingActions) \(model.protectedConflicts)")
         XCTAssertTrue(engineFinds(plain, shifted, flags, in: menu), what)
 
         // Stored, shown and compared as before.
@@ -221,6 +226,27 @@ final class ShortcutCommandsMenuTests: XCTestCase {
         XCTAssertEqual(item.keyEquivalentModifierMask, original.modifiers, what)
       }
     }
+  }
+
+  /// Zoom In's hidden second key, Cmd-=, stays its own when another command takes Cmd-Shift-plus.
+  func testCmdShiftPlusGoesToAnotherCommandOnceZoomInMoved() throws {
+    let code = kVK_ANSI_Equal
+    try XCTSkipUnless(KeyboardLayout.character(UInt16(code), shift: true) == "+", "needs a US-like layout")
+    let (menu, model) = bind()
+    model.setBinding(ShortcutBinding(key: "y", modifiers: [.command, .option, .control]), for: ShortcutActionID("page.zoomIn"))
+    model.beginRecording(ShortcutCommands.closeTab)
+    model.record(event: try press(code, [.maskCommand, .maskShift]))
+    XCTAssertFalse(model.hasConflict)
+    XCTAssertEqual(model.binding(for: ShortcutCommands.closeTab), ShortcutBinding(key: "+", modifiers: [.command, .shift]))
+    XCTAssertTrue(engineFinds("=", "+", [.command, .shift], in: menu))
+    let target = MenuTarget()
+    let item = try item("closeTab", in: menu)
+    item.target = target
+    item.action = #selector(MenuTarget.run(_:))
+    _ = menu.performKeyEquivalent(with: try press(code, .maskCommand))
+    XCTAssertEqual(target.runs, 0, "Cmd-= is not Archive Tab's")
+    XCTAssertTrue(menu.performKeyEquivalent(with: try press(code, [.maskCommand, .maskShift])))
+    XCTAssertEqual(target.runs, 1)
   }
 
   @MainActor
