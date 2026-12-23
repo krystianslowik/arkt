@@ -218,6 +218,8 @@ public final class PeekController {
                                            settings: linkSettings())
     guard route == .peek, let url = snapshot.url else { return false }
     let point = linkPoint()
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     if session != nil { teardown(closingTab: true, remember: true) }
     guard present(snapshot.id, url: url, from: source, motion: .open(at: point)) else { return false }
     Self.logger.notice("peek adopted an engine tab")
@@ -241,6 +243,8 @@ public final class PeekController {
   private func present(_ tab: TabID, url: URL, from source: TabID, motion: Entrance,
                        preservedSourceNode: NodeID? = nil) -> Bool {
     guard let page = shell.engine.contentView(for: tab) else { return false }
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     if hiddenPeeks[source] != nil { closeHidden(of: source, withSource: false) }   // one Peek per source
     let overlay = makeOverlay()
     overlay.card.mount(page)
@@ -485,6 +489,8 @@ public final class PeekController {
   /// `withSource`: the source's close closed it, and both reopen together.
   func teardown(closingTab: Bool, remember: Bool = false, withSource: Bool = false) {
     guard let session else { return }
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     if closingTab, remember {
       let url = shell.engine.snapshot(of: session.tab)?.url ?? session.url
       let closed = ClosedPeek(parked: shell.park(session.tab), sourceNode: sourceNode, url: url,
@@ -681,6 +687,8 @@ public final class PeekController {
 
   private func commitAsTab() {
     guard let session else { return }
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     let (url, title) = pageInfo(session)
     let sourceNode = shell.nodeByTab[session.source]
     guard let space = sourceNode.flatMap({ shell.sidebar.spaceID(containing: $0) }) ?? shell.currentSpace
@@ -775,6 +783,8 @@ public final class PeekController {
 
   private func commitToSplit(sourceNode: NodeID, index: Int) {
     guard let session else { return }
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     let (url, title) = pageInfo(session)
     do {
       let added = try shell.sidebar.addToSplit(.new(url: url, title: title), target: sourceNode, at: index,
