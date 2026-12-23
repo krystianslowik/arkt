@@ -100,6 +100,24 @@ extension ShellWindowController {
                               splitShare: splitShare(of: node, at: location, index: index), parked: parked)))
   }
 
+  /// `nodes`, rows without open pages, are about to go to the Archive in one call: puts a close of each on the stack, in
+  /// this order. Each has the index it would have once the ones before it are gone, as an undo puts them back one by
+  /// one, the last first (#1085).
+  func rememberClosesInOneCall(of nodes: [NodeID]) {
+    var left: [SidebarLocation: [NodeID]] = [:]
+    for node in nodes {
+      let location = sidebar.parent(of: node)
+      var index: Int?
+      if let location {
+        var rows = left.removeValue(forKey: location) ?? sidebar.children(of: location)
+        index = rows.firstIndex(of: node)
+        if let index { rows.remove(at: index) }
+        left[location] = rows
+      }
+      remember(.node(ClosedNode(node: node, isArchived: true, location: location, index: index, parked: [:])))
+    }
+  }
+
   /// A pane's share of its split, so a reopen gives it back (#403); nil for any other row.
   private func splitShare(of node: NodeID, at location: SidebarLocation?, index: Int?) -> Double? {
     guard case .split(let split)? = location, let index, case .split(_, let layout)? = sidebar.node(split) else {

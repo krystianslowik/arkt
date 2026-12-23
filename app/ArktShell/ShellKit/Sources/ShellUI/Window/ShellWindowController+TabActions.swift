@@ -77,7 +77,10 @@ extension ShellWindowController {
     archiveAsOneUndo { closeEach(ids) }
   }
 
-  /// Closes each bulk target and returns how many Today tabs went to the Archive.
+  /// Closes each bulk target and returns how many Today tabs went to the Archive. Neighboring Today rows without an open
+  /// page go in one archive call, as each call costs time for the whole sidebar (#1085). A row with an open page closes
+  /// on its own in its turn (its page may hold the close), and so does the row with the current tab, which has a
+  /// successor to show. The order of the closes stays, as Undo shows the row that closed last.
   private func closeEach(_ ids: [NodeID]) -> Int {
     let targets = SidebarSelection.bulkTargets(ids, in: sidebar)
     let holdsCurrent = { (node: NodeID) in self.currentNode.map(self.tabs(in: node).contains) ?? false }
@@ -85,8 +88,31 @@ extension ShellWindowController {
     let archivedTabs = ordered.reduce(0) { count, node in
       if case .today? = sidebar.section(containing: node) { count + tabs(in: node).count } else { count }
     }
-    for node in ordered { close(node: node) }
+    var run: [NodeID] = []
+    for node in ordered {
+      if isTodayRowWithoutPages(node), !holdsCurrent(node) {
+        run.append(node)
+        continue
+      }
+      archiveRun(run)
+      run = []
+      close(node: node)
+    }
+    archiveRun(run)
     return archivedTabs
+  }
+
+  /// A Today row that nothing holds back: `close(node:)` would archive it at once.
+  private func isTodayRowWithoutPages(_ node: NodeID) -> Bool {
+    guard case .today? = sidebar.section(containing: node), pendingArchives[node] == nil else { return false }
+    return tabs(in: node).allSatisfy { tabsByNode[$0] == nil }
+  }
+
+  /// Archives rows without open pages in one call.
+  private func archiveRun(_ nodes: [NodeID]) {
+    guard !nodes.isEmpty else { return }
+    rememberClosesInOneCall(of: nodes)
+    onArchive?(nodes)
   }
 
   /// Runs `body`, which archives rows and returns how many tabs went, and makes its closes one reopen batch: Undo on
@@ -140,8 +166,7 @@ extension ShellWindowController {
     let others = rows.filter { !folders.contains($0) }
     archiveAsOneUndo {
       var archived = folders.reduce(0) { $0 + tabs(in: $1).count }
-      for folder in folders { rememberClose(of: folder, pages: [], archived: true) }
-      if !folders.isEmpty { onArchive?(folders) }
+      archiveRun(folders)
       if others.count == 1, let only = others.first {
         if case .today? = sidebar.section(containing: only) { archived += tabs(in: only).count }
         close(node: only)
