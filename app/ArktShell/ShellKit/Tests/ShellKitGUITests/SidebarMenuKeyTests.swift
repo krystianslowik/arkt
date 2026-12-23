@@ -100,6 +100,29 @@ final class SidebarMenuKeyTests: XCTestCase {
     XCTAssertEqual(try actions(pressing: kVK_ANSI_W), [.archive([])])
   }
 
+  /// Stands in for the window behind the menu bar's Archive Tab.
+  @MainActor
+  private final class MenuBarTarget: NSObject {
+    private(set) var archived = 0
+    @objc func closeTab(_ sender: Any?) { archived += 1 }
+  }
+
+  /// Both menus have the key; one press must archive once.
+  func testTheMenuBarDoesNotActWhileTheMenuIsOpen() throws {
+    let menuBar = try XCTUnwrap(NSApp.mainMenu)
+    let archive = try XCTUnwrap(menuBar.items.flatMap { $0.submenu?.items ?? [] }.first {
+      $0.action == #selector(ShellWindowController.closeTab(_:))
+    })
+    let target = MenuBarTarget()
+    archive.target = target
+
+    XCTAssertEqual(try actions(pressing: kVK_ANSI_W), [.archive([])])
+    XCTAssertEqual(target.archived, 0)
+
+    XCTAssertTrue(menuBar.performKeyEquivalent(with: try keyDown(kVK_ANSI_W, .maskCommand)))
+    XCTAssertEqual(target.archived, 1, "the menu bar's item is live once the menu is closed")
+  }
+
   func testAnOpenMenuTakesTheReboundKeyAndNotTheOldOne() throws {
     model.setBinding(ShortcutBinding(key: "u", modifiers: .command), for: ShortcutCommands.closeTab)
     XCTAssertEqual(try actions(pressing: kVK_ANSI_W), [], "the old key no longer archives")

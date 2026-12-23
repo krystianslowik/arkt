@@ -338,8 +338,6 @@ struct SidebarContextMenuTests {
     #expect(filled.action == .clearToday(work))
   }
 
-  // MARK: Look (design section 7)
-
   // MARK: Keys (#1053)
 
   /// Every menu with a key in it, and its items' commands by title. No other item shows a key: the menu bar is the
@@ -410,12 +408,14 @@ struct SidebarContextMenuTests {
     try withShortcuts { menu, _ in expectKeys(Self.defaultKeys, in: menu) }
   }
 
+  /// A shifted character and an arrow included: the menus set them as the menu bar does.
   @Test func theItemsShowChangedKeys() throws {
+    let rightArrow = String(try #require(UnicodeScalar(NSRightArrowFunctionKey)))
     let changed: [ShortcutActionID: ShortcutBinding] = [
       ShortcutCommands.closeTab: ShortcutBinding(key: "u", modifiers: .command),
       ShortcutCommands.pinCurrentTab: ShortcutBinding(key: "u", modifiers: [.command, .control]),
-      ShortcutCommands.newTab: ShortcutBinding(key: "u", modifiers: [.command, .control, .option]),
-      ShortcutCommands.clearTodayTabs: ShortcutBinding(key: "u", modifiers: [.command, .control, .shift]),
+      ShortcutCommands.newTab: ShortcutBinding(key: rightArrow, modifiers: [.command, .control, .option]),
+      ShortcutCommands.clearTodayTabs: ShortcutBinding(key: "+", modifiers: [.command, .control, .shift]),
     ]
     try withShortcuts { menu, model in
       for (id, binding) in changed { model.setBinding(binding, for: id) }
