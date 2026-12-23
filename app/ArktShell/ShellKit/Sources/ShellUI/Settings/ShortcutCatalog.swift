@@ -50,6 +50,11 @@ public enum ShortcutCatalog {
     }
   }
 
+  /// The shortcut editor's model `menu` follows.
+  static func boundModel(of menu: NSMenu) -> ShortcutEditorModel? {
+    (objc_getAssociatedObject(menu, &bindingKey) as? MenuBinding)?.model
+  }
+
   /// The bound model's overrides are routed before a focused page; a default keeps the routing it has without the
   /// editor (`ReservedKeys`; Cmd-S stays the page's first, so an editor page keeps its Save), and a cleared action
   /// reserves nothing. A binding matches as

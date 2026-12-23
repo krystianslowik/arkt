@@ -12,7 +12,7 @@ final class DownloadsPopoverView: NSView {
   private let emptyLabel = NSTextField(labelWithString: "No downloads yet")
   private let divider = CALayer()
   private let showLibraryButton = ArchiveLinkButton(style: .secondary, title: "Show Library", fontSize: 12)
-  private let keycaps = NSTextField(labelWithString: "\u{2318}\u{21E7}J")
+  private let keycaps = NSTextField(labelWithString: "")
   let clearButton = ArchiveLinkButton(style: .secondary, title: "Clear", fontSize: 12)
   private(set) var rows: [DownloadID: DownloadRowView] = [:]
   /// The ids listed, newest first.
@@ -57,6 +57,13 @@ final class DownloadsPopoverView: NSView {
   @objc private func clearPressed(_ sender: Any?) { onClear?() }
 
   // MARK: Content
+
+  /// Downloads' key beside Show Library; nothing for a command without one (#1021).
+  func showKey(_ key: ShortcutKeyText?) {
+    keycaps.stringValue = key?.glyphs ?? ""
+    keycaps.isHidden = key == nil
+    needsLayout = true
+  }
 
   /// The height the content needs: padding, the rows (or the empty line) and the footer.
   var preferredHeight: CGFloat {

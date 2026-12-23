@@ -258,9 +258,9 @@ extension SettingsWindowController {
     let fullURL = toggle(.appearance, "showFullURL", on: toolbar.showsFullURL) { [weak self] on in
       self?.settings.toolbar.showsFullURL = on
     }
-    let keys = SettingsKeycapsView(keys: ["\u{21E7}", "\u{2318}", "D"], spoken: "Shift Command D", height: 18)
-    let toolbarRow = SettingsRowView(label: "Show Toolbar", caption: "Also with", captionAccessory: keys,
-                                     trailing: [showToolbar])
+    let toolbarRow = SettingsRowView(label: "Show Toolbar", trailing: [showToolbar])
+    self.toolbarRow = toolbarRow
+    showToolbarRow()
     let fullURLRow = row("Show the full URL", "When off, the Toolbar shows the site\u{2019}s name only.", [fullURL])
     toolbarSwitch = showToolbar
     fullURLSwitch = fullURL

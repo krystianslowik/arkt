@@ -122,7 +122,8 @@ public final class CoreAnimationOnboardingStage: NSObject, OnboardingStage {
     case .none, .counts, .theme: return nil
     case .welcome(let rect), .defaultBrowser(let rect), .done(let rect): return markLayer(in: rect)
     case .extensions(let mark, _): return markLayer(in: mark)
-    case .tour(let tip, let stage): return TourDrawing.layer(tip: tip, in: stage, appearance: appearance, scale: scale)
+    case .tour(let tip, let stage):
+      return TourDrawing.layer(tip: tip, in: stage, keys: .current(), appearance: appearance, scale: scale)
     }
   }
 
@@ -153,40 +154,40 @@ final class StageView: NSView {
 
 // MARK: - Tour drawings
 
-/// The tour's shapes without particles: key caps (72 pt, radius 16, a heavier bottom edge; the Command glyph from the
-/// system font, letters from Avenir Next), an archive tray, Space rooms, and a window with a split page or Favorites.
-/// Ink is `brandTextPrimary`, accents are mustard fills.
+/// The tour's shapes without particles: key caps (72 pt, radius 16, a heavier bottom edge, laid out by `TourCapLayout`;
+/// modifier glyphs from the system font, letters from Avenir Next), an archive tray, Space rooms, and a window with a
+/// split page or Favorites. Ink is `brandTextPrimary`, accents are mustard fills.
 @MainActor
 enum TourDrawing {
-  static let capSize: CGFloat = 72
+  static let keyCapName = "keyCap"
 
-  static func layer(tip: Int, in stage: CGRect, appearance: OnboardingAppearance, scale: CGFloat) -> CALayer {
+  static func layer(tip: Int, in stage: CGRect, keys: TourKeys, appearance: OnboardingAppearance,
+                    scale: CGFloat) -> CALayer {
     let root = CALayer()
     root.frame = stage
     let ink = appearance.textPrimary
     let mustard = appearance.accent
+    func add(_ layout: TourCapLayout) {
+      let size = TourCapLayout.capSize * layout.scale
+      for cap in layout.caps {
+        let origin = CGPoint(x: stage.width / 2 + cap.centre - size / 2, y: (stage.height - size) / 2)
+        root.addSublayer(keyCap(cap.glyph, at: origin, size: size, ink: ink, surface: appearance.surface, scale: scale))
+      }
+    }
     switch tip {
     case 1:
-      let gap: CGFloat = 8, pairGap: CGFloat = 76
-      let total = capSize * 4 + gap * 2 + pairGap
-      var x = (stage.width - total) / 2
-      for (index, glyph) in ["\u{2318}", "T", "\u{2318}", "L"].enumerated() {
-        root.addSublayer(keyCap(glyph, at: CGPoint(x: x, y: (stage.height - capSize) / 2), ink: ink,
-                                surface: appearance.surface, scale: scale))
-        x += capSize + (index == 1 ? pairGap : gap)
-      }
-      root.addSublayer(sparks(in: CGRect(x: (stage.width - pairGap) / 2, y: stage.height / 2 - 30, width: pairGap,
-                                         height: 60), color: mustard, count: 14, seed: 1))
+      let pairGap: CGFloat = 76
+      let layout = TourCapLayout.tip1(keys, gap: 8, groupGap: pairGap, stageWidth: stage.width)
+      add(layout)
+      let width = pairGap * layout.scale
+      root.addSublayer(sparks(in: CGRect(x: stage.width / 2 + layout.sparkCentre - width / 2, y: stage.height / 2 - 30,
+                                         width: width, height: 60), color: mustard, count: 14, seed: 1))
     case 2:
-      let y = (stage.height - capSize) / 2
-      let left = stage.width / 2 - 200
-      root.addSublayer(keyCap("\u{2318}", at: CGPoint(x: left, y: y), ink: ink, surface: appearance.surface,
-                              scale: scale))
-      root.addSublayer(keyCap("W", at: CGPoint(x: left + capSize + 8, y: y), ink: ink, surface: appearance.surface,
-                              scale: scale))
+      let capsEnd: CGFloat = -48
+      add(TourCapLayout.tip2(keys, gap: 8, trailing: capsEnd, stageWidth: stage.width))
       let trayRect = CGRect(x: stage.width / 2 + 90, y: stage.height / 2 - 34, width: 110, height: 68)
       root.addSublayer(tray(in: trayRect, ink: ink))
-      let streamStart = left + capSize * 2 + 24
+      let streamStart = stage.width / 2 + capsEnd + 16
       root.addSublayer(stream(from: CGPoint(x: streamStart, y: stage.height / 2),
                               to: CGPoint(x: trayRect.minX - 10, y: trayRect.midY), color: mustard))
     case 3:
@@ -217,20 +218,24 @@ enum TourDrawing {
     return root
   }
 
-  static func keyCap(_ glyph: String, at origin: CGPoint, ink: NSColor, surface: NSColor, scale: CGFloat) -> CALayer {
+  static func keyCap(_ glyph: String, at origin: CGPoint, size capSize: CGFloat, ink: NSColor, surface: NSColor,
+                     scale: CGFloat) -> CALayer {
+    let factor = capSize / TourCapLayout.capSize
     let cap = CALayer()
+    cap.name = keyCapName
     cap.frame = CGRect(origin: origin, size: CGSize(width: capSize, height: capSize))
-    cap.cornerRadius = 16
+    cap.cornerRadius = 16 * factor
     cap.borderWidth = 1.5
     cap.borderColor = ink.withAlphaComponent(0.85).cgColor
     cap.backgroundColor = surface.cgColor
     let edge = CALayer()
-    edge.frame = CGRect(x: 6, y: capSize - 3, width: capSize - 12, height: 4)
+    edge.frame = CGRect(x: 6 * factor, y: capSize - 3, width: capSize - 12 * factor, height: 4)
     edge.cornerRadius = 2
     edge.backgroundColor = ink.withAlphaComponent(0.85).cgColor
     cap.addSublayer(edge)
-    let font: NSFont = glyph == "\u{2318}" ? .systemFont(ofSize: 30, weight: .semibold)
-      : BrandType.font(.demiBold, size: 32)
+    let textScale = factor * TourCapLayout.textScale(glyph)
+    let font: NSFont = TourCapLayout.usesSystemFont(glyph) ? .systemFont(ofSize: 30 * textScale, weight: .semibold)
+      : BrandType.font(.demiBold, size: 32 * textScale)
     let text = NSAttributedString(string: glyph, attributes: [.font: font, .foregroundColor: ink])
     let size = BrandTextRenderer.measure(text, maxWidth: 200)
     let label = CALayer()
