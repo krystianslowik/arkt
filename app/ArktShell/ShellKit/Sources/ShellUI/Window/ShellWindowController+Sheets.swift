@@ -6,8 +6,8 @@ extension ShellWindowController {
   /// the infobar rows of the pages at the top of the content (#924), as a page dialog does (#581). Those are every page
   /// whose top is the highest: the card's page, each pane side by side, the top pane stacked. The cap is that top less
   /// the tallest of their strips (no height in HTML fullscreen); the card's top while no page is laid out, or
-  /// while the top pane of a stacked split is empty (#1046: its page closed), as the pane below it does not count. A Peek
-  /// counts like what it covers (#952): over the whole content or a pane at the top, the cap is no higher than the
+  /// while the top pane of a stacked split is empty (#1046: its page closed), as the pane below it does not count. A
+  /// Peek counts like what it covers (#952): over the whole content or a pane at the top, the cap is no higher than the
   /// bottom of the strip on its page; over the lower pane of a stacked split it changes nothing, as that pane does not.
   /// `SheetPlacement` turns the cap into the rect AppKit gets.
   public func window(_ window: NSWindow, willPositionSheet sheet: NSWindow, using rect: NSRect) -> NSRect {
@@ -16,7 +16,8 @@ extension ShellWindowController {
 
   /// A change of the pages on screen begins: another tab, Space or split, a Peek that comes or goes, or the
   /// Toolbar (#1046). Changes nest (a tab switch hides one Peek and brings back another), and a sheet that is up is
-  /// placed once, at the end of the outermost, so it never stops at a place in between. Pair with `endPageChange()` in a `defer`.
+  /// placed once, at the end of the outermost, so it never stops at a place in between. Pair with `endPageChange()` in
+  /// a `defer`.
   func beginPageChange() { pageChangeDepth += 1 }
 
   func endPageChange() {
