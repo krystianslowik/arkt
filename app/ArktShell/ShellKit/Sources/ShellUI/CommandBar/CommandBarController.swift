@@ -95,6 +95,8 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     guard let event = NSApp.currentEvent, event.type == .keyDown else { return false }
     return event.isARepeat
   }
+  /// The time the history rows' "Yesterday" counts from. Replaced in tests.
+  var now: () -> Date = { Date() }
   /// The clipboard address read for this show: the pasteboard is read once per show, not on every reload.
   private var clipboardSnapshot: (url: URL?, isRead: Bool) = (nil, false)
   /// The appearance the bar and its cells were last drawn in (the parent window's); a show in another one re-renders.
@@ -597,6 +599,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     input.currentTab = currentTabProvider()
     input.history = historyProvider()
     input.excluded = removedSuggestionIDs
+    input.now = now()
     input.searchSuggestionsEnabled = settings.searchSuggestionsEnabled
     if trimmed.isEmpty {
       // BH-108: Paste and Go is a new-tab surface, as Cmd-Shift-V is; Cmd-L and the split pane bar never offer it.

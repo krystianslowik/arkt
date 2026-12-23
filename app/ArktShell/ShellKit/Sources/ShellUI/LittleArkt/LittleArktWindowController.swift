@@ -35,8 +35,9 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     case handingOff(EngineWindowID?, dialog: JavaScriptDialog?, heldClose: LittleArktClosedWindow?)
     /// The snapshot flies to the main window; the page moves when it lands.
     case flying(EngineWindowID?, dialog: JavaScriptDialog?, landing: FlightLanding)
-    /// The page went to the main window, or closed itself on the way; the engine closes this window.
-    case handedOff(EngineWindowID?)
+    /// The page went to the main window, or closed itself on the way; the engine closes this window. `archive`: the
+    /// page of a held close answered with Leave during the fade (#902); it goes to the Archive as from `closing`.
+    case handedOff(EngineWindowID?, archive: LittleArktClosedWindow? = nil)
     /// Animating out for a close; the engine is asked when the motion ends. `archive`: the page that goes to the
     /// Archive once the engine closed the window (a close the user or the idle timer asked for).
     case closing(EngineWindowID?, archive: LittleArktClosedWindow?)
@@ -96,7 +97,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     switch phase {
     case .pending: nil
     case .open(let id, _): id
-    case .handingOff(let id, _, _), .flying(let id, _, _), .handedOff(let id), .closing(let id, _), .closed(let id): id
+    case .handingOff(let id, _, _), .flying(let id, _, _), .handedOff(let id, _), .closing(let id, _),
+         .closed(let id): id
     }
   }
   /// The tab whose page the card shows.
@@ -256,15 +258,15 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       // close goes on.
       if case .open = phase { send(event) }
       return
-    case (.handedOff(_?), .closeRequested):
+    case (.handedOff(_?, _), .closeRequested):
       engineHost.onCloseRequested?()                          // a page that left without its window: Cmd-W still works
     case (.open(let id, .some), .closeCancelled):
       phase = .open(id, heldClose: nil)                       // the user stayed at the leave-site prompt
     case (.handingOff(let id, let dialog, .some), .closeCancelled):
       phase = .handingOff(id, dialog: dialog, heldClose: nil)
 
-    case (.handingOff(let id, _, _), .pageClosed):
-      phase = .handedOff(id)                                  // nothing left to move; the engine closes the window
+    case (.handingOff(let id, _, let held), .pageClosed):
+      phase = .handedOff(id, archive: held)                   // nothing left to move; the engine closes the window
       if id == nil { finishClose() }
 
     case (_, .engineClosedWindow(let reason)):
@@ -448,13 +450,17 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       phase = .closing(nil, archive: archives ? archive : nil)
       if !animator.isRunning { finishClose() }               // the close motion ended before the engine answered
     case .handingOff(_, let dialog, let held):
-      phase = .handingOff(nil, dialog: dialog, heldClose: held)
+      phase = .handingOff(nil, dialog: dialog, heldClose: archives ? held : nil)
     case .flying(_, let dialog, let landing):
       phase = .flying(nil, dialog: dialog, landing: landing)
-    case .handedOff where flight != nil:
-      phase = .handedOff(nil)                                 // closes when the flight's crossfade ends
-      window.orderOut(nil)
-    case .handedOff, .pending:
+    case .handedOff(_, let archive):
+      phase = .handedOff(nil, archive: archives ? archive : nil)
+      if flight == nil {
+        finishClose()
+      } else {
+        window.orderOut(nil)                                  // closes when the flight's crossfade ends
+      }
+    case .pending:
       finishClose()
     case .open(_, let held):
       phase = .closing(nil, archive: archives ? held : nil)
@@ -467,7 +473,10 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   /// The engine has closed its window by now: every path here waits for `.windowClosed`.
   private func finishClose() {
     if case .closed = phase { return }
-    let archive: LittleArktClosedWindow? = if case .closing(_, let archive) = phase { archive } else { nil }
+    let archive: LittleArktClosedWindow? = switch phase {
+    case .closing(_, let archive), .handedOff(_, let archive): archive
+    default: nil
+    }
     phase = .closed(nil)
     rootView.removeToolTipsInSubtree()                      // a tool tip shown at the close goes with it (#301)
     window.orderOut(nil)
@@ -555,10 +564,10 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
 
   /// Close Little Arkt Windows: the same close as Cmd-W, so the page goes to the Archive and Cmd-Shift-T brings it
   /// back (#355). A hidden window closes without the motion (it would run where nobody sees it), unless its page asks
-  /// before leaving: then it comes forward first, so the prompt is never on a hidden window.
+  /// before leaving: then it comes forward first, so the prompt is never on a hidden window. `send` decides what a
+  /// window that is not open does, as for Cmd-W: one stuck handed off closes too (#902).
   func closeFromMenu() {
-    guard isOpen else { return }
-    if !window.isVisible, let shownTab, engine.snapshot(of: shownTab)?.wouldHoldClose == true {
+    if isOpen, !window.isVisible, let shownTab, engine.snapshot(of: shownTab)?.wouldHoldClose == true {
       window.orderFront(nil)
     }
     requestClose(withMotion: window.isVisible)
@@ -738,7 +747,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
 
   private func flightFinished() {
     flight = nil
-    guard case .handedOff(nil) = phase else { return }
+    guard case .handedOff(nil, _) = phase else { return }
     finishClose()
   }
 

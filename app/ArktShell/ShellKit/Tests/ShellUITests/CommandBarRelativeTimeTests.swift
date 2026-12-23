@@ -40,6 +40,29 @@ struct CommandBarRelativeTimeTests {
     #expect(text(30 * 3600) == "Yesterday")
   }
 
+  /// 26 hours back is yesterday only from 2:00 on: at 1:10 it is 23:10 two calendar days ago (#1031).
+  @Test func `the same number of hours back is another day just after midnight`() throws {
+    let tenPastOne = try #require(calendar.date(from: DateComponents(year: 2026, month: 10, day: 27, hour: 1, minute: 10)))
+    let two = try #require(calendar.date(from: DateComponents(year: 2026, month: 10, day: 27, hour: 2)))
+    func text(at now: Date) -> String {
+      CommandBarRelativeTime.text(from: now.addingTimeInterval(-26 * 3600), to: now, calendar: calendar)
+    }
+    #expect(text(at: tenPastOne) == "Sunday")
+    #expect(text(at: two) == "Yesterday")
+  }
+
+  /// Warsaw's 2026-10-25 lasts 25 hours: at 0:30 the next day, 25 hours back is still yesterday.
+  @Test func `a day with a clock change is one day`() throws {
+    var warsaw = calendar
+    warsaw.timeZone = try #require(TimeZone(identifier: "Europe/Warsaw"))
+    let now = try #require(warsaw.date(from: DateComponents(year: 2026, month: 10, day: 26, hour: 0, minute: 30)))
+    func text(hoursAgo: Double) -> String {
+      CommandBarRelativeTime.text(from: now.addingTimeInterval(-3600 * hoursAgo), to: now, calendar: warsaw)
+    }
+    #expect(text(hoursAgo: 25) == "Yesterday", "0:30 on the long day")
+    #expect(text(hoursAgo: 26) == "Saturday", "23:30 the day before it")
+  }
+
   /// 2026-10-27 is a Tuesday: two to six days back read as the weekday.
   @Test func `days within the last week read as the weekday`() {
     #expect(text(2 * 86_400) == "Sunday")

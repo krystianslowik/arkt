@@ -212,6 +212,62 @@ final class LittleArktArchiveTests: XCTestCase {
     XCTAssertTrue(set.canReopenClosedLittleArkt)
   }
 
+  /// Leave answered during the 0.12 s Open in New Window fade: the window closes for the user's Cmd-W, so its page is
+  /// archived as if the fade had not started (#902).
+  func testLeaveDuringTheOpenInNewWindowFadeArchivesTheHeldClose() throws {
+    let (set, engine) = try makeSet()
+    let (little, id, tab) = try openPopup(engine, set)
+    engine.holdClose(tab)
+    little.closeTab(nil)                                    // the prompt is up
+    little.openInNewWindow()
+    XCTAssertEqual(little.phaseName, .handingOff, "the fade runs")
+
+    XCTAssertTrue(engine.answerDialog(tab, accept: true))   // Leave
+    little.finishMotion()
+
+    XCTAssertFalse(engine.windowIDs.contains(id))
+    XCTAssertTrue(little.isClosed)
+    XCTAssertEqual(archived.map(\.url), [popupURL])
+    XCTAssertEqual(archived.map(\.isIdle), [false])
+    XCTAssertTrue(set.canReopenClosedLittleArkt)
+    XCTAssertTrue(set.controllers.isEmpty, "no new window for a page that is gone")
+  }
+
+  /// The same fade, but a quit or an extension ends the window: not the close the user asked for.
+  func testAnotherCloseDuringTheOpenInNewWindowFadeArchivesNothing() throws {
+    for reason in [WindowCloseReason.appQuit, .extension] {
+      let (set, engine) = try makeSet()
+      let (little, id, tab) = try openPopup(engine, set)
+      engine.holdClose(tab)
+      little.closeTab(nil)
+      little.openInNewWindow()
+
+      engine.engineEndWindow(id, reason: reason)
+      little.finishMotion()
+
+      XCTAssertTrue(little.isClosed, "\(reason)")
+      XCTAssertTrue(archived.isEmpty, "\(reason)")
+      XCTAssertFalse(set.canReopenClosedLittleArkt, "\(reason)")
+    }
+  }
+
+  /// Open in replaces the held close at once, so Leave during its fade archives nothing.
+  func testLeaveDuringTheOpenInFadeArchivesNothing() throws {
+    let (set, engine) = try makeSet()
+    let (little, _, tab) = try openPopup(engine, set)
+    engine.holdClose(tab)
+    little.closeTab(nil)
+    little.openIn()                                         // no main window: the fade, not the flight
+    XCTAssertEqual(little.phaseName, .handingOff, "the fade runs")
+
+    XCTAssertTrue(engine.answerDialog(tab, accept: true))
+    little.finishMotion()
+
+    XCTAssertTrue(little.isClosed)
+    XCTAssertTrue(archived.isEmpty)
+    XCTAssertFalse(set.canReopenClosedLittleArkt)
+  }
+
   // MARK: Idle (BH-137)
 
   func testIdleWindowsAreCandidatesFromTheirLastActivity() throws {

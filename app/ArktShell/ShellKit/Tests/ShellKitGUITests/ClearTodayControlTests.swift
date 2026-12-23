@@ -134,8 +134,19 @@ final class ClearTodayControlTests: XCTestCase {
     XCTAssertEqual(button.accessibilityIdentifier(), AXID.Sidebar.clearToday)
     let proxy = try XCTUnwrap(outline.outlineView.axProxyRows.element.accessibilityChildren()?
       .compactMap { $0 as? AXProxyRow }.first { $0.accessibilityIdentifier() == AXID.Sidebar.divider })
-    XCTAssertTrue((proxy.accessibilityChildren() ?? []).contains { ($0 as AnyObject) === button },
-                  "the divider row lists the control while it is not drawn")
+    // The button itself, not its view: the view is an element of unknown role without a press (#1036).
+    let listed = (proxy.accessibilityChildren() ?? []).compactMap { $0 as? any NSAccessibilityProtocol }
+    XCTAssertEqual(listed.map { $0.accessibilityRole() }, [.button], "listed once, while it is not drawn")
+    let element = try XCTUnwrap(listed.first)
+    XCTAssertTrue(element.isAccessibilityElement())
+    XCTAssertTrue(element.isAccessibilityEnabled())
+    XCTAssertEqual(element.accessibilityLabel(), "Clear Today tabs")
+    XCTAssertEqual(element.accessibilityHelp(), "Moves the tabs under Today to the Archive")
+    XCTAssertEqual(element.accessibilityIdentifier(), AXID.Sidebar.clearToday)
+    XCTAssertTrue((element.accessibilityParent() as AnyObject) === proxy, "the divider row is its parent")
+    _ = element.accessibilityPerformPress()
+    try harness.advance(by: 5)                          // the tabs are archived once the rows have left
+    XCTAssertEqual(harness.todayNow, [harness.today[3]], "a press clears Today; the current tab stays")
   }
 
   func testTheControlSitsAtTheTrailingEndOfTheDividerAndTheLineEndsBeforeIt() throws {
