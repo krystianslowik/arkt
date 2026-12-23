@@ -143,12 +143,14 @@ enum Backups {
 
   /// The copy made before a newer format can be written (#1073), outside the rotation. Never of a sidebar that fails
   /// its checksum: a damaged file must not take the place of a good copy. Returns nil without writing when there is
-  /// nothing to protect, or the newest copy still protects it. Removes nothing: the caller calls `prunePreUpdate` once
-  /// it knows that the copied data loads.
+  /// nothing to protect, or the newest copy still protects it; any other content that cannot be read throws. Removes
+  /// nothing: the caller calls `prunePreUpdate` once it knows that the copied data loads.
   static func writePreUpdate(
     from source: some DatabaseReader, before update: ArktDatabase.PendingUpdate, to directory: URL, now: Date
   ) throws -> URL? {
-    guard let content = try? Content(of: source), !content.isEmpty else { return nil }
+    let content: Content
+    do { content = try Content(of: source) } catch SidebarStoreError.checksumMismatch { return nil }
+    if content.isEmpty { return nil }
     return try lock.withLock { _ in
       let newest = try list(in: directory).first { !isExpired($0, now: now) }
       if let stored = newest.flatMap(checkedContent) {
@@ -199,9 +201,9 @@ enum Backups {
     let fileManager = FileManager.default
     try ArktDatabase.createOwnedDirectory(at: directory)
     // Always the newest name of the rotation and the pre-update copies, also after the clock was set back: the order
-    // of the names decides what is pruned and restored.
+    // of the names decides what is pruned and restored. A name that is no date (month 99) has no time to count from.
     let newest = [directory, directory.deletingLastPathComponent(), preUpdateDirectory(in: directory)]
-      .compactMap { (try? list(in: $0))?.first?.lastPathComponent }.max() ?? ""
+      .compactMap { (try? list(in: $0))?.map(\.lastPathComponent).first { date(ofFileName: $0) != nil } }.max() ?? ""
     var date = now
     if fileName(for: now) <= newest, let last = Self.date(ofFileName: newest) { date = last }
     while fileName(for: date) <= newest { date += 0.001 }

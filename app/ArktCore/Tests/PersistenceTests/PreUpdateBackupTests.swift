@@ -251,6 +251,56 @@ struct PreUpdateBackupTests {
     }
   }
 
+  /// A bad migration spoils the live file in place, so the copy is the only good data left: a later build with the
+  /// migration put right restores it.
+  @Test func aBadMigrationLeavesTheCopyForALaterBuild() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try Self.seedV5(location.databaseURL)
+      var bad = ArktDatabase.migrator
+      bad.registerMigration("v5-test") { try $0.execute(sql: "UPDATE sidebar_snapshot SET body = x'00'") }
+      var fixed = ArktDatabase.migrator
+      fixed.registerMigration("v5-test") { try $0.execute(sql: "CREATE TABLE marker (id INTEGER PRIMARY KEY) STRICT") }
+
+      let rejected = try await ArktLaunch.openAndLoad(location, now: Self.at(0), migrator: bad)
+      try rejected.database.close()
+      guard case .recreatedEmpty = rejected.outcome else {
+        Issue.record("unexpected outcome \(rejected.outcome)")
+        return
+      }
+      let copy = try #require(try Self.preUpdate(location).first)
+      let body = try Self.frozenV5()
+      #expect(try Self.stored(copy) == (5, body))
+
+      try FileManager.default.removeItem(at: location.databaseURL)
+      let restored = try await ArktLaunch.openAndLoad(location, now: Self.at(1), migrator: fixed)
+      defer { try? restored.database.close() }
+      #expect(restored.outcome == .restoredFromBackup(fileName: copy.lastPathComponent, quarantinedAs: nil))
+      #expect(try restored.sidebar == SidebarStorageFormat.decode(body))
+    }
+  }
+
+  /// Content that cannot be read for another reason than damage to the sidebar is a failed copy: the launch goes on,
+  /// and the older copies stay.
+  @Test func aFailedReadRemovesNoExpiredCopy() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try Self.seedV5(location.databaseURL)
+      let first = try await ArktLaunch.openAndLoad(location, now: Self.at(0))
+      try await first.database.writer.write {  // passes `quick_check`, but the archive cannot be read
+        try $0.execute(sql: "DROP TABLE archived_item; CREATE TABLE archived_item (other TEXT)")
+      }
+      #expect(throws: DatabaseError.self) { try Backups.Content(of: first.database.writer) }
+      try first.database.close()
+      let expired = try Self.preUpdate(location)
+      #expect(expired.count == 1)
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(31 * Self.day))
+      defer { try? state.database.close() }
+      #expect(state.outcome == .opened)
+      #expect(try Self.preUpdate(location) == expired)
+    }
+  }
+
   @Test func aRestoredBackupInAnOlderFormatIsCopiedToo() async throws {
     try await withTemporaryDirectory { directory in
       let location = DatabaseLocation(directory: directory)
@@ -590,6 +640,20 @@ struct PreUpdateBackupTests {
       }
       let made = try #require(try await good.makeBackup(in: location, now: Self.at(2)))
       #expect(try Backups.list(in: location.backupsDirectory) == [made, damaged])
+    }
+  }
+
+  /// A name that fits the pattern but is no date (month 99) is no newest stamp to count up from.
+  @Test func aNameThatIsNoDateDoesNotStopABackup() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try FileManager.default.createDirectory(at: location.backupsDirectory, withIntermediateDirectories: true)
+      let odd = location.backupsDirectory.appendingPathComponent("Arkt-20269999T000000000Z.sqlite")
+      try Data("x".utf8).write(to: odd)
+      let database = try ArktDatabase.inMemory()
+      _ = try await SidebarStore(database: database).save(TestSidebars.make("a"), at: Self.at(1))
+      let made = try #require(try await database.makeBackup(in: location, now: Self.at(2)))
+      #expect(made.lastPathComponent == Backups.fileName(for: Self.at(2)))
     }
   }
 

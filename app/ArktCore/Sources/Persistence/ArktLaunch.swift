@@ -40,6 +40,14 @@ public enum ArktLaunch {
   /// `ArktDatabaseError.newerSchema` (a downgrade) are thrown with the live file untouched.
   @concurrent
   public static func openAndLoad(_ location: DatabaseLocation, now: Date) async throws -> LaunchState {
+    try await openAndLoad(location, now: now, migrator: ArktDatabase.migrator)
+  }
+
+  /// `migrator`: tests pass one with a bad migration.
+  @concurrent
+  static func openAndLoad(
+    _ location: DatabaseLocation, now: Date, migrator: DatabaseMigrator
+  ) async throws -> LaunchState {
     dispatchPrecondition(condition: .notOnQueue(.main))
     let fileManager = FileManager.default
     try ArktDatabase.createOwnedDirectory(at: location.directory)
@@ -54,7 +62,7 @@ public enum ArktLaunch {
 
     var quarantined: String?
     if fileManager.fileExists(atPath: live.path) {
-      if let opened = try await attempt(live, copyBeforeUpdate: (directory: preUpdate, now: now)) {
+      if let opened = try await attempt(live, migrator, copyBeforeUpdate: (directory: preUpdate, now: now)) {
         return LaunchState(database: opened.database, sidebar: opened.sidebar, outcome: .opened)
       }
       quarantined = try quarantine(live, journal: journal, in: location.directory, now: now)
@@ -85,8 +93,8 @@ public enum ArktLaunch {
       Backups.syncDirectory(location.directory)
       do {
         // A backup from a newer build is as unusable here as a damaged one.
-        if let opened = try await attempt(live, copyBeforeUpdate: nil) {
-          copyBeforeUpdate(ofRestored: backup, to: preUpdate, now: now)
+        if let opened = try await attempt(live, migrator, copyBeforeUpdate: nil) {
+          copyBeforeUpdate(ofRestored: backup, migrator, to: preUpdate, now: now)
           return LaunchState(
             database: opened.database, sidebar: opened.sidebar,
             outcome: .restoredFromBackup(fileName: backup.lastPathComponent, quarantinedAs: quarantined))
@@ -109,7 +117,7 @@ public enum ArktLaunch {
       }
     }
 
-    let database = try ArktDatabase.open(at: live)
+    let database = try ArktDatabase.open(at: live, migrator: migrator)
     let outcome: OpenOutcome =
       quarantined == nil && backups.isEmpty ? .created : .recreatedEmpty(quarantinedAs: quarantined)
     return LaunchState(database: database, sidebar: nil, outcome: outcome)
@@ -117,25 +125,28 @@ public enum ArktLaunch {
 
   /// Open, migrate, quick_check, checksum and decode. Nil when the file is corrupt, with the connection closed; any
   /// other error is rethrown. `copyBeforeUpdate`: where a file with a pending update is copied first (#1073); nil
-  /// while trying backups. That copy goes again when the data turns out to be unreadable (the live file itself is
-  /// quarantined), and older copies are pruned only after a successful load.
+  /// while trying backups. Older copies are pruned only after a successful load. When the data turns out to be
+  /// unreadable, the copy goes again if only the sidebar format was older, as the quarantined file still holds the
+  /// same. After a schema migration that file is changed, and the copy stays: the migration may have spoiled it.
   private static func attempt(
-    _ url: URL, copyBeforeUpdate destination: (directory: URL, now: Date)?
+    _ url: URL, _ migrator: DatabaseMigrator, copyBeforeUpdate destination: (directory: URL, now: Date)?
   ) async throws -> (database: ArktDatabase, sidebar: Sidebar?)? {
     var copy: URL?
     var isProtected = false
+    var isOnlyOriginal = false
     func discardCopy() {
-      guard let destination, let copy else { return }
+      guard let destination, let copy, !isOnlyOriginal else { return }
       try? Backups.removePreUpdateCopies(in: destination.directory, only: copy)
     }
     let database: ArktDatabase
     do {
-      database = try ArktDatabase.open(at: url, migrator: ArktDatabase.migrator) { queue, update in
+      database = try ArktDatabase.open(at: url, migrator: migrator) { queue, update in
         guard let destination else { return }
         do {
           copy = try Backups.writePreUpdate(
             from: queue, before: update, to: destination.directory, now: destination.now)
           isProtected = true
+          isOnlyOriginal = update == .schema
         } catch {
           logFailedCopy(error)
         }
@@ -159,13 +170,15 @@ public enum ArktLaunch {
 
   /// The pre-update copy of restored data, once it has loaded: from the backup file, as the live file is migrated by
   /// now.
-  private static func copyBeforeUpdate(ofRestored backup: URL, to directory: URL, now: Date) {
+  private static func copyBeforeUpdate(
+    ofRestored backup: URL, _ migrator: DatabaseMigrator, to directory: URL, now: Date
+  ) {
     do {
       var configuration = Configuration()
       configuration.readonly = true
       let queue = try DatabaseQueue(path: backup.path, configuration: configuration)
       defer { try? queue.close() }
-      guard let update = try ArktDatabase.pendingUpdate(queue, migrator: ArktDatabase.migrator) else { return }
+      guard let update = try ArktDatabase.pendingUpdate(queue, migrator: migrator) else { return }
       _ = try Backups.writePreUpdate(from: queue, before: update, to: directory, now: now)
       Backups.prunePreUpdate(in: directory, now: now)
     } catch {
