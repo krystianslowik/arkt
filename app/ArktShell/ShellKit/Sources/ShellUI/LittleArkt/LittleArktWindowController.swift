@@ -435,6 +435,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     refreshCrashedTab()
     if window.isKeyWindow { engine.focusPage(of: tab) }
     onRecoveryPageChanged?()
+    SheetPlacement.placeAgain(on: window)                           // #1046
   }
 
   /// Its tabs closed already (contract rule 11). A window the user closed or handed off is already moving out; a

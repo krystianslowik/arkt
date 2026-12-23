@@ -167,6 +167,8 @@ extension ShellWindowController {
   // MARK: Reopening
 
   private func reopen(_ item: ClosedItem) -> Bool {
+    beginPageChange()
+    defer { endPageChange() }                         // #1046: a row and its Peek come back as one change
     switch item {
     case .peek(let closed):
       return reopen(closed)
