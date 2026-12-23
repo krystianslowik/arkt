@@ -22,7 +22,8 @@ final class KeyboardFocusRingView: NSView {
   /// The tone to draw in, for hosts whose colors come from a model rather than their appearance (the theme creator,
   /// the Peek controls, the import checkbox, Favorite tiles) or from the fill under the ring (the mustard split); nil
   /// follows `effectiveAppearance`.
-  var flavor: ThemeFlavor? { didSet { if flavor != oldValue { needsDisplay = true } } }
+  /// A hidden ring is drawn when it shows.
+  var flavor: ThemeFlavor? { didSet { if flavor != oldValue, !isHidden { needsDisplay = true } } }
   let ring = CAShapeLayer()
   /// The owner has keyboard focus. The ring shows while this is true and the window is key.
   private(set) var isFocused = false

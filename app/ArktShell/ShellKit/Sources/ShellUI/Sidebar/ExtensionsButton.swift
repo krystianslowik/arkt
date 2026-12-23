@@ -5,7 +5,7 @@ import AppKit
 /// (`ExtensionsPanelController`, design/extensions direction C), which also shows the empty state, so the button is
 /// always enabled. While the panel is up the button keeps a round `sidebarItemHovered` fill.
 @MainActor
-public final class ExtensionsButton: NSButton {
+public final class ExtensionsButton: SidebarBarButton {
   static let symbolName = "puzzlepiece.extension"
   private let fill = CALayer()
 

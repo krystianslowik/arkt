@@ -223,6 +223,38 @@ final class FlavorFlipTests: XCTestCase {
     XCTAssertEqual(overlay.highlightLayer.backgroundColor, ShellTokens.dragHint.resolve(.dark).cgColor)
   }
 
+  func testTheBottomButtonsFlipWithoutADisplayPass() throws {
+    container.libraryButton = LibraryButton()
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    controller.window?.displayIfNeeded()
+    let buttons = [container.archiveButton, container.newTabButton, try XCTUnwrap(container.extensionsButton),
+                   try XCTUnwrap(container.libraryButton)]
+    let before = buttons.map(\.image)
+    drag(to: 0.6)
+    for (button, old) in zip(buttons, before) {
+      XCTAssertFalse(button.image === old)
+      XCTAssertFalse(button.needsDisplay)
+      XCTAssertFalse(button.needsLayout)
+    }
+  }
+
+  /// AppKit draws the pressed look, from the appearance; the new image reaches it too.
+  func testAButtonPressedInTheWaitTakesTheNewAppearance() throws {
+    let button = container.archiveButton
+    let light = try XCTUnwrap(button.image)
+    drag(to: 0.6)
+    controller.pager.jump(to: 2)
+    XCTAssertFalse(button.image === light)
+    XCTAssertEqual(container.appearance?.name, .aqua)
+    button.performClick(nil)
+    XCTAssertEqual(container.appearance?.name, .darkAqua)
+    button.highlight(true)
+    button.display()
+    let cell = try XCTUnwrap(button.cell as? NSButtonCell)
+    XCTAssertTrue(cell.image === button.image, "drawn pressed in the new color")
+    button.highlight(false)
+  }
+
   func testASecondSwitchInTheWaitAppliesOnlyTheLastAppearance() {
     var applied: [NSAppearance.Name?] = []
     let observation = container.observe(\.appearance, options: .new) { _, change in
@@ -324,6 +356,26 @@ final class FlavorFlipTests: XCTestCase {
       XCTAssertEqual(shown.first?.textColor, ShellTokens.secondaryText.resolve(flavor).nsColor())
       XCTAssertEqual(bar.layer?.backgroundColor, ShellTokens.sidebarItemBackground.resolve(flavor).cgColor)
     }
+  }
+
+  /// A letter tile's flip gives AppKit's image view nothing to lay out or draw; a favicon is still its to scale.
+  func testALetterTileFlipsOnItsLayerAndAFaviconStaysWithTheImageView() throws {
+    let icon = try XCTUnwrap(tiles.first).faviconView
+    let light = try XCTUnwrap(icon.image)
+    let bitmap = try XCTUnwrap(icon.layer?.sublayers?.first)
+    XCTAssertNil((icon.cell as? NSImageCell)?.image)
+    let shown = bitmap.contents as AnyObject
+    controller.window?.displayIfNeeded()
+    drag(to: 0.6)
+    XCTAssertFalse(icon.image === light)
+    XCTAssertFalse(bitmap.contents as AnyObject === shown)
+    XCTAssertFalse(icon.needsDisplay)
+    XCTAssertFalse(icon.needsLayout)
+
+    let favicon = NSImage(size: NSSize(width: 64, height: 64), flipped: false) { NSColor.red.setFill(); $0.fill(); return true }
+    icon.image = favicon
+    XCTAssertTrue((icon.cell as? NSImageCell)?.image === favicon)
+    XCTAssertNil(bitmap.contents)
   }
 
   /// A hidden X is not re-imaged by a flip; it has the flipped flavor's glyph as soon as it shows.

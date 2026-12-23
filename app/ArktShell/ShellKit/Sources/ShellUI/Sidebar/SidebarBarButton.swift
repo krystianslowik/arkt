@@ -1,15 +1,93 @@
 import AppKit
 
-/// Archive and New Tab in the sidebar's bottom bar. Their right-click menus open in the chrome's flavor, also right
-/// after a Space switch (`applyPendingSidebarAppearance()`).
+/// A glyph button of the sidebar's bottom bar: Archive, Library, Extensions, New Tab.
+///
+/// A Space switch recolors all four inside one of its frames (#275), where a new `image` on a plain `NSButton` costs a
+/// layout and display pass each. Here the glyph is a layer, so a new color is one layer property. AppKit still draws
+/// the pressed and the disabled look; it gets the new image when it next draws one of them.
+///
+/// Menus opened from it are in the chrome's flavor, also right after a switch (`applyPendingSidebarAppearance()`).
 @MainActor
-final class SidebarBarButton: NSButton {
-  override func menu(for event: NSEvent) -> NSMenu? {
+public class SidebarBarButton: NSButton {
+  private let glyph = CALayer()
+  /// The image shown by `glyph` that AppKit's own drawing does not have yet.
+  private var undrawnImage: NSImage?
+
+  public override init(frame: NSRect) {
+    super.init(frame: frame)
+    wantsLayer = true
+    layer?.addSublayer(glyph)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  private var isPlain: Bool { isEnabled && !isHighlighted }
+
+  public override var image: NSImage? {
+    get { undrawnImage ?? super.image }
+    set {
+      if isPlain, let newValue, newValue.size == super.image?.size {
+        undrawnImage = newValue
+      } else {
+        undrawnImage = nil
+        super.image = newValue
+      }
+      showGlyph()
+    }
+  }
+
+  private func showGlyph() {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    glyph.contents = image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+    placeGlyph()
+    CATransaction.commit()
+  }
+
+  private func placeGlyph() {
+    guard let cell = cell as? NSButtonCell else { return }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    glyph.frame = cell.imageRect(forBounds: bounds)
+    CATransaction.commit()
+  }
+
+  public override func setFrameSize(_ newSize: NSSize) {
+    super.setFrameSize(newSize)
+    placeGlyph()
+  }
+
+  public override func draw(_ dirtyRect: NSRect) {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    glyph.isHidden = !isPlain
+    CATransaction.commit()
+    guard !isPlain else { return }
+    if let undrawnImage {
+      self.undrawnImage = nil
+      super.image = undrawnImage
+    }
+    super.draw(dirtyRect)
+  }
+
+  /// AppKit's pressed look follows the appearance.
+  public override func mouseDown(with event: NSEvent) {
+    applyPendingSidebarAppearance()
+    super.mouseDown(with: event)
+  }
+
+  public override func performClick(_ sender: Any?) {
+    applyPendingSidebarAppearance()
+    super.performClick(sender)
+  }
+
+  public override func menu(for event: NSEvent) -> NSMenu? {
     applyPendingSidebarAppearance()
     return super.menu(for: event)
   }
 
-  override func accessibilityPerformShowMenu() -> Bool {
+  public override func accessibilityPerformShowMenu() -> Bool {
     applyPendingSidebarAppearance()
     return super.accessibilityPerformShowMenu()
   }

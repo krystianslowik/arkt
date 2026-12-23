@@ -4,7 +4,7 @@ import AppKit
 /// (X) in the top trailing corner while a loaded tile is hovered (#82). Frames set in `layout()`; no constraints.
 @MainActor
 public final class FavoriteTileView: NSView {
-  public let faviconView = NSImageView()
+  public let faviconView: NSImageView = TileIconView(frame: .zero)
   /// Shown while the tile is hovered and has a close action (its page is loaded). Target and action are set by the
   /// grid; hidden (so neither hit-tested nor in the accessibility tree) otherwise.
   public let closeButton = HoverCloseButton()
@@ -19,7 +19,7 @@ public final class FavoriteTileView: NSView {
   public var flavor: ThemeFlavor = .light {
     didSet {
       guard flavor != oldValue else { return }
-      if fillLayer.superlayer == nil { needsDisplay = true } else { applyFill() }
+      if fillLayer.superlayer == nil { needsDisplay = true } else { recolorFill() }
       if closeButton.isHidden { closeButtonNeedsImage = true } else { applyCloseImage() }
       keyboardFocusRing.flavor = flavor
     }
@@ -156,20 +156,28 @@ public final class FavoriteTileView: NSView {
     applyFill()
   }
 
-  /// The fill for the tile's state and flavor. Layer properties only, so a flavor flip needs no display pass.
+  /// The fill for the tile's state and flavor.
   private func applyFill() {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     fillLayer.frame = bounds
     fillLayer.cornerRadius = FavoritesLayout.tileCornerRadius
     fillLayer.cornerCurve = .continuous
+    recolorFill()
+    updateFillShadowPath()
+    fillLayer.opacity = Float(isCurrent ? selectionAlpha : 1)
+    CATransaction.commit()
+  }
+
+  /// The parts of the fill that depend on the flavor. Layer properties only, so a flip needs no display pass.
+  private func recolorFill() {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
     fillLayer.backgroundColor = displayedFill.cgColor
     IncreasedContrast.setEdge(on: fillLayer, increased: increaseContrast(), flavor: flavor)
     let shadow = ShellTokens.rowLiftShadow.color.resolve(flavor)
     fillLayer.shadowColor = shadow.cgColor
     fillLayer.shadowOpacity = isCurrent && shadow.alpha > 0 ? 1 : 0
-    updateFillShadowPath()
-    fillLayer.opacity = Float(isCurrent ? selectionAlpha : 1)
     CATransaction.commit()
   }
 

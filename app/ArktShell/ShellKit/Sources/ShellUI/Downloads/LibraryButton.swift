@@ -6,7 +6,7 @@ import QuartzCore
 /// or held file) until the Library is opened. Idle it is one quiet glyph, so a browser that never downloads shows
 /// nothing extra. A click toggles the popover; hovering it opens nothing (#987).
 @MainActor
-public final class LibraryButton: NSButton {
+public final class LibraryButton: SidebarBarButton {
   static let symbols = (idle: "arrow.down.to.line", done: "checkmark", attention: "exclamationmark")
 
   private let ring = ProgressRing()
@@ -42,9 +42,6 @@ public final class LibraryButton: NSButton {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   override public var mouseDownCanMoveWindow: Bool { false }
-  override public var wantsUpdateLayer: Bool { true }
-  /// Layer properties only: setting `image` here would invalidate the button and run `updateLayer` again.
-  override public func updateLayer() { restyleLayer() }
 
   /// The ring's arc position, for tests.
   var ringStrokeEnd: Double { ring.arcStrokeEnd }
@@ -105,7 +102,7 @@ public final class LibraryButton: NSButton {
     restyleLayer()
   }
 
-  /// The ring's and the dot's colours: layer properties, safe inside `updateLayer`.
+  /// The ring's and the dot's colours.
   private func restyleLayer() {
     let flavor = drawnFlavor
     ring.restyle(flavor: flavor)

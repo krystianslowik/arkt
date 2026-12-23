@@ -41,6 +41,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
     NSApp.setActivationPolicy(.accessory)
     sidebar = StubSidebar.sample()
     controller = ShellWindowController(engine: InMemoryEngine(), sidebar: sidebar)
+    controller.sidebarController.view.libraryButton = LibraryButton()     // as in the app: `DownloadsCenter` adds it
     controller.showWindow(nil)
     controller.window?.contentView?.layoutSubtreeIfNeeded()
   }
