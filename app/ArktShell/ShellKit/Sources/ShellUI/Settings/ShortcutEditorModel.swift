@@ -155,13 +155,44 @@ public final class ShortcutEditorModel {
 
   public func setBinding(_ binding: ShortcutBinding?, for id: ShortcutActionID) {
     guard let definition = catalog.first(where: { $0.id == id }) else { return }
+    store(binding, for: definition)
+    persist()
+  }
+
+  private func store(_ binding: ShortcutBinding?, for definition: ShortcutDefinition) {
     if binding?.canonical == definition.defaultBinding?.canonical {
-      overrides.removeValue(forKey: id)
+      overrides.removeValue(forKey: definition.id)
     } else if let binding {
-      overrides[id] = .binding(binding)
+      overrides[definition.id] = .binding(binding)
     } else {
-      overrides[id] = .cleared
+      overrides[definition.id] = .cleared
     }
+  }
+
+  /// Clears every command whose saved or default key matches, Unavailable ones included: one left behind would become
+  /// active on the key as soon as its owner lost it.
+  private func clearCommands(where matches: (ShortcutBinding) -> Bool, except id: ShortcutActionID? = nil) {
+    for definition in catalog where definition.id != id {
+      let held: ShortcutBinding? = switch overrides[definition.id] {
+      case .binding(let binding): binding
+      case .cleared: nil
+      case nil: definition.defaultBinding
+      }
+      if let held, matches(held) { store(nil, for: definition) }
+    }
+  }
+
+  /// Gives a key, in any of its `forms`, up to an extension command. The result puts it back (`restore`).
+  func release(_ forms: [ShortcutBinding]) -> [ShortcutActionID: ShortcutOverride] {
+    let before = overrides
+    clearCommands(where: forms.contains)
+    if overrides != before { persist() }
+    return before
+  }
+
+  func restore(_ saved: [ShortcutActionID: ShortcutOverride]) {
+    guard overrides != saved else { return }
+    overrides = saved
     persist()
   }
 
@@ -185,11 +216,26 @@ public final class ShortcutEditorModel {
     persist()
   }
 
-  public func resetAll() {
-    overrides.removeAll()
+  /// The changed commands whose default an extension command uses now, with those extension commands.
+  var extensionHeldDefaults: [(definition: ShortcutDefinition, owners: [ProtectedConflict])] {
+    catalog.compactMap { definition in
+      guard overrides[definition.id] != nil, let binding = definition.defaultBinding,
+            let owners = extensionOwners?(binding), !owners.isEmpty else { return nil }
+      return (definition, owners)
+    }
+  }
+
+  /// Extensions keep their keys: a command whose default one of them uses keeps its own saved shortcut, which is
+  /// Unavailable when it is another command's default. Returns those commands (`extensionHeldDefaults`).
+  @discardableResult
+  func resetAll() -> [(definition: ShortcutDefinition, owners: [ProtectedConflict])] {
+    let kept = extensionHeldDefaults
+    let ids = Set(kept.map(\.definition.id))
+    overrides = overrides.filter { ids.contains($0.key) }
     foreignOverrides.removeAll()
     cancelRecording()
     persist()
+    return kept
   }
 
   public func beginRecording(_ id: ShortcutActionID) {
@@ -252,11 +298,8 @@ public final class ShortcutEditorModel {
       extensionConflicts = holders
       return
     }
-    // Recompute conflicts so changes made while the notice is open cannot create duplicates.
-    for definition in catalog where definition.id != id
-      && self.binding(for: definition.id)?.canonical == binding.canonical {
-      setBinding(nil, for: definition.id)
-    }
+    // Read again, so changes made while the notice is open cannot create duplicates.
+    clearCommands(where: { $0.canonical == binding.canonical }, except: id)
     setBinding(binding, for: id)
     cancelRecording()
   }
@@ -331,8 +374,11 @@ public final class ShortcutEditorModel {
 
   private func refreshBlockedOverrides() {
     var blocked: [ShortcutActionID: [ProtectedConflict]] = [:]
-    for (id, value) in overrides {
-      guard case .binding(let binding) = value else { continue }
+    // Of two commands saved on one key, the first in the menu has it.
+    var holders: [ShortcutBinding: String] = [:]
+    for definition in catalog {
+      let id = definition.id
+      guard case .binding(let binding) = overrides[id] else { continue }
       // A key saved before the recorder's rules (or by hand) that the rules refuse stays stored but never applies.
       var owners = Self.rejection(for: binding) != nil
         ? [ProtectedConflict(title: "text editing", binding: binding)] : protectedOwners(of: binding, for: id)
@@ -341,7 +387,10 @@ public final class ShortcutEditorModel {
       owners += catalog.filter {
         $0.id != id && overrides[$0.id] == nil && $0.defaultBinding?.canonical == binding.canonical
       }.map { ProtectedConflict(title: $0.title, binding: binding) }
-      if !owners.isEmpty { blocked[id] = owners }
+      if owners.isEmpty, let holder = holders[binding.canonical] {
+        owners = [ProtectedConflict(title: holder, binding: binding)]
+      }
+      if owners.isEmpty { holders[binding.canonical] = definition.title } else { blocked[id] = owners }
     }
     blockedOverrides = blocked
   }

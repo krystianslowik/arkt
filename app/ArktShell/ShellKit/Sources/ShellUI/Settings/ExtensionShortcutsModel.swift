@@ -425,16 +425,9 @@ public final class ExtensionShortcutsModel {
     let owners = owners(of: shortcut, excluding: id)
     phase = .conflict(id, shortcut, owners: owners)
     guard canUse else { return }
-    var released: [(ShortcutActionID, ShortcutBinding)] = []
-    for case .appAction(let action, _) in owners {
-      guard let editor, let binding = editor.binding(for: action) else { continue }
-      released.append((action, binding))
-      editor.setBinding(nil, for: action)
-    }
+    let saved = editor?.release(bindings(for: shortcut))
     let result = engine.setExtensionCommandShortcut(id, to: shortcut, scope: scope(of: id), replacingConflict: true)
-    if result != .applied {
-      for (action, binding) in released { editor?.setBinding(binding, for: action) }
-    }
+    if result != .applied, let saved { editor?.restore(saved) }
     apply(result, for: id, shortcut: shortcut)
   }
 

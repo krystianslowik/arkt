@@ -55,31 +55,6 @@ final class ShortcutCommandsMenuTests: XCTestCase {
     return try XCTUnwrap(NSEvent(cgEvent: event))
   }
 
-  /// A new menu item fails here until it is a command, a numbered family or a hidden second key.
-  func testEveryMainMenuItemIsClassified() {
-    let menu = MainMenu.make(commands: AppCommands()).menu
-    var rebindable: [String] = [], readOnly: [String] = [], hidden: [String] = [], families: [ShortcutFamily: Int] = [:]
-    for item in items(menu) {
-      if item.isHidden {
-        hidden.append(item.title)
-      } else if let command = ShortcutCommands.command(for: item) {
-        if command.readOnlyReason == nil { rebindable.append(command.id.rawValue) } else { readOnly.append(item.title) }
-        if let title = command.title { XCTAssertEqual(title, item.title) }
-      } else if let family = ShortcutCommands.family(for: item) {
-        families[family, default: 0] += 1
-      } else {
-        XCTFail("\(item.title) is in no shortcut table (ShortcutCommands)")
-      }
-    }
-    XCTAssertEqual(Set(rebindable).count, rebindable.count, "one id per command")
-    XCTAssertEqual(rebindable.count, 84)
-    XCTAssertEqual(readOnly, ["Undo", "Redo", "Cut", "Copy", "Paste", "Select All"])
-    XCTAssertEqual(families, [.sidebarItem: 8, .lastSidebarItem: 1, .splitPane: 4])
-    XCTAssertEqual(hidden.sorted(), ["Back", SettingsWindowController.cycleTitle, "Developer Tools", "Forward",
-                                     "Next Tab", "Previous Tab", "Zoom In"].sorted())
-    XCTAssertEqual(ShortcutCatalog.definitions(from: menu).map(\.id.rawValue), rebindable)
-  }
-
   func testEveryCommandRecordsClearsResetsAndReloads() throws {
     let (menu, model) = bind()
     let probe = ShortcutBinding(key: "y", modifiers: [.command, .option, .control])

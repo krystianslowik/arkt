@@ -286,4 +286,32 @@ extension SettingsWindowController {
     root.addSubview(warning)
     shortcutWarningView = warning
   }
+
+  /// What Reset All left alone and why, in the warning's place. Three names at most; the tooltip and VoiceOver have all.
+  func showShortcutsNotReset(_ kept: [(definition: ShortcutDefinition, owners: [ShortcutEditorModel.ProtectedConflict])]) {
+    guard !kept.isEmpty, let root = window?.contentView else { return }
+    shortcutWarningView?.removeFromSuperview()
+    let all = Self.notResetText(kept, limit: kept.count)
+    let notice = settingsLabel(Self.notResetText(kept, limit: 3), size: 12)
+    notice.toolTip = all
+    notice.setAccessibilityIdentifier("settings.shortcuts.notReset")
+    notice.setAccessibilityLabel(all)
+    notice.frame = NSRect(x: 40, y: 85, width: root.bounds.width - 80, height: 34)
+    root.addSubview(notice)
+    shortcutWarningView = notice
+    announce(all)
+  }
+
+  static func notResetText(_ kept: [(definition: ShortcutDefinition, owners: [ShortcutEditorModel.ProtectedConflict])],
+                           limit: Int) -> String {
+    let names = kept.map { ShortcutCatalog.Entry(title: $0.definition.title, keys: [], spoken: "").displayTitle }
+    if kept.count == 1, let owner = kept[0].owners.first {
+      let keys = ShortcutCatalog.entry(for: owner.binding)?.spoken ?? owner.binding.key.uppercased()
+      return "\(names[0]) was not reset, because \(owner.title) uses \(keys)."
+    }
+    var shown = Array(names.prefix(limit))
+    if names.count > limit { shown.append("\(names.count - limit) more") }
+    let last = shown.removeLast()
+    return "\(shown.joined(separator: ", ")) and \(last) were not reset, because extensions use their default shortcuts."
+  }
 }

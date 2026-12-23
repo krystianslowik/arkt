@@ -491,7 +491,7 @@ extension SettingsWindowController {
     announce(text)
   }
 
-  private func announce(_ text: String) {
+  func announce(_ text: String) {
     guard let window else { return }
     NSAccessibility.post(element: window, notification: .announcementRequested,
                          userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])

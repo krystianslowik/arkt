@@ -445,6 +445,45 @@ final class ExtensionShortcutsSettingsTests: XCTestCase {
     XCTAssertFalse(engine.inner.isExtensionShortcutHandlingSuspended)
   }
 
+  /// Reset All leaves extension shortcuts alone: the sheet says so when it applies, and a notice names what was not
+  /// reset.
+  func testResetAllNamesTheCommandAnExtensionKeepsFromItsDefault() throws {
+    let engine = designEngine()
+    let (controller, editor) = make(engine: engine)
+    controller.show(pane: .shortcuts)
+    let root = try XCTUnwrap(controller.window?.contentView)
+    let link = try find(AXID.Settings.control("shortcuts", "resetAll"), in: controller, as: NSButton.self)
+    let settings = ShortcutActionID("showSettings"), own = ShortcutBinding(key: "k", modifiers: [.control, .option])
+    editor.setBinding(own, for: settings)
+    editor.setBinding(nil, for: ShortcutActionID("newTab"))
+
+    link.performClick(nil)
+    var sheet = try XCTUnwrap(controller.resetSheet)
+    XCTAssertEqual(sheet.content.paragraphs.map(\.text), ["Every shortcut you changed or cleared returns to its default."])
+    try XCTUnwrap(sheet.view.cancelButton).performClick(nil)
+
+    XCTAssertEqual(engine.setExtensionCommandShortcut(list, to: shortcut(.comma, .command), scope: .inApp,
+                                                      replacingConflict: false), .applied)
+    link.performClick(nil)
+    sheet = try XCTUnwrap(controller.resetSheet)
+    XCTAssertEqual(sheet.content.title, "Reset shortcuts to their defaults?")
+    XCTAssertEqual(sheet.content.paragraphs.map(\.text), ["Shortcuts you changed or cleared return to their defaults. "
+      + "Shortcuts used by extensions are left alone."])
+    sheet.view.primaryButton.performClick(nil)
+    XCTAssertEqual(editor.overrides, [settings: .binding(own)])
+    XCTAssertEqual(command(engine, list)?.shortcut, shortcut(.comma, .command))
+    let notice = try find("settings.shortcuts.notReset", in: controller, as: NSTextField.self)
+    XCTAssertEqual(notice.stringValue, "Settings was not reset, because Open clip list (Tidy Clips) uses Command ,.")
+    let needed = try XCTUnwrap(notice.cell).cellSize(forBounds: NSRect(x: 0, y: 0, width: notice.frame.width, height: 999))
+    XCTAssertLessThanOrEqual(needed.height, notice.frame.height, "not clipped")
+
+    engine.setExtensionCommands([])
+    link.performClick(nil)
+    try XCTUnwrap(controller.resetSheet).view.primaryButton.performClick(nil)
+    XCTAssertTrue(editor.overrides.isEmpty)
+    XCTAssertNil(Self.view("settings.shortcuts.notReset", in: root))
+  }
+
   // MARK: - Scope
 
   func testScopeOfAnUnsetCommandAppliesWithItsShortcut() throws {
