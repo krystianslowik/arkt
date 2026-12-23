@@ -453,6 +453,7 @@ final class OnboardingTests: XCTestCase {
     onboarding.performEscape()                                            // Not now
     XCTAssertTrue(spin { onboarding.view.importHero == nil })
     XCTAssertEqual(onboarding.flow.importPhase, .ready, "Not now returns to the step as it was")
+    XCTAssertEqual(onboarding.announcements.filter { $0 == "Bring your stuff over." }.count, 1, "once, after declining too")
     XCTAssertFalse(try stepView(onboarding).isHidden)
     XCTAssertEqual(try stepView(onboarding).primaryButton?.isEnabled, true)
     _ = Task { _ = await answer.value }
@@ -530,6 +531,9 @@ final class OnboardingTests: XCTestCase {
       let step = try stepView(onboarding)
       XCTAssertEqual(step.content.title, "Bring your stuff over.")
       XCTAssertEqual(onboarding.announcements.last, "Bring your stuff over.", "VoiceOver hears where the user is")
+      XCTAssertEqual(onboarding.announcements.filter { $0 == "Bring your stuff over." }.count, 1, "once")
+      XCTAssertTrue(window.window?.firstResponder === onboarding.view)
+      XCTAssertNotEqual(onboarding.view.accessibilityLabel(), "Bring your stuff over.", "the focus does not read it again")
       XCTAssertEqual(step.primaryButton?.accessibilityIdentifier(), AXID.Onboarding.importData)
       XCTAssertEqual(step.primaryButton?.isEnabled, true)
 
