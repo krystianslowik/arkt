@@ -256,6 +256,19 @@ struct BrowserDataImportStateTests {
     #expect(state.primaryButton?.action == .done)
   }
 
+  @Test func aRunCancelledBeforeAnythingCameOverListsEveryTypeAsSkipped() {
+    let kinds: [BrowserDataKind] = [.history, .bookmarks, .cookies, .passwords]
+    let state = Self.result(Dictionary(uniqueKeysWithValues: kinds.map { ($0, .stopped) }),
+                            BrowserDataImportResult(cancelled: true))
+    #expect(state.title == "Import stopped")
+    #expect(state.subtitle == "What already came over stays.")
+    #expect(state.groups.map(\.heading) == ["Not imported"])
+    #expect(state.groups[0].notice == nil)
+    #expect(state.groups[0].rows.allSatisfy { $0.value == "Skipped" && $0.detail == nil })
+    #expect(Set(state.groups[0].rows.map(\.accessibilityLabel)) == Set(kinds.map { "\($0.title), skipped" }))
+    #expect(state.primaryButton?.action == .done)
+  }
+
   @Test func rowsThatWereNeverTickedDoNotAppearInTheResult() {
     let state = Self.result([
       .spacesAndTabs: .imported(count: 213, failed: 0), .history: .skipped, .extensions: .skipped,
@@ -385,6 +398,10 @@ struct BrowserDataImportStateTests {
     finished.rows[.history] = .imported(count: 100, failed: 0)
     #expect(finished.announcement(after: counting) == "History imported")
     #expect(finished.announcement(after: finished) == nil)
+
+    var stopped = counting
+    stopped.rows[.history] = .stopped
+    #expect(stopped.announcement(after: counting) == nil, "a type cancelled before its first batch is not imported")
 
     #expect(Self.progress([:]).announcement(after: Self.consent()) == "Importing your browser data")
     #expect(Self.consent().announcement(after: BrowserDataImportState(phase: .counting)) == "Choose what to import")

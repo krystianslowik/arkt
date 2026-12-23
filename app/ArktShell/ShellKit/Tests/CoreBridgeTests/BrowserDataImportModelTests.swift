@@ -555,6 +555,24 @@ struct BrowserDataImportModelTests {
     #expect(!rig.state.isStopping)
   }
 
+  @Test func aRunCancelledBeforeAnythingWasWrittenReportsNothingImported() async {
+    let rig = Rig(withSpaces: false)
+    _ = await rig.reachProgress()
+    rig.importer.send(.progress(.history, .writing(done: 0, total: 48_210)))
+    #expect(await settle { rig.state.rows[.history] == .working(done: 0, total: 48_210) })
+    rig.model.cancel()
+    rig.importer.send(.progress(.history, .skipped(reason: "cancelled")))
+    #expect(await settle { rig.state.rows[.history] == .stopped })
+    rig.importer.finish(Self.summary([.history: .skipped(reason: "cancelled"), .cookies: .skipped(reason: "cancelled")],
+                                     cancelled: true))
+    #expect(await settle { rig.state.phase == .result })
+    #expect(rig.state.rows[.history] == .stopped)
+    #expect(rig.state.rows[.cookies] == .stopped)
+    #expect(!rig.state.result.canRetry)
+    rig.model.finish()
+    #expect(rig.outcomes.finished.map(\.importedAnything) == [false])
+  }
+
   @Test func cancelDuringTheSidebarStepDeclinesTheRestAfterItReturns() async {
     let rig = Rig()
     rig.spaces.onRun = { rig.model.cancel() }
