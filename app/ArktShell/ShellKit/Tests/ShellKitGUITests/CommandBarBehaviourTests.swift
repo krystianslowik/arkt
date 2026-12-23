@@ -37,6 +37,7 @@ final class CommandBarBehaviourTests: XCTestCase {
     }
     bar.afterTypingSettles = { [unowned self] work in settled.append(work) }
     bar.isRepeatKey = { [unowned self] in repeating }
+    bar.now = { Self.date(day: 27, hour: 12) }
     bar.prewarm()
     announcements = []
     priorities = []
@@ -74,6 +75,12 @@ final class CommandBarBehaviourTests: XCTestCase {
   private func escape() -> Bool { selector(#selector(NSResponder.cancelOperation(_:))) }
   private var selected: Int { bar.barView.table.selectedRow }
 
+  /// A fixed local time in October 2026, in the calendar the bar reads dates with, so the time zone and the time of day
+  /// of the run do not matter (#1031).
+  private static func date(day: Int, hour: Int) -> Date {
+    Calendar.current.date(from: DateComponents(year: 2026, month: 10, day: day, hour: hour))!
+  }
+
   /// Every group: two tabs, a folder, two history rows, an extension and the Search group for "git".
   private func showAllGroups() {
     let tabs: [CommandBarResults.OpenTab] = [
@@ -85,7 +92,7 @@ final class CommandBarBehaviourTests: XCTestCase {
     bar.foldersProvider = { folders }
     bar.historyProvider = {
       [.init(title: "Git - Book", url: URL(string: "https://git-scm.com/book")!,
-             visited: Date(timeIntervalSinceNow: -26 * 3600)),
+             visited: Self.date(day: 26, hour: 10)),
        .init(title: "Git cheat sheet", url: URL(string: "https://training.example/git")!)]
     }
     bar.extensionsProvider = { [.init(id: "pilot", name: "Git Pilot", description: "Pull request shortcuts")] }
