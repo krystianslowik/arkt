@@ -23,6 +23,7 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
 
   let panel = LittleArktLookupPanel()
   let barView = LittleArktLookupView()
+  private var undoReporter: FieldUndoReporter?
   /// Test seam: stands in for the screen's backing scale.
   var backingScaleOverride: CGFloat?
   private var screen: NSScreen?
@@ -37,6 +38,7 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
     panel.contentView = barView
     panel.delegate = self
     barView.field.delegate = self
+    undoReporter = FieldUndoReporter(barView.field)
     barView.table.dataSource = self
     barView.table.delegate = self
     barView.table.target = self
@@ -71,6 +73,7 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
     isVisible = true
     panel.makeKey()
     if barView.field.currentEditor() == nil { panel.makeFirstResponder(barView.field) }
+    undoReporter?.forgetHistory()
     barView.field.currentEditor()?.selectAll(nil)
     panel.contentView?.layoutSubtreeIfNeeded()
   }
