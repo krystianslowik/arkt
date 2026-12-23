@@ -1,5 +1,6 @@
 import AppKit
 import Metal
+import Motion
 import QuartzCore
 import simd
 import os
@@ -157,6 +158,7 @@ public final class MetalOnboardingStage: NSObject, OnboardingStage {
     let rate = renderer.tier.preferredFrameRate
     link.preferredFrameRateRange = CAFrameRateRange(minimum: rate == 120 ? 80 : 30, maximum: rate, preferred: rate)
     link.add(to: .main, forMode: .common)
+    MainThreadMotion.track(link)
     displayLink = link
     lastTimestamp = nil
   }

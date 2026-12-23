@@ -8,6 +8,12 @@ import Motion
 @MainActor
 public protocol SpacePagerPage: AnyObject {
   func constructVisibleRowsForDisplay()
+  /// What its drawing depends on, or nil if it is not to be drawn before it shows.
+  var drawState: SpacePageDrawState? { get }
+}
+
+extension SpacePagerPage {
+  public var drawState: SpacePageDrawState? { nil }
 }
 
 /// Horizontal strip of Space pages (flipped). Two-finger horizontal swipes move the strip with the
@@ -68,9 +74,11 @@ public final class SpacePagerView: NSView {
     let pending = pendingHover
     pendingHover.removeAll()
     for entry in pending { entry.scheduler?.flushDeferred(in: self) }
+    drawAhead.request()
   }
 
   let strip = NSView(frame: .zero)
+  private(set) lazy var drawAhead = SpaceDrawAhead(pager: self)
   /// Tests: force the Reduce Motion path on (true) or off (false) whatever the system setting; nil follows it.
   var reduceMotionForTesting: Bool?
   /// Tests: the clock a settle starts from, so frames presented by hand (`tick(at:)`) are measured from a time the
@@ -137,6 +145,7 @@ public final class SpacePagerView: NSView {
     // A removed page leaves the set, so a new page that reuses its address is still prepared (#297).
     preparedPages.formIntersection(newPages.map(ObjectIdentifier.init))
     changedHiddenPages.formIntersection(newPages.map(ObjectIdentifier.init))
+    drawAhead.pagesChanged()
     needsLayout = true
     jump(to: newIndex)
     // A page added mid-session (a new Space) gets its rows now, in this pass; the window-open case has no
@@ -177,6 +186,7 @@ public final class SpacePagerView: NSView {
       for i in pages.indices { preparePageForDisplay(i) }
     }
     prepareChangedPagesAtRest()
+    drawAhead.request()
   }
 
   private func apply(offset newOffset: CGFloat) {
@@ -299,6 +309,23 @@ public final class SpacePagerView: NSView {
     strip.setFrameOrigin(NSPoint(x: -CGFloat(i) * pageWidth, y: origin.y))
     page.constructVisibleRowsForDisplay()
     strip.setFrameOrigin(origin)
+  }
+
+  /// Draws a hidden page without showing it (#1027): it is committed once at opacity 0 in the visible slot and hidden
+  /// again, inside this call, so nothing is seen and no event or accessibility request finds it.
+  func drawHiddenPage(_ i: Int) {
+    guard pages.indices.contains(i), pages[i].isHidden, !isInteracting, let layer = pages[i].layer else { return }
+    preparePageForDisplay(i)
+    let page = pages[i], home = page.frame.origin
+    layer.opacity = 0
+    page.setFrameOrigin(NSPoint(x: CGFloat(index) * pageWidth, y: home.y))
+    page.isHidden = false
+    page.layoutSubtreeIfNeeded()
+    page.displayIfNeeded()
+    CATransaction.flush()
+    page.isHidden = true
+    page.setFrameOrigin(home)
+    layer.opacity = 1
   }
 
   /// Whether a hit test made for `event` needs the view geometry to match the screen. Every click, drag, cursor or
@@ -462,6 +489,7 @@ public final class SpacePagerView: NSView {
   /// Leaving the window ends any interaction (the pacer's display link would otherwise keep ticking).
   public override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
+    drawAhead.windowChanged(window)
     for observer in focusObservers { NotificationCenter.default.removeObserver(observer) }
     focusObservers.removeAll()
     guard let window else { return stopInteraction() }
@@ -501,6 +529,7 @@ public final class SpacePagerView: NSView {
     updatePageVisibility()
     if !changedHiddenPages.isEmpty { needsLayout = true }   // built at rest, in the next layout (#676)
     onRest?()
+    drawAhead.request()
   }
 
   private func settle(to target: Int, velocity: CGFloat) {

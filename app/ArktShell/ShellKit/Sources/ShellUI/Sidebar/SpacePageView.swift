@@ -174,6 +174,14 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
     isHidden = true
   }
 
+  public var drawState: SpacePageDrawState? {
+    SpacePageDrawState(size: bounds.size, scale: shellBackingScale, flavor: flavor,
+                       rowsGeneration: outlineView.rowsGeneration, scroll: scrollView.contentView.bounds.origin)
+  }
+
+  /// Runs when the page's flavor changed.
+  var onFlavorChanged: (@MainActor () -> Void)?
+
   public private(set) var flavor: ThemeFlavor = .light
 
   /// Pages keep their own Space's flavor (and appearance, for the scroller) while they slide past.
@@ -183,6 +191,7 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
     applyTitleColors()
     applyHeaderGlyphs()
     outlineController.setFlavor(flavor)
+    onFlavorChanged?()
   }
 
   private func applyTitleColors() {

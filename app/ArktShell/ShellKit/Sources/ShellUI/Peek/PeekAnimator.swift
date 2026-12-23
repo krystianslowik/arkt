@@ -1,4 +1,5 @@
 import AppKit
+import Motion
 import os
 import QuartzCore
 
@@ -66,6 +67,7 @@ final class PeekAnimator {
     let link = view.displayLink(target: PeekLinkTarget(animator: self), selector: #selector(PeekLinkTarget.tick(_:)))
     link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
     link.add(to: .main, forMode: .common)
+    MainThreadMotion.track(link)
     self.link = link
     onFrame?(springs.scene(at: start))
   }
