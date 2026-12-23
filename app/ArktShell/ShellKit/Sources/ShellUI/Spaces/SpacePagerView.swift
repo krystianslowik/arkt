@@ -160,6 +160,10 @@ public final class SpacePagerView: NSView {
     // No explicit CATransaction here or in `apply`: as the outermost transaction of a display-link pass, its commit
     // would flush AppKit's whole display cycle (window layout, view display) synchronously. Backing layers of views
     // do not animate implicitly, so the implicit transaction commits these changes at the end of the pass.
+    if width == laidOutWidth, isTracking || driver.isRunning {
+      layoutMidMotion()
+      return
+    }
     strip.frame = NSRect(x: offset, y: 0, width: CGFloat(pages.count) * width, height: bounds.height)
     strip.layer?.setAffineTransform(.identity)
     unparkPages()
@@ -188,6 +192,28 @@ public final class SpacePagerView: NSView {
     }
     prepareChangedPagesAtRest()
     drawAhead.request()
+  }
+
+  /// A layout while the strip moves, at an unchanged width (a banner or a Favorites row changed the height, or a page
+  /// was added just before the switch): the strip keeps its place on whole pixels and its translation, and the shown
+  /// pages stay parked, so the motion goes on from the same geometry (#850).
+  private func layoutMidMotion() {
+    let page = bounds.size
+    setFrame(NSRect(origin: strip.frame.origin,
+                    size: NSSize(width: CGFloat(pages.count) * page.width, height: page.height)), of: strip)
+    for (i, view) in pages.enumerated() {
+      let isParked = parkedPages.contains { $0 === view }
+      let origin = isParked ? view.frame.origin : NSPoint(x: CGFloat(i) * page.width, y: 0)
+      setFrame(NSRect(origin: origin, size: page), of: view)
+    }
+  }
+
+  /// Sets a view's frame and keeps its layer's translation, which AppKit clears when the size changes.
+  private func setFrame(_ frame: NSRect, of view: NSView) {
+    guard view.frame != frame else { return }
+    let translation = view.layer?.affineTransform() ?? .identity
+    view.frame = frame
+    view.layer?.setAffineTransform(translation)
   }
 
   private func apply(offset newOffset: CGFloat) {
@@ -252,7 +278,7 @@ public final class SpacePagerView: NSView {
   /// Returns parked pages to their own slots and clears their translations; a page that left the strip only loses
   /// its translation. A sync does this to hand the exact geometry to a hit test or a hover; if the motion goes on,
   /// its next pass parks every shown page again (`updatePageVisibility`), so their text keeps drawing (#415, #295).
-  /// A layout's unpark is the resize path, which sets every page frame to the new width itself.
+  /// A layout unparks only at rest and at a new width, and sets every page frame itself (#850).
   private func unparkPages() {
     guard !parkedPages.isEmpty else { return }
     for page in parkedPages {
@@ -282,8 +308,8 @@ public final class SpacePagerView: NSView {
     let id = ObjectIdentifier(page)
     preparedPages.remove(id)
     changedHiddenPages.insert(id)
-    // Not mid-motion: `layout()` puts the strip frame where the strip shows and unparks the pages shown mid-motion.
-    // The settle's completion, or the layout after `stopInteraction()`, builds the page instead.
+    // Not mid-motion: a layout builds no rows then. The settle's completion, or the layout after `stopInteraction()`,
+    // builds the page instead.
     if !(isTracking || driver.isRunning) { needsLayout = true }
   }
 

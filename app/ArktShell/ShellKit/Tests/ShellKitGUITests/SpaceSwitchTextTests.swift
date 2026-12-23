@@ -275,9 +275,8 @@ final class SpaceSwitchTextTests: XCTestCase {
     XCTAssertEqual(pager.index, target)
   }
 
-  /// A swipe from a light Space to a dark one flips the sidebar's flavor half way, and the window's next layout pass
-  /// lays the pager out mid-swipe: that puts the strip frame where the strip shows and the parked page back in its
-  /// own slot. Every frame after the flip must still show both pages' titles whole (#841).
+  /// A swipe from a light Space to a dark one flips the sidebar's flavor half way, which can lay the pager out
+  /// mid-swipe (with a mouse button down, the appearance changes in that frame). Every frame after the flip must still show both pages' titles whole (#841).
   func testASwipeAcrossTheLightDarkFlipShowsWholeTitlesAfterTheFlip() throws {
     presentFramesByHand()
     pager.jump(to: 1)
@@ -293,6 +292,97 @@ final class SpaceSwitchTextTests: XCTestCase {
     }
     XCTAssertNotEqual(controller.sidebarController.view.flavor, flavorBefore, "the swipe crossed the light/dark flip")
     pager.stopInteraction()
+  }
+
+  // MARK: A layout mid-swipe (#850)
+
+  /// Where the moving strip and its pages are: AppKit's frames, and the layer translations that place them on screen.
+  private struct StripGeometry: Equatable {
+    var strip: CGFloat, stripShift: CGFloat
+    var pages: [CGFloat], pageShifts: [CGFloat]
+  }
+
+  private var stripGeometry: StripGeometry {
+    StripGeometry(strip: pager.strip.frame.minX, stripShift: pager.stripLayerShiftForTesting,
+                  pages: pager.pages.map(\.frame.minX),
+                  pageShifts: pager.pages.map { $0.layer?.affineTransform().tx ?? 0 })
+  }
+
+  /// Drags to an offset that is no whole pixel, with the strip synced once on the way: its frame, its translation and
+  /// the pages' slot are then all different from the offset.
+  private func dragToAFractionalOffset() {
+    pager.beginTracking()
+    pager.track(delta: -70.3, at: 0.01)
+    _ = pager.superview?.hitTest(pager.superview!.convert(NSPoint(x: 10, y: 10), from: pager))
+    pager.track(delta: -20.3, at: 0.02)
+  }
+
+  /// The strip frame and the place on screen of the strip and of every shown page are on whole pixels.
+  private func assertOnWholePixels(_ moment: String, file: StaticString = #filePath, line: UInt = #line) {
+    let scale = pager.shellBackingScale
+    let strip = pager.strip.frame.minX * scale
+    XCTAssertEqual(strip, strip.rounded(), accuracy: 0.001, "\(moment): strip frame", file: file, line: line)
+    let shown = stripGeometry
+    for (i, page) in pager.pages.enumerated() where !page.isHidden {
+      let x = (shown.strip + shown.stripShift + shown.pages[i] + shown.pageShifts[i]) * scale
+      XCTAssertEqual(x, x.rounded(), accuracy: 0.001, "\(moment): page \(i) on screen", file: file, line: line)
+    }
+  }
+
+  func testALayoutMidSwipeLeavesTheStripAndItsPagesWhereTheyAre() {
+    dragToAFractionalOffset()
+    let before = stripGeometry
+    XCTAssertNotEqual(before.stripShift, 0)
+    XCTAssertNotEqual(before.pageShifts[1], 0, "the incoming page is parked")
+    assertOnWholePixels("before")
+    pager.needsLayout = true
+    pager.layoutSubtreeIfNeeded()
+    XCTAssertEqual(stripGeometry, before)
+    assertOnWholePixels("after the layout")
+    assertShownTitlesFullyDrawn("after the layout")
+    pager.stopInteraction()
+  }
+
+  /// A banner or another Favorites row changes the pager's height mid-swipe.
+  func testAHeightChangeMidSwipeMovesNothingSideways() throws {
+    dragToAFractionalOffset()
+    let before = stripGeometry, height = pager.bounds.height - 40
+    pager.setFrameSize(NSSize(width: pager.frame.width, height: height))
+    pager.layoutSubtreeIfNeeded()
+    XCTAssertEqual(stripGeometry, before)
+    XCTAssertEqual(pager.strip.frame.height, height)
+    XCTAssertEqual(pager.pages.map(\.frame.height), pager.pages.map { _ in height }, "hidden pages too")
+    let window = try XCTUnwrap(controller.window)
+    window.displayIfNeeded()
+    CATransaction.flush()
+    XCTAssertEqual(stripGeometry, before, "after the display pass")
+    pager.track(delta: -30, at: 0.03)
+    XCTAssertEqual(stripGeometry.pages, before.pages)
+    XCTAssertEqual(stripGeometry.pageShifts, before.pageShifts)
+    assertOnWholePixels("the next frame")
+    assertShownTitlesFullyDrawn("the next frame")
+    pager.stopInteraction()
+    for (i, page) in pager.pages.enumerated() {
+      let width = pager.bounds.width
+      XCTAssertEqual(page.frame, NSRect(x: CGFloat(i) * width, y: 0, width: width, height: height))
+    }
+  }
+
+  /// A new Space's page is added and switched to before the window's next layout, which then comes mid-motion.
+  func testAPageAddedJustBeforeASwitchIsLaidOutMidMotion() {
+    presentFramesByHand()
+    let new = NSView(), old = pager.pages, width = pager.bounds.width
+    pager.setPages(old + [new], index: 2)
+    pager.go(to: 3)
+    pager.driver.tick(at: CACurrentMediaTime() + 1.0 / 60)
+    XCTAssertTrue(pager.isSettling)
+    pager.layoutSubtreeIfNeeded()
+    XCTAssertEqual(new.frame.size, pager.bounds.size)
+    XCTAssertEqual(new.frame.minX + (new.layer?.affineTransform().tx ?? 0), 3 * width, accuracy: 0.001)
+    XCTAssertEqual(pager.strip.frame.width, 4 * width)
+    XCTAssertTrue(pager.isSettling, "the switch goes on")
+    pager.jump(to: 2)
+    pager.setPages(old, index: 2)
   }
 
   /// A pointer sync half way through a swipe puts the strip frame between two pages; when the fingers turn back, the
