@@ -118,6 +118,9 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
   /// Cmd-L on a page: its untouched address leads the list with a selected Reload row (KB-004). The first move of the
   /// selection or edit of the text takes the row away until the next show; Return then runs the selected row.
   private(set) var reloadArmed = false
+  /// The text was edited since the bar opened. Edited text is typed text even when it equals the prefilled address
+  /// again (#1022).
+  private var isEdited = false
   private var showStart: CFTimeInterval = 0
   /// On the parent window (always on screen, so it ticks right away), created once and unpaused per show():
   /// creating a link per show cost up to ~2 ms under load. The link retains its target; invalidate() breaks
@@ -239,6 +242,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     }
     let targetText = prefill ?? ""
     reloadArmed = prefill != nil
+    isEdited = false
     if barView.field.stringValue != targetText { barView.field.stringValue = targetText }
     clipboardSnapshot = (nil, false)
     suggestions = []
@@ -388,6 +392,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
   // MARK: Field and keys
 
   public func controlTextDidChange(_ obj: Notification) {
+    isEdited = true
     disarmReload()
     reloadResults(keepSelection: false)
     relayout()
@@ -436,10 +441,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
 
   /// The query the rows are made from: empty for an empty field and for Cmd-L's untouched address, which shows the
   /// empty state (README, Keyboard).
-  private var effectiveQuery: String {
-    if case .currentTab = mode, let prefill, barView.field.stringValue == prefill { return "" }
-    return barView.field.stringValue
-  }
+  private var effectiveQuery: String { prefill != nil && !isEdited ? "" : barView.field.stringValue }
 
   /// Esc clears the text if there is any, otherwise closes; with the Cmd-L address untouched it closes (KB-084).
   private func escape() {
