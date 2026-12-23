@@ -267,6 +267,43 @@ final class OnboardingTests: XCTestCase {
     XCTAssertNil(second.stageLabel)
   }
 
+  /// A key changed while its tip is on screen: after a resize or a new appearance, text and drawing name the same one.
+  func testATipOnScreenRedrawsItsTextAndKeycapsTogether() throws {
+    let suite = "dev.arkt.tests.tourKeys.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    let saved = NSApp.mainMenu
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    NSApp.mainMenu = menu
+    defer {
+      ShortcutCatalog.unbind(from: menu)
+      NSApp.mainMenu = saved
+      UserDefaults().removePersistentDomain(forName: suite)
+    }
+    let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
+    ShortcutCatalog.bind(model: model, to: menu)
+    let window = makeWindow()
+    let stage = CoreAnimationOnboardingStage()
+    let onboarding = present(window, FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false),
+                             resume: .init(step: "tour-1", imported: false, importSkipped: 0), stage: stage)
+    func caps() -> Int {
+      (stage.view.layer?.sublayers?.last?.sublayers ?? []).filter { $0.name == TourDrawing.keyCapName }.count
+    }
+    XCTAssertEqual(caps(), 4)
+
+    model.setBinding(ShortcutBinding(key: "y", modifiers: [.command, .shift]), for: ShortcutCommands.newTab)
+    let content = try XCTUnwrap(window.window)
+    content.setContentSize(NSSize(width: content.frame.width + 40, height: content.frame.height))
+    content.layoutIfNeeded()
+    XCTAssertEqual(caps(), 5)
+    XCTAssertEqual(try stepView(onboarding).content.stageLabel, "Shift Command Y, Command L")
+
+    model.setBinding(nil, for: ShortcutCommands.newTab)
+    let flavor: ThemeFlavor = onboarding.view.appearanceModel.flavor == .dark ? .light : .dark
+    onboarding.appearanceChanged(OnboardingAppearance(flavor: flavor))
+    XCTAssertEqual(caps(), 2)
+    XCTAssertEqual(try stepView(onboarding).content.stageLabel, "Command L")
+  }
+
   // MARK: - Covering the window
 
   func testCoversTheWindowAndDisablesWindowMenus() throws {

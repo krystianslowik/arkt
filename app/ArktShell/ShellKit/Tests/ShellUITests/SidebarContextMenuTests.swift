@@ -41,9 +41,8 @@ struct SidebarContextMenuTests {
     let menu = entries(.rows([tab]))
     #expect(titles(menu) == ["Rename", "Duplicate", "Pin Tab", "Move To", "", "Copy Link", "", "Archive Below",
                              "Archive"])
-    #expect(try entry("Pin Tab", in: menu).keyEquivalent == "d")
-    #expect(try entry("Pin Tab", in: menu).modifiers == .command)
-    #expect(try entry("Archive", in: menu).keyEquivalent == "w")
+    #expect(try entry("Pin Tab", in: menu).command == ShortcutCommands.pinCurrentTab)
+    #expect(try entry("Archive", in: menu).command == ShortcutCommands.closeTab)
     #expect(try entry("Rename", in: menu).action == .rename(tab))
     #expect(try entry("Duplicate", in: menu).action == .duplicate([tab]))
     #expect(try entry("Pin Tab", in: menu).action == .pinToggle([tab]))
@@ -91,7 +90,7 @@ struct SidebarContextMenuTests {
                              "Replace Pin with Current Page", "Separate From Pinned Tab", "Edit Pinned URL\u{2026}",
                              "", "Move To", "", "Copy Link", "", "Close and Keep Pinned"])
     #expect(try entry("Close and Keep Pinned", in: menu).action == .archive([tab]))
-    #expect(try entry("Close and Keep Pinned", in: menu).keyEquivalent == "w")
+    #expect(try entry("Close and Keep Pinned", in: menu).command == ShortcutCommands.closeTab)
     #expect(try entry("Edit Pinned URL\u{2026}", in: menu).isEnabled, "the Edit Pin popover (#363)")
     #expect(try entry("Edit Pinned URL\u{2026}", in: menu).action == .editPin(tab, focus: .url))
     #expect(try entry("Rename", in: menu).action == .rename(tab), "a pinned row keeps its inline rename (#363)")
@@ -130,7 +129,7 @@ struct SidebarContextMenuTests {
     #expect(try entry("Separate All Tabs", in: menu).action == .separateSplit(split))
     #expect(try entry("Convert to Vertical Split View", in: menu).action == .convertSplit(split))
     #expect(try entry("Copy Links as Markdown", in: menu).isAlternate)
-    #expect(try entry("Close and Keep Favorite", in: menu).keyEquivalent == "w")
+    #expect(try entry("Close and Keep Favorite", in: menu).command == ShortcutCommands.closeTab)
     #expect(menu.filter { !$0.isSeparator }.allSatisfy { $0.isEnabled })
 
     let vertical = sidebar.addSplit(in: .favorites(profile: "default"),
@@ -327,26 +326,117 @@ struct SidebarContextMenuTests {
   @Test func emptyAreaMenuMatchesTheDesign() throws {
     let menu = entries(.empty(work))
     #expect(titles(menu) == ["New Tab", "New Folder", "Paste URL as New Tab", "", "Clear Today Tabs"])
-    #expect(try entry("New Tab", in: menu).keyEquivalent == "t")
+    #expect(try entry("New Tab", in: menu).command == ShortcutCommands.newTab)
     #expect(try entry("New Tab", in: menu).action == .newTab)
     #expect(try entry("New Folder", in: menu).action == .newEmptyFolder(work))
     #expect(try entry("Paste URL as New Tab", in: menu).action == .pasteURLAsNewTab(.today(work)))
     #expect(try !entry("Clear Today Tabs", in: menu).isEnabled, "the Space has no Today tabs")
-    #expect(try entry("Clear Today Tabs", in: menu).keyEquivalent == "k", "KB-019 (#110)")
-    #expect(try entry("Clear Today Tabs", in: menu).modifiers == [.command, .shift])
+    #expect(try entry("Clear Today Tabs", in: menu).command == ShortcutCommands.clearTodayTabs, "KB-019 (#110)")
     sidebar.addTab(url: url, title: "T", in: .today(work))
     let filled = try entry("Clear Today Tabs", in: entries(.empty(work)))
     #expect(filled.isEnabled)
     #expect(filled.action == .clearToday(work))
   }
 
-  // MARK: Look (design section 7)
+  // MARK: Keys (#1053)
 
-  /// Plain native items only: no item carries a key the menu bar does not own (the bar is the only place a key
-  /// equivalent fires from when no menu is open).
-  @Test func onlyMenuBarKeysAreShown() {
-    let tab = sidebar.addTab(url: url, title: "T", in: .today(work))
-    let keys = Set((entries(.rows([tab])) + entries(.empty(work))).map(\.keyEquivalent).filter { !$0.isEmpty })
-    #expect(keys == ["d", "w", "t", "k"])       // KB-019 (#110): Clear Today Tabs
+  /// Every menu with a key in it, and its items' commands by title. No other item shows a key: the menu bar is the
+  /// only place one fires from when no menu is open.
+  private func keyedMenus() -> [(entries: [SidebarMenuEntry], commands: [String: ShortcutActionID])] {
+    let tabs = (0..<2).map { sidebar.addTab(url: url, title: "T\($0)", in: .today(work)) }
+    let pinned = sidebar.addTab(url: url, title: "P", in: .pinned(work))
+    let favorite = sidebar.addTab(url: url, title: "F", in: .favorites(profile: "default"))
+    let favoriteSplit = sidebar.addSplit(in: .favorites(profile: "default"))
+    let split = sidebar.addSplit(in: .today(work))
+    let pane = sidebar.addTab(url: url, title: "L", in: .split(split))
+    let (pin, close) = (ShortcutCommands.pinCurrentTab, ShortcutCommands.closeTab)
+    return [
+      (entries(.rows([tabs[0]])), ["Pin Tab": pin, "Archive": close]),
+      (entries(.rows([pinned])), ["Unpin Tab": pin, "Close and Keep Pinned": close]),
+      (entries(.favorite(favorite)), ["Close and Keep Favorite": close]),
+      (entries(.favorite(favoriteSplit)), ["Close and Keep Favorite": close]),
+      (entries(.rows([split])), ["Pin Tab": pin]),
+      (entries(.rows([pane])), ["Archive": close]),
+      (entries(.rows(tabs)), ["Pin Tabs": pin, "Archive": close]),
+      (entries(.empty(work)), ["New Tab": ShortcutCommands.newTab,
+                               "Clear Today Tabs": ShortcutCommands.clearTodayTabs]),
+    ]
+  }
+
+  /// The keys the built menus show, against `expected` for each item's command.
+  private func expectKeys(_ expected: [ShortcutActionID: ShortcutBinding], in shortcuts: NSMenu,
+                          sourceLocation: SourceLocation = #_sourceLocation) {
+    for (entries, commands) in keyedMenus() {
+      let menu = SidebarContextMenu.menu(entries, target: sidebar, action: #selector(NSObject.isEqual(_:)),
+                                         shortcuts: shortcuts)
+      #expect(Set(commands.keys).isSubset(of: menu.items.map(\.title)), sourceLocation: sourceLocation)
+      for item in menu.items where !item.isSeparatorItem {
+        let binding = commands[item.title].flatMap { expected[$0] }
+        #expect(item.keyEquivalent == binding?.key ?? "", "\(item.title)", sourceLocation: sourceLocation)
+        if let binding {
+          #expect(item.keyEquivalentModifierMask == binding.modifiers, "\(item.title)", sourceLocation: sourceLocation)
+        }
+      }
+    }
+  }
+
+  private static let defaultKeys: [ShortcutActionID: ShortcutBinding] = [
+    ShortcutCommands.closeTab: ShortcutBinding(key: "w", modifiers: .command),
+    ShortcutCommands.pinCurrentTab: ShortcutBinding(key: "d", modifiers: .command),
+    ShortcutCommands.newTab: ShortcutBinding(key: "t", modifiers: .command),
+    ShortcutCommands.clearTodayTabs: ShortcutBinding(key: "k", modifiers: [.command, .shift]),
+  ]
+
+  /// Runs `body` with the app's menu bound to a shortcut editor that loaded `saved`.
+  private func withShortcuts(saved: [ShortcutActionID: ShortcutBinding] = [:],
+                             _ body: (NSMenu, ShortcutEditorModel) throws -> Void) throws {
+    _ = NSApplication.shared                    // the app's menu sets its Services and Window menus on it
+    let suite = "dev.arkt.tests.contextMenuKeys.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    let catalog = ShortcutCatalog.definitions(from: menu)
+    let writer = ShortcutEditorModel(catalog: catalog, defaults: defaults)
+    for (id, binding) in saved { writer.setBinding(binding, for: id) }
+    let model = ShortcutEditorModel(catalog: catalog, defaults: defaults)
+    ShortcutCatalog.bind(model: model, to: menu)
+    defer { ShortcutCatalog.unbind(from: menu) }
+    try body(menu, model)
+  }
+
+  @Test func theItemsShowTheirCommandsDefaultKeys() throws {
+    try withShortcuts { menu, _ in expectKeys(Self.defaultKeys, in: menu) }
+  }
+
+  /// A shifted character and an arrow included: the menus set them as the menu bar does.
+  @Test func theItemsShowChangedKeys() throws {
+    let rightArrow = String(try #require(UnicodeScalar(NSRightArrowFunctionKey)))
+    let changed: [ShortcutActionID: ShortcutBinding] = [
+      ShortcutCommands.closeTab: ShortcutBinding(key: "u", modifiers: .command),
+      ShortcutCommands.pinCurrentTab: ShortcutBinding(key: "u", modifiers: [.command, .control]),
+      ShortcutCommands.newTab: ShortcutBinding(key: rightArrow, modifiers: [.command, .control, .option]),
+      ShortcutCommands.clearTodayTabs: ShortcutBinding(key: "+", modifiers: [.command, .control, .shift]),
+    ]
+    try withShortcuts { menu, model in
+      for (id, binding) in changed { model.setBinding(binding, for: id) }
+      expectKeys(changed, in: menu)
+    }
+  }
+
+  @Test func theItemsOfCommandsWithoutAKeyShowNone() throws {
+    try withShortcuts { menu, model in
+      for id in Self.defaultKeys.keys { model.setBinding(nil, for: id) }
+      expectKeys([:], in: menu)
+    }
+  }
+
+  /// Each command in turn is saved on Cmd-C, which Copy keeps: the saved key does nothing, so its items show none.
+  @Test func theItemsOfAnUnavailableKeyShowNone() throws {
+    for id in Self.defaultKeys.keys {
+      try withShortcuts(saved: [id: ShortcutBinding(key: "c", modifiers: .command)]) { menu, model in
+        #expect(model.blockedOverrides[id] != nil)
+        expectKeys(Self.defaultKeys.filter { $0.key != id }, in: menu)
+      }
+    }
   }
 }

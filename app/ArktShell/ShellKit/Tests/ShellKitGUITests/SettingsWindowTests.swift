@@ -1023,9 +1023,6 @@ final class SettingsWindowTests: XCTestCase {
     let controller = make(menu: menu, editor: model)
     controller.show(pane: .shortcuts)
     let window = try XCTUnwrap(controller.window)
-    // A focused button takes Space only in the key window. macOS 27's cooperative activation can leave a test
-    // process's window unkeyed while another app is active (#953).
-    try XCTSkipUnless(window.isKeyWindow, "the Settings window is not key, so Space cannot reach the focused button (#953)")
     let root = try XCTUnwrap(window.contentView)
     let sidebar = ShortcutActionID("toggleSidebarVisibility")
     let tab = ShortcutActionID("newTab")
@@ -1045,13 +1042,29 @@ final class SettingsWindowTests: XCTestCase {
     let use = try find("settings.shortcuts.conflict.use", in: controller, as: NSButton.self)
     XCTAssertTrue(window.makeFirstResponder(use))
     XCTAssertTrue(window.firstResponder === use)
-    window.sendEvent(try shortcutEvent(" ", [], code: 49, in: window))
+    let space = try shortcutEvent(" ", [], code: 49, in: window)
+    try asKeyWindow(window) { window.sendEvent(space) }
     XCTAssertNil(Self.view("settings.shortcuts.conflict.use", in: root))
     XCTAssertEqual(model.binding(for: sidebar), ShortcutBinding(key: "t", modifiers: .command))
     XCTAssertNil(model.binding(for: tab))
     let reopened = ShortcutEditorModel(catalog: model.catalog, defaults: defaults)
     XCTAssertEqual(reopened.binding(for: sidebar), ShortcutBinding(key: "t", modifiers: .command))
     XCTAssertNil(reopened.binding(for: tab))
+  }
+
+  /// Runs `body` with `window` as `NSApp.keyWindow`. AppKit presses a focused button for Space only there, and
+  /// macOS 27 can leave a test process without a key window while another app is active (#953). Activating the
+  /// process instead would take the keyboard from whoever uses the Mac.
+  private func asKeyWindow(_ window: NSWindow, _ body: () -> Void) throws {
+    let getter = try XCTUnwrap(class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.keyWindow)))
+    let answer: @convention(block) (AnyObject) -> NSWindow? = { _ in window }
+    let replacement = imp_implementationWithBlock(answer)
+    let original = method_setImplementation(getter, replacement)
+    defer {
+      method_setImplementation(getter, original)
+      imp_removeBlock(replacement)
+    }
+    body()
   }
 
   func testResetAllRestoresMultipleOverridesAndRemovesSavedValues() throws {
