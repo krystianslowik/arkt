@@ -8144,6 +8144,10 @@ Restored: passing.
 - While a Peek is up, its page sits in the Peek overlay, inset below the card's top, and its tab is not one of the
   shown pages the cap is worked out from. A tall sheet can cover the Peek's strip. Not handled: it needs the Peek's
   tab and geometry in the cap, and its own test.
+  Changed by #952 (2026-12-23): a Peek counts like what it covers. Over the whole content or a pane at the top, a sheet
+  starts below the strip on the Peek's page, and below the rows behind it. Decided for #952: over the lower pane of a
+  stacked split (600 pt or wider) it does not count, as that pane does not, so a tall sheet can cover its rows there.
+  A Peek that opens or closes under an open sheet does not place it again: #1046.
 - A short sheet stays centered in the window, as AppKit places it; only its top is capped.
 
 ## #954: suspend extension shortcut handling while the shortcut recorder listens (seam, no patch)
