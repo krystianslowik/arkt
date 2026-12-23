@@ -5,9 +5,12 @@ import AppKit
 /// (`ExtensionsPanelController`, design/extensions direction C), which also shows the empty state, so the button is
 /// always enabled. While the panel is up the button keeps a round `sidebarItemHovered` fill.
 @MainActor
-public final class ExtensionsButton: NSButton {
+public final class ExtensionsButton: SidebarBarButton {
   static let symbolName = "puzzlepiece.extension"
   private let fill = CALayer()
+
+  /// The open panel's fill, for tests.
+  var fillColor: CGColor? { fill.backgroundColor }
 
   /// The panel is open.
   public var isOpen = false {
@@ -16,6 +19,9 @@ public final class ExtensionsButton: NSButton {
       restyleFill()
     }
   }
+
+  /// The chrome's flavor, set by the sidebar; nil follows the appearance.
+  var flavor: ThemeFlavor? { didSet { if flavor != oldValue { restyleFill() } } }
 
   public init() {
     super.init(frame: .zero)
@@ -48,7 +54,7 @@ public final class ExtensionsButton: NSButton {
   }
 
   private func restyleFill() {
-    let color = isOpen ? ShellTokens.sidebarItemHovered.resolve(archiveFlavor).cgColor : nil
+    let color = isOpen ? ShellTokens.sidebarItemHovered.resolve(flavor ?? archiveFlavor).cgColor : nil
     ArchiveMotion.set { fill.backgroundColor = color }
   }
 }

@@ -107,7 +107,7 @@ extension SettingsWindowController {
         row("When Arkt opens", "Your Spaces, pinned tabs and Favorites are always kept.",
             [popUp(.general, "whenArktOpens", ["Restore last windows", "Open a new window"], "Restore last windows")],
             planned: true),
-        row("Warn before quitting", "Hold Command-Q to quit while a window is open.", [warnBeforeQuitting]),
+        row("Warn before quitting", quitWarningCaption, [warnBeforeQuitting]),
       ]),
       section("Links", [
         row(PeekLinkCopy.crossSite, PeekLinkCopy.crossSiteNote, [crossSite]),
@@ -329,9 +329,7 @@ extension SettingsWindowController {
         let entry = shortcutSections[section].entries[index]
         guard let id = entry.actionID, editable.contains(id) else { continue }
         let binding = editor.binding(for: id)
-        let item = NSMenuItem(title: entry.title, action: nil, keyEquivalent: binding?.key ?? "")
-        item.keyEquivalentModifierMask = binding?.modifiers ?? []
-        let current = ShortcutCatalog.entry(for: item)
+        let current = binding.flatMap { ShortcutCatalog.entry(for: $0) }
         shortcutSections[section].entries[index].keys = current?.keys ?? []
         shortcutSections[section].entries[index].spoken = current?.spoken ?? "None"
       }
@@ -347,13 +345,24 @@ extension SettingsWindowController {
           return SettingsRowView(label: entry.title, trailing: [button])
         }
         let keys = SettingsKeycapsView(keys: entry.keys, spoken: entry.spoken)
-        let row = SettingsRowView(label: entry.title, trailing: [keys])
+        let row = SettingsRowView(label: entry.title, caption: entry.reason,
+                                  trailing: [keys] + shortcutRangeEnd(entry))
         row.setAccessibilityElement(true)
         row.setAccessibilityRole(.staticText)
-        row.setAccessibilityLabel("\(entry.displayTitle), \(entry.spoken)")
+        row.setAccessibilityLabel(([entry.displayTitle, entry.spoken] + [entry.reason].compactMap { $0 })
+          .joined(separator: ", "))
         return row
       })
     }
+  }
+
+  /// "to" and the last keycaps of a numbered family.
+  private func shortcutRangeEnd(_ entry: ShortcutCatalog.Entry) -> [NSView] {
+    guard let last = entry.lastKeys else { return [] }
+    let to = ShortcutRangeLabel(labelWithString: "to")
+    to.font = ShellType.caption.font
+    to.textColor = ShellTokens.secondaryText.resolve(window?.contentView?.archiveFlavor ?? .light).nsColor()
+    return [to, SettingsKeycapsView(keys: last, spoken: "")]
   }
 
   private func shortcutsFooter() -> SettingsBlockView {

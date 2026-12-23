@@ -615,6 +615,26 @@ final class LittleArktFlightTests: XCTestCase {
     XCTAssertTrue(scene.set.littleArkts.isEmpty)
   }
 
+  /// The same stuck window from the menus (#902): Close Little Arkt Windows closes it too, on screen or hidden.
+  func testCloseLittleArktWindowsClosesAHandedOffWindowTheEngineKeeps() throws {
+    for isHidden in [false, true] {
+      let scene = try makeScene(reduceMotion: true)
+      scene.engine.createTab(url: popupURL, in: scene.littleWindow)
+      scene.little.openIn()
+      scene.engine.engineCloseTab(scene.tab, reason: .page)
+      scene.little.finishMotion()
+      XCTAssertEqual(scene.little.phaseName, .handedOff)
+      if isHidden { scene.little.window.orderOut(nil) }
+
+      scene.set.littleArktMenus.closeAllWindows(nil)
+
+      XCTAssertFalse(scene.engine.windowIDs.contains(scene.littleWindow), "hidden: \(isHidden)")
+      XCTAssertTrue(scene.little.isClosed, "hidden: \(isHidden)")
+      XCTAssertTrue(scene.set.littleArkts.isEmpty, "hidden: \(isHidden)")
+      XCTAssertEqual(scene.set.controllers.count, 1, "the main window stays")
+    }
+  }
+
   /// No main window: Open in would open one for the page, but the page is gone by the end of the fade, so no empty
   /// main window is left behind.
   func testThePageClosingItselfDuringTheFadeWithNoMainWindowLeavesNoEmptyWindow() throws {
@@ -821,6 +841,17 @@ final class LittleArktFlightTests: XCTestCase {
     scene.little.requestClose()
 
     assertLandedWithoutTheFlight(scene, flight, page, "Cmd-W")
+  }
+
+  /// Close Little Arkt Windows mid-flight does what Cmd-W does (#902).
+  func testCloseLittleArktWindowsMidFlightLandsThePageThenClosesTheWindow() throws {
+    let scene = try makeScene(todayTabs: 1)
+    let page = try XCTUnwrap(scene.engine.contentView(for: scene.tab))
+    let flight = try flyAFewFrames(scene)
+
+    scene.set.littleArktMenus.closeAllWindows(nil)
+
+    assertLandedWithoutTheFlight(scene, flight, page, "Close Little Arkt Windows")
   }
 
   /// Cmd-W mid-flight with the main window gone: the page stays in the small window, which then closes as asked.

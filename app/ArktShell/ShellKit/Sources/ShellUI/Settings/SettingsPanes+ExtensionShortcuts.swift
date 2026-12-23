@@ -341,6 +341,9 @@ extension SettingsWindowController {
     var detail = model.canUse
       ? "Using it here removes it there."
       : "This command cannot be changed here; keep the existing shortcut and try another."
+    if model.canUse, let editor = services.shortcutEditor {
+      detail += Self.unavailableNote(editor.unavailableCommands(where: model.bindings(for: shortcut).contains))
+    }
     if model.bindings(for: shortcut).contains(where: services.isSystemShortcut) {
       detail += " \(Self.systemShortcutWarning)"
     }
@@ -491,7 +494,7 @@ extension SettingsWindowController {
     announce(text)
   }
 
-  private func announce(_ text: String) {
+  func announce(_ text: String) {
     guard let window else { return }
     NSAccessibility.post(element: window, notification: .announcementRequested,
                          userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])

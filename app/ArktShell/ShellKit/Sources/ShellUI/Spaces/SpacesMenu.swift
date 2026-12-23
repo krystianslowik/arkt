@@ -34,7 +34,8 @@ public final class SpacesMenu: NSMenu, NSMenuDelegate {
     (NSApp.mainWindow?.windowController as? ShellWindowController)?.spaceMenuEntries ?? []
   }
 
-  private let leadingCount: Int
+  /// Where the Space list goes: after this many fixed items.
+  let leadingCount: Int
   private var listed: [Entry]?
   private var listItems: [NSMenuItem] = []
 

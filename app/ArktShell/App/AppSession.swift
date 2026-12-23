@@ -462,6 +462,7 @@ final class AppSession {
       littleArktHotKey = monitor
     }
     monitor.setEnabled(settings.opensLittleArktWithHotKey)
+    shortcutEditor.setLittleArktHotKey(isOn: settings.opensLittleArktWithHotKey)
   }
 
   /// A taken combination reaches the Settings window's conflict line; a free one takes it away.

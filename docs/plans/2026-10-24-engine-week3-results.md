@@ -8072,8 +8072,8 @@ no engine build run. Follows "#586", "Left open".
 
 ### How AppKit uses the rect (macOS 27.0, checked with a stub delegate on a plain window)
 
-- AppKit asks twice when a sheet begins and again when the window resizes; it does not ask on a `setFrame` to the same
-  frame or on a layout pass.
+- AppKit asks twice when a sheet begins and again when the window resizes; it does not ask when
+  the window is given its own same frame, or on a layout pass.
 - The sheet is centered vertically in the window, and the rect's top is only the highest the sheet's top may sit: the
   sheet's top is the lower of the centered top and the rect's top. A 150 pt sheet stayed centered for any rect top
   above its centered top; a 600 pt sheet's top followed the rect's top. So a short sheet (an `NSAlert`) does not move;
@@ -8088,6 +8088,12 @@ It stays where it began: the rows' change does not make AppKit ask again, so a t
 rows that arrive while it is up. The next window resize places it below them. Checked with a real sheet in
 `ShellWindowSheetTests.testASheetUpWhenRowsArriveStaysUntilTheWindowResizes` (deterministic: the frame is final at
 once and the resize is synchronous). Kept by the maintainer's decision on #924; moving it is #951.
+
+Changed by #951 (2026-12-23): the sheet now moves when the rows change or hide (HTML fullscreen), without a window
+resize. AppKit asks the delegate again when a sheet is given a frame, even the one it already has, and places the sheet
+itself (`ShellWindowController.placeSheetAgain`). Checked on macOS 27.3.1 with plain sheets and a real file chooser: a
+sheet on top of the sheet moves along, a queued one is left alone, sizes do not change, and there is no animation. The
+test named above was replaced by six tests on a sheet that is up. Not checked: an Engine build, other macOS versions.
 
 ### Maintainer decisions (2026-11-16, review of #947)
 

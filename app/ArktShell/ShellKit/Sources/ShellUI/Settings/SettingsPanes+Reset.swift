@@ -42,23 +42,30 @@ extension SettingsWindowController {
 
   /// Settings > Shortcuts > Reset All Shortcuts... (maintainer decision 2026-11-16): asks first on the same sheet;
   /// Cancel is the default answer and Escape's.
-  static var resetShortcutsContent: DialogContent {
-    DialogContent(title: "Reset all shortcuts to their defaults?",
-                  paragraphs: [.init("Every shortcut you changed or cleared returns to its default.")],
+  /// `leavesExtensions`: an extension uses the default of a changed command, so not every shortcut returns.
+  static func resetShortcutsContent(leavesExtensions: Bool) -> DialogContent {
+    DialogContent(title: leavesExtensions ? "Reset shortcuts to their defaults?"
+                    : "Reset all shortcuts to their defaults?",
+                  paragraphs: [.init(leavesExtensions
+                    ? "Shortcuts you changed or cleared return to their defaults. Shortcuts used by extensions are left "
+                      + "alone."
+                    : "Every shortcut you changed or cleared returns to its default.")],
                   primaryTitle: "Reset All", cancelTitle: "Cancel", defaultButton: .cancel, isDestructive: true,
-                  primaryHelp: "Returns every shortcut to its default", width: resetSettingsWidth)
+                  primaryHelp: leavesExtensions ? "Returns shortcuts to their defaults, except those extensions use"
+                    : "Returns every shortcut to its default", width: resetSettingsWidth)
   }
 
   func askToResetShortcuts() {
-    guard resetSheet == nil, let window else { return }
+    guard resetSheet == nil, let window, let editor = services.shortcutEditor else { return }
     cancelShortcutRecording()
-    let sheet = DialogSheet(content: Self.resetShortcutsContent)
+    let sheet = DialogSheet(content: Self.resetShortcutsContent(leavesExtensions: !editor.extensionHeldDefaults.isEmpty))
     sheet.view.primaryButton.setAccessibilityIdentifierWithCell(AXID.Settings.resetShortcutsConfirm)
     sheet.onAnswer = { [weak self] answer in
       self?.resetSheet = nil
       guard answer == .primary, let self else { return }
-      self.services.shortcutEditor?.resetAll()
+      let kept = editor.resetAll()
       self.cancelShortcutRecording()
+      self.showShortcutsNotReset(kept)
     }
     resetSheet = sheet
     sheet.begin(on: window)

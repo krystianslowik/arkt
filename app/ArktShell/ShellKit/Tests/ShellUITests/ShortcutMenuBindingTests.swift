@@ -51,17 +51,17 @@ struct ShortcutMenuBindingTests {
   @Test func readOnlyMenuOwnersCannotBeStolen() throws {
     let menu = NSMenu()
     let tab = NSMenuItem(title: "New Tab", action: NSSelectorFromString("newTab:"), keyEquivalent: "t")
-    let window = NSMenuItem(title: "New Window", action: NSSelectorFromString("newWindow:"), keyEquivalent: "n")
+    let copy = NSMenuItem(title: "Copy", action: NSSelectorFromString("copy:"), keyEquivalent: "c")
     let hidden = NSMenuItem(title: "Hidden Alias", action: NSSelectorFromString("dynamic:"), keyEquivalent: "y")
     hidden.isHidden = true
-    [tab, window, hidden].forEach { menu.addItem($0) }
+    [tab, copy, hidden].forEach { menu.addItem($0) }
     let suite = "dev.arkt.tests.protected.\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
     ShortcutCatalog.bind(model: model, to: menu)
     let id = ShortcutActionID("newTab")
-    for (key, title) in [("n", "New Window"), ("y", "Hidden Alias")] {
+    for (key, title) in [("c", "Copy"), ("y", "Hidden Alias")] {
       model.beginRecording(id)
       let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
         timestamp: 0, windowNumber: 0, context: nil, characters: key, charactersIgnoringModifiers: key,
@@ -71,15 +71,15 @@ struct ShortcutMenuBindingTests {
       #expect(model.pendingShortcut == ShortcutBinding(key: key, modifiers: .command))
       model.useRecordedShortcut()
       #expect(model.binding(for: id) == ShortcutBinding(key: "t", modifiers: .command))
-      #expect(window.keyEquivalent == "n")
+      #expect(copy.keyEquivalent == "c")
       model.keepExisting()
     }
   }
 
-  @Test func replacingModelDetachesPreviousModelAndUpdatesAliases() throws {
+  @Test func replacingModelDetachesPreviousModelAndLeavesHiddenAliases() throws {
     let menu = NSMenu()
     let visible = NSMenuItem(title: "New Tab", action: NSSelectorFromString("newTab:"), keyEquivalent: "t")
-    let alias = NSMenuItem(title: "Alias", action: NSSelectorFromString("newTab:"), keyEquivalent: "t")
+    let alias = NSMenuItem(title: "Alias", action: NSSelectorFromString("newTab:"), keyEquivalent: "u")
     alias.isHidden = true
     menu.addItem(visible)
     menu.addItem(alias)
@@ -96,16 +96,16 @@ struct ShortcutMenuBindingTests {
     second.setBinding(ShortcutBinding(key: "k", modifiers: .command), for: id)
     first.setBinding(nil, for: id)
     #expect(visible.keyEquivalent == "k")
-    #expect(alias.keyEquivalent == "k")
+    #expect(alias.keyEquivalent == "u")
     second.setBinding(nil, for: id)
     #expect(visible.keyEquivalent.isEmpty)
-    #expect(alias.keyEquivalent.isEmpty)
+    #expect(alias.keyEquivalent == "u")
     let reloaded = ShortcutEditorModel(catalog: definitions, defaults: defaults)
     ShortcutCatalog.bind(model: reloaded, to: menu)
     #expect(visible.keyEquivalent.isEmpty)
     reloaded.reset(id)
     #expect(visible.keyEquivalent == "t")
-    #expect(alias.keyEquivalent == "t")
+    #expect(alias.keyEquivalent == "u")
     let restored = ShortcutEditorModel(catalog: definitions, defaults: defaults)
     ShortcutCatalog.bind(model: restored, to: menu)
     #expect(visible.keyEquivalent == "t")
@@ -146,7 +146,7 @@ struct ShortcutMenuBindingTests {
 
 @MainActor
 struct CopyLinkCatalogTests {
-  @Test func taggedAndDynamicRowsStayReadOnlyButListed() {
+  @Test func unknownPageCommandsAndNumberedItemsStayReadOnlyButListed() {
     let root = NSMenu()
     let holder = NSMenuItem(title: "Commands", action: nil, keyEquivalent: "")
     let menu = NSMenu(title: "Commands")
@@ -163,7 +163,7 @@ struct CopyLinkCatalogTests {
     }
     #expect(ShortcutCatalog.definitions(from: root).isEmpty)
     #expect(ShortcutCatalog.sections(from: root).flatMap(\.entries).map(\.title) ==
-            ["Find", "Reload", "Space 1", "Sidebar 1", "Pane 1"])
+            ["Find", "Reload", "Go to Space 1 to 9", "Go to Sidebar Item 1 to 8", "Switch to Split View 1 to 4"])
   }
 
   @Test func copyAndPasteCommandsKeepDistinctIdentitiesAndPristineDefaults() throws {
