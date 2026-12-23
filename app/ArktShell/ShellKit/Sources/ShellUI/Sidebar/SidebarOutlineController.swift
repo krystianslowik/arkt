@@ -1109,6 +1109,9 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
           let cell = outlineView.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarTabCellView
     else { return }
     configure(cell, for: id)
+    // As for a cell a reload adds: a hovered row shows its X, also when the tab only now got one.
+    let rowView = outlineView.rowView(atRow: row, makeIfNecessary: false) as? SidebarRowView
+    cell.setCloseButtonShown(rowView?.isHovered ?? false, animated: false)
   }
 
   // MARK: Changes
