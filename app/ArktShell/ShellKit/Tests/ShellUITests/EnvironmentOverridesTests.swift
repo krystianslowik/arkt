@@ -36,6 +36,18 @@ import Testing
     #expect(overrides(["ARKT_DEFAULT_BROWSER": "yes"]).defaultBrowser == nil)
   }
 
+  /// #809: a run with its own data folder or a data smoke loads no real website; a test names a local page instead.
+  @Test func homepageStaysOutOfTestRunsUnlessTheyNameOne() throws {
+    let standard = try #require(URL(string: "https://homepage.test/"))
+    let local = "http://127.0.0.1:8080/p/home"
+    #expect(overrides([:]).homepage(standard: standard) == standard)
+    #expect(overrides(complete).homepage(standard: standard) == nil)
+    #expect(overrides(["ARKT_DATA_DIR": "/tmp/arkt"]).homepage(standard: standard) == nil)
+    #expect(overrides(["ARKT_SMOKE": "verify"]).homepage(standard: standard) == nil)
+    let named = complete.merging(["ARKT_HOMEPAGE": local]) { current, _ in current }
+    #expect(overrides(named).homepage(standard: standard)?.absoluteString == local)
+  }
+
   /// `ARKT_APPEARANCE=light|dark` pins the app's appearance (window screenshots in both, without changing the
   /// system setting); anything else follows the system.
   @Test func appearanceOverride() {

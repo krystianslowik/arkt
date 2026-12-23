@@ -76,6 +76,16 @@ enum AppEnvironment {
     return SidebarAutosaver.defaultDelay
   }
 
+  /// The page a launch with nothing to show opens (#809); nil: none. Debug, Profile and Engine builds leave it out of
+  /// test runs (`EnvironmentOverrides.homepage`).
+  static var homepage: URL? {
+    #if DEBUG || ARKT_SMOKE_BUILD || ARKT_TEST_SWITCHES
+    return overrides.homepage(standard: DefaultHomepage.url)
+    #else
+    return DefaultHomepage.url
+    #endif
+  }
+
   /// The sidebar banner's notice source (#648). The updater (#126) replaces it; until then it is empty, except in a
   /// Debug build asked for a sample notice. Choosing a notice's action withdraws it.
   @MainActor

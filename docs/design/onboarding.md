@@ -340,10 +340,15 @@ and "Command W".
 
 ![Browser](../../design/onboarding/screens/19-browser-light.png)
 
-The field folds onto the content card's edge (M8). The browser shows through: the sidebar is live in the chosen
-theme, a current "New Tab" Today row, the command bar open with the field focused. With the Web Store option on,
-the first tab is the Chrome Web Store and the command bar stays closed. After an import, the current Space is the
-first imported Space; a new tab is still opened and focused.
+The picture shows the landing on a blank tab; with the homepage, arkt.dev is under the same open command bar.
+
+The field folds onto the content card's edge (M8). The browser shows through: the sidebar is live in the chosen theme,
+the default homepage (https://arkt.dev) as the current Today tab, the command bar open with the field focused, so that
+one can type at once (the owner's decision of 2026-12-23). Return loads the address in that tab; Escape leaves the
+homepage. A designed first page comes later (#1050). With the Web Store option on, the first tab is the Chrome Web Store
+instead and the command bar stays closed. After an import, the current Space is the first imported Space; the homepage
+is still opened there as a new tab. When a link from another app or an extension opened a tab or the window before setup
+ended, a blank "New Tab" takes the homepage's place.
 
 ### 6.9 Skip setup
 
@@ -543,6 +548,10 @@ restores it), Default browser is left out when Arkt is already the default, and 
   finished import stays imported and shows Imported.
 - `onboardingCompletedVersion` is written on Start browsing and on a confirmed Skip setup.
 - Only one window runs the flow.
+- A launch that does not show the flow opens the default homepage only when it has nothing else to show: no saved
+  window session, no link or extension window, and no pinned, Favorite or Today tab. It opens once, as an ordinary Today
+  tab. Every quit saves a session, so in practice the homepage is the first run's page; quitting with no tabs left
+  gives an empty window at the next launch. New Window and private windows never open it.
 
 ## 14. Parity with Arc
 

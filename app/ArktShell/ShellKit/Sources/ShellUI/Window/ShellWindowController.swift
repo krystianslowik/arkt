@@ -75,6 +75,9 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// Archives waiting for their tabs to close (week-3 Decision 11): the node to archive, the tabs still open, and
   /// whether it held the current tab when Cmd-W was pressed.
   var pendingArchives: [NodeID: PendingArchive] = [:]
+  /// A tab came from outside this window's own UI: a link from another app, or a page the engine opened on its own.
+  /// A first run that ends after one leaves the default homepage out (#809).
+  var hasOutsideTab = false
   /// The last requested or accepted engine selection, also captured when an empty Space supersedes queued events.
   var engineActiveTab: TabID?
   /// The engine's active tab closed while the window still had tabs: the engine's own pick of the next active tab is
