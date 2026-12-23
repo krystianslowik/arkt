@@ -150,6 +150,8 @@ public actor FakeArchiveStore: ArchiveStoring {
   private var failsRemoves = false
   private var holdsAdds = false
   private var heldAdds: [CheckedContinuation<Void, Never>] = []
+  private var holdsRemoves = false
+  private var heldRemoves: [CheckedContinuation<Void, Never>] = []
 
   public init() {}
 
@@ -157,6 +159,15 @@ public actor FakeArchiveStore: ArchiveStoring {
   public func setFailsRemoves(_ fails: Bool) { failsRemoves = fails }
   /// While true, `add` parks after recording the call until `releaseAdds()`.
   public func holdAdds() { holdsAdds = true }
+
+  /// While true, `remove` parks after recording the call until `releaseRemoves()`.
+  public func holdRemoves() { holdsRemoves = true }
+
+  public func releaseRemoves() {
+    holdsRemoves = false
+    for held in heldRemoves { held.resume() }
+    heldRemoves = []
+  }
 
   public func releaseAdds() {
     holdsAdds = false
@@ -187,6 +198,7 @@ public actor FakeArchiveStore: ArchiveStoring {
   public func remove(_ ids: [NodeID]) async throws {
     removeCalls.append(ids)
     calls.append(.remove(ids))
+    if holdsRemoves { await withCheckedContinuation { heldRemoves.append($0) } }
     if failsRemoves { throw FakeStoreError() }
     for id in ids { stored[id] = nil }
   }
@@ -197,6 +209,7 @@ public actor FakeArchiveStore: ArchiveStoring {
 
   public func removeAll() async throws {
     calls.append(.removeAll)
+    if holdsRemoves { await withCheckedContinuation { heldRemoves.append($0) } }
     if failsRemoves { throw FakeStoreError() }
     stored = [:]
   }

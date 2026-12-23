@@ -118,6 +118,7 @@ final class AppSession {
     // #1071: a restored item leaves the archive only once a saved sidebar has it.
     autosaver.onSaveStarted = { [weak archive] in archive?.sidebarSaveStarted($0) }
     autosaver.onSaveSucceeded = { [weak archive] in archive?.sidebarSaveSucceeded($0) }
+    archive.heldForReopen = { [weak windows] in windows?.archivedRowsToReopen ?? [] }   // #1072
     archive.saveSidebar = { [weak autosaver] in await autosaver?.flush() ?? false }
     let autoArchive = AutoArchiveTimer(coordinator: archive, state: settingsStore)
     self.autoArchive = autoArchive
@@ -269,7 +270,6 @@ final class AppSession {
   private func startAutoArchive() {
     // A tab whose close a leave-site prompt would hold is skipped too, and retried on the next pass (week-3
     // Decision 11).
-    archive.heldForReopen = { [weak self] in self?.windows.archivedRowsToReopen ?? [] }   // #1072
     autoArchive.exempt = { [weak self] in self?.windows.autoArchiveExempt ?? [] }   // every window's
     // One undo unit on the primary window: Cmd-Z or the toast's Undo restores the pass; the toast shows only for two
     // or more tabs (alerts design, decision 3).
@@ -664,9 +664,9 @@ final class AppSession {
   }
 
   /// Writes what is pending: the archive outbox first (#213: the on-disk sidebar never gets ahead of the archive
-  /// store), then the sidebar, then the archive entries of restored items it now has (#1071), each bounded by its own
-  /// flush timeout (1 s, decision 11); favicons and the onboarding record flush concurrently, each with its own bound
-  /// (#344).
+  /// store), then the sidebar, each bounded by its own flush timeout (1 s, decision 11); favicons and the onboarding
+  /// record flush concurrently, each with its own bound (#344). Last, and not part of the result, the entries of
+  /// restored items the sidebar now has leave the archive (#1071).
   func flush() async -> Bool {
     let favicons = Task { [faviconWriter] in
       if let faviconWriter { await faviconWriter.flush() }
@@ -676,21 +676,22 @@ final class AppSession {
     }
     let archived = await archive.flush()
     let sidebar = archived ? await autosaver.flush() : false
-    if sidebar { await archive.flush() }                // #1071: restored items; one that fails stays as a duplicate
     await Self.wait(for: favicons, atMost: Self.faviconFlushTimeout)
     let onboardingSaved = await onboarding.value
     let recoverySaved = await recoveryPages.flush()
+    if sidebar { await archive.flush() }                // #1071: last, as one that fails only stays as a duplicate
     return sidebar && archived && onboardingSaved && recoverySaved
   }
 
   /// `flush()` for a quit whose main thread never runs again (#298: Chromium's SIGTERM path blocks the main thread
-  /// right after the quit-start seam, then exits). Archive outbox first (#213), then the sidebar, each bounded by its
-  /// flush timeout while this thread waits; favicons are skipped (the engine fetches them again).
+  /// right after the quit-start seam, then exits). Archive outbox first (#213), then the sidebar, the recovery
+  /// pages and the archive entries of restored items (#1071), each bounded by its flush timeout while this thread waits;
+  /// favicons are skipped (the engine fetches them again).
   func flushBlocking() -> Bool {
     let archived = archive.flushBlocking()
     let sidebar = archived ? autosaver.flushBlocking() : false
-    if sidebar { archive.flushBlocking() }              // #1071, as in `flush()`
     let recoverySaved = recoveryPages.flushBlocking()
+    if sidebar { archive.flushRemovalsBlocking() }      // #1071, last, as in `flush()`
     return archived && sidebar && recoverySaved
   }
 

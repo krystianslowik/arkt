@@ -69,6 +69,6 @@ final class ReopenLargeBatchTests: XCTestCase {
     XCTAssertEqual(harness.rows, [])
 
     XCTAssertTrue(harness.controller.reopenClosed())
-    XCTAssertEqual(Set(harness.rows), Set(harness.today))
+    XCTAssertEqual(harness.rows, harness.today, "at the top of Today, in the order they had")
   }
 }
