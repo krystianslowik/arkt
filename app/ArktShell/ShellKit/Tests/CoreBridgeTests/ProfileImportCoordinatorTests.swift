@@ -528,6 +528,65 @@ struct ProfileImportCoordinatorTests {
     #expect(harness.engine.installCalls.isEmpty)
   }
 
+  @Test(arguments: [ImportDataType.history, .bookmarks, .cookies, .passwords])
+  func aCancelBeforeTheFirstBatchIsACancelledTypeNotAnImportOfZero(type: ImportDataType) async throws {
+    let harness = try Harness()
+    let coordinator = harness.coordinator
+    coordinator.afterPull = { pulled, _ in if pulled == type { coordinator.cancel() } }
+    let summary = try await harness.summary(ImportSelection([type]))
+    #expect(summary.cancelled)
+    #expect(summary.outcomes[type] == .skipped(reason: "cancelled"))
+    #expect(!summary.canRetry)
+    #expect(harness.engine.calls.isEmpty)
+  }
+
+  @Test func aHistoryCancelledBeforeItsFirstBatchDropsItsPastTheWindowCount() async throws {
+    let harness = try Harness(clock: Self.clock.addingTimeInterval(ImportRecording.historyRetention + 3_600))
+    let coordinator = harness.coordinator
+    coordinator.afterPull = { type, _ in if type == .history { coordinator.cancel() } }
+    let summary = try await harness.summary(ImportSelection([.history]))
+    #expect(summary.outcomes[.history] == .skipped(reason: "cancelled"))
+  }
+
+  @Test(arguments: [
+    ImportWriteResult(written: 2), ImportWriteResult(skipped: 2), ImportWriteResult(failed: 2),
+  ])
+  func aCancelAfterABatchKeepsWhatTheBatchDid(result: ImportWriteResult) async throws {
+    let harness = try Harness(batchSize: 2)
+    let coordinator = harness.coordinator
+    harness.engine.scripted["bookmarks"] = result
+    harness.engine.afterCall = { name, _ in if name == "bookmarks" { coordinator.cancel() } }
+    let summary = try await harness.summary(ImportSelection([.bookmarks]))
+    #expect(summary.cancelled)
+    #expect(harness.engine.bookmarkBatches.count == 1)
+    #expect(summary.outcomes[.bookmarks]
+      == Self.counts(result.written, skipped: result.skipped, failed: result.failed))
+    #expect(summary.canRetry == (result.failed > 0))
+  }
+
+  @Test func aCancelBeforeTheFirstBatchCountsWhatAnEarlierImportBrought() async throws {
+    let harness = try Harness(batchSize: 2)
+    let coordinator = harness.coordinator
+    harness.engine.afterCall = { name, _ in if name == "bookmarks" { coordinator.cancel() } }
+    _ = try await harness.summary(ImportSelection([.bookmarks]))
+    harness.engine.afterCall = nil
+
+    coordinator.beforeFirstPull = { type in if type == .bookmarks { coordinator.cancel() } }
+    let second = try await harness.summary(ImportSelection([.bookmarks]))
+    #expect(second.cancelled)
+    #expect(second.outcomes[.bookmarks] == Self.counts(0, skipped: 2))
+    #expect(harness.engine.bookmarkBatches.count == 1)
+  }
+
+  @Test func aCancelledTypeWithNothingToImportIsNotSkipped() async throws {
+    let harness = try Harness(folder: ArcUserDataFolder(options: .init(bookmarks: .empty)))
+    let coordinator = harness.coordinator
+    coordinator.beforeFirstPull = { type in if type == .bookmarks { coordinator.cancel() } }
+    let summary = try await harness.summary(ImportSelection([.bookmarks]))
+    #expect(summary.cancelled)
+    #expect(summary.outcomes[.bookmarks] == Self.counts(0))
+  }
+
   @Test func extensionsThatFailedBecauseOfACancelAreNotRefusalsWhenSomethingCameOver() async throws {
     let harness = try Harness()
     let coordinator = harness.coordinator

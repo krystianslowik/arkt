@@ -43,7 +43,8 @@ extension ShellWindowController {
   }
 
   public func windowDidChangeOcclusionState(_ notification: Notification) {
-    let visible = window?.occlusionState.contains(.visible) ?? false
+    // A change can arrive after `windowWillClose` stopped the stage, and nothing would stop it again (#1059).
+    let visible = !isClosed && window?.occlusionState.contains(.visible) == true
     onboarding?.windowVisibilityChanged(visible && window?.isMiniaturized == false)
   }
 
