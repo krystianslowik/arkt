@@ -122,7 +122,6 @@ final class MainMenuKeyEquivalentTests: XCTestCase {
     XCTAssertEqual(commandS.count, 1, "no other item binds Cmd-S")
   }
 
-  /// #118 (KB-013 to KB-016): the copy-link items sit in the Edit menu with Arc's keys.
   /// #1021: every command a text names is in the real menu under the id the text looks up.
   func testEveryCommandATextNamesHasItsDefaultKeyInTheMenu() {
     let menu = MainMenu.make(commands: AppCommands()).menu
@@ -152,6 +151,7 @@ final class MainMenuKeyEquivalentTests: XCTestCase {
     XCTAssertEqual(CopyLinkEducation.toast(for: key).text, "Copy links faster by pressing \(keys)")
   }
 
+  /// #118 (KB-013 to KB-016): the copy-link items sit in the Edit menu with Arc's keys.
   func testCopyLinkItemsSitInTheEditMenuWithArcsKeys() throws {
     _ = NSApplication.shared
     let edit = try XCTUnwrap(MainMenu.make(commands: AppCommands()).menu.items.first { $0.title == "Edit" }?.submenu)
