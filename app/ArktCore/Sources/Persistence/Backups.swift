@@ -115,7 +115,7 @@ enum Backups {
   }
 
   /// The copy made before a newer format can be written (#1073). As `write`, but into `directory` outside the
-  /// rotation, and only of content this build can read: a damaged file must not take the place of a good copy.
+  /// rotation, and never of a sidebar that fails its checksum: a damaged file must not take the place of a good copy.
   static func writePreUpdate(from source: some DatabaseReader, to directory: URL, now: Date) throws {
     guard let content = try? Content(of: source), !content.isEmpty else { return }
     try lock.withLock { _ in
