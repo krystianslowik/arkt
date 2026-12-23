@@ -356,8 +356,7 @@ done
 ```
 
 `ARKT_PACING_GATE=1` over a batch of classes in one process is a diagnostic for the work earlier tests leave behind,
-not a gate check. It is expected to fail until #275 (the light/dark flip) and #805 (leftover windows in a GUI batch)
-are fixed:
+not a gate check. That work can still make a split view gate fail there:
 
 ```zsh
 ARKT_PACING_GATE=1 swift test --filter '(SpacePager|SplitPacing|SplitReflowPacing|SidebarHide|PeekMotionOnScreen)Tests'
