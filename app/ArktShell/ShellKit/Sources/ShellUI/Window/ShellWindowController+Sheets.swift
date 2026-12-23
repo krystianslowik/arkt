@@ -8,12 +8,20 @@ extension ShellWindowController {
   /// the tallest of their strips (no height in HTML fullscreen); the card's top while no page is laid out. It is never
   /// above AppKit's own rect, and never so low that the sheet would pass the window's bottom edge. The horizontal place
   /// stays the one AppKit passed in. AppKit (macOS 27) centers a sheet in the window and takes this rect only as the
-  /// highest its top may sit, so a short sheet stays centered; it asks when a sheet begins and when the window resizes,
-  /// not when the rows change.
+  /// highest its top may sit, so a short sheet stays centered; it asks when a sheet begins and when the window resizes;
+  /// `placeSheetAgain` makes it ask when the rows change.
   public func window(_ window: NSWindow, willPositionSheet sheet: NSWindow, using rect: NSRect) -> NSRect {
     guard let cap = sheetTop(in: window) else { return rect }
     let top = min(rect.maxY, max(cap, sheet.frame.height))
     return NSRect(x: rect.minX, y: top, width: rect.width, height: 0)
+  }
+
+  /// Places a sheet that is up again, as the infobar rows change under it (#951). AppKit asks the delegate again when a
+  /// sheet is given a frame, even the one it has, and then puts it in its place itself. It moves at once, as
+  /// when the window resizes: nothing animates, so Reduce Motion changes nothing.
+  func placeSheetAgain() {
+    guard let sheet = window?.attachedSheet else { return }
+    sheet.setFrame(sheet.frame, display: false)
   }
 
   /// The highest a sheet's top may sit, in `window`'s coordinates; nil while neither a page nor the card is on screen.
