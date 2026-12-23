@@ -137,6 +137,21 @@ final class ArchiveSearchWindowTests: XCTestCase {
     XCTAssertEqual(controller.tableView.selectedRow, 0)
   }
 
+  /// The store is searched for what the field shows after an undo and after a redo (#1067).
+  func testUndoAndRedoSearchForTheTextOnScreen() async throws {
+    let source = RecordingArchiveSource()
+    let controller = try await shown(source)
+    let window = try XCTUnwrap(controller.window)
+    controller.focusSearch()
+    try window.typeSteps(["zeb", "ra"])
+    for (command, text) in [("undo:", "zeb"), ("redo:", "zebra")] {
+      window.sendEdit(command)
+      await controller.pendingLoad?.value
+      XCTAssertEqual(controller.searchField.stringValue, text)
+      XCTAssertEqual(source.queries.last, ArchiveQuery(text: text), command)
+    }
+  }
+
   func testCommandFFocusesTheSearchField() async throws {
     let source = RecordingArchiveSource()
     let controller = try await shown(source)

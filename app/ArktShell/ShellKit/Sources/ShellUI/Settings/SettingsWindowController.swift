@@ -65,6 +65,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   var sendCrashReportButton: ArchivePillButton?
   var sendCrashReportRow: SettingsRowView?
   let shortcutsSearch = ArchiveSearchField(frame: .zero)
+  private var undoReporter: FieldUndoReporter?
   var shortcutSections: [ShortcutCatalog.Section] = []
   var shortcutRecorders: [ShortcutActionID: NSButton] = [:]
   var shortcutResetAll: NSButton?
@@ -201,6 +202,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     }
     shortcutsSearch.placeholder = "Search actions or type a shortcut, like Command-E"
     shortcutsSearch.delegate = self
+    undoReporter = FieldUndoReporter(shortcutsSearch)
     shortcutsSearch.setAccessibilityIdentifier(AXID.Settings.shortcutsSearch)
     shortcutsSearch.setArchiveAccessibilityLabel("Search shortcuts")
   }

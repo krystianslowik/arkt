@@ -368,6 +368,117 @@ final class CommandBarBehaviourTests: XCTestCase {
     XCTAssertFalse(bar.isVisible)
   }
 
+  // MARK: Undo (#1067)
+
+  /// Return opens what the field shows after an undo and after a redo, and the field shows only typed text.
+  func testReturnOpensTheTextOnScreenAfterUndoAndRedo() throws {
+    for (commands, text) in [(["undo:"], "example.org"), (["undo:", "redo:"], "example.org/two")] {
+      for mode in [CommandBarController.Mode.newTab, .currentTab(URL(string: "https://start.example"))] {
+        let what = "\(commands), \(mode)"
+        var opened: URL?
+        bar.onOpen = { url, _ in opened = url }
+        bar.toggle(mode)
+        let editor = try bar.panel.editingText()
+        editor.insertText("", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        try bar.panel.typeSteps(["example.org", "/two"])
+        for command in commands { bar.panel.sendEdit(command) }
+        XCTAssertEqual(bar.barView.field.stringValue, text, what)
+        XCTAssertEqual(editor.string, text, "\(what): nothing is completed after the typed text")
+        XCTAssertEqual(bar.results.first?.kind, .open(URL(string: "https://\(text)")!), what)
+        try key(36, "\r")
+        XCTAssertEqual(opened?.absoluteString, "https://\(text)", what)
+        XCTAssertFalse(bar.isVisible, what)
+      }
+    }
+  }
+
+  /// Undo after Escape cleared the text, and in a bar shown again, does not bring the old text or its rows back.
+  func testUndoAfterEscapeOrAReopeningBringsNothingBack() throws {
+    for reopens in [false, true] {
+      bar.toggle(.newTab)
+      try bar.panel.typeSteps(["example.org", "/two"])
+      if reopens { bar.hide(); bar.toggle(.newTab) } else { XCTAssertTrue(escape()) }
+      XCTAssertEqual(bar.barView.field.stringValue, "")
+      _ = bar.panel.firstResponder?.tryToPerform(NSSelectorFromString("undo:"), with: nil)
+      XCTAssertEqual(bar.barView.field.stringValue, "", "reopens \(reopens)")
+      XCTAssertTrue(bar.results.isEmpty, "reopens \(reopens)")
+      bar.hide()
+    }
+  }
+
+  /// Text typed and deleted by hand is not brought back in the bar shown next, and undo works there for new text.
+  func testAReopenedBarForgetsWhatWasTypedAndDeleted() throws {
+    bar.toggle(.newTab)
+    try bar.panel.typeSteps(["abc"])
+    let editor = try bar.panel.editingText()
+    for _ in 0..<3 { editor.deleteBackward(nil) }
+    XCTAssertEqual(bar.barView.field.stringValue, "")
+    bar.hide()
+    bar.toggle(.newTab)
+    for _ in 0..<2 {
+      _ = bar.panel.firstResponder?.tryToPerform(NSSelectorFromString("undo:"), with: nil)
+      XCTAssertEqual(bar.barView.field.stringValue, "")
+    }
+    try bar.panel.typeSteps(["new"])
+    bar.panel.sendEdit("undo:")
+    XCTAssertEqual(bar.barView.field.stringValue, "")
+    bar.panel.sendEdit("redo:")
+    XCTAssertEqual(bar.barView.field.stringValue, "new")
+  }
+
+  /// Cmd-L, one step typed over the address and undone: the address is typed text then, as when it is typed again
+  /// (#1022). Return opens it and Escape clears it first.
+  func testUndoBackToTheCmdLAddressIsTypedText() throws {
+    let address = "https://start.example"
+    for returns in [true, false] {
+      var opened: URL?
+      var reloads = 0
+      bar.onOpen = { url, _ in opened = url }
+      bar.onReload = { reloads += 1 }
+      bar.toggle(.currentTab(URL(string: address)))
+      let editor = try bar.panel.editingText()
+      editor.insertText("x", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+      RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+      bar.panel.sendEdit("undo:")
+      XCTAssertEqual(bar.barView.field.stringValue, address)
+      if returns {
+        try key(36, "\r")
+        XCTAssertEqual(opened?.absoluteString, address)
+        XCTAssertEqual(reloads, 0)
+      } else {
+        XCTAssertTrue(escape())
+        XCTAssertEqual(bar.barView.field.stringValue, "")
+        XCTAssertTrue(bar.isVisible)
+      }
+    }
+  }
+
+  /// An undo somewhere else is not an edit of the bar's text: Return on Cmd-L's untouched address still reloads.
+  func testAnUndoElsewhereLeavesTheUntouchedAddressAlone() throws {
+    var reloads = 0
+    bar.onReload = { reloads += 1 }
+    bar.toggle(.currentTab(URL(string: "https://start.example")))
+    let other = UndoManager()
+    other.registerUndo(withTarget: self) { _ in }
+    other.undo()
+    try key(36, "\r")
+    XCTAssertEqual(reloads, 1)
+  }
+
+  /// A suggestion reply for the text before the undo is dropped, and the text on screen is asked for.
+  func testAnUndoAsksForSuggestionsForTheTextOnScreen() async throws {
+    suggestingByHand()
+    bar.toggle(.newTab)
+    try bar.panel.typeSteps(["git", "x"])
+    bar.panel.sendEdit("undo:")
+    XCTAssertEqual(bar.barView.field.stringValue, "git")
+    try await turns(until: { pending.last?.query == "git" && pending.contains { $0.query == "gitx" } }, "the request")
+    for request in pending { request.reply.resume(returning: ["\(request.query) reply"]) }
+    pending = []
+    try await turns(until: { bar.results.contains { $0.title.contains("git reply") } }, "the reply")
+    XCTAssertFalse(bar.results.contains { $0.title.contains("gitx reply") })
+  }
+
   // MARK: Return
 
   func testReturnRunsEachKindOfRow() throws {
