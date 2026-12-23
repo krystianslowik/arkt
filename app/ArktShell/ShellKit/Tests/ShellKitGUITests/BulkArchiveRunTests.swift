@@ -236,6 +236,27 @@ final class BulkArchiveRunTests: XCTestCase {
     XCTAssertEqual(harness.rows, before)
   }
 
+  /// A pinned row without an open page has nothing to close and never goes to the Archive with its neighbors.
+  func testAPinnedRowWithoutAPageStays() throws {
+    let world = try World()
+    let harness = try assertClosesAsOneByOne(world, [world.pinned] + world.today[1...3]) { $0.open([world.today[0]]) }
+    XCTAssertEqual(harness.calls, [Array(world.today[1...3])])
+    XCTAssertNotNil(harness.source.node(world.pinned))
+  }
+
+  /// A row that already waits for its page is left alone, also when the page went to another window meanwhile.
+  func testARowThatAlreadyWaitsIsLeftAlone() throws {
+    let world = try World()
+    let harness = makeHarness(world)
+    harness.open([world.today[0]])
+    harness.controller.pendingArchives[world.today[2]] = .init(tabs: [], heldCurrent: false, space: world.space)
+
+    harness.controller.closeAll(Array(world.today[1...3]))
+
+    XCTAssertEqual(harness.calls, [[world.today[1]], [world.today[3]]])
+    XCTAssertNotNil(harness.source.node(world.today[2]))
+  }
+
   /// Every page open: each closes on its own, with no more archive calls than before.
   func testRowsThatAllHaveOpenPagesCloseOneByOne() throws {
     let world = try World()

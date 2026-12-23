@@ -100,8 +100,8 @@ extension ShellWindowController {
                               splitShare: splitShare(of: node, at: location, index: index), parked: parked)))
   }
 
-  /// `nodes`, rows without open pages, are about to go to the Archive in one call: puts a close of each on the stack, in
-  /// this order. Each has the index it would have once the ones before it are gone, as an undo puts them back one by
+  /// `nodes`, rows without open pages, are about to go to the Archive in one call: puts a close of each on the stack,
+  /// in this order. Each has the index it would have once the ones before it are gone, as an undo puts them back one by
   /// one, the last first (#1085).
   func rememberClosesInOneCall(of nodes: [NodeID]) {
     var left: [SidebarLocation: [NodeID]] = [:]

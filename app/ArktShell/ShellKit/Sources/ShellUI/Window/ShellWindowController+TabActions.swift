@@ -77,10 +77,10 @@ extension ShellWindowController {
     archiveAsOneUndo { closeEach(ids) }
   }
 
-  /// Closes each bulk target and returns how many Today tabs went to the Archive. Neighboring Today rows without an open
-  /// page go in one archive call, as each call costs time for the whole sidebar (#1085). A row with an open page closes
-  /// on its own in its turn (its page may hold the close), and so does the row with the current tab, which has a
-  /// successor to show. The order of the closes stays, as Undo shows the row that closed last.
+  /// Closes each bulk target and returns how many Today tabs went to the Archive. Neighboring Today rows without an
+  /// open page go in one archive call, as each call costs time for the whole sidebar (#1085). A row with an open page,
+  /// the current tab's among them, closes on its own in its turn, as its page may hold the close. The order of the
+  /// closes stays, as Undo shows the row that closed last.
   private func closeEach(_ ids: [NodeID]) -> Int {
     let targets = SidebarSelection.bulkTargets(ids, in: sidebar)
     let holdsCurrent = { (node: NodeID) in self.currentNode.map(self.tabs(in: node).contains) ?? false }
@@ -90,7 +90,7 @@ extension ShellWindowController {
     }
     var run: [NodeID] = []
     for node in ordered {
-      if isTodayRowWithoutPages(node), !holdsCurrent(node) {
+      if isTodayRowWithoutPages(node) {
         run.append(node)
         continue
       }
