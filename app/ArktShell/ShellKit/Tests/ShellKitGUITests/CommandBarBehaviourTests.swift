@@ -406,6 +406,26 @@ final class CommandBarBehaviourTests: XCTestCase {
     }
   }
 
+  /// Text typed and deleted by hand is not brought back in the bar shown next, and undo works there for new text.
+  func testAReopenedBarForgetsWhatWasTypedAndDeleted() throws {
+    bar.toggle(.newTab)
+    try bar.panel.typeSteps(["abc"])
+    let editor = try bar.panel.editingText()
+    for _ in 0..<3 { editor.deleteBackward(nil) }
+    XCTAssertEqual(bar.barView.field.stringValue, "")
+    bar.hide()
+    bar.toggle(.newTab)
+    for _ in 0..<2 {
+      _ = bar.panel.firstResponder?.tryToPerform(NSSelectorFromString("undo:"), with: nil)
+      XCTAssertEqual(bar.barView.field.stringValue, "")
+    }
+    try bar.panel.typeSteps(["new"])
+    bar.panel.sendEdit("undo:")
+    XCTAssertEqual(bar.barView.field.stringValue, "")
+    bar.panel.sendEdit("redo:")
+    XCTAssertEqual(bar.barView.field.stringValue, "new")
+  }
+
   /// Cmd-L, one step typed over the address and undone: the address is typed text then, as when it is typed again
   /// (#1022). Return opens it and Escape clears it first.
   func testUndoBackToTheCmdLAddressIsTypedText() throws {

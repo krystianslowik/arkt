@@ -266,6 +266,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     panel.isPresented = true
     panel.makeKey()
     if barView.field.currentEditor() == nil { panel.makeFirstResponder(barView.field) }   // kept across hides
+    undoReporter?.forgetHistory()
     applyCaretColor()
     if !targetText.isEmpty { barView.field.currentEditor()?.selectAll(nil) }
     let generation = lifecycle.generation ?? 0

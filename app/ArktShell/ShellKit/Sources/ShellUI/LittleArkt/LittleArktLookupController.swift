@@ -73,6 +73,7 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
     isVisible = true
     panel.makeKey()
     if barView.field.currentEditor() == nil { panel.makeFirstResponder(barView.field) }
+    undoReporter?.forgetHistory()
     barView.field.currentEditor()?.selectAll(nil)
     panel.contentView?.layoutSubtreeIfNeeded()
   }

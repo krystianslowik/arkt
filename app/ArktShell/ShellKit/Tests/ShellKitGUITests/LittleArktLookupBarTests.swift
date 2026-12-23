@@ -128,6 +128,25 @@ final class LittleArktLookupBarTests: XCTestCase {
     }
   }
 
+  /// Text typed and deleted by hand is not brought back in the bar shown next (#1067).
+  func testAReopenedBarForgetsWhatWasTypedAndDeleted() throws {
+    let bar = makeBar()
+    let screen = try XCTUnwrap(NSScreen.main)
+    bar.show(on: screen)
+    try bar.panel.typeSteps(["abc"])
+    let editor = try bar.panel.editingText()
+    for _ in 0..<3 { editor.deleteBackward(nil) }
+    bar.hide()
+    bar.show(on: screen)
+    for _ in 0..<2 {
+      _ = bar.panel.firstResponder?.tryToPerform(NSSelectorFromString("undo:"), with: nil)
+      XCTAssertEqual(bar.barView.field.stringValue, "")
+    }
+    try bar.panel.typeSteps(["new"])
+    bar.panel.sendEdit("undo:")
+    XCTAssertEqual(bar.barView.field.stringValue, "")
+  }
+
   /// Esc closes the bar with nothing opened.
   func testEscapeClosesWithNothingOpened() throws {
     let bar = makeBar()

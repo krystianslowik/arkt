@@ -15,6 +15,14 @@ final class FieldUndoReporter: NSObject {
     }
   }
 
+  /// The field starts a new use: undo does not bring back what was typed in the last one. The open typing step ends
+  /// first, so the next text gets its own.
+  func forgetHistory() {
+    guard let editor = field?.currentEditor() as? NSTextView else { return }
+    editor.breakUndoCoalescing()
+    editor.undoManager?.removeAllActions()
+  }
+
   /// Every undo manager reports here: only the one of the field being edited counts.
   @objc private func undoneOrRedone(_ notification: Notification) {
     guard let field, let manager = field.currentEditor()?.undoManager,

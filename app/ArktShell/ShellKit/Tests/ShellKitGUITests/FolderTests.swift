@@ -607,6 +607,28 @@ final class FolderTests: XCTestCase {
     }
   }
 
+  /// An undo of something else in the window while the search field is edited leaves the list and the highlight alone.
+  func testAnotherUndoInTheWindowKeepsTheHighlight() throws {
+    var world = try Self.makeWorld()
+    for index in 0..<FolderPreviewSession.offMainThreshold {
+      _ = try world.sidebar.addTab(url: Self.url("l\(index)"), title: "Large \(index)", in: .folder(world.folder))
+    }
+    let harness = Harness(world.sidebar)
+    defer { harness.controller.close() }
+    let preview = try hoverClosedFolder(harness, world)
+    preview.firePendingTimer()
+    let window = try XCTUnwrap(harness.controller.window)
+    let editor = try window.editingText()
+    editor.doCommand(by: #selector(NSResponder.moveDown(_:)))
+    XCTAssertEqual(preview.view.highlightedRow, 1)
+    let manager = try XCTUnwrap(window.undoManager)
+    XCTAssertFalse(editor.undoManager === manager, "text has its own undo manager, so this undo is not the field's")
+    manager.registerUndo(withTarget: self) { _ in }
+    manager.undo()
+    XCTAssertNil(preview.pendingSearch)
+    XCTAssertEqual(preview.view.highlightedRow, 1)
+  }
+
   /// A large folder is searched off the main thread: typing returns before the list changes, the result lands for
   /// the latest text only, and Return right after typing acts on what was typed (#109 review).
   func testALargeFolderIsSearchedOffTheMainThread() async throws {
