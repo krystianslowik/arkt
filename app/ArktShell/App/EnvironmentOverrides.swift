@@ -34,6 +34,16 @@ struct EnvironmentOverrides {
     return !reserved.contains { name.caseInsensitiveCompare($0) == .orderedSame }
   }
 
+  static let homepageKey = "ARKT_HOMEPAGE"
+  static let smokeKey = "ARKT_SMOKE"
+
+  /// The page a launch with nothing to show opens (#809): `ARKT_HOMEPAGE` when set, so a test can use a local page;
+  /// nil for any other run with its own data folder or a data smoke, so none loads a real website; else `standard`.
+  func homepage(standard: URL) -> URL? {
+    if let text = value(Self.homepageKey) { return URL(string: text) }
+    return value(Self.dataDirectoryKey) == nil && value(Self.smokeKey) == nil ? standard : nil
+  }
+
   private func value(_ key: String) -> String? {
     guard let value = environment[key], !value.isEmpty else { return nil }
     return value

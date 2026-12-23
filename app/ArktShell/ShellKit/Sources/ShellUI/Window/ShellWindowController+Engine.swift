@@ -140,6 +140,7 @@ extension ShellWindowController {
       engine.closeTab(tab, mode: .skipUnloadHandlers)
       return
     }
+    hasOutsideTab = true
     tabsByNode[node] = tab
     nodeByTab[tab] = node
     sidebarController.markLoaded(node: node)
