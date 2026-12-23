@@ -23,16 +23,18 @@ struct ShortcutKeyText: Equatable, Sendable {
 }
 
 extension ShortcutCatalog {
-  /// The key a text names for a command, looked up by its id; nil when it has none, a saved but Unavailable one
-  /// included. The source is always the shortcut editor's model: `editor`, or the one bound to `menu`. A menu without
-  /// one (tests) answers with its own keys.
+  /// A command's current key, looked up by its id; nil when it has none, a saved but Unavailable one included. The
+  /// source is always the shortcut editor's model: `editor`, or the one bound to `menu`. A menu without one (tests)
+  /// answers with its own keys.
+  static func binding(for id: ShortcutActionID, in menu: NSMenu? = NSApp?.mainMenu,
+                      editor: ShortcutEditorModel? = nil) -> ShortcutBinding? {
+    if let model = editor ?? menu.flatMap(boundModel(of:)) { return model.binding(for: id) }
+    return menu.flatMap { definitions(from: $0).first { $0.id == id }?.defaultBinding }
+  }
+
+  /// `binding(for:in:editor:)` as a text names it.
   static func keyText(for id: ShortcutActionID, in menu: NSMenu? = NSApp?.mainMenu,
                       editor: ShortcutEditorModel? = nil) -> ShortcutKeyText? {
-    let binding: ShortcutBinding? = if let model = editor ?? menu.flatMap(boundModel(of:)) {
-      model.binding(for: id)
-    } else {
-      menu.flatMap { definitions(from: $0).first { $0.id == id }?.defaultBinding }
-    }
-    return binding.flatMap(ShortcutKeyText.init)
+    binding(for: id, in: menu, editor: editor).flatMap(ShortcutKeyText.init)
   }
 }
