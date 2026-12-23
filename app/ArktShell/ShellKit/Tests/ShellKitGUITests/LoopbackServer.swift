@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import Synchronization
 
 /// Minimal HTTP/1.1 server on the loopback interface for engine tests. Serves fixed routes,
 /// answers 404 otherwise, one request per connection (`Connection: close`).
@@ -41,22 +42,33 @@ final class LoopbackServer: Sendable {
 
   let port: UInt16
   private let listener: NWListener
+  private let log: RequestLog
 
-  private init(listener: NWListener, port: UInt16) {
+  private init(listener: NWListener, port: UInt16, log: RequestLog) {
     self.listener = listener
     self.port = port
+    self.log = log
   }
+
+  /// The paths asked for so far, in order; written on the server's queue.
+  private final class RequestLog: Sendable {
+    let paths = Mutex<[String]>([])
+  }
+
+  var requestedPaths: [String] { log.paths.withLock { $0 } }
 
   static func start(routes: [String: Response]) async throws -> LoopbackServer {
     let parameters = NWParameters.tcp
     parameters.requiredInterfaceType = .loopback
     let listener = try NWListener(using: parameters)
     let queue = DispatchQueue(label: "arkt.loopback-server")
+    let log = RequestLog()
     listener.newConnectionHandler = { connection in
       connection.start(queue: queue)
       connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, _, _ in
         let request = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
         let path = request.split(separator: " ", maxSplits: 2).dropFirst().first.map(String.init) ?? "/"
+        log.paths.withLock { $0.append(path) }
         let response = routes[path] ?? Response(status: 404, mime: "text/plain", body: Data("not found".utf8))
         let reason = switch response.status { case 200: "OK"; case 204: "No Content"; default: "Not Found" }
         var bytes = Data(("HTTP/1.1 \(response.status) \(reason)\r\nContent-Type: \(response.mime)\r\n"
@@ -75,7 +87,7 @@ final class LoopbackServer: Sendable {
       if ContinuousClock.now > deadline { listener.cancel(); throw URLError(.cannotConnectToHost) }
       try await Task.sleep(for: .milliseconds(10))
     }
-    return LoopbackServer(listener: listener, port: listener.port!.rawValue)
+    return LoopbackServer(listener: listener, port: listener.port!.rawValue, log: log)
   }
 
   func stop() { listener.cancel() }

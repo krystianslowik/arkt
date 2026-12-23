@@ -98,7 +98,7 @@ inserts above the selection.
    - Cmd-L with the page's address untouched: **Reload**, with the page's host in the URL slot and the
      `arrow.clockwise` symbol in the slot; verb "Reload". The first move of the selection (arrow, Tab, page, a hover
      onto another row) or any edit removes it until the bar opens again; the rows below move up one and keep the
-     selection on the row moved to.
+     selection on the row moved to. Edited text that equals the address again is typed text: Go, not Reload (#1022).
    - Empty field and the clipboard holds an address: **Paste and Go**, with the address in the URL slot. Only on the
      Cmd-T bar, like Cmd-Shift-V: Cmd-L and the split pane bar do not offer it.
    - The field parses as an address (scheme, or `host.tld`, with optional path): **Go**, showing the text as typed.
