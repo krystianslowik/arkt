@@ -53,6 +53,20 @@ struct PreUpdateBackupTests {
         kind: .tab(TabItem(url: URL(string: "https://example.com/archived")!, title: "Archived")), createdAt: at(0)))
   }
 
+  /// Closes `state` and damages a page of a table only `quick_check` reads.
+  static func damageAnUnreadPage(_ state: LaunchState, _ location: DatabaseLocation) throws {
+    let (count, size) = try state.database.writer.write { db in
+      try db.execute(sql: "CREATE TABLE filler (x TEXT)")
+      for index in 0..<200 {
+        try db.execute(
+          sql: "INSERT INTO filler (x) VALUES (?)", arguments: [String(repeating: "x", count: 500) + "\(index)"])
+      }
+      return (try Int.fetchOne(db, sql: "PRAGMA page_count") ?? 0, try Int.fetchOne(db, sql: "PRAGMA page_size") ?? 0)
+    }
+    try state.database.close()
+    try corrupt(location.databaseURL, at: UInt64((count - 1) * size + 3), with: [0xFF, 0xFF])
+  }
+
   // MARK: - Before an update
 
   @Test func anOlderSidebarFormatIsCopiedBeforeLaunchReturnsAndOutlivesTheRotation() async throws {
@@ -311,6 +325,94 @@ struct PreUpdateBackupTests {
     }
   }
 
+  /// Four real states and then five launches that only stamp a tab: the four older backups stay as they were.
+  @Test func fiveLaunchesWithNewActivityTimesLeaveTheOlderBackupsAlone() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      var older: [URL: Data] = [:]
+      var sidebar = TestSidebars.make("current")
+      let tab = try #require(sidebar.nodes.keys.first)
+      for launch in 1...9 {
+        let now = Self.at(Double(launch) * Self.day)
+        let state = try await ArktLaunch.openAndLoad(location, now: now)
+        defer { try? state.database.close() }
+        let store = SidebarStore(database: state.database)
+        if launch <= 4 {
+          _ = try await store.save(TestSidebars.make("state \(launch)"), at: now)
+        } else {
+          try sidebar.updateTab(tab, lastActiveAt: now)
+          _ = try await store.save(sidebar, at: now)
+        }
+        let made = try #require(try await state.database.makeBackup(in: location, now: now))
+        if launch <= 4 { older[made] = try Data(contentsOf: made) }
+      }
+      let kept = try Backups.list(in: location.backupsDirectory)
+      #expect(kept.first?.lastPathComponent == Backups.fileName(for: Self.at(9 * Self.day)))
+      #expect(Set(kept.dropFirst()) == Set(older.keys))
+      for (url, bytes) in older { #expect(try Data(contentsOf: url) == bytes) }
+    }
+  }
+
+  enum Change: CaseIterable { case title, order, setting, archive, unreadableNewest }
+
+  /// New activity times together with any other change, or next to a newest backup that cannot be read, take a slot of
+  /// their own.
+  @Test(arguments: Change.allCases)
+  func activityTimesWithAnythingElseKeepTheNewestBackup(change: Change) async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(0))
+      defer { try? state.database.close() }
+      let store = SidebarStore(database: state.database)
+      var sidebar = Sidebar()
+      let space = sidebar.addSpace(title: "Space")
+      let url = try #require(URL(string: "https://example.com"))
+      let first = try sidebar.addTab(url: url, title: "First", in: .today(space))
+      _ = try sidebar.addTab(url: url, title: "Second", in: .today(space))
+      _ = try await store.save(sidebar, at: Self.at(1))
+      let newest = try #require(try await state.database.makeBackup(in: location, now: Self.at(1)))
+
+      try sidebar.updateTab(first, lastActiveAt: Self.at(2))
+      switch change {
+      case .title: try sidebar.updateTab(first, title: "Renamed")
+      case .order:
+        let snapshot = try #require(sidebar.snapshot(of: first))
+        let before = sidebar.children(of: .today(space))
+        sidebar.remove(first)
+        try sidebar.insert(snapshot, in: .today(space), at: before.first == first ? 1 : 0)
+        #expect(sidebar.children(of: .today(space)) == before.reversed())
+      case .setting: _ = try await SettingsStore(database: state.database).resolveAutoArchiveStart(now: Self.at(2))
+      case .archive:
+        _ = try await ArchiveStore(database: state.database).add([Self.archivedTab()], onConflict: .keepExisting)
+      case .unreadableNewest: try Data("not sqlite".utf8).write(to: newest)
+      }
+      _ = try await store.save(sidebar, at: Self.at(2))
+      let made = try #require(try await state.database.makeBackup(in: location, now: Self.at(2)))
+      #expect(try Backups.list(in: location.backupsDirectory) == [made, newest])
+    }
+  }
+
+  /// The backup to replace goes only after the new one is checked and in place.
+  @Test func aFailedReplacementKeepsTheNewestBackup() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(0))
+      let store = SidebarStore(database: state.database)
+      var sidebar = TestSidebars.make("a")
+      _ = try await store.save(sidebar, at: Self.at(1))
+      let newest = try #require(try await state.database.makeBackup(in: location, now: Self.at(1)))
+      try sidebar.updateTab(try #require(sidebar.nodes.keys.first), lastActiveAt: Self.at(2))
+      _ = try await store.save(sidebar, at: Self.at(2))
+      try Self.damageAnUnreadPage(state, location)
+      let damaged = ArktDatabase(writer: try DatabaseQueue(path: location.databaseURL.path))
+      defer { try? damaged.close() }
+      await #expect(throws: ArktDatabaseError.integrityCheckFailed) {
+        try await damaged.makeBackup(in: location, now: Self.at(3))
+      }
+      #expect(try Backups.list(in: location.backupsDirectory) == [newest])
+    }
+  }
+
   /// A stored empty sidebar, in any shape, is nothing to back up; Favorites without a Space are.
   @Test(arguments: [
     (#"{"favorites":[],"spaces":[],"version":5}"#, false),
@@ -337,16 +439,7 @@ struct PreUpdateBackupTests {
       let kept = try Backups.list(in: location.backupsDirectory)
       #expect(kept.count == DatabaseLocation.backupsKept)
       _ = try await store.save(TestSidebars.make("changed"), at: Self.at(6))
-      let pages = try await state.database.writer.write { db -> (count: Int, size: Int) in
-        try db.execute(sql: "CREATE TABLE filler (x TEXT)")
-        for index in 0..<200 {
-          try db.execute(
-            sql: "INSERT INTO filler (x) VALUES (?)", arguments: [String(repeating: "x", count: 500) + "\(index)"])
-        }
-        return (try Int.fetchOne(db, sql: "PRAGMA page_count") ?? 0, try Int.fetchOne(db, sql: "PRAGMA page_size") ?? 0)
-      }
-      try state.database.close()
-      try corrupt(location.databaseURL, at: UInt64((pages.count - 1) * pages.size + 3), with: [0xFF, 0xFF])
+      try Self.damageAnUnreadPage(state, location)
 
       let damaged = ArktDatabase(writer: try DatabaseQueue(path: location.databaseURL.path))
       defer { try? damaged.close() }
