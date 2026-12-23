@@ -171,7 +171,7 @@ final class AXProxyRow: NSAccessibilityElement, NSAccessibilityRow {
   /// lists this row, and a hierarchy snapshot would recurse.
   override func accessibilityChildren() -> [Any]? {
     let index = self.row
-    return onMainThread(source, default: [NSView]()) { $0.rowChildren(index) }
+    return onMainThread(source, default: [any Sendable]()) { $0.rowChildren(index) }
   }
 
   /// Built from the owner's action names; performing one goes back to the owner by name, so no action object (or
@@ -244,7 +244,8 @@ final class AXProxyRows {
 
   /// The accessibility children of a row; nil (or empty) makes the proxy a leaf. Must return views of a row view
   /// that already exists (`rowView(atRow:makeIfNecessary: false)`), never build one; the views should name the row's
-  /// proxy (`rowElement(forRow:)`) as their accessibility parent.
+  /// proxy (`rowElement(forRow:)`) as their accessibility parent. A button is listed by its cell, the element with the
+  /// role and the press (`listedAccessibilityElements`), so its label and identifier go on the cell too.
   var children: (@MainActor (Int) -> [NSView])?
 
   /// The names of a row's VoiceOver actions, and what performing one does (true: handled).
@@ -330,9 +331,13 @@ final class AXProxyRows {
     return IndexSet((0..<table.numberOfRows).filter { isSelected($0) })
   }
 
-  fileprivate func rowChildren(_ row: Int) -> [NSView] {
+  fileprivate func rowChildren(_ row: Int) -> [any Sendable] {
     guard let table, row >= 0, row < table.numberOfRows else { return [] }
-    return children?(row) ?? []
+    return (children?(row) ?? []).flatMap { child -> [any Sendable] in
+      // Buttons only: the command bar's group header is a text field that is an element itself.
+      guard let button = child as? NSButton, let cell = button.cell else { return [child] }
+      return cell.isAccessibilityElement() ? [cell] : []
+    }
   }
 
   fileprivate func rowActionNames(_ row: Int) -> [String] {
