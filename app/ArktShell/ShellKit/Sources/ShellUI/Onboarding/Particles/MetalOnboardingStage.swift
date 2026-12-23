@@ -120,7 +120,7 @@ public final class MetalOnboardingStage: NSObject, OnboardingStage {
       size: SIMD2(Float(max(size.width, 1)), Float(max(size.height, 1))), count: renderer.count, now: time,
       epoch: epoch, dark: appearance.flavor == .dark, reduceTransparency: appearance.reduceTransparency,
       increaseContrast: appearance.increaseContrast, reduceMotion: reduceMotion, mark: Self.markSamples,
-      tipStart: tipStart)
+      tipStart: tipStart, tourKeys: .current())
   }
 
   /// Built off the main thread; a newer build supersedes an older one still running.

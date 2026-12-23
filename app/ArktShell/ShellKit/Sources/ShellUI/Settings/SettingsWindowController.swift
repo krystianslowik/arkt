@@ -42,6 +42,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   var defaultBrowserRow: SettingsRowView?
   var isDefaultBrowserShown: Bool?
   var toolbarSwitch: SettingsSwitch?
+  var toolbarRow: SettingsRowView?
   var fullURLSwitch: SettingsSwitch?
   var fullURLRow: SettingsRowView?
   var preview: SettingsAppearancePreview?
@@ -85,6 +86,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   var downloadModeControl: SettingsSegmentedControl?
   var downloadModeRow: SettingsRowView?
   var downloadFolderRow: SettingsRowView?
+  var libraryRow: SettingsRowView?
   /// Shows the folder panel and answers the chosen folder, nil when cancelled; tests replace it.
   var downloadFolderPicker: @MainActor (NSWindow?, @escaping @MainActor (URL?) -> Void) -> Void = { window, done in
     let panel = NSOpenPanel()

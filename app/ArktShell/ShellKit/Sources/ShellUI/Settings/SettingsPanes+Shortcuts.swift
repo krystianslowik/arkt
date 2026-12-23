@@ -94,18 +94,29 @@ extension SettingsWindowController {
     }
     shortcutResetAll?.isEnabled = !editor.overrides.isEmpty
     warnBeforeQuittingSwitch?.enclosingSettingsRow?.setCaption(quitWarningCaption)
+    libraryRow?.setCaption(libraryCaption)
+    showToolbarRow()
     syncExtensionShortcutSuspension()
   }
 
   /// The quit warning asks whichever way Arkt is quit; the caption names Quit's key while it has one.
   var quitWarningCaption: String {
-    let editor = services.shortcutEditor
-    let binding = editor == nil ? ShortcutBinding(key: "q", modifiers: .command)
-      : editor?.binding(for: ShortcutCommands.quit)
-    guard let binding, let keys = ShortcutCatalog.entry(for: binding) else { return "Arkt asks before it quits." }
-    // "Option-Command-Y": hyphens between the modifiers and the key, not inside "Right Arrow".
-    let words = ShortcutCatalog.words(for: binding).split(separator: " ", maxSplits: keys.keys.count - 1).joined(separator: "-")
-    return "\(words) asks before Arkt quits."
+    guard let key = keyText(for: ShortcutCommands.quit) else { return "Arkt asks before it quits." }
+    return "\(key.hyphenated) asks before Arkt quits."
+  }
+
+  /// A command's current key, for the panes' texts (#1021).
+  func keyText(for id: ShortcutActionID) -> ShortcutKeyText? {
+    ShortcutCatalog.keyText(for: id, in: services.shortcutsMenu(), editor: services.shortcutEditor)
+  }
+
+  /// Show Toolbar's "Also with" and its keycaps; neither while the command has no key.
+  func showToolbarRow() {
+    guard let toolbarRow else { return }
+    let key = keyText(for: ShortcutCommands.toggleToolbar)
+    if let shown = toolbarRow.captionAccessory as? SettingsKeycapsView, shown.keys == key?.keys { return }
+    toolbarRow.setCaption(key == nil ? nil : "Also with",
+                          accessory: key.map { SettingsKeycapsView(keys: $0.keys, spoken: $0.spoken, height: 18) })
   }
 
   private func refreshShortcutPresentation() {

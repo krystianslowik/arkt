@@ -840,6 +840,58 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertEqual(row.captionText, "Arkt asks before it quits.")
   }
 
+  // MARK: Texts that name a key (#1021)
+
+  /// Default, rebound, no key, saved but Unavailable (Cmd-C is Copy's), and back, in an open pane.
+  func testTheLibraryRowNamesDownloadsCurrentKey() throws {
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
+    ShortcutCatalog.bind(model: model, to: menu)
+    let controller = make(menu: menu, editor: model)
+    controller.show(pane: .general)
+    let row = try XCTUnwrap(controller.libraryRow)
+    let opens = "Opens on the section you used last."
+    let button = try XCTUnwrap(row.trailing.first)
+    XCTAssertEqual(row.captionText, "\(opens) Shift-Command-J jumps to Downloads.")
+    model.setBinding(ShortcutBinding(key: "y", modifiers: [.command, .option]), for: ShortcutCommands.downloads)
+    XCTAssertEqual(row.captionText, "\(opens) Option-Command-Y jumps to Downloads.")
+    XCTAssertEqual(button.accessibilityHelp(), row.captionText, "VoiceOver hears the same key")
+    model.setBinding(nil, for: ShortcutCommands.downloads)
+    XCTAssertEqual(row.captionText, opens)
+    model.setBinding(ShortcutBinding(key: "c", modifiers: .command), for: ShortcutCommands.downloads)
+    XCTAssertNotNil(model.blockedOverrides[ShortcutCommands.downloads])
+    XCTAssertEqual(row.captionText, opens, "a saved key that does nothing is not named")
+    model.reset(ShortcutCommands.downloads)
+    XCTAssertEqual(row.captionText, "\(opens) Shift-Command-J jumps to Downloads.")
+  }
+
+  func testShowToolbarShowsItsCurrentKeycaps() throws {
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
+    ShortcutCatalog.bind(model: model, to: menu)
+    let controller = make(menu: menu, editor: model)
+    controller.show(pane: .appearance)
+    let row = try XCTUnwrap(controller.toolbarRow)
+    func caps() -> [SettingsKeycapsView] { row.subviews.compactMap { $0 as? SettingsKeycapsView } }
+    XCTAssertEqual(row.captionText, "Also with")
+    XCTAssertEqual(caps().map(\.keys), [["\u{21E7}", "\u{2318}", "D"]])
+    XCTAssertEqual(caps().first?.accessibilityLabel(), "Shift Command D")
+    model.setBinding(ShortcutBinding(key: "y", modifiers: [.command, .option]), for: ShortcutCommands.toggleToolbar)
+    XCTAssertEqual(caps().map(\.keys), [["\u{2325}", "\u{2318}", "Y"]])
+    XCTAssertEqual(caps().first?.accessibilityLabel(), "Option Command Y")
+    row.layoutSubtreeIfNeeded()
+    XCTAssertGreaterThan(try XCTUnwrap(caps().first).frame.width, 0)
+    model.setBinding(nil, for: ShortcutCommands.toggleToolbar)
+    XCTAssertTrue(caps().isEmpty)
+    XCTAssertEqual(row.captionText, "")
+    model.setBinding(ShortcutBinding(key: "c", modifiers: .command), for: ShortcutCommands.toggleToolbar)
+    XCTAssertNotNil(model.blockedOverrides[ShortcutCommands.toggleToolbar])
+    XCTAssertTrue(caps().isEmpty, "a saved key that does nothing is not shown")
+    model.reset(ShortcutCommands.toggleToolbar)
+    XCTAssertEqual(row.captionText, "Also with")
+    XCTAssertEqual(caps().map(\.keys), [["\u{21E7}", "\u{2318}", "D"]])
+  }
+
   // MARK: Review fixes (#828)
 
   private func record(_ key: String, _ flags: NSEvent.ModifierFlags, code: UInt16,

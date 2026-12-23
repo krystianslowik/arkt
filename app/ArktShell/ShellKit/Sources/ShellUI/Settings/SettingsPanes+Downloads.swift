@@ -29,8 +29,16 @@ extension SettingsWindowController {
     let library = pill(.general, "openLibrary", "Open Library", small: true) { [weak self] in self?.services.openLibrary?() }
     library.isEnabled = services.openLibrary != nil
     library.setAccessibilityIdentifierWithCell(AXID.Downloads.openLibrary)
-    let libraryRow = row("Library", "Opens on the section you used last. Command-Shift-J jumps to Downloads.", [library])
+    let libraryRow = row("Library", libraryCaption, [library])
+    self.libraryRow = libraryRow
     return [modeRow, folderRow, libraryRow]
+  }
+
+  /// Names Downloads' key while it has one.
+  var libraryCaption: String {
+    let opens = "Opens on the section you used last."
+    guard let key = keyText(for: ShortcutCommands.downloads) else { return opens }
+    return "\(opens) \(key.hyphenated) jumps to Downloads."
   }
 
   static func modeCaption(asks: Bool) -> String {

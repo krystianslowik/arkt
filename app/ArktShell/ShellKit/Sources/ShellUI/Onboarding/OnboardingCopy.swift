@@ -167,22 +167,38 @@ public enum OnboardingCopy {
     public var keys: [String]
     /// The stage's accessibility label; nil hides the stage (the lede says it).
     public var stageLabel: String?
+
+    init(title: String, lede: String, shortcuts: [ShortcutKeyText?] = []) {
+      let shown = shortcuts.compactMap { $0 }
+      self.title = title
+      self.lede = lede
+      keys = shown.map(\.hyphenated)
+      stageLabel = shown.isEmpty ? nil : shown.map(\.spoken).joined(separator: ", ")
+    }
   }
 
-  public static let tips: [Tip] = [
-    Tip(title: "Open a tab.",
-        lede: "Press Command-T to search or type an address. Command-L edits the address of the current tab.",
-        keys: ["Command-T", "Command-L"], stageLabel: "Command T, Command L"),
-    Tip(title: "Close by archiving.",
-        lede: "Command-W closes a tab and keeps it in the Archive, so you can find it again.",
-        keys: ["Command-W"], stageLabel: "Command W"),
-    Tip(title: "Switch Spaces.",
-        lede: "Swipe left or right with two fingers on the sidebar to move between Spaces.", keys: [], stageLabel: nil),
-    Tip(title: "Split the view.",
-        lede: "Drag a tab from the sidebar onto the page to see two tabs side by side.", keys: [], stageLabel: nil),
-    Tip(title: "Keep Favorites close.",
-        lede: "Drag a tab to the top of the sidebar to make it a Favorite.", keys: [], stageLabel: nil),
-  ]
+  /// The tips with the commands' current keys.
+  @MainActor
+  static var tips: [Tip] { tips(keys: .current()) }
+
+  /// A command without a key is not asked for (#1021).
+  static func tips(keys: TourKeys) -> [Tip] {
+    let open = keys.newTab.map { "Press \($0.hyphenated)" } ?? "Click New Tab in the sidebar"
+    let edit = keys.openCommandBar.map { " \($0.hyphenated) edits the address of the current tab." } ?? ""
+    let close = keys.archiveTab.map { "\($0.hyphenated) closes a tab and keeps" } ?? "Closing a tab keeps"
+    return [
+      Tip(title: "Open a tab.", lede: "\(open) to search or type an address.\(edit)",
+          shortcuts: [keys.newTab, keys.openCommandBar]),
+      Tip(title: "Close by archiving.", lede: "\(close) it in the Archive, so you can find it again.",
+          shortcuts: [keys.archiveTab]),
+      Tip(title: "Switch Spaces.",
+          lede: "Swipe left or right with two fingers on the sidebar to move between Spaces."),
+      Tip(title: "Split the view.",
+          lede: "Drag a tab from the sidebar onto the page to see two tabs side by side."),
+      Tip(title: "Keep Favorites close.",
+          lede: "Drag a tab to the top of the sidebar to make it a Favorite."),
+    ]
+  }
 
   // MARK: Done (6.7, section 12)
 
@@ -212,7 +228,7 @@ public enum OnboardingCopy {
   public static let finishedAnnouncement = "Setup finished. The command bar is open."
   public static let finishedReentryAnnouncement = "Setup finished."
 
-  /// Every fixed string, for the no-"Arc" check.
+  /// Every fixed string, for the no-"Arc" check; the tips without keys.
   public static var allStaticStrings: [String] {
     [groupLabel, back, skipSetup, welcomeTitle, welcomeLede, getStarted, markLabel, importButton, importingButton,
      startFresh, tryAgain, continueButton, themeEyebrow, themeLedeFresh, themeLedeImported, skip, nameLabel,
@@ -222,7 +238,7 @@ public enum OnboardingCopy {
      cancel, importStartedAnnouncement, importFinishedAnnouncement, finishedAnnouncement,
      finishedReentryAnnouncement, progress(2, of: 6), stepValue(2, of: 6)]
       + (1...OnboardingStep.tipCount).map(tipEyebrow)
-      + tips.flatMap { [$0.title, $0.lede] + $0.keys + [$0.stageLabel].compactMap { $0 } }
+      + tips(keys: TourKeys()).flatMap { [$0.title, $0.lede] + $0.keys + [$0.stageLabel].compactMap { $0 } }
       + SpaceThemeCatalog.families.map(\.title)
   }
 }

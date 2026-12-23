@@ -52,6 +52,13 @@ enum ShortcutCommands {
 
   static let newLittleArktWindow = ShortcutActionID("newLittleArktWindow")
   static let quit = ShortcutActionID("quit")
+  // The commands whose key a text names (#1021).
+  static let newTab = ShortcutActionID("newTab")
+  static let openLocation = ShortcutActionID("openLocation")
+  static let closeTab = ShortcutActionID("closeTab")
+  static let copyCurrentURL = ShortcutActionID("copyCurrentURL")
+  static let toggleToolbar = ShortcutActionID("toggleToolbar")
+  static let downloads = ShortcutActionID("page.downloads")
 
   /// The item's command; nil for a hidden second key, a numbered family and an item macOS added.
   static func command(for item: NSMenuItem) -> Command? {

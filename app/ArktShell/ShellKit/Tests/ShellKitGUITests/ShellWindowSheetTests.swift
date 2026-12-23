@@ -351,6 +351,138 @@ final class ShellWindowSheetTests: XCTestCase {
     XCTAssertFalse(sheet.frame.intersects(strip.panel.frame), "the sheet covers none of the other pane's rows")
   }
 
+  // MARK: A Peek (#952)
+
+  /// Opens a Peek over `source`'s page, at its place, and returns its tab.
+  private func openPeek(over source: TabID, in shell: ShellWindowController) throws -> TabID {
+    shell.peek.reduceMotion = { true }
+    shell.peek.animator.drivesDisplayLink = false
+    shell.peek.open(try XCTUnwrap(URL(string: "https://example.org/peeked")), from: source)
+    shell.window?.contentView?.layoutSubtreeIfNeeded()
+    shell.peek.animator.settleNow()
+    let session = try XCTUnwrap(shell.peek.session, "fixture: the Peek is open")
+    XCTAssertEqual(session.phase, .open)
+    return session.tab
+  }
+
+  private func raise(_ rows: Int, in tab: TabID, of engine: InMemoryEngine) {
+    for index in 0..<rows { engine.raiseInfobar(in: tab, message: "Row \(index + 1)") }
+  }
+
+  private func assertCapBelowThePeeksRows(_ rows: Int, file: StaticString = #filePath, line: UInt = #line) throws {
+    let source = try shownTab(rows: 0)
+    let peek = try openPeek(over: source, in: controller)
+    raise(rows, in: peek, of: engine)
+    XCTAssertLessThan(try pageTop(of: peek), try pageTop(of: source) - 1, "fixture: the Peek starts lower", file: file,
+                      line: line)
+
+    let top = try positionedRect().maxY
+
+    XCTAssertEqual(top, try pageTop(of: peek) - CGFloat(rows) * InfobarMetrics.rowHeight, accuracy: 0.5, file: file,
+                   line: line)
+    guard rows > 0 else { return }
+    let window = try XCTUnwrap(controller.window), strip = try XCTUnwrap(controller.infobarStrips.strip(for: peek))
+    XCTAssertEqual(top, window.convertFromScreen(strip.panel.frame).minY, accuracy: 0.5, "the strip's bottom",
+                   file: file, line: line)
+  }
+
+  func testOverAPeekWithoutRowsASheetStartsAtThePeeksPage() throws { try assertCapBelowThePeeksRows(0) }
+  func testOverAPeekWithOneRowASheetStartsBelowIt() throws { try assertCapBelowThePeeksRows(1) }
+  func testOverAPeekWithThreeRowsASheetStartsBelowThem() throws { try assertCapBelowThePeeksRows(3) }
+
+  /// A real sheet over a Peek: below its 3 rows, up as they leave, below them again as they come back.
+  func testATallSheetOverAPeekStartsBelowItsRowsAndFollowsThem() throws {
+    let source = try shownTab(rows: 0)
+    let window = try XCTUnwrap(controller.window)
+    let peek = try openPeek(over: source, in: controller)
+    let rows = try (0..<3).map { try XCTUnwrap(engine.raiseInfobar(in: peek, message: "Row \($0 + 1)")) }
+    let strip = try XCTUnwrap(controller.infobarStrips.strip(for: peek))
+    let sheet = makeSheet(height: try pageTop(of: peek) - 3 * InfobarMetrics.rowHeight - 40)
+    window.beginSheet(sheet)
+    defer { end(sheet, on: window) }
+    let below = sheet.frame
+    XCTAssertEqual(below.maxY, strip.panel.frame.minY, accuracy: 0.5, "the sheet's top at the rows' bottom")
+
+    for row in rows { engine.removeInfobar(row) }
+    XCTAssertGreaterThan(sheet.frame.maxY, below.maxY + 0.5, "back up once the rows are gone")
+    raise(3, in: peek, of: engine)
+    XCTAssertEqual(sheet.frame, below, "below the rows that arrive")
+  }
+
+  func testASheetTooTallForAPeeksRowsStaysInsideTheWindow() throws {
+    let source = try shownTab(rows: 0)
+    let window = try XCTUnwrap(controller.window)
+    let peek = try openPeek(over: source, in: controller)
+    raise(3, in: peek, of: engine)
+    let sheet = makeSheet(height: try pageTop(of: peek) - 3 * InfobarMetrics.rowHeight + 60)
+    window.beginSheet(sheet)
+    defer { end(sheet, on: window) }
+
+    XCTAssertEqual(sheet.frame.minY, window.frame.minY, accuracy: 0.5, "as low as it can while it fits")
+  }
+
+  /// The rows of the page behind still count: they show above the Peek's card.
+  func testBehindAPeekTheSourcesRowsStillCount() throws {
+    let source = try shownTab(rows: 3)
+    let peek = try openPeek(over: source, in: controller)
+    let below = try pageTop(of: source) - 3 * InfobarMetrics.rowHeight
+    XCTAssertLessThan(below, try pageTop(of: peek), "fixture: they reach lower than the Peek's top")
+
+    XCTAssertEqual(try positionedRect().maxY, below, accuracy: 0.5)
+  }
+
+  func testAPeekThatIsClosingNoLongerCounts() throws {
+    let source = try shownTab(rows: 0)
+    let peek = try openPeek(over: source, in: controller)
+    raise(3, in: peek, of: engine)
+    controller.peek.scheduleClosedToast = { _, _ in }
+    controller.peek.close(.keyboard)
+    XCTAssertTrue(controller.peek.isClosing, "fixture: still on its way out")
+
+    XCTAssertEqual(try positionedRect().maxY, try pageTop(of: source), accuracy: 0.5)
+  }
+
+  /// A Peek counts like the pane it covers. Decided for #952: over the lower pane of a stacked split (600 pt or wider)
+  /// it does not move the cap, so a tall sheet can cover its rows there, as it can cover that pane's own.
+  func testInAStackedSplitAPeekCountsOnlyOverTheTopPane() throws {
+    for (pane, counts) in [(0, true), (1, false)] {
+      let (shell, engine, tabs) = try makeSplitWindow(orientation: .vertical, focus: pane)
+      defer { shell.close() }
+      let window = try XCTUnwrap(shell.window)
+      func top(of tab: TabID) throws -> CGFloat {
+        let page = try XCTUnwrap(engine.contentView(for: tab))
+        return page.convert(page.bounds, to: nil).maxY
+      }
+      let peek = try openPeek(over: tabs[pane], in: shell)
+      XCTAssertNotEqual(shell.peek.currentGeometry().coverage, shell.rootView.card.frame, "fixture: over its pane only")
+      raise(3, in: peek, of: engine)
+      let probe = makeSheet(height: 100)
+      defer { probe.close() }
+
+      let rect = try XCTUnwrap(window.delegate?.window?(window, willPositionSheet: probe, using: defaultRect))
+
+      let expected = counts ? try top(of: peek) - 3 * InfobarMetrics.rowHeight : try top(of: tabs[0])
+      XCTAssertEqual(rect.maxY, expected, accuracy: 0.5, "pane \(pane)")
+    }
+  }
+
+  /// Side by side the panes are under 600 pt, so the Peek covers the whole content and counts.
+  func testOverNarrowPanesAPeekCounts() throws {
+    let (shell, engine, tabs) = try makeSplitWindow(orientation: .horizontal, focus: 1)
+    defer { shell.close() }
+    let window = try XCTUnwrap(shell.window)
+    let peek = try openPeek(over: tabs[1], in: shell)
+    XCTAssertEqual(shell.peek.currentGeometry().coverage, shell.rootView.card.frame, "fixture: over all panes")
+    raise(3, in: peek, of: engine)
+    let strip = try XCTUnwrap(shell.infobarStrips.strip(for: peek))
+    let probe = makeSheet(height: 100)
+    defer { probe.close() }
+
+    let rect = try XCTUnwrap(window.delegate?.window?(window, willPositionSheet: probe, using: defaultRect))
+
+    XCTAssertEqual(rect.maxY, window.convertFromScreen(strip.panel.frame).minY, accuracy: 0.5)
+  }
+
   /// Ends the sheet and waits until the window has let it go, so no window outlives the class (#805).
   private func end(_ sheet: NSWindow, on window: NSWindow) {
     window.endSheet(sheet)

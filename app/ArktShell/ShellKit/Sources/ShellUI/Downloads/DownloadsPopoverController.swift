@@ -155,6 +155,7 @@ final class DownloadsPopoverController: NSObject {
     view.onAction = { [weak self] action, id in self?.perform(action, id) }
     view.onShowLibrary = { [weak self] in self?.hide(keyboard: true); self?.onShowLibrary?() }
     view.onClear = { [weak self] in self?.model.clearList() }
+    view.showKey(ShortcutCatalog.keyText(for: ShortcutCommands.downloads))
     view.reload(model.recent(limit: DownloadsMetrics.recentLimit), canClear: canClear)
     let size = NSSize(width: DownloadsMetrics.popoverWidth, height: view.preferredHeight)
     view.frame = NSRect(origin: .zero, size: size)
