@@ -22,7 +22,8 @@ import Synchronization
 /// Restoring an entry whose add was never sent (queued behind a write in flight or a retrying remove) only drops it
 /// from the outbox: no store call can have written it. When an add holding the id was sent (in flight, failed or
 /// written) or a remove of the id failed, the entry may be in the store and is removed as usual.
-/// `onPendingItemsChange` reports every change of `pendingItems`, so the Archive window can list them (#88).
+/// `onPendingItemsChange` reports every change of `pendingItems` and every restore, so the Archive window lists what
+/// is archived now (#88, #1071).
 ///
 /// `flush()` is for termination: it stops a retry wait, waits for a write in flight, then sends the outbox in order
 /// until it is empty or an add fails, bounded by `flushTimeout`. A remove that fails during the flush is dropped (a
@@ -65,8 +66,9 @@ public final class ArchiveCoordinator {
     }
   }
 
-  /// Called on the main actor after `pendingItems` changed: an archive, a restore that dropped a pending entry, or a
-  /// write that landed. One observer: the Archive window's list model sets it.
+  /// Called on the main actor after what the Archive lists or counts changed: an archive, an entry restored or taken
+  /// back, a write that landed, or the removal of a restored entry that landed. One observer: the Archive window's list
+  /// model sets it.
   public var onPendingItemsChange: (@MainActor () -> Void)?
 
   /// True while an add or remove is unsent or a write is still running. Termination must check this (or always
@@ -243,7 +245,7 @@ public final class ArchiveCoordinator {
         startWriter(delayFirst: false)
       }
     }
-    if wasPending { onPendingItemsChange?() }
+    onPendingItemsChange?()
   }
 
   // MARK: - Restored items and the sidebar save (#1071)
@@ -265,11 +267,13 @@ public final class ArchiveCoordinator {
   }
 
   /// Saves the sidebar when a restored item still waits for that.
-  /// False when it could not be saved; the entry is then the only copy on disk.
+  /// False when it could not be saved; the entry is then the only copy on disk. An item restored during the save waits
+  /// for the next one, which is no failure.
   private func saveRestoredItems() async -> Bool {
-    guard !awaitingSave.isEmpty else { return true }
+    let waiting = Set(awaitingSave.map(\.id))
+    guard !waiting.isEmpty else { return true }
     _ = await saveSidebar?()
-    return awaitingSave.isEmpty
+    return !awaitingSave.contains { waiting.contains($0.id) }
   }
 
   // MARK: - Little Arkt (#355)
@@ -313,7 +317,7 @@ public final class ArchiveCoordinator {
   public func clear() async -> Bool {
     repeat {
       guard await saveRestoredItems(), await flush() else { return false }
-    } while !awaitingSave.isEmpty                             // restored during the flush
+    } while !awaitingSave.isEmpty                             // restored during the save or the flush
     // No `await` before the call is submitted. An item restored while it runs is only in memory until the next sidebar
     // save, about half a second later, as a new tab is.
     let before = Set(recent)
@@ -528,6 +532,8 @@ public final class ArchiveCoordinator {
   private func sendRemove(_ queued: [NodeID], droppingOnFailure: Bool) async -> Bool {
     let added = Set(pendingItems.map(\.id))
     let ids = queued.filter { !added.contains($0) }
+    // The store may hold an older entry of those left out: a restore before their add goes out removes it (#1071).
+    mayBeStored.formUnion(queued.filter(added.contains))
     guard !ids.isEmpty else {
       outbox.removeFirst()
       return true
@@ -543,8 +549,10 @@ public final class ArchiveCoordinator {
     if removed {
       outbox.removeFirst()
       mayBeStored.subtract(ids)
-      for id in ids where restoredIDs.contains(id) { leaving[id] = nil }
+      let restored = ids.filter(restoredIDs.contains)
+      for id in restored { leaving[id] = nil }
       consecutiveFailures = 0
+      if !restored.isEmpty { onPendingItemsChange?() }        // the store's count changed
       return true
     }
     mayBeStored.formUnion(ids)

@@ -13,8 +13,9 @@ import SidebarModel
 /// Entries still in the coordinator's outbox (a slow or failing archive write) are listed with every page (#88):
 /// merged with the store's items newest first, one row per id (the newer entry wins), restorable like any row.
 /// The model sets the coordinator's `onPendingItemsChange` and passes it on as `onChange`, so the window refreshes
-/// when an entry is archived or its write lands. Space events (`.spaceAdded` and the others) are passed on too (#89):
-/// they decide `canRestore` and the Space titles in the rows.
+/// when an entry is archived or restored, also elsewhere (Cmd-Shift-T, an undo), or its write or removal lands. Space
+/// events (`.spaceAdded` and the others) are passed on too (#89): they decide `canRestore` and the Space titles in the
+/// rows.
 ///
 /// The search runs in the store (`ArchiveFilter.text`, the folded `search_text` column) off the main actor; which tabs
 /// inside a folder matched is worked out off the main actor too, so a keystroke never blocks a frame.

@@ -418,6 +418,28 @@ struct ArchiveListModelTests {
     #expect(await harness.model.loadPage().total == 2)
   }
 
+  /// The window on screen hears of a row brought back with Cmd-Shift-T or Undo, and again when its entry leaves the
+  /// store, as a count read just before that is one too high.
+  @Test func aRowBroughtBackElsewhereIsReported() async throws {
+    let harness = try Harness()
+    let space = try #require(harness.space)
+    let id = try harness.source.addTab(url: URL(string: "https://a.example")!, title: "Back", in: .today(space))
+    harness.coordinator.archive([id], reason: .manual)
+    await eventually { !harness.coordinator.hasPendingWrites }
+    #expect(await harness.model.loadPage().rows.map(\.id) == [id])
+    var changes = 0
+    harness.model.onChange = { changes += 1 }
+
+    #expect(try harness.coordinator.restoreRecent(id, fallbackSpace: nil) != nil)
+    #expect(changes == 1)
+    #expect(await harness.model.refresh().rows.isEmpty)
+
+    harness.coordinator.sidebarSaveStarted(1)
+    harness.coordinator.sidebarSaveSucceeded(1)
+    await eventually { !harness.coordinator.hasPendingWrites }
+    #expect(changes == 2)
+  }
+
   /// Archived again before the save: a row and a count like any other.
   @Test func aRowBroughtBackAndArchivedAgainIsListed() async throws {
     let harness = try Harness()

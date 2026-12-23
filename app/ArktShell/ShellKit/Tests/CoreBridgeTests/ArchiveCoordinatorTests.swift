@@ -712,7 +712,7 @@ struct ArchiveCoordinatorTests {
     #expect(await harness.store.stored[item.id] == nil)
   }
 
-  /// #88: the Archive window refreshes on this: an archive, a restore that drops a pending entry, a landed write.
+  /// #88, #1071: the Archive window refreshes on this: an archive, a restore, a landed write, a landed removal.
   @Test func pendingItemsChangeIsReported() async throws {
     let harness = try Harness(todayTabs: 2)
     var reports = 0
@@ -732,10 +732,11 @@ struct ArchiveCoordinatorTests {
     #expect(reports == 4)
     #expect(harness.coordinator.pendingItems.isEmpty)
 
-    _ = try harness.coordinator.restore(first, fallbackSpace: nil)  // a stored entry: the pending list is unchanged
+    _ = try harness.coordinator.restore(first, fallbackSpace: nil)  // in the store until the sidebar is saved
+    #expect(reports == 5)
     harness.saveSidebar()
     await harness.drain()
-    #expect(reports == 4)
+    #expect(reports == 6)
   }
 
   @Test func restoreWaitsForTheWriteInFlightBeforeRemoving() async throws {
@@ -853,6 +854,34 @@ struct ArchiveCoordinatorTests {
     #expect(await harness.store.stored[stored.id] == nil)
   }
 
+  /// Archived again while the removal of both waits, and restored once more while the other one's is on its way: that
+  /// removal left the entry from the earlier launch out, so it needs one of its own.
+  @Test func anEntryARemovalLeftOutGoesAfterItsNextRestore() async throws {
+    let harness = try Harness(todayTabs: 3)
+    let stored = harness.coordinator.archive([harness.today[0], harness.today[1]], reason: .manual)
+    await harness.drain()
+    let relaunched = ArchiveCoordinator(source: harness.source, store: harness.store, now: { harness.clock.now })
+    await harness.store.holdAdds()
+    relaunched.archive([harness.today[2]], reason: .manual)
+    await eventually { await harness.store.addCalls.count == 2 }
+    for item in stored { _ = try relaunched.restore(item, fallbackSpace: nil) }
+    relaunched.sidebarSaveStarted(1)
+    relaunched.sidebarSaveSucceeded(1)
+    let again = try #require(relaunched.archive([stored[0].id], reason: .manual).first)
+    await harness.store.holdRemoves()
+    await harness.store.releaseAdds()
+    await eventually { await harness.store.removeCalls == [[stored[1].id]] }
+
+    _ = try relaunched.restore(again, fallbackSpace: nil)
+    relaunched.sidebarSaveStarted(2)
+    relaunched.sidebarSaveSucceeded(2)
+    await harness.store.releaseRemoves()
+    await eventually { !relaunched.hasPendingWrites }
+
+    #expect(harness.source.node(stored[0].id) != nil)
+    #expect(Array(await harness.store.stored.keys) == [harness.today[2]])
+  }
+
   /// The quit without a main actor (SIGTERM): archive, sidebar, then what the sidebar save released.
   @Test func theBlockingQuitFlushRemovesARestoredItemAfterTheSave() async throws {
     let harness = try Harness(blockingFlushIsBounded: false)
@@ -921,6 +950,26 @@ struct ArchiveCoordinatorTests {
 
     #expect(await clearing.value)
     #expect(saves == 1, "the sidebar has the item before the store lets go of it")
+    #expect(await harness.store.stored.isEmpty)
+  }
+
+  /// Restored while the clear's sidebar save runs: that save does not have the item, so the clear saves once more.
+  @Test func aClearSavesAgainForAnItemRestoredDuringItsSave() async throws {
+    let harness = try Harness()
+    let items = harness.coordinator.archive(harness.today, reason: .manual)
+    await harness.drain()
+    _ = try harness.coordinator.restore(items[0], fallbackSpace: nil)
+    var saves = 0
+    harness.coordinator.saveSidebar = { [unowned harness] in
+      saves += 1
+      harness.coordinator.sidebarSaveStarted(saves)
+      if saves == 1 { _ = try? harness.coordinator.restore(items[1], fallbackSpace: nil) }
+      harness.coordinator.sidebarSaveSucceeded(saves)
+      return true
+    }
+
+    #expect(await harness.coordinator.clear())
+    #expect(saves == 2)
     #expect(await harness.store.stored.isEmpty)
   }
 
