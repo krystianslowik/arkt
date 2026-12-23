@@ -11,11 +11,12 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
   public let faviconView = NSImageView()
   public let titleField = NSTextField(labelWithString: "")
   /// Shown while the row is hovered and the row has a close action; it is hidden (so neither hit-tested nor in the
-  /// accessibility tree) otherwise. Made on first use: most rows of a new window are never hovered (#838).
+  /// accessibility tree) otherwise. Reading it makes it: most rows of a new window are never hovered (#838), so code
+  /// that only wants a button that is there uses `madeCloseButton`.
   public var closeButton: HoverCloseButton { madeCloseButton ?? makeCloseButton() }
   private var madeCloseButton: HoverCloseButton?
   /// The page's sound (#364): shown while it plays or is muted, left of the X's slot so the hover X never moves it.
-  /// A click mutes or unmutes. Made on first use, as the X.
+  /// A click mutes or unmutes. Reading it makes it, as the X.
   public var audioButton: HoverCloseButton { madeAudioButton ?? makeAudioButton() }
   private var madeAudioButton: HoverCloseButton?
   /// Where a click on the X or the audio button goes; set by the outline controller.
