@@ -14,6 +14,8 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
   var onChange: (@MainActor (String) -> Void)?
   /// Escape while editing: restored to the value it had on focus.
   var onRestore: (@MainActor (String) -> Void)?
+  /// The text or the selection changed, or editing ended. A cancelled composition reports only the selection.
+  var onEditorChange: (@MainActor () -> Void)?
 
   let field = NameTextField()
   private let underline = CALayer()
@@ -48,6 +50,25 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   override var isFlipped: Bool { true }
+
+  /// An edit to carry over to the field that replaces this one when the step is drawn again (#1056).
+  struct Edit {
+    var selection: NSRange
+    var valueOnFocus: String
+  }
+
+  var edit: Edit? {
+    field.currentEditor().map { Edit(selection: $0.selectedRange, valueOnFocus: valueOnFocus) }
+  }
+
+  /// Goes on with `edit` once the field has the focus: the cursor or selection, and what Escape restores.
+  func resume(_ edit: Edit) {
+    valueOnFocus = edit.valueOnFocus
+    field.currentEditor()?.selectedRange = edit.selection
+  }
+
+  /// An input method or a dead key has text that is not final yet.
+  var isComposing: Bool { (field.currentEditor() as? NSTextView)?.hasMarkedText() == true }
 
   private var style: BrandType.Style { BrandType.Role.nameField.style(compact: compact) }
 
@@ -117,23 +138,42 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
     let scale = editing ? 1 : 120.0 / 180.0
     OnboardingMotion.animate(underline, "transform", to: NSValue(caTransform3D: CATransform3DMakeScale(scale, 1, 1)),
                              duration: appearanceModel.reduceMotion ? 0 : 0.3)
+    if !editing {
+      NotificationCenter.default.removeObserver(self)
+      onEditorChange?()
+    }
   }
 
   /// The caret colour and typing attributes go to the field editor once it is attached.
   fileprivate func fieldEditorAttached() {
     applyTypingAttributes()
+    guard let editor = field.currentEditor() else { return }
+    let center = NotificationCenter.default
+    center.addObserver(self, selector: #selector(selectionChanged(_:)), name: NSTextView.didChangeSelectionNotification,
+                       object: editor)
+    // An undo or redo changes the text without `controlTextDidChange` (#1066).
+    guard let undoManager = editor.undoManager else { return }
+    for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+      center.addObserver(self, selector: #selector(undoneOrRedone(_:)), name: name, object: undoManager)
+    }
   }
+
+  @objc private func selectionChanged(_ notification: Notification) { onEditorChange?() }
+  @objc private func undoneOrRedone(_ notification: Notification) { textChanged() }
 
   func controlTextDidBeginEditing(_ obj: Notification) {
     applyTypingAttributes()
   }
 
-  func controlTextDidChange(_ obj: Notification) {
+  func controlTextDidChange(_ obj: Notification) { textChanged() }
+
+  private func textChanged() {
     field.needsDisplay = true                         // the placeholder shows only while the field is empty
     if field.stringValue.count > OnboardingTheme.maximumNameLength {
       field.stringValue = String(field.stringValue.prefix(OnboardingTheme.maximumNameLength))
     }
     onChange?(field.stringValue)
+    onEditorChange?()
   }
 
   /// Escape ends editing and restores the value it had on focus; only a second Escape (with the field no longer
