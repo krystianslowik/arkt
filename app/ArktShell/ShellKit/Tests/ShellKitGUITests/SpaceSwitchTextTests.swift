@@ -276,7 +276,8 @@ final class SpaceSwitchTextTests: XCTestCase {
   }
 
   /// A swipe from a light Space to a dark one flips the sidebar's flavor half way, which can lay the pager out
-  /// mid-swipe (with a mouse button down, the appearance changes in that frame). Every frame after the flip must still show both pages' titles whole (#841).
+  /// mid-swipe (with a mouse button down, the appearance changes in that frame). Every frame after the flip must still
+  /// show both pages' titles whole (#841).
   func testASwipeAcrossTheLightDarkFlipShowsWholeTitlesAfterTheFlip() throws {
     presentFramesByHand()
     pager.jump(to: 1)
