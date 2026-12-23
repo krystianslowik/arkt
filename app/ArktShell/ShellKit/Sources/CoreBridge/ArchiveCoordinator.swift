@@ -110,8 +110,9 @@ public final class ArchiveCoordinator {
   private var littleArktIDs: Set<NodeID> = []
   /// How many archived entries `restoreRecent` keeps besides the latest call's and those in `heldForReopen`. [I]
   nonisolated public static let recentLimit = 50
-  /// Ids this coordinator may have left in the store: sent in an add, or named by a remove that failed. A
-  /// successful remove takes them out. Restoring a pending entry whose id is not here needs no store remove.
+  /// Ids this coordinator may have left in the store: sent in an add, named by a remove that failed, or left out of a
+  /// remove because an add of them waits. A successful remove takes them out. Restoring a pending entry whose id is not
+  /// here needs no store remove.
   private var mayBeStored: Set<NodeID> = []
   /// The last store call submitted; the next one waits for it.
   private var storeCall: Task<Bool, Never>?
