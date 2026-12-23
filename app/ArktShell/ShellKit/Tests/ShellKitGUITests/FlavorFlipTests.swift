@@ -157,6 +157,22 @@ final class FlavorFlipTests: XCTestCase {
     XCTAssertTrue(afterRest.isEmpty)
   }
 
+  /// Every rest asks for the appearance, such as a shortcut for the Space already shown.
+  func testRepeatedRestsInTheWaitScheduleOneStep() {
+    container.mouseButtonsDown = { true }
+    drag(to: 0.6)
+    controller.pager.jump(to: 2)
+    controller.pager.go(to: 2)
+    controller.pager.go(to: 2)
+    XCTAssertEqual(afterRest.count, 1)
+    runAfterRest()
+    controller.pager.go(to: 2)
+    XCTAssertEqual(afterRest.count, 1, "nor while a drag holds it")
+    container.mouseButtonsDown = { false }
+    runAfterRest()
+    XCTAssertEqual(container.appearance?.name, .darkAqua)
+  }
+
   func testASwipeThatComesBackLeavesNothingToApply() throws {
     drag(to: 0.6)
     drag(to: 0.1)
@@ -202,7 +218,8 @@ final class FlavorFlipTests: XCTestCase {
                                             eventNumber: 0, clickCount: 1, pressure: 1))
   }
 
-  /// Every menu of the chrome, opened in the wait after a switch, looks like the chrome it opens from.
+  /// Every menu of the chrome, opened in the wait after a switch, looks like the chrome it opens from. The click that
+  /// opens it holds a mouse button down.
   func testAMenuOpenedBeforeTheAppearanceIsAppliedTakesTheNewOne() throws {
     let tile = try XCTUnwrap(tiles.first)
     let owners: [(String, NSView, NSView)] = [
@@ -212,9 +229,11 @@ final class FlavorFlipTests: XCTestCase {
       ("New Tab", container.newTabButton, container.newTabButton),
     ]
     for (name, owner, target) in owners {
+      container.mouseButtonsDown = { false }
       controller.pager.jump(to: 1)
       runAfterRest()
       XCTAssertEqual(container.appearance?.name, .aqua, name)
+      container.mouseButtonsDown = { true }
       drag(to: 0.6)
       controller.pager.jump(to: 2)
       XCTAssertEqual(container.appearance?.name, .aqua, "\(name): still waiting")
@@ -268,6 +287,7 @@ final class FlavorFlipTests: XCTestCase {
   func testAButtonPressedInTheWaitTakesTheNewAppearance() throws {
     let button = container.archiveButton
     let light = try XCTUnwrap(button.image)
+    container.mouseButtonsDown = { true }
     drag(to: 0.6)
     controller.pager.jump(to: 2)
     XCTAssertFalse(button.image === light)
