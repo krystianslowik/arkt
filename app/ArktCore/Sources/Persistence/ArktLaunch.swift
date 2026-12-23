@@ -54,7 +54,7 @@ public enum ArktLaunch {
 
     var quarantined: String?
     if fileManager.fileExists(atPath: live.path) {
-      if let opened = try await attempt(live, backupBeforeUpdate: (directory: preUpdate, now: now)) {
+      if let opened = try await attempt(live, copyBeforeUpdate: (directory: preUpdate, now: now)) {
         return LaunchState(database: opened.database, sidebar: opened.sidebar, outcome: .opened)
       }
       quarantined = try quarantine(live, journal: journal, in: location.directory, now: now)
@@ -65,17 +65,27 @@ public enum ArktLaunch {
 
     // Newest first across both folders: a pre-update copy is used only when no newer good backup exists.
     let rolling = try Backups.list(in: location.backupsDirectory)
-    let backups = (rolling + (try Backups.list(in: preUpdate)))
-      .sorted { $0.lastPathComponent > $1.lastPathComponent }
+    var copies: [URL] = []
+    do { copies = try Backups.list(in: preUpdate) } catch {
+      log.error("copies before update not listed \(String(describing: type(of: error)), privacy: .public)")
+    }
+    let backups = (rolling + copies).sorted { $0.lastPathComponent > $1.lastPathComponent }
     for backup in backups {
       let staging = location.directory.appendingPathComponent(stagingName, isDirectory: false)
       try? fileManager.removeItem(at: staging)
-      try fileManager.copyItem(at: backup, to: staging)
+      do {
+        try fileManager.copyItem(at: backup, to: staging)
+      } catch where !rolling.contains(backup) && (error as? CocoaError)?.code != .fileWriteOutOfSpace {
+        // An unreadable pre-update copy must not block a good backup. A full disk still stops the launch: going on
+        // could end in an empty sidebar while the copy is fine.
+        log.error("copy before update not readable \(String(describing: type(of: error)), privacy: .public)")
+        continue
+      }
       try fileManager.moveItem(at: staging, to: live)
       Backups.syncDirectory(location.directory)
       do {
         // A backup from a newer build is as unusable here as a damaged one.
-        if let opened = try await attempt(live, backupBeforeUpdate: (directory: preUpdate, now: now)) {
+        if let opened = try await attempt(live, copyBeforeUpdate: (directory: preUpdate, now: now)) {
           return LaunchState(
             database: opened.database, sidebar: opened.sidebar,
             outcome: .restoredFromBackup(fileName: backup.lastPathComponent, quarantinedAs: quarantined))
@@ -104,25 +114,45 @@ public enum ArktLaunch {
     return LaunchState(database: database, sidebar: nil, outcome: outcome)
   }
 
-  /// Open (with a pre-update copy), migrate, quick_check, checksum and decode. Nil when the file is corrupt, with
-  /// the connection closed; any other error is rethrown.
+  /// Open, migrate, quick_check, checksum and decode. Nil when the file is corrupt, with the connection closed; any
+  /// other error is rethrown. `copyBeforeUpdate`: where a file with a pending update is copied first (#1073). That
+  /// copy goes again when the data turns out to be unreadable (the live file is quarantined, a backup stays), and
+  /// older copies are pruned only after a successful load: failed attempts cost no good copy.
   private static func attempt(
-    _ url: URL, backupBeforeUpdate: (directory: URL, now: Date)
+    _ url: URL, copyBeforeUpdate destination: (directory: URL, now: Date)
   ) async throws -> (database: ArktDatabase, sidebar: Sidebar?)? {
+    var copy: URL?
+    var isProtected = false
+    func discardCopy() {
+      guard let copy else { return }
+      try? Backups.removePreUpdateCopies(in: destination.directory, only: copy)
+    }
     let database: ArktDatabase
     do {
-      database = try ArktDatabase.open(
-        at: url, migrator: ArktDatabase.migrator, backupBeforeUpdate: backupBeforeUpdate)
+      database = try ArktDatabase.open(at: url, migrator: ArktDatabase.migrator) { queue, update in
+        do {
+          copy = try Backups.writePreUpdate(
+            from: queue, before: update, to: destination.directory, now: destination.now)
+          isProtected = true
+        } catch {
+          // It must not keep Arkt from starting.
+          log.error("copy before update failed \(String(describing: type(of: error)), privacy: .public)")
+        }
+      }
     } catch {
-      if isCorruption(error) { return nil }
-      throw error
+      guard isCorruption(error) else { throw error }
+      discardCopy()
+      return nil
     }
     do {
-      return (database: database, sidebar: try await SidebarStore(database: database).load())
+      let sidebar = try await SidebarStore(database: database).load()
+      if isProtected { Backups.prunePreUpdate(in: destination.directory, now: destination.now) }
+      return (database: database, sidebar: sidebar)
     } catch {
       try? database.close()
-      if isCorruption(error) { return nil }
-      throw error
+      guard isCorruption(error) else { throw error }
+      discardCopy()
+      return nil
     }
   }
 

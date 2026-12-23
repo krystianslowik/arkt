@@ -502,6 +502,20 @@ struct ArktLaunchTests {
     }
   }
 
+  /// Two overlapping backups of one database: the second finds the same content and writes nothing.
+  @Test func overlappingBackupsOfOneDatabaseWriteOneFile() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      let database = try ArktDatabase.inMemory()
+      _ = try await SidebarStore(database: database).save(TestSidebars.make("a"), at: Self.at(1))
+      async let first = database.makeBackup(in: location, now: Self.at(2))
+      async let second = database.makeBackup(in: location, now: Self.at(2))
+      let made = try await [first, second].compactMap { $0 }
+      #expect(made.count == 1)
+      #expect(try Backups.list(in: location.backupsDirectory) == made)
+    }
+  }
+
   @Test func overlappingBackupsBothSucceed() async throws {
     try await withTemporaryDirectory { directory in
       let location = DatabaseLocation(directory: directory)

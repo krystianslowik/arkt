@@ -462,9 +462,9 @@ struct ArchiveStoreTests {
   @Test func v1SchemaWithoutArchiveTableFallsBackToTheSidebarCheck() async throws {
     let queue = try DatabaseQueue()
     try ArktDatabase.migrator.migrate(queue, upTo: "v1-sidebar")
-    #expect(Backups.hasContent(queue) == false)
+    #expect(try Backups.Content(of: queue).isEmpty)
     _ = try await SidebarStore(database: ArktDatabase(writer: queue)).save(TestSidebars.make("a"), at: Self.at(1))
-    #expect(Backups.hasContent(queue) == true)
+    #expect(try !Backups.Content(of: queue).isEmpty)
   }
 
   /// Writes a row whose snapshot does not decode.

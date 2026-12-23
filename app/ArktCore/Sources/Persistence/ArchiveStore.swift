@@ -21,6 +21,8 @@ public struct ArchiveStore: Sendable {
   /// custom icon (#339); version 1 snapshots decode without it. Version 3 adds a split's title (`SplitItem.title`,
   /// #787); a version 1 or 2 row is read with its splits unnamed. This is the newest version this build reads and
   /// writes; each row is stamped with the oldest version that holds it (`formatVersion(of:)`).
+  /// Raising it alone makes no copy before the update (`ArktDatabase.pendingUpdate`): raise it together with the
+  /// sidebar format or a migration, or extend that check.
   public static let snapshotFormatVersion = 3
 
   /// The version a row is stamped with: 3 when a split in `snapshot` has a title, else 2 when a node has a custom

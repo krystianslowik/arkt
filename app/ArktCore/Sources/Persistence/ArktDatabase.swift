@@ -30,15 +30,27 @@ public struct ArktDatabase: Sendable {
   /// `PRAGMA quick_check`. Throws `newerSchema` without touching the file when a newer build migrated it, and any
   /// other error for an unusable file; `ArktLaunch` decides what to do about it. Blocking: call off the main thread.
   public static func open(at url: URL) throws -> ArktDatabase {
-    try open(at: url, migrator: migrator, backupBeforeUpdate: nil)
+    try open(at: url, migrator: migrator)
   }
 
-  /// `backupBeforeUpdate`: when the file already has applied migrations and this build has pending ones, or would
-  /// store the sidebar in a newer format, a copy is written there (stamped `now`) before any migration runs, so
-  /// neither a bad migration nor the first save in the new format loses data. A copy that fails is logged only: it
-  /// must not keep Arkt from starting (#1073).
+  /// What this build would write in a newer format than the file holds.
+  enum PendingUpdate { case schema, sidebarFormat }
+
+  /// Nil for a new file, and for one that is current. A new archive snapshot format alone is not an update here (see
+  /// `ArchiveStore.snapshotFormatVersion`).
+  static func pendingUpdate(_ database: some DatabaseReader, migrator: DatabaseMigrator) throws -> PendingUpdate? {
+    try database.read { db in
+      guard try !migrator.appliedIdentifiers(db).isEmpty else { return nil }
+      if try !migrator.hasCompletedMigrations(db) { return .schema }
+      let stored = try Int.fetchOne(db, sql: "SELECT format_version FROM sidebar_snapshot WHERE id = 1")
+      return stored.map { $0 < SidebarStorageFormat.currentVersion } == true ? .sidebarFormat : nil
+    }
+  }
+
+  /// `beforeUpdate` runs before any migration when the file has a pending update (#1073), so its caller can copy the
+  /// data that neither a bad migration nor the first save in the new format can then lose.
   static func open(
-    at url: URL, migrator: DatabaseMigrator, backupBeforeUpdate: (directory: URL, now: Date)?
+    at url: URL, migrator: DatabaseMigrator, beforeUpdate: ((DatabaseQueue, PendingUpdate) -> Void)? = nil
   ) throws -> ArktDatabase {
     try createPrivateDirectory(at: url.deletingLastPathComponent())
     let queue = try DatabaseQueue(path: url.path, configuration: configuration)
@@ -46,21 +58,7 @@ public struct ArktDatabase: Sendable {
       if try queue.read({ try migrator.hasBeenSuperseded($0) }) { throw ArktDatabaseError.newerSchema }
       let check = try queue.read { try String.fetchOne($0, sql: "PRAGMA quick_check") }
       guard check == "ok" else { throw ArktDatabaseError.integrityCheckFailed }
-      if let backup = backupBeforeUpdate {
-        let isUpdate = try queue.read { db -> Bool in
-          guard try !migrator.appliedIdentifiers(db).isEmpty else { return false }
-          if try !migrator.hasCompletedMigrations(db) { return true }
-          let stored = try Int.fetchOne(db, sql: "SELECT format_version FROM sidebar_snapshot WHERE id = 1")
-          return stored.map { $0 < SidebarStorageFormat.currentVersion } ?? false
-        }
-        if isUpdate {
-          do {
-            try Backups.writePreUpdate(from: queue, to: backup.directory, now: backup.now)
-          } catch {
-            ArktLaunch.log.error("copy before update failed \(String(describing: type(of: error)), privacy: .public)")
-          }
-        }
-      }
+      if let beforeUpdate, let update = try pendingUpdate(queue, migrator: migrator) { beforeUpdate(queue, update) }
       try migrator.migrate(queue)
     } catch {
       try? queue.close()
@@ -100,6 +98,7 @@ public struct ArktDatabase: Sendable {
   static var migrator: DatabaseMigrator {
     var migrator = DatabaseMigrator()
     // Never set eraseDatabaseOnSchemaChange: it deletes user data.
+    // A migration that adds a table also adds it to `Backups.Content`, or its changes alone lead to no backup.
     migrator.registerMigration("v1-sidebar") { db in
       try db.execute(sql: """
         CREATE TABLE sidebar_snapshot (
