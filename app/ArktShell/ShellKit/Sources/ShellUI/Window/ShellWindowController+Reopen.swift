@@ -27,6 +27,9 @@ extension ShellWindowController {
     canReopenClosed || (reopensLittleArkt ? canReopenLittleArkt() : canReopenPrivateWindow())
   }
 
+  /// The closed rows this window can still take back from the Archive (#1072).
+  public var archivedRowsToReopen: Set<NodeID> { reopenStack.archivedNodes }
+
   /// Whether Reopen Closed Tab falls through to the last closed Little Arkt: never in a blank or incognito window.
   private var reopensLittleArkt: Bool { !isPrivateWindow }
 
@@ -164,6 +167,8 @@ extension ShellWindowController {
   // MARK: Reopening
 
   private func reopen(_ item: ClosedItem) -> Bool {
+    beginPageChange()
+    defer { endPageChange() }                         // #1046: a row and its Peek come back as one change
     switch item {
     case .peek(let closed):
       return reopen(closed)

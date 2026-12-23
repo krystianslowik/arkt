@@ -153,7 +153,7 @@ public enum SidebarContextMenu {
         menu.addItem(.separator())
         continue
       }
-      let binding = entry.command.flatMap { ShortcutCatalog.binding(for: $0, in: shortcuts) }
+      let binding = entry.command.flatMap { ShortcutCatalog.menuBinding(for: $0, in: shortcuts) }
       let item = NSMenuItem(title: entry.title, action: entry.action == nil ? nil : action,
                             keyEquivalent: binding?.key ?? "")
       item.keyEquivalentModifierMask = binding?.modifiers ?? entry.modifiers

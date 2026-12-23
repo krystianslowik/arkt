@@ -54,6 +54,18 @@ struct ArchiveCoordinatorTests {
       source.onDidChange = { [unowned self] _ in self.didChangeCount += 1 }
     }
 
+    /// The number of the last sidebar save, as `SidebarAutosaver` counts them.
+    private(set) var saves = 0
+
+    /// Saves the sidebar as it is now, as the app's autosaver reports it; false when the store refuses it.
+    @discardableResult
+    func saveSidebar(succeeds: Bool = true) -> Bool {
+      saves += 1
+      coordinator.sidebarSaveStarted(saves)
+      if succeeds { coordinator.sidebarSaveSucceeded(saves) }
+      return succeeds
+    }
+
     func drain() async {
       await eventually { !self.coordinator.hasPendingWrites }
     }
@@ -264,6 +276,7 @@ struct ArchiveCoordinatorTests {
     await harness.drain()
     await harness.store.setFailsRemoves(true)
     _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+    harness.saveSidebar()
     await eventually { harness.sleeper.parkedDurations == [.seconds(1)] }
     let other = try #require(harness.coordinator.archive([harness.today[1]], reason: .manual).first)
 
@@ -357,6 +370,7 @@ struct ArchiveCoordinatorTests {
     await harness.drain()
     await harness.store.setFailsRemoves(true)
     _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+    harness.saveSidebar()
     await eventually { harness.sleeper.parkedDurations == [.seconds(1)] }
     let other = try #require(harness.coordinator.archive([harness.today[1]], reason: .manual).first)
 
@@ -372,6 +386,7 @@ struct ArchiveCoordinatorTests {
     await harness.drain()
 
     let restored = try #require(try harness.coordinator.restore(item, fallbackSpace: nil))
+    harness.saveSidebar()
 
     #expect(restored.nodeID == item.id)
     #expect(restored.space == harness.space)
@@ -399,7 +414,7 @@ struct ArchiveCoordinatorTests {
     let items = harness.coordinator.archive(harness.today, reason: .manual)
     _ = try harness.coordinator.restore(items[0], fallbackSpace: nil)
     harness.coordinator.archive([harness.today[0]], reason: .manual)
-    harness.coordinator.forgetRecentlyArchived()
+    #expect(await harness.coordinator.clear())
     #expect(try harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) == nil)
     #expect(try harness.coordinator.restoreRecent(harness.today[1], fallbackSpace: nil) == nil)
     await harness.drain()
@@ -413,6 +428,60 @@ struct ArchiveCoordinatorTests {
       harness.coordinator.archive([id], reason: .manual)
     }
     #expect(try harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) == nil)
+    await harness.drain()
+  }
+
+  /// #1072: an auto-archive pass is one call; its undo needs all of it, also before a window holds the rows.
+  @Test func anArchiveOfManyRowsIsKeptWhole() async throws {
+    let count = ArchiveCoordinator.recentLimit + 20
+    let harness = try Harness(todayTabs: count)
+    harness.coordinator.archive(harness.today, reason: .auto)
+    for id in harness.today.reversed() {
+      #expect(try harness.coordinator.restoreRecent(id, fallbackSpace: nil) != nil)
+    }
+    #expect(Set(harness.source.children(of: .today(harness.space))) == Set(harness.today))
+    await harness.drain()
+  }
+
+  /// #1072: rows archived one by one stay for as long as a window can bring them back, and no longer.
+  @Test func rowsAWindowCanBringBackAreKeptBeyondTheLimit() async throws {
+    let count = ArchiveCoordinator.recentLimit + 20
+    let harness = try Harness(todayTabs: count + 1)
+    let held = Set(harness.today.prefix(count))
+    harness.coordinator.heldForReopen = { held }
+    for id in harness.today.prefix(count) { harness.coordinator.archive([id], reason: .manual) }
+    #expect(try harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) != nil)
+
+    harness.coordinator.heldForReopen = { [] }           // the window let them go
+    #expect(harness.coordinator.archive([harness.today[count]], reason: .manual).count == 1)
+    for index in 0..<count {
+      let id = try harness.source.addTab(url: Self.url, title: "N\(index)", in: .today(harness.space))
+      harness.coordinator.archive([id], reason: .manual)
+    }
+    #expect(try harness.coordinator.restoreRecent(harness.today[1], fallbackSpace: nil) == nil, "bounded again")
+    await harness.drain()
+  }
+
+  @Test func theLimitAppliesAgainAfterALargeUndo() async throws {
+    let harness = try Harness(todayTabs: ArchiveCoordinator.recentLimit * 2)
+    harness.coordinator.archive(harness.today, reason: .auto)
+    for id in harness.today { _ = try harness.coordinator.restoreRecent(id, fallbackSpace: nil) }
+    for id in harness.today.prefix(ArchiveCoordinator.recentLimit + 1) {
+      harness.coordinator.archive([id], reason: .manual)
+    }
+    #expect(try harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) == nil)
+    #expect(try harness.coordinator.restoreRecent(harness.today[1], fallbackSpace: nil) != nil)
+    await harness.drain()
+  }
+
+  /// The held rows are asked for now and then, not for every row of a large Clear.
+  @Test func aLargeClearAsksForTheHeldRowsOnlyAFewTimes() async throws {
+    let harness = try Harness(todayTabs: 500)
+    var asked = 0
+    harness.coordinator.heldForReopen = { asked += 1; return Set(harness.today) }
+    for id in harness.today { harness.coordinator.archive([id], reason: .manual) }
+    #expect(asked <= 5)
+    #expect(try harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) != nil)
     await harness.drain()
   }
 
@@ -452,6 +521,7 @@ struct ArchiveCoordinatorTests {
     await harness.store.setFailsRemoves(true)
 
     _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+    harness.saveSidebar()
 
     await eventually { harness.sleeper.parkedDurations == [.seconds(1)] }
     #expect(await harness.store.removeCalls.count == 1)
@@ -465,24 +535,23 @@ struct ArchiveCoordinatorTests {
     #expect(await harness.store.stored[item.id] == nil)
   }
 
+  /// Archived again while its remove is on its way and fails: the `.replace` add makes a retry pointless.
   @Test func aFailedRemoveSupersededByALaterArchiveIsDropped() async throws {
     let harness = try Harness()
     let item = try #require(harness.coordinator.archive([harness.today[0]], reason: .manual).first)
     await harness.drain()
-    await harness.store.holdAdds()
+    await harness.store.holdRemoves()
     await harness.store.setFailsRemoves(true)
-    harness.coordinator.archive([harness.today[1]], reason: .manual)  // holds the writer
-    await eventually { await harness.store.addCalls.count == 2 }
     _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+    harness.saveSidebar()
+    await eventually { await harness.store.removeCalls.count == 1 }
     harness.clock.now += 60
     let again = try #require(harness.coordinator.archive([item.id], reason: .manual).first)
 
-    await harness.store.releaseAdds()
+    await harness.store.releaseRemoves()
     await harness.drain()
 
-    // The remove failed; the queued `.replace` add of the same id makes a retry pointless, so it went next.
     #expect(await harness.store.calls.suffix(2) == [.remove([item.id]), .add([item.id])])
-    #expect(await harness.store.removeCalls.count == 1)
     #expect(harness.sleeper.parkedCount == 0)
     #expect(await harness.store.stored[item.id] == again)
   }
@@ -494,13 +563,14 @@ struct ArchiveCoordinatorTests {
     await eventually { await harness.store.addCalls.count == 1 }
 
     _ = try harness.coordinator.restore(first, fallbackSpace: nil)
+    harness.saveSidebar()
     harness.clock.now += 60
     let second = try #require(harness.coordinator.archive([first.id], reason: .manual).first)
     #expect(second != first)
     await harness.store.releaseAdds()
     await harness.drain()
 
-    #expect(await harness.store.calls == [.add([first.id]), .remove([first.id]), .add([first.id])])
+    #expect(await harness.store.calls == [.add([first.id]), .add([first.id])], "the new add replaces the entry")
     #expect(await harness.store.stored[first.id] == second)
   }
 
@@ -516,14 +586,16 @@ struct ArchiveCoordinatorTests {
     #expect(await harness.store.addCalls.first?.ids == harness.today)
 
     _ = try harness.coordinator.restore(first, fallbackSpace: nil)
+    harness.saveSidebar()
     let second = try #require(harness.coordinator.archive([first.id], reason: .manual).first)
     #expect(second == first)
     _ = try harness.coordinator.restore(middle, fallbackSpace: nil)
+    harness.saveSidebar()
     await harness.store.releaseAdds()
     await harness.drain()
 
     #expect(await harness.store.calls == [
-      .add(harness.today), .remove([first.id]), .add([first.id]), .remove([middle.id]),
+      .add(harness.today), .add([first.id]), .remove([middle.id]),
     ])
     #expect(await harness.store.stored[first.id] == second)
   }
@@ -533,6 +605,7 @@ struct ArchiveCoordinatorTests {
     let item = try #require(harness.coordinator.archive([harness.today[0]], reason: .manual).first)
     await harness.drain()
     _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+    harness.saveSidebar()
     let before = harness.source.sidebar
 
     #expect(try harness.coordinator.restore(item, fallbackSpace: nil) == nil)
@@ -549,6 +622,7 @@ struct ArchiveCoordinatorTests {
 
     let restored = try #require(try harness.coordinator.restore(item, fallbackSpace: nil))
 
+    harness.saveSidebar()
     #expect(restored.nodeID != item.id)
     #expect(harness.source.node(item.id) != nil)
     #expect(harness.source.node(restored.nodeID) != nil)
@@ -576,6 +650,7 @@ struct ArchiveCoordinatorTests {
     await eventually { harness.sleeper.parkedDurations == [.seconds(1)] }
 
     _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+    harness.saveSidebar()
 
     #expect(harness.coordinator.pendingItems.isEmpty)
     await harness.store.setFailsAdds(false)
@@ -618,6 +693,7 @@ struct ArchiveCoordinatorTests {
     _ = try await harness.store.add([item], onConflict: .replace)
     await harness.store.setFailsRemoves(true)
     _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+    harness.saveSidebar()
     await eventually { harness.sleeper.parkedDurations == [.seconds(1)] }
     #expect(await harness.coordinator.flush())
     #expect(await harness.store.stored[item.id] != nil)
@@ -628,6 +704,7 @@ struct ArchiveCoordinatorTests {
     await eventually { await harness.store.addCalls.count == 2 }
     let again = try #require(harness.coordinator.archive([item.id], reason: .manual).first)
     _ = try harness.coordinator.restore(again, fallbackSpace: nil)
+    harness.saveSidebar()
     await harness.store.releaseAdds()
     await harness.drain()
 
@@ -635,7 +712,7 @@ struct ArchiveCoordinatorTests {
     #expect(await harness.store.stored[item.id] == nil)
   }
 
-  /// #88: the Archive window refreshes on this: an archive, a restore that drops a pending entry, a landed write.
+  /// #88, #1071: the Archive window refreshes on this: an archive, a restore, a landed write, a landed removal.
   @Test func pendingItemsChangeIsReported() async throws {
     let harness = try Harness(todayTabs: 2)
     var reports = 0
@@ -655,9 +732,11 @@ struct ArchiveCoordinatorTests {
     #expect(reports == 4)
     #expect(harness.coordinator.pendingItems.isEmpty)
 
-    _ = try harness.coordinator.restore(first, fallbackSpace: nil)  // a stored entry: the pending list is unchanged
+    _ = try harness.coordinator.restore(first, fallbackSpace: nil)  // in the store until the sidebar is saved
+    #expect(reports == 5)
+    harness.saveSidebar()
     await harness.drain()
-    #expect(reports == 4)
+    #expect(reports == 6)
   }
 
   @Test func restoreWaitsForTheWriteInFlightBeforeRemoving() async throws {
@@ -667,12 +746,278 @@ struct ArchiveCoordinatorTests {
     await eventually { await harness.store.addCalls.count == 1 }
 
     _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+    harness.saveSidebar()
     for _ in 0..<100 { await Task.yield() }
     #expect(await harness.store.removeCalls.isEmpty)
 
     await harness.store.releaseAdds()
     await eventually { await harness.store.removeCalls == [[item.id]] }
     #expect(await harness.store.stored[item.id] == nil)  // no stale entry left behind
+  }
+
+  // MARK: - A restored item leaves the store after the sidebar save (#1071)
+
+  /// A crash at any point before the save finds the entry in the store: the sidebar on disk does not have the item yet.
+  @Test func aRestoredItemStaysInTheStoreUntilTheSidebarIsSaved() async throws {
+    let harness = try Harness()
+    let item = try #require(harness.coordinator.archive([harness.today[0]], reason: .manual).first)
+    await harness.drain()
+    harness.saveSidebar()
+
+    _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+    for _ in 0..<100 { await Task.yield() }
+    #expect(await harness.store.stored[item.id] == item, "nothing on disk has the item but the store")
+    #expect(harness.coordinator.isRestored(item.id), "the Archive window leaves it out")
+    #expect(!harness.coordinator.hasPendingWrites, "the autosaver holds the quit open, not the outbox")
+
+    harness.saveSidebar()
+    await harness.drain()
+    #expect(await harness.store.stored[item.id] == nil)
+    #expect(await harness.store.removeCalls == [[item.id]])
+    #expect(harness.coordinator.isRestored(item.id))
+  }
+
+  @Test func aFailingSidebarSaveKeepsTheRestoredItemInTheStore() async throws {
+    let harness = try Harness()
+    let item = try #require(harness.coordinator.archive([harness.today[0]], reason: .manual).first)
+    await harness.drain()
+    _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+
+    for _ in 0..<3 { harness.saveSidebar(succeeds: false) }
+    #expect(await harness.coordinator.flush(), "the quit flush does not wait for it")
+    #expect(await harness.store.stored[item.id] == item)
+
+    harness.saveSidebar()                                  // a later save has the item too
+    await harness.drain()
+    #expect(await harness.store.removeCalls == [[item.id]])
+  }
+
+  /// A save that was already on its way does not have the item.
+  @Test func aSaveThatStartedBeforeTheRestoreDoesNotCount() async throws {
+    let harness = try Harness()
+    let item = try #require(harness.coordinator.archive([harness.today[0]], reason: .manual).first)
+    await harness.drain()
+    harness.coordinator.sidebarSaveStarted(1)
+    _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+    harness.coordinator.sidebarSaveSucceeded(1)
+    #expect(await harness.coordinator.flush())
+    #expect(await harness.store.stored[item.id] == item)
+
+    harness.coordinator.sidebarSaveStarted(2)
+    harness.coordinator.sidebarSaveSucceeded(2)
+    await harness.drain()
+    #expect(await harness.store.stored[item.id] == nil)
+  }
+
+  /// Restored, archived again and restored once more, with no save in between and the entry from an earlier launch.
+  @Test func quickRestoresAndArchivesEndRight() async throws {
+    let harness = try Harness(todayTabs: 1)
+    let first = try #require(harness.coordinator.archive([harness.today[0]], reason: .manual).first)
+    await harness.drain()
+    let relaunched = ArchiveCoordinator(source: harness.source, store: harness.store, now: { harness.clock.now })
+    _ = try relaunched.restore(first, fallbackSpace: nil)
+    harness.clock.now += 60
+    let second = try #require(relaunched.archive([first.id], reason: .manual).first)
+    relaunched.sidebarSaveStarted(1)
+    relaunched.sidebarSaveSucceeded(1)
+    await eventually { !relaunched.hasPendingWrites }
+    #expect(await harness.store.stored[first.id] == second, "the new entry is not removed for the first restore")
+
+    // Again, with the last archive still unsent when it is restored: the entry before it is in the store.
+    _ = try relaunched.restore(second, fallbackSpace: nil)
+    let third = try #require(relaunched.archive([first.id], reason: .manual).first)
+    _ = try relaunched.restore(third, fallbackSpace: nil)
+    for _ in 0..<100 { await Task.yield() }
+    #expect(await harness.store.stored[first.id] != nil, "not before the save")
+    relaunched.sidebarSaveStarted(2)
+    relaunched.sidebarSaveSucceeded(2)
+    await eventually { !relaunched.hasPendingWrites }
+    #expect(harness.source.node(first.id) != nil)
+    #expect(await harness.store.stored[first.id] == nil, "one place only")
+  }
+
+  /// The same within one turn, so the second archive is never sent: the entry from the earlier launch still goes.
+  @Test func anEntryFromAnEarlierLaunchGoesAfterAQuickSecondRestore() async throws {
+    let harness = try Harness(todayTabs: 1)
+    let stored = try #require(harness.coordinator.archive([harness.today[0]], reason: .manual).first)
+    await harness.drain()
+    let relaunched = ArchiveCoordinator(source: harness.source, store: harness.store, now: { harness.clock.now })
+
+    _ = try relaunched.restore(stored, fallbackSpace: nil)
+    let again = try #require(relaunched.archive([stored.id], reason: .manual).first)
+    _ = try relaunched.restore(again, fallbackSpace: nil)
+    relaunched.sidebarSaveStarted(1)
+    relaunched.sidebarSaveSucceeded(1)
+    await eventually { !relaunched.hasPendingWrites }
+
+    #expect(harness.source.node(stored.id) != nil)
+    #expect(await harness.store.stored[stored.id] == nil)
+  }
+
+  /// Archived again while the removal of both waits, and restored once more while the other one's is on its way: that
+  /// removal left the entry from the earlier launch out, so it needs one of its own.
+  @Test func anEntryARemovalLeftOutGoesAfterItsNextRestore() async throws {
+    let harness = try Harness(todayTabs: 3)
+    let stored = harness.coordinator.archive([harness.today[0], harness.today[1]], reason: .manual)
+    await harness.drain()
+    let relaunched = ArchiveCoordinator(source: harness.source, store: harness.store, now: { harness.clock.now })
+    await harness.store.holdAdds()
+    relaunched.archive([harness.today[2]], reason: .manual)
+    await eventually { await harness.store.addCalls.count == 2 }
+    for item in stored { _ = try relaunched.restore(item, fallbackSpace: nil) }
+    relaunched.sidebarSaveStarted(1)
+    relaunched.sidebarSaveSucceeded(1)
+    let again = try #require(relaunched.archive([stored[0].id], reason: .manual).first)
+    await harness.store.holdRemoves()
+    await harness.store.releaseAdds()
+    await eventually { await harness.store.removeCalls == [[stored[1].id]] }
+
+    _ = try relaunched.restore(again, fallbackSpace: nil)
+    relaunched.sidebarSaveStarted(2)
+    relaunched.sidebarSaveSucceeded(2)
+    await harness.store.releaseRemoves()
+    await eventually { !relaunched.hasPendingWrites }
+
+    #expect(harness.source.node(stored[0].id) != nil)
+    #expect(Array(await harness.store.stored.keys) == [harness.today[2]])
+  }
+
+  /// The quit without a main actor (SIGTERM): archive, sidebar, then what the sidebar save released.
+  @Test func theBlockingQuitFlushRemovesARestoredItemAfterTheSave() async throws {
+    let harness = try Harness(blockingFlushIsBounded: false)
+    let item = try #require(harness.coordinator.archive([harness.today[0]], reason: .manual).first)
+    await harness.drain()
+    _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+
+    #expect(harness.coordinator.flushBlocking())
+    #expect(await harness.store.stored[item.id] == item)
+    harness.saveSidebar()
+    #expect(harness.coordinator.flushRemovalsBlocking())
+    #expect(await harness.store.stored[item.id] == nil)
+  }
+
+  /// Restored, saved, then archived again while the removal is still on its way: the quit saves a sidebar without the
+  /// item, so nothing may take the entry out of the store after that, not even for a moment.
+  @Test func theBlockingQuitNeverRemovesAnEntryArchivedAgain() async throws {
+    let harness = try Harness(blockingFlushIsBounded: false)
+    let item = try #require(harness.coordinator.archive([harness.today[0]], reason: .manual).first)
+    await harness.drain()
+    _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+    harness.saveSidebar()                                  // queues the removal; the writer has not run yet
+    let again = try #require(harness.coordinator.archive([item.id], reason: .manual).first)
+
+    #expect(harness.coordinator.flushBlocking())
+    harness.saveSidebar()
+    #expect(harness.coordinator.flushRemovalsBlocking())
+
+    #expect(await harness.store.removeCalls == [])
+    await harness.drain()                                  // a cancelled quit: the writer goes on
+    #expect(await harness.store.removeCalls == [])
+    #expect(await harness.store.stored[item.id] == again)
+  }
+
+  /// The last step of that quit sends removals only: the adds are in the store already.
+  @Test func theLastStepOfTheBlockingQuitSendsNoAdds() async throws {
+    let harness = try Harness(blockingFlushIsBounded: false)
+    let item = try #require(harness.coordinator.archive([harness.today[0]], reason: .manual).first)
+    await harness.drain()
+    _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+    harness.saveSidebar()
+    let other = try #require(harness.coordinator.archive([harness.today[1]], reason: .manual).first)
+
+    #expect(harness.coordinator.flushRemovalsBlocking())
+    await harness.drain()                                  // the writer sends its own: the removal again, then the add
+    #expect(await harness.store.calls.dropFirst() == [.remove([item.id]), .remove([item.id]), .add([other.id])])
+    #expect(await harness.store.stored[other.id] == other, "still queued, not dropped")
+  }
+
+  // MARK: - Clear Archive
+
+  /// Restored while the clear waits for a write: that sidebar save comes first too.
+  @Test func aClearWaitsForAnItemRestoredMeanwhile() async throws {
+    let harness = try Harness()
+    let item = try #require(harness.coordinator.archive([harness.today[0]], reason: .manual).first)
+    await harness.drain()
+    var saves = 0
+    harness.coordinator.saveSidebar = { [unowned harness] in saves += 1; return harness.saveSidebar() }
+    await harness.store.holdAdds()
+    harness.coordinator.archive([harness.today[1]], reason: .manual)
+    await eventually { await harness.store.addCalls.count == 2 }
+    let clearing = Task { await harness.coordinator.clear() }
+    await eventually { harness.sleeper.parkedCount == 1 }  // its flush waits for the add
+    _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+    await harness.store.releaseAdds()
+
+    #expect(await clearing.value)
+    #expect(saves == 1, "the sidebar has the item before the store lets go of it")
+    #expect(await harness.store.stored.isEmpty)
+  }
+
+  /// Restored while the clear's sidebar save runs: that save does not have the item, so the clear saves once more.
+  @Test func aClearSavesAgainForAnItemRestoredDuringItsSave() async throws {
+    let harness = try Harness()
+    let items = harness.coordinator.archive(harness.today, reason: .manual)
+    await harness.drain()
+    _ = try harness.coordinator.restore(items[0], fallbackSpace: nil)
+    var saves = 0
+    harness.coordinator.saveSidebar = { [unowned harness] in
+      saves += 1
+      harness.coordinator.sidebarSaveStarted(saves)
+      if saves == 1 { _ = try? harness.coordinator.restore(items[1], fallbackSpace: nil) }
+      harness.coordinator.sidebarSaveSucceeded(saves)
+      return true
+    }
+
+    #expect(await harness.coordinator.clear())
+    #expect(saves == 2)
+    #expect(await harness.store.stored.isEmpty)
+  }
+
+  /// A restored entry whose remove failed and was dropped is off the counts while the store has it; a clear empties the
+  /// store, so nothing is off them after that.
+  @Test func theCountsAreRightAfterAClear() async throws {
+    let harness = try Harness()
+    let model = ArchiveListModel(source: harness.source, store: harness.store, coordinator: harness.coordinator)
+    let item = try #require(harness.coordinator.archive([harness.today[0]], reason: .manual).first)
+    await harness.drain()
+    await harness.store.setFailsRemoves(true)
+    _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+    harness.saveSidebar()
+    #expect(await harness.coordinator.flush())
+    #expect(await harness.store.stored[item.id] != nil, "fixture: the remove was dropped")
+    #expect(await model.loadPage().total == 0)
+
+    await harness.store.setFailsRemoves(false)
+    #expect(await model.clearArchive())
+    harness.coordinator.archive([harness.today[1]], reason: .manual)
+    await harness.drain()
+
+    let page = await model.loadPage()
+    #expect(page.rows.map(\.id) == [harness.today[1]])
+    #expect(page.total == 1)
+    #expect(page.matching == 1)
+  }
+
+  /// Archived while the store is being emptied: that entry lands after the clear and stays.
+  @Test func anItemArchivedDuringAClearStays() async throws {
+    let harness = try Harness()
+    harness.coordinator.archive([harness.today[0]], reason: .manual)
+    await harness.drain()
+    await harness.store.holdRemoves()
+    let clearing = Task { await harness.coordinator.clear() }
+    await eventually { await harness.store.calls.last == .removeAll }
+    let late = try #require(harness.coordinator.archive([harness.today[1]], reason: .manual).first)
+    for _ in 0..<100 { await Task.yield() }
+    #expect(await harness.store.addCalls.count == 1, "it waits for the clear")
+    await harness.store.releaseRemoves()
+
+    #expect(await clearing.value)
+    await harness.drain()
+    #expect(Array(await harness.store.stored.keys) == [late.id])
+    #expect(try harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) == nil)
+    #expect(try harness.coordinator.restoreRecent(late.id, fallbackSpace: nil) != nil)
+    harness.saveSidebar()
+    await harness.drain()
   }
 
   // MARK: - Auto-archive (E5d)
@@ -830,6 +1175,7 @@ struct ArchiveCoordinatorTests {
     let item = harness.coordinator.archiveLittleArkt(url: Self.url, title: "Little", reason: .manual)
     await harness.drain()
     _ = try #require(try harness.coordinator.restore(item, fallbackSpace: harness.space))
+    harness.saveSidebar()
     #expect(harness.source.children(of: .today(harness.space)) == [item.id], "the page is a Today row now")
     await harness.drain()
     #expect(await harness.store.removeCalls == [[item.id]])

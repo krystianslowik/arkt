@@ -180,25 +180,10 @@ public final class ExtensionShortcutsModel {
     return table[keyCode]
   }
 
-  /// What the current keyboard layout types with Shift on `keyCode` (`UCKeyTranslate`), or the US character when the
-  /// layout has no Unicode data.
+  /// What the current keyboard layout types with Shift on `keyCode`, or the US character when the layout has no
+  /// Unicode data.
   public static func currentLayoutShifted(_ keyCode: UInt16) -> String? {
-    guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
-          let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else {
-      return usShifted(keyCode)
-    }
-    let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
-    var deadKeys: UInt32 = 0
-    var length = 0
-    var characters = [UniChar](repeating: 0, count: 4)
-    let status = data.withUnsafeBytes { buffer -> OSStatus in
-      guard let layout = buffer.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return OSStatus(paramErr) }
-      return UCKeyTranslate(layout, keyCode, UInt16(kUCKeyActionDown), UInt32((shiftKey >> 8) & 0xFF),
-                            UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask), &deadKeys,
-                            characters.count, &length, &characters)
-    }
-    guard status == noErr, length > 0 else { return usShifted(keyCode) }
-    return String(utf16CodeUnits: characters, count: length)
+    KeyboardLayout.character(keyCode, shift: true) ?? usShifted(keyCode)
   }
 
   static func modifierFlags(_ modifiers: ExtensionShortcut.Modifiers) -> NSEvent.ModifierFlags {

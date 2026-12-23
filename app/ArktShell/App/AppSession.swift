@@ -72,6 +72,9 @@ final class AppSession {
   private(set) var lastBackup: Task<Void, Never>?
   /// The first run's saved state, loaded with the data folder (`AppComposition.start`); see `AppOnboarding.swift`.
   var onboardingRecord = OnboardingRecord.defaultValue
+  /// The profiles that had a Space in the loaded sidebar. The first run is decided by these: a link that started Arkt
+  /// may already have made a Space by then (#1098).
+  let profilesWithSpacesAtLaunch: Set<String>
   /// One writer for the whole session: Help > Welcome cannot replace a writer whose completion save is pending (#344).
   private(set) lazy var onboardingRecords = OnboardingRecordStore(record: onboardingRecord) {
     [settingsStore, log = Self.log] value in
@@ -90,6 +93,7 @@ final class AppSession {
     self.engine = engine
     let source = ModelSidebarSource(sidebar: state.sidebar ?? SidebarModel.Sidebar())
     self.source = source
+    profilesWithSpacesAtLaunch = Set(source.sidebar.spaces.values.map(\.profile))
     // Toolbar on / off is an app-level setting in the user defaults (`topBarURLEnabled`; Debug test runs use the
     // `ARKT_DEFAULTS_SUITE` suite), not in the database: see ToolbarSetting.
     let recoveryPages = RecoveryPages(state: recoveryState, store: SettingsStore(database: state.database))
@@ -115,6 +119,11 @@ final class AppSession {
     let archive = ArchiveCoordinator(source: source, store: archiveStore)
     self.archive = archive
     autosaver.beforeSave = { [weak archive] in await archive?.flushPendingAdds() ?? true }
+    // #1071: a restored item leaves the archive only once a saved sidebar has it.
+    autosaver.onSaveStarted = { [weak archive] in archive?.sidebarSaveStarted($0) }
+    autosaver.onSaveSucceeded = { [weak archive] in archive?.sidebarSaveSucceeded($0) }
+    archive.heldForReopen = { [weak windows] in windows?.archivedRowsToReopen ?? [] }   // #1072
+    archive.saveSidebar = { [weak autosaver] in await autosaver?.flush() ?? false }
     let autoArchive = AutoArchiveTimer(coordinator: archive, state: settingsStore)
     self.autoArchive = autoArchive
     let archiveSettings = ArchiveSettingsModel(state: settingsStore)
@@ -661,7 +670,8 @@ final class AppSession {
 
   /// Writes what is pending: the archive outbox first (#213: the on-disk sidebar never gets ahead of the archive
   /// store), then the sidebar, each bounded by its own flush timeout (1 s, decision 11); favicons and the onboarding
-  /// record flush concurrently, each with its own bound (#344).
+  /// record flush concurrently, each with its own bound (#344). Last, and not part of the result, the entries of
+  /// restored items the sidebar now has leave the archive (#1071).
   func flush() async -> Bool {
     let favicons = Task { [faviconWriter] in
       if let faviconWriter { await faviconWriter.flush() }
@@ -674,16 +684,19 @@ final class AppSession {
     await Self.wait(for: favicons, atMost: Self.faviconFlushTimeout)
     let onboardingSaved = await onboarding.value
     let recoverySaved = await recoveryPages.flush()
+    if sidebar { await archive.flush() }                // #1071: last, as one that fails only stays as a duplicate
     return sidebar && archived && onboardingSaved && recoverySaved
   }
 
   /// `flush()` for a quit whose main thread never runs again (#298: Chromium's SIGTERM path blocks the main thread
-  /// right after the quit-start seam, then exits). Archive outbox first (#213), then the sidebar, each bounded by its
-  /// flush timeout while this thread waits; favicons are skipped (the engine fetches them again).
+  /// right after the quit-start seam, then exits). Archive outbox first (#213), then the sidebar, the recovery
+  /// pages and the archive entries of restored items (#1071), each bounded by its flush timeout while this thread
+  /// waits; favicons are skipped (the engine fetches them again).
   func flushBlocking() -> Bool {
     let archived = archive.flushBlocking()
     let sidebar = archived ? autosaver.flushBlocking() : false
     let recoverySaved = recoveryPages.flushBlocking()
+    if sidebar { archive.flushRemovalsBlocking() }      // #1071, last, as in `flush()`
     return archived && sidebar && recoverySaved
   }
 

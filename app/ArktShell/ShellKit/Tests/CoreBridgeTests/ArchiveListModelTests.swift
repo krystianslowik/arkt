@@ -382,7 +382,78 @@ struct ArchiveListModelTests {
     #expect(harness.restored.count == 1)
     #expect(harness.restored.first?.0.nodeID == items[1].id)
     #expect(harness.restored.first?.1 == "Tab restored to Work")
+    harness.coordinator.sidebarSaveStarted(1)
+    harness.coordinator.sidebarSaveSucceeded(1)       // the entry goes once the sidebar is saved (#1071)
     await eventually { await harness.store.removed == [[items[1].id]] }
+  }
+
+  /// #1071: a row brought back with Cmd-Shift-T or Undo is in the store until the sidebar is saved, and for as long as
+  /// saves fail. The list and its counts leave it out.
+  @Test func aRowBroughtBackElsewhereIsNotListed() async throws {
+    let harness = try Harness()
+    let space = try #require(harness.space)
+    await harness.store.seed([Self.tab("Kept", ago: 50, source: .space(space)), Self.tab("Kept too", ago: 60)])
+    let id = try harness.source.addTab(url: URL(string: "https://a.example")!, title: "Back", in: .today(space))
+    harness.coordinator.archive([id], reason: .manual)
+    await eventually { !harness.coordinator.hasPendingWrites }
+    #expect(await harness.model.loadPage().total == 3)
+
+    #expect(try harness.coordinator.restoreRecent(id, fallbackSpace: nil) != nil)
+    for save in 1...3 {
+      let page = await harness.model.loadPage()
+      #expect(page.rows.map(\.title) == ["Kept", "Kept too"])
+      #expect(page.total == 2)
+      harness.model.setQuery(ArchiveQuery(text: "Back"))
+      let search = await harness.model.loadPage()
+      #expect(search.rows.isEmpty)
+      #expect(search.matching == 0)
+      #expect(search.total == 2)
+      harness.model.setQuery(ArchiveQuery())
+      harness.coordinator.sidebarSaveStarted(save)          // and fails
+    }
+    #expect(await harness.store.removed.isEmpty, "fixture: the store still has it")
+
+    harness.coordinator.sidebarSaveSucceeded(3)
+    await eventually { !harness.coordinator.hasPendingWrites }
+    #expect(await harness.model.loadPage().total == 2)
+  }
+
+  /// The window on screen hears of a row brought back with Cmd-Shift-T or Undo, and again when its entry leaves the
+  /// store, as a count read just before that is one too high.
+  @Test func aRowBroughtBackElsewhereIsReported() async throws {
+    let harness = try Harness()
+    let space = try #require(harness.space)
+    let id = try harness.source.addTab(url: URL(string: "https://a.example")!, title: "Back", in: .today(space))
+    harness.coordinator.archive([id], reason: .manual)
+    await eventually { !harness.coordinator.hasPendingWrites }
+    #expect(await harness.model.loadPage().rows.map(\.id) == [id])
+    var changes = 0
+    harness.model.onChange = { changes += 1 }
+
+    #expect(try harness.coordinator.restoreRecent(id, fallbackSpace: nil) != nil)
+    #expect(changes == 1)
+    #expect(await harness.model.refresh().rows.isEmpty)
+
+    harness.coordinator.sidebarSaveStarted(1)
+    harness.coordinator.sidebarSaveSucceeded(1)
+    await eventually { !harness.coordinator.hasPendingWrites }
+    #expect(changes == 2)
+  }
+
+  /// Archived again before the save: a row and a count like any other.
+  @Test func aRowBroughtBackAndArchivedAgainIsListed() async throws {
+    let harness = try Harness()
+    let space = try #require(harness.space)
+    let id = try harness.source.addTab(url: URL(string: "https://a.example")!, title: "Back", in: .today(space))
+    harness.coordinator.archive([id], reason: .manual)
+    await eventually { !harness.coordinator.hasPendingWrites }
+    #expect(try harness.coordinator.restoreRecent(id, fallbackSpace: nil) != nil)
+    harness.coordinator.archive([id], reason: .manual)
+    await eventually { !harness.coordinator.hasPendingWrites }
+
+    let page = await harness.model.loadPage()
+    #expect(page.rows.map(\.id) == [id])
+    #expect(page.total == 1)
   }
 
   @Test func restoredRowStaysHiddenUntilTheStoreRemoveLands() async throws {
