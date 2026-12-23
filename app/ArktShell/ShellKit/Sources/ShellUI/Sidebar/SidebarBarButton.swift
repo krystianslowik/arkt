@@ -89,13 +89,19 @@ public class SidebarBarButton: NSButton {
   }
 
   public override func menu(for event: NSEvent) -> NSMenu? {
-    applyPendingSidebarAppearance()
+    applyLookToMenu()
     return super.menu(for: event)
+  }
+
+  /// The menu gets the chrome's look itself: opened by VoiceOver it would take the app's, not the button's.
+  fileprivate func applyLookToMenu() {
+    applyPendingSidebarAppearance()
+    menu?.appearance = effectiveAppearance
   }
 }
 
-/// The button's accessibility element is its cell, so VoiceOver's press comes here and not to `performClick`. So does
-/// its Show Menu, which asks the button (`menu(for:)`) on macOS 27 but not on macOS 26.
+/// The button's accessibility element is its cell, so VoiceOver's press and Show Menu come here first, not to
+/// `performClick` and `menu(for:)`.
 @MainActor
 final class SidebarBarButtonCell: NSButtonCell {
   override func accessibilityPerformPress() -> Bool {
@@ -104,7 +110,7 @@ final class SidebarBarButtonCell: NSButtonCell {
   }
 
   override func accessibilityPerformShowMenu() -> Bool {
-    controlView?.applyPendingSidebarAppearance()
+    (controlView as? SidebarBarButton)?.applyLookToMenu()
     return super.accessibilityPerformShowMenu()
   }
 }

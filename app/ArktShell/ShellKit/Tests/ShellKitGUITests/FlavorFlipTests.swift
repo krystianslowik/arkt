@@ -301,8 +301,12 @@ final class FlavorFlipTests: XCTestCase {
     button.highlight(false)
   }
 
-  /// VoiceOver acts on the button's accessibility element, its cell. Its Show Menu opens the menu a turn later.
+  /// VoiceOver acts on the button's accessibility element, its cell. Its Show Menu opens the menu a turn later, in the
+  /// app's look unless the menu has its own: the app is light here, whatever the system is set to.
   func testVoiceOversActionsOnABottomButtonTakeTheNewAppearance() async throws {
+    let appAppearance = NSApp.appearance
+    NSApp.appearance = NSAppearance(named: .aqua)
+    defer { NSApp.appearance = appAppearance }
     container.libraryButton = LibraryButton()
     let buttons = [container.archiveButton, try XCTUnwrap(container.extensionsButton),
                    try XCTUnwrap(container.libraryButton), container.newTabButton]
