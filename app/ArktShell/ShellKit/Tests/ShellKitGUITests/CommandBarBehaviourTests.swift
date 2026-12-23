@@ -324,6 +324,20 @@ final class CommandBarBehaviourTests: XCTestCase {
     XCTAssertTrue(bar.isVisible)
   }
 
+  /// The address typed again is typed text (#1022): Cmd-Return searches the web for it in the current tab.
+  func testCommandReturnOnARetypedCmdLAddressSearchesForIt() throws {
+    let address = "https://example.com"
+    var opened: (URL, CommandBarController.OpenTarget)?
+    bar.onOpen = { opened = ($0, $1) }
+    bar.toggle(.currentTab(URL(string: address)))
+    let editor = try XCTUnwrap(bar.barView.field.currentEditor() as? NSTextView)
+    editor.insertText(address, replacementRange: editor.selectedRange())
+    try key(36, "\r", [.command])
+    XCTAssertEqual(opened?.0, URLInputParser.searchURL(for: address))
+    XCTAssertEqual(opened?.1, .currentTab)
+    XCTAssertFalse(bar.isVisible)
+  }
+
   // MARK: Return
 
   func testReturnRunsEachKindOfRow() throws {
