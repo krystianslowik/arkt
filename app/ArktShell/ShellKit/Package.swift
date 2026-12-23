@@ -1,4 +1,5 @@
 // swift-tools-version: 6.0
+// Temporary comment for the build cache check (#1004).
 import PackageDescription
 
 let package = Package(

@@ -32,7 +32,7 @@ public struct MotionCurve: Equatable, Sendable {
 
   /// The design system's `--ease-out`, `cubic-bezier(0.23, 1, 0.32, 1)`: everything that enters, fades or changes
   /// state.
-  public static let strongEaseOut = MotionCurve(0.24, 1, 0.32, 1)
+  public static let strongEaseOut = MotionCurve(0.23, 1, 0.32, 1)
   /// CSS `ease-out`, for Reduce Motion fades that should not snap.
   public static let systemEaseOut = MotionCurve(0, 0, 0.58, 1)
 }
