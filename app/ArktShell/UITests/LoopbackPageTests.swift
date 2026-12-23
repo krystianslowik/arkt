@@ -20,4 +20,20 @@ final class LoopbackPageTests: ArktUITestCase {
                   "\(server.requestedPaths)")
     waitForOutlineRows("\(row) label \(title)") { row.exists && row.label == title }
   }
+
+  /// #809: a launch with nothing to show opens the homepage as one tab; the next launch restores it and adds none.
+  func test_E_launchWithNothingToShowOpensTheHomepageOnce() async throws {
+    let server = try await fixtureServer()
+    let sandbox = try Sandbox()
+    let homepage = ["ARKT_HOMEPAGE": server.page("home")]
+    let title = FixtureServer.title(ofPage: "home")
+    for launchNumber in 1...2 {
+      let app = try launch(sandbox, extraEnv: homepage)
+      let rows = Shell.todayRows(app)
+      waitForOutlineRows("launch \(launchNumber): one homepage row") {
+        rows.count == 1 && rows.firstMatch.label == title
+      }
+      quit(app)
+    }
+  }
 }

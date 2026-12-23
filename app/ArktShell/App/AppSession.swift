@@ -181,12 +181,14 @@ final class AppSession {
 
   /// Opens the launch window (with the launch's recovery notice), then starts auto-archive, so its first pass sees
   /// the shown tab. The Chromium engine passes false when the windows it queued before ready (a startup URL, an
-  /// extension's `chrome.windows.create`) opened one already.
+  /// extension's `chrome.windows.create`) opened one already; then the default homepage stays out too (#809).
   func finishLaunch(opensWindow: Bool) {
     let window = opensWindow ? windows.openWindow() : windows.primary
+    let homepage = opensWindow ? AppEnvironment.homepage : nil
     if let window {
-      presentOnboardingIfNeeded(on: window)
+      presentOnboardingIfNeeded(on: window, homepage: homepage)
     }
+    if let homepage { windows.openLaunchHomepage(homepage) }
     askAboutCrashIfNeeded()
     if let window { presentLaunchNotice(on: window) }
     windows.beginSessionRecovery(engine.sessionRecovery)
