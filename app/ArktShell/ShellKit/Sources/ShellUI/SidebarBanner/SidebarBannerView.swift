@@ -125,6 +125,8 @@ public final class SidebarBannerView: NSView {
       Self.chevronSymbol, box: SidebarBannerMetrics.chevronHeight, weight: .semibold,
       color: ShellTokens.sidebarForeground.resolve(flavor), scale: scale)
     closeButton.flavor = flavor
+    restartButton.flavor = flavor
+    row.flavor = flavor
   }
 
   public override func viewDidChangeBackingProperties() {
@@ -294,6 +296,9 @@ final class SidebarBannerRowView: NSView {
       setAccessibilityIdentifier(isAnnouncement ? AXID.SidebarBanner.open : nil)
     }
   }
+  /// The banner's flavor, for the focus ring.
+  var flavor: ThemeFlavor = .light { didSet { if hasKeyboardFocus { keyboardFocusRing.flavor = flavor } } }
+  private var hasKeyboardFocus = false
   /// `ShellTokens.focusRing` around the row while it has keyboard focus.
   private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self,
                                                                          radius: SidebarBannerMetrics.cornerRadius)
@@ -332,14 +337,20 @@ final class SidebarBannerRowView: NSView {
 
   override func becomeFirstResponder() -> Bool {
     let became = super.becomeFirstResponder()
-    if became { keyboardFocusRing.setFocused(true) }
+    if became { setKeyboardFocus(true) }
     return became
   }
 
   override func resignFirstResponder() -> Bool {
     let resigned = super.resignFirstResponder()
-    if resigned { keyboardFocusRing.setFocused(false) }
+    if resigned { setKeyboardFocus(false) }
     return resigned
+  }
+
+  private func setKeyboardFocus(_ focused: Bool) {
+    hasKeyboardFocus = focused
+    keyboardFocusRing.flavor = flavor
+    keyboardFocusRing.setFocused(focused)
   }
 
   override func keyDown(with event: NSEvent) {
@@ -376,7 +387,12 @@ final class SidebarBannerRowView: NSView {
 final class SidebarBannerCloseButton: NSButton {
   /// A full fade's length (the rows' X).
   static let fadeDuration = SidebarMetrics.closeButtonFadeDuration
-  var flavor: ThemeFlavor = .light { didSet { restyle() } }
+  var flavor: ThemeFlavor = .light {
+    didSet {
+      restyle()
+      if hasKeyboardFocus { keyboardFocusRing.flavor = flavor }
+    }
+  }
   private(set) var isShown = false
   /// Keyboard focus came or went (the banner shows the button while it has it).
   var onFocusChange: (@MainActor () -> Void)?
@@ -420,6 +436,7 @@ final class SidebarBannerCloseButton: NSButton {
 
   private func setKeyboardFocus(_ focused: Bool) {
     hasKeyboardFocus = focused
+    keyboardFocusRing.flavor = flavor
     keyboardFocusRing.setFocused(focused)
     onFocusChange?()
   }

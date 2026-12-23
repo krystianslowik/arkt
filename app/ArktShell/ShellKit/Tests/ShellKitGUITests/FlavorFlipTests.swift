@@ -15,6 +15,8 @@ final class FlavorFlipTests: XCTestCase {
   private var container: SidebarContainerView { controller.sidebarController.view }
   /// The work the container put off until after rest; run by hand, so no test waits on a clock.
   private var afterRest: [@MainActor () -> Void] = []
+  /// What the app runs instead: the container's own delay.
+  private var realAfterRest: (@MainActor (@escaping @MainActor () -> Void) -> Void)?
 
   override func setUp() async throws {
     _ = NSApplication.shared
@@ -24,6 +26,7 @@ final class FlavorFlipTests: XCTestCase {
     controller.window?.animationBehavior = .none
     controller.showWindow(nil)
     controller.window?.contentView?.layoutSubtreeIfNeeded()
+    realAfterRest = container.afterRest
     container.afterRest = { [weak self] in self?.afterRest.append($0) }
     controller.pager.jump(to: 1)
     XCTAssertEqual(container.flavor, .light)
@@ -35,6 +38,7 @@ final class FlavorFlipTests: XCTestCase {
     controller = nil
     sidebar = nil
     afterRest = []
+    realAfterRest = nil
   }
 
   private func runAfterRest() {
@@ -90,6 +94,19 @@ final class FlavorFlipTests: XCTestCase {
     XCTAssertEqual(container.appearance?.name, .darkAqua)
   }
 
+  /// With the delay the app uses, nothing run by hand.
+  func testTheAppearanceFollowsByItselfAfterRest() async throws {
+    container.afterRest = try XCTUnwrap(realAfterRest)
+    let applied = expectation(description: "the appearance is applied")
+    let observation = container.observe(\.appearance, options: .new) { _, _ in applied.fulfill() }
+    drag(to: 0.6)
+    controller.pager.jump(to: 2)
+    XCTAssertEqual(container.appearance?.name, .aqua)
+    await fulfillment(of: [applied], timeout: 10)
+    XCTAssertEqual(container.appearance?.name, .darkAqua)
+    withExtendedLifetime(observation) {}
+  }
+
   /// The Library button and an open Extensions button color themselves, and flip with the chrome around them.
   func testTheBottomBarsOwnColorsFlipInTheSameFrame() throws {
     let library = LibraryButton()
@@ -139,35 +156,26 @@ final class FlavorFlipTests: XCTestCase {
     XCTAssertEqual(container.appearance?.name, .darkAqua)
   }
 
-  private var openMenu: NSMenu?
-  private var windowsBefore: Set<ObjectIdentifier> = []
   private var menuAppearance: NSAppearance.Name?
-  private var looksLeft = 0
 
-  /// Opens `menu` on `view` for real and closes it as soon as it is on screen; what it looked like there. A menu the
-  /// system closes before it is seen (another app came forward) opens again.
+  /// Opens `menu` on `view` for real; what it looked like as it opened. AppKit's notice that the menu opens reads the
+  /// look and closes the menu on the next turn of its event loop, so no clock is involved.
   private func appearanceOnScreen(of menu: NSMenu, on view: NSView) -> NSAppearance.Name? {
-    openMenu = menu
     menuAppearance = nil
-    for _ in 0..<3 where menuAppearance == nil {
-      looksLeft = 300
-      windowsBefore = Set(NSApp.windows.map(ObjectIdentifier.init))
-      let look = Timer(timeInterval: 0.01, target: self, selector: #selector(lookAtMenu), userInfo: nil, repeats: true)
-      RunLoop.main.add(look, forMode: .eventTracking)
-      menu.popUp(positioning: nil, at: .zero, in: view)
-      look.invalidate()
-    }
-    openMenu = nil
+    let center = NotificationCenter.default
+    center.addObserver(self, selector: #selector(menuOpens), name: NSMenu.didBeginTrackingNotification, object: menu)
+    menu.popUp(positioning: nil, at: .zero, in: view)
+    center.removeObserver(self, name: NSMenu.didBeginTrackingNotification, object: menu)
     return menuAppearance
   }
 
-  @objc private func lookAtMenu() {
-    looksLeft -= 1
-    let window = NSApp.windows.first { !windowsBefore.contains(ObjectIdentifier($0)) && $0.isVisible }
-    guard window != nil || looksLeft <= 0 else { return }
-    menuAppearance = window?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
-    openMenu?.cancelTrackingWithoutAnimation()
+  @objc private func menuOpens(_ notice: Notification) {
+    guard let menu = notice.object as? NSMenu else { return }
+    menuAppearance = menu.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
+    perform(#selector(close(menu:)), with: menu, afterDelay: 0, inModes: [.eventTracking])
   }
+
+  @objc private func close(menu: NSMenu) { menu.cancelTrackingWithoutAnimation() }
 
   private func rightClick(on view: NSView) throws -> NSEvent {
     let center = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
@@ -255,6 +263,44 @@ final class FlavorFlipTests: XCTestCase {
     button.highlight(false)
   }
 
+  /// VoiceOver acts on the button's accessibility element, its cell. Its Show Menu opens the menu a turn later.
+  func testVoiceOversActionsOnABottomButtonTakeTheNewAppearance() async throws {
+    container.libraryButton = LibraryButton()
+    let buttons = [container.archiveButton, try XCTUnwrap(container.extensionsButton),
+                   try XCTUnwrap(container.libraryButton), container.newTabButton]
+    func waitAfterAFlip() {
+      controller.pager.jump(to: 1)
+      runAfterRest()
+      drag(to: 0.6)
+      controller.pager.jump(to: 2)
+      XCTAssertEqual(container.appearance?.name, .aqua, "still waiting")
+    }
+    for button in buttons {
+      let name = button.accessibilityLabel() ?? ""
+      let element = try XCTUnwrap(NSAccessibility.unignoredDescendant(of: button) as? NSAccessibilityProtocol)
+      XCTAssertTrue(element === button.cell, name)
+      let menu = button.menu
+      button.target = nil                                        // the click's own work is not under test
+      button.action = nil
+      button.menu = nil
+      waitAfterAFlip()
+      _ = element.accessibilityPerformPress()
+      XCTAssertEqual(container.appearance?.name, .darkAqua, "\(name): press")
+
+      guard let menu else { continue }
+      button.menu = menu
+      waitAfterAFlip()
+      menuAppearance = nil
+      let center = NotificationCenter.default
+      center.addObserver(self, selector: #selector(menuOpens), name: NSMenu.didBeginTrackingNotification, object: menu)
+      let closed = XCTNSNotificationExpectation(name: NSMenu.didEndTrackingNotification, object: menu)
+      _ = element.accessibilityPerformShowMenu()
+      await fulfillment(of: [closed], timeout: 10)
+      center.removeObserver(self, name: NSMenu.didBeginTrackingNotification, object: menu)
+      XCTAssertEqual(menuAppearance, .darkAqua, "\(name): show menu")
+    }
+  }
+
   func testAFlipUnderAPressedButtonAppliesTheAppearanceAtOnce() {
     container.archiveButton.highlight(true)
     drag(to: 0.6)
@@ -332,12 +378,74 @@ final class FlavorFlipTests: XCTestCase {
     XCTAssertEqual(container.appearance?.name, .darkAqua)
   }
 
-  /// A Favorite's focus ring is the chrome's tone, not the appearance's.
-  func testAFocusedFavoritesRingFlipsWithTheChrome() throws {
-    let ring = try XCTUnwrap(tiles.first).keyboardFocusRing
-    drag(to: 0.6)
-    XCTAssertEqual(ring.strokeColor, ShellTokens.focusRing.resolve(.dark).cgColor)
-    XCTAssertEqual(container.appearance?.name, .aqua)
+  /// A test process may never become active, so its windows do not turn key by themselves; a focus ring shows only in
+  /// a key window.
+  private final class KeyWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+  }
+
+  /// The focus rings that can show in the sidebar's chrome, on focused controls: a flip draws them in the new tone
+  /// while the appearance is still the old one.
+  func testAFocusedControlsRingFlipsWithTheChrome() throws {
+    let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.titled],
+                           backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.appearance = NSAppearance(named: .aqua)
+    let tile = FavoriteTileView(frame: NSRect(x: 10, y: 10, width: 60, height: 44))
+    let banner = SidebarBannerView(frame: NSRect(x: 10, y: 80, width: 240, height: 50))
+    banner.setNotice(.update(version: "1.4.2"))
+    banner.isHidden = false
+    let announcement = SidebarBannerView(frame: NSRect(x: 10, y: 140, width: 240, height: 50))
+    announcement.setNotice(.announcement(id: "a", title: "News", body: "Text"))
+    announcement.isHidden = false
+    for view in [tile, banner, announcement] { window.contentView?.addSubview(view) }
+
+    func check(_ name: String, _ ring: KeyboardFocusRingView, flip: (ThemeFlavor) -> Void) {
+      XCTAssertFalse(ring.isHidden, "\(name): shown")
+      for flavor in [ThemeFlavor.dark, .light, .dark] {
+        flip(flavor)
+        ring.displayIfNeeded()
+        XCTAssertEqual(ring.ring.strokeColor, ShellTokens.focusRing.resolve(flavor).cgColor, name)
+      }
+      XCTAssertEqual(ring.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .aqua, name)
+    }
+    tile.isKeyboardFocused = true
+    check("Favorite", tile.keyboardFocusRing) { tile.flavor = $0 }
+    // Buttons take first responder only with Full Keyboard Access on; otherwise the responder call is made directly.
+    let pill = banner.restartButton, close = banner.closeButton, row = announcement.row
+    XCTAssertTrue(window.makeFirstResponder(pill) || pill.becomeFirstResponder())
+    check("Restart", pill.keyboardFocusRing) { banner.flavor = $0 }
+    XCTAssertEqual(pill.displayedFill, BrandTokens.accent.resolve(.dark), "the pill's own colors too")
+    XCTAssertTrue(window.makeFirstResponder(close) || close.becomeFirstResponder())
+    check("Dismiss", close.keyboardFocusRing) { banner.flavor = $0 }
+    XCTAssertTrue(window.makeFirstResponder(row))
+    check("Announcement", row.keyboardFocusRing) { announcement.flavor = $0 }
+    XCTAssertTrue(window.makeFirstResponder(nil))
+    banner.flavor = .light
+    XCTAssertTrue(window.makeFirstResponder(pill) || pill.becomeFirstResponder())
+    pill.keyboardFocusRing.displayIfNeeded()
+    XCTAssertEqual(pill.keyboardFocusRing.ring.strokeColor, ShellTokens.focusRing.resolve(.light).cgColor,
+                   "focused after the flip")
+  }
+
+  /// The Archive window's pill is the same control without a flavor: it and its ring follow the appearance.
+  func testAPillWithoutAFlavorFollowsItsAppearance() {
+    let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.titled],
+                           backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let pill = ArchivePillButton(style: .neutral, title: "Got It")
+    pill.frame = NSRect(x: 20, y: 20, width: 80, height: 32)
+    window.contentView?.addSubview(pill)
+    XCTAssertTrue(window.makeFirstResponder(pill) || pill.becomeFirstResponder())
+    for flavor in [ThemeFlavor.dark, .light] {
+      window.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
+      pill.keyboardFocusRing.displayIfNeeded()
+      XCTAssertEqual(pill.keyboardFocusRing.ring.strokeColor, ShellTokens.focusRing.resolve(flavor).cgColor)
+      XCTAssertEqual(pill.displayedFill, ShellTokens.sidebarItemHovered.resolve(flavor))
+      XCTAssertEqual(pill.drawnTitleColor, ShellTokens.primaryText.resolve(flavor).nsColor())
+    }
   }
 
   func testAFlipAtRestAppliesTheAppearanceAtOnce() {

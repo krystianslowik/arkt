@@ -13,6 +13,11 @@ public class SidebarBarButton: NSButton {
   /// The image shown by `glyph` that AppKit's own drawing does not have yet.
   private var undrawnImage: NSImage?
 
+  public override class var cellClass: AnyClass? {
+    get { SidebarBarButtonCell.self }
+    set { super.cellClass = newValue }
+  }
+
   public override init(frame: NSRect) {
     super.init(frame: frame)
     wantsLayer = true
@@ -87,10 +92,15 @@ public class SidebarBarButton: NSButton {
     applyPendingSidebarAppearance()
     return super.menu(for: event)
   }
+}
 
-  public override func accessibilityPerformShowMenu() -> Bool {
-    applyPendingSidebarAppearance()
-    return super.accessibilityPerformShowMenu()
+/// The button's accessibility element is its cell, so VoiceOver's press comes here and not to `performClick`. Its Show
+/// Menu asks the button (`menu(for:)`) a turn later.
+@MainActor
+final class SidebarBarButtonCell: NSButtonCell {
+  override func accessibilityPerformPress() -> Bool {
+    controlView?.applyPendingSidebarAppearance()
+    return super.accessibilityPerformPress()
   }
 }
 
