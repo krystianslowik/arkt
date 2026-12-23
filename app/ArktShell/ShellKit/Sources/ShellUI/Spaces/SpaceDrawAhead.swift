@@ -32,6 +32,8 @@ final class SpaceDrawAhead {
     .rightMouseUp, .rightMouseDragged, .otherMouseDown, .otherMouseUp, .otherMouseDragged, .scrollWheel, .gesture,
     .beginGesture, .endGesture, .magnify, .smartMagnify, .rotate, .swipe, .pressure, .tabletPoint,
   ]
+  /// Failed draws in a row after which it gives up until something changes.
+  static let tries = 3
   /// The neighbors, and the page after each, which a settle's overshoot can show.
   static let reach = [1, -1, 2, -2]
 
@@ -39,6 +41,10 @@ final class SpaceDrawAhead {
   private var drawn: [ObjectIdentifier: SpacePageDrawState] = [:]
   private weak var lastShown: NSView?
   private(set) var isWaiting = false
+  private var failures = 0
+  /// What the pages were like when it gave up. A failed draw can cause a layout, which asks again: without this it
+  /// would go on for ever.
+  private var gaveUpOn: Situation?
   private var timer: Timer?
   private var inputMonitor: Any?
   private var observers: [NSObjectProtocol] = []
@@ -47,6 +53,8 @@ final class SpaceDrawAhead {
 
   /// Tests: takes the timer's place; gets the delay, or nil when the wait ends. The test calls `fire()`.
   var timerForTesting: (@MainActor (TimeInterval?) -> Void)?
+  /// Draws a page; false if it could not.
+  var draw: @MainActor (Int) -> Bool
   var isLowPower: @MainActor () -> Bool = { ProcessInfo.processInfo.isLowPowerModeEnabled }
   var isInUse: @MainActor (NSWindow) -> Bool = {
     NSApp.isActive && $0.occlusionState.contains(.visible) && $0.attachedSheet == nil
@@ -57,7 +65,10 @@ final class SpaceDrawAhead {
   var isMoving: @MainActor () -> Bool = { MainThreadMotion.isRunning }
   var mouseButtonsDown: @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 }
 
-  init(pager: SpacePagerView) { self.pager = pager }
+  init(pager: SpacePagerView) {
+    self.pager = pager
+    draw = { [unowned pager] in pager.drawHiddenPage($0) }
+  }
 
   isolated deinit {
     stopWaiting()
@@ -94,8 +105,10 @@ final class SpaceDrawAhead {
       drawn[ObjectIdentifier(pager.pages[i])] = nil
     }
     lastShown = canDraw && pager.pages.indices.contains(pager.index) ? pager.pages[pager.index] : nil
-    guard !isWaiting, canDraw, nextStale != nil else { return }
+    if !canDraw || gaveUpOn != situation { gaveUpOn = nil }
+    guard !isWaiting, canDraw, gaveUpOn == nil, nextStale != nil else { return }
     isWaiting = true
+    failures = 0
     // Seen only by this app's events, which is enough: input to another app makes this one inactive.
     inputMonitor = NSEvent.addLocalMonitorForEvents(matching: Self.input) { [weak self] event in
       self?.inputArrived()
@@ -114,10 +127,18 @@ final class SpaceDrawAhead {
     guard isWaiting else { return }
     // Input that arrived but is not handled yet goes first.
     if hasQueuedInput() { return setTimer(Self.quiet) }
-    guard isWaiting, canDraw, !pager.isInteracting, let next = nextStale else { return stopWaiting() }
+    // A layout or a swipe under way asks again at its end.
+    guard isWaiting, canDraw, !pager.isInteracting, !pager.needsLayout, let next = nextStale
+    else { return stopWaiting() }
     // A drag that pauses is still a drag.
     guard !mouseButtonsDown(), !isMoving() else { return setTimer(Self.quiet) }
-    guard pager.drawHiddenPage(next) else { return setTimer(Self.quiet) }
+    guard draw(next) else {
+      failures += 1
+      guard failures >= Self.tries else { return setTimer(Self.quiet) }
+      gaveUpOn = situation
+      return stopWaiting()
+    }
+    failures = 0
     drawsForTesting.append(next)
     drawn[ObjectIdentifier(pager.pages[next])] = state(next)
     if nextStale == nil { stopWaiting() } else { setTimer(Self.pause) }
@@ -128,6 +149,16 @@ final class SpaceDrawAhead {
   }
 
   private func state(_ i: Int) -> SpacePageDrawState? { (pager.pages[i] as? SpacePagerPage)?.drawState }
+
+  private struct Situation: Equatable {
+    var index: Int
+    var pages: [ObjectIdentifier]
+    var states: [SpacePageDrawState?]
+  }
+
+  private var situation: Situation {
+    Situation(index: pager.index, pages: pager.pages.map(ObjectIdentifier.init), states: pager.pages.indices.map(state))
+  }
 
   private var nextStale: Int? {
     Self.reach.map { pager.index + $0 }.first { i in

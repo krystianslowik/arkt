@@ -301,8 +301,15 @@ final class SpaceDrawAheadTests: XCTestCase {
     controller.rootView.sidebarVisible = false
     layout()
     XCTAssertTrue(pager.isHiddenOrHasHiddenAncestor)
-    XCTAssertEqual(runAll(), [])
+    ahead.fire()
+    XCTAssertNil(delay, "the wait ends at once")
+    XCTAssertEqual(ahead.drawsForTesting, [4])
     ahead.request()
+    XCTAssertNil(delay)
+    controller.rootView.sidebarOverlay.isHidden = false
+    XCTAssertEqual(delay, SpaceDrawAhead.quiet, "shown again, before any layout: it asks")
+    controller.rootView.sidebarOverlay.isHidden = true
+    ahead.fire()
     XCTAssertNil(delay)
     pager.jump(to: 2)
     controller.rootView.sidebarVisible = true
@@ -314,8 +321,49 @@ final class SpaceDrawAheadTests: XCTestCase {
     pager.needsLayout = true
     ahead.fire()
     XCTAssertEqual(ahead.drawsForTesting, [])
-    XCTAssertEqual(delay, SpaceDrawAhead.quiet)
+    XCTAssertNil(delay, "the layout asks again at its end")
     layout()
     XCTAssertEqual(runAll(), [4, 2, 5, 1])
+  }
+
+  /// A page that cannot be drawn does not wake the app every second.
+  func testItGivesUpAfterThreeFailuresUntilSomethingChanges() throws {
+    let draw = ahead.draw
+    var tries = 0
+    ahead.draw = { _ in tries += 1; return false }
+    func expectGivesUp(_ why: String) {
+      tries = 0
+      XCTAssertEqual(delay, SpaceDrawAhead.quiet, why)
+      XCTAssertEqual(runAll(), [])
+      XCTAssertEqual(tries, SpaceDrawAhead.tries, why)
+      XCTAssertNil(delay, why)
+      pager.needsLayout = true
+      layout()
+      ahead.request()
+      XCTAssertNil(delay, "\(why): asking again changes nothing")
+    }
+    expectGivesUp("the first wait")
+    try makePageTwoStale()
+    expectGivesUp("a new flavor")
+    controller.rootView.sidebarVisible = false
+    layout()
+    controller.rootView.sidebarVisible = true
+    layout()
+    expectGivesUp("the sidebar came back")
+    pager.jump(to: 2)
+    layout()
+    expectGivesUp("another Space is shown")
+    _ = sidebar.addSpace(title: "New", after: sidebar.spaceOrder[5])
+    layout()
+    expectGivesUp("a new page")
+
+    try makePageTwoStale()
+    var failed = false
+    ahead.draw = { page in
+      failed.toggle()
+      return !failed && draw(page)
+    }
+    XCTAssertFalse(runAll(limit: 40).isEmpty)
+    XCTAssertNil(delay, "single failures do not add up: every page is drawn")
   }
 }
