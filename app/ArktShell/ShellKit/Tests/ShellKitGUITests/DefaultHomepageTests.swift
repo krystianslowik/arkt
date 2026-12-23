@@ -1,6 +1,7 @@
 import AppKit
 import EngineAPI
 import EngineAPITestSupport
+import FakeEngineKit
 import XCTest
 @testable import ShellUI
 
@@ -169,6 +170,15 @@ final class DefaultHomepageTests: XCTestCase {
   private func firstRun(_ set: ShellWindowSet, _ sidebar: StubSidebar, homepage: URL?, arcFound: Bool = false,
                         extensions: Bool = false)
     -> (window: ShellWindowController, services: FakeOnboardingServices, onboarding: OnboardingController) {
+    let run = startFirstRun(set, sidebar, homepage: homepage, arcFound: arcFound, extensions: extensions)
+    spin { run.onboarding.flow.conditions.arc != .checking }
+    return run
+  }
+
+  /// `firstRun` before the Arc check has ended; an async test awaits it, since `spin` would hold the main actor.
+  private func startFirstRun(_ set: ShellWindowSet, _ sidebar: StubSidebar, homepage: URL?, arcFound: Bool = false,
+                             extensions: Bool = false)
+    -> (window: ShellWindowController, services: FakeOnboardingServices, onboarding: OnboardingController) {
     let window = set.primary ?? set.openWindow()
     let services = FakeOnboardingServices(sidebar: sidebar, arcFound: arcFound)
     let onboarding = window.presentOnboarding(
@@ -176,7 +186,6 @@ final class DefaultHomepageTests: XCTestCase {
       stage: CoreAnimationOnboardingStage())
     schedule.install(on: onboarding)
     onboarding.confirmSkip = { answer in answer(true) }
-    spin { onboarding.flow.conditions.arc != .checking }
     return (window, services, onboarding)
   }
 
@@ -205,6 +214,73 @@ final class DefaultHomepageTests: XCTestCase {
 
     XCTAssertEqual(todayURLs(window), [homepage])
     XCTAssertEqual(window.currentNode, homepageRows(sidebar).first)
+    XCTAssertTrue(window.commandBar.isVisible, "open over the homepage")
+    XCTAssertEqual(window.commandBar.barView.field.stringValue, "", "nothing to delete before typing")
+    window.commandBar.hide()
+  }
+
+  /// A first run that ended on a real homepage, fully loaded under the open command bar.
+  private func landedOnLoadedHomepage() async throws
+    -> (window: ShellWindowController, engine: FakeEngine, server: LoopbackServer, tab: TabID) {
+    func page(_ title: String) -> LoopbackServer.Response {
+      .init(mime: "text/html", body: Data("<title>\(title)</title><input autofocus>".utf8))
+    }
+    let server = try await LoopbackServer.start(routes: ["/home": page("Home"), "/typed": page("Typed")])
+    let home = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/home"))
+    let sidebar = StubSidebar()
+    let engine = FakeEngine()
+    let set = ShellWindowSet(engine: engine, sidebar: sidebar, sessionStore: .ephemeral())
+    sets.append(set)
+    let (window, _, onboarding) = startFirstRun(set, sidebar, homepage: home)
+    try await EngineContract.waitUntil(timeout: .seconds(10)) { onboarding.flow.conditions.arc != .checking }
+    finish(onboarding)
+    let tab = try XCTUnwrap(window.currentTab)
+    try await waitForPage(home, in: tab, of: engine)
+    return (window, engine, server, tab)
+  }
+
+  private func waitForPage(_ url: URL, in tab: TabID, of engine: FakeEngine) async throws {
+    try await EngineContract.waitUntil(timeout: .seconds(10)) {
+      engine.snapshot(of: tab)?.url == url && engine.snapshot(of: tab)?.isLoading == false
+    }
+  }
+
+  /// A key press sent to the command bar's window only, to whatever has the focus there.
+  private func press(_ characters: String, keyCode: UInt16 = 0, in window: ShellWindowController) throws {
+    let panel = try XCTUnwrap(window.commandBar.barView.window)
+    let event = try XCTUnwrap(NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+      characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode))
+    panel.sendEvent(event)
+  }
+
+  func testTypingOverTheHomepageGoesToTheBarAndReturnLoadsTheAddressInThatTab() async throws {
+    let (window, engine, server, tab) = try await landedOnLoadedHomepage()
+    defer { server.stop() }
+    XCTAssertTrue(window.commandBar.isVisible, "the loaded page does not close it")
+
+    let address = "http://127.0.0.1:\(server.port)/typed"
+    for character in address { try press(String(character), in: window) }
+    XCTAssertEqual(window.commandBar.barView.field.stringValue, address)
+    try press("\r", keyCode: 36, in: window)
+
+    try await waitForPage(try XCTUnwrap(URL(string: address)), in: tab, of: engine)
+    XCTAssertFalse(window.commandBar.isVisible)
+    XCTAssertEqual(window.currentTab, tab, "the same tab")
+    XCTAssertEqual(todayURLs(window).count, 1, "no second tab")
+  }
+
+  func testEscapeLeavesTheHomepageVisible() async throws {
+    let (window, engine, server, tab) = try await landedOnLoadedHomepage()
+    defer { server.stop() }
+
+    try press("\u{1b}", keyCode: 53, in: window)
+
+    XCTAssertFalse(window.commandBar.isVisible)
+    XCTAssertEqual(window.currentTab, tab)
+    XCTAssertEqual(engine.snapshot(of: tab)?.url?.path, "/home")
+    XCTAssertEqual(todayURLs(window).count, 1)
+    XCTAssertFalse(window.rootView.card.isHidden)
   }
 
   func testAFirstRunWithAnImportEndsOnTheHomepageInTheFirstImportedSpace() {
@@ -224,6 +300,8 @@ final class DefaultHomepageTests: XCTestCase {
     XCTAssertEqual(todayURLs(window).first, homepage)
     XCTAssertEqual(homepageRows(sidebar).count, 1)
     XCTAssertFalse(todayURLs(window).contains(ShellWindowController.blankPage))
+    XCTAssertTrue(window.commandBar.isVisible, "open over the homepage")
+    window.commandBar.hide()
   }
 
   func testTheChromeWebStoreOptionWins() throws {
@@ -237,6 +315,7 @@ final class DefaultHomepageTests: XCTestCase {
     finish(onboarding)
 
     XCTAssertEqual(todayURLs(window), [OnboardingController.Options.chromeWebStore])
+    XCTAssertFalse(window.commandBar.isVisible, "nothing covers the store")
   }
 
   func testALinkFromAnotherAppDuringTheFirstRunKeepsTheHomepageOut() {
@@ -247,6 +326,8 @@ final class DefaultHomepageTests: XCTestCase {
     finish(onboarding)
 
     XCTAssertEqual(todayURLs(window), [ShellWindowController.blankPage, page], "as before")
+    XCTAssertTrue(window.commandBar.isVisible, "over the blank tab")
+    window.commandBar.hide()
   }
 
   func testALinkTheEngineOpensDuringTheFirstRunKeepsTheHomepageOut() {
@@ -272,5 +353,7 @@ final class DefaultHomepageTests: XCTestCase {
     finish(onboarding)
 
     XCTAssertEqual(todayURLs(window), [ShellWindowController.blankPage])
+    XCTAssertTrue(window.commandBar.isVisible, "over the blank tab")
+    window.commandBar.hide()
   }
 }
