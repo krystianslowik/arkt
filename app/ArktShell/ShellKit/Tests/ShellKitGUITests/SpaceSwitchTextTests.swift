@@ -330,7 +330,27 @@ final class SpaceSwitchTextTests: XCTestCase {
     }
   }
 
-  func testALayoutMidSwipeLeavesTheStripAndItsPagesWhereTheyAre() {
+  /// After a display pass, the layers of the strip and of every shown page are where the frames and translations say.
+  private func assertLayersFollow(_ moment: String, file: StaticString = #filePath, line: UInt = #line) throws {
+    try XCTUnwrap(controller.window).displayIfNeeded()
+    CATransaction.flush()
+    let shown = pager.pages.filter { !$0.isHidden }
+    XCTAssertGreaterThan(shown.count, 1, moment, file: file, line: line)
+    for view in [pager.strip] + shown {
+      let layer = try XCTUnwrap(view.layer)
+      XCTAssertEqual(layer.frame.minX, view.frame.minX + layer.affineTransform().tx, accuracy: 0.001, moment,
+                     file: file, line: line)
+      XCTAssertEqual(layer.frame.size, view.frame.size, moment, file: file, line: line)
+    }
+  }
+
+  /// The strip rests exactly on the current page, with no translation left.
+  private func assertRestsExactly(_ moment: String, file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertEqual(pager.strip.frame.minX, -CGFloat(pager.index) * pager.bounds.width, moment, file: file, line: line)
+    XCTAssertEqual(pager.stripLayerShiftForTesting, 0, moment, file: file, line: line)
+  }
+
+  func testALayoutMidSwipeLeavesTheStripAndItsPagesWhereTheyAre() throws {
     dragToAFractionalOffset()
     let before = stripGeometry
     XCTAssertNotEqual(before.stripShift, 0)
@@ -341,6 +361,7 @@ final class SpaceSwitchTextTests: XCTestCase {
     XCTAssertEqual(stripGeometry, before)
     assertOnWholePixels("after the layout")
     assertShownTitlesFullyDrawn("after the layout")
+    try assertLayersFollow("after the layout")
     pager.stopInteraction()
   }
 
@@ -353,9 +374,7 @@ final class SpaceSwitchTextTests: XCTestCase {
     XCTAssertEqual(stripGeometry, before)
     XCTAssertEqual(pager.strip.frame.height, height)
     XCTAssertEqual(pager.pages.map(\.frame.height), pager.pages.map { _ in height }, "hidden pages too")
-    let window = try XCTUnwrap(controller.window)
-    window.displayIfNeeded()
-    CATransaction.flush()
+    try assertLayersFollow("after the height change")
     XCTAssertEqual(stripGeometry, before, "after the display pass")
     pager.track(delta: -30, at: 0.03)
     XCTAssertEqual(stripGeometry.pages, before.pages)
@@ -367,6 +386,77 @@ final class SpaceSwitchTextTests: XCTestCase {
       let width = pager.bounds.width
       XCTAssertEqual(page.frame, NSRect(x: CGFloat(i) * width, y: 0, width: width, height: height))
     }
+  }
+
+  /// A touch catches a settle where no whole pixel is; a swipe or the resumed settle goes on from there.
+  func testASettleCaughtByATouchStaysOnWholePixels() throws {
+    presentFramesByHand()
+    var clock = 0.0
+    pager.nowForTesting = { clock }
+    for swipes in [true, false] {
+      let moment = swipes ? "caught by a swipe" : "resumed"
+      pager.jump(to: 0)
+      pager.beginTracking()
+      pager.track(delta: -1.2 * pager.bounds.width, at: 0.01)
+      pager.endTracking()
+      clock += 1.0 / 60
+      pager.driver.tick(at: clock)
+      let scale = pager.shellBackingScale
+      XCTAssertGreaterThan(abs(pager.offset * scale - (pager.offset * scale).rounded()), 0.001, "a fractional offset")
+      let shown = pager.strip.frame.minX + pager.stripLayerShiftForTesting
+      pager.gestureMayBegin()
+      assertOnWholePixels("\(moment): frozen")
+      XCTAssertEqual(pager.strip.frame.minX, shown, accuracy: 0.001, "\(moment): the touch does not move the strip")
+      pager.needsLayout = true
+      pager.layoutSubtreeIfNeeded()
+      assertOnWholePixels("\(moment): laid out while frozen")
+      if swipes {
+        pager.beginTracking()
+        pager.track(delta: -10.3, at: 1)
+        assertOnWholePixels("\(moment): first frame")
+        try assertLayersFollow(moment)
+        pager.endTracking()
+      } else {
+        pager.gestureEndedWithoutPaging()
+      }
+      clock += 1.0 / 120
+      pager.driver.tick(at: clock)
+      XCTAssertTrue(pager.isSettling)
+      assertOnWholePixels("\(moment): settle frame")
+      settleByHand(from: &clock, moment)
+      assertRestsExactly("\(moment): at rest")
+    }
+  }
+
+  /// A switch caught before its first frame and taken back ends without a settle; at a width that is no whole pixel
+  /// the strip still rests exactly on its page.
+  func testASwitchTakenBackBeforeItsFirstFrameRestsExactly() {
+    presentFramesByHand()
+    pager.setFrameSize(NSSize(width: 190.3, height: pager.frame.height))
+    pager.layoutSubtreeIfNeeded()
+    pager.jump(to: 1)
+    pager.go(to: 2)
+    pager.gestureMayBegin()
+    XCTAssertNotEqual(pager.strip.frame.minX, pager.offset, "rounded while caught")
+    pager.go(to: 1)
+    XCTAssertFalse(pager.isInteracting)
+    assertRestsExactly("taken back")
+  }
+
+  func testANewWidthMidSwipeStaysOnWholePixels() throws {
+    presentFramesByHand()
+    dragToAFractionalOffset()
+    controller.rootView.sidebarWidth = 260
+    controller.rootView.layoutSubtreeIfNeeded()
+    XCTAssertEqual(pager.bounds.width, 260)
+    assertOnWholePixels("after the resize")
+    pager.track(delta: -10.3, at: 0.03)
+    assertOnWholePixels("the next frame")
+    try assertLayersFollow("the next frame")
+    pager.endTracking()
+    var time = CACurrentMediaTime()
+    settleByHand(from: &time, "settle")
+    assertRestsExactly("at rest")
   }
 
   /// A new Space's page is added and switched to before the window's next layout, which then comes mid-motion.

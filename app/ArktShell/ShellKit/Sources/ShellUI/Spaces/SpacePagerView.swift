@@ -164,7 +164,7 @@ public final class SpacePagerView: NSView {
       layoutMidMotion()
       return
     }
-    strip.frame = NSRect(x: offset, y: 0, width: CGFloat(pages.count) * width, height: bounds.height)
+    strip.frame = NSRect(x: stripOrigin, y: 0, width: CGFloat(pages.count) * width, height: bounds.height)
     strip.layer?.setAffineTransform(.identity)
     unparkPages()
     for (i, page) in pages.enumerated() {
@@ -231,20 +231,23 @@ public final class SpacePagerView: NSView {
     onPosition?(position)
   }
 
+  /// Where the strip view goes for `offset`. During an interaction, a settle caught by a touch included, it is rounded
+  /// to whole backing pixels, so the translations that follow stay pixel-aligned for the rest of the motion (#295,
+  /// #850); at rest the exact offset is kept.
+  private var stripOrigin: CGFloat {
+    guard isInteracting else { return offset }
+    let scale = shellBackingScale
+    return (offset * scale).rounded() / scale
+  }
+
   /// Moves the strip view to `offset` and clears the layer translation (one implicit transaction, so the two never
   /// show apart). Called whenever the strip comes to rest and when input needs the geometry mid-motion, so hit
   /// testing, tracking areas and accessibility frames match what is on screen. A running settle or swipe carries on
-  /// from the new frame: the next `apply` translates the layer relative to it. While the strip moves the origin is
-  /// rounded to whole backing pixels, so the translations that follow stay pixel-aligned for the rest of the motion
-  /// (#295); at rest the exact offset is kept.
+  /// from the new frame: the next `apply` translates the layer relative to it.
   private func syncStripFrame() {
     unparkPages()
     stripFrameSyncsForTesting += 1
-    var x = offset
-    if isTracking || driver.isRunning {
-      let scale = shellBackingScale
-      x = (x * scale).rounded() / scale
-    }
+    let x = stripOrigin
     if strip.frame.origin.x != x { strip.setFrameOrigin(NSPoint(x: x, y: 0)) }
     if let layer = strip.layer, !layer.affineTransform().isIdentity { layer.setAffineTransform(.identity) }
   }
@@ -491,6 +494,7 @@ public final class SpacePagerView: NSView {
     frozenTarget = nil
     if !driver.isRunning && clamped == index && offset == -CGFloat(index) * pageWidth {
       // Cancelling a frozen settle at its original offset ends the interaction without a spring completion.
+      syncStripFrame()
       flushHoverResyncs()
       return
     }
