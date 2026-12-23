@@ -929,9 +929,15 @@ public final class OnboardingController {
     refreshFooter(animated: false)
   }
 
-  /// A resize moves the step's views: the stage's shape follows them.
+  /// A resize moves the step's views: the stage's shape follows them. The stage draws a tip with the current keys, so
+  /// a tip whose keys changed while it was on screen gets its text again too (#1053).
   private func relayout() {
-    guard !isFinished, let stepView = view.stepView else { return }
+    guard !isFinished else { return }
+    if case .tour = flow.step, let shown = view.stepView?.content {
+      let current = content(for: flow.step)
+      if shown.lede != current.lede || shown.stageLabel != current.stageLabel { showStepContentInPlace() }
+    }
+    guard let stepView = view.stepView else { return }
     stepView.layoutSubtreeIfNeeded()
     view.stage.show(formation(for: stepView), appearance: view.appearanceModel, animated: false)
   }

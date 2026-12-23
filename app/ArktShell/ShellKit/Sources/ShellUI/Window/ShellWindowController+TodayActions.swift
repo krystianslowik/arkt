@@ -18,8 +18,7 @@ extension ShellWindowController {
     menu.identifier = Self.todayBarMenuIdentifier
     menu.autoenablesItems = false
     menu.delegate = self
-    let clear = NSMenuItem(title: "Clear Today Tabs", action: #selector(clearTodayTabs(_:)), keyEquivalent: "k")
-    clear.keyEquivalentModifierMask = [.command, .shift]
+    let clear = NSMenuItem(title: "Clear Today Tabs", action: #selector(clearTodayTabs(_:)), keyEquivalent: "")
     clear.target = self
     let unselected = NSMenuItem(title: "Clear unselected Today tabs",
                                 action: #selector(clearUnselectedTodayTabs(_:)), keyEquivalent: "")
@@ -137,8 +136,12 @@ extension ShellWindowController {
     return rows.contains { row in selected.contains(row) || tabs(row).contains(where: selected.contains) }
   }
 
-  /// Enables the two items for the current Space and its selection.
+  /// Enables the two items for the current Space and its selection, and gives the first its command's current key
+  /// (#1053).
   func updateTodayBarMenu(_ menu: NSMenu) {
+    let binding = ShortcutCatalog.binding(for: ShortcutCommands.clearTodayTabs)
+    menu.item(at: 0)?.keyEquivalent = binding?.key ?? ""
+    menu.item(at: 0)?.keyEquivalentModifierMask = binding?.modifiers ?? []
     menu.item(at: 0)?.isEnabled = canClearToday
     menu.item(at: 1)?.isEnabled = canClearUnselectedToday
   }

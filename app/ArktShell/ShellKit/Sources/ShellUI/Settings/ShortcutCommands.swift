@@ -52,10 +52,12 @@ enum ShortcutCommands {
 
   static let newLittleArktWindow = ShortcutActionID("newLittleArktWindow")
   static let quit = ShortcutActionID("quit")
-  // The commands whose key a text names (#1021).
+  // The commands whose key a text names (#1021) or a sidebar menu takes (#1053).
   static let newTab = ShortcutActionID("newTab")
   static let openLocation = ShortcutActionID("openLocation")
   static let closeTab = ShortcutActionID("closeTab")
+  static let pinCurrentTab = ShortcutActionID("pinCurrentTab")
+  static let clearTodayTabs = ShortcutActionID("clearTodayTabs")
   static let copyCurrentURL = ShortcutActionID("copyCurrentURL")
   static let toggleToolbar = ShortcutActionID("toggleToolbar")
   static let downloads = ShortcutActionID("page.downloads")

@@ -54,7 +54,9 @@ public enum SidebarMenuAction: Hashable, Sendable {
 public struct SidebarMenuEntry: Equatable, Sendable {
   public var title: String
   public var action: SidebarMenuAction?
-  public var keyEquivalent: String
+  /// The menu bar command whose current key the item takes (#1053).
+  public var command: ShortcutActionID?
+  /// What is held for an alternate.
   public var modifiers: NSEvent.ModifierFlags
   public var isEnabled: Bool
   /// Whether the item is checked in its submenu.
@@ -67,13 +69,13 @@ public struct SidebarMenuEntry: Equatable, Sendable {
 
   public static let separator = SidebarMenuEntry(title: "", action: nil, isEnabled: false)
 
-  public init(title: String, action: SidebarMenuAction?, key: String = "",
-              modifiers: NSEvent.ModifierFlags = .command, isEnabled: Bool = true, isAlternate: Bool = false,
+  public init(title: String, action: SidebarMenuAction?, command: ShortcutActionID? = nil,
+              modifiers: NSEvent.ModifierFlags = [], isEnabled: Bool = true, isAlternate: Bool = false,
               submenu: [SidebarMenuEntry]? = nil) {
     self.title = title
     self.action = action
-    self.keyEquivalent = key
-    self.modifiers = key.isEmpty && !isAlternate ? [] : modifiers
+    self.command = command
+    self.modifiers = modifiers
     self.isEnabled = isEnabled && (action != nil || submenu != nil)
     self.isAlternate = isAlternate
     self.submenu = submenu
@@ -118,9 +120,9 @@ public enum SidebarMenuTarget: Equatable, Sendable {
 
 /// The sidebar context menus of design/tab-context-menus (#105), section 3: one builder per row kind, plain native
 /// items only. Separator placement follows the prototype. Key equivalents are shown only where the menu bar owns
-/// the same key (Cmd-D, Cmd-W, Cmd-T, and Shift-Cmd-K since #110), because a context menu's key fires only while
-/// that menu is open; Copy Link (Shift-Cmd-C) and Paste URL as New Tab (Opt-Cmd-V) get theirs with their menu bar
-/// items.
+/// the same key (Pin Tab, Archive Tab, New Tab, and Clear Today Tabs since #110), because a context menu's key fires
+/// only while that menu is open. The items name the command and take its current key (#1053), so a changed key acts in
+/// an open menu too and the old one does not. Copy Link and Paste URL as New Tab show none.
 public enum SidebarContextMenu {
   @MainActor
   public static func entries(for target: SidebarMenuTarget, in source: any SidebarSource,
@@ -140,9 +142,10 @@ public enum SidebarContextMenu {
 
   /// The native menu for `entries` (design 7): plain `NSMenuItem`s, no custom views and no attributed titles,
   /// `autoenablesItems` off with the entries' enabled rules. Each item carries its `SidebarMenuAction` as its
-  /// `representedObject` and sends `action` to `target`.
+  /// `representedObject` and sends `action` to `target`. `shortcuts` is the menu whose commands own the keys.
   @MainActor
-  public static func menu(_ entries: [SidebarMenuEntry], target: AnyObject, action: Selector) -> NSMenu {
+  public static func menu(_ entries: [SidebarMenuEntry], target: AnyObject, action: Selector,
+                          shortcuts: NSMenu? = NSApp?.mainMenu) -> NSMenu {
     let menu = NSMenu()
     menu.autoenablesItems = false
     for entry in entries {
@@ -150,15 +153,18 @@ public enum SidebarContextMenu {
         menu.addItem(.separator())
         continue
       }
+      let binding = entry.command.flatMap { ShortcutCatalog.binding(for: $0, in: shortcuts) }
       let item = NSMenuItem(title: entry.title, action: entry.action == nil ? nil : action,
-                            keyEquivalent: entry.keyEquivalent)
-      item.keyEquivalentModifierMask = entry.modifiers
+                            keyEquivalent: binding?.key ?? "")
+      item.keyEquivalentModifierMask = binding?.modifiers ?? entry.modifiers
       item.isAlternate = entry.isAlternate
       item.isEnabled = entry.isEnabled
       item.state = entry.isSelected ? .on : .off
       item.target = target
       item.representedObject = entry.action
-      if let submenu = entry.submenu { item.submenu = self.menu(submenu, target: target, action: action) }
+      if let submenu = entry.submenu {
+        item.submenu = self.menu(submenu, target: target, action: action, shortcuts: shortcuts)
+      }
       menu.addItem(item)
     }
     return menu
@@ -195,7 +201,7 @@ public enum SidebarContextMenu {
     items += [.separator] + soundGroup(id, context) + copyLink([id], plural: false) + [.separator]
     items.append(SidebarMenuEntry(title: "Archive Below", action: .archiveBelow(id),
                                   isEnabled: !todayNodesBelow(id, source).isEmpty))
-    items.append(SidebarMenuEntry(title: "Archive", action: .archive([id]), key: "w"))
+    items.append(SidebarMenuEntry(title: "Archive", action: .archive([id]), command: ShortcutCommands.closeTab))
     return items
   }
 
@@ -223,7 +229,8 @@ public enum SidebarContextMenu {
               moveTo([id], source, context),
               .separator]
     items += soundGroup(id, context) + copyLink([id], plural: false)
-    items += [.separator, SidebarMenuEntry(title: "Close and Keep Pinned", action: .archive([id]), key: "w")]
+    items += [.separator, SidebarMenuEntry(title: "Close and Keep Pinned", action: .archive([id]),
+                                           command: ShortcutCommands.closeTab)]
     return items
   }
 
@@ -253,7 +260,7 @@ public enum SidebarContextMenu {
       + copyLink([id], plural: false)
       + [.separator,
          SidebarMenuEntry(title: "Remove from Favorites", action: .removeFromFavorites(id)),
-         SidebarMenuEntry(title: "Close and Keep Favorite", action: .archive([id]), key: "w")]
+         SidebarMenuEntry(title: "Close and Keep Favorite", action: .archive([id]), command: ShortcutCommands.closeTab)]
   }
 
   @MainActor
@@ -282,7 +289,7 @@ public enum SidebarContextMenu {
       + copyLink([id], plural: true)
       + [.separator,
          SidebarMenuEntry(title: "Remove from Favorites", action: .removeFromFavorites(id)),
-         SidebarMenuEntry(title: "Close and Keep Favorite", action: .archive([id]), key: "w")]
+         SidebarMenuEntry(title: "Close and Keep Favorite", action: .archive([id]), command: ShortcutCommands.closeTab)]
   }
 
   // MARK: 3.4 Folder
@@ -333,7 +340,7 @@ public enum SidebarContextMenu {
             .unavailable("Share"),
             .separator,
             SidebarMenuEntry(title: "Remove Tab from Split View", action: .removePane(id)),
-            SidebarMenuEntry(title: "Archive", action: .archive([id]), key: "w")]
+            SidebarMenuEntry(title: "Archive", action: .archive([id]), command: ShortcutCommands.closeTab)]
   }
 
   // MARK: 3.7 Multi-selection
@@ -351,11 +358,11 @@ public enum SidebarContextMenu {
                  .separator,
                  SidebarMenuEntry(title: "Duplicate", action: .duplicate(ids))]
     let anyPinnable = ids.contains { pinnable($0, source) }
-    items.append(SidebarMenuEntry(title: allPinned ? "Unpin Tabs" : "Pin Tabs", action: .pinToggle(ids), key: "d",
-                                  isEnabled: anyPinnable))
+    items.append(SidebarMenuEntry(title: allPinned ? "Unpin Tabs" : "Pin Tabs", action: .pinToggle(ids),
+                                  command: ShortcutCommands.pinCurrentTab, isEnabled: anyPinnable))
     items += [moveTo(ids, source, context), .separator]
     items += copyLink(ids, plural: true)
-    items += [.separator, SidebarMenuEntry(title: "Archive", action: .archive(ids), key: "w")]
+    items += [.separator, SidebarMenuEntry(title: "Archive", action: .archive(ids), command: ShortcutCommands.closeTab)]
     return items
   }
 
@@ -364,13 +371,12 @@ public enum SidebarContextMenu {
   @MainActor
   private static func emptyArea(_ space: SpaceID, _ source: any SidebarSource,
                                 _ context: SidebarMenuContext) -> [SidebarMenuEntry] {
-    [SidebarMenuEntry(title: "New Tab", action: .newTab, key: "t"),
+    [SidebarMenuEntry(title: "New Tab", action: .newTab, command: ShortcutCommands.newTab),
      SidebarMenuEntry(title: "New Folder", action: .newEmptyFolder(space)),
      SidebarMenuEntry(title: "Paste URL as New Tab", action: .pasteURLAsNewTab(.today(space)),
                       isEnabled: context.clipboardHasURL),
      .separator,
-     SidebarMenuEntry(title: "Clear Today Tabs", action: .clearToday(space), key: "k",
-                      modifiers: [.command, .shift],
+     SidebarMenuEntry(title: "Clear Today Tabs", action: .clearToday(space), command: ShortcutCommands.clearTodayTabs,
                       isEnabled: !source.children(of: .today(space)).isEmpty)]
   }
 
@@ -392,8 +398,10 @@ public enum SidebarContextMenu {
     return [muteItem(id, context), .separator]
   }
 
+  @MainActor
   private static func pinItem(pinned: Bool, _ ids: [NodeID]) -> SidebarMenuEntry {
-    SidebarMenuEntry(title: pinned ? "Unpin Tab" : "Pin Tab", action: .pinToggle(ids), key: "d")
+    SidebarMenuEntry(title: pinned ? "Unpin Tab" : "Pin Tab", action: .pinToggle(ids),
+                     command: ShortcutCommands.pinCurrentTab)
   }
 
   /// Copy Link with its Option alternate (KB-013, KB-014); "Copy Links" for a multi-selection.
