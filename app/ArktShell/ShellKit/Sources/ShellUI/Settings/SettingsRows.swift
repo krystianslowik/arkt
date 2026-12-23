@@ -45,7 +45,7 @@ final class SettingsRowView: SettingsBlockView {
   private let label: NSTextField
   private var caption: NSTextField?
   /// Inline keycaps after the caption text ("Also with" Shift Command D).
-  private let captionAccessory: NSView?
+  private(set) var captionAccessory: NSView?
   private(set) var trailing: [NSView]
   let isPlanned: Bool
   /// Dimmed like a planned row without the caption (Show the full URL while the Toolbar is off).
@@ -136,6 +136,15 @@ final class SettingsRowView: SettingsBlockView {
       restyle()
     }
     describeControls()
+    needsLayout = true
+  }
+
+  /// Replaces the caption and what follows it: Show Toolbar's keycaps (#1021).
+  func setCaption(_ text: String?, accessory: NSView?) {
+    captionAccessory?.removeFromSuperview()
+    captionAccessory = accessory
+    if let accessory { addSubview(accessory) }
+    setCaption(text)
     needsLayout = true
   }
 

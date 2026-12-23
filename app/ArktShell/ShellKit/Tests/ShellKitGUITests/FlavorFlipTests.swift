@@ -283,6 +283,40 @@ final class FlavorFlipTests: XCTestCase {
     }
   }
 
+  /// The image views in `view`, which AppKit adds to a button it draws itself.
+  private func imageViews(in view: NSView) -> [String] {
+    view.subviews.flatMap { child in
+      (child is NSImageView || child.className.contains("ImageView") ? [child.className] : []) + imageViews(in: child)
+    }
+  }
+
+  /// The bottom buttons draw their glyph on a layer (#1049). An image view of AppKit's in one would draw it a second
+  /// time, or keep the old color after a switch.
+  func testTheBottomButtonsGetNoImageViewInASwitch() throws {
+    container.libraryButton = LibraryButton()
+    let buttons = [("Archive", container.archiveButton), ("New Tab", container.newTabButton),
+                   ("Extensions", try XCTUnwrap(container.extensionsButton)),
+                   ("Library", try XCTUnwrap(container.libraryButton))]
+    func check(_ moment: String) {
+      controller.window?.contentView?.layoutSubtreeIfNeeded()
+      controller.window?.displayIfNeeded()
+      for (name, button) in buttons {
+        XCTAssertFalse(button.isHiddenOrHasHiddenAncestor, "\(name), \(moment): fixture, it shows")
+        XCTAssertNotNil(button.image, "\(name), \(moment): fixture, it has a glyph")
+        XCTAssertEqual(imageViews(in: button), [], "\(name), \(moment)")
+      }
+    }
+    check("before")
+    for toDark in [true, false] {
+      let way = toDark ? "to dark" : "to light"
+      waitAfterAFlip(toDark: toDark)
+      check("\(way), colors flipped")
+      runAfterRest()
+      XCTAssertEqual(container.appearance?.name, toDark ? .darkAqua : .aqua, "the switch is done")
+      check("\(way), done")
+    }
+  }
+
   /// AppKit draws the pressed look, from the appearance; the new image reaches it too.
   func testAButtonPressedInTheWaitTakesTheNewAppearance() throws {
     let button = container.archiveButton

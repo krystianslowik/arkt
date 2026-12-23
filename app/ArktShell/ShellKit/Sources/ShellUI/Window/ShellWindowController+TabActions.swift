@@ -357,7 +357,10 @@ extension ShellWindowController {
     linkPasteboard.clearContents()
     linkPasteboard.setString(SidebarLink.text(for: links, markdown: markdown), forType: .string)
     // BH-196: a manual copy counts toward the one-off Copy URL tip.
-    if copyLinkEducation.recordManualCopy() { toasts.show(CopyLinkEducation.toast) }
+    let key = ShortcutCatalog.keyText(for: ShortcutCommands.copyCurrentURL)
+    if copyLinkEducation.recordManualCopy(hasKey: key != nil), let key {
+      toasts.show(CopyLinkEducation.toast(for: key))
+    }
   }
 
   /// Paste URL as New Tab: the clipboard's URL as a new tab in `location` (a folder: at its end; Today: on top).

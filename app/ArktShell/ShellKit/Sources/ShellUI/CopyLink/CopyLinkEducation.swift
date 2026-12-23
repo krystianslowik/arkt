@@ -1,7 +1,7 @@
 import Foundation
 
 /// The one-off Copy URL tip (BH-196, #404): after `manualCopyThreshold` manual link copies (the sidebar's Copy Link),
-/// a toast suggests Cmd-Shift-C, once. Someone who already uses Copy URL is never shown it. The shown date is stored
+/// a toast suggests its key, once. Someone who already uses Copy URL is never shown it. The shown date is stored
 /// under Arc's key (`superCopyUpsellLastSeen`, [O]); the copy count and the shortcut flag are Arkt's own keys [I].
 /// `ephemeral()` keeps everything in memory (tests, the smoke), like `CommandBarSettings`.
 @MainActor
@@ -15,9 +15,11 @@ public final class CopyLinkEducation {
   /// The manual copy that brings the tip [I]: Arc's threshold is unpublished.
   public static let manualCopyThreshold = 3
 
-  /// The tip. The key must match the Edit menu's Copy URL (`MainMenuKeyEquivalentTests.testTheCopyURLTipNamesTheMenusKey`).
-  public static let toast = Toast(text: "Copy links faster by pressing \u{21E7}\u{2318}C",
-                                  announcement: "Copy links faster by pressing Shift-Command-C", isPolite: true)
+  /// The tip, naming Copy URL's current key (#1021).
+  static func toast(for key: ShortcutKeyText) -> Toast {
+    Toast(text: "Copy links faster by pressing \(key.glyphs)",
+          announcement: "Copy links faster by pressing \(key.hyphenated)", isPolite: true)
+  }
 
   private let defaults: UserDefaults?
   private let now: () -> Date
@@ -37,12 +39,13 @@ public final class CopyLinkEducation {
     lastSeen = store?.object(forKey: Self.lastSeenDefaultsKey) as? Date
   }
 
-  /// Counts a manual copy; true when this one should show the tip (it is then marked as seen).
-  public func recordManualCopy() -> Bool {
+  /// Counts a manual copy; true when this one should show the tip (it is then marked as seen). Without a key for Copy
+  /// URL the tip waits, unseen, for a copy made while there is one.
+  func recordManualCopy(hasKey: Bool) -> Bool {
     guard !shortcutUsed, lastSeen == nil else { return false }
     manualCopies += 1
     defaults?.set(manualCopies, forKey: Self.manualCopiesDefaultsKey)
-    guard manualCopies >= Self.manualCopyThreshold else { return false }
+    guard hasKey, manualCopies >= Self.manualCopyThreshold else { return false }
     let seen = now()
     lastSeen = seen
     defaults?.set(seen, forKey: Self.lastSeenDefaultsKey)

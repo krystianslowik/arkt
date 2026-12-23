@@ -133,7 +133,7 @@ final class BrandLabel: NSView {
   var maxWidth: CGFloat = 10_000 { didSet { if maxWidth != oldValue { invalidate() } } }
   /// The halo shadows; empty draws no halo.
   var halo: [NSShadow] = [] { didSet { invalidate() } }
-  /// Characters drawn in `emphasisColor` and DemiBold (the keys in the tour's ledes).
+  /// Characters drawn in `emphasisColor` and DemiBold, in the text's order (the keys in the tour's ledes).
   var emphasis: [String] = [] { didSet { if emphasis != oldValue { invalidate() } } }
   var emphasisColor: NSColor = .labelColor { didSet { invalidate() } }
 
@@ -162,9 +162,13 @@ final class BrandLabel: NSView {
     let result = NSMutableAttributedString(
       attributedString: BrandType.attributed(text, role: role, color: color, compact: compact, alignment: alignment))
     let style = role.style(compact: compact)
+    let string = result.string as NSString
+    var searched = 0                                   // "Command-T" is not looked for inside "Shift-Command-T"
     for key in emphasis {
-      let range = (result.string as NSString).range(of: style.uppercase ? key.uppercased() : key)
+      let range = string.range(of: style.uppercase ? key.uppercased() : key,
+                               range: NSRange(location: searched, length: string.length - searched))
       guard range.location != NSNotFound else { continue }
+      searched = NSMaxRange(range)
       result.addAttributes([.font: BrandType.font(.demiBold, size: style.size), .foregroundColor: emphasisColor],
                            range: range)
     }
