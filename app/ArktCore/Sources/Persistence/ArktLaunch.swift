@@ -85,7 +85,8 @@ public enum ArktLaunch {
       Backups.syncDirectory(location.directory)
       do {
         // A backup from a newer build is as unusable here as a damaged one.
-        if let opened = try await attempt(live, copyBeforeUpdate: (directory: preUpdate, now: now)) {
+        if let opened = try await attempt(live, copyBeforeUpdate: nil) {
+          copyBeforeUpdate(ofRestored: backup, to: preUpdate, now: now)
           return LaunchState(
             database: opened.database, sidebar: opened.sidebar,
             outcome: .restoredFromBackup(fileName: backup.lastPathComponent, quarantinedAs: quarantined))
@@ -115,28 +116,28 @@ public enum ArktLaunch {
   }
 
   /// Open, migrate, quick_check, checksum and decode. Nil when the file is corrupt, with the connection closed; any
-  /// other error is rethrown. `copyBeforeUpdate`: where a file with a pending update is copied first (#1073). That
-  /// copy goes again when the data turns out to be unreadable (the live file is quarantined, a backup stays), and
-  /// older copies are pruned only after a successful load: failed attempts cost no good copy.
+  /// other error is rethrown. `copyBeforeUpdate`: where a file with a pending update is copied first (#1073); nil
+  /// while trying backups. That copy goes again when the data turns out to be unreadable (the live file itself is
+  /// quarantined), and older copies are pruned only after a successful load.
   private static func attempt(
-    _ url: URL, copyBeforeUpdate destination: (directory: URL, now: Date)
+    _ url: URL, copyBeforeUpdate destination: (directory: URL, now: Date)?
   ) async throws -> (database: ArktDatabase, sidebar: Sidebar?)? {
     var copy: URL?
     var isProtected = false
     func discardCopy() {
-      guard let copy else { return }
+      guard let destination, let copy else { return }
       try? Backups.removePreUpdateCopies(in: destination.directory, only: copy)
     }
     let database: ArktDatabase
     do {
       database = try ArktDatabase.open(at: url, migrator: ArktDatabase.migrator) { queue, update in
+        guard let destination else { return }
         do {
           copy = try Backups.writePreUpdate(
             from: queue, before: update, to: destination.directory, now: destination.now)
           isProtected = true
         } catch {
-          // It must not keep Arkt from starting.
-          log.error("copy before update failed \(String(describing: type(of: error)), privacy: .public)")
+          logFailedCopy(error)
         }
       }
     } catch {
@@ -146,7 +147,7 @@ public enum ArktLaunch {
     }
     do {
       let sidebar = try await SidebarStore(database: database).load()
-      if isProtected { Backups.prunePreUpdate(in: destination.directory, now: destination.now) }
+      if let destination, isProtected { Backups.prunePreUpdate(in: destination.directory, now: destination.now) }
       return (database: database, sidebar: sidebar)
     } catch {
       try? database.close()
@@ -154,6 +155,27 @@ public enum ArktLaunch {
       discardCopy()
       return nil
     }
+  }
+
+  /// The pre-update copy of restored data, once it has loaded: from the backup file, as the live file is migrated by
+  /// now.
+  private static func copyBeforeUpdate(ofRestored backup: URL, to directory: URL, now: Date) {
+    do {
+      var configuration = Configuration()
+      configuration.readonly = true
+      let queue = try DatabaseQueue(path: backup.path, configuration: configuration)
+      defer { try? queue.close() }
+      guard let update = try ArktDatabase.pendingUpdate(queue, migrator: ArktDatabase.migrator) else { return }
+      _ = try Backups.writePreUpdate(from: queue, before: update, to: directory, now: now)
+      Backups.prunePreUpdate(in: directory, now: now)
+    } catch {
+      logFailedCopy(error)
+    }
+  }
+
+  /// A failed copy must not keep Arkt from starting.
+  private static func logFailedCopy(_ error: any Error) {
+    log.error("copy before update failed \(String(describing: type(of: error)), privacy: .public)")
   }
 
   static func isCorruption(_ error: any Error) -> Bool {

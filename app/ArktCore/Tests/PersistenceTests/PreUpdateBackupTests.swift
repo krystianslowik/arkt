@@ -622,6 +622,46 @@ struct PreUpdateBackupTests {
     }
   }
 
+  /// Launch would refuse such a backup as a whole, and `quick_check` does not see the damage.
+  @Test func aSidebarThatFailsItsChecksumIsNotBackedUp() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      let database = try ArktDatabase.inMemory()
+      let store = SidebarStore(database: database)
+      for second in 1...5 {
+        _ = try await store.save(TestSidebars.make("\(second)"), at: Self.at(Double(second)))
+        _ = try await ArktLaunchTests.backup(database, location, at: Double(second))
+      }
+      let kept = try Backups.list(in: location.backupsDirectory)
+      try await database.writer.write {
+        try $0.execute(sql: "UPDATE sidebar_snapshot SET body = ?", arguments: [Data("bad".utf8)])
+      }
+      await #expect(throws: SidebarStoreError.checksumMismatch) {
+        try await database.makeBackup(in: location, now: Self.at(6))
+      }
+      let names = try FileManager.default.contentsOfDirectory(atPath: location.backupsDirectory.path)
+      #expect(Set(names) == Set(kept.map(\.lastPathComponent)))  // all five, and no temp file
+
+      _ = try await store.save(TestSidebars.make("repaired"), at: Self.at(7))
+      let made = try #require(try await database.makeBackup(in: location, now: Self.at(7)))
+      #expect(try Backups.list(in: location.backupsDirectory) == [made] + kept.prefix(4))
+    }
+  }
+
+  /// A newer format is not damage: it is copied, as before.
+  @Test func aNewerSidebarFormatIsStillBackedUp() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      let database = try ArktDatabase.inMemory()
+      _ = try await SidebarStore(database: database).save(TestSidebars.make("a"), at: Self.at(1))
+      try await database.writer.write {
+        try $0.execute(
+          sql: "UPDATE sidebar_snapshot SET format_version = ?", arguments: [SidebarStorageFormat.currentVersion + 1])
+      }
+      #expect(try await database.makeBackup(in: location, now: Self.at(2)) != nil)
+    }
+  }
+
   /// A stored empty sidebar, in any shape, is nothing to back up; Favorites without a Space are.
   @Test(arguments: [
     (#"{"favorites":[],"spaces":[],"version":5}"#, false),

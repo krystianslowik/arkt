@@ -213,6 +213,7 @@ enum Backups {
         try source.backup(to: destination)
         // Damage that happened while Arkt runs is copied with the pages: such a copy must not push a good one out.
         guard try passesQuickCheck(destination) else { throw ArktDatabaseError.integrityCheckFailed }
+        try checkSidebarChecksum(destination)
       } catch {
         try? destination.close()
         throw error
@@ -227,6 +228,16 @@ enum Backups {
       throw error
     }
     return final
+  }
+
+  /// Launch refuses a file whose sidebar fails its checksum, and `quick_check` does not see that. Only this damage
+  /// throws: a newer format, or a sidebar that cannot be judged, is backed up.
+  private static func checkSidebarChecksum(_ database: some DatabaseReader) throws {
+    do {
+      if let stored = try database.read(SidebarStore.fetchStored) { _ = try SidebarStore.checkedBody(stored) }
+    } catch SidebarStoreError.checksumMismatch {
+      throw SidebarStoreError.checksumMismatch
+    } catch {}
   }
 
   private static func passesQuickCheck(_ database: some DatabaseReader) throws -> Bool {
