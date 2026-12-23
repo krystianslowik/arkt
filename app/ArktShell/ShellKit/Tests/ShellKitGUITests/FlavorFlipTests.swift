@@ -555,6 +555,15 @@ final class FlavorFlipTests: XCTestCase {
     }
   }
 
+  /// #1038: a pill skips the restyle only while its colors stay the same.
+  func testAPillWithOtherColorsRestylesForANewFlavor() {
+    let pill = ArchivePillButton(style: .neutral, title: "Got It")
+    for flavor in [ThemeFlavor.light, .dark, .light] {
+      pill.flavor = flavor
+      XCTAssertEqual(pill.drawnTitleColor, ShellTokens.primaryText.resolve(flavor).nsColor())
+    }
+  }
+
   func testAFlipAtRestAppliesTheAppearanceAtOnce() {
     container.setFlavor(.dark)
     XCTAssertEqual(container.appearance?.name, .darkAqua)
@@ -679,6 +688,13 @@ final class FlavorFlipTests: XCTestCase {
       banner.flavor = .light
       XCTAssertTrue(banner.closeButton.image === banner.closeButton.glyphImage(.light), "a shown X flips at once")
     }
+  }
+
+  /// The chevron's 7 pt square in its 7 x 12 pt view, on whole points as `NSImageView` drew it.
+  func testTheBannersChevronSitsOnWholePoints() {
+    let (window, banner) = shownBanner(Self.notices[1])
+    defer { window.close() }
+    XCTAssertEqual(banner.chevron.layer?.sublayers?.first?.frame, CGRect(x: 0, y: 3, width: 7, height: 7))
   }
 
   func testHiddenViewsTakeTheFlavorWhenTheyAreShown() throws {
