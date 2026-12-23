@@ -587,6 +587,48 @@ final class FolderTests: XCTestCase {
                    "the field gave focus back")
   }
 
+  /// Return opens the tab the search text on screen finds after an undo and after a redo (#1067).
+  func testReturnOpensTheMatchOfTheTextOnScreenAfterUndoAndRedo() throws {
+    for (commands, text, titles) in [(["undo:"], "f", ["F0", "F1"]), (["undo:", "redo:"], "f1", ["F1"])] {
+      let world = try Self.makeWorld()
+      let harness = Harness(world.sidebar)
+      defer { harness.controller.close() }
+      let preview = try hoverClosedFolder(harness, world)
+      preview.firePendingTimer()
+      let window = try XCTUnwrap(harness.controller.window)
+      try window.typeSteps(["f", "1"])
+      for command in commands { window.sendEdit(command) }
+      XCTAssertEqual(preview.view.searchField.stringValue, text, "\(commands)")
+      XCTAssertEqual(preview.view.rowViews.prefix(preview.view.rowCount).map(\.titleField.stringValue), titles,
+                     "\(commands)")
+      try window.editingText().doCommand(by: #selector(NSResponder.insertNewline(_:)))
+      XCTAssertEqual(harness.controller.sidebarController.current, world.folderTabs[titles == ["F1"] ? 1 : 0],
+                     "\(commands)")
+    }
+  }
+
+  /// An undo of something else in the window while the search field is edited leaves the list and the highlight alone.
+  func testAnotherUndoInTheWindowKeepsTheHighlight() throws {
+    var world = try Self.makeWorld()
+    for index in 0..<FolderPreviewSession.offMainThreshold {
+      _ = try world.sidebar.addTab(url: Self.url("l\(index)"), title: "Large \(index)", in: .folder(world.folder))
+    }
+    let harness = Harness(world.sidebar)
+    defer { harness.controller.close() }
+    let preview = try hoverClosedFolder(harness, world)
+    preview.firePendingTimer()
+    let window = try XCTUnwrap(harness.controller.window)
+    let editor = try window.editingText()
+    editor.doCommand(by: #selector(NSResponder.moveDown(_:)))
+    XCTAssertEqual(preview.view.highlightedRow, 1)
+    let manager = try XCTUnwrap(window.undoManager)
+    XCTAssertFalse(editor.undoManager === manager, "text has its own undo manager, so this undo is not the field's")
+    manager.registerUndo(withTarget: self) { _ in }
+    manager.undo()
+    XCTAssertNil(preview.pendingSearch)
+    XCTAssertEqual(preview.view.highlightedRow, 1)
+  }
+
   /// A large folder is searched off the main thread: typing returns before the list changes, the result lands for
   /// the latest text only, and Return right after typing acts on what was typed (#109 review).
   func testALargeFolderIsSearchedOffTheMainThread() async throws {

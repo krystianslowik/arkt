@@ -445,6 +445,33 @@ final class EditPinTests: XCTestCase {
     still.controller.close()
   }
 
+  /// An undo is an edit too: it clears the invalid address line, and the form takes the text of both fields (#1067).
+  func testUndoCountsAsAnEditInBothFields() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    try harness.choose("Edit Pinned URL\u{2026}", on: world.p0)
+    let popover = try harness.popover()
+    let window = try XCTUnwrap(harness.controller.window)
+    window.makeFirstResponder(popover.urlField)
+    let address = popover.urlField.stringValue
+    try window.typeSteps([" not an address"])
+    try harness.send(#selector(NSResponder.insertNewline(_:)), from: popover.urlField)
+    XCTAssertFalse(popover.errorLine.isHidden)
+    window.sendEdit("undo:")
+    XCTAssertEqual(popover.urlField.stringValue, address)
+    XCTAssertTrue(popover.errorLine.isHidden)
+    XCTAssertEqual(harness.editPin?.form.urlText, address)
+
+    window.makeFirstResponder(popover.nameField)
+    let name = popover.nameField.stringValue
+    try window.typeSteps(["x"])
+    XCTAssertEqual(harness.editPin?.form.name, name + "x")
+    window.sendEdit("undo:")
+    XCTAssertEqual(popover.nameField.stringValue, name)
+    XCTAssertEqual(harness.editPin?.form.name, name)
+    harness.controller.close()
+  }
+
   /// The invalid address line fades in over 0.15 s with and without Reduce Motion; only the growth of the popover
   /// is dropped with Reduce Motion (`EditPinMotion.errorResizeDuration`).
   func testTheErrorLineFadesInWithAndWithoutReduceMotion() throws {

@@ -343,6 +343,21 @@ final class SpaceEditingTests: XCTestCase {
     XCTAssertTrue(SpaceEmojiPrompt(current: "\u{1F680}").canSet, "an emoji icon opens with it filled in")
   }
 
+  /// Set Icon follows the text on screen after an undo and after a redo (#1067).
+  func testEmojiPromptFollowsUndoAndRedo() throws {
+    let prompt = SpaceEmojiPrompt(current: nil)
+    let window = prompt.alert.window
+    prompt.alert.layout()                             // puts the field in the window, without showing it
+    XCTAssertTrue(window.makeFirstResponder(prompt.field))
+    try window.typeSteps(["\u{1F680}", "x"])
+    XCTAssertFalse(prompt.canSet)
+    window.sendEdit("undo:")
+    XCTAssertEqual(prompt.field.stringValue, "\u{1F680}")
+    XCTAssertTrue(prompt.canSet, "undo")
+    window.sendEdit("redo:")
+    XCTAssertFalse(prompt.canSet, "redo")
+  }
+
   func testHeaderDragReordersAndCtrlNFollowsTheNewOrder() throws {
     let harness = Harness(["A", "B", "C"])
     let page = try XCTUnwrap(harness.page(harness.ids[0]))

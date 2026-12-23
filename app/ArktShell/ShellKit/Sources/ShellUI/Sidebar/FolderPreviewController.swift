@@ -13,9 +13,11 @@ final class FolderPreviewController: NSObject, NSTextFieldDelegate {
   static let leaveGrace: TimeInterval = 0.25
 
   let source: any SidebarSource
+  private var undoReporter: FieldUndoReporter?
   private(set) lazy var view: FolderPreviewView = {
     let view = FolderPreviewView(frame: .zero)
     view.searchField.delegate = self
+    undoReporter = FieldUndoReporter(view.searchField)
     view.onRowClick = { [weak self] index in self?.choose(at: index) }
     view.onRowHover = { [weak self] index in self?.hoverRow(index) }
     view.onPointerInside = { [weak self] inside in self?.pointerInPreviewChanged(inside) }
