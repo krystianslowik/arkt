@@ -1,0 +1,1 @@
+../ShellUITests/KeepingImageCache.swift

@@ -45,7 +45,7 @@ final class SidebarFaviconDecodeTests: XCTestCase {
   private func makeSidebar(_ sidebar: StubSidebar, decoder: FaviconDecoder) -> SidebarController {
     let controller = SidebarController(source: sidebar)
     controller.faviconDecoder = decoder
-    controller.faviconImageCache = NSCache()              // the shared cache would carry images across tests
+    controller.faviconImageCache = KeepingImageCache()    // the shared cache would carry images across tests
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 190, height: 800), styleMask: [.titled],
                           backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -157,7 +157,7 @@ final class SidebarFaviconDecodeTests: XCTestCase {
   func testAnotherWindowShowsAnAlreadyDecodedFaviconAtOnce() async throws {
     XCTAssertTrue(SidebarController(source: StubSidebar.sample()).faviconImageCache === FaviconDecoder.sharedImages,
                   "production sidebars share one cache")
-    let cache = NSCache<NSData, NSImage>()
+    let cache = KeepingImageCache()
     let open = HeldDecoder()
     await open.release()
     let firstSidebar = StubSidebar.sample()
