@@ -162,10 +162,10 @@ final class PrivatePageControlsTests: XCTestCase {
     let (window, engine) = try makeWindow()
     let page = try XCTUnwrap(window.currentTab)
     engine.setDocumentTitle(page, "Radio")
-    var children = try row(window, page).accessibilityChildren() as? [NSView] ?? []
+    var children = try row(window, page).accessibilityChildren() as? [NSButtonCell] ?? []
     XCTAssertEqual(children.map { $0.accessibilityLabel() }, ["Close Radio"])
     engine.setAudible(page, true)
-    children = try row(window, page).accessibilityChildren() as? [NSView] ?? []
+    children = try row(window, page).accessibilityChildren() as? [NSButtonCell] ?? []
     XCTAssertEqual(children.map { $0.accessibilityLabel() }, ["Mute Radio", "Close Radio"])
     XCTAssertTrue(children.allSatisfy { $0.accessibilityRole() == .button })
     window.window?.performClose(nil)
