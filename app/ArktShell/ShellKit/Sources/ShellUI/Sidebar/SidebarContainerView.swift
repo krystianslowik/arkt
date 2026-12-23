@@ -628,12 +628,15 @@ public final class SidebarContainerView: NSView {
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { MainActor.assumeIsolated(work) }
   }
 
-  /// A swipe that begins before then keeps the appearance waiting for its own rest.
+  /// A mouse button is down: something is being dragged, such as a Split View divider.
+  var mouseButtonsDown: @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 }
+
+  /// A swipe that begins before then keeps the appearance waiting for its own rest; a drag, until the button is up.
   private func applyAppearanceAfterRest() {
     guard let appliedFlavor, appearance?.name != Self.appearanceName(appliedFlavor) else { return }
     afterRest { [weak self] in
       guard let self, !self.pager.isInteracting else { return }
-      self.applyAppearance()
+      if self.mouseButtonsDown() { self.applyAppearanceAfterRest() } else { self.applyAppearance() }
     }
   }
 

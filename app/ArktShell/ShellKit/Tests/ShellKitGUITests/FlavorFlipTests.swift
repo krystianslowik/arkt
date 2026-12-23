@@ -28,6 +28,7 @@ final class FlavorFlipTests: XCTestCase {
     controller.window?.contentView?.layoutSubtreeIfNeeded()
     realAfterRest = container.afterRest
     container.afterRest = { [weak self] in self?.afterRest.append($0) }
+    container.mouseButtonsDown = { false }
     controller.pager.jump(to: 1)
     XCTAssertEqual(container.flavor, .light)
     XCTAssertEqual(container.appearance?.name, .aqua)
@@ -137,6 +138,23 @@ final class FlavorFlipTests: XCTestCase {
     controller.pager.jump(to: 2)
     runAfterRest()
     XCTAssertEqual(container.appearance?.name, .darkAqua)
+  }
+
+  /// A Split View divider grabbed right after the switch: the step's long frame would land in that drag.
+  func testTheAppearanceWaitsForADragToEnd() {
+    var isDown = true
+    container.mouseButtonsDown = { isDown }
+    drag(to: 0.6)
+    controller.pager.jump(to: 2)
+    for _ in 0..<3 {
+      runAfterRest()
+      XCTAssertEqual(container.appearance?.name, .aqua, "not inside the drag")
+      XCTAssertEqual(afterRest.count, 1, "asks again later")
+    }
+    isDown = false
+    runAfterRest()
+    XCTAssertEqual(container.appearance?.name, .darkAqua)
+    XCTAssertTrue(afterRest.isEmpty)
   }
 
   func testASwipeThatComesBackLeavesNothingToApply() throws {
