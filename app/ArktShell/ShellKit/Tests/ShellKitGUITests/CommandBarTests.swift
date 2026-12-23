@@ -226,6 +226,168 @@ final class CommandBarTests: XCTestCase {
     XCTAssertFalse(bar.results.contains { $0.kind.name == "reload" })
   }
 
+  // MARK: Cmd-L, the current address again (#1022)
+
+  /// The list before Return, and what Return did.
+  private struct Outcome: Equatable {
+    var rows: [String] = []
+    var selected = -1
+    var reloads = 0
+    var opened: [String] = []
+    var switches = 0
+  }
+
+  /// Shows Cmd-L on `address`, lets `edit` change the text through the field editor (the path of real keys and
+  /// pastes), then presses Return.
+  private func returnAfterEditing(
+    _ address: String, tabs list: [CommandBarResults.OpenTab] = [], history: [CommandBarResults.HistoryVisit] = [],
+    _ edit: (NSTextView) throws -> Void
+  ) throws -> Outcome {
+    var outcome = Outcome()
+    bar.onReload = { outcome.reloads += 1 }
+    bar.onOpen = { url, target in outcome.opened.append("\(url.absoluteString) \(target)") }
+    bar.onSwitch = { _ in outcome.switches += 1 }
+    bar.openTabsProvider = { list }
+    bar.historyProvider = { history }
+    bar.toggle(.currentTab(URL(string: address)))
+    let editor = try XCTUnwrap(bar.barView.field.currentEditor() as? NSTextView)
+    XCTAssertEqual(editor.string, address)
+    try edit(editor)
+    outcome.rows = bar.results.map(\.kind.name)
+    outcome.selected = bar.barView.table.selectedRow
+    XCTAssertTrue(press(#selector(NSResponder.insertNewline(_:)), in: editor))
+    XCTAssertFalse(bar.isVisible)
+    return outcome
+  }
+
+  private func press(_ command: Selector, in editor: NSTextView) -> Bool {
+    bar.control(bar.barView.field, textView: editor, doCommandBy: command)
+  }
+
+  /// Types `text` over the selection, one character at a time.
+  private func typeText(_ text: String, in editor: NSTextView) {
+    for character in text { editor.insertText(String(character), replacementRange: editor.selectedRange()) }
+  }
+
+  /// Go leads, is selected and loads `url` in the current tab.
+  private func goes(to url: String) -> Outcome {
+    Outcome(rows: ["open", "search"], selected: 0, opened: ["\(url) currentTab"])
+  }
+
+  /// The only tab and no history: the list was empty, and Return only closed the bar.
+  func testCmdLRetypedAddressGoesToIt() async throws {
+    let address = "http://127.0.0.1:8080/page"
+    XCTAssertEqual(try returnAfterEditing(address) { self.typeText(address, in: $0) }, goes(to: address))
+  }
+
+  /// With other tabs or history the empty field's first row led, and Return ran it: a switch to another tab, or an
+  /// old page.
+  func testCmdLRetypedAddressGoesToItWithOtherTabsAndHistory() async throws {
+    let address = "https://example.com/page"
+    let visited = try XCTUnwrap(URL(string: "https://visited.example"))
+    let history = [CommandBarResults.HistoryVisit(title: "Visited", url: visited)]
+    XCTAssertEqual(try returnAfterEditing(address, tabs: tabs(2), history: history) { self.typeText(address, in: $0) },
+                   goes(to: address))
+    XCTAssertEqual(try returnAfterEditing(address, history: history) { self.typeText(address, in: $0) },
+                   goes(to: address))
+  }
+
+  /// An edit undone by hand and the same address pasted are typed text too.
+  func testCmdLAddressRestoredOrPastedGoesToIt() async throws {
+    let address = "https://example.com/page"
+    let restored = try returnAfterEditing(address, tabs: tabs(2)) { editor in
+      editor.setSelectedRange(NSRange(location: (address as NSString).length, length: 0))
+      self.typeText("x", in: editor)
+      editor.deleteBackward(nil)
+      XCTAssertEqual(editor.string, address)
+    }
+    XCTAssertEqual(restored, goes(to: address))
+
+    let pasteboard = NSPasteboard.withUniqueName()
+    defer { pasteboard.releaseGlobally() }
+    pasteboard.clearContents()
+    pasteboard.setString(address, forType: .string)
+    let pasted = try returnAfterEditing(address, tabs: tabs(2)) { editor in
+      XCTAssertTrue(editor.readSelection(from: pasteboard, type: .string))
+      XCTAssertEqual(editor.string, address)
+    }
+    XCTAssertEqual(pasted, goes(to: address))
+  }
+
+  func testCmdLOtherSpellingsOfTheAddressGoToThem() async throws {
+    for (typed, url) in [("example.com/page", "https://example.com/page"),
+                         ("https://EXAMPLE.com/page", "https://EXAMPLE.com/page"),
+                         ("https://example.com/page/", "https://example.com/page/"),
+                         ("https://example.com/page ", "https://example.com/page")] {
+      let outcome = try returnAfterEditing("https://example.com/page", tabs: tabs(2)) { self.typeText(typed, in: $0) }
+      XCTAssertEqual(outcome, goes(to: url), typed)
+    }
+  }
+
+  /// The next show starts untouched again.
+  func testCmdLAfterARetypedAddressStartsWithTheReloadRowAgain() async throws {
+    let address = "https://example.com/page"
+    _ = try returnAfterEditing(address) { self.typeText(address, in: $0) }
+    XCTAssertEqual(try returnAfterEditing(address) { _ in }, Outcome(rows: ["reload"], selected: 0, reloads: 1))
+  }
+
+  /// A selection move without an edit leaves the address untouched: the empty field's rows, and no Reload row.
+  func testCmdLSelectionMoveIsNotAnEdit() async throws {
+    let outcome = try returnAfterEditing("https://example.com/page", tabs: tabs(2)) { editor in
+      XCTAssertTrue(self.press(#selector(NSResponder.moveDown(_:)), in: editor))
+      self.bar.refreshSuggestions()
+    }
+    XCTAssertEqual(outcome, Outcome(rows: ["switch", "switch"], selected: 0, switches: 1))
+  }
+
+  /// An emptied Cmd-L field shows the empty field's rows, before and after the address was typed again.
+  func testCmdLEmptiedFieldShowsTheEmptyState() async throws {
+    let address = "https://example.com/page"
+    let outcome = try returnAfterEditing(address, tabs: tabs(2)) { editor in
+      editor.deleteBackward(nil)
+      XCTAssertEqual(editor.string, "")
+      XCTAssertEqual(self.bar.results.map(\.kind.name), ["switch", "switch"])
+      self.typeText(address, in: editor)
+      editor.selectAll(nil)
+      editor.deleteBackward(nil)
+    }
+    XCTAssertEqual(outcome, Outcome(rows: ["switch", "switch"], selected: 0, switches: 1))
+  }
+
+  /// Esc clears the retyped address first, then closes; untouched, it closes at once (KB-084).
+  func testCmdLEscClearsARetypedAddressFirst() async throws {
+    let address = "https://example.com/page"
+    bar.toggle(.currentTab(URL(string: address)))
+    let editor = try XCTUnwrap(bar.barView.field.currentEditor() as? NSTextView)
+    typeText(address, in: editor)
+    XCTAssertTrue(press(#selector(NSResponder.cancelOperation(_:)), in: editor))
+    XCTAssertTrue(bar.isVisible)
+    XCTAssertEqual(bar.barView.field.stringValue, "")
+    XCTAssertTrue(press(#selector(NSResponder.cancelOperation(_:)), in: editor))
+    XCTAssertFalse(bar.isVisible)
+
+    bar.toggle(.currentTab(URL(string: address)))
+    XCTAssertTrue(press(#selector(NSResponder.cancelOperation(_:)), in: editor))
+    XCTAssertFalse(bar.isVisible)
+  }
+
+  /// Cmd-T prefills nothing: the current page's address opens in a new tab.
+  func testCmdTTheCurrentAddressOpensANewTab() async throws {
+    var opened: (URL, CommandBarController.OpenTarget)?
+    bar.onReload = { XCTFail("Cmd-T never reloads") }
+    bar.onOpen = { opened = ($0, $1) }
+    let list = tabs(2)
+    bar.openTabsProvider = { list }
+    bar.currentTabProvider = { list[0].node }
+    bar.toggle(.newTab)
+    let editor = try XCTUnwrap(bar.barView.field.currentEditor() as? NSTextView)
+    typeText("https://t1.example", in: editor)
+    XCTAssertEqual(bar.results.map(\.kind.name), ["open", "search"])
+    bar.commit()
+    XCTAssertEqual(opened?.0.absoluteString, "https://t1.example")
+    XCTAssertEqual(opened?.1, .newTab)
+  }
+
   /// A mouse event at the middle of `row`, in the panel's window.
   private func mouse(_ type: NSEvent.EventType, onRow row: Int) throws -> (event: NSEvent, inTable: NSPoint) {
     let table = bar.barView.table
