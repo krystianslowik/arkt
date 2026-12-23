@@ -374,9 +374,9 @@ final class ExtensionShortcutsSettingsTests: XCTestCase {
     controller.show(pane: .shortcuts)
     let window = try XCTUnwrap(controller.window)
     try recorder(read, in: controller).performClick(nil)
-    window.sendEvent(try key("T", [.command, .shift], code: 17, in: window))
+    window.sendEvent(try key("c", .command, code: 8, in: window))
     let message = try find("settings.shortcuts.conflict.message", in: controller, as: NSTextField.self)
-    XCTAssertTrue(message.stringValue.hasPrefix("\u{21E7}\u{2318}T is already used by \u{201C}Reopen Closed Tab\u{201D}."),
+    XCTAssertTrue(message.stringValue.hasPrefix("\u{2318}C is already used by \u{201C}Copy\u{201D}."),
                   message.stringValue)
     XCTAssertFalse(try find("settings.shortcuts.conflict.use", in: controller, as: NSButton.self).isEnabled)
     window.sendEvent(try key("\u{1B}", [], code: 53, in: window))
@@ -443,6 +443,82 @@ final class ExtensionShortcutsSettingsTests: XCTestCase {
     XCTAssertFalse(editor.hasConflict)
     XCTAssertNil(Self.view("settings.shortcuts.conflict.keep", in: try XCTUnwrap(window.contentView)))
     XCTAssertFalse(engine.inner.isExtensionShortcutHandlingSuspended)
+  }
+
+  /// Use clears an Unavailable command's saved key too, so both notices name it.
+  func testTheConflictNoticesNameAnUnavailableCommandThatLosesItsKey() throws {
+    let engine = designEngine()
+    let (controller, editor) = make(engine: engine)
+    let newTab = ShortcutActionID("newTab")
+    editor.setBinding(ShortcutBinding(key: "+", modifiers: [.control, .shift]), for: newTab)
+    XCTAssertNotNil(editor.blockedOverrides[newTab], "Add Split View has the key")
+    controller.show(pane: .shortcuts)
+    let window = try XCTUnwrap(controller.window)
+    let note = "Using it here also removes the unavailable shortcut saved for New Tab."
+    try find("settings.shortcuts.record.copyCurrentURL", in: controller, as: NSButton.self).performClick(nil)
+    window.sendEvent(try key("+", [.control, .shift], code: 24, in: window))
+    let message = try find("settings.shortcuts.conflict.message", in: controller, as: NSTextField.self)
+    XCTAssertEqual(message.stringValue, "Control Shift Plus is already used by Add Split View. \(note)")
+    let needed = try XCTUnwrap(message.cell).cellSize(forBounds: NSRect(x: 0, y: 0, width: message.frame.width, height: 999))
+    XCTAssertLessThanOrEqual(needed.height, message.frame.height, "not clipped")
+    try find("settings.shortcuts.conflict.use", in: controller, as: NSButton.self).performClick(nil)
+    XCTAssertEqual(editor.overrides[newTab], .cleared)
+
+    editor.setBinding(ShortcutBinding(key: "n", modifiers: .command), for: newTab)
+    try recorder(read, in: controller).performClick(nil)
+    window.sendEvent(try key("n", .command, code: 45, in: window))
+    XCTAssertEqual(try find("settings.shortcuts.conflict.detail", in: controller, as: NSTextField.self).stringValue,
+                   "Using it here removes it there. \(note)")
+    try find("settings.shortcuts.conflict.use", in: controller, as: NSButton.self).performClick(nil)
+    XCTAssertEqual(editor.overrides[newTab], .cleared)
+    XCTAssertEqual(command(engine, read)?.shortcut, shortcut(.letter(.n), .command))
+  }
+
+  /// Reset All leaves extension shortcuts alone: the sheet says so when it applies, and a notice names what was not
+  /// reset.
+  func testResetAllNamesTheCommandAnExtensionKeepsFromItsDefault() throws {
+    let engine = designEngine()
+    let (controller, editor) = make(engine: engine)
+    controller.show(pane: .shortcuts)
+    let root = try XCTUnwrap(controller.window?.contentView)
+    let link = try find(AXID.Settings.control("shortcuts", "resetAll"), in: controller, as: NSButton.self)
+    let settings = ShortcutActionID("showSettings"), own = ShortcutBinding(key: "k", modifiers: [.control, .option])
+    editor.setBinding(own, for: settings)
+    editor.setBinding(nil, for: ShortcutActionID("newTab"))
+
+    link.performClick(nil)
+    var sheet = try XCTUnwrap(controller.resetSheet)
+    XCTAssertEqual(sheet.content.paragraphs.map(\.text), ["Every shortcut you changed or cleared returns to its default."])
+    try XCTUnwrap(sheet.view.cancelButton).performClick(nil)
+
+    XCTAssertEqual(engine.setExtensionCommandShortcut(list, to: shortcut(.comma, .command), scope: .inApp,
+                                                      replacingConflict: false), .applied)
+    link.performClick(nil)
+    sheet = try XCTUnwrap(controller.resetSheet)
+    XCTAssertEqual(sheet.content.title, "Reset shortcuts to their defaults?")
+    XCTAssertEqual(sheet.content.paragraphs.map(\.text), ["Shortcuts you changed or cleared return to their defaults. "
+      + "Shortcuts used by extensions are left alone."])
+    sheet.view.primaryButton.performClick(nil)
+    XCTAssertEqual(editor.overrides, [settings: .binding(own)])
+    XCTAssertEqual(command(engine, list)?.shortcut, shortcut(.comma, .command))
+    let notice = try find("settings.shortcuts.notReset", in: controller, as: NSTextField.self)
+    XCTAssertEqual(notice.stringValue, "Settings was not reset, because Open clip list (Tidy Clips) uses Command Comma.")
+    let needed = try XCTUnwrap(notice.cell).cellSize(forBounds: NSRect(x: 0, y: 0, width: notice.frame.width, height: 999))
+    XCTAssertLessThanOrEqual(needed.height, notice.frame.height, "not clipped")
+
+    editor.setBinding(ShortcutBinding(key: "n", modifiers: .command), for: settings)
+    link.performClick(nil)
+    try XCTUnwrap(controller.resetSheet).view.primaryButton.performClick(nil)
+    let longer = try find("settings.shortcuts.notReset", in: controller, as: NSTextField.self)
+    XCTAssertTrue(longer.stringValue.hasSuffix(" Its current shortcut is unavailable."), longer.stringValue)
+    let room = try XCTUnwrap(longer.cell).cellSize(forBounds: NSRect(x: 0, y: 0, width: longer.frame.width, height: 999))
+    XCTAssertLessThanOrEqual(room.height, longer.frame.height, "not clipped")
+
+    engine.setExtensionCommands([])
+    link.performClick(nil)
+    try XCTUnwrap(controller.resetSheet).view.primaryButton.performClick(nil)
+    XCTAssertTrue(editor.overrides.isEmpty)
+    XCTAssertNil(Self.view("settings.shortcuts.notReset", in: root))
   }
 
   // MARK: - Scope

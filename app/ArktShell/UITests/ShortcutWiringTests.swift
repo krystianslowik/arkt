@@ -47,17 +47,18 @@ final class ShortcutWiringTests: ArktUITestCase {
       app.typeKey(key, modifierFlags: .command)
       guard waitFor(settings), selectedPane(pane) else { return }
       let notice = settings.descendants(matching: .any).matching(identifier: "settings.shortcuts.conflict.message").firstMatch
-      // Settings validates the Cmd-W menu item as Close Window while it is key.
-      let expectedOwner = key == "w" ? "Close Window" : "Go to Sidebar Item " + key
+      // Cmd-W's owner can give it up; the numbered sidebar items cannot.
+      let isArchiveTab = key == "w"
+      let expectedOwner = isArchiveTab ? "Archive Tab" : "Go to Sidebar Item " + key
       guard waitFor(notice) else { return }
       let message = notice.label
-      XCTAssertEqual(message, "Command " + key.uppercased() + " is already used by " + expectedOwner +
-                     ". This command cannot be changed here; keep the existing shortcut and try another.")
+      XCTAssertEqual(message, "Command " + key.uppercased() + " is already used by " + expectedOwner + "." +
+                     (isArchiveTab ? "" : " This command cannot be changed here; keep the existing shortcut and try another."))
       let use = settings.buttons.matching(identifier: "settings.shortcuts.conflict.use").firstMatch
-      XCTAssertFalse(use.isEnabled)
+      XCTAssertEqual(use.isEnabled, isArchiveTab)
       settings.buttons.matching(identifier: "settings.shortcuts.conflict.keep").firstMatch.click()
       guard waitFor(settings), selectedPane(pane), clearSearch() else { return }
-      // The original binding remains searchable after declining a protected conflict.
+      // The original binding remains searchable after declining a conflict.
       search.click()
       search.typeText("Command S")
       guard Waits.until("prior binding retained", { recorder.exists && !newTab.exists }) else { return }
