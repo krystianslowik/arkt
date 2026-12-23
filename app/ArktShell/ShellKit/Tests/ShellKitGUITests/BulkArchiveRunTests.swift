@@ -236,6 +236,29 @@ final class BulkArchiveRunTests: XCTestCase {
     XCTAssertEqual(harness.rows, before)
   }
 
+  /// A selected pane stands for its whole split: the split goes in the run once, and an undo gives it back with its
+  /// panes and widths.
+  func testASelectedPaneTakesItsWholeSplit() throws {
+    var world = try World()
+    let split = try world.sidebar.addSplit(orientation: .horizontal, widthFactors: [0.7, 0.3], in: .today(world.space))
+    let panes = try ["l", "r"].map { try world.sidebar.addTab(url: World.url($0), title: $0, in: .split(split)) }
+    let today = world.today
+    for selected in [[panes[1]], panes] {
+      let harness = makeHarness(world)
+      harness.open([today[0]])
+      let (rows, layout) = (harness.rows, harness.source.node(split))
+
+      harness.controller.closeAll([today[1]] + selected + [today[2]])
+
+      XCTAssertEqual(harness.calls, [[today[1], split, today[2]]])
+      XCTAssertNil(harness.source.node(split))
+      XCTAssertTrue(harness.controller.reopenClosed())
+      XCTAssertEqual(harness.rows, rows)
+      XCTAssertEqual(harness.source.children(of: .split(split)), panes)
+      XCTAssertEqual(harness.source.node(split), layout, "the widths")
+    }
+  }
+
   /// A pinned row without an open page has nothing to close and never goes to the Archive with its neighbors.
   func testAPinnedRowWithoutAPageStays() throws {
     let world = try World()
