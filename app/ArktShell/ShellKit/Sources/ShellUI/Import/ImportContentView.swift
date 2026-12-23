@@ -288,15 +288,13 @@ final class ImportContentView: NSView {
     guard let spec else {
       button.isHidden = true
       button.isEnabled = false
-      button.setAccessibilityElement(false)
       button.cell?.setAccessibilityElement(false)
       return
     }
     button.isHidden = false
     if button.title != spec.title { button.title = spec.title }
     if button.isEnabled != spec.isEnabled { button.isEnabled = spec.isEnabled }
-    button.setAccessibilityElement(true)
-    button.cell?.setAccessibilityElement(true)
+    button.cell?.setAccessibilityElement(true)     // a button reaches VoiceOver through its cell
     button.tag = Self.tag(spec.action)
   }
 
@@ -438,7 +436,7 @@ final class ImportContentView: NSView {
       children.append(group)
     }
     if !footnote.text.isEmpty { children.append(footnote) }
-    if !style.isHero { for button in [secondaryButton, primaryButton] where !button.isHidden { children.append(button) } }
+    if !style.isHero { children += [secondaryButton, primaryButton].flatMap(\.listedAccessibilityElements) }
     return children
   }
 }

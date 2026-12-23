@@ -223,11 +223,11 @@ final class OnboardingTests: XCTestCase {
   /// Every label, value and title VoiceOver can read under `element`.
   private func accessibilityStrings(_ element: Any) -> [String] {
     var strings: [String] = []
-    if let view = element as? NSView {
-      strings += [view.accessibilityLabel(), view.accessibilityValue() as? String, view.accessibilityTitle()]
+    // Not only views: a button is listed as its cell (#799).
+    if let element = element as? any NSAccessibilityProtocol {
+      strings += [element.accessibilityLabel(), element.accessibilityValue() as? String, element.accessibilityTitle()]
         .compactMap { $0 }
-      if let button = view as? NSButton { strings.append(button.title) }
-      for child in view.accessibilityChildren() ?? [] { strings += accessibilityStrings(child) }
+      for child in element.accessibilityChildren() ?? [] { strings += accessibilityStrings(child) }
     }
     return strings
   }
@@ -867,6 +867,8 @@ final class OnboardingTests: XCTestCase {
     for string in strings { XCTAssertNil(string.firstMatch(of: word), string) }
     XCTAssertTrue(strings.contains("Welcome to Arkt"))
     XCTAssertTrue(strings.contains("37 pinned tabs, imported"))
+    XCTAssertTrue(strings.contains(OnboardingCopy.getStarted), "a step's button is read")
+    XCTAssertTrue(strings.contains(OnboardingCopy.skipSetup), "a footer button is read")
     window.close()
   }
 

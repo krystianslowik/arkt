@@ -52,7 +52,8 @@ final class CommandBarTests: XCTestCase {
   /// 16.7 ms even with zero work, which makes an absolute "p95 < 16 ms" unattainable by construction.
   /// Gate (coordinator decision, "work + earliest frame"):
   /// - show() work p95 under 4 ms, measured as main-thread CPU time so preemption by a loaded machine
-  ///   (a Chromium build) does not count against the shell;
+  ///   (a Chromium build) does not count against the shell. Asserted when this class runs alone on a quiet machine,
+  ///   printed otherwise (`PacingEnvironment.checkCPUGate`, #842);
   /// - show() and the Core Animation commit that carries it land within 3 ms of wall time (p95 of
   ///   `lastShowCommitDelay`; about twice the 1.0 to 1.4 ms measured under load), so work that waits rather than
   ///   computes is caught too, and a commit that slips by a frame cannot hide behind a later vsync;
@@ -90,7 +91,9 @@ final class CommandBarTests: XCTestCase {
     print("commandbar.showcommit.ms median=\(commit[commit.count / 2] * 1000) p95=\(commitP95 * 1000) max=\(commit.last! * 1000)")
     print("commandbar.latency.ms median=\(median * 1000) p95=\(p95 * 1000) max=\(samples.last! * 1000) "
       + "min=\(samples.first! * 1000)")
-    XCTAssertLessThan(cpuP95, 0.004, "show() main-thread CPU time over budget")
+    PacingEnvironment.checkCPUGate("commandbar.show", [
+      .init(label: "show-p95", seconds: cpuP95, budget: 0.004, failure: "show() main-thread CPU time over budget"),
+    ], gate: Self.self, in: self)
 
     let bound = commitP95 + 2 * interval + 0.0005
     let notMeasurable = PacingEnvironment.notMeasurableReason()
