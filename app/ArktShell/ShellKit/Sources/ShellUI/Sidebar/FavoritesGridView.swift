@@ -21,6 +21,7 @@ public final class FavoriteTileView: NSView {
       guard flavor != oldValue else { return }
       if fillLayer.superlayer == nil { needsDisplay = true } else { applyFill() }
       if closeButton.isHidden { closeButtonNeedsImage = true } else { applyCloseImage() }
+      keyboardFocusRing.flavor = flavor
     }
   }
   /// The hidden X keeps its old image until it is shown: a new one lays the button out, in a Space switch's frame
@@ -129,6 +130,7 @@ public final class FavoriteTileView: NSView {
     addSubview(faviconView)
     addSubview(closeButton)
     keyboardFocusRing.cornerRadius = FavoritesLayout.tileCornerRadius
+    keyboardFocusRing.flavor = flavor
     addSubview(keyboardFocusRing)
     closeButton.setAccessibilityIdentifierWithCell(AXID.Favorites.tileClose)
     setAccessibilityElement(true)
@@ -1057,6 +1059,7 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
   /// The Favorite menu of `id` (design 3.3), nil for an unknown tile.
   public func contextMenu(for id: NodeID) -> NSMenu? {
     guard source.node(id) != nil else { return nil }
+    applyPendingSidebarAppearance()
     let entries = SidebarContextMenu.entries(for: .favorite(id), in: source, context: SidebarMenuContext())
     return SidebarContextMenu.menu(entries, target: self, action: #selector(menuActionChosen(_:)))
   }

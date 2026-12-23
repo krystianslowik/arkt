@@ -245,6 +245,7 @@ public final class URLBarView: NSView {
 
   /// Show / Hide Toolbar, titled for the current state. Built fresh for each request.
   public func contextMenu() -> NSMenu {
+    applyPendingSidebarAppearance()
     let menu = NSMenu()
     let item = NSMenuItem(title: ToolbarSetting.menuTitle(isVisible: isToolbarVisible),
                           action: #selector(toggleToolbarFromMenu(_:)), keyEquivalent: "")

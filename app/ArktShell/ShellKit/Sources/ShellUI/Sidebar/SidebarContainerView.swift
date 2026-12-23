@@ -453,8 +453,8 @@ public final class SidebarContainerView: NSView {
   /// The pager (C3 name).
   public var pagesHost: NSView { pager }
   public let bottomBar: NSView = WindowDragView(frame: .zero)
-  public let archiveButton = NSButton(frame: .zero)
-  public let newTabButton = NSButton(frame: .zero)
+  public let archiveButton: NSButton = SidebarBarButton(frame: .zero)
+  public let newTabButton: NSButton = SidebarBarButton(frame: .zero)
   public let spaceDots = SpaceDotsView(frame: .zero)
   /// The Extensions control, left of New Tab; nil for an engine without extensions (week-3 Decision 10). In a blank
   /// or incognito window, whose bottom bar is hidden, it sits at the trailing end of the footer band instead (#668).
@@ -472,6 +472,7 @@ public final class SidebarContainerView: NSView {
     didSet {
       guard libraryButton !== oldValue else { return }
       oldValue?.removeFromSuperview()
+      libraryButton?.flavor = flavor
       if let libraryButton { bottomBar.addSubview(libraryButton) }
       needsLayout = true
     }
@@ -607,7 +608,9 @@ public final class SidebarContainerView: NSView {
   ///
   /// A swipe or a keyboard switch flips the chrome inside one of its frames (#275), so only what shows is recolored
   /// there: hidden views take the flavor when they are shown (`recolorShownNotices`), and the inherited `appearance`,
-  /// which invalidates every descendant and which none of the chrome's own drawing reads, waits until the pager rests.
+  /// which invalidates every descendant, waits until the pager rests. So chrome that shows takes its color from
+  /// `flavor`, never from its appearance, and what opens from the chrome applies the appearance first
+  /// (`applyPendingSidebarAppearance()`).
   public func setFlavor(_ flavor: ThemeFlavor) {
     guard flavor != appliedFlavor else { return }
     appliedFlavor = flavor
@@ -637,7 +640,7 @@ public final class SidebarContainerView: NSView {
   private static func appearanceName(_ flavor: ThemeFlavor) -> NSAppearance.Name { flavor == .dark ? .darkAqua : .aqua }
 
   /// The appearance menus, tooltips and drop previews opened from the chrome inherit.
-  private func applyAppearance() {
+  func applyAppearance() {
     guard appliedFlavor != nil else { return }
     let name = Self.appearanceName(flavor)
     if appearance?.name != name { appearance = NSAppearance(named: name) }
@@ -677,6 +680,8 @@ public final class SidebarContainerView: NSView {
 
   /// Bottom-bar symbols as cached bitmaps in the chrome flavor's foreground (no template tinting).
   private func applyButtonImages() {
+    libraryButton?.flavor = flavor
+    extensionsButton?.flavor = flavor
     let color = ShellTokens.sidebarForeground.resolve(flavor)
     for (button, symbol, _) in bottomButtons(archiveButton, newTabButton) {
       button.image = SymbolImageCache.shared.symbol(symbol, box: SidebarMetrics.bottomBarIconSize, color: color,

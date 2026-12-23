@@ -1,6 +1,7 @@
 import AppKit
 import CoreBridge
 import EngineAPITestSupport
+@testable import Motion
 import XCTest
 @_spi(Smoke) @testable import ShellUI
 
@@ -10,6 +11,7 @@ import XCTest
 @MainActor
 final class FlavorFlipTests: XCTestCase {
   private var controller: ShellWindowController!
+  private var sidebar: StubSidebar!
   private var container: SidebarContainerView { controller.sidebarController.view }
   /// The work the container put off until after rest; run by hand, so no test waits on a clock.
   private var afterRest: [@MainActor () -> Void] = []
@@ -17,7 +19,8 @@ final class FlavorFlipTests: XCTestCase {
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    controller = ShellWindowController(engine: InMemoryEngine(), sidebar: StubSidebar.sample())
+    sidebar = StubSidebar.sample()
+    controller = ShellWindowController(engine: InMemoryEngine(), sidebar: sidebar)
     controller.window?.animationBehavior = .none
     controller.showWindow(nil)
     controller.window?.contentView?.layoutSubtreeIfNeeded()
@@ -30,6 +33,7 @@ final class FlavorFlipTests: XCTestCase {
   override func tearDown() async throws {
     controller.close()
     controller = nil
+    sidebar = nil
     afterRest = []
   }
 
@@ -44,6 +48,21 @@ final class FlavorFlipTests: XCTestCase {
     let pager = controller.pager
     if !pager.isTracking { pager.beginTracking() }
     pager.track(delta: -(fraction * pager.bounds.width) - (pager.offset + pager.bounds.width), at: 0.01)
+  }
+
+  /// A keyboard switch, its settle stepped by hand 1/120 s a frame.
+  private func switchByHand(to index: Int) {
+    let pager = controller.pager
+    var clock = 0.0
+    pager.reduceMotionForTesting = false
+    pager.driver.drivesDisplayLink = false
+    pager.nowForTesting = { clock }
+    pager.go(to: index)
+    for _ in 0..<360 where pager.isSettling {
+      clock += 1.0 / 120
+      pager.driver.tick(at: clock)
+    }
+    XCTAssertFalse(pager.isSettling)
   }
 
   private var tiles: [FavoriteTileView] {
@@ -69,6 +88,27 @@ final class FlavorFlipTests: XCTestCase {
     XCTAssertEqual(afterRest.count, 1)
     runAfterRest()
     XCTAssertEqual(container.appearance?.name, .darkAqua)
+  }
+
+  /// The Library button and an open Extensions button color themselves, and flip with the chrome around them.
+  func testTheBottomBarsOwnColorsFlipInTheSameFrame() throws {
+    let library = LibraryButton()
+    container.libraryButton = library
+    let extensions = try XCTUnwrap(container.extensionsButton ?? {
+      container.extensionsButton = ExtensionsButton()
+      return container.extensionsButton
+    }())
+    extensions.isOpen = true
+    let scale = library.shellBackingScale
+    func glyph(_ flavor: ThemeFlavor) -> NSImage {
+      SymbolImageCache.shared.symbol(library.glyphName, box: DownloadsMetrics.glyphSize, weight: .regular,
+                                     color: ShellTokens.sidebarForeground.resolve(flavor), scale: scale)
+    }
+    XCTAssertTrue(library.image === glyph(.light))
+    drag(to: 0.6)
+    XCTAssertTrue(library.image === glyph(.dark))
+    XCTAssertEqual(extensions.fillColor, ShellTokens.sidebarItemHovered.resolve(.dark).cgColor)
+    XCTAssertEqual(container.appearance?.name, .aqua)
   }
 
   func testASwipeBegunBeforeTheAppearanceKeepsItWaitingForItsOwnRest() throws {
@@ -97,6 +137,168 @@ final class FlavorFlipTests: XCTestCase {
     controller.pager.stopInteraction()
     runAfterRest()
     XCTAssertEqual(container.appearance?.name, .darkAqua)
+  }
+
+  private var openMenu: NSMenu?
+  private var windowsBefore: Set<ObjectIdentifier> = []
+  private var menuAppearance: NSAppearance.Name?
+  private var looksLeft = 0
+
+  /// Opens `menu` on `view` for real and closes it as soon as it is on screen; what it looked like there. A menu the
+  /// system closes before it is seen (another app came forward) opens again.
+  private func appearanceOnScreen(of menu: NSMenu, on view: NSView) -> NSAppearance.Name? {
+    openMenu = menu
+    menuAppearance = nil
+    for _ in 0..<3 where menuAppearance == nil {
+      looksLeft = 300
+      windowsBefore = Set(NSApp.windows.map(ObjectIdentifier.init))
+      let look = Timer(timeInterval: 0.01, target: self, selector: #selector(lookAtMenu), userInfo: nil, repeats: true)
+      RunLoop.main.add(look, forMode: .eventTracking)
+      menu.popUp(positioning: nil, at: .zero, in: view)
+      look.invalidate()
+    }
+    openMenu = nil
+    return menuAppearance
+  }
+
+  @objc private func lookAtMenu() {
+    looksLeft -= 1
+    let window = NSApp.windows.first { !windowsBefore.contains(ObjectIdentifier($0)) && $0.isVisible }
+    guard window != nil || looksLeft <= 0 else { return }
+    menuAppearance = window?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
+    openMenu?.cancelTrackingWithoutAnimation()
+  }
+
+  private func rightClick(on view: NSView) throws -> NSEvent {
+    let center = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+    return try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: center, modifierFlags: [], timestamp: 0,
+                                            windowNumber: controller.window?.windowNumber ?? 0, context: nil,
+                                            eventNumber: 0, clickCount: 1, pressure: 1))
+  }
+
+  /// Every menu of the chrome, opened in the wait after a switch, looks like the chrome it opens from.
+  func testAMenuOpenedBeforeTheAppearanceIsAppliedTakesTheNewOne() throws {
+    let tile = try XCTUnwrap(tiles.first)
+    let owners: [(String, NSView, NSView)] = [
+      ("URL bar", container.urlBar, container.urlBar),
+      ("Favorite", container.favorites.collectionView, tile),
+      ("Archive", container.archiveButton, container.archiveButton),
+      ("New Tab", container.newTabButton, container.newTabButton),
+    ]
+    for (name, owner, target) in owners {
+      controller.pager.jump(to: 1)
+      runAfterRest()
+      XCTAssertEqual(container.appearance?.name, .aqua, name)
+      drag(to: 0.6)
+      controller.pager.jump(to: 2)
+      XCTAssertEqual(container.appearance?.name, .aqua, "\(name): still waiting")
+      let menu = try XCTUnwrap(owner.menu(for: rightClick(on: target)), name)
+      XCTAssertEqual(appearanceOnScreen(of: menu, on: target), .darkAqua, name)
+      runAfterRest()
+      XCTAssertEqual(container.appearance?.name, .darkAqua, name)
+    }
+  }
+
+  func testAMenuOpenedDuringTheSwipeTakesTheNewAppearance() throws {
+    drag(to: 0.6)
+    let menu = try XCTUnwrap(container.urlBar.menu(for: rightClick(on: container.urlBar)))
+    XCTAssertEqual(appearanceOnScreen(of: menu, on: container.urlBar), .darkAqua)
+    drag(to: 0.1)
+    controller.pager.jump(to: 1)
+    runAfterRest()
+    XCTAssertEqual(container.appearance?.name, .aqua, "the swipe came back")
+  }
+
+  /// The Favorites drop highlight reads its color from the appearance as it shows.
+  func testADropHighlightInTheWaitTakesTheNewAppearance() throws {
+    drag(to: 0.6)
+    controller.pager.jump(to: 2)
+    let overlay = FavoritesDropOverlayView()
+    overlay.frame = container.favorites.frame
+    container.addSubview(overlay)
+    overlay.onTarget = { _, _, _, _ in .favorites(profile: "default") }
+    overlay.begin(node: NodeID(), band: overlay.bounds)
+    overlay.preview(at: NSPoint(x: 10, y: 10))
+    XCTAssertFalse(overlay.highlightLayer.isHidden)
+    XCTAssertEqual(overlay.highlightLayer.backgroundColor, ShellTokens.dragHint.resolve(.dark).cgColor)
+  }
+
+  func testASecondSwitchInTheWaitAppliesOnlyTheLastAppearance() {
+    var applied: [NSAppearance.Name?] = []
+    let observation = container.observe(\.appearance, options: .new) { _, change in
+      let name = change.newValue??.name
+      MainActor.assumeIsolated { applied.append(name) }
+    }
+    drag(to: 0.6)
+    controller.pager.jump(to: 2)
+    drag(to: 0.1)                        // back to the light Space before the first wait ran out
+    controller.pager.jump(to: 1)
+    runAfterRest()
+    XCTAssertEqual(container.appearance?.name, .aqua)
+    XCTAssertEqual(applied, [], "the dark one was never applied")
+    withExtendedLifetime(observation) {}
+  }
+
+  func testAWindowClosedInTheWaitIsLeftAlone() {
+    drag(to: 0.6)
+    controller.pager.jump(to: 2)
+    weak var closed = controller
+    controller.close()
+    runAfterRest()
+    XCTAssertNotNil(closed)
+  }
+
+  /// The wait holds neither the window nor its sidebar.
+  func testTheWaitDoesNotKeepTheSidebarAlive() {
+    var work: [@MainActor () -> Void] = []
+    weak var gone: SidebarContainerView?
+    autoreleasepool {
+      let view = SidebarContainerView(source: StubSidebar.sample())
+      view.afterRest = { work.append($0) }
+      view.setFlavor(.light)
+      view.appearance = NSAppearance(named: .darkAqua)
+      view.pager.onRest?()
+      gone = view
+    }
+    XCTAssertEqual(work.count, 1)
+    XCTAssertNil(gone)
+    work.forEach { $0() }
+  }
+
+  /// A pale Space follows the system: the system turning light in the wait restyles the sidebar at once, and the wait
+  /// then has nothing older to apply.
+  func testASystemAppearanceChangeInTheWaitWins() {
+    let space = sidebar.spaceOrder[2]
+    sidebar.setTheme(space, to: SpaceThemeInfo(baseColors: [.srgb(hex: 0x888888)], opacity: 0.02, isDark: false))
+    controller.sidebarController.themeContext = ThemeContext(appearance: .dark)
+    switchByHand(to: 2)
+    XCTAssertEqual(controller.sidebarController.currentSpace, space)
+    XCTAssertEqual(container.flavor, .dark)
+    XCTAssertEqual(container.appearance?.name, .aqua)
+    controller.sidebarController.themeContext = ThemeContext(appearance: .light)
+    XCTAssertEqual(container.flavor, .light)
+    XCTAssertEqual(container.appearance?.name, .aqua)
+    runAfterRest()
+    XCTAssertEqual(container.appearance?.name, .aqua)
+    controller.sidebarController.themeContext = ThemeContext(appearance: .dark)
+    XCTAssertEqual(container.appearance?.name, .darkAqua, "at rest, at once")
+  }
+
+  func testReduceMotionAppliesTheAppearanceToo() {
+    controller.pager.reduceMotionForTesting = true
+    controller.pager.go(to: 2)
+    XCTAssertEqual(container.flavor, .dark)
+    runAfterRest()
+    XCTAssertFalse(controller.pager.isInteracting)
+    XCTAssertEqual(container.appearance?.name, .darkAqua)
+  }
+
+  /// A Favorite's focus ring is the chrome's tone, not the appearance's.
+  func testAFocusedFavoritesRingFlipsWithTheChrome() throws {
+    let ring = try XCTUnwrap(tiles.first).keyboardFocusRing
+    drag(to: 0.6)
+    XCTAssertEqual(ring.strokeColor, ShellTokens.focusRing.resolve(.dark).cgColor)
+    XCTAssertEqual(container.appearance?.name, .aqua)
   }
 
   func testAFlipAtRestAppliesTheAppearanceAtOnce() {

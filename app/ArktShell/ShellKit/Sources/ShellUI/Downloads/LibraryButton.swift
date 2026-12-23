@@ -82,8 +82,12 @@ public final class LibraryButton: NSButton {
       toolTip = next == .idle ? "Library" : label
     }
     // A moving ring changes no glyph or colour: only the arc above and the label change, not the image.
-    if styleKey != shownKey || shownFlavor != archiveFlavor { restyle() }
+    if styleKey != shownKey || shownFlavor != drawnFlavor { restyle() }
   }
+
+  /// The chrome's flavor, set by the sidebar; nil follows the appearance.
+  var flavor: ThemeFlavor? { didSet { if flavor != oldValue, shownFlavor != drawnFlavor { restyle() } } }
+  private var drawnFlavor: ThemeFlavor { flavor ?? archiveFlavor }
 
   private var shownKey = ""
   /// The glyph and whether it is the quiet idle colour: what the image depends on.
@@ -91,7 +95,7 @@ public final class LibraryButton: NSButton {
   private var shownFlavor = ThemeFlavor.light
 
   private func restyle() {
-    let flavor = archiveFlavor
+    let flavor = drawnFlavor
     let color = (ringState == .idle ? ShellTokens.sidebarForeground : ShellTokens.primaryText).resolve(flavor)
     let next = SymbolImageCache.shared.symbol(glyphName, box: DownloadsMetrics.glyphSize, weight: .regular, color: color,
                                               scale: shellBackingScale)
@@ -103,7 +107,7 @@ public final class LibraryButton: NSButton {
 
   /// The ring's and the dot's colours: layer properties, safe inside `updateLayer`.
   private func restyleLayer() {
-    let flavor = archiveFlavor
+    let flavor = drawnFlavor
     ring.restyle(flavor: flavor)
     CATransaction.begin()
     CATransaction.setDisableActions(true)

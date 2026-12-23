@@ -9,6 +9,9 @@ public final class ExtensionsButton: NSButton {
   static let symbolName = "puzzlepiece.extension"
   private let fill = CALayer()
 
+  /// The open panel's fill, for tests.
+  var fillColor: CGColor? { fill.backgroundColor }
+
   /// The panel is open.
   public var isOpen = false {
     didSet {
@@ -16,6 +19,9 @@ public final class ExtensionsButton: NSButton {
       restyleFill()
     }
   }
+
+  /// The chrome's flavor, set by the sidebar; nil follows the appearance.
+  var flavor: ThemeFlavor? { didSet { if flavor != oldValue { restyleFill() } } }
 
   public init() {
     super.init(frame: .zero)
@@ -48,7 +54,7 @@ public final class ExtensionsButton: NSButton {
   }
 
   private func restyleFill() {
-    let color = isOpen ? ShellTokens.sidebarItemHovered.resolve(archiveFlavor).cgColor : nil
+    let color = isOpen ? ShellTokens.sidebarItemHovered.resolve(flavor ?? archiveFlavor).cgColor : nil
     ArchiveMotion.set { fill.backgroundColor = color }
   }
 }
