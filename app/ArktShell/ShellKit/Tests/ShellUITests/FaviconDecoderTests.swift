@@ -147,7 +147,7 @@ struct FaviconDecoderTests {
   @Test func decodedBytesAreShownAtOnceWithoutAnotherDecode() async {
     let gate = GatedFaviconDecoder()
     await gate.release()
-    let loader = FaviconImageLoader<Int>(decoder: gate.decoder, cache: NSCache())
+    let loader = FaviconImageLoader<Int>(decoder: gate.decoder, cache: KeepingImageCache())
     let data = FaviconFixtures.png(1, pixels: 8)
     var first: NSImage?
     loader.load([1: data]) { first = $0[1] ?? nil }
@@ -184,7 +184,7 @@ struct FaviconDecoderTests {
   /// decoded is kept, so A shows at once the second time, with no second decode.
   @Test func aCancelledJobStillCachesWhatItDecoded() async throws {
     let gate = GatedFaviconDecoder()
-    let loader = FaviconImageLoader<Int>(decoder: gate.decoder, cache: NSCache())
+    let loader = FaviconImageLoader<Int>(decoder: gate.decoder, cache: KeepingImageCache())
     let a = FaviconFixtures.png(1, pixels: 8), b = FaviconFixtures.png(2, pixels: 16)
     var applied: [[Int: NSImage?]] = []
     loader.load([1: a]) { applied.append($0) }
@@ -203,7 +203,7 @@ struct FaviconDecoderTests {
   /// A job cancelled because its only key was dropped keeps its bitmaps too.
   @Test func aJobCancelledByDroppingItsKeyStillCachesWhatItDecoded() async {
     let gate = GatedFaviconDecoder()
-    let cache = NSCache<NSData, NSImage>()
+    let cache = KeepingImageCache()
     let loader = FaviconImageLoader<Int>(decoder: gate.decoder, cache: cache)
     let a = FaviconFixtures.png(1, pixels: 8)
     loader.load([1: a]) { _ in Issue.record("a dropped key gets nothing") }
