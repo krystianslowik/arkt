@@ -23,8 +23,9 @@
 
 ## Status
 
-Arkt is in development. There is no download yet. A first release is in preparation.
-[Join the waitlist](https://arkt.dev/#get) to hear when it is ready.
+Arkt is in alpha: you can use it now, and parts of it are unfinished. Download it from
+[Releases](https://github.com/krystianslowik/arkt/releases). It needs a Mac with Apple silicon and macOS 15 or later.
+The builds are not notarized, so macOS blocks the first open; the release notes say how to open Arkt.
 
 The screens below are captures of Arkt's approved designs. They show the intended look of each surface.
 
