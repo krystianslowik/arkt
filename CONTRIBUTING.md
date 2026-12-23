@@ -522,9 +522,10 @@ Recommendations only; repository settings are changed by the maintainer.
   Nightly and manual runs run every job, except a manual run with `ui_test_filter` (below).
 
   **Engine variant.** `.github/workflows/engine-swift-check.yml` compiles the Engine and Distribution configurations
-  against a stub engine app, without Chromium. It is not required. It runs on pull requests that change the app target,
-  the engine packages or the build settings, and by hand: `gh workflow run engine-swift-check.yml --ref <branch>`. Run
-  it on the commit to release. What it does not prove is at the top of the file.
+  against a stub engine app, without Chromium. It is not required. It runs weekly on `main`, on pull requests that
+  change the app target, the engine packages or the build settings, and by hand:
+  `gh workflow run engine-swift-check.yml --ref <branch>`. Run it on the commit to release. What it does not prove is
+  at the top of the file.
 
   **Build caches.** "ArktCore tests" and "ShellKit tests" restore the newest SwiftPM build of `main` and compile only
   what changed and what depends on it; the driver compares files by content, not by time. A change to a

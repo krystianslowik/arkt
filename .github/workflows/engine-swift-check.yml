@@ -9,13 +9,15 @@
 #   - signing, the DMG, or the embedded framework's contents
 #   - x86_64: only arm64 is built
 #
-# Not a required check. macOS runners are scarce, so it is one job, by hand and on pull requests that change the paths
-# below. Any other change under app/ can break the engine variant too and does not start it: run it by hand on the
-# commit to release.
+# Not a required check. macOS runners are scarce, so it is one job: weekly on main, by hand, and on pull requests that
+# change the paths below. Any other change under app/ can break the engine variant too and does not start it: run it by
+# hand on the commit to release.
 name: Engine Swift check
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "23 3 * * 1"   # main, once a week: a change outside the paths below can break it too
   pull_request:
     paths:
       - app/ArktShell/App/**
@@ -86,7 +88,8 @@ jobs:
         id: generate
         working-directory: app/ArktShell
         run: xcodegen --version && xcodegen generate
-      # The unoptimized engine app with the contract, import and probe runners (ARKT_TEST_SWITCHES).
+      # The engine app for development, with the contract, import and probe runners (ARKT_TEST_SWITCHES). Its packages
+      # are optimized here too.
       - name: xcodebuild Engine
         working-directory: app/ArktShell
         run: |
