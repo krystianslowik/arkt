@@ -126,11 +126,11 @@ final class PrivatePageRowView: NSView {
     muteButton.isHidden = content.audio == .silent
     muteButton.symbolName = content.audio.symbolName
     muteButton.isPressedLook = content.audio == .muted
-    muteButton.setAccessibilityLabel("\(content.audio.toggleTitle) \(title)")
+    muteButton.setArchiveAccessibilityLabel("\(content.audio.toggleTitle) \(title)")
     muteButton.toolTip = content.audio.tooltip
     closeButton.symbolName = "xmark"
     closeButton.symbolSize = SidebarMetrics.closeButtonGlyphSize
-    closeButton.setAccessibilityLabel("Close \(title)")
+    closeButton.setArchiveAccessibilityLabel("Close \(title)")
     closeButton.toolTip = "Close"
     applyStyle()
     needsLayout = true
@@ -158,7 +158,7 @@ final class PrivatePageRowView: NSView {
   }
 
   override func accessibilityChildren() -> [Any]? {
-    muteButton.isHidden ? [closeButton] : [muteButton, closeButton]
+    [muteButton, closeButton].filter { !$0.isHidden }.flatMap(\.listedAccessibilityElements)
   }
 
   private func applyFavicon() {
