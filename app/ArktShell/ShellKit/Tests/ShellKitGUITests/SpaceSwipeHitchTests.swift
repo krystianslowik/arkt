@@ -41,6 +41,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
     NSApp.setActivationPolicy(.accessory)
     sidebar = StubSidebar.sample()
     controller = ShellWindowController(engine: InMemoryEngine(), sidebar: sidebar)
+    controller.sidebarController.view.libraryButton = LibraryButton()     // as in the app: `DownloadsCenter` adds it
     controller.showWindow(nil)
     controller.window?.contentView?.layoutSubtreeIfNeeded()
   }
@@ -363,7 +364,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
   /// one 120 Hz refresh. Asserted when this class runs alone on a quiet machine, printed otherwise
   /// (`PacingEnvironment.checkCPUGate`, #842). Before the fix (strip moved with `setFrameOrigin`) single passes
   /// took 10-15 ms of CPU and about 1 in 20 passes of a swipe-back went over 8.3 ms; after it the maximum was
-  /// under 5 ms.
+  /// under 5 ms. The legs that flip the chrome between light and dark count too (#275).
   func testSpaceSwitchPassesStayUnderOneFrameOfMainThreadCPU() async throws {
     // A virtualized runner below 120 Hz (CI) is not the machine this budget is for, and its display link ticks too
     // rarely to drive the scripted frames.
@@ -427,7 +428,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
                    ms(cpu, 0.95), (cpu.last ?? 0) * 1000, cpu.filter { $0 > 0.0083 }.count,
                    cpu.filter { $0 > 0.004 }.count, ms(frame0, 0.5), (frame0.last ?? 0) * 1000))
       XCTAssertGreaterThan(cpu.count, rounds * 10, "\(label): the probe saw the interaction's passes")
-      if !label.contains("flavor") { worst = max(worst, cpu.last ?? 0) }
+      worst = max(worst, cpu.last ?? 0)
     }
     for h in hitches {
       print(prefix + String(format: "spaceswipe.hitch label=%@ frame=%d ms=%.2f prevLateMs=%.2f busyMs=%.2f cpuMs=%.2f "

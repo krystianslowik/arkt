@@ -4,7 +4,7 @@ import AppKit
 /// (X) in the top trailing corner while a loaded tile is hovered (#82). Frames set in `layout()`; no constraints.
 @MainActor
 public final class FavoriteTileView: NSView {
-  public let faviconView = NSImageView()
+  public let faviconView: NSImageView = TileIconView(frame: .zero)
   /// Shown while the tile is hovered and has a close action (its page is loaded). Target and action are set by the
   /// grid; hidden (so neither hit-tested nor in the accessibility tree) otherwise.
   public let closeButton = HoverCloseButton()
@@ -19,9 +19,17 @@ public final class FavoriteTileView: NSView {
   public var flavor: ThemeFlavor = .light {
     didSet {
       guard flavor != oldValue else { return }
-      needsDisplay = true
-      closeButton.image = SidebarGlyphs.close(flavor: flavor, scale: shellBackingScale)
+      if fillLayer.superlayer == nil { needsDisplay = true } else { recolorFill() }
+      if closeButton.isHidden { closeButtonNeedsImage = true } else { applyCloseImage() }
+      keyboardFocusRing.flavor = flavor
     }
+  }
+  /// The hidden X keeps its old image until it is shown: a new one lays the button out, in a Space switch's frame
+  /// (#275).
+  private var closeButtonNeedsImage = true
+  private func applyCloseImage() {
+    closeButtonNeedsImage = false
+    closeButton.image = SidebarGlyphs.close(flavor: flavor, scale: shellBackingScale)
   }
   public var isCurrent = false {
     didSet {
@@ -122,6 +130,7 @@ public final class FavoriteTileView: NSView {
     addSubview(faviconView)
     addSubview(closeButton)
     keyboardFocusRing.cornerRadius = FavoritesLayout.tileCornerRadius
+    keyboardFocusRing.flavor = flavor
     addSubview(keyboardFocusRing)
     closeButton.setAccessibilityIdentifierWithCell(AXID.Favorites.tileClose)
     setAccessibilityElement(true)
@@ -143,16 +152,32 @@ public final class FavoriteTileView: NSView {
     layer.backgroundColor = nil
     layer.shadowOpacity = 0
     layer.shadowPath = nil
+    CATransaction.commit()
+    applyFill()
+  }
+
+  /// The fill for the tile's state and flavor.
+  private func applyFill() {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
     fillLayer.frame = bounds
     fillLayer.cornerRadius = FavoritesLayout.tileCornerRadius
     fillLayer.cornerCurve = .continuous
+    recolorFill()
+    updateFillShadowPath()
+    fillLayer.opacity = Float(isCurrent ? selectionAlpha : 1)
+    CATransaction.commit()
+  }
+
+  /// The parts of the fill that depend on the flavor. Layer properties only, so a flip needs no display pass.
+  private func recolorFill() {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
     fillLayer.backgroundColor = displayedFill.cgColor
     IncreasedContrast.setEdge(on: fillLayer, increased: increaseContrast(), flavor: flavor)
     let shadow = ShellTokens.rowLiftShadow.color.resolve(flavor)
     fillLayer.shadowColor = shadow.cgColor
     fillLayer.shadowOpacity = isCurrent && shadow.alpha > 0 ? 1 : 0
-    updateFillShadowPath()
-    fillLayer.opacity = Float(isCurrent ? selectionAlpha : 1)
     CATransaction.commit()
   }
 
@@ -271,13 +296,12 @@ public final class FavoriteTileView: NSView {
 
   public override func viewDidChangeBackingProperties() {
     super.viewDidChangeBackingProperties()
-    closeButton.image = SidebarGlyphs.close(flavor: flavor, scale: shellBackingScale)
+    applyCloseImage()
   }
 
   /// Sets what the X does (nil: nothing to close) and its tooltip. A tile that gains or loses its action under the
   /// pointer shows or hides the X at once.
   func setCloseAction(_ action: RowCloseAction?) {
-    if closeButton.image == nil { closeButton.image = SidebarGlyphs.close(flavor: flavor, scale: shellBackingScale) }
     closeAction = action
     closeButton.toolTip = action?.tooltip
     closeButton.setAccessibilityLabel(action?.tooltip)
@@ -290,6 +314,7 @@ public final class FavoriteTileView: NSView {
     let shown = shown && closeAction != nil
     guard shown != isCloseButtonShown || !animated else { return }   // unanimated calls always settle the state
     isCloseButtonShown = shown
+    if shown, closeButtonNeedsImage { applyCloseImage() }
     closeButton.setShown(shown, animated: animated)
     setPlateShown(shown, animated: animated)
   }
@@ -513,7 +538,7 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
   public let profile: String
   public let collectionView: NSCollectionView = FavoritesCollectionView(frame: .zero)
   public private(set) var nodeIDs: [NodeID]
-  public var flavor: ThemeFlavor = .light { didSet { if flavor != oldValue { refreshVisibleTiles() } } }
+  public var flavor: ThemeFlavor = .light { didSet { if flavor != oldValue { recolorVisibleTiles() } } }
   public private(set) var resolver: TabRowState.Resolver = .empty
   /// The tile cursor after Ctrl-Space; moving it never activates a tab (#343).
   public internal(set) var keyboardFocusID: NodeID? {
@@ -743,6 +768,29 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
     return item
   }
 
+  /// A flavor flip: the tiles' colors and the icons drawn in them. Everything else `configure` sets stays as it is.
+  private func recolorVisibleTiles() {
+    for indexPath in collectionView.indexPathsForVisibleItems() where nodeIDs.indices.contains(indexPath.item) {
+      guard let item = collectionView.item(at: indexPath) as? FavoriteTileItem else { continue }
+      item.tileView.flavor = flavor
+      showIcon(in: item.tileView, id: nodeIDs[indexPath.item])
+    }
+  }
+
+  /// The tile's favicon, custom icon, letter tile or split stack, in the grid's flavor.
+  private func showIcon(in tile: FavoriteTileView, id: NodeID) {
+    if case .split? = source.node(id) {
+      if tile.faviconView.image != nil { tile.faviconView.image = nil }
+      tile.setSplitStack(splitStack(of: id))
+      return
+    }
+    tile.setSplitStack(nil)
+    let image = source.nodeIcon(id).map { SidebarGlyphs.customIcon($0, flavor: flavor,
+      size: SidebarMetrics.favoriteFaviconSize, scale: collectionView.shellBackingScale) }
+      ?? favicon(of: id, size: SidebarMetrics.favoriteFaviconSize)
+    if tile.faviconView.image !== image { tile.faviconView.image = image }
+  }
+
   private func configure(_ item: FavoriteTileItem, id: NodeID) {
     let tile = item.tileView
     tile.flavor = flavor
@@ -750,15 +798,7 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
     tile.selectionAlpha = selectionFade?.node == id ? (selectionFade?.alpha ?? 1) : 1
     tile.isKeyboardFocused = keyboardFocusID == id
     tile.reduceMotion = reduceMotion
-    if case .split? = source.node(id) {
-      tile.faviconView.image = nil
-      tile.setSplitStack(splitStack(of: id))
-    } else {
-      tile.setSplitStack(nil)
-      tile.faviconView.image = source.nodeIcon(id).map { SidebarGlyphs.customIcon($0, flavor: flavor,
-        size: SidebarMetrics.favoriteFaviconSize, scale: collectionView.shellBackingScale) }
-        ?? favicon(of: id, size: SidebarMetrics.favoriteFaviconSize)
-    }
+    showIcon(in: tile, id: id)
     let shown = label(of: id)
     tile.toolTip = shown
     tile.setAccessibilityLabel(shown)
@@ -1027,6 +1067,7 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
   /// The Favorite menu of `id` (design 3.3), nil for an unknown tile.
   public func contextMenu(for id: NodeID) -> NSMenu? {
     guard source.node(id) != nil else { return nil }
+    applyPendingSidebarAppearance()
     let entries = SidebarContextMenu.entries(for: .favorite(id), in: source, context: SidebarMenuContext())
     return SidebarContextMenu.menu(entries, target: self, action: #selector(menuActionChosen(_:)))
   }

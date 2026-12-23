@@ -69,6 +69,7 @@ extension SidebarContainerView {
         needsLayout = true
         layout()
       }
+      banner.flavor = flavor
       if canAnimate { banner.animateIn(step) } else { banner.isHidden = false }
     } else {
       guard slot.isShown else { return }

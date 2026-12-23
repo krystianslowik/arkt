@@ -116,6 +116,8 @@ final class SpacePagerTests: XCTestCase {
   func testControlNumberGoesToThatSpace() async throws {
     let item = NSMenuItem(title: "Space 3", action: nil, keyEquivalent: "3")
     item.tag = 2
+    controller.sidebarController.view.mouseButtonsDown = { false }
+    controller.sidebarController.view.afterRest = { $0() }     // the appearance follows the switch (#275)
     await awaitSettle { controller.goToSpace(item) }
     XCTAssertEqual(controller.currentSpace, sidebar.spaceOrder[2])
     XCTAssertEqual(controller.sidebarController.view.flavor, .dark)

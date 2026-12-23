@@ -62,7 +62,8 @@ extension NSControl {
 /// 4.2): the mustard primary (Restore, Try Again), and neutral pills (Got It, Cancel, a toast's Undo) whose title may
 /// be destructive (Clear Archive, Delete Space). A real `NSButton`, so Space, VoiceOver's press and the key view loop
 /// work; the cell draws nothing, layers draw the pill and `KeyboardFocusRingView` its focus ring (#642). Colors follow
-/// the effective appearance, so a host sets `appearance` to choose the flavor (a toast takes its Space theme's).
+/// the effective appearance, so a host sets `appearance` to choose the flavor (a toast takes its Space theme's), or
+/// `flavor`.
 @MainActor
 final class ArchivePillButton: NSButton {
   enum Style { case primary, neutral, destructive }
@@ -107,6 +108,16 @@ final class ArchivePillButton: NSButton {
   private var tracking: NSTrackingArea?
   /// `ShellTokens.focusRing` around the capsule while the pill has keyboard focus (#642).
   private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self, radius: metrics.height / 2)
+  private var hasKeyboardFocus = false
+  /// The host's flavor, for a host that recolors before its appearance changes (the sidebar banner, #275); nil follows
+  /// the appearance.
+  var flavor: ThemeFlavor? {
+    didSet {
+      guard flavor != oldValue else { return }
+      restyle()
+      if hasKeyboardFocus { keyboardFocusRing.flavor = flavor }
+    }
+  }
 
   convenience init(style: Style, title: String, height: CGFloat = ArchiveMetrics.pillHeight) {
     self.init(style: style, title: title, metrics: .archive(height: height))
@@ -146,15 +157,22 @@ final class ArchivePillButton: NSButton {
 
   override func becomeFirstResponder() -> Bool {
     let became = super.becomeFirstResponder()
-    if became { keyboardFocusRing.setFocused(true) }
+    if became { setKeyboardFocus(true) }
     return became
   }
 
   override func resignFirstResponder() -> Bool {
     let resigned = super.resignFirstResponder()
-    if resigned { keyboardFocusRing.setFocused(false) }
+    if resigned { setKeyboardFocus(false) }
     return resigned
   }
+
+  private func setKeyboardFocus(_ focused: Bool) {
+    hasKeyboardFocus = focused
+    keyboardFocusRing.flavor = flavor
+    keyboardFocusRing.setFocused(focused)
+  }
+
   override func updateLayer() { restyle() }
 
   private var titleFont: NSFont {
@@ -190,7 +208,7 @@ final class ArchivePillButton: NSButton {
   /// The fill drawn now, for tests: mustard for an enabled primary (hover and pressed shades), the neutral fill
   /// otherwise, and the quiet fill for a disabled primary (a disabled primary is not mustard).
   var displayedFill: RGBA {
-    let flavor = archiveFlavor
+    let flavor = self.flavor ?? archiveFlavor
     switch style {
     case .primary where isEnabled:
       return (pressing ? BrandTokens.accentPressed : hovering ? BrandTokens.accentHighlight : BrandTokens.accent)
@@ -204,7 +222,7 @@ final class ArchivePillButton: NSButton {
   }
 
   var displayedTitleColor: RGBA {
-    let flavor = archiveFlavor
+    let flavor = self.flavor ?? archiveFlavor
     switch style {
     case .primary: return isEnabled ? BrandTokens.onAccent.resolve(flavor) : ShellTokens.primaryText.resolve(flavor)
     case .neutral: return ShellTokens.primaryText.resolve(flavor)

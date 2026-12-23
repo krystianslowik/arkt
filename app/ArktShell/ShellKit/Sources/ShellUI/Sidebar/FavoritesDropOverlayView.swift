@@ -81,7 +81,10 @@ public final class FavoritesDropOverlayView: NSView {
   private func showHighlight(_ shown: Bool) {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    if shown, highlightLayer.isHidden { applyColors() }
+    if shown, highlightLayer.isHidden {
+      applyPendingSidebarAppearance()
+      applyColors()
+    }
     highlightLayer.frame = band
     highlightLayer.isHidden = !shown
     CATransaction.commit()

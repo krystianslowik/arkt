@@ -6,7 +6,7 @@ import QuartzCore
 /// or held file) until the Library is opened. Idle it is one quiet glyph, so a browser that never downloads shows
 /// nothing extra. A click toggles the popover; hovering it opens nothing (#987).
 @MainActor
-public final class LibraryButton: NSButton {
+public final class LibraryButton: SidebarBarButton {
   static let symbols = (idle: "arrow.down.to.line", done: "checkmark", attention: "exclamationmark")
 
   private let ring = ProgressRing()
@@ -42,9 +42,6 @@ public final class LibraryButton: NSButton {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   override public var mouseDownCanMoveWindow: Bool { false }
-  override public var wantsUpdateLayer: Bool { true }
-  /// Layer properties only: setting `image` here would invalidate the button and run `updateLayer` again.
-  override public func updateLayer() { restyleLayer() }
 
   /// The ring's arc position, for tests.
   var ringStrokeEnd: Double { ring.arcStrokeEnd }
@@ -82,8 +79,12 @@ public final class LibraryButton: NSButton {
       toolTip = next == .idle ? "Library" : label
     }
     // A moving ring changes no glyph or colour: only the arc above and the label change, not the image.
-    if styleKey != shownKey || shownFlavor != archiveFlavor { restyle() }
+    if styleKey != shownKey || shownFlavor != drawnFlavor { restyle() }
   }
+
+  /// The chrome's flavor, set by the sidebar; nil follows the appearance.
+  var flavor: ThemeFlavor? { didSet { if flavor != oldValue, shownFlavor != drawnFlavor { restyle() } } }
+  private var drawnFlavor: ThemeFlavor { flavor ?? archiveFlavor }
 
   private var shownKey = ""
   /// The glyph and whether it is the quiet idle colour: what the image depends on.
@@ -91,7 +92,7 @@ public final class LibraryButton: NSButton {
   private var shownFlavor = ThemeFlavor.light
 
   private func restyle() {
-    let flavor = archiveFlavor
+    let flavor = drawnFlavor
     let color = (ringState == .idle ? ShellTokens.sidebarForeground : ShellTokens.primaryText).resolve(flavor)
     let next = SymbolImageCache.shared.symbol(glyphName, box: DownloadsMetrics.glyphSize, weight: .regular, color: color,
                                               scale: shellBackingScale)
@@ -101,9 +102,9 @@ public final class LibraryButton: NSButton {
     restyleLayer()
   }
 
-  /// The ring's and the dot's colours: layer properties, safe inside `updateLayer`.
+  /// The ring's and the dot's colours.
   private func restyleLayer() {
-    let flavor = archiveFlavor
+    let flavor = drawnFlavor
     ring.restyle(flavor: flavor)
     CATransaction.begin()
     CATransaction.setDisableActions(true)

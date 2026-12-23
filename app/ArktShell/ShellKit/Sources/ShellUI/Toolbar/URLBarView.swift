@@ -43,6 +43,7 @@ public final class URLBarView: NSView {
       guard siteSymbol != oldValue else { return }
       siteGlyph.image = siteSymbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
       siteGlyph.isHidden = siteGlyph.image == nil
+      siteGlyph.contentTintColor = ShellTokens.secondaryText.resolve(flavor).nsColor()
       refreshAccessibilityValue()
       setAccessibilityCustomActions(siteGlyph.isHidden ? nil : [
         NSAccessibilityCustomAction(name: "Show Site Controls") { [weak self] in
@@ -80,6 +81,10 @@ public final class URLBarView: NSView {
   }
 
   let label = NSTextField(labelWithString: "")
+  /// The sidebar pill's text drawn ahead in the other flavor (#275): a flavor flip swaps the two labels' opacity
+  /// instead of laying out and drawing the text inside a Space switch's frame. Nil in the Toolbar.
+  private var darkLabel: NSTextField?
+  private var labels: [NSTextField] { [label] + (darkLabel.map { [$0] } ?? []) }
   let siteGlyph = NSImageView()
   static let siteGlyphSize: CGFloat = 14
   static let siteGlyphGap: CGFloat = 6
@@ -100,14 +105,21 @@ public final class URLBarView: NSView {
     wantsLayer = true
     layerContentsRedrawPolicy = .onSetNeedsDisplay
     layer?.cornerCurve = .continuous
-    label.font = Self.font(showsPill: showsPill)
-    label.lineBreakMode = showsPill ? .byTruncatingTail : .byTruncatingMiddle
-    label.alignment = showsPill ? .natural : .center
-    label.maximumNumberOfLines = 1
-    label.cell?.usesSingleLineMode = true
-    label.autoresizingMask = []
-    label.setAccessibilityElement(false)
-    addSubview(label)
+    if showsPill { darkLabel = NSTextField(labelWithString: "") }
+    for label in labels {
+      label.font = Self.font(showsPill: showsPill)
+      label.lineBreakMode = showsPill ? .byTruncatingTail : .byTruncatingMiddle
+      label.alignment = showsPill ? .natural : .center
+      label.maximumNumberOfLines = 1
+      label.cell?.usesSingleLineMode = true
+      label.autoresizingMask = []
+      label.setAccessibilityElement(false)
+      addSubview(label)
+    }
+    if let darkLabel {
+      label.textColor = ShellTokens.secondaryText.resolve(.light).nsColor()
+      darkLabel.textColor = ShellTokens.secondaryText.resolve(.dark).nsColor()
+    }
     siteGlyph.imageScaling = .scaleProportionallyUpOrDown
     siteGlyph.symbolConfiguration = .init(pointSize: 11, weight: .medium)
     siteGlyph.isHidden = true
@@ -135,7 +147,7 @@ public final class URLBarView: NSView {
     let text = style == .host ? AddressText.host(url) : AddressText.full(url)
     guard text != displayedText else { return }
     displayedText = text
-    label.stringValue = text
+    for label in labels { label.stringValue = text }
     if !siteGlyph.isHidden { needsLayout = true }      // the Toolbar's glyph sits just before the text
     toolTip = AddressText.full(url)
     refreshAccessibilityValue()
@@ -151,12 +163,21 @@ public final class URLBarView: NSView {
   }
 
   private func applyColors() {
-    label.textColor = ShellTokens.secondaryText.resolve(flavor).nsColor()
-    siteGlyph.contentTintColor = label.textColor
-    needsDisplay = true
+    let color = ShellTokens.secondaryText.resolve(flavor).nsColor()
+    if let darkLabel {
+      label.alphaValue = flavor == .dark ? 0 : 1
+      darkLabel.alphaValue = flavor == .dark ? 1 : 0
+    } else {
+      label.textColor = color
+    }
+    if !siteGlyph.isHidden { siteGlyph.contentTintColor = color }
+    applyPill()
   }
 
-  public override func updateLayer() {
+  public override func updateLayer() { applyPill() }
+
+  /// Layer properties only, so a flavor flip needs no display pass.
+  private func applyPill() {
     guard let layer, showsPill else { return }   // the Toolbar's URL is plain text
     layer.cornerRadius = SidebarMetrics.urlBarCornerRadius
     let token = isHovered ? ShellTokens.sidebarItemHovered : ShellTokens.sidebarItemBackground
@@ -171,7 +192,7 @@ public final class URLBarView: NSView {
     let y = ((bounds.height - height) / 2).rounded()
     let available = max(0, bounds.width - 2 * inset)
     guard !siteGlyph.isHidden else {
-      label.frame = NSRect(x: inset, y: y, width: available, height: height)
+      for label in labels { label.frame = NSRect(x: inset, y: y, width: available, height: height) }
       return
     }
     let glyph = Self.siteGlyphSize
@@ -181,8 +202,10 @@ public final class URLBarView: NSView {
     let start = showsPill ? inset : max(inset, ((bounds.width - lead - textWidth) / 2).rounded())
     siteGlyph.frame = NSRect(x: start, y: ((bounds.height - glyph) / 2).rounded(), width: glyph, height: glyph)
     let labelX = start + lead
-    label.frame = NSRect(x: labelX, y: y, width: showsPill ? max(0, bounds.width - inset - labelX) : textWidth,
-                         height: height)
+    for label in labels {
+      label.frame = NSRect(x: labelX, y: y, width: showsPill ? max(0, bounds.width - inset - labelX) : textWidth,
+                           height: height)
+    }
   }
 
   /// Where a click opens the page info panel: the glyph and the bar's height around it, up to the text.
@@ -222,6 +245,7 @@ public final class URLBarView: NSView {
 
   /// Show / Hide Toolbar, titled for the current state. Built fresh for each request.
   public func contextMenu() -> NSMenu {
+    applyPendingSidebarAppearance()
     let menu = NSMenu()
     let item = NSMenuItem(title: ToolbarSetting.menuTitle(isVisible: isToolbarVisible),
                           action: #selector(toggleToolbarFromMenu(_:)), keyEquivalent: "")
