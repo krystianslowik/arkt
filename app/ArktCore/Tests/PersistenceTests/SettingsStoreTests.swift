@@ -116,7 +116,7 @@ struct SettingsStoreTests {
       #expect(try await ArchiveStore(database: state.database).items().items == [item])
       try state.database.close()
 
-      let made = try Backups.list(in: location.backupsDirectory)
+      let made = try Backups.list(in: location.preUpdateBackupsDirectory)
       #expect(made.count == 1)
       var readOnly = Configuration()
       readOnly.readonly = true
