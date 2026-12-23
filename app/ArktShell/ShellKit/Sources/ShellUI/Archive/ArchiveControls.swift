@@ -103,6 +103,9 @@ final class ArchivePillButton: NSButton {
   var edge: RGBA? { didSet { restyle() } }
   private let body = CALayer()
   private let label = CATextLayer()
+  /// The colors of the last `restyle()`.
+  private var drawnFill: RGBA?
+  private var drawnTitle: RGBA?
   private var hovering = false
   private(set) var pressing = false
   private var tracking: NSTrackingArea?
@@ -114,7 +117,8 @@ final class ArchivePillButton: NSButton {
   var flavor: ThemeFlavor? {
     didSet {
       guard flavor != oldValue else { return }
-      restyle()
+      // An enabled primary is the same in both: drawing its title again would be all a Space switch gets (#1038).
+      if drawnFill != displayedFill || drawnTitle != displayedTitleColor { restyle() }
       if hasKeyboardFocus { keyboardFocusRing.flavor = flavor }
     }
   }
@@ -232,6 +236,8 @@ final class ArchivePillButton: NSButton {
 
   private func restyle() {
     let scale = window?.backingScaleFactor ?? 2
+    drawnFill = displayedFill
+    drawnTitle = displayedTitleColor
     ArchiveMotion.set {
       body.backgroundColor = displayedFill.cgColor
       body.borderColor = edge?.cgColor

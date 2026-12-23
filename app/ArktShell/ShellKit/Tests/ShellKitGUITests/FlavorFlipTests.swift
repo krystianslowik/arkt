@@ -613,6 +613,74 @@ final class FlavorFlipTests: XCTestCase {
     XCTAssertTrue(tile.closeButton.image === SidebarGlyphs.close(flavor: .light, scale: scale), "a shown X flips at once")
   }
 
+  private func shownBanner(_ notice: SidebarNotice) -> (NSWindow, SidebarBannerView) {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 120), styleMask: [.titled],
+                          backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let banner = SidebarBannerView(frame: NSRect(x: 10, y: 40, width: 240, height: 40))
+    banner.reduceMotion = { true }
+    banner.symbols = SymbolImageCache()
+    window.contentView?.addSubview(banner)
+    banner.setNotice(notice)
+    banner.isHidden = false
+    window.makeFirstResponder(nil)
+    for _ in 0..<2 {                                         // a text field asks for a layout after its first drawing
+      window.layoutIfNeeded()
+      window.displayIfNeeded()
+    }
+    return (window, banner)
+  }
+
+  private static let notices: [SidebarNotice] = [.update(version: "1.4.2"),
+                                                 .announcement(id: "a", title: "News", body: "Text")]
+
+  /// #1038: the first flip after a notice showed finds every glyph drawn, also when the pointer is over the banner.
+  func testABannersFlipDrawsNoGlyph() {
+    for notice in Self.notices {
+      let (window, banner) = shownBanner(notice)
+      defer { window.close() }
+      let drawn = banner.symbols.renderCount
+      XCTAssertGreaterThan(drawn, 0)
+      banner.flavor = .dark
+      banner.setHovered(true)
+      banner.flavor = .light
+      XCTAssertEqual(banner.symbols.renderCount, drawn, notice.title)
+    }
+  }
+
+  /// #1038: the glyphs and the text change, and AppKit gets nothing to lay out or draw for them, for Restart, which
+  /// looks the same in both flavors, or for the hidden X.
+  func testABannersFlipLeavesNothingToLayOutOrDraw() throws {
+    for notice in Self.notices {
+      let (window, banner) = shownBanner(notice)
+      defer { window.close() }
+      let icon = notice.isUpdate ? banner.glyph : banner.chevron
+      let shown = try XCTUnwrap(icon.layer?.sublayers?.first?.contents) as AnyObject
+      let hiddenX = banner.closeButton.image
+      let parts = [banner, banner.row, banner.glyph, banner.chevron, banner.label, banner.darkLabel,
+                   banner.restartButton, banner.closeButton] as [NSView]
+      XCTAssertEqual([banner.label.alphaValue, banner.darkLabel.alphaValue], [1, 0])
+      for view in parts {
+        XCTAssertFalse(view.needsDisplay || view.needsLayout, "\(notice.title): settled")
+      }
+      banner.flavor = .dark
+      XCTAssertFalse(try XCTUnwrap(icon.layer?.sublayers?.first?.contents) as AnyObject === shown)
+      XCTAssertTrue(banner.closeButton.image === hiddenX, "\(notice.title): the hidden X waits")
+      XCTAssertEqual([banner.label.alphaValue, banner.darkLabel.alphaValue], [0, 1])
+      XCTAssertEqual(banner.darkLabel.textColor, ShellTokens.primaryText.resolve(.dark).nsColor())
+      XCTAssertEqual(banner.darkLabel.stringValue, notice.rowLabel)
+      XCTAssertEqual(banner.darkLabel.frame, banner.label.frame)
+      for view in parts {
+        XCTAssertFalse(view.needsDisplay || view.needsLayout, "\(notice.title): \(type(of: view))")
+      }
+      banner.setHovered(true)
+      XCTAssertTrue(banner.closeButton.image === banner.closeButton.glyphImage(.dark), "it shows in the new flavor")
+      XCTAssertEqual(banner.closeButton.layer?.backgroundColor, BrandTokens.surfaceBrand.resolve(.dark).cgColor)
+      banner.flavor = .light
+      XCTAssertTrue(banner.closeButton.image === banner.closeButton.glyphImage(.light), "a shown X flips at once")
+    }
+  }
+
   func testHiddenViewsTakeTheFlavorWhenTheyAreShown() throws {
     container.setFlavor(.dark)
     XCTAssertEqual(container.banner.flavor, .light, "hidden: nothing to recolor")
