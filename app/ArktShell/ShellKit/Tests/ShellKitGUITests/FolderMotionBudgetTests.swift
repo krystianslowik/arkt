@@ -37,6 +37,9 @@ final class FolderMotionBudgetTests: XCTestCase {
     let source = ModelSidebarSource(sidebar: sidebar, now: { Self.now })
     controller = ShellWindowController(engine: InMemoryEngine(), sidebar: source)
     controller.window?.setFrame(NSRect(x: 0, y: 0, width: 1200, height: 900), display: false)
+    // The window's own open and close animations run on for a few hundred ms after the test that started them, inside
+    // the measured frames of this test and of the next: an open's median frame grew from 0.7 to 2 ms (#979).
+    controller.window?.animationBehavior = .none
     controller.showWindow(nil)
     controller.activate(node: today[0])
     let motion = try outline().folderMotion
@@ -136,19 +139,17 @@ final class FolderMotionBudgetTests: XCTestCase {
   }
 
   /// Per-frame main-thread CPU time of the close and the open: the median under 2 ms, the 95th percentile under 4 ms
-  /// (the command bar's bound) and no frame a whole 120 Hz refresh. Thread CPU time does not depend on load, but in a
-  /// Debug build on efficiency cores, inside the whole GUI suite, the 95th percentile of an open crossed 2 ms once in
-  /// ten runs (2.2 ms) while its median stayed near 1.1 ms. A screen below 120 Hz (CI's virtual display) is not the
-  /// machine this budget is for. Before #603 the frames read every row of the outline: in a Debug build,
-  /// median 1.4 ms (close) and 1.7 ms (open), up to 3.2 ms; after, they style only the row views the outline has.
+  /// (the command bar's bound) and no frame a whole 120 Hz refresh. Asserted when this class runs alone on a quiet
+  /// machine, printed otherwise (`PacingEnvironment.checkCPUGate`, #842). A screen below 120 Hz (CI's virtual
+  /// display) is not the machine this budget is for. Before #603 the frames read every row of the outline: in a
+  /// Debug build, median 1.4 ms (close) and 1.7 ms (open), up to 3.2 ms; after, they style only the row views the
+  /// outline has.
   func testFramesStayWithinTheMainThreadCPUBudget() throws {
     try PacingEnvironment.skipIfScreenBelow120Hz(fps: controller.window?.screen?.maximumFramesPerSecond ?? 0)
     let close = report("close", try clickAndRunFrames())
     let open = report("open", try clickAndRunFrames())
-    XCTAssertLessThan(close.median, 0.002, "close frames went over 2 ms of main-thread CPU")
-    XCTAssertLessThan(open.median, 0.002, "open frames went over 2 ms of main-thread CPU")
-    XCTAssertLessThan(max(close.p95, open.p95), 0.004, "one frame in twenty went over 4 ms of main-thread CPU")
-    XCTAssertLessThan(max(close.max, open.max), FrameStats().designBudget, "a frame took a whole 120 Hz refresh")
+    PacingEnvironment.checkCPUGate("foldermotion", frameChecks("close", close) + frameChecks("open", open),
+                                   gate: Self.self, in: self)
   }
 
   // MARK: Clear Today (#413)
@@ -203,9 +204,17 @@ final class FolderMotionBudgetTests: XCTestCase {
   func testClearFramesStayWithinTheMainThreadCPUBudget() throws {
     try PacingEnvironment.skipIfScreenBelow120Hz(fps: controller.window?.screen?.maximumFramesPerSecond ?? 0)
     let clear = report("clear", try clearAndRunFrames())
-    XCTAssertLessThan(clear.median, 0.002, "clear frames went over 2 ms of main-thread CPU")
-    XCTAssertLessThan(clear.p95, 0.004, "one clear frame in twenty went over 4 ms of main-thread CPU")
-    XCTAssertLessThan(clear.max, FrameStats().designBudget, "a clear frame took a whole 120 Hz refresh")
+    PacingEnvironment.checkCPUGate("foldermotion", frameChecks("clear", clear), gate: Self.self, in: self)
+  }
+
+  private func frameChecks(_ label: String, _ frames: (median: Double, p95: Double, max: Double))
+    -> [PacingEnvironment.CPUCheck] {
+    [.init(label: "\(label)-median", seconds: frames.median, budget: 0.002,
+           failure: "frames went over 2 ms of main-thread CPU"),
+     .init(label: "\(label)-p95", seconds: frames.p95, budget: 0.004,
+           failure: "one frame in twenty went over 4 ms of main-thread CPU"),
+     .init(label: "\(label)-max", seconds: frames.max, budget: FrameStats().designBudget,
+           failure: "a frame took a whole 120 Hz refresh")]
   }
 
   private func threadCPU() -> Double {

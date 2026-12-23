@@ -793,7 +793,8 @@ final class SidebarDragDropTests: XCTestCase {
   }
 
   /// Design section 5's frame budget: one preview frame (target, springs, row transforms) stays far under a 120 Hz
-  /// refresh of main-thread CPU while the pointer sweeps every row.
+  /// refresh of main-thread CPU while the pointer sweeps every row. Asserted when this class runs alone on a quiet
+  /// machine, printed otherwise (`PacingEnvironment.checkCPUGate`, #842).
   func testAPreviewSweepStaysUnderOneFrameOfMainThreadCPU() throws {
     let fps = harnessScreenFPS()
     if fps < 120 { throw XCTSkip("NOT-MEASURABLE (screen \(fps) Hz)") }
@@ -818,7 +819,10 @@ final class SidebarDragDropTests: XCTestCase {
       }
     }
     print(String(format: "sidebardrop.cost worstMs=%.3f", worst * 1000))
-    XCTAssertLessThan(worst, FrameStats().designBudget)
+    PacingEnvironment.checkCPUGate("sidebardrop", [
+      .init(label: "preview-frame", seconds: worst, budget: FrameStats().designBudget,
+            failure: "a drop preview frame took a whole 120 Hz frame of main-thread CPU"),
+    ], gate: Self.self, in: self)
   }
 
   private func harnessScreenFPS() -> Int { NSScreen.main?.maximumFramesPerSecond ?? 0 }
