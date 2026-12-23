@@ -7,17 +7,18 @@
 #   - that the real framework matches the facade header
 #   - anything at run time: the stub cannot be launched, and nothing here launches it
 #   - signing, the DMG, or the embedded framework's contents
+#   - x86_64: only arm64 is built
 #
 # Not a required check. macOS runners are scarce, so it is one job, by hand and on pull requests that change the paths
-# below. A change elsewhere (App/*.swift, ShellUI, CoreBridge, EngineAPITestSupport) can break the engine variant too
-# and does not start it: run it by hand on the commit to release.
+# below. Any other change under app/ can break the engine variant too and does not start it: run it by hand on the
+# commit to release.
 name: Engine Swift check
 
 on:
   workflow_dispatch:
   pull_request:
     paths:
-      - app/ArktShell/App/Engine/**
+      - app/ArktShell/App/**
       - app/ArktShell/ShellKit/Sources/ChromiumEngineKit/**
       - app/ArktShell/ShellKit/Sources/ArktEngineABI/**
       - app/ArktShell/ShellKit/Sources/EngineAPI/**
@@ -94,7 +95,10 @@ jobs:
             -derivedDataPath build -clonedSourcePackagesDirPath build/SourcePackages \
             ARKT_ENGINE_APP=$STUB_ENGINE_APP CONFIGURATION_BUILD_DIR=$out ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
           test -x $out/ArktShell.app/Contents/MacOS/ArktShell
-          plutil -extract ArktEngineFrameworkName raw $out/ArktShell.app/Contents/Info.plist
+          plist=$out/ArktShell.app/Contents/Info.plist
+          test "$(plutil -extract ArktEngineFrameworkName raw $plist)" = "Arkt Framework"
+          test "$(plutil -extract ArktEngineFrameworkVersion raw $plist)" = 0.0.0.0
+          test "$(plutil -extract CrProductDirName raw $plist)" = "Arkt Dev Engine"
       # The shipped configuration: optimized, without the test-only code. Runs after a failed Engine build too, so one
       # run reports both.
       - name: xcodebuild Distribution
@@ -106,4 +110,7 @@ jobs:
             -derivedDataPath build -clonedSourcePackagesDirPath build/SourcePackages \
             ARKT_ENGINE_APP=$STUB_ENGINE_APP CONFIGURATION_BUILD_DIR=$out ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
           test -x $out/Arkt.app/Contents/MacOS/Arkt
-          plutil -extract ArktEngineFrameworkName raw $out/Arkt.app/Contents/Info.plist
+          plist=$out/Arkt.app/Contents/Info.plist
+          test "$(plutil -extract ArktEngineFrameworkName raw $plist)" = "Arkt Framework"
+          test "$(plutil -extract ArktEngineFrameworkVersion raw $plist)" = 0.0.0.0
+          test "$(plutil -extract CrProductDirName raw $plist)" = "Arkt/Engine"
