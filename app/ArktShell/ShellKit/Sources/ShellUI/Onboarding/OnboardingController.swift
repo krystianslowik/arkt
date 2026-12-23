@@ -988,13 +988,29 @@ public final class OnboardingController {
   }
 
   /// A resize moves the step's views: the stage's shape follows them. The stage draws a tip with the current keys, so
-  /// a tip whose keys changed while it was on screen gets its text again too (#1053).
+  /// a tip whose keys changed while it was on screen gets its text again too (#1053). Both then wait for the next main
+  /// loop turn: this runs inside the view's layout, which must not replace the step.
   private func relayout() {
-    guard !isFinished else { return }
-    if case .tour = flow.step, let shown = view.stepView?.content {
-      let current = content(for: flow.step)
-      if shown.lede != current.lede || shown.stageLabel != current.stageLabel { showStepContentInPlace() }
+    guard !isFinished, let stepView = view.stepView else { return }
+    guard showsOldKeys(stepView) else {
+      fitStage()
+      return
     }
+    DispatchQueue.main.async { [weak self] in
+      // A step that replaced this one meanwhile has the current keys and size.
+      guard let self, !self.isFinished, self.view.stepView === stepView else { return }
+      if self.showsOldKeys(stepView) { self.showStepContentInPlace() }
+      self.fitStage()
+    }
+  }
+
+  private func showsOldKeys(_ stepView: OnboardingStepView) -> Bool {
+    guard case .tour = flow.step else { return false }
+    let current = content(for: flow.step)
+    return stepView.content.lede != current.lede || stepView.content.stageLabel != current.stageLabel
+  }
+
+  private func fitStage() {
     guard let stepView = view.stepView else { return }
     stepView.layoutSubtreeIfNeeded()
     view.stage.show(formation(for: stepView), appearance: view.appearanceModel, animated: false)
