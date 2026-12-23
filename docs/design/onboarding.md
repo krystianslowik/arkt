@@ -326,6 +326,11 @@ Key caps are 72 pt rounded squares (radius 16) with a heavier bottom edge; the C
 system font and the letters from Avenir Next. The stages of tips 1 and 2 are images labelled "Command T, Command L"
 and "Command W".
 
+The table shows the default keys. The text, the caps and the labels of tips 1 and 2 name the current ones from
+Settings, Shortcuts (#1021). A command without a key is left out: tip 1 then reads "Click New Tab in the sidebar to
+search or type an address." and tip 2 "Closing a tab keeps it in the Archive, so you can find it again." A row of caps
+that would not fit its stage shrinks as a whole.
+
 ### 6.7 You're all set
 
 | | |

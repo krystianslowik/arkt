@@ -154,4 +154,24 @@ struct TourKeysTests {
       #expect(targets(tip, TourKeys()).map(\.target.x) != short)
     }
   }
+
+  /// The default caps of the particle stage, where they were before they followed the keys: each cap's particles are
+  /// centred on its place and no farther out than its outline.
+  @Test func theDefaultParticleCapsKeepTheirPlaces() {
+    let stage = CGRect(x: 280, y: 90, width: 560, height: 236)
+    for (tip, lanes, centres) in [(1, 11, [-162, -78, 78, 162] as [Float]), (2, 8, [-212, -128])] {
+      var input = ParticleFormationTests.input()
+      input.tourKeys = Self.defaults
+      let targets = ParticleFormationBuilder(input: input).build(.tour(tip: tip, stage: stage)).enumerated()
+        .filter { ParticleFormationBuilder.lane($0.offset) < lanes }
+        .map { SIMD2($0.element.target.x - Float(stage.midX), $0.element.target.y - Float(stage.midY)) }
+      for centre in centres {
+        let cap = targets.filter { abs($0.x - centre) <= 42 }
+        let xs = cap.map(\.x), ys = cap.map(\.y)
+        #expect(abs((xs.min() ?? 0) - (centre - 36)) < 3 && abs((xs.max() ?? 0) - (centre + 36)) < 3)
+        #expect(abs((ys.min() ?? 0) + 36) < 3 && abs((ys.max() ?? 0) - 36) < 5, "the bottom edge is heavier")
+      }
+      #expect(targets.allSatisfy { target in centres.contains { abs(target.x - $0) <= 42 } }, "no cap elsewhere")
+    }
+  }
 }
