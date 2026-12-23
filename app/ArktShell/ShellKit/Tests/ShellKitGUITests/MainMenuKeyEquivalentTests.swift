@@ -123,6 +123,20 @@ final class MainMenuKeyEquivalentTests: XCTestCase {
   }
 
   /// #118 (KB-013 to KB-016): the copy-link items sit in the Edit menu with Arc's keys.
+  /// #1021: every command a text names is in the real menu under the id the text looks up.
+  func testEveryCommandATextNamesHasItsDefaultKeyInTheMenu() {
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    let expected: [(ShortcutActionID, String)] = [
+      (ShortcutCommands.copyCurrentURL, "Shift-Command-C"), (ShortcutCommands.downloads, "Shift-Command-J"),
+      (ShortcutCommands.toggleToolbar, "Shift-Command-D"), (ShortcutCommands.newTab, "Command-T"),
+      (ShortcutCommands.openLocation, "Command-L"), (ShortcutCommands.closeTab, "Command-W"),
+      (ShortcutCommands.quit, "Command-Q"),
+    ]
+    for (id, name) in expected {
+      XCTAssertEqual(ShortcutCatalog.keyText(for: id, in: menu)?.hyphenated, name, id.rawValue)
+    }
+  }
+
   /// BH-196 (#404): the one-off tip names Copy URL's key as the menu binds it.
   func testTheCopyURLTipNamesTheMenusKey() throws {
     let item = try XCTUnwrap(allItems().first { $0.action == #selector(ShellWindowController.copyCurrentURL(_:)) })
@@ -133,7 +147,9 @@ final class MainMenuKeyEquivalentTests: XCTestCase {
     if flags.contains(.shift) { keys += "\u{21E7}" }
     if flags.contains(.command) { keys += "\u{2318}" }
     keys += item.keyEquivalent.uppercased()
-    XCTAssertEqual(CopyLinkEducation.toast.text, "Copy links faster by pressing \(keys)")
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    let key = try XCTUnwrap(ShortcutCatalog.keyText(for: ShortcutCommands.copyCurrentURL, in: menu))
+    XCTAssertEqual(CopyLinkEducation.toast(for: key).text, "Copy links faster by pressing \(keys)")
   }
 
   func testCopyLinkItemsSitInTheEditMenuWithArcsKeys() throws {

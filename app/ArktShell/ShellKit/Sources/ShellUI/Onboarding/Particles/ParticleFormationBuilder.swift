@@ -27,6 +27,8 @@ struct ParticleFormationBuilder: Sendable {
     var mark: [MarkSample]
     /// When tip 3 appeared (the rooms' pan clock).
     var tipStart: Float = 0
+    /// The keys tips 1 and 2 draw (#1021).
+    var tourKeys = TourKeys()
   }
 
   /// A target before colour resolution and alpha floors.
@@ -60,9 +62,10 @@ struct ParticleFormationBuilder: Sendable {
   /// restarts motes already in flight).
   func build(_ formation: OnboardingFormation, previous: [ParticleTarget]? = nil) -> [ParticleTarget] {
     var random = SeededRandom(seed: 97)
+    let caps = tourCaps(for: formation)
     var targets = [ParticleTarget](repeating: .zero, count: input.count)
     for index in 0..<input.count {
-      let spec = self.spec(for: formation, index: index, random: &random)
+      let spec = self.spec(for: formation, index: index, caps: caps, random: &random)
       targets[index] = resolve(spec, index: index, keepStart: previous?[index])
     }
     return targets
@@ -129,7 +132,17 @@ struct ParticleFormationBuilder: Sendable {
 
   // MARK: - Formations
 
-  private func spec(for formation: OnboardingFormation, index: Int, random: inout SeededRandom) -> Spec {
+  /// Where tips 1 and 2 have their keycaps; none for any other formation.
+  private func tourCaps(for formation: OnboardingFormation) -> TourCapLayout? {
+    switch formation {
+    case .tour(1, let stage): .tip1(input.tourKeys, gap: 12, groupGap: 84, stageWidth: stage.width)
+    case .tour(2, let stage): .tip2(input.tourKeys, gap: 12, trailing: -92, stageWidth: stage.width)
+    default: nil
+    }
+  }
+
+  private func spec(for formation: OnboardingFormation, index: Int, caps: TourCapLayout?,
+                    random: inout SeededRandom) -> Spec {
     let lane = Self.lane(index)
     switch formation {
     case .none:
@@ -176,7 +189,7 @@ struct ParticleFormationBuilder: Sendable {
       }
       return ambient(&random, tint: nil)
     case .tour(let tip, let stage):
-      return tourSpec(tip: tip, centre: Self.rect(stage).centre, lane: lane, random: &random)
+      return tourSpec(tip: tip, centre: Self.rect(stage).centre, lane: lane, caps: caps, random: &random)
     case .done(let rect):
       let c = Self.rect(rect).centre
       if lane < 9 { return mark(&random, centre: c, height: 168) }
@@ -302,22 +315,33 @@ struct ParticleFormationBuilder: Sendable {
 
   // MARK: Tour
 
-  private func cap(_ random: inout SeededRandom, at c: SIMD2<Float>, text: String) -> Spec {
+  /// A mote of one of the keycaps, picked at random; nil without any.
+  private func cap(_ random: inout SeededRandom, of layout: TourCapLayout?, centre: SIMD2<Float>) -> Spec? {
+    guard let layout, !layout.caps.isEmpty else { return nil }
+    let cap = layout.caps[min(layout.caps.count - 1, Int(random.next() * Float(layout.caps.count)))]
+    let c = SIMD2(centre.x + Float(cap.centre), centre.y)
+    return withDelay(self.cap(&random, at: c, text: cap.glyph, scale: Float(layout.scale)), &random)
+  }
+
+  private func cap(_ random: inout SeededRandom, at c: SIMD2<Float>, text: String, scale: Float) -> Spec {
     let u = random.next()
     if u < 0.42 {
-      let p = ParticleGeometry.roundRect(&random, width: 72, height: 72, radius: 16, edge: true)
+      let side = 72 * scale
+      let p = ParticleGeometry.roundRect(&random, width: side, height: side, radius: 16 * scale, edge: true)
       return Spec(position: c + p, alpha: 0.8, size: 1.1 + random.next())
     }
     if u < 0.52 {
-      return Spec(position: SIMD2(c.x - 30 + random.next() * 60, c.y + 37 + random.next() * 3), alpha: 0.7,
-                  size: 1.1 + random.next())
+      return Spec(position: SIMD2(c.x + (random.next() * 60 - 30) * scale, c.y + 37 * scale + random.next() * 3),
+                  alpha: 0.7, size: 1.1 + random.next())
     }
     if u < 0.58 {
-      let p = ParticleGeometry.roundRect(&random, width: 70, height: 70, radius: 15, edge: false)
+      let side = 70 * scale
+      let p = ParticleGeometry.roundRect(&random, width: side, height: side, radius: 15 * scale, edge: false)
       return Spec(position: c + p, alpha: 0.08, size: 1.4)
     }
-    let glyph = text == "\u{2318}" ? GlyphCache.shared.points(text, size: 40, system: true)
-      : GlyphCache.shared.points(text, size: 34, tracking: 0)
+    let textScale = CGFloat(scale) * TourCapLayout.textScale(text)
+    let glyph = TourCapLayout.usesSystemFont(text) ? GlyphCache.shared.points(text, size: 40 * textScale, system: true)
+      : GlyphCache.shared.points(text, size: 34 * textScale, tracking: 0)
     let point = glyph.points.isEmpty ? .zero
       : glyph.points[min(glyph.points.count - 1, Int(random.next() * Float(glyph.points.count)))]
     return Spec(position: c + point, alpha: 0.95, size: 1.1 + random.next() * 0.9)
@@ -335,26 +359,18 @@ struct ParticleFormationBuilder: Sendable {
          spring: .firm, rate: 0.3 + random.next() * 0.15, fades: true)
   }
 
-  private func tourSpec(tip: Int, centre c: SIMD2<Float>, lane: Int, random: inout SeededRandom) -> Spec {
+  private func tourSpec(tip: Int, centre c: SIMD2<Float>, lane: Int, caps: TourCapLayout?,
+                        random: inout SeededRandom) -> Spec {
     switch tip {
     case 1:
-      if lane < 11 {
-        let pair = random.next() < 0.5 ? 0 : 1, key = random.next() < 0.5 ? 0 : 1
-        let x = c.x + (pair == 1 ? 120 : -120) + (key == 1 ? 42 : -42)
-        let text = key == 1 ? (pair == 1 ? "L" : "T") : "\u{2318}"
-        return withDelay(cap(&random, at: SIMD2(x, c.y), text: text), &random)
-      }
-      if lane < 12 {
+      if lane < 11, let spec = cap(&random, of: caps, centre: c) { return spec }
+      if lane == 11 {
         return withDelay(Spec(position: SIMD2(c.x + random.gauss() * 220, c.y + random.gauss() * 70), tint: .accent,
                               alpha: random.next() > 0.6 ? 0.85 : 0, size: 1 + random.next() * 1.2, drift: 5),
                          &random)
       }
     case 2:
-      if lane < 8 {
-        let key = random.next() < 0.5 ? 0 : 1
-        return withDelay(cap(&random, at: SIMD2(c.x - 170 + (key == 1 ? 42 : -42), c.y), text: key == 1 ? "W" : "\u{2318}"),
-                         &random)
-      }
+      if lane < 8 { return cap(&random, of: caps, centre: c) ?? ambient(&random, tint: nil) }
       if lane < 10 {
         let u = random.next(), tray = SIMD2(c.x + 170, c.y + 8)
         if u < 0.7 {

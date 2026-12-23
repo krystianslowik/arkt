@@ -158,10 +158,11 @@ struct OnboardingCopyTests {
   }
 
   /// Decision 9: no visible string or accessibility label names Arc.
-  @Test func noStringNamesArc() throws {
+  @Test @MainActor func noStringNamesArc() throws {
     let word = try Regex("\\bArc\\b")
     let counts = OnboardingCounts(spaces: 2, pinnedTabs: 3, favorites: 4, folders: 5)
     var strings = C.allStaticStrings
+    strings += C.tips(keys: TourKeysTests.defaults).flatMap { [$0.title, $0.lede] + $0.keys + [$0.stageLabel ?? ""] }
     for mode in [OnboardingMode.firstRun, .reentry] {
       for phase in [OnboardingImportPhase.counting, .ready, .importing, .imported(skipped: 2), .failed] {
         strings += [C.importEyebrow(phase, mode: mode), C.importTitle(phase), C.importNote(phase, mode: mode),

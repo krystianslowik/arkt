@@ -42,9 +42,19 @@ final class CopyLinkSelectionTests: XCTestCase {
     }
   }
 
+  private var savedMenu: NSMenu?
+
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
+    savedMenu = NSApp.mainMenu
+    NSApp.mainMenu = MainMenu.make(commands: AppCommands()).menu         // the tip names the menu's key (#1021)
+  }
+
+  override func tearDown() async throws {
+    if let menu = NSApp.mainMenu { ShortcutCatalog.unbind(from: menu) }
+    NSApp.mainMenu = savedMenu
+    savedMenu = nil
   }
 
   // MARK: BH-193
@@ -103,12 +113,34 @@ final class CopyLinkSelectionTests: XCTestCase {
     harness.controller.copyLinks([harness.tabs[0]], markdown: false)
     XCTAssertNil(harness.toast, "no tip before the third copy")
     harness.controller.copyLinks([harness.tabs[0]], markdown: false)
-    XCTAssertEqual(harness.toast, CopyLinkEducation.toast)
+    XCTAssertEqual(harness.toast?.text, "Copy links faster by pressing \u{21E7}\u{2318}C")
 
     harness.controller.toasts.dismiss()
     harness.controller.copyLinks([harness.tabs[0]], markdown: false)
     XCTAssertNil(harness.toast, "the tip shows once")
     XCTAssertEqual(harness.clipboard, "https://example.com/a")
+    harness.controller.close()
+  }
+
+  /// #1021: the tip waits while Copy URL has no key, then names the one it gets.
+  func testTheTipWaitsForAKeyAndNamesIt() throws {
+    let suite = "dev.arkt.tests.copyTip.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    let menu = try XCTUnwrap(NSApp.mainMenu)
+    let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
+    ShortcutCatalog.bind(model: model, to: menu)
+    model.setBinding(nil, for: ShortcutCommands.copyCurrentURL)
+    let harness = Harness(["https://example.com/a"], name: "educationrebound")
+    harness.controller.copyLinkEducation = .ephemeral()
+
+    for _ in 0..<4 { harness.controller.copyLinks([harness.tabs[0]], markdown: false) }
+    XCTAssertNil(harness.toast, "nothing to suggest without a key")
+
+    model.setBinding(ShortcutBinding(key: "y", modifiers: [.command, .option]), for: ShortcutCommands.copyCurrentURL)
+    harness.controller.copyLinks([harness.tabs[0]], markdown: false)
+    XCTAssertEqual(harness.toast?.text, "Copy links faster by pressing \u{2325}\u{2318}Y")
+    XCTAssertEqual(harness.toast?.spokenText, "Copy links faster by pressing Option-Command-Y")
     harness.controller.close()
   }
 

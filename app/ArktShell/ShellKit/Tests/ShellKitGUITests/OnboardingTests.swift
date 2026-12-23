@@ -232,6 +232,41 @@ final class OnboardingTests: XCTestCase {
     return strings
   }
 
+  // MARK: - The tour's keys (#1021)
+
+  /// The tip on screen names the keys the commands have when it shows, in its text and for VoiceOver.
+  func testTheTourNamesTheCurrentKeys() throws {
+    let suite = "dev.arkt.tests.tourKeys.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    let saved = NSApp.mainMenu
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    NSApp.mainMenu = menu
+    defer {
+      ShortcutCatalog.unbind(from: menu)
+      NSApp.mainMenu = saved
+      UserDefaults().removePersistentDomain(forName: suite)
+    }
+    let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
+    ShortcutCatalog.bind(model: model, to: menu)
+    model.setBinding(ShortcutBinding(key: "y", modifiers: [.command, .shift]), for: ShortcutCommands.newTab)
+    model.setBinding(nil, for: ShortcutCommands.closeTab)
+    let window = makeWindow()
+    let onboarding = present(window, FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false),
+                             resume: .init(step: "tour-1", imported: false, importSkipped: 0),
+                             stage: CoreAnimationOnboardingStage())
+    XCTAssertEqual(onboarding.flow.step, .tour(tip: 1))
+    let first = try stepView(onboarding).content
+    XCTAssertEqual(first.lede, "Press Shift-Command-Y to search or type an address. "
+                   + "Command-L edits the address of the current tab.")
+    XCTAssertEqual(first.ledeEmphasis, ["Shift-Command-Y", "Command-L"])
+    XCTAssertEqual(first.stageLabel, "Shift Command Y, Command L")
+    pressPrimaryAndWait(onboarding)
+    XCTAssertEqual(onboarding.flow.step, .tour(tip: 2))
+    let second = try stepView(onboarding).content
+    XCTAssertEqual(second.lede, "Closing a tab keeps it in the Archive, so you can find it again.")
+    XCTAssertNil(second.stageLabel)
+  }
+
   // MARK: - Covering the window
 
   func testCoversTheWindowAndDisablesWindowMenus() throws {
