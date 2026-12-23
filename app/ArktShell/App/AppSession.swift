@@ -269,6 +269,7 @@ final class AppSession {
   private func startAutoArchive() {
     // A tab whose close a leave-site prompt would hold is skipped too, and retried on the next pass (week-3
     // Decision 11).
+    archive.heldForReopen = { [weak self] in self?.windows.archivedRowsToReopen ?? [] }   // #1072
     autoArchive.exempt = { [weak self] in self?.windows.autoArchiveExempt ?? [] }   // every window's
     // One undo unit on the primary window: Cmd-Z or the toast's Undo restores the pass; the toast shows only for two
     // or more tabs (alerts design, decision 3).

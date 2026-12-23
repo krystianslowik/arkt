@@ -75,6 +75,10 @@ public final class ArchiveCoordinator {
   /// Saves the sidebar now (the app's autosaver flush), for `saveRestoredItems()`.
   public var saveSidebar: (@MainActor () async -> Bool)?
 
+  /// The rows a window can still bring back with Reopen Closed Tab or an undo: `restoreRecent` keeps their entries,
+  /// however many they are (#1072).
+  public var heldForReopen: (@MainActor () -> Set<NodeID>)?
+
   private let source: ModelSidebarSource
   private let store: any ArchiveStoring
   private let now: @MainActor () -> Date
@@ -96,7 +100,7 @@ public final class ArchiveCoordinator {
   /// Little Arkt entries this run archived and has not taken out of the archive since (#355): Reopen Closed Tab on a
   /// Little Arkt window takes its entry back by id, however many other items were archived meanwhile.
   private var littleArktIDs: Set<NodeID> = []
-  /// How many archived entries `restoreRecent` can bring back. [I]
+  /// How many archived entries `restoreRecent` keeps besides the latest call's and those in `heldForReopen`. [I]
   nonisolated public static let recentLimit = 50
   /// Ids this coordinator may have left in the store: sent in an add, or named by a remove that failed. A
   /// successful remove takes them out. Restoring a pending entry whose id is not here needs no store remove.
@@ -147,10 +151,23 @@ public final class ArchiveCoordinator {
     awaitingSave.removeAll { ids.contains($0.id) }
     recent.removeAll { item in items.contains { $0.id == item.id } }
     recent.append(contentsOf: items)
-    if recent.count > Self.recentLimit { recent.removeFirst(recent.count - Self.recentLimit) }
+    trimRecent(keeping: ids)
     outbox.append(.add(items))
     startWriter(delayFirst: false)
     onPendingItemsChange?()
+  }
+
+  /// Lets the oldest entries beyond `recentLimit` go, except `latest` (just archived: a window hears of an auto-archive
+  /// pass only afterwards) and those a window can still bring back (#1072).
+  private func trimRecent(keeping latest: Set<NodeID>) {
+    var excess = recent.count - Self.recentLimit
+    guard excess > 0 else { return }
+    let kept = latest.union(heldForReopen?() ?? [])
+    recent.removeAll { item in
+      guard excess > 0, !kept.contains(item.id) else { return false }
+      excess -= 1
+      return true
+    }
   }
 
   /// Removes Space `id` from the sidebar (decision on #86: its pinned and Today items are archived, reason `.manual`)
@@ -268,7 +285,7 @@ public final class ArchiveCoordinator {
   }
 
   /// Reopen Closed Tab (#110, BH-074): restores the entry archived as `id` a moment ago, as `restore` does. Nil when it
-  /// is not among the latest `recentLimit` archives, or was restored or forgotten since.
+  /// is not kept any more (`recentLimit`, `heldForReopen`), or was restored or forgotten since.
   @discardableResult
   public func restoreRecent(_ id: NodeID, fallbackSpace: UUID?) throws -> RestoredItem? {
     guard let item = recent.last(where: { $0.id == id }) else { return nil }

@@ -27,6 +27,9 @@ extension ShellWindowController {
     canReopenClosed || (reopensLittleArkt ? canReopenLittleArkt() : canReopenPrivateWindow())
   }
 
+  /// The closed rows this window can still take back from the Archive (#1072).
+  public var archivedRowsToReopen: Set<NodeID> { reopenStack.archivedNodes }
+
   /// Whether Reopen Closed Tab falls through to the last closed Little Arkt: never in a blank or incognito window.
   private var reopensLittleArkt: Bool { !isPrivateWindow }
 

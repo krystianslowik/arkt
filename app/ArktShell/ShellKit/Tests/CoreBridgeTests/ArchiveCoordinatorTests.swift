@@ -431,6 +431,34 @@ struct ArchiveCoordinatorTests {
     await harness.drain()
   }
 
+  /// #1072: an auto-archive pass is one call; its undo needs all of it, also before a window holds the rows.
+  @Test func anArchiveOfManyRowsIsKeptWhole() async throws {
+    let count = ArchiveCoordinator.recentLimit + 20
+    let harness = try Harness(todayTabs: count)
+    harness.coordinator.archive(harness.today, reason: .auto)
+    for id in harness.today.reversed() {
+      #expect(try harness.coordinator.restoreRecent(id, fallbackSpace: nil) != nil)
+    }
+    #expect(Set(harness.source.children(of: .today(harness.space))) == Set(harness.today))
+    await harness.drain()
+  }
+
+  /// #1072: rows archived one by one stay for as long as a window can bring them back, and no longer.
+  @Test func rowsAWindowCanBringBackAreKeptBeyondTheLimit() async throws {
+    let count = ArchiveCoordinator.recentLimit + 20
+    let harness = try Harness(todayTabs: count + 1)
+    var held = Set(harness.today.prefix(count))
+    harness.coordinator.heldForReopen = { held }
+    for id in harness.today.prefix(count) { harness.coordinator.archive([id], reason: .manual) }
+    #expect(try harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) != nil)
+
+    held = []                                            // the window let them go
+    harness.coordinator.archive([harness.today[count]], reason: .manual)
+    #expect(try harness.coordinator.restoreRecent(harness.today[1], fallbackSpace: nil) == nil, "bounded again")
+    #expect(try harness.coordinator.restoreRecent(harness.today[count], fallbackSpace: nil) != nil)
+    await harness.drain()
+  }
+
   @Test func restoreWithoutASectionPutsAFolderAtTheEndOfPinned() async throws {  // BH-090
     let harness = try Harness()
     var other = SidebarModel.Sidebar()

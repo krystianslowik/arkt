@@ -318,8 +318,8 @@ final class SplitArchiveTests: XCTestCase {
   }
 }
 
-/// Accepts archive writes and drops them. `SplitArchiveTests` only checks that the outbox was or was not queued.
-private actor DiscardingArchiveStore: ArchiveStoring {
+/// Accepts archive writes and drops them, for window tests that only need the coordinator's own state.
+actor DiscardingArchiveStore: ArchiveStoring {
   func add(_ items: [ArchivedItem], onConflict _: ArchiveConflictPolicy) async throws -> Int { items.count }
 
   func items(matching _: ArchiveFilter, limit _: Int?) async throws -> ArchivePage {
