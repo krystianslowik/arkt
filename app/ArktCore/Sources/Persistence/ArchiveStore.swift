@@ -148,10 +148,12 @@ public struct ArchiveStore: Sendable {
     }
   }
 
-  /// Clear Archive (BH-087). The confirmation dialog is the caller's.
+  /// Clear Archive (BH-087). The confirmation dialog is the caller's. The copies made before an update hold the same
+  /// entries, so they go too (#1073), and first: when that fails, nothing is cleared and the caller says so.
   @concurrent
   public func removeAll() async throws {
     dispatchPrecondition(condition: .notOnQueue(.main))
+    if let location = database.location { try Backups.removePreUpdateCopies(in: location.preUpdateBackupsDirectory) }
     try await database.writer.write { db in
       try db.execute(sql: "DELETE FROM archived_item")
       try SidebarStore.writePendingArchiveRemovals(db, ids: [], updatedAt: 0)

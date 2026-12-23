@@ -1,0 +1,335 @@
+import Archive
+import Foundation
+import GRDB
+import Testing
+@testable import Persistence
+import SidebarModel
+
+/// The copy made before a newer format can be written (#1073), and the rules that keep good copies in the rotation.
+struct PreUpdateBackupTests {
+  static let day: Double = 24 * 60 * 60
+  static func at(_ seconds: Double) -> Date { ArktLaunchTests.at(seconds) }
+
+  static func frozenV5() throws -> Data {
+    let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().appendingPathComponent("SidebarModelTests/Fixtures/sidebar-v5.json")
+    return try Data(contentsOf: fixture)
+  }
+
+  /// A database as the release with sidebar format 5 left it: the current schema and the frozen document.
+  static func seedV5(_ url: URL) throws {
+    let body = try frozenV5()
+    let queue = try DatabaseQueue(path: url.path)
+    defer { try? queue.close() }
+    try ArktDatabase.migrator.migrate(queue)
+    try queue.write { try storeV5(body, in: $0) }
+  }
+
+  static func storeV5(_ body: Data, in db: Database) throws {
+    try db.execute(sql: "DELETE FROM sidebar_snapshot")
+    try db.execute(
+      sql: "INSERT INTO sidebar_snapshot (id, format_version, saved_at, sha256, body) VALUES (1, 5, 0, ?, ?)",
+      arguments: [SidebarStore.sha256(body), body])
+  }
+
+  /// Format version and body as stored in the file at `url`, read without migrating it.
+  static func stored(_ url: URL) throws -> (version: Int?, body: Data?) {
+    var configuration = Configuration()
+    configuration.readonly = true
+    let queue = try DatabaseQueue(path: url.path, configuration: configuration)
+    defer { try? queue.close() }
+    let row = try queue.read { try SidebarStore.fetchStored($0) }
+    return (row?.formatVersion, row?.body)
+  }
+
+  static func preUpdate(_ location: DatabaseLocation) throws -> [URL] {
+    try Backups.list(in: location.preUpdateBackupsDirectory)
+  }
+
+  static func archivedTab() -> ArchivedItem {
+    ArchivedItem(
+      reason: .manual, archivedAt: at(0), source: .unknown,
+      snapshot: NodeSnapshot(
+        kind: .tab(TabItem(url: URL(string: "https://example.com/archived")!, title: "Archived")), createdAt: at(0)))
+  }
+
+  // MARK: - Before an update
+
+  @Test func anOlderSidebarFormatIsCopiedBeforeLaunchReturnsAndOutlivesTheRotation() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try Self.seedV5(location.databaseURL)
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(0))
+      defer { try? state.database.close() }
+      #expect(state.outcome == .opened)
+
+      // Nothing can save before `openAndLoad` returns, and the copy is complete by then.
+      let copy = try #require(try Self.preUpdate(location).first)
+      let body = try Self.frozenV5()
+      #expect(try Self.stored(copy) == (5, body))
+
+      let store = SidebarStore(database: state.database)
+      for second in 1...7 {
+        _ = try await store.save(TestSidebars.make("\(second)"), at: Self.at(Double(second)))
+        _ = try await ArktLaunchTests.backup(state.database, location, at: Double(second))
+      }
+      #expect(try Self.stored(location.databaseURL).version == SidebarStorageFormat.currentVersion)
+      #expect(try Backups.list(in: location.backupsDirectory).count == DatabaseLocation.backupsKept)
+      #expect(try Self.preUpdate(location) == [copy])
+      #expect(try Self.stored(copy) == (5, body))
+    }
+  }
+
+  @Test func theCurrentFormatIsNotCopied() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      let first = try await ArktLaunch.openAndLoad(location, now: Self.at(0))
+      _ = try await SidebarStore(database: first.database).save(TestSidebars.make("a"), at: Self.at(1))
+      try first.database.close()
+      let second = try await ArktLaunch.openAndLoad(location, now: Self.at(2))
+      defer { try? second.database.close() }
+      #expect(!FileManager.default.fileExists(atPath: location.preUpdateBackupsDirectory.path))
+    }
+  }
+
+  @Test func aPendingSchemaMigrationIsCopiedOutsideTheRotation() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      do {
+        let queue = try DatabaseQueue(path: location.databaseURL.path)
+        defer { try? queue.close() }
+        try ArktDatabase.migrator.migrate(queue, upTo: "v3-settings")
+        let body = try SidebarStorageFormat.encode(TestSidebars.make("v3"))
+        try await queue.write { db in
+          try db.execute(
+            sql: "INSERT INTO sidebar_snapshot (id, format_version, saved_at, sha256, body) VALUES (1, ?, 0, ?, ?)",
+            arguments: [SidebarStorageFormat.currentVersion, SidebarStore.sha256(body), body])
+        }
+      }
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(0))
+      defer { try? state.database.close() }
+      let copy = try #require(try Self.preUpdate(location).first)
+      let copied = try DatabaseQueue(path: copy.path)
+      defer { try? copied.close() }
+      #expect(try await copied.read { try ArktDatabase.migrator.completedMigrations($0) }.last == "v3-settings")
+      #expect(try Backups.list(in: location.backupsDirectory).isEmpty)
+    }
+  }
+
+  @Test func launchesWithoutASaveMakeOneCopy() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try Self.seedV5(location.databaseURL)
+      for second in 0..<4 {
+        try await ArktLaunch.openAndLoad(location, now: Self.at(Double(second))).database.close()
+      }
+      #expect(try Self.preUpdate(location).map(\.lastPathComponent) == [Backups.fileName(for: Self.at(0))])
+    }
+  }
+
+  @Test func theNewestTwoCopiesAreKept() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try Self.seedV5(location.databaseURL)
+      for second in 0..<3 {
+        let state = try await ArktLaunch.openAndLoad(location, now: Self.at(Double(second)))
+        _ = try await ArchiveStore(database: state.database).add([Self.archivedTab()], onConflict: .replace)
+        try state.database.close()
+      }
+      #expect(
+        try Self.preUpdate(location).map(\.lastPathComponent)
+          == [Backups.fileName(for: Self.at(2)), Backups.fileName(for: Self.at(1))])
+    }
+  }
+
+  @Test func aFailedCopyDoesNotStopTheLaunch() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try Self.seedV5(location.databaseURL)
+      try FileManager.default.createDirectory(at: location.backupsDirectory, withIntermediateDirectories: true)
+      try Data("in the way".utf8).write(to: location.preUpdateBackupsDirectory)
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(0))
+      defer { try? state.database.close() }
+      #expect(state.outcome == .opened)
+      #expect(state.sidebar?.nodes.isEmpty == false)
+    }
+  }
+
+  @Test func aDamagedSidebarIsNotCopiedOverAGoodCopy() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try Self.seedV5(location.databaseURL)
+      try await ArktLaunch.openAndLoad(location, now: Self.at(0)).database.close()
+      let good = try Self.preUpdate(location)
+      let queue = try DatabaseQueue(path: location.databaseURL.path)
+      try await queue.write { try $0.execute(sql: "UPDATE sidebar_snapshot SET body = ?", arguments: [Data("bad".utf8)]) }
+      try queue.close()
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(1))
+      defer { try? state.database.close() }
+      #expect(state.outcome == .restoredFromBackup(
+        fileName: Backups.fileName(for: Self.at(0)), quarantinedAs: "Arkt.sqlite.corrupt-\(Backups.stamp(Self.at(1)))"))
+      #expect(try Self.preUpdate(location) == good)
+    }
+  }
+
+  @Test func aRestoredBackupInAnOlderFormatIsCopiedToo() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try FileManager.default.createDirectory(at: location.backupsDirectory, withIntermediateDirectories: true)
+      try Self.seedV5(location.backupsDirectory.appendingPathComponent(Backups.fileName(for: Self.at(0))))
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(1))
+      defer { try? state.database.close() }
+      let copy = try #require(try Self.preUpdate(location).first)
+      #expect(try Self.stored(copy).version == 5)
+    }
+  }
+
+  // MARK: - Restore order
+
+  /// A backup file holding the frozen document, or a current one named `title`.
+  private static func put(_ title: String?, in directory: URL, at seconds: Double) throws {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let url = directory.appendingPathComponent(Backups.fileName(for: at(seconds)))
+    try seedV5(url)
+    guard let title else { return }
+    let body = try SidebarStorageFormat.encode(TestSidebars.make(title))
+    let queue = try DatabaseQueue(path: url.path)
+    defer { try? queue.close() }
+    try queue.write { db in
+      try db.execute(
+        sql: "UPDATE sidebar_snapshot SET format_version = ?, sha256 = ?, body = ?",
+        arguments: [SidebarStorageFormat.currentVersion, SidebarStore.sha256(body), body])
+    }
+  }
+
+  @Test(arguments: [(rolling: 2.0, preUpdate: 1.0), (rolling: 1.0, preUpdate: 2.0)])
+  func theNewestCopyIsRestoredWhereverItIs(rolling: Double, preUpdate: Double) async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try Self.put("rolling", in: location.backupsDirectory, at: rolling)
+      try Self.put(nil, in: location.preUpdateBackupsDirectory, at: preUpdate)
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(3))
+      defer { try? state.database.close() }
+      #expect(state.outcome == .restoredFromBackup(fileName: Backups.fileName(for: Self.at(2)), quarantinedAs: nil))
+      let frozen = try SidebarStorageFormat.decode(try Self.frozenV5())
+      #expect((state.sidebar == frozen) == (preUpdate > rolling))
+    }
+  }
+
+  @Test func anUnusablePreUpdateCopyStaysWhereItExpires() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try Self.put("rolling", in: location.backupsDirectory, at: 1)
+      let bad = location.preUpdateBackupsDirectory.appendingPathComponent(Backups.fileName(for: Self.at(2)))
+      try FileManager.default.createDirectory(at: location.preUpdateBackupsDirectory, withIntermediateDirectories: true)
+      try Data("not sqlite".utf8).write(to: bad)
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(3))
+      defer { try? state.database.close() }
+      #expect(state.outcome == .restoredFromBackup(fileName: Backups.fileName(for: Self.at(1)), quarantinedAs: nil))
+      #expect(try Self.preUpdate(location) == [bad])
+    }
+  }
+
+  // MARK: - Removal
+
+  @Test func copiesGoAfterThirtyDays() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try Self.seedV5(location.databaseURL)
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(0))
+      defer { try? state.database.close() }
+      _ = try await SidebarStore(database: state.database).save(TestSidebars.make("new"), at: Self.at(1))
+      _ = try await state.database.makeBackup(in: location, now: Self.at(30 * Self.day))
+      #expect(try Self.preUpdate(location).count == 1)
+      // The content is unchanged, so this writes no backup; the expired copy still goes.
+      _ = try await state.database.makeBackup(in: location, now: Self.at(30 * Self.day + 1))
+      #expect(try Self.preUpdate(location).isEmpty)
+      #expect(try Backups.list(in: location.backupsDirectory).count == 1)
+    }
+  }
+
+  @Test func clearArchiveRemovesTheCopies() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try Self.seedV5(location.databaseURL)
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(0))
+      defer { try? state.database.close() }
+      let rolling = try await ArktLaunchTests.backup(state.database, location, at: 1)
+      #expect(try Self.preUpdate(location).count == 1)
+      let archive = ArchiveStore(database: state.database)
+      _ = try await archive.add([Self.archivedTab()], onConflict: .replace)
+      try await archive.removeAll()
+      #expect(try await archive.count() == 0)
+      #expect(!FileManager.default.fileExists(atPath: location.preUpdateBackupsDirectory.path))
+      #expect(try Backups.list(in: location.backupsDirectory) == [rolling])
+    }
+  }
+
+  // MARK: - Rotation
+
+  @Test func unchangedContentWritesNoBackup() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(0))
+      defer { try? state.database.close() }
+      _ = try await SidebarStore(database: state.database).save(TestSidebars.make("a"), at: Self.at(1))
+      let first = try #require(try await state.database.makeBackup(in: location, now: Self.at(2)))
+      #expect(try await state.database.makeBackup(in: location, now: Self.at(3)) == nil)
+      #expect(try Backups.list(in: location.backupsDirectory) == [first])
+
+      // An archived item and a setting are content too.
+      _ = try await ArchiveStore(database: state.database).add([Self.archivedTab()], onConflict: .replace)
+      #expect(try await state.database.makeBackup(in: location, now: Self.at(4)) != nil)
+      _ = try await SettingsStore(database: state.database).resolveAutoArchiveStart(now: Self.at(5))
+      #expect(try await state.database.makeBackup(in: location, now: Self.at(6)) != nil)
+    }
+  }
+
+  /// A stored empty sidebar, in any shape, is nothing to back up; Favorites without a Space are.
+  @Test(arguments: [
+    (#"{"favorites":[],"spaces":[],"version":5}"#, false),
+    (#"{"favorites":[{"items":[],"profile":"default"}],"spaces":[],"version":5}"#, false),
+    (#"{"favorites":[{"items":[{"any":1}],"profile":"default"}],"spaces":[],"version":5}"#, true),
+    (#"{"favorites":[],"spaces":[{"any":1}],"version":5}"#, true),
+    ("not json", true),
+  ])
+  func onlyAnEmptySidebarCountsAsNoContent(document: String, hasContent: Bool) async throws {
+    let database = try ArktDatabase.inMemory()
+    try await database.writer.write { try Self.storeV5(Data(document.utf8), in: $0) }
+    #expect(Backups.hasContent(database.writer) == hasContent)
+  }
+
+  @Test func aDamagedCopyNeverTakesAPlaceInTheRotation() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(0))
+      let store = SidebarStore(database: state.database)
+      for second in 1...5 {
+        _ = try await store.save(TestSidebars.make("\(second)"), at: Self.at(Double(second)))
+        _ = try await ArktLaunchTests.backup(state.database, location, at: Double(second))
+      }
+      let kept = try Backups.list(in: location.backupsDirectory)
+      #expect(kept.count == DatabaseLocation.backupsKept)
+      _ = try await store.save(TestSidebars.make("changed"), at: Self.at(6))
+      let pages = try await state.database.writer.write { db -> (count: Int, size: Int) in
+        try db.execute(sql: "CREATE TABLE filler (x TEXT)")
+        for index in 0..<200 {
+          try db.execute(
+            sql: "INSERT INTO filler (x) VALUES (?)", arguments: [String(repeating: "x", count: 500) + "\(index)"])
+        }
+        return (try Int.fetchOne(db, sql: "PRAGMA page_count") ?? 0, try Int.fetchOne(db, sql: "PRAGMA page_size") ?? 0)
+      }
+      try state.database.close()
+      try corrupt(location.databaseURL, at: UInt64((pages.count - 1) * pages.size + 3), with: [0xFF, 0xFF])
+
+      let damaged = ArktDatabase(writer: try DatabaseQueue(path: location.databaseURL.path))
+      defer { try? damaged.close() }
+      await #expect(throws: ArktDatabaseError.integrityCheckFailed) {
+        try await damaged.makeBackup(in: location, now: Self.at(7))
+      }
+      #expect(try Backups.list(in: location.backupsDirectory) == kept)
+      let names = try FileManager.default.contentsOfDirectory(atPath: location.backupsDirectory.path)
+      #expect(names.count == kept.count)  // no temp file left
+    }
+  }
+}

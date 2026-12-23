@@ -48,12 +48,13 @@ public enum ArktLaunch {
     for leftover in [stagingName, stagingName + "-journal"] {
       try? fileManager.removeItem(at: location.directory.appendingPathComponent(leftover, isDirectory: false))
     }
+    let preUpdate = location.preUpdateBackupsDirectory
     Backups.removeLeftovers(in: location.backupsDirectory)
+    Backups.removeLeftovers(in: preUpdate)
 
     var quarantined: String?
     if fileManager.fileExists(atPath: live.path) {
-      let backupBeforeMigrating = (directory: location.backupsDirectory, now: now)
-      if let opened = try await attempt(live, backupBeforeMigrating: backupBeforeMigrating) {
+      if let opened = try await attempt(live, backupBeforeUpdate: (directory: preUpdate, now: now)) {
         return LaunchState(database: opened.database, sidebar: opened.sidebar, outcome: .opened)
       }
       quarantined = try quarantine(live, journal: journal, in: location.directory, now: now)
@@ -62,7 +63,10 @@ public enum ArktLaunch {
       _ = try quarantine(nil, journal: journal, in: location.directory, now: now)
     }
 
-    let backups = try Backups.list(in: location.backupsDirectory)
+    // Newest first across both folders: a pre-update copy is used only when no newer good backup exists.
+    let rolling = try Backups.list(in: location.backupsDirectory)
+    let backups = (rolling + (try Backups.list(in: preUpdate)))
+      .sorted { $0.lastPathComponent > $1.lastPathComponent }
     for backup in backups {
       let staging = location.directory.appendingPathComponent(stagingName, isDirectory: false)
       try? fileManager.removeItem(at: staging)
@@ -71,7 +75,7 @@ public enum ArktLaunch {
       Backups.syncDirectory(location.directory)
       do {
         // A backup from a newer build is as unusable here as a damaged one.
-        if let opened = try await attempt(live, backupBeforeMigrating: nil) {
+        if let opened = try await attempt(live, backupBeforeUpdate: (directory: preUpdate, now: now)) {
           return LaunchState(
             database: opened.database, sidebar: opened.sidebar,
             outcome: .restoredFromBackup(fileName: backup.lastPathComponent, quarantinedAs: quarantined))
@@ -82,6 +86,8 @@ public enum ArktLaunch {
         throw error
       }
       removeCopy(live, journal: journal)  // only our copy; the backup file itself is unchanged
+      // A pre-update copy is outside the rotation already, and must stay where it expires.
+      guard rolling.contains(backup) else { continue }
       // Out of the rotation: later routine backups would otherwise prune it, and a newer build's backup may hold the
       // user's newest real data. Best effort: on failure the backup stays in rotation, as before; throwing would block
       // every launch. Logged with the error type only (no paths).
@@ -98,15 +104,15 @@ public enum ArktLaunch {
     return LaunchState(database: database, sidebar: nil, outcome: outcome)
   }
 
-  /// Open (with a pre-migration backup), migrate, quick_check, checksum and decode. Nil when the file is corrupt, with
+  /// Open (with a pre-update copy), migrate, quick_check, checksum and decode. Nil when the file is corrupt, with
   /// the connection closed; any other error is rethrown.
   private static func attempt(
-    _ url: URL, backupBeforeMigrating: (directory: URL, now: Date)?
+    _ url: URL, backupBeforeUpdate: (directory: URL, now: Date)
   ) async throws -> (database: ArktDatabase, sidebar: Sidebar?)? {
     let database: ArktDatabase
     do {
       database = try ArktDatabase.open(
-        at: url, migrator: ArktDatabase.migrator, backupBeforeMigrating: backupBeforeMigrating)
+        at: url, migrator: ArktDatabase.migrator, backupBeforeUpdate: backupBeforeUpdate)
     } catch {
       if isCorruption(error) { return nil }
       throw error

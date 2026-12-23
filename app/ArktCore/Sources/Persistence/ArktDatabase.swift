@@ -13,6 +13,12 @@ public struct ArktDatabase: Sendable {
 
   init(writer: DatabaseQueue) { self.writer = writer }
 
+  /// The folder this database is in; nil in memory.
+  var location: DatabaseLocation? {
+    guard writer.path.hasPrefix("/") else { return nil }
+    return DatabaseLocation(directory: URL(fileURLWithPath: writer.path).deletingLastPathComponent())
+  }
+
   /// A migrated in-memory database, for tests and previews.
   public static func inMemory() throws -> ArktDatabase {
     let queue = try DatabaseQueue(configuration: configuration)
@@ -24,13 +30,15 @@ public struct ArktDatabase: Sendable {
   /// `PRAGMA quick_check`. Throws `newerSchema` without touching the file when a newer build migrated it, and any
   /// other error for an unusable file; `ArktLaunch` decides what to do about it. Blocking: call off the main thread.
   public static func open(at url: URL) throws -> ArktDatabase {
-    try open(at: url, migrator: migrator, backupBeforeMigrating: nil)
+    try open(at: url, migrator: migrator, backupBeforeUpdate: nil)
   }
 
-  /// `backupBeforeMigrating`: when the file already has applied migrations and this build has pending ones, a
-  /// rolling backup is written there (stamped `now`) before any migration runs, so a bad migration never loses data.
+  /// `backupBeforeUpdate`: when the file already has applied migrations and this build has pending ones, or would
+  /// store the sidebar in a newer format, a copy is written there (stamped `now`) before any migration runs, so
+  /// neither a bad migration nor the first save in the new format loses data. A copy that fails is logged only: it
+  /// must not keep Arkt from starting (#1073).
   static func open(
-    at url: URL, migrator: DatabaseMigrator, backupBeforeMigrating: (directory: URL, now: Date)?
+    at url: URL, migrator: DatabaseMigrator, backupBeforeUpdate: (directory: URL, now: Date)?
   ) throws -> ArktDatabase {
     try createPrivateDirectory(at: url.deletingLastPathComponent())
     let queue = try DatabaseQueue(path: url.path, configuration: configuration)
@@ -38,11 +46,20 @@ public struct ArktDatabase: Sendable {
       if try queue.read({ try migrator.hasBeenSuperseded($0) }) { throw ArktDatabaseError.newerSchema }
       let check = try queue.read { try String.fetchOne($0, sql: "PRAGMA quick_check") }
       guard check == "ok" else { throw ArktDatabaseError.integrityCheckFailed }
-      if let backup = backupBeforeMigrating {
-        let pending = try queue.read { db in
-          try !migrator.appliedIdentifiers(db).isEmpty && !migrator.hasCompletedMigrations(db)
+      if let backup = backupBeforeUpdate {
+        let isUpdate = try queue.read { db -> Bool in
+          guard try !migrator.appliedIdentifiers(db).isEmpty else { return false }
+          if try !migrator.hasCompletedMigrations(db) { return true }
+          let stored = try Int.fetchOne(db, sql: "SELECT format_version FROM sidebar_snapshot WHERE id = 1")
+          return stored.map { $0 < SidebarStorageFormat.currentVersion } ?? false
         }
-        if pending { _ = try Backups.write(from: queue, to: backup.directory, now: backup.now) }
+        if isUpdate {
+          do {
+            try Backups.writePreUpdate(from: queue, to: backup.directory, now: backup.now)
+          } catch {
+            ArktLaunch.log.error("copy before update failed \(String(describing: type(of: error)), privacy: .public)")
+          }
+        }
       }
       try migrator.migrate(queue)
     } catch {
@@ -95,7 +112,7 @@ public struct ArktDatabase: Sendable {
         """)
       // STRICT enforces each column's storage class, which keeps SidebarStore's optional reads trap-free.
     }
-    // Opening an existing v1 file runs this after `open`'s pre-migration backup.
+    // Opening an existing v1 file runs this after `open`'s pre-update copy.
     migrator.registerMigration("v2-archive") { db in
       // One row per archived root node (`id` = the snapshot's root id). `snapshot` is the canonical D1 NodeSnapshot
       // JSON written with `format_version`; title, url, reason and source are denormalized for search and filters
@@ -121,7 +138,7 @@ public struct ArktDatabase: Sendable {
         CREATE INDEX archived_item_source ON archived_item (source_kind, source_space_id);
         """)
     }
-    // Opening an existing v1 or v2 file runs this after `open`'s pre-migration backup.
+    // Opening an existing v1 or v2 file runs this after `open`'s pre-update copy.
     migrator.registerMigration("v3-settings") { db in
       // One JSON value per typed settings group (`SettingsGroup.storageKey`), for example per-profile archive
       // thresholds (BH-083, BH-179): profile data that travels with the database and its backups.
@@ -133,7 +150,7 @@ public struct ArktDatabase: Sendable {
         ) STRICT
         """)
     }
-    // Opening an existing v1, v2 or v3 file runs this after `open`'s pre-migration backup.
+    // Opening an existing v1, v2 or v3 file runs this after `open`'s pre-update copy.
     migrator.registerMigration("v4-archive-search") { db in
       // #111: `search_text` holds `ArchiveSearch.searchText(of:)` (folded titles and URLs of the item and every node
       // inside it), so the Archive search is Unicode case- and diacritic-insensitive and finds folder children.

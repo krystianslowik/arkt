@@ -8,9 +8,13 @@ import SidebarModel
 struct ArktLaunchTests {
   static func at(_ seconds: Double) -> Date { Date(timeIntervalSinceReferenceDate: 800_000_000 + seconds) }
 
-  /// A backup that must be written (the database holds a sidebar).
+  /// A backup that must be written: the database holds a sidebar, and a setting changed since the last backup (#1073:
+  /// unchanged content writes none).
   static func backup(_ database: ArktDatabase, _ location: DatabaseLocation, at seconds: Double) async throws -> URL {
-    try #require(try await database.makeBackup(in: location, now: at(seconds)))
+    try await database.writer.write { db in
+      try db.execute(sql: "INSERT OR REPLACE INTO setting (key, value, updated_at) VALUES ('test', randomblob(16), 0)")
+    }
+    return try #require(try await database.makeBackup(in: location, now: at(seconds)))
   }
 
   static func siblings(of location: DatabaseLocation) throws -> [String] {
@@ -504,9 +508,11 @@ struct ArktLaunchTests {
       let state = try await ArktLaunch.openAndLoad(location, now: Self.at(0))
       defer { try? state.database.close() }
       _ = try await SidebarStore(database: state.database).save(TestSidebars.make("a"), at: Self.at(1))
+      let other = try ArktDatabase.inMemory()  // other content, so both backups are written
+      _ = try await SidebarStore(database: other).save(TestSidebars.make("b"), at: Self.at(1))
       let database = state.database
       async let first = database.makeBackup(in: location, now: Self.at(2))
-      async let second = database.makeBackup(in: location, now: Self.at(2))
+      async let second = other.makeBackup(in: location, now: Self.at(2))
       let made = try await [first, second].compactMap { $0 }
       #expect(Set(made).count == 2)
       #expect(Set(try Backups.list(in: location.backupsDirectory)) == Set(made))

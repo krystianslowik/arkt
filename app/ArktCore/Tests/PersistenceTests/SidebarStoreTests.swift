@@ -199,7 +199,7 @@ struct SidebarStoreTests {
       let url = directory.appendingPathComponent("Arkt.sqlite")
       let backups = directory.appendingPathComponent("Backups", isDirectory: true)
       let sidebar = TestSidebars.make("v1")
-      let v1 = try ArktDatabase.open(at: url, migrator: ArktDatabase.migrator, backupBeforeMigrating: (backups, .now))
+      let v1 = try ArktDatabase.open(at: url, migrator: ArktDatabase.migrator, backupBeforeUpdate: (backups, .now))
       #expect(try Backups.list(in: backups).isEmpty)  // a fresh file has nothing to protect
       _ = try await SidebarStore(database: v1).save(sidebar, at: Date(timeIntervalSinceReferenceDate: 1))
       try v1.close()
@@ -209,7 +209,7 @@ struct SidebarStoreTests {
         try db.execute(sql: "CREATE TABLE v2_marker (id INTEGER PRIMARY KEY) STRICT")
       }
       let migrator = v2Migrator
-      let v2 = try ArktDatabase.open(at: url, migrator: migrator, backupBeforeMigrating: (backups, .now))
+      let v2 = try ArktDatabase.open(at: url, migrator: migrator, backupBeforeUpdate: (backups, .now))
       defer { try? v2.close() }
       #expect(
         try await v2.writer.read { try migrator.completedMigrations($0) }

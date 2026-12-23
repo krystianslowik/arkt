@@ -409,7 +409,7 @@ struct ArchiveStoreTests {
         == ["v1-sidebar", "v2-archive", "v3-settings", "v4-archive-search"])
       try first.database.close()
 
-      let made = try Backups.list(in: location.backupsDirectory)
+      let made = try Backups.list(in: location.preUpdateBackupsDirectory)
       #expect(made.count == 1)
       var readOnly = Configuration()
       readOnly.readonly = true
@@ -420,7 +420,7 @@ struct ArchiveStoreTests {
 
       let second = try await ArktLaunch.openAndLoad(location, now: Self.at(6))  // already current: no new backup
       try second.database.close()
-      #expect(try Backups.list(in: location.backupsDirectory).count == 1)
+      #expect(try Backups.list(in: location.preUpdateBackupsDirectory).count == 1)
     }
   }
 
