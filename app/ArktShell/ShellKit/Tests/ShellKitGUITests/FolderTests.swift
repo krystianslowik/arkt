@@ -587,6 +587,26 @@ final class FolderTests: XCTestCase {
                    "the field gave focus back")
   }
 
+  /// Return opens the tab the search text on screen finds after an undo and after a redo (#1067).
+  func testReturnOpensTheMatchOfTheTextOnScreenAfterUndoAndRedo() throws {
+    for (commands, text, titles) in [(["undo:"], "f", ["F0", "F1"]), (["undo:", "redo:"], "f1", ["F1"])] {
+      let world = try Self.makeWorld()
+      let harness = Harness(world.sidebar)
+      defer { harness.controller.close() }
+      let preview = try hoverClosedFolder(harness, world)
+      preview.firePendingTimer()
+      let window = try XCTUnwrap(harness.controller.window)
+      try window.typeSteps(["f", "1"])
+      for command in commands { window.sendEdit(command) }
+      XCTAssertEqual(preview.view.searchField.stringValue, text, "\(commands)")
+      XCTAssertEqual(preview.view.rowViews.prefix(preview.view.rowCount).map(\.titleField.stringValue), titles,
+                     "\(commands)")
+      try window.editingText().doCommand(by: #selector(NSResponder.insertNewline(_:)))
+      XCTAssertEqual(harness.controller.sidebarController.current, world.folderTabs[titles == ["F1"] ? 1 : 0],
+                     "\(commands)")
+    }
+  }
+
   /// A large folder is searched off the main thread: typing returns before the list changes, the result lands for
   /// the latest text only, and Return right after typing acts on what was typed (#109 review).
   func testALargeFolderIsSearchedOffTheMainThread() async throws {

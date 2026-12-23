@@ -113,6 +113,21 @@ final class LittleArktLookupBarTests: XCTestCase {
     XCTAssertEqual(bar.panel.alphaValue, 0)
   }
 
+  /// Return opens what the field shows after an undo and after a redo (#1067).
+  func testReturnOpensTheTextOnScreenAfterUndoAndRedo() throws {
+    for (commands, text) in [(["undo:"], "atlas.example"), (["undo:", "redo:"], "atlas.example/two")] {
+      let bar = makeBar()
+      var opened: URL?
+      bar.onOpen = { opened = $0 }
+      bar.show(on: try XCTUnwrap(NSScreen.main))
+      try bar.panel.typeSteps(["atlas.example", "/two"])
+      for command in commands { bar.panel.sendEdit(command) }
+      XCTAssertEqual(bar.barView.field.stringValue, text, "\(commands)")
+      try bar.panel.editingText().doCommand(by: #selector(NSResponder.insertNewline(_:)))
+      XCTAssertEqual(opened?.absoluteString, "https://\(text)", "\(commands)")
+    }
+  }
+
   /// Esc closes the bar with nothing opened.
   func testEscapeClosesWithNothingOpened() throws {
     let bar = makeBar()

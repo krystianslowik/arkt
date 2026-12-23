@@ -72,6 +72,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
 
   let panel = CommandBarPanel()
   let barView = CommandBarView()
+  private var undoReporter: FieldUndoReporter?
   /// The light dim over the parent window's content while the bar is open.
   let scrim = CommandBarScrim()
   /// The rows on screen.
@@ -136,6 +137,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     panel.contentView = barView
     panel.delegate = self
     barView.field.delegate = self
+    undoReporter = FieldUndoReporter(barView.field)
     barView.table.dataSource = self
     barView.table.delegate = self
     barView.table.target = self

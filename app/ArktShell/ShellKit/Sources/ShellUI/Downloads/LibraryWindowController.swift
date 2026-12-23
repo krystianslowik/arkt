@@ -106,6 +106,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
   private let dragView = ArchiveDragView(frame: .zero)
   private let titleLabel = NSTextField(labelWithString: "Library")
   let searchField = ArchiveSearchField(frame: .zero)
+  private var undoReporter: FieldUndoReporter?
   private let railItems = LibrarySection.allCases.map { LibraryRailItem(section: $0) }
   let listView = LibraryListView(frame: .zero)
   private let scrollView = NSScrollView(frame: .zero)
@@ -329,6 +330,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     titleLabel.font = ShellType.bodyEmphasis.font
     titleLabel.setAccessibilityElement(false)
     searchField.delegate = self
+    undoReporter = FieldUndoReporter(searchField)
     searchField.setAccessibilityIdentifier(AXID.Downloads.librarySearch)
     searchField.cell?.setAccessibilityIdentifier(AXID.Downloads.librarySearch)
     for item in railItems {
