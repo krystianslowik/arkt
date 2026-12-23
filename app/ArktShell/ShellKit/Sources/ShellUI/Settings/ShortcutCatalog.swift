@@ -278,6 +278,23 @@ public enum ShortcutCatalog {
     return entry(for: item)
   }
 
+  /// A binding as every notice and the quit warning name it: "Command Comma", where the row's `spoken` has the
+  /// character.
+  static func words(for binding: ShortcutBinding) -> String {
+    let spoken = entry(for: binding)?.spoken ?? binding.key.uppercased()
+    guard let name = punctuation[binding.key] else { return spoken }
+    return spoken.dropLast(binding.key.count) + name
+  }
+
+  private static let punctuation: [String: String] = [
+    ",": "Comma", ".": "Period", "/": "Slash", "\\": "Backslash", ";": "Semicolon", ":": "Colon", "'": "Apostrophe",
+    "\"": "Quotation Mark", "`": "Backtick", "~": "Tilde", "-": "Hyphen", "_": "Underscore", "=": "Equals", "+": "Plus",
+    "[": "Left Bracket", "]": "Right Bracket", "{": "Left Brace", "}": "Right Brace", "(": "Left Parenthesis",
+    ")": "Right Parenthesis", "<": "Less Than", ">": "Greater Than", "?": "Question Mark", "!": "Exclamation Mark",
+    "@": "At Sign", "#": "Number Sign", "$": "Dollar Sign", "%": "Percent", "^": "Caret", "&": "Ampersand",
+    "*": "Asterisk", "|": "Vertical Bar",
+  ]
+
   static func entry(for item: NSMenuItem) -> Entry? {
     let key = key(of: item)
     guard !key.isEmpty else { return nil }
@@ -318,6 +335,10 @@ public enum ShortcutCatalog {
     case NSPageUpFunctionKey: ("\u{21DE}", "Page Up")
     case NSPageDownFunctionKey: ("\u{21DF}", "Page Down")
     case NSInsertFunctionKey: ("Insert", "Insert")
+    case let code? where (NSF1FunctionKey...NSF35FunctionKey).contains(code):
+      ("F\(code - NSF1FunctionKey + 1)", "F\(code - NSF1FunctionKey + 1)")
+    // AppKit's other function keys and control characters draw nothing.
+    case let code? where (0xF700...0xF8FF).contains(code) || code < 0x20: ("?", "Unnamed Key")
     default: (key.uppercased(), key.uppercased())
     }
   }

@@ -182,6 +182,15 @@ public final class ShortcutEditorModel {
     }
   }
 
+  /// The titles of the Unavailable commands saved on a matching key: Use clears them too, so the notice names them.
+  func unavailableCommands(where matches: (ShortcutBinding) -> Bool, except id: ShortcutActionID? = nil) -> [String] {
+    catalog.filter { definition in
+      guard definition.id != id, blockedOverrides[definition.id] != nil,
+            case .binding(let binding)? = overrides[definition.id] else { return false }
+      return matches(binding)
+    }.map(\.title)
+  }
+
   /// Gives a key, in any of its `forms`, up to an extension command. The result puts it back (`restore`).
   func release(_ forms: [ShortcutBinding]) -> [ShortcutActionID: ShortcutOverride] {
     let before = overrides

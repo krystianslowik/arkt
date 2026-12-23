@@ -31,7 +31,13 @@ struct ShortcutOwnershipTests {
     deinit { UserDefaults().removePersistentDomain(forName: suite) }
 
     /// A relaunch: the saved shortcuts are read again.
-    func reload() { (editor, extensions) = Self.connected(menu, defaults, engine) }
+    func reload() {
+      (editor, extensions) = Self.connected(menu, defaults, engine)
+      hotKeyIsOn = false
+    }
+
+    /// The system-wide Little Arkt shortcut, as Settings > General turns it on.
+    var hotKeyIsOn = false { didSet { editor.setLittleArktHotKey(isOn: hotKeyIsOn) } }
 
     private static func connected(_ menu: NSMenu, _ defaults: UserDefaults, _ engine: InMemoryEngine)
       -> (ShortcutEditorModel, ExtensionShortcutsModel) {
@@ -57,17 +63,28 @@ struct ShortcutOwnershipTests {
     func record(_ key: Key, for id: ShortcutActionID, use: Bool) throws {
       editor.beginRecording(id)
       editor.record(event: try key.event())
-      guard editor.hasConflict else { return }
-      if use { editor.useRecordedShortcut() }
-      if editor.hasConflict { editor.keepExisting() }
+      if editor.hasConflict, use { editor.useRecordedShortcut() }
+      if editor.hasConflict { return editor.keepExisting() }
+      // Menu order alone would also leave one owner, but the wrong one.
+      #expect(editor.binding(for: id)?.canonical == key.binding.canonical, "\(id.rawValue) has the key just recorded")
     }
 
-    /// Keys that a menu item, a key outside the menu or an extension command holds together with another one.
+    /// The keys with more than one owner among the menu items, Arkt's keys outside the menu, the extension commands and,
+    /// while it is on, the system-wide Little Arkt shortcut.
     func sharedKeys() -> [String] {
       var owners: [ShortcutBinding: [String]] = [:]
       for item in ShortcutOwnershipTests.items(menu) where !["", "\0"].contains(item.keyEquivalent) {
         let binding = ShortcutBinding(key: item.keyEquivalent, modifiers: item.keyEquivalentModifierMask)
         owners[binding.canonical, default: []].append(item.title)
+      }
+      for owner in ShortcutCatalog.ownersOutsideTheMenu {
+        owners[owner.binding.canonical, default: []].append(owner.title)
+      }
+      if hotKeyIsOn {
+        // New Little Arkt Window opens the same window, so it may share the key.
+        let key = ShortcutBinding(key: "n", modifiers: [.command, .option])
+        let little = editor.binding(for: ShortcutCommands.newLittleArktWindow) == key
+        if !little { owners[key, default: []].append("the system-wide Little Arkt shortcut") }
       }
       for command in engine.extensionCommands {
         guard let shortcut = command.shortcut else { continue }
@@ -224,6 +241,28 @@ struct ShortcutOwnershipTests {
     #expect(rig.editor.overrides == overrides, "saved too")
   }
 
+  // MARK: - The system-wide Little Arkt shortcut
+
+  /// While it is on, only New Little Arkt Window, which opens the same window, may also have Option-Command-N.
+  @Test func theSystemWideLittleArktShortcutHasItsKeyAlone() throws {
+    let key = Key(characters: "n", flags: [.command, .option], code: kVK_ANSI_N)
+    let little = ShortcutCommands.newLittleArktWindow
+    let rig = try Rig(saved: #"{"newTab":\#(key.stored),"\#(little.rawValue)":{}}"#)
+    #expect(rig.editor.binding(for: newTab) == key.binding, "free while the setting is off")
+    rig.hotKeyIsOn = true
+    #expect(rig.editor.binding(for: newTab) == nil)
+    #expect(rig.editor.overrides[newTab] == .binding(key.binding), "kept")
+    #expect(rig.sharedKeys() == [])
+    try rig.record(key, for: copyURL, use: true)
+    #expect(rig.editor.binding(for: copyURL) != key.binding, "Use cannot take it")
+    try rig.record(key, for: little, use: true)
+    #expect(rig.editor.binding(for: little) == key.binding)
+    #expect(rig.sharedKeys() == [])
+    rig.hotKeyIsOn = false
+    #expect(rig.editor.binding(for: newTab) == nil, "New Little Arkt Window has its default again")
+    #expect(rig.sharedKeys() == [])
+  }
+
   // MARK: - Reset All
 
   private func holding(_ key: ExtensionShortcut.Key) -> ExtensionCommand {
@@ -237,7 +276,7 @@ struct ShortcutOwnershipTests {
     let kept = rig.editor.resetAll()
     #expect(kept.map(\.definition.id) == [settings])
     #expect(SettingsWindowController.notResetText(kept, limit: 3)
-      == "Settings was not reset, because Clip this page (Tidy Clips) uses Command ,.")
+      == "Settings was not reset, because Clip this page (Tidy Clips) uses Command Comma.")
     for _ in 0..<2 {
       #expect(rig.editor.overrides == [settings: .binding(free.binding)])
       #expect(rig.editor.binding(for: settings) == free.binding)
@@ -257,7 +296,10 @@ struct ShortcutOwnershipTests {
     let rig = try Rig(saved: #"{"showSettings":\#(commandN.stored),"newWindow":\#(free.stored)}"#)
     rig.engine.setExtensionCommands([holding(.comma)])
     #expect(rig.editor.binding(for: settings) == commandN.binding)
-    rig.editor.resetAll()
+    let kept = rig.editor.resetAll()
+    #expect(SettingsWindowController.notResetText(kept, unavailable: Set(rig.editor.blockedOverrides.keys), limit: 3)
+      == "Settings was not reset, because Clip this page (Tidy Clips) uses Command Comma. "
+      + "Its current shortcut is unavailable.")
     #expect(rig.editor.binding(for: newWindow) == commandN.binding)
     #expect(rig.editor.blockedOverrides[settings]?.map(\.title) == ["New Window"])
     #expect(rig.editor.overrides == [settings: .binding(commandN.binding)])
@@ -269,12 +311,41 @@ struct ShortcutOwnershipTests {
       titles.map { (ShortcutDefinition(id: ShortcutActionID($0), title: $0, defaultBinding: commandN.binding),
                     [.init(title: "Clip", binding: commandN.binding)]) }
     }
+    #expect(SettingsWindowController.unavailableNote([]) == "")
+    #expect(SettingsWindowController.unavailableNote(["A...", "B"])
+      == " Using it here also removes the unavailable shortcut saved for A and B.")
     let reason = "were not reset, because extensions use their default shortcuts."
     #expect(SettingsWindowController.notResetText(kept(["A...", "B"]), limit: 3) == "A and B \(reason)")
     #expect(SettingsWindowController.notResetText(kept(["A", "B", "C"]), limit: 3) == "A, B and C \(reason)")
+    #expect(SettingsWindowController.notResetText(kept(["A", "B"]), unavailable: [ShortcutActionID("B")], limit: 3)
+      == "A and B \(reason) The current shortcut of B is unavailable.")
+    #expect(SettingsWindowController.notResetText(kept(["A", "B"]), unavailable: Set(["A", "B"].map(ShortcutActionID.init)),
+                                                  limit: 3)
+      == "A and B \(reason) The current shortcuts of A and B are unavailable.")
     let five = kept(["A", "B", "C", "D", "E"])
     #expect(SettingsWindowController.notResetText(five, limit: 3) == "A, B, C and 2 more \(reason)")
     #expect(SettingsWindowController.notResetText(five, limit: 5) == "A, B, C, D and E \(reason)")
+  }
+
+  /// Every punctuation key has a name in a sentence; the row and the search keep the character.
+  @Test func sentencesNamePunctuationKeys() {
+    let ascii = (0x21...0x7E).map { String(UnicodeScalar(UInt8($0))) }.filter { !$0.first!.isLetter && !$0.first!.isNumber }
+    #expect(ascii.count == 32)
+    let words = ascii.map { ShortcutCatalog.words(for: ShortcutBinding(key: $0, modifiers: .command)) }
+    #expect(words.allSatisfy { $0.hasPrefix("Command ") && $0.allSatisfy { $0.isLetter || $0 == " " } }, "\(words)")
+    #expect(Set(words).count == 32)
+    #expect(ShortcutCatalog.words(for: controlPlus.binding) == "Control Shift Plus")
+    #expect(ShortcutCatalog.words(for: commandN.binding) == "Command N")
+    // Keys the table has no name for.
+    let others: [(String, String)] = [
+      ("\u{E9}", "Command \u{C9}"), ("\u{444}", "Command \u{424}"), ("\u{A7}", "Command \u{A7}"), ("5", "Command 5"),
+      (String(UnicodeScalar(NSF5FunctionKey)!), "Command F5"), (String(UnicodeScalar(NSF20FunctionKey)!), "Command F20"),
+      (String(UnicodeScalar(NSHelpFunctionKey)!), "Command Unnamed Key"),
+    ]
+    for (key, words) in others {
+      #expect(ShortcutCatalog.words(for: ShortcutBinding(key: key, modifiers: .command)) == words)
+    }
+    #expect(ShortcutCatalog.entry(for: ShortcutBinding(key: ",", modifiers: .command))?.spoken == "Command ,")
   }
 
   // MARK: - Any series
@@ -323,7 +394,7 @@ struct ShortcutOwnershipTests {
         if rig.editor.hasConflict { rig.editor.useRecordedShortcut() }
         if rig.editor.hasConflict { rig.editor.keepExisting() }
       case 5: rig.reload()
-      case 6: rig.editor.setLittleArktHotKey(isOn: Bool.random(using: &dice))
+      case 6: rig.hotKeyIsOn = Bool.random(using: &dice)
       case 7:
         let before = rig.extensions.command(clip)
         rig.editor.resetAll()

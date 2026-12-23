@@ -81,7 +81,7 @@ extension SettingsWindowController {
       } else if let blocked = editor.blockedOverrides[id], let first = blocked.first {
         button.title = "Unavailable"
         let owners = blocked.map(\.title).joined(separator: ", ")
-        let message = "Saved \(shortcutDescription(first.binding)) is unavailable because it is used by \(owners). Record another shortcut or reset it."
+        let message = "Saved \(ShortcutCatalog.words(for: first.binding)) is unavailable because it is used by \(owners). Record another shortcut or reset it."
         button.toolTip = message
         button.setAccessibilityValue(message)
         continue
@@ -104,7 +104,7 @@ extension SettingsWindowController {
       : editor?.binding(for: ShortcutCommands.quit)
     guard let binding, let keys = ShortcutCatalog.entry(for: binding) else { return "Arkt asks before it quits." }
     // "Option-Command-Y": hyphens between the modifiers and the key, not inside "Right Arrow".
-    let words = keys.spoken.split(separator: " ", maxSplits: keys.keys.count - 1).joined(separator: "-")
+    let words = ShortcutCatalog.words(for: binding).split(separator: " ", maxSplits: keys.keys.count - 1).joined(separator: "-")
     return "\(words) asks before Arkt quits."
   }
 
@@ -173,7 +173,7 @@ extension SettingsWindowController {
     }
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     let keys = [kVK_Return, kVK_ANSI_KeypadEnter].contains(Int(event.keyCode)) && flags.isEmpty
-      ? "Return" : shortcutDescription(ShortcutBinding(key: key, modifiers: flags))
+      ? "Return" : ShortcutCatalog.words(for: ShortcutBinding(key: key, modifiers: flags))
     let notice = settingsLabel("\(keys) can\u{2019}t be a shortcut: \(reason)", size: 12)
     notice.setAccessibilityIdentifier("settings.shortcuts.rejected")
     notice.setAccessibilityLabel(notice.stringValue)
@@ -209,10 +209,14 @@ extension SettingsWindowController {
     var explanation = protected == nil ? "" : " " + (protected?.remedy
       ?? "This command cannot be changed here; keep the existing shortcut and try another.")
     if protected == nil, !editor.extensionConflicts.isEmpty { explanation = " Using it here removes it there." }
+    if protected == nil {
+      explanation += Self.unavailableNote(editor.unavailableCommands(where: { $0.canonical == binding.canonical },
+                                                                     except: editor.recordingAction))
+    }
     // Ctrl-Space and Ctrl-1 ... 9 are both Arkt items and macOS shortcuts, so the notice carries the system warning too.
     let system = services.isSystemShortcut(binding) ? " \(Self.systemShortcutWarning)" : ""
     presentShortcutConflict(
-      message: "\(shortcutDescription(binding)) is already used by \(title).\(explanation)\(system)",
+      message: "\(ShortcutCatalog.words(for: binding)) is already used by \(title).\(explanation)\(system)",
       useTitle: "Use Shortcut", canUse: protected == nil,
       keep: { [weak self] in self?.cancelShortcutRecording() },
       use: { [weak self] in
@@ -291,27 +295,49 @@ extension SettingsWindowController {
   func showShortcutsNotReset(_ kept: [(definition: ShortcutDefinition, owners: [ShortcutEditorModel.ProtectedConflict])]) {
     guard !kept.isEmpty, let root = window?.contentView else { return }
     shortcutWarningView?.removeFromSuperview()
-    let all = Self.notResetText(kept, limit: kept.count)
-    let notice = settingsLabel(Self.notResetText(kept, limit: 3), size: 12)
+    let unavailable = Set(services.shortcutEditor?.blockedOverrides.keys.map { $0 } ?? [])
+    let all = Self.notResetText(kept, unavailable: unavailable, limit: kept.count)
+    let notice = settingsLabel(Self.notResetText(kept, unavailable: unavailable, limit: 3), size: 12)
     notice.toolTip = all
     notice.setAccessibilityIdentifier("settings.shortcuts.notReset")
     notice.setAccessibilityLabel(all)
-    notice.frame = NSRect(x: 40, y: 85, width: root.bounds.width - 80, height: 34)
+    let width = root.bounds.width - 80
+    let height = notice.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height
+    notice.frame = NSRect(x: 40, y: 85, width: width, height: max(34, height ?? 0))
     root.addSubview(notice)
     shortcutWarningView = notice
     announce(all)
   }
 
   static func notResetText(_ kept: [(definition: ShortcutDefinition, owners: [ShortcutEditorModel.ProtectedConflict])],
-                           limit: Int) -> String {
+                           unavailable: Set<ShortcutActionID> = [], limit: Int) -> String {
     let names = kept.map { ShortcutCatalog.Entry(title: $0.definition.title, keys: [], spoken: "").displayTitle }
     if kept.count == 1, let owner = kept[0].owners.first {
-      let keys = ShortcutCatalog.entry(for: owner.binding)?.spoken ?? owner.binding.key.uppercased()
-      return "\(names[0]) was not reset, because \(owner.title) uses \(keys)."
+      return "\(names[0]) was not reset, because \(owner.title) uses \(ShortcutCatalog.words(for: owner.binding))."
+        + (unavailable.contains(kept[0].definition.id) ? " Its current shortcut is unavailable." : "")
     }
+    let blocked = zip(kept, names).filter { unavailable.contains($0.0.definition.id) }.map(\.1)
+    let note = switch blocked.count {
+    case 0: ""
+    case 1: " The current shortcut of \(blocked[0]) is unavailable."
+    default: " The current shortcuts of \(list(blocked, limit: limit)) are unavailable."
+    }
+    return "\(list(names, limit: limit)) were not reset, because extensions use their default shortcuts.\(note)"
+  }
+
+  /// What a conflict notice adds when Use also clears commands that are Unavailable on the key; empty for none.
+  static func unavailableNote(_ titles: [String]) -> String {
+    guard !titles.isEmpty else { return "" }
+    let names = titles.map { ShortcutCatalog.Entry(title: $0, keys: [], spoken: "").displayTitle }
+    return " Using it here also removes the unavailable shortcut saved for \(list(names, limit: 3))."
+  }
+
+  /// "A, B, C and 2 more".
+  private static func list(_ names: [String], limit: Int) -> String {
     var shown = Array(names.prefix(limit))
     if names.count > limit { shown.append("\(names.count - limit) more") }
+    guard shown.count > 1 else { return shown.first ?? "" }
     let last = shown.removeLast()
-    return "\(shown.joined(separator: ", ")) and \(last) were not reset, because extensions use their default shortcuts."
+    return "\(shown.joined(separator: ", ")) and \(last)"
   }
 }

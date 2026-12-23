@@ -829,6 +829,13 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertEqual(row.captionText, "Command-Q asks before Arkt quits.")
     model.setBinding(ShortcutBinding(key: "y", modifiers: [.command, .option]), for: ShortcutActionID("quit"))
     XCTAssertEqual(row.captionText, "Option-Command-Y asks before Arkt quits.")
+    // The key names of the notices (`ShortcutCatalog.words`), hyphenated.
+    for (key, name) in [(",", "Comma"), ("[", "Left Bracket"), ("=", "Equals")] {
+      let binding = ShortcutBinding(key: key, modifiers: [.command, .option])
+      model.setBinding(binding, for: ShortcutActionID("quit"))
+      XCTAssertEqual(ShortcutCatalog.words(for: binding), "Option Command \(name)")
+      XCTAssertEqual(row.captionText, "Option-Command-\(name) asks before Arkt quits.")
+    }
     model.setBinding(nil, for: ShortcutActionID("quit"))
     XCTAssertEqual(row.captionText, "Arkt asks before it quits.")
   }
