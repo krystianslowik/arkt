@@ -428,7 +428,8 @@ public protocol BrowserDataImportSource: AnyObject {
 public struct BrowserDataImportOutcome: Equatable, Sendable {
   /// At least one type came over.
   public var importedAnything: Bool
-  /// The user chose Import (or nothing could be read): the first run offers Try again, not the untouched step.
+  /// The user chose Import (or nothing could be read): the first run offers Try again, not the untouched step. False
+  /// when the user cancelled before anything came over or failed.
   public var attempted: Bool
   public var skippedSidebarItems: Int
   public var addedSpaces: [SpaceID]
