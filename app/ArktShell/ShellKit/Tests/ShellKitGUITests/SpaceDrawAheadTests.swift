@@ -15,6 +15,7 @@ final class SpaceDrawAheadTests: XCTestCase {
   private var inUse = true
   private var lowPower = false
   private var mouseDown = false
+  private var queuedInput = false
   private var pager: SpacePagerView { controller.pager }
   private var ahead: SpaceDrawAhead { pager.drawAhead }
 
@@ -28,10 +29,13 @@ final class SpaceDrawAheadTests: XCTestCase {
     ahead.isInUse = { [unowned self] _ in inUse }
     ahead.isLowPower = { [unowned self] in lowPower }
     ahead.isMoving = { false }                             // the process is shared with other tests' motion
+    ahead.hasQueuedInput = { [unowned self] in queuedInput }
     ahead.mouseButtonsDown = { [unowned self] in mouseDown }
     controller.showWindow(nil)
     layout()
-    pager.jump(to: 3)
+    controller.sidebarController.showSpace(sidebar.spaceOrder[3])
+    pager.stopInteraction()
+    layout()
   }
 
   override func tearDown() async throws {
@@ -146,6 +150,16 @@ final class SpaceDrawAheadTests: XCTestCase {
     deliver()
     XCTAssertEqual(delay, SpaceDrawAhead.quiet, "the quiet second starts over")
     runAll()
+    NSApp.postEvent(event, atStart: true)
+    XCTAssertTrue(SpaceDrawAhead(pager: pager).hasQueuedInput())
+    XCTAssertNotNil(NSApp.nextEvent(matching: .flagsChanged, until: nil, inMode: .default, dequeue: true),
+                    "looking for queued input leaves it in the queue")
+    try makePageTwoStale()
+    queuedInput = true
+    ahead.fire()
+    XCTAssertEqual(delay, SpaceDrawAhead.quiet, "queued input goes first")
+    queuedInput = false
+    XCTAssertEqual(runAll(), [2])
     let before = timesSet
     deliver()
     XCTAssertEqual(timesSet, before, "no page waits: input is not watched")
@@ -209,6 +223,99 @@ final class SpaceDrawAheadTests: XCTestCase {
     XCTAssertNil(delay)
     lowPower = false
     NotificationCenter.default.post(name: .NSProcessInfoPowerStateDidChange, object: nil)
+    XCTAssertEqual(runAll(), [4, 2, 5, 1])
+  }
+
+  /// The next page's slot lies over the web page, so a pointer there can be at one of its rows. A draw shows the page
+  /// for a moment, which asks for a hover read; by the time that runs, the page is hidden again.
+  func testADrawLightsNoRowUnderAPointerOverTheWebPage() throws {
+    let url = try XCTUnwrap(URL(string: "https://a.example/"))
+    _ = sidebar.addTab(url: url, title: "A", in: .today(sidebar.spaceOrder[4]))
+    layout()
+    let outline = try XCTUnwrap(pager.pages[4] as? SpacePageView).outlineView
+    let pointer = HoverPointerStub(window: try XCTUnwrap(controller.window))
+    outline.hoverPointerLookup = pointer.lookup
+    outline.hoverResyncEnqueue = pointer.enqueue
+    outline.hoverResyncEnqueueWhenStill = pointer.enqueueWhenStill
+    let row = try XCTUnwrap(outline.rowView(atRow: outline.numberOfRows - 1, makeIfNecessary: true) as? SidebarRowView)
+    pointer.move(toCenterOf: row)
+    XCTAssertFalse(pager.bounds.contains(pager.convert(pointer.pointInWindow, from: nil)), "over the web page")
+
+    ahead.fire()
+    XCTAssertEqual(ahead.drawsForTesting, [4])
+    pointer.becomeStill()
+    pointer.runNextTurn()
+    XCTAssertFalse(row.isHovered)
+    XCTAssertEqual(pointer.windowServerQueries, 0, "a hidden page does not look for the pointer")
+
+    pager.reduceMotionForTesting = false
+    pager.driver.drivesDisplayLink = false
+    controller.nextSpace(nil)
+    pager.driver.tick(at: CACurrentMediaTime() + 0.05)
+    XCTAssertTrue(pager.isSettling)
+    XCTAssertFalse(pager.pages[4].isHidden)
+    XCTAssertFalse(row.isHovered, "the page slides in without a lit row")
+  }
+
+  func testADrawKeepsFocusAndScrollPosition() throws {
+    let url = try XCTUnwrap(URL(string: "https://a.example/"))
+    for space in [3, 4] {
+      for i in 0..<100 { _ = sidebar.addTab(url: url, title: "Tab \(i)", in: .today(sidebar.spaceOrder[space])) }
+    }
+    layout()
+    let pages = try [3, 4].map { try XCTUnwrap(pager.pages[$0] as? SpacePageView) }
+    for page in pages { page.outlineView.scrollRowToVisible(80) }
+    let scrolled = pages.map { $0.scrollView.contentView.bounds.origin }
+    XCTAssertTrue(scrolled.allSatisfy { $0.y > 0 })
+    let window = try XCTUnwrap(controller.window)
+    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 80, height: 20))
+    window.contentView?.addSubview(field)
+    XCTAssertTrue(window.makeFirstResponder(field))
+    let focus = window.firstResponder
+    XCTAssertEqual(runAll(), [4, 2, 5, 1])
+    XCTAssertTrue(window.firstResponder === focus)
+    XCTAssertEqual(pages.map { $0.scrollView.contentView.bounds.origin }, scrolled)
+  }
+
+  func testASpaceAddedOrDeletedDuringAWaitIsHandled() {
+    XCTAssertEqual(pager.index, 3)
+    ahead.fire()
+    XCTAssertEqual(ahead.drawsForTesting, [4])
+    _ = sidebar.addSpace(title: "New", after: sidebar.spaceOrder[3])
+    layout()
+    XCTAssertEqual(pager.index, 3)
+    XCTAssertEqual(runAll(), [4, 2, 1], "the new Space, not the one drawn before, which is 5 now")
+    _ = sidebar.addSpace(title: "Newer", after: sidebar.spaceOrder[3])
+    layout()
+    XCTAssertNotNil(delay)
+    sidebar.removeSpace(sidebar.spaceOrder[4])
+    layout()
+    XCTAssertEqual(runAll(), [], "the page that waited is gone")
+    XCTAssertNil(delay)
+  }
+
+  /// Hiding the sidebar changes its height, so every neighbor is stale, but nothing can be drawn under it.
+  func testNothingIsDrawnWhileTheSidebarIsHidden() {
+    ahead.fire()
+    XCTAssertEqual(ahead.drawsForTesting, [4])
+    controller.rootView.sidebarVisible = false
+    layout()
+    XCTAssertTrue(pager.isHiddenOrHasHiddenAncestor)
+    XCTAssertEqual(runAll(), [])
+    ahead.request()
+    XCTAssertNil(delay)
+    pager.jump(to: 2)
+    controller.rootView.sidebarVisible = true
+    layout()
+    XCTAssertEqual(runAll().sorted(), [0, 1, 3, 4], "each changed its size, and 3 left the screen while hidden")
+  }
+
+  func testAPageThatStillNeedsLayoutIsNotDrawn() {
+    pager.needsLayout = true
+    ahead.fire()
+    XCTAssertEqual(ahead.drawsForTesting, [])
+    XCTAssertEqual(delay, SpaceDrawAhead.quiet)
+    layout()
     XCTAssertEqual(runAll(), [4, 2, 5, 1])
   }
 }

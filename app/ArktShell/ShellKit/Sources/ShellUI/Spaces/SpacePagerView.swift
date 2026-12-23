@@ -79,6 +79,7 @@ public final class SpacePagerView: NSView {
 
   let strip = NSView(frame: .zero)
   private(set) lazy var drawAhead = SpaceDrawAhead(pager: self)
+  private(set) var isDrawingHiddenPage = false
   /// Tests: force the Reduce Motion path on (true) or off (false) whatever the system setting; nil follows it.
   var reduceMotionForTesting: Bool?
   /// Tests: the clock a settle starts from, so frames presented by hand (`tick(at:)`) are measured from a time the
@@ -312,20 +313,29 @@ public final class SpacePagerView: NSView {
   }
 
   /// Draws a hidden page without showing it (#1027): it is committed once at opacity 0 in the visible slot and hidden
-  /// again, inside this call, so nothing is seen and no event or accessibility request finds it.
-  func drawHiddenPage(_ i: Int) {
-    guard pages.indices.contains(i), pages[i].isHidden, !isInteracting, let layer = pages[i].layer else { return }
+  /// again, inside this call, so nothing is seen and no event or accessibility request finds it. Returns whether it was
+  /// drawn: not under a hidden sidebar, and not if a layout moved the page out of the slot before the commit.
+  func drawHiddenPage(_ i: Int) -> Bool {
+    guard pages.indices.contains(i), pages[i].isHidden, !isInteracting, !needsLayout, !isHiddenOrHasHiddenAncestor
+    else { return false }
+    isDrawingHiddenPage = true
+    defer { isDrawingHiddenPage = false }
     preparePageForDisplay(i)
     let page = pages[i], home = page.frame.origin
-    layer.opacity = 0
-    page.setFrameOrigin(NSPoint(x: CGFloat(index) * pageWidth, y: home.y))
+    if page.layer == nil { page.wantsLayer = true }        // AppKit makes the layer of a new page once it shows
+    page.alphaValue = 0
+    let slot = NSPoint(x: CGFloat(index) * pageWidth, y: home.y)
+    page.setFrameOrigin(slot)
     page.isHidden = false
     page.layoutSubtreeIfNeeded()
     page.displayIfNeeded()
-    CATransaction.flush()
+    let isInvisible = page.layer?.opacity == 0
+    if isInvisible { CATransaction.flush() }
+    let isDrawn = isInvisible && page.frame.origin == slot
     page.isHidden = true
     page.setFrameOrigin(home)
-    layer.opacity = 1
+    page.alphaValue = 1
+    return isDrawn
   }
 
   /// Whether a hit test made for `event` needs the view geometry to match the screen. Every click, drag, cursor or
@@ -484,6 +494,12 @@ public final class SpacePagerView: NSView {
 
   isolated deinit {
     for observer in focusObservers { NotificationCenter.default.removeObserver(observer) }
+  }
+
+  /// The hidden sidebar came back: its pages can be drawn again.
+  public override func viewDidUnhide() {
+    super.viewDidUnhide()
+    drawAhead.request()
   }
 
   /// Leaving the window ends any interaction (the pacer's display link would otherwise keep ticking).

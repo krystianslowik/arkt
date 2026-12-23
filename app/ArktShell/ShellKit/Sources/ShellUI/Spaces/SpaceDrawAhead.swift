@@ -18,8 +18,8 @@ public struct SpacePageDrawState: Equatable {
 /// the main thread. The block cannot be split (showing and hiding a page costs half of it), so anything that moves puts
 /// it off.
 ///
-/// Nothing runs while no neighbor is stale, nor while the window is covered or has a sheet, its app is in the
-/// background, or in low power mode; the end of each of these asks again. While a page waits, every input in the app
+/// Nothing runs while no neighbor is stale, nor while the window is covered or has a sheet, the sidebar is
+/// hidden, the app is in the background, or in low power mode; the end of each of these asks again. While a page waits, every input in the app
 /// moves one timer's date, so typing or scrolling wakes nothing extra.
 @MainActor
 final class SpaceDrawAhead {
@@ -51,6 +51,9 @@ final class SpaceDrawAhead {
   var isInUse: @MainActor (NSWindow) -> Bool = {
     NSApp.isActive && $0.occlusionState.contains(.visible) && $0.attachedSheet == nil
   }
+  var hasQueuedInput: @MainActor () -> Bool = {
+    NSApp.nextEvent(matching: SpaceDrawAhead.input, until: .distantPast, inMode: .default, dequeue: false) != nil
+  }
   var isMoving: @MainActor () -> Bool = { MainThreadMotion.isRunning }
   var mouseButtonsDown: @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 }
 
@@ -80,12 +83,16 @@ final class SpaceDrawAhead {
   /// way goes on as it is.
   func request() {
     guard !pager.isInteracting else { return }              // its rest asks again
-    // A page is drawn as it was when it left the screen.
-    if let lastShown, let state = (lastShown as? SpacePagerPage)?.drawState {
+    let canDraw = canDraw
+    // A page is drawn as it was when it left the screen. Shown where nobody sees it, such as under a hidden sidebar or
+    // before a launch restores the last Space, it was not drawn.
+    if canDraw, let lastShown, let state = (lastShown as? SpacePagerPage)?.drawState {
       drawn[ObjectIdentifier(lastShown)] = state
     }
-    // Shown in a window nobody sees, such as before a launch restores the last Space, it was never drawn.
-    let canDraw = canDraw
+    // A page that changed and changed back lost its images on the way.
+    for i in pager.pages.indices where drawn[ObjectIdentifier(pager.pages[i])] != state(i) {
+      drawn[ObjectIdentifier(pager.pages[i])] = nil
+    }
     lastShown = canDraw && pager.pages.indices.contains(pager.index) ? pager.pages[pager.index] : nil
     guard !isWaiting, canDraw, nextStale != nil else { return }
     isWaiting = true
@@ -105,16 +112,20 @@ final class SpaceDrawAhead {
   /// The wait is over: draws one page, or waits on if something moves.
   func fire() {
     guard isWaiting else { return }
-    guard canDraw, !pager.isInteracting, let next = nextStale else { return stopWaiting() }
+    // Input that arrived but is not handled yet goes first.
+    if hasQueuedInput() { return setTimer(Self.quiet) }
+    guard isWaiting, canDraw, !pager.isInteracting, let next = nextStale else { return stopWaiting() }
     // A drag that pauses is still a drag.
     guard !mouseButtonsDown(), !isMoving() else { return setTimer(Self.quiet) }
-    pager.drawHiddenPage(next)
+    guard pager.drawHiddenPage(next) else { return setTimer(Self.quiet) }
     drawsForTesting.append(next)
     drawn[ObjectIdentifier(pager.pages[next])] = state(next)
     if nextStale == nil { stopWaiting() } else { setTimer(Self.pause) }
   }
 
-  private var canDraw: Bool { pager.window.map(isInUse) ?? false && !isLowPower() }
+  private var canDraw: Bool {
+    pager.window.map(isInUse) ?? false && !pager.isHiddenOrHasHiddenAncestor && !isLowPower()
+  }
 
   private func state(_ i: Int) -> SpacePageDrawState? { (pager.pages[i] as? SpacePagerPage)?.drawState }
 

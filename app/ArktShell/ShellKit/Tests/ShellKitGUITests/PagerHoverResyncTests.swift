@@ -81,9 +81,9 @@ final class PagerHoverResyncTests: XCTestCase {
     XCTAssertEqual(h.counts, [0, 0], "settling must not query the window server")
     h.settle()
     h.drain()
-    XCTAssertEqual(h.counts, [1, 1], "one deferred lookup per host at rest")
+    XCTAssertEqual(h.counts, [0, 1], "one deferred lookup at rest; the rows' page is hidden now and needs none")
     h.drain()
-    XCTAssertEqual(h.counts, [1, 1])
+    XCTAssertEqual(h.counts, [0, 1])
   }
 
   /// The page a switch brings under a still pointer resyncs once, at rest, though no row asked (#1015).
@@ -131,10 +131,10 @@ final class PagerHoverResyncTests: XCTestCase {
     XCTAssertFalse(h.controller.pager.isSettling)
     h.request()
     h.drain()
-    XCTAssertEqual(h.counts, [1, 1])
+    XCTAssertEqual(h.counts, [0, 1], "the rows' page is hidden now")
     h.request()
     h.drain()
-    XCTAssertEqual(h.counts, [2, 2], "a later idle request still runs")
+    XCTAssertEqual(h.counts, [0, 2], "a later idle request still runs")
   }
 
   func testRestResyncUsesFinalPointerPosition() throws {
