@@ -285,6 +285,32 @@ struct PreUpdateBackupTests {
     }
   }
 
+  /// Every quit stamps the visible tabs, so launches in a row differ in activity times only: the newest backup is
+  /// replaced and the older ones keep their places.
+  @Test func newActivityTimesReplaceTheNewestBackup() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(0))
+      defer { try? state.database.close() }
+      let store = SidebarStore(database: state.database)
+      _ = try await store.save(TestSidebars.make("older"), at: Self.at(1))
+      let older = try #require(try await state.database.makeBackup(in: location, now: Self.at(1)))
+      var sidebar = TestSidebars.make("current")
+      let tab = try #require(sidebar.nodes.keys.first)
+      for second in 2...8 {
+        try sidebar.updateTab(tab, lastActiveAt: Self.at(Double(second)))
+        _ = try await store.save(sidebar, at: Self.at(Double(second)))
+        let made = try #require(try await state.database.makeBackup(in: location, now: Self.at(Double(second))))
+        #expect(try Backups.list(in: location.backupsDirectory) == [made, older])
+        #expect(try Self.stored(made).body == SidebarStorageFormat.encode(sidebar))
+      }
+      try sidebar.updateTab(tab, title: "Renamed", lastActiveAt: Self.at(9))
+      _ = try await store.save(sidebar, at: Self.at(9))
+      _ = try await state.database.makeBackup(in: location, now: Self.at(9))
+      #expect(try Backups.list(in: location.backupsDirectory).count == 3)
+    }
+  }
+
   /// A stored empty sidebar, in any shape, is nothing to back up; Favorites without a Space are.
   @Test(arguments: [
     (#"{"favorites":[],"spaces":[],"version":5}"#, false),

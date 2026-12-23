@@ -102,7 +102,9 @@ enum Backups {
   /// prunes to the newest `DatabaseLocation.backupsKept`. Returns nil without writing when `source` holds no user data
   /// (see `hasContent`): an empty backup restores nothing, and writing it would prune a real one. Because every backup
   /// written has user data (or content that could not be judged), pruning never evicts the newest backup holding
-  /// user data. Also nil when the newest backup already holds the same content (#1073).
+  /// user data. Also nil when the newest backup already holds the same content (#1073). When only tabs' last-active
+  /// times differ (every quit stamps the visible tabs), the new backup replaces the newest one, so launches in a row
+  /// do not push the older ones out.
   /// Blocking (and serialized process-wide): call only from a `@concurrent` context.
   static func write(from source: some DatabaseReader, to directory: URL, now: Date) throws -> URL? {
     let content = try? Content(of: source)
@@ -148,7 +150,11 @@ enum Backups {
     from source: some DatabaseReader, _ content: Content?, to directory: URL, keeping kept: Int, now: Date
   ) throws -> URL? {
     let fileManager = FileManager.default
-    if let content, let newest = try list(in: directory).first, content == storedContent(of: newest) { return nil }
+    var replaced: URL?
+    if let content, let newest = try list(in: directory).first, let stored = storedContent(of: newest) {
+      if content == stored { return nil }
+      if content.differsOnlyInActivity(from: stored) { replaced = newest }
+    }
     try ArktDatabase.createOwnedDirectory(at: directory)
     var date = now
     var final = directory.appendingPathComponent(fileName(for: date), isDirectory: false)
@@ -177,6 +183,7 @@ enum Backups {
       try? fileManager.removeItem(at: URL(fileURLWithPath: temp.path + "-journal"))
       throw error
     }
+    if let replaced { try? fileManager.removeItem(at: replaced) }
     // Pruning is best effort: the backup is already in place, so a failed listing must not report it as failed.
     for old in ((try? list(in: directory)) ?? []).dropFirst(kept) {
       try? fileManager.removeItem(at: old)
@@ -196,11 +203,11 @@ enum Backups {
   }
 
   /// What a backup restores, for comparing two of them: file bytes also differ for reasons that are not content. The
-  /// sidebar counts by its stored checksum and is never decoded into the model, which takes seconds for thousands of
+  /// sidebar compares as stored and is never decoded into the model, which takes seconds for thousands of
   /// tabs.
   struct Content: Equatable {
-    /// Checksum of the stored sidebar; nil when none was saved.
-    private let sidebar: String?
+    /// The stored sidebar; nil when none was saved.
+    private let sidebar: Data?
     private let hasSidebarContent: Bool
     private let hasArchivedItems: Bool
     /// SHA-256 over every archive row and every setting.
@@ -234,12 +241,32 @@ enum Backups {
       } else {
         hasSidebarContent = false
       }
-      self.sidebar = stored?.digest
+      self.sidebar = stored?.body
       self.hasArchivedItems = hasArchivedItems
       self.rows = rows
     }
 
     var isEmpty: Bool { !hasArchivedItems && !hasSidebarContent }
+
+    /// The same but for tabs' `lastActiveAt`. A document in another format is different.
+    func differsOnlyInActivity(from other: Content) -> Bool {
+      guard rows == other.rows, let sidebar = withoutActivity(), let otherSidebar = other.withoutActivity() else {
+        return false
+      }
+      return sidebar.isEqual(otherSidebar)
+    }
+
+    private func withoutActivity() -> NSDictionary? {
+      func strip(_ value: Any) -> Any {
+        if let object = value as? [String: Any] {
+          return object.filter { $0.key != "lastActiveAt" }.mapValues(strip)
+        }
+        if let array = value as? [Any] { return array.map(strip) }
+        return value
+      }
+      guard let sidebar, let document = try? JSONSerialization.jsonObject(with: sidebar) else { return nil }
+      return strip(document) as? NSDictionary
+    }
 
     /// Hashes each column's name, type, length and value. Returns whether there was a row.
     private static func add(_ sql: String, of db: Database, to hash: inout SHA256) throws -> Bool {
