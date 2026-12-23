@@ -23,6 +23,9 @@ public final class InfobarPresenter {
   /// Gives the keyboard to `tab`'s page at its first or last element when Tab or Shift-Tab leaves the strip off an end
   /// (#930). The window sets it; without it the page gets its own focus back through `focusPage`.
   public var focusPageAtEdge: (@MainActor (TabID, PageFocusEdge) -> Void)?
+  /// Called after the height of a tab's strip may have changed: its rows changed, or its page entered or left HTML
+  /// fullscreen. The window sets it, to place a sheet that is up again (#951).
+  public var heightDidChange: (@MainActor () -> Void)?
   private var retryScheduled = false
   /// The infobars of each tab, in the engine's order; a tab with none has no entry.
   public private(set) var infobars: [TabID: [Infobar]] = [:]
@@ -85,6 +88,7 @@ public final class InfobarPresenter {
     default:
       return
     }
+    heightDidChange?()
   }
 
   /// Shows the strips of tabs that came on screen and moves those whose page moved.

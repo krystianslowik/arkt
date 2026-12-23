@@ -8,8 +8,7 @@ import XCTest
 
 /// Window-modal sheets on the shell window start below the current tab's infobar rows (#924): the window's delegate
 /// answers `window(_:willPositionSheet:using:)` with the page's top less the strip's height, the card's top in HTML
-/// fullscreen or without a page. A real sheet lands there, and one that is up when the rows change stays where it began
-/// until the window resizes.
+/// fullscreen or without a page. A real sheet lands there, and one that is up moves when the rows change (#951).
 @MainActor
 final class ShellWindowSheetTests: XCTestCase {
   private var engine: InMemoryEngine!
@@ -152,30 +151,105 @@ final class ShellWindowSheetTests: XCTestCase {
     XCTAssertFalse(sheet.frame.intersects(strip.panel.frame), "the sheet covers no row")
   }
 
-  /// Recorded for the results (#924): AppKit places a sheet when it begins and again when the window resizes, not when
-  /// the rows change. A sheet begun without rows stays over the rows that arrive; the next resize moves it below them.
-  func testASheetUpWhenRowsArriveStaysUntilTheWindowResizes() throws {
+  // MARK: A sheet that is up when the rows change (#951)
+
+  /// Begins a sheet tall enough to reach 3 rows and to fit below them. Returns it with its first frame.
+  private func beginTallSheet(over tab: TabID, on window: NSWindow) throws -> (sheet: NSWindow, begun: NSRect) {
+    let sheet = makeSheet(height: try pageTop(of: tab) - 3 * InfobarMetrics.rowHeight - 40)
+    window.beginSheet(sheet)
+    return (sheet, sheet.frame)
+  }
+
+  func testASheetThatIsUpMovesBelowRowsThatArriveAndBackWhenTheyLeave() throws {
     let tab = try shownTab(rows: 0)
     let window = try XCTUnwrap(controller.window)
-    let sheet = makeSheet(height: try pageTop(of: tab) - 3 * InfobarMetrics.rowHeight - 60)   // fits after the resize
+    let windowFrame = window.frame
+    let (sheet, begun) = try beginTallSheet(over: tab, on: window)
+    defer { end(sheet, on: window) }
+
+    let rows = try (0..<3).map { try XCTUnwrap(engine.raiseInfobar(in: tab, message: "Row \($0 + 1)")) }
+    let strip = try XCTUnwrap(controller.infobarStrips.strip(for: tab))
+    XCTAssertGreaterThan(begun.maxY, strip.panel.frame.minY + 0.5, "fixture: where it began it would cover a row")
+    XCTAssertEqual(sheet.frame.maxY, strip.panel.frame.minY, accuracy: 0.5, "the sheet's top at the rows' bottom")
+    XCTAssertEqual(sheet.frame.size, begun.size, "it moves, it does not resize")
+    XCTAssertEqual(sheet.frame.minX, begun.minX, "the horizontal place stays AppKit's")
+
+    for row in rows { engine.removeInfobar(row) }
+    XCTAssertEqual(sheet.frame, begun, "back where it began once the rows are gone")
+    XCTAssertEqual(window.frame, windowFrame, "the window itself never changed")
+  }
+
+  func testASheetThatIsUpMovesBackWhileThePageIsInHTMLFullscreen() throws {
+    let tab = try shownTab(rows: 0)
+    let window = try XCTUnwrap(controller.window)
+    let (sheet, begun) = try beginTallSheet(over: tab, on: window)
+    defer { end(sheet, on: window) }
+    for index in 0..<3 { engine.raiseInfobar(in: tab, message: "Row \(index + 1)") }
+    let below = sheet.frame
+    XCTAssertLessThan(below.maxY, begun.maxY - 0.5, "fixture: the rows moved it")
+
+    engine.setTabFullscreen(tab, true)
+    XCTAssertEqual(sheet.frame, begun, "no rows on screen in HTML fullscreen")
+    engine.setTabFullscreen(tab, false)
+    XCTAssertEqual(sheet.frame, below, "below the rows again")
+  }
+
+  func testASheetThatIsUpAndTooTallForTheRowsStaysInsideTheWindow() throws {
+    let tab = try shownTab(rows: 0)
+    let window = try XCTUnwrap(controller.window)
+    let sheet = makeSheet(height: try pageTop(of: tab) - 3 * InfobarMetrics.rowHeight + 60)
     window.beginSheet(sheet)
     defer { end(sheet, on: window) }
     let begun = sheet.frame
-    XCTAssertLessThanOrEqual(begun.maxY, window.convertToScreen(NSRect(x: 0, y: try pageTop(of: tab), width: 0,
-                                                                      height: 0)).minY + 0.5,
-                             "fixture: the sheet starts below the page's top")
 
     for index in 0..<3 { engine.raiseInfobar(in: tab, message: "Row \(index + 1)") }
+
+    XCTAssertLessThan(sheet.frame.maxY, begun.maxY - 0.5, "it moved down")
+    XCTAssertEqual(sheet.frame.minY, window.frame.minY, accuracy: 0.5, "as low as it can while it fits")
+  }
+
+  func testASheetThatIsUpStaysBelowTheRowsWhenTheWindowResizes() throws {
+    let tab = try shownTab(rows: 3)
+    let window = try XCTUnwrap(controller.window)
+    let (sheet, _) = try beginTallSheet(over: tab, on: window)
+    defer { end(sheet, on: window) }
     let strip = try XCTUnwrap(controller.infobarStrips.strip(for: tab))
-    XCTAssertEqual(sheet.frame, begun, "AppKit does not ask again when the rows change")
-    XCTAssertTrue(sheet.frame.intersects(strip.panel.frame), "the sheet that was up covers the new rows")
 
     var frame = window.frame
-    frame.size.height -= 20
-    frame.origin.y += 20
+    frame.size.height -= 20                                              // the sheet still fits below the rows
     window.setFrame(frame, display: true)
 
-    XCTAssertEqual(sheet.frame.maxY, strip.panel.frame.minY, accuracy: 0.5, "a resize places it below the rows")
+    XCTAssertEqual(sheet.frame.maxY, strip.panel.frame.minY, accuracy: 0.5)
+  }
+
+  func testASheetOnTheSheetThatIsUpMovesAlong() throws {
+    let tab = try shownTab(rows: 0)
+    let window = try XCTUnwrap(controller.window)
+    let (sheet, begun) = try beginTallSheet(over: tab, on: window)
+    defer { end(sheet, on: window) }
+    let nested = makeSheet(height: 200)
+    sheet.beginSheet(nested)
+    defer { end(nested, on: sheet) }
+    let offset = sheet.frame.maxY - nested.frame.maxY
+
+    for index in 0..<3 { engine.raiseInfobar(in: tab, message: "Row \(index + 1)") }
+
+    XCTAssertLessThan(sheet.frame.maxY, begun.maxY - 0.5, "the rows moved the sheet")
+    XCTAssertEqual(sheet.frame.maxY - nested.frame.maxY, offset, accuracy: 0.5, "the one on it moved along")
+    XCTAssertTrue(sheet.attachedSheet === nested, "still up")
+  }
+
+  func testAShortSheetThatIsUpStaysCenteredWhenRowsArrive() throws {
+    let tab = try shownTab(rows: 0)
+    let window = try XCTUnwrap(controller.window)
+    let sheet = makeSheet(height: 100)
+    window.beginSheet(sheet)
+    defer { end(sheet, on: window) }
+    let begun = sheet.frame
+
+    for index in 0..<3 { engine.raiseInfobar(in: tab, message: "Row \(index + 1)") }
+
+    XCTAssertEqual(sheet.frame, begun)
   }
 
   // MARK: Every page at the top of the content, and the window's bottom (#947 review)
