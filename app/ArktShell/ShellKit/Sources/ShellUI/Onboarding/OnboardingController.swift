@@ -44,7 +44,7 @@ public final class OnboardingController {
     public var mode: OnboardingMode
     /// The Chromium engine configuration shows the Extensions step.
     public var includesExtensions: Bool
-    /// Resume at a saved step, without the Welcome reveal.
+    /// Resume at a saved step, without the Welcome reveal. A run left at Welcome starts over.
     public var resume: OnboardingFlow.Snapshot?
     /// The Chrome Web Store's address for the extensions option.
     public var webStoreURL: URL
@@ -102,7 +102,6 @@ public final class OnboardingController {
   private var landed: Set<OnboardingCounts.Kind> = []
   private var lockState = OnboardingLockState()
   private var browserViews: [(NSView, Bool)] = []
-  private var firstStepShown = false
   /// The step is to be drawn again once the name being composed is final (#1056).
   private var redrawWaits = false
   /// The browser data import while it replaces the Import step's content (#514), and what it drives.
@@ -116,6 +115,10 @@ public final class OnboardingController {
               appearance: OnboardingAppearance? = nil) {
     self.window = window
     self.services = services
+    var options = options
+    // Left at Welcome: nothing was set up yet, so it starts as a new run. Resuming would take a Space that a link made
+    // for the one Make it yours made (#1098).
+    if options.resume?.step == OnboardingStep.welcome.identifier { options.resume = nil }
     self.options = options
     let conditions = OnboardingFlow.Conditions(
       arc: .checking, isDefaultBrowser: services.isDefaultBrowser(),
@@ -207,10 +210,9 @@ public final class OnboardingController {
     view.stage.show(formation(for: stepView), appearance: view.appearanceModel, animated: animated || firstReveal)
     view.setWash(flow.step == .theme ? theme?.resolvedTheme : nil, animated: animated)
     if flow.step == .importData { startCountingIfNeeded() }
-    if options.mode == .firstRun, firstStepShown || options.resume != nil || flow.step != .welcome {
-      services.saveProgress(flow.snapshot)
-    }
-    firstStepShown = true
+    // Welcome too: a link can make the profile's first Space under it, and without saved progress the first run would
+    // not come back after a quit (#1098).
+    if options.mode == .firstRun { services.saveProgress(flow.snapshot) }
     view.window?.makeFirstResponder(view)
     NSAccessibility.post(element: view, notification: .layoutChanged,
                          userInfo: [.uiElements: [stepView.title]])

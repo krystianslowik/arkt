@@ -5,6 +5,38 @@ import Testing
 
 @MainActor
 struct OnboardingRecordStoreTests {
+  /// #1098: which launches show the first run, with a Space (made by a link, or from before) and without.
+  @Test func welcomeInProgressShowsTheFirstRunAgainDespiteASpace() {
+    var record = OnboardingRecord()
+    #expect(record.showsAutomatically(profileHasSpaces: false))
+    #expect(!record.showsAutomatically(profileHasSpaces: true), "a profile from before the first run")
+
+    record.progress = .init(step: "welcome", imported: false, importSkipped: 0)
+    #expect(record.showsAutomatically(profileHasSpaces: true))
+
+    let store = OnboardingRecordStore(record: record) { _ in }
+    store.markCompleted()
+    #expect(!store.record.showsAutomatically(profileHasSpaces: true))
+    #expect(!store.record.showsAutomatically(profileHasSpaces: false))
+  }
+
+  /// #1098: the save at Welcome can fail (a full disk). The run goes on, and its later saves are still written.
+  @Test func aFailedSaveKeepsTheRunGoingAndLaterSavesAreWritten() async {
+    let storage = Storage(failures: 1)
+    let store = OnboardingRecordStore(record: OnboardingRecord()) { await storage.store($0) }
+    let theme = OnboardingFlow.Snapshot(step: "theme", imported: false, importSkipped: 0)
+
+    store.saveProgress(.init(step: "welcome", imported: false, importSkipped: 0))
+    #expect(await store.flush(atMost: .seconds(1), sleep: ManualSleeper().sleep))
+    #expect(await storage.record == nil)
+    #expect(store.record.progress?.step == "welcome", "the running session still knows it")
+
+    store.saveProgress(theme)
+    #expect(await store.flush(atMost: .seconds(1), sleep: ManualSleeper().sleep))
+    #expect(await storage.record?.progress == theme)
+    #expect(!store.needsFlush)
+  }
+
   /// #344: a quit immediately after a step change waits for the queued record write, including earlier queued saves.
   @Test func terminationFlushPersistsTheLatestProgress() async {
     let gate = Gate()
@@ -110,6 +142,13 @@ private actor Gate {
 
 private actor Storage {
   private(set) var record: OnboardingRecord?
+  /// The writes that fail before one succeeds.
+  private var failures: Int
 
-  func store(_ record: OnboardingRecord) { self.record = record }
+  init(failures: Int = 0) { self.failures = failures }
+
+  func store(_ record: OnboardingRecord) {
+    guard failures == 0 else { return failures -= 1 }
+    self.record = record
+  }
 }
