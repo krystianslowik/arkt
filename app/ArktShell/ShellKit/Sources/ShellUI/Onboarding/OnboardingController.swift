@@ -72,6 +72,8 @@ public final class OnboardingController {
   public private(set) var theme: OnboardingTheme?
   public private(set) var counts = OnboardingCounts()
   public private(set) var webStoreOn = false
+  /// The first run landed on a page, not on a blank tab: the command bar stays closed over it.
+  private var landedOnPage = false
   /// What holds the flow in place: the default-browser prompt, the Skip setup question, an import, or the end
   /// (#879). Every navigation entry point asks it; `send(_:)` is the only way it changes.
   var lock: OnboardingLock { lockState.lock }
@@ -844,7 +846,7 @@ public final class OnboardingController {
       guard let self else { return }
       browserShown = true
       removeOverlay()
-      if self.options.mode == .firstRun, !self.webStoreOn {
+      if self.options.mode == .firstRun, !self.landedOnPage {
         window.window?.makeFirstResponder(nil)
         window.commandBar.toggle(.currentTab(nil))
         self.announce(OnboardingCopy.finishedAnnouncement)
@@ -878,7 +880,7 @@ public final class OnboardingController {
 
   /// The browser on the landing Space, with one new current Today tab: the Chrome Web Store when that option was on,
   /// else the default homepage (#809), or a blank "New Tab" without one or when a link opened a tab meanwhile. The
-  /// command bar opens over the last two.
+  /// command bar opens over the blank tab only.
   private func land(on space: SpaceID?, window: ShellWindowController) {
     guard let space else { return }
     window.sidebarController.showSpace(space)
@@ -890,6 +892,7 @@ public final class OnboardingController {
     } else {
       (ShellWindowController.blankPage, "New Tab")
     }
+    landedOnPage = webStoreOn || homepage != nil
     do {
       let node = try window.sidebar.addTab(url: url, title: title, in: .today(space), at: 0)
       window.activate(node: node)

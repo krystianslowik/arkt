@@ -204,6 +204,7 @@ final class DefaultHomepageTests: XCTestCase {
     finish(onboarding)
 
     XCTAssertEqual(todayURLs(window), [homepage])
+    XCTAssertFalse(window.commandBar.isVisible, "nothing covers the homepage")
     XCTAssertEqual(window.currentNode, homepageRows(sidebar).first)
   }
 
@@ -247,6 +248,8 @@ final class DefaultHomepageTests: XCTestCase {
     finish(onboarding)
 
     XCTAssertEqual(todayURLs(window), [ShellWindowController.blankPage, page], "as before")
+    XCTAssertTrue(window.commandBar.isVisible, "over the blank tab")
+    window.commandBar.hide()
   }
 
   func testALinkTheEngineOpensDuringTheFirstRunKeepsTheHomepageOut() {
@@ -272,5 +275,7 @@ final class DefaultHomepageTests: XCTestCase {
     finish(onboarding)
 
     XCTAssertEqual(todayURLs(window), [ShellWindowController.blankPage])
+    XCTAssertTrue(window.commandBar.isVisible, "over the blank tab")
+    window.commandBar.hide()
   }
 }

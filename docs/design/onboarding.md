@@ -71,7 +71,7 @@ the keys and gestures being taught. Controls are few and quiet: one mustard pill
 links at the window's edge.
 
 The flow ends in the browser. On "Start browsing" the field folds onto the edge of the content card, the browser
-window shows through, and the command bar opens.
+window shows through on the homepage, or on a blank tab with the command bar open (6.8).
 
 ## 2. Flow
 
@@ -98,7 +98,7 @@ flowchart TD
   DB -->|Make default / Not now / Escape| X
   X -->|Continue / Skip / Escape| TR[Tour, 5 tips]
   TR -->|Done / Skip tour / Escape| DN[You're all set]
-  DN -->|Start browsing| BR[Browser: first Space, new tab, command bar open]
+  DN -->|Start browsing| BR[Browser: first Space, homepage]
   F --> BR
 ```
 
@@ -341,11 +341,11 @@ and "Command W".
 ![Browser](../../design/onboarding/screens/19-browser-light.png)
 
 The field folds onto the content card's edge (M8). The browser shows through: the sidebar is live in the chosen
-theme, the default homepage (https://arkt.dev) as the current Today tab, the command bar open with the field focused.
-With the Web Store option on, the first tab is the Chrome Web Store instead and the command bar stays closed. After an
-import, the current Space is the first imported Space; the homepage is still opened there as a new tab. When a link
-from another app or an extension opened a tab or the window before setup ended, a blank "New Tab" takes the homepage's
-place.
+theme, the default homepage (https://arkt.dev) as the current Today tab, the command bar closed. With the Web Store
+option on, the first tab is the Chrome Web Store instead. After an import, the current Space is the first imported
+Space; the homepage is still opened there as a new tab. When a link from another app or an extension opened a tab or
+the window before setup ended, a blank "New Tab" takes the homepage's place, with the command bar open and its field
+focused.
 
 ### 6.9 Skip setup
 
@@ -469,7 +469,7 @@ uses ease-in. Every transition retargets from the presented value when interrupt
 | M5 Imported | Import done | Eyebrow, title and note change; P5 back to ink | Text crossfade 200 ms |
 | M6 Theme preview | Swatch, appearance | Preview gradient crossfade, wash, swatch ring (opacity and scale 0.92 to 1), segmented thumb, P6 | Crossfade 0.28 s; ring 160 ms opacity, 220 ms scale; thumb 300 ms `cubic-bezier(0.32, 0.72, 0, 1)` |
 | M7 Name field | Focus | The underline widens 120 to 180 and turns mustard | 300 ms ease-out |
-| M8 Finish | Start browsing, confirmed Skip setup | Content and footer out as P9 begins (decision 12: the ribbon never passes behind Back, "N of 6" or Skip setup); P9; the browser fades in at +650 ms; the command bar at +900 ms; the field fades from +900 ms | Content and footer 160 ms ease-out, the footer's text kept while it fades; Reduce Motion: the footer goes at once with the browser's reveal. Browser 240 ms ease-out; command bar opacity 200 ms and scale 0.97 to 1 over 260 ms |
+| M8 Finish | Start browsing, confirmed Skip setup | Content and footer out as P9 begins (decision 12: the ribbon never passes behind Back, "N of 6" or Skip setup); P9; the browser fades in at +650 ms; the command bar, over a blank tab only, at +900 ms; the field fades from +900 ms | Content and footer 160 ms ease-out, the footer's text kept while it fades; Reduce Motion: the footer goes at once with the browser's reveal. Browser 240 ms ease-out; command bar opacity 200 ms and scale 0.97 to 1 over 260 ms |
 | M9 Press | Any button or swatch | Scale 0.97 (swatches 0.95) with the pressed fill | 160 ms ease-out |
 | M10 Skip setup sheet | Skip setup, Escape on Welcome | The system sheet animation | System |
 
@@ -527,7 +527,8 @@ Reading order: eyebrow, title, lede, controls, secondary, primary, then Back, pr
 
 Announcements: when counts arrive ("Found 4 Spaces, 37 pinned tabs, 12 Favorites and 9 folders."), when the import
 starts ("Importing your browser data."), when it ends ("Import finished." or the failure title), and at the end ("Setup
-finished. The command bar is open."). Identifiers in `AXID.Onboarding`: root, each step, each button.
+finished.", and "The command bar is open." when it opens over a blank tab). Identifiers in `AXID.Onboarding`: root,
+each step, each button.
 
 ## 12. Help > Welcome to Arkt
 
