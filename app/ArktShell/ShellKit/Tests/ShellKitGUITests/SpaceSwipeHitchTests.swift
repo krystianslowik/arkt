@@ -570,6 +570,169 @@ final class SpaceSwipeHitchTests: XCTestCase {
     XCTAssertLessThan(try realizedRows(page), 150, "only the rows around the scrolled position, not all 300")
   }
 
+  /// The row views a page has built, and its cells by row.
+  private func builtRows(_ page: NSView) throws -> (rows: Set<ObjectIdentifier>, outline: SidebarOutlineView) {
+    let outline = try XCTUnwrap(page as? SpacePageView, "a Space page").outlineView
+    var rows: Set<ObjectIdentifier> = []
+    outline.enumerateAvailableRowViews { view, _ in rows.insert(ObjectIdentifier(view)) }
+    return (rows, outline)
+  }
+
+  private func cell(of node: NodeID, in outline: SidebarOutlineView) -> SidebarTabCellView? {
+    let row = (0..<outline.numberOfRows).first { (outline.item(atRow: $0) as? OutlineItem)?.nodeID == node }
+    return row.flatMap { outline.view(atColumn: 0, row: $0, makeIfNecessary: false) as? SidebarTabCellView }
+  }
+
+  /// A hidden Space of 300 tabs with its rows built; `inView` has a cell, `outOfView` has none.
+  private func hiddenSpaceWithTabs() throws -> (page: NSView, inView: NodeID, outOfView: NodeID) {
+    let space = sidebar.addSpace(title: "Imported", after: sidebar.spaceOrder[0])
+    let nodes = (0..<300).map {
+      sidebar.addTab(url: URL(string: "https://site\($0).example/page")!, title: "Imported tab \($0)", in: .today(space))
+    }
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    let page = controller.pager.pages[1]
+    XCTAssertTrue(page.isHidden)
+    let outline = try builtRows(page).outline
+    return (page, try XCTUnwrap(nodes.first { cell(of: $0, in: outline) != nil }, "a tab with a built row"),
+            try XCTUnwrap(nodes.last { cell(of: $0, in: outline) == nil }, "a tab without a row"))
+  }
+
+  /// AppKit drops the rows of a hidden page only some time after a row reload. This reloads a row of another hidden
+  /// page and returns once that page has lost its rows: a drop that an earlier change queued has run by then too.
+  private func letAppKitDropReloadedRows() throws {
+    let page = controller.pager.pages[2]
+    XCTAssertTrue(page.isHidden)
+    controller.pager.pageRowsChanged(page)                  // built again, if an earlier call emptied it
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    let (rows, outline) = try builtRows(page)
+    XCTAssertFalse(rows.isEmpty)
+    outline.reloadItem(outline.item(atRow: 0), reloadChildren: false)
+    // AppKit drops them from a timer, which does not end a run loop turn: `waitUntil` would sit out its deadline.
+    let deadline = Date().addingTimeInterval(10)
+    while try !builtRows(page).rows.isEmpty, Date() < deadline {
+      RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+    }
+    if try !builtRows(page).rows.isEmpty {
+      throw XCTSkip("AppKit kept a hidden page's rows for 10 s after a row reload, so this test cannot show a drop here")
+    }
+  }
+
+  /// #1027: a new title or favicon of a tab on a hidden page, in view or not, keeps every row the page has built, so
+  /// the next swipe does not build them inside its first frame.
+  func testATitleOrFaviconChangeKeepsAHiddenPagesRows() async throws {
+    let (page, inView, outOfView) = try hiddenSpaceWithTabs()
+    let (rows, outline) = try builtRows(page)
+    XCTAssertGreaterThan(rows.count, 5)
+    let favicon = Self.importedFaviconPNG(1, pixels: 32)
+    for node in [inView, outOfView] {
+      sidebar.updateTab(node, url: nil, title: "New title")
+      try letAppKitDropReloadedRows()
+      XCTAssertEqual(try builtRows(page).rows, rows, "a title change keeps the rows")
+      let image = cell(of: node, in: outline)?.faviconView.image
+      controller.sidebarController.setFavicons([node: favicon])
+      await controller.sidebarController.settleFaviconDecodes()
+      try letAppKitDropReloadedRows()
+      XCTAssertEqual(try builtRows(page).rows, rows, "a favicon change keeps the rows")
+      if node == inView {
+        XCTAssertEqual(cell(of: node, in: outline)?.titleField.stringValue, "New title")
+        XCTAssertFalse(cell(of: node, in: outline)?.faviconView.image === image, "the built cell has the new favicon")
+      }
+    }
+    // The row that was out of view reads the new title when it is made.
+    controller.pager.jump(to: 1)
+    outline.scrollRowToVisible(try XCTUnwrap((0..<outline.numberOfRows).first {
+      (outline.item(atRow: $0) as? OutlineItem)?.nodeID == outOfView
+    }))
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertEqual(cell(of: outOfView, in: outline)?.titleField.stringValue, "New title")
+  }
+
+  /// #1027: a hidden page whose tab changes its title over and over, at rest and while the strip moves, keeps its
+  /// rows and asks the pager for no layout, so no change costs a rebuild and nothing is left to run afterwards.
+  func testRepeatedTitleChangesOnAHiddenPageBuildNothing() throws {
+    let (page, inView, _) = try hiddenSpaceWithTabs()
+    let pager = controller.pager
+    let (rows, outline) = try builtRows(page)
+    XCTAssertFalse(pager.needsLayout)
+    for count in 0..<20 { sidebar.updateTab(inView, url: nil, title: "(\(count)) Inbox") }
+    XCTAssertFalse(pager.needsLayout, "a title change at rest asks for no rebuild")
+    try letAppKitDropReloadedRows()
+    XCTAssertEqual(try builtRows(page).rows, rows)
+
+    pager.beginTracking()
+    XCTAssertTrue(page.isHidden, "no frame has shown it yet")
+    sidebar.updateTab(inView, url: nil, title: "During the swipe")
+    XCTAssertEqual(try builtRows(page).rows, rows)
+    pager.track(delta: -20, at: 0.01)
+    XCTAssertFalse(page.isHidden, "the swipe shows it")
+    XCTAssertEqual(try builtRows(page).rows, rows, "the frame that shows it builds no row")
+    XCTAssertEqual(cell(of: inView, in: outline)?.titleField.stringValue, "During the swipe")
+    pager.jump(to: 0)
+    try letAppKitDropReloadedRows()
+    XCTAssertEqual(try builtRows(page).rows, rows, "the change during the swipe kept the rows")
+  }
+
+  /// #1027: a title or favicon change on the shown page, or on a page half in view in a swipe, reloads the row; leaving
+  /// the page before AppKit has tidied up after that reload keeps the page's rows too.
+  func testAPageLeftRightAfterAChangeKeepsItsRows() async throws {
+    let (page, inView, _) = try hiddenSpaceWithTabs()
+    let pager = controller.pager
+    let favicon = Self.importedFaviconPNG(1, pixels: 32)
+    for change in ["title", "favicon"] {
+      for midSwipe in [false, true] {
+        pager.jump(to: midSwipe ? 0 : 1)
+        await finishPendingPasses()
+        let rows = try builtRows(page).rows
+        XCTAssertGreaterThan(rows.count, 5)
+        if midSwipe {
+          pager.beginTracking()
+          pager.track(delta: -pager.bounds.width / 2, at: 0.01)
+        }
+        XCTAssertFalse(page.isHidden)
+        if change == "title" {
+          sidebar.updateTab(inView, url: nil, title: "Loaded, mid-swipe \(midSwipe)")
+        } else {
+          controller.sidebarController.setFavicons([inView: midSwipe ? favicon : Self.importedFaviconPNG(2, pixels: 32)])
+          await controller.sidebarController.settleFaviconDecodes()
+        }
+        pager.jump(to: 0)
+        XCTAssertTrue(page.isHidden)
+        try letAppKitDropReloadedRows()
+        XCTAssertEqual(try builtRows(page).rows, rows, "\(change), mid-swipe: \(midSwipe)")
+      }
+    }
+  }
+
+  /// #1027: on a hidden page a split's row follows its panes' titles and a folder's row its name, in the built cells,
+  /// and the page keeps its rows. A tab that gets an X while the pointer rests on its row shows it.
+  func testSplitFolderAndCloseButtonFollowAChangeOnAHiddenPage() throws {
+    let space = sidebar.addSpace(title: "Mixed", after: sidebar.spaceOrder[0])
+    let url = try XCTUnwrap(URL(string: "https://site.example/"))
+    let pinned = sidebar.addTab(url: url, title: "Pinned", in: .pinned(space))
+    let folder = sidebar.addFolder(title: "Folder", in: .pinned(space))
+    let split = sidebar.addSplit(in: .today(space))
+    let pane = sidebar.addTab(url: url, title: "Left", in: .split(split))
+    _ = sidebar.addTab(url: url, title: "Right", in: .split(split))
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    let page = controller.pager.pages[1]
+    XCTAssertTrue(page.isHidden)
+    let (rows, outline) = try builtRows(page)
+
+    sidebar.updateTab(pane, url: nil, title: "New left")
+    XCTAssertEqual(cell(of: split, in: outline)?.titleField.stringValue, "New left | Right")
+    sidebar.renameNode(folder, to: "New folder")
+    XCTAssertEqual(cell(of: folder, in: outline)?.titleField.stringValue, "New folder")
+
+    let pinnedCell = try XCTUnwrap(cell(of: pinned, in: outline))
+    try XCTUnwrap(pinnedCell.superview as? SidebarRowView).isHovered = true
+    XCTAssertFalse(pinnedCell.isCloseButtonShown, "a pinned tab without a page has no X")
+    controller.sidebarController.markLoaded(node: pinned)
+    XCTAssertTrue(pinnedCell.isCloseButtonShown, "its page opened under the pointer")
+
+    try letAppKitDropReloadedRows()
+    XCTAssertEqual(try builtRows(page).rows, rows)
+  }
+
   /// A hidden page whose rows change while the strip moves is not built mid-motion (that would sync the strip
   /// geometry inside a frame); it is built when the settle comes to rest.
   func testRowsChangedInAHiddenPageWhileTheStripMovesAreBuiltAtRest() async throws {
