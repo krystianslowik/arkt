@@ -24,10 +24,13 @@ final class InfobarStackView: NSView {
   override var acceptsFirstResponder: Bool { keyHandler != nil }
 
   /// The control the keyboard is on while the strip holds it (#941): what accessibility reports as focused while the
-  /// stack is the first responder, so VoiceOver speaks the control ("OK, button"), not the stack.
+  /// stack is the first responder, so VoiceOver speaks the control ("OK, button"), not the stack. Reported as the
+  /// element its row lists (#1006), as AppKit does for a focused button.
   weak var focusedControl: NSButton?
 
-  override var accessibilityFocusedUIElement: Any? { focusedControl ?? super.accessibilityFocusedUIElement }
+  override var accessibilityFocusedUIElement: Any? {
+    focusedControl?.listedAccessibilityElements.first ?? super.accessibilityFocusedUIElement
+  }
 
   override func keyDown(with event: NSEvent) {
     if keyHandler?(event) != true { super.keyDown(with: event) }
@@ -114,7 +117,8 @@ final class InfobarPanel: AnchoredPanel {
   private(set) var keyboardFocus: (id: InfobarID, index: Int)?
   /// Tells VoiceOver the keyboard moved to `control` (#941). Tests replace it.
   var postFocusChange: @MainActor (NSButton) -> Void = { control in
-    NSAccessibility.post(element: control, notification: .focusedUIElementChanged)
+    NSAccessibility.post(element: control.listedAccessibilityElements.first ?? control,
+                         notification: .focusedUIElementChanged)
   }
   /// The control VoiceOver was last told about: its infobar, its index in the row and its label. A row refreshed with
   /// new buttons keeps the same entry, so a new list that leaves the keyboard where it was tells nothing again.

@@ -265,12 +265,12 @@ final class InfobarKeyboardTests: XCTestCase {
 
   /// What accessibility reports as focused in the strip while its stack holds the keyboard.
   private func accessibilityFocus() throws -> String? {
-    (try strip().stack.accessibilityFocusedUIElement as? NSButton)?.accessibilityLabel()
+    (try strip().stack.accessibilityFocusedUIElement as? NSButtonCell)?.accessibilityLabel()
   }
 
   /// The same, resolved from the strip's window, the way VoiceOver asks the key window for its focused element.
   private func windowAccessibilityFocus() throws -> String? {
-    (try strip().panel.accessibilityFocusedUIElement as? NSButton)?.accessibilityLabel()
+    (try strip().panel.accessibilityFocusedUIElement as? NSButtonCell)?.accessibilityLabel()
   }
 
   func testF6IntoTheStripTellsVoiceOverWhichControlHasTheKeyboard() throws {

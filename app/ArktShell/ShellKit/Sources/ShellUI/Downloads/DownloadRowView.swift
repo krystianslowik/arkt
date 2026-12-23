@@ -174,7 +174,8 @@ final class DownloadRowView: NSView {
     openPill.isHidden = !controls.contains(.open) || isSelected && style == .library
     primaryOpenPill.isHidden = !controls.contains(.open) || !(isSelected && style == .library)
     bar.isHidden = !showsBar
-    setAccessibilityChildren(controlViews().filter { !$0.isHidden })
+    setAccessibilityChildren(controlViews().filter { !$0.isHidden }
+      .flatMap { ($0 as? NSControl)?.listedAccessibilityElements ?? [$0] })
   }
 
   // MARK: Layout

@@ -225,7 +225,8 @@ final class InfobarRowView: NSView {
     }
     // VoiceOver reads the message (the row's label), then the link, the buttons and the close button, in that order;
     // the icon is decoration.
-    setAccessibilityChildren([linkButton, okButton, cancelButton, closeButton].compactMap { $0 })
+    let controls: [NSButton?] = [linkButton, okButton, cancelButton, closeButton]
+    setAccessibilityChildren(controls.compactMap { $0 }.flatMap(\.listedAccessibilityElements))
   }
 
   /// The message, the label and the icon.

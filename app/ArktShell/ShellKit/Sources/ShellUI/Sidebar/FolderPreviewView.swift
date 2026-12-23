@@ -86,8 +86,8 @@ final class FolderPreviewView: NSView {
     searchField.usesSingleLineMode = true
     searchField.cell?.isScrollable = true
     searchField.cell?.wraps = false
-    searchField.setAccessibilityLabel("Search folder")
-    searchField.setAccessibilityIdentifier(AXID.FolderPreview.search)
+    searchField.setArchiveAccessibilityLabel("Search folder")
+    searchField.setAccessibilityIdentifierWithCell(AXID.FolderPreview.search)
     scrollView.drawsBackground = false
     scrollView.hasVerticalScroller = true
     scrollView.autohidesScrollers = true
@@ -116,7 +116,7 @@ final class FolderPreviewView: NSView {
   override var mouseDownCanMoveWindow: Bool { false }
 
   override func accessibilityChildren() -> [Any]? {
-    [searchField] + Array(rowViews.prefix(rowCount)) as [Any]
+    searchField.listedAccessibilityElements + Array(rowViews.prefix(rowCount))
   }
 
   // MARK: Content

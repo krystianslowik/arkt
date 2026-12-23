@@ -1,10 +1,11 @@
 import AppKit
+import EngineAPI
 import Testing
 @testable import ShellUI
 
-/// Buttons in containers that list their accessibility children themselves (#799). A client gets such a list as it is:
-/// a button's view in it reads as an element of unknown role without a press, around the real button. The list must
-/// hold the button itself, once, with its role, title, enabled state and press.
+/// Buttons and text fields in containers that list their accessibility children themselves (#799, #1006). A client gets
+/// such a list as it is: a button's view in it reads as an element of unknown role without a press, around the real
+/// button. The list must hold the button itself, once, with its role, title, enabled state and press.
 @MainActor
 struct ListedButtonAccessibilityTests {
   private final class Source: BrowserDataImportSource {
@@ -136,5 +137,125 @@ struct ListedButtonAccessibilityTests {
     #expect(listed(under: banner).map { $0.accessibilityTitle() } == ["Got It", "Open Settings"])
     let plain = ArchiveBannerView(banner: ArchiveBanner(headline: "Headline", detail: "Detail"), showsSettings: false)
     #expect(listed(under: plain).map { $0.accessibilityTitle() } == ["Got It"])
+  }
+
+  // MARK: Rows (#1006)
+
+  /// What `view` itself lists, without going into it.
+  private func children(of view: NSView) -> [any NSAccessibilityProtocol] {
+    (view.accessibilityChildren() ?? []).compactMap { $0 as? any NSAccessibilityProtocol }
+  }
+
+  @Test func anInfobarsControlsAreListedAsButtonsThatPress() throws {
+    func infobar(okEnabled: Bool) -> Infobar {
+      Infobar(id: InfobarID(), tab: TabID(), message: "Message", linkTitle: "Learn more",
+              linkAccessibilityLabel: "Learn more about this", ok: InfobarButton(title: "Allow", isEnabled: okEnabled),
+              cancel: InfobarButton(title: "Block", tooltip: "Keep it blocked"), closeLabel: "Dismiss")
+    }
+    let row = InfobarRowView(infobar: infobar(okEnabled: true))
+    var actions: [InfobarAction] = []
+    row.onAction = { actions.append($0) }
+    #expect(children(of: row).map { $0.accessibilityIdentifier() }
+              == [AXID.Infobar.link, AXID.Infobar.ok, AXID.Infobar.cancel, AXID.Infobar.close], "in reading order")
+    #expect(children(of: row).map { $0.accessibilityRole() } == [.button, .button, .button, .button])
+    #expect(children(of: row).map { $0.accessibilityLabel() } == ["Learn more about this", "Allow", "Block", "Dismiss"])
+    #expect(children(of: row).prefix(3).map { $0.accessibilityTitle() } == ["Learn more", "Allow", "Block"])
+    #expect(try button(AXID.Infobar.cancel, under: row).accessibilityHelp() == "Keep it blocked")
+    for child in children(of: row) { _ = child.accessibilityPerformPress() }
+    #expect(actions == [.link, .ok, .cancel, .close])
+
+    row.update(infobar(okEnabled: false))
+    #expect(try !button(AXID.Infobar.ok, under: row).isAccessibilityEnabled())
+    #expect(try button(AXID.Infobar.cancel, under: row).isAccessibilityEnabled())
+    row.update(Infobar(id: InfobarID(), tab: TabID(), message: "Message", closeLabel: "Close"))
+    #expect(children(of: row).map { $0.accessibilityLabel() } == ["Close"], "only the controls the infobar has")
+  }
+
+  /// The strip answers for the keyboard itself (#941): the element it reports as focused must be one the row lists.
+  @Test func theInfobarStripReportsAListedButtonAsFocused() throws {
+    let row = InfobarRowView(infobar: Infobar(id: InfobarID(), tab: TabID(), message: "Message",
+                                              ok: InfobarButton(title: "Allow"), closeLabel: "Dismiss"))
+    let stack = InfobarStackView()
+    stack.addSubview(row)
+    stack.focusedControl = row.okButton
+    let focused = try #require(stack.accessibilityFocusedUIElement as? any NSAccessibilityProtocol)
+    #expect(focused === children(of: row).first)
+    #expect(focused.accessibilityLabel() == "Allow")
+  }
+
+  @Test(arguments: [
+    (DownloadState.inProgress, DownloadDangerType.notDangerous, true, [AXID.Downloads.progress, AXID.Downloads.cancel]),
+    (.complete, .notDangerous, true, [AXID.Downloads.showInFinder]),
+    (.complete, .notDangerous, false, [AXID.Downloads.showInFinder, AXID.Downloads.open]),
+    (.cancelled, .notDangerous, true, [AXID.Downloads.remove, AXID.Downloads.retry]),
+    (.complete, .uncommonContent, true, [AXID.Downloads.keep, AXID.Downloads.discard]),
+    (.complete, .dangerousFile, true, [AXID.Downloads.remove, AXID.Downloads.review]),
+  ])
+  func aDownloadsButtonsAreListedAsButtonsThatPress(
+    state: DownloadState, danger: DownloadDangerType, popover: Bool, shown: [String]
+  ) throws {
+    let item = DownloadItem(url: URL(string: "https://files.example/a.zip")!, filename: "a.zip", totalBytes: 1_000,
+                            receivedBytes: 130, state: state, dangerType: danger, bytesPerSecond: 100)
+    let row = DownloadRowView(style: popover ? .popover : .library, item: item)
+    var actions: [DownloadRowAction] = []
+    row.onAction = { action, _ in actions.append(action) }
+    if !popover {
+      #expect(children(of: row).isEmpty, "no button before the row is selected")
+      row.isSelected = true
+    }
+    #expect(children(of: row).map { $0.accessibilityIdentifier() } == shown, "in reading order, nothing hidden")
+    let names = [AXID.Downloads.cancel: "Cancel download", AXID.Downloads.showInFinder: "Show in Finder",
+                 AXID.Downloads.remove: "Remove from list", AXID.Downloads.open: "Open", AXID.Downloads.retry: "Retry",
+                 AXID.Downloads.review: "Review", AXID.Downloads.keep: "Keep", AXID.Downloads.discard: "Delete"]
+    let buttons = shown.filter { $0 != AXID.Downloads.progress }
+    for identifier in buttons {
+      let button = try button(identifier, under: row)
+      #expect(button.accessibilityLabel() == names[identifier])
+      #expect(button.isAccessibilityEnabled())
+      _ = button.accessibilityPerformPress()
+    }
+    let expected: [String: DownloadRowAction] = [
+      AXID.Downloads.cancel: .cancel, AXID.Downloads.showInFinder: .showInFinder, AXID.Downloads.remove: .remove,
+      AXID.Downloads.open: .open, AXID.Downloads.retry: .retry, AXID.Downloads.review: .review,
+      AXID.Downloads.keep: .keep, AXID.Downloads.discard: .discard]
+    #expect(actions == buttons.compactMap { expected[$0] })
+  }
+
+  @Test func aPrivatePagesButtonsAreListedAsButtonsThatPress() {
+    let tab = TabID()
+    let row = PrivatePageRowView(tab: tab)
+    var pressed: [String] = []
+    row.onClose = { _ in pressed.append("close") }
+    row.onToggleMute = { _ in pressed.append("mute") }
+    func show(_ title: String, _ audio: TabAudio) {
+      row.apply(PrivatePageRowContent(tab: tab, title: title, url: nil, favicon: nil, isShown: true, audio: audio),
+                favicon: nil)
+    }
+    show("Radio", .silent)
+    #expect(children(of: row).map { $0.accessibilityLabel() } == ["Close Radio"], "no mute button without sound")
+    show("Radio", .playing)
+    #expect(children(of: row).map { $0.accessibilityLabel() } == ["Mute Radio", "Close Radio"])
+    #expect(children(of: row).map { $0.accessibilityRole() } == [.button, .button])
+    #expect(children(of: row).allSatisfy { $0.isAccessibilityElement() }, "the buttons, not views around them")
+    #expect(listed(under: row).count == 2, "each button once")
+    #expect(children(of: row).allSatisfy { $0.isAccessibilityEnabled() })
+    for child in children(of: row) { _ = child.accessibilityPerformPress() }
+    #expect(pressed == ["mute", "close"], "also while the close button is not drawn")
+    show("News", .muted)
+    #expect(children(of: row).map { $0.accessibilityLabel() } == ["Unmute News", "Close News"], "a new title and state")
+  }
+
+  @Test func theFolderPreviewsSearchFieldIsListedAsATextField() {
+    let preview = FolderPreviewView(frame: .zero)
+    let rows = ["One", "Two"].map { FolderPreviewRow(node: NodeID(), title: $0, favicon: NSImage()) }
+    preview.show(title: "Folder", rows: rows, highlighted: nil, flavor: .light,
+                 frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+    #expect(children(of: preview).map { $0.accessibilityRole() } == [.textField, .button, .button])
+    #expect(children(of: preview).map { $0.accessibilityLabel() } == ["Search folder", "One", "Two"])
+    #expect(children(of: preview).first?.accessibilityIdentifier() == AXID.FolderPreview.search)
+    preview.searchField.stringValue = "tw"
+    preview.update(rows: [rows[1]], highlighted: 0)
+    #expect(children(of: preview).first?.accessibilityValue() as? String == "tw")
+    #expect(children(of: preview).map { $0.accessibilityLabel() } == ["Search folder", "Two"])
   }
 }

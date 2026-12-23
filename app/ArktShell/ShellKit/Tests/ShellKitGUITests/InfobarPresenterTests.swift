@@ -400,7 +400,7 @@ final class InfobarPresenterTests: XCTestCase {
     XCTAssertEqual(row.closeButton?.accessibilityLabel(), "Close")
     let order = row.subviews.compactMap { ($0 as? NSControl)?.accessibilityIdentifier() }.filter { $0.hasPrefix("infobar.") }
     XCTAssertEqual(order, [AXID.Infobar.link, AXID.Infobar.ok, AXID.Infobar.close], "VoiceOver reads the link, then the buttons")
-    let children = row.accessibilityChildren() as? [NSView]
+    let children = row.accessibilityChildren() as? [NSButtonCell]
     XCTAssertEqual(children?.map { $0.accessibilityIdentifier() }, order, "the icon is not a child: it is decoration")
     XCTAssertEqual(row.okButton?.accessibilityIdentifier(), AXID.Infobar.ok)
     XCTAssertEqual(row.closeButton?.accessibilityIdentifier(), AXID.Infobar.close)
