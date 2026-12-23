@@ -1,0 +1,1 @@
+../ShellKitGUITests/AppCommandsStub.swift
