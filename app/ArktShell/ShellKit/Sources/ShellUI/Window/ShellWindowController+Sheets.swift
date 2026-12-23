@@ -14,9 +14,9 @@ extension ShellWindowController {
     SheetPlacement.rect(rect, for: sheet, below: sheetTop(in: window))
   }
 
-  /// A change of the pages on screen begins: another tab, Space or split, or a Peek that comes or goes (#1046). Changes
-  /// nest (a tab switch hides one Peek and brings back another), and a sheet that is up is placed once, at the end of
-  /// the outermost, so it never stops at a place in between. Pair with `endPageChange()` in a `defer`.
+  /// A change of the pages on screen begins: another tab, Space or split, a Peek that comes or goes, or the
+  /// Toolbar (#1046). Changes nest (a tab switch hides one Peek and brings back another), and a sheet that is up is
+  /// placed once, at the end of the outermost, so it never stops at a place in between. Pair with `endPageChange()` in a `defer`.
   func beginPageChange() { pageChangeDepth += 1 }
 
   func endPageChange() {
@@ -24,9 +24,11 @@ extension ShellWindowController {
     placeSheetAgain()
   }
 
-  /// Places a sheet that is up again, unless a change of pages is still under way.
+  /// Places a sheet that is up again, unless a change of pages is still under way. The content is laid out first: a
+  /// pane card that just got its Toolbar moves its page down only then.
   func placeSheetAgain() {
-    guard pageChangeDepth == 0 else { return }
+    guard pageChangeDepth == 0, let window, window.attachedSheet != nil else { return }
+    window.contentView?.layoutSubtreeIfNeeded()
     SheetPlacement.placeAgain(on: window)
   }
 
@@ -40,7 +42,7 @@ extension ShellWindowController {
     let highest = pages.map(\.top).max()
     let topPages = pages.filter { $0.top >= (highest ?? 0) - 0.5 }.map(\.tab)
     let below = highest.map { $0 - (topPages.map { infobarStrips.height(of: $0) }.max() ?? 0) }
-      ?? SheetPlacement.top(of: rootView.card, in: window)
+      ?? SheetPlacement.top(of: rootView.showsSplit ? rootView.split : rootView.card, in: window)
     return [below, peekSheetTop(in: window, topPages: topPages)].compactMap { $0 }.min()
   }
 

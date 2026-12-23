@@ -502,6 +502,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   }
 
   private func applyToolbarVisibility() {
+    beginPageChange()
+    defer { endPageChange() }                                       // #1046: the pages move down or up
     let visible = toolbarSetting.isVisible
     rootView.card.showsToolbar = visible
     sidebarController.view.showsURLBar = !visible   // Arc hides the sidebar URL bar while the Toolbar is on

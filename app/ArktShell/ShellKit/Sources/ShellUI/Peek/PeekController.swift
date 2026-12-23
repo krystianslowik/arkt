@@ -190,6 +190,8 @@ public final class PeekController {
   /// without restarting the open.
   public func open(_ url: URL, from source: TabID, at point: CGPoint? = nil) {
     guard shell.window != nil else { return }
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     if let session {
       if session.source == source, session.phase == .opening || session.phase == .open {
         shell.engine.navigate(session.tab, to: url)
@@ -428,6 +430,8 @@ public final class PeekController {
   /// a close was running.
   func reverseClose() -> Bool {
     guard var session, session.phase == .closing, let overlay else { return false }
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     closeGeneration += 1
     session.phase = .opening
     self.session = session
@@ -450,6 +454,8 @@ public final class PeekController {
   /// An open Peek closes first (it goes on the stack).
   @discardableResult
   func reopen(_ closed: ClosedPeek, over source: TabID) -> Bool {
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     if session != nil { teardown(closingTab: true, remember: true) }
     if let copy = closed.parked, shell.engine.snapshot(of: copy) != nil,
        present(copy, url: closed.url, from: source, motion: .reopen(linkOffset: closed.linkOffset)) {
@@ -543,6 +549,8 @@ public final class PeekController {
   /// activation back.
   private func hide() {
     guard let session else { return }
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     Self.logger.notice("peek hidden")
     let wasMuted = shell.engine.snapshot(of: session.tab)?.isMuted ?? false
     hiddenPeeks[session.source] = HiddenPeek(tab: session.tab, url: session.url, linkOffset: session.linkOffset,
@@ -804,6 +812,8 @@ public final class PeekController {
   private func openTodayTab(_ url: URL, from source: TabID) {
     let node = shell.nodeByTab[source] ?? session.flatMap { shell.nodeByTab[$0.source] }
     guard let space = node.flatMap({ shell.sidebar.spaceID(containing: $0) }) ?? shell.currentSpace else { return }
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     if session != nil { teardown(closingTab: true) }
     do {
       let created = try shell.sidebar.addTab(url: url, title: HostDisplay.savedTitle(for: url), in: .today(space),

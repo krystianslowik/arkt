@@ -82,6 +82,8 @@ extension ShellWindowController {
     guard let focusIndex = panes.firstIndex(of: focus) else { return }
     splitState.closedPanes.remove(focus)
     guard let focusTab = openEngineTab(for: focus) else { return }
+    beginPageChange()
+    defer { endPageChange() }                                   // #1046: after the panes' Toolbars
     let pages: [NSView?] = panes.map { pane in
       if splitState.closedPanes.contains(pane) { return nil }
       return openEngineTab(for: pane).flatMap { engine.contentView(for: $0) }
