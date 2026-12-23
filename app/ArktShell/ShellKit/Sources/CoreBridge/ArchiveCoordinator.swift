@@ -6,8 +6,9 @@ import Synchronization
 /// Archives and restores sidebar items (decision 11: the model first, then an outbox to the archive store).
 ///
 /// `archive` removes the nodes from the sidebar synchronously, so the user action never waits on disk, and queues an
-/// add of the entries; `restore` inserts into the model first and then queues a remove of the entry. The outbox is a
-/// FIFO of store operations drained by a single writer, one at a time, so a restore followed by a re-archive of the
+/// add of the entries; `restore` inserts into the model first, and the entry is removed once the sidebar is saved with
+/// the item (`sidebarSaveSucceeded`, #1071): a crash in between leaves it in both places, never in neither. The outbox
+/// is a FIFO of store operations drained by a single writer, one at a time, so a restore followed by a re-archive of the
 /// same id always reaches the store as add, remove, add and the new entry survives. Consecutive adds go as one
 /// `.replace` batch, right away (not debounced).
 ///
@@ -19,7 +20,7 @@ import Synchronization
 ///
 /// Restoring an entry whose add was never sent (queued behind a write in flight or a retrying remove) only drops it
 /// from the outbox: no store call can have written it. When an add holding the id was sent (in flight, failed or
-/// written) or a remove of the id failed, the entry may be in the store and the restore queues a remove as usual.
+/// written) or a remove of the id failed, the entry may be in the store and is removed as usual.
 /// `onPendingItemsChange` reports every change of `pendingItems`, so the Archive window can list them (#88).
 ///
 /// `flush()` is for termination: it stops a retry wait, waits for a write in flight, then sends the outbox in order
@@ -71,6 +72,9 @@ public final class ArchiveCoordinator {
   /// flush).
   public var hasPendingWrites: Bool { !outbox.isEmpty || writer != nil }
 
+  /// Saves the sidebar now (the app's autosaver flush), for `saveRestoredItems()`.
+  public var saveSidebar: (@MainActor () async -> Bool)?
+
   private let source: ModelSidebarSource
   private let store: any ArchiveStoring
   private let now: @MainActor () -> Date
@@ -83,6 +87,9 @@ public final class ArchiveCoordinator {
   private var outbox: [Operation] = []
   /// Ids restored and not archived again since; restoring one of them again is a no-op.
   private var restoredIDs: Set<NodeID> = []
+  /// Restored entries still in the store until a sidebar save that has the item is on disk (#1071), each with the number
+  /// of the first save that started after the restore.
+  private var awaitingSave: [(id: NodeID, save: Int?)] = []
   /// The latest archived entries, oldest first, for Reopen Closed Tab (#110, BH-074): a reopen puts a row back from
   /// here without reading the store.
   private var recent: [ArchivedItem] = []
@@ -133,7 +140,11 @@ public final class ArchiveCoordinator {
   /// Queues an add of freshly archived `items`; nothing for an empty list.
   private func enqueue(_ items: [ArchivedItem]) {
     guard !items.isEmpty else { return }
-    restoredIDs.subtract(items.map(\.id))
+    let ids = Set(items.map(\.id))
+    restoredIDs.subtract(ids)
+    // Archived again before the save: the new entry replaces the old one, which is in the store until then.
+    mayBeStored.formUnion(awaitingSave.map(\.id).filter(ids.contains))
+    awaitingSave.removeAll { ids.contains($0.id) }
     recent.removeAll { item in items.contains { $0.id == item.id } }
     recent.append(contentsOf: items)
     if recent.count > Self.recentLimit { recent.removeFirst(recent.count - Self.recentLimit) }
@@ -164,10 +175,10 @@ public final class ArchiveCoordinator {
   }
 
   /// Puts `item` back into the sidebar (`Archiver.restore` rules: top of Today in its source Space, folders at the
-  /// end of Pinned, fresh ids when an id is taken), then queues its removal from the store, unless it was pending and
-  /// never sent (see the type comment). `fallbackSpace` is used when the source Space is gone; when it is nil or gone
-  /// too, the first Space is used. Returns nil and changes nothing when `item.id` was already restored and not
-  /// archived again since (a repeated click). Throws `.noSpaceForRestore` when the sidebar has no Space, and the
+  /// end of Pinned, fresh ids when an id is taken); its entry leaves the store after the next sidebar save, unless it
+  /// was pending and never sent (see the type comment). `fallbackSpace` is used when the source Space is gone; when it
+  /// is nil or gone too, the first Space is used. Returns nil and changes nothing when `item.id` was already restored
+  /// and not archived again since (a repeated click). Throws `.noSpaceForRestore` when the sidebar has no Space, and the
   /// model's `SidebarError`s; nothing changes on throw.
   /// True when `id` was restored and not archived again since: the store may still hold it until the queued remove
   /// lands, so searches leave it out.
@@ -180,13 +191,14 @@ public final class ArchiveCoordinator {
     let fallback = fallbackSpace.flatMap { sidebar.spaces[$0] == nil ? nil : $0 } ?? sidebar.spaceOrder.first
     guard let fallback else { throw RestoreError.noSpaceForRestore }
     let restored = try source.restore(item, fallbackSpace: fallback)
-    withdraw(item.id)
+    withdraw(item.id, afterSave: true)
     return restored
   }
 
   /// Takes entry `id` out of the archive (the store side of a restore): marks it restored, forgets it for a reopen,
-  /// and queues its removal from the store, unless it was pending and never sent (see the type comment).
-  private func withdraw(_ id: NodeID) {
+  /// and has it removed from the store, unless it was pending and never sent (see the type comment). `afterSave`: only
+  /// once a sidebar save has the item (#1071).
+  private func withdraw(_ id: NodeID, afterSave: Bool) {
     restoredIDs.insert(id)
     littleArktIDs.remove(id)                                // a restored Little Arkt page is a row now
     recent.removeAll { $0.id == id }
@@ -194,10 +206,40 @@ public final class ArchiveCoordinator {
     // Queued whenever a store call may have written the entry: a failed add may still have landed, and an extra
     // remove is harmless.
     if !wasPending || mayBeStored.contains(id) {
-      outbox.append(.remove([id]))
-      startWriter(delayFirst: false)
+      if afterSave {
+        awaitingSave.append((id, nil))
+      } else {
+        outbox.append(.remove([id]))
+        startWriter(delayFirst: false)
+      }
     }
     if wasPending { onPendingItemsChange?() }
+  }
+
+  // MARK: - Restored items and the sidebar save (#1071)
+
+  /// Sidebar save `number` takes the sidebar as it is now, so it has every item restored so far
+  /// (`SidebarAutosaver.onSaveStarted`).
+  public func sidebarSaveStarted(_ number: Int) {
+    for index in awaitingSave.indices where awaitingSave[index].save == nil { awaitingSave[index].save = number }
+  }
+
+  /// Save `number` is on disk (`SidebarAutosaver.onSaveSucceeded`): the entries of the items it has leave the store. A
+  /// later save has the items of an earlier one that failed.
+  public func sidebarSaveSucceeded(_ number: Int) {
+    let saved = awaitingSave.filter { $0.save.map { $0 <= number } ?? false }.map(\.id)
+    guard !saved.isEmpty else { return }
+    awaitingSave.removeAll { saved.contains($0.id) }
+    outbox.append(.remove(saved))
+    startWriter(delayFirst: false)
+  }
+
+  /// Before the whole archive is emptied (Clear Archive): saves the sidebar when a restored item still waits for that.
+  /// False when it could not be saved; the entry is then the only copy on disk.
+  public func saveRestoredItems() async -> Bool {
+    guard !awaitingSave.isEmpty else { return true }
+    _ = await saveSidebar?()
+    return awaitingSave.isEmpty
   }
 
   // MARK: - Little Arkt (#355)
@@ -221,7 +263,7 @@ public final class ArchiveCoordinator {
   @discardableResult
   public func takeBackLittleArkt(_ id: NodeID) -> Bool {
     guard littleArktIDs.remove(id) != nil, !restoredIDs.contains(id) else { return false }
-    withdraw(id)
+    withdraw(id, afterSave: false)              // no row, so no sidebar save has the page
     return true
   }
 

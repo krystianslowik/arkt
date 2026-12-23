@@ -115,6 +115,10 @@ final class AppSession {
     let archive = ArchiveCoordinator(source: source, store: archiveStore)
     self.archive = archive
     autosaver.beforeSave = { [weak archive] in await archive?.flushPendingAdds() ?? true }
+    // #1071: a restored item leaves the archive only once a saved sidebar has it.
+    autosaver.onSaveStarted = { [weak archive] in archive?.sidebarSaveStarted($0) }
+    autosaver.onSaveSucceeded = { [weak archive] in archive?.sidebarSaveSucceeded($0) }
+    archive.saveSidebar = { [weak autosaver] in await autosaver?.flush() ?? false }
     let autoArchive = AutoArchiveTimer(coordinator: archive, state: settingsStore)
     self.autoArchive = autoArchive
     let archiveSettings = ArchiveSettingsModel(state: settingsStore)
@@ -659,8 +663,9 @@ final class AppSession {
   }
 
   /// Writes what is pending: the archive outbox first (#213: the on-disk sidebar never gets ahead of the archive
-  /// store), then the sidebar, each bounded by its own flush timeout (1 s, decision 11); favicons and the onboarding
-  /// record flush concurrently, each with its own bound (#344).
+  /// store), then the sidebar, then the archive entries of restored items it now has (#1071), each bounded by its own
+  /// flush timeout (1 s, decision 11); favicons and the onboarding record flush concurrently, each with its own bound
+  /// (#344).
   func flush() async -> Bool {
     let favicons = Task { [faviconWriter] in
       if let faviconWriter { await faviconWriter.flush() }
@@ -670,6 +675,7 @@ final class AppSession {
     }
     let archived = await archive.flush()
     let sidebar = archived ? await autosaver.flush() : false
+    if sidebar { await archive.flush() }                // #1071: restored items; one that fails stays as a duplicate
     await Self.wait(for: favicons, atMost: Self.faviconFlushTimeout)
     let onboardingSaved = await onboarding.value
     let recoverySaved = await recoveryPages.flush()
@@ -682,6 +688,7 @@ final class AppSession {
   func flushBlocking() -> Bool {
     let archived = archive.flushBlocking()
     let sidebar = archived ? autosaver.flushBlocking() : false
+    if sidebar { archive.flushBlocking() }              // #1071, as in `flush()`
     let recoverySaved = recoveryPages.flushBlocking()
     return archived && sidebar && recoverySaved
   }

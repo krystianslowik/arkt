@@ -328,6 +328,85 @@ struct SidebarAutosaverTests {
     #expect(store.saved == [b])
   }
 
+  // MARK: - Reporting saves (#1071)
+
+  /// Records what a saver reports: "start 1", "saved 1".
+  @MainActor
+  private final class SaveLog {
+    var entries: [String] = []
+    init(_ saver: SidebarAutosaver) {
+      saver.onSaveStarted = { [unowned self] in entries.append("start \($0)") }
+      saver.onSaveSucceeded = { [unowned self] in entries.append("saved \($0)") }
+    }
+  }
+
+  @Test func aFailedSaveIsNotReportedAndItsRetryHasANewNumber() async {
+    let saver = makeAutosaver()
+    let log = SaveLog(saver)
+    store.failNext(1)
+    saver.scheduleSave(TestSidebars.make("a"))
+    await waitUntil { sleeper.parkedCount == 1 }
+    sleeper.resumeNext()
+    await waitUntil { sleeper.parkedDurations == [.seconds(1)] }
+    #expect(log.entries == ["start 1"])
+
+    #expect(await saver.flush())
+    #expect(log.entries == ["start 1", "start 2", "saved 2"])
+  }
+
+  @Test func theBlockingFlushReportsItsSaveAndOneInFlight() async {
+    let saver = makeBlockingAutosaver()
+    let log = SaveLog(saver)
+    saver.scheduleSave(TestSidebars.make("a"))
+    #expect(saver.flushBlocking())
+    #expect(log.entries == ["start 1", "saved 1"])
+
+    store.block()
+    saver.scheduleSave(TestSidebars.make("b"))
+    await waitUntil { sleeper.parkedCount == 1 }
+    sleeper.resumeNext()
+    await waitUntil { store.started == 2 }                 // b is on its way, nothing is pending
+    let held = store
+    Task.detached {
+      try? await Task.sleep(for: .milliseconds(100))
+      held.unblock()
+    }
+    #expect(saver.flushBlocking())
+    #expect(log.entries == ["start 1", "saved 1", "start 2", "saved 2"])
+    await waitUntil { !saver.needsFlush }                  // its own loop reports it once more
+    #expect(Set(log.entries) == ["start 1", "saved 1", "start 2", "saved 2"])
+  }
+
+  /// What a launch finds after a stop between the sidebar save with a restored item and the removal of its entry
+  /// (#1071): the item twice, and nothing lost.
+  @Test func aStopBeforeARestoredItemsRemovalLosesNothing() async throws {
+    let database = try ArktDatabase.inMemory()
+    let (sidebars, archive) = (SidebarStore(database: database), ArchiveStore(database: database))
+    let date = Date(timeIntervalSinceReferenceDate: 10)
+    var sidebar = Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    let tab = try sidebar.addTab(url: URL(string: "https://t.example")!, title: "T", in: .today(space))
+    _ = try await sidebars.save(sidebar, at: date)
+    let before = sidebar
+    let item = try Archiver.archive(tab, from: &sidebar, reason: .manual, at: date)
+    _ = try await archive.add([item], onConflict: .replace)
+
+    // Archived and restored before any save: the archive's note to take the row out on launch is still there.
+    _ = try await sidebars.save(before, at: date)
+    #expect(try #require(try await sidebars.load()).nodes[tab] == nil, "the launch takes the row out again")
+    #expect(try await archive.items().items == [item], "and the archive has it")
+
+    // Archived, saved, restored later: both have it, and restoring the entry adds a copy with a new id.
+    _ = try await sidebars.save(sidebar, at: date)
+    _ = try Archiver.restore(item, into: &sidebar, fallbackSpace: space)
+    _ = try await sidebars.save(sidebar, at: date)
+    var launched = try #require(try await sidebars.load())
+    #expect(launched.nodes[tab] != nil)
+    #expect(try await archive.items().items == [item])
+    #expect(try Archiver.restore(item, into: &launched, fallbackSpace: space).nodeID != tab)
+    #expect(launched.children(of: .today(space)).count == 2)
+  }
+
   @Test func flushBlockingWritesThroughTheRealStoreOffTheMainThread() async throws {
     let database = try ArktDatabase.inMemory()
     let realStore = SidebarStore(database: database)

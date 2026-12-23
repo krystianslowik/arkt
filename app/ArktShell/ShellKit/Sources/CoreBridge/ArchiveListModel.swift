@@ -146,11 +146,11 @@ public final class ArchiveListModel: ArchiveListDataSource {
     }
   }
 
-  /// Clear Archive (BH-087): sends what the outbox still holds (so a pending entry cannot land after the clear), then
-  /// empties the store. False when either step failed; the window says so.
+  /// Clear Archive (BH-087): saves the sidebar if it lacks a restored item, sends what the outbox still holds (so a
+  /// pending entry cannot land after the clear), then empties the store. False when either step failed; the window says so.
   public func clearArchive() async -> Bool {
     generation += 1                                  // a load in flight must not list what is being cleared
-    guard await coordinator.flush() else { return false }
+    guard await coordinator.saveRestoredItems(), await coordinator.flush() else { return false }   // #1071
     do { try await store.removeAll() } catch { return false }
     coordinator.forgetRecentlyArchived()            // a cleared tab does not come back with Cmd-Shift-T (#110)
     generation += 1

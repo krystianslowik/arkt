@@ -382,6 +382,8 @@ struct ArchiveListModelTests {
     #expect(harness.restored.count == 1)
     #expect(harness.restored.first?.0.nodeID == items[1].id)
     #expect(harness.restored.first?.1 == "Tab restored to Work")
+    harness.coordinator.sidebarSaveStarted(1)
+    harness.coordinator.sidebarSaveSucceeded(1)       // the entry goes once the sidebar is saved (#1071)
     await eventually { await harness.store.removed == [[items[1].id]] }
   }
 
