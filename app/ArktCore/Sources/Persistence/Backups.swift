@@ -6,6 +6,9 @@ import Synchronization
 /// Where Arkt keeps its database. App code uses `applicationSupport()`; tests pass a temp directory.
 public struct DatabaseLocation: Hashable, Sendable {
   public static let backupsKept = 5
+  static let preUpdateBackupsKept = 2
+  /// Pre-update copies hold tabs and Archive entries the user may have deleted since, so they go after 30 days.
+  static let preUpdateBackupLifetime: TimeInterval = 30 * 24 * 60 * 60
   /// The product's folder under `~/Library/Application Support`. The engine's default user-data-dir (`CrProductDirName`
   /// `Arkt/Engine` in a product build) lives inside it, next to the database.
   public static let productFolderName = "Arkt"
@@ -15,6 +18,8 @@ public struct DatabaseLocation: Hashable, Sendable {
 
   public var databaseURL: URL { directory.appendingPathComponent("Arkt.sqlite", isDirectory: false) }
   public var backupsDirectory: URL { directory.appendingPathComponent("Backups", isDirectory: true) }
+  /// Copies made before an update writes a newer format (#1073); the rotation never touches them.
+  var preUpdateBackupsDirectory: URL { Backups.preUpdateDirectory(in: backupsDirectory) }
 
   /// `~/Library/Application Support/Arkt`. Never Arc's directory.
   public static func applicationSupport() throws -> DatabaseLocation {
@@ -25,20 +30,30 @@ public struct DatabaseLocation: Hashable, Sendable {
 }
 
 /// Rolling file backups: `Backups/Arkt-<UTC stamp>.sqlite`, newest `DatabaseLocation.backupsKept` (5) kept. Cadence
-/// (Track D open question 2, #100): one backup at launch after a successful open, one before any pending schema
-/// migration, and one every 30 minutes (`AppSession.backupInterval`) while the sidebar changed since the last backup
-/// (never time-spread buckets: backups are written only when `hasContent` holds and data changed). Backups launch
-/// found unusable live in `Backups/Unusable/`, outside the rotation.
+/// (Track D open question 2, #100): one backup at launch after a successful open, and one every 30 minutes
+/// (`AppSession.backupInterval`) while the sidebar changed since the last backup (never time-spread buckets: backups
+/// are written only when there is user data and the content differs from the newest one). Backups launch found unusable
+/// live in `Backups/Unusable/`, outside the rotation.
+///
+/// Before an update (#1073): when this build would write a newer format than the file holds, opening it first puts one
+/// copy into `Backups/BeforeUpdate/`, outside the rotation. The newest two are kept, for 30 days at most, and Clear
+/// Archive removes them.
 enum Backups {
-  static func stamp(_ date: Date) -> String {
+  static func stamp(_ date: Date) -> String { makeStampFormatter().string(from: date) }
+
+  private static func makeStampFormatter() -> DateFormatter {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.timeZone = TimeZone(identifier: "UTC")
     formatter.dateFormat = "yyyyMMdd'T'HHmmssSSS'Z'"
-    return formatter.string(from: date)
+    return formatter
   }
 
   static func fileName(for date: Date) -> String { "Arkt-\(stamp(date)).sqlite" }
+
+  private static func date(ofFileName name: String) -> Date? {
+    makeStampFormatter().date(from: String(name.dropFirst("Arkt-".count).dropLast(".sqlite".count)))
+  }
 
   /// Backup files, newest first. Only exact `Arkt-<stamp>.sqlite` names count; anything else is ignored (never
   /// restored, never pruned).
@@ -54,6 +69,11 @@ enum Backups {
   /// the user's newest real data). `list` never returns them, so they are never restored and never pruned.
   static func unusableDirectory(in directory: URL) -> URL {
     directory.appendingPathComponent("Unusable", isDirectory: true)
+  }
+
+  /// `Backups/BeforeUpdate/`: see the type comment.
+  static func preUpdateDirectory(in directory: URL) -> URL {
+    directory.appendingPathComponent("BeforeUpdate", isDirectory: true)
   }
 
   /// Moves `backup` into `unusableDirectory`, keeping its name or adding `-2`, `-3`, ... before the extension; never
@@ -82,37 +102,121 @@ enum Backups {
     return target
   }
 
-  /// Serializes every backup, set-aside and leftover sweep in the process (routine `makeBackup`, pre-migration
-  /// backups, `setAside` and the launch sweep), so the free-name check and the temp files of one backup can never race
-  /// another. NOT re-entrant (`Mutex` deadlocks or traps on a nested lock): nothing called inside `writeLocked`,
-  /// `setAsideLocked` or `removeLeftoversLocked` may call `write`, `setAside` or `removeLeftovers`.
+  /// Serializes everything in the process that writes, moves or removes backup files: `write`, `writePreUpdate`,
+  /// `prunePreUpdate`, `removeExpired`, `removePreUpdateCopies`, `setAside` and `removeLeftovers`. So the free-name
+  /// check and the temp files of one backup can never race another. NOT re-entrant (`Mutex` deadlocks or traps on a
+  /// nested lock): none of these may be called while the lock is held, that is from `copyLocked`, `setAsideLocked`,
+  /// `removeLeftoversLocked` or a closure passed to `lock.withLock`.
   private static let lock = Mutex(())
 
-  /// Copies `source` with SQLite's online backup API into a hidden temp file, renames it into place, then prunes to
-  /// the newest `DatabaseLocation.backupsKept`. Returns nil without writing when `source` holds no user data (see
-  /// `hasContent`): an empty backup restores nothing, and writing it would prune a real one. Because every backup
-  /// written has user data (or content that could not be judged), pruning never evicts the newest backup holding
-  /// user data.
+  /// Makes one rolling backup and prunes to the newest `DatabaseLocation.backupsKept`. Returns nil without writing
+  /// when `source` holds no user data (see `Content.isEmpty`): an empty backup restores nothing, and writing it would
+  /// prune a real one. Because every backup written has user data (or content that could not be judged), pruning never
+  /// evicts the newest backup holding user data. Also nil when the newest backup already holds the same content
+  /// (#1073). When only tabs' last-active times differ (every quit stamps the visible tabs), the new backup replaces
+  /// the newest one, so launches in a row do not push the older ones out.
   /// Blocking (and serialized process-wide): call only from a `@concurrent` context.
-  static func write(from source: some DatabaseReader, to directory: URL, now: Date) throws -> URL? {
-    guard hasContent(source) else { return nil }
-    return try lock.withLock { _ in try writeLocked(from: source, to: directory, now: now) }
+  /// `beforeCopy` is for tests: it runs between the comparison and the copy.
+  static func write(
+    from source: some DatabaseReader, to directory: URL, now: Date, beforeCopy: () throws -> Void = {}
+  ) throws -> URL? {
+    let content = try? Content(of: source)
+    if content?.isEmpty == true { return nil }
+    return try lock.withLock { _ in
+      let newest = try list(in: directory).first
+      let stored = newest.flatMap(checkedContent)
+      if let content, content == stored { return nil }
+      try beforeCopy()
+      let made = try copyLocked(from: source, to: directory, now: now)
+      // The finished file decides: a save may have landed since `content` was read. The new one is in place by now, so
+      // a stop here leaves both.
+      if let newest, let stored, checkedContent(of: made)?.differsOnlyInActivity(from: stored) == true {
+        try? FileManager.default.removeItem(at: newest)
+      }
+      // Best effort: the backup is already in place, so a failed listing must not report it as failed.
+      for old in ((try? list(in: directory)) ?? []).dropFirst(DatabaseLocation.backupsKept) {
+        try? FileManager.default.removeItem(at: old)
+      }
+      return made
+    }
   }
 
-  private static func writeLocked(from source: some DatabaseReader, to directory: URL, now: Date) throws -> URL {
+  /// The copy made before a newer format can be written (#1073), outside the rotation. Never of a sidebar that fails
+  /// its checksum: a damaged file must not take the place of a good copy. Returns nil without writing when there is
+  /// nothing to protect, or the newest copy still protects it; any other content that cannot be read throws. Removes
+  /// nothing: the caller calls `prunePreUpdate` once it knows that the copied data loads.
+  static func writePreUpdate(
+    from source: some DatabaseReader, before update: ArktDatabase.PendingUpdate, to directory: URL, now: Date
+  ) throws -> URL? {
+    let content: Content
+    do { content = try Content(of: source) } catch SidebarStoreError.checksumMismatch { return nil }
+    if content.isEmpty { return nil }
+    return try lock.withLock { _ in
+      let newest = try list(in: directory).first { !isExpired($0, now: now) }
+      if let stored = newest.flatMap(checkedContent) {
+        if content == stored { return nil }
+        // The same stored sidebar means no save since that copy: this is a later launch of the same update. Its other
+        // changes must not push out the copy from before the migration.
+        if update == .sidebarFormat, content.hasSameSidebar(as: stored) { return nil }
+      }
+      return try copyLocked(from: source, to: directory, now: now)
+    }
+  }
+
+  /// Keeps the newest `DatabaseLocation.preUpdateBackupsKept` pre-update copies that are not expired. Best effort.
+  static func prunePreUpdate(in directory: URL, now: Date) {
+    lock.withLock { _ in
+      for (index, copy) in ((try? list(in: directory)) ?? []).enumerated()
+      where index >= DatabaseLocation.preUpdateBackupsKept || isExpired(copy, now: now) {
+        try? FileManager.default.removeItem(at: copy)
+      }
+    }
+  }
+
+  /// Removes the expired pre-update copies. Best effort.
+  static func removeExpired(in directory: URL, now: Date) {
+    lock.withLock { _ in
+      for copy in (try? list(in: directory)) ?? [] where isExpired(copy, now: now) {
+        try? FileManager.default.removeItem(at: copy)
+      }
+    }
+  }
+
+  private static func isExpired(_ copy: URL, now: Date) -> Bool {
+    copy.lastPathComponent < fileName(for: now - DatabaseLocation.preUpdateBackupLifetime)
+  }
+
+  /// Removes every pre-update copy (Clear Archive), or only `copy`.
+  static func removePreUpdateCopies(in directory: URL, only copy: URL? = nil) throws {
+    let target = copy ?? directory
+    try lock.withLock { _ in
+      guard FileManager.default.fileExists(atPath: target.path) else { return }
+      try FileManager.default.removeItem(at: target)
+    }
+  }
+
+  /// Copies `source` with SQLite's online backup API into a hidden temp file, checks it and renames it into place.
+  /// Removes no other file.
+  private static func copyLocked(from source: some DatabaseReader, to directory: URL, now: Date) throws -> URL {
     let fileManager = FileManager.default
     try ArktDatabase.createOwnedDirectory(at: directory)
+    // Always the newest name of the rotation and the pre-update copies, also after the clock was set back: the order
+    // of the names decides what is pruned and restored. A name that is no date (month 99) has no time to count from.
+    let newest = [directory, directory.deletingLastPathComponent(), preUpdateDirectory(in: directory)]
+      .compactMap { (try? list(in: $0))?.map(\.lastPathComponent).first { Self.date(ofFileName: $0) != nil } }
+      .max() ?? ""
     var date = now
-    var final = directory.appendingPathComponent(fileName(for: date), isDirectory: false)
-    while fileManager.fileExists(atPath: final.path) {  // never replace an existing backup
-      date += 0.001
-      final = directory.appendingPathComponent(fileName(for: date), isDirectory: false)
-    }
+    if fileName(for: now) <= newest, let last = Self.date(ofFileName: newest) { date = last }
+    while fileName(for: date) <= newest { date += 0.001 }
+    let final = directory.appendingPathComponent(fileName(for: date), isDirectory: false)
     let temp = directory.appendingPathComponent(".\(final.lastPathComponent).tmp", isDirectory: false)
     do {
       let destination = try DatabaseQueue(path: temp.path, configuration: ArktDatabase.configuration)
       do {
         try source.backup(to: destination)
+        // Damage that happened while Arkt runs is copied with the pages: such a copy must not push a good one out.
+        guard try passesQuickCheck(destination) else { throw ArktDatabaseError.integrityCheckFailed }
+        try checkSidebarChecksum(destination)
       } catch {
         try? destination.close()
         throw error
@@ -126,35 +230,32 @@ enum Backups {
       try? fileManager.removeItem(at: URL(fileURLWithPath: temp.path + "-journal"))
       throw error
     }
-    // Pruning is best effort: the backup is already in place, so a failed listing must not report it as failed.
-    for old in ((try? list(in: directory)) ?? []).dropFirst(DatabaseLocation.backupsKept) {
-      try? fileManager.removeItem(at: old)
-    }
     return final
   }
 
-  /// User data is a sidebar with any Space or node, or at least one `archived_item` row. Archive rows only come from
-  /// real use or a real import, so counting them cannot let a seeded empty sidebar start evicting real backups. Rows
-  /// in `setting` (archive thresholds, `autoArchiveStartedAt`, import record) deliberately do not count as backup
-  /// content (#100): an empty install that only resolved `autoArchiveStartedAt` or changed a preference holds no
-  /// browsing data and must not evict older backups that do. A schema without `archived_item` (v1) falls back to the
-  /// sidebar check. Unknown content (a damaged row, an unreadable file) counts as content: skipping a backup must
-  /// never risk skipping user data.
-  static func hasContent(_ source: some DatabaseReader) -> Bool {
+  /// Launch refuses a file whose sidebar fails its checksum, and `quick_check` does not see that. Only this damage
+  /// throws: a newer format, or a sidebar that cannot be judged, is backed up.
+  private static func checkSidebarChecksum(_ database: some DatabaseReader) throws {
     do {
-      let (stored, archivedItems) = try source.read { db -> (SidebarStore.StoredSnapshot?, Int) in
-        let archivedItems =
-          try db.tableExists("archived_item")
-          ? try Int.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM archived_item)") ?? 0 : 0
-        return (try SidebarStore.fetchStored(db), archivedItems)
-      }
-      if archivedItems > 0 { return true }
-      guard let stored else { return false }
-      let sidebar = try SidebarStore.decode(stored)
-      return !(sidebar.spaces.isEmpty && sidebar.nodes.isEmpty)
-    } catch {
-      return true
-    }
+      if let stored = try database.read(SidebarStore.fetchStored) { _ = try SidebarStore.checkedBody(stored) }
+    } catch SidebarStoreError.checksumMismatch {
+      throw SidebarStoreError.checksumMismatch
+    } catch {}
+  }
+
+  private static func passesQuickCheck(_ database: some DatabaseReader) throws -> Bool {
+    try database.read { try String.fetchOne($0, sql: "PRAGMA quick_check") } == "ok"
+  }
+
+  /// The content of the backup at `url`, opened read-only; nil when it cannot be read or fails `quick_check`: launch
+  /// would refuse it, so it counts as different from everything.
+  private static func checkedContent(of url: URL) -> Content? {
+    var configuration = Configuration()
+    configuration.readonly = true
+    guard let queue = try? DatabaseQueue(path: url.path, configuration: configuration) else { return nil }
+    defer { try? queue.close() }
+    guard (try? passesQuickCheck(queue)) == true else { return nil }
+    return try? Content(of: queue)
   }
 
   /// Removes temp files an interrupted backup left behind (`.Arkt-<stamp>.sqlite.tmp` and its `-journal`). Called at
@@ -182,10 +283,13 @@ enum Backups {
 extension ArktDatabase {
   /// Makes one rolling backup. Call on launch after a successful load and periodically; not per save. Returns nil,
   /// writing nothing, while the database holds no user data: an empty sidebar and an empty archive (for example right
-  /// after `.created` or `.recreatedEmpty`).
+  /// after `.created` or `.recreatedEmpty`), and when the newest backup holds the same content. Also removes the
+  /// pre-update copies that are older than 30 days.
   @concurrent
   public func makeBackup(in location: DatabaseLocation, now: Date) async throws -> URL? {
     dispatchPrecondition(condition: .notOnQueue(.main))
-    return try Backups.write(from: writer, to: location.backupsDirectory, now: now)
+    let made = try Backups.write(from: writer, to: location.backupsDirectory, now: now)
+    Backups.removeExpired(in: location.preUpdateBackupsDirectory, now: now)  // not when the backup failed
+    return made
   }
 }

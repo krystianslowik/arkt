@@ -1242,6 +1242,39 @@ final class OnboardingTests: XCTestCase {
     window.close()
   }
 
+  /// #1098: with a Space that a link made, only the saved step brings the first run back at the next launch.
+  func testWelcomeIsSavedAsSoonAsItShows() {
+    let window = makeWindow()
+    let services = FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false)
+    let onboarding = present(window, services)
+
+    XCTAssertEqual(onboarding.flow.step, .welcome)
+    XCTAssertEqual(services.saved.map(\.step), ["welcome"])
+    window.close()
+  }
+
+  /// #1098: the Space is the link's, not one Make it yours made.
+  func testARunLeftAtWelcomeStartsOverAndLeavesTheLinksSpaceAlone() throws {
+    let stub = StubSidebar()
+    let linkSpace = stub.addSpace(title: "Space 1")
+    let theme = stub.space(linkSpace)?.theme
+    let window = makeWindow(stub)
+    let services = FakeOnboardingServices(sidebar: stub, arcFound: false)
+    let onboarding = present(window, services,
+                             resume: OnboardingFlow.Snapshot(step: "welcome", imported: false, importSkipped: 0))
+    XCTAssertEqual(onboarding.flow.step, .welcome)
+
+    onboarding.performPrimary()                                           // Welcome to Make it yours
+    XCTAssertEqual(onboarding.flow.step, .theme)
+    onboarding.performPrimary()                                           // Continue
+
+    XCTAssertEqual(stub.spaceOrder.count, 2, "a Space of its own")
+    XCTAssertEqual(stub.spaceOrder.first, linkSpace)
+    XCTAssertEqual(stub.space(linkSpace)?.title, "Space 1")
+    XCTAssertEqual(stub.space(linkSpace)?.theme, theme)
+    window.close()
+  }
+
   func testResumeAfterMakeItYoursEditsTheSpaceItMadeOnBack() throws {
     let stub = StubSidebar()
     let made = stub.addSpace(title: "Work", theme: SpaceThemeCatalog.families[3].dark)   // Sage, before the quit

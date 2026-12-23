@@ -72,6 +72,9 @@ final class AppSession {
   private(set) var lastBackup: Task<Void, Never>?
   /// The first run's saved state, loaded with the data folder (`AppComposition.start`); see `AppOnboarding.swift`.
   var onboardingRecord = OnboardingRecord.defaultValue
+  /// The profiles that had a Space in the loaded sidebar. The first run is decided by these: a link that started Arkt
+  /// may already have made a Space by then (#1098).
+  let profilesWithSpacesAtLaunch: Set<String>
   /// One writer for the whole session: Help > Welcome cannot replace a writer whose completion save is pending (#344).
   private(set) lazy var onboardingRecords = OnboardingRecordStore(record: onboardingRecord) {
     [settingsStore, log = Self.log] value in
@@ -90,6 +93,7 @@ final class AppSession {
     self.engine = engine
     let source = ModelSidebarSource(sidebar: state.sidebar ?? SidebarModel.Sidebar())
     self.source = source
+    profilesWithSpacesAtLaunch = Set(source.sidebar.spaces.values.map(\.profile))
     // Toolbar on / off is an app-level setting in the user defaults (`topBarURLEnabled`; Debug test runs use the
     // `ARKT_DEFAULTS_SUITE` suite), not in the database: see ToolbarSetting.
     let recoveryPages = RecoveryPages(state: recoveryState, store: SettingsStore(database: state.database))

@@ -79,11 +79,16 @@ public struct SidebarStore: Sendable {
   }
 
   static func decode(_ stored: StoredSnapshot) throws -> Sidebar {
+    try SidebarStorageFormat.decode(try checkedBody(stored))
+  }
+
+  /// The body, once its checksum matches and its format is one this build knows.
+  static func checkedBody(_ stored: StoredSnapshot) throws -> Data {
     guard let version = stored.formatVersion, let digest = stored.digest, let body = stored.body,
       sha256(body) == digest
     else { throw SidebarStoreError.checksumMismatch }
     guard version <= SidebarStorageFormat.currentVersion else { throw ArktDatabaseError.newerSchema }
-    return try SidebarStorageFormat.decode(body)
+    return body
   }
 
   static func sha256(_ data: Data) -> String {
