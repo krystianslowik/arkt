@@ -139,7 +139,7 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
     OnboardingMotion.animate(underline, "transform", to: NSValue(caTransform3D: CATransform3DMakeScale(scale, 1, 1)),
                              duration: appearanceModel.reduceMotion ? 0 : 0.3)
     if !editing {
-      NotificationCenter.default.removeObserver(self, name: NSTextView.didChangeSelectionNotification, object: nil)
+      NotificationCenter.default.removeObserver(self)
       onEditorChange?()
     }
   }
@@ -148,17 +148,26 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
   fileprivate func fieldEditorAttached() {
     applyTypingAttributes()
     guard let editor = field.currentEditor() else { return }
-    NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged(_:)),
-                                           name: NSTextView.didChangeSelectionNotification, object: editor)
+    let center = NotificationCenter.default
+    center.addObserver(self, selector: #selector(selectionChanged(_:)), name: NSTextView.didChangeSelectionNotification,
+                       object: editor)
+    // An undo or redo changes the text without `controlTextDidChange` (#1066).
+    guard let undoManager = editor.undoManager else { return }
+    for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+      center.addObserver(self, selector: #selector(undoneOrRedone(_:)), name: name, object: undoManager)
+    }
   }
 
   @objc private func selectionChanged(_ notification: Notification) { onEditorChange?() }
+  @objc private func undoneOrRedone(_ notification: Notification) { textChanged() }
 
   func controlTextDidBeginEditing(_ obj: Notification) {
     applyTypingAttributes()
   }
 
-  func controlTextDidChange(_ obj: Notification) {
+  func controlTextDidChange(_ obj: Notification) { textChanged() }
+
+  private func textChanged() {
     field.needsDisplay = true                         // the placeholder shows only while the field is empty
     if field.stringValue.count > OnboardingTheme.maximumNameLength {
       field.stringValue = String(field.stringValue.prefix(OnboardingTheme.maximumNameLength))

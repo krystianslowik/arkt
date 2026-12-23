@@ -1147,6 +1147,51 @@ final class OnboardingTests: XCTestCase {
     window.close()
   }
 
+  /// Undo and redo in the name field (#1066): the tour's name follows what the field shows, also when the step is drawn
+  /// again after them, and the Space gets that name, saved once.
+  func testTheSpaceGetsTheNameTheFieldShowsAfterUndoAndRedo() throws {
+    for (commands, name) in [(["undo:"], "Home"), (["undo:", "redo:"], "Homex")] {
+      for redraws in [false, true] {
+        let what = "\(commands), redraw \(redraws)"
+        let stub = StubSidebar()
+        let window = makeWindow(stub)
+        let (onboarding, editor) = try editingName(window)
+        let nsWindow = try XCTUnwrap(window.window)
+        func endUndoGroup() { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        editor.breakUndoCoalescing()
+        endUndoGroup()
+        editor.insertText("x", replacementRange: NSRange(location: 4, length: 0))
+        endUndoGroup()
+        XCTAssertEqual(onboarding.theme?.name, "Homex")
+        for command in commands {
+          // Up the responder chain, as the Edit menu sends it.
+          XCTAssertEqual(nsWindow.firstResponder?.tryToPerform(NSSelectorFromString(command), with: nil), true, what)
+          endUndoGroup()
+        }
+        XCTAssertEqual(try stepView(onboarding).nameField?.field.stringValue, name, what)
+        XCTAssertEqual(onboarding.theme?.name, name, what)
+        if redraws {
+          switchAppearance(onboarding)
+          XCTAssertEqual(try stepView(onboarding).nameField?.field.stringValue, name, what)
+          XCTAssertEqual(onboarding.theme?.name, name, what)
+        }
+
+        var added = 0
+        var titles: Set<String> = []
+        let observation = stub.observe { change in
+          if case .spaceAdded = change { added += 1 }
+          titles.formUnion(stub.spaceOrder.compactMap { stub.space($0)?.title })
+        }
+        onboarding.performPrimary()
+        XCTAssertEqual(onboarding.flow.step, .defaultBrowser)
+        XCTAssertEqual(added, 1, what)
+        XCTAssertEqual(titles, [name], "\(what): the Space never has another name")
+        withExtendedLifetime(observation) {}
+        window.close()
+      }
+    }
+  }
+
   /// Skip setup asked with Next focused, a light/dark change while it asks, then No (#1056).
   func testCancellingSkipSetupAfterARedrawKeepsTheFocusOnTheSameControl() throws {
     let window = makeWindow()
