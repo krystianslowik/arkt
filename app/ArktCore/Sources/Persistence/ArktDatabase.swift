@@ -2,6 +2,7 @@ import Archive
 import Foundation
 import GRDB
 import SidebarModel
+import Synchronization
 
 /// Arkt's single SQLite database: sidebar snapshot, archive and settings.
 ///
@@ -10,6 +11,15 @@ import SidebarModel
 /// thread. Migrations are forward-only: never edit a released migration, add a new one.
 public struct ArktDatabase: Sendable {
   let writer: DatabaseQueue
+  /// Set when a backup finds that the stored sidebar fails its checksum; the next save then writes it again, also when
+  /// it did not change (#1080). Shared by all copies of this value.
+  let sidebarNeedsRewrite = Flag()
+
+  final class Flag: Sendable {
+    private let value = Atomic(false)
+    var isSet: Bool { value.load(ordering: .sequentiallyConsistent) }
+    func set(_ newValue: Bool) { value.store(newValue, ordering: .sequentiallyConsistent) }
+  }
 
   init(writer: DatabaseQueue) { self.writer = writer }
 
