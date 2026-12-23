@@ -82,6 +82,7 @@ final class LaunchTests: ArktUITestCase {
     XCTAssertEqual(ArcFixture.expected.splits, 1)
     XCTAssertEqual(ArcFixture.expected.favorites, 2)
     XCTAssertEqual(ArcFixture.expected.archive, 7)
+    XCTAssertEqual(ArcFixture.expected.skipped, 4)
   }
 
   func test_E_seededLaunchShowsImportedSpaces() async throws {

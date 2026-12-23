@@ -59,7 +59,7 @@ final class ArchiveChipView: NSView {
   override var wantsUpdateLayer: Bool { true }
   override func updateLayer() { restyle() }
 
-  override func accessibilityChildren() -> [Any]? { [removeButton] }
+  override func accessibilityChildren() -> [Any]? { removeButton.listedAccessibilityElements }
 
   /// The chip's opaque fill: a Space chip tints the surface with its color, a close-type chip uses the neutral fill.
   var displayedFill: RGBA {
@@ -239,7 +239,7 @@ final class ArchiveBannerView: NSView {
   override func updateLayer() { restyle() }
 
   override func accessibilityChildren() -> [Any]? {
-    [gotIt, openSettings].filter { !$0.isHidden }
+    [gotIt, openSettings].filter { !$0.isHidden }.flatMap(\.listedAccessibilityElements)
   }
 
   private func restyle() {

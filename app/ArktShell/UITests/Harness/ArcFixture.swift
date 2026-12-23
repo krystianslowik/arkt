@@ -22,6 +22,9 @@ enum ArcFixture {
     let favorites = 2
     /// `docs/plans/2026-10-23-track-e-results.md`, "Expected counts": `archive imported: 7 (manual 5, auto 2)`.
     let archive = 7
+    /// Items the fixtures hold on purpose that no import can bring over, in the same section: `skipped: 1` (a sidebar
+    /// easel) and `archive skipped: 3` (an easel, a tab whose address is not a URL, an entry with no archive date).
+    let skipped = 1 + 3
   }
 
   static let expected = ExpectedCounts()

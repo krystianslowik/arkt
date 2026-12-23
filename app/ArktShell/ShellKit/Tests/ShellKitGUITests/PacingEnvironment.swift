@@ -3,7 +3,8 @@ import XCTest
 @testable import ShellUI
 
 /// Whether this machine can measure frame timing, decided the way the app's `SmokeRunner` decides its pacing
-/// verdict: a screen below 120 Hz or a 1-minute load average at or above the active core count is NOT-MEASURABLE.
+/// verdict: a screen below 120 Hz or a 1-minute load average at or above the active core count is NOT-MEASURABLE, and
+/// so is a niced run, which the system puts on slower cores (#842).
 /// Hosted CI runners are both (60 Hz virtual display, load far above 3 cores). Thresholds are never loosened: on a
 /// capable machine every timing check asserts as before.
 @MainActor
@@ -11,11 +12,8 @@ enum PacingEnvironment {
   /// Why timing cannot be measured here, or nil when it can.
   static func notMeasurableReason(screen: NSScreen? = NSScreen.main) -> String? {
     if let reason = screenNotMeasurableReason(fps: screen?.maximumFramesPerSecond ?? 0) { return reason }
-    if case .reportsUnderLoad(let reason) = frameGateVerdict(gated: true, load1: load1(),
-                                                              cores: ProcessInfo.processInfo.activeProcessorCount) {
-      return reason
-    }
-    return nil
+    return frameGateVerdict(gated: true, load1: load1(), cores: ProcessInfo.processInfo.activeProcessorCount,
+                            nice: processNice()).notMeasurableReason
   }
 
   /// Skips the test as NOT-MEASURABLE when this machine cannot measure timing.
@@ -48,22 +46,34 @@ enum PacingEnvironment {
     case reportsInBatch
     /// The 1-minute load read after measuring is at or above the core count (NOT-MEASURABLE): it only reports.
     case reportsUnderLoad(String)
+    /// The run is niced (`nice -n 20 swift test`), so its threads land on slower cores (NOT-MEASURABLE): it only
+    /// reports.
+    case reportsNiced(String)
     /// A case that is never gated (a measurement kept for comparison).
     case informational
 
     var asserts: Bool { self == .asserts }
+
+    /// Why this machine or run cannot measure timing, or nil when it can.
+    var notMeasurableReason: String? {
+      switch self {
+      case .reportsUnderLoad(let reason), .reportsNiced(let reason): reason
+      case .asserts, .reportsInBatch, .informational: nil
+      }
+    }
   }
 
-  /// The one rule for every frame-time gate (#671): an informational case never asserts; a load at or above the core
-  /// count (or an unknown load) is NOT-MEASURABLE; otherwise the gate asserts only when `gated`
-  /// (`gateAsserts(for:)`).
-  static func frameGateVerdict(gated: Bool, informational: Bool = false, load1: Double?, cores: Int)
+  /// The one rule for every speed gate, frame time (#671) and main-thread CPU (#842): an informational case never
+  /// asserts; a load at or above the core count (or an unknown load) and a niced run are NOT-MEASURABLE; otherwise the
+  /// gate asserts only when `gated` (`gateAsserts(for:)`).
+  static func frameGateVerdict(gated: Bool, informational: Bool = false, load1: Double?, cores: Int, nice: Int)
     -> FrameGateVerdict {
     if informational { return .informational }
     guard let load1, load1 < Double(cores) else {
       return .reportsUnderLoad(load1.map { String(format: "load %.2f on %d cores", $0, cores) }
         ?? "load unknown on \(cores) cores")
     }
+    if nice > 0 { return .reportsNiced("nice \(nice)") }
     return gated ? .asserts : .reportsInBatch
   }
 
@@ -87,6 +97,55 @@ enum PacingEnvironment {
     return getloadavg(&load, 1) == 1 ? load[0] : nil
   }
 
+  /// This process's nice value; above 0 when the run was deprioritized.
+  static func processNice() -> Int { Int(getpriority(PRIO_PROCESS, 0)) }
+
+  // MARK: - CPU gate
+
+  /// One main-thread CPU time held under its budget.
+  struct CPUCheck {
+    var label: String
+    var seconds: Double
+    var budget: Double
+    /// What going over means, for the failure message.
+    var failure: String
+  }
+
+  /// Applies the rule to main-thread CPU times, the same way for every CPU gate (#842): reads the load after measuring,
+  /// prints and attaches a `<name>.cpu` line per check, and asserts the budgets only when the verdict is `.asserts`.
+  /// Checks that do not depend on speed (the interaction ran, the frames were seen) stay plain assertions in the test.
+  /// `verdict` overrides the computed one (tests).
+  @discardableResult
+  static func checkCPUGate(
+    _ name: String, _ checks: [CPUCheck], gate testClass: AnyClass, in testCase: XCTestCase,
+    verdict override: FrameGateVerdict? = nil, file: StaticString = #filePath, line: UInt = #line
+  ) -> FrameGateVerdict {
+    let load = load1()
+    let cores = ProcessInfo.processInfo.activeProcessorCount
+    let verdict = override ?? frameGateVerdict(gated: gateAsserts(for: testClass), load1: load, cores: cores,
+                                               nice: processNice())
+    let reason = verdict.notMeasurableReason.map { "NOT-MEASURABLE: \($0)" } ?? "run in a batch"
+    let why = verdict.asserts ? "" : " (\(reason))"
+    let lines = checks.map {
+      String(format: "%@.cpu label=%@ ms=%.3f budgetMs=%.2f over=%@ load1=%.2f cores=%d asserted=%@", name, $0.label,
+             $0.seconds * 1000, $0.budget * 1000, $0.seconds < $0.budget ? "no" : "yes", load ?? 0, cores,
+             verdict.asserts ? "yes" : "no") + why
+    }
+    for line in lines { print(line) }
+    let attachment = XCTAttachment(string: lines.joined(separator: "\n"))
+    attachment.name = "\(name).cpu"
+    attachment.lifetime = .keepAlways
+    testCase.add(attachment)
+    if verdict.asserts {
+      for check in checks {
+        XCTAssertLessThan(check.seconds, check.budget, "\(check.label): \(check.failure)", file: file, line: line)
+      }
+    }
+    return verdict
+  }
+
+  // MARK: - Frame-time gate, applied
+
   /// Applies the frame-time gate to measured interactions, the same way for every gate: reads the load again after
   /// measuring, prints `<name>.pacing gate=asserts|reports`, one `<name>.hitch` line per late frame (what held the
   /// main thread: app work when cpu is near wall, waiting when off CPU), and a summary line per interaction, which it
@@ -102,7 +161,7 @@ enum PacingEnvironment {
     let load = load1()
     let cores = ProcessInfo.processInfo.activeProcessorCount
     let verdict = override ?? frameGateVerdict(gated: gateAsserts(for: testClass), informational: informational,
-                                               load1: load, cores: cores)
+                                               load1: load, cores: cores, nice: processNice())
     print("\(name).pacing gate=\(verdict.asserts ? "asserts" : "reports")")
     for d in details {
       print(String(format: "%@.hitch label=%@ frame=%d ms=%.2f busyMs=%.2f cpuMs=%.2f offCpuMs=%.2f passes=%d",
@@ -124,7 +183,7 @@ enum PacingEnvironment {
         XCTAssertEqual(stats.hitchCount, 0, "\(label): frames over 8.6 ms", file: file, line: line)
       case .reportsInBatch:
         print("\(name).pacing reported only: set ARKT_PACING_GATE=1 or run \(String(describing: testClass)) alone")
-      case .reportsUnderLoad(let reason):
+      case .reportsUnderLoad(let reason), .reportsNiced(let reason):
         print("\(name).pacing skipped assert: NOT-MEASURABLE (\(reason))")
       case .informational:
         print("\(name).pacing informational: \(label) is not gated")
@@ -134,14 +193,14 @@ enum PacingEnvironment {
   }
 
   /// Why this screen cannot drive the scripted 120 Hz frames, or nil when it can. Only the screen is checked: a test
-  /// that measures thread CPU time holds under load, so it must not skip on it.
+  /// that measures thread CPU time still measures and prints under load; `checkCPUGate` decides whether it asserts.
   static func screenNotMeasurableReason(fps: Int) -> String? {
     fps < 120 ? "screen \(fps) Hz" : nil
   }
 
   /// Skips the test as NOT-MEASURABLE when the screen cannot drive the scripted 120 Hz frames, for a test that
-  /// measures thread CPU time. Unlike `skipIfNotMeasurable`, a loaded machine is measurable: CPU time does not
-  /// depend on what else runs.
+  /// measures thread CPU time. Unlike `skipIfNotMeasurable` it does not skip on a loaded machine, so the numbers are
+  /// still printed there; `checkCPUGate` then only reports them.
   static func skipIfScreenBelow120Hz(fps: Int) throws {
     if let reason = screenNotMeasurableReason(fps: fps) {
       throw XCTSkip("NOT-MEASURABLE (\(reason))")

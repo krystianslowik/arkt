@@ -21,7 +21,14 @@ enum Waits {
     (timeout ?? defaultTimeout) * scale
   }
 
+  /// The test that launched the app; set by `ArktUITestCase`.
+  static weak var test: XCTestCase?
+
   /// Waits until `condition` holds. Returns whether it did; on timeout also records a failure naming `what`.
+  ///
+  /// Once the test has failed this returns false at once. With Xcode 26.6 `continueAfterFailure = false` does not stop
+  /// an `async` test: its body runs on with every click ignored, and each later wait used up its timeout (#799).
+  /// Asserts after that point see a stale app; only the first failure counts.
   @discardableResult
   static func until(
     _ what: @autoclosure () -> String,
@@ -30,6 +37,7 @@ enum Waits {
     line: UInt = #line,
     _ condition: @escaping @MainActor () -> Bool
   ) -> Bool {
+    if let run = test?.testRun, run.totalFailureCount > 0 { return false }
     let predicate = NSPredicate { _, _ in MainActor.assumeIsolated { condition() } }
     let expectation = XCTNSPredicateExpectation(predicate: predicate, object: nil)
     let limit = scaled(timeout)
@@ -80,6 +88,25 @@ extension XCTestCase {
   ) -> Bool {
     Waits.until("\(element) isEnabled \(enabled)", timeout: timeout, file: file, line: line) {
       element.exists && element.isEnabled == enabled
+    }
+  }
+
+  /// Waits for an enabled button that shows `title`. A titled button publishes its text as the accessibility title;
+  /// `label` is empty out of process unless the app sets one (#799). A timeout reports what the button showed.
+  @discardableResult
+  func waitForEnabled(
+    _ button: XCUIElement, title: String, timeout: TimeInterval? = nil,
+    file: StaticString = #filePath, line: UInt = #line
+  ) -> Bool {
+    var seen = "absent"
+    return Waits.until("\(button) enabled with title \(title) (saw \(seen))", timeout: timeout, file: file, line: line) {
+      // One read: the button can leave between separate ones, which would fail the test.
+      guard button.exists, let shown = try? button.snapshot() else {
+        seen = "absent"
+        return false
+      }
+      seen = "title \"\(shown.title)\", label \"\(shown.label)\", enabled \(shown.isEnabled)"
+      return shown.isEnabled && shown.title == title
     }
   }
 

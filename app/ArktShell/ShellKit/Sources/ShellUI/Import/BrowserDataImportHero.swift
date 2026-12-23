@@ -130,7 +130,7 @@ final class ImportHeroView: NSView {
 
   /// The content, then the buttons that sit under it.
   var accessibilityElementsInOrder: [Any] {
-    [content as Any] + [secondaryButton, primaryButton].filter { !$0.isHidden }
+    [content as Any] + [secondaryButton, primaryButton].flatMap(\.listedAccessibilityElements)
   }
 
   override func accessibilityChildren() -> [Any]? { accessibilityElementsInOrder }
