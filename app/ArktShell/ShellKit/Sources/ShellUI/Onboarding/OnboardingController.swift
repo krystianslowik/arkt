@@ -646,7 +646,7 @@ public final class OnboardingController {
     stepView.nameField?.configure(name: theme.name, placeholder: theme.placeholder)
     stepView.nameField?.onChange = { [weak self] text in self?.setName(text) }
     stepView.nameField?.onRestore = { [weak self] text in self?.setName(text) }
-    stepView.nameField?.onSettled = { [weak self] in self?.redrawIfWaiting() }
+    stepView.nameField?.onEditorChange = { [weak self] in self?.redrawIfWaiting() }
     stepView.swatches?.configure(theme)
     stepView.swatches?.onSelect = { [weak self] index in self?.selectSwatch(index) }
     stepView.segment?.setValue(theme.appearance, animated: false)
@@ -754,8 +754,8 @@ public final class OnboardingController {
     if let focus { restore(focus, in: stepView) }
   }
 
-  /// The composed text is final, or editing ended: the redraw that waited for it runs, after the field is done with
-  /// the change it is reporting.
+  /// The name field reported a change: the redraw that waited for a composition runs, after the field is done with that
+  /// change, or goes on waiting while the text is not final.
   private func redrawIfWaiting() {
     guard redrawWaits else { return }
     DispatchQueue.main.async { [weak self] in

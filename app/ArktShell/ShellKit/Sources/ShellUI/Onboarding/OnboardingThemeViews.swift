@@ -14,8 +14,8 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
   var onChange: (@MainActor (String) -> Void)?
   /// Escape while editing: restored to the value it had on focus.
   var onRestore: (@MainActor (String) -> Void)?
-  /// The text changed or editing ended, and nothing is being composed.
-  var onSettled: (@MainActor () -> Void)?
+  /// The text or the selection changed, or editing ended. A cancelled composition reports only the selection.
+  var onEditorChange: (@MainActor () -> Void)?
 
   let field = NameTextField()
   private let underline = CALayer()
@@ -138,13 +138,21 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
     let scale = editing ? 1 : 120.0 / 180.0
     OnboardingMotion.animate(underline, "transform", to: NSValue(caTransform3D: CATransform3DMakeScale(scale, 1, 1)),
                              duration: appearanceModel.reduceMotion ? 0 : 0.3)
-    if !editing { onSettled?() }
+    if !editing {
+      NotificationCenter.default.removeObserver(self, name: NSTextView.didChangeSelectionNotification, object: nil)
+      onEditorChange?()
+    }
   }
 
   /// The caret colour and typing attributes go to the field editor once it is attached.
   fileprivate func fieldEditorAttached() {
     applyTypingAttributes()
+    guard let editor = field.currentEditor() else { return }
+    NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged(_:)),
+                                           name: NSTextView.didChangeSelectionNotification, object: editor)
   }
+
+  @objc private func selectionChanged(_ notification: Notification) { onEditorChange?() }
 
   func controlTextDidBeginEditing(_ obj: Notification) {
     applyTypingAttributes()
@@ -156,7 +164,7 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
       field.stringValue = String(field.stringValue.prefix(OnboardingTheme.maximumNameLength))
     }
     onChange?(field.stringValue)
-    if !isComposing { onSettled?() }
+    onEditorChange?()
   }
 
   /// Escape ends editing and restores the value it had on focus; only a second Escape (with the field no longer

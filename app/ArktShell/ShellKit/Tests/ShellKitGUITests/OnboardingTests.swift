@@ -1062,6 +1062,74 @@ final class OnboardingTests: XCTestCase {
     window.close()
   }
 
+  /// The name "Home" with an accent being composed after it, and the light/dark change that waits for it.
+  private func composingName(_ window: ShellWindowController) throws -> (OnboardingController, NSTextView, SpaceNameField) {
+    let (onboarding, editor) = try editingName(window)
+    let old = try XCTUnwrap(stepView(onboarding).nameField)
+    let end = NSRange(location: 4, length: 0)
+    editor.selectedRange = end
+    editor.setMarkedText("\u{b4}", selectedRange: NSRange(location: 1, length: 0), replacementRange: end)
+    switchAppearance(onboarding)
+    XCTAssertTrue(try stepView(onboarding).nameField === old)
+    return (onboarding, editor, old)
+  }
+
+  /// The other ways a composition ends (#1056): accepted as it stands, and cancelled.
+  func testTheWaitingRedrawComesWhenTheCompositionIsAcceptedOrCancelled() throws {
+    for accepts in [true, false] {
+      let window = makeWindow()
+      let (onboarding, editor, old) = try composingName(window)
+      if accepts {
+        editor.unmarkText()
+      } else {
+        editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: editor.markedRange())
+      }
+      XCTAssertTrue(spin { onboarding.view.stepView?.nameField !== old }, "accepts \(accepts)")
+      let field = try XCTUnwrap(stepView(onboarding).nameField)
+      XCTAssertEqual(field.field.stringValue, accepts ? "Home\u{b4}" : "Home")
+      XCTAssertEqual(onboarding.theme?.name, field.field.stringValue)
+      XCTAssertNotNil(field.field.currentEditor(), "accepts \(accepts): the editing goes on")
+      window.close()
+    }
+  }
+
+  /// Focus the user moved while composing is not taken back by the waiting redraw (#1056).
+  func testTheWaitingRedrawKeepsTheFocusTheUserMoved() throws {
+    let window = makeWindow()
+    let (onboarding, _, old) = try composingName(window)
+    XCTAssertEqual(window.window?.makeFirstResponder(try stepView(onboarding).primaryButton), true)
+    XCTAssertTrue(spin { onboarding.view.stepView?.nameField !== old })
+    XCTAssertTrue(window.window?.firstResponder === (try stepView(onboarding).primaryButton))
+    window.close()
+  }
+
+  /// Leaving the step ends the wait: the next step is drawn once (#1056).
+  func testLeavingTheStepEndsTheWaitForTheRedraw() throws {
+    let window = makeWindow()
+    let (onboarding, _, _) = try composingName(window)
+    onboarding.performPrimary()
+    XCTAssertEqual(onboarding.flow.step, .defaultBrowser)
+    let shown = try stepView(onboarding)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    XCTAssertTrue(try stepView(onboarding) === shown, "no second redraw")
+    window.close()
+  }
+
+  /// Two changes during one composition give one redraw, in the last colors (#1056).
+  func testSeveralChangesWhileComposingGiveOneRedraw() throws {
+    let window = makeWindow()
+    let (onboarding, editor, old) = try composingName(window)
+    switchAppearance(onboarding)
+    let last = onboarding.view.appearanceModel.flavor
+    editor.insertText("\u{e9}", replacementRange: editor.markedRange())
+    XCTAssertTrue(spin { onboarding.view.stepView?.nameField !== old })
+    let shown = try stepView(onboarding)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    XCTAssertTrue(try stepView(onboarding) === shown, "one redraw")
+    XCTAssertEqual(shown.nameField?.appearanceModel.flavor, last)
+    window.close()
+  }
+
   /// Skip setup asked with Next focused, a light/dark change while it asks, then No (#1056).
   func testCancellingSkipSetupAfterARedrawKeepsTheFocusOnTheSameControl() throws {
     let window = makeWindow()
