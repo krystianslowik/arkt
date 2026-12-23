@@ -138,8 +138,8 @@ final class CommandBarCellView: NSTableCellView {
     removeButton.isBordered = false
     removeButton.imagePosition = .imageOnly
     removeButton.toolTip = Self.removeLabel
-    removeButton.setAccessibilityLabel(Self.removeLabel)
-    removeButton.setAccessibilityIdentifier(AXID.CommandBar.rowRemove)
+    removeButton.setArchiveAccessibilityLabel(Self.removeLabel)
+    removeButton.setAccessibilityIdentifierWithCell(AXID.CommandBar.rowRemove)
     removeButton.isHidden = true
     removeButton.target = self
     removeButton.action = #selector(removeClicked(_:))

@@ -244,13 +244,36 @@ final class CommandBarBehaviourTests: XCTestCase {
     XCTAssertEqual(history.removeButton.frame.size, NSSize(width: 20, height: 20))
     XCTAssertEqual(history.removeButton.frame.maxX, history.bounds.width - CommandBarGeometry.rowHorizontalPadding)
     XCTAssertLessThanOrEqual(history.trailingText.frame.maxX, history.removeButton.frame.minX - 8)
-    XCTAssertTrue(bar.barView.table.axProxyRows.children?(3).contains(history.removeButton) ?? false)
     bar.barView.setHoveredRow(0)
     XCTAssertTrue(try cell(0).removeButton.isHidden, "a tab row has none")
     bar.barView.setHoveredRow(3)
     history.removeButton.performClick(nil)
     XCTAssertEqual(removed?.title, "Git - Book")
     XCTAssertFalse(bar.results.contains { $0.title == "Git - Book" })
+  }
+
+  /// VoiceOver finds the hovered row's remove button in the row, after its group header: the button itself, not its
+  /// view, which is an element of unknown role without a press (#1036).
+  func testAHoveredHistoryRowListsItsRemoveButtonAsAButton() throws {
+    var removed: CommandBarResults.Result?
+    bar.onRemoveSuggestion = { removed = $0 }
+    showAllGroups()
+    bar.barView.layoutSubtreeIfNeeded()
+    let row = try XCTUnwrap(bar.barView.table.axProxyRows.rowElement(forRow: 3))
+    func listed() -> [any NSAccessibilityProtocol] {
+      (row.accessibilityChildren() ?? []).compactMap { $0 as? any NSAccessibilityProtocol }
+    }
+    XCTAssertEqual(listed().map { $0.accessibilityLabel() }, ["History"], "only the header while not hovered")
+    bar.barView.setHoveredRow(3)
+    XCTAssertEqual(listed().map { $0.accessibilityRole() }, [.group, .button])
+    XCTAssertEqual(listed().map { $0.accessibilityLabel() }, ["History", "Remove from History"])
+    XCTAssertTrue(listed().allSatisfy { $0.isAccessibilityElement() })
+    XCTAssertTrue(listed().allSatisfy { ($0.accessibilityParent() as AnyObject) === row }, "the row is their parent")
+    let button = try XCTUnwrap(listed().last)
+    XCTAssertEqual(button.accessibilityIdentifier(), AXID.CommandBar.rowRemove)
+    XCTAssertTrue(button.isAccessibilityEnabled())
+    _ = button.accessibilityPerformPress()
+    XCTAssertEqual(removed?.title, "Git - Book")
   }
 
   /// A mouse-down on a row gives it the full fill before the click runs it (feedback on press, action on release): a

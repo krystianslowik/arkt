@@ -410,9 +410,9 @@ public final class TodayClearButton: NSButton {
     wantsLayer = true
     layer?.cornerRadius = Self.cornerRadius
     autoresizingMask = []
-    setAccessibilityLabel("Clear Today tabs")
+    setArchiveAccessibilityLabel("Clear Today tabs")
     setAccessibilityHelp("Moves the tabs under Today to the Archive")
-    setAccessibilityIdentifier(AXID.Sidebar.clearToday)
+    setAccessibilityIdentifierWithCell(AXID.Sidebar.clearToday)
     focusRingType = .exterior
     refresh()
   }
