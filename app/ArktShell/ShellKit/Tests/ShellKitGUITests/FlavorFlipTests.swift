@@ -333,6 +333,7 @@ final class FlavorFlipTests: XCTestCase {
       center.addObserver(self, selector: #selector(menuOpens), name: NSMenu.didBeginTrackingNotification, object: menu)
       let closed = XCTNSNotificationExpectation(name: NSMenu.didEndTrackingNotification, object: menu)
       _ = element.accessibilityPerformShowMenu()
+      XCTAssertEqual(container.appearance?.name, .darkAqua, "\(name): before the menu opens")
       await fulfillment(of: [closed], timeout: 10)
       center.removeObserver(self, name: NSMenu.didBeginTrackingNotification, object: menu)
       XCTAssertEqual(menuAppearance, .darkAqua, "\(name): show menu")

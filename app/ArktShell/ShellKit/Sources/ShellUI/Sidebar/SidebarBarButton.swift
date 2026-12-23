@@ -94,13 +94,18 @@ public class SidebarBarButton: NSButton {
   }
 }
 
-/// The button's accessibility element is its cell, so VoiceOver's press comes here and not to `performClick`. Its Show
-/// Menu asks the button (`menu(for:)`) a turn later.
+/// The button's accessibility element is its cell, so VoiceOver's press comes here and not to `performClick`. So does
+/// its Show Menu, which asks the button (`menu(for:)`) on macOS 27 but not on macOS 26.
 @MainActor
 final class SidebarBarButtonCell: NSButtonCell {
   override func accessibilityPerformPress() -> Bool {
     controlView?.applyPendingSidebarAppearance()
     return super.accessibilityPerformPress()
+  }
+
+  override func accessibilityPerformShowMenu() -> Bool {
+    controlView?.applyPendingSidebarAppearance()
+    return super.accessibilityPerformShowMenu()
   }
 }
 
