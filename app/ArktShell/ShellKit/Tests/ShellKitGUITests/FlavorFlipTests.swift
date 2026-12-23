@@ -255,6 +255,13 @@ final class FlavorFlipTests: XCTestCase {
     button.highlight(false)
   }
 
+  func testAFlipUnderAPressedButtonAppliesTheAppearanceAtOnce() {
+    container.archiveButton.highlight(true)
+    drag(to: 0.6)
+    XCTAssertEqual(container.appearance?.name, .darkAqua)
+    container.archiveButton.highlight(false)
+  }
+
   func testASecondSwitchInTheWaitAppliesOnlyTheLastAppearance() {
     var applied: [NSAppearance.Name?] = []
     let observation = container.observe(\.appearance, options: .new) { _, change in

@@ -30,6 +30,7 @@ public class SidebarBarButton: NSButton {
       if isPlain, let newValue, newValue.size == super.image?.size {
         undrawnImage = newValue
       } else {
+        if !isPlain { applyPendingSidebarAppearance() }      // recolored while pressed: AppKit's look follows it
         undrawnImage = nil
         super.image = newValue
       }
