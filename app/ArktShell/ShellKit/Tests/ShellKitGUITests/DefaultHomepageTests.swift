@@ -164,6 +164,46 @@ final class DefaultHomepageTests: XCTestCase {
     }
   }
 
+  // MARK: Links that started the app (#1040)
+
+  func testLinksThatStartedTheAppOpenInTheLaunchWindowInsteadOfTheHomepage() {
+    let second = URL(string: "https://second.test/")!
+    let sidebar = StubSidebar()
+    let set = makeSet(sidebar)
+    let window = set.openWindow()
+
+    set.openLaunchPages(links: [page, second], homepage: homepage)
+
+    XCTAssertEqual(todayURLs(window), [second, page], "each opens on top, as in a running app")
+    XCTAssertEqual(set.controllers.count, 1, "no second window")
+  }
+
+  func testALaunchWithoutALinkThatOpensStillGetsTheHomepage() {
+    for links in [[], [URL(string: "mailto:someone@example.com")!]] {
+      let sidebar = StubSidebar()
+      let set = makeSet(sidebar)
+      let window = set.openWindow()
+
+      set.openLaunchPages(links: links, homepage: homepage)
+
+      XCTAssertEqual(todayURLs(window), [homepage])
+      XCTAssertEqual(set.controllers.count, 1)
+    }
+  }
+
+  func testALinkThatStartedTheAppKeepsTheFirstRunAndDropsItsHomepage() {
+    let sidebar = StubSidebar()
+    let set = makeSet(sidebar)
+    let (window, _, onboarding) = firstRun(set, sidebar, homepage: homepage)
+
+    set.openLaunchPages(links: [page], homepage: homepage)
+    XCTAssertTrue(window.isShowingOnboarding, "the first run goes on over the tab")
+    finish(onboarding)
+
+    XCTAssertEqual(todayURLs(window), [ShellWindowController.blankPage, page])
+    window.commandBar.hide()
+  }
+
   // MARK: The end of the first run
 
   /// Opens the first run on a launch window. `homepage` nil: what the app passes when a queued window opened instead.

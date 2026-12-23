@@ -23,6 +23,8 @@ final class AppComposition {
     catalog: ShortcutCatalog.definitions(from: MainMenu.make(commands: commands).menu),
     defaults: AppEnvironment.userDefaults)
 
+  private let launchLinks = LaunchLinks()
+
   func installMenu() { MainMenu.install(commands: commands, shortcutEditor: shortcutEditor) }
   /// How the app quits: `NSApp.terminate` in both builds. In the Engine build `NSApp` is Chromium's
   /// `BrowserCrApplication`, whose `terminate:` takes Chromium's quit path (the quit seams run as for the Quit item,
@@ -73,7 +75,7 @@ final class AppComposition {
         self.session = session
         // The first run's record decides whether the launch window opens on it; loaded before the window exists.
         session.onboardingRecord = (try? await session.settingsStore.load(OnboardingRecord.self)) ?? .defaultValue
-        session.start(outcome: state.outcome, defersWindows: defersWindows)
+        session.start(outcome: state.outcome, links: launchLinks.takeForLaunch(), defersWindows: defersWindows)
         return
       } catch {
         guard await Self.askAfterLaunchFailure(error) else { throw LaunchCancelled() }
@@ -108,6 +110,12 @@ final class AppComposition {
       preconditionFailure("AppComposition: a window request before the session exists (the engine queues them)")
     }
     return session.windows.host(for: request)
+  }
+
+  /// A link or file from another app (FakeEngine). One that arrives before the launch window waits for it (#1040): not
+  /// only until `session` is set, or it would open a window of its own next to the launch window.
+  func openFromOtherApp(_ urls: [URL]) {
+    launchLinks.receive(urls) { session?.openFromOtherApp($0) }
   }
 
   /// FakeEngine's Dock reopen (#241).

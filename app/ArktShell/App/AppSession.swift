@@ -147,8 +147,9 @@ final class AppSession {
   }
 
   /// `defersWindows`: the launch window and auto-archive wait for `finishLaunch(opensWindow:)` (the Chromium engine
-  /// calls it after `embedderReady`, when the windows it queued exist).
-  func start(outcome: OpenOutcome, defersWindows: Bool = false) {
+  /// calls it after `embedderReady`, when the windows it queued exist). `links` started the app (#1040; FakeEngine
+  /// only) and open in the launch window.
+  func start(outcome: OpenOutcome, links: [URL] = [], defersWindows: Bool = false) {
     crashCapture.updateRedactions(from: source.sidebar)
     crashCapture.start()                              // #129: before anything else can crash
     startFavicons(prune: outcome == .opened)          // before a window can create engine tabs
@@ -157,7 +158,7 @@ final class AppSession {
       // The notice case only: `OpenOutcome` carries file names, which never go to the log.
       Self.log.notice("launch outcome \(String(describing: notice), privacy: .public)")
     }
-    if !defersWindows { finishLaunch(opensWindow: true) }
+    if !defersWindows { finishLaunch(opensWindow: true, links: links) }
     refreshArcImportAvailability()
     refreshArchiveHasItems()
     syncLittleArktHotKey()                            // #354: off by default, so usually nothing is registered
@@ -182,13 +183,13 @@ final class AppSession {
   /// Opens the launch window (with the launch's recovery notice), then starts auto-archive, so its first pass sees
   /// the shown tab. The Chromium engine passes false when the windows it queued before ready (a startup URL, an
   /// extension's `chrome.windows.create`) opened one already; then the default homepage stays out too (#809).
-  func finishLaunch(opensWindow: Bool) {
+  func finishLaunch(opensWindow: Bool, links: [URL] = []) {
     let window = opensWindow ? windows.openWindow() : windows.primary
     let homepage = opensWindow ? AppEnvironment.homepage : nil
     if let window {
       presentOnboardingIfNeeded(on: window, homepage: homepage)
     }
-    if let homepage { windows.openLaunchHomepage(homepage) }
+    windows.openLaunchPages(links: links, homepage: homepage)
     askAboutCrashIfNeeded()
     if let window { presentLaunchNotice(on: window) }
     windows.beginSessionRecovery(engine.sessionRecovery)

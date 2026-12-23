@@ -7,6 +7,12 @@ public enum DefaultHomepage {
 }
 
 extension ShellWindowSet {
+  /// What the open launch window shows besides its session: the links that started the app (#1040), else the homepage.
+  public func openLaunchPages(links: [URL], homepage: URL?) {
+    if !links.isEmpty { openFromOtherApp(links) }
+    if let homepage { openLaunchHomepage(homepage) }
+  }
+
   /// Opens `url` as one ordinary Today tab in the launch window, when the launch has nothing else to show: no saved
   /// session, no window the engine queued (a link from another app, an extension's window), no pinned, Favorite or
   /// Today tab, and no first run over the window (its end opens the homepage itself). Called once the launch window is
