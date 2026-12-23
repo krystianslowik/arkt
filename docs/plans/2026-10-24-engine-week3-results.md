@@ -8091,7 +8091,7 @@ once and the resize is synchronous). Kept by the maintainer's decision on #924; 
 
 Changed by #951 (2026-12-23): the sheet now moves when the rows change or hide (HTML fullscreen), without a window
 resize. AppKit asks the delegate again when a sheet is given a frame, even the one it already has, and places the sheet
-itself (`ShellWindowController.placeSheetAgain`). Checked on macOS 27.3.1 with plain sheets and a real file chooser: a
+itself (`SheetPlacement.placeAgain`). Checked on macOS 27.3.1 with plain sheets and a real file chooser: a
 sheet on top of the sheet moves along, a queued one is left alone, sizes do not change, and there is no animation. The
 test named above was replaced by six tests on a sheet that is up. Not checked: an Engine build, other macOS versions.
 
@@ -8141,6 +8141,8 @@ Restored: passing.
 - The file chooser and the overlay's extension sheets were not run on an Engine build; the rect they get is the one the
   tests check, and AppKit's placement is the same for any sheet window. A live check needs the engine build.
 - Little Arkt windows: #950. Moving an up sheet when rows change: #951.
+  Changed by #950 (2026-12-23): Little Arkt windows follow the same rule for their one page, also for a sheet that is
+  up. Both windows share `SheetPlacement`; tests in `LittleArktSheetTests`. Not checked: an Engine build.
 - While a Peek is up, its page sits in the Peek overlay, inset below the card's top, and its tab is not one of the
   shown pages the cap is worked out from. A tall sheet can cover the Peek's strip. Not handled: it needs the Peek's
   tab and geometry in the cap, and its own test.
