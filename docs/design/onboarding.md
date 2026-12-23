@@ -547,10 +547,11 @@ restores it), Default browser is left out when Arkt is already the default, and 
 
 ## 13. State and persistence
 
-- Shown automatically when the window's profile has no Space and `onboardingCompletedVersion` is below 1. Profiles
-  with Spaces never see it automatically; later windows with no Space keep the existing empty state.
-- The current step is saved as the user moves on. Quitting mid-flow resumes there on the next launch, without M1; a
-  finished import stays imported and shows Imported.
+- Shown automatically when `onboardingCompletedVersion` is below 1 and the window's profile had no Space when the data
+  was loaded, or a run was left mid-flow. Other profiles with Spaces never see it automatically; later windows with no
+  Space keep the existing empty state.
+- The current step is saved when it shows, Welcome included. Quitting mid-flow resumes there on the next launch,
+  without M1; a finished import stays imported and shows Imported. A run left at Welcome starts over, with M1.
 - `onboardingCompletedVersion` is written on Start browsing and on a confirmed Skip setup.
 - Only one window runs the flow.
 - A launch that does not show the flow opens the default homepage only when it has nothing else to show: no saved

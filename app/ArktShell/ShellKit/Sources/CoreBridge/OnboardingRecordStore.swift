@@ -16,7 +16,7 @@ public struct OnboardingRecord: Codable, Equatable, Sendable {
   public var isCompleted: Bool { onboardingCompletedVersion >= Self.currentVersion }
 
   /// Shown automatically only when the flow was never finished and the profile has no Space, or a run was left
-  /// mid-flow (an import may have added Spaces since).
+  /// mid-flow, Welcome included (an import or a link may have added Spaces since).
   public func showsAutomatically(profileHasSpaces: Bool) -> Bool {
     !isCompleted && (!profileHasSpaces || progress != nil)
   }

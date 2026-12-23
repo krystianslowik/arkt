@@ -188,7 +188,7 @@ public enum ShortcutCatalog {
         guard let id = ShortcutCatalog.actionID(item), supported.contains(id) else { continue }
         _ = ShortcutCatalog.originalBinding(for: item)
         if ShortcutCatalog.isAlternateByDefault(item) { alternates.append(item) }
-        let binding = model.binding(for: id)
+        let binding = model.menuBinding(for: id)
         item.keyEquivalent = binding?.key ?? ""
         item.keyEquivalentModifierMask = binding?.modifiers ?? []
       }

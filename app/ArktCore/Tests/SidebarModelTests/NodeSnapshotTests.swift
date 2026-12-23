@@ -155,6 +155,41 @@ struct NodeSnapshotTests {
     #expect(sidebar == original)
   }
 
+  /// #1082: an insert that copies the sidebar first makes loading n tabs cost n * n. After such a copy the section's
+  /// order array is shared, so the append moves it to new storage every time; in place it moves only when it grows.
+  @Test func insertWritesInPlace() throws {
+    var sidebar = Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    func storage() -> UnsafePointer<NodeID>? {
+      sidebar.childOrder[.today(space)]?.withUnsafeBufferPointer { $0.baseAddress }
+    }
+    var moves = 0
+    for index in 0..<200 {
+      let before = storage()
+      let tab = NodeSnapshot(kind: .tab(TabItem(url: Self.url("\(index)"), title: "T")), createdAt: .distantPast)
+      try sidebar.insert(tab, in: .today(space))
+      if storage() != before { moves += 1 }
+    }
+    #expect(moves < 20)
+  }
+
+  /// The taken id belongs to a folder that is already in the sidebar: it and its tabs stay, and the rows written
+  /// before the refusal go, also from a section that had none.
+  @Test(arguments: [nil, 0]) func nestedIDOfAnExistingFolderLeavesSidebarUnchanged(index: Int?) throws {
+    let (original, _, folder, _) = try Self.makeSidebar()
+    var sidebar = original
+    let existing = try #require(sidebar.snapshot(of: folder))
+    let written = NodeSnapshot(
+      kind: .folder(FolderItem(title: "Written")), createdAt: .distantPast,
+      children: [NodeSnapshot(kind: .tab(TabItem(url: Self.url("w"), title: "W")), createdAt: .distantPast)])
+    let tree = NodeSnapshot(
+      kind: .folder(FolderItem(title: "Tree")), createdAt: .distantPast, children: [written, existing])
+    for location in [Location.favorites(profile: "empty"), .folder(folder)] {
+      #expect(throws: SidebarError.duplicateID(folder)) { try sidebar.insert(tree, in: location, at: index) }
+      #expect(sidebar == original)
+    }
+  }
+
   @Test func insertRejectsMissingSpace() throws {
     let (original, _, _, _) = try Self.makeSidebar()
     var sidebar = original

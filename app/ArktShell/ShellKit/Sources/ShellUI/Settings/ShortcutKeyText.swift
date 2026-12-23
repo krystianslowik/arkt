@@ -32,6 +32,12 @@ extension ShortcutCatalog {
     return menu.flatMap { definitions(from: $0).first { $0.id == id }?.defaultBinding }
   }
 
+  /// `binding(for:in:editor:)` as a menu item holds it (`ShortcutEditorModel.menuBinding(for:)`).
+  static func menuBinding(for id: ShortcutActionID, in menu: NSMenu? = NSApp?.mainMenu) -> ShortcutBinding? {
+    if let model = menu.flatMap(boundModel(of:)) { return model.menuBinding(for: id) }
+    return binding(for: id, in: menu)
+  }
+
   /// `binding(for:in:editor:)` as a text names it.
   static func keyText(for id: ShortcutActionID, in menu: NSMenu? = NSApp?.mainMenu,
                       editor: ShortcutEditorModel? = nil) -> ShortcutKeyText? {

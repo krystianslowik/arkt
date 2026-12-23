@@ -241,6 +241,27 @@ final class LittleArktSheetTests: XCTestCase {
     XCTAssertEqual(sheet.frame, begun)
   }
 
+  /// An extension brings another tab of the window to the front while a sheet is up (#1046).
+  func testASheetThatIsUpFollowsTheRowsOfTheTabThatComesToTheFront() throws {
+    let first = try XCTUnwrap(tab), id = try XCTUnwrap(little.engineWindow)
+    let second = engine.createTab(url: URL(string: "https://popup.test/second"), in: id)
+    engine.engineActivate(first)
+    XCTAssertEqual(little.shownTab, first, "fixture")
+    for index in 0..<3 { engine.raiseInfobar(in: second, message: "Row \(index + 1)") }
+    let sheet = try beginTallSheet()
+    defer { end(sheet) }
+    let begun = sheet.frame
+
+    engine.engineActivate(second)
+    XCTAssertEqual(little.shownTab, second, "fixture")
+    tab = second
+    let top = little.window.convertPoint(toScreen: NSPoint(x: 0, y: try pageTop())).y
+    XCTAssertEqual(sheet.frame.maxY, top - 3 * InfobarMetrics.rowHeight, accuracy: 0.5)
+
+    engine.engineActivate(first)
+    XCTAssertEqual(sheet.frame, begun, "the first tab has no rows")
+  }
+
   func testAShortSheetStaysCenteredWhenRowsArrive() throws {
     let sheet = makeSheet(height: 100)
     little.window.beginSheet(sheet)

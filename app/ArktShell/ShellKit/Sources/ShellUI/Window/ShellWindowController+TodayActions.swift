@@ -139,7 +139,7 @@ extension ShellWindowController {
   /// Enables the two items for the current Space and its selection, and gives the first its command's current key
   /// (#1053).
   func updateTodayBarMenu(_ menu: NSMenu) {
-    let binding = ShortcutCatalog.binding(for: ShortcutCommands.clearTodayTabs)
+    let binding = ShortcutCatalog.menuBinding(for: ShortcutCommands.clearTodayTabs)
     menu.item(at: 0)?.keyEquivalent = binding?.key ?? ""
     menu.item(at: 0)?.keyEquivalentModifierMask = binding?.modifiers ?? []
     menu.item(at: 0)?.isEnabled = canClearToday

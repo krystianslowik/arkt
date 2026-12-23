@@ -503,14 +503,20 @@ public struct Sidebar: Hashable, Sendable {
   /// `.nestingTooDeep` for the first node that would sit deeper than `maximumNestingDepth`.
   /// The sidebar is unchanged on throw.
   public mutating func insert(_ snapshot: NodeSnapshot, in location: Location, at index: Int? = nil) throws {
-    var copy = self
-    try copy.insertTree(snapshot, in: location, depth: copy.depth(ofChildIn: location))
-    if let index, var siblings = copy.childOrder[location] {
+    // Written in place, not to a copy: decoding inserts one tree at a time, and a copy per tree makes that quadratic
+    // (#1082). The id is checked first, so that undoing a refused tree never removes a node that was here before.
+    guard nodes[snapshot.id] == nil else { throw SidebarError.duplicateID(snapshot.id) }
+    do {
+      try insertTree(snapshot, in: location, depth: depth(ofChildIn: location))
+    } catch {
+      remove(snapshot.id)
+      throw error
+    }
+    if let index, var siblings = childOrder[location] {
       siblings.removeLast()
       siblings.insert(snapshot.id, at: min(max(index, 0), siblings.count))
-      copy.childOrder[location] = siblings
+      childOrder[location] = siblings
     }
-    self = copy
   }
 
   /// `depth` is the depth `snapshot` lands at; checking it per node stops the recursion at the cap.
