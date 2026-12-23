@@ -261,12 +261,23 @@ struct BrowserDataImportStateTests {
     let state = Self.result(Dictionary(uniqueKeysWithValues: kinds.map { ($0, .stopped) }),
                             BrowserDataImportResult(cancelled: true))
     #expect(state.title == "Import stopped")
-    #expect(state.subtitle == "What already came over stays.")
+    #expect(state.subtitle == "Nothing came over.")
+    #expect(state.heroTitle == "Nothing came over.")
+    #expect(state.announcement(after: Self.progress([:])) == "Import stopped. Nothing came over.")
     #expect(state.groups.map(\.heading) == ["Not imported"])
     #expect(state.groups[0].notice == nil)
     #expect(state.groups[0].rows.allSatisfy { $0.value == "Skipped" && $0.detail == nil })
     #expect(Set(state.groups[0].rows.map(\.accessibilityLabel)) == Set(kinds.map { "\($0.title), skipped" }))
     #expect(state.primaryButton?.action == .done)
+  }
+
+  @Test(arguments: [
+    BrowserDataRowStatus.imported(count: 4, failed: 0), .notImported(.unreadable), .notImported(.refused(failed: 4)),
+  ])
+  func aCancelledRunInWhichSomethingHappenedKeepsItsText(history: BrowserDataRowStatus) {
+    let state = Self.result([.history: history, .cookies: .stopped], BrowserDataImportResult(cancelled: true))
+    #expect(state.subtitle == "What already came over stays.")
+    #expect(state.heroTitle == "What came over stays.")
   }
 
   @Test func rowsThatWereNeverTickedDoNotAppearInTheResult() {

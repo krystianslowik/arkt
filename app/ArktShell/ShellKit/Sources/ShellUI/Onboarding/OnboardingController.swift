@@ -556,6 +556,8 @@ public final class OnboardingController {
       return
     }
     rebuildImportStep()
+    // Back at the step's start: a cancel or a declined consent (#938).
+    if flow.importPhase == .ready { announce(OnboardingCopy.importTitle(.ready)) }
     if case .imported = flow.importPhase {
       view.stepView?.countsView?.land(landed, reduceMotion: view.appearanceModel.reduceMotion)
     }
@@ -911,7 +913,11 @@ public final class OnboardingController {
     }
   }
 
+  /// What VoiceOver was told, in order, for tests.
+  private(set) var announcements: [String] = []
+
   private func announce(_ text: String) {
+    announcements.append(text)
     NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                          userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
   }

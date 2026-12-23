@@ -492,6 +492,7 @@ final class OnboardingTests: XCTestCase {
       XCTAssertEqual(onboarding.flow.importPhase, .ready)
       let step = try stepView(onboarding)
       XCTAssertEqual(step.content.title, "Bring your stuff over.")
+      XCTAssertEqual(onboarding.announcements.last, "Bring your stuff over.", "VoiceOver hears where the user is")
       XCTAssertEqual(step.primaryButton?.accessibilityIdentifier(), AXID.Onboarding.importData)
       XCTAssertEqual(step.primaryButton?.isEnabled, true)
 
