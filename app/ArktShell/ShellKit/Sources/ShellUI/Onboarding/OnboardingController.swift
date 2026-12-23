@@ -48,13 +48,16 @@ public final class OnboardingController {
     public var resume: OnboardingFlow.Snapshot?
     /// The Chrome Web Store's address for the extensions option.
     public var webStoreURL: URL
+    /// The default homepage a first run ends on (#809). Nil: a blank New Tab.
+    public var homepage: URL?
 
     public init(mode: OnboardingMode, includesExtensions: Bool, resume: OnboardingFlow.Snapshot? = nil,
-                webStoreURL: URL = Options.chromeWebStore) {
+                webStoreURL: URL = Options.chromeWebStore, homepage: URL? = nil) {
       self.mode = mode
       self.includesExtensions = includesExtensions
       self.resume = resume
       self.webStoreURL = webStoreURL
+      self.homepage = homepage
     }
 
     // A constant literal that always parses.
@@ -873,13 +876,20 @@ public final class OnboardingController {
     }
   }
 
-  /// The browser on the landing Space: a current "New Tab" Today row with the command bar opening over it, or the
-  /// Chrome Web Store as the first tab when that option was on.
+  /// The browser on the landing Space, with one new current Today tab: the Chrome Web Store when that option was on,
+  /// else the default homepage (#809), or a blank "New Tab" without one or when a link opened a tab meanwhile. The
+  /// command bar opens over the last two.
   private func land(on space: SpaceID?, window: ShellWindowController) {
     guard let space else { return }
     window.sidebarController.showSpace(space)
-    let url = webStoreOn ? options.webStoreURL : ShellWindowController.blankPage
-    let title = webStoreOn ? "Chrome Web Store" : "New Tab"
+    let homepage = window.hasOutsideTab ? nil : options.homepage
+    let (url, title) = if webStoreOn {
+      (options.webStoreURL, "Chrome Web Store")
+    } else if let homepage {
+      (homepage, HostDisplay.savedTitle(for: homepage))
+    } else {
+      (ShellWindowController.blankPage, "New Tab")
+    }
     do {
       let node = try window.sidebar.addTab(url: url, title: title, in: .today(space), at: 0)
       window.activate(node: node)

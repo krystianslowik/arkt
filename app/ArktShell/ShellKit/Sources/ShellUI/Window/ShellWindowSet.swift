@@ -58,6 +58,9 @@ public final class ShellWindowSet {
   private weak var restoredFrameWindow: ShellWindowController?
   /// Built for an engine request, waiting for their window's `.windowOpened`.
   private var awaitingAdoption: [ShellWindowController] = []
+  /// The launch window, while the default homepage may still open in it (#809): the first window built, opened by the
+  /// shell to show a tab, when no session was saved. `openLaunchHomepage` clears it.
+  weak var homepageWindow: ShellWindowController?
   /// Most recently main last.
   private var mainOrder: [ObjectIdentifier] = []
   private var mainObservers: [ObjectIdentifier: any NSObjectProtocol] = [:]
@@ -289,7 +292,10 @@ public final class ShellWindowSet {
   public func openWindow(opensFirstTab: Bool = true, kind: WindowKind = .regular) -> ShellWindowController {
     let opener = primary
     let anchor = opener?.window
+    // `adoptedSavedSidebarState` is set by the first window built, whoever asked for it.
+    let mayShowHomepage = opensFirstTab && kind == .regular && !adoptedSavedSidebarState && sessionStore.load() == nil
     let controller = make(opensFirstTab: opensFirstTab, origin: .shell, kind: kind)
+    if mayShowHomepage { homepageWindow = controller }
     // New Window opens on the Space the window it was pressed in shows (BH-170); a launch window opens a tab of the
     // first Space instead.
     if !opensFirstTab, let space = opener?.currentSpace { controller.sidebarController.showSpace(space) }
