@@ -8,6 +8,12 @@ import Motion
 @MainActor
 public protocol SpacePagerPage: AnyObject {
   func constructVisibleRowsForDisplay()
+  /// What its drawing depends on, or nil if it is not to be drawn before it shows.
+  var drawState: SpacePageDrawState? { get }
+}
+
+extension SpacePagerPage {
+  public var drawState: SpacePageDrawState? { nil }
 }
 
 /// Horizontal strip of Space pages (flipped). Two-finger horizontal swipes move the strip with the
@@ -68,9 +74,12 @@ public final class SpacePagerView: NSView {
     let pending = pendingHover
     pendingHover.removeAll()
     for entry in pending { entry.scheduler?.flushDeferred(in: self) }
+    drawAhead.request()
   }
 
   let strip = NSView(frame: .zero)
+  private(set) lazy var drawAhead = SpaceDrawAhead(pager: self)
+  private(set) var isDrawingHiddenPage = false
   /// Tests: force the Reduce Motion path on (true) or off (false) whatever the system setting; nil follows it.
   var reduceMotionForTesting: Bool?
   /// Tests: the clock a settle starts from, so frames presented by hand (`tick(at:)`) are measured from a time the
@@ -137,6 +146,7 @@ public final class SpacePagerView: NSView {
     // A removed page leaves the set, so a new page that reuses its address is still prepared (#297).
     preparedPages.formIntersection(newPages.map(ObjectIdentifier.init))
     changedHiddenPages.formIntersection(newPages.map(ObjectIdentifier.init))
+    drawAhead.pagesChanged()
     needsLayout = true
     jump(to: newIndex)
     // A page added mid-session (a new Space) gets its rows now, in this pass; the window-open case has no
@@ -177,6 +187,7 @@ public final class SpacePagerView: NSView {
       for i in pages.indices { preparePageForDisplay(i) }
     }
     prepareChangedPagesAtRest()
+    drawAhead.request()
   }
 
   private func apply(offset newOffset: CGFloat) {
@@ -299,6 +310,32 @@ public final class SpacePagerView: NSView {
     strip.setFrameOrigin(NSPoint(x: -CGFloat(i) * pageWidth, y: origin.y))
     page.constructVisibleRowsForDisplay()
     strip.setFrameOrigin(origin)
+  }
+
+  /// Draws a hidden page without showing it (#1027): it is committed once at opacity 0 in the visible slot and hidden
+  /// again, inside this call, so nothing is seen and no event or accessibility request finds it. Returns whether it was
+  /// drawn: not under a hidden sidebar, and not if a layout moved the page out of the slot before the commit.
+  func drawHiddenPage(_ i: Int) -> Bool {
+    guard pages.indices.contains(i), pages[i].isHidden, !isInteracting, !needsLayout, !isHiddenOrHasHiddenAncestor
+    else { return false }
+    isDrawingHiddenPage = true
+    defer { isDrawingHiddenPage = false }
+    preparePageForDisplay(i)
+    let page = pages[i], home = page.frame.origin
+    if page.layer == nil { page.wantsLayer = true }        // AppKit makes the layer of a new page once it shows
+    page.alphaValue = 0
+    let slot = NSPoint(x: CGFloat(index) * pageWidth, y: home.y)
+    page.setFrameOrigin(slot)
+    page.isHidden = false
+    page.layoutSubtreeIfNeeded()
+    page.displayIfNeeded()
+    let isInvisible = page.layer?.opacity == 0
+    if isInvisible { CATransaction.flush() }
+    let isInSlot = page.frame.origin == slot
+    page.isHidden = true
+    if isInSlot { page.setFrameOrigin(home) }              // else a layout has placed it
+    page.alphaValue = 1
+    return isInvisible && isInSlot
   }
 
   /// Whether a hit test made for `event` needs the view geometry to match the screen. Every click, drag, cursor or
@@ -459,9 +496,16 @@ public final class SpacePagerView: NSView {
     for observer in focusObservers { NotificationCenter.default.removeObserver(observer) }
   }
 
+  /// The hidden sidebar came back: its pages can be drawn again.
+  public override func viewDidUnhide() {
+    super.viewDidUnhide()
+    drawAhead.request()
+  }
+
   /// Leaving the window ends any interaction (the pacer's display link would otherwise keep ticking).
   public override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
+    drawAhead.windowChanged(window)
     for observer in focusObservers { NotificationCenter.default.removeObserver(observer) }
     focusObservers.removeAll()
     guard let window else { return stopInteraction() }
@@ -501,6 +545,7 @@ public final class SpacePagerView: NSView {
     updatePageVisibility()
     if !changedHiddenPages.isEmpty { needsLayout = true }   // built at rest, in the next layout (#676)
     onRest?()
+    drawAhead.request()
   }
 
   private func settle(to target: Int, velocity: CGFloat) {

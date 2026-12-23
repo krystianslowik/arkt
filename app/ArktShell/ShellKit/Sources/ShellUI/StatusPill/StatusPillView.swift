@@ -1,4 +1,5 @@
 import AppKit
+import Motion
 import QuartzCore
 
 /// The link status pill (design/status-pill/README.md, direction A): a 26 pt floating capsule at a bottom corner of the
@@ -346,6 +347,7 @@ final class StatusPillView: NSView {
     let link = displayLink(target: proxy, selector: #selector(LinkTarget.tick(_:)))
     link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
     link.add(to: .main, forMode: .common)
+    MainThreadMotion.track(link)
     self.link = link
   }
 

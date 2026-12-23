@@ -568,6 +568,7 @@ public final class SidebarContainerView: NSView {
         self?.bannerRowsChanged()
         if let page { self?.pager.pageRowsChanged(page) }
       }
+      page.onFlavorChanged = { [weak self] in self?.pager.drawAhead.request() }
       page.setAccessibilitySelected(pageIndex == index)
     }
     pager.setPages(pages, index: index)

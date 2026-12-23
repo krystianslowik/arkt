@@ -58,6 +58,7 @@ final class LittleArktAnimator {
     let link = view.displayLink(target: target, selector: #selector(LittleArktLinkTarget.tick(_:)))
     link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
     link.add(to: .main, forMode: .common)
+    MainThreadMotion.track(link)
     self.link = link
     onFrame?(springs.scene(at: start))
   }

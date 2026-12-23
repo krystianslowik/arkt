@@ -174,6 +174,14 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
     isHidden = true
   }
 
+  public var drawState: SpacePageDrawState? {
+    SpacePageDrawState(size: bounds.size, scale: shellBackingScale, flavor: flavor,
+                       rowsGeneration: outlineView.rowsGeneration, scroll: scrollView.contentView.bounds.origin)
+  }
+
+  /// Runs when the page's flavor changed.
+  var onFlavorChanged: (@MainActor () -> Void)?
+
   public private(set) var flavor: ThemeFlavor = .light
 
   /// Pages keep their own Space's flavor (and appearance, for the scroller) while they slide past.
@@ -183,6 +191,7 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
     applyTitleColors()
     applyHeaderGlyphs()
     outlineController.setFlavor(flavor)
+    onFlavorChanged?()
   }
 
   private func applyTitleColors() {
@@ -299,6 +308,7 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
   /// to the Archive now rather than when the page comes back (#413).
   public override func viewDidHide() {
     super.viewDidHide()
+    guard !isBeingDrawnAhead else { return }
     outlineController.todayClear.settleNow()
     outlineController.setSidebarHovered(false)       // a hidden page gets no exit event
   }
@@ -306,8 +316,11 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
   /// A page coming back on screen reads the pointer, which may have entered while it was hidden.
   public override func viewDidUnhide() {
     super.viewDidUnhide()
-    resyncSidebarHover()
+    if !isBeingDrawnAhead { resyncSidebarHover() }
   }
+
+  /// Unhidden only to be drawn (#1027): it does not come on screen.
+  private var isBeingDrawnAhead: Bool { (superview?.superview as? SpacePagerView)?.isDrawingHiddenPage ?? false }
 
   /// Sets the Clear control's hover state from where the pointer is now.
   func resyncSidebarHover() {
