@@ -111,6 +111,24 @@ struct FaviconDecoderTests {
     #expect(await gate.cancelledCalls == 1)
   }
 
+  @Test func aLoaderThatGoesAwayCancelsItsJobs() async {
+    let gate = GatedFaviconDecoder()
+    let (ends, end) = AsyncStream.makeStream(of: Bool.self)
+    let decoder = FaviconDecoder { batch in
+      let images = await gate.decode(batch)
+      end.yield(Task.isCancelled)
+      return images
+    }
+    var loader: FaviconImageLoader<Int>? = FaviconImageLoader(decoder: decoder, cache: NSCache())
+    weak let released = loader
+    loader?.load([1: FaviconFixtures.png(1, pixels: 8)]) { _ in Issue.record("nobody waits for this image") }
+    loader = nil
+    #expect(released == nil)
+    await gate.release()
+    var waiting = ends.makeAsyncIterator()
+    #expect(await waiting.next() == true, "cancelled")
+  }
+
   @Test func aJobKeepsRunningForItsOtherKeysWhenOneIsDropped() async throws {
     let gate = GatedFaviconDecoder()
     let loader = FaviconImageLoader<Int>(decoder: gate.decoder, cache: NSCache())
