@@ -1,0 +1,109 @@
+# Compiles and links the engine variant of the app without Chromium, against a stub engine app made in the job.
+# The app loads the engine framework with dlopen at launch and never links it, and the facade header is in the repo
+# (ArktEngineABI), so only the embed build phase (project.yml) needs an engine app to copy.
+#
+# What a green run does NOT prove:
+#   - any C++ or Objective-C++ in engine/arkt, or that the patches apply: nothing under engine/ is compiled
+#   - that the real framework matches the facade header
+#   - anything at run time: the stub cannot be launched, and nothing here launches it
+#   - signing, the DMG, or the embedded framework's contents
+#
+# Not a required check. macOS runners are scarce, so it is one job, by hand and on pull requests that change the paths
+# below. A change elsewhere (App/*.swift, ShellUI, CoreBridge, EngineAPITestSupport) can break the engine variant too
+# and does not start it: run it by hand on the commit to release.
+name: Engine Swift check
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - app/ArktShell/App/Engine/**
+      - app/ArktShell/ShellKit/Sources/ChromiumEngineKit/**
+      - app/ArktShell/ShellKit/Sources/ArktEngineABI/**
+      - app/ArktShell/ShellKit/Sources/EngineAPI/**
+      - app/ArktShell/project.yml
+      - app/ArktShell/*.xcconfig
+      - .github/workflows/engine-swift-check.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Keep these three equal to swift-tests.yml.
+  XCODE_VERSION: "26.6"
+  XCODEGEN_VERSION: "2.46.0"
+  XCODEGEN_SHA256: "4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806"
+
+defaults:
+  run:
+    shell: zsh -eo pipefail {0}
+
+jobs:
+  engine-swift:
+    name: Engine and Distribution build (stub engine)
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+      - name: Install XcodeGen ${{ env.XCODEGEN_VERSION }}
+        run: |
+          dir=$RUNNER_TEMP/xcodegen
+          mkdir -p $dir
+          curl -fsSL -o $dir/xcodegen.zip \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          print "$XCODEGEN_SHA256  $dir/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q $dir/xcodegen.zip -d $dir
+          print "$dir/xcodegen/bin" >> $GITHUB_PATH
+      # Restore only: swift-tests.yml saves this cache.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/ArktShell/build/SourcePackages
+          key: app-spm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/ArktCore/Package.resolved', 'app/ArktShell/ShellKit/Package.resolved') }}
+          restore-keys: app-spm-${{ runner.os }}-${{ runner.arch }}-
+      # Only what the embed phase reads: one framework, Versions/Current, CFBundleExecutable and the executable file.
+      - name: Make the stub engine app
+        run: |
+          stub=$RUNNER_TEMP/stub/Arkt.app
+          framework="$stub/Contents/Frameworks/Arkt Framework.framework"
+          mkdir -p "$framework/Versions/0.0.0.0/Resources"
+          ln -s 0.0.0.0 "$framework/Versions/Current"
+          touch "$framework/Versions/0.0.0.0/Arkt Framework"
+          plist="$framework/Versions/0.0.0.0/Resources/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string "Arkt Framework" "$plist"
+          print "STUB_ENGINE_APP=$stub" >> $GITHUB_ENV
+      - name: xcodegen generate
+        id: generate
+        working-directory: app/ArktShell
+        run: xcodegen --version && xcodegen generate
+      # The unoptimized engine app with the contract, import and probe runners (ARKT_TEST_SWITCHES).
+      - name: xcodebuild Engine
+        working-directory: app/ArktShell
+        run: |
+          out=$RUNNER_TEMP/engine
+          xcodebuild -project ArktShell.xcodeproj -scheme ArktShell -configuration Engine \
+            -derivedDataPath build -clonedSourcePackagesDirPath build/SourcePackages \
+            ARKT_ENGINE_APP=$STUB_ENGINE_APP CONFIGURATION_BUILD_DIR=$out ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+          test -x $out/ArktShell.app/Contents/MacOS/ArktShell
+          plutil -extract ArktEngineFrameworkName raw $out/ArktShell.app/Contents/Info.plist
+      # The shipped configuration: optimized, without the test-only code. Runs after a failed Engine build too, so one
+      # run reports both.
+      - name: xcodebuild Distribution
+        if: ${{ !cancelled() && steps.generate.outcome == 'success' }}
+        working-directory: app/ArktShell
+        run: |
+          out=$RUNNER_TEMP/distribution
+          xcodebuild -project ArktShell.xcodeproj -scheme ArktShell -configuration Distribution \
+            -derivedDataPath build -clonedSourcePackagesDirPath build/SourcePackages \
+            ARKT_ENGINE_APP=$STUB_ENGINE_APP CONFIGURATION_BUILD_DIR=$out ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+          test -x $out/Arkt.app/Contents/MacOS/Arkt
+          plutil -extract ArktEngineFrameworkName raw $out/Arkt.app/Contents/Info.plist
