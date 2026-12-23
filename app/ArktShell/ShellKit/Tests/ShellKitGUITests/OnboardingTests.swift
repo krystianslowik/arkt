@@ -292,10 +292,12 @@ final class OnboardingTests: XCTestCase {
 
     model.setBinding(ShortcutBinding(key: "y", modifiers: [.command, .shift]), for: ShortcutCommands.newTab)
     let content = try XCTUnwrap(window.window)
+    XCTAssertTrue(content.makeFirstResponder(try stepView(onboarding).primaryButton))
     content.setContentSize(NSSize(width: content.frame.width + 40, height: content.frame.height))
     content.layoutIfNeeded()
     XCTAssertEqual(caps(), 5)
     XCTAssertEqual(try stepView(onboarding).content.stageLabel, "Shift Command Y, Command L")
+    XCTAssertTrue(content.firstResponder === (try stepView(onboarding).primaryButton), "the focus stays on Next (#1056)")
 
     model.setBinding(nil, for: ShortcutCommands.newTab)
     let flavor: ThemeFlavor = onboarding.view.appearanceModel.flavor == .dark ? .light : .dark
@@ -904,6 +906,175 @@ final class OnboardingTests: XCTestCase {
     XCTAssertEqual(onboarding.flow.step, .theme)
     onboarding.performRight()
     XCTAssertEqual(onboarding.flow.step, .defaultBrowser)
+    window.close()
+  }
+
+  private enum TourKey: UInt16, CaseIterable { case left = 123, right = 124, escape = 53 }
+
+  /// Sends `key` to whatever has the keyboard focus in `window`, as AppKit does.
+  private func press(_ key: TourKey, in window: NSWindow) throws {
+    let characters = switch key {
+    case .left: String(try XCTUnwrap(UnicodeScalar(NSLeftArrowFunctionKey)))
+    case .right: String(try XCTUnwrap(UnicodeScalar(NSRightArrowFunctionKey)))
+    case .escape: "\u{1b}"
+    }
+    let event = try XCTUnwrap(NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+      characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: key.rawValue))
+    window.firstResponder?.keyDown(with: event)
+  }
+
+  /// The tour at its first tip after a Back from the second, so Right has somewhere to go.
+  private func presentTourAfterABack(_ window: ShellWindowController) -> OnboardingController {
+    let onboarding = present(window, FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false),
+                             resume: .init(step: "tour-1", imported: false, importSkipped: 0))
+    onboarding.performPrimary()
+    onboarding.performBack()
+    XCTAssertEqual(onboarding.flow.step, .tour(tip: 1))
+    return onboarding
+  }
+
+  private func switchAppearance(_ onboarding: OnboardingController) {
+    let flavor: ThemeFlavor = onboarding.view.appearanceModel.flavor == .dark ? .light : .dark
+    onboarding.appearanceChanged(OnboardingAppearance(flavor: flavor))
+  }
+
+  /// A light/dark change replaces the step's buttons (#1056): with Next focused, the keys still reach the tour.
+  func testTheKeysReachTheTourAfterAnAppearanceChangeWithNextFocused() throws {
+    for key in TourKey.allCases {
+      let window = makeWindow()
+      window.showWindow(nil)
+      let nsWindow = try XCTUnwrap(window.window)
+      let onboarding = presentTourAfterABack(window)
+      if key == .left { onboarding.performRight() }
+      let before = onboarding.flow.step
+      let next = try XCTUnwrap(stepView(onboarding).primaryButton)
+      XCTAssertTrue(nsWindow.makeFirstResponder(next))
+      switchAppearance(onboarding)
+      XCTAssertFalse(try stepView(onboarding).primaryButton === next, "the button was replaced")
+      XCTAssertTrue(nsWindow.firstResponder === (try stepView(onboarding).primaryButton),
+                    "\(key): the focus is on \(String(describing: nsWindow.firstResponder))")
+      try press(key, in: nsWindow)
+      XCTAssertNotEqual(onboarding.flow.step, before, "\(key) reaches the tour")
+      window.close()
+    }
+  }
+
+  /// Focus outside the step's own controls is not touched by a redraw (#1056).
+  func testFocusOnTheFooterStaysThereWhenTheStepIsDrawnAgain() throws {
+    let window = makeWindow()
+    window.showWindow(nil)
+    let nsWindow = try XCTUnwrap(window.window)
+    let onboarding = presentTourAfterABack(window)
+    XCTAssertTrue(nsWindow.makeFirstResponder(onboarding.view.skipButton))
+    switchAppearance(onboarding)
+    XCTAssertTrue(nsWindow.firstResponder === onboarding.view.skipButton)
+    window.close()
+  }
+
+  /// A redraw is not a new step: VoiceOver is told nothing (#1056).
+  func testARedrawAnnouncesNothing() throws {
+    let window = makeWindow()
+    window.showWindow(nil)
+    let onboarding = presentTourAfterABack(window)
+    XCTAssertEqual(window.window?.makeFirstResponder(try stepView(onboarding).primaryButton), true)
+    let before = onboarding.announcements
+    switchAppearance(onboarding)
+    XCTAssertEqual(onboarding.announcements, before)
+    window.close()
+  }
+
+  /// A control that cannot take the focus after the redraw leaves it to the tour as a whole (#1056): Make default is
+  /// disabled while macOS asks.
+  func testAFocusedControlThatIsDisabledByTheRedrawLeavesTheFocusToTheTour() throws {
+    let window = makeWindow()
+    window.showWindow(nil)
+    let services = FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false)
+    services.holdsDefaultPrompt = true
+    let onboarding = present(window, services, resume: .init(step: "default", imported: false, importSkipped: 0))
+    XCTAssertEqual(window.window?.makeFirstResponder(try stepView(onboarding).primaryButton), true)
+    onboarding.performPrimary()
+    XCTAssertEqual(try stepView(onboarding).primaryButton?.isEnabled, false)
+    XCTAssertTrue(window.window?.firstResponder === onboarding.view)
+    XCTAssertTrue(spin { services.makeDefaultCalls == 1 })
+    services.answerDefaultPrompt()
+    XCTAssertTrue(spin { onboarding.flow.step == .tour(tip: 1) })
+    window.close()
+  }
+
+  /// The theme step with the name field focused, holding "Home".
+  private func editingName(_ window: ShellWindowController) throws -> (OnboardingController, NSTextView) {
+    window.showWindow(nil)
+    let onboarding = present(window, FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false))
+    onboarding.performPrimary()
+    let field = try XCTUnwrap(stepView(onboarding).nameField)
+    XCTAssertEqual(window.window?.makeFirstResponder(field.field), true)
+    let editor = try XCTUnwrap(field.field.currentEditor() as? NSTextView)
+    editor.insertText("Home", replacementRange: NSRange(location: 0, length: 0))
+    return (onboarding, editor)
+  }
+
+  /// A light/dark change while a name is typed (#1056): the text, the cursor or selection and the editing go on, and
+  /// Escape still ends only the edit, back to the value from before it.
+  func testTypingANameGoesOnAfterAnAppearanceChange() throws {
+    for selection in [NSRange(location: 2, length: 0), NSRange(location: 1, length: 2)] {
+      let window = makeWindow()
+      let (onboarding, editor) = try editingName(window)
+      let old = try XCTUnwrap(stepView(onboarding).nameField)
+      editor.selectedRange = selection
+      switchAppearance(onboarding)
+      let field = try XCTUnwrap(stepView(onboarding).nameField)
+      XCTAssertFalse(field === old, "the field was replaced")
+      let current = try XCTUnwrap(field.field.currentEditor() as? NSTextView, "the name is still being edited")
+      XCTAssertTrue(window.window?.firstResponder === current)
+      XCTAssertEqual(field.field.stringValue, "Home")
+      XCTAssertEqual(current.selectedRange, selection)
+      current.insertText("x", replacementRange: current.selectedRange)
+      XCTAssertEqual(onboarding.theme?.name, selection.length == 0 ? "Hoxme" : "Hxe")
+      current.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+      XCTAssertEqual(field.field.stringValue, "", "Escape restores the value from before the edit")
+      XCTAssertEqual(onboarding.theme?.name, "")
+      XCTAssertEqual(onboarding.flow.step, .theme, "Escape ends only the edit")
+      window.close()
+    }
+  }
+
+  /// Text that is still being composed (an input method, a dead key) is not cut off (#1056): the redraw waits for it.
+  func testTheRedrawWaitsForAComposedName() throws {
+    let window = makeWindow()
+    let (onboarding, editor) = try editingName(window)
+    let old = try XCTUnwrap(stepView(onboarding).nameField)
+    let end = NSRange(location: 4, length: 0)
+    editor.selectedRange = end
+    editor.setMarkedText("\u{b4}", selectedRange: NSRange(location: 1, length: 0), replacementRange: end)
+    XCTAssertTrue(editor.hasMarkedText())
+    switchAppearance(onboarding)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    XCTAssertTrue(try stepView(onboarding).nameField === old, "the field stays while composing")
+    XCTAssertTrue(editor.hasMarkedText(), "the input goes on")
+
+    editor.insertText("\u{e9}", replacementRange: editor.markedRange())
+    XCTAssertTrue(spin { onboarding.view.stepView?.nameField !== old }, "then the step is drawn again")
+    let field = try XCTUnwrap(stepView(onboarding).nameField)
+    XCTAssertEqual(field.appearanceModel.flavor, onboarding.view.appearanceModel.flavor)
+    XCTAssertEqual(field.field.stringValue, "Home\u{e9}")
+    XCTAssertEqual(field.field.currentEditor()?.selectedRange, NSRange(location: 5, length: 0))
+    window.close()
+  }
+
+  /// Skip setup asked with Next focused, a light/dark change while it asks, then No (#1056).
+  func testCancellingSkipSetupAfterARedrawKeepsTheFocusOnTheSameControl() throws {
+    let window = makeWindow()
+    window.showWindow(nil)
+    let onboarding = presentTourAfterABack(window)
+    var answer: (@MainActor (Bool) -> Void)?
+    onboarding.confirmSkip = { answer = $0 }
+    XCTAssertEqual(window.window?.makeFirstResponder(try stepView(onboarding).primaryButton), true)
+    onboarding.view.onSkipSetup?()
+    switchAppearance(onboarding)
+    try XCTUnwrap(answer)(false)
+    XCTAssertTrue(window.window?.firstResponder === (try stepView(onboarding).primaryButton))
+    XCTAssertEqual(onboarding.lock, .idle)
     window.close()
   }
 

@@ -14,6 +14,8 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
   var onChange: (@MainActor (String) -> Void)?
   /// Escape while editing: restored to the value it had on focus.
   var onRestore: (@MainActor (String) -> Void)?
+  /// The text changed or editing ended, and nothing is being composed.
+  var onSettled: (@MainActor () -> Void)?
 
   let field = NameTextField()
   private let underline = CALayer()
@@ -48,6 +50,25 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   override var isFlipped: Bool { true }
+
+  /// An edit to carry over to the field that replaces this one when the step is drawn again (#1056).
+  struct Edit {
+    var selection: NSRange
+    var valueOnFocus: String
+  }
+
+  var edit: Edit? {
+    field.currentEditor().map { Edit(selection: $0.selectedRange, valueOnFocus: valueOnFocus) }
+  }
+
+  /// Goes on with `edit` once the field has the focus: the cursor or selection, and what Escape restores.
+  func resume(_ edit: Edit) {
+    valueOnFocus = edit.valueOnFocus
+    field.currentEditor()?.selectedRange = edit.selection
+  }
+
+  /// An input method or a dead key has text that is not final yet.
+  var isComposing: Bool { (field.currentEditor() as? NSTextView)?.hasMarkedText() == true }
 
   private var style: BrandType.Style { BrandType.Role.nameField.style(compact: compact) }
 
@@ -117,6 +138,7 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
     let scale = editing ? 1 : 120.0 / 180.0
     OnboardingMotion.animate(underline, "transform", to: NSValue(caTransform3D: CATransform3DMakeScale(scale, 1, 1)),
                              duration: appearanceModel.reduceMotion ? 0 : 0.3)
+    if !editing { onSettled?() }
   }
 
   /// The caret colour and typing attributes go to the field editor once it is attached.
@@ -134,6 +156,7 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
       field.stringValue = String(field.stringValue.prefix(OnboardingTheme.maximumNameLength))
     }
     onChange?(field.stringValue)
+    if !isComposing { onSettled?() }
   }
 
   /// Escape ends editing and restores the value it had on focus; only a second Escape (with the field no longer

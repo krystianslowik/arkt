@@ -103,6 +103,8 @@ public final class OnboardingController {
   private var lockState = OnboardingLockState()
   private var browserViews: [(NSView, Bool)] = []
   private var firstStepShown = false
+  /// The step is to be drawn again once the name being composed is final (#1056).
+  private var redrawWaits = false
   /// The browser data import while it replaces the Import step's content (#514), and what it drives.
   private var importHero: ImportHeroView?
   private var importSource: (any BrowserDataImportSource)?
@@ -188,6 +190,7 @@ public final class OnboardingController {
   // MARK: - Steps
 
   private func showStep(animated: Bool, firstReveal: Bool = false) {
+    redrawWaits = false
     let signpost = ShellSignposts.signposter.beginInterval("onboarding.step")
     let compact = view.bounds.height < 700
     if flow.step == .theme { prepareTheme() }
@@ -643,6 +646,7 @@ public final class OnboardingController {
     stepView.nameField?.configure(name: theme.name, placeholder: theme.placeholder)
     stepView.nameField?.onChange = { [weak self] text in self?.setName(text) }
     stepView.nameField?.onRestore = { [weak self] text in self?.setName(text) }
+    stepView.nameField?.onSettled = { [weak self] in self?.redrawIfWaiting() }
     stepView.swatches?.configure(theme)
     stepView.swatches?.onSelect = { [weak self] index in self?.selectSwatch(index) }
     stepView.segment?.setValue(theme.appearance, animated: false)
@@ -734,14 +738,51 @@ public final class OnboardingController {
     }
   }
 
-  /// Rebuilds the current step's text without the step-change motion (the prompt note).
+  /// Rebuilds the current step's text without the step-change motion (the prompt note). The keyboard focus goes on in
+  /// the control that replaces the focused one (#1056). While a name is being composed the redraw waits: replacing the
+  /// field would end the input.
   private func showStepContentInPlace() {
+    redrawWaits = view.stepView?.nameField?.isComposing == true
+    guard !redrawWaits else { return }
+    let focus = stepFocus()
     let stepView = OnboardingStepView(content: content(for: flow.step), appearance: view.appearanceModel,
                                       compact: view.bounds.height < 700)
     configure(stepView)
     view.setStep(stepView, animated: false)
     stepView.showAtRest()
     stepView.isHidden = importHero != nil
+    if let focus { restore(focus, in: stepView) }
+  }
+
+  /// The composed text is final, or editing ended: the redraw that waited for it runs, after the field is done with
+  /// the change it is reporting.
+  private func redrawIfWaiting() {
+    guard redrawWaits else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.redrawWaits, !self.isFinished else { return }
+      self.showStepContentInPlace()
+    }
+  }
+
+  private struct StepFocus {
+    var identifier: String
+    var edit: SpaceNameField.Edit?
+  }
+
+  /// The step's control with the keyboard focus; nil when the focus is elsewhere.
+  private func stepFocus() -> StepFocus? {
+    guard let stepView = view.stepView, var control = view.window?.firstResponder as? NSView else { return nil }
+    // A text field being edited is not the first responder itself: its field editor is.
+    if let editor = control as? NSTextView, editor.isFieldEditor, let field = editor.delegate as? NSView { control = field }
+    guard control.isDescendant(of: stepView) else { return nil }
+    return StepFocus(identifier: control.accessibilityIdentifier(), edit: stepView.nameField?.edit)
+  }
+
+  /// Focuses the control that replaces the one in `focus`, or the whole tour when it is gone or disabled.
+  private func restore(_ focus: StepFocus, in stepView: OnboardingStepView) {
+    let control = stepView.keyViews.first { $0.accessibilityIdentifier() == focus.identifier && $0.acceptsFirstResponder }
+    view.window?.makeFirstResponder(control ?? view)
+    if control != nil, let edit = focus.edit { stepView.nameField?.resume(edit) }
   }
 
   // MARK: - Skip setup (6.9)
@@ -754,7 +795,7 @@ public final class OnboardingController {
       if confirmed {
         self.skipConfirmed()
       } else {
-        self.view.window?.makeFirstResponder(responder ?? self.view)
+        self.returnFocus(to: responder)
       }
     }
     if let confirmSkip {
@@ -774,6 +815,17 @@ public final class OnboardingController {
     cancel.keyEquivalent = "\u{1b}"
     alert.beginSheetModal(for: sheetWindow) { response in
       MainActor.assumeIsolated { answer(response == .alertFirstButtonReturn) }
+    }
+  }
+
+  /// Cancelled: the focus is where it was before the question. A step drawn again meanwhile replaced that control and
+  /// focused its successor, which then keeps the focus (#1056).
+  private func returnFocus(to responder: NSResponder?) {
+    guard let window = view.window else { return }
+    if let responder, (responder as? NSView).map({ $0.window === window }) ?? true {
+      window.makeFirstResponder(responder)
+    } else if (window.firstResponder as? NSView)?.isDescendant(of: view) != true {
+      window.makeFirstResponder(view)
     }
   }
 
