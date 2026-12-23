@@ -17,7 +17,11 @@ final class ArchiveLoadRaceTests: XCTestCase {
   }
 
   override func tearDown() async throws {
-    windows.forEach { $0.close() }
+    for window in windows {
+      // A window closed with its sheet still attached stays alive, and so does the sheet.
+      for sheet in window.sheets { window.endSheet(sheet) }
+      window.close()
+    }
     windows = []
   }
 
