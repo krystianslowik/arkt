@@ -1130,6 +1130,23 @@ final class OnboardingTests: XCTestCase {
     window.close()
   }
 
+  /// Undo right after a redraw does nothing (#1056): the new field starts without the old one's history, and keeps the
+  /// typed name.
+  func testUndoRightAfterARedrawDoesNothing() throws {
+    let window = makeWindow()
+    let (onboarding, editor) = try editingName(window)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.02))              // closes the undo group of the typing
+    XCTAssertEqual(editor.undoManager?.canUndo, true, "before the redraw there is something to undo")
+    switchAppearance(onboarding)
+    let field = try XCTUnwrap(stepView(onboarding).nameField)
+    let undo = try XCTUnwrap(field.field.currentEditor()?.undoManager)
+    XCTAssertFalse(undo.canUndo)
+    undo.undo()
+    XCTAssertEqual(field.field.stringValue, "Home")
+    XCTAssertEqual(onboarding.theme?.name, "Home")
+    window.close()
+  }
+
   /// Skip setup asked with Next focused, a light/dark change while it asks, then No (#1056).
   func testCancellingSkipSetupAfterARedrawKeepsTheFocusOnTheSameControl() throws {
     let window = makeWindow()
