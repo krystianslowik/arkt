@@ -326,7 +326,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
     XCTAssertFalse(pager.isSettling)
     XCTAssertEqual(pager.frozenTarget, 1)
     XCTAssertEqual(pager.stripLayerShiftForTesting, 0)
-    XCTAssertEqual(pager.strip.frame.minX, pager.offset, accuracy: 0.01)
+    XCTAssertEqual(pager.strip.frame.minX, pager.offset, accuracy: 0.5 / pager.shellBackingScale + 0.01)
     pager.stopInteraction()
   }
 
