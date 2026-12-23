@@ -85,7 +85,7 @@ extension ShellWindowController {
   private var pageCards: [ContentCardView] { [rootView.card] + rootView.split.paneCards }
 
   /// The open Peek's card and its tab, while its page is on the card (not while it closes or expands into a tab).
-  private var peekCard: (card: PeekCardView, tab: TabID)? {
+  var peekCard: (card: PeekCardView, tab: TabID)? {
     guard let session = peek.session, session.phase != .closing, session.phase != .expanding,
           let card = peek.overlay?.card, card.page != nil else { return nil }
     return (card, session.tab)
