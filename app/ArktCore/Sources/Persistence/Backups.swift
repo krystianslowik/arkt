@@ -203,7 +203,8 @@ enum Backups {
     // Always the newest name of the rotation and the pre-update copies, also after the clock was set back: the order
     // of the names decides what is pruned and restored. A name that is no date (month 99) has no time to count from.
     let newest = [directory, directory.deletingLastPathComponent(), preUpdateDirectory(in: directory)]
-      .compactMap { (try? list(in: $0))?.map(\.lastPathComponent).first { date(ofFileName: $0) != nil } }.max() ?? ""
+      .compactMap { (try? list(in: $0))?.map(\.lastPathComponent).first { Self.date(ofFileName: $0) != nil } }
+      .max() ?? ""
     var date = now
     if fileName(for: now) <= newest, let last = Self.date(ofFileName: newest) { date = last }
     while fileName(for: date) <= newest { date += 0.001 }
