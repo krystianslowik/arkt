@@ -26,7 +26,8 @@ final class FaviconImageLoader<Key: Hashable & Sendable> {
     self.decoded = cache ?? Self.sharedCache
   }
 
-  isolated deinit { cancelAll() }
+  /// Not `isolated`: the optimizer of Swift 6.3 (Xcode 26.6) crashes on an isolated deinit of this generic class.
+  deinit { for task in tasks.values { task.cancel() } }
 
   /// Number of keys waiting for a decode.
   var pendingCount: Int { wanted.count }

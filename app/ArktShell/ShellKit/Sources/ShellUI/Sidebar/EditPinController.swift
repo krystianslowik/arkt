@@ -23,6 +23,7 @@ final class EditPinController: NSObject, NSTextFieldDelegate {
   private(set) var form: EditPinForm
   private let source: any SidebarSource
   private let focus: EditPinFocus
+  private let undoReporters: [FieldUndoReporter]
   var reducesMotion: @MainActor () -> Bool
   var announce: AXAnnouncement.Poster
   /// Runs once the popover has closed.
@@ -44,6 +45,7 @@ final class EditPinController: NSObject, NSTextFieldDelegate {
     self.announce = announce
     form = EditPinForm(kind: kind, name: title, url: url, currentPage: currentPage ?? url)
     view = EditPinView(nodeID: nodeID, title: form.title)
+    undoReporters = [view.nameField, view.urlField].map { FieldUndoReporter($0) }
     super.init()
     view.nameField.stringValue = form.name
     view.urlField.stringValue = form.urlText

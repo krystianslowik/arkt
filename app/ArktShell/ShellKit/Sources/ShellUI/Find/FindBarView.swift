@@ -13,6 +13,7 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
 
   weak var presenter: FindBarPresenter?
   let field = FindBarField()
+  private var undoReporter: FieldUndoReporter?
   let countLabel = NSTextField(labelWithString: "")
   let glyphView = NSImageView()
   let previousButton = FindBarButton(symbol: "chevron.up", pointSize: 11, label: "Previous match",
@@ -57,6 +58,7 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
     addSubview(glyphView)
 
     field.delegate = self
+    undoReporter = FieldUndoReporter(field)
     field.setAccessibilityLabel("Find in page")
     field.cell?.setAccessibilityLabel("Find in page")
     field.setAccessibilitySubrole(.searchField)

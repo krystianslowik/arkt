@@ -539,6 +539,27 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertEqual(reopened.binding(for: sidebar), original, "focus changes do not persist a stray key")
   }
 
+  /// The Shortcuts rows are those of what the search field shows after an undo and after a redo (#1067).
+  func testUndoAndRedoFilterTheShortcutsByTheTextOnScreen() throws {
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
+    let controller = make(menu: menu, editor: model)
+    controller.show(pane: .shortcuts)
+    let window = try XCTUnwrap(controller.window)
+    let root = try XCTUnwrap(window.contentView)
+    let identifier = "settings.shortcuts.record.toggleSidebarVisibility"
+    let search = try find(AXID.Settings.shortcutsSearch, in: controller, as: NSSearchField.self)
+    XCTAssertTrue(window.makeFirstResponder(search))
+    try window.typeSteps(["Sidebar", "zzz"])
+    XCTAssertNil(Self.view(identifier, in: root))
+    window.sendEdit("undo:")
+    XCTAssertEqual(search.stringValue, "Sidebar")
+    XCTAssertNotNil(Self.view(identifier, in: root), "undo")
+    window.sendEdit("redo:")
+    XCTAssertEqual(search.stringValue, "Sidebarzzz")
+    XCTAssertNil(Self.view(identifier, in: root), "redo")
+  }
+
   /// Conflict choices leave persisted bindings alone until the user chooses, including reset conflicts.
   func testShortcutConflictChoicesAndResetConflict() throws {
     let menu = MainMenu.make(commands: AppCommands()).menu
