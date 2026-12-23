@@ -77,7 +77,7 @@ final class SidebarMenuKeyTests: XCTestCase {
   }
 
   /// What the open menu of a Today tab runs for one Command press.
-  private func actions(pressing code: Int) throws -> [SidebarMenuAction] {
+  private func actions(pressing code: Int, _ flags: CGEventFlags = .maskCommand) throws -> [SidebarMenuAction] {
     let sidebar = StubSidebar()
     let tab = sidebar.addTab(url: URL(string: "https://example.com/a")!, title: "T",
                              in: .today(sidebar.addSpace(title: "Work")))
@@ -90,7 +90,7 @@ final class SidebarMenuKeyTests: XCTestCase {
     let menu = SidebarContextMenu.menu(SidebarContextMenu.entries(for: .rows([tab]), in: sidebar,
                                                                   context: SidebarMenuContext()),
                                        target: open, action: #selector(OpenMenu.choose(_:)))
-    open.press([try keyDown(code, .maskCommand), try keyDown(kVK_Escape, [])], in: menu,
+    open.press([try keyDown(code, flags), try keyDown(kVK_Escape, [])], in: menu,
                over: try XCTUnwrap(window.contentView))
     XCTAssertTrue(open.opened, "the menu was open")
     return open.chosen.map { if case .archive = $0 { .archive([]) } else { $0 } }
@@ -129,6 +129,21 @@ final class SidebarMenuKeyTests: XCTestCase {
     XCTAssertEqual(try actions(pressing: kVK_ANSI_U), [.archive([])])
   }
 
+  /// The menu holds a shifted key in the form the menu bar does (#1068).
+  func testAnOpenMenuTakesAShiftedKeyInTheMenuBarsForm() throws {
+    try XCTSkipUnless(KeyboardLayout.character(UInt16(kVK_ANSI_1), shift: true) == "!", "needs a US-like layout")
+    model.setBinding(ShortcutBinding(key: "!", modifiers: [.command, .shift]), for: ShortcutCommands.closeTab)
+    let sidebar = StubSidebar()
+    let tab = sidebar.addTab(url: URL(string: "https://example.com/a")!, title: "T",
+                             in: .today(sidebar.addSpace(title: "Work")))
+    let menu = SidebarContextMenu.menu(SidebarContextMenu.entries(for: .rows([tab]), in: sidebar,
+                                                                  context: SidebarMenuContext()),
+                                       target: self, action: #selector(NSObject.description))
+    XCTAssertEqual(menu.items.first { $0.keyEquivalent == "!" }?.keyEquivalentModifierMask, [.command])
+    XCTAssertEqual(try actions(pressing: kVK_ANSI_1), [], "not without Shift")
+    XCTAssertEqual(try actions(pressing: kVK_ANSI_1, [.maskCommand, .maskShift]), [.archive([])])
+  }
+
   func testAnOpenMenuTakesNoKeyOfACommandWithoutOne() throws {
     model.setBinding(nil, for: ShortcutCommands.closeTab)
     XCTAssertEqual(try actions(pressing: kVK_ANSI_W), [])
@@ -154,6 +169,12 @@ final class SidebarMenuKeyTests: XCTestCase {
     open()
     XCTAssertEqual(clear.keyEquivalent, "u")
     XCTAssertEqual(clear.keyEquivalentModifierMask, [.command, .control])
+
+    model.needsShift = { _ in true }
+    model.setBinding(ShortcutBinding(key: "!", modifiers: [.command, .shift]), for: ShortcutCommands.clearTodayTabs)
+    open()
+    XCTAssertEqual(clear.keyEquivalent, "!")
+    XCTAssertEqual(clear.keyEquivalentModifierMask, [.command], "the menu bar's form (#1068)")
 
     model.setBinding(nil, for: ShortcutCommands.clearTodayTabs)
     open()

@@ -153,6 +153,21 @@ public final class ShortcutEditorModel {
     }
   }
 
+  /// Whether the keyboard layout types a key only with Shift.
+  var needsShift: @MainActor (String) -> Bool = { KeyboardLayout.needsShift($0) }
+
+  /// `binding(for:)` as a menu item holds it. The recorder stores Cmd-Shift-1 as "!" with Shift; the engine looks for
+  /// "!" without it, or "1" with it, and only the first is the same key on every layout (#1068). Left alone: a key the
+  /// layout also types without Shift, and one that `canonical` does not know, which would then share its form with
+  /// another binding ("1" on a French layout: Cmd-Shift-1 and Cmd-1).
+  func menuBinding(for id: ShortcutActionID) -> ShortcutBinding? {
+    guard let binding = binding(for: id) else { return nil }
+    guard binding.modifiers.contains(.shift), binding.canonical.key != binding.key, needsShift(binding.key) else {
+      return binding
+    }
+    return ShortcutBinding(key: binding.key, modifiers: binding.modifiers.subtracting(.shift))
+  }
+
   public func setBinding(_ binding: ShortcutBinding?, for id: ShortcutActionID) {
     guard let definition = catalog.first(where: { $0.id == id }) else { return }
     store(binding, for: definition)
