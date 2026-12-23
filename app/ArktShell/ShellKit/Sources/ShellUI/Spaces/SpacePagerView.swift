@@ -331,11 +331,11 @@ public final class SpacePagerView: NSView {
     page.displayIfNeeded()
     let isInvisible = page.layer?.opacity == 0
     if isInvisible { CATransaction.flush() }
-    let isDrawn = isInvisible && page.frame.origin == slot
+    let isInSlot = page.frame.origin == slot
     page.isHidden = true
-    page.setFrameOrigin(home)
+    if isInSlot { page.setFrameOrigin(home) }              // else a layout has placed it
     page.alphaValue = 1
-    return isDrawn
+    return isInvisible && isInSlot
   }
 
   /// Whether a hit test made for `event` needs the view geometry to match the screen. Every click, drag, cursor or

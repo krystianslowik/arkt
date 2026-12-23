@@ -18,9 +18,9 @@ public struct SpacePageDrawState: Equatable {
 /// the main thread. The block cannot be split (showing and hiding a page costs half of it), so anything that moves puts
 /// it off.
 ///
-/// Nothing runs while no neighbor is stale, nor while the window is covered or has a sheet, the sidebar is
-/// hidden, the app is in the background, or in low power mode; the end of each of these asks again. While a page waits, every input in the app
-/// moves one timer's date, so typing or scrolling wakes nothing extra.
+/// Nothing runs while no neighbor is stale, nor while the window is covered or has a sheet, the sidebar is hidden, the
+/// app is in the background, or in low power mode; the end of each of these asks again. While a page waits, every input
+/// in the app moves one timer's date, so typing or scrolling wakes nothing extra.
 @MainActor
 final class SpaceDrawAhead {
   static let quiet: TimeInterval = 1
