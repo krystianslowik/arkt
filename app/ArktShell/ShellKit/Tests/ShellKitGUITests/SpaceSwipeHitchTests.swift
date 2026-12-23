@@ -782,9 +782,59 @@ final class SpaceSwipeHitchTests: XCTestCase {
     await checkFirstSwipeIntoImportedSpace(tabs: 300, pixels: 256, rested: true)
   }
 
-  /// Draws the neighbors ahead, then leaves the window alone for a second. The second is what is measured, not a wait
-  /// for something: nothing in the test depends on it being exact.
-  private func drawAheadAndRest() async {
+  /// #1027, without a clock or a rest: the first frame of a swipe into a page drawn ahead costs what it costs into a
+  /// page that was just on screen, so nothing of it is drawn then. AppKit asks for no more `draw` or `updateLayer`
+  /// calls for a page never drawn (its images are made at the commit), so the main thread's instructions are counted: unlike
+  /// time, they do not depend on the core, its speed or other processes.
+  func testTheFirstFrameIntoAPageDrawnAheadDrawsNothingOfIt() async throws {
+    try XCTSkipIf(Self.mainThreadInstructions() == 0, "this machine does not count instructions")
+    var cost: [String: Double] = [:]
+    for page in ["warm-up", "never drawn", "drawn ahead", "just shown"] {
+      await showImportedProfile(tabs: 300, pixels: 64)
+      let pager = controller.pager
+      if page == "drawn ahead" {
+        drawAhead()
+      } else if page == "just shown" {
+        pager.jump(to: 1)
+        await finishPendingPasses()
+        pager.jump(to: 0)
+      }
+      await finishPendingPasses()
+      XCTAssertTrue(pager.pages[1].isHidden)
+      let before = try builtRows(pager.pages[1]).rows
+      let start = Self.mainThreadInstructions()
+      pager.beginTracking()
+      pager.track(delta: -9, at: 0.01)
+      controller.window?.contentView?.layoutSubtreeIfNeeded()
+      controller.window?.displayIfNeeded()
+      CATransaction.flush()
+      cost[page] = Double(Self.mainThreadInstructions() - start) / 1e6
+      XCTAssertFalse(pager.pages[1].isHidden)
+      XCTAssertTrue(try before.isSubset(of: builtRows(pager.pages[1]).rows), "\(page): the rows were built before")
+      pager.stopInteraction()
+    }
+    let never = try XCTUnwrap(cost["never drawn"]), ahead = try XCTUnwrap(cost["drawn ahead"])
+    let shown = try XCTUnwrap(cost["just shown"])
+    print(String(format: "spaceswipe.firstframe million-instructions never=%.1f ahead=%.1f shown=%.1f", never, ahead,
+                 shown))
+    XCTAssertGreaterThan(never, shown * 1.5, "drawing a page shows in the count, or this test guards nothing")
+    XCTAssertLessThan(ahead, (never + shown) / 2, "the first frame drew the page")
+  }
+
+  /// Instructions the calling thread has run, on both kinds of core; 0 where the machine does not count them.
+  private static func mainThreadInstructions() -> UInt64 {
+    typealias SelfCounts = @convention(c) (UInt32, UnsafeMutableRawPointer, Int) -> Int32
+    // Not in the public headers, so looked up by name. Kind 4: instructions and cycles for each kind of core.
+    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "thread_selfcounts") else { return 0 }
+    var counts = [UInt64](repeating: 0, count: 8)
+    let result = counts.withUnsafeMutableBytes {
+      unsafeBitCast(symbol, to: SelfCounts.self)(4, $0.baseAddress!, $0.count)
+    }
+    return result == 0 ? counts[0] + counts[4] : 0
+  }
+
+  /// Draws the neighbors ahead, the timer stepped by hand.
+  private func drawAhead() {
     let ahead = controller.pager.drawAhead
     ahead.timerForTesting = { _ in }
     ahead.isInUse = { _ in true }
@@ -794,6 +844,13 @@ final class SpaceSwipeHitchTests: XCTestCase {
     ahead.request()
     for _ in 0..<10 where ahead.isWaiting { ahead.fire() }
     XCTAssertEqual(ahead.drawsForTesting, [1, 2], "the imported page and the one after it are drawn")
+  }
+
+  /// Draws the neighbors ahead, then leaves the window alone for one real second. No other test waits like this: here
+  /// the rest is what is measured, because it is what slows the core down. It is not a wait for something, and nothing
+  /// depends on it being exact. `testTheFirstFrameIntoAPageDrawnAheadDrawsNothingOfIt` guards the same without a clock.
+  private func drawAheadAndRest() async {
+    drawAhead()
     let rested = expectation(description: "a second of rest")
     DispatchQueue.main.asyncAfter(deadline: .now() + 1) { rested.fulfill() }
     await fulfillment(of: [rested], timeout: 10)
