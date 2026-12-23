@@ -787,10 +787,7 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     let cell = outlineView.makeView(withIdentifier: SidebarTabCellView.reuseIdentifier, owner: self)
       as? SidebarTabCellView ?? SidebarTabCellView(frame: .zero)
     configure(cell, for: id)
-    cell.closeButton.target = self
-    cell.closeButton.action = #selector(closeClicked(_:))
-    cell.audioButton.target = self
-    cell.audioButton.action = #selector(audioClicked(_:))
+    cell.setButtonActions(target: self, close: #selector(closeClicked(_:)), audio: #selector(audioClicked(_:)))
     return cell
   }
 

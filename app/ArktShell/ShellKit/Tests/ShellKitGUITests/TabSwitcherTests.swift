@@ -71,6 +71,25 @@ final class TabSwitcherTests: XCTestCase {
 
   // MARK: Opening
 
+  /// #838: a new window lays the hidden panel out without rows, and with its row area at a real place (its size is
+  /// zero, and an inset of that lies at infinity). The first Ctrl-Tab builds the rows, once.
+  func testTheRowsAreBuiltOnTheFirstCtrlTab() throws {
+    view([tabs[0], tabs[1]])
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertEqual(panel.rowViews.count, 0)
+    let rowArea = try XCTUnwrap(panel.subviews.first)
+    XCTAssertEqual(rowArea.subviews.count, 0)
+    XCTAssertEqual(rowArea.frame, NSRect(x: TabSwitcherView.padding, y: TabSwitcherView.padding, width: 0, height: 0))
+
+    try ctrlTab()
+    XCTAssertEqual(shownTitles(), ["Tab 0"])
+    let built = panel.rowViews
+    try releaseCtrl()
+    try ctrlTab()
+    XCTAssertEqual(panel.rowViews, built)
+    try releaseCtrl()
+  }
+
   func testOneViewedTabOpensNothing() throws {
     try ctrlTab()
     XCTAssertFalse(switcher.isOpen)
