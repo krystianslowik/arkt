@@ -216,9 +216,9 @@ final class OnboardingView: NSView {
 
   override func accessibilityChildren() -> [Any]? {
     var children: [Any] = importHero?.accessibilityElementsInOrder ?? stepView.map { [$0] } ?? []
-    if backButton.cell?.isAccessibilityElement() == true { children.append(backButton) }
+    children += backButton.listedAccessibilityElements
     if progressLabel.isAccessibilityElement() { children.append(progressLabel) }
-    if skipButton.cell?.isAccessibilityElement() == true { children.append(skipButton) }
+    children += skipButton.listedAccessibilityElements
     return children
   }
 }

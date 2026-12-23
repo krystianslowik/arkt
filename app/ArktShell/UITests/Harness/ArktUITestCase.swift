@@ -68,6 +68,7 @@ class ArktUITestCase: XCTestCase {
     }
     sandbox = nil
     app = nil
+    Waits.test = nil
   }
 
   // MARK: - App
@@ -139,6 +140,7 @@ class ArktUITestCase: XCTestCase {
       addTeardownBlock { @MainActor [self] in cleanUp() }
     }
     self.sandbox = sandbox
+    Waits.test = self
     let app = try makeApp()
     self.app = app
     app.launchEnvironment = environment

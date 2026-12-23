@@ -29,12 +29,10 @@ final class OnboardingTests: ArktUITestCase {
   /// Import there runs what is ticked; Continue on the result returns to the step's Imported state.
   private func runImportHandOff(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) throws {
     let primary = button(app, AXID.BrowserDataImport.primary)
-    XCTAssertTrue(Waits.until("the consent's Import") { primary.exists && primary.isEnabled && primary.label == "Import" },
-                  file: file, line: line)
+    XCTAssertTrue(waitForEnabled(primary, title: "Import", file: file, line: line), file: file, line: line)
     try assertNoArc(app)
     primary.click()
-    XCTAssertTrue(Waits.until("the result's Continue") { primary.exists && primary.label == "Continue" },
-                  file: file, line: line)
+    XCTAssertTrue(waitForEnabled(primary, title: "Continue", file: file, line: line), file: file, line: line)
     try assertNoArc(app)
     primary.click()
   }
@@ -185,7 +183,7 @@ final class OnboardingTests: ArktUITestCase {
     press(app, ID.getStarted)
     press(app, ID.importData)
     let primary = button(app, AXID.BrowserDataImport.primary)
-    XCTAssertTrue(Waits.until("the consent's Import") { primary.exists && primary.isEnabled && primary.label == "Import" })
+    XCTAssertTrue(waitForEnabled(primary, title: "Import"))
     primary.click()
     press(app, ID.skipSetup)
     let sheet = app.sheets.firstMatch
