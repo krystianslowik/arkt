@@ -116,6 +116,11 @@ extension BrowserDataImportState {
 
   private var isPartial: Bool { !notImportedKinds.isEmpty }
 
+  /// The user cancelled before anything came over or failed: every row reads Skipped (#938).
+  private var stoppedUntouched: Bool {
+    result.cancelled && importedKinds.isEmpty && notImportedKinds.allSatisfy { status($0) == .stopped }
+  }
+
   // MARK: - Copy
 
   private static let stays = "Your other browser stays as it is."
@@ -141,6 +146,7 @@ extension BrowserDataImportState {
     case .progress: isStopping ? "Stopping after the batch being written." : Self.stays
     case .result, .dismissed:
       if result.couldNotRead { "Arkt couldn't read your other browser's data." }
+      else if stoppedUntouched { "Nothing came over." }
       else if result.cancelled { "What already came over stays." }
       else if importedKinds.isEmpty { "None of it came over." }
       else if isPartial { "Most of it came over." }
@@ -155,7 +161,7 @@ extension BrowserDataImportState {
     case .consent: isNothingToImport ? "Nothing to import." : "Choose what comes over."
     case .progress: "Bringing it over."
     case .result, .dismissed:
-      if result.couldNotRead { "Nothing came over." }
+      if result.couldNotRead || stoppedUntouched { "Nothing came over." }
       else if result.cancelled { "What came over stays." }
       else if isPartial { importedKinds.isEmpty ? "None of it came over." : "Most of it came over." }
       else { "Your setup is here." }
@@ -428,7 +434,8 @@ public protocol BrowserDataImportSource: AnyObject {
 public struct BrowserDataImportOutcome: Equatable, Sendable {
   /// At least one type came over.
   public var importedAnything: Bool
-  /// The user chose Import (or nothing could be read): the first run offers Try again, not the untouched step.
+  /// The user chose Import (or nothing could be read): the first run offers Try again, not the untouched step. False
+  /// when the user cancelled before anything came over or failed.
   public var attempted: Bool
   public var skippedSidebarItems: Int
   public var addedSpaces: [SpaceID]

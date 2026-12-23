@@ -8305,8 +8305,11 @@ Follow-ups from the review of #937. No engine, facade or patch change.
   `historyRetention / 86_400`.
 - History where every visit is refused: the watermark stays, and Retry sends the same visits again (a test with a result
   that still reports the newest visit, as an unanswered batch does).
-- Possible follow-up: an early cancel for history, cookies and passwords still reads "Imported 0" while extensions now
-  read Skipped. Not changed here.
+- Cancel before the first batch of history, bookmarks, cookies or passwords: the type is `.skipped("cancelled")` and reads
+  Skipped, as extensions do, when nothing was written, already in Arkt or refused (a later pull request). A type that had
+  nothing to import keeps its 0. The row then has no "older than 90 days" note.
+- First run: after the user's own cancel with nothing brought over and nothing failed, the Import step is back at its
+  start ("Bring your stuff over."), not "Couldn't import your data." (`BrowserDataImportOutcome.attempted` is false).
 
 ## #944: the infobar strip keeps a row's buttons across a refresh (shell only, no engine change)
 

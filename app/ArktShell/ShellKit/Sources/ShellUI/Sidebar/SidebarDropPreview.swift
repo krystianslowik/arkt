@@ -222,6 +222,7 @@ public final class SidebarDropPreview {
     let link = outline.displayLink(target: proxy, selector: #selector(DropPreviewLinkTarget.tick(_:)))
     link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
     link.add(to: .main, forMode: .common)
+    MainThreadMotion.track(link)
     self.link = link
   }
 

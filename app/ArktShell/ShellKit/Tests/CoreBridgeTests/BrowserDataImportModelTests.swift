@@ -555,6 +555,70 @@ struct BrowserDataImportModelTests {
     #expect(!rig.state.isStopping)
   }
 
+  @Test func aRunCancelledBeforeAnythingWasWrittenReportsNothingImported() async {
+    let rig = Rig(withSpaces: false)
+    _ = await rig.reachProgress()
+    rig.importer.send(.progress(.history, .writing(done: 0, total: 48_210)))
+    #expect(await settle { rig.state.rows[.history] == .working(done: 0, total: 48_210) })
+    rig.model.cancel()
+    rig.importer.send(.progress(.history, .skipped(reason: "cancelled")))
+    #expect(await settle { rig.state.rows[.history] == .stopped })
+    rig.importer.finish(Self.summary([.history: .skipped(reason: "cancelled"), .cookies: .skipped(reason: "cancelled")],
+                                     cancelled: true))
+    #expect(await settle { rig.state.phase == .result })
+    #expect(rig.state.rows[.history] == .stopped)
+    #expect(rig.state.rows[.cookies] == .stopped)
+    #expect(!rig.state.result.canRetry)
+    rig.model.finish()
+    #expect(rig.outcomes.finished == [BrowserDataImportOutcome(importedAnything: false, attempted: false)])
+  }
+
+  /// What the first run is told after a cancelled run in which history ended as `history` and cookies never ran.
+  @Test(arguments: [
+    (ImportTypeOutcome.failed(reason: "could not read History"), false),
+    (.done(ImportItemCounts(failed: 4)), false),
+    (.done(ImportItemCounts(skipped: 4)), true),
+    (.done(ImportItemCounts(written: 4)), true),
+  ])
+  func aCancelledRunInWhichSomethingHappenedStillCountsAsAttempted(history: ImportTypeOutcome, imported: Bool) async {
+    let rig = Rig(withSpaces: false)
+    _ = await rig.reachProgress()
+    rig.model.cancel()
+    rig.importer.finish(Self.summary([.history: history, .cookies: .skipped(reason: "cancelled")], cancelled: true))
+    #expect(await settle { rig.state.phase == .result })
+    rig.model.finish()
+    #expect(rig.outcomes.finished == [BrowserDataImportOutcome(importedAnything: imported, attempted: true)])
+  }
+
+  /// The cancel is the last word: the first run's failure is not kept, so there is no Retry and the step is untouched.
+  @Test func aRetryCancelledBeforeItsFirstBatchEndsAsSkipped() async {
+    let rig = Rig(withSpaces: false)
+    _ = await rig.reachProgress([.history])
+    rig.importer.finish(Self.summary([.history: .failed(reason: "could not read History")]))
+    #expect(await settle { rig.state.phase == .result })
+    #expect(rig.state.result.canRetry)
+    rig.model.retry()
+    #expect(await settle { rig.importer.retries.count == 1 && rig.state.phase == .progress })
+    rig.model.cancel()
+    rig.importer.finish(Self.summary([.history: .skipped(reason: "cancelled")], cancelled: true))
+    #expect(await settle { rig.state.phase == .result })
+    #expect(rig.state.rows[.history] == .stopped)
+    #expect(!rig.state.result.canRetry)
+    rig.model.finish()
+    #expect(rig.outcomes.finished == [BrowserDataImportOutcome(importedAnything: false, attempted: false)])
+  }
+
+  @Test func aCancelAfterTheSidebarPartFailedCountsAsAttempted() async {
+    let rig = Rig()
+    rig.spaces.result = SpacesAndTabsResult(items: 0, skipped: 0, failed: true, addedSpaces: [])
+    _ = await rig.reachProgress()
+    rig.model.cancel()
+    rig.importer.finish(Self.summary([.history: .skipped(reason: "cancelled")], cancelled: true))
+    #expect(await settle { rig.state.phase == .result })
+    rig.model.finish()
+    #expect(rig.outcomes.finished == [BrowserDataImportOutcome(importedAnything: false, attempted: true)])
+  }
+
   @Test func cancelDuringTheSidebarStepDeclinesTheRestAfterItReturns() async {
     let rig = Rig()
     rig.spaces.onRun = { rig.model.cancel() }
