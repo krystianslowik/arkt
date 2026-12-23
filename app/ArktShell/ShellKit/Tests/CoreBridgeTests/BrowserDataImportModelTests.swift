@@ -590,6 +590,24 @@ struct BrowserDataImportModelTests {
     #expect(rig.outcomes.finished == [BrowserDataImportOutcome(importedAnything: imported, attempted: true)])
   }
 
+  /// The cancel is the last word: the first run's failure is not kept, so there is no Retry and the step is untouched.
+  @Test func aRetryCancelledBeforeItsFirstBatchEndsAsSkipped() async {
+    let rig = Rig(withSpaces: false)
+    _ = await rig.reachProgress([.history])
+    rig.importer.finish(Self.summary([.history: .failed(reason: "could not read History")]))
+    #expect(await settle { rig.state.phase == .result })
+    #expect(rig.state.result.canRetry)
+    rig.model.retry()
+    #expect(await settle { rig.importer.retries.count == 1 && rig.state.phase == .progress })
+    rig.model.cancel()
+    rig.importer.finish(Self.summary([.history: .skipped(reason: "cancelled")], cancelled: true))
+    #expect(await settle { rig.state.phase == .result })
+    #expect(rig.state.rows[.history] == .stopped)
+    #expect(!rig.state.result.canRetry)
+    rig.model.finish()
+    #expect(rig.outcomes.finished == [BrowserDataImportOutcome(importedAnything: false, attempted: false)])
+  }
+
   @Test func aCancelAfterTheSidebarPartFailedCountsAsAttempted() async {
     let rig = Rig()
     rig.spaces.result = SpacesAndTabsResult(items: 0, skipped: 0, failed: true, addedSpaces: [])
