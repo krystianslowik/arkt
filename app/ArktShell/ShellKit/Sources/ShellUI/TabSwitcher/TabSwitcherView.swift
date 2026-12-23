@@ -20,9 +20,9 @@ public struct TabSwitcherRow {
 
 /// The Ctrl-Tab panel: a quiet floating list of up to five rows over the window, no scrim, no header (design
 /// "Look"). Its rows are built on a window's first Ctrl-Tab (#838) and only filled after that; the panel is unhidden on
-/// the key-down, so it is on screen with the next frame. Motion after that first frame is transform and opacity only: the highlight springs between rows
-/// (`springyFast`), rows below a closed one slide up (`firmFast`), and the panel fades out on dismiss (0.10 s).
-/// Frames are set directly; no Auto Layout.
+/// the key-down, so it is on screen with the next frame. Motion after that first frame is transform and opacity only:
+/// the highlight springs between rows (`springyFast`), rows below a closed one slide up (`firmFast`), and the panel
+/// fades out on dismiss (0.10 s). Frames are set directly; no Auto Layout.
 @MainActor
 public final class TabSwitcherView: NSView {
   public static let width: CGFloat = 480
