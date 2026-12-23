@@ -94,7 +94,7 @@ outcome, "Imported" and "Not imported", so the denied state is a natural second 
 | A type with a count of 0 | its row is dimmed, the checkbox disabled and unchecked, the count shows 0 |
 | Every type at 0 | title "Nothing to import", all rows dimmed, Cancel only usable, Import disabled. The Hero entry says the same and Not now returns to the step |
 | Progress | rows move in a fixed order: Spaces and tabs, History, Extensions, Cookies, Passwords. Working row shows "x of y"; waiting rows "Waiting"; unchecked rows "Skipped". While macOS holds the Keychain prompt the row says "Waiting for macOS" |
-| Cancel | stops after the current record batch. What already came over stays; the result lists the rest as Skipped |
+| Cancel | stops after the current record batch. What already came over stays; the result lists the rest as Skipped, and says "Nothing came over." when that is every row |
 | Result | counts only: no Space names, titles, URLs or paths |
 | Denied | rows for Cookies and Passwords read "Not imported". Message: "Passwords and cookies weren't imported", reason: "macOS didn't let Arkt read your other browser's saved logins. Retry asks again." Retry runs only the two denied types and shows the pre-prompt line again. If one of the two types was unchecked, only the other is named |
 | Retry that is denied again | the same state, no escalation, no counter |

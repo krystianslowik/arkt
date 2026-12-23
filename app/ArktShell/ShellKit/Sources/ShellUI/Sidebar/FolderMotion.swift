@@ -189,6 +189,7 @@ final class FolderMotion {
                                 selector: #selector(FolderMotionLinkTarget.tick(_:)))
     link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
     link.add(to: .main, forMode: .common)
+    MainThreadMotion.track(link)
     self.link = link
   }
 

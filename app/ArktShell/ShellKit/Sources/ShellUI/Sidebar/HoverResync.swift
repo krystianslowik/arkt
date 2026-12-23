@@ -157,11 +157,13 @@ final class HoverResyncScheduler {
     return false
   }
 
-  /// Reads the pointer once and syncs the host; does nothing when the host is not in a visible window.
+  /// Reads the pointer once and syncs the host; does nothing when the host is not in a visible window. A hidden host
+  /// (a Space page beside the shown one) has the pointer over none of its rows, wherever its frame lies: they are
+  /// cleared without a query, and it asks again when it is shown.
   func resyncNow() {
     guard let window = view?.window, lookup.isVisible(window) else { return }
     requestedWindow = window
     if deferDuringPaging() { return }
-    sync(lookup.pointer(in: window))
+    sync(view?.isHiddenOrHasHiddenAncestor == true ? nil : lookup.pointer(in: window))
   }
 }

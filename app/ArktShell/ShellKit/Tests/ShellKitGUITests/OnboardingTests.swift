@@ -453,6 +453,7 @@ final class OnboardingTests: XCTestCase {
     onboarding.performEscape()                                            // Not now
     XCTAssertTrue(spin { onboarding.view.importHero == nil })
     XCTAssertEqual(onboarding.flow.importPhase, .ready, "Not now returns to the step as it was")
+    XCTAssertEqual(onboarding.announcements.filter { $0 == "Bring your stuff over." }.count, 1, "once, after declining too")
     XCTAssertFalse(try stepView(onboarding).isHidden)
     XCTAssertEqual(try stepView(onboarding).primaryButton?.isEnabled, true)
     _ = Task { _ = await answer.value }
@@ -485,6 +486,71 @@ final class OnboardingTests: XCTestCase {
     XCTAssertEqual(services.saved.last?.imported, true)
     _ = secondAnswer
     window.close()
+  }
+
+  /// Cancel before anything came over, then the result's button (#938): the step is back at its start, with
+  /// Start fresh to move on without an import (the first run here) or a second import that succeeds (the second).
+  func testAnImportCancelledBeforeAnythingCameOverReturnsToTheStepsStart() throws {
+    for importsAgain in [false, true] {
+      let stub = StubSidebar()
+      let window = makeWindow(stub)
+      let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+      let importer = ScriptedProfileImporter()
+      services.makeImportSource = {
+        BrowserDataImportModel(coordinator: importer, root: URL(fileURLWithPath: "/nonexistent"), spaces: nil,
+                               locale: Locale(identifier: "en_US"))
+      }
+      let onboarding = present(window, services)
+      onboarding.performPrimary()                                           // Get started
+      XCTAssertTrue(spin { onboarding.flow.importPhase == .ready })
+
+      let counts = ProfileDataCounts(historyURLs: 100, historyVisits: 48_210, bookmarks: 0, cookies: 0, logins: 0, extensions: 0)
+      func runImport(_ summary: ProfileImportSummary) throws {
+        importer.consent = nil
+        onboarding.performPrimary()                                         // Import now
+        let hero = try XCTUnwrap(onboarding.view.importHero)
+        XCTAssertTrue(spin { importer.consent != nil })
+        let answer = Task { @MainActor in await importer.consent?(counts) ?? nil }
+        XCTAssertTrue(spin { hero.source.state.phase == .consent })
+        hero.primaryButton.performClick(nil)                                // Import
+        XCTAssertTrue(spin { hero.source.state.phase == .progress })
+        if summary.cancelled { hero.source.cancel() }
+        importer.finish(summary)
+        XCTAssertTrue(spin { hero.source.state.phase == .result })
+        hero.primaryButton.performClick(nil)
+        XCTAssertTrue(spin { onboarding.view.importHero == nil })
+        _ = answer
+      }
+
+      var cancelled = ProfileImportSummary()
+      cancelled.cancelled = true
+      cancelled.outcomes = [.history: .skipped(reason: "cancelled")]
+      try runImport(cancelled)
+      XCTAssertEqual(importer.cancels, 1)
+      XCTAssertEqual(onboarding.flow.importPhase, .ready)
+      let step = try stepView(onboarding)
+      XCTAssertEqual(step.content.title, "Bring your stuff over.")
+      XCTAssertEqual(onboarding.announcements.last, "Bring your stuff over.", "VoiceOver hears where the user is")
+      XCTAssertEqual(onboarding.announcements.filter { $0 == "Bring your stuff over." }.count, 1, "once")
+      XCTAssertTrue(window.window?.firstResponder === onboarding.view)
+      XCTAssertNotEqual(onboarding.view.accessibilityLabel(), "Bring your stuff over.", "the focus does not read it again")
+      XCTAssertEqual(step.primaryButton?.accessibilityIdentifier(), AXID.Onboarding.importData)
+      XCTAssertEqual(step.primaryButton?.isEnabled, true)
+
+      if importsAgain {
+        var imported = ProfileImportSummary()
+        imported.outcomes = [.history: .done(ImportItemCounts(written: 48_210))]
+        try runImport(imported)
+        XCTAssertEqual(onboarding.flow.importPhase, .imported(skipped: 0))
+        XCTAssertEqual(try stepView(onboarding).content.title, "Your setup is here.")
+      } else {
+        let fresh = try XCTUnwrap(step.secondaryButton)
+        XCTAssertEqual(fresh.accessibilityIdentifier(), AXID.Onboarding.startFresh)
+        fresh.performClick(nil)
+        XCTAssertEqual(onboarding.flow.step, .theme, "the first run goes on without an import")
+      }
+      window.close()
+    }
   }
 
   // MARK: - No Arc: Make it yours first, a fresh Space

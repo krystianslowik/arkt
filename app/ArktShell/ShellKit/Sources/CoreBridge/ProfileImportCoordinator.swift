@@ -29,6 +29,8 @@ public final class ProfileImportCoordinator {
   /// Test seam: called with each pulled batch of cookies or logins, or the extension ids, before the cancel check and
   /// the write.
   var afterPull: (@MainActor (ImportDataType, [any Sendable]) -> Void)?
+  /// Test seam: runs once per written type, after its read or count and before its first batch is pulled.
+  var beforeFirstPull: ((ImportDataType) -> Void)?
 
   private let engine: any EngineImporting
   private let importRecord: any ArcImportRecordStoring
@@ -197,15 +199,10 @@ public final class ProfileImportCoordinator {
     var skipped = 0
   }
 
-  /// Hands out the batches of a read that is already complete, the first one carrying the already-handled count.
+  /// Hands out the batches of a read that is already complete. Its already-handled count goes to `write` directly.
   private static func pull<Item>(_ prepared: PreparedBatches<Item>) -> () async throws -> Pulled<Item>? {
-    var index = 0
-    return {
-      defer { index += 1 }
-      if prepared.batches.isEmpty { return index == 0 && prepared.alreadyHandled > 0 ? Pulled(items: [], skipped: prepared.alreadyHandled) : nil }
-      guard index < prepared.batches.count else { return nil }
-      return Pulled(items: prepared.batches[index], skipped: index == 0 ? prepared.alreadyHandled : 0)
-    }
+    var batches = prepared.batches.makeIterator()
+    return { batches.next().map { Pulled(items: $0) } }
   }
 
   private func importType(_ type: ImportDataType, _ run: RunContext, emit: Emit) async -> TypeResult {
@@ -230,7 +227,7 @@ public final class ProfileImportCoordinator {
       // visits the engine refused, the watermark stops moving, so those visits are offered again next time.
       var frozen = false
       var result = await write(
-        type, total: prepared.batches.reduce(0) { $0 + $1.reduce(0) { $0 + $1.visits.count } },
+        type, total: prepared.batches.reduce(0) { $0 + $1.reduce(0) { $0 + $1.visits.count } }, handled: prepared.alreadyHandled,
         next: Self.pull(prepared), size: { $0.reduce(0) { $0 + $1.visits.count } }, wipe: { _ in },
         send: { await self.engine.importHistory($0, after: watermark) },
         delta: { _, result in
@@ -251,8 +248,8 @@ public final class ProfileImportCoordinator {
           profile: profile, known: record.bookmarkKeys, salt: run.salt, batchSize: configuration.batchSize)
       } catch { return TypeResult(outcome: .failed(reason: "could not read Bookmarks")) }
       return await write(
-        type, total: prepared.batches.reduce(0) { $0 + $1.count }, next: Self.pull(prepared), size: { $0.count },
-        wipe: { _ in }, send: { await self.engine.importBookmarks($0) },
+        type, total: prepared.batches.reduce(0) { $0 + $1.count }, handled: prepared.alreadyHandled,
+        next: Self.pull(prepared), size: { $0.count }, wipe: { _ in }, send: { await self.engine.importBookmarks($0) },
         delta: { batch, result in
           result.failed == 0 ? ArcImportRecord(bookmarkKeys: Set(batch.map { ArcImportKey.bookmark($0, salt: run.salt) })) : nil
         }, emit: emit)
@@ -359,17 +356,25 @@ public final class ProfileImportCoordinator {
   private struct ReadFailure: Error { var reason: String }
 
   /// Pulls batch by batch. Secrets are decrypted by `next` only when asked for, and zeroed here after the write, on
-  /// cancel and when a read fails, so plaintext lives for one batch at a time.
+  /// cancel and when a read fails, so plaintext lives for one batch at a time. `total` is what there is to write, and
+  /// `handled` what the read already found in Arkt.
   private func write<Item: Sendable>(
-    _ type: ImportDataType, total: Int, next: () async throws -> Pulled<Item>?, size: ([Item]) -> Int,
+    _ type: ImportDataType, total: Int, handled: Int = 0, next: () async throws -> Pulled<Item>?, size: ([Item]) -> Int,
     wipe: ([Item]) -> Void, send: ([Item]) async -> ImportWriteResult,
     delta: ([Item], ImportWriteResult) -> ArcImportRecord?, emit: Emit
   ) async -> TypeResult {
-    var counts = ImportItemCounts()
+    var counts = ImportItemCounts(skipped: handled)
     var written = 0
+    // With nothing written, in Arkt or refused so far, a cancel makes it a cancelled type, not an import of zero, as for
+    // extensions (#938). A type that had nothing to import keeps its zero.
+    func cancelled() -> TypeResult {
+      let untouched = total > 0 && counts.written + counts.skipped + counts.failed == 0
+      return TypeResult(outcome: untouched ? .skipped(reason: "cancelled") : .done(counts), cancelled: true)
+    }
     emit(.progress(type, .writing(done: 0, total: total)))
+    beforeFirstPull?(type)
     while true {
-      if Task.isCancelled { return TypeResult(outcome: .done(counts), cancelled: true) }
+      if Task.isCancelled { return cancelled() }
       let pulled: Pulled<Item>
       do {
         guard let next = try await next() else { break }
@@ -380,7 +385,7 @@ public final class ProfileImportCoordinator {
       defer { wipe(pulled.items) }
       counts.skipped += pulled.skipped
       afterPull?(type, pulled.items)
-      if Task.isCancelled { return TypeResult(outcome: .done(counts), cancelled: true) }
+      if Task.isCancelled { return cancelled() }
       if !pulled.items.isEmpty {
         let result = await send(pulled.items)
         counts.add(result)
