@@ -403,6 +403,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     let presenter = InfobarPresenter(engine: engine) { [weak self] tab in self?.pageAnchor(tab) }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
     presenter.focusPageAtEdge = { [weak self] tab, edge in self?.engine.focusPage(of: tab, at: edge) }
+    presenter.heightDidChange = { [weak self] in SheetPlacement.placeAgain(on: self?.window) }   // #950
     return presenter
   }
 
@@ -412,7 +413,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     return infobarStrips.focusStrip(of: tab, holding: window.firstResponder)
   }
 
-  private func pageAnchor(_ tab: TabID) -> NSView? {
+  func pageAnchor(_ tab: TabID) -> NSView? {
     guard isOpen, tab == shownTab, let view = engine.contentView(for: tab), view.window === window,
           !view.isHiddenOrHasHiddenAncestor else { return nil }
     return view
