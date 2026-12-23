@@ -375,6 +375,24 @@ final class DownloadsWindowTests: XCTestCase {
     XCTAssertEqual(library.listView.rows.count, 2)
   }
 
+  /// The list shows what the search field shows after an undo and after a redo (#1067).
+  func testUndoAndRedoFilterTheLibraryByTheTextOnScreen() throws {
+    let library = center.library
+    _ = start("alpha.zip")
+    _ = start("beta.pdf")
+    library.show(section: .downloads)
+    library.focusSearch()
+    let window = try XCTUnwrap(library.window)
+    try window.typeSteps(["alp", "zzz"])
+    XCTAssertEqual(library.empty, .noMatches)
+    window.sendEdit("undo:")
+    XCTAssertEqual(library.searchField.stringValue, "alp")
+    XCTAssertEqual(library.listView.rows.count, 1, "undo")
+    window.sendEdit("redo:")
+    XCTAssertEqual(library.searchField.stringValue, "alpzzz")
+    XCTAssertEqual(library.empty, .noMatches, "redo")
+  }
+
   func testTheFooterNamesThePlaceAndChangeOpensSettings() throws {
     let library = center.library
     var changes = 0

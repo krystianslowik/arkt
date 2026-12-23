@@ -10,6 +10,7 @@ final class SpaceEmojiPrompt: NSObject, NSTextFieldDelegate {
   let alert: NSAlert
   let field: NSTextField
   private let setButton: NSButton
+  private let undoReporter: FieldUndoReporter
 
   init(current: String?) {
     let alert = NSAlert()
@@ -23,6 +24,7 @@ final class SpaceEmojiPrompt: NSObject, NSTextFieldDelegate {
     alert.addButton(withTitle: "Cancel")
     self.alert = alert
     self.field = field
+    undoReporter = FieldUndoReporter(field)
     super.init()
     field.delegate = self
     updateSetButton()

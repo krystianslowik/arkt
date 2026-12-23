@@ -113,6 +113,40 @@ final class LittleArktLookupBarTests: XCTestCase {
     XCTAssertEqual(bar.panel.alphaValue, 0)
   }
 
+  /// Return opens what the field shows after an undo and after a redo (#1067).
+  func testReturnOpensTheTextOnScreenAfterUndoAndRedo() throws {
+    for (commands, text) in [(["undo:"], "atlas.example"), (["undo:", "redo:"], "atlas.example/two")] {
+      let bar = makeBar()
+      var opened: URL?
+      bar.onOpen = { opened = $0 }
+      bar.show(on: try XCTUnwrap(NSScreen.main))
+      try bar.panel.typeSteps(["atlas.example", "/two"])
+      for command in commands { bar.panel.sendEdit(command) }
+      XCTAssertEqual(bar.barView.field.stringValue, text, "\(commands)")
+      try bar.panel.editingText().doCommand(by: #selector(NSResponder.insertNewline(_:)))
+      XCTAssertEqual(opened?.absoluteString, "https://\(text)", "\(commands)")
+    }
+  }
+
+  /// Text typed and deleted by hand is not brought back in the bar shown next (#1067).
+  func testAReopenedBarForgetsWhatWasTypedAndDeleted() throws {
+    let bar = makeBar()
+    let screen = try XCTUnwrap(NSScreen.main)
+    bar.show(on: screen)
+    try bar.panel.typeSteps(["abc"])
+    let editor = try bar.panel.editingText()
+    for _ in 0..<3 { editor.deleteBackward(nil) }
+    bar.hide()
+    bar.show(on: screen)
+    for _ in 0..<2 {
+      _ = bar.panel.firstResponder?.tryToPerform(NSSelectorFromString("undo:"), with: nil)
+      XCTAssertEqual(bar.barView.field.stringValue, "")
+    }
+    try bar.panel.typeSteps(["new"])
+    bar.panel.sendEdit("undo:")
+    XCTAssertEqual(bar.barView.field.stringValue, "")
+  }
+
   /// Esc closes the bar with nothing opened.
   func testEscapeClosesWithNothingOpened() throws {
     let bar = makeBar()

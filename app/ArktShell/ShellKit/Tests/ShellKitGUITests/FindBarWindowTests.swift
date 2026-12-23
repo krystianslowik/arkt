@@ -130,6 +130,21 @@ final class FindBarWindowTests: XCTestCase {
     await until("the count for \(text)") { rig.bar.countLabel.stringValue != "" }
   }
 
+  /// The bar searches for what the field shows after an undo and after a redo (#1067).
+  func testTheBarFindsTheTextOnScreenAfterUndoAndRedo() async throws {
+    for (commands, text) in [(["undo:"], "nee"), (["undo:", "redo:"], "neex")] {
+      let rig = try makeRig()
+      open(rig)
+      try rig.window.typeSteps(["nee", "x"])
+      for command in commands { rig.window.sendEdit(command) }
+      XCTAssertEqual(rig.bar.field.stringValue, text, "\(commands)")
+      try rig.window.editingText().doCommand(by: #selector(NSResponder.insertNewline(_:)))
+      await until("the count for \(text)") { rig.bar.countLabel.stringValue != "" }
+      XCTAssertEqual(rig.bar.countLabel.stringValue.contains("of 3"), text == "nee",
+                     "\(commands): \(rig.bar.countLabel.stringValue)")
+    }
+  }
+
   private func open(_ rig: Rig) {
     XCTAssertTrue(rig.controller.engineHost.perform(.find, disposition: .currentTab))
   }

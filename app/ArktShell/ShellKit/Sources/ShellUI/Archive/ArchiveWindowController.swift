@@ -23,6 +23,7 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
   /// "42 items", "3 results", "3 of 42 items", plus unreadable items or the load failure.
   public let footerLabel = NSTextField(labelWithString: "")
   let searchField = ArchiveSearchField(frame: .zero)
+  private var undoReporter: FieldUndoReporter?
   let filterButton = ArchiveFilterButton(frame: .zero)
   let clearLink = ArchiveLinkButton(style: .destructive, title: "Clear Archive...")
   let chipStrip = ArchiveChipStrip(frame: .zero)
@@ -765,6 +766,7 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
     titleLabel.cell?.setAccessibilityElement(false)
 
     searchField.delegate = self
+    undoReporter = FieldUndoReporter(searchField)
     searchField.setAccessibilityIdentifier(AXID.Archive.search)
     searchField.cell?.setAccessibilityIdentifier(AXID.Archive.search)
     searchField.setArchiveAccessibilityLabel("Search Archive")
