@@ -92,8 +92,8 @@ public final class ArchiveCoordinator {
   private var outbox: [Operation] = []
   /// Ids restored and not archived again since; restoring one of them again is a no-op.
   private var restoredIDs: Set<NodeID> = []
-  /// Restored entries still in the store until a sidebar save that has the item is on disk (#1071), each with the number
-  /// of the first save that started after the restore.
+  /// Restored entries still in the store until a sidebar save that has the item is on disk (#1071), each with the
+  /// number of the first save that started after the restore.
   private var awaitingSave: [(id: NodeID, save: Int?)] = []
   /// Restored entries the store still has: waiting for that save, or their remove has not landed.
   private var leaving: [NodeID: ArchivedItem] = [:]
@@ -211,8 +211,8 @@ public final class ArchiveCoordinator {
   /// end of Pinned, fresh ids when an id is taken); its entry leaves the store after the next sidebar save, unless it
   /// was pending and never sent (see the type comment). `fallbackSpace` is used when the source Space is gone; when it
   /// is nil or gone too, the first Space is used. Returns nil and changes nothing when `item.id` was already restored
-  /// and not archived again since (a repeated click). Throws `.noSpaceForRestore` when the sidebar has no Space, and the
-  /// model's `SidebarError`s; nothing changes on throw.
+  /// and not archived again since (a repeated click). Throws `.noSpaceForRestore` when the sidebar has no Space, and
+  /// the model's `SidebarError`s; nothing changes on throw.
   @discardableResult
   public func restore(_ item: ArchivedItem, fallbackSpace: UUID?) throws -> RestoredItem? {
     guard !restoredIDs.contains(item.id) else { return nil }
@@ -327,6 +327,7 @@ public final class ArchiveCoordinator {
     }.value
     guard cleared else { return false }
     recent.removeAll { before.contains($0) }
+    leaving = [:]                                             // the store counts none of them any more
     return true
   }
 
@@ -343,8 +344,8 @@ public final class ArchiveCoordinator {
 
   /// Sends everything pending now: stops a retry wait, waits for a write in flight, then sends the outbox in order
   /// until it is empty or an add fails (a failing remove is dropped). Returns true when nothing is left unsent; false
-  /// when an add failed, an operation arrived meanwhile, or `flushTimeout` passed first (the write then finishes in the background).
-  /// Unsent operations stay queued and the writer keeps retrying.
+  /// when an add failed, an operation arrived meanwhile, or `flushTimeout` passed first (the write then finishes in the
+  /// background). Unsent operations stay queued and the writer keeps retrying.
   @discardableResult
   public func flush() async -> Bool {
     await FlushRace.run(timeout: flushTimeout, sleep: sleep, attempt: Task { await self.flushNow() })
@@ -398,8 +399,8 @@ public final class ArchiveCoordinator {
   }
 
   /// The last step of that quit, after `flushBlocking()` and the sidebar save: the removes the save released (#1071),
-  /// and no add, as those are in the store. The save has started a writer by then, so the outbox stays as it is; after a
-  /// cancelled quit the writer sends the same removes once more.
+  /// and no add, as those are in the store. The save has started a writer by then, so the outbox stays as it is; after
+  /// a cancelled quit the writer sends the same removes once more.
   @discardableResult
   public func flushRemovalsBlocking() -> Bool {
     let removals = operationsToSend().filter { if case .remove = $0 { true } else { false } }

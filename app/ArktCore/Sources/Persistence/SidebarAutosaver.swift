@@ -49,8 +49,8 @@ public final class SidebarAutosaver {
   /// Runs on the main actor as the newest sidebar goes to the store, with the save's number; numbers only grow (#1071:
   /// what must wait for a save that has a change notes the number of the next one).
   public var onSaveStarted: (@MainActor (_ number: Int) -> Void)?
-  /// Runs on the main actor once save `number` is on disk. A failed save reports nothing; the retry is a new number. The
-  /// same number can be reported twice when `flushBlocking` waited for a save in flight.
+  /// Runs on the main actor once save `number` is on disk. A failed save reports nothing; the retry is a new number.
+  /// The same number can be reported twice when `flushBlocking` waited for a save in flight.
   public var onSaveSucceeded: (@MainActor (_ number: Int) -> Void)?
 
   private var pending: Sidebar?

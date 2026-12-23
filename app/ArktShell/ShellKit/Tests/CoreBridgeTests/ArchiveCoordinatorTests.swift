@@ -924,6 +924,31 @@ struct ArchiveCoordinatorTests {
     #expect(await harness.store.stored.isEmpty)
   }
 
+  /// A restored entry whose remove failed and was dropped is off the counts while the store has it; a clear empties the
+  /// store, so nothing is off them after that.
+  @Test func theCountsAreRightAfterAClear() async throws {
+    let harness = try Harness()
+    let model = ArchiveListModel(source: harness.source, store: harness.store, coordinator: harness.coordinator)
+    let item = try #require(harness.coordinator.archive([harness.today[0]], reason: .manual).first)
+    await harness.drain()
+    await harness.store.setFailsRemoves(true)
+    _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+    harness.saveSidebar()
+    #expect(await harness.coordinator.flush())
+    #expect(await harness.store.stored[item.id] != nil, "fixture: the remove was dropped")
+    #expect(await model.loadPage().total == 0)
+
+    await harness.store.setFailsRemoves(false)
+    #expect(await model.clearArchive())
+    harness.coordinator.archive([harness.today[1]], reason: .manual)
+    await harness.drain()
+
+    let page = await model.loadPage()
+    #expect(page.rows.map(\.id) == [harness.today[1]])
+    #expect(page.total == 1)
+    #expect(page.matching == 1)
+  }
+
   /// Archived while the store is being emptied: that entry lands after the clear and stays.
   @Test func anItemArchivedDuringAClearStays() async throws {
     let harness = try Harness()
