@@ -1081,7 +1081,7 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     guard let existing = items[id] else { return }
     let row = outlineView.row(forItem: existing)
     guard row >= 0 else { return }
-    outlineView.reloadItem(existing, reloadChildren: false)
+    refreshRow(of: existing)
     // The proxy keeps its element and reads the new fields when asked; tell clients that cached them (#297).
     // A favicon-only reload over-posts, which costs the client one attribute read.
     outlineView.axProxyRows.post(.titleChanged, forRow: row)
@@ -1090,9 +1090,25 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
        let splitItem = items[container] {
       // The split being renamed waits like any renamed row: a reload would replace its cell and commit the field.
       guard container != renamingNode else { renameReloadPending = true; return }
-      outlineView.reloadItem(splitItem, reloadChildren: false)   // split titles derive from their panes
+      refreshRow(of: splitItem)                              // split titles derive from their panes
       outlineView.axProxyRows.post(.titleChanged, forRow: outlineView.row(forItem: splitItem))
     }
+  }
+
+  /// Shows an item's current title, favicon and X in its row. On a hidden page the built cell is updated in place: a
+  /// row reload there makes AppKit drop every row of the page a moment later (`_removeRowsBeingAnimatedOff`, while the
+  /// page's visible rect is empty), and the first frame of the next swipe would build them all again (#1027). A row
+  /// without a cell needs nothing, as its cell reads the current state when it is made.
+  private func refreshRow(of item: OutlineItem) {
+    guard outlineView.isHiddenOrHasHiddenAncestor else {
+      outlineView.reloadItem(item, reloadChildren: false)
+      return
+    }
+    let row = outlineView.row(forItem: item)
+    guard row >= 0, let id = item.nodeID,
+          let cell = outlineView.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarTabCellView
+    else { return }
+    configure(cell, for: id)
   }
 
   // MARK: Changes
@@ -1145,7 +1161,7 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
         if split == renamingNode {
           renameReloadPending = true
         } else {
-          outlineView.reloadItem(parent, reloadChildren: false)
+          refreshRow(of: parent)
         }
       }
     default:
