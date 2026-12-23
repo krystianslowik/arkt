@@ -26,6 +26,12 @@ final class SpaceDrawAhead {
   static let quiet: TimeInterval = 1
   /// Between two pages, so other work gets its turn.
   static let pause: TimeInterval = 0.1
+  /// What counts as input. AppKit's own events (`.appKitDefined`, `.periodic` and the like) come at rest too.
+  static let input: NSEvent.EventTypeMask = [
+    .keyDown, .keyUp, .flagsChanged, .mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown,
+    .rightMouseUp, .rightMouseDragged, .otherMouseDown, .otherMouseUp, .otherMouseDragged, .scrollWheel, .gesture,
+    .beginGesture, .endGesture, .magnify, .smartMagnify, .rotate, .swipe, .pressure, .tabletPoint,
+  ]
   /// The neighbors, and the page after each, which a settle's overshoot can show.
   static let reach = [1, -1, 2, -2]
 
@@ -45,6 +51,7 @@ final class SpaceDrawAhead {
   var isInUse: @MainActor (NSWindow) -> Bool = {
     NSApp.isActive && $0.occlusionState.contains(.visible) && $0.attachedSheet == nil
   }
+  var isMoving: @MainActor () -> Bool = { MainThreadMotion.isRunning }
   var mouseButtonsDown: @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 }
 
   init(pager: SpacePagerView) { self.pager = pager }
@@ -83,7 +90,7 @@ final class SpaceDrawAhead {
     guard !isWaiting, canDraw, nextStale != nil else { return }
     isWaiting = true
     // Seen only by this app's events, which is enough: input to another app makes this one inactive.
-    inputMonitor = NSEvent.addLocalMonitorForEvents(matching: .any) { [weak self] event in
+    inputMonitor = NSEvent.addLocalMonitorForEvents(matching: Self.input) { [weak self] event in
       self?.inputArrived()
       return event
     }
@@ -100,7 +107,7 @@ final class SpaceDrawAhead {
     guard isWaiting else { return }
     guard canDraw, !pager.isInteracting, let next = nextStale else { return stopWaiting() }
     // A drag that pauses is still a drag.
-    guard !mouseButtonsDown(), !MainThreadMotion.isRunning else { return setTimer(Self.quiet) }
+    guard !mouseButtonsDown(), !isMoving() else { return setTimer(Self.quiet) }
     pager.drawHiddenPage(next)
     drawsForTesting.append(next)
     drawn[ObjectIdentifier(pager.pages[next])] = state(next)

@@ -789,6 +789,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
     ahead.timerForTesting = { _ in }
     ahead.isInUse = { _ in true }
     ahead.isLowPower = { false }
+    ahead.isMoving = { false }
     ahead.mouseButtonsDown = { false }
     ahead.request()
     for _ in 0..<10 where ahead.isWaiting { ahead.fire() }

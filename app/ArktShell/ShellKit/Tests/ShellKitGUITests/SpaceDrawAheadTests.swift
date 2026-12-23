@@ -27,6 +27,7 @@ final class SpaceDrawAheadTests: XCTestCase {
     ahead.timerForTesting = { [unowned self] in delay = $0; timesSet += 1 }
     ahead.isInUse = { [unowned self] _ in inUse }
     ahead.isLowPower = { [unowned self] in lowPower }
+    ahead.isMoving = { false }                             // the process is shared with other tests' motion
     ahead.mouseButtonsDown = { [unowned self] in mouseDown }
     controller.showWindow(nil)
     layout()
@@ -131,12 +132,12 @@ final class SpaceDrawAheadTests: XCTestCase {
 
   /// Input moves the timer's date, and only while a page waits.
   func testInputPutsItOffWithoutWakingAnything() throws {
-    let event = try XCTUnwrap(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
-                                                timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0,
-                                                data2: 0))
+    let event = try XCTUnwrap(NSEvent.keyEvent(with: .flagsChanged, location: .zero, modifierFlags: [],
+                                              timestamp: 0, windowNumber: 0, context: nil, characters: "",
+                                              charactersIgnoringModifiers: "", isARepeat: false, keyCode: 56))
     func deliver() {
       NSApp.postEvent(event, atStart: true)
-      if let next = NSApp.nextEvent(matching: .applicationDefined, until: nil, inMode: .default, dequeue: true) {
+      if let next = NSApp.nextEvent(matching: .flagsChanged, until: nil, inMode: .default, dequeue: true) {
         NSApp.sendEvent(next)
       }
     }
@@ -157,6 +158,7 @@ final class SpaceDrawAheadTests: XCTestCase {
     ahead.fire()
     XCTAssertEqual(delay, SpaceDrawAhead.quiet)
     mouseDown = false
+    ahead.isMoving = { MainThreadMotion.isRunning }
     let spring = SpringDriver(reduceMotion: { false })
     let view = try XCTUnwrap(controller.window?.contentView)
     // The pool lets go of the stopped link, as the end of a run loop pass does in the app.
@@ -170,6 +172,7 @@ final class SpaceDrawAheadTests: XCTestCase {
       XCTAssertEqual(delay, SpaceDrawAhead.quiet)
       spring.stop()
     }
+    ahead.isMoving = { false }
     XCTAssertEqual(runAll(), [2], "and not before")
   }
 
