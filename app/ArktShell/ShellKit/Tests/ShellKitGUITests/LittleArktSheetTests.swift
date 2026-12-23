@@ -199,6 +199,48 @@ final class LittleArktSheetTests: XCTestCase {
     XCTAssertEqual(sheet.frame.minY, little.window.frame.minY, accuracy: 0.5, "as low as it can while it fits")
   }
 
+  /// Resizes the window and expects the sheet's top at the rows' bottom, compared once the window is laid out: before
+  /// that the rows are still at their old place, where a sheet placed too early would match them.
+  private func assertBelowRows(_ sheet: NSWindow, afterResizeTo size: NSSize, line: UInt = #line) throws {
+    little.window.setFrame(NSRect(origin: little.window.frame.origin, size: size), display: true)
+    little.window.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertEqual(little.window.frame.size, size, "fixture: the window took the size", line: line)
+    XCTAssertEqual(sheet.frame.maxY, try stripFrame().minY, accuracy: 0.5, line: line)
+    XCTAssertGreaterThanOrEqual(sheet.frame.minY, little.window.frame.minY - 0.5, "inside the window", line: line)
+  }
+
+  func testASheetThatIsUpStaysBelowTheRowsWhenTheWindowResizes() throws {
+    try raise(3)
+    let sheet = try beginTallSheet()
+    defer { end(sheet) }
+
+    try assertBelowRows(sheet, afterResizeTo: NSSize(width: 480, height: 600))
+  }
+
+  /// 180 pt fits below 3 rows in the smallest window, and centered it would reach them.
+  func testASheetThatIsUpStaysBelowTheRowsInTheSmallestWindow() throws {
+    try raise(3)
+    let sheet = makeSheet(height: 180)
+    little.window.beginSheet(sheet)
+    defer { end(sheet) }
+
+    try assertBelowRows(sheet, afterResizeTo: LittleArktLayout.minimumSize)
+  }
+
+  /// The page is no longer this window's to measure once the window closes: rows that still arrive move nothing.
+  func testRowsThatArriveWhileTheWindowClosesLeaveTheSheetAlone() throws {
+    let sheet = try beginTallSheet()
+    defer { end(sheet) }
+    let begun = sheet.frame
+
+    little.requestClose()
+    XCTAssertFalse(little.isOpen, "fixture: on its way out")
+    XCTAssertFalse(little.isClosed, "fixture: not closed yet")
+    try raise(3)
+
+    XCTAssertEqual(sheet.frame, begun)
+  }
+
   func testAShortSheetStaysCenteredWhenRowsArrive() throws {
     let sheet = makeSheet(height: 100)
     little.window.beginSheet(sheet)

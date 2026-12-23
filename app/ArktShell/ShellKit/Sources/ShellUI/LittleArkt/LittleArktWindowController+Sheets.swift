@@ -8,7 +8,10 @@ extension LittleArktWindowController {
     SheetPlacement.rect(rect, for: sheet, below: sheetTop(in: window))
   }
 
+  /// AppKit asks during a window resize, before the content is laid out in the new size: the page would still be at its
+  /// old place, and the sheet over its rows.
   private func sheetTop(in window: NSWindow) -> CGFloat? {
+    rootView.layoutSubtreeIfNeeded()
     guard let tab = shownTab, let top = SheetPlacement.top(of: pageAnchor(tab), in: window) else {
       return SheetPlacement.top(of: card, in: window)
     }
