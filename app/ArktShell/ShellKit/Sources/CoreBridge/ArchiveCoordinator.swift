@@ -431,8 +431,9 @@ public final class ArchiveCoordinator {
   }
 
   /// The last step of that quit, after `flushBlocking()` and the sidebar save: the removes the save released (#1071),
-  /// and no add, as those are in the store. The save has started a writer by then, so the outbox stays as it is; after
-  /// a cancelled quit the writer sends the same removes once more.
+  /// and no add: those of rows are in the store, and a Little Arkt entry that is not has had its try (#1138). The save
+  /// has started a writer by then, so the outbox stays as it is; after a cancelled quit the writer sends the same
+  /// removes once more.
   @discardableResult
   public func flushRemovalsBlocking() -> Bool {
     let removals = operationsToSend().filter { if case .remove = $0 { true } else { false } }

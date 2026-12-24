@@ -661,7 +661,8 @@ final class AppSession {
   /// Before a quit is decided (#1069): archives the open Little Arkt pages (#1128; `quitDeclined` takes them back),
   /// then makes one more attempt to save, bounded by the flush timeouts. True when changes are still unsaved because
   /// saving failed. A save that is only slow is left to the termination flush; one exception: a sidebar save held back
-  /// by slow archive entries counts as failed, so the user is asked.
+  /// by slow entries whose rows left the sidebar counts as failed, so the user is asked. A slow Little Arkt entry holds
+  /// no save back (#1138), so it asks nothing.
   func savingFailsBeforeQuit() async -> Bool {
     let thresholds = Task { [archiveSettings] in await archiveSettings.flush(atMost: Self.thresholdFlushTimeout) }
     await littleArktQuit.saveBeforeQuestion()         // before the sidebar, as in `flush()`

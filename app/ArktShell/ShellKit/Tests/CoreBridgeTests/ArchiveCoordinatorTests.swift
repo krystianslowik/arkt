@@ -460,6 +460,33 @@ struct ArchiveCoordinatorTests {
     #expect(await harness.store.stored[harness.today[0]] != nil)
   }
 
+  /// Every row's entry landed, and only the removal of a restored entry hangs: its row is in the sidebar, so the save
+  /// goes on. The worst case is a duplicate in the Archive.
+  @Test func aHangingRemoveDoesNotHoldBackTheSidebarOnceTheAddsLanded() async throws {
+    let harness = try Harness()
+    let restored = try #require(harness.coordinator.archive([harness.today[0]], reason: .manual).first)
+    await harness.drain()
+    _ = try harness.coordinator.restore(restored, fallbackSpace: nil)
+    await harness.store.holdAdds()
+    await harness.store.holdRemoves()
+    harness.coordinator.sidebarSaveStarted(1)
+    harness.coordinator.archive([harness.today[1]], reason: .manual)       // while that save runs
+    harness.coordinator.sidebarSaveSucceeded(1)                            // releases the remove, behind the add
+
+    var canSave: Bool?
+    Task { canSave = await harness.coordinator.flushPendingAdds() }
+    await eventually { harness.sleeper.parkedDurations == [Self.flushTimeout] }
+    await harness.store.releaseAdds()
+    await eventually { await harness.store.removeCalls == [[restored.id]] }
+    harness.sleeper.resume(Self.flushTimeout)
+    await eventually { canSave != nil }
+
+    #expect(canSave == true)
+    #expect(await harness.store.stored[harness.today[1]] != nil)
+    await harness.store.releaseRemoves()
+    await harness.drain()
+  }
+
   /// A Little Arkt page restored from the Archive is a row; archived again, it waits like any other.
   @Test func aRestoredLittleArktPageHoldsBackTheSidebarWhenItIsArchivedAgain() async throws {
     let harness = try Harness()
