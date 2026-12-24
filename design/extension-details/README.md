@@ -22,8 +22,9 @@ says is said again below it.
 
 - **Second line**: where the extension came from: "From the Chrome Web Store", "Loaded from a folder" or "Not from the
   Chrome Web Store". For an extension the organization installed the row already says so while it is on, and the line
-  says its site access instead; while it is off, the line says "Installed by your organization". Without site access there is no line, unless the description is missing too: then the
-  line repeats "Installed by your organization", so the block is never empty.
+  says its site access instead; while it is off, the line says "Installed by your organization". Without site access
+  there is no line, unless the description is missing too: then the line repeats "Installed by your organization", so
+  the block is never empty.
 - **Description**: left out when empty. A closed row whose extension has no site access shows the description in its
   caption. While open, that caption is only the version (none without a version), and the description is in the block.
   "Turned off." stays in the caption in both.
