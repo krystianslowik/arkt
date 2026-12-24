@@ -52,6 +52,7 @@ its popover is a dialog "Changes not saved".
 
 ## Still open
 
-1. Should Restart wait for downloads in progress? (drawn: no prompt; the button could become "Restart after downloads")
+1. Should Restart wait for downloads in progress? Answered: it asks first
+   ([`design/restart-downloads`](../restart-downloads/README.md), #722).
 2. Do announcements ship in the first release, or only update notices?
 3. Is "Later" needed, or is hover-to-dismiss enough? (drawn: dismiss only)
