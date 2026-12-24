@@ -68,16 +68,42 @@ struct ArcImportFirstSpaceTests {
     let arc = try ArcFixtureFolder()
     let harness = ArcImportCoordinatorTests.Harness()
     let outcome = try await harness.coordinator.run(arc.files)
-    #expect(outcome.addedSpaces.count == 2)
-    #expect(outcome.addedSpaces.first == StableID.uuid(forArcID: ArcFixtureFolder.alphaID))
-    #expect(outcome.addedSpaces == harness.source.sidebar.spaceOrder)
+    #expect(outcome.importedSpaces.count == 2)
+    #expect(outcome.importedSpaces.first == StableID.uuid(forArcID: ArcFixtureFolder.alphaID))
+    #expect(outcome.importedSpaces == harness.source.sidebar.spaceOrder)
   }
 
-  @Test func reimportAddsNoSpace() async throws {
+  /// #1140: once the import adds a Space, one already in Arkt does not count: the run goes on with the new one.
+  @Test func aSpaceAlreadyInArktDoesNotCountNextToAnAddedOne() throws {
+    var arc = SidebarModel.Sidebar()
+    let spaces = [arc.addSpace(title: "Personal"), arc.addSpace(title: "Work")]
+    let imported = ArcImportResult(sidebar: arc, report: ImportReport(), nodeIDsByArcID: [:],
+                                   spaceIDsByArcID: ["personal": spaces[0], "work": spaces[1]])
+    var sidebar = SidebarModel.Sidebar()
+    sidebar.addSpace(title: "Space 1")
+    try sidebar.addSpace(#require(arc.spaces[spaces[0]]))
+    let counts = ArcImportMerge.merge(imported, into: &sidebar, record: ArcImportRecord())
+    #expect(counts.importedSpaces == [spaces[1]])
+    #expect(counts.spaces == 1)
+    #expect(counts.existingSpaces == 1)
+  }
+
+  /// #1140: the import again after a quit: its Spaces are already there. A link's Space never counts, and neither does
+  /// one the user deleted.
+  @Test func reimportReportsTheSpacesAlreadyInArkt() async throws {
     let arc = try ArcFixtureFolder()
     let harness = ArcImportCoordinatorTests.Harness()
-    _ = try await harness.coordinator.run(arc.files)
+    let link = try harness.source.addSpace(title: "Space 1")
+    let first = try await harness.coordinator.run(arc.files)
     let again = try await harness.coordinator.run(arc.files)
-    #expect(again.addedSpaces.isEmpty)
+    #expect(again.summary.spaces == 0)
+    #expect(again.importedSpaces == first.importedSpaces)
+    #expect(!again.importedSpaces.contains(link))
+
+    harness.source.mutate { $0.removeSpace(first.importedSpaces[0]) }
+    let third = try await harness.coordinator.run(arc.files)
+    #expect(third.importedSpaces == [first.importedSpaces[1]])
+    harness.source.mutate { $0.removeSpace(first.importedSpaces[1]) }
+    #expect(try await harness.coordinator.run(arc.files).importedSpaces.isEmpty)
   }
 }

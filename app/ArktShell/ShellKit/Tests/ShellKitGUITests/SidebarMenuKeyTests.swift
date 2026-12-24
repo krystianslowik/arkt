@@ -76,8 +76,18 @@ final class SidebarMenuKeyTests: XCTestCase {
     return try XCTUnwrap(NSEvent(cgEvent: event))
   }
 
-  /// What the open menu of a Today tab runs for one Command press.
+  /// What the open menu of a Today tab runs for one Command press. Returns once the menu's windows are gone (#1143):
+  /// AppKit autoreleases them, and now and then its own work on the main thread holds them for a few more turns.
   private func actions(pressing code: Int, _ flags: CGEventFlags = .maskCommand) throws -> [SidebarMenuAction] {
+    let before = autoreleasepool { Set(NSApp.windows.map(ObjectIdentifier.init)) }
+    let actions = try autoreleasepool { try openMenu(pressing: code, flags) }
+    waitUntil("the menu's and the test's windows to go") {
+      autoreleasepool { WindowLeakGuard.leftOpen(before: before, after: NSApp.windows).isEmpty }
+    }
+    return actions
+  }
+
+  private func openMenu(pressing code: Int, _ flags: CGEventFlags) throws -> [SidebarMenuAction] {
     let sidebar = StubSidebar()
     let tab = sidebar.addTab(url: URL(string: "https://example.com/a")!, title: "T",
                              in: .today(sidebar.addSpace(title: "Work")))

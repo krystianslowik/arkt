@@ -430,7 +430,7 @@ public protocol BrowserDataImportSource: AnyObject {
   func finish()
 }
 
-/// How a flow ended, for the first run: whether anything came over, and the Spaces added.
+/// How a flow ended, for the first run: whether anything came over, and the Spaces of the import.
 public struct BrowserDataImportOutcome: Equatable, Sendable {
   /// At least one type came over.
   public var importedAnything: Bool
@@ -438,13 +438,14 @@ public struct BrowserDataImportOutcome: Equatable, Sendable {
   /// when the user cancelled before anything came over or failed.
   public var attempted: Bool
   public var skippedSidebarItems: Int
-  public var addedSpaces: [SpaceID]
+  /// The added ones, or without any those of the import that are already in Arkt (#1140).
+  public var importedSpaces: [SpaceID]
 
   public init(importedAnything: Bool, attempted: Bool = false, skippedSidebarItems: Int = 0,
-              addedSpaces: [SpaceID] = []) {
+              importedSpaces: [SpaceID] = []) {
     self.importedAnything = importedAnything
     self.attempted = attempted || importedAnything
     self.skippedSidebarItems = skippedSidebarItems
-    self.addedSpaces = addedSpaces
+    self.importedSpaces = importedSpaces
   }
 }
