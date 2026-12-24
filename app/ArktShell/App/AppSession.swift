@@ -721,14 +721,16 @@ final class AppSession {
   /// `flush()` for a quit whose main thread never runs again (#298: Chromium's SIGTERM path blocks the main thread
   /// right after the quit-start seam, then exits). Archive outbox first (#213), then the sidebar, the recovery
   /// pages, the archive thresholds (#1069), the onboarding record (#1136) and the archive entries of restored items
-  /// (#1071), each bounded by its flush timeout while this thread waits; favicons are skipped (the engine fetches them
-  /// again).
+  /// (#1071), each bounded by its flush timeout while this thread waits, the thresholds and the record by one
+  /// together; favicons are skipped (the engine fetches them again).
   func flushBlocking() -> Bool {
     let archived = archive.flushBlocking()
     let sidebar = archived ? autosaver.flushBlocking() : false
     let recoverySaved = recoveryPages.flushBlocking()
+    // One second for both: they do not depend on each other, and a logout does not wait for long.
+    let deadline = ContinuousClock.now + Self.thresholdFlushTimeout
     let thresholdsSaved = archiveSettings.flushBlocking(atMost: Self.thresholdFlushTimeout)
-    let onboardingSaved = onboardingRecords.flushBlocking(atMost: Self.onboardingFlushTimeout)
+    let onboardingSaved = onboardingRecords.flushBlocking(atMost: max(.zero, deadline - .now))
     if sidebar { archive.flushRemovalsBlocking() }      // #1071, last, as in `flush()`
     return archived && sidebar && recoverySaved && thresholdsSaved && onboardingSaved
   }
