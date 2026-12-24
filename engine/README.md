@@ -457,32 +457,29 @@ built from the recorded commit:
 async function with a frame size from another copy that is too small; the function then writes over the memory next to
 it. Run the check on the machine that built the app, while the object files in `$OUT/dd` are still there and before
 anything strips the app. Save `frame_sizes.py` from
-[this comment](https://github.com/krystianslowik/arkt/issues/1121#issuecomment-8019887271) to `$OUT`, read it, then:
+[this comment](https://github.com/krystianslowik/arkt/issues/1121#issuecomment-8020702434) to `$OUT`, read it, then:
 
     lipo -archs $OUT/build/Arkt.app/Contents/MacOS/Arkt
     lipo $OUT/build/Arkt.app/Contents/MacOS/Arkt -thin arm64 -output $OUT/Arkt-arm64
     find $OUT/dd/Build/Intermediates.noindex -path '*/Objects-normal/arm64/*.o' > $OUT/objects.txt
-    wc -l < $OUT/objects.txt
-    python3 $OUT/frame_sizes.py $OUT/Arkt-arm64 $OUT/objects.txt | tee $OUT/frame-sizes.txt
+    grep -c Persistence $OUT/objects.txt; grep -c CoreBridge $OUT/objects.txt       # neither may be 0
+    python3 $OUT/frame_sizes.py $OUT/Arkt-arm64 $OUT/objects.txt > $OUT/frame-sizes.txt; echo "exit $?"
+    tail -12 $OUT/frame-sizes.txt
 
 If the first line prints only `arm64`, skip the second and give the script the app's own program. The script splits
 lines at spaces, so `$OUT` must not contain any.
 
-- **First, that it looked at something:** the list must hold at least `<minimum>` async closures, among them the default
-  `sleep` of `ArchiveCoordinator` and of `SidebarAutosaver` by name. If these lines are missing, or the script's
-  first line says 0 objects, 0 async functions or 0 in the program, the check failed, whatever the last line says. (Fill
-  in the minimum from #1121 before the release; without it the check cannot pass.)
-- **Pass:** the last line is `RESULT: 0 async functions with a frame that is too small`, and every entry marked
-  `unknown` says `program records None` (that function is not in the program).
-- **Fail:** any `TOO SMALL`. Do not publish; add the output to #1121.
-- **Not a pass:** any other `unknown`. The script could not tell which copy was linked. Add the output to #1121 and
-  settle it before you publish.
+The check passes only if the last line is `PASS` and the exit code is 0. The script always looks for the async closures
+of eight functions, among them the default `sleep` of `ArchiveCoordinator` and of `SidebarAutosaver`, so an empty list
+fails. The lines before the last one must say `FOUND 8 of 8 expected functions` and `RESULT: 0 async functions with a
+frame that is too small`. Anything else stops the release: add `frame-sizes.txt` to #1121.
 
 The separate `$OUT/dd` is only there so that the list holds the object files of this build and no older ones. Delete it
 once the check has passed.
 
-The script has not been tried on the app itself yet, only on the ShellKit test programs. Try it on the first
-Distribution build and correct this step if needed, before the build that is released.
+The script has not been tried on the app itself yet, only on the release libraries and the test programs. Try it on the
+first Distribution build, before the build that is released. If that run ends with `FAIL: 0 too small, ...`, look at the
+object list and the script first, not at the code.
 
 On a machine that has a development build, this build registers `$OUT/build/Arkt.app` and its helpers with
 LaunchServices under the product bundle id. When you delete `$OUT/build` and `$OUT/stage` (after step 4), unregister
