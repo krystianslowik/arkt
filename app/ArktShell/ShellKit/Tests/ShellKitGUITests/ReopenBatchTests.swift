@@ -190,8 +190,7 @@ final class ReopenBatchTests: XCTestCase {
       if case .tab? = source.node(id) { controller.activate(node: id) }
       await harness.settle()
     }
-    let closed = [world.folder, world.inner].filter { _ in Bool.random(using: &random) }
-    for folder in closed {
+    for folder in [world.folder, world.inner] where Bool.random(using: &random) {
       controller.sidebarController.currentPage?.outlineController.toggleFolder(folder, animated: false)
     }
     for _ in 0..<Int.random(in: 1...3, using: &random) {
@@ -216,8 +215,7 @@ final class ReopenBatchTests: XCTestCase {
       switch Int.random(in: 0..<9, using: &random) {
       case 0: source.removeNode(world.folder)
       case 1: source.removeNode(world.inner)
-      // Not with a closed folder (#1149): the sidebar then no longer shows every tab that comes into it, undo or not.
-      case 2 where closed.isEmpty: try? source.moveNode(world.folder, to: .pinned(world.work), at: 0)
+      case 2: try? source.moveNode(world.folder, to: .pinned(world.work), at: 0)
       case 3: try? source.moveNode(world.folder, to: .today(world.home), at: 1)
       case 4: _ = try? source.separateSplit(world.splits[0])
       case 5:
