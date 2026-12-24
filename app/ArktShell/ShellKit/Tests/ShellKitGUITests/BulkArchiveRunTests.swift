@@ -349,7 +349,7 @@ final class BulkArchiveRunTests: XCTestCase {
     let harness = makeHarness(world)
     let store = SortedArchiveStore()
     let coordinator = ArchiveCoordinator(source: harness.source, store: store, now: { clock.next() })
-    harness.controller.onArchive = { ids in
+    harness.controller.onArchive = { [unowned harness] ids in
       harness.calls.append(ids)
       coordinator.archive(ids, reason: .manual)
     }
