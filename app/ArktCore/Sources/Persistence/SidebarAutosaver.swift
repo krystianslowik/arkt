@@ -4,7 +4,8 @@ import Synchronization
 
 /// Anything that can persist a whole sidebar. `SidebarStore` conforms; tests use a recording fake.
 public protocol SidebarSaving: Sendable {
-  func save(_ sidebar: Sidebar, at date: Date) async throws -> SaveOutcome
+  /// `restored`: the archived items that are back in `sidebar` (#1079).
+  func save(_ sidebar: Sidebar, at date: Date, restored: Set<NodeID>) async throws -> SaveOutcome
 }
 
 extension SidebarStore: SidebarSaving {}
@@ -45,6 +46,11 @@ public final class SidebarAutosaver {
   /// Runs on the main actor before each save attempt (#213: the app flushes pending archive adds first so the on-disk
   /// sidebar never gets ahead of the archive store). Returning false aborts the save attempt and backs off to retry.
   public var beforeSave: @MainActor () async -> Bool
+
+  /// The archived items that are back in the sidebar and still in the archive (#1079); read on the main actor as the
+  /// newest sidebar goes to the store. Not covered: an archive write that was running at the undo and lands after this
+  /// save adds its id again, and a crash before the item leaves the archive then takes it out of the sidebar.
+  public var restoredIDs: (@MainActor () -> Set<NodeID>)?
 
   /// Runs on the main actor as the newest sidebar goes to the store, with the save's number; numbers only grow (#1071:
   /// what must wait for a save that has a change notes the number of the next one).
@@ -223,11 +229,11 @@ public final class SidebarAutosaver {
   private func submitSave(_ sidebar: Sidebar, at date: Date)
     -> (call: Task<Result<SaveOutcome, any Error>, Never>, number: Int)
   {
-    let (store, previous) = (self.store, storeCall)
+    let (store, previous, restored) = (self.store, storeCall, restoredIDs?() ?? [])
     let call = Task.detached { () -> Result<SaveOutcome, any Error> in
       _ = await previous?.value
       do {
-        return .success(try await store.save(sidebar, at: date))
+        return .success(try await store.save(sidebar, at: date, restored: restored))
       } catch {
         return .failure(error)
       }
@@ -271,7 +277,8 @@ extension SidebarAutosaver {
   /// memory) is scheduled for one save, which writes it again although nothing changed (#1080). The error is still
   /// thrown, so the caller tries the backup again later.
   public func makeBackup(
-    of database: ArktDatabase, in location: DatabaseLocation, now: Date, repairingWith sidebar: () -> Sidebar
+    of database: ArktDatabase, in location: DatabaseLocation, now: Date,
+    repairingWith sidebar: @MainActor () -> Sidebar
   ) async throws -> URL? {
     do {
       return try await database.makeBackup(in: location, now: now)
