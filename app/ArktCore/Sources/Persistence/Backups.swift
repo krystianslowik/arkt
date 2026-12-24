@@ -284,11 +284,18 @@ extension ArktDatabase {
   /// Makes one rolling backup. Call on launch after a successful load and periodically; not per save. Returns nil,
   /// writing nothing, while the database holds no user data: an empty sidebar and an empty archive (for example right
   /// after `.created` or `.recreatedEmpty`), and when the newest backup holds the same content. Also removes the
-  /// pre-update copies that are older than 30 days.
+  /// pre-update copies that are older than 30 days. A stored sidebar that fails its checksum throws `checksumMismatch`,
+  /// and the next save writes it again (#1080).
   @concurrent
   public func makeBackup(in location: DatabaseLocation, now: Date) async throws -> URL? {
     dispatchPrecondition(condition: .notOnQueue(.main))
-    let made = try Backups.write(from: writer, to: location.backupsDirectory, now: now)
+    let made: URL?
+    do {
+      made = try Backups.write(from: writer, to: location.backupsDirectory, now: now)
+    } catch SidebarStoreError.checksumMismatch {
+      sidebarNeedsRewrite.set(true)
+      throw SidebarStoreError.checksumMismatch
+    }
     Backups.removeExpired(in: location.preUpdateBackupsDirectory, now: now)  // not when the backup failed
     return made
   }

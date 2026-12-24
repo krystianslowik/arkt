@@ -117,6 +117,54 @@ final class TabAudioTests: XCTestCase {
     harness.controller.close()
   }
 
+  /// #838: a silent row makes no audio button. Sound makes it, before an X that was there first, so VoiceOver finds
+  /// the two in the order they show in.
+  func testARowMakesItsAudioButtonWhenItsPagePlays() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    harness.controller.activate(node: world.today[0])
+    try harness.rowView(world.today[0]).isHovered = true
+    let silent = try harness.cell(world.today[0])
+    XCTAssertEqual(silent.subviews.compactMap { $0 as? HoverCloseButton }, [silent.closeButton])
+
+    harness.engine.setAudible(try harness.tab(world.today[0]), true)
+    let cell = try harness.cell(world.today[0])
+    XCTAssertEqual(cell.subviews.compactMap { $0 as? HoverCloseButton }, [cell.audioButton, cell.closeButton])
+    try harness.clickAudio(world.today[0])
+    XCTAssertEqual(try harness.cell(world.today[0]).audio, .muted)
+    harness.controller.close()
+  }
+
+  @MainActor
+  private final class ClickCounter: NSObject {
+    var clicks = 0
+    @objc func close(_ sender: Any?) {}
+    @objc func audio(_ sender: Any?) { clicks += 1 }
+  }
+
+  /// #838: a row built while its page already plays, or is muted, shows its audio button at once, and a click works.
+  /// The steps are the outline's: a new cell is configured first and gets its actions after that.
+  func testARowBuiltWhileItsPagePlaysShowsItsAudioButtonAtOnce() throws {
+    for audio in [TabAudio.playing, .muted] {
+      let cell = SidebarTabCellView(frame: NSRect(x: 0, y: 0, width: 200, height: 36))
+      let counter = ClickCounter()
+      cell.configure(title: "Tab", image: NSImage(), flavor: .light, closeAction: .archiveTab, audio: audio)
+      cell.setButtonActions(target: counter, close: #selector(ClickCounter.close(_:)),
+                            audio: #selector(ClickCounter.audio(_:)))
+      let made = cell.subviews.compactMap { $0 as? HoverCloseButton }
+      XCTAssertEqual(made.count, 1, "no X yet")
+      let button = try XCTUnwrap(made.first)
+      XCTAssertFalse(button.isHidden)
+      XCTAssertEqual(button.alphaValue, 1)
+      XCTAssertNil(button.layer?.animation(forKey: "opacity"), "no fade")
+      XCTAssertNotNil(button.image)
+      XCTAssertEqual(button.accessibilityLabel(), audio.toggleTitle)
+      XCTAssertLessThanOrEqual(cell.titleField.frame.maxX, button.frame.minX)
+      button.performClick(nil)
+      XCTAssertEqual(counter.clicks, 1)
+    }
+  }
+
   /// The audio button keeps its place when the hover X appears: it sits left of the X's slot.
   func testTheAudioButtonSitsLeftOfTheCloseButtonsSlot() throws {
     let world = try Self.makeWorld()

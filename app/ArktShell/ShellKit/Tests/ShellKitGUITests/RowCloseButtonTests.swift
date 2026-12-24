@@ -126,6 +126,57 @@ final class RowCloseButtonTests: XCTestCase {
     harness.controller.close()
   }
 
+  private func buttons(in cell: SidebarTabCellView) -> [HoverCloseButton] {
+    cell.subviews.compactMap { $0 as? HoverCloseButton }
+  }
+
+  /// #838: a new window's rows make no X. VoiceOver closes such a row without one; the first hover makes it, with
+  /// its place, label and action, and later hovers use the same one.
+  func testARowMakesItsCloseButtonOnTheFirstHover() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    for id in [world.pinned, world.folder, world.split] + world.today {
+      XCTAssertEqual(buttons(in: try harness.cell(id)), [])
+    }
+    let row = try harness.rowView(world.today[0])
+    let cell = try harness.cell(world.today[0])
+
+    row.isHovered = true
+    let made = buttons(in: cell)
+    XCTAssertEqual(made.count, 1)
+    let button = try XCTUnwrap(made.first)
+    XCTAssertFalse(button.isHidden)
+    XCTAssertNotNil(button.image)
+    XCTAssertEqual(button.toolTip, cell.closeAction?.tooltip)
+    XCTAssertEqual(button.accessibilityLabel(), cell.closeAction?.tooltip)
+    XCTAssertEqual(button.accessibilityIdentifier(), AXID.Sidebar.rowClose)
+    XCTAssertEqual(button.frame.maxX, cell.bounds.width - SidebarMetrics.closeButtonTrailing, accuracy: 0.5)
+
+    row.isHovered = false
+    row.isHovered = true
+    XCTAssertEqual(buttons(in: cell), [button])
+    try harness.clickClose(world.today[0])
+    XCTAssertEqual(harness.archived, [[world.today[0]]])
+
+    XCTAssertEqual(buttons(in: try harness.cell(world.today[1])), [])
+    let actions = try XCTUnwrap(harness.proxy(world.today[1]).accessibilityCustomActions())
+    XCTAssertEqual(actions.map(\.name), ["Archive"])
+    XCTAssertTrue(actions[0].performForTesting())
+    XCTAssertEqual(harness.archived, [[world.today[0]], [world.today[1]]])
+    harness.controller.close()
+  }
+
+  /// #838: a new cell that lands in a row already under the pointer makes and shows its X at once.
+  func testANewCellInAHoveredRowShowsItsCloseButton() {
+    let row = SidebarRowView(frame: NSRect(x: 0, y: 0, width: 200, height: 36))
+    row.isHovered = true
+    let cell = SidebarTabCellView(frame: row.bounds)
+    cell.configure(title: "Tab", image: NSImage(), flavor: .dark, closeAction: .archiveTab)
+    XCTAssertEqual(buttons(in: cell), [])
+    row.addSubview(cell)
+    XCTAssertEqual(buttons(in: cell).map(\.isHidden), [false])
+  }
+
   /// The X sits at the trailing edge, and the title stops before it while it is shown; frames are set directly.
   func testCloseButtonSitsAtTheTrailingEdgeAndTheTitleMakesRoom() throws {
     let world = try Self.makeWorld()

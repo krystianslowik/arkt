@@ -19,10 +19,10 @@ public struct TabSwitcherRow {
 }
 
 /// The Ctrl-Tab panel: a quiet floating list of up to five rows over the window, no scrim, no header (design
-/// "Look"). It is built once per window and only filled and unhidden on the key-down, so it is on screen with the
-/// next frame. Motion after that first frame is transform and opacity only: the highlight springs between rows
-/// (`springyFast`), rows below a closed one slide up (`firmFast`), and the panel fades out on dismiss (0.10 s).
-/// Frames are set directly; no Auto Layout.
+/// "Look"). Its rows are built on a window's first Ctrl-Tab (#838) and only filled after that; the panel is unhidden on
+/// the key-down, so it is on screen with the next frame. Motion after that first frame is transform and opacity only:
+/// the highlight springs between rows (`springyFast`), rows below a closed one slide up (`firmFast`), and the panel
+/// fades out on dismiss (0.10 s). Frames are set directly; no Auto Layout.
 @MainActor
 public final class TabSwitcherView: NSView {
   public static let width: CGFloat = 480
@@ -45,10 +45,10 @@ public final class TabSwitcherView: NSView {
   /// Increase Contrast (#640): the highlight's 1 pt edge takes `increasedContrastEdge`. Tests replace it.
   var increaseContrast: @MainActor () -> Bool = { IncreasedContrast.systemSetting }
 
-  /// One row view per possible row, plus `ghost`, which shows a closed row while it fades.
+  /// One row view per possible row once the panel was shown, plus `ghost`, which shows a closed row while it fades.
   public private(set) var rowViews: [TabSwitcherRowView] = []
   public private(set) var rowCount = 0
-  let ghost = TabSwitcherRowView(frame: .zero)
+  private(set) lazy var ghost = TabSwitcherRowView(frame: .zero)
   /// Bumped on every ghost fade; a fade's completion hides the ghost only if no fade came after it.
   private var ghostGeneration = 0
   /// Clips the rows to the panel, so a row sliding up from below the new bottom edge enters from under it.
@@ -98,14 +98,6 @@ public final class TabSwitcherView: NSView {
     highlightLayer.cornerRadius = Self.rowCornerRadius
     highlightLayer.cornerCurve = .continuous
     rowsClip.layer?.addSublayer(highlightLayer)
-    ghost.isHidden = true
-    rowsClip.addSubview(ghost)
-    for _ in 0..<TabSwitcherSession.maximumRows {
-      let row = TabSwitcherRowView(frame: .zero)
-      row.isHidden = true
-      rowViews.append(row)
-      rowsClip.addSubview(row)
-    }
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     setAccessibilitySubrole(.dialog)
@@ -114,6 +106,16 @@ public final class TabSwitcherView: NSView {
     setAccessibilityModal(true)
     applyColors()
     IncreasedContrast.observe(self, selector: #selector(displayOptionsChanged(_:)))
+  }
+
+  /// Builds the ghost and the rows above it, once.
+  private func makeRowsIfNeeded() {
+    guard rowViews.isEmpty else { return }
+    rowViews = (0..<TabSwitcherSession.maximumRows).map { _ in TabSwitcherRowView(frame: .zero) }
+    for view in [ghost] + rowViews {
+      view.isHidden = true
+      rowsClip.addSubview(view)
+    }
   }
 
   @objc private func displayOptionsChanged(_ note: Notification) {
@@ -144,6 +146,7 @@ public final class TabSwitcherView: NSView {
     stopCollapse()
     CATransaction.begin()
     CATransaction.setDisableActions(true)
+    makeRowsIfNeeded()
     layer?.opacity = 1
     ghost.isHidden = true                           // a W fade still running from the last session ends here
     self.flavor = flavor
@@ -334,7 +337,9 @@ public final class TabSwitcherView: NSView {
       drop.frame = bounds
       drop.shadowPath = shape
     }
-    rowsClip.frame = bounds.insetBy(dx: Self.padding, dy: Self.padding)
+    // Not `insetBy`: a panel that was never shown has no size, and its inset rect lies at infinity (#838).
+    rowsClip.frame = NSRect(x: Self.padding, y: Self.padding, width: max(0, bounds.width - 2 * Self.padding),
+                            height: max(0, bounds.height - 2 * Self.padding))
     // Bounds and position, not `frame`: setting the frame of a transformed layer would cancel its translation.
     let first = rowFrame(0)
     highlightLayer.bounds = CGRect(origin: .zero, size: first.size)

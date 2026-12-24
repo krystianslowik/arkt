@@ -318,12 +318,15 @@ final class AppSession {
   }
 
   /// `makeBackup` is `@concurrent` and returns nil while the database is empty, so this never blocks the main thread.
-  /// A failed backup marks the sidebar changed again, so the next timer tick retries it.
+  /// A failed backup marks the sidebar changed again, so the next timer tick retries it. When the stored sidebar turned
+  /// out to be damaged, the one in memory is saved first (#1080).
   private func backUp() {
     changedSinceBackup = false
     let (database, location) = (database, location)
-    lastBackup = Task { [weak self] in
-      do { _ = try await database.makeBackup(in: location, now: .now) } catch {
+    lastBackup = Task { [weak self, autosaver, source] in
+      do {
+        _ = try await autosaver.makeBackup(of: database, in: location, now: .now) { source.sidebar }
+      } catch {
         Self.log.error("backup failed \(String(describing: type(of: error)), privacy: .public)")
         self?.changedSinceBackup = true
       }
