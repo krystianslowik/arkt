@@ -15,6 +15,7 @@ final class DefaultHomepageTests: XCTestCase {
   private let page = URL(string: "https://page.test/")!
   private var suiteName = ""
   private var sets: [ShellWindowSet] = []
+  private var focusFilters: [OutsideFocusFilter] = []
   private let schedule = ManualOnboardingSchedule()
 
   override func setUp() async throws {
@@ -26,6 +27,7 @@ final class DefaultHomepageTests: XCTestCase {
   override func tearDown() async throws {
     for set in sets { for controller in set.controllers { controller.close() } }
     sets = []
+    focusFilters = []
     UserDefaults().removePersistentDomain(forName: suiteName)
   }
 
@@ -206,6 +208,26 @@ final class DefaultHomepageTests: XCTestCase {
 
   // MARK: The end of the first run
 
+  /// Stands in as the delegate of the command bar's panel, so that a test does not depend on which app has the keyboard
+  /// focus (#1099): the bar stays open when the focus goes to something outside the test, and still hides when its own
+  /// shell window takes it.
+  @MainActor
+  private final class OutsideFocusFilter: NSObject, NSWindowDelegate {
+    private let bar: CommandBarController
+
+    init(_ window: ShellWindowController) {
+      bar = window.commandBar
+      super.init()
+      bar.panel.delegate = self
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(shellWindowTookFocus), name: NSWindow.didBecomeKeyNotification, object: window.window)
+    }
+
+    @objc private func shellWindowTookFocus(_ notification: Notification) { bar.windowDidResignKey(notification) }
+
+    func windowDidBecomeKey(_ notification: Notification) { bar.windowDidBecomeKey(notification) }
+  }
+
   /// Opens the first run on a launch window. `homepage` nil: what the app passes when a queued window opened instead.
   private func firstRun(_ set: ShellWindowSet, _ sidebar: StubSidebar, homepage: URL?, arcFound: Bool = false,
                         extensions: Bool = false)
@@ -220,6 +242,7 @@ final class DefaultHomepageTests: XCTestCase {
                              extensions: Bool = false)
     -> (window: ShellWindowController, services: FakeOnboardingServices, onboarding: OnboardingController) {
     let window = set.primary ?? set.openWindow()
+    focusFilters.append(OutsideFocusFilter(window))
     let services = FakeOnboardingServices(sidebar: sidebar, arcFound: arcFound)
     let onboarding = window.presentOnboarding(
       services: services, options: .init(mode: .firstRun, includesExtensions: extensions, homepage: homepage),
@@ -229,9 +252,11 @@ final class DefaultHomepageTests: XCTestCase {
     return (window, services, onboarding)
   }
 
+  /// Ends the first run. Another app then takes the keyboard focus, which must not matter to any test (#1099).
   private func finish(_ onboarding: OnboardingController) {
     onboarding.view.onSkipSetup?()
     schedule.runAll()
+    for set in sets { for controller in set.controllers { controller.commandBar.panel.resignKey() } }
   }
 
   private func spin(until condition: () -> Bool) {
@@ -257,6 +282,18 @@ final class DefaultHomepageTests: XCTestCase {
     XCTAssertTrue(window.commandBar.isVisible, "open over the homepage")
     XCTAssertEqual(window.commandBar.barView.field.stringValue, "", "nothing to delete before typing")
     window.commandBar.hide()
+  }
+
+  /// The filter ignores only a loss to the outside: a shell window that takes the focus back still closes the bar.
+  func testTheBarOverTheHomepageHidesWhenItsWindowTakesTheFocus() throws {
+    let sidebar = StubSidebar()
+    let (window, _, onboarding) = firstRun(makeSet(sidebar), sidebar, homepage: homepage)
+    finish(onboarding)
+    XCTAssertTrue(window.commandBar.isVisible, "fixture")
+
+    try XCTUnwrap(window.window).becomeKey()
+
+    XCTAssertFalse(window.commandBar.isVisible)
   }
 
   /// A first run that ended on a real homepage, fully loaded under the open command bar.
