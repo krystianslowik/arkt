@@ -786,6 +786,86 @@ final class SpacePagerTests: XCTestCase {
     assertRestsOnOnePage(1, "after the momentum")
   }
 
+  /// Fingers catch the running settle and move the strip to `position` (either way); their end never arrives.
+  private func catchTheSettle(andSwipeTo position: CGFloat) throws {
+    let pager = controller.pager
+    let window = try XCTUnwrap(pager.window)
+    XCTAssertTrue(pager.isSettling)
+    window.sendEvent(try trackpadEvent(1))
+    let forward = pager.position < position
+    var steps = 0
+    while forward ? pager.position < position : pager.position > position, steps < 60 {
+      window.sendEvent(try trackpadEvent(2, dx: forward ? 12 : -12))
+      steps += 1
+    }
+    XCTAssertTrue(pager.isTracking)
+    XCTAssertEqual(pager.position, position, accuracy: 0.1)
+  }
+
+  /// Presents settle frames until the strip has passed `position` on its way from page `from`.
+  private func presentFrames(from: Int, past position: CGFloat) {
+    let pager = controller.pager
+    let forward = CGFloat(from) < position
+    var frames = 0
+    while forward ? pager.position < position : pager.position > position, frames < 360 {
+      presentFrames(1)
+      frames += 1
+    }
+    XCTAssertTrue(pager.isSettling)
+  }
+
+  /// #1167: Next Space, caught and swiped back to the first Space, with no end. The next switch counts from the page
+  /// that is shown, not from the one the caught settle was heading to, wherever the settle was caught.
+  func testNextSpaceAfterACaughtSettleLostItsEndCountsFromTheShownPage() throws {
+    let pager = controller.pager
+    driveSettlesByHand()
+    for caught in [0.2, 0.7] as [CGFloat] {
+      controller.nextSpace(nil)
+      presentFrames(from: 0, past: caught)
+      XCTAssertEqual(pager.position.rounded(), caught.rounded(), "caught on this side of the middle")
+      try catchTheSettle(andSwipeTo: 0.1)
+      controller.nextSpace(nil)
+      settleByHand()
+      assertRestsOnOnePage(1, "Next Space, caught at \(caught)")
+      controller.previousSpace(nil)
+      settleByHand()
+      assertRestsOnOnePage(0, "back, caught at \(caught)")
+    }
+  }
+
+  /// #1167, mirrored: a switch away from the second Space in either direction, caught and swiped back to it. The next
+  /// switch the other way goes to the Space beyond it.
+  func testASwitchAfterACaughtPreviousSpaceLostItsEndCountsFromTheShownPage() throws {
+    driveSettlesByHand()
+    for caught in [0.8, 0.3] as [CGFloat] {
+      controller.pager.jump(to: 1)
+      controller.previousSpace(nil)
+      presentFrames(from: 1, past: caught)
+      try catchTheSettle(andSwipeTo: 0.9)
+      controller.nextSpace(nil)
+      settleByHand()
+      assertRestsOnOnePage(2, "Next Space, caught at \(caught)")
+
+      controller.pager.jump(to: 1)
+      controller.nextSpace(nil)
+      presentFrames(from: 1, past: 2 - caught)
+      try catchTheSettle(andSwipeTo: 1.1)
+      controller.previousSpace(nil)
+      settleByHand()
+      assertRestsOnOnePage(0, "Previous Space, caught at \(2 - caught)")
+    }
+  }
+
+  /// #1167: a swipe from rest that stands past the middle without its end counts as on the page it shows, as it does
+  /// when the window loses focus.
+  func testNextSpaceAfterALostSwipePastTheMiddleCountsFromTheShownPage() throws {
+    driveSettlesByHand()
+    try swipeWithoutAnEnd(to: 0.9)
+    controller.nextSpace(nil)
+    settleByHand()
+    assertRestsOnOnePage(2, "Next Space")
+  }
+
   /// Focus leaving mid-swipe can swallow the gesture's end: the window resigning key, or the app deactivating,
   /// settles the swipe on the nearest page.
   func testLosingFocusMidSwipeSettlesOnOnePage() throws {
