@@ -1,0 +1,63 @@
+# Extension details in Settings
+
+What a click on a row in Settings > Extensions shows (#970). The maintainer picked **A, one block**, and the pinned pin
+without a circle behind it (2026-12-24). The pane around it is in [`docs/design/settings.md`](../../docs/design/settings.md).
+
+Open [`prototype.html`](prototype.html) in a browser; states by hash, `#<state>[&dark][&shot]`. All extensions are
+invented.
+
+## The block
+
+The clicked row grows. The row and its details share one fill, `sidebarItemBackground`, radius 9, and nothing the row
+says is said again below it.
+
+| Part | Value |
+|---|---|
+| Row | as closed, except that the name wraps instead of being cut; icon, pin and switch stay where they were and do not move down with a long name |
+| Text edge | description, second line and actions start at the row's name |
+| Description | 13 `primaryText`, line height 1.45, at most 540 wide, all lines shown |
+| Second line | 12 `secondaryText`, 4 below the description |
+| Actions | 12 below the text: Options... (small neutral pill), 14, Keyboard Shortcuts... (quiet link); Remove... (red link) ends 12 before the block's trailing edge |
+| Below | 12 to the block's end |
+
+- **Second line**: where the extension came from: "From the Chrome Web Store", "Loaded from a folder" or "Not from the
+  Chrome Web Store". For an extension the organization installed the row already says so while it is on, and the line
+  says its site access instead; without site access there is no line.
+- **Description**: left out when empty. A closed row whose extension has no site access shows the description in its
+  caption; while open, that caption is only the version, and the description is in the block.
+- **Actions**: each only when it applies: Options... with an options page and the extension on, Keyboard Shortcuts...
+  with commands, Remove... unless the organization installed it. Remove... alone sits on the second line.
+- **Pin**: pinned is the filled pin in `primaryText`, not pinned the outline in `secondaryText`, with no circle in
+  either state. The hover circle stays. The Extensions panel keeps its own pin button (`design/extensions`).
+- **Turned off**: the name is `secondaryText`.
+
+## Behaviour
+
+- A click on the row opens the block, a click on its row part closes it. One block is open at a time.
+- The open row has no hover of its own; the block already has the fill.
+- It opens and closes at once, without motion, so Reduce Motion changes nothing.
+- Keyboard: the row is a button (Space), then pin, switch and the actions from leading to trailing.
+- VoiceOver: the row says whether it is expanded; the details are a group, "<name> details"; Remove... is
+  "Remove <name>"; the pin is a toggle, "Pin <name>".
+
+## States
+
+| State | What it shows |
+|---|---|
+| `typical` | description, source, all three actions |
+| `worst` | long name and description, no icon, loaded from a folder; the closed row below has its long name cut |
+| `bare` | turned off, no description, no options, no commands |
+| `policy` | installed by an organization: the switch is off limits, no Remove... |
+
+`screens/<state>-<light|dark>.png`, 2x.
+
+## Considered
+
+Kept in [`directions/`](directions/) because they explain the pick: `directions/prototype.html` (hash `#<a|b|c>-<state>`
+and `#pin-circle`), `directions/screens/`.
+
+- **B. Labelled facts.** The same block with About, Version, Source and Site access as labelled lines. It says the
+  version and the site access a second time.
+- **C. A page of its own.** The pane changes to the extension, and Extensions leads back. More room, but a second level
+  that no other Settings pane has.
+- **Pinned pin on a circle** (`pin-circle`): what the app drew before the pick.

@@ -122,7 +122,7 @@ States designed (each is a prototype hash and a screenshot pair):
 | `shortcuts` | search, the Customized section, the Tabs and Spaces section, Reset All Shortcuts |
 | `shortcuts-recording` | a row's keys replaced by a focused recorder: "Type a shortcut" |
 | `shortcuts-conflict` | the typed key is taken: inline warning, "Use Command-E" (primary) or "Keep Command-S" |
-| `extensions` | three installed extensions: icon, version and access summary, pin, toggle; Web Store, Developer mode |
+| `extensions` | three installed extensions: icon, version and access summary, pin, toggle; Web Store, Developer mode. A clicked row's details: `design/extension-details` (#970) |
 | `extensions-empty` | no extensions: an invitation to the Chrome Web Store |
 | `privacy` | tracking, site permissions with disclosures, data |
 | `advanced` | downloads, pages, data (Import browser data, data folder), reset as a red link |
