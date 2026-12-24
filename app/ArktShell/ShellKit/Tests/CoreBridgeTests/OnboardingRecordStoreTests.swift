@@ -34,6 +34,16 @@ struct OnboardingRecordStoreTests {
     #expect(try JSONDecoder().decode(OnboardingRecord.self, from: JSONEncoder().encode(record)) == record)
   }
 
+  /// #1140: a version that kept the Space's id did not say whether it was imported.
+  @Test func progressWithoutTheSpacesOriginStillLoads() throws {
+    let id = "A0000000-0000-4000-8000-0000000000A1"
+    let saved = #"{"onboardingCompletedVersion":0,"progress":{"step":"default","imported":true,"importSkipped":0,"#
+      + #""space":"\#(id)"}}"#
+    let progress = try #require(try JSONDecoder().decode(OnboardingRecord.self, from: Data(saved.utf8)).progress)
+    #expect(progress.space == SpaceID(uuidString: id))
+    #expect(progress.isSpaceImported == nil)
+  }
+
   /// #1098: the save at Welcome can fail (a full disk). The run goes on, and its later saves are still written.
   @Test func aFailedSaveKeepsTheRunGoingAndLaterSavesAreWritten() async {
     let storage = Storage(failures: 1)

@@ -438,7 +438,7 @@ public struct BrowserDataImportOutcome: Equatable, Sendable {
   /// when the user cancelled before anything came over or failed.
   public var attempted: Bool
   public var skippedSidebarItems: Int
-  /// Added or already in Arkt, in the source's order (#1140).
+  /// The added ones, or without any those of the import that are already in Arkt (#1140).
   public var importedSpaces: [SpaceID]
 
   public init(importedAnything: Bool, attempted: Bool = false, skippedSidebarItems: Int = 0,

@@ -1653,6 +1653,46 @@ final class OnboardingTests: XCTestCase {
     window.close()
   }
 
+  /// #1140: progress that has the Space's id but not whether it was imported: as that version did.
+  func testOlderProgressWithASpaceGoesOnWithIt() throws {
+    for imported in [false, true] {
+      let stub = StubSidebar()
+      let spaces = [stub.addSpace(title: "Space 1"), stub.addSpace(title: "Reading")]
+      let window = makeWindow(stub)
+      let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+      let onboarding = present(window, services, resume: .init(step: "theme", imported: imported, importSkipped: 0,
+                                                               space: spaces[1]))
+      XCTAssertEqual(onboarding.theme?.selectedTitle == "Imported", imported)
+      try changeTheSpace(onboarding)
+      XCTAssertEqual(stub.spaceOrder, spaces, "imported: \(imported)")
+      XCTAssertEqual(spaces.map { stub.space($0)?.title }, ["Space 1", "Work"], "imported: \(imported)")
+      window.close()
+    }
+  }
+
+  /// #1140: Skip setup after an import without Spaces: a link's Space stays as it is; with none, a "Space 1".
+  func testSkipSetupAfterAnImportWithoutSpaces() throws {
+    for hasLinkSpace in [true, false] {
+      let stub = StubSidebar()
+      let linkSpace = hasLinkSpace ? stub.addSpace(title: "Link") : nil
+      let theme = linkSpace.flatMap { stub.space($0)?.theme }
+      let window = makeWindow(stub)
+      let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+      let onboarding = present(window, services)
+      onboarding.confirmSkip = { answer in answer(true) }
+      importWithoutSpaces(onboarding, services)
+      onboarding.performPrimary()                                         // Continue
+      try stepView(onboarding).swatches?.onSelect?(4)                     // Blossom previewed
+      onboarding.view.onSkipSetup?()
+      handOff(window)
+      XCTAssertEqual(stub.spaceOrder.map { stub.space($0)?.title }, [hasLinkSpace ? "Link" : "Space 1"])
+      if let linkSpace { XCTAssertEqual(stub.space(linkSpace)?.theme, theme) }
+      XCTAssertEqual(window.currentSpace, stub.spaceOrder.first)
+      window.commandBar.hide()
+      window.close()
+    }
+  }
+
   /// #1103: the run was finished, but its record was not written, so an earlier step comes back at the next launch.
   func testAFinishedRunWhoseRecordWasNotSavedKeepsItsSpace() throws {
     for step in ["theme", "tour-1", "done"] {

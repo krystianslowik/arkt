@@ -73,8 +73,8 @@ struct ArcImportFirstSpaceTests {
     #expect(outcome.importedSpaces == harness.source.sidebar.spaceOrder)
   }
 
-  /// #1140: a Space already in Arkt counts next to an added one, in the source's order.
-  @Test func aSpaceAlreadyInArktCountsNextToAnAddedOne() throws {
+  /// #1140: once the import adds a Space, one already in Arkt does not count: the run goes on with the new one.
+  @Test func aSpaceAlreadyInArktDoesNotCountNextToAnAddedOne() throws {
     var arc = SidebarModel.Sidebar()
     let spaces = [arc.addSpace(title: "Personal"), arc.addSpace(title: "Work")]
     let imported = ArcImportResult(sidebar: arc, report: ImportReport(), nodeIDsByArcID: [:],
@@ -83,7 +83,7 @@ struct ArcImportFirstSpaceTests {
     sidebar.addSpace(title: "Space 1")
     try sidebar.addSpace(#require(arc.spaces[spaces[0]]))
     let counts = ArcImportMerge.merge(imported, into: &sidebar, record: ArcImportRecord())
-    #expect(counts.importedSpaces == spaces)
+    #expect(counts.importedSpaces == [spaces[1]])
     #expect(counts.spaces == 1)
     #expect(counts.existingSpaces == 1)
   }
