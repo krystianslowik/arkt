@@ -1,5 +1,6 @@
 import Archive
 import Foundation
+import GRDB
 import Synchronization
 import Testing
 @testable import Persistence
@@ -416,6 +417,77 @@ struct SidebarAutosaverTests {
     saver.scheduleSave(sidebar)
     #expect(saver.flushBlocking())  // SidebarStore.save traps if it runs on the main thread
     #expect(try await realStore.load() == sidebar)
+  }
+
+  /// #1080: nothing changed, so only the failed backup leads to the save that repairs the stored sidebar.
+  @Test func aBackupThatFindsDamageSavesTheSidebarAgain() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      let database = try ArktDatabase.inMemory()
+      let realStore = SidebarStore(database: database)
+      let sidebar = TestSidebars.make("a")
+      try await Self.saveAndDamage(sidebar, in: database)
+      let saver = SidebarAutosaver(store: realStore, sleep: sleeper.sleep)
+
+      await #expect(throws: SidebarStoreError.checksumMismatch) {
+        try await saver.makeBackup(of: database, in: location, now: Self.at(2)) { sidebar }
+      }
+      await waitUntil { sleeper.parkedCount == 1 }
+      sleeper.resumeNext()
+      await waitUntil { !saver.needsFlush }
+      #expect(try await realStore.load() == sidebar)
+
+      let made = try await saver.makeBackup(of: database, in: location, now: Self.at(3)) { sidebar }
+      #expect(made != nil)
+      #expect(!saver.needsFlush)
+    }
+  }
+
+  /// The fake store repairs nothing, so every backup fails: each one leads to one save, and that save to nothing more.
+  @Test func aRepairThatDoesNotHelpIsNotRepeatedBeforeTheNextBackup() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      let database = try ArktDatabase.inMemory()
+      let sidebar = TestSidebars.make("a")
+      try await Self.saveAndDamage(sidebar, in: database)
+      let saver = makeAutosaver()
+
+      for round in 1...2 {
+        await #expect(throws: SidebarStoreError.checksumMismatch) {
+          try await saver.makeBackup(of: database, in: location, now: Self.at(2)) { sidebar }
+        }
+        await waitUntil { sleeper.parkedCount == 1 }
+        sleeper.resumeNext()
+        await waitUntil { !saver.needsFlush }
+        for _ in 0..<100 { await Task.yield() }
+        #expect(sleeper.parkedCount == 0)
+        #expect(store.saved == Array(repeating: sidebar, count: round))
+      }
+    }
+  }
+
+  @Test func aBackupThatFailsForAnotherReasonSavesNothing() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      let database = try ArktDatabase.inMemory()
+      let sidebar = TestSidebars.make("a")
+      _ = try await SidebarStore(database: database).save(sidebar, at: Self.at(1))
+      try Data().write(to: location.backupsDirectory)  // a file where the folder must go
+      let saver = makeAutosaver()
+      await #expect(throws: CocoaError.self) {
+        try await saver.makeBackup(of: database, in: location, now: Self.at(2)) { sidebar }
+      }
+      #expect(!saver.needsFlush)
+    }
+  }
+
+  private static func at(_ seconds: Double) -> Date { Date(timeIntervalSinceReferenceDate: seconds) }
+
+  private static func saveAndDamage(_ sidebar: Sidebar, in database: ArktDatabase) async throws {
+    _ = try await SidebarStore(database: database).save(sidebar, at: at(1))
+    try await database.writer.write {
+      try $0.execute(sql: "UPDATE sidebar_snapshot SET body = ?", arguments: [Data("garbage".utf8)])
+    }
   }
 
   /// #213: a crash between the archive write and the sidebar save never loses archived items in either order:
