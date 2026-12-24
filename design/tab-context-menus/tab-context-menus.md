@@ -198,8 +198,9 @@ design, 4.1). The traffic lights are the system's and keep their look.
   visual is a proposal (OQ9): the spec confirms the gestures, not the look.
 - Cmd-W with 2 or more rows selected archives all of them at once (BH-072) and shows the "Archived N tabs"
   undo toast (alerts design, decision 3); a single selection closes with no toast, as today.
-- The selection survives scrolling and collapses only on a plain click, a Space switch, or when a selected row
-  leaves the sidebar (archived, moved, pinned out).
+- The selection survives scrolling and collapses only on a plain click or a Space switch. A selected row leaves it
+  when the row leaves the sidebar (archived, hidden in a closed folder, moved to another Space or to Favorites) or
+  becomes a pane. A row that moves to a place where it still shows stays selected (#1150).
 
 ## 7. Menu look and layout
 
