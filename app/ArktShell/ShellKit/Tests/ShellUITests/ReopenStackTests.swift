@@ -141,6 +141,51 @@ struct ReopenStackTests {
     #expect(stack.contains(batch: UUID()) == false)
   }
 
+  /// #1119: the rows of an older batch that comes back first join the orders of the closes above it.
+  @Test func `an older batch taken first adds its rows to the orders above it`() {
+    let (today, folder) = (SidebarLocation.today(UUID()), SidebarLocation.folder(UUID()))
+    let ids = (0..<8).map { _ in NodeID() }
+    let new = NodeID()
+    func close(_ row: Int, _ order: [NodeID], at location: SidebarLocation) -> ClosedNode {
+      ClosedNode(node: ids[row], isArchived: true, location: location, order: order, parked: [:])
+    }
+    let first = ClosedBatch(id: UUID(), nodes: [0, 3, 4].map { close($0, ids, at: today) })
+    let below = close(6, Array(ids[1...]), at: today)               // the row 0 opened after it
+    let newer = [new, ids[1], ids[2], ids[5], ids[7]]
+    let batch = ClosedBatch(id: UUID(), nodes: [close(1, newer, at: today), close(5, newer, at: today)])
+    let single = close(2, [new, ids[2], ids[7]], at: today)
+    let elsewhere = close(7, newer, at: folder)
+    var stack = ReopenStack()
+    for item in [.node(below), .batch(first), .batch(batch), .node(single), .node(elsewhere)] as [ClosedItem] {
+      _ = stack.push(item)
+    }
+
+    #expect(stack.remove(batch: first.id) == first)
+    #expect(stack.items.first == .node(below), "an older close keeps its order")
+    #expect(stack.items.last == .node(elsewhere), "another container keeps its order")
+    guard case .batch(let above) = stack.items[1], case .node(let one) = stack.items[2] else {
+      Issue.record("the items keep their places")
+      return
+    }
+    let expected = [new, ids[0], ids[1], ids[2], ids[3], ids[4], ids[5], ids[7]]
+    #expect(above.nodes.map(\.order) == [expected, expected])
+    #expect(one.order == [new, ids[0], ids[2], ids[3], ids[4], ids[7]])
+  }
+
+  @Test func `without a common neighbor an order stays as it is`() {
+    let (today, other) = (SidebarLocation.today(UUID()), [NodeID(), NodeID()])
+    let old = NodeID()
+    let first = ClosedBatch(id: UUID(), nodes: [
+      ClosedNode(node: old, isArchived: true, location: today, order: [old], parked: [:]),
+    ])
+    let newer = ClosedNode(node: other[0], isArchived: true, location: today, order: other, parked: [:])
+    var stack = ReopenStack()
+    _ = stack.push(.batch(first))
+    _ = stack.push(.node(newer))
+    #expect(stack.remove(batch: first.id) == first)
+    #expect(stack.items == [.node(newer)])
+  }
+
   @Test func `a cancelled close inside a batch leaves the rest of the batch`() {
     var stack = ReopenStack()
     let tab = TabID()

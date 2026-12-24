@@ -53,6 +53,25 @@ public struct ReturnPlaces {
     return index ?? min(position, rows.count)
   }
 
+  /// `order` with those of `rows` it lacks, each next to its neighbor in `other` by the same rule as `index`.
+  static func order(_ order: [NodeID], adding rows: Set<NodeID>, of other: [NodeID]) -> [NodeID] {
+    let known = Set(order)
+    var leading: [NodeID] = []
+    var firstNeighbor: NodeID?
+    var following: [NodeID: [NodeID]] = [:]
+    var above: NodeID?
+    for row in other {
+      if known.contains(row) {
+        above = row
+        firstNeighbor = firstNeighbor ?? row
+      } else if rows.contains(row) {
+        if let above { following[above, default: []].append(row) } else { leading.append(row) }
+      }
+    }
+    guard let firstNeighbor else { return order }      // no common neighbor: nothing says where they go
+    return order.flatMap { ($0 == firstNeighbor ? leading : []) + [$0] + (following[$0] ?? []) }
+  }
+
   /// The index among `rows` of the first row of `positions` that is there.
   private static func firstIndex(of positions: some Sequence<Int>, in order: [NodeID], among rows: [NodeID]) -> Int? {
     for position in positions {
