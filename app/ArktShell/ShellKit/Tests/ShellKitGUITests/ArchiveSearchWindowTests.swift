@@ -412,7 +412,8 @@ final class ArchiveSearchWindowTests: XCTestCase {
     let sheet = try XCTUnwrap(controller.clearSheet)
     XCTAssertEqual(sheet.titleField.stringValue, "Clear the Archive?")
     XCTAssertEqual(sheet.bodyField.stringValue,
-                   "All 42 archived items are permanently deleted. This cannot be undone.")
+                   "All 42 archived items are removed from Arkt. This cannot be undone. "
+                     + "Backups on this Mac may keep them for a while.")
     XCTAssertNil(sheet.noteField)
     XCTAssertEqual(sheet.clearButton.keyEquivalent, "", "the destructive button has no Return key")
     XCTAssertEqual(sheet.cancelButton?.keyEquivalent, "")
@@ -427,6 +428,15 @@ final class ArchiveSearchWindowTests: XCTestCase {
     XCTAssertNil(controller.clearSheet)
     XCTAssertEqual(controller.toasts.current?.text, "The Archive has been cleared.")
     XCTAssertEqual(controller.emptyState.titleField.stringValue, "No Archived Tabs")
+  }
+
+  func testTheClearArchiveTextFitsOneItemAndAnUnknownCount() {
+    XCTAssertEqual(ArchiveClearSheet.body(count: 1),
+                   "The 1 archived item is removed from Arkt. This cannot be undone. "
+                     + "Backups on this Mac may keep it for a while.")
+    XCTAssertEqual(ArchiveClearSheet.body(count: nil),
+                   "All archived items are removed from Arkt. This cannot be undone. "
+                     + "Backups on this Mac may keep them for a while.")
   }
 
   func testCancellingClearArchiveKeepsEverything() async throws {

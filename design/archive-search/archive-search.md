@@ -131,7 +131,9 @@ remembers nothing between openings: every open starts unfiltered with an empty s
 already names Clear Archive BH-087 as a consumer), hosted as a window sheet on the Archive window:
 
 - Title: **Clear the Archive?**
-- Body: **All 42 archived items are permanently deleted. This cannot be undone.**
+- Body: **All 42 archived items are removed from Arkt. This cannot be undone. Backups on this Mac may keep them for
+  a while.** For one item: **The 1 archived item is removed from Arkt. This cannot be undone. Backups on this Mac may
+  keep it for a while.** With an unknown count: **All archived items are removed from Arkt. …**, the rest as for many.
 - With a search or filter active, a second (secondary) paragraph: **This includes items hidden by the current
   filters.** — Clear Archive always empties the whole archive (`removeAll`), never just what is on screen.
 - Buttons: Cancel and **Clear Archive**, both neutral pills (28 high, fully round, `sidebarItemHovered`), Clear
