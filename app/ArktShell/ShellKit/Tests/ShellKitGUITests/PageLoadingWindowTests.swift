@@ -271,6 +271,7 @@ final class PageLoadingWindowTests: XCTestCase {
     XCTAssertEqual(edge.line.bounds.size.width, width * 0.34, accuracy: 0.001)
     XCTAssertEqual(edge.line.cornerRadius, 1)
     let sweep = try XCTUnwrap(edge.line.animation(forKey: LoadingEdgeView.loopKey) as? CABasicAnimation)
+    XCTAssertEqual(sweep.preferredFrameRateRange, CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60))
     XCTAssertEqual(sweep.keyPath, "transform.translation.x")
     XCTAssertEqual(try XCTUnwrap(sweep.fromValue as? CGFloat), -width * 0.34, accuracy: 0.001)
     XCTAssertEqual(try XCTUnwrap(sweep.toValue as? CGFloat), 3 * width * 0.34, accuracy: 0.001)
@@ -335,6 +336,7 @@ final class PageLoadingWindowTests: XCTestCase {
     XCTAssertEqual(breathe.toValue as? Float, 1)
     XCTAssertTrue(breathe.autoreverses)
     XCTAssertEqual(breathe.duration, 0.8, "there and back in 1.6 s")
+    XCTAssertEqual(breathe.preferredFrameRateRange, CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60))
   }
 
   /// While the line runs, the main thread does nothing for it: no layout, no redraw, no timer.

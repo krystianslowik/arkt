@@ -16,6 +16,9 @@ final class LoadingEdgeView: NSView {
   static let breatheDuration: CFTimeInterval = 1.6
   static let breatheLow: Float = 0.35
   static let fadeDuration: CFTimeInterval = PageLoadingModel.fadeOut
+  /// Both loops run at an even 60 Hz. At the default rate, and at 80 to 120, the display showed two to three times as
+  /// many single late frames (20.83 ms) while the line moved, with the main thread idle (#649, #1134).
+  static let loopFrameRate = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
   static let loopKey = "loop"
   static let fadeKey = "fade"
 
@@ -120,6 +123,7 @@ final class LoadingEdgeView: NSView {
       loop.timingFunction = CAMediaTimingFunction(controlPoints: 0.45, 0, 0.55, 1)
     }
     loop.repeatCount = .infinity
+    loop.preferredFrameRateRange = Self.loopFrameRate
     loop.beginTime = loopStart
     loop.isRemovedOnCompletion = false                     // else a trip to the background ends it
     line.add(loop, forKey: Self.loopKey)
