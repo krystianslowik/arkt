@@ -419,6 +419,80 @@ struct SidebarAutosaverTests {
     #expect(try await realStore.load() == sidebar)
   }
 
+  // MARK: - A restored item and the pending removals (#1079)
+
+  /// The ids belong to the sidebar that goes to the store, not to the one that opened the window.
+  @Test func aSaveTakesTheRestoredIDsOfTheMomentItStarts() async {
+    let saver = makeAutosaver()
+    let id = NodeID()
+    saver.restoredIDs = { [] }
+    saver.scheduleSave(TestSidebars.make("a"))
+    await waitUntil { sleeper.parkedCount == 1 }
+    saver.restoredIDs = { [id] }
+    sleeper.resumeNext()
+    await waitUntil { !saver.needsFlush }
+    #expect(store.restored == [[id]])
+  }
+
+  /// The tab was added after the undo, so the archive does not have it: taking the folder out again would lose it.
+  @Test func aRestoredFolderStaysWhenTheAppStopsBeforeItsRemoval() async throws {
+    let database = try ArktDatabase.inMemory()
+    let (sidebarStore, archiveStore) = (SidebarStore(database: database), ArchiveStore(database: database))
+    var sidebar = Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    let folder = try sidebar.addFolder(title: "Folder", in: .pinned(space))
+    _ = try await sidebarStore.save(sidebar, at: Self.at(1))
+
+    let item = try Archiver.archive(folder, from: &sidebar, reason: .manual, at: Self.at(2))
+    _ = try await archiveStore.add([item], onConflict: .replace)
+    _ = try Archiver.restore(item, into: &sidebar, fallbackSpace: space)
+    let url = try #require(URL(string: "https://new.example"))
+    let added = try sidebar.addTab(url: url, title: "New", in: .folder(folder))
+    let saver = SidebarAutosaver(store: sidebarStore, sleep: sleeper.sleep)
+    saver.restoredIDs = { [folder] }
+    saver.scheduleSave(sidebar)
+    #expect(await saver.flush())
+
+    // The app stops here: the archive still has the folder.
+    #expect(try await archiveStore.items().items == [item])
+    let loaded = try #require(try await sidebarStore.load())
+    #expect(loaded.nodes[added] != nil)
+    #expect(loaded == sidebar)
+  }
+
+  /// #213: a save that started before the archive lands after the archive write. It has the archived item, but not as
+  /// a restored one, so the next launch still takes it out.
+  @Test func aLateOlderSaveDoesNotBringAnArchivedItemBack() async throws {
+    let database = try ArktDatabase.inMemory()
+    let (sidebarStore, archiveStore) = (SidebarStore(database: database), ArchiveStore(database: database))
+    var older = Sidebar()
+    let space = older.addSpace(title: "Work")
+    let url = try #require(URL(string: "https://a.example"))
+    let archived = try older.addTab(url: url, title: "Archived", in: .today(space))
+    let restored = try older.addTab(url: url, title: "Restored", in: .today(space))
+    var newer = older
+    let items = try [archived, restored].map {
+      try Archiver.archive($0, from: &newer, reason: .manual, at: Self.at(1))
+    }
+    _ = try await archiveStore.add(items, onConflict: .replace)
+    _ = try await sidebarStore.save(older, at: Self.at(2), restored: [restored])
+
+    let loaded = try #require(try await sidebarStore.load())
+    #expect(loaded.nodes[archived] == nil)
+    #expect(loaded.nodes[restored] != nil)
+  }
+
+  @Test func anUnchangedSaveWithNothingPendingChangesNoRow() async throws {
+    let database = try ArktDatabase.inMemory()
+    let sidebarStore = SidebarStore(database: database)
+    let sidebar = TestSidebars.make("a")
+    _ = try await sidebarStore.save(sidebar, at: Self.at(1))
+    let before = try await database.writer.read { $0.totalChangesCount }
+    let restored = Set(sidebar.nodes.keys)
+    #expect(try await sidebarStore.save(sidebar, at: Self.at(2), restored: restored) == .unchanged)
+    #expect(try await database.writer.read { $0.totalChangesCount } == before)
+  }
+
   /// #1080: nothing changed, so only the failed backup leads to the save that repairs the stored sidebar.
   @Test func aBackupThatFindsDamageSavesTheSidebarAgain() async throws {
     try await withTemporaryDirectory { directory in

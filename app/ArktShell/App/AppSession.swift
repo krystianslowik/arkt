@@ -122,6 +122,7 @@ final class AppSession {
     // #1071: a restored item leaves the archive only once a saved sidebar has it.
     autosaver.onSaveStarted = { [weak archive] in archive?.sidebarSaveStarted($0) }
     autosaver.onSaveSucceeded = { [weak archive] in archive?.sidebarSaveSucceeded($0) }
+    autosaver.restoredIDs = { [weak archive] in archive?.restoredInStore ?? [] }   // #1079
     archive.heldForReopen = { [weak windows] in windows?.archivedRowsToReopen ?? [] }   // #1072
     archive.saveSidebar = { [weak autosaver] in await autosaver?.flush() ?? false }
     let autoArchive = AutoArchiveTimer(coordinator: archive, state: settingsStore)
