@@ -75,7 +75,67 @@ final class LittleArktWindowTests: XCTestCase {
     XCTAssertEqual(little.topBar.openButton.title, "Open as Tab", "a popup's action is the quiet Open as Tab")
     XCTAssertFalse(little.topBar.usesAccent)
     XCTAssertEqual(little.topBar.chooserButton.title, "", "the chevron segment draws no title")
-    XCTAssertTrue(little.topBar.lockView.isHidden, "no lock for a page that is not https")
+    XCTAssertTrue(little.topBar.lockView.isHidden, "no lock for a page that is not secure")
+  }
+
+  // MARK: Lock (#1115)
+
+  private func openSecurePage(_ engine: InMemoryEngine, _ set: ShellWindowSet) throws
+    -> (little: LittleArktWindowController, tab: TabID) {
+    _ = set.openWindow(opensFirstTab: false)
+    let little = set.openLittleArkt(url: try XCTUnwrap(URL(string: "https://atlas.example/three-days")))
+    let id = try XCTUnwrap(little.engineWindow)
+    return (little, try XCTUnwrap(engine.activeTab(in: id)))
+  }
+
+  /// The address stays the same throughout: only the connection changes, as after a certificate decision.
+  func testTheLockFollowsTheConnectionAtTheSameAddress() throws {
+    let (set, engine, _) = try makeSet()
+    let (little, tab) = try openSecurePage(engine, set)
+    let address = "https://atlas.example/three-days"
+    XCTAssertFalse(little.topBar.lockView.isHidden, "a secure page has the lock")
+    XCTAssertEqual(little.topBar.hostLabel.accessibilityLabel(), "atlas.example, secure")
+    XCTAssertEqual(little.topBar.hostLabel.accessibilityHelp(), address)
+
+    let refused: [(PageConnection, String)] = [
+      (.certificateError, "Not secure"), (.notSecure, "Not secure"), (.notFullySecure, "Not fully secure"),
+      (.flagged, "Dangerous"),
+    ]
+    for (connection, words) in refused {
+      engine.setConnection(tab, connection)
+      XCTAssertTrue(little.topBar.lockView.isHidden, "no lock: \(connection)")
+      XCTAssertEqual(little.topBar.hostLabel.accessibilityLabel(), "atlas.example", "\(connection)")
+      XCTAssertEqual(little.topBar.hostLabel.accessibilityHelp(), "\(words), \(address)", "\(connection)")
+
+      engine.setConnection(tab, .secure)
+      XCTAssertFalse(little.topBar.lockView.isHidden, "the lock is back after \(connection)")
+      XCTAssertEqual(little.topBar.hostLabel.accessibilityHelp(), address, "after \(connection)")
+    }
+  }
+
+  func testTheLockFollowsANewAddress() throws {
+    let (set, engine, _) = try makeSet()
+    let (little, tab) = try openSecurePage(engine, set)
+
+    engine.navigate(tab, to: try XCTUnwrap(URL(string: "http://plain.example/")))
+    XCTAssertEqual(little.topBar.hostLabel.stringValue, "plain.example")
+    XCTAssertTrue(little.topBar.lockView.isHidden)
+    XCTAssertEqual(little.topBar.hostLabel.accessibilityHelp(), "Not secure, http://plain.example/")
+
+    engine.navigate(tab, to: try XCTUnwrap(URL(string: "https://atlas.example/")))
+    XCTAssertEqual(little.topBar.hostLabel.stringValue, "atlas.example")
+    XCTAssertFalse(little.topBar.lockView.isHidden)
+    XCTAssertEqual(little.topBar.hostLabel.accessibilityHelp(), "https://atlas.example/")
+  }
+
+  func testAnEngineThatDoesNotSayGetsNoLock() throws {
+    let (set, engine, _) = try makeSet()
+    engine.offersSiteSettings = false
+    let (little, _) = try openSecurePage(engine, set)
+    XCTAssertEqual(little.topBar.hostLabel.stringValue, "atlas.example")
+    XCTAssertTrue(little.topBar.lockView.isHidden, "https alone is not enough")
+    XCTAssertEqual(little.topBar.hostLabel.accessibilityLabel(), "atlas.example")
+    XCTAssertEqual(little.topBar.hostLabel.accessibilityHelp(), "https://atlas.example/three-days")
   }
 
   func testANormalExtensionWindowStaysABrowserWindow() throws {
