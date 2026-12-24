@@ -12,8 +12,8 @@ import XCTest
 /// `ARKT_PACING_GATE=1` or when this class runs alone, and not under load), at most 3 ms between the start and the end
 /// of the load, where only the line appears and sweeps, and one 120 Hz frame over all of it; and no layout or display
 /// pass of the card while the line sweeps (always). The load ends with the title the page had, so that the sidebar's
-/// work for a new title is not in it (#1179). Frame lengths are only reported, next to those of one plain layer that moves in its
-/// own window: any moving layer gives single 20.83 ms frames with the main thread idle here (#1134).
+/// work for a new title is not in it (#1179). Frame lengths are only reported, next to those of one plain layer that
+/// moves in its own window: any moving layer gives single 20.83 ms frames with the main thread idle here (#1134).
 /// NOT-MEASURABLE below 120 Hz or under load.
 @MainActor
 final class PageLoadingPacingTests: XCTestCase {

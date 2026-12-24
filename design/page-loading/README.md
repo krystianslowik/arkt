@@ -16,7 +16,7 @@ B (Space glow) and C (orbit on the hairline).
 | Position | inside the card's top edge, clipped by the card's 10 pt corner radius |
 | Color | `ShellTokens.loadingEdge` (new): `#202321` at 62 % light, `#FAF9F5` at 72 % dark |
 | Increase Contrast | the same token at 85 % |
-| Loop | translateX from -100 % to +300 % of the line's own width, 1.4 s, ease in-out (`cubic-bezier(0.45, 0, 0.55, 1)`), repeating, at 60 Hz (#649) |
+| Loop | translateX from -100 % to +300 % of the line's own width, 1.4 s, ease in-out (`cubic-bezier(0.45, 0, 0.55, 1)`), repeating |
 
 The color is a fixed token pair; it does not follow the Space theme.
 
@@ -45,7 +45,7 @@ The color is a fixed token pair; it does not follow the Space theme.
 | Moment | Motion | Reduce Motion |
 |---|---|---|
 | Appear | opacity 0 to 1, 0.2 s ease-out | same |
-| Loop | translateX sweep, 1.4 s, ease in-out, at 60 Hz | full-width line, opacity 0.35 to 1 and back over 1.6 s, ease in-out, at 60 Hz |
+| Loop | translateX sweep, 1.4 s, ease in-out | full-width line, opacity 0.35 to 1 and back over 1.6 s, ease in-out |
 | Finish | opacity to 0, 0.2 s | same |
 
 Core Animation only: one transformed layer under the card's corner mask. Never per-frame layout or a redraw of the
