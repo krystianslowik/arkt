@@ -10,6 +10,8 @@ import Testing
 @MainActor
 struct HiddenTextAccessibilityTests {
   /// Everything a client reaches from `root`, `root` first; ignored views are skipped, their children are not.
+  /// A view that lists its children itself gets no such help from AppKit (#799); `ListedButtonAccessibilityTests`
+  /// covers those lists as they are.
   private func reached(from root: any NSAccessibilityProtocol) -> [any NSAccessibilityProtocol] {
     [root] + NSAccessibility.unignoredChildren(from: root.accessibilityChildren() ?? [])
       .compactMap { $0 as? any NSAccessibilityProtocol }.flatMap { reached(from: $0) }
@@ -178,7 +180,9 @@ struct HiddenTextAccessibilityTests {
 
   // MARK: Restore pages
 
-  @Test func theRestoreOfferSaysEachPagesKindWithItsTitle() {
+  /// The kind is a text of its own under the title. It stays readable: a label with both on the title's cell would
+  /// differ from the cell's value, and VoiceOver may read only the value.
+  @Test func theRestoreOfferSaysEachTitleAndKindOnce() {
     let engine = InMemoryEngine()
     let pages = ["One", "Two", "Three", "Four", "Five"].enumerated().map { index, title in
       ShellRecoveryPage(title: title, url: URL(string: "https://example.invalid/\(index)")!,
@@ -187,8 +191,7 @@ struct HiddenTextAccessibilityTests {
     engine.crashedSession.simulateCrashedExit()
     let view = RestorePagesView(model: RestorePagesModel(recovery: engine.crashedSession, pages: pages) { _ in true },
                                 pages: pages)
-    #expect(texts(in: view).suffix(4) == ["One, Peek", "Two, Little Arkt window", "Three, Peek", "and 2 more pages"])
-    #expect(view.rowLabels.map(\.stringValue) == ["One", "Two", "Three"], "the drawn text does not change")
+    #expect(texts(in: view).suffix(7) == ["One", "Peek", "Two", "Little Arkt window", "Three", "Peek", "and 2 more"])
   }
 
   // MARK: Settings
