@@ -33,8 +33,11 @@ public final class SpacePagerView: NSView {
   public private(set) var pages: [NSView] = []
   /// The last settled page.
   public private(set) var index = 0
-  /// The page a running settle heads to (`index` when idle).
+  /// The page a running settle heads to (`index` when idle). A swipe leaves it at the last settle's page.
   public private(set) var targetIndex = 0
+  /// The page Next and Previous Space count from: `targetIndex`, but the page nearest the strip while a swipe has it.
+  /// The swipe may have moved away from `targetIndex`, and its end may never come (#1167).
+  var switchOrigin: Int { isTracking && position.isFinite ? nearestPage : targetIndex }
   public private(set) var isTracking = false
   /// A settle spring is running.
   var isSettling: Bool { driver.isRunning }
@@ -132,6 +135,9 @@ public final class SpacePagerView: NSView {
   public var position: CGFloat {
     pageWidth > 0 ? PagingMath.position(offset: offset, pageWidth: pageWidth) : CGFloat(targetIndex)
   }
+
+  /// The page nearest the strip.
+  private var nearestPage: Int { min(max(Int(position.rounded()), 0), pages.count - 1) }
 
   // MARK: Pages
 
@@ -566,8 +572,7 @@ public final class SpacePagerView: NSView {
     if isTracking {
       isTracking = false
       guard !pages.isEmpty, position.isFinite else { return }
-      let target = min(max(Int(position.rounded()), 0), pages.count - 1)
-      settle(to: target, velocity: 0)
+      settle(to: nearestPage, velocity: 0)
     } else if frozenTarget != nil {
       gestureEndedWithoutPaging()
     }
@@ -623,7 +628,7 @@ public final class SpacePagerView: NSView {
     guard !pages.isEmpty, pageWidth > 0 else { return }
     stopSettle()                                           // the spring hands over its current offset
     frozenTarget = nil
-    let base = min(max(Int(position.rounded()), 0), pages.count - 1)
+    let base = nearestPage
     dragBase = base
     motionFrames = 0
     lastPointerSyncFrame = -Self.pointerSyncFrameInterval
