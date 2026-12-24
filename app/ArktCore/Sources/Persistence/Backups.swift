@@ -268,7 +268,9 @@ enum Backups {
           Int64(bytes.count), UInt32(SQLITE_DESERIALIZE_FREEONCLOSE | SQLITE_DESERIALIZE_READONLY))
         guard code == SQLITE_OK else { throw DatabaseError(resultCode: ResultCode(rawValue: code)) }
       }
-      guard try passesQuickCheck(queue) else { return true }
+      // Not `quick_check`: that one does not compare an index with its table.
+      let check = try queue.read { try String.fetchOne($0, sql: "PRAGMA integrity_check") }
+      guard check == "ok" else { return true }
       try checkSidebarChecksum(queue)
       return false
     } catch where ArktLaunch.isCorruption(error) {

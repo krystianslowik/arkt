@@ -36,8 +36,8 @@ public enum ArktLaunch {
   /// the main thread, so the main actor only awaits.
   ///
   /// Only corruption (SQLITE_CORRUPT, SQLITE_NOTADB, failed quick_check, checksum mismatch, undecodable sidebar)
-  /// quarantines the live file. Anything else (busy, locked, I/O, disk full, permissions) and
-  /// `ArktDatabaseError.newerSchema` (a downgrade) are thrown with the live file untouched.
+  /// quarantines the live file, once a second look confirms it (#1156, `attempt`). Anything else (busy, locked, I/O,
+  /// disk full, permissions) and `ArktDatabaseError.newerSchema` (a downgrade) are thrown with the live file untouched.
   @concurrent
   public static func openAndLoad(_ location: DatabaseLocation, now: Date) async throws -> LaunchState {
     try await openAndLoad(location, now: now, migrator: ArktDatabase.migrator)
@@ -123,38 +123,54 @@ public enum ArktLaunch {
     return LaunchState(database: database, sidebar: nil, outcome: outcome)
   }
 
-  /// Open, migrate, quick_check, checksum and decode. Nil when the file is corrupt, with the connection closed; any
+  /// Open, migrate, quick_check, checksum and decode. Nil when the file is damaged, with the connection closed; any
   /// other error is rethrown. `copyBeforeUpdate`: where a file with a pending update is copied first (#1073); nil
   /// while trying backups. Older copies are pruned only after a successful load. When the data turns out to be
   /// unreadable, the copy goes again if only the sidebar format was older, as the quarantined file still holds the
   /// same. After a schema migration that file is changed, and the copy stays: the migration may have spoiled it.
+  ///
+  /// SQLite reports a page that the disk could not read as corruption too (#1156). So the file is damaged when its
+  /// bytes, read in full, are (`Backups.isDamaged`), or when a second try from the start ends in corruption again. The
+  /// second try is also the way out when the disk failed only for a moment. Bytes that cannot be read throw.
   private static func attempt(
     _ url: URL, _ migrator: DatabaseMigrator, copyBeforeUpdate destination: (directory: URL, now: Date)?
   ) async throws -> (database: ArktDatabase, sidebar: Sidebar?)? {
-    var copy: URL?
-    var isProtected = false
-    var isOnlyOriginal = false
-    func discardCopy() {
-      guard let copy, !isOnlyOriginal else { return }
-      try? Backups.removePreUpdateCopy(copy)
-    }
-    let database: ArktDatabase
-    do {
-      database = try ArktDatabase.open(at: url, migrator: migrator) { queue, update in
-        guard let destination else { return }
-        do {
-          copy = try Backups.writePreUpdate(
-            from: queue, before: update, to: destination.directory, now: destination.now)
-          isProtected = true
-          isOnlyOriginal = update == .schema
-        } catch {
-          logFailedCopy(error)
+    var copies: [URL] = []
+    var isSecondTry = false
+    while true {
+      do {
+        return try await open(url, migrator, copyBeforeUpdate: destination) { copies.append($0) }
+      } catch where isCorruption(error) {
+        if try isSecondTry || isDamage(error, in: url) {
+          if isSecondTry {
+            _ = try Data(contentsOf: url, options: .uncached)  // throws when the disk is the reason
+            log.notice("corruption reported twice, taken for damage")
+          }
+          for copy in copies { try? Backups.removePreUpdateCopy(copy) }
+          return nil
         }
+        log.notice("corruption not confirmed, opening once more")
+        isSecondTry = true
       }
-    } catch {
-      guard isCorruption(error) else { throw error }
-      discardCopy()
-      return nil
+    }
+  }
+
+  /// One try of `attempt`. `onCopy` gets the copy it made of an older sidebar format.
+  private static func open(
+    _ url: URL, _ migrator: DatabaseMigrator, copyBeforeUpdate destination: (directory: URL, now: Date)?,
+    onCopy: @escaping (URL) -> Void
+  ) async throws -> (database: ArktDatabase, sidebar: Sidebar?) {
+    var isProtected = false
+    let database = try ArktDatabase.open(at: url, migrator: migrator) { queue, update in
+      guard let destination else { return }
+      do {
+        let copy = try Backups.writePreUpdate(
+          from: queue, before: update, to: destination.directory, now: destination.now)
+        isProtected = true
+        if let copy, update == .sidebarFormat { onCopy(copy) }
+      } catch {
+        logFailedCopy(error)
+      }
     }
     do {
       let sidebar = try await SidebarStore(database: database).load()
@@ -162,9 +178,7 @@ public enum ArktLaunch {
       return (database: database, sidebar: sidebar)
     } catch {
       try? database.close()
-      guard isCorruption(error) else { throw error }
-      discardCopy()
-      return nil
+      throw error
     }
   }
 
@@ -198,6 +212,15 @@ public enum ArktLaunch {
     case let error as DatabaseError: error.resultCode == .SQLITE_CORRUPT || error.resultCode == .SQLITE_NOTADB
     default: false
     }
+  }
+
+  /// Whether a look at the bytes of `file` proves the corruption in `error`; false leaves it to a second try. Throws
+  /// when they cannot be read. A sidebar that fails to decode had its checksum match, so its bytes were read as
+  /// written. `file` is judged without a journal: SQLite rolls one back when it first opens the file, and a read that
+  /// fails there is an I/O error.
+  private static func isDamage(_ error: any Error, in file: URL) throws -> Bool {
+    if error is DecodingError || error is SidebarDocumentError { return true }
+    do { return try Backups.isDamaged(file) } catch is DatabaseError { return false }  // the bytes were read by then
   }
 
   /// Renames the live file (journal first) to `Arkt.sqlite.corrupt-<stamp>[-n]`, never overwriting an earlier
