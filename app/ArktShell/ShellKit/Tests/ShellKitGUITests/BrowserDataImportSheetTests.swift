@@ -62,7 +62,7 @@ final class BrowserDataImportSheetTests: XCTestCase {
 
   private static let sidebar = SpacesAndTabsStep(
     count: { SpacesAndTabsCount(items: 213, spaces: 4) },
-    run: { SpacesAndTabsResult(items: 213, skipped: 0, failed: false, addedSpaces: [UUID()]) })
+    run: { SpacesAndTabsResult(items: 213, skipped: 0, failed: false, importedSpaces: [UUID()]) })
 
   override func setUp() async throws {
     _ = NSApplication.shared
@@ -210,7 +210,7 @@ final class BrowserDataImportSheetTests: XCTestCase {
                                  logins: 9_999_999, extensions: 1)
     let rig = try Rig(spaces: SpacesAndTabsStep(
       count: { SpacesAndTabsCount(items: 123_456_789, spaces: 1) },
-      run: { SpacesAndTabsResult(items: 1, skipped: 0, failed: false, addedSpaces: []) }))
+      run: { SpacesAndTabsResult(items: 1, skipped: 0, failed: false, importedSpaces: []) }))
     await browserDataImportUntil("the sheet") { rig.window.attachedSheet === rig.sheet.window }
     let answer = await rig.reachConsent(huge)
     await browserDataImportUntil("consent") { rig.model.state.phase == .consent }

@@ -594,11 +594,11 @@ final class AppSession {
       },
       run: { [weak self] in
         guard let outcome = await self?.performImport(showsFailureToast: false) else {
-          return SpacesAndTabsResult(items: 0, skipped: 0, failed: true, addedSpaces: [])
+          return SpacesAndTabsResult(items: 0, skipped: 0, failed: true, importedSpaces: [])
         }
         let summary = outcome.summary
         return SpacesAndTabsResult(items: summary.tabs + summary.favorites, skipped: summary.skipped + summary.archiveSkipped,
-                                   failed: false, addedSpaces: outcome.addedSpaces)
+                                   failed: false, importedSpaces: outcome.importedSpaces)
       })
     return BrowserDataImportModel(
       coordinator: profileImporter, root: arcFiles.directory.appendingPathComponent("User Data", isDirectory: true),
