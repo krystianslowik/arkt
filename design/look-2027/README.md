@@ -36,7 +36,8 @@ All in points. Everyday chrome: the system font, one mustard main button for eac
 
 **No pills.** A button, picker, chip, tag, key cap or 36 bar is never a capsule. Round shapes stay only where the shape is
 the control's meaning or the thing is a mark: switches, color dots, swatches, progress, traffic lights, and the Peek's
-three circles (`docs/design/peek.md`), which float outside the card. First run and onboarding keep the website's pills.
+three circles (`docs/design/peek.md`), which float outside the card. The first run loses its pills too; "Every place"
+lists what stays round.
 
 ## 1 and 3. Buttons and pickers (`controls`, `controls-contrast`)
 
@@ -97,10 +98,11 @@ the pane that asked. Never two questions at once.
 - **Message** (today's infobar): the engine's icon, or today's icon for its kind, at 20 before the text; the text at 13
   with its links inside; below it the engine's buttons and its separate link as a quiet button, before or after them as the
   engine says. The close button is at the top trailing corner. The engine still decides when it goes.
-- **Several waiting**: "1 of 3" and the edge of a second card (7 below). Order: the permission question, then messages in
-  the order they came. A new one never replaces the card on screen; the next appears when that one is answered or
-  closed, with its own input protection. The engine can still end the one on screen. So a question can wait behind an
-  open message. The count stands on the card's last line, leading, 12 in `secondaryText`, away from the close button;
+- **Several waiting**: "1 of 3" and the edge of a second card (7 below). Order: permission questions, then messages,
+  each in the order they came. A question answers something just done on the page, so it takes the place of an open
+  message; the message waits and comes back after it. An open question is never replaced, and a message never replaces
+  another. Whenever a card takes the place of another, its buttons are off for the same 0.5 s, so that no click meant for
+  the old card reaches the new one. The engine can still end the one on screen. The count stands on the card's last line, leading, 12 in `secondaryText`, away from the close button;
   VoiceOver reads it ("1 of 3").
 - **Status line**: a 36 bar above the card, for what must stay in sight: debugging, automation, and every infobar the
   engine does not let one close (tab sharing). It never waits in the queue. Order: icon, text, the engine's buttons
@@ -224,6 +226,72 @@ used last. There is no second Archive window; its smallest size was 360 x 240.
 The Library changes for this: the dot for unseen downloads goes only when Downloads is shown, not when the window opens; the
 Archive section starts with the focus on its list; the search field works in it.
 
+## Every place
+
+One set for the whole app. "Large", "normal", "small" and "icon" are the sizes of groups 1 and 3; "panel", "row" and "bar"
+are the shared corners. Sizes, corners, paddings, gaps and state colors come from one file, `Theme/ControlStyle.swift`;
+no view sets its own.
+
+| Place | Gets | Issue |
+|---|---|---|
+| Toolbar, sidebar bar, tab row close and audio, split close, toast and infobar close, banner close, private page rows, Extensions pins and rows, Downloads rows | icon | A |
+| Archive, Downloads, Settings and dialog buttons, Extensions "Browse", Edit Pin Save and Cancel, Restore pages, Shortcuts (recorder, Set Shortcut, Keep Existing), Today's Clear, theme creator's color count | normal, or small inside a row or bar | A |
+| Little Arkt top bar: "Open in" split, copy | normal split, icon | A |
+| Pickers in Settings, page info, Downloads location; Settings segments | picker; the segment plate is one gap smaller than its track | A |
+| Address field, search fields, Edit Pin, rename, dialog input, find field | field: corner by its height | A |
+| Find, zoom, toast, link status, the "more" mark in the sidebar | bar, or small for the "more" mark | A |
+| Key caps, chips, count badges, the "Little Arkt" tag, Today's Clear label | small corner | A |
+| Sidebar rows, Favorites, folder rows, drop slots, Settings and Library rows, sidebar banner | row; a Favorite takes the bar corner | A |
+| Site icons and tiles | small corner; 28 tiles as a normal button | A |
+| Focus ring, Increase Contrast edge, shadows of all of these | follow the same curve | A |
+| Page info, Extensions, Downloads, Edit Pin, theme creator with its presets and pad, banner popover | panel with tail; buttons and swatch frames as in A | B |
+| Folder preview, hover previews, tab switcher, Shortcuts conflict panel | panel without tail; rows as in A | B |
+| Dialog sheets, anchored panels, import sheet and its checkboxes, Space icon ("Space Emoji"), crash report question, download warning, extension removal | panel; normal buttons | B |
+| Restore pages | panel, normal buttons, recessed list | B |
+| Page JavaScript dialogs, permission questions, infobars | panel or message card | B |
+| Peek card and Little Arkt window | keep the page card's and window's own corner, drawn with the same curve | B |
+| The sidebar shown over the page | panel without tail | B |
+| Split drop overlay, drag preview | the corner of what they stand for | B |
+| Settings panes, Welcome, crashed page, moved tab, split placeholder, lookup | groups 5 to 7 | C |
+| First run and its import: buttons, option pills, light or dark segments, name field, key drawings | large buttons; options and segments as rows, no pills | C |
+| Library and Archive: rail, list, filter chips, first-use banner, footer | group 8 | D |
+
+**Stays round**, because the shape is the meaning: switches, the three Peek buttons, color dots and swatches, unread and
+Space dots, progress bars and rings, the check mark discs in the first run, window buttons.
+
+**Stays as it is**: the split handle, the sidebar's edge and the Peek's grabber (lines, not controls); the page card's corner
+(the engine clips the page to it).
+
+**Not ours to draw**: native menus; the Character Viewer; the video window (Picture in Picture), which the system and
+Chromium draw; Chromium's own panels and pages. The engine's copy of the dialog buttons follows with the engine build. There
+is no crash report window: Arkt asks in a dialog and lists reports in Settings.
+
+"Space Emoji" is a system alert today, and so is the first run's one alert. Both become the shared dialog, B and C.
+
+## Where mustard appears
+
+Text needs 4.5. A shape needs 3.0 only where it carries meaning by itself. Lowest value over rest, hover and pressed.
+
+| Place | Text on it, light / dark | Shape, light / dark | Result |
+|---|---|---|---|
+| Main button on a panel, sheet or Settings | 7.0 / 7.0 | 1.5 / 6.5 | shape fails in light: the pick of the main button |
+| Main button on a Space color: the pages of group 6, "Restart" in the sidebar banner | 7.0 / 7.0 | 1.0 / 1.0 | shape fails: the pick of the main button |
+| Main button in the first run (porcelain, graphite) | 7.0 / 7.0 | 1.5 / 7.0 | shape fails in light: the pick of the main button |
+| "Open in" in Little Arkt | 7.0 / 7.0 | 1.5 / 6.5 | shape fails in light: the pick of the main button |
+| Main button, off | not required | not required | neutral fill, no mustard |
+| Tag "Little Arkt" | 8.4 / 8.4 | 1.8 / 7.8 | passes: the text is the meaning |
+| Typing cursor, command bar and lookup | none | 1.8 / 7.8 | fails in light: `accentText`, 5.6 |
+| Name field in the first run, line while editing | none | 1.8 / 8.4 | fails in light: normal text color, 15.1 |
+| Check marks in the first run (options, counts) | mark 8.4 / 8.4 | 1.8 / 8.4 | passes: the graphite mark is the meaning |
+| Eyebrow line and lock in the import (`accentText`) | 5.6 / 7.8 | none | passes |
+| Archive search match, 35 % | 12.0 / 5.3 | 1.2 / 2.2 | fails: a 1 pt line under the match in `accentText`, 4.6 / 3.6 on the tint |
+| Find in page, current match | 8.4 / 8.4 | 1.5 / 4.6 against the others | fails in light: a 1 pt edge `#A96E12`, 3.4. With the engine build |
+| Find in page, other matches, 34 % | 12.8 / 8.2 | 1.2 / 2.2 against the page | fails: a 1 pt line under the match, `#A96E12` in light (3.4 on the tint), mustard in dark (4.6). With the engine build |
+| Particles and drawings in the first run, the logo | none | decoration | not required |
+
+The import sheet has mustard only in its main button and that eyebrow line; its checkboxes and progress bar are graphite and
+ivory already. Spaces that look mustard use the person's own color, not this one.
+
 ## Accessibility
 
 - Roles, labels, identifiers and keys of the existing controls stay. New: the message card is a group labeled with its title
@@ -256,14 +324,14 @@ Not asked; the simplest answer that fits the picks. The maintainer can change an
 2. One extra step for pressed text buttons, instead of the dimming in the separate drawing; a deeper red on fills.
 3. Permission questions keep all of the engine's answers and words, so three answers stack. Two side by side have Allow at
    the trailing end.
-4. Tab sharing, debugging and automation notices never wait behind a question. A question does wait behind a message that
-   is already on screen.
+4. Tab sharing, debugging and automation notices never wait behind a question. A question goes before a message, also
+   one already on screen, which comes back after it. A question never replaces a question.
 5. The message card moves below the find bar when both do not fit.
 6. In group 6, normal text and opaque buttons only, for contrast. Dune when there is no Space.
 7. In Little Arkt, a page that quit has no mustard Reload.
 8. The Archive can restore several items at once. No other bulk action.
 9. The Library is the only place for the Archive, so its smallest window is larger than both old ones.
-10. The Peek's circles and the onboarding pills stay.
+10. The first run takes the large buttons instead of the website's pills. The Peek's circles stay.
 11. A click on the sidebar's Archive button opens the Archive; today the button only has a context menu.
 
 ## Building it
