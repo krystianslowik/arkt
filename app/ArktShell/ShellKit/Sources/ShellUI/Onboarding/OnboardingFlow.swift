@@ -120,9 +120,6 @@ public struct OnboardingFlow: Equatable, Sendable {
     case askSkipSetup, startFresh, skipTheme, notNow, skipExtensions, skipTour
   }
 
-  /// Which version of Make it yours the step shows.
-  public enum ThemePath: Equatable, Sendable { case fresh, imported }
-
   public private(set) var conditions: Conditions
   public private(set) var step: OnboardingStep = .welcome
   public private(set) var importPhase: OnboardingImportPhase = .counting
@@ -149,11 +146,6 @@ public struct OnboardingFlow: Equatable, Sendable {
   public var progress: Progress? {
     guard let index = kinds.firstIndex(of: step.kind) else { return nil }
     return Progress(index: index + 1, total: kinds.count)
-  }
-
-  public var themePath: ThemePath {
-    if case .imported = importPhase { return .imported }
-    return .fresh
   }
 
   // MARK: - Footer

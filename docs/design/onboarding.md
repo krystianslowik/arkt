@@ -557,9 +557,10 @@ Closing the window without either changes nothing: a first run that was not fini
   without M1; a finished import stays imported and shows Imported. A run left at Welcome starts over, with M1, and so
   does one left at a step this version does not know; Spaces already there stay as they are.
 - The id of the Space that Make it yours edits is saved with the step: the one it made, or the first imported one. A
-  resumed run changes only that Space; one that a link made keeps its name and theme. Progress from a version that did
-  not save the id takes the profile's first Space after a finished import, and after Make it yours the profile's Space
-  when it is the only one; otherwise Make it yours makes a new Space.
+  resumed run changes only that Space; one that a link made keeps its name and theme. When that Space was deleted
+  since, the run takes no other: Make it yours makes a new one. Progress from a version that did not save the id takes
+  the profile's first Space after a finished import, and after Make it yours the profile's Space when it is the only
+  one; otherwise Make it yours makes a new Space.
 - `onboardingCompletedVersion` is written on Start browsing and on a confirmed Skip setup, in Help > Welcome to Arkt
   too.
 - Only one window runs the flow.

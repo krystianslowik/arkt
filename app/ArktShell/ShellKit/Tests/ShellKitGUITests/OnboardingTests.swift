@@ -1376,7 +1376,68 @@ final class OnboardingTests: XCTestCase {
     XCTAssertEqual(stub.space(imported)?.title, "Work")
     XCTAssertEqual(stub.space(linkSpace)?.title, "Space 1")
     XCTAssertEqual(stub.space(linkSpace)?.theme, theme)
+    finish(onboarding, window)
+    XCTAssertEqual(window.currentSpace, imported, "the run ends on the first imported Space")
     window.close()
+  }
+
+  /// Goes on to Done and starts browsing.
+  private func finish(_ onboarding: OnboardingController, _ window: ShellWindowController) {
+    while onboarding.flow.step != .done { pressPrimaryAndWait(onboarding) }
+    onboarding.performPrimary()                                           // Start browsing
+    handOff(window)
+    window.commandBar.hide()
+  }
+
+  /// #1103: the saved Space was deleted since: none is taken, after an import neither.
+  func testASavedSpaceThatIsGoneTakesNoOther() throws {
+    for imported in [false, true] {
+      let stub = StubSidebar()
+      let space = stub.addSpace(title: "Reading")
+      let theme = stub.space(space)?.theme
+      let window = makeWindow(stub)
+      let services = FakeOnboardingServices(sidebar: stub, arcFound: false)
+      let onboarding = present(window, services, resume: .init(step: "default", imported: imported, importSkipped: 0,
+                                                               space: SpaceID()))
+      onboarding.performBack()
+      try changeTheSpace(onboarding)
+
+      XCTAssertEqual(stub.space(space)?.title, "Reading", "imported: \(imported)")
+      XCTAssertEqual(stub.space(space)?.theme, theme, "imported: \(imported)")
+      XCTAssertEqual(stub.spaceOrder.count, 2, "imported: \(imported)")
+      let made = try XCTUnwrap(stub.spaceOrder.last)
+      XCTAssertEqual(stub.space(made)?.title, "Work", "imported: \(imported)")
+      XCTAssertEqual(services.saved.last?.space, made, "imported: \(imported)")
+      finish(onboarding, window)
+      XCTAssertEqual(window.currentSpace, made, "imported: \(imported)")
+      window.close()
+    }
+  }
+
+  /// #1103: the run was finished, but its record was not written, so an earlier step comes back at the next launch.
+  func testAFinishedRunWhoseRecordWasNotSavedKeepsItsSpace() throws {
+    for step in ["theme", "tour-1", "done"] {
+      let stub = StubSidebar()
+      let first = makeWindow(stub)
+      let services = FakeOnboardingServices(sidebar: stub, arcFound: false)
+      let firstRun = present(first, services)
+      firstRun.performPrimary()                                           // Get started
+      try changeTheSpace(firstRun)
+      finish(firstRun, first)
+      let made = try XCTUnwrap(stub.spaceOrder.first)
+      let theme = stub.space(made)?.theme
+      let stale = try XCTUnwrap(services.saved.first { $0.step == step })
+      first.close()
+
+      let window = makeWindow(stub)
+      let onboarding = present(window, services, resume: stale)
+      XCTAssertEqual(onboarding.flow.step.identifier, step)
+      finish(onboarding, window)
+
+      XCTAssertEqual(stub.space(made)?.title, "Work", step)
+      XCTAssertEqual(stub.space(made)?.theme, theme, step)
+      window.close()
+    }
   }
 
   /// #1103: progress from before the id was saved does not say which of two Spaces the run made: neither is changed.
