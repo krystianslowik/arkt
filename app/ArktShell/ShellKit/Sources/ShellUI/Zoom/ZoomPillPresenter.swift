@@ -57,11 +57,10 @@ public final class ZoomPillPresenter {
   /// What VoiceOver says after a change the user made ("Zoom 125%").
   public var onAnnouncement: (@MainActor (String) -> Void)?
 
-  public init(engine: any EngineClient, sleep: @escaping ZoomPillSleep = { try await Task.sleep(for: $0) },
-              announceSleep: @escaping ZoomPillSleep = { try await Task.sleep(for: $0) }) {
+  public init(engine: any EngineClient, sleep: ZoomPillSleep? = nil, announceSleep: ZoomPillSleep? = nil) {
     self.engine = engine
-    self.sleep = sleep
-    self.announceSleep = announceSleep
+    self.sleep = sleep ?? { try await Task.sleep(for: $0) }
+    self.announceSleep = announceSleep ?? { try await Task.sleep(for: $0) }
   }
 
   /// True while an auto-close timer runs.
