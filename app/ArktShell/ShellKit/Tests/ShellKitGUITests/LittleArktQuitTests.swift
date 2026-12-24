@@ -277,6 +277,19 @@ final class LittleArktQuitTests: XCTestCase {
     }
   }
 
+  func testCancelAfterThePageNavigatedLeavesNoEntry() async throws {
+    let (little, _, tab) = try openPopup()
+    _ = await askToQuit(warns: true)
+    engine.navigate(tab, to: URL(string: "arkt-test://page/Next")!)
+
+    cancel()
+    await archive.flush()
+
+    let stored = await storedURLs()
+    XCTAssertEqual(stored, [])
+    XCTAssertTrue(little.isOpen)
+  }
+
   /// A logout does not wait for the answer: its blocking save finds the entry the question's save made.
   func testALogoutDuringTheQuestionMakesNoSecondEntry() async throws {
     _ = try openPopup()
