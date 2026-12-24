@@ -326,7 +326,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
     XCTAssertFalse(pager.isSettling)
     XCTAssertEqual(pager.frozenTarget, 1)
     XCTAssertEqual(pager.stripLayerShiftForTesting, 0)
-    XCTAssertEqual(pager.strip.frame.minX, pager.offset, accuracy: 0.01)
+    XCTAssertEqual(pager.strip.frame.minX, pager.offset, accuracy: 0.5 / pager.shellBackingScale + 0.01)
     pager.stopInteraction()
   }
 
@@ -395,6 +395,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
     center.attach(to: controller)
     controller.showWindow(nil)
     controller.window?.contentView?.layoutSubtreeIfNeeded()
+    await finishPendingPasses()                              // the new window's first display is not a switch's (#838)
     let container = controller.sidebarController.view
     XCTAssertFalse(container.banner.isHidden)
     XCTAssertTrue(container.pager.layer?.mask === container.bannerSlot.fade, "Personal's rows reach the fade")
@@ -597,9 +598,15 @@ final class SpaceSwipeHitchTests: XCTestCase {
             try XCTUnwrap(nodes.last { cell(of: $0, in: outline) == nil }, "a tab without a row"))
   }
 
+  /// Whether AppKit drops a hidden page's rows after a row reload: macOS 27 does, macOS 26 in CI did not. Found out
+  /// once, by the first test that needs it, so the others do not wait for nothing.
+  private static var dropsReloadedRows: Bool?
+
   /// AppKit drops the rows of a hidden page only some time after a row reload. This reloads a row of another hidden
   /// page and returns once that page has lost its rows: a drop that an earlier change queued has run by then too.
+  /// Returns at once where AppKit drops none; the rows are then compared all the same.
   private func letAppKitDropReloadedRows() throws {
+    guard Self.dropsReloadedRows != false else { return }
     let page = controller.pager.pages[2]
     XCTAssertTrue(page.isHidden)
     controller.pager.pageRowsChanged(page)                  // built again, if an earlier call emptied it
@@ -612,8 +619,11 @@ final class SpaceSwipeHitchTests: XCTestCase {
     while try !builtRows(page).rows.isEmpty, Date() < deadline {
       RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
     }
-    if try !builtRows(page).rows.isEmpty {
-      throw XCTSkip("AppKit kept a hidden page's rows for 10 s after a row reload, so this test cannot show a drop here")
+    let dropped = try builtRows(page).rows.isEmpty
+    if Self.dropsReloadedRows == true { XCTAssertTrue(dropped, "AppKit dropped the rows before, but not now") }
+    if Self.dropsReloadedRows == nil {
+      print("spaceswipe.rowdrop appkit-drops-reloaded-rows=\(dropped)")
+      Self.dropsReloadedRows = dropped
     }
   }
 
@@ -765,8 +775,93 @@ final class SpaceSwipeHitchTests: XCTestCase {
     XCTAssertGreaterThan(try realizedRows(page), before, "built at rest, before a switch shows it")
   }
 
-  private func checkFirstSwipeIntoImportedSpace(tabs: Int, pixels: Int, intoOpenWindow: Bool = false) async {
+  /// #1027: the same first swipe after a second of rest, when the main thread starts on a slow core. The pages were
+  /// drawn ahead before it, as in the app: here the draw-ahead's timer is stepped by hand and the window counts as in
+  /// use, because a test process is never the active app.
+  func testRestedFirstSwipeIntoAnImportedSpaceStaysUnderOneFrameOfMainThreadCPU() async throws {
+    try PacingEnvironment.skipIfScreenBelow120Hz(fps: controller.window?.screen?.maximumFramesPerSecond ?? 0)
+    await checkFirstSwipeIntoImportedSpace(tabs: 300, pixels: 256, rested: true)
+  }
+
+  /// #1027, without a clock or a rest: the first frame of a swipe into a page drawn ahead costs what it costs into a
+  /// page that was just on screen, so nothing of it is drawn then. AppKit asks for no more `draw` or `updateLayer`
+  /// calls for a page never drawn (its images are made at the commit), so the main thread's instructions are counted: unlike
+  /// time, they do not depend on the core, its speed or other processes.
+  func testTheFirstFrameIntoAPageDrawnAheadDrawsNothingOfIt() async throws {
+    try XCTSkipIf(Self.mainThreadInstructions() == 0, "this machine does not count instructions")
+    var cost: [String: Double] = [:]
+    for page in ["warm-up", "never drawn", "drawn ahead", "just shown"] {
+      await showImportedProfile(tabs: 300, pixels: 64)
+      let pager = controller.pager
+      if page == "drawn ahead" {
+        drawAhead()
+      } else if page == "just shown" {
+        pager.jump(to: 1)
+        await finishPendingPasses()
+        pager.jump(to: 0)
+      }
+      await finishPendingPasses()
+      XCTAssertTrue(pager.pages[1].isHidden)
+      let before = try builtRows(pager.pages[1]).rows
+      let start = Self.mainThreadInstructions()
+      pager.beginTracking()
+      pager.track(delta: -9, at: 0.01)
+      controller.window?.contentView?.layoutSubtreeIfNeeded()
+      controller.window?.displayIfNeeded()
+      CATransaction.flush()
+      cost[page] = Double(Self.mainThreadInstructions() - start) / 1e6
+      XCTAssertFalse(pager.pages[1].isHidden)
+      XCTAssertTrue(try before.isSubset(of: builtRows(pager.pages[1]).rows), "\(page): the rows were built before")
+      pager.stopInteraction()
+    }
+    let never = try XCTUnwrap(cost["never drawn"]), ahead = try XCTUnwrap(cost["drawn ahead"])
+    let shown = try XCTUnwrap(cost["just shown"])
+    print(String(format: "spaceswipe.firstframe million-instructions never=%.1f ahead=%.1f shown=%.1f", never, ahead,
+                 shown))
+    XCTAssertGreaterThan(never, shown * 1.5, "drawing a page shows in the count, or this test guards nothing")
+    XCTAssertLessThan(ahead, (never + shown) / 2, "the first frame drew the page")
+  }
+
+  /// Instructions the calling thread has run, on both kinds of core; 0 where the machine does not count them.
+  private static func mainThreadInstructions() -> UInt64 {
+    typealias SelfCounts = @convention(c) (UInt32, UnsafeMutableRawPointer, Int) -> Int32
+    // Not in the public headers, so looked up by name. Kind 4: instructions and cycles for each kind of core.
+    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "thread_selfcounts") else { return 0 }
+    var counts = [UInt64](repeating: 0, count: 8)
+    let result = counts.withUnsafeMutableBytes {
+      unsafeBitCast(symbol, to: SelfCounts.self)(4, $0.baseAddress!, $0.count)
+    }
+    return result == 0 ? counts[0] + counts[4] : 0
+  }
+
+  /// Draws the neighbors ahead, the timer stepped by hand.
+  private func drawAhead() {
+    let ahead = controller.pager.drawAhead
+    ahead.timerForTesting = { _ in }
+    ahead.isInUse = { _ in true }
+    ahead.isLowPower = { false }
+    ahead.isMoving = { false }
+    ahead.hasQueuedInput = { false }
+    ahead.mouseButtonsDown = { false }
+    ahead.request()
+    for _ in 0..<10 where ahead.isWaiting { ahead.fire() }
+    XCTAssertEqual(ahead.drawsForTesting, [1, 2], "the imported page and the one after it are drawn")
+  }
+
+  /// Draws the neighbors ahead, then leaves the window alone for one real second. No other test waits like this: here
+  /// the rest is what is measured, because it is what slows the core down. It is not a wait for something, and nothing
+  /// depends on it being exact. `testTheFirstFrameIntoAPageDrawnAheadDrawsNothingOfIt` guards the same without a clock.
+  private func drawAheadAndRest() async {
+    drawAhead()
+    let rested = expectation(description: "a second of rest")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { rested.fulfill() }
+    await fulfillment(of: [rested], timeout: 10)
+  }
+
+  private func checkFirstSwipeIntoImportedSpace(tabs: Int, pixels: Int, intoOpenWindow: Bool = false,
+                                                rested: Bool = false) async {
     await showImportedProfile(tabs: tabs, pixels: pixels, intoOpenWindow: intoOpenWindow)
+    if rested { await drawAheadAndRest() }
     let cold = await swipe(delta: -9)
     XCTAssertEqual(controller.pager.index, 1, "the swipe landed on the imported Space")
     _ = await swipe(delta: 9)
@@ -778,12 +873,13 @@ final class SpaceSwipeHitchTests: XCTestCase {
     }
     func worst(_ passes: [Pass]) -> Double { (passes.map(\.cpu).max() ?? 0) * 1000 }
     func frame0(_ passes: [Pass]) -> Double { (passes.filter { $0.frame == 0 }.map(\.cpu).max() ?? 0) * 1000 }
-    print(String(format: "importedswipe.cost tabs=%d pixels=%d live=%d coldBeginMs=%.2f coldFramesMaxMs=%.2f "
+    print((rested ? "rested." : "") + String(format: "importedswipe.cost tabs=%d pixels=%d live=%d coldBeginMs=%.2f "
+                 + "coldFramesMaxMs=%.2f "
                  + "coldFrame0Ms=%.2f warmBeginMs=%.2f warmFramesMaxMs=%.2f warmFrame0Ms=%.2f", tabs, pixels, intoOpenWindow ? 1 : 0,
                  worst(split(cold).begin), worst(split(cold).frames), frame0(cold), worst(split(warm).begin),
                  worst(split(warm).frames), frame0(warm)))
     XCTAssertFalse(split(cold).begin.isEmpty, "the probe saw the pass that begins the first swipe")
-    PacingEnvironment.checkCPUGate("importedswipe", [
+    PacingEnvironment.checkCPUGate(rested ? "rested.importedswipe" : "importedswipe", [
       .init(label: "first-swipe-begin", seconds: worst(split(cold).begin) / 1000, budget: FrameStats().designBudget,
             failure: "the pass that begins the first swipe into the imported Space took a whole 120 Hz frame of "
               + "main-thread CPU"),

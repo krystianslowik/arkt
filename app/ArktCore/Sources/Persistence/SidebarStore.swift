@@ -5,7 +5,7 @@ import SidebarModel
 
 public enum SaveOutcome: Hashable, Sendable {
   case written
-  /// The stored bytes were already identical; nothing was written.
+  /// The stored checksum was already the same; nothing was written.
   case unchanged
 }
 
@@ -24,19 +24,23 @@ public struct SidebarStore: Sendable {
   public init(database: ArktDatabase) { self.database = database }
 
   /// Encodes and writes `sidebar`. `@concurrent`: encoding runs on the global executor even when called from the
-  /// main actor, and the write runs on GRDB's queue.
+  /// main actor, and the write runs on GRDB's queue. An unchanged sidebar is written only when a backup found the
+  /// stored one damaged (#1080): its checksum can still match, and reading the body on every save would cost too much.
+  /// `restored`: the archived items that are back in `sidebar`, so a launch must not take them out again (#1079). Any
+  /// other id in both places belongs to a save that started before the archive, and stays pending (#213).
+  /// An item archived again while this save runs can be in both places after a crash; nothing is lost.
   @concurrent
-  public func save(_ sidebar: Sidebar, at date: Date) async throws -> SaveOutcome {
+  public func save(_ sidebar: Sidebar, at date: Date, restored: Set<NodeID> = []) async throws -> SaveOutcome {
     dispatchPrecondition(condition: .notOnQueue(.main))
     let body = try SidebarStorageFormat.encode(sidebar)
     let digest = Self.sha256(body)
     let savedAt = date.timeIntervalSinceReferenceDate
-    let presentIDs = Set(sidebar.nodes.keys)
-    return try await database.writer.write { db -> SaveOutcome in
+    let presentIDs = Set(sidebar.nodes.keys).subtracting(restored)
+    let outcome = try await database.writer.write { [database] db -> SaveOutcome in
       let remaining = try Self.fetchPendingArchiveRemovals(db).filter { presentIDs.contains($0) }
       try Self.writePendingArchiveRemovals(db, ids: remaining, updatedAt: savedAt)
       let stored = try String.fetchOne(db, sql: "SELECT sha256 FROM sidebar_snapshot WHERE id = 1")
-      if stored == digest { return .unchanged }
+      if stored == digest, !database.sidebarNeedsRewrite.isSet { return .unchanged }
       try db.execute(
         sql: """
           INSERT INTO sidebar_snapshot (id, format_version, saved_at, sha256, body) VALUES (1, ?, ?, ?, ?)
@@ -46,6 +50,9 @@ public struct SidebarStore: Sendable {
         arguments: [SidebarStorageFormat.currentVersion, savedAt, digest, body])
       return .written
     }
+    // Only after the commit: a failed write must be tried again.
+    if outcome == .written { database.sidebarNeedsRewrite.set(false) }
+    return outcome
   }
 
   /// The stored sidebar (with any pending archive removals from a crash between the archive write and the sidebar save
@@ -79,11 +86,16 @@ public struct SidebarStore: Sendable {
   }
 
   static func decode(_ stored: StoredSnapshot) throws -> Sidebar {
+    try SidebarStorageFormat.decode(try checkedBody(stored))
+  }
+
+  /// The body, once its checksum matches and its format is one this build knows.
+  static func checkedBody(_ stored: StoredSnapshot) throws -> Data {
     guard let version = stored.formatVersion, let digest = stored.digest, let body = stored.body,
       sha256(body) == digest
     else { throw SidebarStoreError.checksumMismatch }
     guard version <= SidebarStorageFormat.currentVersion else { throw ArktDatabaseError.newerSchema }
-    return try SidebarStorageFormat.decode(body)
+    return body
   }
 
   static func sha256(_ data: Data) -> String {

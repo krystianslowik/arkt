@@ -76,12 +76,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard !terminationPending else { return .terminateLater }   // the pending flush replies for both
-    let warns = composition.session?.settings.warnsBeforeQuitting ?? false
-    switch quitWarning.begin(warns: warns) {
-    case .ask:
+    // A logout or shutdown is never asked about, as in the Engine build (#1069).
+    let asks = !SystemQuit.isCurrent
+    let warns = asks && composition.session?.settings.warnsBeforeQuitting ?? false
+    switch quitWarning.begin(warns: warns, hasUnsaved: asks && composition.session?.hasUnsavedChanges ?? false) {
+    case .save:
+      composition.saveBeforeQuit { [weak self] isUnsaved in
+        guard let self else { return }
+        finishDecision(quitWarning.saved(isUnsaved: isUnsaved, warns: warns))
+      }
+      return .terminateLater
+    case .ask(let question):
       // The alert runs on the next turn. A modal inside this callback would nest under the terminate reply.
       RunLoop.main.perform(inModes: [.common]) { [weak self] in
-        MainActor.assumeIsolated { self?.presentQuitWarning() }
+        MainActor.assumeIsolated { self?.finishDecision(.ask(question)) }
       }
       return .terminateLater
     case .wait:
@@ -93,16 +101,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  /// The existing alert. Quit continues into the flush; Cancel leaves the app running and unsaved state unstamped.
-  private func presentQuitWarning() {
-    let confirmed = DialogAlert(content: .quitWarning).runModal() == .primary
-    switch quitWarning.reply(confirmed: confirmed) {
+  /// Answers the outstanding `.terminateLater`, from a run-loop callout. A question shows its alert: Quit continues
+  /// into the flush; Cancel leaves the app running and unsaved state unstamped.
+  private func finishDecision(_ decision: QuitWarningGate.Decision) {
+    switch decision {
+    case .ask(let question):
+      finishDecision(quitWarning.reply(confirmed: quitWarning.show(question)))
     case .proceed:
       let reply = finishTermination(NSApp)
       if reply != .terminateLater { NSApp.reply(toApplicationShouldTerminate: reply == .terminateNow) }
     case .stop:
+      composition.quitDeclined()
       NSApp.reply(toApplicationShouldTerminate: false)
-    case .ask, .wait:
+    case .save, .wait:
       break
     }
   }
@@ -124,7 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   /// A link or file another app opened with Arkt (it can be the default browser, onboarding section 6.4).
   func application(_ application: NSApplication, open urls: [URL]) {
-    composition.session?.openFromOtherApp(urls)
+    composition.openFromOtherApp(urls)
   }
 
   /// The Dock menu (#356): the Little Arkt windows and their actions, New Window and New Little Arkt Window.

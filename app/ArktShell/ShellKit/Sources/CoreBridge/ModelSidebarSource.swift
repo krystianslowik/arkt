@@ -294,7 +294,9 @@ public final class ModelSidebarSource: SidebarSource {
   // MARK: - Archive
 
   /// Archives nodes through `Archiver` and returns the entries in the order of `ids`; all of them leave the value in
-  /// one mutation (one `onDidChange`). Unknown ids are skipped. Which nodes may be archived is the caller's decision.
+  /// one mutation (one `onDidChange`). The first entry is dated `date` and each next one `Archiver.dateStep` later, so
+  /// the Archive, newest first, lists them as if each was archived on its own (#1085). Unknown ids are skipped. Which
+  /// nodes may be archived is the caller's decision.
   /// Production callers go through `ArchiveCoordinator.archive(_:reason:)` so the entries are queued to the archive
   /// outbox before the sidebar save (#213).
   public func archive(_ ids: [UUID], reason: ArchiveReason, at date: Date) -> [ArchivedItem] {
@@ -305,7 +307,12 @@ public final class ModelSidebarSource: SidebarSource {
     _ ids: [UUID], reason: ArchiveReason, at date: Date, beforeDidChange: ([ArchivedItem]) -> Void
   ) -> [ArchivedItem] {
     mutate(
-      { sidebar in ids.compactMap { try? Archiver.archive($0, from: &sidebar, reason: reason, at: date) } },
+      { sidebar in
+        ids.enumerated().compactMap { offset, id in
+          let entryDate = date.addingTimeInterval(Double(offset) * Archiver.dateStep)
+          return try? Archiver.archive(id, from: &sidebar, reason: reason, at: entryDate)
+        }
+      },
       beforeDidChange: beforeDidChange)
   }
 

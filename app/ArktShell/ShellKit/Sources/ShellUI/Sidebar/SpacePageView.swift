@@ -102,20 +102,17 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
     renameFill.autoresizingMask = []
     editButton.target = self
     editButton.action = #selector(editButtonPressed(_:))
-    editButton.toolTip = "Rename Space"                                           // [I] wording
-    editButton.setAccessibilityLabel("Rename Space")
+    editButton.setNameAndToolTip("Rename Space")                                  // [I] wording
     editButton.setAccessibilityIdentifierWithCell(AXID.Sidebar.spaceRename)
     optionsButton.target = self
     optionsButton.action = #selector(optionsButtonPressed(_:))
-    optionsButton.toolTip = "Space Options"
-    optionsButton.setAccessibilityLabel("Space Options")
+    optionsButton.setNameAndToolTip("Space Options")
     optionsButton.setAccessibilityIdentifierWithCell(AXID.Sidebar.spaceOptions)
     collapsePinnedButton.isBordered = false
     collapsePinnedButton.title = ""
     collapsePinnedButton.target = self
     collapsePinnedButton.action = #selector(collapsePinnedPressed(_:))
-    collapsePinnedButton.setAccessibilityLabel("Collapse Pinned")
-    collapsePinnedButton.toolTip = "Collapse Pinned"
+    collapsePinnedButton.setNameAndToolTip("Collapse Pinned")
     collapsePinnedButton.setAccessibilityIdentifierWithCell(AXID.Sidebar.spaceCollapsePinned)
     collapsePinnedButton.isHidden = true          // refreshCollapseAffordance decides below
     scrollView.autoresizingMask = []
@@ -174,6 +171,14 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
     isHidden = true
   }
 
+  public var drawState: SpacePageDrawState? {
+    SpacePageDrawState(size: bounds.size, scale: shellBackingScale, flavor: flavor,
+                       rowsGeneration: outlineView.rowsGeneration, scroll: scrollView.contentView.bounds.origin)
+  }
+
+  /// Runs when the page's flavor changed.
+  var onFlavorChanged: (@MainActor () -> Void)?
+
   public private(set) var flavor: ThemeFlavor = .light
 
   /// Pages keep their own Space's flavor (and appearance, for the scroller) while they slide past.
@@ -183,6 +188,7 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
     applyTitleColors()
     applyHeaderGlyphs()
     outlineController.setFlavor(flavor)
+    onFlavorChanged?()
   }
 
   private func applyTitleColors() {
@@ -299,6 +305,7 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
   /// to the Archive now rather than when the page comes back (#413).
   public override func viewDidHide() {
     super.viewDidHide()
+    guard !isBeingDrawnAhead else { return }
     outlineController.todayClear.settleNow()
     outlineController.setSidebarHovered(false)       // a hidden page gets no exit event
   }
@@ -306,8 +313,11 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
   /// A page coming back on screen reads the pointer, which may have entered while it was hidden.
   public override func viewDidUnhide() {
     super.viewDidUnhide()
-    resyncSidebarHover()
+    if !isBeingDrawnAhead { resyncSidebarHover() }
   }
+
+  /// Unhidden only to be drawn (#1027): it does not come on screen.
+  private var isBeingDrawnAhead: Bool { (superview?.superview as? SpacePagerView)?.isDrawingHiddenPage ?? false }
 
   /// Sets the Clear control's hover state from where the pointer is now.
   func resyncSidebarHover() {
@@ -626,9 +636,7 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
     guard collapsed != isPinnedCollapsed else { return }
     isPinnedCollapsed = collapsed
     outlineController.isPinnedCollapsed = collapsed
-    let title = collapsed ? "Expand Pinned" : "Collapse Pinned"
-    collapsePinnedButton.setAccessibilityLabel(title)
-    collapsePinnedButton.toolTip = title
+    collapsePinnedButton.setNameAndToolTip(collapsed ? "Expand Pinned" : "Collapse Pinned")
     applyHeaderGlyphs()
     applyTitleWeight()
   }

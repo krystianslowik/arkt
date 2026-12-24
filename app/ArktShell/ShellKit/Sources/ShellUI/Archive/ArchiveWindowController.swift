@@ -23,6 +23,7 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
   /// "42 items", "3 results", "3 of 42 items", plus unreadable items or the load failure.
   public let footerLabel = NSTextField(labelWithString: "")
   let searchField = ArchiveSearchField(frame: .zero)
+  private var undoReporter: FieldUndoReporter?
   let filterButton = ArchiveFilterButton(frame: .zero)
   let clearLink = ArchiveLinkButton(style: .destructive, title: "Clear Archive...")
   let chipStrip = ArchiveChipStrip(frame: .zero)
@@ -42,6 +43,8 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
   public private(set) var query = ArchiveQuery()
   /// The load started by `show()`, a search, a filter or auto-load; tests await it.
   public private(set) var pendingLoad: Task<Void, Never>?
+  /// The generation of a refresh that is scheduled and has not begun to read: it reads later changes too.
+  private var waitingRefresh: Int?
   /// More pages may exist beyond `rows`.
   public private(set) var mayHaveMore = false
   /// The next page is loading (the auto-load row shows).
@@ -159,7 +162,8 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
 
   /// The list changed elsewhere: on screen, read it again at the loaded depth; hidden, nothing (`show()` reloads).
   /// When the list starts over before the refresh begins, that load reads the change, and the refresh must not
-  /// overtake it. While a first page loads, that load takes the change over.
+  /// overtake it. While a first page loads, that load takes the change over. Changes in one turn (an undo of many rows)
+  /// are read once.
   private func dataSourceDidChange() {
     guard window?.isVisible == true else { return }
     if case .firstPage = load.phase {
@@ -167,8 +171,12 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
       return
     }
     let generation = load.generation
+    guard waitingRefresh != generation else { return }
+    waitingRefresh = generation
     pendingLoad = Task { [weak self] in
-      guard let self, self.load.accepts(generation: generation) else { return }
+      guard let self else { return }
+      if self.waitingRefresh == generation { self.waitingRefresh = nil }
+      guard self.load.accepts(generation: generation) else { return }
       let page = await self.dataSource.refresh()
       guard self.load.accepts(generation: generation) else { return }
       self.load.send(.refreshed(failed: page.failed))
@@ -368,7 +376,8 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
     chipStrip.setShown(!chips.isEmpty, animated: animated)
     filterButton.isActive = query.hasFilters
     let count = (query.space == nil ? 0 : 1) + (query.closeType == nil ? 0 : 1)
-    filterButton.setArchiveAccessibilityValue(count == 0 ? nil : "\(count) \(count == 1 ? "filter" : "filters") active")
+    let active = "\(count) \(count == 1 ? "filter" : "filters") active"
+    filterButton.setAccessibilityValueWithCell(count == 0 ? nil : active)
     window?.contentView?.needsLayout = true
     updateKeyViewLoop()
   }
@@ -422,7 +431,6 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
     }
     if footerLabel.stringValue != text {
       footerLabel.stringValue = text
-      footerLabel.setAccessibilityValue(text)
       if !text.isEmpty {
         NSAccessibility.post(element: footerLabel, notification: .announcementRequested,
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
@@ -754,18 +762,18 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
                                            name: NSScrollView.didLiveScrollNotification, object: scrollView)
 
     titleLabel.font = ShellType.bodyEmphasis.font
-    titleLabel.setAccessibilityElement(false)
-    titleLabel.cell?.setAccessibilityElement(false)
+    titleLabel.hideFromAccessibility()
 
     searchField.delegate = self
+    undoReporter = FieldUndoReporter(searchField)
     searchField.setAccessibilityIdentifier(AXID.Archive.search)
     searchField.cell?.setAccessibilityIdentifier(AXID.Archive.search)
-    searchField.setArchiveAccessibilityLabel("Search Archive")
+    searchField.setAccessibilityLabelWithCell("Search Archive")
 
     filterButton.target = self
     filterButton.action = #selector(filterButtonPressed(_:))
     filterButton.setAccessibilityIdentifierWithCell(AXID.Archive.filter)
-    filterButton.setArchiveAccessibilityLabel("Filter")
+    filterButton.setAccessibilityLabelWithCell("Filter")
 
     chipStrip.clearFilters.target = self
     chipStrip.clearFilters.action = #selector(clearFiltersPressed(_:))

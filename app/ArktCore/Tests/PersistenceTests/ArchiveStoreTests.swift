@@ -28,6 +28,54 @@ struct ArchiveStoreTests {
     #expect(try await store.items(limit: 1).items == [new])
   }
 
+  /// Entries archived in one call are a microsecond apart (#1085): the dates come back exactly, and the last archived
+  /// stands on top, against the order of the ids, also after the database was closed and in pages.
+  @Test func entriesAMicrosecondApartKeepTheirOrder() async throws {
+    try await withTemporaryDirectory { directory in
+      let url = directory.appendingPathComponent("arkt.sqlite")
+      let run = (0..<1000).map { index in
+        Self.tab("T\(index)", url: "https://example.com/\(index)", source: .unknown, at: Double(index) * 0.000_001,
+                 id: UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", index))!)
+      }
+      let next = Self.tab("Next", url: "https://example.com/next", source: .unknown, at: 0.002)
+      let expected = [next] + run.reversed()
+      let first = try ArktDatabase.open(at: url)
+      _ = try await ArchiveStore(database: first).add(run, onConflict: .replace)
+      _ = try await ArchiveStore(database: first).add([next], onConflict: .replace)
+      #expect(try await ArchiveStore(database: first).items().items == expected)
+      try first.close()
+
+      let second = try ArktDatabase.open(at: url)
+      #expect(try await ArchiveStore(database: second).items().items == expected)
+      #expect(try await ArchiveStore(database: second).items(limit: 200).items == Array(expected.prefix(200)))
+      try second.close()
+    }
+  }
+
+  /// The entries of a deleted Space follow its rows, the last one on top, also after the database was closed (#1110).
+  @Test func entriesOfARemovedSpaceKeepTheirOrder() async throws {
+    try await withTemporaryDirectory { directory in
+      let url = directory.appendingPathComponent("arkt.sqlite")
+      var sidebar = Sidebar()
+      let space = sidebar.addSpace(title: "Work")
+      var rows: [NodeID] = []
+      for section in [Location.pinned(space), .today(space)] {
+        for index in 0..<10 {
+          let page = URL(string: "https://example.com/\(index)")!
+          rows.append(try sidebar.addTab(url: page, title: "T\(index)", in: section))
+        }
+      }
+      let items = Archiver.removeSpace(space, from: &sidebar, at: Self.at(0))
+      let first = try ArktDatabase.open(at: url)
+      _ = try await ArchiveStore(database: first).add(items, onConflict: .replace)
+      try first.close()
+
+      let second = try ArktDatabase.open(at: url)
+      #expect(try await ArchiveStore(database: second).items().items.map(\.id) == rows.reversed())
+      try second.close()
+    }
+  }
+
   /// `.keepExisting` (Arc re-import): a repeat is ignored and the stored entry is kept, also within one batch.
   @Test func keepExistingIgnoresRepeats() async throws {
     let store = ArchiveStore(database: try ArktDatabase.inMemory())
@@ -374,21 +422,6 @@ struct ArchiveStoreTests {
     try await store.removeAll()
   }
 
-  /// #100 (maintainer decision): archive entries older than 30 days (`ArchiveStore.retentionInterval`) are pruned by
-  /// `pruneExpired(now:)`; entries at or within the 30-day window stay.
-  @Test func pruneExpiredRemovesEntriesOlderThanThirtyDays() async throws {
-    let store = ArchiveStore(database: try ArktDatabase.inMemory())
-    let thirtyDays = ArchiveStore.retentionInterval
-    let expired = Self.tab("Expired", url: "https://example.com/old", source: .unknown, at: 100)
-    let boundary = Self.tab("Boundary", url: "https://example.com/edge", source: .unknown, at: 101)
-    let recent = Self.tab("Recent", url: "https://example.com/new", source: .unknown, at: 100 + thirtyDays)
-    _ = try await store.add([expired, boundary, recent], onConflict: .replace)
-
-    let pruned = try await store.pruneExpired(now: Self.at(101 + thirtyDays))
-    #expect(pruned == 1)
-    #expect(try await store.items().items == [recent, boundary])
-  }
-
   /// An existing v1 file is backed up before `v2-archive` runs; a current file is not backed up again.
   @Test func openingAV1FileBacksItUpBeforeTheArchiveMigration() async throws {
     try await withTemporaryDirectory { directory in
@@ -409,7 +442,7 @@ struct ArchiveStoreTests {
         == ["v1-sidebar", "v2-archive", "v3-settings", "v4-archive-search"])
       try first.database.close()
 
-      let made = try Backups.list(in: location.backupsDirectory)
+      let made = try Backups.list(in: location.preUpdateBackupsDirectory)
       #expect(made.count == 1)
       var readOnly = Configuration()
       readOnly.readonly = true
@@ -420,7 +453,7 @@ struct ArchiveStoreTests {
 
       let second = try await ArktLaunch.openAndLoad(location, now: Self.at(6))  // already current: no new backup
       try second.database.close()
-      #expect(try Backups.list(in: location.backupsDirectory).count == 1)
+      #expect(try Backups.list(in: location.preUpdateBackupsDirectory).count == 1)
     }
   }
 
@@ -462,9 +495,9 @@ struct ArchiveStoreTests {
   @Test func v1SchemaWithoutArchiveTableFallsBackToTheSidebarCheck() async throws {
     let queue = try DatabaseQueue()
     try ArktDatabase.migrator.migrate(queue, upTo: "v1-sidebar")
-    #expect(Backups.hasContent(queue) == false)
+    #expect(try Backups.Content(of: queue).isEmpty)
     _ = try await SidebarStore(database: ArktDatabase(writer: queue)).save(TestSidebars.make("a"), at: Self.at(1))
-    #expect(Backups.hasContent(queue) == true)
+    #expect(try !Backups.Content(of: queue).isEmpty)
   }
 
   /// Writes a row whose snapshot does not decode.

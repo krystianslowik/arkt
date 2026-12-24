@@ -55,7 +55,7 @@ final class PageInfoPanelView: NSView {
     connectionLabel.maximumNumberOfLines = 2
     noteLabel.font = ShellType.caption.font
     for view in [badge, hostLabel, connectionGlyph, connectionLabel, noteLabel] as [NSView] { addSubview(view) }
-    for view in [badgeGlyph, connectionGlyph] { view.setAccessibilityElement(false) }
+    for view in [badgeGlyph, connectionGlyph] { view.hideFromAccessibility() }
 
     scrollView.drawsBackground = false
     scrollView.hasVerticalScroller = true
@@ -114,7 +114,7 @@ final class PageInfoPanelView: NSView {
     noteLabel.isHidden = isSite
     for view in [scrollView, footerDivider, resetButton, siteSettingsButton] as [NSView] { view.isHidden = !isSite }
     siteDataRow.summary.stringValue = model.siteDataText
-    siteDataRow.button.setAccessibilityValue(model.siteDataText)
+    siteDataRow.button.setAccessibilityValueWithCell(model.siteDataText)
     resetButton.isEnabled = model.canResetPermissions
     permissionsTitle.isHidden = model.rows.isEmpty
     readOnlyLabel.stringValue = model.readOnlyNote ?? ""
@@ -329,7 +329,7 @@ final class PageInfoDataRow: NSView {
     button.isBordered = false
     button.bezelStyle = .regularSquare
     button.title = ""
-    button.setAccessibilityLabel("Cookies and site data")
+    button.setAccessibilityLabelWithCell("Cookies and site data")
     glyph.image = NSImage(systemSymbolName: "circle.dotted", accessibilityDescription: nil)
     glyph.symbolConfiguration = .init(pointSize: 13, weight: .regular)
     chevron.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
@@ -340,7 +340,7 @@ final class PageInfoDataRow: NSView {
     summary.alignment = .right
     summary.lineBreakMode = .byTruncatingTail
     for view in [glyph, title, summary, chevron] as [NSView] {
-      view.setAccessibilityElement(false)
+      view.hideFromAccessibility()              // the button says the title and the summary
       addSubview(view)
     }
     addSubview(button)
@@ -391,13 +391,13 @@ final class PageInfoPermissionRow: NSView {
     kind = model.kind
     super.init(frame: .zero)
     glyph.symbolConfiguration = .init(pointSize: 13, weight: .regular)
-    glyph.setAccessibilityElement(false)
+    glyph.hideFromAccessibility()
     title.font = ShellType.body.font
     title.lineBreakMode = .byTruncatingTail
-    title.setAccessibilityElement(false)
+    title.hideFromAccessibility()
     note.font = ShellType.footnote.font
     note.lineBreakMode = .byTruncatingTail
-    note.setAccessibilityElement(false)
+    note.hideFromAccessibility()
     popUp.isBordered = false
     popUp.controlSize = .small
     popUp.font = ShellType.caption.font
@@ -427,7 +427,7 @@ final class PageInfoPermissionRow: NSView {
       popUp.lastItem?.representedObject = option.setting.rawValue
     }
     popUp.selectItem(at: model.options.firstIndex { $0.setting == model.setting } ?? 0)
-    popUp.setAccessibilityLabel(model.accessibilityLabel)
+    popUp.setAccessibilityLabelWithCell(model.accessibilityLabel)
     needsLayout = true
   }
 

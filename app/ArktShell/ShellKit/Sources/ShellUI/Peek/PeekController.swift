@@ -190,6 +190,8 @@ public final class PeekController {
   /// without restarting the open.
   public func open(_ url: URL, from source: TabID, at point: CGPoint? = nil) {
     guard shell.window != nil else { return }
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     if let session {
       if session.source == source, session.phase == .opening || session.phase == .open {
         shell.engine.navigate(session.tab, to: url)
@@ -218,6 +220,8 @@ public final class PeekController {
                                            settings: linkSettings())
     guard route == .peek, let url = snapshot.url else { return false }
     let point = linkPoint()
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     if session != nil { teardown(closingTab: true, remember: true) }
     guard present(snapshot.id, url: url, from: source, motion: .open(at: point)) else { return false }
     Self.logger.notice("peek adopted an engine tab")
@@ -241,6 +245,8 @@ public final class PeekController {
   private func present(_ tab: TabID, url: URL, from source: TabID, motion: Entrance,
                        preservedSourceNode: NodeID? = nil) -> Bool {
     guard let page = shell.engine.contentView(for: tab) else { return false }
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     if hiddenPeeks[source] != nil { closeHidden(of: source, withSource: false) }   // one Peek per source
     let overlay = makeOverlay()
     overlay.card.mount(page)
@@ -424,6 +430,8 @@ public final class PeekController {
   /// a close was running.
   func reverseClose() -> Bool {
     guard var session, session.phase == .closing, let overlay else { return false }
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     closeGeneration += 1
     session.phase = .opening
     self.session = session
@@ -446,6 +454,8 @@ public final class PeekController {
   /// An open Peek closes first (it goes on the stack).
   @discardableResult
   func reopen(_ closed: ClosedPeek, over source: TabID) -> Bool {
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     if session != nil { teardown(closingTab: true, remember: true) }
     if let copy = closed.parked, shell.engine.snapshot(of: copy) != nil,
        present(copy, url: closed.url, from: source, motion: .reopen(linkOffset: closed.linkOffset)) {
@@ -485,6 +495,8 @@ public final class PeekController {
   /// `withSource`: the source's close closed it, and both reopen together.
   func teardown(closingTab: Bool, remember: Bool = false, withSource: Bool = false) {
     guard let session else { return }
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     if closingTab, remember {
       let url = shell.engine.snapshot(of: session.tab)?.url ?? session.url
       let closed = ClosedPeek(parked: shell.park(session.tab), sourceNode: sourceNode, url: url,
@@ -537,6 +549,8 @@ public final class PeekController {
   /// activation back.
   private func hide() {
     guard let session else { return }
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     Self.logger.notice("peek hidden")
     let wasMuted = shell.engine.snapshot(of: session.tab)?.isMuted ?? false
     hiddenPeeks[session.source] = HiddenPeek(tab: session.tab, url: session.url, linkOffset: session.linkOffset,
@@ -681,6 +695,8 @@ public final class PeekController {
 
   private func commitAsTab() {
     guard let session else { return }
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     let (url, title) = pageInfo(session)
     let sourceNode = shell.nodeByTab[session.source]
     guard let space = sourceNode.flatMap({ shell.sidebar.spaceID(containing: $0) }) ?? shell.currentSpace
@@ -741,7 +757,7 @@ public final class PeekController {
     overlay.splitButton.isEnabled = !full && session.flatMap { shell.nodeByTab[$0.source] } != nil
     overlay.splitButton.toolTip = full ? "Split View is full" : "Add to Split View"
     let sourceTitle = session.flatMap { shell.engine.snapshot(of: $0.source)?.title } ?? ""
-    overlay.splitButton.setAccessibilityHelp(full ? "Split View is full"
+    overlay.splitButton.setAccessibilityHelpWithCell(full ? "Split View is full"
       : sourceTitle.isEmpty ? "Adds this page next to the current tab" : "Adds this page next to \(sourceTitle)")
   }
 
@@ -775,6 +791,8 @@ public final class PeekController {
 
   private func commitToSplit(sourceNode: NodeID, index: Int) {
     guard let session else { return }
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     let (url, title) = pageInfo(session)
     do {
       let added = try shell.sidebar.addToSplit(.new(url: url, title: title), target: sourceNode, at: index,
@@ -794,6 +812,8 @@ public final class PeekController {
   private func openTodayTab(_ url: URL, from source: TabID) {
     let node = shell.nodeByTab[source] ?? session.flatMap { shell.nodeByTab[$0.source] }
     guard let space = node.flatMap({ shell.sidebar.spaceID(containing: $0) }) ?? shell.currentSpace else { return }
+    shell.beginPageChange()
+    defer { shell.endPageChange() }
     if session != nil { teardown(closingTab: true) }
     do {
       let created = try shell.sidebar.addTab(url: url, title: HostDisplay.savedTitle(for: url), in: .today(space),

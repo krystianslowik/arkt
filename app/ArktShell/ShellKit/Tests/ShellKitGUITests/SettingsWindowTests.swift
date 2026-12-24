@@ -63,6 +63,11 @@ final class SettingsWindowTests: XCTestCase {
     return try XCTUnwrap(found as? T, "\(identifier) is \(Swift.type(of: found))")
   }
 
+  /// What VoiceOver reads for a text on screen: the value of its cell (#1114).
+  private static func spokenText(_ view: NSView?) -> String? {
+    (view as? NSTextField)?.cell?.accessibilityValue() as? String
+  }
+
   private static func view(_ identifier: String, in root: NSView) -> NSView? {
     if root.accessibilityIdentifier() == identifier { return root }
     for child in root.subviews {
@@ -539,6 +544,27 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertEqual(reopened.binding(for: sidebar), original, "focus changes do not persist a stray key")
   }
 
+  /// The Shortcuts rows are those of what the search field shows after an undo and after a redo (#1067).
+  func testUndoAndRedoFilterTheShortcutsByTheTextOnScreen() throws {
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
+    let controller = make(menu: menu, editor: model)
+    controller.show(pane: .shortcuts)
+    let window = try XCTUnwrap(controller.window)
+    let root = try XCTUnwrap(window.contentView)
+    let identifier = "settings.shortcuts.record.toggleSidebarVisibility"
+    let search = try find(AXID.Settings.shortcutsSearch, in: controller, as: NSSearchField.self)
+    XCTAssertTrue(window.makeFirstResponder(search))
+    try window.typeSteps(["Sidebar", "zzz"])
+    XCTAssertNil(Self.view(identifier, in: root))
+    window.sendEdit("undo:")
+    XCTAssertEqual(search.stringValue, "Sidebar")
+    XCTAssertNotNil(Self.view(identifier, in: root), "undo")
+    window.sendEdit("redo:")
+    XCTAssertEqual(search.stringValue, "Sidebarzzz")
+    XCTAssertNil(Self.view(identifier, in: root), "redo")
+  }
+
   /// Conflict choices leave persisted bindings alone until the user chooses, including reset conflicts.
   func testShortcutConflictChoicesAndResetConflict() throws {
     let menu = MainMenu.make(commands: AppCommands()).menu
@@ -554,7 +580,7 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertEqual(model.binding(for: sidebar), ShortcutBinding(key: "s", modifiers: .command))
     let explanation = try find("settings.shortcuts.conflict.message", in: controller, as: NSTextField.self)
     XCTAssertTrue(explanation.stringValue.contains("New Tab"), "the conflict notice names the occupied action")
-    let spokenBinding = explanation.accessibilityLabel() ?? explanation.stringValue
+    let spokenBinding = try XCTUnwrap(Self.spokenText(explanation))
     XCTAssertTrue(spokenBinding.contains("Command T") || spokenBinding.contains("⌘T"),
                   "the conflict notice identifies the occupied binding")
     let use = try find("settings.shortcuts.conflict.use", in: controller, as: NSButton.self)
@@ -607,7 +633,7 @@ final class SettingsWindowTests: XCTestCase {
     try find("settings.shortcuts.record.toggleSidebarVisibility", in: controller, as: NSButton.self).performClick(nil)
     window.sendEvent(try shortcutEvent(" ", .control, code: 49, in: window))
     let warning = try find("settings.shortcuts.systemConflict", in: controller)
-    XCTAssertTrue(warning.accessibilityLabel()?.contains("System shortcuts may take priority") == true)
+    XCTAssertTrue(Self.spokenText(warning)?.contains("System shortcuts may take priority") == true)
     try find("settings.shortcuts.record.toggleSidebarVisibility", in: controller, as: NSButton.self).performClick(nil)
     window.sendEvent(try shortcutEvent("k", [.control, .option], code: 40, in: window))
     XCTAssertNil(Self.view("settings.shortcuts.systemConflict", in: try XCTUnwrap(window.contentView)),
@@ -643,7 +669,7 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertNil(model.binding(for: tab))
     let warning = Self.view("settings.shortcuts.systemConflict", in: root)
     XCTAssertNotNil(warning, "accepting an app conflict must also check the system-warning predicate")
-    XCTAssertTrue(warning?.accessibilityLabel()?.contains("System shortcuts may take priority") == true)
+    XCTAssertTrue(Self.spokenText(warning)?.contains("System shortcuts may take priority") == true)
     let reopened = ShortcutEditorModel(catalog: model.catalog, defaults: defaults)
     XCTAssertEqual(reopened.binding(for: sidebar), system)
     XCTAssertNil(reopened.binding(for: tab))
@@ -680,7 +706,7 @@ final class SettingsWindowTests: XCTestCase {
       let notice = try find("settings.shortcuts.conflict.message", in: controller, as: NSTextField.self)
       XCTAssertTrue(notice.stringValue.hasPrefix(owner), notice.stringValue)
       XCTAssertTrue(notice.stringValue.hasSuffix(system), notice.stringValue)
-      XCTAssertEqual(notice.accessibilityLabel(), notice.stringValue)
+      XCTAssertEqual(Self.spokenText(notice), notice.stringValue)
       let needed = try XCTUnwrap(notice.cell).cellSize(forBounds: NSRect(x: 0, y: 0, width: notice.bounds.width,
                                                                          height: .greatestFiniteMagnitude))
       XCTAssertLessThanOrEqual(needed.height, notice.bounds.height, "the longest notice is not clipped")
@@ -692,7 +718,7 @@ final class SettingsWindowTests: XCTestCase {
     window.sendEvent(try shortcutEvent(" ", [.control, .option], code: 49, in: window))
     XCTAssertNil(Self.view("settings.shortcuts.conflict.message", in: root), "no Arkt item owns Ctrl-Opt-Space")
     let warning = try find("settings.shortcuts.systemConflict", in: controller)
-    XCTAssertEqual(warning.accessibilityLabel(), system)
+    XCTAssertEqual(Self.spokenText(warning), system)
     XCTAssertEqual(model.binding(for: id), ShortcutBinding(key: " ", modifiers: [.control, .option]))
 
     try find("settings.shortcuts.record.toggleSidebarVisibility", in: controller, as: NSButton.self).performClick(nil)
@@ -921,7 +947,7 @@ final class SettingsWindowTests: XCTestCase {
       try record(key, flags, code: code, in: controller)
       let notice = try find("settings.shortcuts.rejected", in: controller, as: NSTextField.self)
       XCTAssertEqual(notice.stringValue, message)
-      XCTAssertEqual(notice.accessibilityLabel(), message)
+      XCTAssertEqual(Self.spokenText(notice), message)
       XCTAssertEqual(model.recordingAction, id, "the recorder keeps listening")
       XCTAssertEqual(recorder.title, "Type shortcut\u{2026}")
       XCTAssertEqual(model.binding(for: id), ShortcutBinding(key: "s", modifiers: .command))

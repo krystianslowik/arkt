@@ -23,6 +23,8 @@ final class AppComposition {
     catalog: ShortcutCatalog.definitions(from: MainMenu.make(commands: commands).menu),
     defaults: AppEnvironment.userDefaults)
 
+  private let launchLinks = LaunchLinks()
+
   func installMenu() { MainMenu.install(commands: commands, shortcutEditor: shortcutEditor) }
   /// How the app quits: `NSApp.terminate` in both builds. In the Engine build `NSApp` is Chromium's
   /// `BrowserCrApplication`, whose `terminate:` takes Chromium's quit path (the quit seams run as for the Quit item,
@@ -33,17 +35,36 @@ final class AppComposition {
   private let quitWarning = QuitWarningGate()
   private static let quitLog = Logger(subsystem: "dev.arkt.shell", category: "quit")
 
-  /// The Engine build's Quit item: with the setting on, the alert runs on the next turn (not inside the menu's key
-  /// equivalent) and only Quit calls `quit`; with it off, `quit` runs at once, as before.
+  /// The Engine build's Quit item: with the setting on, or with changes that cannot be saved (#1069), the alert runs
+  /// on the next turn (not inside the menu's key equivalent) and only Quit calls `quit`; else `quit` runs at once.
   func requestQuit() {
     let warns = session?.settings.warnsBeforeQuitting ?? false
     // A Cmd-Q before the session exists (the launch load) quits without asking; logged to tell such a quit apart.
     Self.quitLog.info("quit requested warns=\(warns, privacy: .public) session=\(self.session != nil, privacy: .public)")
-    quitWarning.requestQuit(warns: warns, ask: { reply in
+    quitWarning.requestQuit(warns: warns, hasUnsaved: session?.hasUnsavedChanges ?? false, save: { done in
+      saveBeforeQuit(then: done)
+    }, ask: { [weak self, quitWarning] question, reply in
       RunLoop.main.perform(inModes: [.common]) {
-        MainActor.assumeIsolated { reply(DialogAlert(content: .quitWarning).runModal() == .primary) }
+        MainActor.assumeIsolated {
+          // A quit from elsewhere (Dock, logout) may have started during the save: nothing left to ask.
+          let quits = self?.session?.isTerminating != true && quitWarning.show(question)
+          if !quits { self?.session?.quitDeclined() }
+          reply(quits)
+        }
       }
-    }, terminate: quit)
+    }, terminate: { [weak self, quit] in
+      quit()
+      self?.session?.quitDeclined()   // Chromium asked something itself and did not start the quit (#1128)
+    })
+  }
+
+  /// Tries to save before a quit is decided; `done` hears from a run-loop callout, where an alert may run, whether
+  /// changes are still unsaved.
+  func saveBeforeQuit(then done: @escaping @MainActor (Bool) -> Void) {
+    Task { @MainActor [session] in
+      let isUnsaved = await session?.savingFailsBeforeQuit() ?? false
+      RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { done(isUnsaved) } }
+    }
   }
 
   init(quit: @escaping @MainActor () -> Void = { NSApp.terminate(nil) }) {
@@ -66,14 +87,14 @@ final class AppComposition {
       do {
         let location = try await AppEnvironment.databaseLocation()
         let state = try await ArktLaunch.openAndLoad(location, now: .now)
-        let recoveryPages = try await SettingsStore(database: state.database).load(RecoveryPageState.self)
+        let recoveryPages = try await SettingsStore(database: state.database).loadRecoveryPages(at: .now)
         let favicons = await AppEnvironment.faviconStore(in: location)
         let session = AppSession(state: state, recoveryState: recoveryPages, location: location, engine: engine,
                                  faviconStore: favicons, shortcutEditor: shortcutEditor, hostLookup: hostLookup)
         self.session = session
         // The first run's record decides whether the launch window opens on it; loaded before the window exists.
         session.onboardingRecord = (try? await session.settingsStore.load(OnboardingRecord.self)) ?? .defaultValue
-        session.start(outcome: state.outcome, defersWindows: defersWindows)
+        session.start(outcome: state.outcome, links: launchLinks.takeForLaunch(), defersWindows: defersWindows)
         return
       } catch {
         guard await Self.askAfterLaunchFailure(error) else { throw LaunchCancelled() }
@@ -110,6 +131,12 @@ final class AppComposition {
     return session.windows.host(for: request)
   }
 
+  /// A link or file from another app (FakeEngine). One that arrives before the launch window waits for it (#1040): not
+  /// only until `session` is set, or it would open a window of its own next to the launch window.
+  func openFromOtherApp(_ urls: [URL]) {
+    launchLinks.receive(urls) { session?.openFromOtherApp($0) }
+  }
+
   /// FakeEngine's Dock reopen (#241).
   func reopenWindow() { session?.reopenWindow() }
 
@@ -123,6 +150,9 @@ final class AppComposition {
 
   /// Finalize recovery only once quit can no longer be cancelled.
   func finishSessionRecovery(cleanQuit: Bool) { session?.finishSessionRecovery(cleanQuit: cleanQuit) }
+
+  /// The user declined before the quit started.
+  func quitDeclined() { session?.quitDeclined() }
 
   /// The quit was cancelled: auto-archive runs again.
   func terminationCancelled() { session?.terminationCancelled() }

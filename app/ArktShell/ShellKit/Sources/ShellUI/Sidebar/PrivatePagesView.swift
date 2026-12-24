@@ -36,7 +36,7 @@ final class PrivatePagesView: NSView {
   let titleLabel: NSTextField = {
     let label = NSTextField(labelWithString: "Pages")
     label.font = ShellType.sectionHeader.font
-    label.setAccessibilityElement(false)            // the list carries the name
+    label.hideFromAccessibility()            // the list carries the name
     return label
   }()
   let scrollView = NSScrollView()

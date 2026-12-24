@@ -46,7 +46,7 @@ final class LittleArktFlightOverlay: NSWindow {
     self.level = level
     let view = NSView(frame: CGRect(origin: .zero, size: frame.size))
     view.wantsLayer = true
-    view.setAccessibilityElement(false)
+    view.hideFromAccessibility()
     contentView = view
     setAccessibilityElement(false)
   }
@@ -264,6 +264,7 @@ final class LittleArktFlight {
                                 selector: #selector(LittleArktFlightLinkTarget.tick(_:)))
     link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
     link.add(to: .main, forMode: .common)
+    MainThreadMotion.track(link)
     self.link = link
   }
 

@@ -233,7 +233,7 @@ final class SettingsChromeView: NSView {
     layer?.addSublayer(tint)
     titleLabel.font = ShellType.bodyEmphasis.font
     titleLabel.alignment = .center
-    titleLabel.setAccessibilityElement(false)        // the window title says it
+    titleLabel.hideFromAccessibility()        // the window title says it
     addSubview(titleLabel)
     bar.setAccessibilityElement(true)
     bar.setAccessibilityRole(.tabGroup)

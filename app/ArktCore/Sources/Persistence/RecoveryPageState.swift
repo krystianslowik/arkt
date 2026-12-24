@@ -8,12 +8,15 @@ public struct RecoveryPageRecord: Codable, Equatable, Sendable {
   public var url: URL
   public var kind: Kind
   public var sourceNode: UUID?
+  /// The Archive entry a quit made of this page (#1070). While the Archive has it, the page is not offered too.
+  public var archiveEntry: UUID?
 
-  public init(title: String, url: URL, kind: Kind, sourceNode: UUID? = nil) {
+  public init(title: String, url: URL, kind: Kind, sourceNode: UUID? = nil, archiveEntry: UUID? = nil) {
     self.title = title
     self.url = url
     self.kind = kind
     self.sourceNode = sourceNode
+    self.archiveEntry = archiveEntry
   }
 }
 

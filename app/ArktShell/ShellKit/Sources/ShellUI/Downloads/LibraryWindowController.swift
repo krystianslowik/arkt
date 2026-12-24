@@ -28,7 +28,7 @@ final class LibraryRailItem: NSButton {
     layer?.cornerCurve = .continuous
     countField.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
     countField.alignment = .right
-    countField.setAccessibilityElement(false)
+    countField.hideFromAccessibility()
     addSubview(countField)
     setAccessibilityIdentifierWithCell(AXID.Downloads.railItem(section.rawValue))
     restyle()
@@ -69,8 +69,8 @@ final class LibraryRailItem: NSButton {
       layer?.shadowOpacity = 0
     }
     let label = count.map { $0 > 0 ? "\(section.title), \($0)" : section.title } ?? section.title
-    setArchiveAccessibilityLabel(label)
-    setArchiveAccessibilityValue(isCurrent ? "selected" : nil)
+    setAccessibilityLabelWithCell(label)
+    setAccessibilityValueWithCell(isCurrent ? "selected" : nil)
   }
 
   override func layout() {
@@ -106,6 +106,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
   private let dragView = ArchiveDragView(frame: .zero)
   private let titleLabel = NSTextField(labelWithString: "Library")
   let searchField = ArchiveSearchField(frame: .zero)
+  private var undoReporter: FieldUndoReporter?
   private let railItems = LibrarySection.allCases.map { LibraryRailItem(section: $0) }
   let listView = LibraryListView(frame: .zero)
   private let scrollView = NSScrollView(frame: .zero)
@@ -258,11 +259,10 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     }
     searchField.isEnabled = isDownloads
     searchField.placeholder = isDownloads ? "Search downloads" : "Search history"
-    searchField.setArchiveAccessibilityLabel(searchField.placeholder)
+    searchField.setAccessibilityLabelWithCell(searchField.placeholder)
     listView.reload(isDownloads ? visibleItems : [], animated: animated)
     let place = settings.downloadLocation.placeName(defaultFolder: model.engine.downloadDefaultFolder)
     savingLabel.stringValue = settings.downloadLocation.asksWhereToSave ? "Asking where to save" : "Saving to \(place)"
-    savingLabel.setAccessibilityLabel(savingLabel.stringValue)
     clearLink.isEnabled = model.items.contains { $0.state.isFinished && !$0.dangerType.needsSheet }
     applyEmpty()
     footerVisibility(isDownloads)
@@ -327,8 +327,9 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     content.onLayout = { [weak self] in self?.layoutContent() }
     content.onAppearanceChange = { [weak self] in self?.appearanceDidChange() }
     titleLabel.font = ShellType.bodyEmphasis.font
-    titleLabel.setAccessibilityElement(false)
+    titleLabel.hideFromAccessibility()             // the window title says it
     searchField.delegate = self
+    undoReporter = FieldUndoReporter(searchField)
     searchField.setAccessibilityIdentifier(AXID.Downloads.librarySearch)
     searchField.cell?.setAccessibilityIdentifier(AXID.Downloads.librarySearch)
     for item in railItems {

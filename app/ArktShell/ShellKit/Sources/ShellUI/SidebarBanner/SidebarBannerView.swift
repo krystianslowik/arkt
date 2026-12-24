@@ -4,7 +4,7 @@ import Motion
 /// The sidebar banner (design/sidebar-banner, direction B): one 34 pt row shaped like a tab row, above the bottom bar.
 /// An update shows its glyph, "Update" and a small Restart pill; an announcement shows its title on one truncated line
 /// and a chevron, and a click opens the popover. Hovering shows an 18 pt close button over the row's top leading
-/// corner.
+/// corner. A failed save (#1069) looks like an announcement with a warning glyph and without the close button.
 ///
 /// The view's frame is the row's outset by the close button's overhang at the top and leading edges, so the button
 /// stays inside the view; only the row (and the close button while shown) take clicks. Nothing here takes focus on its
@@ -12,9 +12,10 @@ import Motion
 /// button shows while it has keyboard focus.
 @MainActor
 public final class SidebarBannerView: NSView {
-  /// The glyphs (SF Symbols): an update's arrow, an announcement's spark, its chevron.
+  /// The glyphs (SF Symbols): an update's arrow, an announcement's spark, a failed save's warning, the chevron.
   static let updateSymbol = "arrow.down.circle"
   static let announcementSymbol = "sparkle"
+  static let saveFailureSymbol = "exclamationmark.triangle"
   static let chevronSymbol = "chevron.right"
 
   public private(set) var notice: SidebarNotice?
@@ -28,20 +29,29 @@ public final class SidebarBannerView: NSView {
   /// Reduce Motion for the close button's fade (the container passes the model's).
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
+  /// Where the glyphs come from (tests pass their own cache to count what is drawn).
+  var symbols = SymbolImageCache.shared { didSet { closeButton.symbols = symbols } }
+
   let row = SidebarBannerRowView(frame: .zero)
-  let glyph = NSImageView(frame: .zero)
-  let label: NSTextField = {
+  let glyph = SidebarBannerIconView(frame: .zero)
+  let label = makeLabel()
+  /// The same text in the dark flavor, drawn ahead on top of `label`: a flip swaps the two labels' opacity instead of
+  /// laying out and drawing the text (#1038; `URLBarView` does the same).
+  let darkLabel = makeLabel()
+  private var labels: [NSTextField] { [label, darkLabel] }
+
+  private static func makeLabel() -> NSTextField {
     let label = NSTextField(labelWithString: "")
     label.lineBreakMode = .byTruncatingTail
     label.usesSingleLineMode = true
     label.cell?.isScrollable = false
     label.cell?.truncatesLastVisibleLine = true
     label.maximumNumberOfLines = 1
-    label.setAccessibilityElement(false)
+    label.hideFromAccessibility()
     return label
-  }()
+  }
   let restartButton = ArchivePillButton(style: .primary, title: "Restart", metrics: .sidebarBanner)
-  let chevron = NSImageView(frame: .zero)
+  let chevron = SidebarBannerIconView(frame: .zero)
   let closeButton = SidebarBannerCloseButton(frame: .zero)
   /// Whether the pointer is over the banner (the close button shows).
   private(set) var isHovered = false
@@ -56,22 +66,18 @@ public final class SidebarBannerView: NSView {
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     setAccessibilityIdentifier(AXID.SidebarBanner.root)
-    for view in [glyph, chevron] {
-      view.imageScaling = .scaleProportionallyDown
-      view.setAccessibilityElement(false)
-    }
-    restartButton.setAccessibilityLabel("Restart to update")
+    restartButton.setAccessibilityLabelWithCell("Restart to update")
     restartButton.setAccessibilityIdentifierWithCell(AXID.SidebarBanner.restart)
     restartButton.target = self
     restartButton.action = #selector(restartPressed(_:))
-    closeButton.setAccessibilityLabel("Dismiss notice")
+    closeButton.setAccessibilityLabelWithCell("Dismiss notice")
     closeButton.setAccessibilityIdentifierWithCell(AXID.SidebarBanner.dismiss)
     closeButton.target = self
     closeButton.action = #selector(dismissPressed(_:))
     closeButton.onFocusChange = { [weak self] in self?.refreshCloseButton() }
     row.onPress = { [weak self] in self?.rowPressed() }
     row.pill = restartButton
-    for view in [glyph, label, restartButton, chevron] as [NSView] { row.addSubview(view) }
+    for view in [glyph, label, darkLabel, restartButton, chevron] as [NSView] { row.addSubview(view) }
     addSubview(row)
     addSubview(closeButton)
     restyle()
@@ -96,41 +102,74 @@ public final class SidebarBannerView: NSView {
     guard notice != self.notice else { return }
     self.notice = notice
     guard let notice else { return }
-    label.stringValue = notice.rowLabel
-    label.toolTip = notice.isUpdate ? nil : notice.title
+    for (label, flavor) in [(label, ThemeFlavor.light), (darkLabel, .dark)] {
+      label.stringValue = notice.rowLabel
+      label.toolTip = notice.isUpdate ? nil : notice.title
+      label.font = .systemFont(ofSize: notice.wrapsTitle ? SidebarBannerMetrics.wrappedLabelFontSize
+                                 : SidebarBannerMetrics.labelFontSize,
+                               weight: notice.isUpdate ? .semibold : .regular)
+      label.usesSingleLineMode = !notice.wrapsTitle
+      label.lineBreakMode = notice.wrapsTitle ? .byWordWrapping : .byTruncatingTail
+      label.maximumNumberOfLines = notice.wrapsTitle ? 2 : 1
+      label.textColor = ShellTokens.primaryText.resolve(flavor).nsColor()
+    }
     restartButton.title = notice.actionTitle ?? "Restart"
     restartButton.isHidden = !notice.isUpdate
     chevron.isHidden = notice.isUpdate
     setAccessibilityLabel(notice.title)
     row.isAnnouncement = !notice.isUpdate
     row.setAccessibilityLabel(notice.isUpdate ? nil : notice.title)
+    closeButton.isHidden = !notice.canDismiss
+    refreshCloseButton()
     // A notice swapped in place can hide the focused Restart or turn the focused row into one that takes no focus.
     resignFocusInside { $0.isHiddenOrHasHiddenAncestor || !$0.acceptsFirstResponder }
+    prepareImages()
     restyle()
     needsLayout = true
   }
 
   // MARK: Drawing
 
+  /// A light/dark Space switch calls this inside one of its frames (#1038): layer colors and contents only. The glyphs
+  /// of both flavors are drawn when the notice is set.
   private func restyle() {
-    let scale = shellBackingScale
-    let text = ShellTokens.primaryText.resolve(flavor)
     row.layer?.backgroundColor = ShellTokens.sidebarItemBackground.resolve(flavor).cgColor
-    let isUpdate = notice?.isUpdate ?? true
-    label.font = .systemFont(ofSize: SidebarBannerMetrics.labelFontSize, weight: isUpdate ? .semibold : .regular)
-    label.textColor = text.nsColor()
-    glyph.image = SymbolImageCache.shared.symbol(isUpdate ? Self.updateSymbol : Self.announcementSymbol,
-                                                 box: SidebarBannerMetrics.glyphSize, color: text, scale: scale)
-    chevron.image = SymbolImageCache.shared.symbol(
-      Self.chevronSymbol, box: SidebarBannerMetrics.chevronHeight, weight: .semibold,
-      color: ShellTokens.sidebarForeground.resolve(flavor), scale: scale)
+    label.alphaValue = flavor == .dark ? 0 : 1
+    darkLabel.alphaValue = flavor == .dark ? 1 : 0
+    glyph.image = glyphImage(flavor)
+    chevron.image = chevronImage(flavor)
     closeButton.flavor = flavor
     restartButton.flavor = flavor
     row.flavor = flavor
   }
 
+  private func glyphImage(_ flavor: ThemeFlavor) -> NSImage {
+    let name = switch notice?.kind {
+    case .update, nil: Self.updateSymbol
+    case .announcement: Self.announcementSymbol
+    case .saveFailure: Self.saveFailureSymbol
+    }
+    return symbols.symbol(name, box: SidebarBannerMetrics.glyphSize, color: ShellTokens.primaryText.resolve(flavor),
+                          scale: shellBackingScale)
+  }
+
+  private func chevronImage(_ flavor: ThemeFlavor) -> NSImage {
+    symbols.symbol(Self.chevronSymbol, box: SidebarBannerMetrics.chevronHeight, weight: .semibold,
+                   color: ShellTokens.sidebarForeground.resolve(flavor), scale: shellBackingScale)
+  }
+
+  /// Draws the glyphs of both flavors into the cache, so the first flip in a window draws none.
+  private func prepareImages() {
+    for flavor in [ThemeFlavor.light, .dark] {
+      _ = glyphImage(flavor)
+      _ = chevronImage(flavor)
+      _ = closeButton.glyphImage(flavor)
+    }
+  }
+
   public override func viewDidChangeBackingProperties() {
     super.viewDidChangeBackingProperties()
+    if notice != nil { prepareImages() }
     restyle()
   }
 
@@ -140,19 +179,28 @@ public final class SidebarBannerView: NSView {
     row.frame = NSRect(x: overhang, y: overhang, width: max(0, bounds.width - overhang),
                        height: SidebarBannerMetrics.rowHeight)
     let isUpdate = notice?.isUpdate ?? true
+    let wraps = notice?.wrapsTitle ?? false
     let labelWidth = label.attributedStringValue.size().width
     let layout = SidebarBannerLayout(rowWidth: row.bounds.width, isUpdate: isUpdate, labelWidth: labelWidth,
-                                     pillWidth: restartButton.intrinsicContentSize.width)
+                                     pillWidth: restartButton.intrinsicContentSize.width,
+                                     minLabelWidth: wraps ? SidebarBannerMetrics.wrappedLabelMinWidth : 0)
     rowLayout = layout
     glyph.frame = layout.glyph
-    let labelHeight = ceil(label.intrinsicContentSize.height)
-    label.frame = NSRect(x: layout.label.minX, y: ((layout.label.height - labelHeight) / 2).rounded(),
-                         width: layout.label.width, height: labelHeight)
-    label.isHidden = layout.label.width <= 0
+    let labelHeight = wraps ? wrappedHeight(width: layout.label.width) : ceil(label.intrinsicContentSize.height)
+    for label in labels {
+      label.frame = NSRect(x: layout.label.minX, y: ((layout.label.height - labelHeight) / 2).rounded(),
+                           width: layout.label.width, height: labelHeight)
+      label.isHidden = layout.label.width <= 0
+    }
     restartButton.frame = layout.pill
     chevron.frame = layout.chevron ?? .zero
     let size = SidebarBannerMetrics.closeSize
     closeButton.frame = NSRect(x: 0, y: 0, width: size, height: size)
+  }
+
+  /// The height of the wrapped title at `width`, for as many lines as it needs.
+  func wrappedHeight(width: CGFloat) -> CGFloat {
+    ceil(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 10_000)).height ?? 0)
   }
 
   // MARK: Hit testing and hover
@@ -187,7 +235,7 @@ public final class SidebarBannerView: NSView {
 
   /// The close button shows while the pointer is over the banner or the button has keyboard focus.
   private func refreshCloseButton() {
-    let shown = isHovered || closeButton.hasKeyboardFocus
+    let shown = (isHovered || closeButton.hasKeyboardFocus) && notice?.canDismiss != false
     guard shown != closeButton.isShown else { return }
     closeButton.setShown(shown, animated: window != nil && !reduceMotion())
   }
@@ -280,6 +328,42 @@ public final class SidebarBannerView: NSView {
   private func rowPressed() {
     guard notice?.isUpdate == false else { return }
     onOpen?()
+  }
+}
+
+/// A square glyph of the banner, scaled to fit. A layer shows it, so the other flavor's is one layer property, not
+/// `NSImageView`'s layout and display pass (#1038).
+@MainActor
+final class SidebarBannerIconView: NSView {
+  private let glyph = CALayer()
+  var image: NSImage? {
+    didSet {
+      guard image !== oldValue else { return }
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      glyph.contents = image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+      CATransaction.commit()
+    }
+  }
+
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    wantsLayer = true
+    layer?.addSublayer(glyph)
+    setAccessibilityElement(false)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  override func setFrameSize(_ newSize: NSSize) {
+    super.setFrameSize(newSize)
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    let side = min(bounds.width, bounds.height)
+    glyph.frame = CGRect(x: ((bounds.width - side) / 2).rounded(.down), y: ((bounds.height - side) / 2).rounded(.up),
+                         width: side, height: side)          // on whole points, where `NSImageView` drew it
+    CATransaction.commit()
   }
 }
 
@@ -387,13 +471,15 @@ final class SidebarBannerRowView: NSView {
 final class SidebarBannerCloseButton: NSButton {
   /// A full fade's length (the rows' X).
   static let fadeDuration = SidebarMetrics.closeButtonFadeDuration
+  /// A hidden button takes it when it shows (#1038).
   var flavor: ThemeFlavor = .light {
     didSet {
-      restyle()
+      if isShown { restyle() }
       if hasKeyboardFocus { keyboardFocusRing.flavor = flavor }
     }
   }
   private(set) var isShown = false
+  var symbols = SymbolImageCache.shared
   /// Keyboard focus came or went (the banner shows the button while it has it).
   var onFocusChange: (@MainActor () -> Void)?
   private(set) var hasKeyboardFocus = false
@@ -452,8 +538,12 @@ final class SidebarBannerCloseButton: NSButton {
     layer.shadowRadius = shadow.contactRadius
     layer.shadowOffset = CGSize(width: 0, height: layer.contentsAreFlipped() ? shadow.contactOffsetY
                                                                              : -shadow.contactOffsetY)
-    image = SymbolImageCache.shared.symbol("xmark", box: 8, weight: .bold,
-                                           color: ShellTokens.secondaryText.resolve(flavor), scale: shellBackingScale)
+    image = glyphImage(flavor)
+  }
+
+  func glyphImage(_ flavor: ThemeFlavor) -> NSImage {
+    symbols.symbol("xmark", box: 8, weight: .bold, color: ShellTokens.secondaryText.resolve(flavor),
+                   scale: shellBackingScale)
   }
 
   override func layout() {
@@ -464,6 +554,7 @@ final class SidebarBannerCloseButton: NSButton {
   func setShown(_ shown: Bool, animated: Bool) {
     isShown = shown
     guard let layer else { return }
+    if shown { restyle() }
     let target: Float = shown ? 1 : 0
     let from = layer.presentation()?.opacity ?? Float(alphaValue)
     layer.removeAnimation(forKey: "opacity")

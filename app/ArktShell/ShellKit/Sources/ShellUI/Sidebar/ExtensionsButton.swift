@@ -29,10 +29,9 @@ public final class ExtensionsButton: SidebarBarButton {
     bezelStyle = .regularSquare
     imagePosition = .imageOnly
     autoresizingMask = []
-    toolTip = "Extensions"   // [I] product wording
     wantsLayer = true
     layer?.addSublayer(fill)
-    setAccessibilityLabel("Extensions")
+    setNameAndToolTip("Extensions")   // [I] product wording
     setAccessibilityIdentifierWithCell(AXID.Sidebar.extensions)
   }
 

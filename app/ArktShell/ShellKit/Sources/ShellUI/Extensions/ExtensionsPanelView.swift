@@ -74,7 +74,8 @@ final class ExtensionsPanelView: NSView {
     hintView.layer?.cornerCurve = .continuous
     hintView.layer?.borderWidth = 1
     hintLabel.font = ShellType.caption.font
-    hintLabel.setAccessibilityElement(false)
+    hintLabel.hideFromAccessibility()
+    hintGlyph.hideFromAccessibility()
     hintView.addSubview(hintGlyph)
     hintView.addSubview(hintLabel)
     hintView.setAccessibilityElement(true)
@@ -84,7 +85,7 @@ final class ExtensionsPanelView: NSView {
     insertionLine.wantsLayer = true
     insertionLine.layer?.cornerRadius = ExtensionsPanelMetrics.insertionLineRadius
     insertionLine.isHidden = true
-    insertionLine.setAccessibilityElement(false)
+    insertionLine.hideFromAccessibility()
     list.addSubview(insertionLine)
 
     emptyView.wantsLayer = true

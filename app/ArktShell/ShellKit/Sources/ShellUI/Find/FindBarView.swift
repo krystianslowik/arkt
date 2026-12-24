@@ -13,6 +13,7 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
 
   weak var presenter: FindBarPresenter?
   let field = FindBarField()
+  private var undoReporter: FieldUndoReporter?
   let countLabel = NSTextField(labelWithString: "")
   let glyphView = NSImageView()
   let previousButton = FindBarButton(symbol: "chevron.up", pointSize: 11, label: "Previous match",
@@ -52,13 +53,12 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
     glyphView.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
     glyphView.imageScaling = .scaleProportionallyDown
-    glyphView.setAccessibilityElement(false)
-    glyphView.cell?.setAccessibilityElement(false)                 // decoration: the field says it
+    glyphView.hideFromAccessibility()                 // decoration: the field says it
     addSubview(glyphView)
 
     field.delegate = self
-    field.setAccessibilityLabel("Find in page")
-    field.cell?.setAccessibilityLabel("Find in page")
+    undoReporter = FieldUndoReporter(field)
+    field.setAccessibilityLabelWithCell("Find in page")
     field.setAccessibilitySubrole(.searchField)
     field.cell?.setAccessibilitySubrole(.searchField)
     field.setAccessibilityIdentifierWithCell(AXID.Find.field)
@@ -117,7 +117,6 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
     isHidden = false
     if field.stringValue != display.text { field.stringValue = display.text }
     countLabel.stringValue = display.countText
-    countLabel.setAccessibilityValue(display.countText)
     let noMatches = display.hasNoMatches
     previousButton.isEnabled = !noMatches
     nextButton.isEnabled = !noMatches

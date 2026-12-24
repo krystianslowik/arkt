@@ -208,6 +208,34 @@ struct ArchiveListModelSearchTests {
     #expect(try harness.coordinator.restoreRecent(tab, fallbackSpace: nil) == nil, "no reopen of a cleared tab")
   }
 
+  /// A restored item whose sidebar is not saved yet is only in the store (#1071): the clear saves the sidebar first, and
+  /// does not run when that fails.
+  @Test func clearArchiveSavesARestoredItemFirst() async throws {
+    let item = Self.tab("Back", ago: 10)
+    let harness = try Harness(items: [item])
+    _ = await harness.model.loadPage()
+    #expect(harness.model.restore(item.id))
+    var saves = 0
+    harness.coordinator.saveSidebar = { saves += 1; return false }
+
+    #expect(await harness.model.clearArchive() == false)
+    #expect(saves == 1)
+    #expect(await harness.store.removeAllCount == 0)
+
+    harness.coordinator.saveSidebar = { [unowned coordinator = harness.coordinator] in
+      saves += 1
+      coordinator.sidebarSaveStarted(1)
+      coordinator.sidebarSaveSucceeded(1)
+      return true
+    }
+    #expect(await harness.model.clearArchive())
+    #expect(saves == 2)
+    #expect(await harness.store.removeAllCount == 1)
+
+    #expect(await harness.model.clearArchive())
+    #expect(saves == 2, "nothing restored waits: no save")
+  }
+
   @Test func clearArchiveReportsAStoreFailure() async throws {
     let harness = try Harness(items: [Self.tab("One", ago: 10)])
     await harness.store.setFails(true)

@@ -418,8 +418,12 @@ struct SidebarContextMenuTests {
       ShortcutCommands.clearTodayTabs: ShortcutBinding(key: "+", modifiers: [.command, .control, .shift]),
     ]
     try withShortcuts { menu, model in
+      model.needsShift = { $0 == "+" }                // by the test, not by this Mac's keyboard layout
       for (id, binding) in changed { model.setBinding(binding, for: id) }
-      expectKeys(changed, in: menu)
+      // A character typed with Shift stands without it (#1068).
+      var held = changed
+      held[ShortcutCommands.clearTodayTabs] = ShortcutBinding(key: "+", modifiers: [.command, .control])
+      expectKeys(held, in: menu)
     }
   }
 

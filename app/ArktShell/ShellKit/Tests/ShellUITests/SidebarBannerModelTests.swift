@@ -132,6 +132,42 @@ struct SidebarBannerModelTests {
     #expect(spoken.words == [Self.announcement.title, "Update ready. Restart"])
   }
 
+  // MARK: Saving keeps failing (#1069)
+
+  @Test func theSaveFailureGoesFirstAndLeavesWithTheRecovery() {
+    let model = model(ManualSidebarNoticeSource(notices: [Self.update]))
+    model.isSaveFailing = true
+    #expect(model.current == .saveFailure)
+    model.isSaveFailing = false
+    #expect(model.current == Self.update, "the notice it covered is back")
+  }
+
+  @Test func theSaveFailureCannotBeDismissed() throws {
+    let store = try defaults()
+    let source = ManualSidebarNoticeSource()
+    let model = model(source, dismissals: SidebarNoticeDismissals(defaults: store))
+    model.isSaveFailing = true
+    model.dismiss()
+    model.performAction()
+    #expect(model.current == .saveFailure)
+    #expect(source.performed.isEmpty)
+    #expect(!SidebarNoticeDismissals(defaults: store).contains(SidebarNotice.saveFailure.id))
+  }
+
+  @Test func voiceOverHearsTheSaveFailureEachTimeItStarts() {
+    let spoken = Spoken()
+    let source = ManualSidebarNoticeSource()
+    let model = model(source, spoken: spoken)
+    model.windowAttached()
+    let text = "Arkt can't save your changes. Check that your disk has free space."
+    model.isSaveFailing = true
+    source.notices = [Self.update]                    // still failing: nothing new to say
+    #expect(spoken.words == [text])
+    model.isSaveFailing = false
+    model.isSaveFailing = true
+    #expect(spoken.words == [text, "Update ready. Restart", text])
+  }
+
   @Test func theUpdateNoticeReadsAsDesigned() {
     #expect(Self.update.id == "update-1.4.2")
     #expect(Self.update.rowLabel == "Update")

@@ -228,6 +228,8 @@ extension ShellWindowController {
       activateEngineTab(next)
       return
     }
+    beginPageChange()
+    defer { endPageChange() }                                       // #1065: a sheet that is up
     currentTab = nil
     rootView.card.setContent(nil)
     refreshAddress()

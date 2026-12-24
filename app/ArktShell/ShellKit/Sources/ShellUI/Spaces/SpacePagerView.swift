@@ -8,6 +8,12 @@ import Motion
 @MainActor
 public protocol SpacePagerPage: AnyObject {
   func constructVisibleRowsForDisplay()
+  /// What its drawing depends on, or nil if it is not to be drawn before it shows.
+  var drawState: SpacePageDrawState? { get }
+}
+
+extension SpacePagerPage {
+  public var drawState: SpacePageDrawState? { nil }
 }
 
 /// Horizontal strip of Space pages (flipped). Two-finger horizontal swipes move the strip with the
@@ -68,9 +74,12 @@ public final class SpacePagerView: NSView {
     let pending = pendingHover
     pendingHover.removeAll()
     for entry in pending { entry.scheduler?.flushDeferred(in: self) }
+    drawAhead.request()
   }
 
   let strip = NSView(frame: .zero)
+  private(set) lazy var drawAhead = SpaceDrawAhead(pager: self)
+  private(set) var isDrawingHiddenPage = false
   /// Tests: force the Reduce Motion path on (true) or off (false) whatever the system setting; nil follows it.
   var reduceMotionForTesting: Bool?
   /// Tests: the clock a settle starts from, so frames presented by hand (`tick(at:)`) are measured from a time the
@@ -131,14 +140,19 @@ public final class SpacePagerView: NSView {
     for page in pages where !newPages.contains(where: { $0 === page }) { page.removeFromSuperview() }
     for page in newPages where page.superview !== strip {
       page.autoresizingMask = []
+      page.wantsLayer = true                               // AppKit makes it only at a display; parking needs it (#1097)
       strip.addSubview(page)
     }
     pages = newPages
     // A removed page leaves the set, so a new page that reuses its address is still prepared (#297).
     preparedPages.formIntersection(newPages.map(ObjectIdentifier.init))
     changedHiddenPages.formIntersection(newPages.map(ObjectIdentifier.init))
+    drawAhead.pagesChanged()
     needsLayout = true
     jump(to: newIndex)
+    // A switch can start before the layout. A page still at its old place, or a new one at 0, could pass for parked
+    // there and would show no text in the first frame (#1097).
+    if pageWidth > 0, pageWidth == laidOutWidth { placePages() }
     // A page added mid-session (a new Space) gets its rows now, in this pass; the window-open case has no
     // width yet and is caught by the first layout below (#297).
     for i in pages.indices { preparePageForDisplay(i) }
@@ -150,13 +164,11 @@ public final class SpacePagerView: NSView {
     // No explicit CATransaction here or in `apply`: as the outermost transaction of a display-link pass, its commit
     // would flush AppKit's whole display cycle (window layout, view display) synchronously. Backing layers of views
     // do not animate implicitly, so the implicit transaction commits these changes at the end of the pass.
-    strip.frame = NSRect(x: offset, y: 0, width: CGFloat(pages.count) * width, height: bounds.height)
-    strip.layer?.setAffineTransform(.identity)
-    unparkPages()
-    for (i, page) in pages.enumerated() {
-      let frame = NSRect(x: CGFloat(i) * width, y: 0, width: width, height: bounds.height)
-      if page.frame != frame { page.frame = frame }
+    if width == laidOutWidth, isTracking || driver.isRunning {
+      layoutMidMotion()
+      return
     }
+    placePages()
     if width != laidOutWidth {
       laidOutWidth = width
       // A resize mid-settle snaps to the target; the spring's distance is stale.
@@ -177,6 +189,41 @@ public final class SpacePagerView: NSView {
       for i in pages.indices { preparePageForDisplay(i) }
     }
     prepareChangedPagesAtRest()
+    drawAhead.request()
+  }
+
+  /// Puts the strip at its offset and every page in its own slot, with no translation left.
+  private func placePages() {
+    let width = pageWidth
+    strip.frame = NSRect(x: stripOrigin, y: 0, width: CGFloat(pages.count) * width, height: bounds.height)
+    strip.layer?.setAffineTransform(.identity)
+    unparkPages()
+    for (i, page) in pages.enumerated() {
+      let frame = NSRect(x: CGFloat(i) * width, y: 0, width: width, height: bounds.height)
+      if page.frame != frame { page.frame = frame }
+    }
+  }
+
+  /// A layout while the strip moves, at an unchanged width (a banner or a Favorites row changed the height, or a page
+  /// was added just before the switch): the strip keeps its place on whole pixels and its translation, and the shown
+  /// pages stay parked, so the motion goes on from the same geometry (#850).
+  private func layoutMidMotion() {
+    let page = bounds.size
+    setFrame(NSRect(origin: strip.frame.origin,
+                    size: NSSize(width: CGFloat(pages.count) * page.width, height: page.height)), of: strip)
+    for (i, view) in pages.enumerated() {
+      let isParked = parkedPages.contains { $0 === view }
+      let origin = isParked ? view.frame.origin : NSPoint(x: CGFloat(i) * page.width, y: 0)
+      setFrame(NSRect(origin: origin, size: page), of: view)
+    }
+  }
+
+  /// Sets a view's frame and keeps its layer's translation, which AppKit clears when the size changes.
+  private func setFrame(_ frame: NSRect, of view: NSView) {
+    guard view.frame != frame else { return }
+    let translation = view.layer?.affineTransform() ?? .identity
+    view.frame = frame
+    view.layer?.setAffineTransform(translation)
   }
 
   private func apply(offset newOffset: CGFloat) {
@@ -194,20 +241,23 @@ public final class SpacePagerView: NSView {
     onPosition?(position)
   }
 
+  /// Where the strip view goes for `offset`. During an interaction, a settle caught by a touch included, it is rounded
+  /// to whole backing pixels, so the translations that follow stay pixel-aligned for the rest of the motion (#295,
+  /// #850); at rest the exact offset is kept.
+  private var stripOrigin: CGFloat {
+    guard isInteracting else { return offset }
+    let scale = shellBackingScale
+    return (offset * scale).rounded() / scale
+  }
+
   /// Moves the strip view to `offset` and clears the layer translation (one implicit transaction, so the two never
   /// show apart). Called whenever the strip comes to rest and when input needs the geometry mid-motion, so hit
   /// testing, tracking areas and accessibility frames match what is on screen. A running settle or swipe carries on
-  /// from the new frame: the next `apply` translates the layer relative to it. While the strip moves the origin is
-  /// rounded to whole backing pixels, so the translations that follow stay pixel-aligned for the rest of the motion
-  /// (#295); at rest the exact offset is kept.
+  /// from the new frame: the next `apply` translates the layer relative to it.
   private func syncStripFrame() {
     unparkPages()
     stripFrameSyncsForTesting += 1
-    var x = offset
-    if isTracking || driver.isRunning {
-      let scale = shellBackingScale
-      x = (x * scale).rounded() / scale
-    }
+    let x = stripOrigin
     if strip.frame.origin.x != x { strip.setFrameOrigin(NSPoint(x: x, y: 0)) }
     if let layer = strip.layer, !layer.affineTransform().isIdentity { layer.setAffineTransform(.identity) }
   }
@@ -241,7 +291,7 @@ public final class SpacePagerView: NSView {
   /// Returns parked pages to their own slots and clears their translations; a page that left the strip only loses
   /// its translation. A sync does this to hand the exact geometry to a hit test or a hover; if the motion goes on,
   /// its next pass parks every shown page again (`updatePageVisibility`), so their text keeps drawing (#415, #295).
-  /// A layout's unpark is the resize path, which sets every page frame to the new width itself.
+  /// A layout unparks only at rest and at a new width, and sets every page frame itself (#850).
   private func unparkPages() {
     guard !parkedPages.isEmpty else { return }
     for page in parkedPages {
@@ -271,8 +321,8 @@ public final class SpacePagerView: NSView {
     let id = ObjectIdentifier(page)
     preparedPages.remove(id)
     changedHiddenPages.insert(id)
-    // Not mid-motion: `layout()` puts the strip frame where the strip shows and unparks the pages shown mid-motion.
-    // The settle's completion, or the layout after `stopInteraction()`, builds the page instead.
+    // Not mid-motion: a layout builds no rows then. The settle's completion, or the layout after `stopInteraction()`,
+    // builds the page instead.
     if !(isTracking || driver.isRunning) { needsLayout = true }
   }
 
@@ -299,6 +349,31 @@ public final class SpacePagerView: NSView {
     strip.setFrameOrigin(NSPoint(x: -CGFloat(i) * pageWidth, y: origin.y))
     page.constructVisibleRowsForDisplay()
     strip.setFrameOrigin(origin)
+  }
+
+  /// Draws a hidden page without showing it (#1027): it is committed once at opacity 0 in the visible slot and hidden
+  /// again, inside this call, so nothing is seen and no event or accessibility request finds it. Returns whether it was
+  /// drawn: not under a hidden sidebar, and not if a layout moved the page out of the slot before the commit.
+  func drawHiddenPage(_ i: Int) -> Bool {
+    guard pages.indices.contains(i), pages[i].isHidden, !isInteracting, !needsLayout, !isHiddenOrHasHiddenAncestor
+    else { return false }
+    isDrawingHiddenPage = true
+    defer { isDrawingHiddenPage = false }
+    preparePageForDisplay(i)
+    let page = pages[i], home = page.frame.origin
+    page.alphaValue = 0
+    let slot = NSPoint(x: CGFloat(index) * pageWidth, y: home.y)
+    page.setFrameOrigin(slot)
+    page.isHidden = false
+    page.layoutSubtreeIfNeeded()
+    page.displayIfNeeded()
+    let isInvisible = page.layer?.opacity == 0
+    if isInvisible { CATransaction.flush() }
+    let isInSlot = page.frame.origin == slot
+    page.isHidden = true
+    if isInSlot { page.setFrameOrigin(home) }              // else a layout has placed it
+    page.alphaValue = 1
+    return isInvisible && isInSlot
   }
 
   /// Whether a hit test made for `event` needs the view geometry to match the screen. Every click, drag, cursor or
@@ -352,7 +427,8 @@ public final class SpacePagerView: NSView {
   /// rewrites it. Syncing first leaves nothing in the transform to lose; the next frame aligns to the new scale.
   public override func viewDidChangeBackingProperties() {
     super.viewDidChangeBackingProperties()
-    if stripGeometryIsStale { syncStripFrame() }
+    // A strip caught by a touch has no transform, but its frame is on the old scale's pixels (#1102).
+    if stripGeometryIsStale || isInteracting { syncStripFrame() }
   }
 
   /// Horizontal on-screen translation of the strip's layer relative to its view frame (0 at rest).
@@ -428,6 +504,7 @@ public final class SpacePagerView: NSView {
     frozenTarget = nil
     if !driver.isRunning && clamped == index && offset == -CGFloat(index) * pageWidth {
       // Cancelling a frozen settle at its original offset ends the interaction without a spring completion.
+      syncStripFrame()
       flushHoverResyncs()
       return
     }
@@ -459,9 +536,16 @@ public final class SpacePagerView: NSView {
     for observer in focusObservers { NotificationCenter.default.removeObserver(observer) }
   }
 
+  /// The hidden sidebar came back: its pages can be drawn again.
+  public override func viewDidUnhide() {
+    super.viewDidUnhide()
+    drawAhead.request()
+  }
+
   /// Leaving the window ends any interaction (the pacer's display link would otherwise keep ticking).
   public override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
+    drawAhead.windowChanged(window)
     for observer in focusObservers { NotificationCenter.default.removeObserver(observer) }
     focusObservers.removeAll()
     guard let window else { return stopInteraction() }
@@ -501,6 +585,7 @@ public final class SpacePagerView: NSView {
     updatePageVisibility()
     if !changedHiddenPages.isEmpty { needsLayout = true }   // built at rest, in the next layout (#676)
     onRest?()
+    drawAhead.request()
   }
 
   private func settle(to target: Int, velocity: CGFloat) {
@@ -560,12 +645,13 @@ public final class SpacePagerView: NSView {
 
   @_spi(Smoke) public func endTracking() {
     guard isTracking else { return }
-    isTracking = false
     let velocity = tracker.velocity
     let target = PagingMath.targetIndex(current: dragBase, translation: translation, velocity: velocity,
                                         pageWidth: pageWidth, count: pages.count)
-    // A fling passes every page between here and the target: build their rows before the settle's frames (#297).
+    // A fling passes every page between here and the target: build their rows before the settle's frames (#297), and
+    // while the swipe still counts, so a sync for it stays on whole pixels (#1102).
     for i in (min(dragBase, target) - 1)...(max(dragBase, target) + 1) { preparePageForDisplay(i) }
+    isTracking = false
     settle(to: target, velocity: velocity)
   }
 

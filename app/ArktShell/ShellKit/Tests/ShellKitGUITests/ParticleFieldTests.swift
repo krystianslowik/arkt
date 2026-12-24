@@ -1,4 +1,5 @@
 import AppKit
+import EngineAPITestSupport
 import Metal
 import QuartzCore
 import XCTest
@@ -93,6 +94,34 @@ final class ParticleFieldTests: XCTestCase {
     window.close()
   }
 
+  /// #1059: an occlusion change that arrives after the window closed must not start the stopped stage again: nothing
+  /// would stop it then.
+  func testALateOcclusionChangeDoesNotStartTheStageOfAClosedWindow() throws {
+    guard let stage = MetalOnboardingStage.make() else { throw XCTSkip("no Metal device") }
+    let controller = ShellWindowController(engine: InMemoryEngine(), sidebar: StubSidebar())
+    let original = try XCTUnwrap(controller.window)
+    // A test window never reports itself as visible, so one that always does stands in while it is asked.
+    let visible = VisibleWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+    visible.isReleasedWhenClosed = false
+    func occlusionChanges() {
+      controller.window = visible
+      controller.windowDidChangeOcclusionState(Notification(name: NSWindow.didChangeOcclusionStateNotification))
+      controller.window = original
+    }
+    controller.presentOnboarding(services: FakeOnboardingServices(sidebar: StubSidebar(), arcFound: false),
+                                 options: .init(mode: .firstRun, includesExtensions: false), stage: stage)
+    controller.windowDidMiniaturize(Notification(name: NSWindow.didMiniaturizeNotification))
+    XCTAssertFalse(stage.isRunning)
+    occlusionChanges()
+    XCTAssertTrue(stage.isRunning, "an open window that shows again starts it")
+
+    controller.close()
+    XCTAssertFalse(stage.isRunning, "closing stops it")
+    occlusionChanges()
+    XCTAssertFalse(stage.isRunning)
+    stage.setVisible(false)
+  }
+
   func testAStepBuildStillInFlightNeverReplacesTheCard() throws {
     guard let stage = MetalOnboardingStage.make() else { throw XCTSkip("no Metal device") }
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 720), styleMask: [.titled],
@@ -148,4 +177,8 @@ final class ParticleFieldTests: XCTestCase {
     XCTAssertLessThanOrEqual(gpuMedian, 1.0, "GPU per frame")
     XCTAssertLessThanOrEqual(cpuMedian, 0.3, "CPU per frame")
   }
+}
+
+private final class VisibleWindow: NSWindow {
+  override var occlusionState: NSWindow.OcclusionState { .visible }
 }

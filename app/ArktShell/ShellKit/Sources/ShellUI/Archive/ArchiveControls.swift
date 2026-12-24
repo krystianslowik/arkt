@@ -43,19 +43,6 @@ extension NSView {
   var archiveFlavor: ThemeFlavor { ThemeFlavor(appearance: effectiveAppearance) }
 }
 
-extension NSControl {
-  /// AppKit exposes a control through its cell, so the label goes on both.
-  func setArchiveAccessibilityLabel(_ label: String?) {
-    setAccessibilityLabel(label)
-    cell?.setAccessibilityLabel(label)
-  }
-
-  func setArchiveAccessibilityValue(_ value: String?) {
-    setAccessibilityValue(value)
-    cell?.setAccessibilityValue(value)
-  }
-}
-
 // MARK: - Pill button
 
 /// The brand's pills, shared by the Archive window (design section 2), the dialogs and the toasts (alerts design 3.2,
@@ -103,6 +90,9 @@ final class ArchivePillButton: NSButton {
   var edge: RGBA? { didSet { restyle() } }
   private let body = CALayer()
   private let label = CATextLayer()
+  /// The colors of the last `restyle()`.
+  private var drawnFill: RGBA?
+  private var drawnTitle: RGBA?
   private var hovering = false
   private(set) var pressing = false
   private var tracking: NSTrackingArea?
@@ -114,7 +104,8 @@ final class ArchivePillButton: NSButton {
   var flavor: ThemeFlavor? {
     didSet {
       guard flavor != oldValue else { return }
-      restyle()
+      // An enabled primary is the same in both: drawing its title again would be all a Space switch gets (#1038).
+      if drawnFill != displayedFill || drawnTitle != displayedTitleColor { restyle() }
       if hasKeyboardFocus { keyboardFocusRing.flavor = flavor }
     }
   }
@@ -232,6 +223,8 @@ final class ArchivePillButton: NSButton {
 
   private func restyle() {
     let scale = window?.backingScaleFactor ?? 2
+    drawnFill = displayedFill
+    drawnTitle = displayedTitleColor
     ArchiveMotion.set {
       body.backgroundColor = displayedFill.cgColor
       body.borderColor = edge?.cgColor
@@ -348,12 +341,18 @@ final class ArchiveLinkButton: TokenTitleButton {
     setButtonType(.momentaryChange)
     focusRingType = .none
     restyle()
+    nameAfterTitle()
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  override var title: String { didSet { restyle() } }
+  override var title: String {
+    didSet {
+      restyle()
+      nameAfterTitle()
+    }
+  }
   override var isEnabled: Bool { didSet { restyle() } }
   override var mouseDownCanMoveWindow: Bool { false }
   /// The opacity while disabled; Settings dims the whole row control itself and sets 1.
@@ -386,7 +385,11 @@ final class ArchiveLinkButton: TokenTitleButton {
     if style == .destructive, hovering, isEnabled { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
     attributedTitle = NSAttributedString(string: title, attributes: attributes)
     alphaValue = isEnabled ? 1 : CGFloat(disabledOpacity)
-    setArchiveAccessibilityLabel(title.replacingOccurrences(of: "...", with: ""))
+  }
+
+  /// Not in `restyle()`: a hover would take back a longer name the owner gave ("Remove Notes", #1114).
+  private func nameAfterTitle() {
+    setAccessibilityLabelWithCell(title.replacingOccurrences(of: "...", with: ""))
   }
 
   override func viewDidChangeEffectiveAppearance() {

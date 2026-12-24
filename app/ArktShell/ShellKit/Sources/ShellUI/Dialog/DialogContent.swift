@@ -202,6 +202,12 @@ extension DialogContent {
     paragraphs: [.init("A window is still open.")],
     primaryTitle: "Quit", cancelTitle: "Cancel",
     defaultButton: .primary, escapeAnswersCancel: true)
+
+  /// A quit while the latest changes cannot be saved (#1069): Quit Anyway loses them, so Return and Escape cancel.
+  public static let quitUnsaved = DialogContent(
+    title: "Your latest changes aren't saved. Quit anyway?", icon: .appIcon, iconPlacement: .stacked,
+    primaryTitle: "Quit Anyway", cancelTitle: "Cancel",
+    defaultButton: .cancel, isDestructive: true, escapeAnswersCancel: true)
 }
 
 // MARK: - Motion (section 7)

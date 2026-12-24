@@ -76,7 +76,7 @@ final class FolderPreviewView: NSView {
     layer?.addSublayer(surface)
     layer?.addSublayer(separator)
     searchGlyph.imageScaling = .scaleProportionallyUpOrDown
-    searchGlyph.setAccessibilityElement(false)
+    searchGlyph.hideFromAccessibility()
     searchField.isBezeled = false
     searchField.isBordered = false
     searchField.drawsBackground = false
@@ -86,7 +86,7 @@ final class FolderPreviewView: NSView {
     searchField.usesSingleLineMode = true
     searchField.cell?.isScrollable = true
     searchField.cell?.wraps = false
-    searchField.setArchiveAccessibilityLabel("Search folder")
+    searchField.setAccessibilityLabelWithCell("Search folder")
     searchField.setAccessibilityIdentifierWithCell(AXID.FolderPreview.search)
     scrollView.drawsBackground = false
     scrollView.hasVerticalScroller = true
@@ -313,10 +313,9 @@ final class FolderPreviewRowView: NSView {
     titleField.cell?.truncatesLastVisibleLine = true
     for view in [faviconView, titleField] as [NSView] {
       view.autoresizingMask = []
-      view.setAccessibilityElement(false)
+      view.hideFromAccessibility()
       addSubview(view)
     }
-    titleField.cell?.setAccessibilityElement(false)
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
     setAccessibilityIdentifier(AXID.FolderPreview.row)

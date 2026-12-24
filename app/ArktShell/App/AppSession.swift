@@ -42,6 +42,8 @@ final class AppSession {
   let importer: ArcImportCoordinator
   /// Archive and restore: the model first, then an outbox to `archiveStore` (decision 11).
   let archive: ArchiveCoordinator
+  /// The open Little Arkt pages in a quit (#1128).
+  private let littleArktQuit: LittleArktQuit
   /// The auto-archive pass every minute (E5d).
   let autoArchive: AutoArchiveTimer
   /// The archive thresholds Settings edits (#448): each change reaches `autoArchive` at once and is stored. Little
@@ -72,12 +74,13 @@ final class AppSession {
   private(set) var lastBackup: Task<Void, Never>?
   /// The first run's saved state, loaded with the data folder (`AppComposition.start`); see `AppOnboarding.swift`.
   var onboardingRecord = OnboardingRecord.defaultValue
+  /// The profiles that had a Space in the loaded sidebar. The first run is decided by these: a link that started Arkt
+  /// may already have made a Space by then (#1098).
+  let profilesWithSpacesAtLaunch: Set<String>
   /// One writer for the whole session: Help > Welcome cannot replace a writer whose completion save is pending (#344).
   private(set) lazy var onboardingRecords = OnboardingRecordStore(record: onboardingRecord) {
-    [settingsStore, log = Self.log] value in
-    do { try await settingsStore.save(value, at: .now) } catch {
-      log.error("onboarding record not saved \(String(describing: type(of: error)), privacy: .public)")
-    }
+    [settingsStore] value in
+    try await settingsStore.save(value, at: .now)     // a failure goes to the store, which tries again (#1136)
   }
 
   /// `hostLookup` pairs the engine's own windows with the windows built for them (`ChromiumEngine.host(of:)`); nil
@@ -90,6 +93,7 @@ final class AppSession {
     self.engine = engine
     let source = ModelSidebarSource(sidebar: state.sidebar ?? SidebarModel.Sidebar())
     self.source = source
+    profilesWithSpacesAtLaunch = Set(source.sidebar.spaces.values.map(\.profile))
     // Toolbar on / off is an app-level setting in the user defaults (`topBarURLEnabled`; Debug test runs use the
     // `ARKT_DEFAULTS_SUITE` suite), not in the database: see ToolbarSetting.
     let recoveryPages = RecoveryPages(state: recoveryState, store: SettingsStore(database: state.database))
@@ -114,7 +118,14 @@ final class AppSession {
       persistSidebar: { await autosaver.flush() })     // the import record waits for the merged sidebar on disk
     let archive = ArchiveCoordinator(source: source, store: archiveStore)
     self.archive = archive
+    littleArktQuit = LittleArktQuit(windows: windows, archive: archive)
     autosaver.beforeSave = { [weak archive] in await archive?.flushPendingAdds() ?? true }
+    // #1071: a restored item leaves the archive only once a saved sidebar has it.
+    autosaver.onSaveStarted = { [weak archive] in archive?.sidebarSaveStarted($0) }
+    autosaver.onSaveSucceeded = { [weak archive] in archive?.sidebarSaveSucceeded($0) }
+    autosaver.restoredIDs = { [weak archive] in archive?.restoredInStore ?? [] }   // #1079
+    archive.heldForReopen = { [weak windows] in windows?.archivedRowsToReopen ?? [] }   // #1072
+    archive.saveSidebar = { [weak autosaver] in await autosaver?.flush() ?? false }
     let autoArchive = AutoArchiveTimer(coordinator: archive, state: settingsStore)
     self.autoArchive = autoArchive
     let archiveSettings = ArchiveSettingsModel(state: settingsStore)
@@ -139,16 +150,26 @@ final class AppSession {
     windows.downloads?.onChangeLocation = { [weak self] in self?.showSettings(pane: .general) }
     // #648: the sidebar banner. The updater (#126) will be its notice source; until then a Debug build shows the
     // sample notice `ARKT_SIDEBAR_NOTICE` names, and an action withdraws it.
-    windows.sidebarBanner = SidebarBannerCenter(model: SidebarBannerModel(
-      source: AppEnvironment.sidebarNoticeSource(),
-      dismissals: SidebarNoticeDismissals(defaults: AppEnvironment.userDefaults)))
+    let banner = SidebarBannerModel(source: AppEnvironment.sidebarNoticeSource(),
+                                    dismissals: SidebarNoticeDismissals(defaults: AppEnvironment.userDefaults))
+    windows.sidebarBanner = SidebarBannerCenter(model: banner)
+    // #1069: the sidebar, the archive's entries or its thresholds keep failing to save.
+    let updateSaveFailure: @MainActor (Bool) -> Void = {
+      [weak banner, weak autosaver, weak archive, weak archiveSettings] _ in
+      banner?.isSaveFailing = autosaver?.isFailing == true || archive?.isFailing == true
+        || archiveSettings?.isFailing == true
+    }
+    archive.onFailingChange = updateSaveFailure
+    autosaver.onFailingChange = updateSaveFailure
+    archiveSettings.onFailingChange = updateSaveFailure
     settings.addObserver(self)
     ReorderHapticGate.bind(settings)
   }
 
   /// `defersWindows`: the launch window and auto-archive wait for `finishLaunch(opensWindow:)` (the Chromium engine
-  /// calls it after `embedderReady`, when the windows it queued exist).
-  func start(outcome: OpenOutcome, defersWindows: Bool = false) {
+  /// calls it after `embedderReady`, when the windows it queued exist). `links` started the app (#1040; FakeEngine
+  /// only) and open in the launch window.
+  func start(outcome: OpenOutcome, links: [URL] = [], defersWindows: Bool = false) {
     crashCapture.updateRedactions(from: source.sidebar)
     crashCapture.start()                              // #129: before anything else can crash
     startFavicons(prune: outcome == .opened)          // before a window can create engine tabs
@@ -157,7 +178,7 @@ final class AppSession {
       // The notice case only: `OpenOutcome` carries file names, which never go to the log.
       Self.log.notice("launch outcome \(String(describing: notice), privacy: .public)")
     }
-    if !defersWindows { finishLaunch(opensWindow: true) }
+    if !defersWindows { finishLaunch(opensWindow: true, links: links) }
     refreshArcImportAvailability()
     refreshArchiveHasItems()
     syncLittleArktHotKey()                            // #354: off by default, so usually nothing is registered
@@ -182,13 +203,13 @@ final class AppSession {
   /// Opens the launch window (with the launch's recovery notice), then starts auto-archive, so its first pass sees
   /// the shown tab. The Chromium engine passes false when the windows it queued before ready (a startup URL, an
   /// extension's `chrome.windows.create`) opened one already; then the default homepage stays out too (#809).
-  func finishLaunch(opensWindow: Bool) {
+  func finishLaunch(opensWindow: Bool, links: [URL] = []) {
     let window = opensWindow ? windows.openWindow() : windows.primary
     let homepage = opensWindow ? AppEnvironment.homepage : nil
     if let window {
       presentOnboardingIfNeeded(on: window, homepage: homepage)
     }
-    if let homepage { windows.openLaunchHomepage(homepage) }
+    windows.openLaunchPages(links: links, homepage: homepage)
     askAboutCrashIfNeeded()
     if let window { presentLaunchNotice(on: window) }
     windows.beginSessionRecovery(engine.sessionRecovery)
@@ -286,7 +307,7 @@ final class AppSession {
   }
 
   /// A quit started and was not cancelled: auto-archive stays stopped.
-  private var isTerminating = false
+  private(set) var isTerminating = false
 
   /// Starts the timer (at launch, and again after a cancelled quit stopped it), unless a quit is under way. A start
   /// while the first one still loads keeps that load going (`AutoArchiveTimer.start`).
@@ -308,12 +329,15 @@ final class AppSession {
   }
 
   /// `makeBackup` is `@concurrent` and returns nil while the database is empty, so this never blocks the main thread.
-  /// A failed backup marks the sidebar changed again, so the next timer tick retries it.
+  /// A failed backup marks the sidebar changed again, so the next timer tick retries it. When the stored sidebar turned
+  /// out to be damaged, the one in memory is saved first (#1080).
   private func backUp() {
     changedSinceBackup = false
     let (database, location) = (database, location)
-    lastBackup = Task { [weak self] in
-      do { _ = try await database.makeBackup(in: location, now: .now) } catch {
+    lastBackup = Task { [weak self, autosaver, source] in
+      do {
+        _ = try await autosaver.makeBackup(of: database, in: location, now: .now) { source.sidebar }
+      } catch {
         Self.log.error("backup failed \(String(describing: type(of: error)), privacy: .public)")
         self?.changedSinceBackup = true
       }
@@ -627,40 +651,69 @@ final class AppSession {
 
   // MARK: - Termination
 
-  /// True while a sidebar change is unsaved or being written, an archived entry is not yet in the archive store, a
-  /// favicon batch is pending, or the onboarding record is being written (#344).
-  var needsFlush: Bool {
-    autosaver.needsFlush || archive.hasPendingWrites || (faviconWriter?.needsFlush ?? false)
-      || onboardingRecords.needsFlush || recoveryPages.needsFlush
+  /// A sidebar change, an archived entry or an archive threshold is not on disk yet (#1069). An entry counts by
+  /// itself: a Little Arkt page has no row, so no sidebar change waits with it. A page still open there counts too: the
+  /// quit makes its entry (#1128).
+  var hasUnsavedChanges: Bool {
+    autosaver.needsFlush || littleArktQuit.hasUnsavedEntries || archiveSettings.hasUnsavedChanges
   }
 
-  /// Runs before the termination flush: stops the auto-archive timer, then stamps every window's visible tabs
-  /// (decision 10).
+  /// Before a quit is decided (#1069): archives the open Little Arkt pages (#1128; `quitDeclined` takes them back),
+  /// then makes one more attempt to save, bounded by the flush timeouts. True when changes are still unsaved because
+  /// saving failed. A save that is only slow is left to the termination flush; one exception: a sidebar save held back
+  /// by slow archive entries counts as failed, so the user is asked.
+  func savingFailsBeforeQuit() async -> Bool {
+    let thresholds = Task { [archiveSettings] in await archiveSettings.flush(atMost: Self.thresholdFlushTimeout) }
+    await littleArktQuit.saveBeforeQuestion()         // before the sidebar, as in `flush()`
+    _ = await autosaver.flush()
+    _ = await thresholds.value
+    return autosaver.hasFailedSave || archive.hasFailedSave || archiveSettings.hasFailedSave
+  }
+
+  /// The quit did not start: the user chose Cancel, or the engine's own question kept it from starting. The entries
+  /// made for it go. Nothing while a quit runs (a logout during the question).
+  func quitDeclined() {
+    if !isTerminating { littleArktQuit.cancelled() }
+  }
+
+  /// True while a sidebar change is unsaved or being written, an archived entry is not yet in the archive store, a
+  /// favicon batch is pending, or the onboarding record (#344, #1136) or an archive threshold (#1069) is not stored.
+  var needsFlush: Bool {
+    autosaver.needsFlush || archive.hasPendingWrites || (faviconWriter?.needsFlush ?? false)
+      || onboardingRecords.needsFlush || recoveryPages.needsFlush || archiveSettings.hasUnsavedChanges
+  }
+
+  /// Runs before the termination flush: stops the auto-archive timer, archives the pages of the open Little Arkt
+  /// windows (#1070), then stamps every window's visible tabs (decision 10).
   func prepareForTermination() {
     isTerminating = true
-    recoveryPages.suspendWrites() // Window teardown can still be cancelled; keep the pre-quit snapshot.
     autoArchive.stop()  // stop first: no auto-archive pass may run between the sidebar write and the outbox write
+    windows.archiveLittleArktsForTermination()        // before the suspension: the recovery list names the entries
+    recoveryPages.suspendWrites() // Window teardown can still be cancelled; keep the pre-quit snapshot.
     source.markInactive(windows.visibleNodes, at: .now)
     windows.saveSessionsForTermination()              // #116: before the engine closes the tabs
   }
 
   func finishSessionRecovery(cleanQuit: Bool) {
     recoveryPages.resumeWrites()
-    windows.finishSessionRecovery(cleanQuit: cleanQuit)
+    littleArktQuit.finishSessionRecovery(cleanQuit: cleanQuit)
   }
 
-  /// The quit was cancelled (Chromium: a held leave-site prompt, or the user): auto-archive runs again. The visible
-  /// tabs keep the stamp `prepareForTermination` wrote; they are stamped again when they stop being visible.
+  /// The quit was cancelled (Chromium: a held leave-site prompt, or the user): auto-archive runs again, and the Little
+  /// Arkt pages that are still open leave the Archive. The visible tabs keep the stamp `prepareForTermination` wrote;
+  /// they are stamped again when they stop being visible.
   func terminationCancelled() {
     isTerminating = false
+    littleArktQuit.cancelled()
     finishSessionRecovery(cleanQuit: false)
     windows.resumeSessions()
     resumeAutoArchive()
   }
 
   /// Writes what is pending: the archive outbox first (#213: the on-disk sidebar never gets ahead of the archive
-  /// store), then the sidebar, each bounded by its own flush timeout (1 s, decision 11); favicons and the onboarding
-  /// record flush concurrently, each with its own bound (#344).
+  /// store), then the sidebar, each bounded by its own flush timeout (1 s, decision 11); favicons, the onboarding
+  /// record and the archive thresholds flush concurrently, each with its own bound (#344, #1069). Last, and not part
+  /// of the result, the entries of restored items the sidebar now has leave the archive (#1071).
   func flush() async -> Bool {
     let favicons = Task { [faviconWriter] in
       if let faviconWriter { await faviconWriter.flush() }
@@ -668,26 +721,38 @@ final class AppSession {
     let onboarding = Task { [onboardingRecords] in
       await onboardingRecords.flush(atMost: Self.onboardingFlushTimeout)
     }
+    let thresholds = Task { [archiveSettings] in await archiveSettings.flush(atMost: Self.thresholdFlushTimeout) }
     let archived = await archive.flush()
+    littleArktQuit.entriesFlushed()                     // #1128: a clean quit's recovery list goes once they landed
     let sidebar = archived ? await autosaver.flush() : false
     await Self.wait(for: favicons, atMost: Self.faviconFlushTimeout)
     let onboardingSaved = await onboarding.value
+    let thresholdsSaved = await thresholds.value
     let recoverySaved = await recoveryPages.flush()
-    return sidebar && archived && onboardingSaved && recoverySaved
+    if sidebar { await archive.flush() }                // #1071: last, as one that fails only stays as a duplicate
+    return sidebar && archived && onboardingSaved && thresholdsSaved && recoverySaved
   }
 
   /// `flush()` for a quit whose main thread never runs again (#298: Chromium's SIGTERM path blocks the main thread
-  /// right after the quit-start seam, then exits). Archive outbox first (#213), then the sidebar, each bounded by its
-  /// flush timeout while this thread waits; favicons are skipped (the engine fetches them again).
+  /// right after the quit-start seam, then exits). The recovery pages first, as they name the entries the quit made
+  /// (#1070); then the archive outbox (#213), the sidebar, the archive thresholds (#1069), the onboarding record
+  /// (#1136) and the archive entries of restored items (#1071). Each is bounded by its flush timeout while this thread
+  /// waits, the thresholds and the record by one together; favicons are skipped (the engine fetches them again).
   func flushBlocking() -> Bool {
+    let recoverySaved = recoveryPages.flushBlocking()
     let archived = archive.flushBlocking()
     let sidebar = archived ? autosaver.flushBlocking() : false
-    let recoverySaved = recoveryPages.flushBlocking()
-    return archived && sidebar && recoverySaved
+    // One second for both: they do not depend on each other, and a logout does not wait for long.
+    let deadline = ContinuousClock.now + Self.thresholdFlushTimeout
+    let thresholdsSaved = archiveSettings.flushBlocking(atMost: Self.thresholdFlushTimeout)
+    let onboardingSaved = onboardingRecords.flushBlocking(atMost: max(.zero, deadline - .now))
+    if sidebar { archive.flushRemovalsBlocking() }      // #1071, last, as in `flush()`
+    return archived && sidebar && recoverySaved && thresholdsSaved && onboardingSaved
   }
 
   static let faviconFlushTimeout: Duration = .seconds(1)
   static let onboardingFlushTimeout: Duration = .seconds(1)
+  static let thresholdFlushTimeout: Duration = .seconds(1)
 
   private static func wait(for task: Task<Void, Never>, atMost timeout: Duration) async {
     await withTaskGroup(of: Void.self) { group in

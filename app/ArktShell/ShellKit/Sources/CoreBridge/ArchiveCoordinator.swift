@@ -6,9 +6,11 @@ import Synchronization
 /// Archives and restores sidebar items (decision 11: the model first, then an outbox to the archive store).
 ///
 /// `archive` removes the nodes from the sidebar synchronously, so the user action never waits on disk, and queues an
-/// add of the entries; `restore` inserts into the model first and then queues a remove of the entry. The outbox is a
-/// FIFO of store operations drained by a single writer, one at a time, so a restore followed by a re-archive of the
-/// same id always reaches the store as add, remove, add and the new entry survives. Consecutive adds go as one
+/// add of the entries; `restore` inserts into the model first, and the entry is removed once the sidebar is saved with
+/// the item (`sidebarSaveSucceeded`, #1071): a crash in between leaves it in both places, never in neither. The outbox
+/// is a FIFO of store operations drained by a single writer, one at a time, so the last one for an id decides.
+/// A remove never goes out while a later add of the same id waits: that add replaces the entry, and the sidebar on disk
+/// may already lack the item (#1071). Consecutive adds go as one
 /// `.replace` batch, right away (not debounced).
 ///
 /// On failure the operation stays at the head of the outbox and the writer retries after `retryDelays` (the last one
@@ -19,8 +21,9 @@ import Synchronization
 ///
 /// Restoring an entry whose add was never sent (queued behind a write in flight or a retrying remove) only drops it
 /// from the outbox: no store call can have written it. When an add holding the id was sent (in flight, failed or
-/// written) or a remove of the id failed, the entry may be in the store and the restore queues a remove as usual.
-/// `onPendingItemsChange` reports every change of `pendingItems`, so the Archive window can list them (#88).
+/// written) or a remove of the id failed, the entry may be in the store and is removed as usual.
+/// `onPendingItemsChange` reports every change of `pendingItems` and every restore, so the Archive window lists what
+/// is archived now (#88, #1071).
 ///
 /// `flush()` is for termination: it stops a retry wait, waits for a write in flight, then sends the outbox in order
 /// until it is empty or an add fails, bounded by `flushTimeout`. A remove that fails during the flush is dropped (a
@@ -63,13 +66,35 @@ public final class ArchiveCoordinator {
     }
   }
 
-  /// Called on the main actor after `pendingItems` changed: an archive, a restore that dropped a pending entry, or a
-  /// write that landed. One observer: the Archive window's list model sets it.
+  /// Called on the main actor after what the Archive lists or counts changed: an archive, an entry restored or taken
+  /// back, a write that landed, or the removal of a restored entry that landed. One observer: the Archive window's list
+  /// model sets it.
   public var onPendingItemsChange: (@MainActor () -> Void)?
 
   /// True while an add or remove is unsent or a write is still running. Termination must check this (or always
   /// flush).
   public var hasPendingWrites: Bool { !outbox.isEmpty || writer != nil }
+
+  /// Attempts to send the outbox that failed in a row while an entry waited in it (#1069). A failed remove alone loses
+  /// nothing and does not count.
+  private var failuresWithEntries = 0 {
+    didSet {
+      if isFailing != (oldValue > 1) { onFailingChange?(isFailing) }
+    }
+  }
+  /// Writing entries keeps failing: the attempt after a failed one failed too.
+  public var isFailing: Bool { failuresWithEntries > 1 }
+  /// Hears `isFailing` change, on the main actor.
+  public var onFailingChange: (@MainActor (Bool) -> Void)?
+  /// An entry is not in the store because the last attempt failed.
+  public var hasFailedSave: Bool { failuresWithEntries > 0 && !pendingItems.isEmpty }
+
+  /// Saves the sidebar now (the app's autosaver flush), for `clear()`.
+  public var saveSidebar: (@MainActor () async -> Bool)?
+
+  /// The rows a window can still bring back with Reopen Closed Tab or an undo: `restoreRecent` keeps their entries,
+  /// however many they are (#1072).
+  public var heldForReopen: (@MainActor () -> Set<NodeID>)?
 
   private let source: ModelSidebarSource
   private let store: any ArchiveStoring
@@ -83,16 +108,25 @@ public final class ArchiveCoordinator {
   private var outbox: [Operation] = []
   /// Ids restored and not archived again since; restoring one of them again is a no-op.
   private var restoredIDs: Set<NodeID> = []
+  /// Restored entries still in the store until a sidebar save that has the item is on disk (#1071), each with the
+  /// number of the first save that started after the restore.
+  private var awaitingSave: [(id: NodeID, save: Int?)] = []
+  /// Restored entries the store still has: waiting for that save, or their remove has not landed.
+  private var leaving: [NodeID: ArchivedItem] = [:]
   /// The latest archived entries, oldest first, for Reopen Closed Tab (#110, BH-074): a reopen puts a row back from
   /// here without reading the store.
   private var recent: [ArchivedItem] = []
+  /// Above how many `recent` entries the next trim runs: twice what the last one had to keep, so a Clear of many rows
+  /// asks for the held rows a few times and not once per row (#1072).
+  private var trimAbove = ArchiveCoordinator.recentLimit
   /// Little Arkt entries this run archived and has not taken out of the archive since (#355): Reopen Closed Tab on a
   /// Little Arkt window takes its entry back by id, however many other items were archived meanwhile.
   private var littleArktIDs: Set<NodeID> = []
-  /// How many archived entries `restoreRecent` can bring back. [I]
+  /// How many archived entries `restoreRecent` keeps besides the latest call's and those in `heldForReopen`. [I]
   nonisolated public static let recentLimit = 50
-  /// Ids this coordinator may have left in the store: sent in an add, or named by a remove that failed. A
-  /// successful remove takes them out. Restoring a pending entry whose id is not here needs no store remove.
+  /// Ids this coordinator may have left in the store: sent in an add, named by a remove that failed, or left out of a
+  /// remove because an add of them waits. A successful remove takes them out. Restoring a pending entry whose id is not
+  /// here needs no store remove.
   private var mayBeStored: Set<NodeID> = []
   /// The last store call submitted; the next one waits for it.
   private var storeCall: Task<Bool, Never>?
@@ -110,14 +144,14 @@ public final class ArchiveCoordinator {
     now: @escaping @MainActor () -> Date = { Date() },
     flushTimeout: Duration = ArchiveCoordinator.defaultFlushTimeout,
     blockingFlushIsBounded: Bool = true,
-    sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
+    sleep: Sleep? = nil
   ) {
     self.source = source
     self.store = store
     self.now = now
     self.flushTimeout = flushTimeout
     self.blockingFlushIsBounded = blockingFlushIsBounded
-    self.sleep = sleep
+    self.sleep = sleep ?? { try await Task.sleep(for: $0) }
   }
 
   // MARK: - Archive and restore
@@ -133,13 +167,33 @@ public final class ArchiveCoordinator {
   /// Queues an add of freshly archived `items`; nothing for an empty list.
   private func enqueue(_ items: [ArchivedItem]) {
     guard !items.isEmpty else { return }
-    restoredIDs.subtract(items.map(\.id))
+    let ids = Set(items.map(\.id))
+    restoredIDs.subtract(ids)
+    // Archived again before the save: the new entry replaces the old one, which is in the store until then.
+    mayBeStored.formUnion(awaitingSave.map(\.id).filter(ids.contains))
+    awaitingSave.removeAll { ids.contains($0.id) }
+    for id in ids { leaving[id] = nil }
     recent.removeAll { item in items.contains { $0.id == item.id } }
     recent.append(contentsOf: items)
-    if recent.count > Self.recentLimit { recent.removeFirst(recent.count - Self.recentLimit) }
+    trimRecent(keeping: ids)
     outbox.append(.add(items))
     startWriter(delayFirst: false)
     onPendingItemsChange?()
+  }
+
+  /// Lets the oldest entries beyond `recentLimit` go, except `latest` (just archived: a window hears of an auto-archive
+  /// pass only afterwards) and those a window can still bring back (#1072).
+  private func trimRecent(keeping latest: Set<NodeID>) {
+    if recent.count <= Self.recentLimit { trimAbove = Self.recentLimit }
+    guard recent.count > trimAbove else { return }
+    var excess = recent.count - Self.recentLimit
+    let kept = latest.union(heldForReopen?() ?? [])
+    recent.removeAll { item in
+      guard excess > 0, !kept.contains(item.id) else { return false }
+      excess -= 1
+      return true
+    }
+    trimAbove = recent.count > Self.recentLimit ? 2 * recent.count : Self.recentLimit
   }
 
   /// Removes Space `id` from the sidebar (decision on #86: its pinned and Today items are archived, reason `.manual`)
@@ -163,16 +217,19 @@ public final class ArchiveCoordinator {
     return archive(ids, reason: .auto)
   }
 
-  /// Puts `item` back into the sidebar (`Archiver.restore` rules: top of Today in its source Space, folders at the
-  /// end of Pinned, fresh ids when an id is taken), then queues its removal from the store, unless it was pending and
-  /// never sent (see the type comment). `fallbackSpace` is used when the source Space is gone; when it is nil or gone
-  /// too, the first Space is used. Returns nil and changes nothing when `item.id` was already restored and not
-  /// archived again since (a repeated click). Throws `.noSpaceForRestore` when the sidebar has no Space, and the
-  /// model's `SidebarError`s; nothing changes on throw.
-  /// True when `id` was restored and not archived again since: the store may still hold it until the queued remove
-  /// lands, so searches leave it out.
+  /// True when `id` was restored and not archived again since: the store holds it until the sidebar is saved and the
+  /// remove lands (#1071), so the Archive window leaves it out.
   public func isRestored(_ id: NodeID) -> Bool { restoredIDs.contains(id) }
 
+  /// The restored entries the store still counts.
+  var restoredEntriesInStore: [ArchivedItem] { Array(leaving.values) }
+
+  /// Puts `item` back into the sidebar (`Archiver.restore` rules: top of Today in its source Space, folders at the
+  /// end of Pinned, fresh ids when an id is taken); its entry leaves the store after the next sidebar save, unless it
+  /// was pending and never sent (see the type comment). `fallbackSpace` is used when the source Space is gone; when it
+  /// is nil or gone too, the first Space is used. Returns nil and changes nothing when `item.id` was already restored
+  /// and not archived again since (a repeated click). Throws `.noSpaceForRestore` when the sidebar has no Space, and
+  /// the model's `SidebarError`s; nothing changes on throw.
   @discardableResult
   public func restore(_ item: ArchivedItem, fallbackSpace: UUID?) throws -> RestoredItem? {
     guard !restoredIDs.contains(item.id) else { return nil }
@@ -180,13 +237,14 @@ public final class ArchiveCoordinator {
     let fallback = fallbackSpace.flatMap { sidebar.spaces[$0] == nil ? nil : $0 } ?? sidebar.spaceOrder.first
     guard let fallback else { throw RestoreError.noSpaceForRestore }
     let restored = try source.restore(item, fallbackSpace: fallback)
-    withdraw(item.id)
+    withdraw(item.id, restored: item)
     return restored
   }
 
   /// Takes entry `id` out of the archive (the store side of a restore): marks it restored, forgets it for a reopen,
-  /// and queues its removal from the store, unless it was pending and never sent (see the type comment).
-  private func withdraw(_ id: NodeID) {
+  /// and has it removed from the store, unless it was pending and never sent (see the type comment). `restored`: the
+  /// entry when it is a row again; it is then removed only once a sidebar save has it (#1071).
+  private func withdraw(_ id: NodeID, restored item: ArchivedItem?) {
     restoredIDs.insert(id)
     littleArktIDs.remove(id)                                // a restored Little Arkt page is a row now
     recent.removeAll { $0.id == id }
@@ -194,10 +252,48 @@ public final class ArchiveCoordinator {
     // Queued whenever a store call may have written the entry: a failed add may still have landed, and an extra
     // remove is harmless.
     if !wasPending || mayBeStored.contains(id) {
-      outbox.append(.remove([id]))
-      startWriter(delayFirst: false)
+      if let item {
+        awaitingSave.append((id, nil))
+        leaving[id] = item
+      } else {
+        outbox.append(.remove([id]))
+        startWriter(delayFirst: false)
+      }
     }
-    if wasPending { onPendingItemsChange?() }
+    onPendingItemsChange?()
+  }
+
+  // MARK: - Restored items and the sidebar save (#1071)
+
+  /// The restored items the store may still have (`SidebarAutosaver.restoredIDs`): once a sidebar save has them, a
+  /// launch after a crash no longer takes them out again (#1079). Every save names them until their remove has landed,
+  /// or until they are archived again. Both lists: `clear()` empties `leaving` alone.
+  public var restoredInStore: Set<NodeID> { Set(leaving.keys).union(awaitingSave.map(\.id)) }
+
+  /// Sidebar save `number` takes the sidebar as it is now, so it has every item restored so far
+  /// (`SidebarAutosaver.onSaveStarted`).
+  public func sidebarSaveStarted(_ number: Int) {
+    for index in awaitingSave.indices where awaitingSave[index].save == nil { awaitingSave[index].save = number }
+  }
+
+  /// Save `number` is on disk (`SidebarAutosaver.onSaveSucceeded`): the entries of the items it has leave the store. A
+  /// later save has the items of an earlier one that failed.
+  public func sidebarSaveSucceeded(_ number: Int) {
+    let saved = awaitingSave.filter { $0.save.map { $0 <= number } ?? false }.map(\.id)
+    guard !saved.isEmpty else { return }
+    awaitingSave.removeAll { saved.contains($0.id) }
+    outbox.append(.remove(saved))
+    startWriter(delayFirst: false)
+  }
+
+  /// Saves the sidebar when a restored item still waits for that.
+  /// False when it could not be saved; the entry is then the only copy on disk. An item restored during the save waits
+  /// for the next one, which is no failure.
+  private func saveRestoredItems() async -> Bool {
+    let waiting = Set(awaitingSave.map(\.id))
+    guard !waiting.isEmpty else { return true }
+    _ = await saveSidebar?()
+    return !awaitingSave.contains { waiting.contains($0.id) }
   }
 
   // MARK: - Little Arkt (#355)
@@ -221,20 +317,43 @@ public final class ArchiveCoordinator {
   @discardableResult
   public func takeBackLittleArkt(_ id: NodeID) -> Bool {
     guard littleArktIDs.remove(id) != nil, !restoredIDs.contains(id) else { return false }
-    withdraw(id)
+    withdraw(id, restored: nil)                 // no row, so no sidebar save has the page
     return true
   }
 
   /// Reopen Closed Tab (#110, BH-074): restores the entry archived as `id` a moment ago, as `restore` does. Nil when it
-  /// is not among the latest `recentLimit` archives, or was restored or forgotten since.
+  /// is not kept any more (`recentLimit`, `heldForReopen`), or was restored or forgotten since.
   @discardableResult
   public func restoreRecent(_ id: NodeID, fallbackSpace: UUID?) throws -> RestoredItem? {
     guard let item = recent.last(where: { $0.id == id }) else { return nil }
     return try restore(item, fallbackSpace: fallbackSpace)
   }
 
-  /// The archive was cleared: nothing archived before comes back through a reopen.
-  public func forgetRecentlyArchived() { recent.removeAll() }
+  // MARK: - Clear Archive
+
+  /// Empties the store (BH-087): first the sidebar is saved when it lacks a restored item (#1071), and what the outbox
+  /// holds is sent, so neither is lost or comes back later. An item archived meanwhile lands after the clear and stays.
+  /// Nothing archived before comes back through a reopen (#110). False, with the store as it is, when a step failed.
+  public func clear() async -> Bool {
+    repeat {
+      guard await saveRestoredItems(), await flush() else { return false }
+    } while !awaitingSave.isEmpty                             // restored during the save or the flush
+    // No `await` before the call is submitted. An item restored while it runs is only in memory until the next sidebar
+    // save, about half a second later, as a new tab is.
+    let before = Set(recent)
+    let cleared = await submit { store in
+      do {
+        try await store.removeAll()
+        return true
+      } catch {
+        return false
+      }
+    }.value
+    guard cleared else { return false }
+    recent.removeAll { before.contains($0) }
+    leaving = [:]                                             // the store counts none of them any more
+    return true
+  }
 
   // MARK: - Flush
 
@@ -249,8 +368,8 @@ public final class ArchiveCoordinator {
 
   /// Sends everything pending now: stops a retry wait, waits for a write in flight, then sends the outbox in order
   /// until it is empty or an add fails (a failing remove is dropped). Returns true when nothing is left unsent; false
-  /// when an add failed, an operation arrived meanwhile, or `flushTimeout` passed first (the write then finishes in the background).
-  /// Unsent operations stay queued and the writer keeps retrying.
+  /// when an add failed, an operation arrived meanwhile, or `flushTimeout` passed first (the write then finishes in the
+  /// background). Unsent operations stay queued and the writer keeps retrying.
   @discardableResult
   public func flush() async -> Bool {
     await FlushRace.run(timeout: flushTimeout, sleep: sleep, attempt: Task { await self.flushNow() })
@@ -286,8 +405,8 @@ public final class ArchiveCoordinator {
   /// main actor runs (a quit that was cancelled), which leaves the store as it is: each id ends as its last operation.
   @discardableResult
   public func flushBlocking() -> Bool {
-    guard !outbox.isEmpty else { return true }
-    let operations = outbox
+    let operations = operationsToSend()
+    guard !operations.isEmpty else { return true }
     for operation in operations {
       switch operation {
       case .add(let items): mayBeStored.formUnion(items.map(\.id))
@@ -298,9 +417,38 @@ public final class ArchiveCoordinator {
     let sent = BlockingFlush.run(timeout: blockingFlushIsBounded ? flushTimeout : nil) { await call.value } ?? false
     if sent, writer == nil {
       outbox.removeAll()
+      failuresWithEntries = 0
       onPendingItemsChange?()
     }
     return sent
+  }
+
+  /// The last step of that quit, after `flushBlocking()` and the sidebar save: the removes the save released (#1071),
+  /// and no add, as those are in the store. The save has started a writer by then, so the outbox stays as it is; after
+  /// a cancelled quit the writer sends the same removes once more.
+  @discardableResult
+  public func flushRemovalsBlocking() -> Bool {
+    let removals = operationsToSend().filter { if case .remove = $0 { true } else { false } }
+    guard !removals.isEmpty else { return true }
+    let call = submit { store in await Self.send(removals, to: store) }
+    return BlockingFlush.run(timeout: blockingFlushIsBounded ? flushTimeout : nil) { await call.value } ?? false
+  }
+
+  /// The outbox without the removes a later add of the same id replaces.
+  private func operationsToSend() -> [Operation] {
+    var addedLater: Set<NodeID> = []
+    var operations: [Operation] = []
+    for operation in outbox.reversed() {
+      switch operation {
+      case .add(let items):
+        addedLater.formUnion(items.map(\.id))
+        operations.append(operation)
+      case .remove(let ids):
+        let kept = ids.filter { !addedLater.contains($0) }
+        if !kept.isEmpty { operations.append(.remove(kept)) }
+      }
+    }
+    return operations.reversed()
   }
 
   /// Sends `operations` in order for `flushBlocking`. Returns false at the first add that fails.
@@ -395,14 +543,23 @@ public final class ArchiveCoordinator {
     }
     dropEmptyAdds()
     consecutiveFailures = 0
+    failuresWithEntries = 0
     if !batch.isEmpty { onPendingItemsChange?() }
     return true
   }
 
-  /// Sends the head remove. On failure, ids that a later queued add of the same id supersedes are dropped (that
-  /// `.replace` add overwrites the entry); the rest stay at the head for a retry after a backoff, or are dropped too
+  /// Sends the head remove, without the ids a later queued add replaces (see the type comment). On failure, ids added
+  /// again meanwhile are dropped too; the rest stay at the head for a retry after a backoff, or are dropped too
   /// when `droppingOnFailure`.
-  private func sendRemove(_ ids: [NodeID], droppingOnFailure: Bool) async -> Bool {
+  private func sendRemove(_ queued: [NodeID], droppingOnFailure: Bool) async -> Bool {
+    let added = Set(pendingItems.map(\.id))
+    let ids = queued.filter { !added.contains($0) }
+    // The store may hold an older entry of those left out: a restore before their add goes out removes it (#1071).
+    mayBeStored.formUnion(queued.filter(added.contains))
+    guard !ids.isEmpty else {
+      outbox.removeFirst()
+      return true
+    }
     let removed = await submit { store in
       do {
         try await store.remove(ids)
@@ -414,7 +571,11 @@ public final class ArchiveCoordinator {
     if removed {
       outbox.removeFirst()
       mayBeStored.subtract(ids)
+      let restored = ids.filter(restoredIDs.contains)
+      for id in restored { leaving[id] = nil }
       consecutiveFailures = 0
+      failuresWithEntries = 0
+      if !restored.isEmpty { onPendingItemsChange?() }        // the store's count changed
       return true
     }
     mayBeStored.formUnion(ids)
@@ -442,6 +603,7 @@ public final class ArchiveCoordinator {
 
   private func recordFailure() -> Bool {
     consecutiveFailures += 1
+    failuresWithEntries = pendingItems.isEmpty ? 0 : failuresWithEntries + 1
     return false
   }
 
@@ -462,6 +624,7 @@ public final class ArchiveCoordinator {
       outbox[index] = .add(kept)
     }
     dropEmptyAdds()
+    if pendingItems.isEmpty { failuresWithEntries = 0 }      // the entry that could not be written is not needed
     return dropped
   }
 

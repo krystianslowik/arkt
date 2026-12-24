@@ -28,10 +28,12 @@ public struct ClosedNode: Equatable, Sendable {
   public var node: NodeID
   /// The row went to the Archive (Today); it comes back through the archive record.
   public var isArchived: Bool
-  /// Where the row sat when it closed, so it comes back at its place: a Today row at its index, a pane into its split
-  /// (when that split still exists) at its index with `splitShare` (#403).
+  /// Where the row sat when it closed, so it comes back at its place: a row between its old neighbors (`ReturnPlaces`),
+  /// a pane into its split (when that split still exists) at its index with `splitShare` (#403).
   public var location: SidebarLocation?
-  public var index: Int?
+  /// The rows of `location` in their order when the row closed, itself included. Rows that close as one batch share
+  /// one list, from before the first of them left.
+  public var order: [NodeID]
   /// A pane's share of its split when it closed; nil for any other row.
   public var splitShare: Double?
   /// Unloaded copies of the row's pages (a split: one per pane), keyed by the tab node they belong to.
@@ -39,12 +41,12 @@ public struct ClosedNode: Equatable, Sendable {
   /// The Peek that was open over it and closed with it; both reopen together.
   public var peek: ClosedPeek?
 
-  public init(node: NodeID, isArchived: Bool, location: SidebarLocation?, index: Int?, splitShare: Double? = nil,
+  public init(node: NodeID, isArchived: Bool, location: SidebarLocation?, order: [NodeID], splitShare: Double? = nil,
               parked: [NodeID: TabID], peek: ClosedPeek? = nil) {
     self.node = node
     self.isArchived = isArchived
     self.location = location
-    self.index = index
+    self.order = order
     self.splitShare = splitShare
     self.parked = parked
     self.peek = peek
@@ -129,7 +131,34 @@ public struct ReopenStack: Sendable {
   /// Every parked copy, oldest item first.
   public var parkedTabs: [TabID] { items.flatMap(\.parkedTabs) }
 
+  /// The rows whose way back is their archive entry.
+  public var archivedNodes: Set<NodeID> {
+    items.reduce(into: []) { result, item in
+      switch item {
+      case .node(let closed) where closed.isArchived: result.insert(closed.node)
+      case .batch(let batch): result.formUnion(batch.nodes.lazy.filter(\.isArchived).map(\.node))
+      default: break
+      }
+    }
+  }
+
   public func isParked(_ tab: TabID) -> Bool { items.contains { $0.parkedTabs.contains(tab) } }
+
+  /// Each container's rows when the open batch first closed one of them. Empty outside a batch.
+  private var batchOrders: [SidebarLocation: [NodeID]] = [:]
+
+  /// The `ClosedNode.order` for a close of `node`, whose container has `rows` now; they are read only when no shared
+  /// list has the node. A split's panes never share one: their index is the one at the close.
+  mutating func order(
+    closing node: NodeID, at location: SidebarLocation, rows: @autoclosure () -> [NodeID]
+  ) -> [NodeID] {
+    guard openBatches > 0 else { return rows() }
+    if case .split = location { return rows() }
+    if let shared = batchOrders[location], shared.contains(node) { return shared }
+    let current = rows()
+    batchOrders[location] = current
+    return current
+  }
 
   /// Open `beginBatch()` calls; while any is open nothing falls off the bottom, so a batch never loses its first rows.
   private var openBatches = 0
@@ -149,7 +178,9 @@ public struct ReopenStack: Sendable {
   /// Ends a `beginBatch()`. Returns the parked copies of the items that fell off the bottom meanwhile.
   public mutating func endBatch() -> [TabID] {
     openBatches = max(0, openBatches - 1)
-    return openBatches > 0 ? [] : trim()
+    guard openBatches == 0 else { return [] }
+    batchOrders = [:]
+    return trim()
   }
 
   private mutating func trim() -> [TabID] {

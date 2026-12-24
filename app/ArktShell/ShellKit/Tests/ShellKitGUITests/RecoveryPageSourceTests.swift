@@ -426,6 +426,47 @@ final class RecoveryPageSourceTests: XCTestCase {
     XCTAssertEqual(records.pages, [ShellRecoveryPage(title: "Updated", url: updatedURL, kind: .littleArkt)])
   }
 
+  /// #1070: the list names the entry of each page the quit archived, so a launch after a crash offers a page only when
+  /// the Archive lacks it. After "Stay" the name stays until the next quit: the entry may still be on disk.
+  func testAQuitNamesTheArchiveEntriesInTheRecordsAlsoAfterACancelledQuit() throws {
+    _ = NSApplication.shared
+    let records = RecordingRecoveryPages([])
+    let set = ShellWindowSet(engine: InMemoryEngine(), sidebar: StubSidebar.sample(), recoveryPageSource: records)
+    var entries: [UUID] = []
+    var takenBack: [UUID] = []
+    set.onLittleArktArchive = { _ in entries.append(UUID()); return entries.last }
+    set.onLittleArktTakeBack = { takenBack.append($0); return true }
+    let little = set.openLittleArkt(url: URL(string: "https://example.invalid/live")!)
+    defer { little.window.close() }
+    XCTAssertEqual(records.pages.map(\.archiveEntry), [nil])
+
+    set.archiveLittleArktsForTermination()
+    XCTAssertEqual(entries.count, 1)
+    XCTAssertEqual(records.pages.map(\.archiveEntry), [entries[0]])
+    records.isSuspended = true
+
+    set.takeBackLittleArktsAfterCancelledQuit()
+    records.isSuspended = false
+    set.finishSessionRecovery(cleanQuit: false)
+    XCTAssertEqual(takenBack, entries)
+    XCTAssertEqual(records.pages.map(\.archiveEntry), [entries[0]], "until the entry has left the disk")
+
+    set.archiveLittleArktsForTermination()
+    XCTAssertEqual(records.pages.map(\.archiveEntry), [entries[1]])
+  }
+
+  func testAPrivateLittleArktPageIsNotRecorded() throws {
+    _ = NSApplication.shared
+    let records = RecordingRecoveryPages([])
+    let set = ShellWindowSet(engine: InMemoryEngine(), sidebar: StubSidebar.sample(), recoveryPageSource: records)
+    set.littleArktConfigure = { $0.isPrivate = true }
+    let little = set.openLittleArkt(url: URL(string: "https://example.invalid/private")!)
+    defer { little.window.close() }
+
+    XCTAssertNotNil(little.shownTab)
+    XCTAssertTrue(records.pages.isEmpty)
+  }
+
   func testCleanQuitClearsRecordsButCancelledQuitDoesNot() {
     _ = NSApplication.shared
     let records = RecordingRecoveryPages([])

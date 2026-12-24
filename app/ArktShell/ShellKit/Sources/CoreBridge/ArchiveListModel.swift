@@ -8,13 +8,15 @@ import SidebarModel
 /// education banner (BH-089).
 ///
 /// `ArchiveStoring` exposes only a limit, so paging re-queries with a growing one (200, 400, 600 ...); fine at Arc's
-/// ~1200 entries, a cursor is a later optimization. The store reads off the main actor; this model only awaits.
+/// ~1200 entries, a cursor is a later optimization. The limit grows by the restored entries the store still has
+/// (#1088), as they are not listed. The store reads off the main actor; this model only awaits.
 ///
 /// Entries still in the coordinator's outbox (a slow or failing archive write) are listed with every page (#88):
 /// merged with the store's items newest first, one row per id (the newer entry wins), restorable like any row.
 /// The model sets the coordinator's `onPendingItemsChange` and passes it on as `onChange`, so the window refreshes
-/// when an entry is archived or its write lands. Space events (`.spaceAdded` and the others) are passed on too (#89):
-/// they decide `canRestore` and the Space titles in the rows.
+/// when an entry is archived or restored, also elsewhere (Cmd-Shift-T, an undo), or its write or removal lands. Space
+/// events (`.spaceAdded` and the others) are passed on too (#89): they decide `canRestore` and the Space titles in the
+/// rows.
 ///
 /// The search runs in the store (`ArchiveFilter.text`, the folded `search_text` column) off the main actor; which tabs
 /// inside a folder matched is worked out off the main actor too, so a keystroke never blocks a frame.
@@ -57,8 +59,8 @@ public final class ArchiveListModel: ArchiveListDataSource {
   private var storedItems: [ArchivedItem] = []
   private var unreadable = 0
   private var mayHaveMore = false
-  /// Entries restored here (id and archive date): hidden from later pages, where the store may still hold them until
-  /// the remove the coordinator queued lands. A later archive of the same id has a newer date and shows.
+  /// Entries restored here (id and archive date): hidden from later pages, where the store holds them until the sidebar
+  /// is saved and the coordinator's remove lands. A later archive of the same id has a newer date and shows.
   private var restored: [UUID: Date] = [:]
   /// Bumped by every load, so a slower, older load never overwrites the state a newer one set.
   private var generation = 0
@@ -146,13 +148,10 @@ public final class ArchiveListModel: ArchiveListDataSource {
     }
   }
 
-  /// Clear Archive (BH-087): sends what the outbox still holds (so a pending entry cannot land after the clear), then
-  /// empties the store. False when either step failed; the window says so.
+  /// Clear Archive (BH-087), see `ArchiveCoordinator.clear()`. False when it failed; the window says so.
   public func clearArchive() async -> Bool {
     generation += 1                                  // a load in flight must not list what is being cleared
-    guard await coordinator.flush() else { return false }
-    do { try await store.removeAll() } catch { return false }
-    coordinator.forgetRecentlyArchived()            // a cleared tab does not come back with Cmd-Shift-T (#110)
+    guard await coordinator.clear() else { return false }
     generation += 1
     rows = []
     items = [:]
@@ -238,10 +237,13 @@ public final class ArchiveListModel: ArchiveListDataSource {
     let folded = ArchiveSearch.query(filter.text)
     // Taken before the read: an entry whose write lands during it is then in the page, here, or both (never neither).
     let pending = coordinator.pendingItems.filter(filter.matches)
+    // #1088: the store still has these restored entries, and the list leaves them out; without them in the limit they
+    // would use up the places of the page.
+    let asked = wanted + coordinator.restoredEntriesInStore.filter(filter.matches).count
     let stored: ArchivePage
     let counts: (total: Int, matching: Int)?
     do {
-      stored = try await store.items(matching: filter, limit: wanted)
+      stored = try await store.items(matching: filter, limit: asked)
       counts = await Self.counts(store, filter: filter)
     } catch {
       guard current == generation else { return page }
@@ -255,12 +257,13 @@ public final class ArchiveListModel: ArchiveListDataSource {
     let children = await Self.matchedChildren(of: visible, query: folded)
     guard current == generation else { return page }
     limit = wanted
-    mayHaveMore = stored.items.count >= wanted       // fewer than asked: the store ran out
+    mayHaveMore = stored.items.count >= asked        // fewer than asked: the store ran out
     unreadable = stored.unreadable
     storedItems = stored.items
     let unwritten = visible.count - stored.items.count    // outbox entries the store does not hold yet
-    total = counts.map { $0.total + unwritten }
-    matching = counts.map { $0.matching + unwritten }
+    let leaving = coordinator.restoredEntriesInStore       // #1071: still counted there, and not listed
+    total = counts.map { max(0, $0.total + unwritten - leaving.count) }
+    matching = counts.map { max(0, $0.matching + unwritten - leaving.filter(filter.matches).count) }
     list(stored.items, pending, children: children)
     return page
   }
@@ -294,9 +297,12 @@ public final class ArchiveListModel: ArchiveListDataSource {
     return found
   }
 
-  /// Sets the rows and restorable items: `stored` and `pending` merged, minus entries restored here.
+  /// Sets the rows and restorable items: `stored` and `pending` merged, minus entries restored here or elsewhere
+  /// (Cmd-Shift-T, an undo).
   private func list(_ stored: [ArchivedItem], _ pending: [ArchivedItem], children: [UUID: [ArchiveChildRow]]) {
-    let visible = Self.merged(stored, pending).filter { restored[$0.id] != $0.archivedAt }
+    let visible = Self.merged(stored, pending).filter {
+      restored[$0.id] != $0.archivedAt && !coordinator.isRestored($0.id)
+    }
     items = Dictionary(visible.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     rows = visible.map { item in
       var row = row(for: item)

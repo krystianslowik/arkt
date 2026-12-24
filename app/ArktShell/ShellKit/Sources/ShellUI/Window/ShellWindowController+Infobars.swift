@@ -13,7 +13,7 @@ extension ShellWindowController {
     }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
     presenter.focusPageAtEdge = { [weak self] tab, edge in self?.engine.focusPage(of: tab, at: edge) }
-    presenter.heightDidChange = { [weak self] in SheetPlacement.placeAgain(on: self?.window) }
+    presenter.heightDidChange = { [weak self] in self?.placeSheetAgain() }
     return presenter
   }
 

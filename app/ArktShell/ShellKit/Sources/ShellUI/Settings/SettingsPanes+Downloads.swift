@@ -16,7 +16,7 @@ extension SettingsWindowController {
     mode.onChange = { [weak self] index in
       self?.settings.downloadLocation.asksWhereToSave = index == 0
     }
-    mode.setAccessibilityLabel("When a file downloads")
+    mode.setAccessibilityLabelWithCell("When a file downloads")
     identify(mode, .general, "downloadsMode")
     mode.setAccessibilityIdentifier(AXID.Downloads.locationMode)
     downloadModeControl = mode
@@ -72,7 +72,7 @@ extension SettingsWindowController {
     let popUp = SettingsPopUpButton(items: items, selected: selected)
     identify(popUp, .general, "downloadsFolder")
     popUp.setAccessibilityIdentifier(AXID.Downloads.locationFolder)
-    popUp.setAccessibilityLabel("Folder")
+    popUp.setAccessibilityLabelWithCell("Folder")
     popUp.onChange = { [weak self] title in self?.chooseDownloadFolder(titled: title) }
     let choose = pill(.general, "downloadsChoose", "Choose...", small: true) { [weak self] in self?.pickDownloadFolder() }
     choose.setAccessibilityIdentifierWithCell(AXID.Downloads.locationChoose)

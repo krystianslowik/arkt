@@ -76,13 +76,11 @@ final class ToastView: NSView {
       layer.borderWidth = 0.5
     }
     glyphView.imageScaling = .scaleProportionallyDown
-    glyphView.setAccessibilityElement(false)
-    glyphView.cell?.setAccessibilityElement(false)        // decorative: the text says it
+    glyphView.hideFromAccessibility()        // decorative: the text says it
     addSubview(glyphView)
     label.font = ShellType.rowTitle.font
     label.isSelectable = false
-    label.setAccessibilityElement(false)
-    label.cell?.setAccessibilityElement(false)      // AppKit exposes the cell, not the field
+    label.hideFromAccessibility()
     addSubview(label)
     actionButton.refusesFirstResponder = true
     actionButton.target = self
@@ -155,8 +153,7 @@ final class ToastView: NSView {
     actionButton.title = toast.actionTitle ?? ""
     actionButton.shortcut = toast.shortcut
     actionButton.isHidden = toast.actionTitle == nil
-    actionButton.setAccessibilityLabel(toast.actionTitle)
-    actionButton.cell?.setAccessibilityLabel(toast.actionTitle)
+    actionButton.setAccessibilityLabelWithCell(toast.actionTitle)
     dismissButton.isHidden = !multiLine
     layer?.cornerRadius = multiLine ? Self.multiLineRadius : Self.height / 2
     applyColors()
@@ -502,8 +499,7 @@ final class ToastDismissButton: NSButton {
     wantsLayer = true
     layer?.cornerRadius = ShellRadius.pill(height: ToastView.dismissSize)
     layer?.cornerCurve = .continuous
-    setAccessibilityLabel("Dismiss")
-    cell?.setAccessibilityLabel("Dismiss")
+    setAccessibilityLabelWithCell("Dismiss")
   }
 
   @available(*, unavailable)

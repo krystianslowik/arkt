@@ -502,6 +502,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   }
 
   private func applyToolbarVisibility() {
+    beginPageChange()
+    defer { endPageChange() }                                       // #1046: the pages move down or up
     let visible = toolbarSetting.isVisible
     rootView.card.showsToolbar = visible
     sidebarController.view.showsURLBar = !visible   // Arc hides the sidebar URL bar while the Toolbar is on
@@ -869,12 +871,17 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     return tab
   }
 
+  /// Changes of the pages on screen under way, one inside another (`beginPageChange()`, #1046).
+  var pageChangeDepth = 0
+
   /// The engine tab already open for `node`, if any.
   func engineTab(of node: NodeID) -> TabID? { tabsByNode[node] }
 
   /// Records what the content area shows and reports the nodes that left it (decision 10). The sidebar draws the
   /// shown nodes other than the current one as `.contentVisible`.
   func setShown(_ nodes: [NodeID]) {
+    beginPageChange()
+    defer { endPageChange() }                                       // #1046: a sheet that is up
     let hidden = shownNodes.filter { !nodes.contains($0) }
     shownNodes = nodes
     sidebarController.visible = Set(nodes)

@@ -481,7 +481,7 @@ final class ArchiveLoadRaceTests: XCTestCase {
     harness.store.releaseReads()
     await more.value
     await reload.value
-    XCTAssertEqual(summary(harness), "199 from Closed 1")
+    XCTAssertEqual(summary(harness), "200 from Closed 1", "a full page: the restored row takes no place (#1088)")
     XCTAssertEqual(controller.tableView.numberOfRows, controller.entries.count)
   }
 }

@@ -292,10 +292,16 @@ final class OnboardingTests: XCTestCase {
 
     model.setBinding(ShortcutBinding(key: "y", modifiers: [.command, .shift]), for: ShortcutCommands.newTab)
     let content = try XCTUnwrap(window.window)
+    XCTAssertTrue(content.makeFirstResponder(try stepView(onboarding).primaryButton))
+    let old = try stepView(onboarding)
     content.setContentSize(NSSize(width: content.frame.width + 40, height: content.frame.height))
     content.layoutIfNeeded()
+    XCTAssertTrue(try stepView(onboarding) === old, "the step is not replaced while its parent is laid out")
+    XCTAssertEqual(caps(), 4, "the drawing waits for the text")
+    RunLoop.main.run(until: Date().addingTimeInterval(0.02))
     XCTAssertEqual(caps(), 5)
     XCTAssertEqual(try stepView(onboarding).content.stageLabel, "Shift Command Y, Command L")
+    XCTAssertTrue(content.firstResponder === (try stepView(onboarding).primaryButton), "the focus stays on Next (#1056)")
 
     model.setBinding(nil, for: ShortcutCommands.newTab)
     let flavor: ThemeFlavor = onboarding.view.appearanceModel.flavor == .dark ? .light : .dark
@@ -453,6 +459,7 @@ final class OnboardingTests: XCTestCase {
     onboarding.performEscape()                                            // Not now
     XCTAssertTrue(spin { onboarding.view.importHero == nil })
     XCTAssertEqual(onboarding.flow.importPhase, .ready, "Not now returns to the step as it was")
+    XCTAssertEqual(onboarding.announcements.filter { $0 == "Bring your stuff over." }.count, 1, "once, after declining too")
     XCTAssertFalse(try stepView(onboarding).isHidden)
     XCTAssertEqual(try stepView(onboarding).primaryButton?.isEnabled, true)
     _ = Task { _ = await answer.value }
@@ -485,6 +492,71 @@ final class OnboardingTests: XCTestCase {
     XCTAssertEqual(services.saved.last?.imported, true)
     _ = secondAnswer
     window.close()
+  }
+
+  /// Cancel before anything came over, then the result's button (#938): the step is back at its start, with
+  /// Start fresh to move on without an import (the first run here) or a second import that succeeds (the second).
+  func testAnImportCancelledBeforeAnythingCameOverReturnsToTheStepsStart() throws {
+    for importsAgain in [false, true] {
+      let stub = StubSidebar()
+      let window = makeWindow(stub)
+      let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+      let importer = ScriptedProfileImporter()
+      services.makeImportSource = {
+        BrowserDataImportModel(coordinator: importer, root: URL(fileURLWithPath: "/nonexistent"), spaces: nil,
+                               locale: Locale(identifier: "en_US"))
+      }
+      let onboarding = present(window, services)
+      onboarding.performPrimary()                                           // Get started
+      XCTAssertTrue(spin { onboarding.flow.importPhase == .ready })
+
+      let counts = ProfileDataCounts(historyURLs: 100, historyVisits: 48_210, bookmarks: 0, cookies: 0, logins: 0, extensions: 0)
+      func runImport(_ summary: ProfileImportSummary) throws {
+        importer.consent = nil
+        onboarding.performPrimary()                                         // Import now
+        let hero = try XCTUnwrap(onboarding.view.importHero)
+        XCTAssertTrue(spin { importer.consent != nil })
+        let answer = Task { @MainActor in await importer.consent?(counts) ?? nil }
+        XCTAssertTrue(spin { hero.source.state.phase == .consent })
+        hero.primaryButton.performClick(nil)                                // Import
+        XCTAssertTrue(spin { hero.source.state.phase == .progress })
+        if summary.cancelled { hero.source.cancel() }
+        importer.finish(summary)
+        XCTAssertTrue(spin { hero.source.state.phase == .result })
+        hero.primaryButton.performClick(nil)
+        XCTAssertTrue(spin { onboarding.view.importHero == nil })
+        _ = answer
+      }
+
+      var cancelled = ProfileImportSummary()
+      cancelled.cancelled = true
+      cancelled.outcomes = [.history: .skipped(reason: "cancelled")]
+      try runImport(cancelled)
+      XCTAssertEqual(importer.cancels, 1)
+      XCTAssertEqual(onboarding.flow.importPhase, .ready)
+      let step = try stepView(onboarding)
+      XCTAssertEqual(step.content.title, "Bring your stuff over.")
+      XCTAssertEqual(onboarding.announcements.last, "Bring your stuff over.", "VoiceOver hears where the user is")
+      XCTAssertEqual(onboarding.announcements.filter { $0 == "Bring your stuff over." }.count, 1, "once")
+      XCTAssertTrue(window.window?.firstResponder === onboarding.view)
+      XCTAssertNotEqual(onboarding.view.accessibilityLabel(), "Bring your stuff over.", "the focus does not read it again")
+      XCTAssertEqual(step.primaryButton?.accessibilityIdentifier(), AXID.Onboarding.importData)
+      XCTAssertEqual(step.primaryButton?.isEnabled, true)
+
+      if importsAgain {
+        var imported = ProfileImportSummary()
+        imported.outcomes = [.history: .done(ImportItemCounts(written: 48_210))]
+        try runImport(imported)
+        XCTAssertEqual(onboarding.flow.importPhase, .imported(skipped: 0))
+        XCTAssertEqual(try stepView(onboarding).content.title, "Your setup is here.")
+      } else {
+        let fresh = try XCTUnwrap(step.secondaryButton)
+        XCTAssertEqual(fresh.accessibilityIdentifier(), AXID.Onboarding.startFresh)
+        fresh.performClick(nil)
+        XCTAssertEqual(onboarding.flow.step, .theme, "the first run goes on without an import")
+      }
+      window.close()
+    }
   }
 
   // MARK: - No Arc: Make it yours first, a fresh Space
@@ -841,6 +913,305 @@ final class OnboardingTests: XCTestCase {
     window.close()
   }
 
+  private enum TourKey: UInt16, CaseIterable { case left = 123, right = 124, escape = 53 }
+
+  /// Sends `key` to whatever has the keyboard focus in `window`, as AppKit does.
+  private func press(_ key: TourKey, in window: NSWindow) throws {
+    let characters = switch key {
+    case .left: String(try XCTUnwrap(UnicodeScalar(NSLeftArrowFunctionKey)))
+    case .right: String(try XCTUnwrap(UnicodeScalar(NSRightArrowFunctionKey)))
+    case .escape: "\u{1b}"
+    }
+    let event = try XCTUnwrap(NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+      characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: key.rawValue))
+    window.firstResponder?.keyDown(with: event)
+  }
+
+  /// The tour at its first tip after a Back from the second, so Right has somewhere to go.
+  private func presentTourAfterABack(_ window: ShellWindowController) -> OnboardingController {
+    let onboarding = present(window, FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false),
+                             resume: .init(step: "tour-1", imported: false, importSkipped: 0))
+    onboarding.performPrimary()
+    onboarding.performBack()
+    XCTAssertEqual(onboarding.flow.step, .tour(tip: 1))
+    return onboarding
+  }
+
+  private func switchAppearance(_ onboarding: OnboardingController) {
+    let flavor: ThemeFlavor = onboarding.view.appearanceModel.flavor == .dark ? .light : .dark
+    onboarding.appearanceChanged(OnboardingAppearance(flavor: flavor))
+  }
+
+  /// A light/dark change replaces the step's buttons (#1056): with Next focused, the keys still reach the tour.
+  func testTheKeysReachTheTourAfterAnAppearanceChangeWithNextFocused() throws {
+    for key in TourKey.allCases {
+      let window = makeWindow()
+      window.showWindow(nil)
+      let nsWindow = try XCTUnwrap(window.window)
+      let onboarding = presentTourAfterABack(window)
+      if key == .left { onboarding.performRight() }
+      let before = onboarding.flow.step
+      let next = try XCTUnwrap(stepView(onboarding).primaryButton)
+      XCTAssertTrue(nsWindow.makeFirstResponder(next))
+      switchAppearance(onboarding)
+      XCTAssertFalse(try stepView(onboarding).primaryButton === next, "the button was replaced")
+      XCTAssertTrue(nsWindow.firstResponder === (try stepView(onboarding).primaryButton),
+                    "\(key): the focus is on \(String(describing: nsWindow.firstResponder))")
+      try press(key, in: nsWindow)
+      XCTAssertNotEqual(onboarding.flow.step, before, "\(key) reaches the tour")
+      window.close()
+    }
+  }
+
+  /// Focus outside the step's own controls is not touched by a redraw (#1056).
+  func testFocusOnTheFooterStaysThereWhenTheStepIsDrawnAgain() throws {
+    let window = makeWindow()
+    window.showWindow(nil)
+    let nsWindow = try XCTUnwrap(window.window)
+    let onboarding = presentTourAfterABack(window)
+    XCTAssertTrue(nsWindow.makeFirstResponder(onboarding.view.skipButton))
+    switchAppearance(onboarding)
+    XCTAssertTrue(nsWindow.firstResponder === onboarding.view.skipButton)
+    window.close()
+  }
+
+  /// A redraw is not a new step: VoiceOver is told nothing (#1056).
+  func testARedrawAnnouncesNothing() throws {
+    let window = makeWindow()
+    window.showWindow(nil)
+    let onboarding = presentTourAfterABack(window)
+    XCTAssertEqual(window.window?.makeFirstResponder(try stepView(onboarding).primaryButton), true)
+    let before = onboarding.announcements
+    switchAppearance(onboarding)
+    XCTAssertEqual(onboarding.announcements, before)
+    window.close()
+  }
+
+  /// A control that cannot take the focus after the redraw leaves it to the tour as a whole (#1056): Make default is
+  /// disabled while macOS asks.
+  func testAFocusedControlThatIsDisabledByTheRedrawLeavesTheFocusToTheTour() throws {
+    let window = makeWindow()
+    window.showWindow(nil)
+    let services = FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false)
+    services.holdsDefaultPrompt = true
+    let onboarding = present(window, services, resume: .init(step: "default", imported: false, importSkipped: 0))
+    XCTAssertEqual(window.window?.makeFirstResponder(try stepView(onboarding).primaryButton), true)
+    onboarding.performPrimary()
+    XCTAssertEqual(try stepView(onboarding).primaryButton?.isEnabled, false)
+    XCTAssertTrue(window.window?.firstResponder === onboarding.view)
+    XCTAssertTrue(spin { services.makeDefaultCalls == 1 })
+    services.answerDefaultPrompt()
+    XCTAssertTrue(spin { onboarding.flow.step == .tour(tip: 1) })
+    window.close()
+  }
+
+  /// The theme step with the name field focused, holding "Home".
+  private func editingName(_ window: ShellWindowController) throws -> (OnboardingController, NSTextView) {
+    window.showWindow(nil)
+    let onboarding = present(window, FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false))
+    onboarding.performPrimary()
+    let field = try XCTUnwrap(stepView(onboarding).nameField)
+    XCTAssertEqual(window.window?.makeFirstResponder(field.field), true)
+    let editor = try XCTUnwrap(field.field.currentEditor() as? NSTextView)
+    editor.insertText("Home", replacementRange: NSRange(location: 0, length: 0))
+    return (onboarding, editor)
+  }
+
+  /// A light/dark change while a name is typed (#1056): the text, the cursor or selection and the editing go on, and
+  /// Escape still ends only the edit, back to the value from before it.
+  func testTypingANameGoesOnAfterAnAppearanceChange() throws {
+    for selection in [NSRange(location: 2, length: 0), NSRange(location: 1, length: 2)] {
+      let window = makeWindow()
+      let (onboarding, editor) = try editingName(window)
+      let old = try XCTUnwrap(stepView(onboarding).nameField)
+      editor.selectedRange = selection
+      switchAppearance(onboarding)
+      let field = try XCTUnwrap(stepView(onboarding).nameField)
+      XCTAssertFalse(field === old, "the field was replaced")
+      let current = try XCTUnwrap(field.field.currentEditor() as? NSTextView, "the name is still being edited")
+      XCTAssertTrue(window.window?.firstResponder === current)
+      XCTAssertEqual(field.field.stringValue, "Home")
+      XCTAssertEqual(current.selectedRange, selection)
+      current.insertText("x", replacementRange: current.selectedRange)
+      XCTAssertEqual(onboarding.theme?.name, selection.length == 0 ? "Hoxme" : "Hxe")
+      current.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+      XCTAssertEqual(field.field.stringValue, "", "Escape restores the value from before the edit")
+      XCTAssertEqual(onboarding.theme?.name, "")
+      XCTAssertEqual(onboarding.flow.step, .theme, "Escape ends only the edit")
+      window.close()
+    }
+  }
+
+  /// Text that is still being composed (an input method, a dead key) is not cut off (#1056): the redraw waits for it.
+  func testTheRedrawWaitsForAComposedName() throws {
+    let window = makeWindow()
+    let (onboarding, editor) = try editingName(window)
+    let old = try XCTUnwrap(stepView(onboarding).nameField)
+    let end = NSRange(location: 4, length: 0)
+    editor.selectedRange = end
+    editor.setMarkedText("\u{b4}", selectedRange: NSRange(location: 1, length: 0), replacementRange: end)
+    XCTAssertTrue(editor.hasMarkedText())
+    switchAppearance(onboarding)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    XCTAssertTrue(try stepView(onboarding).nameField === old, "the field stays while composing")
+    XCTAssertTrue(editor.hasMarkedText(), "the input goes on")
+
+    editor.insertText("\u{e9}", replacementRange: editor.markedRange())
+    XCTAssertTrue(spin { onboarding.view.stepView?.nameField !== old }, "then the step is drawn again")
+    let field = try XCTUnwrap(stepView(onboarding).nameField)
+    XCTAssertEqual(field.appearanceModel.flavor, onboarding.view.appearanceModel.flavor)
+    XCTAssertEqual(field.field.stringValue, "Home\u{e9}")
+    XCTAssertEqual(field.field.currentEditor()?.selectedRange, NSRange(location: 5, length: 0))
+    window.close()
+  }
+
+  /// The name "Home" with an accent being composed after it, and the light/dark change that waits for it.
+  private func composingName(_ window: ShellWindowController) throws -> (OnboardingController, NSTextView, SpaceNameField) {
+    let (onboarding, editor) = try editingName(window)
+    let old = try XCTUnwrap(stepView(onboarding).nameField)
+    let end = NSRange(location: 4, length: 0)
+    editor.selectedRange = end
+    editor.setMarkedText("\u{b4}", selectedRange: NSRange(location: 1, length: 0), replacementRange: end)
+    switchAppearance(onboarding)
+    XCTAssertTrue(try stepView(onboarding).nameField === old)
+    return (onboarding, editor, old)
+  }
+
+  /// The other ways a composition ends (#1056): accepted as it stands, and cancelled.
+  func testTheWaitingRedrawComesWhenTheCompositionIsAcceptedOrCancelled() throws {
+    for accepts in [true, false] {
+      let window = makeWindow()
+      let (onboarding, editor, old) = try composingName(window)
+      if accepts {
+        editor.unmarkText()
+      } else {
+        editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: editor.markedRange())
+      }
+      XCTAssertTrue(spin { onboarding.view.stepView?.nameField !== old }, "accepts \(accepts)")
+      let field = try XCTUnwrap(stepView(onboarding).nameField)
+      XCTAssertEqual(field.field.stringValue, accepts ? "Home\u{b4}" : "Home")
+      XCTAssertEqual(onboarding.theme?.name, field.field.stringValue)
+      XCTAssertNotNil(field.field.currentEditor(), "accepts \(accepts): the editing goes on")
+      window.close()
+    }
+  }
+
+  /// Focus the user moved while composing is not taken back by the waiting redraw (#1056).
+  func testTheWaitingRedrawKeepsTheFocusTheUserMoved() throws {
+    let window = makeWindow()
+    let (onboarding, _, old) = try composingName(window)
+    XCTAssertEqual(window.window?.makeFirstResponder(try stepView(onboarding).primaryButton), true)
+    XCTAssertTrue(spin { onboarding.view.stepView?.nameField !== old })
+    XCTAssertTrue(window.window?.firstResponder === (try stepView(onboarding).primaryButton))
+    window.close()
+  }
+
+  /// Leaving the step ends the wait: the next step is drawn once (#1056).
+  func testLeavingTheStepEndsTheWaitForTheRedraw() throws {
+    let window = makeWindow()
+    let (onboarding, _, _) = try composingName(window)
+    onboarding.performPrimary()
+    XCTAssertEqual(onboarding.flow.step, .defaultBrowser)
+    let shown = try stepView(onboarding)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    XCTAssertTrue(try stepView(onboarding) === shown, "no second redraw")
+    window.close()
+  }
+
+  /// Two changes during one composition give one redraw, in the last colors (#1056).
+  func testSeveralChangesWhileComposingGiveOneRedraw() throws {
+    let window = makeWindow()
+    let (onboarding, editor, old) = try composingName(window)
+    switchAppearance(onboarding)
+    let last = onboarding.view.appearanceModel.flavor
+    editor.insertText("\u{e9}", replacementRange: editor.markedRange())
+    XCTAssertTrue(spin { onboarding.view.stepView?.nameField !== old })
+    let shown = try stepView(onboarding)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    XCTAssertTrue(try stepView(onboarding) === shown, "one redraw")
+    XCTAssertEqual(shown.nameField?.appearanceModel.flavor, last)
+    window.close()
+  }
+
+  /// Undo right after a redraw does nothing (#1056): the new field starts without the old one's history, and keeps the
+  /// typed name.
+  func testUndoRightAfterARedrawDoesNothing() throws {
+    let window = makeWindow()
+    let (onboarding, editor) = try editingName(window)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.02))              // closes the undo group of the typing
+    XCTAssertEqual(editor.undoManager?.canUndo, true, "before the redraw there is something to undo")
+    switchAppearance(onboarding)
+    let field = try XCTUnwrap(stepView(onboarding).nameField)
+    let undo = try XCTUnwrap(field.field.currentEditor()?.undoManager)
+    XCTAssertFalse(undo.canUndo)
+    undo.undo()
+    XCTAssertEqual(field.field.stringValue, "Home")
+    XCTAssertEqual(onboarding.theme?.name, "Home")
+    window.close()
+  }
+
+  /// Undo and redo in the name field (#1066): the tour's name follows what the field shows, also when the step is drawn
+  /// again after them, and the Space gets that name, saved once.
+  func testTheSpaceGetsTheNameTheFieldShowsAfterUndoAndRedo() throws {
+    for (commands, name) in [(["undo:"], "Home"), (["undo:", "redo:"], "Homex")] {
+      for redraws in [false, true] {
+        let what = "\(commands), redraw \(redraws)"
+        let stub = StubSidebar()
+        let window = makeWindow(stub)
+        let (onboarding, editor) = try editingName(window)
+        let nsWindow = try XCTUnwrap(window.window)
+        func endUndoGroup() { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        editor.breakUndoCoalescing()
+        endUndoGroup()
+        editor.insertText("x", replacementRange: NSRange(location: 4, length: 0))
+        endUndoGroup()
+        XCTAssertEqual(onboarding.theme?.name, "Homex")
+        for command in commands {
+          // Up the responder chain, as the Edit menu sends it.
+          XCTAssertEqual(nsWindow.firstResponder?.tryToPerform(NSSelectorFromString(command), with: nil), true, what)
+          endUndoGroup()
+        }
+        XCTAssertEqual(try stepView(onboarding).nameField?.field.stringValue, name, what)
+        XCTAssertEqual(onboarding.theme?.name, name, what)
+        if redraws {
+          switchAppearance(onboarding)
+          XCTAssertEqual(try stepView(onboarding).nameField?.field.stringValue, name, what)
+          XCTAssertEqual(onboarding.theme?.name, name, what)
+        }
+
+        var added = 0
+        var titles: Set<String> = []
+        let observation = stub.observe { change in
+          if case .spaceAdded = change { added += 1 }
+          titles.formUnion(stub.spaceOrder.compactMap { stub.space($0)?.title })
+        }
+        onboarding.performPrimary()
+        XCTAssertEqual(onboarding.flow.step, .defaultBrowser)
+        XCTAssertEqual(added, 1, what)
+        XCTAssertEqual(titles, [name], "\(what): the Space never has another name")
+        withExtendedLifetime(observation) {}
+        window.close()
+      }
+    }
+  }
+
+  /// Skip setup asked with Next focused, a light/dark change while it asks, then No (#1056).
+  func testCancellingSkipSetupAfterARedrawKeepsTheFocusOnTheSameControl() throws {
+    let window = makeWindow()
+    window.showWindow(nil)
+    let onboarding = presentTourAfterABack(window)
+    var answer: (@MainActor (Bool) -> Void)?
+    onboarding.confirmSkip = { answer = $0 }
+    XCTAssertEqual(window.window?.makeFirstResponder(try stepView(onboarding).primaryButton), true)
+    onboarding.view.onSkipSetup?()
+    switchAppearance(onboarding)
+    try XCTUnwrap(answer)(false)
+    XCTAssertTrue(window.window?.firstResponder === (try stepView(onboarding).primaryButton))
+    XCTAssertEqual(onboarding.lock, .idle)
+    window.close()
+  }
+
   func testArrowKeysInsideTheSwatchesBelongToTheSwatches() throws {
     let window = makeWindow()
     window.showWindow(nil)
@@ -871,6 +1242,39 @@ final class OnboardingTests: XCTestCase {
     window.close()
   }
 
+  /// #1098: with a Space that a link made, only the saved step brings the first run back at the next launch.
+  func testWelcomeIsSavedAsSoonAsItShows() {
+    let window = makeWindow()
+    let services = FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false)
+    let onboarding = present(window, services)
+
+    XCTAssertEqual(onboarding.flow.step, .welcome)
+    XCTAssertEqual(services.saved.map(\.step), ["welcome"])
+    window.close()
+  }
+
+  /// #1098: the Space is the link's, not one Make it yours made.
+  func testARunLeftAtWelcomeStartsOverAndLeavesTheLinksSpaceAlone() throws {
+    let stub = StubSidebar()
+    let linkSpace = stub.addSpace(title: "Space 1")
+    let theme = stub.space(linkSpace)?.theme
+    let window = makeWindow(stub)
+    let services = FakeOnboardingServices(sidebar: stub, arcFound: false)
+    let onboarding = present(window, services,
+                             resume: OnboardingFlow.Snapshot(step: "welcome", imported: false, importSkipped: 0))
+    XCTAssertEqual(onboarding.flow.step, .welcome)
+
+    onboarding.performPrimary()                                           // Welcome to Make it yours
+    XCTAssertEqual(onboarding.flow.step, .theme)
+    onboarding.performPrimary()                                           // Continue
+
+    XCTAssertEqual(stub.spaceOrder.count, 2, "a Space of its own")
+    XCTAssertEqual(stub.spaceOrder.first, linkSpace)
+    XCTAssertEqual(stub.space(linkSpace)?.title, "Space 1")
+    XCTAssertEqual(stub.space(linkSpace)?.theme, theme)
+    window.close()
+  }
+
   func testResumeAfterMakeItYoursEditsTheSpaceItMadeOnBack() throws {
     let stub = StubSidebar()
     let made = stub.addSpace(title: "Work", theme: SpaceThemeCatalog.families[3].dark)   // Sage, before the quit
@@ -887,6 +1291,218 @@ final class OnboardingTests: XCTestCase {
     XCTAssertEqual(stub.space(made)?.title, "Work")
     XCTAssertEqual(stub.space(made)?.theme, SpaceThemeCatalog.families[3].dark)
     window.close()
+  }
+
+  /// Make it yours, changed: another name and Sage, then Continue.
+  private func changeTheSpace(_ onboarding: OnboardingController) throws {
+    XCTAssertEqual(onboarding.flow.step, .theme)
+    let step = try stepView(onboarding)
+    step.nameField?.onChange?("Work")
+    step.swatches?.onSelect?(try XCTUnwrap(onboarding.theme?.swatches.firstIndex { $0.title == "Sage" }))
+    onboarding.performPrimary()                                           // Continue
+  }
+
+  /// #1103: quit at the Import step, with a Space that a link made.
+  func testARunResumedAtImportLeavesTheLinksSpaceAlone() throws {
+    let stub = StubSidebar()
+    let linkSpace = stub.addSpace(title: "Space 1")
+    let theme = stub.space(linkSpace)?.theme
+    let window = makeWindow(stub)
+    let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+    let onboarding = present(window, services, resume: .init(step: "import", imported: false, importSkipped: 0))
+    XCTAssertEqual(onboarding.flow.step, .importData)
+
+    onboarding.performEscape()                                            // Start fresh
+    XCTAssertEqual(onboarding.theme?.placeholder, "Space 1")
+    try changeTheSpace(onboarding)
+
+    XCTAssertEqual(stub.space(linkSpace)?.title, "Space 1")
+    XCTAssertEqual(stub.space(linkSpace)?.theme, theme)
+    XCTAssertEqual(stub.spaceOrder.count, 2, "a Space of its own")
+    XCTAssertEqual(stub.spaceOrder.last.flatMap { stub.space($0)?.title }, "Work")
+    XCTAssertEqual(services.saved.last?.space, stub.spaceOrder.last)
+    window.close()
+  }
+
+  /// #1103: made the Space, went back and quit: the next launch edits that one, though a link's Space comes first.
+  func testAResumedRunEditsTheSpaceItMadeAndNotTheLinksSpace() throws {
+    let stub = StubSidebar()
+    let linkSpace = stub.addSpace(title: "Space 1")
+    let first = makeWindow(stub)
+    let services = FakeOnboardingServices(sidebar: stub, arcFound: false)
+    let firstRun = present(first, services)
+    firstRun.performPrimary()                                             // Get started
+    firstRun.performPrimary()                                             // Continue makes the Space
+    firstRun.performBack()
+    XCTAssertEqual(services.saved.last?.step, "theme")
+    let made = try XCTUnwrap(stub.spaceOrder.last)
+    first.close()
+
+    let window = makeWindow(stub)
+    let onboarding = present(window, services, resume: services.saved.last)
+    try changeTheSpace(onboarding)
+
+    XCTAssertEqual(stub.spaceOrder, [linkSpace, made], "no second Space")
+    XCTAssertEqual(stub.space(made)?.title, "Work")
+    XCTAssertEqual(stub.space(linkSpace)?.title, "Space 1")
+    window.close()
+  }
+
+  /// #1103: the same after a finished import, whose Spaces come after the link's.
+  func testARunResumedAfterTheImportEditsTheImportedSpace() throws {
+    let stub = StubSidebar()
+    let linkSpace = stub.addSpace(title: "Space 1")
+    let theme = stub.space(linkSpace)?.theme
+    let first = makeWindow(stub)
+    let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+    let firstRun = present(first, services)
+    firstRun.performPrimary()                                             // Get started
+    XCTAssertTrue(spin { firstRun.flow.importPhase == .ready })
+    firstRun.performPrimary()                                             // Import
+    XCTAssertTrue(spin { services.importStarted })
+    services.finishImport()
+    XCTAssertTrue(spin { firstRun.flow.importPhase == .imported(skipped: 0) })
+    let imported = try XCTUnwrap(stub.spaceOrder.last)
+    XCTAssertEqual(services.saved.last?.space, imported, "saved as the import ends")
+    firstRun.performPrimary()                                             // Continue
+    first.close()
+
+    let window = makeWindow(stub)
+    let onboarding = present(window, services, resume: services.saved.last)
+    XCTAssertEqual(onboarding.theme?.placeholder, "Personal")
+    try changeTheSpace(onboarding)
+
+    XCTAssertEqual(stub.spaceOrder, [linkSpace, imported])
+    XCTAssertEqual(stub.space(imported)?.title, "Work")
+    XCTAssertEqual(stub.space(linkSpace)?.title, "Space 1")
+    XCTAssertEqual(stub.space(linkSpace)?.theme, theme)
+    finish(onboarding, window)
+    XCTAssertEqual(window.currentSpace, imported, "the run ends on the first imported Space")
+    window.close()
+  }
+
+  /// Goes on to Done and starts browsing.
+  private func finish(_ onboarding: OnboardingController, _ window: ShellWindowController) {
+    while onboarding.flow.step != .done { pressPrimaryAndWait(onboarding) }
+    onboarding.performPrimary()                                           // Start browsing
+    handOff(window)
+    window.commandBar.hide()
+  }
+
+  /// #1103: the saved Space was deleted since: none is taken, after an import neither, nor after another quit.
+  func testASavedSpaceThatIsGoneTakesNoOther() throws {
+    for imported in [false, true] {
+      let stub = StubSidebar()
+      let space = stub.addSpace(title: "Reading")
+      let theme = stub.space(space)?.theme
+      let first = makeWindow(stub)
+      let services = FakeOnboardingServices(sidebar: stub, arcFound: false)
+      _ = present(first, services, resume: .init(step: "default", imported: imported, importSkipped: 0,
+                                                 space: SpaceID()))
+      first.close()
+
+      let window = makeWindow(stub)
+      let onboarding = present(window, services, resume: services.saved.last)
+      onboarding.performBack()
+      try changeTheSpace(onboarding)
+
+      XCTAssertEqual(stub.space(space)?.title, "Reading", "imported: \(imported)")
+      XCTAssertEqual(stub.space(space)?.theme, theme, "imported: \(imported)")
+      XCTAssertEqual(stub.spaceOrder.count, 2, "imported: \(imported)")
+      let made = try XCTUnwrap(stub.spaceOrder.last)
+      XCTAssertEqual(stub.space(made)?.title, "Work", "imported: \(imported)")
+      XCTAssertEqual(services.saved.last?.space, made, "imported: \(imported)")
+      finish(onboarding, window)
+      XCTAssertEqual(window.currentSpace, made, "imported: \(imported)")
+      window.close()
+    }
+  }
+
+  /// #1103: the import brought other data only and the profile has no Space: Make it yours makes the chosen one.
+  func testMakeItYoursAfterAnImportWithoutSpacesMakesTheChosenSpace() throws {
+    let stub = StubSidebar()
+    let window = makeWindow(stub)
+    let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+    services.importSpaces = []
+    let onboarding = present(window, services)
+    onboarding.performPrimary()                                           // Get started
+    XCTAssertTrue(spin { onboarding.flow.importPhase == .ready })
+    onboarding.performPrimary()                                           // Import
+    XCTAssertTrue(spin { services.importStarted })
+    services.finishImport()
+    XCTAssertTrue(spin { onboarding.flow.importPhase == .imported(skipped: 0) })
+    onboarding.performPrimary()                                           // Continue
+    try changeTheSpace(onboarding)
+
+    XCTAssertEqual(stub.spaceOrder.map { stub.space($0)?.title }, ["Work"])
+    XCTAssertEqual(services.saved.last?.space, stub.spaceOrder.first)
+    finish(onboarding, window)
+    XCTAssertEqual(window.currentSpace, stub.spaceOrder.first)
+    XCTAssertEqual(stub.spaceOrder.count, 1)
+    window.close()
+  }
+
+  /// #1103: the run was finished, but its record was not written, so an earlier step comes back at the next launch.
+  func testAFinishedRunWhoseRecordWasNotSavedKeepsItsSpace() throws {
+    for step in ["theme", "tour-1", "done"] {
+      let stub = StubSidebar()
+      let first = makeWindow(stub)
+      let services = FakeOnboardingServices(sidebar: stub, arcFound: false)
+      let firstRun = present(first, services)
+      firstRun.performPrimary()                                           // Get started
+      try changeTheSpace(firstRun)
+      finish(firstRun, first)
+      let made = try XCTUnwrap(stub.spaceOrder.first)
+      let theme = stub.space(made)?.theme
+      let stale = try XCTUnwrap(services.saved.first { $0.step == step })
+      first.close()
+
+      let window = makeWindow(stub)
+      let onboarding = present(window, services, resume: stale)
+      XCTAssertEqual(onboarding.flow.step.identifier, step)
+      finish(onboarding, window)
+
+      XCTAssertEqual(stub.space(made)?.title, "Work", step)
+      XCTAssertEqual(stub.space(made)?.theme, theme, step)
+      window.close()
+    }
+  }
+
+  /// #1103: progress from before the id was saved does not say which of two Spaces the run made: neither is changed.
+  func testOlderProgressWithTwoSpacesChangesNeither() throws {
+    let stub = StubSidebar()
+    let spaces = [stub.addSpace(title: "Space 1"), stub.addSpace(title: "Reading")]
+    let window = makeWindow(stub)
+    let services = FakeOnboardingServices(sidebar: stub, arcFound: false)
+    let onboarding = present(window, services, resume: .init(step: "default", imported: false, importSkipped: 0))
+    onboarding.performBack()
+    try changeTheSpace(onboarding)
+
+    XCTAssertEqual(spaces.map { stub.space($0)?.title }, ["Space 1", "Reading"])
+    XCTAssertEqual(stub.spaceOrder.count, 3)
+    window.close()
+  }
+
+  /// #1103: a step only another version knows. Nothing of that run is taken over, a finished import included.
+  func testAnUnknownSavedStepStartsOverAndLeavesTheSpacesAlone() throws {
+    for imported in [false, true] {
+      let stub = StubSidebar()
+      let space = stub.addSpace(title: "Space 1")
+      let theme = stub.space(space)?.theme
+      let window = makeWindow(stub)
+      let services = FakeOnboardingServices(sidebar: stub, arcFound: false)
+      let onboarding = present(window, services,
+                               resume: .init(step: "nonsense", imported: imported, importSkipped: 0))
+      XCTAssertEqual(onboarding.flow.step, .welcome)
+
+      onboarding.performPrimary()                                         // Get started
+      try changeTheSpace(onboarding)
+
+      XCTAssertEqual(stub.space(space)?.title, "Space 1", "imported: \(imported)")
+      XCTAssertEqual(stub.space(space)?.theme, theme, "imported: \(imported)")
+      XCTAssertEqual(stub.spaceOrder.count, 2, "imported: \(imported)")
+      window.close()
+    }
   }
 
   func testReentryEditsTheCurrentSpaceAndReturnsWithoutANewTab() throws {
@@ -908,8 +1524,29 @@ final class OnboardingTests: XCTestCase {
     handOff(window)
     XCTAssertEqual(stub.children(of: .today(space)).count, before, "no new tab")
     XCTAssertFalse(window.commandBar.isVisible)
-    XCTAssertTrue(services.saved.isEmpty && services.completed == 0)
+    XCTAssertTrue(services.saved.isEmpty)
+    XCTAssertEqual(services.completed, 1, "finished here counts as finished (#1103)")
     window.close()
+  }
+
+  /// #1103: Skip setup in Help > Welcome to Arkt finishes the first run too; closing the window there does not.
+  func testReentrySkippedCountsAsFinishedAndClosedDoesNot() {
+    let window = makeWindow(StubSidebar.sample())
+    let services = FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false)
+    let onboarding = present(window, services, mode: .reentry)
+    onboarding.confirmSkip = { answer in answer(true) }
+    onboarding.performEscape()                                            // Escape on Welcome asks
+    handOff(window)
+    XCTAssertEqual(services.completed, 1)
+    window.close()
+
+    let closed = makeWindow(StubSidebar.sample())
+    let closedServices = FakeOnboardingServices(sidebar: closed.sidebar as! StubSidebar, arcFound: false)
+    let left = present(closed, closedServices, mode: .reentry)
+    left.performPrimary()
+    closed.close()
+    XCTAssertEqual(closedServices.completed, 0)
+    XCTAssertTrue(closedServices.saved.isEmpty)
   }
 
   // MARK: - Copy and accessibility

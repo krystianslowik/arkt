@@ -28,7 +28,8 @@ public protocol OnboardingServices: AnyObject {
   func makeDefaultBrowser() async
   /// The step the user reached, saved as they move on (first run only).
   func saveProgress(_ snapshot: OnboardingFlow.Snapshot)
-  /// Start browsing or a confirmed Skip setup: `onboardingCompletedVersion` is written and the saved step cleared.
+  /// Start browsing or a confirmed Skip setup, Help > Welcome to Arkt included: `onboardingCompletedVersion` is
+  /// written and the saved step cleared.
   func markCompleted()
 }
 
@@ -44,7 +45,7 @@ public final class OnboardingController {
     public var mode: OnboardingMode
     /// The Chromium engine configuration shows the Extensions step.
     public var includesExtensions: Bool
-    /// Resume at a saved step, without the Welcome reveal.
+    /// Resume at a saved step, without the Welcome reveal. A run left at Welcome starts over.
     public var resume: OnboardingFlow.Snapshot?
     /// The Chrome Web Store's address for the extensions option.
     public var webStoreURL: URL
@@ -102,7 +103,8 @@ public final class OnboardingController {
   private var landed: Set<OnboardingCounts.Kind> = []
   private var lockState = OnboardingLockState()
   private var browserViews: [(NSView, Bool)] = []
-  private var firstStepShown = false
+  /// The step is to be drawn again once the name being composed is final (#1056).
+  private var redrawWaits = false
   /// The browser data import while it replaces the Import step's content (#514), and what it drives.
   private var importHero: ImportHeroView?
   private var importSource: (any BrowserDataImportSource)?
@@ -114,12 +116,19 @@ public final class OnboardingController {
               appearance: OnboardingAppearance? = nil) {
     self.window = window
     self.services = services
-    self.options = options
     let conditions = OnboardingFlow.Conditions(
       arc: .checking, isDefaultBrowser: services.isDefaultBrowser(),
       includesExtensions: options.includesExtensions, mode: options.mode)
-    flow = options.resume.map { OnboardingFlow(resuming: $0, conditions: conditions) }
-      ?? OnboardingFlow(conditions: conditions)
+    let resumed = options.resume.map { OnboardingFlow(resuming: $0, conditions: conditions) }
+    var options = options
+    if let resumed, resumed.step != .welcome {
+      flow = resumed
+    } else {
+      // Left at Welcome (#1098), or at a step this version does not know (#1103): a new run, with nothing taken over.
+      options.resume = nil
+      flow = OnboardingFlow(conditions: conditions)
+    }
+    self.options = options
     let resolved = appearance ?? OnboardingAppearance.current(
       for: window.window?.effectiveAppearance ?? NSAppearance.currentDrawing())
     view = OnboardingView(stage: stage, appearance: resolved)
@@ -156,19 +165,44 @@ public final class OnboardingController {
     root.addSubview(view)
     view.layoutSubtreeIfNeeded()                      // the stage builds its first shape from the laid-out views
     hideBrowser(true)
-    if case .imported = flow.importPhase {
-      importedSpaces = Array(window.sidebar.spaceOrder.prefix(1))
-    } else if options.mode == .firstRun, options.resume != nil {
-      // A run left after Make it yours on the fresh path: the profile's only Space is the one it made (the window's
-      // menus are off during the flow), so a later visit edits it instead of adding another.
-      createdSpace = window.sidebar.spaceOrder.first
-    }
+    if options.mode == .firstRun, let resume = options.resume { takeSpace(of: resume, in: window.sidebar) }
     showStep(animated: false, firstReveal: options.resume == nil)
     window.window?.makeFirstResponder(view)
     Task { [weak self, services] in
       let found = await services.checkArc()
       self?.arcChecked(found)
     }
+  }
+
+  /// The Space a resumed run goes on with: the saved one, never a Space that a link made meanwhile, and none when it
+  /// was deleted since (#1103). Progress from before the id was saved: after an import the profile's first Space, and
+  /// after Make it yours the profile's Space when it is the only one. This version always has an id by then: leaving
+  /// Make it yours makes a Space when there is none to edit, and `ModelSidebarSource.addSpace` never throws.
+  private func takeSpace(of resume: OnboardingFlow.Snapshot, in sidebar: any SidebarSource) {
+    let spaces = sidebar.spaceOrder
+    if case .imported = flow.importPhase {
+      importedSpaces = resume.space.map { [$0] } ?? Array(spaces.prefix(1))
+    } else if let saved = resume.space {
+      createdSpace = saved
+    } else if flow.step.kind > .theme, spaces.count == 1 {
+      createdSpace = spaces.first
+    }
+  }
+
+  /// The imported Space Make it yours edits and the run ends on, while it exists.
+  private var importedSpace: SpaceID? {
+    guard case .imported = flow.importPhase, let first = importedSpaces.first,
+          window?.sidebar.space(first) != nil else { return nil }
+    return first
+  }
+
+  /// Saves the step with the Space Make it yours edits, on the first run only. The id of a deleted Space is kept:
+  /// without one the next launch would take this for older progress.
+  private func saveProgress() {
+    guard options.mode == .firstRun else { return }
+    var snapshot = flow.snapshot
+    snapshot.space = importedSpace ?? createdSpace ?? importedSpaces.first
+    services.saveProgress(snapshot)
   }
 
   private func arcChecked(_ found: Bool) {
@@ -188,6 +222,7 @@ public final class OnboardingController {
   // MARK: - Steps
 
   private func showStep(animated: Bool, firstReveal: Bool = false) {
+    redrawWaits = false
     let signpost = ShellSignposts.signposter.beginInterval("onboarding.step")
     let compact = view.bounds.height < 700
     if flow.step == .theme { prepareTheme() }
@@ -204,10 +239,9 @@ public final class OnboardingController {
     view.stage.show(formation(for: stepView), appearance: view.appearanceModel, animated: animated || firstReveal)
     view.setWash(flow.step == .theme ? theme?.resolvedTheme : nil, animated: animated)
     if flow.step == .importData { startCountingIfNeeded() }
-    if options.mode == .firstRun, firstStepShown || options.resume != nil || flow.step != .welcome {
-      services.saveProgress(flow.snapshot)
-    }
-    firstStepShown = true
+    // Welcome too: a link can make the profile's first Space under it, and without saved progress the first run would
+    // not come back after a quit (#1098).
+    saveProgress()
     view.window?.makeFirstResponder(view)
     NSAccessibility.post(element: view, notification: .layoutChanged,
                          userInfo: [.uiElements: [stepView.title]])
@@ -269,7 +303,7 @@ public final class OnboardingController {
                    primary: B(title: C.importPrimaryTitle(phase), identifier: primaryID,
                               isEnabled: phase != .counting && phase != .importing))
     case .theme:
-      let lede = flow.themePath == .imported ? C.themeLedeImported : C.themeLedeFresh
+      let lede = importedSpace != nil ? C.themeLedeImported : C.themeLedeFresh
       return .init(step: step, eyebrow: C.themeEyebrow, title: theme?.resolvedName ?? "", titleRole: .nameField,
                    lede: lede, ledeRole: .note, extra: .theme,
                    secondary: B(title: C.skip, identifier: AXID.Onboarding.skip),
@@ -550,12 +584,14 @@ public final class OnboardingController {
     } else {
       flow.setImportPhase(.ready)
     }
-    if options.mode == .firstRun { services.saveProgress(flow.snapshot) }
+    saveProgress()
     if importEnded() {
       finish(skipped: true)
       return
     }
     rebuildImportStep()
+    // Back at the step's start: a cancel or a declined consent (#938).
+    if flow.importPhase == .ready { announce(OnboardingCopy.importTitle(.ready)) }
     if case .imported = flow.importPhase {
       view.stepView?.countsView?.land(landed, reduceMotion: view.appearanceModel.reduceMotion)
     }
@@ -575,7 +611,7 @@ public final class OnboardingController {
       flow.setImportPhase(.failed)
       announce(OnboardingCopy.importTitle(.failed))
     }
-    if options.mode == .firstRun { services.saveProgress(flow.snapshot) }
+    saveProgress()
     if importEnded() {
       finish(skipped: true)
       return
@@ -616,13 +652,11 @@ public final class OnboardingController {
 
   private func prepareTheme() {
     guard let window else { return }
-    let path = flow.themePath
     if options.mode == .reentry {
       if theme == nil, let space = window.currentSpace, let info = window.sidebar.space(space) {
         theme = .current(theme: info.theme, name: info.title, appearance: systemFlavor)
       }
-    } else if path == .imported, let first = importedSpaces.first ?? window.sidebar.spaceOrder.first,
-              let info = window.sidebar.space(first) {
+    } else if let first = importedSpace, let info = window.sidebar.space(first) {
       if theme?.swatches.first?.isOwn != true {
         theme = .imported(theme: info.theme, name: info.title, appearance: systemFlavor)
       }
@@ -641,6 +675,7 @@ public final class OnboardingController {
     stepView.nameField?.configure(name: theme.name, placeholder: theme.placeholder)
     stepView.nameField?.onChange = { [weak self] text in self?.setName(text) }
     stepView.nameField?.onRestore = { [weak self] text in self?.setName(text) }
+    stepView.nameField?.onEditorChange = { [weak self] in self?.redrawIfWaiting() }
     stepView.swatches?.configure(theme)
     stepView.swatches?.onSelect = { [weak self] index in self?.selectSwatch(index) }
     stepView.segment?.setValue(theme.appearance, animated: false)
@@ -695,8 +730,8 @@ public final class OnboardingController {
       theme = chosen
     }
     let sidebar = window.sidebar
-    switch (options.mode, flow.themePath) {
-    case (.firstRun, .fresh):
+    switch (options.mode, importedSpace) {
+    case (.firstRun, nil):
       if let created = createdSpace, sidebar.space(created) != nil {
         sidebar.renameSpace(created, to: chosen.resolvedName)
       } else {
@@ -706,8 +741,7 @@ public final class OnboardingController {
         }
       }
       if let created = createdSpace { sidebar.setTheme(created, to: chosen.resolvedTheme) }
-    case (.firstRun, .imported):
-      guard let first = importedSpaces.first ?? sidebar.spaceOrder.first else { return }
+    case (.firstRun, let first?):
       if !chosen.name.trimmingCharacters(in: .whitespaces).isEmpty { sidebar.renameSpace(first, to: chosen.resolvedName) }
       if !chosen.selectedSwatch.isOwn { sidebar.setTheme(first, to: chosen.resolvedTheme) }
     case (.reentry, _):
@@ -732,14 +766,51 @@ public final class OnboardingController {
     }
   }
 
-  /// Rebuilds the current step's text without the step-change motion (the prompt note).
+  /// Rebuilds the current step's text without the step-change motion (the prompt note). The keyboard focus goes on in
+  /// the control that replaces the focused one (#1056). While a name is being composed the redraw waits: replacing the
+  /// field would end the input.
   private func showStepContentInPlace() {
+    redrawWaits = view.stepView?.nameField?.isComposing == true
+    guard !redrawWaits else { return }
+    let focus = stepFocus()
     let stepView = OnboardingStepView(content: content(for: flow.step), appearance: view.appearanceModel,
                                       compact: view.bounds.height < 700)
     configure(stepView)
     view.setStep(stepView, animated: false)
     stepView.showAtRest()
     stepView.isHidden = importHero != nil
+    if let focus { restore(focus, in: stepView) }
+  }
+
+  /// The name field reported a change: the redraw that waited for a composition runs, after the field is done with that
+  /// change, or goes on waiting while the text is not final.
+  private func redrawIfWaiting() {
+    guard redrawWaits else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.redrawWaits, !self.isFinished else { return }
+      self.showStepContentInPlace()
+    }
+  }
+
+  private struct StepFocus {
+    var identifier: String
+    var edit: SpaceNameField.Edit?
+  }
+
+  /// The step's control with the keyboard focus; nil when the focus is elsewhere.
+  private func stepFocus() -> StepFocus? {
+    guard let stepView = view.stepView, var control = view.window?.firstResponder as? NSView else { return nil }
+    // A text field being edited is not the first responder itself: its field editor is.
+    if let editor = control as? NSTextView, editor.isFieldEditor, let field = editor.delegate as? NSView { control = field }
+    guard control.isDescendant(of: stepView) else { return nil }
+    return StepFocus(identifier: control.accessibilityIdentifier(), edit: stepView.nameField?.edit)
+  }
+
+  /// Focuses the control that replaces the one in `focus`, or the whole tour when it is gone or disabled.
+  private func restore(_ focus: StepFocus, in stepView: OnboardingStepView) {
+    let control = stepView.keyViews.first { $0.accessibilityIdentifier() == focus.identifier && $0.acceptsFirstResponder }
+    view.window?.makeFirstResponder(control ?? view)
+    if control != nil, let edit = focus.edit { stepView.nameField?.resume(edit) }
   }
 
   // MARK: - Skip setup (6.9)
@@ -752,7 +823,7 @@ public final class OnboardingController {
       if confirmed {
         self.skipConfirmed()
       } else {
-        self.view.window?.makeFirstResponder(responder ?? self.view)
+        self.returnFocus(to: responder)
       }
     }
     if let confirmSkip {
@@ -772,6 +843,17 @@ public final class OnboardingController {
     cancel.keyEquivalent = "\u{1b}"
     alert.beginSheetModal(for: sheetWindow) { response in
       MainActor.assumeIsolated { answer(response == .alertFirstButtonReturn) }
+    }
+  }
+
+  /// Cancelled: the focus is where it was before the question. A step drawn again meanwhile replaced that control and
+  /// focused its successor, which then keeps the focus (#1056).
+  private func returnFocus(to responder: NSResponder?) {
+    guard let window = view.window else { return }
+    if let responder, (responder as? NSView).map({ $0.window === window }) ?? true {
+      window.makeFirstResponder(responder)
+    } else if (window.firstResponder as? NSView)?.isDescendant(of: view) != true {
+      window.makeFirstResponder(view)
     }
   }
 
@@ -810,7 +892,7 @@ public final class OnboardingController {
     countTask?.cancel()
     countTimer?.invalidate()
     let signpost = ShellSignposts.signposter.beginInterval("onboarding.finish")
-    if options.mode == .firstRun { services.markCompleted() }
+    services.markCompleted()                         // Help > Welcome to Arkt too (#1103)
     let landing = landingSpace(skipped: skipped, window: window)
     let reduceMotion = view.appearanceModel.reduceMotion
     view.stepView?.conceal(duration: OnboardingStepView.finishConcealDuration)
@@ -859,9 +941,7 @@ public final class OnboardingController {
 
   private func landingSpace(skipped: Bool, window: ShellWindowController) -> SpaceID? {
     let sidebar = window.sidebar
-    if case .imported = flow.importPhase, let first = importedSpaces.first ?? sidebar.spaceOrder.first {
-      return first
-    }
+    if let first = importedSpace { return first }
     if let created = createdSpace, sidebar.space(created) != nil { return created }
     guard options.mode == .firstRun else { return window.currentSpace }
     if let existing = sidebar.spaceOrder.first { return existing }
@@ -911,7 +991,11 @@ public final class OnboardingController {
     }
   }
 
+  /// What VoiceOver was told, in order, for tests.
+  private(set) var announcements: [String] = []
+
   private func announce(_ text: String) {
+    announcements.append(text)
     NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                          userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
   }
@@ -930,13 +1014,29 @@ public final class OnboardingController {
   }
 
   /// A resize moves the step's views: the stage's shape follows them. The stage draws a tip with the current keys, so
-  /// a tip whose keys changed while it was on screen gets its text again too (#1053).
+  /// a tip whose keys changed while it was on screen gets its text again too (#1053). Both then wait for the next main
+  /// loop turn: this runs inside the view's layout, which must not replace the step.
   private func relayout() {
-    guard !isFinished else { return }
-    if case .tour = flow.step, let shown = view.stepView?.content {
-      let current = content(for: flow.step)
-      if shown.lede != current.lede || shown.stageLabel != current.stageLabel { showStepContentInPlace() }
+    guard !isFinished, let stepView = view.stepView else { return }
+    guard showsOldKeys(stepView) else {
+      fitStage()
+      return
     }
+    DispatchQueue.main.async { [weak self] in
+      // A step that replaced this one meanwhile has the current keys and size.
+      guard let self, !self.isFinished, self.view.stepView === stepView else { return }
+      if self.showsOldKeys(stepView) { self.showStepContentInPlace() }
+      self.fitStage()
+    }
+  }
+
+  private func showsOldKeys(_ stepView: OnboardingStepView) -> Bool {
+    guard case .tour = flow.step else { return false }
+    let current = content(for: flow.step)
+    return stepView.content.lede != current.lede || stepView.content.stageLabel != current.stageLabel
+  }
+
+  private func fitStage() {
     guard let stepView = view.stepView else { return }
     stepView.layoutSubtreeIfNeeded()
     view.stage.show(formation(for: stepView), appearance: view.appearanceModel, animated: false)

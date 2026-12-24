@@ -52,18 +52,16 @@ final class RestorePagesView: NSView {
       let kind = page.kind == .peek ? "Peek" : "Little Arkt window"
       let tile = NSImageView(frame: NSRect(x: 26, y: 113 + CGFloat(index) * 40, width: 18, height: 18))
       tile.image = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
-      tile.setAccessibilityElement(false)
+      tile.hideFromAccessibility()
       addSubview(tile)
       let row = label(page.title, size: 13, weight: .medium)
       row.lineBreakMode = .byTruncatingTail
       row.frame = NSRect(x: 52, y: 108 + CGFloat(index) * 40, width: 256, height: 19)
-      row.setAccessibilityLabel("\(page.title), \(kind)")
       addSubview(row)
       rowLabels.append(row)
-      let subtitle = label(kind, size: 11)
+      let subtitle = label(kind, size: 11)      // read by VoiceOver after the title: nothing else says the kind
       subtitle.identifier = NSUserInterfaceItemIdentifier("recovery.secondary")
       subtitle.frame = NSRect(x: 52, y: 127 + CGFloat(index) * 40, width: 256, height: 16)
-      subtitle.setAccessibilityElement(false)
       addSubview(subtitle)
     }
     if pages.count > 3 {
@@ -71,7 +69,6 @@ final class RestorePagesView: NSView {
       let overflow = label("and \(extra) more", size: 12)
       overflow.identifier = NSUserInterfaceItemIdentifier("recovery.secondary")
       overflow.frame = NSRect(x: 30, y: 108 + CGFloat(count) * 40, width: 278, height: 20)
-      overflow.setAccessibilityLabel("and \(extra) more pages")
       addSubview(overflow)
       overflowLabel = overflow
     }
@@ -80,7 +77,7 @@ final class RestorePagesView: NSView {
     dismissButton.frame = NSRect(x: 143, y: height - 42, width: 78, height: 26)
     addSubview(dismissButton)
     restoreButton.title = "Restore \(pages.count)"
-    restoreButton.setArchiveAccessibilityLabel("Restore \(pages.count) pages")
+    restoreButton.setAccessibilityLabelWithCell("Restore \(pages.count) pages")
     restoreButton.target = self
     restoreButton.action = #selector(restorePressed)
     restoreButton.frame = NSRect(x: 225, y: height - 42, width: 97, height: 26)

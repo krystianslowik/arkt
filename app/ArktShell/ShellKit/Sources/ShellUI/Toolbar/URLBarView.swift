@@ -113,7 +113,7 @@ public final class URLBarView: NSView {
       label.maximumNumberOfLines = 1
       label.cell?.usesSingleLineMode = true
       label.autoresizingMask = []
-      label.setAccessibilityElement(false)
+      label.hideFromAccessibility()             // the bar's value says the address
       addSubview(label)
     }
     if let darkLabel {
@@ -123,7 +123,7 @@ public final class URLBarView: NSView {
     siteGlyph.imageScaling = .scaleProportionallyUpOrDown
     siteGlyph.symbolConfiguration = .init(pointSize: 11, weight: .medium)
     siteGlyph.isHidden = true
-    siteGlyph.setAccessibilityElement(false)
+    siteGlyph.hideFromAccessibility()
     addSubview(siteGlyph)
     setAccessibilityElement(true)
     setAccessibilityRole(.button)

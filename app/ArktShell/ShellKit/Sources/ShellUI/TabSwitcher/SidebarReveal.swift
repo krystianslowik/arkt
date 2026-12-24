@@ -16,8 +16,8 @@ public final class SidebarRevealer {
   private var pillTimer: Task<Void, Never>?
   private var pillGeneration = 0
 
-  public init(sleep: @escaping ToastSleep = { try await Task.sleep(for: $0) }) {
-    self.sleep = sleep
+  public init(sleep: ToastSleep? = nil) {
+    self.sleep = sleep ?? { try await Task.sleep(for: $0) }
   }
 
   public var isScrolling: Bool { scrollDriver.isRunning }
@@ -145,10 +145,9 @@ public final class SidebarOverflowPill: NSView {
     surface.borderWidth = 0.5
     layer?.addSublayer(surface)
     label.font = ShellType.footnote.font
-    label.setAccessibilityElement(false)
-    label.cell?.setAccessibilityElement(false)
+    label.hideFromAccessibility()
     chevron.imageScaling = .scaleProportionallyUpOrDown
-    chevron.setAccessibilityElement(false)
+    chevron.hideFromAccessibility()
     addSubview(chevron)
     addSubview(label)
     setAccessibilityElement(true)

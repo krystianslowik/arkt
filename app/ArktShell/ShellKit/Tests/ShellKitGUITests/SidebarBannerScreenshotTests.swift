@@ -68,6 +68,17 @@ final class SidebarBannerScreenshotTests: XCTestCase {
       actionTitle: "Open Archive")
     for dark in [false, true] {
       let suffix = dark ? "dark" : "light"
+      for (state, size) in [("save", NSSize(width: 1080, height: 720)),
+                            ("save-small", NSSize(width: 640, height: 420))] {
+        let (controller, center) = makeWindow(dark: dark, size: size, notice: .saveFailure)
+        center.attachment(of: controller)?.togglePopover()
+        settle()
+        try save(try XCTUnwrap(controller.window), "sidebar-banner-\(state)-\(suffix)")
+        try save(try XCTUnwrap(center.attachment(of: controller)?.popover.panel),
+                 "sidebar-banner-\(state)-popover-\(suffix)")
+        center.attachment(of: controller)?.popover.hide()
+        controller.close()
+      }
       var (controller, center) = makeWindow(dark: dark, size: NSSize(width: 1080, height: 720),
                                             notice: .update(version: "1.4.2"))
       var window = try XCTUnwrap(controller.window)

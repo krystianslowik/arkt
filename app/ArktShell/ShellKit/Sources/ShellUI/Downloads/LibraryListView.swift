@@ -35,6 +35,13 @@ final class LibraryListView: NSView {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   override var isFlipped: Bool { true }
+
+  /// Each day's heading before its downloads, as on screen; the subviews are in the order they were added.
+  override func accessibilityChildren() -> [Any]? {
+    sections.flatMap { section -> [Any] in
+      (headers[section.title]?.listedAccessibilityElements ?? []) + section.items.compactMap { rows[$0.id] }
+    }
+  }
   override var acceptsFirstResponder: Bool { true }
 
   // MARK: Content
@@ -66,9 +73,8 @@ final class LibraryListView: NSView {
       headers[title] = nil
     }
     for section in next where headers[section.title] == nil {
-      let header = NSTextField(labelWithString: section.title)
+      let header = NSTextField(labelWithString: section.title)     // read by VoiceOver: nothing else says the day
       header.font = ShellType.captionEmphasis.font
-      header.setAccessibilityElement(false)
       addSubview(header)
       headers[section.title] = header
     }

@@ -126,7 +126,7 @@ public final class FavoriteTileView: NSView {
     stackLayer.mask = stackMask
     faviconView.imageScaling = .scaleProportionallyUpOrDown
     faviconView.autoresizingMask = []
-    faviconView.setAccessibilityElement(false)
+    faviconView.hideFromAccessibility()
     addSubview(faviconView)
     addSubview(closeButton)
     keyboardFocusRing.cornerRadius = FavoritesLayout.tileCornerRadius
@@ -303,8 +303,7 @@ public final class FavoriteTileView: NSView {
   /// pointer shows or hides the X at once.
   func setCloseAction(_ action: RowCloseAction?) {
     closeAction = action
-    closeButton.toolTip = action?.tooltip
-    closeButton.setAccessibilityLabel(action?.tooltip)
+    closeButton.setNameAndToolTip(action?.tooltip)
     if (isHovered && action != nil) != isCloseButtonShown { setCloseButtonShown(isHovered, animated: false) }
   }
 
@@ -802,6 +801,7 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
     let shown = label(of: id)
     tile.toolTip = shown
     tile.setAccessibilityLabel(shown)
+    tile.setAccessibilityHelp("")   // else the tooltip, the same words, is offered as help
     tile.nodeID = id
     let isLoaded = hasLoadedPage(id)
     tile.isLoaded = isLoaded

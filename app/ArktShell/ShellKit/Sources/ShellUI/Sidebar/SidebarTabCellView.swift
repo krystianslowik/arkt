@@ -10,12 +10,19 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
 
   public let faviconView = NSImageView()
   public let titleField = NSTextField(labelWithString: "")
-  /// Shown while the row is hovered and the row has a close action. Its target and action are set by the
-  /// outline controller; it is hidden (so neither hit-tested nor in the accessibility tree) otherwise.
-  public let closeButton = HoverCloseButton()
+  /// Shown while the row is hovered and the row has a close action; it is hidden (so neither hit-tested nor in the
+  /// accessibility tree) otherwise. Reading it makes it: most rows of a new window are never hovered (#838), so code
+  /// that only wants a button that is there uses `madeCloseButton`.
+  public var closeButton: HoverCloseButton { madeCloseButton ?? makeCloseButton() }
+  private var madeCloseButton: HoverCloseButton?
   /// The page's sound (#364): shown while it plays or is muted, left of the X's slot so the hover X never moves it.
-  /// A click mutes or unmutes; the outline sets its target and action.
-  public let audioButton = HoverCloseButton()
+  /// A click mutes or unmutes. Reading it makes it, as the X.
+  public var audioButton: HoverCloseButton { madeAudioButton ?? makeAudioButton() }
+  private var madeAudioButton: HoverCloseButton?
+  /// Where a click on the X or the audio button goes; set by the outline controller.
+  private weak var buttonTarget: AnyObject?
+  private var closeSelector: Selector?
+  private var audioSelector: Selector?
   public private(set) var audio: TabAudio = .silent
 
   /// What the X does for this row; nil (folders) never shows it.
@@ -36,11 +43,6 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
     titleField.autoresizingMask = []
     addSubview(faviconView)
     addSubview(titleField)
-    addSubview(audioButton)
-    addSubview(closeButton)
-    closeButton.setAccessibilityIdentifierWithCell(AXID.Sidebar.rowClose)
-    audioButton.setAccessibilityIdentifierWithCell(AXID.Sidebar.rowAudio)
-    audioButton.fadeDuration = SidebarMetrics.audioButtonFadeDuration
     // The row's proxy lists this cell as its one child (#269); the title and the X sit under it.
     setAccessibilityElement(true)
     setAccessibilityRole(.cell)
@@ -50,6 +52,73 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  // MARK: Buttons
+
+  func setButtonActions(target: AnyObject, close: Selector, audio: Selector) {
+    buttonTarget = target
+    closeSelector = close
+    audioSelector = audio
+    madeCloseButton?.target = target
+    madeCloseButton?.action = close
+    madeAudioButton?.target = target
+    madeAudioButton?.action = audio
+  }
+
+  private func makeCloseButton() -> HoverCloseButton {
+    let button = HoverCloseButton()
+    madeCloseButton = button
+    button.setAccessibilityIdentifierWithCell(AXID.Sidebar.rowClose)
+    button.target = buttonTarget
+    button.action = closeSelector
+    styleCloseButton()
+    labelCloseButton()
+    button.frame = closeButtonFrame
+    addSubview(button, positioned: .above, relativeTo: madeAudioButton ?? titleField)
+    return button
+  }
+
+  private func makeAudioButton() -> HoverCloseButton {
+    let button = HoverCloseButton()
+    madeAudioButton = button
+    button.setAccessibilityIdentifierWithCell(AXID.Sidebar.rowAudio)
+    button.fadeDuration = SidebarMetrics.audioButtonFadeDuration
+    button.target = buttonTarget
+    button.action = audioSelector
+    styleAudioButton()
+    button.frame = audioButtonFrame
+    addSubview(button, positioned: .above, relativeTo: titleField)      // before the X, for VoiceOver's order
+    return button
+  }
+
+  private func styleCloseButton() {
+    madeCloseButton?.image = SidebarGlyphs.close(flavor: flavor, scale: shellBackingScale)
+  }
+
+  private func labelCloseButton() {
+    madeCloseButton?.setNameAndToolTip(closeAction?.tooltip)
+  }
+
+  private func styleAudioButton() {
+    guard let button = madeAudioButton else { return }
+    if let symbol = audio.symbolName {
+      button.image = SidebarGlyphs.audio(symbol, flavor: flavor, scale: shellBackingScale)
+    }
+    button.toolTip = audio.tooltip
+    button.setAccessibilityLabelWithCell(audio.toggleTitle)
+  }
+
+  private var closeButtonFrame: NSRect {
+    let box = SidebarMetrics.closeButtonSize
+    return NSRect(x: bounds.width - SidebarMetrics.closeButtonTrailing - box, y: ((bounds.height - box) / 2).rounded(),
+                  width: box, height: box)
+  }
+
+  private var audioButtonFrame: NSRect {
+    let box = SidebarMetrics.audioButtonSize
+    return NSRect(x: closeButtonFrame.minX - SidebarMetrics.audioButtonGap - box,
+                  y: ((bounds.height - box) / 2).rounded(), width: box, height: box)
+  }
 
   /// Opacity of a row's favicon and title while its close is held (week-3 Decision 11). [I]
   public static let closingAlpha: CGFloat = 0.45
@@ -69,15 +138,13 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
     titleField.stringValue = title
     titleField.textColor = ShellTokens.primaryText.resolve(flavor).nsColor()
     faviconView.image = image
-    let restyled = flavor != self.flavor || closeButton.image == nil
-    if restyled {
+    if flavor != self.flavor {
       self.flavor = flavor
-      closeButton.image = SidebarGlyphs.close(flavor: flavor, scale: shellBackingScale)
+      styleCloseButton()
     }
-    applyAudio(audio, restyled: restyled, animated: false)
+    applyAudio(audio, animated: false)
     self.closeAction = closeAction
-    closeButton.toolTip = closeAction?.tooltip
-    closeButton.setAccessibilityLabel(closeAction?.tooltip)
+    labelCloseButton()
     if closeAction == nil { setCloseButtonShown(false, animated: false) }
     needsLayout = true
   }
@@ -89,29 +156,25 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
     guard shown != isCloseButtonShown || !animated else { return }   // unanimated calls always settle the state
     isCloseButtonShown = shown
     layoutTitle()
-    closeButton.setShown(shown, animated: animated)
+    (shown ? closeButton : madeCloseButton)?.setShown(shown, animated: animated)
   }
 
   /// A live change of the page's sound (#364): the button fades in or out when the sound starts or stops (a few
   /// times an hour, not on every hover); the glyph swaps at once on a click, which is the feedback. `configure` and
   /// reuse set the state without a fade, so a recycled or reloaded cell never animates another row's state.
   public func setAudio(_ audio: TabAudio, animated: Bool) {
-    applyAudio(audio, restyled: false, animated: animated)
+    applyAudio(audio, animated: animated)
   }
 
-  private func applyAudio(_ audio: TabAudio, restyled: Bool, animated: Bool) {
+  private func applyAudio(_ audio: TabAudio, animated: Bool) {
     let changed = audio != self.audio
-    guard changed || restyled || !animated else { return }
+    guard changed || !animated else { return }
     let wasShown = self.audio != .silent
     self.audio = audio
-    if let symbol = audio.symbolName {
-      audioButton.image = SidebarGlyphs.audio(symbol, flavor: flavor, scale: shellBackingScale)
-    }
-    audioButton.toolTip = audio.tooltip
-    audioButton.setAccessibilityLabel(audio.toggleTitle)
+    styleAudioButton()
     let shown = audio != .silent
-    if shown != wasShown || restyled || !animated {         // unanimated calls always settle the state
-      audioButton.setShown(shown, animated: animated && changed && window != nil)
+    if shown != wasShown || !animated {                     // unanimated calls always settle the state
+      (shown ? audioButton : madeAudioButton)?.setShown(shown, animated: animated && changed && window != nil)
       layoutTitle()
     }
   }
@@ -119,7 +182,7 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
   public override func prepareForReuse() {
     super.prepareForReuse()
     setCloseButtonShown(false, animated: false)
-    applyAudio(.silent, restyled: false, animated: false)
+    applyAudio(.silent, animated: false)
     if isRenaming { endRename(commit: true) }
   }
 
@@ -155,7 +218,7 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
     field.lineBreakMode = .byClipping
     field.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
     field.delegate = self
-    field.setAccessibilityLabel(accessibilityLabel)
+    field.setAccessibilityLabelWithCell(accessibilityLabel)
     renameField = field
     onRenameEnd = onEnd
     renameCancelled = false
@@ -228,10 +291,8 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
 
   public override func viewDidChangeBackingProperties() {
     super.viewDidChangeBackingProperties()
-    closeButton.image = SidebarGlyphs.close(flavor: flavor, scale: shellBackingScale)
-    if let symbol = audio.symbolName {
-      audioButton.image = SidebarGlyphs.audio(symbol, flavor: flavor, scale: shellBackingScale)
-    }
+    styleCloseButton()
+    styleAudioButton()
   }
 
   public override func layout() {
@@ -239,12 +300,8 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
     let size = SidebarMetrics.faviconSize
     faviconView.frame = NSRect(x: SidebarMetrics.faviconLeading, y: ((bounds.height - size) / 2).rounded(),
                                width: size, height: size)
-    let box = SidebarMetrics.closeButtonSize
-    closeButton.frame = NSRect(x: bounds.width - SidebarMetrics.closeButtonTrailing - box,
-                               y: ((bounds.height - box) / 2).rounded(), width: box, height: box)
-    let audioBox = SidebarMetrics.audioButtonSize
-    audioButton.frame = NSRect(x: closeButton.frame.minX - SidebarMetrics.audioButtonGap - audioBox,
-                               y: ((bounds.height - audioBox) / 2).rounded(), width: audioBox, height: audioBox)
+    madeCloseButton?.frame = closeButtonFrame
+    madeAudioButton?.frame = audioButtonFrame
     layoutTitle()
     layoutRenameField()
   }
@@ -410,8 +467,8 @@ public final class TodayClearButton: NSButton {
     wantsLayer = true
     layer?.cornerRadius = Self.cornerRadius
     autoresizingMask = []
-    setArchiveAccessibilityLabel("Clear Today tabs")
-    setAccessibilityHelp("Moves the tabs under Today to the Archive")
+    setAccessibilityLabelWithCell("Clear Today tabs")
+    setAccessibilityHelpWithCell("Moves the tabs under Today to the Archive")
     setAccessibilityIdentifierWithCell(AXID.Sidebar.clearToday)
     focusRingType = .exterior
     refresh()

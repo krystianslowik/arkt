@@ -45,6 +45,61 @@ struct SidebarStoreTests {
     await #expect(throws: SidebarStoreError.checksumMismatch) { try await store.load() }
   }
 
+  /// #1080: the stored checksum still matches, so only the failed backup tells the save about the damage.
+  @Test func unchangedSaveRepairsABodyThatABackupFoundDamaged() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      let database = try ArktDatabase.open(at: location.databaseURL)
+      let store = SidebarStore(database: database)
+      let sidebar = TestSidebars.make("a")
+      _ = try await store.save(sidebar, at: Date(timeIntervalSinceReferenceDate: 1))
+      try await damageBody(database)
+      await #expect(throws: SidebarStoreError.checksumMismatch) {
+        try await database.makeBackup(in: location, now: Date(timeIntervalSinceReferenceDate: 2))
+      }
+
+      #expect(try await store.save(sidebar, at: Date(timeIntervalSinceReferenceDate: 3)) == .written)
+      #expect(try await store.save(sidebar, at: Date(timeIntervalSinceReferenceDate: 4)) == .unchanged)
+      #expect(try await database.makeBackup(in: location, now: Date(timeIntervalSinceReferenceDate: 5)) != nil)
+      try database.close()
+      let reopened = try ArktDatabase.open(at: location.databaseURL)
+      defer { try? reopened.close() }
+      #expect(try await SidebarStore(database: reopened).load() == sidebar)
+    }
+  }
+
+  @Test func aFailedRepairIsTriedAgainByTheNextSave() async throws {
+    try await withTemporaryDirectory { directory in
+      let database = try ArktDatabase.inMemory()
+      let store = SidebarStore(database: database)
+      let sidebar = TestSidebars.make("a")
+      _ = try await store.save(sidebar, at: Date(timeIntervalSinceReferenceDate: 1))
+      try await damageBody(database)
+      await #expect(throws: SidebarStoreError.checksumMismatch) {
+        try await database.makeBackup(
+          in: DatabaseLocation(directory: directory), now: Date(timeIntervalSinceReferenceDate: 2))
+      }
+
+      try await database.writer.write {
+        try $0.execute(sql: """
+          CREATE TRIGGER fail_save BEFORE UPDATE ON sidebar_snapshot BEGIN SELECT RAISE(ABORT, 'test'); END
+          """)
+      }
+      await #expect(throws: DatabaseError.self) {
+        try await store.save(sidebar, at: Date(timeIntervalSinceReferenceDate: 3))
+      }
+      try await database.writer.write { try $0.execute(sql: "DROP TRIGGER fail_save") }
+      #expect(try await store.save(sidebar, at: Date(timeIntervalSinceReferenceDate: 4)) == .written)
+      #expect(try await store.load() == sidebar)
+    }
+  }
+
+  private func damageBody(_ database: ArktDatabase) async throws {
+    try await database.writer.write {
+      try $0.execute(sql: "UPDATE sidebar_snapshot SET body = ?", arguments: [Data("garbage".utf8)])
+    }
+  }
+
   /// A snapshot written before Space icons (format column 1, body version 1) still loads; icons stay nil.
   @Test func version1SnapshotLoadsWithNilIcons() async throws {
     let database = try ArktDatabase.inMemory()
@@ -199,7 +254,10 @@ struct SidebarStoreTests {
       let url = directory.appendingPathComponent("Arkt.sqlite")
       let backups = directory.appendingPathComponent("Backups", isDirectory: true)
       let sidebar = TestSidebars.make("v1")
-      let v1 = try ArktDatabase.open(at: url, migrator: ArktDatabase.migrator, backupBeforeMigrating: (backups, .now))
+      let copy: (DatabaseQueue, ArktDatabase.PendingUpdate) -> Void = { queue, update in
+        #expect(throws: Never.self) { try Backups.writePreUpdate(from: queue, before: update, to: backups, now: .now) }
+      }
+      let v1 = try ArktDatabase.open(at: url, migrator: ArktDatabase.migrator, beforeUpdate: copy)
       #expect(try Backups.list(in: backups).isEmpty)  // a fresh file has nothing to protect
       _ = try await SidebarStore(database: v1).save(sidebar, at: Date(timeIntervalSinceReferenceDate: 1))
       try v1.close()
@@ -209,7 +267,7 @@ struct SidebarStoreTests {
         try db.execute(sql: "CREATE TABLE v2_marker (id INTEGER PRIMARY KEY) STRICT")
       }
       let migrator = v2Migrator
-      let v2 = try ArktDatabase.open(at: url, migrator: migrator, backupBeforeMigrating: (backups, .now))
+      let v2 = try ArktDatabase.open(at: url, migrator: migrator, beforeUpdate: copy)
       defer { try? v2.close() }
       #expect(
         try await v2.writer.read { try migrator.completedMigrations($0) }

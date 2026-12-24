@@ -4,7 +4,8 @@ import Synchronization
 
 /// Anything that can persist a whole sidebar. `SidebarStore` conforms; tests use a recording fake.
 public protocol SidebarSaving: Sendable {
-  func save(_ sidebar: Sidebar, at date: Date) async throws -> SaveOutcome
+  /// `restored`: the archived items that are back in `sidebar` (#1079).
+  func save(_ sidebar: Sidebar, at date: Date, restored: Set<NodeID>) async throws -> SaveOutcome
 }
 
 extension SidebarStore: SidebarSaving {}
@@ -46,6 +47,18 @@ public final class SidebarAutosaver {
   /// sidebar never gets ahead of the archive store). Returning false aborts the save attempt and backs off to retry.
   public var beforeSave: @MainActor () async -> Bool
 
+  /// The archived items that are back in the sidebar and still in the archive (#1079); read on the main actor as the
+  /// newest sidebar goes to the store. Not covered: an archive write that was running at the undo and lands after this
+  /// save adds its id again, and a crash before the item leaves the archive then takes it out of the sidebar.
+  public var restoredIDs: (@MainActor () -> Set<NodeID>)?
+
+  /// Runs on the main actor as the newest sidebar goes to the store, with the save's number; numbers only grow (#1071:
+  /// what must wait for a save that has a change notes the number of the next one).
+  public var onSaveStarted: (@MainActor (_ number: Int) -> Void)?
+  /// Runs on the main actor once save `number` is on disk. A failed save reports nothing; the retry is a new number.
+  /// The same number can be reported twice when `flushBlocking` waited for a save in flight.
+  public var onSaveSucceeded: (@MainActor (_ number: Int) -> Void)?
+
   private var pending: Sidebar?
   private var timer: Task<Void, Never>?
   /// The one write in progress: the debounced write loop or a flush attempt.
@@ -60,20 +73,32 @@ public final class SidebarAutosaver {
   private var stopRequested = false
 
   public private(set) var lastError: (any Error)?
-  public private(set) var consecutiveFailures = 0
+  /// Failed attempts since the last successful save.
+  public private(set) var consecutiveFailures = 0 {
+    didSet {
+      if isFailing != (oldValue > 1) { onFailingChange?(isFailing) }
+    }
+  }
+  /// Saving keeps failing (#1069): the attempt after a failed one failed too.
+  public var isFailing: Bool { consecutiveFailures > 1 }
+  /// Runs on the main actor when `isFailing` changes: true at the second failure in a row, false once a save landed.
+  public var onFailingChange: (@MainActor (Bool) -> Void)?
+  /// The newest sidebar is not on disk because the last attempt failed.
+  public var hasFailedSave: Bool { consecutiveFailures > 0 && needsFlush }
   public var hasPendingChanges: Bool { pending != nil }
   /// True while anything is unsaved or a write is still running. `applicationShouldTerminate` must check this (or
   /// always flush): `hasPendingChanges` alone is false while the last change is being written.
   public var needsFlush: Bool { pending != nil || writer != nil }
 
+  /// `sleep` and `beforeSave` get their defaults in the body, see `defaultClosuresAreBuiltInTheBody` (#1121).
   public init(
     store: any SidebarSaving,
     delay: Duration = SidebarAutosaver.defaultDelay,
     retryDelays: [Duration] = SidebarAutosaver.defaultRetryDelays,
     flushTimeout: Duration = SidebarAutosaver.defaultFlushTimeout,
     now: @escaping @Sendable () -> Date = { Date() },
-    sleep: @escaping AutosaveSleep = { try await Task.sleep(for: $0) },
-    beforeSave: @escaping @MainActor () async -> Bool = { true }
+    sleep: AutosaveSleep? = nil,
+    beforeSave: (@MainActor () async -> Bool)? = nil
   ) {
     precondition(!retryDelays.isEmpty, "retryDelays must not be empty")
     self.store = store
@@ -81,8 +106,8 @@ public final class SidebarAutosaver {
     self.retryDelays = retryDelays
     self.flushTimeout = flushTimeout
     self.now = now
-    self.sleep = sleep
-    self.beforeSave = beforeSave
+    self.sleep = sleep ?? { try await Task.sleep(for: $0) }
+    self.beforeSave = beforeSave ?? { true }
   }
 
   /// Records `sidebar` as the newest state. Never blocks and never awaits.
@@ -129,14 +154,17 @@ public final class SidebarAutosaver {
     defer { if pending != nil, timer == nil, writer == nil { armTimer() } }  // a cancelled quit keeps saving
     guard let sidebar = pending else {
       guard let inFlight = storeCall else { return true }
-      return BlockingFlush.run(timeout: flushTimeout) { await inFlight.value.isSuccess } ?? false
+      let saved = BlockingFlush.run(timeout: flushTimeout) { await inFlight.value.isSuccess } ?? false
+      if saved { onSaveSucceeded?(submissions) }
+      return saved
     }
-    let call = submitSave(sidebar, at: now()).call
+    let (call, number) = submitSave(sidebar, at: now())
     switch BlockingFlush.run(timeout: flushTimeout, { await call.value }) {
     case .success?:
       pending = nil
       lastError = nil
       consecutiveFailures = 0
+      onSaveSucceeded?(number)
       return true
     case .failure(let error)?:
       lastError = error
@@ -192,6 +220,7 @@ public final class SidebarAutosaver {
     pending = nil
     let (call, number) = submitSave(sidebar, at: now())
     let result = await call.value
+    if case .success = result { onSaveSucceeded?(number) }
     // `flushBlocking` submitted a newer value after this one: its outcome is the one that counts.
     guard number == submissions else { return true }
     switch result {
@@ -212,17 +241,18 @@ public final class SidebarAutosaver {
   private func submitSave(_ sidebar: Sidebar, at date: Date)
     -> (call: Task<Result<SaveOutcome, any Error>, Never>, number: Int)
   {
-    let (store, previous) = (self.store, storeCall)
+    let (store, previous, restored) = (self.store, storeCall, restoredIDs?() ?? [])
     let call = Task.detached { () -> Result<SaveOutcome, any Error> in
       _ = await previous?.value
       do {
-        return .success(try await store.save(sidebar, at: date))
+        return .success(try await store.save(sidebar, at: date, restored: restored))
       } catch {
         return .failure(error)
       }
     }
     storeCall = call
     submissions += 1
+    onSaveStarted?(submissions)
     return (call, submissions)
   }
 
@@ -251,6 +281,23 @@ public final class SidebarAutosaver {
   private func finishWrite() {
     writer = nil
     if pending != nil, timer == nil, !stopRequested { armTimer() }
+  }
+}
+
+extension SidebarAutosaver {
+  /// `ArktDatabase.makeBackup`. When it finds that the stored sidebar fails its checksum, `sidebar` (the newest one in
+  /// memory) is scheduled for one save, which writes it again although nothing changed (#1080). The error is still
+  /// thrown, so the caller tries the backup again later.
+  public func makeBackup(
+    of database: ArktDatabase, in location: DatabaseLocation, now: Date,
+    repairingWith sidebar: @MainActor () -> Sidebar
+  ) async throws -> URL? {
+    do {
+      return try await database.makeBackup(in: location, now: now)
+    } catch SidebarStoreError.checksumMismatch {
+      scheduleSave(sidebar())
+      throw SidebarStoreError.checksumMismatch
+    }
   }
 }
 

@@ -90,6 +90,11 @@ public final class ShellWindowSet {
   var littleArktIsInUse: @MainActor (LittleArktWindowController) -> Bool = { NSApp.isActive && $0.window.isKeyWindow }
   /// Closed Little Arkt windows for Reopen Closed Tab, the most recent last.
   private var closedLittleArkts: [(closed: LittleArktClosedWindow, archiveID: UUID?)] = []
+  /// The Archive entries of the quit under way and the address each has, by the Little Arkt window's `id` (#1070).
+  private var quitEntries: [UUID: (id: UUID, url: URL)] = [:]
+  /// The last entry a quit made of each window's page, named in the recovery list. It stays after a cancelled quit:
+  /// until the entry has left the disk, a crash must not offer the page as well.
+  private var recoveryEntries: [UUID: UUID] = [:]
   /// How many closed Little Arkt windows Reopen Closed Tab can bring back. [I]
   static let closedLittleArktLimit = 50
   /// Closed blank and incognito windows for Reopen Closed Tab in a private window (#746), the most recent last. In
@@ -194,11 +199,14 @@ public final class ShellWindowSet {
   }
 
   /// A clean termination clears records unless the crash offer is unanswered; a cancelled quit resumes recording.
-  public func finishSessionRecovery(cleanQuit: Bool) {
+  /// `clearsPages` false: an Archive entry has not landed yet (#1128), so the records stay until the next call.
+  public func finishSessionRecovery(cleanQuit: Bool, clearsPages: Bool = true) {
     if cleanQuit {
       recoveryRecordingStopped = true
       recoveryTabOrder = []
-      if !preservingUnansweredRecovery, recoveryPageSource?.pages.isEmpty == false { recoveryPageSource?.pages = [] }
+      if clearsPages, !preservingUnansweredRecovery, recoveryPageSource?.pages.isEmpty == false {
+        recoveryPageSource?.pages = []
+      }
     } else {
       recoveryRecordingStopped = false
       recordRecoveryPages()
@@ -210,17 +218,18 @@ public final class ShellWindowSet {
     guard !recoveryRecordingStopped, !preservingUnansweredRecovery, let source = recoveryPageSource else { return }
     var live: [TabID: ShellRecoveryPage] = [:]
     var discovered: [TabID] = []
-    func add(_ tab: TabID, kind: ShellRecoveryPage.Kind, node: NodeID? = nil) {
+    func add(_ tab: TabID, kind: ShellRecoveryPage.Kind, node: NodeID? = nil, entry: UUID? = nil) {
       guard let snapshot = engine.snapshot(of: tab), let url = snapshot.url else { return }
       if live[tab] == nil { discovered.append(tab) }
-      live[tab] = ShellRecoveryPage(title: snapshot.title, url: url, kind: kind, sourceNode: node)
+      live[tab] = ShellRecoveryPage(title: snapshot.title, url: url, kind: kind, sourceNode: node,
+                                    archiveEntry: entry)
     }
     for window in windows where !window.isClosed && !window.isPrivateWindow {
       for (tab, node) in window.peek.recoveryTabs { add(tab, kind: .peek, node: node) }
     }
-    for little in littleArktWindows where !little.isClosed {
+    for little in littleArktWindows where !little.isClosed && !little.isPrivate {
       if let tab = little.shownTab, let window = little.engineWindow, engine.snapshot(of: tab)?.window == window {
-        add(tab, kind: .littleArkt)
+        add(tab, kind: .littleArkt, entry: recoveryEntries[little.id])
       }
     }
     recoveryTabOrder.removeAll { live[$0] == nil }
@@ -456,7 +465,9 @@ public final class ShellWindowSet {
     let visible = screen?.visibleFrame ?? CGRect(origin: .zero, size: LittleArktLayout.defaultSize)
     let frame = request.bounds.map { LittleArktLayout.frame(forRequestedPage: $0, in: visible) }
       ?? LittleArktLayout.placement(size: littleArktSize, frontmost: littleArkts.last?.window.frame, in: visible)
-    return makeLittleArkt(isPopup: request.isPopup || request.kind == .page, frame: frame)
+    let little = makeLittleArkt(isPopup: request.isPopup || request.kind == .page, frame: frame)
+    little.isPrivate = privatePresentation(for: request) != nil      // `host(for:)` sends those elsewhere (#669)
+    return little
   }
 
   /// The quick lookup bar's result (#354, KB-044): a new Little Arkt window on `url`. The shell builds it rather than
@@ -537,10 +548,12 @@ public final class ShellWindowSet {
     little.onResize = { [weak self] size in self?.littleArktSize = size }
     little.onClosed = { [weak self] closed in
       self?.littleArktWindows.removeAll { $0 === closed }
+      self?.recoveryEntries[closed.id] = nil
       self?.recordRecoveryPages()
     }
     little.onRecoveryPageChanged = { [weak self] in self?.recordRecoveryPages() }
-    little.onArchiveClose = { [weak self] closed in self?.littleArktClosed(closed) }
+    little.onArchiveClose = { [weak self, id = little.id] closed in self?.littleArktClosed(closed, window: id) }
+    little.onHandedOff = { [weak self, id = little.id] in self?.takeBackQuitEntry(of: id) }
     little.onReopenClosed = { [weak self] in self?.reopenClosedLittleArkt() }
     little.canReopenClosed = { [weak self] in self?.canReopenClosedLittleArkt ?? false }
     little.now = { [weak self] in self?.littleArktNow() ?? Date() }
@@ -551,12 +564,45 @@ public final class ShellWindowSet {
 
   // MARK: Little Arkt archive and reopen (#355)
 
-  private func littleArktClosed(_ closed: LittleArktClosedWindow) {
-    let archiveID = onLittleArktArchive?(closed)
+  private func littleArktClosed(_ closed: LittleArktClosedWindow, window: UUID) {
+    if let entry = quitEntries[window], entry.url != closed.url { takeBackQuitEntry(of: window) }
+    let archiveID = quitEntries.removeValue(forKey: window)?.id ?? onLittleArktArchive?(closed)
     closedLittleArkts.append((closed, archiveID))
     if closedLittleArkts.count > Self.closedLittleArktLimit {
       closedLittleArkts.removeFirst(closedLittleArkts.count - Self.closedLittleArktLimit)
     }
+  }
+
+  /// An open Little Arkt window has a page a quit would archive.
+  public var hasPagesLostByQuit: Bool { littleArkts.contains { $0.pageLostByQuit != nil } }
+
+  /// A quit was asked for, and again as it starts (#1070, #1128): the page of every open Little Arkt window goes to the
+  /// Archive now, while the engine still has it. The engine closes the windows after the quit's blocking save, and at a
+  /// logout never reports them. A page keeps the entry it has, unless it went to another address meanwhile. The
+  /// recovery list names the entries, so call this before its writes are suspended.
+  public func archiveLittleArktsForTermination() {
+    for little in littleArkts {
+      if little.phaseName == .flying { takeBackQuitEntry(of: little.id) }      // it has its Today row already
+      guard let page = little.pageLostByQuit, quitEntries[little.id]?.url != page.url else { continue }
+      takeBackQuitEntry(of: little.id)
+      guard let entry = onLittleArktArchive?(page) else { continue }
+      quitEntries[little.id] = (entry, page.url)
+      recoveryEntries[little.id] = entry
+    }
+    recordRecoveryPages()
+  }
+
+  /// The quit was cancelled: the entries it made go. The entry of a window that closed meanwhile stays, as its page is
+  /// gone.
+  public func takeBackLittleArktsAfterCancelledQuit() {
+    for little in littleArkts where little.pageLostByQuit != nil || little.phaseName == .flying {
+      takeBackQuitEntry(of: little.id)
+    }
+    quitEntries = [:]
+  }
+
+  private func takeBackQuitEntry(of window: UUID) {
+    if let entry = quitEntries.removeValue(forKey: window) { _ = onLittleArktTakeBack?(entry.id) }
   }
 
   /// A Little Arkt window the user or the idle timer closed can come back.
@@ -646,6 +692,11 @@ public final class ShellWindowSet {
   /// The tabs whose close a leave-site prompt would hold, in any window (Decision 11).
   public var nodesHoldingClose: Set<NodeID> {
     controllers.reduce(into: []) { $0.formUnion($1.nodesHoldingClose) }
+  }
+
+  /// The closed rows any window can still take back from the Archive, for `ArchiveCoordinator.heldForReopen` (#1072).
+  public var archivedRowsToReopen: Set<NodeID> {
+    controllers.reduce(into: []) { $0.formUnion($1.archivedRowsToReopen) }
   }
 
   /// What auto-archive skips this pass: every window's visible tabs, the tabs that would hold their close, and

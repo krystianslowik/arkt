@@ -27,6 +27,9 @@ extension ShellWindowController {
     canReopenClosed || (reopensLittleArkt ? canReopenLittleArkt() : canReopenPrivateWindow())
   }
 
+  /// The closed rows this window can still take back from the Archive (#1072).
+  public var archivedRowsToReopen: Set<NodeID> { reopenStack.archivedNodes }
+
   /// Whether Reopen Closed Tab falls through to the last closed Little Arkt: never in a blank or incognito window.
   private var reopensLittleArkt: Bool { !isPrivateWindow }
 
@@ -73,7 +76,7 @@ extension ShellWindowController {
     guard !nodes.isEmpty else { return }
     let mark = reopenStack.beginBatch()
     for node in nodes {
-      remember(.node(ClosedNode(node: node, isArchived: true, location: nil, index: nil, parked: [:])))
+      remember(.node(ClosedNode(node: node, isArchived: true, location: nil, order: [], parked: [:])))
     }
     let id = UUID()
     reopenStack.collapse(since: mark, into: id)
@@ -92,17 +95,17 @@ extension ShellWindowController {
       parked[page] = copy
     }
     let location = sidebar.parent(of: node)
-    let index = location.flatMap { sidebar.children(of: $0).firstIndex(of: node) }
-    remember(.node(ClosedNode(node: node, isArchived: archived, location: location, index: index,
-                              splitShare: splitShare(of: node, at: location, index: index), parked: parked)))
+    let order = location.map { reopenStack.order(closing: node, at: $0, rows: sidebar.children(of: $0)) } ?? []
+    remember(.node(ClosedNode(node: node, isArchived: archived, location: location, order: order,
+                              splitShare: splitShare(of: node, at: location), parked: parked)))
   }
 
   /// A pane's share of its split, so a reopen gives it back (#403); nil for any other row.
-  private func splitShare(of node: NodeID, at location: SidebarLocation?, index: Int?) -> Double? {
-    guard case .split(let split)? = location, let index, case .split(_, let layout)? = sidebar.node(split) else {
-      return nil
-    }
-    let shares = SplitLayout.normalized(layout.widthFactors, count: sidebar.children(of: .split(split)).count)
+  private func splitShare(of node: NodeID, at location: SidebarLocation?) -> Double? {
+    guard case .split(let split)? = location, case .split(_, let layout)? = sidebar.node(split) else { return nil }
+    let panes = sidebar.children(of: .split(split))
+    guard let index = panes.firstIndex(of: node) else { return nil }
+    let shares = SplitLayout.normalized(layout.widthFactors, count: panes.count)
     return shares.indices.contains(index) ? shares[index] : nil
   }
 
@@ -164,6 +167,8 @@ extension ShellWindowController {
   // MARK: Reopening
 
   private func reopen(_ item: ClosedItem) -> Bool {
+    beginPageChange()
+    defer { endPageChange() }                         // #1046: a row and its Peek come back as one change
     switch item {
     case .peek(let closed):
       return reopen(closed)
@@ -172,13 +177,14 @@ extension ShellWindowController {
     case .privatePage(let closed):
       return reopen(closed)
     case .batch(let batch):
-      // Newest close first, as single undos would run, so each row lands back at the index it left. Nothing is
+      // Newest close first, as single undos would run: the first one back can be the row to show. Nothing is
       // activated on the way: only the row that held the current tab (closed last, so first back) is shown again, and
       // only when its page was parked, so undoing an auto-archive pass loads no page.
       var reopened = false
+      var places = ReturnPlaces()
       var shown: (node: NodeID, peek: ClosedPeek?)?
       for closed in batch.nodes.reversed() {
-        guard let node = reopen(closed, activating: false) else { continue }
+        guard let node = reopen(closed, activating: false, places: &places) else { continue }
         reopened = true
         if shown == nil, closed.node == batch.nodes.last?.node, !closed.parked.isEmpty {
           shown = (node, closed.peek)
@@ -195,12 +201,13 @@ extension ShellWindowController {
   }
 
   private func reopen(_ closed: ClosedNode) -> Bool {
-    reopen(closed, activating: true) != nil
+    var places = ReturnPlaces()
+    return reopen(closed, activating: true, places: &places) != nil
   }
 
   /// Puts the row back and maps its parked pages to it; shows it when `activating`. The row, or nil when it is gone.
-  private func reopen(_ closed: ClosedNode, activating: Bool) -> NodeID? {
-    guard let node = restoredNode(for: closed) else {
+  private func reopen(_ closed: ClosedNode, activating: Bool, places: inout ReturnPlaces) -> NodeID? {
+    guard let node = restoredNode(for: closed, places: &places) else {
       closeParked(ClosedItem.node(closed).parkedTabs)
       return nil
     }
@@ -221,13 +228,13 @@ extension ShellWindowController {
 
   /// The row the close took: back from the Archive at its old place, or still in the sidebar (a pinned tab or a
   /// Favorite, or a Today row the user already restored from the Archive). Nil when it is gone.
-  private func restoredNode(for closed: ClosedNode) -> NodeID? {
+  private func restoredNode(for closed: ClosedNode, places: inout ReturnPlaces) -> NodeID? {
     if sidebar.node(closed.node) != nil { return closed.node }
     guard closed.isArchived, let node = onReopenArchived?(closed.node), sidebar.node(node) != nil else { return nil }
     if case .split(let split)? = closed.location {
-      putBack(node, into: split, index: closed.index, share: closed.splitShare)
+      putBack(node, into: split, index: closed.order.firstIndex(of: closed.node), share: closed.splitShare)
     } else {
-      putBack(node, at: closed.location, index: closed.index)
+      putBack(node, closed: closed, places: &places)
     }
     return node
   }
@@ -251,14 +258,24 @@ extension ShellWindowController {
     try? sidebar.setSplitWidthFactors(split, SplitLayout.inserting(share: share, at: at, into: factors))
   }
 
-  /// A restore lands on top of Today (`Archiver.restore`); a reopen puts the row back where it was.
-  private func putBack(_ node: NodeID, at location: SidebarLocation?, index: Int?) {
-    guard let location, case .today = location, let index, sidebar.parent(of: node) == location,
-          let current = sidebar.children(of: location).firstIndex(of: node), current != index else { return }
-    let last = sidebar.children(of: location).count - 1
-    let target = min(index, last)
+  /// A restore lands on top of Today (`Archiver.restore`); a reopen puts the row back between its old neighbors, in its
+  /// folder too when that still exists. With the folder or the Space gone it stays where the restore put it.
+  private func putBack(_ node: NodeID, closed: ClosedNode, places: inout ReturnPlaces) {
+    guard let location = closed.location else { return }
+    let parent = sidebar.parent(of: node)
+    switch location {
+    case .today: guard parent == location else { return }
+    case .folder(let folder): guard case .folder? = sidebar.node(folder) else { return }
+    case .pinned, .favorites, .split: return
+    }
+    let rows = sidebar.children(of: location)
+    let current = parent == location ? rows.firstIndex(of: node) : nil
+    var others = rows
+    if let current { others.remove(at: current) }
+    guard let target = places.index(for: closed.node, order: closed.order, at: location, among: others),
+          target != current else { return }
     // `moveNode` measures the index before the node leaves its place.
-    try? sidebar.moveNode(node, to: location, at: target > current ? target + 1 : target)
+    try? sidebar.moveNode(node, to: location, at: current.map { target > $0 } == true ? target + 1 : target)
   }
 
   private func adoptParked(_ tab: TabID, as node: NodeID) {

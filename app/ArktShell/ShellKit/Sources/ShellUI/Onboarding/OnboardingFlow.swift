@@ -120,9 +120,6 @@ public struct OnboardingFlow: Equatable, Sendable {
     case askSkipSetup, startFresh, skipTheme, notNow, skipExtensions, skipTour
   }
 
-  /// Which version of Make it yours the step shows.
-  public enum ThemePath: Equatable, Sendable { case fresh, imported }
-
   public private(set) var conditions: Conditions
   public private(set) var step: OnboardingStep = .welcome
   public private(set) var importPhase: OnboardingImportPhase = .counting
@@ -149,11 +146,6 @@ public struct OnboardingFlow: Equatable, Sendable {
   public var progress: Progress? {
     guard let index = kinds.firstIndex(of: step.kind) else { return nil }
     return Progress(index: index + 1, total: kinds.count)
-  }
-
-  public var themePath: ThemePath {
-    if case .imported = importPhase { return .imported }
-    return .fresh
   }
 
   // MARK: - Footer
@@ -281,14 +273,17 @@ public struct OnboardingFlow: Equatable, Sendable {
   // MARK: - Resume (section 13)
 
   /// What is saved as the user moves on: the step, and whether the import finished (a finished import stays
-  /// imported). Counts only; nothing names user data.
+  /// imported). Counts and a Space's id only; nothing names user data.
   public struct Snapshot: Codable, Equatable, Sendable {
     public var step: String
     public var imported: Bool
     public var importSkipped: Int
+    /// The Space Make it yours edits: the one it made, or the first one a finished import added. The controller fills
+    /// it in. Nil before there is one, and in progress saved before this was kept (#1103).
+    public var space: SpaceID?
 
-    public init(step: String, imported: Bool, importSkipped: Int) {
-      self.step = step; self.imported = imported; self.importSkipped = importSkipped
+    public init(step: String, imported: Bool, importSkipped: Int, space: SpaceID? = nil) {
+      self.step = step; self.imported = imported; self.importSkipped = importSkipped; self.space = space
     }
   }
 
