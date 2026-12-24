@@ -41,6 +41,14 @@ enum FindBarLayout {
     max(minimumCountWidth, textWidth.rounded(.up))
   }
 
+  /// Where a one-line text goes to have its line on the middle of `slot` (#1193): a text field draws its line at the
+  /// top of its frame, so the frame moves down by half of what is left, on a whole pixel. It keeps the slot's
+  /// height, the room of a taller script.
+  static func centred(_ slot: CGRect, lineHeight: CGFloat, scale: CGFloat) -> CGRect {
+    let drop = (max(0, slot.height - lineHeight) / 2 * scale).rounded() / scale
+    return slot.offsetBy(dx: 0, dy: -drop)
+  }
+
   /// The parts of a bar `width` wide: laid out from the trailing edge, the field takes what is left.
   static func parts(width: CGFloat, countWidth: CGFloat) -> Parts {
     let buttonY = (height - buttonSize) / 2

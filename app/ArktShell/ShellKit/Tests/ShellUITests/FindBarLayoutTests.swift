@@ -73,4 +73,12 @@ struct FindBarLayoutTests {
     let parts = FindBarLayout.parts(width: 200, countWidth: 200)
     #expect(parts.field.width >= 0)
   }
+
+  @Test func `a line goes on the middle of its slot, on a whole pixel`() {
+    let slot = CGRect(x: 35, y: 8, width: 158, height: 20)
+    #expect(FindBarLayout.centred(slot, lineHeight: 16, scale: 2) == CGRect(x: 35, y: 6, width: 158, height: 20))
+    #expect(FindBarLayout.centred(slot, lineHeight: 15, scale: 2).minY == 5.5)
+    #expect(FindBarLayout.centred(slot, lineHeight: 15, scale: 1).minY == 5)
+    #expect(FindBarLayout.centred(slot, lineHeight: 24, scale: 2) == slot, "a taller line keeps the slot")
+  }
 }

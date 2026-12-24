@@ -185,8 +185,11 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
     let textWidth = ceil(countLabel.attributedStringValue.size().width)
     let parts = FindBarLayout.parts(width: bounds.width, countWidth: FindBarLayout.countWidth(textWidth: textWidth))
     glyphView.frame = parts.glyph
-    field.frame = parts.field
-    countLabel.frame = parts.count.insetBy(dx: -2, dy: 0)          // a label cell insets its text by 2 on each side
+    let scale = window?.backingScaleFactor ?? 2
+    field.frame = FindBarLayout.centred(parts.field, lineHeight: field.lineHeight, scale: scale)
+    // A label cell insets its text by 2 on each side.
+    countLabel.frame = FindBarLayout.centred(parts.count.insetBy(dx: -2, dy: 0), lineHeight: countLabel.lineHeight,
+                                             scale: scale)
     previousButton.frame = parts.previous
     nextButton.frame = parts.next
     closeButton.frame = parts.close

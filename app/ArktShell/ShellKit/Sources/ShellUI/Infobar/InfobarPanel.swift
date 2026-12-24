@@ -135,7 +135,7 @@ final class InfobarPanel: AnchoredPanel {
     window.becomesKeyOnlyIfNeeded = true
     panel = window
     stack.wantsLayer = true
-    stack.layer?.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]        // the top corners, unflipped
+    stack.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]  // the top corners (flipped)
     stack.layer?.cornerCurve = .continuous
     stack.layer?.masksToBounds = true
     window.contentView = stack
