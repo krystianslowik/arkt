@@ -148,10 +148,12 @@ final class BulkArchiveRunTests: XCTestCase {
   }
 
   /// Closes `nodes` with `closeAll` in one harness and one by one in another, both prepared by `prepare`, and expects the
-  /// same outcome after the close, and the rows in their old places after one undo. Returns the first harness.
+  /// same outcome after the close and after one undo, which puts the rows in their old places (`comeBackInPlace`).
+  /// Returns the first harness.
   @discardableResult
   private func assertClosesAsOneByOne(
-    _ world: World, _ nodes: [UUID], after prepare: (Harness) throws -> Void, line: UInt = #line
+    _ world: World, _ nodes: [UUID], comeBackInPlace: Bool = true, after prepare: (Harness) throws -> Void,
+    line: UInt = #line
   ) throws -> Harness {
     let (runs, single) = (makeHarness(world), makeHarness(world))
     try prepare(runs)
@@ -168,7 +170,7 @@ final class BulkArchiveRunTests: XCTestCase {
     XCTAssertTrue(runs.controller.reopenClosed(), line: line)
     XCTAssertTrue(single.controller.reopenClosed(), line: line)
     XCTAssertEqual(runs.outcome, single.outcome, "after the undo", line: line)
-    XCTAssertEqual(runs.rows, before, "every row at its place", line: line)
+    if comeBackInPlace { XCTAssertEqual(runs.rows, before, "every row at its place", line: line) }
     return runs
   }
 
@@ -332,7 +334,76 @@ final class BulkArchiveRunTests: XCTestCase {
     XCTAssertEqual(harness.calls, [Array(today[1...])])
   }
 
+  // MARK: - The Archive
+
+  /// The Archive lists a Clear as when each row closed on its own: the row closed last on top. In an open window while
+  /// the entries wait for the store, once they are stored, and in a new window.
+  func testTheArchiveListsTheRowClosedLastOnTop() async throws {
+    var world = try World()
+    for name in ["F0", "F1"] {
+      let folder = try world.sidebar.addFolder(title: name, in: .today(world.space))
+      try world.sidebar.addTab(url: World.url(name), title: name, in: .folder(folder))
+    }
+    let today = world.today
+    let clock = StepClock(BulkArchiveRunTests.now)
+    let harness = makeHarness(world)
+    let store = SortedArchiveStore()
+    let coordinator = ArchiveCoordinator(source: harness.source, store: store, now: { clock.next() })
+    harness.controller.onArchive = { ids in
+      harness.calls.append(ids)
+      coordinator.archive(ids, reason: .manual)
+    }
+    func makeArchive() -> ArchiveWindowController {
+      ArchiveWindowController(dataSource: ArchiveListModel(
+        source: harness.source, store: store, coordinator: coordinator, now: { clock.now }))
+    }
+    harness.open([today[3], today[5], today[0]])
+    let archive = makeArchive()
+    defer { archive.window?.close() }
+    archive.show()
+    await archive.pendingLoad?.value
+    XCTAssertEqual(archive.rows, [])
+
+    await store.holdAdds()
+    harness.controller.archiveToday(harness.controller.todayRows(of: world.space, scope: .all))
+
+    XCTAssertEqual(harness.calls.count { $0.count > 1 }, 3, "the folders and two runs: \(harness.calls)")
+    let closed = harness.calls.flatMap { $0 }
+    let expected = Array(closed.reversed())
+    XCTAssertEqual(closed.count, today.count + 1, "all but the current tab, with the folders")
+    await archive.pendingLoad?.value
+    XCTAssertEqual(archive.rows.map(\.id), expected, "waiting for the store")
+
+    await store.releaseAdds()
+    for _ in 0..<10_000 where coordinator.hasPendingWrites { await Task.yield() }
+    XCTAssertFalse(coordinator.hasPendingWrites)
+    await archive.reload()
+    XCTAssertEqual(archive.rows.map(\.id), expected, "stored")
+
+    let reopened = makeArchive()
+    defer { reopened.window?.close() }
+    await reopened.reload()
+    XCTAssertEqual(reopened.rows.map(\.id), expected, "a new window")
+  }
+
   // MARK: - Folders
+
+  /// A selected tab inside a Today folder goes in the run with its neighbors. Undo leaves the rows as when each closed
+  /// on its own: the tab on top of Today and not back in its folder, so a row put back after it, at its old index,
+  /// comes one place too high.
+  func testATabInsideAFolderClosesAsBefore() throws {
+    var world = try World()
+    let folder = try world.sidebar.addFolder(title: "F", in: .today(world.space))
+    let inside = try world.sidebar.addTab(url: World.url("in"), title: "In", in: .folder(folder))
+    let today = world.today
+    let harness = try assertClosesAsOneByOne(world, [today[1], inside, today[2]], comeBackInPlace: false) {
+      $0.open([today[0]])
+    }
+    XCTAssertEqual(harness.calls, [[today[1], inside, today[2]]])
+    XCTAssertEqual(harness.source.children(of: .folder(folder)), [])
+    let others = world.sidebar.children(of: .today(world.space)).filter { $0 != today[0] && $0 != today[1] }
+    XCTAssertEqual(harness.rows, [inside, today[1], today[0]] + others)
+  }
 
   /// Today folders come back at their places when a row between them stays.
   func testFoldersComeBackAroundARowThatStays() throws {
@@ -356,4 +427,48 @@ final class BulkArchiveRunTests: XCTestCase {
 
     XCTAssertEqual(harness.rows, rows)
   }
+}
+
+/// Each close comes later than the one before.
+@MainActor
+private final class StepClock {
+  private(set) var now: Date
+  init(_ now: Date) { self.now = now }
+
+  func next() -> Date {
+    now += 0.01
+    return now
+  }
+}
+
+/// Sorts as `Persistence.ArchiveStore` does, which tests here cannot link: newest first, equal dates by id.
+private actor SortedArchiveStore: ArchiveStoring {
+  private var stored: [UUID: ArchivedItem] = [:]
+  private var holdsAdds = false
+  private var held: [CheckedContinuation<Void, Never>] = []
+
+  func holdAdds() { holdsAdds = true }
+
+  func releaseAdds() {
+    holdsAdds = false
+    held.forEach { $0.resume() }
+    held = []
+  }
+
+  func add(_ items: [ArchivedItem], onConflict policy: ArchiveConflictPolicy) async throws -> Int {
+    if holdsAdds { await withCheckedContinuation { held.append($0) } }
+    for item in items { stored[item.id] = item }
+    return items.count
+  }
+
+  func items(matching filter: ArchiveFilter, limit: Int?) async throws -> ArchivePage {
+    let items = stored.values.filter(filter.matches).sorted {
+      $0.archivedAt != $1.archivedAt ? $0.archivedAt > $1.archivedAt : $0.id.uuidString < $1.id.uuidString
+    }
+    return ArchivePage(items: Array(items.prefix(limit ?? items.count)), unreadable: 0)
+  }
+
+  func count(matching filter: ArchiveFilter) async throws -> Int { stored.values.filter(filter.matches).count }
+  func remove(_ ids: [NodeID]) async throws { for id in ids { stored[id] = nil } }
+  func removeAll() async throws { stored = [:] }
 }

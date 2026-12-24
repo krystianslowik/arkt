@@ -6,8 +6,9 @@ import AppKit
 ///
 /// Bulk actions never tear a Split View apart: a multi-selection reaches them as tabs and whole splits only
 /// (`SidebarSelection.bulkTargets`), and each node then takes the same single-node path its own menu item takes
-/// (`close(node:)`, `move`, `duplicate(split:)`). No action here runs on its own: every one starts from a user's
-/// menu choice or key press, so nothing archives the current or a visible tab behind the user's back.
+/// (`close(node:)`, `move`, `duplicate(split:)`), except Today rows without an open page, which are archived together
+/// (`closeEach`). No action here runs on its own: every one starts from a user's menu choice or key press, so nothing
+/// archives the current or a visible tab behind the user's back.
 extension ShellWindowController {
   func wireTabActions() {
     sidebarController.onMenuAction = { [weak self] action in self?.perform(action) }
@@ -159,8 +160,8 @@ extension ShellWindowController {
     clearTodayRows(of: space, scope: .all)
   }
 
-  /// Archives `rows`, the top-level Today rows a Clear took: a folder goes whole, the rest row by row, as one undo
-  /// unit. Shares Clear Today Tabs' counting and toast.
+  /// Archives `rows`, the top-level Today rows a Clear took: the folders go whole in one call, the rest as
+  /// `closeEach` does, as one undo unit. Shares Clear Today Tabs' counting and toast.
   func archiveToday(_ rows: [NodeID]) {
     let folders = rows.filter { if case .folder? = sidebar.node($0) { true } else { false } }
     let others = rows.filter { !folders.contains($0) }
