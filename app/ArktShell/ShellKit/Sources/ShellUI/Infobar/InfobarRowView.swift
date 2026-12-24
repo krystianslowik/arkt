@@ -108,7 +108,7 @@ final class InfobarCloseButton: NSButton {
     wantsLayer = true
     layer?.cornerRadius = InfobarMetrics.closeSize / 2
     layer?.cornerCurve = .continuous
-    setArchiveAccessibilityLabel(label)
+    setAccessibilityLabelWithCell(label)
     toolTip = label
     restyle()
   }
@@ -162,7 +162,7 @@ final class InfobarRowView: NSView {
     setAccessibilityRole(.group)
     setAccessibilityIdentifier(AXID.Infobar.root)
     iconView.imageScaling = .scaleProportionallyDown
-    iconView.setAccessibilityElement(false)
+    iconView.hideFromAccessibility()
     addSubview(iconView)
     message.onLink = { [weak self] index in self?.onAction?(.messageLink(index)) }
     addSubview(message)
@@ -191,7 +191,7 @@ final class InfobarRowView: NSView {
       if let okButton, let ok = infobar.ok { configure(okButton, with: ok) }
       if let cancelButton, let cancel = infobar.cancel { configure(cancelButton, with: cancel) }
       if let closeButton, let label = infobar.closeLabel {
-        closeButton.setArchiveAccessibilityLabel(label)
+        closeButton.setAccessibilityLabelWithCell(label)
         closeButton.toolTip = label
       }
     } else {
@@ -266,7 +266,7 @@ final class InfobarRowView: NSView {
     pill.title = button.title
     pill.isEnabled = button.isEnabled
     pill.toolTip = button.tooltip
-    pill.setArchiveAccessibilityLabel(button.title)
+    pill.setAccessibilityLabelWithCell(button.title)
     pill.setAccessibilityHelp(button.tooltip)
     pill.cell?.setAccessibilityHelp(button.tooltip)
   }
@@ -275,7 +275,7 @@ final class InfobarRowView: NSView {
     guard let linkButton else { return }
     // Setting the title resets the accessibility label to the title; the engine's label, when there is one, follows.
     linkButton.title = title
-    if let label = infobar.linkAccessibilityLabel { linkButton.setArchiveAccessibilityLabel(label) }
+    if let label = infobar.linkAccessibilityLabel { linkButton.setAccessibilityLabelWithCell(label) }
   }
 
   /// The controls F6 reaches (#478), in reading order: the link when it comes before the buttons, OK, Cancel, the link

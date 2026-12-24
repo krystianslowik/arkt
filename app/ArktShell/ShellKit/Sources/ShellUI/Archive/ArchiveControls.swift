@@ -43,19 +43,6 @@ extension NSView {
   var archiveFlavor: ThemeFlavor { ThemeFlavor(appearance: effectiveAppearance) }
 }
 
-extension NSControl {
-  /// AppKit exposes a control through its cell, so the label goes on both.
-  func setArchiveAccessibilityLabel(_ label: String?) {
-    setAccessibilityLabel(label)
-    cell?.setAccessibilityLabel(label)
-  }
-
-  func setArchiveAccessibilityValue(_ value: String?) {
-    setAccessibilityValue(value)
-    cell?.setAccessibilityValue(value)
-  }
-}
-
 // MARK: - Pill button
 
 /// The brand's pills, shared by the Archive window (design section 2), the dialogs and the toasts (alerts design 3.2,
@@ -392,7 +379,7 @@ final class ArchiveLinkButton: TokenTitleButton {
     if style == .destructive, hovering, isEnabled { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
     attributedTitle = NSAttributedString(string: title, attributes: attributes)
     alphaValue = isEnabled ? 1 : CGFloat(disabledOpacity)
-    setArchiveAccessibilityLabel(title.replacingOccurrences(of: "...", with: ""))
+    setAccessibilityLabelWithCell(title.replacingOccurrences(of: "...", with: ""))
   }
 
   override func viewDidChangeEffectiveAppearance() {

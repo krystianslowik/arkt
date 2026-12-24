@@ -217,9 +217,9 @@ Keyframe screenshots (`la-kf-<transition>-<ms>ms-<theme>.png`, `la-rm-...` for R
 
 - Window title: the page title; the window's accessibility description "Little Arkt". VoiceOver reads "Three days in
   Lisbon, Little Arkt, window".
-- Top bar: "atlas.example, secure" (static text, the full URL as help; when the connection is not secure, the help
-  starts with page info's words, "Not secure, https://atlas.example/"), "Copy Link" button, "Open in Personal"
-  button (help "Command-O. Moves this page to the Personal Space."), "Choose a Space" menu button (help
+- Top bar: the lock ("Secure", an image, only while it shows), "atlas.example" (static text, the full URL as help; when
+  the connection is not secure, page info's words come first, "Not secure, atlas.example"), "Copy Link" button, "Open in
+  Personal" button (help "Command-O. Moves this page to the Personal Space."), "Choose a Space" menu button (help
   "Command-Option-O").
 - After Open in: announce "Opened in Personal" and move focus to the page in the main window.
 - Profile sheet: a standard alert, read by the system.

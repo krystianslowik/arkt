@@ -92,7 +92,10 @@ struct ArchiveCoordinatorTests {
     #expect(written.allSatisfy { $0.reason == .manual })
     #expect(written.allSatisfy { $0.section == .today })
     #expect(written.allSatisfy { $0.source == .space(harness.space) })
-    #expect(written.allSatisfy { $0.archivedAt == Self.now })
+    let dates = written.map(\.archivedAt)
+    #expect(dates[0] == Self.now)
+    #expect(dates[1] > dates[0], "the entry archived last is the newest (#1085)")
+    #expect(dates[1] < Self.now.addingTimeInterval(0.001))
     #expect(harness.coordinator.pendingItems.isEmpty)
   }
 

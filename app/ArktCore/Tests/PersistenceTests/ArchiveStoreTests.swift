@@ -28,6 +28,30 @@ struct ArchiveStoreTests {
     #expect(try await store.items(limit: 1).items == [new])
   }
 
+  /// Entries archived in one call are a microsecond apart (#1085): the dates come back exactly, and the last archived
+  /// stands on top, against the order of the ids, also after the database was closed and in pages.
+  @Test func entriesAMicrosecondApartKeepTheirOrder() async throws {
+    try await withTemporaryDirectory { directory in
+      let url = directory.appendingPathComponent("arkt.sqlite")
+      let run = (0..<1000).map { index in
+        Self.tab("T\(index)", url: "https://example.com/\(index)", source: .unknown, at: Double(index) * 0.000_001,
+                 id: UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", index))!)
+      }
+      let next = Self.tab("Next", url: "https://example.com/next", source: .unknown, at: 0.002)
+      let expected = [next] + run.reversed()
+      let first = try ArktDatabase.open(at: url)
+      _ = try await ArchiveStore(database: first).add(run, onConflict: .replace)
+      _ = try await ArchiveStore(database: first).add([next], onConflict: .replace)
+      #expect(try await ArchiveStore(database: first).items().items == expected)
+      try first.close()
+
+      let second = try ArktDatabase.open(at: url)
+      #expect(try await ArchiveStore(database: second).items().items == expected)
+      #expect(try await ArchiveStore(database: second).items(limit: 200).items == Array(expected.prefix(200)))
+      try second.close()
+    }
+  }
+
   /// `.keepExisting` (Arc re-import): a repeat is ignored and the stored entry is kept, also within one batch.
   @Test func keepExistingIgnoresRepeats() async throws {
     let store = ArchiveStore(database: try ArktDatabase.inMemory())

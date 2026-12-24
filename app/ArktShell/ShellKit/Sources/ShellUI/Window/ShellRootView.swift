@@ -218,7 +218,7 @@ public final class ShellRootView: NSView {
     let placement: ShellWindow.TrafficLightPlacement
     if sidebarVisible {
       placement = .sidebar
-    } else if sidebarOverlay.isHidden {
+    } else if sidebarOverlay.isHidden || sidebarOverlay.isDrawingAhead {
       placement = .hidden
     } else {
       placement = .overlay(origin: sidebarOverlay.frame.origin, slide: overlaySlide, alpha: overlayAlpha)
