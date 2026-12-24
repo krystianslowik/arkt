@@ -53,16 +53,28 @@ extension ShellWindowSet {
   private func littleArkt(of link: URL) -> LittleArktWindowController? { littleArkts.last { $0.isWindow(of: link) } }
 
   /// `tab`, a page the engine put into another link's window, moves into a window of its own. When its address has one
-  /// already, that one comes forward and the page closes.
+  /// already, that one comes forward and the page closes. A page that does not belong in Little Arkt (the setting is
+  /// off, a file) becomes a Today tab of the main window.
   func giveOwnWindow(to tab: TabID) {
     guard let page = engine.snapshot(of: tab), !page.isClosing else { return }
-    if let url = page.url, let open = littleArkt(of: url), open.shownTab != tab {
+    guard let url = page.url, opensInLittleArkt(link: url) else { return moveToMainWindow(tab, page: page) }
+    if let open = littleArkt(of: url), open.shownTab != tab {
       engine.closeTab(tab, mode: .skipUnloadHandlers)
       bringForwardWithNudge(open)
       return
     }
-    let holder = littleArkts.first { $0.engineWindow == page.window }
-    openLittleArkt(moving: tab, dialog: holder?.javaScriptDialogs.release(tab)).link = page.url
+    openLittleArkt(moving: tab, dialog: releaseDialog(of: tab, page: page)).link = url
+  }
+
+  /// A window of its own when the sidebar refuses the row, so that the page is never left unseen behind another.
+  private func moveToMainWindow(_ tab: TabID, page: TabSnapshot) {
+    let dialog = releaseDialog(of: tab, page: page)
+    let main = primary ?? openWindow(opensFirstTab: false)
+    if !main.receiveMovedTab(tab, in: nil, dialog: dialog) { openLittleArkt(moving: tab, dialog: dialog) }
+  }
+
+  private func releaseDialog(of tab: TabID, page: TabSnapshot) -> JavaScriptDialog? {
+    littleArkts.first { $0.engineWindow == page.window }?.javaScriptDialogs.release(tab)
   }
 
   /// The engine announced the window of a link that has one: that one comes forward and the engine's closes. Its page

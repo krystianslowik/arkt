@@ -256,6 +256,55 @@ final class LittleArktLinksTests: XCTestCase {
     XCTAssertEqual(little.lastTransition, .nudge)
   }
 
+  /// With the setting off the engine gets the link, and its last active window can be a Little Arkt window (a quick
+  /// lookup, or one from before the switch went off). The link is still a Today tab.
+  func testTheSettingOffMovesALinkOutOfAnOpenLittleArktWindow() throws {
+    let rig = try makeRig()
+    let main = rig.set.openWindow()
+    rig.set.openFromOtherApp([link])
+    let little = try XCTUnwrap(rig.set.littleArkts.first)
+    let shown = try XCTUnwrap(little.shownTab)
+    rig.set.opensLinksInLittleArkt = { false }
+
+    let tab = rig.engine.engineCreateTab(url: other, in: try XCTUnwrap(little.engineWindow))
+    finishTurn()
+
+    XCTAssertEqual(rig.set.littleArkts.count, 1, "no window for the link")
+    XCTAssertEqual(little.shownTab, shown, "the page it had")
+    XCTAssertEqual(todayURLs(main).first, other)
+    XCTAssertEqual(rig.engine.snapshot(of: tab)?.window, main.engineWindow, "the page itself moved")
+  }
+
+  /// Also the address the Little Arkt window shows: nothing is closed.
+  func testTheSettingOffKeepsTheSameLinkAsAPageOfItsOwn() throws {
+    let rig = try makeRig()
+    let main = rig.set.openWindow()
+    rig.set.openFromOtherApp([link])
+    let little = try XCTUnwrap(rig.set.littleArkts.first)
+    rig.set.opensLinksInLittleArkt = { false }
+
+    let tab = rig.engine.engineCreateTab(url: link, in: try XCTUnwrap(little.engineWindow))
+    finishTurn()
+
+    XCTAssertEqual(rig.engine.snapshot(of: tab)?.window, main.engineWindow)
+    XCTAssertEqual(rig.set.littleArkts.count, 1)
+  }
+
+  func testAFileTheEngineAddsToALittleArktWindowMovesToTheMainWindow() throws {
+    let rig = try makeRig()
+    rig.set.openFromOtherApp([link])
+    let little = try XCTUnwrap(rig.set.littleArkts.first)
+    let file = URL(fileURLWithPath: "/tmp/page.html")
+
+    let tab = rig.engine.engineCreateTab(url: file, in: try XCTUnwrap(little.engineWindow))
+    finishTurn()
+
+    XCTAssertEqual(shownURLs(rig), [link])
+    let main = try XCTUnwrap(rig.set.controllers.first, "a main window opens when there is none")
+    XCTAssertEqual(todayURLs(main), [file])
+    XCTAssertEqual(rig.engine.snapshot(of: tab)?.window, main.engineWindow)
+  }
+
   /// A page's own new tab is not a link from another app.
   func testATabAPageOpensInALittleArktWindowStaysThere() throws {
     let rig = try makeRig()

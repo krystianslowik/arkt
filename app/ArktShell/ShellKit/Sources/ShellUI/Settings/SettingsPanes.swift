@@ -217,8 +217,6 @@ extension SettingsWindowController {
       section("Profiles", profiles + [newProfile],
               note: "Each profile keeps its own Favorites, history, cookies, passwords and extensions."),
       section("Link routing", [
-        row("Links from other apps open in", nil,
-            [popUp(.spaces, "linksFromOtherApps", ["Current Space", "Little Arkt"], "Little Arkt")], planned: true),
         addRoute,
       ]),
     ]

@@ -278,7 +278,8 @@ as usual (Personal sample theme in light, Dev in dark).
   without a URL (a Dock reopen on Chromium's startup path) and links during a first run or Welcome stay in the main
   window. The engine needs a host for every window it builds, so the request for a link that already has its window gets
   one that is never shown (`DuplicateLinkWindow`) and is closed on the next turn. Chromium puts the links of one open in
-  one window, and a link in its last active window; each such page moves to a window of its own. At a launch by a link
+  one window, and a link in its last active window; each such page moves to a window of its own, or
+  to the main window when it does not belong in Little Arkt (the setting is off, a file). At a launch by a link
   the main window opens at the back (`openLaunchWindow`). With a browser window open Chromium does not ask for a
   window, so the Chromium build puts `LinkEvents` in front of the app's handler for get-URL events once the launch is
   finished: it takes an event whose addresses all go to Little Arkt and passes every other one on as it came.
