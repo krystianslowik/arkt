@@ -339,7 +339,7 @@ final class BulkArchiveRunTests: XCTestCase {
   /// The Archive lists a Clear as when each row closed on its own: the row closed last on top. In an open window while
   /// the entries wait for the store, once they are stored, and in a new window.
   func testTheArchiveListsTheRowClosedLastOnTop() async throws {
-    var world = try World()
+    var world = try World(today: 20)                 // a long run: equal dates would not come out in order by chance
     for name in ["F0", "F1"] {
       let folder = try world.sidebar.addFolder(title: name, in: .today(world.space))
       try world.sidebar.addTab(url: World.url(name), title: name, in: .folder(folder))
