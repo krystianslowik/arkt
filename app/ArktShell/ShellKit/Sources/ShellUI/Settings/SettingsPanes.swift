@@ -184,13 +184,13 @@ extension SettingsWindowController {
     let spaces = services.spaces()
     let spaceRows: [SettingsBlockView] = spaces.map { space in
       let profile = popUp(.spaces, "profile", [space.profileName], space.profileName)
-      profile.setAccessibilityLabel("Profile for \(space.title)")
+      profile.setAccessibilityLabelWithCell("Profile for \(space.title)")
       let row = SettingsRowView(label: space.title, caption: space.detail,
                                 leading: SettingsSpaceSwatch(colors: space.gradient, icon: space.icon),
                                 trailing: [profile])
       profile.isEnabled = false                   // a profile per Space is not built yet (decision 4)
       profile.alphaValue = SettingsTokens.disabledControlAlpha
-      profile.setAccessibilityHelp("Choosing a profile per Space: \(SettingsRowView.notAvailable)")
+      profile.setAccessibilityHelpWithCell("Choosing a profile per Space: \(SettingsRowView.notAvailable)")
       row.setAccessibilityElement(true)
       row.setAccessibilityRole(.group)
       row.setAccessibilityLabel("\(space.title), \(space.detail), profile \(space.profileName)")

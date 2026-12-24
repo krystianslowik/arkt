@@ -435,7 +435,6 @@ public final class SidebarContainerView: NSView {
     label.usesSingleLineMode = true
     label.cell?.isScrollable = false
     label.setAccessibilityIdentifier(AXID.Incognito.label)
-    label.setAccessibilityLabel("Incognito")
     label.isHidden = true
     return label
   }()
@@ -498,7 +497,7 @@ public final class SidebarContainerView: NSView {
       button.isBordered = false
       button.bezelStyle = .regularSquare
       button.imagePosition = .imageOnly
-      button.setAccessibilityLabel(label)
+      button.setAccessibilityLabelWithCell(label)
       button.autoresizingMask = []
       bottomBar.addSubview(button)
     }
@@ -531,7 +530,6 @@ public final class SidebarContainerView: NSView {
     let isPrivate = presentation != .standard
     let kind = presentation == .incognito ? "Incognito" : "Blank"
     windowKindLabel.stringValue = kind
-    windowKindLabel.setAccessibilityLabel(kind)
     windowKindLabel.isHidden = !isPrivate
     privatePages.isHidden = !isPrivate
     recolorShownNotices()
@@ -677,8 +675,8 @@ public final class SidebarContainerView: NSView {
     didSet {
       guard newTabOffersPasteAndGo != oldValue else { return }
       let label = newTabOffersPasteAndGo ? "Paste and Go" : "New Tab"
-      newTabButton.setAccessibilityLabel(label)
-      newTabButton.toolTip = newTabOffersPasteAndGo ? label : nil
+      newTabButton.setNameAndToolTip(label)
+      if !newTabOffersPasteAndGo { newTabButton.toolTip = nil }
       applyButtonImages()
     }
   }

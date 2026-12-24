@@ -164,7 +164,7 @@ final class SidebarBannerPopoverView: NSView {
       .font: ShellType.body.font,
       .foregroundColor: ShellTokens.secondaryText.resolve(flavor).nsColor(),
     ])
-    dismissButton.setAccessibilityLabel("Dismiss notice")
+    dismissButton.setAccessibilityLabelWithCell("Dismiss notice")
     dismissButton.setAccessibilityIdentifierWithCell(AXID.SidebarBanner.popoverDismiss)
     dismissButton.target = self
     dismissButton.action = #selector(dismissPressed(_:))

@@ -75,8 +75,7 @@ final class LittleArktLookupCellView: NSTableCellView {
     [icon, title, subtitle, hint].forEach(addSubview)
     closeButton.isBordered = false
     closeButton.imagePosition = .imageOnly
-    closeButton.toolTip = "Remove Suggestion"
-    closeButton.setAccessibilityLabel("Remove Suggestion")
+    closeButton.setNameAndToolTip("Remove Suggestion")
     closeButton.setAccessibilityIdentifier(AXID.CommandBar.rowRemove)
     closeButton.isHidden = true
     closeButton.target = self

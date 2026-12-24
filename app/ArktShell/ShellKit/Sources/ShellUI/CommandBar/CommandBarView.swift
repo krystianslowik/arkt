@@ -116,7 +116,7 @@ final class CommandBarView: NSView {
     field.cell?.wraps = false
     field.cell?.usesSingleLineMode = true
     field.cell?.lineBreakMode = .byClipping
-    field.setAccessibilityLabel(Self.placeholder)
+    field.setAccessibilityLabelWithCell(Self.placeholder)
     field.setAccessibilityIdentifierWithCell(AXID.CommandBar.field)
     addSubview(field)
 

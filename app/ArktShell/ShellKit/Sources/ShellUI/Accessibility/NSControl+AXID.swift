@@ -15,9 +15,24 @@ extension NSControl {
   }
 
   /// Sets the value on the control and on its cell, for the same reason.
-  func setAccessibilityValueWithCell(_ value: String?) {
+  func setAccessibilityValueWithCell(_ value: Any?) {
     setAccessibilityValue(value)
     cell?.setAccessibilityValue(value)
+  }
+
+  /// Sets the help on the control and on its cell. Help set only on the control reaches the cell while the cell has
+  /// none of its own.
+  func setAccessibilityHelpWithCell(_ help: String?) {
+    setAccessibilityHelp(help)
+    cell?.setAccessibilityHelp(help)
+  }
+
+  /// Names a control that shows only a symbol (#1114): `name` is its tooltip and what VoiceOver says. AppKit offers
+  /// the tooltip as help too, so the help is emptied; else VoiceOver would say the same words twice.
+  func setNameAndToolTip(_ name: String?) {
+    toolTip = name
+    setAccessibilityLabelWithCell(name)
+    setAccessibilityHelpWithCell("")
   }
 }
 

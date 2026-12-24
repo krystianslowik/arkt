@@ -166,8 +166,7 @@ public final class ContentToolbarView: NSView {
       button.isBordered = false
       button.bezelStyle = .regularSquare
       button.imagePosition = .imageOnly
-      button.setAccessibilityLabel(label)
-      button.toolTip = label
+      button.setNameAndToolTip(label)
       button.target = self
       button.action = action
       button.autoresizingMask = []

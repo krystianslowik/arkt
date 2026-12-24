@@ -102,20 +102,17 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
     renameFill.autoresizingMask = []
     editButton.target = self
     editButton.action = #selector(editButtonPressed(_:))
-    editButton.toolTip = "Rename Space"                                           // [I] wording
-    editButton.setAccessibilityLabel("Rename Space")
+    editButton.setNameAndToolTip("Rename Space")                                  // [I] wording
     editButton.setAccessibilityIdentifierWithCell(AXID.Sidebar.spaceRename)
     optionsButton.target = self
     optionsButton.action = #selector(optionsButtonPressed(_:))
-    optionsButton.toolTip = "Space Options"
-    optionsButton.setAccessibilityLabel("Space Options")
+    optionsButton.setNameAndToolTip("Space Options")
     optionsButton.setAccessibilityIdentifierWithCell(AXID.Sidebar.spaceOptions)
     collapsePinnedButton.isBordered = false
     collapsePinnedButton.title = ""
     collapsePinnedButton.target = self
     collapsePinnedButton.action = #selector(collapsePinnedPressed(_:))
-    collapsePinnedButton.setAccessibilityLabel("Collapse Pinned")
-    collapsePinnedButton.toolTip = "Collapse Pinned"
+    collapsePinnedButton.setNameAndToolTip("Collapse Pinned")
     collapsePinnedButton.setAccessibilityIdentifierWithCell(AXID.Sidebar.spaceCollapsePinned)
     collapsePinnedButton.isHidden = true          // refreshCollapseAffordance decides below
     scrollView.autoresizingMask = []
@@ -639,9 +636,7 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
     guard collapsed != isPinnedCollapsed else { return }
     isPinnedCollapsed = collapsed
     outlineController.isPinnedCollapsed = collapsed
-    let title = collapsed ? "Expand Pinned" : "Collapse Pinned"
-    collapsePinnedButton.setAccessibilityLabel(title)
-    collapsePinnedButton.toolTip = title
+    collapsePinnedButton.setNameAndToolTip(collapsed ? "Expand Pinned" : "Collapse Pinned")
     applyHeaderGlyphs()
     applyTitleWeight()
   }

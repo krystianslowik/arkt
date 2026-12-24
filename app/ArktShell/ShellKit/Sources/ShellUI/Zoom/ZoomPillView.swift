@@ -53,7 +53,6 @@ public final class ZoomPillView: NSView {
     percentLabel.lineBreakMode = .byClipping
     percentLabel.setAccessibilityElement(true)
     percentLabel.setAccessibilityRole(.staticText)
-    percentLabel.setAccessibilityLabel("Zoom level")
     percentLabel.setAccessibilityIdentifierWithCell(AXID.Zoom.percent)
 
     zoomOutButton.target = self
@@ -94,7 +93,6 @@ public final class ZoomPillView: NSView {
     let wasHidden = isHidden
     isHidden = false
     percentLabel.stringValue = display.percentText
-    percentLabel.setAccessibilityValue(display.percentText)
     (superview as? ContentCardView)?.layoutZoomPill()
     needsLayout = true
     layoutSubtreeIfNeeded()
