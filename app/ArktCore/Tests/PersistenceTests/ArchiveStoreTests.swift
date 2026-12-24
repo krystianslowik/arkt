@@ -52,6 +52,30 @@ struct ArchiveStoreTests {
     }
   }
 
+  /// The entries of a deleted Space follow its rows, the last one on top, also after the database was closed (#1110).
+  @Test func entriesOfARemovedSpaceKeepTheirOrder() async throws {
+    try await withTemporaryDirectory { directory in
+      let url = directory.appendingPathComponent("arkt.sqlite")
+      var sidebar = Sidebar()
+      let space = sidebar.addSpace(title: "Work")
+      var rows: [NodeID] = []
+      for section in [Location.pinned(space), .today(space)] {
+        for index in 0..<10 {
+          let page = URL(string: "https://example.com/\(index)")!
+          rows.append(try sidebar.addTab(url: page, title: "T\(index)", in: section))
+        }
+      }
+      let items = Archiver.removeSpace(space, from: &sidebar, at: Self.at(0))
+      let first = try ArktDatabase.open(at: url)
+      _ = try await ArchiveStore(database: first).add(items, onConflict: .replace)
+      try first.close()
+
+      let second = try ArktDatabase.open(at: url)
+      #expect(try await ArchiveStore(database: second).items().items.map(\.id) == rows.reversed())
+      try second.close()
+    }
+  }
+
   /// `.keepExisting` (Arc re-import): a repeat is ignored and the stored entry is kept, also within one batch.
   @Test func keepExistingIgnoresRepeats() async throws {
     let store = ArchiveStore(database: try ArktDatabase.inMemory())
