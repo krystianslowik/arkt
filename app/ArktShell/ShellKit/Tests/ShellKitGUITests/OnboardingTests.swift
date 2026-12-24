@@ -1389,16 +1389,20 @@ final class OnboardingTests: XCTestCase {
     window.commandBar.hide()
   }
 
-  /// #1103: the saved Space was deleted since: none is taken, after an import neither.
+  /// #1103: the saved Space was deleted since: none is taken, after an import neither, nor after another quit.
   func testASavedSpaceThatIsGoneTakesNoOther() throws {
     for imported in [false, true] {
       let stub = StubSidebar()
       let space = stub.addSpace(title: "Reading")
       let theme = stub.space(space)?.theme
-      let window = makeWindow(stub)
+      let first = makeWindow(stub)
       let services = FakeOnboardingServices(sidebar: stub, arcFound: false)
-      let onboarding = present(window, services, resume: .init(step: "default", imported: imported, importSkipped: 0,
-                                                               space: SpaceID()))
+      _ = present(first, services, resume: .init(step: "default", imported: imported, importSkipped: 0,
+                                                 space: SpaceID()))
+      first.close()
+
+      let window = makeWindow(stub)
+      let onboarding = present(window, services, resume: services.saved.last)
       onboarding.performBack()
       try changeTheSpace(onboarding)
 
@@ -1412,6 +1416,30 @@ final class OnboardingTests: XCTestCase {
       XCTAssertEqual(window.currentSpace, made, "imported: \(imported)")
       window.close()
     }
+  }
+
+  /// #1103: the import brought other data only and the profile has no Space: Make it yours makes the chosen one.
+  func testMakeItYoursAfterAnImportWithoutSpacesMakesTheChosenSpace() throws {
+    let stub = StubSidebar()
+    let window = makeWindow(stub)
+    let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+    services.importSpaces = []
+    let onboarding = present(window, services)
+    onboarding.performPrimary()                                           // Get started
+    XCTAssertTrue(spin { onboarding.flow.importPhase == .ready })
+    onboarding.performPrimary()                                           // Import
+    XCTAssertTrue(spin { services.importStarted })
+    services.finishImport()
+    XCTAssertTrue(spin { onboarding.flow.importPhase == .imported(skipped: 0) })
+    onboarding.performPrimary()                                           // Continue
+    try changeTheSpace(onboarding)
+
+    XCTAssertEqual(stub.spaceOrder.map { stub.space($0)?.title }, ["Work"])
+    XCTAssertEqual(services.saved.last?.space, stub.spaceOrder.first)
+    finish(onboarding, window)
+    XCTAssertEqual(window.currentSpace, stub.spaceOrder.first)
+    XCTAssertEqual(stub.spaceOrder.count, 1)
+    window.close()
   }
 
   /// #1103: the run was finished, but its record was not written, so an earlier step comes back at the next launch.

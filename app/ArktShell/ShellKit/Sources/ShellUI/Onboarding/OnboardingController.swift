@@ -176,7 +176,8 @@ public final class OnboardingController {
 
   /// The Space a resumed run goes on with: the saved one, never a Space that a link made meanwhile, and none when it
   /// was deleted since (#1103). Progress from before the id was saved: after an import the profile's first Space, and
-  /// after Make it yours the profile's Space when it is the only one.
+  /// after Make it yours the profile's Space when it is the only one. This version always has an id by then: leaving
+  /// Make it yours makes a Space when there is none to edit, and `ModelSidebarSource.addSpace` never throws.
   private func takeSpace(of resume: OnboardingFlow.Snapshot, in sidebar: any SidebarSource) {
     let spaces = sidebar.spaceOrder
     if case .imported = flow.importPhase {
@@ -195,11 +196,12 @@ public final class OnboardingController {
     return first
   }
 
-  /// Saves the step with the Space Make it yours edits, on the first run only.
+  /// Saves the step with the Space Make it yours edits, on the first run only. The id of a deleted Space is kept:
+  /// without one the next launch would take this for older progress.
   private func saveProgress() {
     guard options.mode == .firstRun else { return }
     var snapshot = flow.snapshot
-    snapshot.space = importedSpace ?? createdSpace
+    snapshot.space = importedSpace ?? createdSpace ?? importedSpaces.first
     services.saveProgress(snapshot)
   }
 
