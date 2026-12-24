@@ -77,6 +77,7 @@ let package = Package(
       name: "ShellKitGUITests",
       dependencies: [
         "ShellUI", "FakeEngineKit", "EngineAPITestSupport", "Motion", "CoreBridge", "PrivatePasteboard",
+        .product(name: "CoreTestSupport", package: "ArktCore"),
         .product(name: "SidebarModel", package: "ArktCore"),
         .product(name: "Archive", package: "ArktCore"),
       ]
