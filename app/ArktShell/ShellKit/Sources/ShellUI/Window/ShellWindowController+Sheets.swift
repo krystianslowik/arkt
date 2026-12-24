@@ -35,16 +35,19 @@ extension ShellWindowController {
 
   /// The highest a sheet's top may sit, in `window`'s coordinates; nil while neither a page nor the card is on screen.
   private func sheetTop(in window: NSWindow) -> CGFloat? {
-    let pages: [(tab: TabID, top: CGFloat)] = isTopPaneEmpty ? [] : shownNodes.compactMap { node in
-      guard let tab = engineTab(of: node),
-            let top = SheetPlacement.top(of: engine.contentView(for: tab), in: window) else { return nil }
-      return (tab, top)
+    let pages: [(tab: TabID, top: CGFloat)] = isTopPaneEmpty ? [] : shownPages.compactMap { tab in
+      SheetPlacement.top(of: engine.contentView(for: tab), in: window).map { (tab, $0) }
     }
     let highest = pages.map(\.top).max()
     let topPages = pages.filter { $0.top >= (highest ?? 0) - 0.5 }.map(\.tab)
     let below = highest.map { $0 - (topPages.map { infobarStrips.height(of: $0) }.max() ?? 0) }
       ?? SheetPlacement.top(of: rootView.showsSplit ? rootView.split : rootView.card, in: window)
     return [below, peekSheetTop(in: window, topPages: topPages)].compactMap { $0 }.min()
+  }
+
+  /// The pages on screen. A private page has no sidebar row, so `shownNodes` is empty in its window (#1065).
+  private var shownPages: [TabID] {
+    isPrivateWindow ? currentTab.map { [$0] } ?? [] : shownNodes.compactMap { engineTab(of: $0) }
   }
 
   /// A stacked split whose top pane shows its placeholder.
