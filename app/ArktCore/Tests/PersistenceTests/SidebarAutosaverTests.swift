@@ -17,6 +17,15 @@ struct SidebarAutosaverTests {
       now: { Date(timeIntervalSinceReferenceDate: 0) }, sleep: sleeper.sleep)
   }
 
+  /// `DefaultSleepTests` does the same from another file: the crash of #1121 may need two files that leave `sleep` out.
+  @Test func flushesWithTheDefaultSleep() async {
+    let saver = SidebarAutosaver(store: store, flushTimeout: .seconds(60))
+    let sidebar = TestSidebars.make("a")
+    saver.scheduleSave(sidebar)
+    #expect(await saver.flush())
+    #expect(store.saved == [sidebar])
+  }
+
   @Test func coalescesChangesInsideTheWindow() async {
     let saver = makeAutosaver()
     let (a, b, c) = (TestSidebars.make("a"), TestSidebars.make("b"), TestSidebars.make("c"))

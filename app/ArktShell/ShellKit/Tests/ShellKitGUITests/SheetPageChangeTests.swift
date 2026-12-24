@@ -40,7 +40,11 @@ final class SheetPageChangeTests: XCTestCase {
     sidePanes = try ["left", "right"].map { try add($0, in: .split(side)) }
     engine = InMemoryEngine()
     source = ModelSidebarSource(sidebar: sidebar, now: { .now })
-    controller = ShellWindowController(engine: engine, sidebar: source)
+    try openWindow()
+  }
+
+  private func openWindow(opensFirstTab: Bool = true) throws {
+    controller = ShellWindowController(engine: engine, sidebar: source, opensFirstTab: opensFirstTab)
     window = try XCTUnwrap(controller.window)
     window.setFrame(NSRect(x: 100, y: 100, width: 1200, height: 800), display: false)
     controller.showWindow(nil)
@@ -526,7 +530,127 @@ final class SheetPageChangeTests: XCTestCase {
     XCTAssertEqual(sheet.frame.minY, window.frame.minY, accuracy: 0.5, "as low as it can while it fits")
   }
 
+  // MARK: Private windows (#1065)
+
+  /// The pages of a blank or incognito window have no sidebar row.
+  func testATallSheetOnAPrivateWindowStartsBelowTheRows() throws {
+    for incognito in [false, true] {
+      try openPrivateWindow(incognito: incognito)
+      let page = try showPrivatePage("page")
+      raise(3, in: page)
+      let sheet = try beginTallSheet(over: page)
+      defer { end(sheet) }
+      try assertBelowRows(of: page, sheet)
+    }
+  }
+
+  func testASheetOnAPrivateWindowMovesWithTheRows() throws {
+    try openPrivateWindow()
+    let page = try showPrivatePage("page")
+    let sheet = try beginTallSheet(over: page)
+    defer { end(sheet) }
+    let begun = sheet.frame
+
+    raise(3, in: page)
+    try assertBelowRows(of: page, sheet)
+    engine.setTabFullscreen(page, true)
+    XCTAssertEqual(sheet.frame, begun, "no rows on screen in HTML fullscreen")
+    engine.setTabFullscreen(page, false)
+    try assertBelowRows(of: page, sheet)
+  }
+
+  func testASheetFollowsThePrivatePageTheEngineActivatesAndBack() throws {
+    try openPrivateWindow()
+    let front = try showPrivatePage("front")
+    raise(3, in: front)
+    let back = try showPrivatePage("back")
+    let sheet = try beginTallSheet(over: back)
+    defer { end(sheet) }
+    let begun = sheet.frame
+
+    XCTAssertEqual(moves(of: sheet) { engine.engineActivate(front) }, 1)
+    XCTAssertEqual(controller.currentTab, front, "fixture: the other page shows")
+    try assertBelowRows(of: front, sheet)
+
+    engine.engineActivate(back)
+    XCTAssertEqual(sheet.frame, begun, "back where it began: that page has no rows")
+  }
+
+  /// The page a sheet came from closes itself: the page before it shows, and the sheet goes below its rows.
+  func testASheetFollowsThePageThatShowsWhenAPrivatePageClosesItself() throws {
+    try openPrivateWindow()
+    let left = try showPrivatePage("left")
+    raise(3, in: left)
+    let closing = try showPrivatePage("closing")
+    let sheet = try beginTallSheet(over: closing)
+    defer { end(sheet) }
+
+    engine.engineCloseTab(closing)
+
+    XCTAssertEqual(controller.currentTab, left, "fixture: the page before it shows")
+    try assertBelowRows(of: left, sheet)
+  }
+
+  /// With no page left the window stays, empty, and the sheet goes back up to where it began without rows.
+  func testASheetGoesBackUpWhenTheLastPrivatePageClosesItself() throws {
+    try openPrivateWindow()
+    let page = try showPrivatePage("page")
+    let sheet = try beginTallSheet(over: page)
+    defer { end(sheet) }
+    raise(3, in: page)
+    let below = sheet.frame
+
+    engine.engineCloseTab(page)
+
+    XCTAssertNil(controller.currentTab, "fixture: no page is left")
+    XCTAssertGreaterThan(sheet.frame.maxY, below.maxY + 0.5)
+    assertSettled(sheet)
+  }
+
+  /// The Toolbar puts the page below the card's top; with the page gone, the card's top counts.
+  func testASheetGoesUpToTheCardWhenTheLastPrivatePageClosesUnderTheToolbar() throws {
+    try openPrivateWindow()
+    controller.toggleToolbar(nil)
+    let page = try showPrivatePage("page")
+    let sheet = beginSheet(height: try pageTop(of: page) - 40)
+    defer { end(sheet) }
+    let begun = sheet.frame
+    XCTAssertEqual(window.convertFromScreen(begun).maxY, try pageTop(of: page), accuracy: 0.5, "fixture: held down")
+
+    engine.engineCloseTab(page)
+
+    XCTAssertNil(controller.currentTab, "fixture: no page is left")
+    XCTAssertGreaterThan(sheet.frame.maxY, begun.maxY + 0.5)
+    assertSettled(sheet)
+  }
+
+  func testASheetTooTallForThePrivatePagesRowsStaysInsideTheWindow() throws {
+    try openPrivateWindow()
+    let page = try showPrivatePage("page")
+    raise(3, in: page)
+    let sheet = beginSheet(height: try pageTop(of: page) - InfobarMetrics.rowHeight)
+    defer { end(sheet) }
+
+    XCTAssertEqual(sheet.frame.minY, window.frame.minY, accuracy: 0.5, "as low as it can while it fits")
+  }
+
   // MARK: Helpers
+
+  /// Replaces the window with a blank or incognito one, which never had a sidebar tab.
+  private func openPrivateWindow(incognito: Bool = true) throws {
+    controller.close()
+    try openWindow(opensFirstTab: false)
+    if incognito { controller.makeIncognito() } else { controller.makeBlank() }
+  }
+
+  /// Shows a new page in the private window, laid out.
+  private func showPrivatePage(_ name: String) throws -> TabID {
+    controller.openPrivately(try XCTUnwrap(URL(string: "https://example.com/\(name)")), inNewPage: true)
+    window.contentView?.layoutSubtreeIfNeeded()
+    let tab = try XCTUnwrap(controller.currentTab, "fixture: the page shows")
+    XCTAssertTrue(controller.privateTabs.contains(tab), "fixture: a private page")
+    return tab
+  }
 
   /// Shows `node` and returns its tab, laid out.
   private func show(_ node: NodeID) throws -> TabID {
