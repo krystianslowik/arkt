@@ -26,9 +26,46 @@ public final class QuitWarningGate {
   }
 
   /// A quit is being decided: the save runs or the question shows.
-  public private(set) var isAsking = false
+  public private(set) var isAsking = false {
+    didSet { if isAsking != oldValue { watchPowerOff(isAsking) } }
+  }
+  /// A logout or shutdown started while this quit was being decided (#1069): it quits without a question.
+  private var isPoweringOff = false
+  private var alert: DialogAlert?
+  private var powerOffObserver: (any NSObjectProtocol)?
+  private let powerOffCenter: NotificationCenter
 
-  public init() {}
+  public convenience init() { self.init(powerOff: NSWorkspace.shared.notificationCenter) }
+
+  /// Tests pass their own center for `NSWorkspace.willPowerOffNotification`.
+  init(powerOff center: NotificationCenter) { powerOffCenter = center }
+
+  isolated deinit { watchPowerOff(false) }
+
+  private func watchPowerOff(_ isOn: Bool) {
+    if let powerOffObserver { powerOffCenter.removeObserver(powerOffObserver) }
+    powerOffObserver = nil
+    guard isOn else { return }
+    isPoweringOff = false
+    powerOffObserver = powerOffCenter.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil,
+                                                  queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.isPoweringOff = true
+        self?.alert?.close(answering: .primary)
+      }
+    }
+  }
+
+  /// Shows the alert for `question`; true for Quit. Run it from a run-loop callout, never from inside a main-actor job.
+  /// A logout or shutdown never waits for it: the alert closes with Quit, or does not open.
+  public func show(_ question: Question) -> Bool { show(DialogAlert(content: question.content)) }
+
+  func show(_ alert: DialogAlert) -> Bool {
+    guard !isPoweringOff else { return true }
+    self.alert = alert
+    defer { self.alert = nil }
+    return alert.runModal() == .primary
+  }
 
   /// `warns` is the setting; `hasUnsaved`: a change is not on disk yet. A second call while the first is undecided
   /// waits for the same reply.
@@ -42,8 +79,8 @@ public final class QuitWarningGate {
   /// The save ended. `isUnsaved`: it failed. That question takes the place of the "Warn before quitting" one.
   public func saved(isUnsaved: Bool, warns: Bool) -> Decision {
     guard isAsking else { return .wait }
-    if isUnsaved { return .ask(.unsavedChanges) }
-    if warns { return .ask(.quit) }
+    if isUnsaved, !isPoweringOff { return .ask(.unsavedChanges) }
+    if warns, !isPoweringOff { return .ask(.quit) }
     isAsking = false
     return .proceed
   }
@@ -92,20 +129,6 @@ extension QuitWarningGate.Question {
     case .quit: .quitWarning
     case .unsavedChanges: .quitUnsaved
     }
-  }
-
-  /// Shows the alert; true for Quit. Run it from a run-loop callout, never from inside a main-actor job. A logout or
-  /// shutdown that starts meanwhile answers Quit, so the alert never holds it up (#1069).
-  public func ask() -> Bool {
-    Self.run(DialogAlert(content: content), powerOff: NSWorkspace.shared.notificationCenter)
-  }
-
-  static func run(_ alert: DialogAlert, powerOff center: NotificationCenter) -> Bool {
-    let observer = center.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) { _ in
-      MainActor.assumeIsolated { alert.close(answering: .primary) }
-    }
-    defer { center.removeObserver(observer) }
-    return alert.runModal() == .primary
   }
 }
 

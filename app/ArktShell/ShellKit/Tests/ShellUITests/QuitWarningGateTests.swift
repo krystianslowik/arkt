@@ -106,6 +106,21 @@ struct QuitWarningGateTests {
     #expect(probe.terminated == 1)
   }
 
+  /// A logout that starts during the save quits without a question; the next quit asks again.
+  @Test(arguments: [false, true]) func aLogoutDuringTheSaveSkipsTheQuestion(warns: Bool) {
+    let center = NotificationCenter()
+    let gate = QuitWarningGate(powerOff: center)
+    #expect(gate.begin(warns: warns, hasUnsaved: true) == .save)
+    center.post(name: NSWorkspace.willPowerOffNotification, object: nil)
+    #expect(gate.saved(isUnsaved: true, warns: warns) == .proceed)
+    #expect(!gate.isAsking)
+
+    #expect(gate.begin(warns: warns, hasUnsaved: true) == .save)
+    #expect(gate.saved(isUnsaved: true, warns: warns) == .ask(.unsavedChanges))
+    center.post(name: NSWorkspace.willPowerOffNotification, object: nil)
+    #expect(gate.show(.unsavedChanges), "a question about to open does not open")
+  }
+
   @Test func theUnsavedQuestionReadsAsDecidedAndReturnCancels() {
     let content = QuitWarningGate.Question.unsavedChanges.content
     #expect(content.title == "Your latest changes aren't saved. Quit anyway?")

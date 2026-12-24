@@ -1174,6 +1174,48 @@ struct ArchiveCoordinatorTests {
     #expect(await harness.store.addCalls == [.init(ids: [item.id], policy: .replace)])
   }
 
+  /// A closed Little Arkt page has no row, so only its entry can tell that it is not saved (#1069).
+  @Test func aLittleArktEntryThatCannotBeWrittenIsReportedUntilTheStoreRecovers() async throws {
+    let harness = try Harness(todayTabs: 0)
+    var reports: [Bool] = []
+    harness.coordinator.onFailingChange = { reports.append($0) }
+    await harness.store.setFailsAdds(true)
+    let item = harness.coordinator.archiveLittleArkt(url: Self.url, title: "Little", reason: .manual)
+    await eventually { harness.sleeper.parkedCount == 1 }
+    #expect(harness.coordinator.hasFailedSave)
+    #expect(reports.isEmpty, "one failure says nothing")
+
+    harness.sleeper.resumeNext()
+    await eventually { harness.coordinator.isFailing }
+    #expect(reports == [true])
+    #expect(await harness.coordinator.flush() == false)
+    #expect(harness.coordinator.hasFailedSave)
+
+    await harness.store.setFailsAdds(false)
+    #expect(await harness.coordinator.flush())
+    #expect(reports == [true, false])
+    #expect(!harness.coordinator.hasFailedSave)
+    #expect(await harness.store.stored[item.id] == item)
+  }
+
+  /// Reopened instead: nothing is left to save, though the store still fails.
+  @Test func takingBackAnEntryThatCannotBeWrittenEndsTheReport() async throws {
+    let harness = try Harness(todayTabs: 0)
+    var reports: [Bool] = []
+    harness.coordinator.onFailingChange = { reports.append($0) }
+    await harness.store.setFailsAdds(true)
+    await harness.store.setFailsRemoves(true)
+    let item = harness.coordinator.archiveLittleArkt(url: Self.url, title: "Little", reason: .manual)
+    #expect(await harness.coordinator.flush() == false)
+    #expect(await harness.coordinator.flush() == false)
+    #expect(reports == [true])
+
+    #expect(harness.coordinator.takeBackLittleArkt(item.id))
+    #expect(reports == [true, false])
+    _ = await harness.coordinator.flush()
+    #expect(reports == [true, false], "a remove that fails loses nothing")
+  }
+
   @Test func takingBackALittleArktEntryRemovesItFromTheStoreAndInsertsNoRow() async throws {
     let harness = try Harness(todayTabs: 1)
     let item = harness.coordinator.archiveLittleArkt(url: Self.url, title: "Little", reason: .auto)

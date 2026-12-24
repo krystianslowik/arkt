@@ -43,11 +43,11 @@ final class AppComposition {
     Self.quitLog.info("quit requested warns=\(warns, privacy: .public) session=\(self.session != nil, privacy: .public)")
     quitWarning.requestQuit(warns: warns, hasUnsaved: session?.hasUnsavedChanges ?? false, save: { done in
       saveBeforeQuit(then: done)
-    }, ask: { [weak self] question, reply in
+    }, ask: { [weak self, quitWarning] question, reply in
       RunLoop.main.perform(inModes: [.common]) {
         MainActor.assumeIsolated {
           // A quit from elsewhere (Dock, logout) may have started during the save: nothing left to ask.
-          reply(self?.session?.isTerminating != true && question.ask())
+          reply(self?.session?.isTerminating != true && quitWarning.show(question))
         }
       }
     }, terminate: quit)

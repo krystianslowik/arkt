@@ -12,6 +12,8 @@ final class DialogTests: XCTestCase {
     let alert = DialogAlert(content: .quitUnsaved)
     alert.panel.alphaValue = 0                         // nothing to see on screen
     let center = NotificationCenter()
+    let gate = QuitWarningGate(powerOff: center)
+    XCTAssertEqual(gate.begin(warns: true), .ask(.quit))
     RunLoop.main.perform(inModes: [.common]) {
       center.post(name: NSWorkspace.willPowerOffNotification, object: nil)
     }
@@ -23,7 +25,7 @@ final class DialogTests: XCTestCase {
       }
     }
     RunLoop.main.add(rescue, forMode: .common)         // only so that a broken build fails instead of hanging
-    XCTAssertTrue(QuitWarningGate.Question.run(alert, powerOff: center))
+    XCTAssertTrue(gate.show(alert))
     rescue.invalidate()
     XCTAssertFalse(gaveUp)
     XCTAssertFalse(alert.panel.isVisible)

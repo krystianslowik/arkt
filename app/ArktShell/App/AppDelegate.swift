@@ -106,7 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func finishDecision(_ decision: QuitWarningGate.Decision) {
     switch decision {
     case .ask(let question):
-      finishDecision(quitWarning.reply(confirmed: question.ask()))
+      finishDecision(quitWarning.reply(confirmed: quitWarning.show(question)))
     case .proceed:
       let reply = finishTermination(NSApp)
       if reply != .terminateLater { NSApp.reply(toApplicationShouldTerminate: reply == .terminateNow) }

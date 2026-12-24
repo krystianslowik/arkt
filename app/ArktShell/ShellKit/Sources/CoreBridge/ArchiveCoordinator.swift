@@ -75,6 +75,20 @@ public final class ArchiveCoordinator {
   /// flush).
   public var hasPendingWrites: Bool { !outbox.isEmpty || writer != nil }
 
+  /// Attempts to send the outbox that failed in a row while an entry waited in it (#1069). A failed remove alone loses
+  /// nothing and does not count.
+  private var failuresWithEntries = 0 {
+    didSet {
+      if isFailing != (oldValue > 1) { onFailingChange?(isFailing) }
+    }
+  }
+  /// Writing entries keeps failing: the attempt after a failed one failed too.
+  public var isFailing: Bool { failuresWithEntries > 1 }
+  /// Hears `isFailing` change, on the main actor.
+  public var onFailingChange: (@MainActor (Bool) -> Void)?
+  /// An entry is not in the store because the last attempt failed.
+  public var hasFailedSave: Bool { failuresWithEntries > 0 && !pendingItems.isEmpty }
+
   /// Saves the sidebar now (the app's autosaver flush), for `clear()`.
   public var saveSidebar: (@MainActor () async -> Bool)?
 
@@ -403,6 +417,7 @@ public final class ArchiveCoordinator {
     let sent = BlockingFlush.run(timeout: blockingFlushIsBounded ? flushTimeout : nil) { await call.value } ?? false
     if sent, writer == nil {
       outbox.removeAll()
+      failuresWithEntries = 0
       onPendingItemsChange?()
     }
     return sent
@@ -528,6 +543,7 @@ public final class ArchiveCoordinator {
     }
     dropEmptyAdds()
     consecutiveFailures = 0
+    failuresWithEntries = 0
     if !batch.isEmpty { onPendingItemsChange?() }
     return true
   }
@@ -586,6 +602,7 @@ public final class ArchiveCoordinator {
 
   private func recordFailure() -> Bool {
     consecutiveFailures += 1
+    failuresWithEntries = pendingItems.isEmpty ? 0 : failuresWithEntries + 1
     return false
   }
 
@@ -606,6 +623,7 @@ public final class ArchiveCoordinator {
       outbox[index] = .add(kept)
     }
     dropEmptyAdds()
+    if pendingItems.isEmpty { failuresWithEntries = 0 }      // the entry that could not be written is not needed
     return dropped
   }
 
