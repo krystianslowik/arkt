@@ -378,8 +378,7 @@ extension ShellWindowController {
   func copyLinks(_ ids: [NodeID], markdown: Bool) {
     let links = ids.flatMap { tabs(in: $0) }.compactMap { node -> SidebarLink? in
       guard case .tab(_, let stored, let title)? = sidebar.node(node) else { return nil }
-      let live = tabsByNode[node].flatMap { engine.snapshot(of: $0)?.url }
-      return SidebarLink(title: title, url: live ?? stored)
+      return SidebarLink(title: title, url: pageURL(of: node) ?? stored)
     }
     guard !links.isEmpty else { return }
     linkPasteboard.clearContents()

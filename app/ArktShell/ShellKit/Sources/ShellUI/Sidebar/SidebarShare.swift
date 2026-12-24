@@ -1,7 +1,8 @@
 import AppKit
 
-/// Which links the Share items of the sidebar menus share (#362, KB-043, BH-095, BH-126): the web links of the tabs in the
-/// chosen rows, in sidebar order, a folder's nested tabs and a split's panes included. Any other link is left out.
+/// Which links the Share items of the sidebar menus share (#362, KB-043, BH-095, BH-126): the web links of the tabs
+/// in the chosen rows, in sidebar order, a folder's nested tabs and a split's panes included. Any other link is left
+/// out.
 enum SidebarShare {
   /// Only http and https links with a host: nobody else can open a local file or an internal page.
   static func isShareable(_ url: URL) -> Bool {
@@ -45,10 +46,9 @@ struct SidebarShareRequest {
 }
 
 /// The system share sheet of one window. AppKit does not document that it keeps an open picker, so this holds it until
-/// the sheet is dismissed. A chosen service is reported before it runs, so that picker stays until the next Share or
-/// until the window goes.
+/// the next Share or until the window goes.
 @MainActor
-final class SystemSharePicker: NSObject, @MainActor NSSharingServicePickerDelegate {
+final class SystemSharePicker {
   private var picker: NSSharingServicePicker?
   /// Puts the picker on screen; tests replace it.
   private let present: @MainActor (NSSharingServicePicker, SidebarShareRequest) -> Void
@@ -61,19 +61,14 @@ final class SystemSharePicker: NSObject, @MainActor NSSharingServicePickerDelega
 
   func show(_ request: SidebarShareRequest) {
     let picker = NSSharingServicePicker(items: request.links)
-    picker.delegate = self
     self.picker = picker
     present(picker, request)
-  }
-
-  func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker, didChoose service: NSSharingService?) {
-    if service == nil, sharingServicePicker === picker { picker = nil }
   }
 }
 
 extension SidebarController {
-  /// Where the share sheet of `ids` points: the first of their rows or Favorite tiles on screen, held to the sidebar's edges; the
-  /// sidebar itself when none is. In the coordinates of the window's content view.
+  /// Where the share sheet of `ids` points: the first of their rows or Favorite tiles on screen, held to the sidebar's
+  /// edges; the sidebar itself when none is. In the coordinates of the window's content view.
   func shareAnchor(for ids: [NodeID]) -> (view: NSView, rect: NSRect)? {
     guard let host = view.window?.contentView else { return nil }
     host.layoutSubtreeIfNeeded()

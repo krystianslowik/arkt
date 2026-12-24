@@ -140,36 +140,23 @@ struct SidebarShareTests {
 
   // MARK: The picker's lifetime
 
-  /// The share sheet's picker is held while it is open, and a chosen service keeps it, because it runs afterwards.
-  /// Dismissing the sheet lets go of it. The pickers here are made and never shown.
-  @Test func anOpenPickerIsHeldUntilItIsDismissed() throws {
-    weak var shown: NSSharingServicePicker?
-    let system = SystemSharePicker { picker, _ in shown = picker }
+  /// The share sheet's picker is held after `show`, until the next Share or until its owner goes. The pickers here are
+  /// made and never shown.
+  @Test func theLastPickerIsHeld() throws {
+    weak var first: NSSharingServicePicker?
+    weak var last: NSSharingServicePicker?
+    var system: SystemSharePicker? = SystemSharePicker { picker, _ in last = picker }
     let request = SidebarShareRequest(links: [try url("https://example.com/")], view: NSView(), rect: .zero)
 
-    autoreleasepool { system.show(request) }
-    #expect(shown != nil, "held while open")
+    autoreleasepool { system?.show(request) }
+    first = last
+    #expect(first != nil, "held while its sheet is open")
 
-    let service = NSSharingService(title: "Test", image: NSImage(), alternateImage: nil) {}
-    try autoreleasepool { system.sharingServicePicker(try #require(shown), didChoose: service) }
-    #expect(shown != nil, "the chosen service has not run yet")
+    autoreleasepool { system?.show(request) }
+    #expect(last != nil)
+    #expect(first == nil, "the next Share lets go of it")
 
-    try autoreleasepool { system.sharingServicePicker(try #require(shown), didChoose: nil) }
-    #expect(shown == nil, "dismissed")
-  }
-
-  /// A late dismissal of the sheet before does not let go of the open one.
-  @Test func anEarlierPickersDismissalKeepsTheOpenOne() throws {
-    var pickers: [NSSharingServicePicker] = []
-    let system = SystemSharePicker { picker, _ in pickers.append(picker) }
-    let request = SidebarShareRequest(links: [try url("https://example.com/")], view: NSView(), rect: .zero)
-    autoreleasepool {
-      system.show(request)
-      system.show(request)
-      system.sharingServicePicker(pickers[0], didChoose: nil)
-    }
-    weak var open = pickers[1]
-    autoreleasepool { pickers.removeAll() }
-    #expect(open != nil)
+    autoreleasepool { system = nil }
+    #expect(last == nil, "nothing outlives the window")
   }
 }
