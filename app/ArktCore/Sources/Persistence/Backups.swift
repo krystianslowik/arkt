@@ -36,8 +36,9 @@ public struct DatabaseLocation: Hashable, Sendable {
 /// live in `Backups/Unusable/`, outside the rotation.
 ///
 /// Before an update (#1073): when this build would write a newer format than the file holds, opening it first puts one
-/// copy into `Backups/BeforeUpdate/`, outside the rotation. The newest two are kept, for 30 days at most, and Clear
-/// Archive removes them.
+/// copy into `Backups/BeforeUpdate/`, outside the rotation. The newest two are kept, for 30 days at most.
+///
+/// Clear Archive takes the entries out of the backups in both folders (`clearArchive`, #1084).
 enum Backups {
   static func stamp(_ date: Date) -> String { makeStampFormatter().string(from: date) }
 
@@ -103,11 +104,11 @@ enum Backups {
   }
 
   /// Serializes everything in the process that writes, moves or removes backup files: `write`, `writePreUpdate`,
-  /// `prunePreUpdate`, `removeExpired`, `removePreUpdateCopies`, `setAside` and `removeLeftovers`. So the free-name
-  /// check and the temp files of one backup can never race another. NOT re-entrant (`Mutex` deadlocks or traps on a
-  /// nested lock): none of these may be called while the lock is held, that is from `copyLocked`, `setAsideLocked`,
-  /// `removeLeftoversLocked` or a closure passed to `lock.withLock`.
-  private static let lock = Mutex(())
+  /// `prunePreUpdate`, `removeExpired`, `removePreUpdateCopy`, `clearArchive`, `setAside` and `removeLeftovers`. So the
+  /// free-name check and the temp files of one backup can never race another. NOT re-entrant (`Mutex` deadlocks or
+  /// traps on a nested lock): none of these may be called while the lock is held, that is from `copyLocked`,
+  /// `setAsideLocked`, `removeLeftoversLocked`, `removeEntriesLocked` or a closure passed to `lock.withLock`.
+  static let lock = Mutex(())
 
   /// Makes one rolling backup and prunes to the newest `DatabaseLocation.backupsKept`. Returns nil without writing
   /// when `source` holds no user data (see `Content.isEmpty`): an empty backup restores nothing, and writing it would
@@ -186,13 +187,8 @@ enum Backups {
     copy.lastPathComponent < fileName(for: now - DatabaseLocation.preUpdateBackupLifetime)
   }
 
-  /// Removes every pre-update copy (Clear Archive), or only `copy`.
-  static func removePreUpdateCopies(in directory: URL, only copy: URL? = nil) throws {
-    let target = copy ?? directory
-    try lock.withLock { _ in
-      guard FileManager.default.fileExists(atPath: target.path) else { return }
-      try FileManager.default.removeItem(at: target)
-    }
+  static func removePreUpdateCopy(_ copy: URL) throws {
+    try lock.withLock { _ in try FileManager.default.removeItem(at: copy) }
   }
 
   /// Copies `source` with SQLite's online backup API into a hidden temp file, checks it and renames it into place.
@@ -235,7 +231,7 @@ enum Backups {
 
   /// Launch refuses a file whose sidebar fails its checksum, and `quick_check` does not see that. Only this damage
   /// throws: a newer format, or a sidebar that cannot be judged, is backed up.
-  private static func checkSidebarChecksum(_ database: some DatabaseReader) throws {
+  static func checkSidebarChecksum(_ database: some DatabaseReader) throws {
     do {
       if let stored = try database.read(SidebarStore.fetchStored) { _ = try SidebarStore.checkedBody(stored) }
     } catch SidebarStoreError.checksumMismatch {
@@ -243,7 +239,7 @@ enum Backups {
     } catch {}
   }
 
-  private static func passesQuickCheck(_ database: some DatabaseReader) throws -> Bool {
+  static func passesQuickCheck(_ database: some DatabaseReader) throws -> Bool {
     try database.read { try String.fetchOne($0, sql: "PRAGMA quick_check") } == "ok"
   }
 
@@ -264,7 +260,7 @@ enum Backups {
     lock.withLock { _ in removeLeftoversLocked(in: directory) }
   }
 
-  private static func removeLeftoversLocked(in directory: URL) {
+  static func removeLeftoversLocked(in directory: URL) {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
     for name in names where name.hasPrefix(".Arkt-") && (name.hasSuffix(".tmp") || name.hasSuffix(".tmp-journal")) {
       try? FileManager.default.removeItem(at: directory.appendingPathComponent(name, isDirectory: false))

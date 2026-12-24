@@ -1,0 +1,430 @@
+import Archive
+import Foundation
+import GRDB
+import Synchronization
+import Testing
+@testable import Persistence
+import SidebarModel
+
+/// Clear Archive takes the entries out of the backups too and keeps every restore point (#1084).
+struct ClearArchiveBackupsTests {
+  static func at(_ seconds: Double) -> Date { ArktLaunchTests.at(seconds) }
+  static let secret = "ClearedSecret"
+
+  static func entry(_ index: Int) -> ArchivedItem {
+    let url = URL(string: "https://example.com/\(secret)/\(index)")!
+    return ArchivedItem(
+      reason: .manual, archivedAt: at(Double(index)), source: .unknown,
+      snapshot: NodeSnapshot(kind: .tab(TabItem(url: url, title: "\(secret) \(index)")), createdAt: at(0)))
+  }
+
+  /// A launched folder: three backups with different sidebars and a growing archive, and one copy from before an update
+  /// (sidebar format 5) that holds entries as well.
+  struct World {
+    let location: DatabaseLocation
+    let database: ArktDatabase
+    var archive: ArchiveStore { ArchiveStore(database: database) }
+
+    init(_ directory: URL) async throws {
+      location = DatabaseLocation(directory: directory)
+      try PreUpdateBackupTests.seedV5(location.databaseURL)
+      let seeded = try ArktDatabase.open(at: location.databaseURL)
+      _ = try await ArchiveStore(database: seeded).add([entry(0)], onConflict: .replace)
+      try seeded.close()
+      database = try await ArktLaunch.openAndLoad(location, now: at(0)).database
+      for index in 1...3 {
+        _ = try await SidebarStore(database: database).save(TestSidebars.make("s\(index)"), at: at(Double(index)))
+        let items = (0..<40).map { entry(index * 100 + $0) }
+        _ = try await archive.add(items, onConflict: .replace)
+        _ = try await ArktLaunchTests.backup(database, location, at: Double(index))
+      }
+    }
+
+    func backups() throws -> [URL] {
+      try Backups.list(in: location.backupsDirectory) + Backups.list(in: location.preUpdateBackupsDirectory)
+    }
+  }
+
+  /// What a restore point holds besides the archive.
+  struct Point: Equatable {
+    var sidebar: [Row]
+    var settings: [Row]
+    var migrations: [String]
+  }
+
+  static func read<T>(_ url: URL, _ body: (Database) throws -> T) throws -> T {
+    var configuration = Configuration()
+    configuration.readonly = true
+    let queue = try DatabaseQueue(path: url.path, configuration: configuration)
+    defer { try? queue.close() }
+    return try queue.read(body)
+  }
+
+  static func point(_ url: URL) throws -> Point {
+    try read(url) { db in
+      Point(
+        sidebar: try Row.fetchAll(db, sql: "SELECT * FROM sidebar_snapshot"),
+        settings: try Row.fetchAll(db, sql: "SELECT * FROM setting ORDER BY key"),
+        migrations: try String.fetchAll(db, sql: "SELECT identifier FROM grdb_migrations ORDER BY identifier"))
+    }
+  }
+
+  static func entries(_ url: URL) throws -> Int {
+    try read(url) { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM archived_item") ?? 0 }
+  }
+
+  static func holdsSecret(_ url: URL) throws -> Bool {
+    try Data(contentsOf: url).range(of: Data(secret.utf8)) != nil
+  }
+
+  static func names(_ directory: URL) throws -> [String] {
+    try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
+  }
+
+  // MARK: - Cleaning
+
+  @Test func everyRestorePointStaysWithoutTheEntries() async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      let backups = try world.backups()
+      let before = try backups.map(Self.point)
+      try #require(backups.count == 4)
+      #expect(try backups.allSatisfy { try Self.entries($0) > 0 && Self.holdsSecret($0) }, "fixture")
+
+      try await world.archive.removeAll()
+
+      #expect(try await world.archive.count() == 0)
+      #expect(try world.backups() == backups)
+      #expect(try backups.map(Self.point) == before)
+      for backup in backups {
+        #expect(try Self.entries(backup) == 0)
+        #expect(try !Self.holdsSecret(backup), "not in the raw file either")
+        #expect(try Self.read(backup) { try String.fetchOne($0, sql: "PRAGMA quick_check") } == "ok")
+      }
+      #expect(try Self.names(world.location.preUpdateBackupsDirectory).count == 1, "no temp file")
+      #expect(try Self.names(world.location.backupsDirectory).count == 4, "three backups and BeforeUpdate")
+    }
+  }
+
+  /// A backup copies the live file page by page, so a deleted entry must not stay in a free page there.
+  @Test func aBackupAfterTheClearHoldsNoTraceOfTheEntries() async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      let before = try await world.database.writer.read { try Int.fetchOne($0, sql: "PRAGMA secure_delete") }
+      try await world.archive.removeAll()
+      #expect(try !Self.holdsSecret(world.location.databaseURL))
+      let next = try await ArktLaunchTests.backup(world.database, world.location, at: 10)
+      #expect(try !Self.holdsSecret(next))
+      let after = try await world.database.writer.read { try Int.fetchOne($0, sql: "PRAGMA secure_delete") }
+      #expect(after == before, "only for the clear")
+    }
+  }
+
+  /// Free pages of a backup without entries can still hold what was removed earlier.
+  @Test func leftoversOfEntriesRemovedEarlierGoToo() async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      try await world.database.writer.write { try $0.execute(sql: "DELETE FROM archived_item") }
+      let backup = try await ArktLaunchTests.backup(world.database, world.location, at: 10)
+      try #require(try Self.entries(backup) == 0 && Self.holdsSecret(backup))
+      try await world.archive.removeAll()
+      #expect(try !Self.holdsSecret(backup))
+    }
+  }
+
+  @Test func aSecondClearLeavesTheBackupsAsTheyAre() async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      try await world.archive.removeAll()
+      let cleaned = try world.backups().map { try Data(contentsOf: $0) }
+      try await world.archive.removeAll()
+      #expect(try world.backups().map { try Data(contentsOf: $0) } == cleaned)
+    }
+  }
+
+  @Test func clearsAndBackupsAtTheSameTimeLeaveNoEntries() async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      try await withThrowingTaskGroup(of: Void.self) { group in
+        for index in 0..<8 {
+          group.addTask {
+            if index.isMultiple(of: 2) {
+              try await world.archive.removeAll()
+            } else {
+              _ = try await world.database.makeBackup(in: world.location, now: Self.at(20 + Double(index)))
+            }
+          }
+        }
+        try await group.waitForAll()
+      }
+      for backup in try world.backups() { #expect(try Self.entries(backup) == 0) }
+      #expect(try await world.archive.count() == 0)
+    }
+  }
+
+  /// The copy from before an update stays what the older version can open: nothing is migrated.
+  @Test(arguments: ["v1-sidebar", "v2-archive", "v3-settings"])
+  func anOlderSchemaIsCleanedWithoutAMigration(_ last: String) async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      let old = world.location.preUpdateBackupsDirectory
+        .appendingPathComponent(Backups.fileName(for: Self.at(-5)), isDirectory: false)
+      let body = try SidebarStorageFormat.encode(TestSidebars.make("old"))
+      let queue = try DatabaseQueue(path: old.path)
+      try ArktDatabase.migrator.migrate(queue, upTo: last)
+      try await queue.write { db in
+        try PreUpdateBackupTests.storeV5(body, in: db)
+        guard last != "v1-sidebar" else { return }
+        try db.execute(
+          sql: """
+            INSERT INTO archived_item (id, format_version, reason, archived_at, source_kind, title, snapshot)
+            VALUES ('a', 1, 'manual', 0, 'unknown', ?, x'00')
+            """, arguments: [Self.secret])
+      }
+      try queue.close()
+      let sql = "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name"
+      let schema = try Self.read(old) { try String.fetchAll($0, sql: sql) }
+
+      try await world.archive.removeAll()
+
+      #expect(try PreUpdateBackupTests.stored(old) == (5, body))
+      #expect(try Self.read(old) { try String.fetchAll($0, sql: sql) } == schema)
+      #expect(try Self.read(old) { try ArktDatabase.migrator.completedMigrations($0) }.last == last)
+      #expect(try !Self.holdsSecret(old))
+    }
+  }
+
+  /// Arkt never writes a backup without user data, and at launch it would come before an older one with tabs.
+  @Test func aBackupWithNothingButEntriesIsRemoved() async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      let others = try world.backups()
+      _ = try await SidebarStore(database: world.database).save(Sidebar(), at: Self.at(10))
+      let empty = try await ArktLaunchTests.backup(world.database, world.location, at: 10)
+      try await world.archive.removeAll()
+      #expect(try world.backups() == others)
+      #expect(!FileManager.default.fileExists(atPath: empty.path))
+    }
+  }
+
+  /// Tabs that were archived while the backup's sidebar still had them (#213) must not come back with the entries gone.
+  @Test func aTabArchivedBeforeTheSidebarSaveStaysAwayAfterARestore() async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      var sidebar = TestSidebars.make("pending")
+      let space = try #require(sidebar.spaceOrder.first)
+      let tab = try sidebar.addTab(url: URL(string: "https://example.com/p")!, title: "P", in: .today(space))
+      _ = try await SidebarStore(database: world.database).save(sidebar, at: Self.at(9))
+      let item = try Archiver.archive(tab, from: &sidebar, reason: .manual, at: Self.at(9))
+      _ = try await world.archive.add([item], onConflict: .replace)
+      _ = try await ArktLaunchTests.backup(world.database, world.location, at: 10)
+      try await world.archive.removeAll()
+      try world.database.close()
+      try FileManager.default.removeItem(at: world.location.databaseURL)
+      let state = try await ArktLaunch.openAndLoad(world.location, now: Self.at(20))
+      defer { try? state.database.close() }
+      #expect(state.sidebar == sidebar)
+      #expect(try await ArchiveStore(database: state.database).count() == 0)
+    }
+  }
+
+  // MARK: - Stops and failures
+
+  /// What a kill leaves: the folder as it is at every step of the clear, launched again with and without its live file.
+  @Test func aStopAtAnyStepLeavesEveryRestorePointUsable() async throws {
+    try await withTemporaryDirectory { directory in
+      let live = directory.appendingPathComponent("live", isDirectory: true)
+      try FileManager.default.createDirectory(at: live, withIntermediateDirectories: true)
+      let world = try await World(live)
+      let before = try world.backups().map(Self.point)
+      let names = try world.backups().map(\.lastPathComponent)
+      let stored = try PreUpdateBackupTests.stored(world.backups()[0])
+      let newest = try SidebarStorageFormat.decode(try #require(stored.body))
+      let stops = Mutex<[(step: Backups.ClearStep, folder: URL)]>([])
+      try await world.archive.removeAll { step in
+        try stops.withLock { stops in
+          let folder = directory.appendingPathComponent("stop\(stops.count)", isDirectory: true)
+          try FileManager.default.copyItem(at: world.location.directory, to: folder)
+          stops.append((step, folder))
+        }
+      }
+      try world.database.close()
+      let seen = stops.withLock { $0 }
+      let ofOneBackup: [Backups.ClearStep] = [.copied, .cleaned, .replaced]
+      #expect(seen.map(\.step) == (0..<4).flatMap { _ in ofOneBackup } + [.beforeLive])
+      for (index, stop) in seen.enumerated() {
+        let location = DatabaseLocation(directory: stop.folder)
+        let backups = try Backups.list(in: location.backupsDirectory)
+          + Backups.list(in: location.preUpdateBackupsDirectory)
+        #expect(backups.map(\.lastPathComponent) == names)
+        #expect(try backups.map(Self.point) == before)
+        let done = (index + 1) / 3
+        #expect(try backups.map { try Self.entries($0) == 0 } == (0..<4).map { $0 < done }, "stop \(index)")
+
+        let opened = try await ArktLaunch.openAndLoad(location, now: Self.at(20))
+        #expect(opened.outcome == .opened)
+        #expect(try await ArchiveStore(database: opened.database).count() == 121, "the user can clear again")
+        try opened.database.close()
+        #expect(try !Self.names(location.backupsDirectory).contains { $0.hasPrefix(".") })
+        #expect(try !Self.names(location.preUpdateBackupsDirectory).contains { $0.hasPrefix(".") })
+
+        try FileManager.default.removeItem(at: location.databaseURL)
+        let restored = try await ArktLaunch.openAndLoad(location, now: Self.at(21))
+        #expect(restored.outcome == .restoredFromBackup(fileName: names[0], quarantinedAs: nil))
+        #expect(restored.sidebar == newest)
+        try restored.database.close()
+      }
+    }
+  }
+
+  /// A step that fails, as on a full disk: the Archive stays, no backup is lost, and the next clear finishes.
+  @Test(arguments: Backups.ClearStep.allCases, [1, 4])
+  func aFailedStepClearsNothingAndCanBeRepeated(_ step: Backups.ClearStep, _ occurrence: Int) async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      let backups = try world.backups()
+      let before = try backups.map(Self.point)
+      let failsAt = step == .beforeLive ? 1 : occurrence
+      let count = Mutex(0)
+      await #expect(throws: DatabaseError.self) {
+        try await world.archive.removeAll { reached in
+          guard reached == step, count.withLock({ $0 += 1; return $0 }) == failsAt else { return }
+          throw DatabaseError(resultCode: .SQLITE_FULL)
+        }
+      }
+      #expect(try await world.archive.count() == 121)
+      #expect(try world.backups() == backups)
+      #expect(try backups.map(Self.point) == before)
+      #expect(try Self.names(world.location.preUpdateBackupsDirectory).count == 1, "no temp file")
+      #expect(try Self.names(world.location.backupsDirectory).count == 4, "no temp file")
+
+      try await world.archive.removeAll()
+      #expect(try await world.archive.count() == 0)
+      #expect(try world.backups().allSatisfy { try Self.entries($0) == 0 })
+    }
+  }
+
+  /// No permission is no damage: the backup stays, the copy from before an update too, and nothing is cleared.
+  @Test(arguments: [false, true])
+  func aFileThatMayNotBeReadStaysAndStopsTheClear(preUpdate: Bool) async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      let locked = try #require(preUpdate ? world.backups().last : world.backups().first)
+      let bytes = try Data(contentsOf: locked)
+      try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+      await #expect(throws: (any Error).self) { try await world.archive.removeAll() }
+      #expect(try await world.archive.count() == 121)
+      try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: locked.path)
+      #expect(try Data(contentsOf: locked) == bytes)
+    }
+  }
+
+  // MARK: - Files that are not cleaned
+
+  /// A damaged backup does not stop the clear. In the rotation it stays as it is; a damaged copy from before an update
+  /// goes, as it can bring nobody back.
+  @Test(arguments: ["garbage", "checksum", "page"])
+  func aDamagedFileDoesNotStopTheClear(_ damage: String) async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      let backups = try world.backups()
+      for backup in [backups[1], backups[3]] {
+        switch damage {
+        case "garbage": try Data("not a database".utf8).write(to: backup)
+        case "checksum":
+          let queue = try DatabaseQueue(path: backup.path)
+          try await queue.write { try $0.execute(sql: "UPDATE sidebar_snapshot SET body = x'00'") }
+          try queue.close()
+        default:
+          let (root, size) = try Self.read(backup) { db in
+            (try #require(try Int.fetchOne(db, sql: "SELECT rootpage FROM sqlite_master WHERE name = 'archived_item'")),
+             try #require(try Int.fetchOne(db, sql: "PRAGMA page_size")))
+          }
+          try corrupt(backup, at: UInt64((root - 1) * size), with: [0xFF, 0xFF, 0xFF, 0xFF])
+        }
+      }
+      let bytes = try Data(contentsOf: backups[1])
+      try await world.archive.removeAll()
+      #expect(try await world.archive.count() == 0)
+      #expect(try world.backups() == Array(backups.prefix(3)))
+      #expect(try Data(contentsOf: backups[1]) == bytes)
+      #expect(try Self.entries(backups[0]) == 0)
+      #expect(try Self.entries(backups[2]) == 0)
+    }
+  }
+
+  @Test func filesFromANewerBuildAndFilesSetAsideStayByteForByte() async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      let backups = try world.backups()
+      try markAsMigratedByANewerBuild(backups[1])
+      try markAsMigratedByANewerBuild(backups[3])
+      let unusable = Backups.unusableDirectory(in: world.location.backupsDirectory)
+      try FileManager.default.createDirectory(at: unusable, withIntermediateDirectories: true)
+      let setAside = unusable.appendingPathComponent(backups[0].lastPathComponent)
+      let quarantined = directory.appendingPathComponent("Arkt.sqlite.corrupt-20260101T000000000Z")
+      for copy in [setAside, quarantined] { try FileManager.default.copyItem(at: backups[0], to: copy) }
+      let untouched = [backups[1], backups[3], setAside, quarantined]
+      let bytes = try untouched.map { try Data(contentsOf: $0) }
+      try await world.archive.removeAll()
+      #expect(try untouched.map { try Data(contentsOf: $0) } == bytes)
+      #expect(try await world.archive.count() == 0)
+      #expect(try Self.entries(backups[0]) == 0)
+    }
+  }
+
+  /// A sidebar this build cannot read, but whose checksum is intact, counts as user data: the backup stays with it.
+  @Test(arguments: [5, 999])
+  func aBackupWhoseSidebarCannotBeReadStays(formatVersion: Int) async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      let backup = try world.backups()[0]
+      let body = Data(#"{"favorites":[],"spaces":7}"#.utf8)
+      let queue = try DatabaseQueue(path: backup.path)
+      try await queue.write { db in
+        try PreUpdateBackupTests.storeV5(body, in: db)
+        try db.execute(sql: "UPDATE sidebar_snapshot SET format_version = ?", arguments: [formatVersion])
+      }
+      try queue.close()
+      try await world.archive.removeAll()
+      #expect(try world.backups().contains(backup))
+      #expect(try PreUpdateBackupTests.stored(backup) == (formatVersion, body))
+      #expect(try Self.entries(backup) == 0)
+    }
+  }
+
+  /// A cleaned copy that lost anything but the entries never takes the place of the backup.
+  @Test func aCopyThatDiffersIsNotUsed() async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      let backups = try world.backups()
+      let bytes = try backups.map { try Data(contentsOf: $0) }
+      let temp = world.location.backupsDirectory
+        .appendingPathComponent(".\(backups[0].lastPathComponent).tmp", isDirectory: false)
+      await #expect(throws: Backups.ClearError.copyDiffers) {
+        try await world.archive.removeAll { step in
+          guard step == .copied else { return }
+          let other = try DatabaseQueue(path: temp.path)
+          try other.write { try $0.execute(sql: "DELETE FROM sidebar_snapshot") }
+          try other.close()
+        }
+      }
+      #expect(try backups.map { try Data(contentsOf: $0) } == bytes)
+      #expect(try await world.archive.count() == 121)
+      #expect(!FileManager.default.fileExists(atPath: temp.path))
+    }
+  }
+}
