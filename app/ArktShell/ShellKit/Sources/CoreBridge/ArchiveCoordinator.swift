@@ -37,7 +37,8 @@ import Synchronization
 /// `source.onDidChange` fires, and `flushPendingAdds()` gates `SidebarAutosaver.beforeSave` so the on-disk sidebar
 /// never gets ahead of the archive store. If the process dies before the archive write lands, the items remain in
 /// `SidebarStore`; if it dies after the archive write and before `SidebarStore.save`, `ArchiveStore` holds the entries
-/// and `SidebarStore.load()` replays the pending removals idempotently on launch.
+/// and `SidebarStore.load()` replays the pending removals idempotently on launch. A Little Arkt entry has no row, so
+/// the sidebar does not wait for it (#1138).
 @MainActor
 public final class ArchiveCoordinator {
   public enum RestoreError: Error, Equatable, Sendable {
@@ -65,6 +66,11 @@ public final class ArchiveCoordinator {
       if case .add(let items) = operation { items } else { [] }
     }
   }
+
+  /// An entry whose row left the sidebar is not in the store yet: waiting, in flight, failed or timed out. The sidebar
+  /// must not be saved before it (#213). A Little Arkt entry has no row, so it holds nothing back (#1138), unless its
+  /// page became a row again since (`littleArktIDs`).
+  public var holdsBackSidebar: Bool { pendingItems.contains { !littleArktIDs.contains($0.id) } }
 
   /// Called on the main actor after what the Archive lists or counts changed: an archive, an entry restored or taken
   /// back, a write that landed, or the removal of a restored entry that landed. One observer: the Archive window's list
@@ -120,7 +126,7 @@ public final class ArchiveCoordinator {
   /// asks for the held rows a few times and not once per row (#1072).
   private var trimAbove = ArchiveCoordinator.recentLimit
   /// Little Arkt entries this run archived and has not taken out of the archive since (#355): Reopen Closed Tab on a
-  /// Little Arkt window takes its entry back by id, however many other items were archived meanwhile.
+  /// Little Arkt window takes its entry back by id, however many other items were archived meanwhile. None has a row.
   private var littleArktIDs: Set<NodeID> = []
   /// How many archived entries `restoreRecent` keeps besides the latest call's and those in `heldForReopen`. [I]
   nonisolated public static let recentLimit = 50
@@ -357,13 +363,14 @@ public final class ArchiveCoordinator {
 
   // MARK: - Flush
 
-  /// Ensures every queued archive add has been written to the store before a sidebar snapshot that dropped those
-  /// items is saved (#213). Returns true immediately when no add is pending, and false when an add could not be
-  /// written within `flushTimeout` (the sidebar save then backs off and retries so the on-disk sidebar never gets
-  /// ahead of the archive store).
+  /// Ensures every entry whose row left the sidebar has been written to the store before a sidebar snapshot without
+  /// that row is saved (#213). Returns true immediately when no such entry is pending (`holdsBackSidebar`), and false
+  /// when one could not be written within `flushTimeout` (the sidebar save then backs off and retries so the on-disk
+  /// sidebar never gets ahead of the archive store).
   public func flushPendingAdds() async -> Bool {
-    guard !pendingItems.isEmpty else { return true }
-    return await flush() && pendingItems.isEmpty
+    guard holdsBackSidebar else { return true }
+    await flush()
+    return !holdsBackSidebar
   }
 
   /// Sends everything pending now: stops a retry wait, waits for a write in flight, then sends the outbox in order
@@ -424,8 +431,9 @@ public final class ArchiveCoordinator {
   }
 
   /// The last step of that quit, after `flushBlocking()` and the sidebar save: the removes the save released (#1071),
-  /// and no add, as those are in the store. The save has started a writer by then, so the outbox stays as it is; after
-  /// a cancelled quit the writer sends the same removes once more.
+  /// and no add: those of rows are in the store, and a Little Arkt entry that is not has had its try (#1138). The save
+  /// has started a writer by then, so the outbox stays as it is; after a cancelled quit the writer sends the same
+  /// removes once more.
   @discardableResult
   public func flushRemovalsBlocking() -> Bool {
     let removals = operationsToSend().filter { if case .remove = $0 { true } else { false } }
