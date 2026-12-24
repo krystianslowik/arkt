@@ -111,8 +111,8 @@ public final class ToastPresenter {
   /// Timers whose task has not returned yet (cancelled ones included), for `waitForIdleForTesting`.
   private var runningTimers: [Int: Task<Void, Never>] = [:]
 
-  public init(sleep: @escaping ToastSleep = { try await Task.sleep(for: $0) }) {
-    self.sleep = sleep
+  public init(sleep: ToastSleep? = nil) {
+    self.sleep = sleep ?? { try await Task.sleep(for: $0) }
   }
 
   /// Shows `toast` now. `onAction` runs when its action button is pressed; the toast is dismissed first.

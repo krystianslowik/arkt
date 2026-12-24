@@ -130,14 +130,14 @@ public final class ArchiveCoordinator {
     now: @escaping @MainActor () -> Date = { Date() },
     flushTimeout: Duration = ArchiveCoordinator.defaultFlushTimeout,
     blockingFlushIsBounded: Bool = true,
-    sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
+    sleep: Sleep? = nil
   ) {
     self.source = source
     self.store = store
     self.now = now
     self.flushTimeout = flushTimeout
     self.blockingFlushIsBounded = blockingFlushIsBounded
-    self.sleep = sleep
+    self.sleep = sleep ?? { try await Task.sleep(for: $0) }
   }
 
   // MARK: - Archive and restore
