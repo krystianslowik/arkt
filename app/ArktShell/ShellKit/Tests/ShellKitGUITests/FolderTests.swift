@@ -547,7 +547,8 @@ final class FolderTests: XCTestCase {
     return (world, harness, moved, selected)
   }
 
-  /// A selected tab in a folder stays selected and drawn so when the folder moves to any place that shows it (#1150).
+  /// A selected row stays selected and drawn so when it, or the folder it is in, moves to any place that shows it
+  /// (#1150).
   func testTheSelectionFollowsAMoveToAnyPlaceThatShowsTheRow() throws {
     let places: [(World) -> SidebarModel.Location] = [
       { .pinned($0.work) }, { .today($0.work) }, { .folder($0.folder) }, { .folder($0.inner) },
@@ -555,7 +556,7 @@ final class FolderTests: XCTestCase {
     let destinations: [(World) -> SidebarLocation] = [
       { .pinned($0.work) }, { .today($0.work) }, { .folder($0.folder) }, { .folder($0.inner) },
     ]
-    for kind in [Selected.tabInFolder] {
+    for kind in Selected.allCases {
       for start in 0..<4 {
         for end in 0..<4 where end != start {
           let (world, harness, moved, selected) = try select(kind, at: places[start])
@@ -569,17 +570,6 @@ final class FolderTests: XCTestCase {
           XCTAssertEqual((row as? SidebarRowView)?.state, .contentVisible, label)
         }
       }
-    }
-  }
-
-  /// A selected tab or split that is itself moved out of Pinned leaves the selection.
-  func testARowMovedOutOfPinnedLeavesTheSelection() throws {
-    for kind in [Selected.split, .tab] {
-      let (world, harness, moved, selected) = try select(kind, at: { .pinned($0.work) })
-      defer { harness.controller.close() }
-      try harness.source.moveNode(moved, to: .today(world.work), at: 0)
-      XCTAssertGreaterThanOrEqual(try harness.row(selected), 0, "fixture: \(kind)")
-      XCTAssertEqual(try harness.outline().selection.nodes, [world.today[0]], "\(kind)")
     }
   }
 
