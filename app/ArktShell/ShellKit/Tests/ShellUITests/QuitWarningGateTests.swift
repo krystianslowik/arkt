@@ -117,8 +117,6 @@ struct QuitWarningGateTests {
 
     #expect(gate.begin(warns: warns, hasUnsaved: true) == .save)
     #expect(gate.saved(isUnsaved: true, warns: warns) == .ask(.unsavedChanges))
-    center.post(name: NSWorkspace.willPowerOffNotification, object: nil)
-    #expect(gate.show(.unsavedChanges), "a question about to open does not open")
   }
 
   @Test func theUnsavedQuestionReadsAsDecidedAndReturnCancels() {

@@ -26,6 +26,10 @@ final class DialogTests: XCTestCase {
     }
     RunLoop.main.add(rescue, forMode: .common)         // only so that a broken build fails instead of hanging
     XCTAssertTrue(gate.show(alert))
+    let late = DialogAlert(content: .quitUnsaved)
+    late.panel.alphaValue = 0
+    RunLoop.main.perform(inModes: [.modalPanel]) { late.close(answering: .cancel) }
+    XCTAssertTrue(gate.show(late), "a question about to open does not open")
     rescue.invalidate()
     XCTAssertFalse(gaveUp)
     XCTAssertFalse(alert.panel.isVisible)
