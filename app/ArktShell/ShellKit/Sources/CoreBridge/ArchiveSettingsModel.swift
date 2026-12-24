@@ -1,12 +1,14 @@
 import Archive
 import Foundation
 import ShellUI
+import SidebarModel
 import os
 
 /// The archive thresholds the app runs with (#448): "Archive Today tabs after" for the Default profile and "Archive
 /// Little Arkt windows after". Settings changes them here; `onChange` hears each change at once (the auto-archive
 /// timer applies it from its next tick) and the change is stored in the background, one field per write, so the two
-/// rows never overwrite each other. Until `load()` finishes the values are the defaults (12 hours, 6 hours).
+/// rows never overwrite each other. A failed write is tried again until it lands (#1069). Until `load()` finishes the
+/// values are the defaults (12 hours, 6 hours).
 ///
 /// Only the Default profile is edited until a profile detail pane exists; the BH-083 "all profiles or only this one"
 /// prompt needs two profiles, which #101 brings.
@@ -21,15 +23,45 @@ public final class ArchiveSettingsModel {
   private let now: @MainActor () -> Date
   /// Changes made since the model was created; a load or store answer older than the latest change is not applied.
   private var generation = 0
-  private var saving: Task<Void, Never>?
-  /// Writes not finished yet. A load that starts while one runs is not applied: it may read the row before the write.
-  private var pendingSaves = 0
+  /// The one write loop, while a change waits.
+  private var writer: Task<Void, Never>?
+  private typealias Edit = @Sendable (inout ArchiveSettings) -> Void
+  /// Changes not stored yet, oldest first. A load that starts while there is one is not applied: it may read the row
+  /// before the write.
+  private var pendingEdits: [Edit] = []
+  /// The last store call submitted; the next one waits for it.
+  private var storeCall: Task<ArchiveSettings?, Never>?
   /// Counts every write that started or finished. A load is applied only when none did while it ran.
   private var saveEvents = 0
-  private static let log = Logger(subsystem: ShellSignposts.subsystem, category: "archive-settings")
+  /// Failed attempts since the last write that landed.
+  private var consecutiveFailures = 0 {
+    didSet {
+      if isFailing != (oldValue > 1) { onFailingChange?(isFailing) }
+    }
+  }
+  /// Saving keeps failing (#1069): the attempt after a failed one failed too.
+  public var isFailing: Bool { consecutiveFailures > 1 }
+  /// Hears `isFailing` change, on the main actor.
+  public var onFailingChange: (@MainActor (Bool) -> Void)?
+  /// A change is not stored yet.
+  public var hasUnsavedChanges: Bool { !pendingEdits.isEmpty }
+  /// A change is not stored because the last attempt failed.
+  public var hasFailedSave: Bool { consecutiveFailures > 0 && hasUnsavedChanges }
+  private let retryDelays: [Duration]
+  private let sleep: ArchiveCoordinator.Sleep
+  /// The wait between two attempts; cancelled to try at once.
+  private var backoff: Task<Void, Never>?
+  /// Those waiting in `flush()` for the running attempt.
+  private var attemptWaiters: [CheckedContinuation<Void, Never>] = []
+  nonisolated private static let log = Logger(subsystem: ShellSignposts.subsystem, category: "archive-settings")
 
-  public init(state: any ArchiveStateStoring, now: @escaping @MainActor () -> Date = { Date() }) {
+  /// `sleep`: nil waits in real time; tests pass their own.
+  public init(state: any ArchiveStateStoring, retryDelays: [Duration] = [.seconds(1), .seconds(5), .seconds(30)],
+              sleep: ArchiveCoordinator.Sleep? = nil, now: @escaping @MainActor () -> Date = { Date() }) {
+    precondition(!retryDelays.isEmpty, "retryDelays must not be empty")
     self.state = state
+    self.retryDelays = retryDelays
+    self.sleep = sleep ?? Self.realSleep
     self.now = now
   }
 
@@ -42,11 +74,11 @@ public final class ArchiveSettingsModel {
   /// Reads the stored settings. A failed read keeps the defaults. The answer is dropped when a write ran during the
   /// read or a change was made meanwhile: the write's own answer brings the stored settings with the change.
   public func load() async {
-    guard pendingSaves == 0 else { return }       // the running write's answer brings the stored settings
+    guard pendingEdits.isEmpty else { return }     // the running write's answer brings the stored settings
     let (started, events) = (generation, saveEvents)
     do {
       let loaded = try await state.loadArchiveSettings()
-      guard generation == started, saveEvents == events, pendingSaves == 0 else { return }
+      guard generation == started, saveEvents == events, pendingEdits.isEmpty else { return }
       adopt(loaded)
     } catch {
       Self.log.error("archive settings not loaded \(String(describing: type(of: error)), privacy: .public)")
@@ -73,8 +105,34 @@ public final class ArchiveSettingsModel {
     }
   }
 
-  /// Returns when every change made so far is stored (or failed to store).
-  public func flush() async { await saving?.value }
+  /// Tries to store every change now, without waiting for the next retry. True when nothing is left unstored; false
+  /// when an attempt failed, the one already running included (the retries go on).
+  @discardableResult
+  public func flush() async -> Bool {
+    while hasUnsavedChanges {
+      backoff?.cancel()
+      let failures = consecutiveFailures
+      await withCheckedContinuation { attemptWaiters.append($0) }
+      if consecutiveFailures > failures { return false }
+    }
+    return true
+  }
+
+  /// `flush()` for a quit: false too when `timeout` passed first.
+  public func flush(atMost timeout: Duration) async -> Bool {
+    await FlushRace.run(timeout: timeout, sleep: sleep, attempt: Task { await self.flush() })
+  }
+
+  /// `flush()` for a quit whose main thread never runs a main-actor job again (SIGTERM, #298): every change in one
+  /// write, after the store call in flight; blocks the calling thread until it is done or `timeout` passed. The changes
+  /// stay queued: after a cancelled quit they are written once more, which leaves the stored values as they are.
+  public func flushBlocking(atMost timeout: Duration) -> Bool {
+    guard hasUnsavedChanges else { return true }
+    let call = submit(pendingEdits, at: now())
+    return BlockingFlush.run(timeout: timeout) { await call.value != nil } ?? false
+  }
+
+  nonisolated private static func realSleep(_ duration: Duration) async throws { try await Task.sleep(for: duration) }
 
   /// The Settings window's Archive rows, as pop-up titles.
   public var settingsRows: SettingsArchiveRows {
@@ -90,34 +148,72 @@ public final class ArchiveSettingsModel {
       reset: { [weak self] in self?.resetToDefaults() })
   }
 
-  private func change(_ edit: @escaping @Sendable (inout ArchiveSettings) -> Void) {
+  private func change(_ edit: @escaping Edit) {
     generation += 1
-    let current = generation
     var updated = settings
     edit(&updated)
     adopt(updated)
-    let (state, date, previous) = (state, now(), saving)
-    pendingSaves += 1
+    pendingEdits.append(edit)
     saveEvents += 1
-    saving = Task { [weak self] in
-      await previous?.value                       // writes land in the order they were made
-      var stored: ArchiveSettings?
+    backoff?.cancel()                             // a new change does not wait behind the retry of an older one
+    if writer == nil { writer = Task { [weak self] in await self?.writeLoop() } }
+  }
+
+  /// Writes every waiting change in one store call, until none is left. Always all of them, in the order they were
+  /// made: a repeated write never puts an older value of a row back.
+  private func writeLoop() async {
+    while hasUnsavedChanges {
+      let (edits, current) = (pendingEdits, generation)
+      var stored = await submit(edits, at: now()).value
+      let isStored = stored != nil
+      // Keep the changes in effect for this run, over the stored value of every other field.
+      if !isStored, var reloaded = try? await state.loadArchiveSettings() {
+        for edit in edits { edit(&reloaded) }
+        stored = reloaded
+      }
+      // The stored value carries fields this model had not loaded yet; a newer change keeps its own.
+      if let stored, generation == current { adopt(stored) }
+      await attemptEnded(stored: isStored ? edits.count : nil)?.value
+    }
+    writer = nil
+  }
+
+  /// Starts one write of `edits`, off the main actor and after the previous store call returned; nil: it failed.
+  /// Detached: it must run while the main thread is blocked in `flushBlocking`.
+  private func submit(_ edits: [Edit], at date: Date) -> Task<ArchiveSettings?, Never> {
+    let (state, previous) = (state, storeCall)
+    let call = Task.detached { () -> ArchiveSettings? in
+      _ = await previous?.value
       do {
-        stored = try await state.updateArchiveSettings(at: date, edit)
+        return try await state.updateArchiveSettings(at: date) { settings in
+          for edit in edits { edit(&settings) }
+        }
       } catch {
         Self.log.error("archive settings not saved \(String(describing: type(of: error)), privacy: .public)")
-        // Keep the change in effect for this run, over the stored value of every other field.
-        if var reloaded = try? await state.loadArchiveSettings() {
-          edit(&reloaded)
-          stored = reloaded
-        }
+        return nil
       }
-      guard let self else { return }
-      self.pendingSaves -= 1
-      self.saveEvents += 1
-      // The stored value carries fields this model had not loaded yet; a newer change keeps its own.
-      if let stored, self.generation == current { self.adopt(stored) }
     }
+    storeCall = call
+    return call
+  }
+
+  /// Counts an attempt that stored the first `stored` changes; nil: it failed, and the wait before the next returns.
+  private func attemptEnded(stored: Int?) -> Task<Void, Never>? {
+    var wait: Task<Void, Never>?
+    if let stored {
+      pendingEdits.removeFirst(stored)
+      saveEvents += 1
+      consecutiveFailures = 0
+    } else {
+      consecutiveFailures += 1
+      let delay = retryDelays[min(consecutiveFailures, retryDelays.count) - 1]
+      wait = Task { [sleep] in try? await sleep(delay) }
+    }
+    backoff = wait
+    let waiters = attemptWaiters
+    attemptWaiters = []
+    for waiter in waiters { waiter.resume() }
+    return wait
   }
 
   private func adopt(_ new: ArchiveSettings) {

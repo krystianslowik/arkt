@@ -1,5 +1,6 @@
 import Archive
 import CoreBridge
+import CoreTestSupport
 import Foundation
 import ShellUI
 import Testing
@@ -164,6 +165,139 @@ struct ArchiveSettingsModelTests {
     #expect(model.littleArktThreshold == .thirtyDays)
     #expect(heard.last == model.settings, "the timer hears the merged settings")
     #expect(await state.settingsUpdateCount == 0)
+  }
+
+  /// The write is tried again until it lands (#1069): one failure the retry fixes says nothing, repeated failure is
+  /// reported once, and so is the recovery.
+  @Test(arguments: [1, 3]) func aFailedWriteIsRetriedAndOnlyRepeatedFailureIsReported(failures: Int) async {
+    let state = FakeArchiveState()
+    let sleeper = ManualSleeper()
+    let model = ArchiveSettingsModel(state: state, retryDelays: [.seconds(1), .seconds(5)], sleep: sleeper.sleep,
+                                     now: { Self.date })
+    var reports: [Bool] = []
+    model.onFailingChange = { reports.append($0) }
+    await state.setFailsUpdates(true)
+
+    model.setTabThreshold(.oneHour)
+    for failure in 1...failures {
+      await eventually { sleeper.parkedCount == 1 }
+      #expect(sleeper.parkedDurations == [failure == 1 ? .seconds(1) : .seconds(5)])
+      #expect(model.hasFailedSave)
+      if failure == failures { await state.setFailsUpdates(false) }
+      sleeper.resumeNext()
+      await eventually { sleeper.parkedCount == 0 }
+    }
+    await eventually { !model.hasFailedSave }
+
+    #expect(reports == (failures == 1 ? [] : [true, false]))
+    #expect(await state.storedSettings.tabThreshold(forProfile: ArchiveSettings.defaultProfile) == .oneHour)
+    #expect(await state.settingsUpdateCount == 1)
+  }
+
+  /// A quit does not wait for the next retry: `flush` tries at once, and gives up after one failure.
+  @Test func flushTriesAtOnceAndAnswersAfterOneAttempt() async {
+    let state = FakeArchiveState()
+    let sleeper = ManualSleeper()
+    let model = ArchiveSettingsModel(state: state, sleep: sleeper.sleep, now: { Self.date })
+    await state.setFailsUpdates(true)
+    model.setTabThreshold(.oneHour)
+    #expect(await model.flush() == false)
+    #expect(await model.flush() == false)
+    #expect(model.isFailing)
+
+    await state.setFailsUpdates(false)
+    #expect(await model.flush())
+    #expect(!model.isFailing)
+    #expect(await state.settingsUpdateCount == 1)
+    #expect(await model.flush(), "nothing left")
+  }
+
+  /// A new change does not wait behind the retry of an older one, and both land.
+  @Test func aNewChangeRetriesTheOlderOneAtOnce() async {
+    let state = FakeArchiveState()
+    let sleeper = ManualSleeper()
+    let model = ArchiveSettingsModel(state: state, sleep: sleeper.sleep, now: { Self.date })
+    await state.setFailsUpdates(true)
+    model.setTabThreshold(.oneHour)
+    await eventually { sleeper.parkedCount == 1 }
+
+    await state.setFailsUpdates(false)
+    model.setLittleArktThreshold(.never)
+    await eventually { !model.hasUnsavedChanges }
+
+    let stored = await state.storedSettings
+    #expect(stored.tabThreshold(forProfile: ArchiveSettings.defaultProfile) == .oneHour)
+    #expect(stored.littleArcThreshold == .never)
+    #expect(model.settings == stored)
+  }
+
+  @Test func flushStoresEveryQueuedChange() async {
+    let state = FakeArchiveState()
+    let model = ArchiveSettingsModel(state: state, now: { Self.date })
+    await state.holdUpdates()
+    model.setTabThreshold(.oneHour)
+    await eventually { await state.heldUpdateCount == 1 }
+    model.setLittleArktThreshold(.never)               // waits for the write under way
+    var stored: Bool?
+    let flush = Task { stored = await model.flush() }
+    #expect(stored == nil)
+    await state.releaseUpdates()
+    await flush.value
+    #expect(stored == true)
+    #expect(await state.settingsUpdateCount == 2)
+    #expect(!model.hasUnsavedChanges)
+  }
+
+  /// A flush during an attempt answers with that attempt.
+  @Test func flushDuringAnAttemptAnswersWithItsResult() async {
+    let state = FakeArchiveState()
+    let sleeper = ManualSleeper()
+    let model = ArchiveSettingsModel(state: state, sleep: sleeper.sleep, now: { Self.date })
+    await state.setFailsUpdates(true)
+    await state.holdUpdates()
+    model.setTabThreshold(.oneHour)
+    await eventually { await state.heldUpdateCount == 1 }
+    var stored: Bool?
+    let flush = Task { stored = await model.flush() }
+    for _ in 0..<20 { await Task.yield() }
+    #expect(stored == nil)
+    await state.releaseUpdates()
+    await flush.value
+    #expect(stored == false)
+    #expect(model.hasUnsavedChanges)
+    await eventually { sleeper.parkedCount == 1 }      // the retries go on
+  }
+
+  /// SIGTERM: the main actor never runs again, so the changes are written while it waits.
+  @Test func flushBlockingStoresEveryChangeWhileTheMainActorWaits() async {
+    let state = FakeArchiveState()
+    let model = ArchiveSettingsModel(state: state, now: { Self.date })
+    #expect(model.flushBlocking(atMost: .seconds(1)), "nothing to store")
+    model.setTabThreshold(.oneHour)
+    model.setLittleArktThreshold(.never)
+    #expect(model.flushBlocking(atMost: .seconds(60)))
+    let stored = await state.storedSettings
+    #expect(stored.tabThreshold(forProfile: ArchiveSettings.defaultProfile) == .oneHour)
+    #expect(stored.littleArcThreshold == .never)
+    await model.flush()                                // a cancelled quit: written once more, same values
+    #expect(await state.storedSettings == stored)
+    #expect(!model.hasUnsavedChanges)
+  }
+
+  /// Changes of one row that wait together are stored in one write, so a write repeated after `flushBlocking` never
+  /// puts the older value back.
+  @Test func changesThatWaitTogetherAreStoredTogether() async {
+    let state = FakeArchiveState()
+    let sleeper = ManualSleeper()
+    let model = ArchiveSettingsModel(state: state, sleep: sleeper.sleep, now: { Self.date })
+    await state.setFailsUpdates(true)
+    model.setTabThreshold(.oneHour)
+    model.setTabThreshold(.never)
+    await eventually { sleeper.parkedCount == 1 }
+    await state.setFailsUpdates(false)
+    #expect(await model.flush())
+    #expect(await state.settingsUpdateCount == 1)
+    #expect(await state.storedSettings.tabThreshold(forProfile: ArchiveSettings.defaultProfile) == .never)
   }
 
   @Test func aFailedLoadKeepsTheDefaults() async {
