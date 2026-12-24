@@ -747,6 +747,45 @@ final class SpacePagerTests: XCTestCase {
     assertRestsOnOnePage(1, "fingers lifted after the key")
   }
 
+  /// #885: two switches in a row, the second before the first has settled, count on from the first one's page.
+  func testTwoKeyboardSwitchesInARowTakeOverASwipeThatNeverEnded() throws {
+    let pager = controller.pager
+    driveSettlesByHand()
+    try swipeWithoutAnEnd(to: 0.4)
+    controller.nextSpace(nil)
+    presentFrames(3)
+    XCTAssertTrue(pager.isSettling)
+    let caught = pager.offset
+    controller.nextSpace(nil)
+    XCTAssertEqual(pager.targetIndex, 2)
+    XCTAssertEqual(pager.offset, caught, "no jump")
+    settleByHand()
+    assertRestsOnOnePage(2, "Next Space twice")
+  }
+
+  /// #885: the fingers fling after a switch took their swipe over. The momentum moves neither the strip nor an outline.
+  func testMomentumAfterAKeyboardSwitchTookTheSwipeOverMovesNothing() throws {
+    let pager = controller.pager
+    let window = try XCTUnwrap(pager.window)
+    driveSettlesByHand()
+    try recordingOutlineScrolls { log in
+      try swipeWithoutAnEnd(to: 0.4)
+      controller.nextSpace(nil)
+      presentFrames(3)
+      window.sendEvent(try trackpadEvent(4, dx: 12))
+      let offset = pager.offset
+      try momentum(to: try outline(0), dx: 12, dy: -6)
+      try momentum(to: try outline(1), dx: 12, dy: -6)
+      XCTAssertEqual(pager.offset, offset)
+      XCTAssertTrue(pager.isSettling, "the switch goes on")
+      XCTAssertEqual(pager.targetIndex, 1)
+      XCTAssertEqual(log.events(of: try outline(0)), [])
+      XCTAssertEqual(log.events(of: try outline(1)), [])
+    }
+    settleByHand()
+    assertRestsOnOnePage(1, "after the momentum")
+  }
+
   /// Focus leaving mid-swipe can swallow the gesture's end: the window resigning key, or the app deactivating,
   /// settles the swipe on the nearest page.
   func testLosingFocusMidSwipeSettlesOnOnePage() throws {
