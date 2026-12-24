@@ -26,6 +26,31 @@ struct SidebarBannerAccessibilityTests {
     #expect(banner.accessibilityLabel() == notice.title)
   }
 
+  /// A failed save (#1069) shows its whole title at every sidebar width: on two lines, in the smallest window without
+  /// the chevron. A notice that takes its place is one line again.
+  @Test(arguments: [ShellMetrics.standard.sidebarMinWidth, 180, 240, ShellMetrics.standard.sidebarMaxWidth])
+  func aFailedSaveIsNeverCut(sidebarWidth: CGFloat) {
+    _ = NSApplication.shared
+    let row = NSRect(x: 0, y: 0, width: sidebarWidth - 2 * SidebarMetrics.horizontalPadding,
+                     height: SidebarBannerMetrics.rowHeight)
+    let banner = SidebarBannerView(frame: SidebarBannerView.frame(forRow: row))
+    banner.setNotice(.saveFailure)
+    banner.layoutSubtreeIfNeeded()
+    for label in [banner.label, banner.darkLabel] {
+      #expect(label.frame.height <= SidebarBannerMetrics.rowHeight, "it stays inside the row")
+      #expect(label.cell?.expansionFrame(withFrame: label.bounds, in: label) == .zero, "nothing is cut")
+      label.maximumNumberOfLines = 0
+    }
+    #expect(banner.wrappedHeight(width: banner.label.frame.width) == banner.label.frame.height, "two lines are enough")
+    #expect((banner.rowLayout?.chevron == nil) == (sidebarWidth == ShellMetrics.standard.sidebarMinWidth))
+
+    banner.setNotice(.announcement(id: "a", title: "A long title about something new in this version", body: "Text"))
+    banner.layoutSubtreeIfNeeded()
+    #expect(banner.label.maximumNumberOfLines == 1)
+    #expect(banner.label.frame.height < 20)
+    #expect(banner.rowLayout?.chevron != nil)
+  }
+
   /// A failed save (#1069) offers its row, not a close button, also when it takes the place of another notice.
   @Test func aFailedSaveHasNoCloseButton() {
     _ = NSApplication.shared

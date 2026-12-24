@@ -106,8 +106,12 @@ public final class SidebarBannerView: NSView {
     for (label, flavor) in [(label, ThemeFlavor.light), (darkLabel, .dark)] {
       label.stringValue = notice.rowLabel
       label.toolTip = notice.isUpdate ? nil : notice.title
-      label.font = .systemFont(ofSize: SidebarBannerMetrics.labelFontSize,
+      label.font = .systemFont(ofSize: notice.wrapsTitle ? SidebarBannerMetrics.wrappedLabelFontSize
+                                 : SidebarBannerMetrics.labelFontSize,
                                weight: notice.isUpdate ? .semibold : .regular)
+      label.usesSingleLineMode = !notice.wrapsTitle
+      label.lineBreakMode = notice.wrapsTitle ? .byWordWrapping : .byTruncatingTail
+      label.maximumNumberOfLines = notice.wrapsTitle ? 2 : 1
       label.textColor = ShellTokens.primaryText.resolve(flavor).nsColor()
     }
     restartButton.title = notice.actionTitle ?? "Restart"
@@ -176,12 +180,14 @@ public final class SidebarBannerView: NSView {
     row.frame = NSRect(x: overhang, y: overhang, width: max(0, bounds.width - overhang),
                        height: SidebarBannerMetrics.rowHeight)
     let isUpdate = notice?.isUpdate ?? true
+    let wraps = notice?.wrapsTitle ?? false
     let labelWidth = label.attributedStringValue.size().width
     let layout = SidebarBannerLayout(rowWidth: row.bounds.width, isUpdate: isUpdate, labelWidth: labelWidth,
-                                     pillWidth: restartButton.intrinsicContentSize.width)
+                                     pillWidth: restartButton.intrinsicContentSize.width,
+                                     minLabelWidth: wraps ? SidebarBannerMetrics.wrappedLabelMinWidth : 0)
     rowLayout = layout
     glyph.frame = layout.glyph
-    let labelHeight = ceil(label.intrinsicContentSize.height)
+    let labelHeight = wraps ? wrappedHeight(width: layout.label.width) : ceil(label.intrinsicContentSize.height)
     for label in labels {
       label.frame = NSRect(x: layout.label.minX, y: ((layout.label.height - labelHeight) / 2).rounded(),
                            width: layout.label.width, height: labelHeight)
@@ -191,6 +197,11 @@ public final class SidebarBannerView: NSView {
     chevron.frame = layout.chevron ?? .zero
     let size = SidebarBannerMetrics.closeSize
     closeButton.frame = NSRect(x: 0, y: 0, width: size, height: size)
+  }
+
+  /// The height of the wrapped title at `width`, for as many lines as it needs.
+  func wrappedHeight(width: CGFloat) -> CGFloat {
+    ceil(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 10_000)).height ?? 0)
   }
 
   // MARK: Hit testing and hover

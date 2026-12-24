@@ -45,6 +45,8 @@ public struct SidebarNotice: Equatable, Sendable, Identifiable {
 
   public var isUpdate: Bool { kind == .update }
   public var canDismiss: Bool { kind != .saveFailure }
+  /// The row shows the whole title, on two lines where one is too short, instead of cutting it.
+  var wrapsTitle: Bool { kind == .saveFailure }
   /// What VoiceOver calls the popover.
   public var popoverName: String { kind == .saveFailure ? "Changes not saved" : "What's new" }
   /// What the row's label shows: "Update", or the announcement's title (truncated by the row).

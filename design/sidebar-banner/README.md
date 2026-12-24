@@ -19,7 +19,8 @@ Not picked: A (a card) and C (the bottom bar carries the notice).
   280 pt popover beside it: the full title (14 semibold), the body (12.5 pt secondary), one neutral action and a quiet
   Dismiss.
 - **Saving fails** (#1069): while saves keep failing, "Arkt can't save your changes." with a warning glyph and a
-  chevron, before any other notice. The popover adds "Check that your disk has free space." and has no buttons. It
+  chevron, before any other notice. The title is 12 pt and wraps to two lines instead of being cut; in the smallest
+  window it takes the chevron's place. The popover adds "Check that your disk has free space." and has no buttons. It
   cannot be dismissed; it goes when a save lands. One failure that the next retry fixes shows nothing.
 - **Dismiss**: on hover, an 18 pt close button appears at the row's top leading corner (surface, overlay shadow).
 - **Smallest window** (640 x 420, 150 pt sidebar): the label hides; the glyph and a full-width Restart pill remain.
