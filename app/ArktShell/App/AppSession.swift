@@ -239,12 +239,11 @@ final class AppSession {
     presentLaunchNotice(on: window)
     window.onImportFromArc = { [weak self] in self?.importFromArc() }
     window.onArchive = { [weak self] ids in self?.archive.archive(ids, reason: .manual) }      // Cmd-W, BH-071
-    window.onReopenArchived = { [weak self, weak window] id in                                // Cmd-Shift-T, BH-074
-      guard let self, let restored = try? self.archive.restoreRecent(id, fallbackSpace: window?.currentSpace) else {
-        return nil
-      }
-      self.loadFavicons(of: restored.nodeID)
-      return restored.nodeID
+    window.onReopenArchived = { [weak self, weak window] rows in                              // Cmd-Shift-T, BH-074
+      guard let self else { return [:] }
+      let nodes = self.archive.restoreRecent(rows, fallbackSpace: window?.currentSpace).mapValues(\.nodeID)
+      self.loadFavicons(of: Array(nodes.values))
+      return nodes
     }
     window.onRemoveSpace = { [weak self] id in self?.archive.removeSpace(id) }                 // #206, decision on #86
     window.onManageExtensions = { [weak self] id in self?.showSettings(pane: .extensions, extensionID: id) } // #600
@@ -422,13 +421,14 @@ final class AppSession {
       window.showWindow(nil)
       window.activate(node: restored.nodeID)
     }
-    loadFavicons(of: restored.nodeID)
+    loadFavicons(of: [restored.nodeID])
   }
 
-  /// A restored item's favicons come back from the favicon folder (the sidebar dropped them when the item left).
-  private func loadFavicons(of node: NodeID) {
-    guard let writer = faviconWriter, let snapshot = source.sidebar.snapshot(of: node) else { return }
-    let load = writer.loadStored(Set(FaviconRetention.ids(in: snapshot)))
+  /// The favicons of restored items come back from the favicon folder (the sidebar dropped them when the items left).
+  private func loadFavicons(of nodes: [NodeID]) {
+    let snapshots = nodes.compactMap { source.sidebar.snapshot(of: $0) }
+    guard let writer = faviconWriter, !snapshots.isEmpty else { return }
+    let load = writer.loadStored(Set(snapshots.flatMap(FaviconRetention.ids)))
     Task { [weak self] in
       let loaded = await load.value
       self?.setFavicons(loaded)
@@ -594,11 +594,11 @@ final class AppSession {
       },
       run: { [weak self] in
         guard let outcome = await self?.performImport(showsFailureToast: false) else {
-          return SpacesAndTabsResult(items: 0, skipped: 0, failed: true, addedSpaces: [])
+          return SpacesAndTabsResult(items: 0, skipped: 0, failed: true, importedSpaces: [])
         }
         let summary = outcome.summary
         return SpacesAndTabsResult(items: summary.tabs + summary.favorites, skipped: summary.skipped + summary.archiveSkipped,
-                                   failed: false, addedSpaces: outcome.addedSpaces)
+                                   failed: false, importedSpaces: outcome.importedSpaces)
       })
     return BrowserDataImportModel(
       coordinator: profileImporter, root: arcFiles.directory.appendingPathComponent("User Data", isDirectory: true),
@@ -661,7 +661,8 @@ final class AppSession {
   /// Before a quit is decided (#1069): archives the open Little Arkt pages (#1128; `quitDeclined` takes them back),
   /// then makes one more attempt to save, bounded by the flush timeouts. True when changes are still unsaved because
   /// saving failed. A save that is only slow is left to the termination flush; one exception: a sidebar save held back
-  /// by slow archive entries counts as failed, so the user is asked.
+  /// by slow entries whose rows left the sidebar counts as failed, so the user is asked. A slow Little Arkt entry holds
+  /// no save back (#1138), so it asks nothing.
   func savingFailsBeforeQuit() async -> Bool {
     let thresholds = Task { [archiveSettings] in await archiveSettings.flush(atMost: Self.thresholdFlushTimeout) }
     await littleArktQuit.saveBeforeQuestion()         // before the sidebar, as in `flush()`
@@ -711,9 +712,10 @@ final class AppSession {
   }
 
   /// Writes what is pending: the archive outbox first (#213: the on-disk sidebar never gets ahead of the archive
-  /// store), then the sidebar, each bounded by its own flush timeout (1 s, decision 11); favicons, the onboarding
-  /// record and the archive thresholds flush concurrently, each with its own bound (#344, #1069). Last, and not part
-  /// of the result, the entries of restored items the sidebar now has leave the archive (#1071).
+  /// store; a Little Arkt entry that is slow or fails does not hold it back, #1138), then the sidebar, each bounded by
+  /// its own flush timeout (1 s, decision 11); favicons, the onboarding record and the archive thresholds flush
+  /// concurrently, each with its own bound (#344, #1069). Last, and not part of the result, the entries of restored
+  /// items the sidebar now has leave the archive (#1071).
   func flush() async -> Bool {
     let favicons = Task { [faviconWriter] in
       if let faviconWriter { await faviconWriter.flush() }
@@ -724,7 +726,7 @@ final class AppSession {
     let thresholds = Task { [archiveSettings] in await archiveSettings.flush(atMost: Self.thresholdFlushTimeout) }
     let archived = await archive.flush()
     littleArktQuit.entriesFlushed()                     // #1128: a clean quit's recovery list goes once they landed
-    let sidebar = archived ? await autosaver.flush() : false
+    let sidebar = archived || !archive.holdsBackSidebar ? await autosaver.flush() : false
     await Self.wait(for: favicons, atMost: Self.faviconFlushTimeout)
     let onboardingSaved = await onboarding.value
     let thresholdsSaved = await thresholds.value
@@ -735,13 +737,14 @@ final class AppSession {
 
   /// `flush()` for a quit whose main thread never runs again (#298: Chromium's SIGTERM path blocks the main thread
   /// right after the quit-start seam, then exits). The recovery pages first, as they name the entries the quit made
-  /// (#1070); then the archive outbox (#213), the sidebar, the archive thresholds (#1069), the onboarding record
-  /// (#1136) and the archive entries of restored items (#1071). Each is bounded by its flush timeout while this thread
-  /// waits, the thresholds and the record by one together; favicons are skipped (the engine fetches them again).
+  /// (#1070); then the archive outbox (#213, #1138: as in `flush()`), the sidebar, the archive thresholds (#1069), the
+  /// onboarding record (#1136) and the archive entries of restored items (#1071). Each is bounded by its flush timeout
+  /// while this thread waits, the thresholds and the record by one together; favicons are skipped (the engine fetches
+  /// them again).
   func flushBlocking() -> Bool {
     let recoverySaved = recoveryPages.flushBlocking()
     let archived = archive.flushBlocking()
-    let sidebar = archived ? autosaver.flushBlocking() : false
+    let sidebar = archived || !archive.holdsBackSidebar ? autosaver.flushBlocking() : false
     // One second for both: they do not depend on each other, and a logout does not wait for long.
     let deadline = ContinuousClock.now + Self.thresholdFlushTimeout
     let thresholdsSaved = archiveSettings.flushBlocking(atMost: Self.thresholdFlushTimeout)

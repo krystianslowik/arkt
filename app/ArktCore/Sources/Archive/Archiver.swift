@@ -65,33 +65,37 @@ public enum Archiver {
   /// unknown sources use `fallbackSpace` [I]. Air Traffic Control routing (BH-157) is applied by the caller when
   /// choosing `fallbackSpace`. Original ids are kept unless any id in the subtree is taken, then the whole subtree
   /// gets fresh ids. Any `SidebarError` from the insert (including `.nestingTooDeep`) is rethrown and the sidebar is
-  /// unchanged on throw.
+  /// unchanged on throw. `place` puts it there instead of where these rules do (#1105).
   public static func restore(
-    _ item: ArchivedItem, into sidebar: inout Sidebar, fallbackSpace: SpaceID
+    _ item: ArchivedItem, into sidebar: inout Sidebar, fallbackSpace: SpaceID,
+    at place: (location: Location, index: Int)? = nil
   ) throws -> RestoredItem {
-    var original: SpaceID?
-    if case .space(let space) = item.source, sidebar.spaces[space] != nil { original = space }
-    let space: SpaceID?
-    let location: Location
-    let index: Int?
-    switch (item.section, original) {
-    case (.favorites(let profile)?, _):
-      (space, location, index) = (nil, .favorites(profile: profile), nil)
-    case (.pinned?, let original?):
-      (space, location, index) = (original, .pinned(original), nil)
-    case (.today?, let original?):
-      (space, location, index) = (original, .today(original), 0)
-    default:
-      let target = original ?? fallbackSpace
-      if case .folder = item.snapshot.kind {
-        (space, location, index) = (target, .pinned(target), nil)
-      } else {
-        (space, location, index) = (target, .today(target), 0)
-      }
-    }
+    let (location, index): (Location, Int?) =
+      if let place { place } else { destination(of: item, in: sidebar, fallbackSpace: fallbackSpace) }
     let taken = item.snapshot.allIDs.contains { sidebar.nodes[$0] != nil }
     let snapshot = taken ? item.snapshot.withFreshIDs() : item.snapshot
     try sidebar.insert(snapshot, in: location, at: index)
+    let space: SpaceID? = switch sidebar.section(of: snapshot.id) {
+    case .pinned(let space)?, .today(let space)?: space
+    default: nil
+    }
     return RestoredItem(nodeID: snapshot.id, space: space, location: location)
+  }
+
+  /// Where `restore` puts `item` by its own rules; a nil index is the end.
+  public static func destination(
+    of item: ArchivedItem, in sidebar: Sidebar, fallbackSpace: SpaceID
+  ) -> (location: Location, index: Int?) {
+    var original: SpaceID?
+    if case .space(let space) = item.source, sidebar.spaces[space] != nil { original = space }
+    switch (item.section, original) {
+    case (.favorites(let profile)?, _): return (.favorites(profile: profile), nil)
+    case (.pinned?, let original?): return (.pinned(original), nil)
+    case (.today?, let original?): return (.today(original), 0)
+    default:
+      let target = original ?? fallbackSpace
+      if case .folder = item.snapshot.kind { return (.pinned(target), nil) }
+      return (.today(target), 0)
+    }
   }
 }

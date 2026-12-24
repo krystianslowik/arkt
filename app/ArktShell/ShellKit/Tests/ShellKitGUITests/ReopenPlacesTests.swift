@@ -41,8 +41,10 @@ final class ReopenPlacesTests: XCTestCase {
       controller.onArchive = { [unowned self] ids in
         for item in source.archive(ids, reason: .manual, at: ReopenPlacesTests.now) { archived[item.id] = item }
       }
-      controller.onReopenArchived = { [unowned self] id in
-        archived.removeValue(forKey: id).flatMap { try? source.restore($0, fallbackSpace: space) }?.nodeID
+      controller.onReopenArchived = { [unowned self] rows in
+        let back = source.restore(rows, from: archived, fallbackSpace: space)
+        back.keys.forEach { archived[$0] = nil }
+        return back.mapValues(\.nodeID)
       }
       controller.activate(node: pinned)
     }
@@ -208,6 +210,44 @@ final class ReopenPlacesTests: XCTestCase {
 
       XCTAssertTrue(harness.controller.reopenClosed())
       XCTAssertEqual(harness.rows, Array(new.prefix(2)) + [today[2]] + new.dropFirst(2))
+    }
+  }
+
+  // MARK: - An older close undone first (#1119)
+
+  /// The Undo of an older batch while a newer one is still closed, then the newer one: every row is back in order.
+  func testAnOlderBatchUndoneFirstLeavesTheOrderAsItWas() throws {
+    let harness = try makeHarness()
+    let today = harness.today
+    harness.controller.closeAll([today[2], today[3]])
+    guard case .batch(let older)? = harness.controller.reopenStack.items.last else { return XCTFail("no batch") }
+    harness.controller.closeAll([today[1], today[4]])
+    XCTAssertEqual(harness.rows, [today[0]] + today[5...], "fixture: both closed")
+
+    XCTAssertTrue(harness.controller.undo(batch: older.id))
+    XCTAssertEqual(harness.rows, [today[0], today[2], today[3]] + today[5...])
+    XCTAssertTrue(harness.controller.reopenClosed())
+    XCTAssertEqual(harness.rows, today)
+  }
+
+  /// Three batches, with new tabs between them, undone in every order.
+  func testBatchesUndoneInAnyOrderLeaveTheOrderAsItWas() throws {
+    for undone in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+      for seed in 1...10 {
+        var random = SeededGenerator(state: UInt64(seed))
+        let harness = try makeHarness()
+        let shuffled = harness.today.shuffled(using: &random)
+        var batches: [UUID] = []
+        for closed in [shuffled[0..<2], shuffled[2..<4], shuffled[4..<6]] {
+          harness.controller.closeAll(Array(closed))
+          guard case .batch(let batch)? = harness.controller.reopenStack.items.last else { return XCTFail("no batch") }
+          batches.append(batch.id)
+          if Bool.random(using: &random) { try harness.addTab() }
+        }
+        for index in undone { XCTAssertTrue(harness.controller.undo(batch: batches[index])) }
+        XCTAssertEqual(harness.rows.filter(harness.today.contains), harness.today, "undone \(undone), seed \(seed)")
+        harnesses.removeLast().controller.close()
+      }
     }
   }
 

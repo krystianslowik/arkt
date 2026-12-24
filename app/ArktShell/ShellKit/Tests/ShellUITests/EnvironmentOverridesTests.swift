@@ -1,3 +1,5 @@
+// A Release build has no `EnvironmentOverrides` (#1120).
+#if DEBUG
 import Foundation
 import Testing
 
@@ -165,3 +167,4 @@ import Testing
     #expect(overrides([:]).autosaveDelay == nil)
   }
 }
+#endif

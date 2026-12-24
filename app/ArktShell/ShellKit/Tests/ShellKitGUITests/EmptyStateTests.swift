@@ -40,8 +40,70 @@ final class EmptyStateTests: XCTestCase {
   func testSidebarWithASpaceShowsNoEmptyState() throws {
     let controller = makeController(StubSidebar.sample())
     XCTAssertFalse(controller.isShowingEmptyState)
-    XCTAssertNil(controller.emptyState.superview)
+    XCTAssertNil(controller.rootView.card.emptyStateView)
     controller.close()
+  }
+
+  /// #1100: a window with a Space never makes the view, whatever happens to the window.
+  func testAWindowWithASpaceMakesNoEmptyState() throws {
+    let stub = StubSidebar.sample()
+    let controller = makeController(stub)
+    XCTAssertNil(controller.madeEmptyState, "after the start")
+    controller.isArcImportAvailable = true
+    XCTAssertNil(controller.madeEmptyState, "after Arc data was found")
+    let window = try XCTUnwrap(controller.window)
+    for name in [NSAppearance.Name.darkAqua, .aqua] {
+      window.appearance = NSAppearance(named: name)
+      controller.rootView.layoutSubtreeIfNeeded()
+    }
+    XCTAssertNil(controller.madeEmptyState, "after a change of appearance")
+    window.setFrame(NSRect(x: 0, y: 0, width: 900, height: 600), display: true)
+    controller.rootView.layoutSubtreeIfNeeded()
+    XCTAssertNil(controller.madeEmptyState, "after a resize")
+    XCTAssertGreaterThan(visitAccessibility(of: window), 10, "fixture: the tree was walked")
+    XCTAssertNil(controller.madeEmptyState, "after a walk of the accessibility tree")
+    for _ in stub.spaceOrder { controller.nextSpace(nil) }
+    let added = stub.addSpace(title: "Added")
+    stub.removeSpace(added)
+    XCTAssertNil(controller.madeEmptyState, "after Space changes")
+    controller.close()
+    XCTAssertNil(controller.madeEmptyState, "after the close")
+  }
+
+  /// #1100: made when the last Space goes, the view knows what was set before and its buttons work; it goes when a
+  /// Space comes back, and shows again the next time.
+  func testTheEmptyStateMadeLaterWorksAndGoesAgain() throws {
+    let stub = StubSidebar()
+    let only = stub.addSpace(title: "Only")
+    let controller = makeController(stub)
+    var imports = 0
+    controller.isArcImportAvailable = true
+    controller.onImportFromArc = { imports += 1 }
+    stub.removeSpace(only)
+
+    let view = try XCTUnwrap(controller.madeEmptyState)
+    XCTAssertTrue(controller.rootView.card.emptyStateView === view)
+    XCTAssertEqual(view.frame, controller.rootView.card.clipView.bounds)
+    XCTAssertFalse(view.importButton.isHidden, "Arc data was found before the view was made")
+    view.importButton.performClick(nil)
+    XCTAssertEqual(imports, 1)
+    controller.isArcImportAvailable = false
+    XCTAssertTrue(view.importButton.isHidden, "it follows a later change")
+
+    view.newSpaceButton.performClick(nil)
+    let space = try XCTUnwrap(stub.spaceOrder.first)
+    XCTAssertNil(controller.rootView.card.emptyStateView)
+    XCTAssertNil(view.superview)
+    stub.removeSpace(space)
+    XCTAssertTrue(controller.rootView.card.emptyStateView === view, "the same view shows again")
+    controller.close()
+  }
+
+  /// Visits every accessibility element under `element`; returns how many there are.
+  private func visitAccessibility(of element: Any, depth: Int = 0) -> Int {
+    guard depth < 40, let element = element as? any NSAccessibilityProtocol else { return 0 }
+    _ = element.accessibilityLabel()
+    return 1 + (element.accessibilityChildren() ?? []).reduce(0) { $0 + visitAccessibility(of: $1, depth: depth + 1) }
   }
 
   func testNewSpaceCallsHandlerOnce() throws {

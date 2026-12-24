@@ -29,6 +29,11 @@ public struct ArcImportMergeCounts: Equatable, Sendable {
   public var addedNodes: Set<NodeID> = []
   /// The Spaces added, in Arc's order.
   public var addedSpaces: [SpaceID] = []
+  /// The Spaces of this import that were already in Arkt (`existingSpaces`), in Arc's order.
+  public var existingSpaceIDs: [SpaceID] = []
+  /// The Spaces of this import for the first run: the added ones, or without any those already in Arkt. A first run
+  /// that was quit after the import and imports again goes on with them (#1140).
+  public var importedSpaces: [SpaceID] { addedSpaces.isEmpty ? existingSpaceIDs : addedSpaces }
   /// The Arc ids this merge handled: added, already in Arkt, duplicate URL, or recorded before. Adding them to the
   /// stored `ArcImportRecord` keeps every later import from adding them again.
   public var handled = ArcImportRecord()
@@ -84,6 +89,7 @@ public enum ArcImportMerge {
       let arcID = arcIDs[id]
       if sidebar.spaces[id] != nil {
         counts.existingSpaces += 1
+        counts.existingSpaceIDs.append(id)
         if let arcID { counts.handled.spaceIDs.insert(arcID) }
         continue
       }
