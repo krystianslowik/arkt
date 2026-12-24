@@ -255,14 +255,22 @@ extension SettingsWindowController {
   }
 
   /// The details' second line: where the extension came from. The row of one the organization installed says that
-  /// already while it is on, so the line says its site access instead, if it has any (#970).
+  /// already while it is on, so the line says its site access instead; without that and a description it says the
+  /// source after all, so the block is never empty (#970).
   static func extensionSecondLine(_ info: InstalledExtensionInfo) -> String? {
     switch info.origin {
     case .webStore: "From the Chrome Web Store"
     case .unpacked: "Loaded from a folder"
-    case .policy: info.isEnabled ? extensionSiteAccess(info) : "Installed by your organization"
+    case .policy: extensionPolicyLine(info)
     case .other: "Not from the Chrome Web Store"
     }
+  }
+
+  private static func extensionPolicyLine(_ info: InstalledExtensionInfo) -> String? {
+    let source = "Installed by your organization"
+    guard info.isEnabled else { return source }
+    let hasDescription = !info.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    return extensionSiteAccess(info) ?? (hasDescription ? nil : source)
   }
 
   private func target(_ body: @escaping @MainActor () -> Void) -> SettingsActionTarget {
@@ -339,7 +347,7 @@ extension SettingsWindowController {
     let details = SettingsExtensionDetailsView(description: info.description,
                                                secondLine: Self.extensionSecondLine(info), actions: actions,
                                                remove: remove)
-    details.setAccessibilityElement(!details.isEmpty)
+    details.setAccessibilityElement(true)
     details.setAccessibilityRole(.group)
     details.setAccessibilityLabel("\(info.name) details")
     details.setAccessibilityIdentifier(AXID.Settings.control("extensions", "details.\(id)"))

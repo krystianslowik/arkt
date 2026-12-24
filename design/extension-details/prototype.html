@@ -538,7 +538,7 @@ const actions = e => (e.opt && e.on ? btn('Options...', 'small') : '') + (e.keys
 const A = e => {
   const alone = e.rm && !actions(e), above = e.d ? '' : 'margin-top:0;';
   const second = alone ? `<div class="src" style="${above}display:flex;justify-content:space-between;align-items:center">${e.s}${removeLink(e)}</div>`
-    : `<div class="src" style="${above}">${e.org ? e.a : e.s}</div>`;
+    : `<div class="src" style="${above}">${e.org && e.on && (e.a || e.d) ? e.a : e.s}</div>`;
   return openRow(e, `${e.d ? `<p>${e.d}</p>` : ''}${second}${actions(e) ? `<div class="acts">${actions(e)}<span class="sp"></span>${removeLink(e)}</div>` : ''}`, cap(e));
 };
 const listPane = (all, open, how, dev) => [

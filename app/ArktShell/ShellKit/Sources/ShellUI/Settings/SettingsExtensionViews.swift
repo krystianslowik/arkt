@@ -168,9 +168,6 @@ final class SettingsExtensionDetailsView: SettingsBlockView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  /// Nothing to say (an organization's extension without description or site access): the block is the row alone.
-  var isEmpty: Bool { subviews.isEmpty }
-
   /// Remove... has no actions line of its own: it shares the second line.
   private var removeOnSecondLine: Bool { remove != nil && actions.isEmpty && second != nil }
 
@@ -217,7 +214,7 @@ final class SettingsExtensionDetailsView: SettingsBlockView {
       }
       y += line
     }
-    return isEmpty ? 0 : y + Self.bottom
+    return y + Self.bottom
   }
 
   private func placeRemove(_ view: NSView, _ size: NSSize, y: CGFloat, line: CGFloat, width: CGFloat,

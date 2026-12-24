@@ -414,10 +414,8 @@ final class ExtensionsSettingsTests: XCTestCase {
     try clickRow("sites", in: controller)
     XCTAssertNoThrow(try label("Can read and change data on 3 sites.", in: try details("sites", in: controller)))
     try clickRow("none", in: controller)
-    let empty = try details("none", in: controller)
-    XCTAssertTrue(empty.subviews.isEmpty, "nothing more to say")
-    XCTAssertEqual(empty.frame.height, 0)
-    XCTAssertFalse(empty.isAccessibilityElement(), "no empty group for VoiceOver")
+    XCTAssertNoThrow(try label("Installed by your organization", in: try details("none", in: controller)),
+                     "a repeated fact, not an empty block")
     try clickRow("off", in: controller)
     XCTAssertNoThrow(try label("Installed by your organization", in: try details("off", in: controller)),
                      "the row says Turned off, so the source is new")

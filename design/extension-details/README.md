@@ -15,20 +15,23 @@ says is said again below it.
 |---|---|
 | Row | as closed, except that the name wraps instead of being cut; icon, pin and switch stay where they were and do not move down with a long name |
 | Text edge | description, second line and actions start at the row's name |
-| Description | 13 `primaryText`, line height 1.45, at most 540 wide, all lines shown |
+| Description | 10 below the row's text, 13 `primaryText`, line height 1.45, at most 540 wide, all lines shown |
 | Second line | 12 `secondaryText`, 4 below the description |
 | Actions | 12 below the text: Options... (small neutral pill), 14, Keyboard Shortcuts... (quiet link); Remove... (red link) ends 12 before the block's trailing edge |
 | Below | 12 to the block's end |
 
 - **Second line**: where the extension came from: "From the Chrome Web Store", "Loaded from a folder" or "Not from the
   Chrome Web Store". For an extension the organization installed the row already says so while it is on, and the line
-  says its site access instead; without site access there is no line.
+  says its site access instead; while it is off, the line says "Installed by your organization". Without site access there is no line, unless the description is missing too: then the
+  line repeats "Installed by your organization", so the block is never empty.
 - **Description**: left out when empty. A closed row whose extension has no site access shows the description in its
-  caption; while open, that caption is only the version, and the description is in the block.
+  caption. While open, that caption is only the version (none without a version), and the description is in the block.
+  "Turned off." stays in the caption in both.
 - **Actions**: each only when it applies: Options... with an options page and the extension on, Keyboard Shortcuts...
   with commands, Remove... unless the organization installed it. Remove... alone sits on the second line.
 - **Pin**: pinned is the filled pin in `primaryText`, not pinned the outline in `secondaryText`, with no circle in
   either state. The hover circle stays. The Extensions panel keeps its own pin button (`design/extensions`).
+  The pin of an extension that is off is dimmed and disabled, since Chromium pins only extensions that are on.
 - **Turned off**: the name is `secondaryText`.
 
 ## Behaviour
