@@ -130,6 +130,7 @@ final class BulkArchiveRunTests: XCTestCase {
   }
 
   private var harnesses: [Harness] = []
+  private var archiveWindows: [NSWindow] = []
 
   override func setUp() async throws {
     _ = NSApplication.shared
@@ -137,6 +138,8 @@ final class BulkArchiveRunTests: XCTestCase {
   }
 
   override func tearDown() async throws {
+    archiveWindows.forEach { $0.close() }
+    archiveWindows = []
     harnesses.forEach { $0.tearDown() }
     harnesses = []
   }
@@ -336,54 +339,78 @@ final class BulkArchiveRunTests: XCTestCase {
 
   // MARK: - The Archive
 
-  /// The Archive lists a Clear as when each row closed on its own: the row closed last on top. In an open window while
-  /// the entries wait for the store, once they are stored, and in a new window.
-  func testTheArchiveListsTheRowClosedLastOnTop() async throws {
-    var world = try World(today: 20)                 // a long run: equal dates would not come out in order by chance
+  /// The Archive lists a Clear as when each row closed on its own: the row closed last on top. Here in an open window
+  /// while the entries wait for the store.
+  func testAnOpenArchiveListsTheRowClosedLastOnTop() async throws {
+    let scene = try makeArchiveScene()
+    scene.archive.show()
+    await scene.archive.pendingLoad?.value
+    XCTAssertEqual(scene.archive.rows, [])
+    await scene.store.holdAdds()
+
+    let closed = scene.clear()
+    XCTAssertEqual(closed.count, 21, "all but the current tab, with the folders")
+    await scene.archive.pendingLoad?.value
+
+    XCTAssertTrue(scene.coordinator.hasPendingWrites, "fixture: the store has nothing yet")
+    XCTAssertEqual(scene.archive.rows.map(\.id), closed.reversed())
+    await scene.store.releaseAdds()
+  }
+
+  /// The same once the entries are stored, in a window opened after that.
+  func testTheStoredArchiveListsTheRowClosedLastOnTop() async throws {
+    let scene = try makeArchiveScene()
+    let closed = scene.clear()
+    let written = await scene.coordinator.flush()
+    XCTAssertTrue(written)
+    XCTAssertFalse(scene.coordinator.hasPendingWrites)
+
+    await scene.archive.reload()
+
+    XCTAssertEqual(scene.archive.rows.map(\.id), closed.reversed())
+  }
+
+  /// A window with 20 Today rows and two folders, three of the rows with open pages, and an Archive over a store. One
+  /// long run, as few equal dates would come out in order by chance.
+  private func makeArchiveScene() throws -> ArchiveScene {
+    var world = try World(today: 20)
     for name in ["F0", "F1"] {
       let folder = try world.sidebar.addFolder(title: name, in: .today(world.space))
       try world.sidebar.addTab(url: World.url(name), title: name, in: .folder(folder))
     }
-    let today = world.today
-    let clock = StepClock(BulkArchiveRunTests.now)
     let harness = makeHarness(world)
+    let scene = ArchiveScene(harness)
+    if let window = scene.archive.window { archiveWindows.append(window) }
+    harness.open([world.today[3], world.today[5], world.today[0]])
+    return scene
+  }
+
+  @MainActor
+  private final class ArchiveScene {
+    let harness: Harness
     let store = SortedArchiveStore()
-    let coordinator = ArchiveCoordinator(source: harness.source, store: store, now: { clock.next() })
-    harness.controller.onArchive = { [unowned harness] ids in
-      harness.calls.append(ids)
-      coordinator.archive(ids, reason: .manual)
-    }
-    func makeArchive() -> ArchiveWindowController {
-      ArchiveWindowController(dataSource: ArchiveListModel(
+    let coordinator: ArchiveCoordinator
+    let archive: ArchiveWindowController
+
+    init(_ harness: Harness) {
+      self.harness = harness
+      let clock = StepClock(BulkArchiveRunTests.now)
+      let coordinator = ArchiveCoordinator(source: harness.source, store: store, now: { clock.next() })
+      self.coordinator = coordinator
+      archive = ArchiveWindowController(dataSource: ArchiveListModel(
         source: harness.source, store: store, coordinator: coordinator, now: { clock.now }))
+      harness.controller.onArchive = { [unowned harness] ids in
+        harness.calls.append(ids)
+        coordinator.archive(ids, reason: .manual)
+      }
     }
-    harness.open([today[3], today[5], today[0]])
-    let archive = makeArchive()
-    defer { archive.window?.close() }
-    archive.show()
-    await archive.pendingLoad?.value
-    XCTAssertEqual(archive.rows, [])
 
-    await store.holdAdds()
-    harness.controller.archiveToday(harness.controller.todayRows(of: world.space, scope: .all))
-
-    XCTAssertEqual(harness.calls.count { $0.count > 1 }, 3, "the folders and two runs: \(harness.calls)")
-    let closed = harness.calls.flatMap { $0 }
-    let expected = Array(closed.reversed())
-    XCTAssertEqual(closed.count, today.count + 1, "all but the current tab, with the folders")
-    await archive.pendingLoad?.value
-    XCTAssertEqual(archive.rows.map(\.id), expected, "waiting for the store")
-
-    await store.releaseAdds()
-    _ = await coordinator.flush()
-    XCTAssertFalse(coordinator.hasPendingWrites)
-    await archive.reload()
-    XCTAssertEqual(archive.rows.map(\.id), expected, "stored")
-
-    let reopened = makeArchive()
-    defer { reopened.window?.close() }
-    await reopened.reload()
-    XCTAssertEqual(reopened.rows.map(\.id), expected, "a new window")
+    /// Clears Today and returns the rows in the order they closed: the folders, two runs, and two rows on their own.
+    func clear() -> [UUID] {
+      harness.controller.archiveToday(harness.controller.todayRows(of: harness.space, scope: .all))
+      XCTAssertEqual(harness.calls.filter { $0.count > 1 }.count, 3, "the folders and two runs: \(harness.calls)")
+      return harness.calls.flatMap { $0 }
+    }
   }
 
   // MARK: - Folders
