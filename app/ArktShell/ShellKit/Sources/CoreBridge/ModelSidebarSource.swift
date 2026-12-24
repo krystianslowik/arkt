@@ -380,6 +380,8 @@ public final class ModelSidebarSource: SidebarSource {
   /// Runs `body` on a copy; when it returns and the value changed, stores it, emits the diffed changes and calls
   /// `onDidChange` once. A throw leaves everything untouched. Observers and `onDidChange` must not call `mutate`
   /// synchronously while a change is being delivered (the remaining changes would describe a stale value); defer it.
+  /// One exception: a row that moves while it is being renamed ends the rename inside the delivery, so `onDidChange`
+  /// passes the current value (#1152).
   @discardableResult
   public func mutate<T>(_ body: (inout SidebarModel.Sidebar) throws -> T) rethrows -> T {
     try mutate(body, beforeDidChange: { _ in })
@@ -396,7 +398,7 @@ public final class ModelSidebarSource: SidebarSource {
     sidebar = copy
     for change in SidebarDiff.changes(from: old, to: copy) { hub.emit(change) }
     beforeDidChange(result)
-    onDidChange?(copy)
+    onDidChange?(sidebar)                          // not `copy`: an observer may have changed it since (#1152)
     return result
   }
 }
