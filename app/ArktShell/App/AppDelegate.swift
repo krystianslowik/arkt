@@ -111,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let reply = finishTermination(NSApp)
       if reply != .terminateLater { NSApp.reply(toApplicationShouldTerminate: reply == .terminateNow) }
     case .stop:
+      composition.quitDeclined()
       NSApp.reply(toApplicationShouldTerminate: false)
     case .save, .wait:
       break

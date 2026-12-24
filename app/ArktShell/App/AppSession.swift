@@ -42,6 +42,8 @@ final class AppSession {
   let importer: ArcImportCoordinator
   /// Archive and restore: the model first, then an outbox to `archiveStore` (decision 11).
   let archive: ArchiveCoordinator
+  /// The open Little Arkt pages in a quit (#1128).
+  private let littleArktQuit: LittleArktQuit
   /// The auto-archive pass every minute (E5d).
   let autoArchive: AutoArchiveTimer
   /// The archive thresholds Settings edits (#448): each change reaches `autoArchive` at once and is stored. Little
@@ -116,6 +118,7 @@ final class AppSession {
       persistSidebar: { await autosaver.flush() })     // the import record waits for the merged sidebar on disk
     let archive = ArchiveCoordinator(source: source, store: archiveStore)
     self.archive = archive
+    littleArktQuit = LittleArktQuit(windows: windows, archive: archive)
     autosaver.beforeSave = { [weak archive] in await archive?.flushPendingAdds() ?? true }
     // #1071: a restored item leaves the archive only once a saved sidebar has it.
     autosaver.onSaveStarted = { [weak archive] in archive?.sidebarSaveStarted($0) }
@@ -649,20 +652,28 @@ final class AppSession {
   // MARK: - Termination
 
   /// A sidebar change, an archived entry or an archive threshold is not on disk yet (#1069). An entry counts by
-  /// itself: a closed Little Arkt page has no row, so no sidebar change waits with it.
+  /// itself: a Little Arkt page has no row, so no sidebar change waits with it. A page still open there counts too: the
+  /// quit makes its entry (#1128).
   var hasUnsavedChanges: Bool {
-    autosaver.needsFlush || !archive.pendingItems.isEmpty || archiveSettings.hasUnsavedChanges
+    autosaver.needsFlush || littleArktQuit.hasUnsavedEntries || archiveSettings.hasUnsavedChanges
   }
 
-  /// Before a quit is decided (#1069): one more attempt to save, bounded by the flush timeouts. True when changes are
-  /// still unsaved because saving failed. A save that is only slow is left to the termination flush; one exception: a
-  /// sidebar save held back by slow archive entries counts as failed, so the user is asked.
+  /// Before a quit is decided (#1069): archives the open Little Arkt pages (#1128; `quitDeclined` takes them back),
+  /// then makes one more attempt to save, bounded by the flush timeouts. True when changes are still unsaved because
+  /// saving failed. A save that is only slow is left to the termination flush; one exception: a sidebar save held back
+  /// by slow archive entries counts as failed, so the user is asked.
   func savingFailsBeforeQuit() async -> Bool {
     let thresholds = Task { [archiveSettings] in await archiveSettings.flush(atMost: Self.thresholdFlushTimeout) }
-    await archive.flush()                             // before the sidebar, as in `flush()`
+    await littleArktQuit.saveBeforeQuestion()         // before the sidebar, as in `flush()`
     _ = await autosaver.flush()
     _ = await thresholds.value
     return autosaver.hasFailedSave || archive.hasFailedSave || archiveSettings.hasFailedSave
+  }
+
+  /// The quit did not start: the user chose Cancel, or the engine's own question kept it from starting. The entries
+  /// made for it go. Nothing while a quit runs (a logout during the question).
+  func quitDeclined() {
+    if !isTerminating { littleArktQuit.cancelled() }
   }
 
   /// True while a sidebar change is unsaved or being written, an archived entry is not yet in the archive store, a
@@ -685,7 +696,7 @@ final class AppSession {
 
   func finishSessionRecovery(cleanQuit: Bool) {
     recoveryPages.resumeWrites()
-    windows.finishSessionRecovery(cleanQuit: cleanQuit)
+    littleArktQuit.finishSessionRecovery(cleanQuit: cleanQuit)
   }
 
   /// The quit was cancelled (Chromium: a held leave-site prompt, or the user): auto-archive runs again, and the Little
@@ -693,7 +704,7 @@ final class AppSession {
   /// they are stamped again when they stop being visible.
   func terminationCancelled() {
     isTerminating = false
-    windows.takeBackLittleArktsAfterCancelledQuit()
+    littleArktQuit.cancelled()
     finishSessionRecovery(cleanQuit: false)
     windows.resumeSessions()
     resumeAutoArchive()
@@ -712,6 +723,7 @@ final class AppSession {
     }
     let thresholds = Task { [archiveSettings] in await archiveSettings.flush(atMost: Self.thresholdFlushTimeout) }
     let archived = await archive.flush()
+    littleArktQuit.entriesFlushed()                     // #1128: a clean quit's recovery list goes once they landed
     let sidebar = archived ? await autosaver.flush() : false
     await Self.wait(for: favicons, atMost: Self.faviconFlushTimeout)
     let onboardingSaved = await onboarding.value
