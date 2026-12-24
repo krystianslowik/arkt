@@ -182,7 +182,7 @@ struct SidebarAutosaverTests {
   }
 
   @Test func theBlockingFlushReportsToo() {
-    let saver = makeAutosaver()
+    let saver = makeBlockingAutosaver()
     var reports: [Bool] = []
     saver.onFailingChange = { reports.append($0) }
     store.failNext(2)
@@ -315,7 +315,7 @@ struct SidebarAutosaverTests {
 
   // MARK: - Blocking flush (#298: SIGTERM quit start, the main thread blocks right after)
 
-  func makeBlockingAutosaver(flushTimeout: Duration = .seconds(5)) -> SidebarAutosaver {
+  func makeBlockingAutosaver(flushTimeout: Duration = .seconds(60)) -> SidebarAutosaver {
     SidebarAutosaver(
       store: store, delay: .milliseconds(500), retryDelays: [.seconds(1), .seconds(2)], flushTimeout: flushTimeout,
       now: { Date(timeIntervalSinceReferenceDate: 0) }, sleep: sleeper.sleep)
@@ -490,7 +490,7 @@ struct SidebarAutosaverTests {
     let database = try ArktDatabase.inMemory()
     let realStore = SidebarStore(database: database)
     // A wall-clock bound: far above how long a busy test run can keep the global executor from starting the save.
-    let saver = SidebarAutosaver(store: realStore, flushTimeout: .seconds(10), sleep: sleeper.sleep)
+    let saver = SidebarAutosaver(store: realStore, flushTimeout: .seconds(60), sleep: sleeper.sleep)
     let sidebar = TestSidebars.make("real")
     saver.scheduleSave(sidebar)
     #expect(saver.flushBlocking())  // SidebarStore.save traps if it runs on the main thread

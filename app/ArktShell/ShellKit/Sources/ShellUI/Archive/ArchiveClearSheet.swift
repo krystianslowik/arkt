@@ -20,7 +20,8 @@ final class ArchiveClearSheet {
     }
   }
 
-  /// Clearing leaves the regular backups as they are (#1084).
+  /// The clear takes the entries out of the backups too (#1084), but damaged ones and ones from a newer build keep
+  /// them, and the sidebar in an older backup can still show the tab.
   private static func warning(about items: String) -> String {
     "This cannot be undone. Backups on this Mac may keep \(items) for a while."
   }

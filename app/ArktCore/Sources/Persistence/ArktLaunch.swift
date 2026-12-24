@@ -135,8 +135,8 @@ public enum ArktLaunch {
     var isProtected = false
     var isOnlyOriginal = false
     func discardCopy() {
-      guard let destination, let copy, !isOnlyOriginal else { return }
-      try? Backups.removePreUpdateCopies(in: destination.directory, only: copy)
+      guard let copy, !isOnlyOriginal else { return }
+      try? Backups.removePreUpdateCopy(copy)
     }
     let database: ArktDatabase
     do {

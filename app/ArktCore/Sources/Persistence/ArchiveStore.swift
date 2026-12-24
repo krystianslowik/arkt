@@ -146,13 +146,29 @@ public struct ArchiveStore: Sendable {
     }
   }
 
-  /// Clear Archive (BH-087). The confirmation dialog is the caller's. The copies made before an update hold the same
-  /// entries, so they go too (#1073), and first: when that fails, nothing is cleared and the caller says so.
+  /// Clear Archive (BH-087). The confirmation dialog is the caller's. The backups lose the same entries, and first
+  /// (`Backups.clearArchive`, #1084): when that fails, the Archive stays as it is and the caller says so.
   @concurrent
   public func removeAll() async throws {
+    try await removeAll { _ in }
+  }
+
+  /// `step`: for tests, see `Backups.ClearStep`.
+  @concurrent
+  func removeAll(step: @Sendable (Backups.ClearStep) throws -> Void) async throws {
     dispatchPrecondition(condition: .notOnQueue(.main))
-    if let location = database.location { try Backups.removePreUpdateCopies(in: location.preUpdateBackupsDirectory) }
-    try await database.writer.write { db in
+    guard let location = database.location else { return try clearLive() }
+    // The vacuum drops the pages of entries removed before the clear, which the next backup would copy.
+    try Backups.clearArchive(in: location, step: step, clearLive: clearLive) { try database.writer.vacuum() }
+  }
+
+  /// Overwrites the freed pages with zeros (`secure_delete`, for this write only): backups copy the file page by page
+  /// and would carry the entries along, also when the vacuum after it fails.
+  private func clearLive() throws {
+    try database.writer.write { db in
+      let previous = try Int.fetchOne(db, sql: "PRAGMA secure_delete")
+      try db.execute(sql: "PRAGMA secure_delete = ON")
+      defer { try? db.execute(sql: "PRAGMA secure_delete = \(previous == 2 ? "FAST" : previous == 1 ? "ON" : "OFF")") }
       try db.execute(sql: "DELETE FROM archived_item")
       try SidebarStore.writePendingArchiveRemovals(db, ids: [], updatedAt: 0)
     }

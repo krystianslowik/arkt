@@ -849,8 +849,10 @@ final class OnboardingTests: XCTestCase {
     XCTAssertEqual(onboarding.flow.importPhase, .imported(skipped: 0), "the result is applied as Continue applies it")
     XCTAssertEqual(services.saved.last?.imported, true)
     XCTAssertEqual(services.completed, 1)
+    #if DEBUG
     XCTAssertEqual(onboarding.lockTransitions.suffix(3).map(\.event),
                    [.skipAnswered(confirmed: true), .importEnded, .finish])
+    #endif
     XCTAssertEqual(onboarding.lock, .finished)
     handoff.runAll()                                                      // the hero's fade and the finish
     XCTAssertFalse(window.isShowingOnboarding, "the browser shows")
