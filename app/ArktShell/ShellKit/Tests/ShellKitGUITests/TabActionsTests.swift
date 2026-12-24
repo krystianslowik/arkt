@@ -807,6 +807,22 @@ final class TabActionsTests: XCTestCase {
     harness.controller.close()
   }
 
+  /// #1150: tabs that become panes leave the selection, as a pane cannot be selected.
+  func testTabsThatBecomePanesLeaveTheSelection() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    defer { harness.controller.close() }
+    harness.controller.activate(node: world.today[0])
+    try harness.click(world.today[1], .command)
+    try harness.click(world.today[2], .command)
+    try harness.click(world.today[3], .command)
+
+    harness.controller.openInSplitView(Array(world.today.prefix(3)))
+    let split = try XCTUnwrap(harness.children(.today(world.work)).first)
+    XCTAssertEqual(harness.children(.split(split)), Array(world.today.prefix(3)), "fixture")
+    XCTAssertEqual(try harness.outline().selection.nodes, [world.today[3]])
+  }
+
   /// BH-117: Open in Split View joins 2 to 4 selected tabs into one split at the first one's place.
   func testOpenInSplitViewJoinsTheSelection() throws {
     let world = try Self.makeWorld()

@@ -1176,7 +1176,8 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
   /// A move can be reported at its new place before its old one (sections first, then folders from the top). A folder
   /// or split that arrives leaves its old place here first: with one item in two places the outline view loses its
   /// child rows, and later changes under it no longer show (#1149). The selection is pruned by the caller, once the
-  /// row is back.
+  /// row is back. Only the rows that arrive themselves are looked at: a change that made a new folder and moved an
+  /// existing folder or split into it at once would need the same for the rows inside.
   private func removeOldRows(ofArrivals new: [NodeID], notIn old: [NodeID]) {
     let moved = Set(new).subtracting(old).filter { items[$0] != nil && source.node($0)?.childLocation != nil }
     guard !moved.isEmpty else { return }
@@ -1831,29 +1832,36 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     outlineView.axProxyRows.selectionDidChange()
   }
 
-  /// Selected rows that left the outline (archived, moved away, collapsed away) leave the selection.
+  /// Selected rows that left the outline (archived, moved away, collapsed away) or became a pane leave the
+  /// selection.
   private func pruneSelection() {
     guard !selection.isEmpty else { return }
     var next = selection
-    next.retain { row(for: $0) >= 0 || isArriving($0) }
+    next.retain { !isPane($0) && (row(for: $0) >= 0 || isInArrivingFolder($0)) }
     if next != selection { setSelection(next) }
   }
 
-  /// A move out of Pinned, for example, is reported at its old place first: `id`, or a folder or split it is in, is in
-  /// the source at a place whose change is still to come here, which prunes again (#1150).
-  private func isArriving(_ id: NodeID) -> Bool {
+  /// Whether `id` is a row in a folder that is moving and whose row is gone for now. A row that moves itself is not.
+  private func isInArrivingFolder(_ id: NodeID) -> Bool {
+    guard let arriving = arrivingNode(from: id) else { return false }
+    return arriving != id
+  }
+
+  /// A move out of Pinned, for example, is reported at its old place first: the node, `id` or a folder it is in, that
+  /// the source has at a place whose change is still to come here, which prunes again (#1150).
+  private func arrivingNode(from id: NodeID) -> NodeID? {
     var node = id
-    while let place = source.parent(of: node) {
-      switch place {
-      case .pinned(let space): return space == spaceID && !pinnedIDs.contains(node)
-      case .today(let space): return space == spaceID && !todayIDs.contains(node)
-      case .favorites: return false
-      case .folder(let container), .split(let container):
-        if let listed = containerChildren[container], !listed.contains(node) { return true }
+    for _ in 0..<64 {                                 // depth guard against a malformed source
+      switch source.parent(of: node) {
+      case .pinned(let space)?: return space == spaceID && !pinnedIDs.contains(node) ? node : nil
+      case .today(let space)?: return space == spaceID && !todayIDs.contains(node) ? node : nil
+      case .favorites?, nil: return nil
+      case .folder(let container)?, .split(let container)?:
+        if let listed = containerChildren[container], !listed.contains(node) { return node }
         node = container
       }
     }
-    return false
+    return nil
   }
 
   /// Tabs and splits may be selected; a pane stays with its split and a folder only opens and closes, so no bulk
