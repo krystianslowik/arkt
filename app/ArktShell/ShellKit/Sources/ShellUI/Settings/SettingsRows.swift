@@ -18,9 +18,10 @@ func settingsTextHeight(_ field: NSTextField, width: CGFloat) -> CGFloat {
   return ceil(cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height)
 }
 
+/// A `TokenLabel`, so translucent text colors draw as given (#1188).
 @MainActor
 func settingsLabel(_ text: String, size: CGFloat, weight: NSFont.Weight = .regular, wraps: Bool = true) -> NSTextField {
-  let field = wraps ? NSTextField(wrappingLabelWithString: text) : NSTextField(labelWithString: text)
+  let field = wraps ? TokenLabel(wrappingLabelWithString: text) : TokenLabel(labelWithString: text)
   field.font = .systemFont(ofSize: size, weight: weight)
   field.isSelectable = false
   field.lineBreakMode = wraps ? .byWordWrapping : .byTruncatingTail

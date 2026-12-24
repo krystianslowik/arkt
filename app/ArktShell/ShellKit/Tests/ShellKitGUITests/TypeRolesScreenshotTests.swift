@@ -32,7 +32,7 @@ final class TypeRolesScreenshotTests: XCTestCase {
 
   func testSettingsShots() throws {
     for flavor in [ThemeFlavor.light, .dark] {
-      for pane in [SettingsPane.general, .shortcuts] { try settingsShot(pane, flavor) }
+      for pane in SettingsPane.allCases { try settingsShot(pane, flavor) }
     }
   }
 

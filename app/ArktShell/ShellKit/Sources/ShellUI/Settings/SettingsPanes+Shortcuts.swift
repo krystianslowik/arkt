@@ -16,7 +16,9 @@ class ShortcutRecorderButton: NSButton {
 }
 
 /// A label that a row can place by its intrinsic size: a plain one leaves out the text's side insets and is clipped.
+/// It draws its color as given, like `TokenLabel` (#1188).
 final class ShortcutRangeLabel: NSTextField {
+  override func draw(_ dirtyRect: NSRect) { super.draw(dirtyRect) }
   override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
 }
 
