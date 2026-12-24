@@ -1177,6 +1177,50 @@ struct ArchiveCoordinatorTests {
     #expect(await harness.store.addCalls == [.init(ids: [item.id], policy: .replace)])
   }
 
+  /// #1070: a quit writes the entry while the main thread waits, then the user stays. A writer sends the add once more
+  /// first; the entry leaves the store all the same.
+  @Test func anEntryTakenBackAfterABlockingFlushLeavesTheStore() async throws {
+    let harness = try Harness(todayTabs: 1)
+    let item = harness.coordinator.archiveLittleArkt(url: Self.url, title: "Little", reason: .manual)
+    #expect(harness.coordinator.flushBlocking())
+    #expect(await harness.store.stored[item.id] != nil)
+
+    #expect(harness.coordinator.takeBackLittleArkt(item.id))
+    await harness.drain()
+
+    #expect(await harness.store.stored[item.id] == nil)
+    #expect(!harness.coordinator.hasPendingWrites)
+  }
+
+  /// #1070 with #1069: the quit's entries could not be written and the user stays. Once the last one is taken back,
+  /// neither the notice nor the question before the next quit is left over, also when a write still fails after that.
+  @Test func aCancelledQuitLeavesNoFailedSaveBehind() async throws {
+    let harness = try Harness(todayTabs: 0)
+    var reports: [Bool] = []
+    harness.coordinator.onFailingChange = { reports.append($0) }
+    await harness.store.setFailsAdds(true)
+    let items = ["A", "B"].map {
+      harness.coordinator.archiveLittleArkt(url: Self.url, title: $0, reason: .manual)
+    }
+    #expect(!harness.coordinator.flushBlocking())
+    #expect(await harness.coordinator.flush() == false)
+    #expect(await harness.coordinator.flush() == false)
+    #expect(reports == [true])
+
+    #expect(harness.coordinator.takeBackLittleArkt(items[0].id))
+    #expect(harness.coordinator.hasFailedSave, "the other entry still waits")
+    #expect(harness.coordinator.takeBackLittleArkt(items[1].id))
+    #expect(reports == [true, false])
+    #expect(!harness.coordinator.hasFailedSave)
+    #expect(harness.coordinator.pendingItems.isEmpty)
+
+    await harness.store.setFailsRemoves(true)
+    _ = await harness.coordinator.flush()
+    #expect(!harness.coordinator.hasFailedSave)
+    #expect(reports == [true, false])
+    #expect(await harness.store.stored.isEmpty)
+  }
+
   /// A closed Little Arkt page has no row, so only its entry can tell that it is not saved (#1069).
   @Test func aLittleArktEntryThatCannotBeWrittenIsReportedUntilTheStoreRecovers() async throws {
     let harness = try Harness(todayTabs: 0)

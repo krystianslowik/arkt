@@ -17,7 +17,8 @@ final class RecoveryPages: RecoveryPageSource {
   init(state: RecoveryPageState, store: SettingsStore) {
     pages = state.pages.map {
       ShellRecoveryPage(title: $0.title, url: $0.url,
-                        kind: $0.kind == .peek ? .peek : .littleArkt, sourceNode: $0.sourceNode)
+                        kind: $0.kind == .peek ? .peek : .littleArkt, sourceNode: $0.sourceNode,
+                        archiveEntry: $0.archiveEntry)
     }
     writer = RecoveryPageWriter(store: store, initial: state)
     writer.onFailure = { AppSession.log.error("recovery pages not saved") }
@@ -41,7 +42,8 @@ final class RecoveryPages: RecoveryPageSource {
   private static func state(_ pages: [ShellRecoveryPage]) -> RecoveryPageState {
     RecoveryPageState(pages: pages.map {
       RecoveryPageRecord(title: $0.title, url: $0.url,
-                         kind: $0.kind == .peek ? .peek : .littleArkt, sourceNode: $0.sourceNode)
+                         kind: $0.kind == .peek ? .peek : .littleArkt, sourceNode: $0.sourceNode,
+                         archiveEntry: $0.archiveEntry)
     })
   }
 }
