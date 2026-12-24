@@ -65,9 +65,9 @@ public final class FindBarPresenter {
   /// The count to speak after a final reply.
   public var onAnnouncement: (@MainActor (String) -> Void)?
 
-  public init(engine: any EngineClient, sleep: @escaping FindSleep = { try await Task.sleep(for: $0) }) {
+  public init(engine: any EngineClient, sleep: FindSleep? = nil) {
     self.engine = engine
-    self.sleep = sleep
+    self.sleep = sleep ?? { try await Task.sleep(for: $0) }
   }
 
   // MARK: Reading

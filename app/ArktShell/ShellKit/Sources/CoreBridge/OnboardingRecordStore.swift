@@ -55,14 +55,15 @@ public final class OnboardingRecordStore {
   /// false while the write continues in the background, so termination is never held indefinitely.
   public func flush(
     atMost timeout: Duration,
-    sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    sleep: (@Sendable (Duration) async throws -> Void)? = nil
   ) async -> Bool {
     guard let lastSave else { return true }
     let attempt = Task<Bool, Never> {
       await lastSave.value
       return true
     }
-    return await FlushRace.run(timeout: timeout, sleep: sleep, attempt: attempt)
+    return await FlushRace.run(
+      timeout: timeout, sleep: sleep ?? { try await Task.sleep(for: $0) }, attempt: attempt)
   }
 
   private func save() {

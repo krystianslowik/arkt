@@ -79,14 +79,15 @@ public final class SidebarAutosaver {
   /// always flush): `hasPendingChanges` alone is false while the last change is being written.
   public var needsFlush: Bool { pending != nil || writer != nil }
 
+  /// `sleep` and `beforeSave` get their defaults in the body, see `defaultClosuresAreBuiltInTheBody` (#1121).
   public init(
     store: any SidebarSaving,
     delay: Duration = SidebarAutosaver.defaultDelay,
     retryDelays: [Duration] = SidebarAutosaver.defaultRetryDelays,
     flushTimeout: Duration = SidebarAutosaver.defaultFlushTimeout,
     now: @escaping @Sendable () -> Date = { Date() },
-    sleep: @escaping AutosaveSleep = { try await Task.sleep(for: $0) },
-    beforeSave: @escaping @MainActor () async -> Bool = { true }
+    sleep: AutosaveSleep? = nil,
+    beforeSave: (@MainActor () async -> Bool)? = nil
   ) {
     precondition(!retryDelays.isEmpty, "retryDelays must not be empty")
     self.store = store
@@ -94,8 +95,8 @@ public final class SidebarAutosaver {
     self.retryDelays = retryDelays
     self.flushTimeout = flushTimeout
     self.now = now
-    self.sleep = sleep
-    self.beforeSave = beforeSave
+    self.sleep = sleep ?? { try await Task.sleep(for: $0) }
+    self.beforeSave = beforeSave ?? { true }
   }
 
   /// Records `sidebar` as the newest state. Never blocks and never awaits.
