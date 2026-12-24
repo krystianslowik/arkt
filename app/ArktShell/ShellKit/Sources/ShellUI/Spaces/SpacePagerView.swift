@@ -496,13 +496,13 @@ public final class SpacePagerView: NSView {
     flushHoverResyncs()
   }
 
-  /// Animates to page `target` (keyboard, Ctrl-N, dots). A running settle hands its velocity over.
+  /// Animates to page `target` (keyboard, Ctrl-N, dots). A running settle hands its velocity over. A swipe hands the
+  /// strip over where it is: its end may never come (#885), and fingers still down catch the strip again when they move.
   public func go(to target: Int) {
     guard !pages.isEmpty else { return }
     let clamped = min(max(target, 0), pages.count - 1)
-    if isTracking { return }                               // the fingers own the strip
     frozenTarget = nil
-    if !driver.isRunning && clamped == index && offset == -CGFloat(index) * pageWidth {
+    if !isTracking && !driver.isRunning && clamped == index && offset == -CGFloat(index) * pageWidth {
       // Cancelling a frozen settle at its original offset ends the interaction without a spring completion.
       syncStripFrame()
       flushHoverResyncs()
@@ -511,6 +511,7 @@ public final class SpacePagerView: NSView {
     // The strip passes over every page between here and the target (and the settle's overshoot can show one
     // more): build their rows now, off the animation frames (#297). Already-built pages cost a lookup.
     for i in (min(index, clamped) - 1)...(max(index, clamped) + 1) { preparePageForDisplay(i) }
+    isTracking = false                                     // after the rows: a sync for them stays on whole pixels (#1102)
     let velocity = stopSettle()?.velocity ?? 0
     pacerSession = pacer.begin("space-key", in: self)
     settle(to: clamped, velocity: CGFloat(velocity))
