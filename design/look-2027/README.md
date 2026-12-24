@@ -67,7 +67,8 @@ Lowest contrast on the panel, all steps: normal text 9.77 light, 5.55 dark; red 
 ## 2. Popovers (`window-popover`, `-popover-long`, `-extensions`, `-edit-pin`, `-downloads`)
 
 - Panel, corner 14, padding 6 (a form such as Edit Pin: 16). The tail is about 6 high and points at the middle of the
-  control that opened it; it keeps 14 from the panel's corner. The panel's edge is 10 from the control, so the tail almost
+  control that opened it; it keeps 14 from the panel's corner. For a control near the window's edge, such as the lock, the
+  panel moves outward, up to 8 from the window's edge, so that the tail still meets the middle. The panel's edge is 10 from the control, so the tail almost
   touches it.
 - Title 15 semibold, padding 8 / 10. Rows 32, or 44 with a second line, corner 8, hover step 0. Hairlines between groups.
   Footer 32 with quiet buttons.
@@ -89,21 +90,28 @@ button is red and never has Return.
 the pane that asked. Never two questions at once.
 
 - **Permission question**: the engine's title ("fieldguide.example wants to") at 12 medium in normal text, up to two
-  lines, then what it wants at 15 semibold. The words, all answers and their order are the engine's. Equal buttons, no main
-  button, no Return, the 0.5 s input protection and Escape stay as they are. Two answers that fit stand side by side;
-  otherwise they stack.
-- **Message** (today's infobar): the engine's text at 13, its links inside, its buttons below, its close button at the
-  top trailing corner. The engine still decides when it goes.
+  lines, then what it wants at 15 semibold. Several wants are a list, one line each, in the engine's words; they are never
+  joined into one sentence. The words and all answers are the engine's. Equal buttons, no main
+  button, no Return, the 0.5 s input protection and Escape stay as they are. Two answers that fit stand side by side,
+  Allow at the trailing end as in today's dialogs; otherwise they stack in today's order, Allow first.
+- **Message** (today's infobar): the engine's icon, or today's icon for its kind, at 20 before the text; the text at 13
+  with its links inside; below it the engine's buttons and its separate link as a quiet button, before or after them as the
+  engine says. The close button is at the top trailing corner. The engine still decides when it goes.
 - **Several waiting**: "1 of 3" and the edge of a second card (7 below). Order: the permission question, then messages in
   the order they came. A new one never replaces the card on screen; the next appears when that one is answered or
-  closed, with its own input protection. The count is read by VoiceOver ("1 of 3").
+  closed, with its own input protection. The engine can still end the one on screen. So a question can wait behind an
+  open message. The count stands on the card's last line, leading, 12 in `secondaryText`, away from the close button;
+  VoiceOver reads it ("1 of 3").
 - **Status line**: a 36 bar above the card, for what must stay in sight: debugging, automation, and every infobar the
-  engine does not let one close (tab sharing). It never waits in the queue. Two status lines stack, 8 apart. A longer text
+  engine does not let one close (tab sharing). It never waits in the queue. Order: icon, text, the engine's buttons
+  (tab sharing can have two), then the close button when there is one. It is as wide as it needs, at most 560 or the
+  page's width minus 24. When less than 160 would be left for the text, the buttons go to a second line. Two status lines stack, 8 apart. A longer text
   truncates, with the whole text in the tooltip and for VoiceOver.
 - **With the find bar**: the find bar keeps its place and size (372 x 36, top trailing, corner 12). When both do not fit
   side by side (page narrower than 728), the card and status lines start 8 below it.
 - **Toast**: bottom center of its pane, 36 high, corner 12; longer (persistent) toasts keep their layout.
-- Kept from today: F6 moves the keyboard into the card and back, Tab past either end returns to the page, nothing shows
+- F6 moves the keyboard into the card and back, as it does for infobars today; for permission questions this is new.
+- Kept from today: Tab past either end returns to the page, nothing shows
   while the page is in HTML fullscreen, each pane has its own, a hidden tab keeps its list. A page's JavaScript dialog keeps
   its place and dim, and lies above the cards.
 - In: opacity and scale 0.97 to 1 from the top leading corner, 0.16 s. Next card: a 0.12 s crossfade. Reduce Motion:
@@ -124,6 +132,9 @@ Only rows that work. Under a pane's last group, 18 below, 12 pt `secondaryText`,
 | Appearance | light or dark websites, and sound effects. |
 | Privacy | tracking protection, Safe Browsing, default site permissions, clearing browsing data and Space colors for websites. |
 | Advanced | Picture in Picture for videos, and dragging the window from a page. |
+
+The Spaces pane keeps its Spaces group: each row shows the icon, name and detail, without the profile menu that cannot be
+used and without the sentence about it. General > Links keeps its four rows.
 
 A row that works but is off for now (Send Crash Report) stays, at 42 %. When a feature arrives, its row appears and its
 words leave the line; an empty line is not drawn. A group with no working row is not drawn. Top tabs and 680 wide stay.
@@ -155,6 +166,9 @@ Which theme: the Space of the tab. No Space yet: `SpaceThemeCatalog.defaultFamil
 window. A private window: `PrivateBackdrop`. Little Arkt has no Space: its own frame surface, ordinary buttons, and
 Reload is not mustard, because "Open in" already is.
 
+Not kept from the old pages: the line "Your other tabs are not affected." and the entrance of a page that quits on screen.
+New: "Move it here to keep reading.", and Return on Move Here.
+
 Appears with the card, no entrance. The page's own first load is not part of this.
 
 ## 7. Little Arkt lookup (`lookup`)
@@ -167,14 +181,17 @@ tokens go away (their secondary text reached only 3.0).
 
 ## 8. Archive in the Library (`library`, `-selected`, `-filter`, `-clear`, `-first`, `-empty`, `-small`)
 
-The Library window, 800 x 540, at least 640 x 420. Rail: **Archive, Downloads, History**, then Spaces and Boosts when they
-exist; 164 wide, 150 in the smallest window; rows 30, corner 8. The Archive shows its count. The filter button is before
+The Library window, 800 x 540. Its smallest size grows from 560 x 320 to 640 x 420, for Downloads and History too. Rail: **Archive, Downloads, History**, then Spaces and Boosts when they
+exist; 176 wide with rows of 32, as today. The Archive shows its count. The filter button is before
 the search field, only on Archive.
 
 - **List** by day of closing: header 12 semibold with the date in `secondaryText`; rows 44, corner 9: tile 28, title 13
-  medium, then "site, from Space" ("4 tabs, from Work" for a folder; ", auto archived" when so), the time at the end.
+  medium, then "site, from Space" ("4 tabs, from Work" for a folder; ", auto archived" when so; "2 tabs, from Work" for a split,
+  which keeps its own icon), the clock time at the end, because the header has the day. The Space is named in words instead
+  of a colored dot.
   The recessed field and the 34 rows go.
-- **Restore** is the one main button: small, on the selected row. A row under the pointer shows a neutral one.
+- **Restore** is the one main button: small, on the selected row. A row under the
+  pointer shows a small icon button for it instead. Return restores the selected row. Off when the item cannot be restored.
 - **Several rows** (new; today only one can be selected): Shift and Command click, Shift-arrows, Command-A over the loaded
   rows. The row buttons hide and the footer shows "3 of 38 selected" and **Restore 3 Items**. Each item goes back to its own
   place; one toast, "3 items restored".
@@ -193,6 +210,8 @@ Nothing of today's Archive window is lost:
 | First-use banner: Got It, Open Settings | the same, above the list |
 | Pages load near the end of the list; the "Loading more" row | the same |
 | "38 items", "3 results", "3 of 38 items" | the same |
+| Footer: "The Archive could not be read.", "2 items could not be read"; VoiceOver announces the footer | the same |
+| Error toast "The Archive could not be cleared."; Clear Archive off when empty | the same |
 | No Archived Tabs, No Results | the same |
 | Escape clears the search, then closes; Command-W | the same, as the Library does today |
 | Tooltip with host, Space, close type and exact date; VoiceOver labels | the same |
@@ -200,7 +219,10 @@ Nothing of today's Archive window is lost:
 
 Window > Show Archive opens the Library on Archive, and so does a click on the sidebar's Archive button, which has no
 action today; its context menu (Clear Today Tabs, Clear unselected Today tabs) stays. Show Library still opens the section
-used last. There is no second Archive window. The smallest size grows from 360 x 240 to the Library's 640 x 420.
+used last. There is no second Archive window; its smallest size was 360 x 240.
+
+The Library changes for this: the dot for unseen downloads goes only when Downloads is shown, not when the window opens; the
+Archive section starts with the focus on its list; the search field works in it.
 
 ## Accessibility
 
@@ -222,6 +244,7 @@ used last. There is no second Archive window. The smallest size grows from 360 x
 | Key caps of 22 / 6 and 20 / 5 | `docs/design/settings.md`, `design/command-bar` | 20 / 6 |
 | The lookup in the old command bar's look | `docs/design/little-arkt.md` | group 7 |
 | A separate Archive window | `design/archive-search` 2 and 9 | a Library section |
+| Downloads popover with rows of 52 and a footer of 40 | `design/downloads` | rows of 44, footer 32 |
 | Rail order Downloads, History, Spaces, Boosts | `design/library-history`, `design/library-spaces`, `design/boosts` | Archive first |
 | Crashed page with a tile, centered | `design/extensions` `surf-crashed` | group 6 |
 
@@ -231,13 +254,15 @@ Not asked; the simplest answer that fits the picks. The maintainer can change an
 
 1. The find bar, zoom, toast and status bars are soft rectangles too (12), so that a soft button does not sit in a pill.
 2. One extra step for pressed text buttons, instead of the dimming in the separate drawing; a deeper red on fills.
-3. Permission questions keep all of the engine's answers and words, so three answers stack.
-4. Tab sharing, debugging and automation notices never wait behind a question.
+3. Permission questions keep all of the engine's answers and words, so three answers stack. Two side by side have Allow at
+   the trailing end.
+4. Tab sharing, debugging and automation notices never wait behind a question. A question does wait behind a message that
+   is already on screen.
 5. The message card moves below the find bar when both do not fit.
 6. In group 6, normal text and opaque buttons only, for contrast. Dune when there is no Space.
 7. In Little Arkt, a page that quit has no mustard Reload.
 8. The Archive can restore several items at once. No other bulk action.
-9. The Library is the only place for the Archive, so its smallest window is larger than the old one.
+9. The Library is the only place for the Archive, so its smallest window is larger than both old ones.
 10. The Peek's circles and the onboarding pills stay.
 11. A click on the sidebar's Archive button opens the Archive; today the button only has a context menu.
 

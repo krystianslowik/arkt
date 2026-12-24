@@ -1,5 +1,8 @@
 # Boosts design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the rail's order is now Archive,
+> Downloads, History, Spaces, Boosts (pick 8A).
+
 Per-site tweaks: page color, font, hidden elements, custom CSS and JavaScript (#645). The picked direction is A, a
 panel from the address pill; "Code..." opens a code pane inside the card. Prototype: [`prototype.html`](prototype.html),
 states by hash `#<editor|picker|code|small|manage>[&dark][&rm][&shot]`. Screens: `screens/boosts-<state>-<light|dark>.png`
