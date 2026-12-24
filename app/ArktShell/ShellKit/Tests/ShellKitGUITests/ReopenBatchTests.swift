@@ -216,7 +216,7 @@ final class ReopenBatchTests: XCTestCase {
       switch Int.random(in: 0..<9, using: &random) {
       case 0: source.removeNode(world.folder)
       case 1: source.removeNode(world.inner)
-      // Not with a closed folder: the sidebar then no longer shows every tab that comes into it, undo or not.
+      // Not with a closed folder (#1149): the sidebar then no longer shows every tab that comes into it, undo or not.
       case 2 where closed.isEmpty: try? source.moveNode(world.folder, to: .pinned(world.work), at: 0)
       case 3: try? source.moveNode(world.folder, to: .today(world.home), at: 1)
       case 4: _ = try? source.separateSplit(world.splits[0])
