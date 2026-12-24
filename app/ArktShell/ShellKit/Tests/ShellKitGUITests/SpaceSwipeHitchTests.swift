@@ -395,6 +395,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
     center.attach(to: controller)
     controller.showWindow(nil)
     controller.window?.contentView?.layoutSubtreeIfNeeded()
+    await finishPendingPasses()                              // the new window's first display is not a switch's (#838)
     let container = controller.sidebarController.view
     XCTAssertFalse(container.banner.isHidden)
     XCTAssertTrue(container.pager.layer?.mask === container.bannerSlot.fade, "Personal's rows reach the fade")
