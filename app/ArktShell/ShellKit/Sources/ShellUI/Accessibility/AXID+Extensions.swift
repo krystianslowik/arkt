@@ -7,7 +7,7 @@ extension AXID {
     public static let list = "extensions.list"
     /// One extension. Label: its name. Actions: Move Up and Move Down when pinned, Show Menu.
     public static let row = "extensions.row"
-    /// Runs the extension's action. Label: "<name>, <status>". Value: the action's id.
+    /// Runs the extension's action. Label: "<name>, <status>".
     public static let rowRun = "extensions.row.run"
     /// The pin toggle. Label: "Pin <name>". Value: pinned.
     public static let rowPin = "extensions.row.pin"

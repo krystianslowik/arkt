@@ -168,12 +168,11 @@ final class DialogSheetView: NSView {
     }
     primaryButton.hasDestructiveAction = content.isDestructive
     if let help = content.primaryHelp {
-      primaryButton.setAccessibilityHelp(help)
-      primaryButton.cell?.setAccessibilityHelp(help)
+      primaryButton.setAccessibilityHelpWithCell(help)
     }
-    primaryButton.setArchiveAccessibilityLabel(content.primaryTitle)
-    cancelButton?.setArchiveAccessibilityLabel(content.cancelTitle)
-    secondaryButton?.setArchiveAccessibilityLabel(content.secondaryTitle)
+    primaryButton.setAccessibilityLabelWithCell(content.primaryTitle)
+    cancelButton?.setAccessibilityLabelWithCell(content.cancelTitle)
+    secondaryButton?.setAccessibilityLabelWithCell(content.secondaryTitle)
     primaryButton.setAccessibilityIdentifierWithCell(AXID.Dialog.primary)
     cancelButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.cancel)
     secondaryButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.secondary)
@@ -420,7 +419,7 @@ final class DialogInputView: NSView {
     field.font = ShellType.body.font
     field.lineBreakMode = .byTruncatingTail
     field.cell?.usesSingleLineMode = true
-    field.setAccessibilityLabel(input.accessibilityLabel)
+    field.setAccessibilityLabelWithCell(input.accessibilityLabel)
     field.setAccessibilityIdentifier(AXID.Dialog.input)
     addSubview(field)
   }

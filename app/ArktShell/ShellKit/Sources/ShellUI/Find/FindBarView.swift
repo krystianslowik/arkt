@@ -53,14 +53,12 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
     glyphView.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
     glyphView.imageScaling = .scaleProportionallyDown
-    glyphView.setAccessibilityElement(false)
-    glyphView.cell?.setAccessibilityElement(false)                 // decoration: the field says it
+    glyphView.hideFromAccessibility()                 // decoration: the field says it
     addSubview(glyphView)
 
     field.delegate = self
     undoReporter = FieldUndoReporter(field)
-    field.setAccessibilityLabel("Find in page")
-    field.cell?.setAccessibilityLabel("Find in page")
+    field.setAccessibilityLabelWithCell("Find in page")
     field.setAccessibilitySubrole(.searchField)
     field.cell?.setAccessibilitySubrole(.searchField)
     field.setAccessibilityIdentifierWithCell(AXID.Find.field)
@@ -119,7 +117,6 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
     isHidden = false
     if field.stringValue != display.text { field.stringValue = display.text }
     countLabel.stringValue = display.countText
-    countLabel.setAccessibilityValue(display.countText)
     let noMatches = display.hasNoMatches
     previousButton.isEnabled = !noMatches
     nextButton.isEnabled = !noMatches

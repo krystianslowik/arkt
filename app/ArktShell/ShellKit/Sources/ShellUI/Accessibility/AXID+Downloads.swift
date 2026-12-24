@@ -5,7 +5,7 @@ extension AXID {
     public static let libraryButton = "sidebar.library"
     /// The popover that lists the current downloads.
     public static let popover = "downloads.popover"
-    /// Label: the row's summary ("Downloading <name>, 13 percent"). Value: the download's id.
+    /// Label: the row's summary ("Downloading <name>, 13 percent"). No value: the internal id is not for VoiceOver.
     public static let row = "downloads.row"
     public static let cancel = "downloads.row.cancel"
     public static let open = "downloads.row.open"

@@ -127,9 +127,9 @@ final class CommandBarCellView: NSTableCellView {
     icon.layer?.masksToBounds = true
     title.lineBreakMode = .byTruncatingTail
     title.cell?.usesSingleLineMode = true
-    title.setAccessibilityElement(false)
-    subtitle.setAccessibilityElement(false)
-    trailingText.setAccessibilityElement(false)
+    title.hideFromAccessibility()
+    subtitle.hideFromAccessibility()
+    trailingText.hideFromAccessibility()
     header.lineBreakMode = .byTruncatingTail
     header.cell?.usesSingleLineMode = true
     header.isHidden = true
@@ -137,8 +137,7 @@ final class CommandBarCellView: NSTableCellView {
     [icon, title, subtitle, trailingText, returnKey, header].forEach(addSubview)
     removeButton.isBordered = false
     removeButton.imagePosition = .imageOnly
-    removeButton.toolTip = Self.removeLabel
-    removeButton.setArchiveAccessibilityLabel(Self.removeLabel)
+    removeButton.setNameAndToolTip(Self.removeLabel)
     removeButton.setAccessibilityIdentifierWithCell(AXID.CommandBar.rowRemove)
     removeButton.isHidden = true
     removeButton.target = self

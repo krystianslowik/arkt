@@ -204,7 +204,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     shortcutsSearch.delegate = self
     undoReporter = FieldUndoReporter(shortcutsSearch)
     shortcutsSearch.setAccessibilityIdentifier(AXID.Settings.shortcutsSearch)
-    shortcutsSearch.setArchiveAccessibilityLabel("Search shortcuts")
+    shortcutsSearch.setAccessibilityLabelWithCell("Search shortcuts")
   }
 
   // MARK: Showing

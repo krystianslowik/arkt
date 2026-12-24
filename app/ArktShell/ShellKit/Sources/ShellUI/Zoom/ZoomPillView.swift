@@ -53,7 +53,6 @@ public final class ZoomPillView: NSView {
     percentLabel.lineBreakMode = .byClipping
     percentLabel.setAccessibilityElement(true)
     percentLabel.setAccessibilityRole(.staticText)
-    percentLabel.setAccessibilityLabel("Zoom level")
     percentLabel.setAccessibilityIdentifierWithCell(AXID.Zoom.percent)
 
     zoomOutButton.target = self
@@ -62,7 +61,7 @@ public final class ZoomPillView: NSView {
     zoomInButton.action = #selector(zoomInPressed(_:))
     resetButton.target = self
     resetButton.action = #selector(resetPressed(_:))
-    resetButton.setArchiveAccessibilityLabel("Reset zoom")
+    resetButton.setAccessibilityLabelWithCell("Reset zoom")
     resetButton.setAccessibilityIdentifierWithCell(AXID.Zoom.reset)
     // A click never takes the keyboard from the page, as the toast's action (the zoom keys keep working).
     for button in [zoomOutButton, zoomInButton, resetButton] as [NSButton] { button.refusesFirstResponder = true }
@@ -94,7 +93,6 @@ public final class ZoomPillView: NSView {
     let wasHidden = isHidden
     isHidden = false
     percentLabel.stringValue = display.percentText
-    percentLabel.setAccessibilityValue(display.percentText)
     (superview as? ContentCardView)?.layoutZoomPill()
     needsLayout = true
     layoutSubtreeIfNeeded()

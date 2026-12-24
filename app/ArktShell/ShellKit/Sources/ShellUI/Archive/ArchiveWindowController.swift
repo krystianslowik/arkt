@@ -376,7 +376,8 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
     chipStrip.setShown(!chips.isEmpty, animated: animated)
     filterButton.isActive = query.hasFilters
     let count = (query.space == nil ? 0 : 1) + (query.closeType == nil ? 0 : 1)
-    filterButton.setArchiveAccessibilityValue(count == 0 ? nil : "\(count) \(count == 1 ? "filter" : "filters") active")
+    let active = "\(count) \(count == 1 ? "filter" : "filters") active"
+    filterButton.setAccessibilityValueWithCell(count == 0 ? nil : active)
     window?.contentView?.needsLayout = true
     updateKeyViewLoop()
   }
@@ -430,7 +431,6 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
     }
     if footerLabel.stringValue != text {
       footerLabel.stringValue = text
-      footerLabel.setAccessibilityValue(text)
       if !text.isEmpty {
         NSAccessibility.post(element: footerLabel, notification: .announcementRequested,
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
@@ -762,19 +762,18 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
                                            name: NSScrollView.didLiveScrollNotification, object: scrollView)
 
     titleLabel.font = ShellType.bodyEmphasis.font
-    titleLabel.setAccessibilityElement(false)
-    titleLabel.cell?.setAccessibilityElement(false)
+    titleLabel.hideFromAccessibility()
 
     searchField.delegate = self
     undoReporter = FieldUndoReporter(searchField)
     searchField.setAccessibilityIdentifier(AXID.Archive.search)
     searchField.cell?.setAccessibilityIdentifier(AXID.Archive.search)
-    searchField.setArchiveAccessibilityLabel("Search Archive")
+    searchField.setAccessibilityLabelWithCell("Search Archive")
 
     filterButton.target = self
     filterButton.action = #selector(filterButtonPressed(_:))
     filterButton.setAccessibilityIdentifierWithCell(AXID.Archive.filter)
-    filterButton.setArchiveAccessibilityLabel("Filter")
+    filterButton.setAccessibilityLabelWithCell("Filter")
 
     chipStrip.clearFilters.target = self
     chipStrip.clearFilters.action = #selector(clearFiltersPressed(_:))

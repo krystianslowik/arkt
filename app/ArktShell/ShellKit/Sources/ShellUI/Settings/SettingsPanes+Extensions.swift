@@ -261,7 +261,7 @@ extension SettingsWindowController {
     let id = info.id
     let pin = ExtensionsPinToggle()
     pin.isOn = pinned
-    pin.setArchiveAccessibilityLabel("Pin \(info.name)")
+    pin.setAccessibilityLabelWithCell("Pin \(info.name)")
     pin.toolTip = pinned ? "Unpin" : "Pin"
     let pinTarget = target { [weak self, weak pin] in
       guard let pin else { return }
@@ -284,7 +284,7 @@ extension SettingsWindowController {
     enabled.isEnabled = info.canDisable
     enabled.alphaValue = info.canDisable ? 1 : SettingsTokens.disabledControlAlpha
     let button = SettingsRowButton(label: info.name)
-    button.setAccessibilityHelp(expanded ? "Hides its details" : "Shows its details, options and Remove")
+    button.setAccessibilityHelpWithCell(expanded ? "Hides its details" : "Shows its details, options and Remove")
     button.setAccessibilityExpanded(expanded)
     let rowTarget = target { [weak self] in self?.toggleExtensionDetails(id) }
     button.target = rowTarget
@@ -311,7 +311,7 @@ extension SettingsWindowController {
     }
     if info.canUninstall {
       let link = ArchiveLinkButton(style: .destructive, title: "Remove...", fontSize: 13)
-      link.setAccessibilityLabel("Remove \(info.name)")
+      link.setAccessibilityLabelWithCell("Remove \(info.name)")
       link.target = target { [weak self] in self?.presentExtensionRemoveSheet(info) }
       link.action = #selector(SettingsActionTarget.fire(_:))
       identify(link, .extensions, "remove.\(id)")

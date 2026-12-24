@@ -91,6 +91,8 @@ public enum LittleArktRouting {
 public enum LittleArktCopy {
   public static let windowDescription = "Little Arkt"
   public static let copyLink = "Copy Link"
+  /// The lock's name for VoiceOver.
+  static let secure = "Secure"
   public static let chooseSpace = "Choose a Space"
   public static let chooserHeading = "Open in"
   public static let openInNewWindow = "Open in New Window"

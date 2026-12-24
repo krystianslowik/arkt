@@ -52,7 +52,7 @@ extension SettingsWindowController {
     let button = ArchivePillButton(style: primary ? .primary : .neutral, title: title,
                                    metrics: .init(height: small ? 24 : 28, fontSize: small ? 12 : 13,
                                                   weight: .semibold, padding: 16, minWidth: nil, pressScale: 0.97))
-    button.setArchiveAccessibilityLabel(title.replacingOccurrences(of: "...", with: ""))
+    button.setAccessibilityLabelWithCell(title.replacingOccurrences(of: "...", with: ""))
     let target = SettingsActionTarget(action)
     actionTargets.append(target)                 // targets are weak
     button.target = target
@@ -184,13 +184,13 @@ extension SettingsWindowController {
     let spaces = services.spaces()
     let spaceRows: [SettingsBlockView] = spaces.map { space in
       let profile = popUp(.spaces, "profile", [space.profileName], space.profileName)
-      profile.setAccessibilityLabel("Profile for \(space.title)")
+      profile.setAccessibilityLabelWithCell("Profile for \(space.title)")
       let row = SettingsRowView(label: space.title, caption: space.detail,
                                 leading: SettingsSpaceSwatch(colors: space.gradient, icon: space.icon),
                                 trailing: [profile])
       profile.isEnabled = false                   // a profile per Space is not built yet (decision 4)
       profile.alphaValue = SettingsTokens.disabledControlAlpha
-      profile.setAccessibilityHelp("Choosing a profile per Space: \(SettingsRowView.notAvailable)")
+      profile.setAccessibilityHelpWithCell("Choosing a profile per Space: \(SettingsRowView.notAvailable)")
       row.setAccessibilityElement(true)
       row.setAccessibilityRole(.group)
       row.setAccessibilityLabel("\(space.title), \(space.detail), profile \(space.profileName)")

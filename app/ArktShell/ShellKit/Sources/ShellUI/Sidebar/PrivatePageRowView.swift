@@ -59,7 +59,7 @@ final class PrivatePageRowView: NSView {
     label.usesSingleLineMode = true
     label.cell?.truncatesLastVisibleLine = true
     label.cell?.isScrollable = false
-    label.setAccessibilityElement(false)
+    label.hideFromAccessibility()
     return label
   }()
   let muteButton = PrivatePageRowButton()
@@ -89,7 +89,7 @@ final class PrivatePageRowView: NSView {
     faviconView.wantsLayer = true
     faviconView.layer?.cornerRadius = Self.faviconRadius
     faviconView.layer?.masksToBounds = true
-    faviconView.setAccessibilityElement(false)
+    faviconView.hideFromAccessibility()
     addSubview(faviconView)
     addSubview(titleLabel)
     muteButton.target = self
@@ -126,11 +126,11 @@ final class PrivatePageRowView: NSView {
     muteButton.isHidden = content.audio == .silent
     muteButton.symbolName = content.audio.symbolName
     muteButton.isPressedLook = content.audio == .muted
-    muteButton.setArchiveAccessibilityLabel("\(content.audio.toggleTitle) \(title)")
+    muteButton.setAccessibilityLabelWithCell("\(content.audio.toggleTitle) \(title)")
     muteButton.toolTip = content.audio.tooltip
     closeButton.symbolName = "xmark"
     closeButton.symbolSize = SidebarMetrics.closeButtonGlyphSize
-    closeButton.setArchiveAccessibilityLabel("Close \(title)")
+    closeButton.setAccessibilityLabelWithCell("Close \(title)")
     closeButton.toolTip = "Close"
     applyStyle()
     needsLayout = true

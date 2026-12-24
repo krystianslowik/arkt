@@ -93,7 +93,7 @@ final class EditPinFieldView: NSView {
     field.cell?.isScrollable = true
     field.cell?.wraps = false
     field.cell?.usesSingleLineMode = true
-    field.setArchiveAccessibilityLabel(label)
+    field.setAccessibilityLabelWithCell(label)
     field.setAccessibilityIdentifierWithCell(identifier)
     field.onFocusChange = { [weak self] focused in self?.focusRing.setFocused(focused) }
     addSubview(field)
@@ -215,17 +215,16 @@ final class EditPinView: NSView {
     errorLabel.lineBreakMode = .byTruncatingTail
     errorGlyph.image = NSImage(systemSymbolName: "exclamationmark.circle", accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
-    errorGlyph.setAccessibilityElement(false)
+    errorGlyph.hideFromAccessibility()
     errorLine.addSubview(errorGlyph)
     errorLine.addSubview(errorLabel)
     errorLine.wantsLayer = true
     errorLine.isHidden = true
-    useCurrentPageButton.setAccessibilityHelp("Sets the pinned URL to this tab's address")
-    useCurrentPageButton.cell?.setAccessibilityHelp("Sets the pinned URL to this tab's address")
+    useCurrentPageButton.setAccessibilityHelpWithCell("Sets the pinned URL to this tab's address")
     useCurrentPageButton.setAccessibilityIdentifierWithCell(AXID.EditPin.useCurrentPage)
-    cancelButton.setArchiveAccessibilityLabel("Cancel")
+    cancelButton.setAccessibilityLabelWithCell("Cancel")
     cancelButton.setAccessibilityIdentifierWithCell(AXID.EditPin.cancel)
-    saveButton.setArchiveAccessibilityLabel("Save")
+    saveButton.setAccessibilityLabelWithCell("Save")
     saveButton.setAccessibilityIdentifierWithCell(AXID.EditPin.save)
     saveButton.keyEquivalent = "\r"
     for subview: NSView in [titleLabel, nameLabel, nameBox, urlLabel, urlBox, errorLine, useCurrentPageButton,
@@ -267,7 +266,7 @@ final class EditPinView: NSView {
   func setErrorShown(_ shown: Bool) {
     urlBox.showsError = shown
     errorLine.isHidden = !shown
-    urlField.setAccessibilityHelp(shown ? EditPinForm.invalidAddressMessage : nil)
+    urlField.setAccessibilityHelpWithCell(shown ? EditPinForm.invalidAddressMessage : nil)
     needsLayout = true
   }
 

@@ -397,7 +397,7 @@ final class SettingsAppIcon: NSImageView {
     super.init(frame: NSRect(x: 0, y: 0, width: 32, height: 32))
     image = NSApp.applicationIconImage
     imageScaling = .scaleProportionallyUpOrDown
-    setAccessibilityElement(false)
+    hideFromAccessibility()
   }
 
   @available(*, unavailable)

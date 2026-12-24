@@ -69,8 +69,8 @@ final class LibraryRailItem: NSButton {
       layer?.shadowOpacity = 0
     }
     let label = count.map { $0 > 0 ? "\(section.title), \($0)" : section.title } ?? section.title
-    setArchiveAccessibilityLabel(label)
-    setArchiveAccessibilityValue(isCurrent ? "selected" : nil)
+    setAccessibilityLabelWithCell(label)
+    setAccessibilityValueWithCell(isCurrent ? "selected" : nil)
   }
 
   override func layout() {
@@ -259,11 +259,10 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     }
     searchField.isEnabled = isDownloads
     searchField.placeholder = isDownloads ? "Search downloads" : "Search history"
-    searchField.setArchiveAccessibilityLabel(searchField.placeholder)
+    searchField.setAccessibilityLabelWithCell(searchField.placeholder)
     listView.reload(isDownloads ? visibleItems : [], animated: animated)
     let place = settings.downloadLocation.placeName(defaultFolder: model.engine.downloadDefaultFolder)
     savingLabel.stringValue = settings.downloadLocation.asksWhereToSave ? "Asking where to save" : "Saving to \(place)"
-    savingLabel.setAccessibilityLabel(savingLabel.stringValue)
     clearLink.isEnabled = model.items.contains { $0.state.isFinished && !$0.dangerType.needsSheet }
     applyEmpty()
     footerVisibility(isDownloads)

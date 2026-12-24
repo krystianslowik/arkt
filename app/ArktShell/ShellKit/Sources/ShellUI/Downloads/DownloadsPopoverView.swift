@@ -39,11 +39,11 @@ final class DownloadsPopoverView: NSView {
     showLibraryButton.target = self
     showLibraryButton.action = #selector(showLibraryPressed(_:))
     showLibraryButton.setAccessibilityIdentifierWithCell(AXID.Downloads.popoverShowLibrary)
-    showLibraryButton.setArchiveAccessibilityLabel("Show Library")
+    showLibraryButton.setAccessibilityLabelWithCell("Show Library")
     clearButton.target = self
     clearButton.action = #selector(clearPressed(_:))
     clearButton.setAccessibilityIdentifierWithCell(AXID.Downloads.popoverClear)
-    clearButton.setArchiveAccessibilityLabel("Clear finished downloads")
+    clearButton.setAccessibilityLabelWithCell("Clear finished downloads")
     setAccessibilityRole(.group)
     setAccessibilityIdentifier(AXID.Downloads.popover)
     setAccessibilityLabel("Downloads")
@@ -62,7 +62,7 @@ final class DownloadsPopoverView: NSView {
   func showKey(_ key: ShortcutKeyText?) {
     keycaps.stringValue = key?.glyphs ?? ""
     keycaps.isHidden = key == nil
-    showLibraryButton.setAccessibilityHelp(key?.hyphenated)
+    showLibraryButton.setAccessibilityHelpWithCell(key?.hyphenated)
     needsLayout = true
   }
 

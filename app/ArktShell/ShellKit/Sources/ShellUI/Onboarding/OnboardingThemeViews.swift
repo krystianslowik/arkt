@@ -37,8 +37,7 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
     field.cell?.usesSingleLineMode = true
     field.delegate = self
     field.owner = self
-    field.setAccessibilityLabel(OnboardingCopy.nameLabel)
-    field.cell?.setAccessibilityLabel(OnboardingCopy.nameLabel)
+    field.setAccessibilityLabelWithCell(OnboardingCopy.nameLabel)
     field.setAccessibilityIdentifierWithCell(AXID.Onboarding.name)
     addSubview(field)
     underline.cornerRadius = 1

@@ -33,8 +33,21 @@ struct JavaScriptDialogContentTests {
 
   @Test func promptHasAFieldHoldingTheDefaultText() {
     let content = DialogContent.javaScriptDialog(dialog(.prompt, text: "Ada"))
-    #expect(content.input == .init(text: "Ada", accessibilityLabel: "Response"))
+    #expect(content.input == .init(text: "Ada", accessibilityLabel: "Message"), "the field is named by its question")
     #expect(DialogContent.javaScriptDialog(dialog(.prompt, text: "")).input?.text == "")
+  }
+
+  /// One line of at most 120 characters names the field; anything else is read in the text above it, once.
+  @Test func aLongOrEmptyQuestionLeavesTheTitleAsTheFieldsName() {
+    func name(_ message: String) -> String? {
+      DialogContent.javaScriptDialog(dialog(.prompt, message: message, text: "")).input?.accessibilityLabel
+    }
+    let longest = String(repeating: "a", count: 120)
+    #expect(name(longest) == longest)
+    #expect(name("  \(longest)\n") == longest, "spaces around it do not count")
+    for message in ["", " \n ", longest + "a", "Your name?\nAs on the card.", "One\r\nTwo"] {
+      #expect(name(message) == "example.com says", "\(message.debugDescription)")
+    }
   }
 
   @Test func anEmptyMessageHasNoBodyAndALongOneScrolls() {

@@ -196,7 +196,7 @@ final class SettingsSwitchCell: SettingsBlankCell {
 @MainActor
 public final class SettingsPopUpButton: NSButton {
   public private(set) var items: [String]
-  public private(set) var selectedTitle: String
+  public private(set) var selectedTitle: String { didSet { cell?.setAccessibilityValue(selectedTitle) } }
   var onChange: (@MainActor (String) -> Void)?
   private let body = CALayer()
   private let label = CATextLayer()
@@ -224,6 +224,8 @@ public final class SettingsPopUpButton: NSButton {
     body.addSublayer(chevron)
     layer?.addSublayer(body)
     setAccessibilityRole(.popUpButton)
+    cell?.setAccessibilityRole(.popUpButton)
+    cell?.setAccessibilityValue(selected)
     restyle()
   }
 
