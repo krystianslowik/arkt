@@ -99,7 +99,7 @@ final class AppOnboardingServices: OnboardingServices {
   func importArcData() async -> OnboardingImportResult {
     guard let session, let outcome = await session.performImport(showsFailureToast: false) else { return .failed }
     let summary = outcome.summary
-    return .imported(skipped: summary.skipped + summary.archiveSkipped, addedSpaces: outcome.addedSpaces)
+    return .imported(skipped: summary.skipped + summary.archiveSkipped, importedSpaces: outcome.importedSpaces)
   }
 
   func isDefaultBrowser() -> Bool { DefaultBrowser.isDefault() }

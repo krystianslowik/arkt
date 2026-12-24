@@ -82,8 +82,10 @@ final class BulkArchiveRunTests: XCTestCase {
         calls.append(ids)
         for item in source.archive(ids, reason: .manual, at: BulkArchiveRunTests.now) { archived[item.id] = item }
       }
-      controller.onReopenArchived = { [unowned self] id in
-        archived.removeValue(forKey: id).flatMap { try? source.restore($0, fallbackSpace: space) }?.nodeID
+      controller.onReopenArchived = { [unowned self] rows in
+        let back = source.restore(rows, from: archived, fallbackSpace: space)
+        back.keys.forEach { archived[$0] = nil }
+        return back.mapValues(\.nodeID)
       }
     }
 

@@ -542,6 +542,29 @@ final class SpaceSwitchTextTests: XCTestCase {
     assertRestsExactly("at rest")
   }
 
+  /// A keyboard switch takes over a swipe that never ended (#885) and builds a page whose rows changed on the way.
+  func testASwitchThatTakesOverASwipeStaysOnWholePixels() {
+    presentFramesByHand()
+    var clock = 0.0
+    pager.nowForTesting = { clock }
+    pager.beginTracking()
+    pager.track(delta: -0.6 * pager.bounds.width - 0.3, at: 0.01)
+    let offset = pager.offset * pager.shellBackingScale
+    XCTAssertGreaterThan(abs(offset - offset.rounded()), 0.001, "a fractional offset")
+    XCTAssertTrue(pager.pages[2].isHidden)
+    pager.pageRowsChanged(pager.pages[2])
+    let syncs = pager.stripFrameSyncsForTesting
+    pager.go(to: 1)
+    XCTAssertEqual(pager.stripFrameSyncsForTesting, syncs + 1, "the switch built the page")
+    assertOnWholePixels("taken over")
+    clock += 1.0 / 120
+    pager.driver.tick(at: clock)
+    XCTAssertTrue(pager.isSettling)
+    assertOnWholePixels("settle frame")
+    settleByHand(from: &clock, "settle")
+    assertRestsExactly("at rest")
+  }
+
   private final class ScaledWindow: NSWindow {
     var scale: CGFloat = 2
     override var backingScaleFactor: CGFloat { scale }

@@ -2,6 +2,7 @@ import AppKit
 import ArcImport
 @testable import CoreBridge
 import EngineAPITestSupport
+import SidebarModel
 import XCTest
 @testable import ShellUI
 
@@ -53,7 +54,7 @@ final class FakeOnboardingServices: OnboardingServices {
     await withCheckedContinuation { importContinuation = $0 }
     if importFails { return .failed }
     let added = importSpaces.map { sidebar.addSpace(title: $0.0, theme: $0.1) }
-    return .imported(skipped: importSkipped, addedSpaces: added)
+    return .imported(skipped: importSkipped, importedSpaces: added)
   }
 
   /// Lets the running import finish.
@@ -170,8 +171,9 @@ final class OnboardingTests: XCTestCase {
     windows = []
   }
 
-  private func makeWindow(_ stub: StubSidebar = StubSidebar(), height: CGFloat = 720) -> ShellWindowController {
-    let controller = ShellWindowController(engine: InMemoryEngine(), sidebar: stub)
+  private func makeWindow(_ sidebar: any SidebarSource = StubSidebar(),
+                          height: CGFloat = 720) -> ShellWindowController {
+    let controller = ShellWindowController(engine: InMemoryEngine(), sidebar: sidebar)
     windows.append(controller)
     controller.window?.setFrame(NSRect(x: 0, y: 0, width: 1120, height: height), display: false)
     controller.rootView.layoutSubtreeIfNeeded()
@@ -499,6 +501,7 @@ final class OnboardingTests: XCTestCase {
   func testAnImportCancelledBeforeAnythingCameOverReturnsToTheStepsStart() throws {
     for importsAgain in [false, true] {
       let stub = StubSidebar()
+      let linkSpace = stub.addSpace(title: "Space 1")
       let window = makeWindow(stub)
       let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
       let importer = ScriptedProfileImporter()
@@ -549,6 +552,11 @@ final class OnboardingTests: XCTestCase {
         try runImport(imported)
         XCTAssertEqual(onboarding.flow.importPhase, .imported(skipped: 0))
         XCTAssertEqual(try stepView(onboarding).content.title, "Your setup is here.")
+        onboarding.performPrimary()                                         // Continue
+        try changeTheSpace(onboarding)
+        XCTAssertEqual(stub.spaceOrder.map { stub.space($0)?.title }, ["Space 1", "Work"],
+                       "history only: the link's Space is not an imported one (#1140)")
+        XCTAssertEqual(stub.spaceOrder.first, linkSpace)
       } else {
         let fresh = try XCTUnwrap(step.secondaryButton)
         XCTAssertEqual(fresh.accessibilityIdentifier(), AXID.Onboarding.startFresh)
@@ -841,8 +849,10 @@ final class OnboardingTests: XCTestCase {
     XCTAssertEqual(onboarding.flow.importPhase, .imported(skipped: 0), "the result is applied as Continue applies it")
     XCTAssertEqual(services.saved.last?.imported, true)
     XCTAssertEqual(services.completed, 1)
+    #if DEBUG
     XCTAssertEqual(onboarding.lockTransitions.suffix(3).map(\.event),
                    [.skipAnswered(confirmed: true), .importEnded, .finish])
+    #endif
     XCTAssertEqual(onboarding.lock, .finished)
     handoff.runAll()                                                      // the hero's fade and the finish
     XCTAssertFalse(window.isShowingOnboarding, "the browser shows")
@@ -1383,7 +1393,8 @@ final class OnboardingTests: XCTestCase {
 
   /// Goes on to Done and starts browsing.
   private func finish(_ onboarding: OnboardingController, _ window: ShellWindowController) {
-    while onboarding.flow.step != .done { pressPrimaryAndWait(onboarding) }
+    for _ in 0..<20 where onboarding.flow.step != .done { pressPrimaryAndWait(onboarding) }
+    XCTAssertEqual(onboarding.flow.step, .done)
     onboarding.performPrimary()                                           // Start browsing
     handOff(window)
     window.commandBar.hide()
@@ -1440,6 +1451,248 @@ final class OnboardingTests: XCTestCase {
     XCTAssertEqual(window.currentSpace, stub.spaceOrder.first)
     XCTAssertEqual(stub.spaceOrder.count, 1)
     window.close()
+  }
+
+  /// Runs an import that brings other data and no Space, up to the step's Imported state.
+  private func importWithoutSpaces(_ onboarding: OnboardingController, _ services: FakeOnboardingServices) {
+    services.importSpaces = []
+    onboarding.performPrimary()                                           // Get started
+    XCTAssertTrue(spin { onboarding.flow.importPhase == .ready })
+    onboarding.performPrimary()                                           // Import
+    XCTAssertTrue(spin { services.importStarted })
+    services.finishImport()
+    XCTAssertTrue(spin { onboarding.flow.importPhase == .imported(skipped: 0) })
+  }
+
+  /// #1140: a link's Space is not taken for an imported one, with and without a quit before Make it yours.
+  func testAnImportWithoutSpacesLeavesTheLinksSpaceAlone() throws {
+    for quits in [false, true] {
+      let stub = StubSidebar()
+      let linkSpace = stub.addSpace(title: "Space 1")
+      let theme = stub.space(linkSpace)?.theme
+      var window = makeWindow(stub)
+      let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+      var onboarding = present(window, services)
+      importWithoutSpaces(onboarding, services)
+      XCTAssertNil(services.saved.last?.space, "quits: \(quits)")
+      if quits {
+        window.close()
+        window = makeWindow(stub)
+        onboarding = present(window, services, resume: services.saved.last)
+        XCTAssertEqual(onboarding.flow.importPhase, .imported(skipped: 0))
+      }
+      onboarding.performPrimary()                                         // Continue
+      XCTAssertEqual(try stepView(onboarding).content.lede, OnboardingCopy.themeLedeFresh, "quits: \(quits)")
+      try changeTheSpace(onboarding)
+
+      XCTAssertEqual(stub.space(linkSpace)?.title, "Space 1", "quits: \(quits)")
+      XCTAssertEqual(stub.space(linkSpace)?.theme, theme, "quits: \(quits)")
+      XCTAssertEqual(stub.spaceOrder.count, 2, "quits: \(quits)")
+      let made = try XCTUnwrap(stub.spaceOrder.last)
+      XCTAssertEqual(stub.space(made)?.title, "Work", "quits: \(quits)")
+      finish(onboarding, window)
+      XCTAssertEqual(window.currentSpace, made, "quits: \(quits)")
+      window.close()
+    }
+  }
+
+  /// #1140: quit on the import's result, before Continue: the next run imports again and adds nothing. It goes on with
+  /// the Space the import brought, not with a link's and not with one more. The real merge and sidebar model.
+  func testAQuitBeforeContinueGoesOnWithTheImportedSpace() throws {
+    let source = ModelSidebarSource()
+    let linkSpace = try source.addSpace(title: "Space 1")
+    var arc = SidebarModel.Sidebar()
+    let personal = arc.addSpace(title: "Personal")
+    let imported = ArcImportResult(sidebar: arc, report: ImportReport(), nodeIDsByArcID: [:],
+                                   spaceIDsByArcID: ["personal": personal])
+    let services = FakeOnboardingServices(sidebar: StubSidebar(), arcFound: true)
+    var record = ArcImportRecord()
+    let importer = ScriptedProfileImporter()
+    services.makeImportSource = {
+      BrowserDataImportModel(
+        coordinator: importer, root: URL(fileURLWithPath: "/nonexistent"),
+        spaces: SpacesAndTabsStep(count: { SpacesAndTabsCount(items: 1, spaces: 1) }, run: {
+          var counts = ArcImportMergeCounts()
+          source.mutate { counts = ArcImportMerge.merge(imported, into: &$0, record: record) }
+          record.formUnion(counts.handled)
+          return SpacesAndTabsResult(items: counts.tabs, skipped: 0, failed: false,
+                                     importedSpaces: counts.importedSpaces)
+        }), locale: Locale(identifier: "en_US"))
+    }
+    /// Import, up to the result.
+    func importUpToTheResult(_ onboarding: OnboardingController) throws -> ImportHeroView {
+      XCTAssertTrue(spin { onboarding.flow.importPhase == .ready })
+      importer.consent = nil
+      onboarding.performPrimary()                                         // Import now
+      let hero = try XCTUnwrap(onboarding.view.importHero)
+      XCTAssertTrue(spin { importer.consent != nil })
+      let counts = ProfileDataCounts(historyURLs: 1, historyVisits: 1, bookmarks: 0, cookies: 0, logins: 0,
+                                     extensions: 0)
+      let answer = Task { @MainActor in await importer.consent?(counts) ?? nil }
+      XCTAssertTrue(spin { hero.source.state.phase == .consent })
+      hero.primaryButton.performClick(nil)                                // Import
+      XCTAssertTrue(spin {
+        if case .imported? = hero.source.state.rows[.spacesAndTabs] { true } else { false }
+      }, "the Spaces are in")
+      var summary = ProfileImportSummary()
+      summary.outcomes = [.history: .done(ImportItemCounts(written: 1))]
+      importer.finish(summary)
+      XCTAssertTrue(spin { hero.source.state.phase == .result })
+      _ = answer
+      return hero
+    }
+    let first = makeWindow(source)
+    let firstRun = present(first, services)
+    firstRun.performPrimary()                                             // Get started
+    _ = try importUpToTheResult(firstRun)
+    XCTAssertEqual(services.saved.last?.imported, false, "the user did not press Continue")
+    first.close()
+
+    let window = makeWindow(source)
+    let onboarding = present(window, services, resume: services.saved.last)
+    try importUpToTheResult(onboarding).primaryButton.performClick(nil)   // Continue
+    XCTAssertTrue(spin { onboarding.flow.importPhase == .imported(skipped: 0) })
+    XCTAssertEqual(services.saved.last?.space, personal)
+    handoff.runAll()                                                      // the result leaves the step
+    onboarding.performPrimary()                                           // Continue
+    XCTAssertEqual(onboarding.theme?.placeholder, "Personal")
+    XCTAssertEqual(onboarding.theme?.selectedTitle, "Imported")
+    onboarding.performPrimary()                                           // Continue changes nothing
+    XCTAssertEqual(source.spaceOrder, [linkSpace, personal], "no extra Space")
+    XCTAssertEqual(source.spaceOrder.map { source.space($0)?.title }, ["Space 1", "Personal"])
+    finish(onboarding, window)
+    XCTAssertEqual(window.currentSpace, personal)
+    window.close()
+  }
+
+  /// #1140: the link opens after the import, and then the user quits.
+  func testALinksSpaceMadeAfterAnImportWithoutSpacesIsNotTakenOnResume() throws {
+    let stub = StubSidebar()
+    let first = makeWindow(stub)
+    let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+    importWithoutSpaces(present(first, services), services)
+    let linkSpace = stub.addSpace(title: "Space 1")
+    first.close()
+
+    let window = makeWindow(stub)
+    let onboarding = present(window, services, resume: services.saved.last)
+    onboarding.performPrimary()                                           // Continue
+    try changeTheSpace(onboarding)
+    XCTAssertEqual(stub.spaceOrder.map { stub.space($0)?.title }, ["Space 1", "Work"])
+    XCTAssertEqual(stub.spaceOrder.first, linkSpace)
+    window.close()
+  }
+
+  /// #1140: Start fresh made a Space, then Back and an import without Spaces: Make it yours goes on with that Space.
+  func testAnImportWithoutSpacesKeepsTheSpaceTheRunMade() throws {
+    let stub = StubSidebar()
+    let window = makeWindow(stub)
+    let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+    services.importSpaces = []
+    let onboarding = present(window, services)
+    onboarding.performPrimary()                                           // Get started
+    XCTAssertTrue(spin { onboarding.flow.importPhase == .ready })
+    onboarding.performEscape()                                            // Start fresh
+    onboarding.performPrimary()                                           // Continue makes the Space
+    let made = try XCTUnwrap(stub.spaceOrder.first)
+    onboarding.performBack()
+    onboarding.performBack()
+    onboarding.performPrimary()                                           // Import
+    XCTAssertTrue(spin { services.importStarted })
+    services.finishImport()
+    XCTAssertTrue(spin { onboarding.flow.importPhase == .imported(skipped: 0) })
+    onboarding.performPrimary()                                           // Continue
+    try changeTheSpace(onboarding)
+    XCTAssertEqual(stub.spaceOrder, [made])
+    XCTAssertEqual(stub.space(made)?.title, "Work")
+    window.close()
+  }
+
+  /// #1140: the run made its Space after an import without one, and then the user quits. It is not an imported one.
+  func testASpaceMadeAfterAnImportWithoutSpacesIsNotImportedOnResume() throws {
+    let stub = StubSidebar()
+    let first = makeWindow(stub)
+    let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+    services.importSpaces = []
+    let firstRun = present(first, services)
+    firstRun.performPrimary()                                             // Get started
+    XCTAssertTrue(spin { firstRun.flow.importPhase == .ready })
+    firstRun.performPrimary()                                             // Import
+    XCTAssertTrue(spin { services.importStarted })
+    services.finishImport()
+    XCTAssertTrue(spin { firstRun.flow.importPhase == .imported(skipped: 0) })
+    firstRun.performPrimary()                                             // Continue
+    firstRun.performPrimary()                                             // Continue makes the Space
+    let made = try XCTUnwrap(stub.spaceOrder.first)
+    first.close()
+
+    let window = makeWindow(stub)
+    let onboarding = present(window, services, resume: services.saved.last)
+    onboarding.performBack()                                              // Make it yours
+    XCTAssertEqual(onboarding.flow.step.kind, .theme)
+    XCTAssertNotNil(onboarding.theme)
+    XCTAssertNotEqual(onboarding.theme?.selectedTitle, "Imported")
+    let read = accessibilityStrings(try stepView(onboarding))
+    XCTAssertTrue(read.contains(OnboardingCopy.themeLedeFresh), "\(read)")
+    XCTAssertFalse(read.contains(OnboardingCopy.themeLedeImported))
+    try changeTheSpace(onboarding)
+    XCTAssertEqual(stub.spaceOrder, [made])
+    XCTAssertEqual(stub.space(made)?.title, "Work")
+    window.close()
+  }
+
+  /// #1103: progress from before the id was saved, after a finished import: the first Space, as that version did.
+  func testOlderProgressAfterAnImportEditsTheFirstSpace() throws {
+    let stub = StubSidebar()
+    let spaces = [stub.addSpace(title: "Personal"), stub.addSpace(title: "Reading")]
+    let window = makeWindow(stub)
+    let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+    let onboarding = present(window, services, resume: .init(step: "theme", imported: true, importSkipped: 0))
+    XCTAssertEqual(onboarding.theme?.placeholder, "Personal")
+    try changeTheSpace(onboarding)
+    XCTAssertEqual(stub.spaceOrder, spaces)
+    XCTAssertEqual(spaces.map { stub.space($0)?.title }, ["Work", "Reading"])
+    window.close()
+  }
+
+  /// #1140: progress that has the Space's id but not whether it was imported: as that version did.
+  func testOlderProgressWithASpaceGoesOnWithIt() throws {
+    for imported in [false, true] {
+      let stub = StubSidebar()
+      let spaces = [stub.addSpace(title: "Space 1"), stub.addSpace(title: "Reading")]
+      let window = makeWindow(stub)
+      let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+      let onboarding = present(window, services, resume: .init(step: "theme", imported: imported, importSkipped: 0,
+                                                               space: spaces[1]))
+      XCTAssertEqual(onboarding.theme?.selectedTitle == "Imported", imported)
+      try changeTheSpace(onboarding)
+      XCTAssertEqual(stub.spaceOrder, spaces, "imported: \(imported)")
+      XCTAssertEqual(spaces.map { stub.space($0)?.title }, ["Space 1", "Work"], "imported: \(imported)")
+      window.close()
+    }
+  }
+
+  /// #1140: Skip setup after an import without Spaces: a link's Space stays as it is; with none, a "Space 1".
+  func testSkipSetupAfterAnImportWithoutSpaces() throws {
+    for hasLinkSpace in [true, false] {
+      let stub = StubSidebar()
+      let linkSpace = hasLinkSpace ? stub.addSpace(title: "Link") : nil
+      let theme = linkSpace.flatMap { stub.space($0)?.theme }
+      let window = makeWindow(stub)
+      let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+      let onboarding = present(window, services)
+      onboarding.confirmSkip = { answer in answer(true) }
+      importWithoutSpaces(onboarding, services)
+      onboarding.performPrimary()                                         // Continue
+      try stepView(onboarding).swatches?.onSelect?(4)                     // Blossom previewed
+      onboarding.view.onSkipSetup?()
+      handOff(window)
+      XCTAssertEqual(stub.spaceOrder.map { stub.space($0)?.title }, [hasLinkSpace ? "Link" : "Space 1"])
+      if let linkSpace { XCTAssertEqual(stub.space(linkSpace)?.theme, theme) }
+      XCTAssertEqual(window.currentSpace, stub.spaceOrder.first)
+      window.commandBar.hide()
+      window.close()
+    }
   }
 
   /// #1103: the run was finished, but its record was not written, so an earlier step comes back at the next launch.

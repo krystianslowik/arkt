@@ -29,11 +29,11 @@ public struct SpacesAndTabsResult: Equatable, Sendable {
   public var skipped: Int
   /// Nothing was imported (the file could not be read or merged); Retry runs the step again.
   public var failed: Bool
-  /// The Spaces added, in the source's order.
-  public var addedSpaces: [SpaceID]
+  /// The Spaces of the import, in the source's order: the added ones, or without any those already in Arkt (#1140).
+  public var importedSpaces: [SpaceID]
 
-  public init(items: Int, skipped: Int, failed: Bool, addedSpaces: [SpaceID]) {
-    self.items = items; self.skipped = skipped; self.failed = failed; self.addedSpaces = addedSpaces
+  public init(items: Int, skipped: Int, failed: Bool, importedSpaces: [SpaceID]) {
+    self.items = items; self.skipped = skipped; self.failed = failed; self.importedSpaces = importedSpaces
   }
 }
 
@@ -325,7 +325,7 @@ public final class BrowserDataImportModel: BrowserDataImportSource {
     onFinish?(BrowserDataImportOutcome(
       importedAnything: anything, attempted: !stoppedUntouched && (!state.rows.isEmpty || state.result.couldNotRead),
       skippedSidebarItems: spacesResult?.skipped ?? 0,
-      addedSpaces: spacesResult?.addedSpaces ?? []))
+      importedSpaces: spacesResult?.importedSpaces ?? []))
   }
 
   // MARK: - Mapping

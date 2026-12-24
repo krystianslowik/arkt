@@ -41,11 +41,11 @@ final class ReopenClosedTests: XCTestCase {
       controller.onArchive = { [unowned self] ids in
         for item in source.archive(ids, reason: .manual, at: ReopenClosedTests.now) { archived[item.id] = item }
       }
-      controller.onReopenArchived = { [unowned self] id in
-        guard let item = archived.removeValue(forKey: id), let space = source.sidebar.spaceOrder.first else {
-          return nil
-        }
-        return try? source.restore(item, fallbackSpace: space).nodeID
+      controller.onReopenArchived = { [unowned self] rows in
+        guard let space = source.sidebar.spaceOrder.first else { return [:] }
+        let back = source.restore(rows, from: archived, fallbackSpace: space)
+        back.keys.forEach { archived[$0] = nil }
+        return back.mapValues(\.nodeID)
       }
       controller.peek.reduceMotion = { false }
       controller.peek.linkSettings = { PeekLinkSettings() }

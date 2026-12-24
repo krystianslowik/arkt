@@ -23,10 +23,20 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   public let commandBar: CommandBarController
   /// Non-blocking notices over the bottom of the content card.
   public let toasts: ToastPresenter
-  /// Shown in the content card while this window's profile has no Space (decision 3).
-  let emptyState = EmptyStateView(frame: .zero)
+  /// Shown in the content card while this window's profile has no Space (decision 3). Made on first use, as nearly
+  /// every window has a Space and its buttons take time at the first window of a launch (#1100).
+  var emptyState: EmptyStateView {
+    if let madeEmptyState { return madeEmptyState }
+    let view = EmptyStateView(frame: .zero)
+    view.onNewSpace = { [weak self] in self?.onNewSpace?() }
+    view.onImport = { [weak self] in self?.onImportFromArc?() }
+    view.showsImport = isArcImportAvailable
+    madeEmptyState = view
+    return view
+  }
+  private(set) var madeEmptyState: EmptyStateView?
   /// Arc's sidebar file exists (existence check only); shows "Import from Arc" in the empty state.
-  public var isArcImportAvailable = false { didSet { emptyState.showsImport = isArcImportAvailable } }
+  public var isArcImportAvailable = false { didSet { madeEmptyState?.showsImport = isArcImportAvailable } }
   /// "Import from Arc" in the empty state.
   public var onImportFromArc: (@MainActor () -> Void)?
   /// "New Space" in the empty state. Default: `newSpace(_:)` ("Space N" after the current Space, title open).
@@ -172,9 +182,10 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// Today items to archive (the app's ArchiveCoordinator); Cmd-W on a Today tab calls it. Nil: Cmd-W on a Today tab
   /// does nothing.
   public var onArchive: (@MainActor ([NodeID]) -> Void)?
-  /// Puts a Today row the user closed back from the Archive (the app's ArchiveCoordinator) and returns its node, for
-  /// Reopen Closed Tab (#110, BH-074). Nil, or nil returned: the row stays in the Archive.
-  public var onReopenArchived: (@MainActor (NodeID) -> NodeID?)?
+  /// Puts rows the user closed back from the Archive at their old places, in one sidebar change (the app's
+  /// ArchiveCoordinator), for Reopen Closed Tab and undo (#110, BH-074, #1105). Returns the node each came back as, by
+  /// its old id. Nil, or a row left out: it stays in the Archive.
+  public var onReopenArchived: (@MainActor ([ReturningRow]) -> [NodeID: NodeID])?
   /// Closed tabs and Peeks, most recent on top (#346, #110); see `ShellWindowController+Reopen.swift`.
   var reopenStack = ReopenStack()
   /// Reopen Closed Tab when this window has nothing of its own to reopen: the last closed Little Arkt window comes
@@ -314,8 +325,6 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     onNewSpace = { [weak self] in self?.newSpace(nil) }
     wireSpaceEntryPoints()
     confirmSpaceRemoval = { [weak self] prompt, answer in self?.presentSpaceRemovalSheet(prompt, answer: answer) }
-    emptyState.onNewSpace = { [weak self] in self?.onNewSpace?() }
-    emptyState.onImport = { [weak self] in self?.onImportFromArc?() }
     window.contentView = root
     window.delegate = self
     sidebarController.onActivate = { [weak self] node in self?.show(node: node) }

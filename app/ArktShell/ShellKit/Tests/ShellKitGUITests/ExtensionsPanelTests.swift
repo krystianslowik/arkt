@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import EngineAPI
 import EngineAPITestSupport
 import XCTest
@@ -551,5 +552,105 @@ final class ExtensionsPanelTests: XCTestCase {
     XCTAssertEqual(view.displayedRowIDs, ["b", "a"])
     engine.setExtensionActions([], in: window)
     XCTAssertEqual(view.state, .empty)
+  }
+
+  // MARK: An uninstall meanwhile (#1182)
+
+  func testAnUninstallTakesTheRowOutOfTheOpenPanelAndKeepsTheOrder() throws {
+    open([action("a"), action("b", pinned: true), action("c", pinned: true), action("d", pinned: true), action("e")])
+    engine.movePinnedExtension("d", to: 0)
+    XCTAssertEqual(view.displayedRowIDs, ["d", "b", "c", "a", "e"])
+    engine.uninstallExtension("b", reportAbuse: false)
+    XCTAssertTrue(panel.isShown)
+    XCTAssertEqual(view.displayedRowIDs, ["d", "c", "a", "e"])
+    XCTAssertEqual(try ["d", "c", "a", "e"].map { try row($0).action.isPinned }, [true, true, false, false])
+    engine.uninstallExtension("a", reportAbuse: false)
+    XCTAssertEqual(view.displayedRowIDs, ["d", "c", "e"])
+  }
+
+  /// Opens a menu for real and runs `step` once while it is open.
+  @MainActor
+  private final class OpenMenu: NSObject {
+    private(set) var hasRun = false
+    private(set) var gaveUp = false
+    private let step: () -> Void
+    private var menu: NSMenu?
+
+    init(_ step: @escaping () -> Void) { self.step = step }
+
+    func run(_ show: () -> Void) {
+      let center = NotificationCenter.default
+      center.addObserver(self, selector: #selector(opened), name: NSMenu.didBeginTrackingNotification, object: nil)
+      // Only for a menu that nothing closes: it would block the test for good.
+      let timer = Timer(timeInterval: 5, target: self, selector: #selector(giveUp), userInfo: nil, repeats: false)
+      RunLoop.main.add(timer, forMode: .common)
+      show()
+      timer.invalidate()
+      center.removeObserver(self)
+      menu = nil
+      NSApp.discardEvents(matching: .keyDown, before: nil)
+    }
+
+    @objc private func opened(_ notice: Notification) {
+      menu = notice.object as? NSMenu
+      perform(#selector(runStep), with: nil, afterDelay: 0, inModes: [.eventTracking])
+    }
+
+    @objc private func runStep() {
+      hasRun = true
+      step()
+    }
+
+    @objc private func giveUp() {
+      gaveUp = true
+      menu?.cancelTrackingWithoutAnimation()
+    }
+  }
+
+  /// Shows the menu of row `id`, runs `step` while it is open, and returns once the menu and its windows are gone.
+  private func whileTheMenuIsOpen(of id: String, _ step: @escaping () -> Void) throws {
+    let row = try row(id)
+    let before = autoreleasepool { Set(NSApp.windows.map(ObjectIdentifier.init)) }
+    let open = OpenMenu(step)
+    autoreleasepool { open.run { row.showMenu() } }
+    XCTAssertTrue(open.hasRun, "the menu was open")
+    XCTAssertFalse(open.gaveUp, "the menu closed")
+    waitUntil("the menu's windows to go") {
+      autoreleasepool { WindowLeakGuard.leftOpen(before: before, after: NSApp.windows).isEmpty }
+    }
+  }
+
+  /// The uninstall comes from elsewhere: another window, Settings, or the engine.
+  func testAnUninstallClosesTheOpenMenuOfThatExtension() throws {
+    open([action("a", pinned: true), action("b")])
+    try whileTheMenuIsOpen(of: "a") { [engine] in engine.uninstallExtension("a", reportAbuse: false) }
+    XCTAssertEqual(view.displayedRowIDs, ["b"])
+  }
+
+  func testTheOpenMenuOfAnotherExtensionStaysAndWorks() throws {
+    open([action("a", pinned: true), action("b")])
+    // Backed by system events, as the keyboard's are; posted to this app only.
+    let keys = try [kVK_DownArrow, kVK_Return].map { code in
+      try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: true)
+        .flatMap(NSEvent.init(cgEvent:)))
+    }
+    try whileTheMenuIsOpen(of: "a") { [engine] in
+      engine.uninstallExtension("b", reportAbuse: false)
+      for key in keys { NSApp.postEvent(key, atStart: false) }
+    }
+    XCTAssertEqual(engine.performedExtensionContextCommands.map(\.0), [ExtensionContextCommand.togglePin],
+                   "the first enabled item, Unpin")
+  }
+
+  /// A menu item chosen just as the extension goes away.
+  func testRemoveFromTheMenuOfAnUninstalledExtensionAsksNothing() throws {
+    open([action("a"), action("b")])
+    let menu = try XCTUnwrap(try row("a").menuProvider?())
+    engine.uninstallExtension("a", reportAbuse: false)
+    let index = try XCTUnwrap(menu.items.firstIndex { $0.tag == ExtensionContextCommand.remove.rawValue })
+    menu.performActionForItem(at: index)
+    XCTAssertNil(panel.removeSheet)
+    XCTAssertTrue(panel.isShown, "the panel stays as it is")
+    panel.closeRemoveSheet()
   }
 }

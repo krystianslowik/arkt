@@ -38,7 +38,7 @@ final class ReopenLargeBatchTests: XCTestCase {
       coordinator.heldForReopen = { [weak controller] in controller?.archivedRowsToReopen ?? [] }
       controller.onArchive = { [unowned self] in coordinator.archive($0, reason: .manual) }
       controller.onReopenArchived = { [unowned self] in
-        (try? coordinator.restoreRecent($0, fallbackSpace: space))?.nodeID
+        coordinator.restoreRecent($0, fallbackSpace: space).mapValues(\.nodeID)
       }
     }
 

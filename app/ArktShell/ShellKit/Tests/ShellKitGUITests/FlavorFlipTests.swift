@@ -193,12 +193,13 @@ final class FlavorFlipTests: XCTestCase {
   private var menuAppearance: NSAppearance.Name?
 
   /// Opens `menu` on `view` for real; what it looked like as it opened. AppKit's notice that the menu opens reads the
-  /// look and closes the menu on the next turn of its event loop, so no clock is involved.
+  /// look and closes the menu on the next turn of its event loop, so no clock is involved. Returns once the menu's
+  /// windows are gone.
   private func appearanceOnScreen(of menu: NSMenu, on view: NSView) -> NSAppearance.Name? {
     menuAppearance = nil
     let center = NotificationCenter.default
     center.addObserver(self, selector: #selector(menuOpens), name: NSMenu.didBeginTrackingNotification, object: menu)
-    menu.popUp(positioning: nil, at: .zero, in: view)
+    untilMenuWindowsGo { _ = menu.popUp(positioning: nil, at: .zero, in: view) }
     center.removeObserver(self, name: NSMenu.didBeginTrackingNotification, object: menu)
     return menuAppearance
   }
@@ -344,29 +345,31 @@ final class FlavorFlipTests: XCTestCase {
     XCTAssertEqual(container.appearance?.name, toDark ? .aqua : .darkAqua, "still waiting")
   }
 
-  /// What the menu that `show` opens looked like as it opened, now or a turn later.
-  private func appearanceOfMenu(shownBy show: () -> Void) async -> NSAppearance.Name? {
+  /// What the menu that `show` opens looked like as it opened, now or a turn later. Returns once its windows are gone.
+  private func appearanceOfMenu(shownBy show: () -> Void) -> NSAppearance.Name? {
     menuAppearance = nil
     let center = NotificationCenter.default
     center.addObserver(self, selector: #selector(menuOpens), name: NSMenu.didBeginTrackingNotification, object: nil)
     let closed = XCTNSNotificationExpectation(name: NSMenu.didEndTrackingNotification)
-    show()
-    await fulfillment(of: [closed], timeout: 10)
+    untilMenuWindowsGo {
+      show()
+      wait(for: [closed], timeout: 10)
+    }
     center.removeObserver(self, name: NSMenu.didBeginTrackingNotification, object: nil)
     return menuAppearance
   }
 
   /// The app in one look whatever the system is set to: a menu that takes the app's look shows.
-  private func withApp(_ name: NSAppearance.Name, _ body: () async throws -> Void) async rethrows {
+  private func withApp(_ name: NSAppearance.Name, _ body: () throws -> Void) rethrows {
     let before = NSApp.appearance
     NSApp.appearance = NSAppearance(named: name)
     defer { NSApp.appearance = before }
-    try await body()
+    try body()
   }
 
   /// VoiceOver acts on the button's accessibility element, its cell. Its Show Menu opens the menu a turn later, in the
   /// app's look unless the menu has its own.
-  func testVoiceOversActionsOnABottomButtonTakeTheNewAppearance() async throws {
+  func testVoiceOversActionsOnABottomButtonTakeTheNewAppearance() throws {
     container.libraryButton = LibraryButton()
     let buttons = [container.archiveButton, try XCTUnwrap(container.extensionsButton),
                    try XCTUnwrap(container.libraryButton), container.newTabButton]
@@ -384,25 +387,25 @@ final class FlavorFlipTests: XCTestCase {
 
       guard let menu else { continue }
       button.menu = menu
-      await withApp(.aqua) {
+      withApp(.aqua) {
         waitAfterAFlip()
-        let dark = await appearanceOfMenu { _ = element.accessibilityPerformShowMenu() }
+        let dark = appearanceOfMenu { _ = element.accessibilityPerformShowMenu() }
         XCTAssertEqual(dark, .darkAqua, "\(name): show menu")
       }
-      await withApp(.darkAqua) {
+      withApp(.darkAqua) {
         waitAfterAFlip(toDark: false)
-        let light = await appearanceOfMenu { _ = element.accessibilityPerformShowMenu() }
+        let light = appearanceOfMenu { _ = element.accessibilityPerformShowMenu() }
         XCTAssertEqual(light, .aqua, "\(name): the same menu after the switch back")
       }
     }
   }
 
-  func testVoiceOversMenusOfTheAddressAndAFavoriteTakeTheNewAppearance() async throws {
+  func testVoiceOversMenusOfTheAddressAndAFavoriteTakeTheNewAppearance() throws {
     let tile = try XCTUnwrap(tiles.first)
     for (name, view) in [("URL bar", container.urlBar as NSView), ("Favorite", tile)] {
-      await withApp(.aqua) {
+      withApp(.aqua) {
         waitAfterAFlip()
-        let look = await appearanceOfMenu { _ = view.accessibilityPerformShowMenu() }
+        let look = appearanceOfMenu { _ = view.accessibilityPerformShowMenu() }
         XCTAssertEqual(look, .darkAqua, name)
       }
     }

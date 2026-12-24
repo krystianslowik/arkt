@@ -34,13 +34,12 @@ final class ClearTodayWindowsTests: XCTestCase {
       controller.onArchive = { [unowned self] ids in
         archivedItems += source.archive(ids, reason: .manual, at: EngineWorld.now)
       }
-      controller.onReopenArchived = { [unowned self] id in
-        guard let index = archivedItems.lastIndex(where: { $0.id == id }),
-              let space = source.spaceOrder.first,
-              let restored = try? source.restore(archivedItems.remove(at: index), fallbackSpace: space) else {
-          return nil
-        }
-        return restored.nodeID
+      controller.onReopenArchived = { [unowned self] rows in
+        guard let space = source.sidebar.spaceOrder.first else { return [:] }
+        let items = Dictionary(archivedItems.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        let back = source.restore(rows, from: items, fallbackSpace: space)
+        archivedItems.removeAll { back[$0.id] != nil }
+        return back.mapValues(\.nodeID)
       }
     }
     sets.append(set)
