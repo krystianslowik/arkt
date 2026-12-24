@@ -158,11 +158,12 @@ public struct ArchiveStore: Sendable {
   func removeAll(step: @Sendable (Backups.ClearStep) throws -> Void) async throws {
     dispatchPrecondition(condition: .notOnQueue(.main))
     guard let location = database.location else { return try clearLive() }
-    try Backups.clearArchive(in: location, step: step, clearLive: clearLive)
+    // The vacuum drops the pages of entries removed before the clear, which the next backup would copy.
+    try Backups.clearArchive(in: location, step: step, clearLive: clearLive) { try database.writer.vacuum() }
   }
 
   /// Overwrites the freed pages with zeros (`secure_delete`, for this write only): backups copy the file page by page
-  /// and would carry the entries along.
+  /// and would carry the entries along, also when the vacuum after it fails.
   private func clearLive() throws {
     try database.writer.write { db in
       let previous = try Int.fetchOne(db, sql: "PRAGMA secure_delete")

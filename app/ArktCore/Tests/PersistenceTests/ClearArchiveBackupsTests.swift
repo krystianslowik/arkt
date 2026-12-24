@@ -258,7 +258,7 @@ struct ClearArchiveBackupsTests {
       try world.database.close()
       let seen = stops.withLock { $0 }
       let ofOneBackup: [Backups.ClearStep] = [.copied, .cleaned, .replaced]
-      #expect(seen.map(\.step) == (0..<4).flatMap { _ in ofOneBackup } + [.beforeLive])
+      #expect(seen.map(\.step) == (0..<4).flatMap { _ in ofOneBackup } + [.beforeLive, .beforeVacuum])
       for (index, stop) in seen.enumerated() {
         let location = DatabaseLocation(directory: stop.folder)
         let backups = try Backups.list(in: location.backupsDirectory)
@@ -267,10 +267,11 @@ struct ClearArchiveBackupsTests {
         #expect(try backups.map(Self.point) == before)
         let done = (index + 1) / 3
         #expect(try backups.map { try Self.entries($0) == 0 } == (0..<4).map { $0 < done }, "stop \(index)")
+        let left = stop.step == .beforeVacuum ? 0 : 121
 
         let opened = try await ArktLaunch.openAndLoad(location, now: Self.at(20))
         #expect(opened.outcome == .opened)
-        #expect(try await ArchiveStore(database: opened.database).count() == 121, "the user can clear again")
+        #expect(try await ArchiveStore(database: opened.database).count() == left, "the user can clear again")
         try opened.database.close()
         #expect(try !Self.names(location.backupsDirectory).contains { $0.hasPrefix(".") })
         #expect(try !Self.names(location.preUpdateBackupsDirectory).contains { $0.hasPrefix(".") })
@@ -285,7 +286,7 @@ struct ClearArchiveBackupsTests {
   }
 
   /// A step that fails, as on a full disk: the Archive stays, no backup is lost, and the next clear finishes.
-  @Test(arguments: Backups.ClearStep.allCases, [1, 4])
+  @Test(arguments: [Backups.ClearStep.copied, .cleaned, .replaced, .beforeLive], [1, 4])
   func aFailedStepClearsNothingAndCanBeRepeated(_ step: Backups.ClearStep, _ occurrence: Int) async throws {
     try await withTemporaryDirectory { directory in
       let world = try await World(directory)
@@ -425,6 +426,126 @@ struct ClearArchiveBackupsTests {
       #expect(try backups.map { try Data(contentsOf: $0) } == bytes)
       #expect(try await world.archive.count() == 121)
       #expect(!FileManager.default.fileExists(atPath: temp.path))
+    }
+  }
+
+  /// The text `quick_check` gave when the disk was pulled away while it ran. A disk that cannot be read is no damage:
+  /// it must not cost the user the copy from before an update.
+  @Test func aPageTheDiskCannotReadIsNoDamage() {
+    let pulled = """
+      *** in database main ***
+      Freelist: failed to get page 1162
+      Tree 3 page 3 cell 0: failed to get page 1547
+      Tree 2 page 2: unable to get the page. error code=8458
+      Page 4: never used
+      """
+    #expect(Backups.isReadFailure(quickCheck: [pulled]))
+    #expect(Backups.isReadFailure(quickCheck: ["Tree 2 page 2: unable to get the page. error code=266"]))
+    #expect(!Backups.isReadFailure(quickCheck: ["Tree 2 page 2: btreeInitPage() returns error code 11"]))
+    #expect(!Backups.isReadFailure(quickCheck: ["ok"]))
+  }
+
+  /// Only these results of SQLite are damage, with their extended codes; everything else keeps the file.
+  @Test func onlyCorruptResultsAreDamage() {
+    let damage: [ResultCode] = [.SQLITE_CORRUPT, .SQLITE_CORRUPT_INDEX, .SQLITE_NOTADB]
+    let outside: [ResultCode] = [
+      .SQLITE_IOERR, .SQLITE_IOERR_READ, .SQLITE_IOERR_SHORT_READ, .SQLITE_FULL, .SQLITE_CANTOPEN, .SQLITE_PERM,
+      .SQLITE_BUSY, .SQLITE_LOCKED, .SQLITE_NOMEM, .SQLITE_READONLY, .SQLITE_AUTH, .SQLITE_ERROR,
+    ]
+    #expect(damage.allSatisfy { ArktLaunch.isCorruption(DatabaseError(resultCode: $0)) })
+    #expect(!outside.contains { ArktLaunch.isCorruption(DatabaseError(resultCode: $0)) })
+    #expect(!ArktLaunch.isCorruption(CocoaError(.fileReadUnknown)))
+  }
+
+  // MARK: - The live file
+
+  /// Entries removed one by one before the clear stay readable in free pages, and the next backup would copy them.
+  @Test func entriesRemovedBeforeTheClearLeaveTheLiveFileToo() async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      _ = try await world.archive.add((0..<2000).map { Self.entry(1000 + $0) }, onConflict: .replace)
+      try await world.database.writer.write {
+        try $0.execute(sql: "DELETE FROM archived_item WHERE archived_at > 1200")
+      }
+      try #require(try Self.holdsSecret(world.location.databaseURL))
+      try await world.archive.removeAll()
+      #expect(try !Self.holdsSecret(world.location.databaseURL))
+      let next = try await ArktLaunchTests.backup(world.database, world.location, at: 10)
+      #expect(try !Self.holdsSecret(next))
+      let steps = Mutex<[Backups.ClearStep]>([])
+      try await world.archive.removeAll { step in steps.withLock { $0.append(step) } }
+      #expect(steps.withLock { $0 } == [.beforeLive, .beforeVacuum], "nothing left to rewrite")
+    }
+  }
+
+  @Test func aFailedVacuumDoesNotFailTheClear() async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      try await world.archive.removeAll { step in
+        if step == .beforeVacuum { throw DatabaseError(resultCode: .SQLITE_FULL) }
+      }
+      #expect(try await world.archive.count() == 0)
+      #expect(try !Self.holdsSecret(world.location.databaseURL))
+    }
+  }
+
+  // MARK: - Saves meanwhile
+
+  /// A save at any step of the clear, also the last one of a quit, needs the database but never the backup lock: the
+  /// clear holds the lock here until the save has returned.
+  @Test func aSaveDoesNotWaitForTheClear() async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      let store = SidebarStore(database: world.database)
+      let queue = OwnQueue()
+      let sidebars = (0..<14).map { TestSidebars.make("save \($0)") }
+      let saved = Mutex(0)
+      try await world.archive.removeAll { _ in
+        let sidebar = sidebars[saved.withLock { $0 }]
+        let done = DispatchSemaphore(value: 0)
+        Task.detached(executorPreference: queue) {
+          if case .written? = try? await store.save(sidebar, at: Self.at(5)) { saved.withLock { $0 += 1 } }
+          done.signal()
+        }
+        try #require(done.wait(timeout: .now() + 60) == .success, "the save waits for the clear")
+      }
+      #expect(saved.withLock { $0 } == 14, "at every step")
+      #expect(try await store.load() == sidebars[13])
+      #expect(try await world.archive.count() == 0)
+    }
+  }
+
+  /// Not the shared pool: the tests beside this one can block all of its threads on the backup lock.
+  private final class OwnQueue: TaskExecutor {
+    private let queue = DispatchQueue(label: "save during a clear")
+    func enqueue(_ job: consuming ExecutorJob) {
+      let job = UnownedJob(job)
+      queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
+    }
+  }
+
+  /// Saves that arrive during the delete and the vacuum wait their turn on the one database queue.
+  @Test func savesDuringClearsAllSucceed() async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      let store = SidebarStore(database: world.database)
+      let clears = Task {
+        for _ in 0..<20 {
+          _ = try await world.archive.add((0..<50).map(Self.entry), onConflict: .replace)
+          try await world.archive.removeAll()
+        }
+      }
+      for index in 0..<100 {
+        let sidebar = TestSidebars.make("save \(index)")
+        #expect(try await store.save(sidebar, at: Self.at(Double(index))) == .written)
+        #expect(try await store.load() == sidebar)
+      }
+      try await clears.value
+      #expect(try await world.archive.count() == 0)
     }
   }
 }

@@ -13,7 +13,7 @@ import os
 /// whose schema a newer build migrated.
 extension Backups {
   /// Where a clear is; tests stop it there.
-  enum ClearStep: Hashable, CaseIterable { case copied, cleaned, replaced, beforeLive }
+  enum ClearStep: Hashable, CaseIterable { case copied, cleaned, replaced, beforeLive, beforeVacuum }
 
   enum ClearError: Error {
     /// The cleaned copy lacks something other than the entries; the backup itself is fine.
@@ -22,12 +22,26 @@ extension Backups {
 
   private static let log = Logger(subsystem: "dev.arkt.core", category: "backups")
 
-  /// Cleans every backup in `location`, then runs `clearLive`, all under the backup lock: a backup made in between
-  /// would bring the entries back. Throws without running `clearLive` when a backup could not be cleaned for a reason
-  /// outside it, such as a full disk. A damaged backup does not stop the clear: in the rotation it stays and goes when
-  /// its turn comes, a damaged pre-update copy is removed. Blocking: call only from a `@concurrent` context.
+  /// Domain and code only: a message can hold a path.
+  private static func logFailure(_ place: String, _ error: any Error) {
+    let reason = error as NSError
+    log.error("""
+      clear failed at \(place, privacy: .public): \
+      \(reason.domain, privacy: .public) \(reason.code, privacy: .public)
+      """)
+  }
+
+  /// Cleans every backup in `location`, then runs `clearLive` and `vacuumLive`, all under the backup lock: a backup
+  /// made in between would bring the entries back. `clearLive` waits for the database queue while the lock is held, so
+  /// nothing may wait for the lock from inside a database access.
+  ///
+  /// Throws without running `clearLive` when a backup could not be cleaned for a reason outside it, such as a full
+  /// disk. A damaged backup does not stop the clear: in the rotation it stays and goes when its turn comes, a damaged
+  /// pre-update copy is removed. A failed `vacuumLive` is only logged: the entries are gone by then. Blocking: call
+  /// only from a `@concurrent` context.
   static func clearArchive(
-    in location: DatabaseLocation, step: (ClearStep) throws -> Void = { _ in }, clearLive: () throws -> Void
+    in location: DatabaseLocation, step: (ClearStep) throws -> Void = { _ in },
+    clearLive: () throws -> Void, vacuumLive: () throws -> Void
   ) throws {
     try lock.withLock { _ in
       var place = ""
@@ -51,13 +65,14 @@ extension Backups {
         try step(.beforeLive)
         try clearLive()
       } catch {
-        // Domain and code only: a message can hold a path.
-        let reason = error as NSError
-        log.error("""
-          clear failed at \(place, privacy: .public): \
-          \(reason.domain, privacy: .public) \(reason.code, privacy: .public)
-          """)
+        logFailure(place, error)
         throw error
+      }
+      do {
+        try step(.beforeVacuum)
+        try vacuumLive()
+      } catch {
+        logFailure("the vacuum after the clear", error)
       }
     }
   }
@@ -71,10 +86,24 @@ extension Backups {
 
   /// Reads only. Throws when the file cannot be judged for a reason outside it (permissions, a disk error).
   private static func state(of backup: URL) throws -> BackupState {
+    let state = try judge(backup)
+    // Damage can cost a pre-update copy its life, so the disk must be able to give back every byte of it.
+    if state == .damaged { _ = try Data(contentsOf: backup, options: .uncached) }
+    return state
+  }
+
+  /// `quick_check` reports a page the disk could not read as a finding, like damage, and does not throw.
+  static func isReadFailure(quickCheck findings: [String]) -> Bool {
+    findings.contains { $0.contains("unable to get the page") || $0.contains("failed to get page") }
+  }
+
+  private static func judge(_ backup: URL) throws -> BackupState {
     do {
       let queue = try openReadOnly(backup)
       defer { try? queue.close() }
-      guard try passesQuickCheck(queue) else { return .damaged }
+      let findings = try queue.read { try String.fetchAll($0, sql: "PRAGMA quick_check") }
+      if isReadFailure(quickCheck: findings) { throw DatabaseError(resultCode: .SQLITE_IOERR) }
+      guard findings == ["ok"] else { return .damaged }
       if try queue.read(ArktDatabase.migrator.hasBeenSuperseded) { return .newer }
       try checkSidebarChecksum(queue)
       return try queue.read { db in
