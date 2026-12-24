@@ -1174,6 +1174,21 @@ struct ArchiveCoordinatorTests {
     #expect(await harness.store.addCalls == [.init(ids: [item.id], policy: .replace)])
   }
 
+  /// #1070: a quit writes the entry while the main thread waits, then the user stays. A writer sends the add once more
+  /// first; the entry leaves the store all the same.
+  @Test func anEntryTakenBackAfterABlockingFlushLeavesTheStore() async throws {
+    let harness = try Harness(todayTabs: 1)
+    let item = harness.coordinator.archiveLittleArkt(url: Self.url, title: "Little", reason: .manual)
+    #expect(harness.coordinator.flushBlocking())
+    #expect(await harness.store.stored[item.id] != nil)
+
+    #expect(harness.coordinator.takeBackLittleArkt(item.id))
+    await harness.drain()
+
+    #expect(await harness.store.stored[item.id] == nil)
+    #expect(!harness.coordinator.hasPendingWrites)
+  }
+
   @Test func takingBackALittleArktEntryRemovesItFromTheStoreAndInsertsNoRow() async throws {
     let harness = try Harness(todayTabs: 1)
     let item = harness.coordinator.archiveLittleArkt(url: Self.url, title: "Little", reason: .auto)

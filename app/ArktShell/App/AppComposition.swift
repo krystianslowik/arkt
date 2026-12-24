@@ -68,7 +68,7 @@ final class AppComposition {
       do {
         let location = try await AppEnvironment.databaseLocation()
         let state = try await ArktLaunch.openAndLoad(location, now: .now)
-        let recoveryPages = try await SettingsStore(database: state.database).load(RecoveryPageState.self)
+        let recoveryPages = try await SettingsStore(database: state.database).loadRecoveryPages(at: .now)
         let favicons = await AppEnvironment.faviconStore(in: location)
         let session = AppSession(state: state, recoveryState: recoveryPages, location: location, engine: engine,
                                  faviconStore: favicons, shortcutEditor: shortcutEditor, hostLookup: hostLookup)

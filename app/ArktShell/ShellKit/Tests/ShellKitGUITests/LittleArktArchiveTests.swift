@@ -119,7 +119,7 @@ final class LittleArktArchiveTests: XCTestCase {
     XCTAssertFalse(set.canReopenClosedLittleArkt, "nothing the user closed")
   }
 
-  func testAQuitClosingTheWindowArchivesNothing() throws {
+  func testTheEnginesCloseForAQuitAddsNoEntryOfItsOwn() throws {
     let (set, engine) = try makeSet()
     let (little, id, _) = try openPopup(engine, set)
 
@@ -319,6 +319,19 @@ final class LittleArktArchiveTests: XCTestCase {
     XCTAssertEqual(takenBack, [archiveIDs[1]])
   }
 
+  /// The page closed itself after the quit started, its window is still there: the entry is what is left of it.
+  func testACancelledQuitKeepsTheEntryOfAPageThatIsGone() throws {
+    let (set, engine) = try makeSet()
+    let (little, _, tab) = try openPopup(engine, set)
+    set.archiveLittleArktsForTermination()
+    engine.closeTab(tab)
+    XCTAssertNil(little.pageLostByQuit, "fixture: no page")
+
+    set.takeBackLittleArktsAfterCancelledQuit()
+
+    XCTAssertTrue(takenBack.isEmpty)
+  }
+
   /// Cmd-W, then Cmd-Q while the window animates out: one entry, from whichever comes first, and Cmd-Shift-T takes back
   /// that one after a cancelled quit.
   func testAQuitDuringTheUsersCloseArchivesOnce() throws {
@@ -413,6 +426,37 @@ final class LittleArktArchiveTests: XCTestCase {
 
       XCTAssertTrue(archived.isEmpty, "\(kind)")
     }
+  }
+
+  /// Were a private page to get here anyway, neither a quit nor a close by hand keeps it.
+  func testAPrivatePageInLittleArktIsNeverArchived() throws {
+    let (set, engine) = try makeSet()
+    let (little, _, _) = try openPopup(engine, set)
+    little.isPrivate = true
+
+    set.archiveLittleArktsForTermination()
+    little.closeTab(nil)
+    little.finishMotion()
+
+    XCTAssertTrue(little.isClosed)
+    XCTAssertTrue(archived.isEmpty)
+  }
+
+  /// No page loaded yet: no entry from a quit, as from a close by hand.
+  func testAWindowWithoutAPageIsNotArchived() throws {
+    let (set, engine) = try makeSet()
+    let id = try XCTUnwrap(engine.openEngineWindow(EngineWindowRequest(
+      kind: .page, bounds: nil, profile: EngineProfileID("default"), isPopup: true)))
+    let little = try XCTUnwrap(set.littleArkts.first)
+    XCTAssertNil(engine.activeTab(in: id).flatMap { engine.snapshot(of: $0)?.url }, "fixture: no address")
+
+    set.archiveLittleArktsForTermination()
+    XCTAssertTrue(archived.isEmpty, "quit")
+    set.takeBackLittleArktsAfterCancelledQuit()
+    little.closeTab(nil)
+    little.finishMotion()
+
+    XCTAssertTrue(archived.isEmpty, "close by hand")
   }
 
   // MARK: Idle (BH-137)

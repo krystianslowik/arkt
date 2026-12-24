@@ -87,6 +87,9 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
 
   public let engine: any EngineClient
   public let isPopup: Bool
+  /// The page is private: it goes neither to the Archive nor to the recovery list. No such page gets here today
+  /// (`ShellWindowSet.host(for:)`, #669); the engine does not name private requests yet (#705).
+  var isPrivate = false
   /// Names the window for the idle timer (#355).
   public let id = UUID()
   let window: LittleArktWindow
@@ -552,14 +555,16 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   }
 
   private func capturedPage(idle: Bool) -> LittleArktClosedWindow? {
-    shownTab.flatMap { engine.snapshot(of: $0) }.flatMap { page in
+    guard !isPrivate else { return nil }
+    return shownTab.flatMap { engine.snapshot(of: $0) }.flatMap { page in
       page.url.map { LittleArktClosedWindow(url: $0, title: page.title, frame: window.frame, isIdle: idle) }
     }
   }
 
   /// The page that is gone if the app quits now (#1070): the one this window still has, or one whose close was asked
   /// for and is not in the Archive yet. Nil for a page that closed itself, that moved to a main window, or that flies
-  /// there: it has its Today row already.
+  /// there: it has its Today row already. If the quit closes the page in the air, the flight ends with `.pageClosed`
+  /// and the main window archives that row (`cancelReceiving`).
   var pageLostByQuit: LittleArktClosedWindow? {
     let asked: LittleArktClosedWindow?
     switch phase {
