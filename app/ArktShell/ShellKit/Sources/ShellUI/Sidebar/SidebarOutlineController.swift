@@ -1831,12 +1831,29 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     outlineView.axProxyRows.selectionDidChange()
   }
 
-  /// Selected rows that left the outline (archived, moved, pinned out, collapsed away) leave the selection.
+  /// Selected rows that left the outline (archived, moved away, collapsed away) leave the selection.
   private func pruneSelection() {
     guard !selection.isEmpty else { return }
     var next = selection
-    next.retain { row(for: $0) >= 0 }
+    next.retain { row(for: $0) >= 0 || isArriving($0) }
     if next != selection { setSelection(next) }
+  }
+
+  /// A move out of Pinned, for example, is reported at its old place first: `id`, or a folder or split it is in, is in
+  /// the source at a place whose change is still to come here, which prunes again (#1150).
+  private func isArriving(_ id: NodeID) -> Bool {
+    var node = id
+    while let place = source.parent(of: node) {
+      switch place {
+      case .pinned(let space): return space == spaceID && !pinnedIDs.contains(node)
+      case .today(let space): return space == spaceID && !todayIDs.contains(node)
+      case .favorites: return false
+      case .folder(let container), .split(let container):
+        if let listed = containerChildren[container], !listed.contains(node) { return true }
+        node = container
+      }
+    }
+    return false
   }
 
   /// Tabs and splits may be selected; a pane stays with its split and a folder only opens and closes, so no bulk
