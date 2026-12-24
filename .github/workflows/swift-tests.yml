@@ -355,6 +355,24 @@ jobs:
           path: ${{ runner.temp }}/extensions-settings-screenshots/*.png
           if-no-files-found: warn
           retention-days: 7
+      # A crash ends the test process without a stack in the log; macOS writes the report a few seconds later.
+      - name: Wait for a crash report
+        if: failure()
+        run: |
+          for _ in {1..15}; do
+            reports=(~/Library/Logs/DiagnosticReports/*.ips(N))
+            (( ${#reports} )) && break
+            sleep 2
+          done
+          print -r -- "${#reports} crash report(s)"
+      - name: Upload crash reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gui-crash-reports
+          path: ~/Library/Logs/DiagnosticReports/*.ips
+          if-no-files-found: ignore
+          retention-days: 7
 
   app:
     name: App build (Debug)
