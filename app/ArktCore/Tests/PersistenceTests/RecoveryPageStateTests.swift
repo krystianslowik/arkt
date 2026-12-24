@@ -99,7 +99,7 @@ struct RecoveryPageWriterTests {
 
   @Test func writesInSubmissionOrderAndFlushesNewest() async {
     let store = ControlledRecoveryStore()
-    let writer = RecoveryPageWriter(store: store, initial: .defaultValue)
+    let writer = RecoveryPageWriter(store: store, initial: .defaultValue, timeout: .seconds(60))
     writer.schedule(state("first"))
     await store.waitForFirst()
     writer.schedule(state("second"))
@@ -114,7 +114,7 @@ struct RecoveryPageWriterTests {
 
   @Test func failedWriteStaysPendingAndFlushRetries() async {
     let store = ControlledRecoveryStore(failFirst: true)
-    let writer = RecoveryPageWriter(store: store, initial: .defaultValue)
+    let writer = RecoveryPageWriter(store: store, initial: .defaultValue, timeout: .seconds(60))
     writer.schedule(state("retry"))
     await store.waitForFirst()
     await store.releaseFirst()
