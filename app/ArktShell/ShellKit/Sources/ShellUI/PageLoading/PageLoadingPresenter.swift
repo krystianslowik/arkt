@@ -18,7 +18,6 @@ final class PageLoadingPresenter {
   struct Placement {
     let card: ContentCardView
     let tab: TabID
-    let isLoading: Bool
   }
 
   private final class Entry {
@@ -34,6 +33,8 @@ final class PageLoadingPresenter {
   }
 
   private let placements: @MainActor () -> [Placement]
+  private let isLoading: @MainActor (TabID) -> Bool
+  private var isClosed = false
   private var entries: [Entry] = []
   /// When each loading tab of the window began to load, on screen or not.
   private var loadStarts: [TabID: TimeInterval] = [:]
@@ -52,8 +53,9 @@ final class PageLoadingPresenter {
   /// Speaks a line that appeared. Tests replace it to count what was said.
   var announce: @MainActor (String) -> Void = { AXAnnouncement.post($0, priority: .medium) }
 
-  /// `placements` returns the cards that show a page now.
-  init(placements: @escaping @MainActor () -> [Placement]) {
+  /// `placements` returns the cards that show a page now; `isLoading` is the engine's word on a tab.
+  init(isLoading: @escaping @MainActor (TabID) -> Bool, placements: @escaping @MainActor () -> [Placement]) {
+    self.isLoading = isLoading
     self.placements = placements
   }
 
@@ -68,6 +70,9 @@ final class PageLoadingPresenter {
 
   /// The window changed what it shows, or a page's loading state changed.
   func refresh() {
+    guard !isClosed else { return }
+    // A tab that moved to another window while it loaded ends its load there: its old start must not count here.
+    loadStarts = loadStarts.filter { isLoading($0.key) }
     let placements = placements()
     let previous = entries
     entries = []
@@ -75,7 +80,7 @@ final class PageLoadingPresenter {
       let kept = previous.first { $0.card === placement.card && $0.tab == placement.tab }
       let entry = kept ?? Entry(card: placement.card, tab: placement.tab)
       entries.append(entry)
-      if placement.isLoading {
+      if isLoading(placement.tab) {
         entry.model.loading(since: loadStarts[placement.tab] ?? now(), at: now())
       } else {
         entry.model.finished(at: now())
@@ -90,8 +95,9 @@ final class PageLoadingPresenter {
     }
   }
 
-  /// Takes every line down and stops every timer, as the window goes away.
+  /// Takes every line down and stops every timer, as the window goes away; nothing shows after it.
   func closeAll() {
+    isClosed = true
     for entry in entries {
       entry.cancelTimer?()
       entry.card.removeLoadingEdge()

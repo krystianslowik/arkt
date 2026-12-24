@@ -217,6 +217,44 @@ final class PageLoadingWindowTests: XCTestCase {
     XCTAssertEqual(clock.pendingCount, 1)
     controller.close()
     XCTAssertEqual(clock.pendingCount, 0)
+
+    engine.navigate(tab, to: URL(string: "https://example.com/late")!)
+    controller.pageLoading.handle(.loadingChanged(tab, isLoading: true))
+    controller.pageLoading.refresh()
+    XCTAssertEqual(clock.pendingCount, 0, "a late event starts nothing in a closed window")
+  }
+
+  /// The end of a load goes to the window that has the tab: the window it left must not keep the old start.
+  func testATabThatFinishedInAnotherWindowWaitsTheWholeDelayWhenItIsBack() throws {
+    var sidebar = SidebarModel.Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    let node = try sidebar.addTab(url: URL(string: "https://example.com/a")!, title: "a", in: .today(space))
+    let engine = InMemoryEngine()
+    let set = ShellWindowSet(engine: engine, sidebar: ModelSidebarSource(sidebar: sidebar, now: { .now }),
+                             hostLookup: { [engine] in engine.host(of: $0) })
+    let windows = [set.openWindow(opensFirstTab: false), set.openWindow(opensFirstTab: false)]
+    defer { for window in windows { window.close() } }
+    for window in windows {
+      window.pageLoading.now = { [clock] in clock!.time }
+      window.pageLoading.schedule = { [clock] delay, fire in clock!.schedule(delay, fire) }
+      window.pageLoading.announce = { _ in }
+    }
+    windows[0].activate(node: node)
+    let tab = try XCTUnwrap(windows[0].currentTab)
+    engine.finishLoad(tab, title: "a")
+    engine.navigate(tab, to: Self.page)
+    windows[1].activate(node: node)
+    XCTAssertEqual(windows[1].currentTab, tab, "the same page moved")
+    engine.finishLoad(tab, title: "a")
+    clock.advance(by: 5)
+    windows[0].activate(node: node)
+    XCTAssertEqual(windows[0].currentTab, tab)
+
+    engine.navigate(tab, to: URL(string: "https://example.com/again")!)
+    clock.advance(by: 0.149)
+    XCTAssertFalse(isUp(windows[0].rootView.card))
+    clock.advance(by: 0.002)
+    XCTAssertTrue(isUp(windows[0].rootView.card))
   }
 
   // MARK: Shape and motion
