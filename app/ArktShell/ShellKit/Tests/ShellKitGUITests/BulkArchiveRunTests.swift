@@ -375,7 +375,7 @@ final class BulkArchiveRunTests: XCTestCase {
     XCTAssertEqual(archive.rows.map(\.id), expected, "waiting for the store")
 
     await store.releaseAdds()
-    for _ in 0..<10_000 where coordinator.hasPendingWrites { await Task.yield() }
+    _ = await coordinator.flush()
     XCTAssertFalse(coordinator.hasPendingWrites)
     await archive.reload()
     XCTAssertEqual(archive.rows.map(\.id), expected, "stored")
