@@ -64,7 +64,7 @@ see Parity notes). Settings > Profiles: "Archive Little Arkts after:" with the s
 | Frame | 6 pt around the card on the left, right and bottom | proposed |
 | Frame color | light `#FAF9F5`, dark `#202321` | `BrandTokens.surfaceBrand` |
 | Top bar | 40 pt, traffic lights at x 12, centered vertically | |
-| Host label | from x 80, 13 pt: lock glyph, then the host in `primaryText` semibold; the full URL in the tooltip | |
+| Host label | from x 80, 13 pt: lock glyph (only when page info says that the connection is secure), then the host in `primaryText` semibold; the full URL in the tooltip | |
 | Copy Link | 26 pt icon button, `sidebarForeground`, hover fill `sidebarItemBackground`; focus ring 3 pt outside it | `ShellTokens.focusRing` (#687) |
 | Open in split button | 26 pt high, radius 8, 8 pt from the right edge; label 12 pt semibold; 10 pt Space swatch; chevron segment after a 1 pt divider (graphite 18 %) | `BrandTokens.accent`, `accentHighlight` (hover), `accentPressed`, `onAccent`; focus ring `ShellTokens.focusRing`, 3 pt inside the focused segment (the split clips it), in the fill's text tone: graphite on mustard in both appearances, the window's tone on the quiet split (#687) |
 | Card | 10 pt continuous corners, hairline | `ShellMetrics.cardCornerRadius`, `ShellTokens.cardBorder`, `cardShadow` |
@@ -217,8 +217,9 @@ Keyframe screenshots (`la-kf-<transition>-<ms>ms-<theme>.png`, `la-rm-...` for R
 
 - Window title: the page title; the window's accessibility description "Little Arkt". VoiceOver reads "Three days in
   Lisbon, Little Arkt, window".
-- Top bar: "atlas.example, secure" (static text, the full URL as help), "Copy Link" button, "Open in Personal" button
-  (help "Command-O. Moves this page to the Personal Space."), "Choose a Space" menu button (help
+- Top bar: "atlas.example, secure" (static text, the full URL as help; when the connection is not secure, the help
+  starts with page info's words, "Not secure, https://atlas.example/"), "Copy Link" button, "Open in Personal"
+  button (help "Command-O. Moves this page to the Personal Space."), "Choose a Space" menu button (help
   "Command-Option-O").
 - After Open in: announce "Opened in Personal" and move focus to the page in the main window.
 - Profile sheet: a standard alert, read by the system.

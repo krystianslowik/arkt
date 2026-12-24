@@ -349,6 +349,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     case .urlChanged(let tab, _) where tab == shownTab:
       refreshTopBar()
       onRecoveryPageChanged?()
+    case .pageInfoChanged(let tab) where tab == shownTab:
+      refreshTopBar()                                         // #1115: the lock follows the connection
     case .closeCancelled(let tab) where tab == shownTab:
       send(.closeCancelled)
     case .titleChanged(let tab, let title) where tab == shownTab:
@@ -828,12 +830,16 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
 
   // MARK: Top bar
 
-  /// The host and the primary action. Called on every URL change and when the main window's Space may have changed.
+  /// The host, the lock and the primary action. Called on every URL or page info change and when the main window's
+  /// Space may have changed. The lock shows only when the engine says that the connection is secure, as in the address
+  /// bars, never for the scheme alone: a page behind a certificate warning is `https` too (#1115).
   func refreshTopBar() {
     let url = shownTab.flatMap { engine.snapshot(of: $0)?.url }
+    let info = shownTab.flatMap { engine.siteSettings?.pageInfo(of: $0) }
     let target = targetSpace()
     topBar.configure(host: LittleArktCopy.host(of: url), fullURL: LittleArktCopy.fullAddress(of: url),
-                     secure: url?.scheme == "https",
+                     secure: info?.connection == .secure,
+                     securityNote: PageInfoModel.pill(for: info)?.description,
                      openLabel: LittleArktCopy.openLabel(isPopup: isPopup, spaceName: target?.title),
                      openHelp: LittleArktCopy.openHelp(isPopup: isPopup, spaceName: target?.title),
                      accent: !isPopup, swatch: target?.theme.baseColors ?? [])
