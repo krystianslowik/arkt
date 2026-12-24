@@ -621,6 +621,7 @@ final class PeekWindowTests: XCTestCase {
     XCTAssertTrue(harness.peek.isSplitFull)
     XCTAssertFalse(overlay.splitButton.isEnabled)
     XCTAssertEqual(overlay.splitButton.toolTip, "Split View is full")
+    XCTAssertEqual(overlay.splitButton.cell?.accessibilityHelp(), "Split View is full", "what VoiceOver gets (#1114)")
     harness.controller.close()
   }
 

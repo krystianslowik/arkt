@@ -75,8 +75,7 @@ public final class LibraryButton: SidebarBarButton {
     CATransaction.commit()
     let label = DownloadsFormat.libraryButtonLabel(next)
     if accessibilityLabel() != label {
-      setAccessibilityLabel(label)
-      toolTip = next == .idle ? "Library" : label
+      setNameAndToolTip(label)
     }
     // A moving ring changes no glyph or colour: only the arc above and the label change, not the image.
     if styleKey != shownKey || shownFlavor != drawnFlavor { restyle() }

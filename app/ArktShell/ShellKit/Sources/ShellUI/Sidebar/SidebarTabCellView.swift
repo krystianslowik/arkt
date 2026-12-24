@@ -96,8 +96,7 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
   }
 
   private func labelCloseButton() {
-    madeCloseButton?.toolTip = closeAction?.tooltip
-    madeCloseButton?.setAccessibilityLabel(closeAction?.tooltip)
+    madeCloseButton?.setNameAndToolTip(closeAction?.tooltip)
   }
 
   private func styleAudioButton() {
@@ -106,7 +105,7 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
       button.image = SidebarGlyphs.audio(symbol, flavor: flavor, scale: shellBackingScale)
     }
     button.toolTip = audio.tooltip
-    button.setAccessibilityLabel(audio.toggleTitle)
+    button.setAccessibilityLabelWithCell(audio.toggleTitle)
   }
 
   private var closeButtonFrame: NSRect {
@@ -219,7 +218,7 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
     field.lineBreakMode = .byClipping
     field.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
     field.delegate = self
-    field.setAccessibilityLabel(accessibilityLabel)
+    field.setAccessibilityLabelWithCell(accessibilityLabel)
     renameField = field
     onRenameEnd = onEnd
     renameCancelled = false
@@ -469,7 +468,7 @@ public final class TodayClearButton: NSButton {
     layer?.cornerRadius = Self.cornerRadius
     autoresizingMask = []
     setAccessibilityLabelWithCell("Clear Today tabs")
-    setAccessibilityHelp("Moves the tabs under Today to the Archive")
+    setAccessibilityHelpWithCell("Moves the tabs under Today to the Archive")
     setAccessibilityIdentifierWithCell(AXID.Sidebar.clearToday)
     focusRingType = .exterior
     refresh()

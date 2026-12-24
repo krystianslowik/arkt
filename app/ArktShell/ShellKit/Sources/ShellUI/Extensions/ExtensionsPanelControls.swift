@@ -76,8 +76,7 @@ final class ExtensionsPinToggle: NSButton {
   var isOn = false {
     didSet {
       guard isOn != oldValue else { return }
-      setAccessibilityValue(isOn)
-      cell?.setAccessibilityValue(isOn)
+      setAccessibilityValueWithCell(isOn)
       restyle()
     }
   }
@@ -98,8 +97,7 @@ final class ExtensionsPinToggle: NSButton {
     setAccessibilitySubrole(.toggle)
     cell?.setAccessibilityRole(.checkBox)
     cell?.setAccessibilitySubrole(.toggle)
-    setAccessibilityValue(false)
-    cell?.setAccessibilityValue(false)
+    setAccessibilityValueWithCell(false)
     restyle()
   }
 

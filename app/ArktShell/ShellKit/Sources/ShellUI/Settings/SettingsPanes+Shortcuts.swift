@@ -35,7 +35,7 @@ extension SettingsWindowController {
     let button = ShortcutRecorderButton(title: "", target: nil, action: nil)
     button.bezelStyle = .rounded
     button.setAccessibilityIdentifierWithCell("settings.shortcuts.record.\(id.rawValue)")
-    button.setAccessibilityLabel("Record shortcut for \(title)")
+    button.setAccessibilityLabelWithCell("Record shortcut for \(title)")
     button.onResign = { [weak self] in
       guard let self, let editor = self.services.shortcutEditor, editor.recordingAction == id,
             !editor.hasConflict else { return }
@@ -83,14 +83,14 @@ extension SettingsWindowController {
         let owners = blocked.map(\.title).joined(separator: ", ")
         let message = "Saved \(ShortcutCatalog.words(for: first.binding)) is unavailable because it is used by \(owners). Record another shortcut or reset it."
         button.toolTip = message
-        button.setAccessibilityValue(message)
+        button.setAccessibilityValueWithCell(message)
         continue
       } else if let binding = editor.binding(for: id) {
         button.title = shortcutDescription(binding)
       } else {
         button.title = "None"
       }
-      button.setAccessibilityValue(button.title)
+      button.setAccessibilityValueWithCell(button.title)
     }
     shortcutResetAll?.isEnabled = !editor.overrides.isEmpty
     warnBeforeQuittingSwitch?.enclosingSettingsRow?.setCaption(quitWarningCaption)
@@ -187,7 +187,6 @@ extension SettingsWindowController {
       ? "Return" : ShortcutCatalog.words(for: ShortcutBinding(key: key, modifiers: flags))
     let notice = settingsLabel("\(keys) can\u{2019}t be a shortcut: \(reason)", size: 12)
     notice.setAccessibilityIdentifier("settings.shortcuts.rejected")
-    notice.setAccessibilityLabel(notice.stringValue)
     notice.frame = NSRect(x: 40, y: 85, width: root.bounds.width - 80, height: 34)
     root.addSubview(notice)
     shortcutWarningView = notice
@@ -263,8 +262,7 @@ extension SettingsWindowController {
     panel.layer?.cornerRadius = ShellRadius.popover
     panel.autoresizingMask = [.width]
     let message = settingsLabel(text, size: 13)
-    message.setAccessibilityLabel(message.stringValue)
-    message.setAccessibilityIdentifier("settings.shortcuts.conflict.message")
+    message.setAccessibilityIdentifierWithCell("settings.shortcuts.conflict.message")
     message.frame = NSRect(x: 12, y: 12, width: panel.bounds.width - 24, height: 64)
     message.autoresizingMask = [.width]
     panel.addSubview(message)
@@ -296,7 +294,6 @@ extension SettingsWindowController {
     guard let root = window?.contentView else { return }
     let warning = settingsLabel(Self.systemShortcutWarning, size: 12)
     warning.setAccessibilityIdentifier("settings.shortcuts.systemConflict")
-    warning.setAccessibilityLabel(warning.stringValue)
     warning.frame = NSRect(x: 40, y: 85, width: root.bounds.width - 80, height: 28)
     root.addSubview(warning)
     shortcutWarningView = warning
@@ -311,7 +308,8 @@ extension SettingsWindowController {
     let notice = settingsLabel(Self.notResetText(kept, unavailable: unavailable, limit: 3), size: 12)
     notice.toolTip = all
     notice.setAccessibilityIdentifier("settings.shortcuts.notReset")
-    notice.setAccessibilityLabel(all)
+    notice.setAccessibilityValueWithCell(all)
+    notice.setAccessibilityHelpWithCell("")   // the tooltip has the same words
     let width = root.bounds.width - 80
     let height = notice.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height
     notice.frame = NSRect(x: 40, y: 85, width: width, height: max(34, height ?? 0))

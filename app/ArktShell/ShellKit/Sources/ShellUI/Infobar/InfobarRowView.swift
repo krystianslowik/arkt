@@ -108,8 +108,7 @@ final class InfobarCloseButton: NSButton {
     wantsLayer = true
     layer?.cornerRadius = InfobarMetrics.closeSize / 2
     layer?.cornerCurve = .continuous
-    setAccessibilityLabelWithCell(label)
-    toolTip = label
+    setNameAndToolTip(label)
     restyle()
   }
 
@@ -191,8 +190,7 @@ final class InfobarRowView: NSView {
       if let okButton, let ok = infobar.ok { configure(okButton, with: ok) }
       if let cancelButton, let cancel = infobar.cancel { configure(cancelButton, with: cancel) }
       if let closeButton, let label = infobar.closeLabel {
-        closeButton.setAccessibilityLabelWithCell(label)
-        closeButton.toolTip = label
+        closeButton.setNameAndToolTip(label)
       }
     } else {
       for view in [linkButton, okButton, cancelButton, closeButton] as [NSView?] { view?.removeFromSuperview() }
@@ -267,8 +265,7 @@ final class InfobarRowView: NSView {
     pill.isEnabled = button.isEnabled
     pill.toolTip = button.tooltip
     pill.setAccessibilityLabelWithCell(button.title)
-    pill.setAccessibilityHelp(button.tooltip)
-    pill.cell?.setAccessibilityHelp(button.tooltip)
+    pill.setAccessibilityHelpWithCell(button.tooltip)
   }
 
   private func configureLink(_ title: String) {

@@ -341,12 +341,18 @@ final class ArchiveLinkButton: TokenTitleButton {
     setButtonType(.momentaryChange)
     focusRingType = .none
     restyle()
+    nameAfterTitle()
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  override var title: String { didSet { restyle() } }
+  override var title: String {
+    didSet {
+      restyle()
+      nameAfterTitle()
+    }
+  }
   override var isEnabled: Bool { didSet { restyle() } }
   override var mouseDownCanMoveWindow: Bool { false }
   /// The opacity while disabled; Settings dims the whole row control itself and sets 1.
@@ -379,6 +385,10 @@ final class ArchiveLinkButton: TokenTitleButton {
     if style == .destructive, hovering, isEnabled { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
     attributedTitle = NSAttributedString(string: title, attributes: attributes)
     alphaValue = isEnabled ? 1 : CGFloat(disabledOpacity)
+  }
+
+  /// Not in `restyle()`: a hover would take back a longer name the owner gave ("Remove Notes", #1114).
+  private func nameAfterTitle() {
     setAccessibilityLabelWithCell(title.replacingOccurrences(of: "...", with: ""))
   }
 
