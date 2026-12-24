@@ -1606,6 +1606,39 @@ final class OnboardingTests: XCTestCase {
     window.close()
   }
 
+  /// #1140: the run made its Space after an import without one, and then the user quits. It is not an imported one.
+  func testASpaceMadeAfterAnImportWithoutSpacesIsNotImportedOnResume() throws {
+    let stub = StubSidebar()
+    let first = makeWindow(stub)
+    let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+    services.importSpaces = []
+    let firstRun = present(first, services)
+    firstRun.performPrimary()                                             // Get started
+    XCTAssertTrue(spin { firstRun.flow.importPhase == .ready })
+    firstRun.performPrimary()                                             // Import
+    XCTAssertTrue(spin { services.importStarted })
+    services.finishImport()
+    XCTAssertTrue(spin { firstRun.flow.importPhase == .imported(skipped: 0) })
+    firstRun.performPrimary()                                             // Continue
+    firstRun.performPrimary()                                             // Continue makes the Space
+    let made = try XCTUnwrap(stub.spaceOrder.first)
+    first.close()
+
+    let window = makeWindow(stub)
+    let onboarding = present(window, services, resume: services.saved.last)
+    onboarding.performBack()                                              // Make it yours
+    XCTAssertEqual(onboarding.flow.step.kind, .theme)
+    XCTAssertNotNil(onboarding.theme)
+    XCTAssertNotEqual(onboarding.theme?.selectedTitle, "Imported")
+    let read = accessibilityStrings(try stepView(onboarding))
+    XCTAssertTrue(read.contains(OnboardingCopy.themeLedeFresh), "\(read)")
+    XCTAssertFalse(read.contains(OnboardingCopy.themeLedeImported))
+    try changeTheSpace(onboarding)
+    XCTAssertEqual(stub.spaceOrder, [made])
+    XCTAssertEqual(stub.space(made)?.title, "Work")
+    window.close()
+  }
+
   /// #1103: progress from before the id was saved, after a finished import: the first Space, as that version did.
   func testOlderProgressAfterAnImportEditsTheFirstSpace() throws {
     let stub = StubSidebar()

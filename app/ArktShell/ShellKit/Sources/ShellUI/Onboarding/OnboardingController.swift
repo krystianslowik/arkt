@@ -176,16 +176,17 @@ public final class OnboardingController {
 
   /// The Space a resumed run goes on with: the saved one, never a Space that a link made meanwhile, and none when it
   /// was deleted since (#1103). Progress from before the id was saved: after an import the profile's first Space, and
-  /// after Make it yours the profile's Space when it is the only one. Newer progress without an id has no Space
-  /// (`savesSpace`, #1140).
+  /// after Make it yours the profile's Space when it is the only one. Newer progress says whether the Space was
+  /// imported, and without an id that there is none (#1140).
   private func takeSpace(of resume: OnboardingFlow.Snapshot, in sidebar: any SidebarSource) {
-    let olderSpaces = resume.savesSpace == true ? [] : sidebar.spaceOrder
-    if case .imported = flow.importPhase {
-      importedSpaces = resume.space.map { [$0] } ?? Array(olderSpaces.prefix(1))
+    if let isImported = resume.isSpaceImported {
+      if isImported { importedSpaces = resume.space.map { [$0] } ?? [] } else { createdSpace = resume.space }
+    } else if case .imported = flow.importPhase {
+      importedSpaces = resume.space.map { [$0] } ?? Array(sidebar.spaceOrder.prefix(1))
     } else if let saved = resume.space {
       createdSpace = saved
-    } else if flow.step.kind > .theme, olderSpaces.count == 1 {
-      createdSpace = olderSpaces.first
+    } else if flow.step.kind > .theme, sidebar.spaceOrder.count == 1 {
+      createdSpace = sidebar.spaceOrder.first
     }
   }
 
@@ -196,13 +197,12 @@ public final class OnboardingController {
     return first
   }
 
-  /// Saves the step with the Space Make it yours edits, on the first run only. The id of a deleted Space is kept:
-  /// without one the next launch would take this for older progress.
+  /// Saves the step with the Space Make it yours edits, on the first run only.
   private func saveProgress() {
     guard options.mode == .firstRun else { return }
     var snapshot = flow.snapshot
     snapshot.space = importedSpace ?? createdSpace ?? importedSpaces.first
-    snapshot.savesSpace = true
+    snapshot.isSpaceImported = snapshot.space.map(importedSpaces.contains) ?? false
     services.saveProgress(snapshot)
   }
 

@@ -29,7 +29,7 @@ public struct SpacesAndTabsResult: Equatable, Sendable {
   public var skipped: Int
   /// Nothing was imported (the file could not be read or merged); Retry runs the step again.
   public var failed: Bool
-  /// The Spaces of the import, in the source's order: the added ones, or without any those already in Arkt (#1140).
+  /// The Spaces of the import, added or already in Arkt, in the source's order (#1140).
   public var importedSpaces: [SpaceID]
 
   public init(items: Int, skipped: Int, failed: Bool, importedSpaces: [SpaceID]) {
