@@ -47,10 +47,15 @@ final class AppComposition {
       RunLoop.main.perform(inModes: [.common]) {
         MainActor.assumeIsolated {
           // A quit from elsewhere (Dock, logout) may have started during the save: nothing left to ask.
-          reply(self?.session?.isTerminating != true && quitWarning.show(question))
+          let quits = self?.session?.isTerminating != true && quitWarning.show(question)
+          if !quits { self?.session?.quitDeclined() }
+          reply(quits)
         }
       }
-    }, terminate: quit)
+    }, terminate: { [weak self, quit] in
+      quit()
+      self?.session?.quitDeclined()   // Chromium asked something itself and did not start the quit (#1128)
+    })
   }
 
   /// Tries to save before a quit is decided; `done` hears from a run-loop callout, where an alert may run, whether
@@ -145,6 +150,9 @@ final class AppComposition {
 
   /// Finalize recovery only once quit can no longer be cancelled.
   func finishSessionRecovery(cleanQuit: Bool) { session?.finishSessionRecovery(cleanQuit: cleanQuit) }
+
+  /// The user declined before the quit started.
+  func quitDeclined() { session?.quitDeclined() }
 
   /// The quit was cancelled: auto-archive runs again.
   func terminationCancelled() { session?.terminationCancelled() }
