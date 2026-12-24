@@ -44,12 +44,30 @@ struct SidebarShareRequest {
   var rect: NSRect
 }
 
-/// The system share sheet.
-enum SystemSharePicker {
-  @MainActor
-  static func show(_ request: SidebarShareRequest) {
-    NSSharingServicePicker(items: request.links)
-      .show(relativeTo: request.rect, of: request.view, preferredEdge: .maxX)
+/// The system share sheet of one window. AppKit does not document that it keeps an open picker, so this holds it until
+/// the sheet is dismissed. A chosen service is reported before it runs, so that picker stays until the next Share or
+/// until the window goes.
+@MainActor
+final class SystemSharePicker: NSObject, @MainActor NSSharingServicePickerDelegate {
+  private var picker: NSSharingServicePicker?
+  /// Puts the picker on screen; tests replace it.
+  private let present: @MainActor (NSSharingServicePicker, SidebarShareRequest) -> Void
+
+  init(present: @escaping @MainActor (NSSharingServicePicker, SidebarShareRequest) -> Void = { picker, request in
+    picker.show(relativeTo: request.rect, of: request.view, preferredEdge: .maxX)
+  }) {
+    self.present = present
+  }
+
+  func show(_ request: SidebarShareRequest) {
+    let picker = NSSharingServicePicker(items: request.links)
+    picker.delegate = self
+    self.picker = picker
+    present(picker, request)
+  }
+
+  func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker, didChoose service: NSSharingService?) {
+    if service == nil, sharingServicePicker === picker { picker = nil }
   }
 }
 

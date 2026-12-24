@@ -137,4 +137,39 @@ struct SidebarShareTests {
     let twin = sidebar.addTab(url: link, title: "2", in: .pinned(work))
     #expect(SidebarShare.links(of: [folder, tab, twin], in: sidebar) { _ in nil } == [link, link])
   }
+
+  // MARK: The picker's lifetime
+
+  /// The share sheet's picker is held while it is open, and a chosen service keeps it, because it runs afterwards.
+  /// Dismissing the sheet lets go of it. The pickers here are made and never shown.
+  @Test func anOpenPickerIsHeldUntilItIsDismissed() throws {
+    weak var shown: NSSharingServicePicker?
+    let system = SystemSharePicker { picker, _ in shown = picker }
+    let request = SidebarShareRequest(links: [try url("https://example.com/")], view: NSView(), rect: .zero)
+
+    autoreleasepool { system.show(request) }
+    #expect(shown != nil, "held while open")
+
+    let service = NSSharingService(title: "Test", image: NSImage(), alternateImage: nil) {}
+    try autoreleasepool { system.sharingServicePicker(try #require(shown), didChoose: service) }
+    #expect(shown != nil, "the chosen service has not run yet")
+
+    try autoreleasepool { system.sharingServicePicker(try #require(shown), didChoose: nil) }
+    #expect(shown == nil, "dismissed")
+  }
+
+  /// A late dismissal of the sheet before does not let go of the open one.
+  @Test func anEarlierPickersDismissalKeepsTheOpenOne() throws {
+    var pickers: [NSSharingServicePicker] = []
+    let system = SystemSharePicker { picker, _ in pickers.append(picker) }
+    let request = SidebarShareRequest(links: [try url("https://example.com/")], view: NSView(), rect: .zero)
+    autoreleasepool {
+      system.show(request)
+      system.show(request)
+      system.sharingServicePicker(pickers[0], didChoose: nil)
+    }
+    weak var open = pickers[1]
+    autoreleasepool { pickers.removeAll() }
+    #expect(open != nil)
+  }
 }
