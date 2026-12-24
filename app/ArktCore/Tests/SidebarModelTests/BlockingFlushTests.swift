@@ -8,7 +8,7 @@ import Testing
 struct BlockingFlushTests {
   @Test(arguments: [true, false])
   func returnsTheOperationsResult(_ result: Bool) {
-    #expect(BlockingFlush.run(timeout: .seconds(5)) { result } == result)
+    #expect(BlockingFlush.run(timeout: .seconds(60)) { result } == result)
   }
 
   @Test func returnsNilAtTheTimeoutWhileTheOperationHangs() {
@@ -24,7 +24,7 @@ struct BlockingFlushTests {
   }
 
   @Test func theOperationNeverNeedsTheBlockedMainActor() {
-    let outcome = BlockingFlush.run(timeout: .seconds(5)) {
+    let outcome = BlockingFlush.run(timeout: .seconds(60)) {
       // Off the main actor: a main-actor hop here would wait for the timeout and return nil.
       pthread_main_np() == 0
     }

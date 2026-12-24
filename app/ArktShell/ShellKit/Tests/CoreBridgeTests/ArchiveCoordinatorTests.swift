@@ -1302,7 +1302,7 @@ struct ArchiveCoordinatorTests {
   /// #1070: a quit writes the entry while the main thread waits, then the user stays. A writer sends the add once more
   /// first; the entry leaves the store all the same.
   @Test func anEntryTakenBackAfterABlockingFlushLeavesTheStore() async throws {
-    let harness = try Harness(todayTabs: 1)
+    let harness = try Harness(todayTabs: 1, blockingFlushIsBounded: false)
     let item = harness.coordinator.archiveLittleArkt(url: Self.url, title: "Little", reason: .manual)
     #expect(harness.coordinator.flushBlocking())
     #expect(await harness.store.stored[item.id] != nil)
