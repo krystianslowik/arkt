@@ -266,6 +266,22 @@ public final class SidebarAutosaver {
   }
 }
 
+extension SidebarAutosaver {
+  /// `ArktDatabase.makeBackup`. When it finds that the stored sidebar fails its checksum, `sidebar` (the newest one in
+  /// memory) is scheduled for one save, which writes it again although nothing changed (#1080). The error is still
+  /// thrown, so the caller tries the backup again later.
+  public func makeBackup(
+    of database: ArktDatabase, in location: DatabaseLocation, now: Date, repairingWith sidebar: () -> Sidebar
+  ) async throws -> URL? {
+    do {
+      return try await database.makeBackup(in: location, now: now)
+    } catch SidebarStoreError.checksumMismatch {
+      scheduleSave(sidebar())
+      throw SidebarStoreError.checksumMismatch
+    }
+  }
+}
+
 extension Result {
   fileprivate var isSuccess: Bool {
     if case .success = self { true } else { false }
