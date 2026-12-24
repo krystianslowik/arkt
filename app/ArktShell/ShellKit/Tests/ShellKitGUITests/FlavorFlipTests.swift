@@ -204,17 +204,6 @@ final class FlavorFlipTests: XCTestCase {
     return menuAppearance
   }
 
-  /// Runs `open`, which opens and closes a menu, and returns once the menu's windows are gone (#1162): AppKit
-  /// autoreleases them, and now and then its own work on the main thread holds them for a few more turns. Not for an
-  /// `async` test, which would keep that work from running (#873).
-  private func untilMenuWindowsGo(_ open: () -> Void) {
-    let before = autoreleasepool { Set(NSApp.windows.map(ObjectIdentifier.init)) }
-    autoreleasepool { open() }
-    waitUntil("the menu's windows to go") {
-      autoreleasepool { WindowLeakGuard.leftOpen(before: before, after: NSApp.windows).isEmpty }
-    }
-  }
-
   @objc private func menuOpens(_ notice: Notification) {
     guard let menu = notice.object as? NSMenu else { return }
     menuAppearance = menu.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
