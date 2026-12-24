@@ -340,7 +340,7 @@ final class BulkArchiveRunTests: XCTestCase {
   // MARK: - The Archive
 
   /// The Archive lists a Clear as when each row closed on its own: the row closed last on top. Here in an open window
-  /// while the entries wait for the store.
+  /// while the entries wait for the store, and again once they are stored.
   func testAnOpenArchiveListsTheRowClosedLastOnTop() async throws {
     let scene = try makeArchiveScene()
     scene.archive.show()
@@ -354,10 +354,15 @@ final class BulkArchiveRunTests: XCTestCase {
 
     XCTAssertTrue(scene.coordinator.hasPendingWrites, "fixture: the store has nothing yet")
     XCTAssertEqual(scene.archive.rows.map(\.id), closed.reversed())
+
     await scene.store.releaseAdds()
+    let written = await scene.coordinator.flush()
+    XCTAssertTrue(written)
+    await scene.archive.reload()
+    XCTAssertEqual(scene.archive.rows.map(\.id), closed.reversed(), "the same once stored")
   }
 
-  /// The same once the entries are stored, in a window opened after that.
+  /// The same in a window that loads only after the entries are stored.
   func testTheStoredArchiveListsTheRowClosedLastOnTop() async throws {
     let scene = try makeArchiveScene()
     let closed = scene.clear()
