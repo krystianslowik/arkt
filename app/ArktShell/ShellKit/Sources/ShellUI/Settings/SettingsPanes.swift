@@ -52,7 +52,7 @@ extension SettingsWindowController {
     let button = ArchivePillButton(style: primary ? .primary : .neutral, title: title,
                                    metrics: .init(height: small ? 24 : 28, fontSize: small ? 12 : 13,
                                                   weight: .semibold, padding: 16, minWidth: nil, pressScale: 0.97))
-    button.setArchiveAccessibilityLabel(title.replacingOccurrences(of: "...", with: ""))
+    button.setAccessibilityLabelWithCell(title.replacingOccurrences(of: "...", with: ""))
     let target = SettingsActionTarget(action)
     actionTargets.append(target)                 // targets are weak
     button.target = target

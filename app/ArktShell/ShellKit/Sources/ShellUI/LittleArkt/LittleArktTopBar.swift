@@ -28,11 +28,12 @@ final class LittleArktTopBar: WindowDragView {
     wantsLayer = true
     lockView.image = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil)
     lockView.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
-    lockView.setAccessibilityElement(false)
+    // Read by VoiceOver before the host: nothing else says that the connection is secure.
+    lockView.setAccessibilityLabelWithCell(LittleArktCopy.secure)
     hostLabel.font = ShellType.bodyEmphasis.font
     hostLabel.lineBreakMode = .byTruncatingMiddle
     hostLabel.cell?.truncatesLastVisibleLine = true
-    hostLabel.setAccessibilityIdentifier(AXID.LittleArkt.host)
+    hostLabel.setAccessibilityIdentifierWithCell(AXID.LittleArkt.host)
     copyButton.setAccessibilityIdentifier(AXID.LittleArkt.copyLink)
     copyButton.toolTip = LittleArktCopy.copyLink
     openButton.font = ShellType.captionEmphasis.font
@@ -62,14 +63,15 @@ final class LittleArktTopBar: WindowDragView {
   override var wantsUpdateLayer: Bool { true }
 
   /// The host, its full URL as help and tooltip, and the primary action's label and swatch. `securityNote`: page info's
-  /// words for a connection that is not secure. The bar draws no sign for it, so VoiceOver reads it before the URL.
+  /// words for a connection that is not secure. The bar draws no sign for it, so VoiceOver reads it before the host, in
+  /// the text's value as in the address bar.
   func configure(host: String, fullURL: String, secure: Bool, securityNote: String? = nil, openLabel: String,
                  openHelp: String, accent: Bool, swatch: [RGBA]) {
     hostLabel.stringValue = host
     hostLabel.toolTip = fullURL
     lockView.isHidden = !secure
-    hostLabel.setAccessibilityLabel(host.isEmpty || !secure ? host : "\(host), secure")
-    hostLabel.setAccessibilityHelp(securityNote.map { "\($0), \(fullURL)" } ?? fullURL)
+    hostLabel.setAccessibilityValueWithCell(securityNote.map { "\($0), \(host)" } ?? host)
+    hostLabel.setAccessibilityHelp(fullURL)
     openButton.title = openLabel
     openButton.setAccessibilityHelp(openHelp)
     openButton.toolTip = openHelp

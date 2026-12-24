@@ -7,6 +7,18 @@ extension NSControl {
     setAccessibilityIdentifier(identifier)
     cell?.setAccessibilityIdentifier(identifier)
   }
+
+  /// Sets the label on the control and on its cell: the cell does not report one set only on the control either.
+  func setAccessibilityLabelWithCell(_ label: String?) {
+    setAccessibilityLabel(label)
+    cell?.setAccessibilityLabel(label)
+  }
+
+  /// Sets the value on the control and on its cell, for the same reason.
+  func setAccessibilityValueWithCell(_ value: String?) {
+    setAccessibilityValue(value)
+    cell?.setAccessibilityValue(value)
+  }
 }
 
 extension NSControl {

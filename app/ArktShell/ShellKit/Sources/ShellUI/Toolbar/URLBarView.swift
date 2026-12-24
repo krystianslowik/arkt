@@ -123,7 +123,7 @@ public final class URLBarView: NSView {
     siteGlyph.imageScaling = .scaleProportionallyUpOrDown
     siteGlyph.symbolConfiguration = .init(pointSize: 11, weight: .medium)
     siteGlyph.isHidden = true
-    siteGlyph.setAccessibilityElement(false)
+    siteGlyph.hideFromAccessibility()
     addSubview(siteGlyph)
     setAccessibilityElement(true)
     setAccessibilityRole(.button)

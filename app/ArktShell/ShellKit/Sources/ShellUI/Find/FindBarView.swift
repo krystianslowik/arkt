@@ -53,8 +53,7 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
     glyphView.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
     glyphView.imageScaling = .scaleProportionallyDown
-    glyphView.setAccessibilityElement(false)
-    glyphView.cell?.setAccessibilityElement(false)                 // decoration: the field says it
+    glyphView.hideFromAccessibility()                 // decoration: the field says it
     addSubview(glyphView)
 
     field.delegate = self

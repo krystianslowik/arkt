@@ -46,7 +46,7 @@ final class LittleArktFlightOverlay: NSWindow {
     self.level = level
     let view = NSView(frame: CGRect(origin: .zero, size: frame.size))
     view.wantsLayer = true
-    view.setAccessibilityElement(false)
+    view.hideFromAccessibility()
     contentView = view
     setAccessibilityElement(false)
   }

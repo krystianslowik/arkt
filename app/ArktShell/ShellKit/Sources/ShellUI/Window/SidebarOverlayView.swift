@@ -14,6 +14,9 @@ import Motion
 /// mid-flight starts the new spring from the presented offset and velocity. Reduce Motion fades in place instead of
 /// sliding. Each reveal and conceal is measured by a `FramePacer` (`lastPacing`, the frame-time gate).
 ///
+/// A sidebar that was hidden before the window first showed it has no images yet, and drawing them in the reveal's
+/// first frame held it back by 25 to 32 ms (#780). `drawAhead` draws it once during the wait at the edge.
+///
 /// Delay and dismissal are PARITY(NEEDS-RUNTIME-CHECK RT-10): Arc's rules are unknown (BH-004).
 @MainActor
 public final class SidebarOverlayView: NSView {
@@ -23,6 +26,11 @@ public final class SidebarOverlayView: NSView {
   /// How long the pointer may be outside before the overlay goes back, so a quick overshoot does not dismiss it.
   /// PARITY(NEEDS-RUNTIME-CHECK RT-10).
   public static let defaultConcealDelay: Duration = .milliseconds(250)
+
+  /// How soon drawing ahead looks again after it found something going on.
+  static let drawAheadPause: Duration = .milliseconds(5)
+  /// A key pressed this recently counts as typing.
+  static let typingPause: TimeInterval = 0.5
 
   public let sidebar: SidebarContainerView
   /// Clips the backdrop and the sidebar to the overlay's rounded corners and draws its hairline border.
@@ -64,6 +72,17 @@ public final class SidebarOverlayView: NSView {
   }
   /// A mouse button is down: a drag out of the overlay (a tab to the page) or the edge drag that hid it.
   var mouseButtonsDown: @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 }
+  /// Takes every wait of the overlay; tests step it by hand.
+  var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+  /// Input that arrived but is not handled yet.
+  var hasQueuedInput: @MainActor () -> Bool = {
+    NSApp.nextEvent(matching: SpaceDrawAhead.input, until: .distantPast, inMode: .default, dequeue: false) != nil
+  }
+  /// Someone types or something moves: drawing ahead would hold it up.
+  var isBusy: @MainActor () -> Bool = {
+    MainThreadMotion.isRunning || CGEventSource.secondsSinceLastEventType(
+      .combinedSessionState, eventType: .keyDown) < SidebarOverlayView.typingPause
+  }
   /// Tests: force the Reduce Motion variant on (true) or off (false); nil follows the system setting.
   var reduceMotionForTesting: Bool?
 
@@ -74,6 +93,12 @@ public final class SidebarOverlayView: NSView {
   /// Points from the resting place: 0 revealed, `concealedOffset` fully off the window.
   private var offset: CGFloat = 0
   private var pending: Task<Void, Never>?
+  private var pendingDraw: Task<Void, Never>?
+  /// This window drew the sidebar at least once, docked, revealed or ahead. Drawn once, not up to date: rows that
+  /// change under a hidden sidebar are drawn by the next reveal.
+  private(set) var wasDrawn = false
+  /// Inside `drawAhead`: not hidden, but not shown either.
+  private(set) var isDrawingAhead = false
   private var exitArea: NSTrackingArea?
 
   public init(sidebar: SidebarContainerView) {
@@ -99,6 +124,8 @@ public final class SidebarOverlayView: NSView {
   var offsetForTesting: CGFloat { offset }
   /// The scheduled reveal or conceal, if any: tests await it instead of sleeping.
   var pendingForTesting: Task<Void, Never>? { pending }
+  /// The scheduled drawing ahead, if any.
+  var pendingDrawForTesting: Task<Void, Never>? { pendingDraw }
   /// Test hook: called with the offset on every spring frame.
   var onFrameForTesting: (@MainActor (CGFloat) -> Void)?
 
@@ -130,6 +157,7 @@ public final class SidebarOverlayView: NSView {
   private var cornerRadius: CGFloat { isDocked ? 0 : ShellMetrics.standard.cardCornerRadius }
 
   public override func updateLayer() {
+    if !isHiddenOrHasHiddenAncestor { wasDrawn = true }
     applyChrome()
   }
 
@@ -169,6 +197,43 @@ public final class SidebarOverlayView: NSView {
       guard let self, !self.isDocked, !self.mouseButtonsDown() else { return }
       self.reveal()
     }
+    if !wasDrawn, revealDelay > .zero { scheduleDrawAhead() }
+  }
+
+  /// Draws halfway through the wait, so a pointer passing by costs nothing. The reveal has its own wait: it comes when
+  /// it would have, drawn ahead or not, and ends this one.
+  private func scheduleDrawAhead() {
+    pendingDraw = Task { @MainActor [weak self, sleep, revealDelay] in
+      var wait = revealDelay / 2
+      repeat {
+        do { try await sleep(wait) } catch { return }
+        wait = Self.drawAheadPause
+      } while self?.drawAheadIfQuiet() == false
+    }
+  }
+
+  /// False if something else goes first: ask again.
+  private func drawAheadIfQuiet() -> Bool {
+    guard !hasQueuedInput(), !mouseButtonsDown(), !isBusy() else { return false }
+    if !Task.isCancelled { drawAhead() }                     // looking for input can let the pointer leave
+    return true
+  }
+
+  /// Draws the concealed overlay without showing it: it is committed once at opacity 0 in its resting place and hidden
+  /// again, inside this call, so nothing is seen and no event or accessibility request finds it.
+  private func drawAhead() {
+    guard !isDocked, !isRevealed, isHidden, !wasDrawn, window != nil, let layer else { return }
+    isDrawingAhead = true
+    alphaValue = 0
+    layer.setAffineTransform(.identity)
+    isHidden = false
+    layoutSubtreeIfNeeded()
+    displayIfNeeded()
+    wasDrawn = layer.opacity == 0
+    if wasDrawn { CATransaction.flush() }
+    isHidden = true
+    isDrawingAhead = false
+    presentLayer()
   }
 
   /// The pointer left the edge strip: before the overlay came out, nothing happens; after, it goes back unless the
@@ -197,14 +262,15 @@ public final class SidebarOverlayView: NSView {
 
   private func schedule(after delay: Duration, _ body: @escaping @MainActor () -> Void) {
     cancelPending()
-    pending = Task { @MainActor [weak self] in
+    pending = Task { @MainActor [weak self, sleep] in
       if delay > .zero {
-        do { try await Task.sleep(for: delay) } catch { return }
+        do { try await sleep(delay) } catch { return }
       } else {
         await Task.yield()
       }
       guard !Task.isCancelled else { return }
       self?.pending = nil
+      self?.cancelPending()
       body()
     }
   }
@@ -212,6 +278,8 @@ public final class SidebarOverlayView: NSView {
   private func cancelPending() {
     pending?.cancel()
     pending = nil
+    pendingDraw?.cancel()
+    pendingDraw = nil
   }
 
   public override func updateTrackingAreas() {
@@ -290,18 +358,25 @@ public final class SidebarOverlayView: NSView {
 
   /// Presents `offset`: a layer translation (or, under Reduce Motion, an opacity). Docked shows as is.
   private func present() {
+    guard !isDrawingAhead else { return }
     guard !isDocked else {
       if let layer, !layer.affineTransform().isIdentity { layer.setAffineTransform(.identity) }
       if alphaValue != 1 { alphaValue = 1 }
       onPresent?(0, 1)
       return
     }
+    let p = presentLayer()
+    onPresent?(p.translation, isHidden ? 0 : p.alpha)
+  }
+
+  @discardableResult
+  private func presentLayer() -> (translation: CGFloat, alpha: CGFloat) {
     let p = SidebarRevealMotion.presentation(offset: offset, distance: -concealedOffset,
                                              reduceMotion: reducesMotion, scale: shellBackingScale)
     let transform = CGAffineTransform(translationX: p.translation, y: 0)
     if let layer, layer.affineTransform() != transform { layer.setAffineTransform(transform) }
     if alphaValue != p.alpha { alphaValue = p.alpha }
-    onPresent?(p.translation, isHidden ? 0 : p.alpha)
+    return (p.translation, p.alpha)
   }
 
   /// A backing change can reset the layer's geometry; present the current offset again.

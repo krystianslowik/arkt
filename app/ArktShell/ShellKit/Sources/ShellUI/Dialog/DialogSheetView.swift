@@ -171,9 +171,9 @@ final class DialogSheetView: NSView {
       primaryButton.setAccessibilityHelp(help)
       primaryButton.cell?.setAccessibilityHelp(help)
     }
-    primaryButton.setArchiveAccessibilityLabel(content.primaryTitle)
-    cancelButton?.setArchiveAccessibilityLabel(content.cancelTitle)
-    secondaryButton?.setArchiveAccessibilityLabel(content.secondaryTitle)
+    primaryButton.setAccessibilityLabelWithCell(content.primaryTitle)
+    cancelButton?.setAccessibilityLabelWithCell(content.cancelTitle)
+    secondaryButton?.setAccessibilityLabelWithCell(content.secondaryTitle)
     primaryButton.setAccessibilityIdentifierWithCell(AXID.Dialog.primary)
     cancelButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.cancel)
     secondaryButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.secondary)
