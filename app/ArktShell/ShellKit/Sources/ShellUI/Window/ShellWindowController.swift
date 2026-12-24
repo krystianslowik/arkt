@@ -338,12 +338,13 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     wireTabActions()                                  // the row context menus, multi-selection, empty-area click
     commandBar.onOpen = { [weak self] url, target in
       switch target {
+      case .currentTab where self?.peek.openFromAddressBar(url) == true: break            // #347
       case .currentTab, .newTab: self?.open(url, inNewTab: target == .newTab)
       case .newSplitPane: self?.openInNewSplitPane(url)                                 // KB-070, BH-117
       }
     }
     commandBar.onReload = { [weak self] in                                                // KB-004, BH-102
-      guard let self, let tab = self.currentTab else { return }
+      guard let self, !self.peek.reloadFromAddressBar(), let tab = self.currentTab else { return }
       self.engine.reload(tab)
     }
     commandBar.onSwitch = { [weak self] node in self?.activate(node: node) }
@@ -441,6 +442,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// alerts design decision 2). A blank or incognito window has no Space theme: its toasts keep the untinted surface
   /// in the backdrop's flavor (design/private-pages, "Past the cap").
   private func refreshToastFlavor() {
+    defer { peek.overlay?.flavor = toasts.view?.flavor ?? .light }  // an open Peek follows too
     if let backdrop = sidebarController.privateBackdrop {
       toasts.view?.theme = ToastView.plainTheme(backdrop.flavor)
       return
@@ -520,6 +522,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     rootView.card.toolbar.urlBar.isToolbarVisible = visible
     rootView.card.toolbar.urlBar.style = toolbarSetting.showsFullURL ? .full : .host
     configurePaneToolbars()
+    peek.toolbarSettingDidChange()                                  // #347
   }
 
   private func wireAddressBars() {
@@ -611,11 +614,12 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     }
   }
 
-  /// Both URL bars show the current tab's URL from the engine snapshot (nil: no tab shown). In a split that is the
+  /// Both URL bars show the current tab's URL from the engine snapshot (nil: no tab shown), except that the sidebar's
+  /// shows an open Peek's; with the Toolbar on the Peek has its own strip (#347). In a split the current tab is the
   /// focused pane; each pane card's own Toolbar is refreshed by `configurePaneToolbars()`.
   func refreshAddress() {
-    let url = peek.addressOverride ?? currentTab.flatMap { engine.snapshot(of: $0)?.url }
-    urlBar.url = url
+    let url = currentTab.flatMap { engine.snapshot(of: $0)?.url }
+    urlBar.url = peek.addressOverride ?? url
     rootView.card.toolbar.urlBar.url = url
     refreshToolbarHistory()
     refreshPageInfo()                                                                // #582
@@ -743,9 +747,11 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 
   /// Cmd-T (KB-001, BH-100); Cmd-T while open closes (KB-003, BH-103).
   @objc public func newTab(_ sender: Any?) { commandBar.toggle(.newTab) }
-  /// Cmd-L prefilled with the current URL (KB-002, BH-101); Cmd-L while open closes (KB-003, BH-103).
+  /// Cmd-L prefilled with the current URL, or an open Peek's (KB-002, BH-101, #347); Cmd-L while open closes (KB-003,
+  /// BH-103).
   @objc public func openLocation(_ sender: Any?) {
-    commandBar.toggle(.currentTab(currentTab.flatMap { engine.snapshot(of: $0)?.url }))
+    let peekURL = peek.beginAddressEdit()
+    commandBar.toggle(.currentTab(peekURL ?? currentTab.flatMap { engine.snapshot(of: $0)?.url }))
   }
 
   /// Cmd-T: new Today tab in the current Space (BH-100). Cmd-L: navigate the current tab (BH-101), as the address bar

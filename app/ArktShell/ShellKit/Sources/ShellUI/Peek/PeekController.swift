@@ -90,6 +90,8 @@ public final class PeekController {
     if let session { tabs.append((session.tab, sourceNode)) }
     return tabs
   }
+  /// The Peek the open command bar was asked to edit the address of (Cmd-L, #347).
+  private var addressedTab: TabID?
   /// How long after a close starts the "Peek closed" toast comes in (the motion table: after 140 ms). Tests set 0.
   var closedToastDelay: TimeInterval = 0.14
   /// Runs the "Peek closed" toast after `closedToastDelay`. Tests replace it to run the toast by hand.
@@ -261,6 +263,7 @@ public final class PeekController {
     closeGeneration += 1
     hideSourceFromAccessibility()
     refreshSplitControl()
+    refreshToolbar()
     observe()
     let reduce = reduceMotion()
     let transition: PeekTransition
@@ -313,8 +316,13 @@ public final class PeekController {
     overlay.dragHandle.onBegan = { [weak self] in self?.dragBegan() }
     overlay.dragHandle.onChanged = { [weak self] offset in self?.dragChanged(offset) }
     overlay.dragHandle.onEnded = { [weak self] offset, velocity in self?.dragEnded(offset, velocity: velocity) }
+    let toolbar = overlay.card.toolbar
+    shell.wireToolbarActions(toolbar) { [weak self] in self?.session?.tab }
+    toolbar.urlBar.onPress = { [weak self] in self?.shell.openLocation(nil) }
+    toolbar.urlBar.onToggleToolbar = { [weak self] in self?.shell.toggleToolbar(nil) }
     root.addSubview(overlay, positioned: .below, relativeTo: root.sidebarOverlay)
     self.overlay = overlay
+    applyToolbarSetting()
     receded = recedingViews()
     overlay.setGeometry(currentGeometry())
     return overlay
@@ -324,8 +332,9 @@ public final class PeekController {
   func currentGeometry() -> PeekGeometry {
     let root = shell.rootView
     let content = root.card.frame
-    guard !root.split.isHidden, let pane = sourcePaneCard() else { return PeekLayout.compute(content: content) }
-    return PeekLayout.compute(content: content, sourcePane: root.convert(pane.frame, from: root.split))
+    let strip = shell.isToolbarVisible ? ContentToolbarView.height : 0
+    let pane = root.split.isHidden ? nil : sourcePaneCard().map { root.convert($0.frame, from: root.split) }
+    return PeekLayout.compute(content: content, sourcePane: pane, toolbarHeight: strip)
   }
 
   private func sourcePaneCard() -> ContentCardView? {
@@ -386,6 +395,65 @@ public final class PeekController {
       layer.transform = CATransform3DTranslate(t, -dx, -dy, 0)
     }
     CATransaction.commit()
+  }
+
+  // MARK: - Toolbar and Cmd-L (#347, BH-151)
+
+  /// Show Toolbar or Show Full URL changed, or the overlay is new: the strip comes or goes at once, as the content
+  /// card's does.
+  func toolbarSettingDidChange() {
+    guard let overlay else { return }
+    applyToolbarSetting()
+    overlay.setGeometry(currentGeometry())                      // controls inside the card sit below the strip
+    overlay.refreshKeyLoop()
+  }
+
+  private func applyToolbarSetting() {
+    guard let card = overlay?.card else { return }
+    card.showsToolbar = shell.isToolbarVisible
+    card.toolbar.urlBar.isToolbarVisible = shell.isToolbarVisible
+    card.toolbar.urlBar.style = shell.toolbarSetting.showsFullURL ? .full : .host
+  }
+
+  /// The strip shows the Peek's address and history. Its site glyph stays off: the page info panel follows the
+  /// window's current tab.
+  private func refreshToolbar() {
+    guard let session, let toolbar = overlay?.card.toolbar else { return }
+    let snapshot = shell.engine.snapshot(of: session.tab)
+    toolbar.urlBar.url = snapshot?.url ?? session.url
+    toolbar.setHistory(canGoBack: snapshot?.canGoBack ?? false, canGoForward: snapshot?.canGoForward ?? false)
+  }
+
+  /// Cmd-L: the address to edit while a Peek is open; nil when it is the current tab's.
+  func beginAddressEdit() -> URL? {
+    addressedTab = addressOverride == nil ? nil : session?.tab
+    return addressOverride
+  }
+
+  /// Return on an address after Cmd-L: navigates the open Peek. A Peek that closed since then leaves the address to a
+  /// new tab, so the source keeps its page. False: the current tab takes it.
+  func openFromAddressBar(_ url: URL) -> Bool {
+    defer { addressedTab = nil }
+    if addressOverride != nil, let session {
+      shell.engine.navigateFromAddressBar(session.tab, to: url)
+      return true
+    }
+    guard addressedPeekWent else { return false }
+    shell.open(url, inNewTab: true)
+    return true
+  }
+
+  /// Return on the untouched address (KB-004): reloads the open Peek. False: the current tab reloads.
+  func reloadFromAddressBar() -> Bool {
+    defer { addressedTab = nil }
+    guard addressOverride != nil, let session else { return addressedPeekWent }
+    shell.engine.reload(session.tab)
+    return true
+  }
+
+  private var addressedPeekWent: Bool {
+    guard let addressedTab else { return false }
+    return shell.engine.snapshot(of: addressedTab) == nil || session?.tab == addressedTab
   }
 
   // MARK: - Close
@@ -856,8 +924,11 @@ public final class PeekController {
       teardown(closingTab: true, remember: true, withSource: true)
     case .urlChanged(let tab, let url) where tab == session.tab:
       if let url { self.session?.url = url }
+      refreshToolbar()
       shell.refreshAddress()
       onRecoveryPagesChanged?()
+    case .historyChanged(let tab, _, _) where tab == session.tab:
+      refreshToolbar()
     case .titleChanged(let tab, _) where tab == session.tab:
       refreshAccessibility()
       onRecoveryPagesChanged?()
@@ -866,7 +937,7 @@ public final class PeekController {
     }
   }
 
-  /// The URL bars show the Peek's URL while it is open (KB-013, KB-014 act on it).
+  /// The sidebar's URL bar shows the Peek's URL while it is open (KB-013, KB-014 and Cmd-L act on it).
   var addressOverride: URL? {
     guard let session, session.phase != .closing else { return nil }
     return shell.engine.snapshot(of: session.tab)?.url ?? session.url
