@@ -333,7 +333,7 @@ struct ClearArchiveBackupsTests {
 
   /// A damaged backup does not stop the clear and stays as it is, in the rotation and from before an update. It goes at
   /// its normal time.
-  @Test(arguments: ["garbage", "checksum", "page"])
+  @Test(arguments: ["garbage", "checksum", "page", "write version", "read version"])
   func aDamagedFileDoesNotStopTheClear(_ damage: String) async throws {
     try await withTemporaryDirectory { directory in
       let world = try await World(directory)
@@ -342,6 +342,8 @@ struct ClearArchiveBackupsTests {
       for backup in [backups[1], backups[3]] {
         switch damage {
         case "garbage": try Data("not a database".utf8).write(to: backup)
+        case "write version": try corrupt(backup, at: 18, with: [0xFF])
+        case "read version": try corrupt(backup, at: 19, with: [0xFF])
         case "checksum":
           let queue = try DatabaseQueue(path: backup.path)
           try await queue.write { try $0.execute(sql: "UPDATE sidebar_snapshot SET body = x'00'") }

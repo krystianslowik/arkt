@@ -95,7 +95,10 @@ extension Backups {
     do {
       let queue = try openReadOnly(backup)
       defer { try? queue.close() }
-      guard try passesQuickCheck(queue) else { return .damaged }
+      let file = try FileHandle(forReadingFrom: backup)
+      defer { try? file.close() }
+      guard Backups.hasKnownWriteVersion(try file.read(upToCount: 100) ?? Data()), try passesQuickCheck(queue)
+      else { return .damaged }
       if try queue.read(ArktDatabase.migrator.hasBeenSuperseded) { return .newer }
       try checkSidebarChecksum(queue)
       return try queue.read { db in
