@@ -589,6 +589,37 @@ final class SidebarDragDropTests: XCTestCase {
     XCTAssertEqual(drop.preview.indicatorY, rect.minY, accuracy: 0.5, "the line sits on the row boundary")
   }
 
+  /// Tabs dropped onto a folder show under it after the folder itself was dragged from Today to Pinned, or out of
+  /// another folder to Today, open or closed (#1149).
+  func testTabsDroppedOnADraggedFolderShowUnderIt() throws {
+    for isClosed in [false, true] {
+      for startsInFolder in [false, true] {
+        var world = try Self.makeWorld()
+        let start: SidebarModel.Location = startsInFolder ? .folder(world.folder) : .today(world.space)
+        let moved = try world.sidebar.addFolder(title: "Moved", in: start)
+        let inside = try world.sidebar.addTab(url: Self.url("m0"), title: "M0", in: .folder(moved))
+        let harness = Harness(world.sidebar)
+        defer { harness.controller.close() }
+        let outline = try harness.outline()
+        if isClosed { outline.toggleFolder(moved, animated: false) }
+        let label = "closed \(isClosed), from a folder \(startsInFolder)"
+
+        let target = startsInFolder ? world.today[0] : world.pinned[0]
+        XCTAssertTrue(try harness.drag([moved], to: harness.point(target, y: 0.1)), label)
+        XCTAssertEqual(harness.source.parent(of: moved),
+                       startsInFolder ? .today(world.space) : .pinned(world.space), "fixture: \(label)")
+        for tab in world.today.prefix(2) {
+          XCTAssertTrue(try harness.drag([tab], to: harness.point(moved, y: 0.5)), label)
+          XCTAssertEqual(harness.source.parent(of: tab), .folder(moved), "fixture: \(label)")
+        }
+
+        let listed = harness.source.children(of: .folder(moved)).filter { !isClosed || $0 != inside }
+        let first = outline.row(for: moved) + 1
+        XCTAssertEqual(listed.map { outline.row(for: $0) }, Array(first..<(first + listed.count)), label)
+      }
+    }
+  }
+
   func testAFolderOrTabTargetHighlightsTheRowWithoutAGap() throws {
     let world = try Self.makeWorld()
     let harness = Harness(world.sidebar)
