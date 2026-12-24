@@ -331,8 +331,8 @@ struct ClearArchiveBackupsTests {
 
   // MARK: - Files that are not cleaned
 
-  /// A damaged backup does not stop the clear. In the rotation it stays as it is; a damaged copy from before an update
-  /// goes, as it can bring nobody back.
+  /// A damaged backup does not stop the clear and stays as it is, in the rotation and from before an update. It goes at
+  /// its normal time.
   @Test(arguments: ["garbage", "checksum", "page"])
   func aDamagedFileDoesNotStopTheClear(_ damage: String) async throws {
     try await withTemporaryDirectory { directory in
@@ -354,13 +354,18 @@ struct ClearArchiveBackupsTests {
           try corrupt(backup, at: UInt64((root - 1) * size), with: [0xFF, 0xFF, 0xFF, 0xFF])
         }
       }
-      let bytes = try Data(contentsOf: backups[1])
+      let bytes = try [backups[1], backups[3]].map { try Data(contentsOf: $0) }
       try await world.archive.removeAll()
       #expect(try await world.archive.count() == 0)
-      #expect(try world.backups() == Array(backups.prefix(3)))
-      #expect(try Data(contentsOf: backups[1]) == bytes)
+      #expect(try world.backups() == backups)
+      #expect(try [backups[1], backups[3]].map { try Data(contentsOf: $0) } == bytes)
       #expect(try Self.entries(backups[0]) == 0)
       #expect(try Self.entries(backups[2]) == 0)
+
+      _ = try await ArktLaunchTests.backup(world.database, world.location, at: 29 * 86_400)
+      #expect(FileManager.default.fileExists(atPath: backups[3].path))
+      _ = try await ArktLaunchTests.backup(world.database, world.location, at: 31 * 86_400)
+      #expect(!FileManager.default.fileExists(atPath: backups[3].path), "30 days after it was made")
     }
   }
 
@@ -429,26 +434,69 @@ struct ClearArchiveBackupsTests {
     }
   }
 
-  /// SQLite calls a page that the disk could not read corruption. That is no damage: it must not cost the user the copy
-  /// from before an update. `gone`: the file stays unreadable; otherwise the disk failed only for a moment.
+  /// The disk fails at one read of a backup, at every read of the whole clear in turn, and either works again after it
+  /// or not. SQLite often calls that corruption. The clear stops with every backup and the Archive as they were, or it
+  /// got over the failure, and then the backup is cleaned.
   @Test(arguments: [false, true], [false, true])
-  func aFileTheDiskCannotReadIsNoDamage(gone: Bool, halfway: Bool) async throws {
+  func aFailedReadNeverCostsABackup(preUpdate: Bool, recovers: Bool) async throws {
     try await withTemporaryDirectory { directory in
       let world = try await World(directory)
       defer { try? world.database.close() }
-      let copy = try #require(try world.backups().last)
-      let bytes = try Data(contentsOf: copy)
-      let failed = Mutex(false)
-      await #expect(throws: (any Error).self) {
-        try await FailingReads.from(halfway ? bytes.count / 2 : 4096, of: copy, onFailure: {
-          failed.withLock { $0 = true }
-          if gone { chmod(copy.path, 0) }
-        }) { try await world.archive.removeAll() }
+      let backups = try world.backups()
+      let points = try backups.map(Self.point)
+      let backup = preUpdate ? backups[3] : backups[0]
+      let bytes = try Data(contentsOf: backup)
+      let failed = Mutex<[Int64]>([])
+      var stops = 0
+      for number in 0... {
+        failed.withLock { $0 = [] }
+        let outcome = await FailingReads.of(backup, when: { read, offset in
+          guard recovers ? read == number : read >= number else { return false }
+          failed.withLock { $0.append(offset) }
+          return true
+        }) { await Result { try await world.archive.removeAll() } }
+        #expect(try world.backups() == backups, "read \(number)")
+        #expect(try backups.map(Self.point) == points, "read \(number)")
+        #expect(try !Self.names(backup.deletingLastPathComponent()).contains { $0.hasPrefix(".") }, "no temp file")
+        if number == 0 { #expect(failed.withLock { $0.first } == 0, "the first page") }
+        switch outcome {
+        case .failure:
+          stops += 1
+          #expect(try Data(contentsOf: backup) == bytes, "read \(number)")
+          #expect(try await world.archive.count() > 0, "read \(number)")
+        case .success:
+          #expect(try Self.entries(backup) == 0, "read \(number)")
+          #expect(try await world.archive.count() == 0, "read \(number)")
+          guard failed.withLock({ !$0.isEmpty }) else {
+            #expect(stops > 20, "the failures reached the check and the copy")
+            return
+          }
+          try bytes.write(to: backup)
+          _ = try await world.archive.add([Self.entry(1)], onConflict: .replace)
+        }
       }
-      chmod(copy.path, 0o600)
-      #expect(failed.withLock { $0 })
-      #expect(try Data(contentsOf: copy) == bytes)
-      #expect(try await world.archive.count() == 121)
+    }
+  }
+
+  /// Every file Arkt makes has the rollback journal in its header; `Backups.isDamaged` reads the bytes in memory, where
+  /// SQLite has no WAL mode.
+  @Test func noFileIsInWALMode() async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      let files = try world.backups() + [world.location.databaseURL]
+      for file in files { #expect(try Data(contentsOf: file)[18...19] == Data([1, 1])) }
+      try await world.archive.removeAll()
+      for file in files { #expect(try Data(contentsOf: file)[18...19] == Data([1, 1])) }
+
+      let backup = files[0]
+      let queue = try DatabaseQueue(path: backup.path)
+      try await queue.writeWithoutTransaction { try $0.execute(sql: "PRAGMA journal_mode = WAL") }
+      try queue.close()
+      #expect(try Data(contentsOf: backup)[18...19] == Data([2, 2]))
+      #expect(try !Backups.isDamaged(backup))
+      try corrupt(backup, at: 4096, with: Array(repeating: 0xFF, count: 200))
+      #expect(try Backups.isDamaged(backup))
     }
   }
 
@@ -554,5 +602,11 @@ struct ClearArchiveBackupsTests {
       try await clears.value
       #expect(try await world.archive.count() == 0)
     }
+  }
+}
+
+extension Result where Failure == any Error {
+  fileprivate init(_ body: () async throws -> Success) async {
+    do { self = .success(try await body()) } catch { self = .failure(error) }
   }
 }

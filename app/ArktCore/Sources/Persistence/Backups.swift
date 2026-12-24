@@ -246,9 +246,12 @@ enum Backups {
 
   /// Whether the bytes of `file` are damaged. SQLite reports a page that the disk could not read as corruption too
   /// (`SQLITE_CORRUPT`, or a finding of `quick_check`), so only its verdict on bytes that were read in full counts.
-  /// Throws when they cannot be read. Holds the whole file in memory: call it only for a file that looks damaged.
+  /// Throws when they cannot be read. Judges `file` alone, without a journal beside it. Holds the whole file in memory:
+  /// call it only for a file that looks damaged.
   static func isDamaged(_ file: URL) throws -> Bool {
-    let bytes = try Data(contentsOf: file, options: .uncached)
+    var bytes = try Data(contentsOf: file, options: .uncached)
+    // Arkt never writes a file in WAL mode. SQLite cannot open one in memory unless its header says otherwise.
+    if bytes.count > 19 { bytes[18] = min(bytes[18], 1); bytes[19] = min(bytes[19], 1) }
     let queue = try DatabaseQueue()
     defer { try? queue.close() }
     do {

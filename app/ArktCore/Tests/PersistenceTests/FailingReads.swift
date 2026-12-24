@@ -2,16 +2,16 @@ import Foundation
 import SQLite3
 import Synchronization
 
-/// A disk that fails below SQLite: reads of a chosen file fail from an offset on. SQLite's own file layer does all the
-/// work; only `xRead` is wrapped. It becomes the default for the test process and leaves every other file alone.
+/// A disk that fails below SQLite: chosen reads of a chosen file fail. SQLite's own file layer does all the work; only
+/// `xRead` is wrapped. It becomes the default for the test process and leaves every other file alone.
 enum FailingReads {
   /// What SQLite makes of EIO on macOS (`SQLITE_IOERR_CORRUPTFS`). `quick_check` reports it as text, and any other
   /// statement as plain `SQLITE_CORRUPT`.
   static let diskError: Int32 = 10 | (33 << 8)
 
   private struct Failure {
-    var offset: Int64
-    var onFailure: @Sendable () -> Void
+    var reads = 0
+    var fails: @Sendable (_ read: Int, _ offset: Int64) -> Bool
   }
 
   private struct State {
@@ -24,13 +24,14 @@ enum FailingReads {
 
   private static let state = Mutex(State())
 
-  /// While `body` runs, reads of `file` at `offset` or later fail; `onFailure` runs before each failed read.
-  static func from<T>(
-    _ offset: Int, of file: URL, onFailure: @escaping @Sendable () -> Void = {}, _ body: () async throws -> T
+  /// While `body` runs, SQLite's reads of `file` fail for which `fails` is true. It gets the number of the read, from 0
+  /// on, and its offset in the file.
+  static func of<T>(
+    _ file: URL, when fails: @escaping @Sendable (_ read: Int, _ offset: Int64) -> Bool, _ body: () async throws -> T
   ) async rethrows -> T {
     _ = installed
     let path = file.resolvingSymlinksInPath().path
-    state.withLock { $0.failures[path] = Failure(offset: Int64(offset), onFailure: onFailure) }
+    state.withLock { $0.failures[path] = Failure(fails: fails) }
     defer { state.withLock { $0.failures[path] = nil } }
     return try await body()
   }
@@ -73,12 +74,12 @@ enum FailingReads {
   ) -> Int32 {
     let methods = UInt(bitPattern: file?.pointee.pMethods)
     let (failure, original) = state.withLock { state in
-      (state.paths[UInt(bitPattern: file)].flatMap { state.failures[$0] }, state.originals[methods]!)
+      let path = state.paths[UInt(bitPattern: file)] ?? ""
+      let failure = state.failures[path]
+      state.failures[path]?.reads += 1
+      return (failure, state.originals[methods]!)
     }
-    if let failure, offset >= failure.offset {
-      failure.onFailure()
-      return diskError
-    }
+    if let failure, failure.fails(failure.reads, offset) { return diskError }
     return UnsafePointer<sqlite3_io_methods>(bitPattern: original)!.pointee.xRead(file, buffer, count, offset)
   }
 }

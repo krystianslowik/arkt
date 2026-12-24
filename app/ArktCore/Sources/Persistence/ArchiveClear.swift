@@ -9,8 +9,8 @@ import os
 /// with or without its entries, and the next launch sweeps the temp file. The live Archive is emptied last: until then
 /// the user still sees the entries and can clear again, which goes on where the last clear stopped.
 ///
-/// Not touched: `Backups/Unusable` and `Arkt.sqlite.corrupt-*`, which may be the only copy of some data, and a backup
-/// whose schema a newer build migrated.
+/// Not touched: a damaged backup, `Backups/Unusable` and `Arkt.sqlite.corrupt-*`, which may be the only copy of some
+/// data, and a backup whose schema a newer build migrated.
 extension Backups {
   /// Where a clear is; tests stop it there.
   enum ClearStep: Hashable, CaseIterable { case copied, cleaned, replaced, beforeLive, beforeVacuum }
@@ -36,9 +36,9 @@ extension Backups {
   /// nothing may wait for the lock from inside a database access.
   ///
   /// Throws without running `clearLive` when a backup could not be cleaned for a reason outside it, such as a full
-  /// disk. A damaged backup does not stop the clear: in the rotation it stays and goes when its turn comes, a damaged
-  /// pre-update copy is removed. A failed `vacuumLive` is only logged: the entries are gone by then. Blocking: call
-  /// only from a `@concurrent` context.
+  /// disk. A damaged backup does not stop the clear and is never deleted here: it stays, with its entries, and goes at
+  /// its normal time. A failed `vacuumLive` is only logged: the entries are gone by then. Blocking: call only from a
+  /// `@concurrent` context.
   static func clearArchive(
     in location: DatabaseLocation, step: (ClearStep) throws -> Void = { _ in },
     clearLive: () throws -> Void, vacuumLive: () throws -> Void
@@ -56,8 +56,7 @@ extension Backups {
             case .holdsEntries: try removeEntriesLocked(from: backup, step: step)
             case .newer: log.notice("clear: \(place, privacy: .public) is from a newer build, left as it is")
             case .damaged:
-              log.notice("clear: \(place, privacy: .public) is damaged, not cleaned")
-              if directory == location.preUpdateBackupsDirectory { try FileManager.default.removeItem(at: backup) }
+              log.notice("clear: \(place, privacy: .public) is damaged, left as it is")
             }
           }
         }
@@ -87,7 +86,7 @@ extension Backups {
   /// Reads only. Throws when the file cannot be judged for a reason outside it (permissions, a disk error).
   private static func state(of backup: URL) throws -> BackupState {
     let state = try judge(backup)
-    // Damage can cost a pre-update copy its life, so a disk that failed for a moment must not pass for it.
+    // A disk that failed for a moment must stop the clear: it would report success with the entries still in the file.
     if state == .damaged, try !isDamaged(backup) { throw DatabaseError(resultCode: .SQLITE_IOERR) }
     return state
   }
@@ -149,6 +148,7 @@ extension Backups {
       guard try passesQuickCheck(copy), try copy.read(rowsBesidesArchive) == source.read(rowsBesidesArchive),
         try copy.read(hasNoEntries)
       else { throw ClearError.copyDiffers }
+      try checkSidebarChecksum(copy)
       hasUserData = (try? Content(of: copy))?.isEmpty != true
     } catch {
       try? copy.close()
