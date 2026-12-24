@@ -562,6 +562,8 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
   public var onClose: (@MainActor (NodeID) -> Void)?
   /// Whether the Favorite's page is loaded in this window; only a loaded tile shows the X and the close action.
   public var pageLoadedProvider: (@MainActor (NodeID) -> Bool)?
+  /// The address a tab's open page shows, nil without one; the menu's Share goes by it (#362).
+  var pageURLProvider: (@MainActor (NodeID) -> URL?)?
   /// A Favorite tile's context menu action (design 3.3); the window runs it.
   public var onMenuAction: (@MainActor (SidebarMenuAction) -> Void)?
   /// Shows the menu of a VoiceOver show-menu on a tile (#607); nil pops it up under the tile. Tests replace it to
@@ -1068,7 +1070,9 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
   public func contextMenu(for id: NodeID) -> NSMenu? {
     guard source.node(id) != nil else { return nil }
     applyPendingSidebarAppearance()
-    let entries = SidebarContextMenu.entries(for: .favorite(id), in: source, context: SidebarMenuContext())
+    var context = SidebarMenuContext()
+    for tab in SidebarShare.tabs(in: [id], of: source) { context.pageURLs[tab] = pageURLProvider?(tab) }
+    let entries = SidebarContextMenu.entries(for: .favorite(id), in: source, context: context)
     return SidebarContextMenu.menu(entries, target: self, action: #selector(menuActionChosen(_:)))
   }
 

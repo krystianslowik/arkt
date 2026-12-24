@@ -169,6 +169,7 @@ public final class SidebarController {
     view.favorites.onClose = { [weak self] id in self?.onClose?(id) }
     view.favorites.onMenuAction = { [weak self] action in self?.onMenuAction?(action) }
     view.favorites.pageLoadedProvider = { [weak self] id in self?.loadedNodes.contains(id) ?? false }
+    view.favorites.pageURLProvider = { [weak self] id in self?.pageURLProvider?(id) }
     view.favorites.onNodeDragBegan = { [weak self] id in self?.nodeDragBegan(id) }
     view.favorites.onNodeDragEnded = { [weak self] in self?.nodeDragEnded() }
     view.spaceDots.onSelect = { [weak self] index in self?.goToSpace(at: index) }

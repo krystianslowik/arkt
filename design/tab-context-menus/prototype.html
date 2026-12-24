@@ -214,16 +214,16 @@ var STATES = {
   'today-menu': function () {
     return browser({ cur: 't1', menuHtml: menu([
       ['Rename'], ['Duplicate'], ['Pin Tab', CMD + 'D'], ['Move To', '', { sub: 1 }], '-',
-      ['Copy Link', SH + CMD + 'C'], '-',
+      ['Copy Link', SH + CMD + 'C'], ['Share'], '-',
       ['Archive Below'], ['Archive', CMD + 'W']
-    ], 't2') });
+    ], 't1') });
   },
   'pinned-menu': function () {
     return browser({ cur: 't1', menuHtml: menu([
       ['Rename'], ['Duplicate'], ['Unpin Tab', CMD + 'D'], '-',
       ['Back to Pinned URL'], ['Replace Pin with Current Page'], ['Edit Pinned URL'], '-',
       ['Move To', '', { sub: 1, hov: 1 }], '-',
-      ['Copy Link', SH + CMD + 'C'], '-',
+      ['Copy Link', SH + CMD + 'C'], ['Share'], '-',
       ['Close and Keep Pinned', CMD + 'W']
     ], 'p1') + flyout(['Favorites', '-', ['Work', '', { dis: 1 }], ['Personal'], ['Reading']], 'Move To') });
   },
@@ -231,7 +231,7 @@ var STATES = {
     return browser({ cur: 't1', menuHtml: menu([
       ['Rename'], ['Change Icon'], '-',
       ['Back to Pinned URL', '', { dis: 1 }], ['Edit Pinned URL'], '-',
-      ['Copy Link', SH + CMD + 'C'], '-',
+      ['Copy Link', SH + CMD + 'C'], ['Share'], '-',
       ['Remove from Favorites'], ['Close and Keep Favorite', CMD + 'W']
     ], 'fav2') });
   },
@@ -268,7 +268,7 @@ var STATES = {
     return browser({ cur: 't1', sel: ['t1', 't2', 't3'], menuHtml: menu([
       ['Open in Split View'], ['New Folder'], '-',
       ['Duplicate'], ['Pin Tabs', CMD + 'D'], ['Move To', '', { sub: 1 }], '-',
-      ['Copy Links', SH + CMD + 'C'], '-',
+      ['Copy Links', SH + CMD + 'C'], ['Share'], '-',
       ['Archive', CMD + 'W']
     ], 't3', true) });
   },

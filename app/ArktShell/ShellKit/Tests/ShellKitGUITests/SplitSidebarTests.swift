@@ -15,8 +15,8 @@ final class SplitSidebarTests: XCTestCase {
   private static let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
   /// The design's menus (design/tab-context-menus, #105), as `NSMenu` item titles: separators are "", Option
   /// alternates are listed.
-  static let todayMenu = ["Rename", "Duplicate", "Pin Tab", "Move To", "", "Copy Link", "Copy Link as Markdown", "",
-                          "Archive Below", "Archive"]
+  static let todayMenu = ["Rename", "Duplicate", "Pin Tab", "Move To", "", "Copy Link", "Copy Link as Markdown",
+                          "Share", "", "Archive Below", "Archive"]
   static let splitMenu = ["Rename", "Duplicate Split View", "", "Separate All Tabs", "Convert to Vertical Split View",
                           "", "Pin Tab", "Move To", "Share Split View"]
   static let paneMenu = ["Mute", "Duplicate Split View", "Archive Below", "Share", "", "Remove Tab from Split View",

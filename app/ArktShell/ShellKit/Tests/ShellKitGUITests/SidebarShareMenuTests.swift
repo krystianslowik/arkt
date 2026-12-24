@@ -124,6 +124,47 @@ final class SidebarShareMenuTests: XCTestCase {
     XCTAssertEqual(menu.item(withTitle: "Share")?.isEnabled, false)
   }
 
+  /// Share on a tab, and on a selection of two: the sheet opens at the first selected row.
+  func testATabAndASelectionShareTheirLinks() throws {
+    var sidebar = SidebarModel.Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    let tabs = try (0..<3).map { try sidebar.addTab(url: Self.url("t\($0)"), title: "T\($0)", in: .today(space)) }
+    let controller = try show(sidebar)
+
+    try choose("Share", on: tabs[2])
+    controller.activate(node: tabs[0])
+    try outline().handleClick(row: outline().row(for: tabs[1]), modifiers: .command)
+    let selected = try outline().selectedNodes
+    try choose("Share", on: tabs[1])
+
+    XCTAssertEqual(requests.map(\.links), [[Self.url("t2")], [Self.url("t0"), Self.url("t1")]])
+    let request = try XCTUnwrap(requests.last)
+    XCTAssertEqual(request.rect.minY, try rowRect(selected[0], in: request.view).minY, accuracy: 0.5)
+  }
+
+  /// A Favorite's Share goes by its open page and points at its tile; without a web link the item is disabled.
+  func testAFavoriteSharesItsOpenPageAtItsTile() throws {
+    var sidebar = SidebarModel.Sidebar()
+    _ = sidebar.addSpace(title: "Work")
+    let node = try sidebar.addTab(url: Self.url("fav"), title: "Fav", in: .favorites(profile: "default"))
+    let controller = try show(sidebar)
+    let grid = controller.sidebarController.view.favorites
+    controller.activate(node: node)
+    let tab = try XCTUnwrap(controller.engineTab(of: node))
+    engine?.navigate(tab, to: Self.url("now"))
+
+    let menu = try XCTUnwrap(grid.contextMenu(for: node))
+    menu.performActionForItem(at: menu.indexOfItem(withTitle: "Share"))
+
+    let request = try XCTUnwrap(requests.first)
+    XCTAssertEqual(request.links, [Self.url("now")])
+    let tile = try XCTUnwrap(grid.tile(for: node))
+    XCTAssertEqual(request.rect, tile.convert(tile.bounds, to: request.view))
+
+    engine?.navigate(tab, to: URL(string: "about:blank")!)
+    XCTAssertEqual(grid.contextMenu(for: node)?.item(withTitle: "Share")?.isEnabled, false)
+  }
+
   /// The links can go while a menu is open: the picker is never opened with nothing.
   func testNothingToShareOpensNoPicker() throws {
     var sidebar = SidebarModel.Sidebar()

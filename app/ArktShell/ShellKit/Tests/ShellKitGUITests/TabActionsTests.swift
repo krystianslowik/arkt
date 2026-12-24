@@ -769,8 +769,8 @@ final class TabActionsTests: XCTestCase {
     try harness.click(world.today[1], .command)
 
     XCTAssertEqual(try harness.titles(world.today[1]),
-                   ["Open in Split View", "New Folder", "", "Duplicate", "Pin Tabs", "Move To", "", "Copy Links", "",
-                    "Archive"])
+                   ["Open in Split View", "New Folder", "", "Duplicate", "Pin Tabs", "Move To", "", "Copy Links",
+                    "Share", "", "Archive"])
     XCTAssertEqual(try harness.titles(world.today[3]).first, "Rename", "an unselected row gets its own menu")
     XCTAssertEqual(try harness.outline().selectedNodes, [], "and the selection ends (OQ10)")
     harness.controller.close()
@@ -1162,7 +1162,7 @@ final class TabActionsTests: XCTestCase {
     let menu = try XCTUnwrap(grid.collectionView.menu(for: event), "the tile has a menu")
     XCTAssertEqual(menu.items.filter { !$0.isAlternate }.map(\.title),
                    ["Rename\u{2026}", "Change Icon", "Reset Icon", "", "Back to Pinned URL", "Edit Pinned URL\u{2026}", "",
-                    "Copy Link", "", "Remove from Favorites", "Close and Keep Favorite"])
+                    "Copy Link", "Share", "", "Remove from Favorites", "Close and Keep Favorite"])
 
     menu.performActionForItem(at: menu.indexOfItem(withTitle: "Remove from Favorites"))
 

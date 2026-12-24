@@ -1,6 +1,6 @@
 import AppKit
 
-/// Which links the Share items of the sidebar menus share (#362, BH-095, BH-126): the web links of the tabs in the
+/// Which links the Share items of the sidebar menus share (#362, KB-043, BH-095, BH-126): the web links of the tabs in the
 /// chosen rows, in sidebar order, a folder's nested tabs and a split's panes included. Any other link is left out.
 enum SidebarShare {
   /// Only http and https links with a host: nobody else can open a local file or an internal page.
@@ -24,11 +24,12 @@ enum SidebarShare {
   }
 
   /// The links of `ids`. `page` is the address a tab's open page shows, nil without one: then the saved link counts,
-  /// as for Copy Link.
+  /// as for Copy Link. A tab counts once, also when its folder is chosen with it.
   @MainActor
   static func links(of ids: [NodeID], in source: any SidebarSource, page: (NodeID) -> URL?) -> [URL] {
-    tabs(in: ids, of: source).compactMap { id in
-      guard case .tab(_, let saved, _)? = source.node(id) else { return nil }
+    var seen: Set<NodeID> = []
+    return tabs(in: ids, of: source).compactMap { id in
+      guard seen.insert(id).inserted, case .tab(_, let saved, _)? = source.node(id) else { return nil }
       let link = page(id) ?? saved
       return isShareable(link) ? link : nil
     }
@@ -53,7 +54,7 @@ enum SystemSharePicker {
 }
 
 extension SidebarController {
-  /// Where the share sheet of `ids` points: the first of their rows on screen, held to the sidebar's edges; the
+  /// Where the share sheet of `ids` points: the first of their rows or Favorite tiles on screen, held to the sidebar's edges; the
   /// sidebar itself when none is. In the coordinates of the window's content view.
   func shareAnchor(for ids: [NodeID]) -> (view: NSView, rect: NSRect)? {
     guard let host = view.window?.contentView else { return nil }
@@ -65,6 +66,7 @@ extension SidebarController {
   }
 
   private func shareRowFrame(_ node: NodeID, in host: NSView) -> NSRect? {
+    if let tile = view.favorites.tile(for: node) { return tile.convert(tile.bounds, to: host) }
     guard let outline = currentPage?.outlineController else { return nil }
     let row = outline.row(for: node)
     guard row >= 0 else { return nil }

@@ -49,6 +49,7 @@ PARITY(NEEDS-RUNTIME-CHECK) (OQ4). Separator placement is ours; Arc's exact grou
 | Pin Tab | Cmd-D | always | BH-055, KB-012 | title PARITY (OQ1); toast "Pinned Tab to <Space>" (BH-055) |
 | Move To > | | always | BH-047 (Favorites), BH-042 (Spaces) | submenu: Favorites, separator, every Space in order; current Space disabled. Contents PARITY (OQ3) |
 | Copy Link | Cmd-Shift-C | always | KB-013 | tracker-stripped, as the menu-bar item |
+| Share | | the tab has a web link | KB-043, #362 | the system share sheet with the page link (3.9); the place after Copy Link is ours |
 | Archive Below | | at least one Today tab below this one in the Space | BH-077 | CONFIRMED title |
 | Archive | Cmd-W | always | KB-008, BH-071 | title PARITY (OQ1): "Archive" vs "Archive Tab" |
 
@@ -68,6 +69,7 @@ one is PARITY (OQ5).
 | Edit Pinned URL | | always | BH-060 | command bar action; menu presence PARITY |
 | Move To > | | always | BH-047 | as 3.1 |
 | Copy Link | Cmd-Shift-C | always | KB-013 | |
+| Share | | the tab has a web link | KB-043, #362 | the system share sheet with the page link (3.9); the place after Copy Link is ours |
 | Close and Keep Pinned | Cmd-W | always | BH-067 | [S] hover string; as a menu title PARITY (OQ1). The tab closes but stays pinned; it is not archived |
 
 ### 3.3 Favorite
@@ -79,6 +81,7 @@ one is PARITY (OQ5).
 | Back to Pinned URL | | Favorite has navigated away from its pinned URL | BH-048, BH-057 | PARITY for Favorites (shown disabled in the screenshots) |
 | Edit Pinned URL | | always | BH-048 | PARITY |
 | Copy Link | Cmd-Shift-C | always | KB-013 | |
+| Share | | the tab has a web link | KB-043, #362 | the system share sheet with the page link (3.9); the place after Copy Link is ours |
 | Remove from Favorites | | always | BH-047 (the inverse action) | title [I] PARITY (OQ1) |
 | Close and Keep Favorite | Cmd-W | always | BH-053 (closing stops playback) | title [I] PARITY (OQ12) |
 
@@ -143,6 +146,7 @@ Right-click any selected row with 2 or more rows selected (BH-028, GS-031 for th
 | Pin Tabs | Cmd-D | always | KB-012 ("current (or selected) tab") | title PARITY (OQ1) |
 | Move To > | | always | BH-042 | moves every selected tab; multi move [I] PARITY |
 | Copy Links | Cmd-Shift-C | always | KB-013 (all selected tabs) | title PARITY (plural form unverified) |
+| Share | | a selected tab has a web link | KB-043, #362 | the system share sheet with the links of every selected tab (3.9); the place after Copy Links is ours |
 | Archive | Cmd-W | always | BH-072 | all selected tabs close at once; the "Archived N tabs" undo toast follows (alerts design, decision 3) |
 
 ### 3.8 Empty sidebar area
@@ -156,10 +160,12 @@ Right-click any selected row with 2 or more rows selected (BH-028, GS-031 for th
 
 ### 3.9 What Share shares (#362)
 
-Share opens the system share sheet at the row the menu belongs to, with the page links; nothing is uploaded and there
-is no hosted page. It shares the http and https links of the row's tabs, in sidebar order: the address the open page
+Share opens the system share sheet at the row or Favorite tile the menu belongs to (for a selection, at its first row
+on screen), with the page links; nothing is uploaded and there
+is no hosted page. It shares the http and https links of its tabs, in sidebar order: the address the open page
 shows, or the saved one while the tab has no page, as Copy Link does. Other links (a local file, an internal page) are
-left out. With no link left, an empty folder for example, the item is disabled.
+left out. With no link left, an empty folder for example, the item is disabled. On a Favorite that is a split the item
+is Share Split View (`design/favorite-split-tile`).
 
 ## 4. Double-click behaviors
 

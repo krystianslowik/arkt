@@ -202,7 +202,8 @@ public enum SidebarContextMenu {
                  SidebarMenuEntry(title: "Duplicate", action: .duplicate([id]))]
     if pinnable(id, source) { items.append(pinItem(pinned: false, [id])) }
     items.append(moveTo([id], source, context))
-    items += [.separator] + soundGroup(id, context) + copyLink([id], plural: false) + [.separator]
+    items += [.separator] + soundGroup(id, context) + copyLink([id], plural: false)
+    items += [share([id], source, context), .separator]
     items.append(SidebarMenuEntry(title: "Archive Below", action: .archiveBelow(id),
                                   isEnabled: !todayNodesBelow(id, source).isEmpty))
     items.append(SidebarMenuEntry(title: "Archive", action: .archive([id]), command: ShortcutCommands.closeTab))
@@ -233,8 +234,9 @@ public enum SidebarContextMenu {
               moveTo([id], source, context),
               .separator]
     items += soundGroup(id, context) + copyLink([id], plural: false)
-    items += [.separator, SidebarMenuEntry(title: "Close and Keep Pinned", action: .archive([id]),
-                                           command: ShortcutCommands.closeTab)]
+    items += [share([id], source, context), .separator,
+              SidebarMenuEntry(title: "Close and Keep Pinned", action: .archive([id]),
+                               command: ShortcutCommands.closeTab)]
     return items
   }
 
@@ -247,7 +249,7 @@ public enum SidebarContextMenu {
   @MainActor
   private static func favorite(_ id: NodeID, _ source: any SidebarSource,
                                _ context: SidebarMenuContext) -> [SidebarMenuEntry] {
-    if case .split(_, let layout)? = source.node(id) { return favoriteSplit(id, layout: layout) }
+    if case .split(_, let layout)? = source.node(id) { return favoriteSplit(id, layout: layout, source, context) }
     return favoriteTab(id, source, context)
   }
 
@@ -262,7 +264,7 @@ public enum SidebarContextMenu {
      .unavailable("Back to Pinned URL"), SidebarMenuEntry(title: editPinnedURLTitle, action: .editPin(id, focus: .url)),
      .separator]
       + copyLink([id], plural: false)
-      + [.separator,
+      + [share([id], source, context), .separator,
          SidebarMenuEntry(title: "Remove from Favorites", action: .removeFromFavorites(id)),
          SidebarMenuEntry(title: "Close and Keep Favorite", action: .archive([id]), command: ShortcutCommands.closeTab)]
   }
@@ -286,12 +288,13 @@ public enum SidebarContextMenu {
   /// A split in the Favorites (BH-115, #788, design/favorite-split-tile): the split items, then the Favorite items
   /// that act on a split, the pane links included. The pin items edit one tab and do nothing on a split (#801).
   @MainActor
-  private static func favoriteSplit(_ id: NodeID, layout: SplitLayoutInfo) -> [SidebarMenuEntry] {
+  private static func favoriteSplit(_ id: NodeID, layout: SplitLayoutInfo, _ source: any SidebarSource,
+                                    _ context: SidebarMenuContext) -> [SidebarMenuEntry] {
     [SidebarMenuEntry(title: separateAllTabsTitle, action: .separateSplit(id)),
      SidebarMenuEntry(title: SplitMenu.convertTitle(for: layout.orientation), action: .convertSplit(id)),
      .separator]
       + copyLink([id], plural: true)
-      + [.separator,
+      + [share([id], source, context, title: "Share Split View"), .separator,
          SidebarMenuEntry(title: "Remove from Favorites", action: .removeFromFavorites(id)),
          SidebarMenuEntry(title: "Close and Keep Favorite", action: .archive([id]), command: ShortcutCommands.closeTab)]
   }
@@ -366,7 +369,8 @@ public enum SidebarContextMenu {
                                   command: ShortcutCommands.pinCurrentTab, isEnabled: anyPinnable))
     items += [moveTo(ids, source, context), .separator]
     items += copyLink(ids, plural: true)
-    items += [.separator, SidebarMenuEntry(title: "Archive", action: .archive(ids), command: ShortcutCommands.closeTab)]
+    items += [share(ids, source, context), .separator,
+              SidebarMenuEntry(title: "Archive", action: .archive(ids), command: ShortcutCommands.closeTab)]
     return items
   }
 
