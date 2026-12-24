@@ -276,6 +276,27 @@ struct RecoveryPageWriterTests {
     #expect(await store.tried == ["open"])
   }
 
+  /// `flush()` gives up at its deadline, but the write goes on: only its real result counts, and it lands.
+  @Test func aFlushThatTimesOutIsNotAFailedWrite() async {
+    let store = FailingRecoveryStore(failures: 0, holdsFirst: true)
+    let sleeper = ManualSleeper()
+    let writer = RecoveryPageWriter(store: store, initial: .defaultValue, timeout: .milliseconds(20),
+                                    sleep: sleeper.sleep)
+    var failures = 0
+    writer.onFailure = { failures += 1 }
+    writer.schedule(state("open"))
+    await store.waitForFirst()
+    #expect(await writer.flush() == false)
+    #expect(writer.needsFlush)
+    #expect(!writer.lastWriteFailed)
+
+    await store.releaseFirst()
+    await waitUntil { !writer.needsFlush }
+    #expect(sleeper.parkedCount == 0)
+    #expect(failures == 0)
+    #expect(await store.tried == ["open"])
+  }
+
   /// The older list is still being written: the newer one waits for it, so the older one never lands last.
   @Test func aNewerListWaitsForTheWriteInFlight() async {
     let store = FailingRecoveryStore(failures: 0, holdsFirst: true)

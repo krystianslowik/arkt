@@ -126,13 +126,13 @@ public final class RecoveryPageWriter {
   }
 
   private func complete(_ number: Int, generation written: Int, success: Bool) {
-    if success { savedGeneration = max(savedGeneration, written) }
+    if success {
+      savedGeneration = max(savedGeneration, written)
+      failedAttempts = 0
+    }
     guard number == submission else { return } // A newer write is on its way.
     lastWriteFailed = !success
-    guard !success else {
-      failedAttempts = 0
-      return
-    }
+    guard !success else { return }
     failedAttempts += 1
     onFailure?()
     let delay = retryDelays[min(failedAttempts, retryDelays.count) - 1]
