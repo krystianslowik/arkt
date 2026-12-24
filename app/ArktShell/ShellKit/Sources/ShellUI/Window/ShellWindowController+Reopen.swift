@@ -181,10 +181,10 @@ extension ShellWindowController {
       // activated on the way: only the row that held the current tab (closed last, so first back) is shown again, and
       // only when its page was parked, so undoing an auto-archive pass loads no page.
       var reopened = false
-      var places = ReturnPlaces()
       var shown: (node: NodeID, peek: ClosedPeek?)?
-      for closed in batch.nodes.reversed() {
-        guard let node = reopen(closed, activating: false, places: &places) else { continue }
+      let rows = Array(batch.nodes.reversed())
+      for (closed, node) in zip(rows, restoredNodes(for: rows)) {
+        guard let node = mapPages(of: closed, to: node) else { continue }
         reopened = true
         if shown == nil, closed.node == batch.nodes.last?.node, !closed.parked.isEmpty {
           shown = (node, closed.peek)
@@ -201,13 +201,15 @@ extension ShellWindowController {
   }
 
   private func reopen(_ closed: ClosedNode) -> Bool {
-    var places = ReturnPlaces()
-    return reopen(closed, activating: true, places: &places) != nil
+    guard let node = mapPages(of: closed, to: restoredNodes(for: [closed])[0]) else { return false }
+    activate(node: node)
+    if let peekClosed = closed.peek { reopen(peekClosed) }
+    return true
   }
 
-  /// Puts the row back and maps its parked pages to it; shows it when `activating`. The row, or nil when it is gone.
-  private func reopen(_ closed: ClosedNode, activating: Bool, places: inout ReturnPlaces) -> NodeID? {
-    guard let node = restoredNode(for: closed, places: &places) else {
+  /// Maps the parked pages of `closed` to `node`, the row it came back as; closes them when it is gone. Returns `node`.
+  private func mapPages(of closed: ClosedNode, to node: NodeID?) -> NodeID? {
+    guard let node else {
       closeParked(ClosedItem.node(closed).parkedTabs)
       return nil
     }
@@ -220,23 +222,46 @@ extension ShellWindowController {
         engine.closeTab(copy, mode: .skipUnloadHandlers)
       }
     }
-    guard activating else { return node }
-    activate(node: node)
-    if let peekClosed = closed.peek { reopen(peekClosed) }
     return node
   }
 
-  /// The row the close took: back from the Archive at its old place, or still in the sidebar (a pinned tab or a
-  /// Favorite, or a Today row the user already restored from the Archive). Nil when it is gone.
-  private func restoredNode(for closed: ClosedNode, places: inout ReturnPlaces) -> NodeID? {
-    if sidebar.node(closed.node) != nil { return closed.node }
-    guard closed.isArchived, let node = onReopenArchived?(closed.node), sidebar.node(node) != nil else { return nil }
-    if case .split(let split)? = closed.location {
-      putBack(node, into: split, index: closed.order.firstIndex(of: closed.node), share: closed.splitShare)
-    } else {
-      putBack(node, closed: closed, places: &places)
+  /// The rows the closes took, in the order of `closed`: back from the Archive at their old places, or still in the
+  /// sidebar (a pinned tab or a Favorite, or a Today row the user already restored from the Archive). Nil for one that
+  /// is gone. Rows come back in one sidebar change (#1105), but a pane on its own: it goes into its split first, so
+  /// the rows after it find the sidebar as if each came back alone.
+  private func restoredNodes(for closed: [ClosedNode]) -> [NodeID?] {
+    var nodes: [NodeID?] = []
+    var run: [ClosedNode] = []
+    func endRun() {
+      nodes += restoredRun(run)
+      run = []
     }
-    return node
+    for row in closed {
+      guard case .split(let split)? = row.location else {
+        run.append(row)
+        continue
+      }
+      endRun()
+      let isBack = sidebar.node(row.node) == nil
+      let node = restoredRun([row])[0]
+      if isBack, let node {
+        putBack(node, into: split, index: row.order.firstIndex(of: row.node), share: row.splitShare)
+      }
+      nodes.append(node)
+    }
+    endRun()
+    return nodes
+  }
+
+  /// `restoredNodes` without the way back into a split: a pane lands on top of Today.
+  private func restoredRun(_ closed: [ClosedNode]) -> [NodeID?] {
+    let missing = closed.filter { $0.isArchived && sidebar.node($0.node) == nil }
+      .map { ReturningRow(node: $0.node, location: $0.location, order: $0.order) }
+    let restored = missing.isEmpty ? [:] : onReopenArchived?(missing) ?? [:]
+    return closed.map { row in
+      let node = restored[row.node] ?? row.node
+      return sidebar.node(node) == nil ? nil : node
+    }
   }
 
   /// A pane goes back into its split, at its old index with its old share (#403), when that split still exists and
@@ -256,26 +281,6 @@ extension ShellWindowController {
     if splitState.split == split { splitState.reflowAfterReopen = (split, node) }
     // A refused factor write leaves the equal shares `addToSplit` gave; the pane is back either way.
     try? sidebar.setSplitWidthFactors(split, SplitLayout.inserting(share: share, at: at, into: factors))
-  }
-
-  /// A restore lands on top of Today (`Archiver.restore`); a reopen puts the row back between its old neighbors, in its
-  /// folder too when that still exists. With the folder or the Space gone it stays where the restore put it.
-  private func putBack(_ node: NodeID, closed: ClosedNode, places: inout ReturnPlaces) {
-    guard let location = closed.location else { return }
-    let parent = sidebar.parent(of: node)
-    switch location {
-    case .today: guard parent == location else { return }
-    case .folder(let folder): guard case .folder? = sidebar.node(folder) else { return }
-    case .pinned, .favorites, .split: return
-    }
-    let rows = sidebar.children(of: location)
-    let current = parent == location ? rows.firstIndex(of: node) : nil
-    var others = rows
-    if let current { others.remove(at: current) }
-    guard let target = places.index(for: closed.node, order: closed.order, at: location, among: others),
-          target != current else { return }
-    // `moveNode` measures the index before the node leaves its place.
-    try? sidebar.moveNode(node, to: location, at: current.map { target > $0 } == true ? target + 1 : target)
   }
 
   private func adoptParked(_ tab: TabID, as node: NodeID) {

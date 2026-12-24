@@ -525,11 +525,11 @@ struct ArchiveCoordinatorTests {
   @Test func aRecentArchiveIsRestoredByIDOnce() async throws {
     let harness = try Harness(todayTabs: 2)
     harness.coordinator.archive([harness.today[1]], reason: .manual)
-    let restored = try #require(try harness.coordinator.restoreRecent(harness.today[1], fallbackSpace: nil))
+    let restored = try #require(harness.coordinator.restoreRecent(harness.today[1], fallbackSpace: nil))
     #expect(restored.nodeID == harness.today[1])
     #expect(harness.source.children(of: .today(harness.space)) == [harness.today[1], harness.today[0]])
-    #expect(try harness.coordinator.restoreRecent(harness.today[1], fallbackSpace: nil) == nil)
-    #expect(try harness.coordinator.restoreRecent(UUID(), fallbackSpace: nil) == nil)
+    #expect(harness.coordinator.restoreRecent(harness.today[1], fallbackSpace: nil) == nil)
+    #expect(harness.coordinator.restoreRecent(UUID(), fallbackSpace: nil) == nil)
     await harness.drain()
   }
 
@@ -540,8 +540,8 @@ struct ArchiveCoordinatorTests {
     _ = try harness.coordinator.restore(items[0], fallbackSpace: nil)
     harness.coordinator.archive([harness.today[0]], reason: .manual)
     #expect(await harness.coordinator.clear())
-    #expect(try harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) == nil)
-    #expect(try harness.coordinator.restoreRecent(harness.today[1], fallbackSpace: nil) == nil)
+    #expect(harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) == nil)
+    #expect(harness.coordinator.restoreRecent(harness.today[1], fallbackSpace: nil) == nil)
     await harness.drain()
   }
 
@@ -552,7 +552,7 @@ struct ArchiveCoordinatorTests {
       let id = try harness.source.addTab(url: Self.url, title: "N\(index)", in: .today(harness.space))
       harness.coordinator.archive([id], reason: .manual)
     }
-    #expect(try harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) == nil)
+    #expect(harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) == nil)
     await harness.drain()
   }
 
@@ -562,7 +562,7 @@ struct ArchiveCoordinatorTests {
     let harness = try Harness(todayTabs: count)
     harness.coordinator.archive(harness.today, reason: .auto)
     for id in harness.today.reversed() {
-      #expect(try harness.coordinator.restoreRecent(id, fallbackSpace: nil) != nil)
+      #expect(harness.coordinator.restoreRecent(id, fallbackSpace: nil) != nil)
     }
     #expect(Set(harness.source.children(of: .today(harness.space))) == Set(harness.today))
     await harness.drain()
@@ -575,7 +575,7 @@ struct ArchiveCoordinatorTests {
     let held = Set(harness.today.prefix(count))
     harness.coordinator.heldForReopen = { held }
     for id in harness.today.prefix(count) { harness.coordinator.archive([id], reason: .manual) }
-    #expect(try harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) != nil)
+    #expect(harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) != nil)
 
     harness.coordinator.heldForReopen = { [] }           // the window let them go
     #expect(harness.coordinator.archive([harness.today[count]], reason: .manual).count == 1)
@@ -583,19 +583,19 @@ struct ArchiveCoordinatorTests {
       let id = try harness.source.addTab(url: Self.url, title: "N\(index)", in: .today(harness.space))
       harness.coordinator.archive([id], reason: .manual)
     }
-    #expect(try harness.coordinator.restoreRecent(harness.today[1], fallbackSpace: nil) == nil, "bounded again")
+    #expect(harness.coordinator.restoreRecent(harness.today[1], fallbackSpace: nil) == nil, "bounded again")
     await harness.drain()
   }
 
   @Test func theLimitAppliesAgainAfterALargeUndo() async throws {
     let harness = try Harness(todayTabs: ArchiveCoordinator.recentLimit * 2)
     harness.coordinator.archive(harness.today, reason: .auto)
-    for id in harness.today { _ = try harness.coordinator.restoreRecent(id, fallbackSpace: nil) }
+    for id in harness.today { _ = harness.coordinator.restoreRecent(id, fallbackSpace: nil) }
     for id in harness.today.prefix(ArchiveCoordinator.recentLimit + 1) {
       harness.coordinator.archive([id], reason: .manual)
     }
-    #expect(try harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) == nil)
-    #expect(try harness.coordinator.restoreRecent(harness.today[1], fallbackSpace: nil) != nil)
+    #expect(harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) == nil)
+    #expect(harness.coordinator.restoreRecent(harness.today[1], fallbackSpace: nil) != nil)
     await harness.drain()
   }
 
@@ -606,7 +606,7 @@ struct ArchiveCoordinatorTests {
     harness.coordinator.heldForReopen = { asked += 1; return Set(harness.today) }
     for id in harness.today { harness.coordinator.archive([id], reason: .manual) }
     #expect(asked <= 5)
-    #expect(try harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) != nil)
+    #expect(harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) != nil)
     await harness.drain()
   }
 
@@ -1172,8 +1172,8 @@ struct ArchiveCoordinatorTests {
     #expect(await clearing.value)
     await harness.drain()
     #expect(Array(await harness.store.stored.keys) == [late.id])
-    #expect(try harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) == nil)
-    #expect(try harness.coordinator.restoreRecent(late.id, fallbackSpace: nil) != nil)
+    #expect(harness.coordinator.restoreRecent(harness.today[0], fallbackSpace: nil) == nil)
+    #expect(harness.coordinator.restoreRecent(late.id, fallbackSpace: nil) != nil)
     harness.saveSidebar()
     await harness.drain()
   }

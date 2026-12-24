@@ -205,7 +205,7 @@ struct ArchiveListModelSearchTests {
 
     #expect(await harness.model.loadPage().rows.isEmpty)
     #expect(harness.coordinator.pendingItems.isEmpty)
-    #expect(try harness.coordinator.restoreRecent(tab, fallbackSpace: nil) == nil, "no reopen of a cleared tab")
+    #expect(harness.coordinator.restoreRecent(tab, fallbackSpace: nil) == nil, "no reopen of a cleared tab")
   }
 
   /// A restored item whose sidebar is not saved yet is only in the store (#1071): the clear saves the sidebar first, and

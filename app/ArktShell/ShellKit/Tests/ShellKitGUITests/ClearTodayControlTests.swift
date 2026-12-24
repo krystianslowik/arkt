@@ -54,12 +54,11 @@ final class ClearTodayControlTests: XCTestCase {
         archiveCalls += 1
         archived += source.archive(ids, reason: .manual, at: ClearTodayControlTests.now)
       }
-      controller.onReopenArchived = { [unowned self] id in
-        guard let index = archived.lastIndex(where: { $0.id == id }),
-              let restored = try? source.restore(archived.remove(at: index), fallbackSpace: space) else {
-          return nil
-        }
-        return restored.nodeID
+      controller.onReopenArchived = { [unowned self] rows in
+        let items = Dictionary(archived.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        let back = source.restore(rows, from: items, fallbackSpace: space)
+        archived.removeAll { back[$0.id] != nil }
+        return back.mapValues(\.nodeID)
       }
     }
 

@@ -287,6 +287,26 @@ struct ArchiverTests {
     #expect(world.sidebar == before)
   }
 
+  /// #1105: an undo names the place; the rules for one do not apply, and a refused place changes nothing.
+  @Test func restoreAtAGivenPlace() throws {
+    var sidebar = Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    let url = try #require(URL(string: "https://a.example"))
+    let folder = try sidebar.addFolder(title: "F", in: .pinned(space))
+    let tabs = try ["a", "b", "c"].map { try sidebar.addTab(url: url, title: $0, in: .folder(folder)) }
+    let before = sidebar
+    let item = try Archiver.archive(tabs[1], from: &sidebar, reason: .manual, at: Date(timeIntervalSince1970: 0))
+    let after = sidebar
+
+    #expect(throws: SidebarError.self) {
+      try Archiver.restore(item, into: &sidebar, fallbackSpace: space, at: (.folder(UUID()), 0))
+    }
+    #expect(sidebar == after)
+    let restored = try Archiver.restore(item, into: &sidebar, fallbackSpace: space, at: (.folder(folder), 1))
+    #expect(restored == RestoredItem(nodeID: tabs[1], space: space, location: .folder(folder)))
+    #expect(sidebar == before)
+  }
+
   @Test func restoreOverATakenIDUsesFreshIDs() throws {
     var world = try Self.makeWorld()
     let item = try Archiver.archive(world.today[0], from: &world.sidebar, reason: .manual, at: Self.now)
