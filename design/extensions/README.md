@@ -61,11 +61,11 @@ A native `NSMenu`, drawn by AppKit like the tab menus (`design/tab-context-menus
 | (extension name) | disabled header | |
 | (the extension's own items) | as the extension sets them | its `chrome.contextMenus` items for the `action` context (#915), right after the name as in Chrome, with a separator before and after; only when it has any. Titles, check marks (checkbox and radio items), submenus, separators and enabled state are the extension's, drawn as plain AppKit items; hidden items are left out; Chromium caps the top level at six |
 | Options... | extension has an options page | opens it in a tab |
-| Unpin / Pin | always | the title follows the state |
+| Unpin / Pin | disabled in a private window and for an extension the policy pins | the title follows the state |
 | Move Up, Move Down | pinned only; each disabled at its end | |
 | This Can Read and Change Site Data > | extension has host permissions | submenu: When You Click the Extension, On <host>, On All Sites (one checked) |
 | Manage Extension... | always | opens its entry in Settings, Extensions |
-| Remove from Arkt... | always | opens the remove sheet |
+| Remove from Arkt... | shown unless the extension is installed by policy or is part of the browser | opens the remove sheet; Chromium never offers removal of those, and the shell also filters by `canUninstall` |
 
 ## Keyboard commands (`chrome.commands`)
 
