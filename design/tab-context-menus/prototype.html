@@ -238,7 +238,7 @@ var STATES = {
   'folder-menu': function () {
     return browser({ cur: 't1', menuHtml: menu([
       ['Rename'], ['Change Icon'], '-',
-      ['Duplicate'], ['Share', '', { dis: 1 }], '-',
+      ['Duplicate'], ['Share'], '-',
       ['Copy All Links'], ['Paste URL as New Tab', OPT + CMD + 'V'], '-',
       ['Move To', '', { sub: 1 }], ['Delete']
     ], 'fold1') });
@@ -246,7 +246,7 @@ var STATES = {
   'folder-menu-opt': function () {
     return browser({ cur: 't1', menuHtml: menu([
       ['Rename'], ['Change Icon'], '-',
-      ['Duplicate'], ['Share', '', { dis: 1 }], '-',
+      ['Duplicate'], ['Share'], '-',
       ['Copy All as Markdown Links', SH + OPT + CMD + 'C'], ['Paste URL as New Tab', OPT + CMD + 'V'], '-',
       ['Move To', '', { sub: 1 }], ['Delete']
     ], 'fold1') });
@@ -255,12 +255,12 @@ var STATES = {
     return browser({ cur: 'split1', menuHtml: menu([
       ['Rename'], ['Duplicate Split View'], '-',
       ['Separate All Tabs'], ['Convert to Vertical Split View'], '-',
-      ['Pin Tab', CMD + 'D'], ['Move To', '', { sub: 1 }], ['Share Split View', '', { dis: 1 }]
+      ['Pin Tab', CMD + 'D'], ['Move To', '', { sub: 1 }], ['Share Split View']
     ], 'split1') });
   },
   'pane-menu': function () {
     return browser({ cur: 'split1', menuHtml: menu([
-      ['Mute'], ['Duplicate Split View'], ['Archive Below'], ['Share', '', { dis: 1 }], '-',
+      ['Mute'], ['Duplicate Split View'], ['Archive Below'], ['Share'], '-',
       ['Remove Tab from Split View'], ['Archive', CMD + 'W']
     ], 'sp2') });
   },

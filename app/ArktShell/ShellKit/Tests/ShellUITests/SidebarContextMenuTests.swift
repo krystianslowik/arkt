@@ -163,7 +163,7 @@ struct SidebarContextMenuTests {
     let menu = entries(.rows([folder]))
     #expect(titles(menu) == ["Rename", "Change Icon", "Reset Icon", "", "Duplicate", "Share", "", "Copy All Links",
                              "Paste URL as New Tab", "", "Move To", "Delete"])
-    #expect(try !entry("Share", in: menu).isEnabled)
+    #expect(try !entry("Share", in: menu).isEnabled, "an empty folder has no link (#362)")
     #expect(try entry("Change Icon", in: menu).isEnabled)
     #expect(try !entry("Reset Icon", in: menu).isEnabled)
     #expect(try entry("Delete", in: menu).action == .deleteFolder(folder))

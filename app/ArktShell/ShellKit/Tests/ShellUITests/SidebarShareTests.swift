@@ -1,0 +1,91 @@
+import AppKit
+import Foundation
+import Testing
+@testable import ShellUI
+
+/// Share in the sidebar menus (#362, BH-095, BH-126): which links a row shares and when its item is enabled.
+@MainActor
+struct SidebarShareTests {
+  private let sidebar = StubSidebar()
+  private let work: SpaceID
+
+  init() {
+    work = sidebar.addSpace(title: "Work")
+  }
+
+  private func url(_ text: String) throws -> URL { try #require(URL(string: text)) }
+
+  private func share(_ title: String, _ ids: [NodeID], pages: [NodeID: URL] = [:]) throws -> SidebarMenuEntry {
+    var context = SidebarMenuContext(spaces: [(work, "Work")])
+    context.pageURLs = pages
+    let menu = SidebarContextMenu.entries(for: .rows(ids), in: sidebar, context: context)
+    return try #require(menu.first { $0.title == title }, "no item \(title)")
+  }
+
+  // MARK: Which links
+
+  @Test(arguments: ["https://example.com/a", "http://example.com", "HTTPS://EXAMPLE.COM/A", "http://localhost:3000/"])
+  func webLinksAreShared(_ text: String) throws {
+    #expect(SidebarShare.isShareable(try url(text)))
+  }
+
+  @Test(arguments: ["about:blank", "file:///tmp/a.html", "chrome://settings", "chrome-extension://abc/page.html",
+                    "data:text/html,hi", "javascript:void(0)", "blob:https://example.com/1", "mailto:a@example.com",
+                    "view-source:https://example.com/", "https:///path"])
+  func otherLinksAreNot(_ text: String) throws {
+    #expect(!SidebarShare.isShareable(try url(text)))
+  }
+
+  /// A folder's links in sidebar order, nested folders and split panes included; other links are left out.
+  @Test func aFolderSharesEveryTabInOrder() throws {
+    let folder = sidebar.addFolder(title: "F", in: .pinned(work))
+    sidebar.addTab(url: try url("https://example.com/1"), title: "1", in: .folder(folder))
+    let inner = sidebar.addFolder(title: "Inner", in: .folder(folder))
+    sidebar.addTab(url: try url("https://example.com/2"), title: "2", in: .folder(inner))
+    sidebar.addTab(url: try url("about:blank"), title: "blank", in: .folder(inner))
+    let split = sidebar.addSplit(in: .folder(folder))
+    sidebar.addTab(url: try url("https://example.com/3"), title: "3", in: .split(split))
+    sidebar.addTab(url: try url("https://example.com/4"), title: "4", in: .split(split))
+
+    #expect(SidebarShare.links(of: [folder], in: sidebar) { _ in nil }.map(\.absoluteString)
+            == (1...4).map { "https://example.com/\($0)" })
+  }
+
+  /// The page's address wins over the saved one, as Copy Link has it, also when it is not a link to share.
+  @Test func theOpenPageDecidesTheLink() throws {
+    let moved = sidebar.addTab(url: try url("https://example.com/saved"), title: "M", in: .pinned(work))
+    let local = sidebar.addTab(url: try url("https://example.com/local"), title: "L", in: .pinned(work))
+    let pages = [moved: try url("https://example.com/now"), local: try url("file:///tmp/a.html")]
+    #expect(SidebarShare.links(of: [moved, local], in: sidebar) { pages[$0] } == [try url("https://example.com/now")])
+  }
+
+  // MARK: The items
+
+  @Test func aFolderShareIsEnabledWithALink() throws {
+    let folder = sidebar.addFolder(title: "F", in: .pinned(work))
+    let tab = sidebar.addTab(url: try url("about:blank"), title: "T", in: .folder(folder))
+    let item = try share("Share", [folder], pages: [tab: try url("https://example.com/")])
+    #expect(item.isEnabled)
+    #expect(item.action == .share([folder]))
+  }
+
+  @Test func shareSplitViewSharesTheSplitAndAPaneSharesItself() throws {
+    let split = sidebar.addSplit(in: .today(work))
+    let left = sidebar.addTab(url: try url("https://example.com/l"), title: "L", in: .split(split))
+    let right = sidebar.addTab(url: try url("about:blank"), title: "R", in: .split(split))
+    #expect(try share("Share Split View", [split]).isEnabled)
+    #expect(try share("Share Split View", [split]).action == .share([split]))
+    #expect(try share("Share", [left]).isEnabled)
+    #expect(try share("Share", [left]).action == .share([left]))
+    #expect(try !share("Share", [right]).isEnabled, "this pane has no link")
+  }
+
+  @Test func shareIsDisabledWithNothingToShare() throws {
+    let empty = sidebar.addFolder(title: "Empty", in: .pinned(work))
+    #expect(try !share("Share", [empty]).isEnabled)
+    let folder = sidebar.addFolder(title: "F", in: .pinned(work))
+    let tab = sidebar.addTab(url: try url("https://example.com/"), title: "T", in: .folder(folder))
+    #expect(try !share("Share", [folder], pages: [tab: try url("file:///tmp/a.html")]).isEnabled,
+            "the open page decides, not the saved link")
+  }
+}

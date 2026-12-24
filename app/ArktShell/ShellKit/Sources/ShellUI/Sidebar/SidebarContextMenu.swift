@@ -17,6 +17,8 @@ public enum SidebarMenuAction: Hashable, Sendable {
   case moveToSpace([NodeID], SpaceID)
   /// Copy Link, Copy Links, Copy All Links (KB-013, BH-095); `markdown` for the Option alternates (KB-014, GS-034).
   case copyLinks([NodeID], markdown: Bool)
+  /// Share, Share Split View (BH-095, BH-126, #362): the system share sheet with the web links of the nodes.
+  case share([NodeID])
   /// Archive Below (BH-077, BH-126).
   case archiveBelow(NodeID)
   /// Archive, Close and Keep Pinned, Close and Keep Favorite: the close that Cmd-W runs on each node (BH-072).
@@ -81,7 +83,7 @@ public struct SidebarMenuEntry: Equatable, Sendable {
     self.submenu = submenu
   }
 
-  /// An item that is shown but not built yet (Share): disabled, as the settings
+  /// An item that is shown but not built yet (a Favorite's Back to Pinned URL): disabled, as the settings
   /// precedent shows unbuilt rows (design OQ6).
   static func unavailable(_ title: String) -> SidebarMenuEntry {
     SidebarMenuEntry(title: title, action: nil, isEnabled: false)
@@ -98,6 +100,8 @@ public struct SidebarMenuContext: Sendable {
   public var loadedTabs: Set<NodeID>
   /// Sound of the tabs that play or are muted; a missing tab is silent.
   public var audio: [NodeID: TabAudio]
+  /// The address each open page of the target's tabs shows, which Share goes by; a tab without a page is missing.
+  public var pageURLs: [NodeID: URL] = [:]
 
   public init(spaces: [(id: SpaceID, title: String)] = [], navigatedPins: Set<NodeID> = [],
               clipboardHasURL: Bool = false, loadedTabs: Set<NodeID> = [], audio: [NodeID: TabAudio] = [:]) {
@@ -298,7 +302,7 @@ public enum SidebarContextMenu {
   private static func folder(_ id: NodeID, _ source: any SidebarSource,
                              _ context: SidebarMenuContext) -> [SidebarMenuEntry] {
     [SidebarMenuEntry(title: "Rename", action: .rename(id))] + iconEntries(id, source) + [.separator,
-     SidebarMenuEntry(title: "Duplicate", action: .duplicate([id])), .unavailable("Share"), .separator,
+     SidebarMenuEntry(title: "Duplicate", action: .duplicate([id])), share([id], source, context), .separator,
      SidebarMenuEntry(title: "Copy All Links", action: .copyLinks([id], markdown: false)),
      SidebarMenuEntry(title: "Copy All as Markdown Links", action: .copyLinks([id], markdown: true),
                       modifiers: .option, isAlternate: true),
@@ -325,7 +329,7 @@ public enum SidebarContextMenu {
       let isPinned = if case .pinned? = source.parent(of: id) { true } else { false }
       items.append(pinItem(pinned: isPinned, [id]))
     }
-    items += [moveTo([id], source, context), .unavailable("Share Split View")]
+    items += [moveTo([id], source, context), share([id], source, context, title: "Share Split View")]
     return items
   }
 
@@ -337,7 +341,7 @@ public enum SidebarContextMenu {
     return [muteItem(id, context),
             SidebarMenuEntry(title: "Duplicate Split View", action: .duplicateSplit(split)),
             SidebarMenuEntry(title: "Archive Below", action: .archiveBelow(id), isEnabled: below > 0),
-            .unavailable("Share"),
+            share([id], source, context),
             .separator,
             SidebarMenuEntry(title: "Remove Tab from Split View", action: .removePane(id)),
             SidebarMenuEntry(title: "Archive", action: .archive([id]), command: ShortcutCommands.closeTab)]
@@ -410,6 +414,14 @@ public enum SidebarContextMenu {
     return [SidebarMenuEntry(title: title, action: .copyLinks(ids, markdown: false)),
             SidebarMenuEntry(title: "\(title) as Markdown", action: .copyLinks(ids, markdown: true),
                              modifiers: .option, isAlternate: true)]
+  }
+
+  /// Share (#362): enabled while `ids` hold a web link.
+  @MainActor
+  private static func share(_ ids: [NodeID], _ source: any SidebarSource, _ context: SidebarMenuContext,
+                            title: String = "Share") -> SidebarMenuEntry {
+    SidebarMenuEntry(title: title, action: .share(ids),
+                     isEnabled: !SidebarShare.links(of: ids, in: source) { context.pageURLs[$0] }.isEmpty)
   }
 
   /// Move To: Favorites (tabs and splits only, BH-047, BH-115), a separator, then every Space in order; the Space the

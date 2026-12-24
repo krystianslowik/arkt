@@ -150,6 +150,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   var privatePageOrder = PrivatePageOrder()
   /// Where Copy Link writes and Paste URL as New Tab reads (#105); tests use a private pasteboard.
   var linkPasteboard: NSPasteboard = .general
+  /// Opens the share sheet for Share in the sidebar menus (#362); tests replace it.
+  var showSharePicker: @MainActor (SidebarShareRequest) -> Void = SystemSharePicker.show
   /// Closes the engine tabs of nodes that left the sidebar, whatever removed them.
   private var sidebarObservation: SidebarObservation?
   /// The window's appearance and Increase Contrast, for the Space themes (#410).
