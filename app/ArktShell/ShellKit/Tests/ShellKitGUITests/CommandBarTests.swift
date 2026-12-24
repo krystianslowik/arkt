@@ -55,9 +55,9 @@ final class CommandBarTests: XCTestCase {
   ///   (a Chromium build) does not count against the shell. Asserted when this class runs alone on a quiet machine,
   ///   printed otherwise (`PacingEnvironment.checkCPUGate`, #842);
   /// - show() and the Core Animation commit that carries it land within 3 ms of wall time (median of
-  ///   `lastShowCommitDelay`), so work that waits rather than computes is caught too: a wait in show() is in every
-  ///   show. Not the p95: with 20 shows it is the second slowest, and single shows wait 2 to 11 ms with no more CPU
-  ///   time than the others, on a quiet Mac too (#1032). Asserted like the CPU time;
+  ///   `lastShowCommitDelay`), so work that waits rather than computes is caught too. A wait that hits fewer than half
+  ///   of the shows is only printed. Not the p95: with 20 shows it is the second slowest, and single shows wait 2 to
+  ///   11 ms with no more CPU time than the others, at load 3 to 4 too (#1032). Asserted like the CPU time;
   /// - the panel lands on the earliest possible frame after that commit: wall-clock p95 total within commit p95 +
   ///   2 intervals (the first vsync after the commit, then the frame it presents; #1000 review: measuring from the
   ///   end of show() instead missed the commit's own time under load).
