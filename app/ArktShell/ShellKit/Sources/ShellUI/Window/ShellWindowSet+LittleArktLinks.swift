@@ -37,7 +37,7 @@ final class DuplicateLinkWindow {
 extension ShellWindowSet {
   /// Whether a link from another app opens in Little Arkt: the setting is on, it is a web link and no first run or
   /// Welcome covers a window (the link then waits under it as a Today tab, #1040).
-  func opensInLittleArkt(link: URL) -> Bool {
+  public func opensInLittleArkt(link: URL) -> Bool {
     LittleArktRouting.isWebLink(link) && opensLinksInLittleArkt() && !controllers.contains(where: \.isShowingOnboarding)
   }
 

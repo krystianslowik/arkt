@@ -65,6 +65,7 @@ final class ChromiumShell: ChromiumEmbedderDelegate {
         let queued = composition.session?.windows.controllers.count ?? 0
         composition.finishLaunch(opensWindow: queued == 0)
         shellLog("launch finished (\(queued) window(s) from queued requests)")
+        shellLog("link events: \(composition.linkEvents.install() ? "installed" : "no handler to pass on to")")
       }
     }
   }

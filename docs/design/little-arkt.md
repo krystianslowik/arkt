@@ -279,7 +279,10 @@ as usual (Personal sample theme in light, Dev in dark).
   window. The engine needs a host for every window it builds, so the request for a link that already has its window gets
   one that is never shown (`DuplicateLinkWindow`) and is closed on the next turn. Chromium puts the links of one open in
   one window, and a link in its last active window; each such page moves to a window of its own. At a launch by a link
-  the main window opens at the back (`openLaunchWindow`). The last size is in the user defaults (`LittleArktSizeStore`).
+  the main window opens at the back (`openLaunchWindow`). With a browser window open Chromium does not ask for a
+  window, so the Chromium build puts `LinkEvents` in front of the app's handler for get-URL events once the launch is
+  finished: it takes an event whose addresses all go to Little Arkt and passes every other one on as it came.
+  The last size is in the user defaults (`LittleArktSizeStore`).
 - Engine pieces in place (#314): popup Browsers are Arkt windows and are reported by their Browser type
   (`TYPE_POPUP` as `.page`, `TYPE_APP_POPUP` as `.extension`, both `isPopup`) with the requested bounds, a size-only
   request centered over the last active window; `EngineClient.moveTab(_:to:)` moves a tab between engine windows

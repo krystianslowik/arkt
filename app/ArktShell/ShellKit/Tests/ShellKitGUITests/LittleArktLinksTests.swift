@@ -111,6 +111,22 @@ final class LittleArktLinksTests: XCTestCase {
     XCTAssertTrue(try isAbove(rig.set.littleArkts.first?.window, main.window))
   }
 
+  func testALinkOpensWhileTheMainWindowShowsASheet() throws {
+    let rig = try makeRig()
+    let main = rig.set.openWindow()
+    let sheet = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled],
+                         backing: .buffered, defer: false)
+    sheet.isReleasedWhenClosed = false
+    main.window?.beginSheet(sheet) { _ in }
+    defer { main.window?.endSheet(sheet) }
+
+    rig.set.openFromOtherApp([link])
+
+    XCTAssertEqual(shownURLs(rig), [link])
+    XCTAssertTrue(rig.set.littleArkts.first?.window.isVisible ?? false)
+    XCTAssertTrue(main.window?.attachedSheet === sheet, "the sheet stays")
+  }
+
   func testALinkWithEveryWindowClosedOpensNoMainWindow() throws {
     let rig = try makeRig()
 
