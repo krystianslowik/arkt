@@ -3,8 +3,8 @@ import os
 
 /// How an import run by the first run ended.
 public enum OnboardingImportResult: Equatable, Sendable {
-  /// `addedSpaces` in the source's order; the browser lands on the first one.
-  case imported(skipped: Int, addedSpaces: [SpaceID])
+  /// `importedSpaces` in the source's order; the browser lands on the first one.
+  case imported(skipped: Int, importedSpaces: [SpaceID])
   case failed
 }
 
@@ -575,7 +575,7 @@ public final class OnboardingController {
     }
     schedule(0.22) { [weak hero] in hero?.removeFromSuperview() }
     if outcome.importedAnything {
-      importedSpaces = outcome.addedSpaces           // none: a Space already there is not an imported one (#1140)
+      importedSpaces = outcome.importedSpaces        // none: a link's Space is not an imported one (#1140)
       landed = Set(OnboardingCounts.Kind.allCases)
       flow.setImportPhase(.imported(skipped: outcome.skippedSidebarItems))
       announce(OnboardingCopy.importFinishedAnnouncement)

@@ -2,6 +2,7 @@ import AppKit
 import ArcImport
 @testable import CoreBridge
 import EngineAPITestSupport
+import SidebarModel
 import XCTest
 @testable import ShellUI
 
@@ -53,7 +54,7 @@ final class FakeOnboardingServices: OnboardingServices {
     await withCheckedContinuation { importContinuation = $0 }
     if importFails { return .failed }
     let added = importSpaces.map { sidebar.addSpace(title: $0.0, theme: $0.1) }
-    return .imported(skipped: importSkipped, addedSpaces: added)
+    return .imported(skipped: importSkipped, importedSpaces: added)
   }
 
   /// Lets the running import finish.
@@ -170,8 +171,9 @@ final class OnboardingTests: XCTestCase {
     windows = []
   }
 
-  private func makeWindow(_ stub: StubSidebar = StubSidebar(), height: CGFloat = 720) -> ShellWindowController {
-    let controller = ShellWindowController(engine: InMemoryEngine(), sidebar: stub)
+  private func makeWindow(_ sidebar: any SidebarSource = StubSidebar(),
+                          height: CGFloat = 720) -> ShellWindowController {
+    let controller = ShellWindowController(engine: InMemoryEngine(), sidebar: sidebar)
     windows.append(controller)
     controller.window?.setFrame(NSRect(x: 0, y: 0, width: 1120, height: height), display: false)
     controller.rootView.layoutSubtreeIfNeeded()
@@ -1389,7 +1391,8 @@ final class OnboardingTests: XCTestCase {
 
   /// Goes on to Done and starts browsing.
   private func finish(_ onboarding: OnboardingController, _ window: ShellWindowController) {
-    while onboarding.flow.step != .done { pressPrimaryAndWait(onboarding) }
+    for _ in 0..<20 where onboarding.flow.step != .done { pressPrimaryAndWait(onboarding) }
+    XCTAssertEqual(onboarding.flow.step, .done)
     onboarding.performPrimary()                                           // Start browsing
     handOff(window)
     window.commandBar.hide()
@@ -1489,6 +1492,75 @@ final class OnboardingTests: XCTestCase {
       XCTAssertEqual(window.currentSpace, made, "quits: \(quits)")
       window.close()
     }
+  }
+
+  /// #1140: quit on the import's result, before Continue: the next run imports again and adds nothing. It goes on with
+  /// the Space the import brought, not with a link's and not with one more. The real merge and sidebar model.
+  func testAQuitBeforeContinueGoesOnWithTheImportedSpace() throws {
+    let source = ModelSidebarSource()
+    let linkSpace = try source.addSpace(title: "Space 1")
+    var arc = SidebarModel.Sidebar()
+    let personal = arc.addSpace(title: "Personal")
+    let imported = ArcImportResult(sidebar: arc, report: ImportReport(), nodeIDsByArcID: [:],
+                                   spaceIDsByArcID: ["personal": personal])
+    let services = FakeOnboardingServices(sidebar: StubSidebar(), arcFound: true)
+    var record = ArcImportRecord()
+    let importer = ScriptedProfileImporter()
+    services.makeImportSource = {
+      BrowserDataImportModel(
+        coordinator: importer, root: URL(fileURLWithPath: "/nonexistent"),
+        spaces: SpacesAndTabsStep(count: { SpacesAndTabsCount(items: 1, spaces: 1) }, run: {
+          var counts = ArcImportMergeCounts()
+          source.mutate { counts = ArcImportMerge.merge(imported, into: &$0, record: record) }
+          record.formUnion(counts.handled)
+          return SpacesAndTabsResult(items: counts.tabs, skipped: 0, failed: false,
+                                     importedSpaces: counts.importedSpaces)
+        }), locale: Locale(identifier: "en_US"))
+    }
+    /// Import, up to the result.
+    func importUpToTheResult(_ onboarding: OnboardingController) throws -> ImportHeroView {
+      XCTAssertTrue(spin { onboarding.flow.importPhase == .ready })
+      importer.consent = nil
+      onboarding.performPrimary()                                         // Import now
+      let hero = try XCTUnwrap(onboarding.view.importHero)
+      XCTAssertTrue(spin { importer.consent != nil })
+      let counts = ProfileDataCounts(historyURLs: 1, historyVisits: 1, bookmarks: 0, cookies: 0, logins: 0,
+                                     extensions: 0)
+      let answer = Task { @MainActor in await importer.consent?(counts) ?? nil }
+      XCTAssertTrue(spin { hero.source.state.phase == .consent })
+      hero.primaryButton.performClick(nil)                                // Import
+      XCTAssertTrue(spin {
+        if case .imported? = hero.source.state.rows[.spacesAndTabs] { true } else { false }
+      }, "the Spaces are in")
+      var summary = ProfileImportSummary()
+      summary.outcomes = [.history: .done(ImportItemCounts(written: 1))]
+      importer.finish(summary)
+      XCTAssertTrue(spin { hero.source.state.phase == .result })
+      _ = answer
+      return hero
+    }
+    let first = makeWindow(source)
+    let firstRun = present(first, services)
+    firstRun.performPrimary()                                             // Get started
+    _ = try importUpToTheResult(firstRun)
+    XCTAssertEqual(services.saved.last?.imported, false, "the user did not press Continue")
+    first.close()
+
+    let window = makeWindow(source)
+    let onboarding = present(window, services, resume: services.saved.last)
+    try importUpToTheResult(onboarding).primaryButton.performClick(nil)   // Continue
+    XCTAssertTrue(spin { onboarding.flow.importPhase == .imported(skipped: 0) })
+    XCTAssertEqual(services.saved.last?.space, personal)
+    handoff.runAll()                                                      // the result leaves the step
+    onboarding.performPrimary()                                           // Continue
+    XCTAssertEqual(onboarding.theme?.placeholder, "Personal")
+    XCTAssertEqual(onboarding.theme?.selectedTitle, "Imported")
+    onboarding.performPrimary()                                           // Continue changes nothing
+    XCTAssertEqual(source.spaceOrder, [linkSpace, personal], "no extra Space")
+    XCTAssertEqual(source.spaceOrder.map { source.space($0)?.title }, ["Space 1", "Personal"])
+    finish(onboarding, window)
+    XCTAssertEqual(window.currentSpace, personal)
+    window.close()
   }
 
   /// #1140: the link opens after the import, and then the user quits.
