@@ -2,9 +2,10 @@ import AppKit
 import EngineAPI
 
 /// Settings > Extensions (#600; design/settings `extensions`, `extensions-empty`): the installed list, one row per
-/// extension by name (icon, name, "Version X. ..." caption, pin, switch), the details under a clicked row (Options...,
-/// Keyboard Shortcuts..., Remove... through the remove sheet), then Get more extensions and Developer mode, with Load
-/// Unpacked... while it is on. No extensions: the empty state, whose Open Chrome Web Store is the pane's one primary.
+/// extension by name (icon, name, "Version X. ..." caption, pin, switch); a clicked row opens into one block with its
+/// details (#970, design/extension-details: Options..., Keyboard Shortcuts..., Remove... through the remove sheet);
+/// then Get more extensions and Developer mode, with Load Unpacked... while it is on. No extensions: the empty state,
+/// whose Open Chrome Web Store is the pane's one primary.
 ///
 /// Every change goes to the engine (`EngineExtensions`, engine side #964). The pane shows what the engine reports: it
 /// rebuilds on `.installedExtensionsChanged`, after its own pin and developer mode calls, and when Settings becomes key
@@ -147,7 +148,9 @@ extension SettingsWindowController {
   /// One row follows its extension's state in place: the caption, the switch (animated) and the pin.
   private func updateExtensionRow(_ info: InstalledExtensionInfo, pinned: Bool, state: ExtensionsPaneState) {
     guard let controls = extensionRowControls[info.id] else { return }
-    controls.row?.setCaption(Self.extensionCaption(info, developerMode: state.developerMode))
+    controls.row?.setCaption(Self.extensionCaption(info, developerMode: state.developerMode,
+                                                   open: state.expanded == info.id))
+    controls.row?.isLabelSecondary = !info.isEnabled
     if let enabled = controls.enabled {
       enabled.setOn(info.isEnabled, animated: true)
       enabled.isEnabled = info.canDisable
@@ -206,9 +209,15 @@ extension SettingsWindowController {
     }
     var rows: [SettingsBlockView] = []
     for info in state.list {
-      rows.append(extensionRow(info, pinned: state.pinned.contains(info.id), expanded: state.expanded == info.id,
-                               developerMode: state.developerMode))
-      if state.expanded == info.id { rows.append(extensionDetails(info, hasCommands: state.withCommands.contains(info.id))) }
+      let expanded = state.expanded == info.id
+      let row = extensionRow(info, pinned: state.pinned.contains(info.id), expanded: expanded,
+                             developerMode: state.developerMode)
+      guard expanded else {
+        rows.append(row)
+        continue
+      }
+      let details = extensionDetails(info, hasCommands: state.withCommands.contains(info.id))
+      rows.append(SettingsOpenExtensionView(row: row, details: details))
     }
     return [
       SettingsSectionView(title: "Installed", body: SettingsGroupView(rows), note: Self.extensionsNote),
@@ -219,8 +228,8 @@ extension SettingsWindowController {
   /// The row's caption, one line cut at the end (the design's site-access line, #600 decision): "Version 8.11. Can read
   /// and change data on all sites." (on N sites, when you click it); the short description for an extension without
   /// site access; "Turned off." ("Turned off while developer mode is off." for an unpacked one then); "Installed by
-  /// your organization." for policy.
-  static func extensionCaption(_ info: InstalledExtensionInfo, developerMode: Bool) -> String? {
+  /// your organization." for policy. `open`: without the description, which the details below show in full (#970).
+  static func extensionCaption(_ info: InstalledExtensionInfo, developerMode: Bool, open: Bool = false) -> String? {
     let version = info.version.isEmpty ? "" : "Version \(info.version)."
     let detail: String
     if !info.isEnabled {
@@ -228,26 +237,32 @@ extension SettingsWindowController {
     } else if info.origin == .policy {
       detail = "Installed by your organization."
     } else {
-      switch info.siteAccess {
-      case .allSites: detail = "Can read and change data on all sites."
-      case .someSites(let count): detail = "Can read and change data on \(count) site\(count == 1 ? "" : "s")."
-      case .onClick: detail = "Can read and change data when you click it."
-      case .noHostAccess: detail = info.description.trimmingCharacters(in: .whitespacesAndNewlines)
-      }
+      detail = extensionSiteAccess(info)
+        ?? (open ? "" : info.description.trimmingCharacters(in: .whitespacesAndNewlines))
     }
     let caption = [version, detail].filter { !$0.isEmpty }.joined(separator: " ")
     return caption.isEmpty ? nil : caption
   }
 
-  /// "Version 8.11 · From the Chrome Web Store": the details' second line.
-  static func extensionOrigin(_ info: InstalledExtensionInfo) -> String {
-    let origin = switch info.origin {
+  /// "Can read and change data on 3 sites."; nil without site access.
+  private static func extensionSiteAccess(_ info: InstalledExtensionInfo) -> String? {
+    switch info.siteAccess {
+    case .allSites: "Can read and change data on all sites."
+    case .someSites(let count): "Can read and change data on \(count) site\(count == 1 ? "" : "s")."
+    case .onClick: "Can read and change data when you click it."
+    case .noHostAccess: nil
+    }
+  }
+
+  /// The details' second line: where the extension came from. The row of one the organization installed says that
+  /// already while it is on, so the line says its site access instead, if it has any (#970).
+  static func extensionSecondLine(_ info: InstalledExtensionInfo) -> String? {
+    switch info.origin {
     case .webStore: "From the Chrome Web Store"
     case .unpacked: "Loaded from a folder"
-    case .policy: "Installed by your organization"
+    case .policy: info.isEnabled ? extensionSiteAccess(info) : "Installed by your organization"
     case .other: "Not from the Chrome Web Store"
     }
-    return info.version.isEmpty ? origin : "Version \(info.version) \u{00B7} \(origin)"
   }
 
   private func target(_ body: @escaping @MainActor () -> Void) -> SettingsActionTarget {
@@ -260,6 +275,7 @@ extension SettingsWindowController {
                             developerMode: Bool) -> SettingsRowView {
     let id = info.id
     let pin = ExtensionsPinToggle()
+    pin.showsPinnedCircle = false
     pin.isOn = pinned
     pin.setAccessibilityLabelWithCell("Pin \(info.name)")
     pin.toolTip = pinned ? "Unpin" : "Pin"
@@ -273,9 +289,11 @@ extension SettingsWindowController {
     let enabled = toggle(.extensions, "enabled.\(id)", on: info.isEnabled) { [weak self] on in
       self?.setExtension(id, enabled: on)
     }
-    let row = SettingsRowView(label: info.name, caption: Self.extensionCaption(info, developerMode: developerMode),
+    let caption = Self.extensionCaption(info, developerMode: developerMode, open: expanded)
+    let row = SettingsRowView(label: info.name, caption: caption,
                               leading: SettingsExtensionIcon(image: extensionIcon(info)), trailing: [pin, enabled],
-                              singleLine: true)
+                              singleLine: !expanded, open: expanded)
+    row.isLabelSecondary = !info.isEnabled
     extensionRowControls[id] = ExtensionRowControls(row: row, enabled: enabled, pin: pin)
     row.toolTip = info.name
     // After the row: a row enables the controls it holds. Chromium pins only extensions that are on.
@@ -309,16 +327,18 @@ extension SettingsWindowController {
       identify(link, .extensions, "shortcuts.\(id)")
       actions.append(link)
     }
+    var remove: NSView?
     if info.canUninstall {
       let link = ArchiveLinkButton(style: .destructive, title: "Remove...", fontSize: 13)
       link.setAccessibilityLabelWithCell("Remove \(info.name)")
       link.target = target { [weak self] in self?.presentExtensionRemoveSheet(info) }
       link.action = #selector(SettingsActionTarget.fire(_:))
       identify(link, .extensions, "remove.\(id)")
-      actions.append(link)
+      remove = link
     }
-    let details = SettingsExtensionDetailsView(description: info.description, meta: Self.extensionOrigin(info),
-                                               actions: actions)
+    let details = SettingsExtensionDetailsView(description: info.description,
+                                               secondLine: Self.extensionSecondLine(info), actions: actions,
+                                               remove: remove)
     details.setAccessibilityElement(true)
     details.setAccessibilityRole(.group)
     details.setAccessibilityLabel("\(info.name) details")

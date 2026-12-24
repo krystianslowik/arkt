@@ -249,7 +249,7 @@ final class ExtensionsSettingsTests: XCTestCase {
     XCTAssertEqual(try row("corp", in: controller).captionText, "Version 3.2. Installed by your organization.")
     try clickRow("corp", in: controller)
     XCTAssertFalse(has(id("remove.corp"), in: controller), "no Remove for a policy extension")
-    XCTAssertTrue(controller.visibleTexts().contains("Version 3.2 \u{00B7} Installed by your organization"))
+    XCTAssertFalse(controller.visibleTexts().contains { $0.contains("Web Store") && $0.hasPrefix("From") })
   }
 
   func testThePinPinsAndUnpinsAndIsOffWhileTheExtensionIsOff() throws {
@@ -320,7 +320,7 @@ final class ExtensionsSettingsTests: XCTestCase {
     XCTAssertGreaterThan(controller.paneContentHeight(.extensions), before)
     let texts = controller.visibleTexts()
     XCTAssertTrue(texts.contains("Fills your passwords."))
-    XCTAssertTrue(texts.contains("Version 8.11 \u{00B7} From the Chrome Web Store"))
+    XCTAssertTrue(texts.contains("From the Chrome Web Store"))
     XCTAssertTrue(has(id("options.onepassword"), in: controller))
     XCTAssertTrue(has(id("shortcuts.onepassword"), in: controller))
     XCTAssertTrue(has(id("remove.onepassword"), in: controller))
@@ -334,6 +334,193 @@ final class ExtensionsSettingsTests: XCTestCase {
     try clickRow("ublock", in: controller)
     XCTAssertNil(controller.expandedExtensionID)
     XCTAssertFalse(has(id("details.ublock"), in: controller))
+  }
+
+  // MARK: One block (#970, design/extension-details)
+
+  private static let longName = "Coastal Survey Companion for Tide Tables, Field Recordings, Lichen Plates and Harbour "
+    + "Weather Reports"
+
+  private func details(_ extensionID: String, in controller: SettingsWindowController) throws -> NSView {
+    try find(id("details.\(extensionID)"), in: controller)
+  }
+
+  private func label(_ text: String, in root: NSView) throws -> NSTextField {
+    let labels = root.subviews.compactMap { $0 as? NSTextField }
+    return try XCTUnwrap(labels.first { $0.stringValue == text }, "no text \(text)")
+  }
+
+  private func fill(_ view: NSView) -> CGColor? { view.layer?.backgroundColor }
+
+  func testAnOpenRowAndItsDetailsShareOneFill() throws {
+    for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+      let controller = make(engine: engine(), appearance: appearance)
+      controller.show(pane: .extensions)
+      try clickRow("onepassword", in: controller)
+      let row = try row("onepassword", in: controller)
+      let details = try details("onepassword", in: controller)
+      let block = try XCTUnwrap(row.superview)
+      XCTAssertTrue(details.superview === block, "\(appearance): the row and its details sit in one block")
+      let expected = ShellTokens.sidebarItemBackground.resolve(appearance == .aqua ? .light : .dark).cgColor
+      XCTAssertEqual(fill(block), expected, "\(appearance)")
+      XCTAssertEqual(block.layer?.cornerRadius, SettingsMetrics.rowRadius)
+      XCTAssertNil(fill(row))
+      XCTAssertNil(fill(details), "no second fill under the row's")
+      XCTAssertEqual(row.frame.maxY, details.frame.minY, "no gap")
+      XCTAssertEqual(details.frame.maxY, block.bounds.maxY)
+      XCTAssertFalse(try self.row("ublock", in: controller).superview === block)
+    }
+  }
+
+  func testAnOpenRowHasNoHoverOfItsOwn() throws {
+    let controller = open(engine())
+    try clickRow("onepassword", in: controller)
+    let event = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [],
+                                                     timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0,
+                                                     trackingNumber: 0, userData: nil))
+    let opened = try row("onepassword", in: controller)
+    opened.mouseEntered(with: event)
+    XCTAssertNil(fill(opened))
+    let closed = try row("ublock", in: controller)
+    closed.mouseEntered(with: event)
+    XCTAssertNotNil(fill(closed), "a closed row still has its hover")
+  }
+
+  func testTheDetailsDoNotRepeatWhatTheRowSays() throws {
+    let controller = open(engine())
+    try clickRow("onepassword", in: controller)
+    let texts = controller.visibleTexts()
+    XCTAssertEqual(texts.filter { $0.contains("8.11") }, ["Version 8.11. Can read and change data on all sites."])
+
+    let quiet = InstalledExtensionInfo(id: "quiet", name: "Quiet", version: "2.0", description: "Dims the page.")
+    let second = open(engine([quiet]))
+    XCTAssertEqual(try row("quiet", in: second).captionText, "Version 2.0. Dims the page.")
+    try clickRow("quiet", in: second)
+    XCTAssertEqual(try row("quiet", in: second).captionText, "Version 2.0.", "the block has the description")
+    XCTAssertTrue(second.visibleTexts().contains("Dims the page."))
+    second.services.extensions?.setExtensionPinned("quiet", pinned: true)
+    second.refreshExtensionsPane()
+    XCTAssertEqual(try row("quiet", in: second).captionText, "Version 2.0.", "a pin does not bring it back")
+  }
+
+  func testAnOrganizationsExtensionSaysItsSiteAccessInTheDetails() throws {
+    func policy(_ id: String, _ access: InstalledExtensionSiteAccess, enabled: Bool = true)
+      -> InstalledExtensionInfo {
+      InstalledExtensionInfo(id: id, name: id, version: "1", isEnabled: enabled, canDisable: false,
+                             canUninstall: false, origin: .policy, siteAccess: access)
+    }
+    let controller = open(engine([policy("sites", .someSites(count: 3)), policy("none", .noHostAccess),
+                                  policy("off", .allSites, enabled: false)]))
+    try clickRow("sites", in: controller)
+    XCTAssertNoThrow(try label("Can read and change data on 3 sites.", in: try details("sites", in: controller)))
+    try clickRow("none", in: controller)
+    XCTAssertTrue(try details("none", in: controller).subviews.isEmpty, "nothing more to say")
+    try clickRow("off", in: controller)
+    XCTAssertNoThrow(try label("Installed by your organization", in: try details("off", in: controller)),
+                     "the row says Turned off, so the source is new")
+  }
+
+  func testALongNameWrapsWhileOpenAndLeavesTheIconAndControlsInPlace() throws {
+    let info = InstalledExtensionInfo(id: "long", name: Self.longName, version: "1", hasOptionsPage: true,
+                                      siteAccess: .allSites)
+    let controller = open(engine([info]))
+    let closed = try row("long", in: controller)
+    closed.layoutSubtreeIfNeeded()
+    let line = try label(Self.longName, in: closed).frame.height
+    let pinY = try pin("long", in: controller).frame.minY
+    let switchY = try toggle("long", in: controller).frame.minY
+    let nameY = try label(Self.longName, in: closed).frame.minY
+    let iconY = try XCTUnwrap(closed.subviews.first { $0 is SettingsExtensionIcon }).frame.minY
+
+    try clickRow("long", in: controller)
+    let opened = try row("long", in: controller)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    let name = try label(Self.longName, in: opened)
+    XCTAssertEqual(name.frame.height, line * 2, accuracy: 2, "the whole name, on two lines")
+    XCTAssertEqual(name.frame.minY, nameY, accuracy: 0.5)
+    XCTAssertEqual(try pin("long", in: controller).frame.minY, pinY, accuracy: 0.5)
+    XCTAssertEqual(try toggle("long", in: controller).frame.minY, switchY, accuracy: 0.5)
+    XCTAssertEqual(try XCTUnwrap(opened.subviews.first { $0 is SettingsExtensionIcon }).frame.minY, iconY,
+                   accuracy: 0.5)
+    XCTAssertLessThanOrEqual(name.frame.maxX, try pin("long", in: controller).frame.minX)
+    XCTAssertGreaterThanOrEqual(opened.frame.height, closed.frame.height + line - 2)
+
+    try clickRow("long", in: controller)
+    let again = try row("long", in: controller)
+    again.layoutSubtreeIfNeeded()
+    XCTAssertEqual(try label(Self.longName, in: again).frame.height, line, accuracy: 0.5, "cut again when closed")
+  }
+
+  func testRemoveSitsAtTheTrailingEdgeAndAloneOnTheSourceLine() throws {
+    let bare = InstalledExtensionInfo(id: "bare", name: "Paper Crane", version: "0.9", isEnabled: false)
+    let engine = engine(designList() + [bare])
+    let controller = open(engine)
+    try clickRow("onepassword", in: controller)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    var details = try details("onepassword", in: controller)
+    var remove = try find(id("remove.onepassword"), in: controller)
+    let options = try find(id("options.onepassword"), in: controller)
+    var source = try label("From the Chrome Web Store", in: details)
+    XCTAssertEqual(remove.frame.maxX, details.bounds.maxX - 10, accuracy: 0.5)
+    XCTAssertEqual(options.frame.minX, source.frame.minX + 2, accuracy: 0.5, "at the text, inside its field")
+    XCTAssertEqual(remove.frame.midY, options.frame.midY, accuracy: 1)
+    XCTAssertGreaterThan(options.frame.minY, source.frame.maxY)
+
+    try clickRow("bare", in: controller)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    details = try self.details("bare", in: controller)
+    remove = try find(id("remove.bare"), in: controller)
+    source = try label("From the Chrome Web Store", in: details)
+    XCTAssertEqual(remove.frame.maxX, details.bounds.maxX - 10, accuracy: 0.5)
+    XCTAssertEqual(remove.frame.midY, source.frame.midY, accuracy: 1, "one line")
+    XCTAssertLessThanOrEqual(source.frame.maxX, remove.frame.minX)
+
+    try clickRow("ublock", in: controller)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    details = try self.details("ublock", in: controller)
+    remove = try find(id("remove.ublock"), in: controller)
+    source = try label("From the Chrome Web Store", in: details)
+    XCTAssertEqual(remove.frame.midY, source.frame.midY, accuracy: 1, "one line under a description too")
+    XCTAssertGreaterThan(source.frame.minY, try label("Blocks ads and trackers.", in: details).frame.maxY)
+  }
+
+  func testAPinnedPinHasNoCircleInSettings() throws {
+    let engine = engine()
+    engine.setExtensionPinned("onepassword", pinned: true)
+    let controller = open(engine)
+    let pinned = try pin("onepassword", in: controller)
+    XCTAssertTrue(pinned.isOn)
+    XCTAssertNil(pinned.layer?.sublayers?.first?.backgroundColor)
+    let panel = ExtensionsPinToggle()
+    panel.isOn = true
+    XCTAssertNotNil(panel.layer?.sublayers?.first?.backgroundColor, "the panel's pin keeps its circle")
+  }
+
+  func testTheNameOfAnExtensionThatIsOffIsSecondary() throws {
+    let controller = open(engine())
+    let secondary = ShellTokens.secondaryText.resolve(controller.window?.contentView?.archiveFlavor ?? .light)
+    let row = try row("json", in: controller)
+    XCTAssertEqual(row.labelColor, secondary)
+    XCTAssertTrue(try toggle("json", in: controller).isEnabled, "it can be turned on")
+    try toggle("json", in: controller).performClick(nil)
+    XCTAssertTrue(try self.row("json", in: controller) === row, "updated in place")
+    XCTAssertNotEqual(row.labelColor, secondary)
+  }
+
+  func testTheKeyboardGoesFromTheRowThroughItsControlsToTheActions() throws {
+    let engine = engine()
+    engine.setExtensionCommands([
+      ExtensionCommand(id: ExtensionCommandID(extensionID: "onepassword", name: "_execute_action"),
+                       extensionName: "1Password", description: "Open 1Password"),
+    ])
+    let controller = open(engine)
+    try clickRow("onepassword", in: controller)
+    let order = ["row", "pin", "enabled", "options", "shortcuts", "remove"].map { id("\($0).onepassword") }
+    var view: NSView? = try find(order[0], in: controller)
+    for identifier in order {
+      XCTAssertEqual(view?.accessibilityIdentifier(), identifier)
+      view = view?.nextKeyView
+    }
   }
 
   func testOptionsOpensTheOptionsPageAndShortcutsGoesToItsShortcuts() throws {
@@ -486,7 +673,7 @@ final class ExtensionsSettingsTests: XCTestCase {
     let loaded = try XCTUnwrap(engine.installedExtensions.first { $0.origin == .unpacked })
     XCTAssertTrue(controller.shownExtensionIDs.contains(loaded.id))
     XCTAssertEqual(controller.expandedExtensionID, loaded.id, "the loaded extension's details open")
-    XCTAssertTrue(controller.visibleTexts().contains("Version 1.0 \u{00B7} Loaded from a folder"))
+    XCTAssertTrue(controller.visibleTexts().contains("Loaded from a folder"))
     XCTAssertNil(controller.extensionAlert)
   }
 
@@ -708,40 +895,55 @@ final class ExtensionsSettingsTests: XCTestCase {
     let folder = URL(fileURLWithPath: path, isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let design = [
-      InstalledExtensionInfo(id: "onepassword", name: "1Password", version: "8.11",
-                             description: "Fills your passwords and keeps them safe.",
-                             iconPNG: Self.tile("1", NSColor(srgbRed: 0.16, green: 0.36, blue: 0.85, alpha: 1)),
+      InstalledExtensionInfo(id: "tide", name: "Tidepool Reader", version: "4.2",
+                             description: "Turns long articles into a quiet page with your own text size.",
+                             iconPNG: Self.tile("T", NSColor(srgbRed: 0.18, green: 0.37, blue: 0.85, alpha: 1)),
                              hasOptionsPage: true, siteAccess: .allSites),
-      InstalledExtensionInfo(id: "ublock", name: "uBlock Origin Lite", version: "2025.1",
-                             description: "Blocks ads and trackers on all sites.",
-                             iconPNG: Self.tile("u", NSColor(srgbRed: 0.5, green: 0.08, blue: 0.08, alpha: 1)),
+      InstalledExtensionInfo(id: "lantern", name: "Lantern Notes", version: "1.0",
+                             iconPNG: Self.tile("L", NSColor(srgbRed: 0.55, green: 0.12, blue: 0.12, alpha: 1)),
                              siteAccess: .onClick),
-      InstalledExtensionInfo(id: "json", name: "JSON Formatter", version: "0.9", description: "Formats JSON.",
-                             iconPNG: Self.tile("{}", NSColor(srgbRed: 0.24, green: 0.33, blue: 0.29, alpha: 1)),
+      InstalledExtensionInfo(id: "crane", name: "Paper Crane", version: "0.9",
+                             iconPNG: Self.tile("P", NSColor(srgbRed: 0.29, green: 0.35, blue: 0.31, alpha: 1)),
                              isEnabled: false),
     ]
     let worst = [
-      InstalledExtensionInfo(id: "corp", name: "Corp Guard", version: "3.2", description: "Required by your company.",
-                             canDisable: false, canUninstall: false, origin: .policy),
-      InstalledExtensionInfo(id: "long", name: String(repeating: "Extraordinarily Verbose Extension Name ", count: 3),
-                             version: "10.20.30.40",
-                             description: String(repeating: "A long description that keeps going. ", count: 6)),
+      InstalledExtensionInfo(id: "corp", name: "Harbour Sign-In", version: "12.1",
+                             description: "Signs you in to the harbour office pages.",
+                             iconPNG: Self.tile("H", NSColor(srgbRed: 0.24, green: 0.48, blue: 0.32, alpha: 1)),
+                             canDisable: false, canUninstall: false, origin: .policy,
+                             siteAccess: .someSites(count: 3)),
+      InstalledExtensionInfo(id: "long", name: Self.longName, version: "2026.12.24.1108",
+                             description: "Collects tide tables, field recordings and photographs from the pages you "
+                               + "visit, sorts them by place and season, compares them with last year\u{2019}s survey "
+                               + "and prepares one tidy report for the whole team, with every source listed at the "
+                               + "end.",
+                             origin: .unpacked, hasOptionsPage: true, siteAccess: .allSites),
       InstalledExtensionInfo(id: "noicon", name: "No Icon", version: "", description: ""),
     ]
+    let commands = ["tide", "long"].map {
+      ExtensionCommand(id: ExtensionCommandID(extensionID: $0, name: "_execute_action"), extensionName: $0,
+                       description: "Open")
+    }
     for dark in [false, true] {
-      for state in ["", "-empty", "-details", "-developer", "-worst-case", "-load-error"] {
+      for state in ["", "-empty", "-details", "-details-long", "-details-off", "-developer", "-worst-case",
+                    "-load-error"] {
         let list: [InstalledExtensionInfo] = switch state {
         case "-empty": []
-        case "-worst-case": worst
+        case "-worst-case", "-details-long": worst
         default: design
         }
         let engine = engine(list)
-        engine.setExtensionPinned("onepassword", pinned: true)
+        engine.setExtensionCommands(commands)
+        for id in ["tide", "long"] where list.contains(where: { $0.id == id }) {
+          engine.setExtensionPinned(id, pinned: true)
+        }
         if state == "-developer" || state == "-load-error" { engine.setExtensionDeveloperModeEnabled(true) }
         let controller = make(engine: engine, appearance: dark ? .darkAqua : .aqua)
         controller.show(pane: .extensions)
         let window = try XCTUnwrap(controller.window)
-        if state == "-details" { try clickRow("onepassword", in: controller) }
+        if state == "-details" { try clickRow("tide", in: controller) }
+        if state == "-details-long" { try clickRow("long", in: controller) }
+        if state == "-details-off" { try clickRow("crane", in: controller) }
         if state == "-worst-case" { try clickRow("corp", in: controller) }
         if state == "-load-error" {
           engine.unpackedLoadFailure = "Manifest file is missing or unreadable."

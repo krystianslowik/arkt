@@ -1,6 +1,7 @@
 import AppKit
 
-// The Extensions pane's own views (#600): the 20 pt icon, the button that covers a row, and the details block.
+// The Extensions pane's own views (#600): the 20 pt icon, the button that covers a row, and an open extension's
+// block.
 
 /// An extension's 20 pt icon (section 4, leading glyph): its image clipped to radius 5, or the puzzle piece on a
 /// neutral tile when it has none. Decorative: the row's name says what it is.
@@ -85,73 +86,37 @@ final class SettingsRowButton: NSButton {
   }
 }
 
-/// An extension's details, right under its row in the group (#600): the row-shaped block of the shortcut conflict
-/// notice (radius 9, `sidebarItemBackground`), its text aligned with the row's name. The description, a line with the
-/// version and where it came from, then its actions in one line: Options... (a small neutral pill), Keyboard
-/// Shortcuts... (a quiet link) and Remove... (a quiet red link), each only when it applies.
+/// An open extension (#970, design/extension-details): its row and its details in one block, radius 9,
+/// `sidebarItemBackground`, with no gap and no fill of their own.
 @MainActor
-final class SettingsExtensionDetailsView: SettingsBlockView {
-  private let summary: NSTextField?
-  private let meta: NSTextField
-  private let actions: [NSView]
+final class SettingsOpenExtensionView: SettingsBlockView {
+  private let row: SettingsRowView
+  private let details: SettingsExtensionDetailsView
 
-  private static let top: CGFloat = 8
-  private static let bottom: CGFloat = 12
-  /// The row's name: leading padding, the 20 pt icon, 12 to the text.
-  private static let textX: CGFloat = SettingsMetrics.rowPaddingLeading + 20 + 12
-
-  init(description: String, meta metaText: String, actions: [NSView]) {
-    let text = description.trimmingCharacters(in: .whitespacesAndNewlines)
-    summary = text.isEmpty ? nil : settingsLabel(text, size: 13)
-    meta = settingsLabel(metaText, size: 12)
-    self.actions = actions
+  init(row: SettingsRowView, details: SettingsExtensionDetailsView) {
+    self.row = row
+    self.details = details
     super.init(frame: .zero)
     wantsLayer = true
     layer?.cornerRadius = SettingsMetrics.rowRadius
     layer?.cornerCurve = .continuous
-    if let summary { addSubview(summary) }
-    addSubview(meta)
-    actions.forEach(addSubview)
+    addSubview(row)
+    addSubview(details)
     restyle()
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  private func textWidth(_ width: CGFloat) -> CGFloat {
-    max(40, width - Self.textX - SettingsMetrics.rowPaddingTrailing)
-  }
-
-  private var actionsHeight: CGFloat { actions.map { $0.intrinsicContentSize.height }.max() ?? 0 }
-
   override func fittingHeight(width: CGFloat) -> CGFloat {
-    let text = textWidth(width)
-    var height = Self.top
-    if let summary { height += settingsTextHeight(summary, width: text) + 2 }
-    height += settingsTextHeight(meta, width: text)
-    if !actions.isEmpty { height += 10 + actionsHeight }
-    return height + Self.bottom
+    row.fittingHeight(width: width) + details.fittingHeight(width: width)
   }
 
   override func layout() {
     super.layout()
-    let width = textWidth(bounds.width)
-    var y = Self.top
-    if let summary {
-      let height = settingsTextHeight(summary, width: width)
-      summary.frame = NSRect(x: Self.textX, y: y, width: width, height: height)
-      y += height + 2
-    }
-    let metaHeight = settingsTextHeight(meta, width: width)
-    meta.frame = NSRect(x: Self.textX, y: y, width: width, height: metaHeight)
-    y += metaHeight + 10
-    var x = Self.textX
-    let line = actionsHeight
-    for view in actions {
-      let size = view.intrinsicContentSize
-      view.frame = NSRect(x: x, y: y + ((line - size.height) / 2).rounded(), width: size.width, height: size.height)
-      x += size.width + 14
-    }
+    let rowHeight = row.fittingHeight(width: bounds.width)
+    row.frame = NSRect(x: 0, y: 0, width: bounds.width, height: rowHeight)
+    details.frame = NSRect(x: 0, y: rowHeight, width: bounds.width, height: details.fittingHeight(width: bounds.width))
   }
 
   override func viewDidChangeEffectiveAppearance() {
@@ -160,9 +125,121 @@ final class SettingsExtensionDetailsView: SettingsBlockView {
   }
 
   private func restyle() {
+    layer?.backgroundColor = ShellTokens.sidebarItemBackground.resolve(archiveFlavor).cgColor
+  }
+}
+
+/// What an open extension's block says under its row, aligned with the row's name: the description (at most 540 wide),
+/// a second line, then Options... (a small neutral pill) and Keyboard Shortcuts... (a quiet link), with Remove... (a
+/// quiet red link) at the trailing edge. Each only when it applies; Remove... alone sits on the second line.
+@MainActor
+final class SettingsExtensionDetailsView: SettingsBlockView {
+  private let summary: NSTextField?
+  private let second: NSTextField?
+  private let actions: [NSView]
+  private let remove: NSView?
+
+  private static let top: CGFloat = 4
+  private static let bottom: CGFloat = 12
+  private static let trailing: CGFloat = 12
+  /// AppKit draws a label's and a link's text this far inside its frame.
+  private static let textInset: CGFloat = 2
+  private static let secondLineAbove: CGFloat = 4
+  private static let actionsAbove: CGFloat = 12
+  private static let actionGap: CGFloat = 14
+  private static let summaryMaxWidth: CGFloat = 540
+  /// The row's name: leading padding, the 20 pt icon, 12 to the text.
+  private static let textX: CGFloat = SettingsMetrics.rowPaddingLeading + 20 + 12
+
+  init(description: String, secondLine: String?, actions: [NSView], remove: NSView?) {
+    let text = description.trimmingCharacters(in: .whitespacesAndNewlines)
+    summary = text.isEmpty ? nil : settingsLabel(text, size: 13)
+    second = secondLine.map { settingsLabel($0, size: 12) }
+    self.actions = actions
+    self.remove = remove
+    super.init(frame: .zero)
+    if let summary { addSubview(summary) }
+    if let second { addSubview(second) }
+    actions.forEach(addSubview)
+    if let remove { addSubview(remove) }
+    restyle()
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  /// Remove... has no actions line of its own: it shares the second line.
+  private var removeOnSecondLine: Bool { remove != nil && actions.isEmpty && second != nil }
+
+  override func fittingHeight(width: CGFloat) -> CGFloat { arrange(width: width, apply: false) }
+
+  override func layout() {
+    super.layout()
+    _ = arrange(width: bounds.width, apply: true)
+  }
+
+  /// Lays the block out from the top and returns its height; only `apply` sets frames.
+  private func arrange(width: CGFloat, apply: Bool) -> CGFloat {
+    func place(_ view: NSView, _ frame: NSRect) { if apply { view.frame = frame } }
+    let textWidth = max(40, width - Self.textX - Self.trailing)
+    var y = Self.top
+    if let summary {
+      let summaryWidth = min(Self.summaryMaxWidth, textWidth)
+      let height = settingsTextHeight(summary, width: summaryWidth)
+      place(summary, NSRect(x: Self.textX, y: y, width: summaryWidth, height: height))
+      y += height
+    }
+    if let second {
+      if summary != nil { y += Self.secondLineAbove }
+      let removeSize = removeOnSecondLine ? remove?.intrinsicContentSize : nil
+      let secondWidth = textWidth - (removeSize.map { $0.width + Self.actionGap } ?? 0)
+      let height = settingsTextHeight(second, width: secondWidth)
+      let line = max(height, removeSize?.height ?? 0)
+      place(second, NSRect(x: Self.textX, y: y + ((line - height) / 2).rounded(), width: secondWidth, height: height))
+      if let remove, let removeSize { placeRemove(remove, removeSize, y: y, line: line, width: width, place) }
+      y += line
+    }
+    let shown = actions + (removeOnSecondLine ? [] : [remove].compactMap { $0 })
+    if !shown.isEmpty {
+      if summary != nil || second != nil { y += Self.actionsAbove }
+      let line = shown.map { $0.intrinsicContentSize.height }.max() ?? 0
+      var x = Self.textX + Self.textInset
+      for view in actions {
+        let size = view.intrinsicContentSize
+        place(view, NSRect(x: x, y: y + ((line - size.height) / 2).rounded(), width: size.width, height: size.height))
+        x += size.width + Self.actionGap
+      }
+      if let remove, !removeOnSecondLine {
+        placeRemove(remove, remove.intrinsicContentSize, y: y, line: line, width: width, place)
+      }
+      y += line
+    }
+    // Nothing to say (an organization's extension without description or site access): the row alone.
+    return y == Self.top ? 0 : y + Self.bottom
+  }
+
+  private func placeRemove(_ view: NSView, _ size: NSSize, y: CGFloat, line: CGFloat, width: CGFloat,
+                           _ place: (NSView, NSRect) -> Void) {
+    let x = width - Self.trailing + Self.textInset - size.width
+    place(view, NSRect(x: x, y: y + ((line - size.height) / 2).rounded(), width: size.width, height: size.height))
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    restyle()
+  }
+
+  /// The description's 1.45 line height is 3 pt between its 16 pt lines.
+  private func restyle() {
     let flavor = archiveFlavor
-    layer?.backgroundColor = ShellTokens.sidebarItemBackground.resolve(flavor).cgColor
-    summary?.textColor = ShellTokens.primaryText.resolve(flavor).nsColor()
-    meta.textColor = ShellTokens.secondaryText.resolve(flavor).nsColor()
+    second?.textColor = ShellTokens.secondaryText.resolve(flavor).nsColor()
+    guard let summary, let font = summary.font else { return }
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.lineSpacing = 3
+    paragraph.lineBreakMode = .byWordWrapping
+    summary.attributedStringValue = NSAttributedString(string: summary.stringValue, attributes: [
+      .font: font, .paragraphStyle: paragraph,
+      .foregroundColor: ShellTokens.primaryText.resolve(flavor).nsColor(),
+    ])
   }
 }

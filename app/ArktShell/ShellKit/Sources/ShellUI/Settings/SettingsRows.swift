@@ -55,17 +55,24 @@ final class SettingsRowView: SettingsBlockView {
   private let hoverable: Bool
   /// A button over the row's text, under its controls: a click on the row (an extension's details, #600).
   private var rowButton: NSButton?
+  /// The row is the top of an open block (#970): its text wraps, downwards only, and it has no hover.
+  private let isOpen: Bool
+  /// The label in `secondaryText`, the controls untouched (an extension that is off).
+  var isLabelSecondary = false { didSet { if isLabelSecondary != oldValue { restyle() } } }
 
   /// `singleLine`: the label and the caption take one line each and truncate (an extension's long name, #600).
+  /// `open`: they wrap, and the icon and controls stay where the closed row has them (#970).
   init(label text: String, caption captionText: String? = nil, captionAccessory: NSView? = nil,
        leading: NSView? = nil, leadingSize: NSSize = NSSize(width: 20, height: 20), trailing: [NSView] = [],
-       planned: Bool = false, hoverable: Bool = true, singleLine: Bool = false) {
+       planned: Bool = false, hoverable: Bool = true, singleLine: Bool = false,
+       open: Bool = false) {
     isPlanned = planned
+    isOpen = open
     self.leading = leading
     self.leadingSize = leadingSize
     self.captionAccessory = captionAccessory
     self.trailing = trailing
-    self.hoverable = hoverable && !planned
+    self.hoverable = hoverable && !planned && !open
     label = settingsLabel(text, size: 13, weight: .medium, wraps: !singleLine)
     var full = captionText ?? ""
     if planned { full = full.isEmpty ? Self.notAvailable : "\(full) \(Self.notAvailable)" }
@@ -90,7 +97,8 @@ final class SettingsRowView: SettingsBlockView {
   var labelText: String { label.stringValue }
   var captionText: String { caption?.stringValue ?? "" }
   var labelColor: RGBA {
-    (isPlanned || isDimmed ? ShellTokens.secondaryText : ShellTokens.primaryText).resolve(archiveFlavor)
+    let secondary = isPlanned || isDimmed || isLabelSecondary
+    return (secondary ? ShellTokens.secondaryText : ShellTokens.primaryText).resolve(archiveFlavor)
   }
 
   /// Replaces the trailing controls (the default-browser row's button and capsule).
@@ -228,24 +236,35 @@ final class SettingsRowView: SettingsBlockView {
   }
 
   override func fittingHeight(width: CGFloat) -> CGFloat {
+    guard isOpen else { return height(text: textBlockHeight(width: width)) }
+    return max(closedHeight, openTextTop * 2 + textBlockHeight(width: width))
+  }
+
+  /// The row's height around a text block of `text`.
+  private func height(text: CGFloat) -> CGFloat {
     let padding = SettingsMetrics.rowPaddingTop + SettingsMetrics.rowPaddingBottom
     let control = trailing.map { $0.intrinsicContentSize.height }.max() ?? 0
     let glyph = leading == nil ? 0 : leadingSize.height
-    return max(SettingsMetrics.rowMinHeight, textBlockHeight(width: width) + padding, control + padding,
-               glyph + padding)
+    return max(SettingsMetrics.rowMinHeight, text + padding, control + padding, glyph + padding)
   }
+
+  /// The height with one line each for the label and the caption: what an open row's icon and controls center in.
+  private var closedHeight: CGFloat { height(text: textBlockHeight(width: Self.unwrapped)) }
+  private var openTextTop: CGFloat { ((closedHeight - textBlockHeight(width: Self.unwrapped)) / 2).rounded() }
+  /// Wide enough that no name or caption wraps.
+  private static let unwrapped: CGFloat = 100_000
 
   override func layout() {
     super.layout()
     let width = bounds.width
-    let height = bounds.height
+    let height = isOpen ? closedHeight : bounds.height
     rowButton?.frame = bounds
     if let leading {
       leading.frame = NSRect(x: SettingsMetrics.rowPaddingLeading, y: ((height - leadingSize.height) / 2).rounded(),
                              width: leadingSize.width, height: leadingSize.height)
     }
     let block = textBlockHeight(width: width)
-    var y = ((height - block) / 2).rounded()
+    var y = isOpen ? openTextTop : ((height - block) / 2).rounded()
     let labelHeight = settingsTextHeight(label, width: textWidth(width))
     label.frame = NSRect(x: textX, y: y, width: textWidth(width), height: labelHeight)
     y += labelHeight + SettingsMetrics.captionBelowLabel
