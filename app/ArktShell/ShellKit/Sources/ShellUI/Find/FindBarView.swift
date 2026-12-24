@@ -204,6 +204,12 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
     CATransaction.commit()
   }
 
+  /// The text sits on whole pixels of the screen the window is on.
+  public override func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    needsLayout = true
+  }
+
   // MARK: Colors
 
   private func applyColors() {

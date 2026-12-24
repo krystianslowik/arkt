@@ -151,6 +151,12 @@ public final class ZoomPillView: NSView {
     CATransaction.commit()
   }
 
+  /// The text sits on whole pixels of the screen the window is on.
+  public override func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    needsLayout = true
+  }
+
   // MARK: Pointer
 
   public override func updateTrackingAreas() {

@@ -183,6 +183,54 @@ final class PageTopControlsTests: XCTestCase {
     for card in shown { XCTAssertEqual(card.infobarHeight, 0) }
   }
 
+  /// A private page has no sidebar row, so it is not one of the window's shown nodes.
+  func testAPrivateWindowsPageMakesRoomToo() throws {
+    let engine = InMemoryEngine()
+    let source = ModelSidebarSource(sidebar: SidebarModel.Sidebar(), now: { .now })
+    let set = ShellWindowSet(engine: engine, sidebar: source, hostLookup: { [engine] in engine.host(of: $0) })
+    engine.windowHostProvider = { [weak set] request in
+      guard let set else { preconditionFailure("the set outlives the test") }
+      return set.host(for: request)
+    }
+    let controller = set.openWindow(opensFirstTab: false)
+    controllers.append(controller)
+    controller.makeIncognito()
+    controller.openPrivately(URL(string: "https://example.com/private")!, inNewPage: true)
+    let rig = Rig(controller: controller, engine: engine, nodes: [])
+    let tab = try XCTUnwrap(controller.currentTab)
+    openFind(rig)
+    engine.raiseInfobar(in: tab, message: "One")
+    XCTAssertEqual(try top(of: rig.card.findBarView, in: rig), 52)
+    withExtendedLifetime(set) {}
+  }
+
+  /// The strip has the card's rounded top corners only at the card's top; below the Toolbar the card's edges are
+  /// straight, also when the Toolbar goes on or off under a strip that is up.
+  func testTheStripsCornersFollowTheToolbar() throws {
+    let rig = try makeRig()
+    let tab = try rig.tab(0)
+    rig.engine.raiseInfobar(in: tab, message: "One")
+    rig.layOut()
+    let strip = try XCTUnwrap(rig.controller.infobarStrips.strip(for: tab))
+    let radius = try XCTUnwrap(rig.card.clipView.layer).cornerRadius
+    XCTAssertGreaterThan(radius, 0)
+    XCTAssertEqual(strip.stack.layer?.cornerRadius, radius, "Toolbar off")
+    for (visible, expected) in [(true, 0), (false, radius)] {
+      rig.card.showsToolbar = visible
+      rig.layOut()
+      XCTAssertTrue(rig.controller.infobarStrips.strip(for: tab) === strip, "the same strip")
+      XCTAssertEqual(strip.stack.layer?.cornerRadius, expected, "Toolbar \(visible)")
+    }
+    rig.card.showsToolbar = true
+    rig.layOut()
+    rig.controller.activate(node: rig.nodes[1])
+    rig.controller.activate(node: rig.nodes[0])
+    rig.layOut()
+    let fresh = try XCTUnwrap(rig.controller.infobarStrips.strip(for: tab))
+    XCTAssertFalse(fresh === strip)
+    XCTAssertEqual(fresh.stack.layer?.cornerRadius, 0, "a strip made with the Toolbar on")
+  }
+
   // MARK: Text on the middle of the pill
 
   /// The middle of the ink in the first `width` points of `control`, in points above the bottom of `pill`.
@@ -205,9 +253,8 @@ final class PageTopControlsTests: XCTestCase {
     return control.frame.minY + middle
   }
 
-  /// Digits and capitals: their middle is the middle of the pill, within half a point.
+  /// Digits and capitals: their middle is the middle of the pill, within 0.6 pt.
   private func expectCentred(_ centre: CGFloat, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
-    print("ink centre of \(what): \(centre - 18) pt from the middle")
     XCTAssertEqual(centre, 18, accuracy: 0.6, what, file: file, line: line)
   }
 
@@ -262,6 +309,8 @@ final class PageTopControlsTests: XCTestCase {
         try save(rig, to: folder.appendingPathComponent("pills-\(state)-\(suffix).png"))
         rig.engine.raiseInfobar(in: try rig.tab(1), message: "Example wants to open this page again")
         try save(rig, to: folder.appendingPathComponent("pills-\(state)-infobar-\(suffix).png"))
+        card.showsToolbar = true
+        try save(rig, to: folder.appendingPathComponent("pills-\(state)-toolbar-\(suffix).png"))
       }
     }
   }
