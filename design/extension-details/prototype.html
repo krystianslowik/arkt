@@ -532,9 +532,15 @@ const cap = e => `Version ${e.v}. ${!e.on ? 'Turned off.' : e.org ? 'Installed b
 const ctl = e => pin(e.pin) + tg(e.on, e.org);
 const line = e => `<div class="row indent${e.on ? '' : ' dim'}">${e.g}<div class="lbl"><div class="one">${e.n}</div><div class="cap one">${cap(e)}</div></div>${ctl(e)}</div>`;
 const openRow = (e, below, sub) => `<div class="open1"><div class="row indent top open${e.on ? '' : ' dim'}">${e.g}<div class="lbl"><div>${e.n}</div>${sub ? `<div class="cap">${sub}</div>` : ''}</div>${ctl(e)}</div><div class="det">${below}</div></div>`;
-const acts = e => { const l = (e.opt && e.on ? btn('Options...', 'small') : '') + (e.keys ? link('Keyboard Shortcuts...') : ''); return l || e.rm ? `<div class="acts">${l}<span class="sp"></span>${e.rm ? link('Remove...', 'destructive') : ''}</div>` : ''; };
-/* The row and its details are one block; what the row says is not said again */
-const A = e => openRow(e, `${e.d ? `<p>${e.d}</p>` : ''}${e.org ? `<div class="src">${e.a}</div>` : `<div class="src" ${e.d ? '' : 'style="margin-top:0;display:flex;justify-content:space-between;align-items:center"'}>${e.s}${e.d || e.opt || e.keys || !e.rm ? '' : link('Remove...', 'destructive')}</div>`}${e.d || e.opt || e.keys ? acts(e) : ''}`, cap(e));
+const removeLink = e => (e.rm ? link('Remove...', 'destructive') : '');
+const actions = e => (e.opt && e.on ? btn('Options...', 'small') : '') + (e.keys ? link('Keyboard Shortcuts...') : '');
+/* The row and its details are one block; what the row says is not said again. Remove... alone sits on the second line. */
+const A = e => {
+  const alone = e.rm && !actions(e), above = e.d ? '' : 'margin-top:0;';
+  const second = alone ? `<div class="src" style="${above}display:flex;justify-content:space-between;align-items:center">${e.s}${removeLink(e)}</div>`
+    : `<div class="src" style="${above}">${e.org ? e.a : e.s}</div>`;
+  return openRow(e, `${e.d ? `<p>${e.d}</p>` : ''}${second}${actions(e) ? `<div class="acts">${actions(e)}<span class="sp"></span>${removeLink(e)}</div>` : ''}`, cap(e));
+};
 const listPane = (all, open, how, dev) => [
   sec('Installed', all.map(e => e === open ? how(e) : line(e)), 'Click an extension for its details, options and keyboard shortcuts. Remove it from its details.'),
   sec('', [row('Get more extensions', '', btn('Open Chrome Web Store', 'small')), row('Developer mode', 'Load unpacked extensions from a folder.', tg(dev)), ...(dev ? [add('Load Unpacked...')] : [])]),
