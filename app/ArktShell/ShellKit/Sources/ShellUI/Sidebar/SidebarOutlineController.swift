@@ -1837,31 +1837,25 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
   private func pruneSelection() {
     guard !selection.isEmpty else { return }
     var next = selection
-    next.retain { !isPane($0) && (row(for: $0) >= 0 || isInArrivingFolder($0)) }
+    next.retain { !isPane($0) && (row(for: $0) >= 0 || isArriving($0)) }
     if next != selection { setSelection(next) }
   }
 
-  /// Whether `id` is a row in a folder that is moving and whose row is gone for now. A row that moves itself is not.
-  private func isInArrivingFolder(_ id: NodeID) -> Bool {
-    guard let arriving = arrivingNode(from: id) else { return false }
-    return arriving != id
-  }
-
-  /// A move out of Pinned, for example, is reported at its old place first: the node, `id` or a folder it is in, that
-  /// the source has at a place whose change is still to come here, which prunes again (#1150).
-  private func arrivingNode(from id: NodeID) -> NodeID? {
+  /// A move out of Pinned, for example, is reported at its old place first: `id`, or a folder it is in, is in the
+  /// source at a place whose change is still to come here, which prunes again (#1150).
+  private func isArriving(_ id: NodeID) -> Bool {
     var node = id
     for _ in 0..<64 {                                 // depth guard against a malformed source
       switch source.parent(of: node) {
-      case .pinned(let space)?: return space == spaceID && !pinnedIDs.contains(node) ? node : nil
-      case .today(let space)?: return space == spaceID && !todayIDs.contains(node) ? node : nil
-      case .favorites?, nil: return nil
+      case .pinned(let space)?: return space == spaceID && !pinnedIDs.contains(node)
+      case .today(let space)?: return space == spaceID && !todayIDs.contains(node)
+      case .favorites?, nil: return false
       case .folder(let container)?, .split(let container)?:
-        if let listed = containerChildren[container], !listed.contains(node) { return node }
+        if let listed = containerChildren[container], !listed.contains(node) { return true }
         node = container
       }
     }
-    return nil
+    return false
   }
 
   /// Tabs and splits may be selected; a pane stays with its split and a folder only opens and closes, so no bulk
