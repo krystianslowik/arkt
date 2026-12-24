@@ -1,9 +1,9 @@
 import AppKit
 
 /// An announcement's popover (design/sidebar-banner): a 280 pt panel beside the banner row with the whole title (14
-/// semibold), the body (12.5 pt secondary), one neutral action and a quiet Dismiss. A dialog named "What's new". A
-/// click on the row opens it and gives it the keyboard; Esc, a click elsewhere, either button, or the notice going
-/// away closes it.
+/// semibold), the body (12.5 pt secondary), one neutral action and a quiet Dismiss. A dialog named "What's new"; a
+/// failed save's (#1069) has another name and no buttons. A click on the row opens it and gives it the keyboard; Esc,
+/// a click elsewhere, either button, or the notice going away closes it.
 @MainActor
 final class SidebarBannerPopover: NSObject {
   private(set) var panel: DialogWindow?
@@ -43,7 +43,7 @@ final class SidebarBannerPopover: NSObject {
     window.becomesKeyOnlyIfNeeded = true
     window.appearance = SidebarBannerPopoverView.appearance(for: flavor)
     window.setAccessibilitySubrole(.dialog)
-    window.setAccessibilityLabel("What's new")
+    window.setAccessibilityLabel(notice.popoverName)
     window.setAccessibilityIdentifier(AXID.SidebarBanner.popover)
     container.subviews.forEach { $0.removeFromSuperview() }
     container.frame = NSRect(origin: .zero, size: size)
@@ -168,7 +168,7 @@ final class SidebarBannerPopoverView: NSView {
     dismissButton.setAccessibilityIdentifierWithCell(AXID.SidebarBanner.popoverDismiss)
     dismissButton.target = self
     dismissButton.action = #selector(dismissPressed(_:))
-    addSubview(dismissButton)
+    if notice.canDismiss { addSubview(dismissButton) }
   }
 
   @available(*, unavailable)
@@ -189,12 +189,14 @@ final class SidebarBannerPopoverView: NSView {
   }
 
   private var buttonsHeight: CGFloat { actionButton?.intrinsicContentSize.height ?? 24 }
+  private var hasButtons: Bool { actionButton != nil || dismissButton.superview != nil }
 
-  /// Padding, title, 4 pt, body, 12 pt, the buttons, padding.
+  /// Padding, title, 4 pt, body, 12 pt, the buttons (if any), padding.
   var preferredHeight: CGFloat {
     let padding = SidebarBannerMetrics.popoverPadding
     let body = height(of: bodyLabel)
-    return padding + height(of: titleLabel) + (body > 0 ? 4 + body : 0) + 12 + buttonsHeight + padding
+    return padding + height(of: titleLabel) + (body > 0 ? 4 + body : 0)
+      + (hasButtons ? 12 + buttonsHeight : 0) + padding
   }
 
   override func layout() {

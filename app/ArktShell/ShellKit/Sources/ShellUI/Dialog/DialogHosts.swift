@@ -173,6 +173,16 @@ public final class DialogAlert {
     return motion
   }
 
+  /// Closes the alert from outside, as if `answer`'s button was pressed.
+  func close(answering answer: DialogContent.Answer) {
+    finish(answer)
+    // `stopModal` takes effect once the modal loop handles an event, and no key or click brought us here.
+    if let wake = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
+                                     windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) {
+      NSApp.postEvent(wake, atStart: true)
+    }
+  }
+
   private func finish(_ answer: DialogContent.Answer) {
     guard self.answer == nil else { return }
     self.answer = answer

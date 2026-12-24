@@ -35,17 +35,31 @@ final class AppComposition {
   private let quitWarning = QuitWarningGate()
   private static let quitLog = Logger(subsystem: "dev.arkt.shell", category: "quit")
 
-  /// The Engine build's Quit item: with the setting on, the alert runs on the next turn (not inside the menu's key
-  /// equivalent) and only Quit calls `quit`; with it off, `quit` runs at once, as before.
+  /// The Engine build's Quit item: with the setting on, or with changes that cannot be saved (#1069), the alert runs
+  /// on the next turn (not inside the menu's key equivalent) and only Quit calls `quit`; else `quit` runs at once.
   func requestQuit() {
     let warns = session?.settings.warnsBeforeQuitting ?? false
     // A Cmd-Q before the session exists (the launch load) quits without asking; logged to tell such a quit apart.
     Self.quitLog.info("quit requested warns=\(warns, privacy: .public) session=\(self.session != nil, privacy: .public)")
-    quitWarning.requestQuit(warns: warns, ask: { reply in
+    quitWarning.requestQuit(warns: warns, hasUnsaved: session?.hasUnsavedChanges ?? false, save: { done in
+      saveBeforeQuit(then: done)
+    }, ask: { [weak self, quitWarning] question, reply in
       RunLoop.main.perform(inModes: [.common]) {
-        MainActor.assumeIsolated { reply(DialogAlert(content: .quitWarning).runModal() == .primary) }
+        MainActor.assumeIsolated {
+          // A quit from elsewhere (Dock, logout) may have started during the save: nothing left to ask.
+          reply(self?.session?.isTerminating != true && quitWarning.show(question))
+        }
       }
     }, terminate: quit)
+  }
+
+  /// Tries to save before a quit is decided; `done` hears from a run-loop callout, where an alert may run, whether
+  /// changes are still unsaved.
+  func saveBeforeQuit(then done: @escaping @MainActor (Bool) -> Void) {
+    Task { @MainActor [session] in
+      let isUnsaved = await session?.savingFailsBeforeQuit() ?? false
+      RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { done(isUnsaved) } }
+    }
   }
 
   init(quit: @escaping @MainActor () -> Void = { NSApp.terminate(nil) }) {

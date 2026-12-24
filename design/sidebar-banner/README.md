@@ -18,6 +18,10 @@ Not picked: A (a card) and C (the bottom bar carries the notice).
 - **Announcement**: 16 pt spark glyph, the title on one line (truncates), a trailing chevron. Clicking the row opens a
   280 pt popover beside it: the full title (14 semibold), the body (12.5 pt secondary), one neutral action and a quiet
   Dismiss.
+- **Saving fails** (#1069): while saves keep failing, "Arkt can't save your changes." with a warning glyph and a
+  chevron, before any other notice. The title is 12 pt and wraps to two lines instead of being cut; in the smallest
+  window it takes the chevron's place. The popover adds "Check that your disk has free space." and has no buttons. It
+  cannot be dismissed; it goes when a save lands. One failure that the next retry fixes shows nothing.
 - **Dismiss**: on hover, an 18 pt close button appears at the row's top leading corner (surface, overlay shadow).
 - **Smallest window** (640 x 420, 150 pt sidebar): the label hides; the glyph and a full-width Restart pill remain.
 
@@ -39,7 +43,8 @@ Motion: opacity only, rows jump. No looping or attention animation.
 
 The row is a status region and announces a new notice once ("Update ready. Restart"). Restart is a button "Restart to
 update". Dismiss is a button "Dismiss notice". The popover is a dialog "What's new". A dismissed notice id is stored,
-so the same version never comes back.
+so the same version never comes back. The save notice is announced with its whole text each time saving starts to fail;
+its popover is a dialog "Changes not saved".
 
 ## Answered questions (2026-11-05)
 
