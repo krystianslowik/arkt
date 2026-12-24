@@ -303,4 +303,34 @@ extension TabAudioTests {
     XCTAssertEqual(cell.audio, .silent)
     XCTAssertTrue(cell.audioButton.isHidden)
   }
+
+  /// #838: a row's two buttons stay for the next tab that uses the same view, here in a Space with the other flavor.
+  /// The audio button is made first, and VoiceOver still finds it before the X.
+  func testAReusedRowKeepsItsButtonsForTheNextTab() throws {
+    let cell = SidebarTabCellView(frame: NSRect(x: 0, y: 0, width: 240, height: 41))
+    cell.configure(title: "Playing", image: NSImage(), flavor: .light, closeAction: .archiveTab, audio: .playing)
+    cell.setCloseButtonShown(true, animated: false)
+    let made = cell.subviews.compactMap { $0 as? HoverCloseButton }
+    XCTAssertEqual(made.count, 2, "fixture: both buttons are made")
+    let lightX = try XCTUnwrap(made.last?.image)
+
+    cell.prepareForReuse()
+    cell.configure(title: "Next", image: NSImage(), flavor: .dark, closeAction: .closeKeepPinned)
+
+    XCTAssertEqual(made.map(\.isHidden), [true, true])
+    XCTAssertEqual(cell.closeButton.toolTip, RowCloseAction.closeKeepPinned.tooltip)
+    XCTAssertEqual(cell.closeButton.accessibilityLabel(), RowCloseAction.closeKeepPinned.tooltip)
+    let darkX = SidebarGlyphs.close(flavor: .dark, scale: cell.shellBackingScale)
+    XCTAssertFalse(lightX === darkX, "fixture: the flavors have their own glyphs")
+    XCTAssertTrue(cell.closeButton.image === darkX)
+
+    cell.setAudio(.muted, animated: false)
+    let symbol = try XCTUnwrap(TabAudio.muted.symbolName)
+    XCTAssertTrue(cell.audioButton.image
+                  === SidebarGlyphs.audio(symbol, flavor: .dark, scale: cell.shellBackingScale))
+    XCTAssertEqual(cell.audioButton.accessibilityLabel(), TabAudio.muted.toggleTitle)
+
+    XCTAssertEqual(made, [cell.audioButton, cell.closeButton], "the same two, the audio button first")
+    XCTAssertEqual(cell.subviews.compactMap { $0 as? HoverCloseButton }, made, "none was added")
+  }
 }
