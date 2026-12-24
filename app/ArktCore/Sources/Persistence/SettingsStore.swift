@@ -2,6 +2,7 @@ import ArcImport
 import Archive
 import Foundation
 import GRDB
+import os
 
 /// A typed group of settings stored as one JSON value under `storageKey`.
 public protocol SettingsGroup: Codable, Sendable {
@@ -53,7 +54,8 @@ public struct SettingsStore: Sendable {
 
   /// The recovery pages at launch, without those a quit put in the Archive (#1070): after a crash a page is offered or
   /// in the Archive, whichever of the two writes landed. The rest is stored, so a page whose entry the user restores or
-  /// deletes later is not offered then. A store that fails is only logged: a full disk must not stop the launch.
+  /// deletes later is not offered then. A store that fails is only logged: a full disk must not stop the launch. Such a
+  /// page can then be offered at a later launch, until the next change of the list stores it anew.
   @concurrent
   public func loadRecoveryPages(at date: Date) async throws -> RecoveryPageState {
     dispatchPrecondition(condition: .notOnQueue(.main))
