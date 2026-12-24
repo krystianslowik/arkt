@@ -77,10 +77,8 @@ final class AppSession {
   let profilesWithSpacesAtLaunch: Set<String>
   /// One writer for the whole session: Help > Welcome cannot replace a writer whose completion save is pending (#344).
   private(set) lazy var onboardingRecords = OnboardingRecordStore(record: onboardingRecord) {
-    [settingsStore, log = Self.log] value in
-    do { try await settingsStore.save(value, at: .now) } catch {
-      log.error("onboarding record not saved \(String(describing: type(of: error)), privacy: .public)")
-    }
+    [settingsStore] value in
+    try await settingsStore.save(value, at: .now)     // a failure goes to the store, which tries again (#1136)
   }
 
   /// `hostLookup` pairs the engine's own windows with the windows built for them (`ChromiumEngine.host(of:)`); nil
@@ -668,7 +666,7 @@ final class AppSession {
   }
 
   /// True while a sidebar change is unsaved or being written, an archived entry is not yet in the archive store, a
-  /// favicon batch is pending, or the onboarding record (#344) or an archive threshold (#1069) is being written.
+  /// favicon batch is pending, or the onboarding record (#344, #1136) or an archive threshold (#1069) is not stored.
   var needsFlush: Bool {
     autosaver.needsFlush || archive.hasPendingWrites || (faviconWriter?.needsFlush ?? false)
       || onboardingRecords.needsFlush || recoveryPages.needsFlush || archiveSettings.hasUnsavedChanges
@@ -722,15 +720,17 @@ final class AppSession {
 
   /// `flush()` for a quit whose main thread never runs again (#298: Chromium's SIGTERM path blocks the main thread
   /// right after the quit-start seam, then exits). Archive outbox first (#213), then the sidebar, the recovery
-  /// pages, the archive thresholds (#1069) and the archive entries of restored items (#1071), each bounded by its
-  /// flush timeout while this thread waits; favicons are skipped (the engine fetches them again).
+  /// pages, the archive thresholds (#1069), the onboarding record (#1136) and the archive entries of restored items
+  /// (#1071), each bounded by its flush timeout while this thread waits; favicons are skipped (the engine fetches them
+  /// again).
   func flushBlocking() -> Bool {
     let archived = archive.flushBlocking()
     let sidebar = archived ? autosaver.flushBlocking() : false
     let recoverySaved = recoveryPages.flushBlocking()
     let thresholdsSaved = archiveSettings.flushBlocking(atMost: Self.thresholdFlushTimeout)
+    let onboardingSaved = onboardingRecords.flushBlocking(atMost: Self.onboardingFlushTimeout)
     if sidebar { archive.flushRemovalsBlocking() }      // #1071, last, as in `flush()`
-    return archived && sidebar && recoverySaved && thresholdsSaved
+    return archived && sidebar && recoverySaved && thresholdsSaved && onboardingSaved
   }
 
   static let faviconFlushTimeout: Duration = .seconds(1)

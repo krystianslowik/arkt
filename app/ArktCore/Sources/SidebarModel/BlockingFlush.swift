@@ -4,7 +4,8 @@ import Synchronization
 /// Runs a flush for a quit the main thread does not come back from (#298). On SIGTERM (logout, shutdown, an update)
 /// Chromium's `chrome::SessionEnding()` calls the quit-start seam on the main thread, then blocks that thread in
 /// `EndSession()` and exits the process without running the run loop again, so no main-actor job ever runs after the
-/// seam returns. Shared by `SidebarAutosaver` and `ArchiveCoordinator`.
+/// seam returns. Shared by `SidebarAutosaver`, `RecoveryPageWriter`, `ArchiveCoordinator`, `ArchiveSettingsModel` and
+/// `OnboardingRecordStore`.
 public enum BlockingFlush {
   /// Runs `operation` on the global concurrent executor and blocks the calling thread until it returns or `timeout`
   /// passes. Returns the operation's result, or nil at the timeout (the operation then finishes in the background, if
