@@ -1,5 +1,6 @@
 import Archive
 import Foundation
+import ShellUI
 import SidebarModel
 import Synchronization
 
@@ -239,26 +240,31 @@ public final class ArchiveCoordinator {
   @discardableResult
   public func restore(_ item: ArchivedItem, fallbackSpace: UUID?) throws -> RestoredItem? {
     guard !restoredIDs.contains(item.id) else { return nil }
-    let sidebar = source.sidebar
-    let fallback = fallbackSpace.flatMap { sidebar.spaces[$0] == nil ? nil : $0 } ?? sidebar.spaceOrder.first
-    guard let fallback else { throw RestoreError.noSpaceForRestore }
+    guard let fallback = existingSpace(fallbackSpace) else { throw RestoreError.noSpaceForRestore }
     let restored = try source.restore(item, fallbackSpace: fallback)
-    withdraw(item.id, restored: item)
+    withdraw([item.id], restored: [item.id: item])
     return restored
   }
 
-  /// Takes entry `id` out of the archive (the store side of a restore): marks it restored, forgets it for a reopen,
-  /// and has it removed from the store, unless it was pending and never sent (see the type comment). `restored`: the
-  /// entry when it is a row again; it is then removed only once a sidebar save has it (#1071).
-  private func withdraw(_ id: NodeID, restored item: ArchivedItem?) {
-    restoredIDs.insert(id)
-    littleArktIDs.remove(id)                                // a restored Little Arkt page is a row now
-    recent.removeAll { $0.id == id }
-    let wasPending = dropUnsentAdds(of: id)
+  /// `space` when the sidebar has it, else the first Space.
+  private func existingSpace(_ space: UUID?) -> UUID? {
+    let sidebar = source.sidebar
+    return space.flatMap { sidebar.spaces[$0] == nil ? nil : $0 } ?? sidebar.spaceOrder.first
+  }
+
+  /// Takes the entries `ids` out of the archive (the store side of a restore): marks them restored, forgets them for a
+  /// reopen, and has them removed from the store, unless they were pending and never sent (see the type comment).
+  /// `items`: the entries that are rows again; each is then removed only once a sidebar save has it (#1071).
+  private func withdraw(_ ids: [NodeID], restored items: [NodeID: ArchivedItem]) {
+    let gone = Set(ids)
+    restoredIDs.formUnion(gone)
+    littleArktIDs.subtract(gone)                            // a restored Little Arkt page is a row now
+    recent.removeAll { gone.contains($0.id) }
+    let dropped = dropUnsentAdds(of: gone)
     // Queued whenever a store call may have written the entry: a failed add may still have landed, and an extra
     // remove is harmless.
-    if !wasPending || mayBeStored.contains(id) {
-      if let item {
+    for id in ids where !dropped.contains(id) || mayBeStored.contains(id) {
+      if let item = items[id] {
         awaitingSave.append((id, nil))
         leaving[id] = item
       } else {
@@ -323,16 +329,27 @@ public final class ArchiveCoordinator {
   @discardableResult
   public func takeBackLittleArkt(_ id: NodeID) -> Bool {
     guard littleArktIDs.remove(id) != nil, !restoredIDs.contains(id) else { return false }
-    withdraw(id, restored: nil)                 // no row, so no sidebar save has the page
+    withdraw([id], restored: [:])               // no row, so no sidebar save has the page
     return true
   }
 
-  /// Reopen Closed Tab (#110, BH-074): restores the entry archived as `id` a moment ago, as `restore` does. Nil when it
-  /// is not kept any more (`recentLimit`, `heldForReopen`), or was restored or forgotten since.
+  /// Reopen Closed Tab and undo (#110, BH-074): puts rows archived a moment ago back at their old places, in one
+  /// sidebar change however many they are (#1105). Their entries leave the store as in `restore`. Returns what came
+  /// back, by the row's old id; without the rows whose entry is not kept any more (`recentLimit`, `heldForReopen`), was
+  /// restored or forgotten since, or is refused by the model.
   @discardableResult
-  public func restoreRecent(_ id: NodeID, fallbackSpace: UUID?) throws -> RestoredItem? {
-    guard let item = recent.last(where: { $0.id == id }) else { return nil }
-    return try restore(item, fallbackSpace: fallbackSpace)
+  public func restoreRecent(_ rows: [ReturningRow], fallbackSpace: UUID?) -> [NodeID: RestoredItem] {
+    let wanted = Set(rows.map(\.node)).subtracting(restoredIDs)
+    var items: [NodeID: ArchivedItem] = [:]
+    for item in recent where wanted.contains(item.id) { items[item.id] = item }           // the latest one counts
+    guard !items.isEmpty, let fallback = existingSpace(fallbackSpace) else { return [:] }
+    let restored = source.restore(rows, from: items, fallbackSpace: fallback)
+    guard !restored.isEmpty else { return [:] }
+    var ids: [NodeID] = []
+    var seen: Set<NodeID> = []
+    for row in rows where restored[row.node] != nil && seen.insert(row.node).inserted { ids.append(row.node) }
+    withdraw(ids, restored: items)
+    return restored
   }
 
   // MARK: - Clear Archive
@@ -621,15 +638,14 @@ public final class ArchiveCoordinator {
     }
   }
 
-  /// Removes `id` from every add not yet sent; an add in flight is a snapshot and is not affected. True when an add
-  /// held it.
-  private func dropUnsentAdds(of id: NodeID) -> Bool {
-    var dropped = false
+  /// Removes `ids` from every add not yet sent; an add in flight is a snapshot and is not affected. Returns those an
+  /// add held.
+  private func dropUnsentAdds(of ids: Set<NodeID>) -> Set<NodeID> {
+    var dropped: Set<NodeID> = []
     for index in outbox.indices {
       guard case .add(let items) = outbox[index] else { continue }
-      let kept = items.filter { $0.id != id }
-      dropped = dropped || kept.count != items.count
-      outbox[index] = .add(kept)
+      dropped.formUnion(items.lazy.map(\.id).filter(ids.contains))
+      outbox[index] = .add(items.filter { !ids.contains($0.id) })
     }
     dropEmptyAdds()
     if pendingItems.isEmpty { failuresWithEntries = 0 }      // the entry that could not be written is not needed

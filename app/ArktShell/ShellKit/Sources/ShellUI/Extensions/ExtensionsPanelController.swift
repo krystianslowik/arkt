@@ -32,6 +32,9 @@ public final class ExtensionsPanelController: NSObject {
   public var onRemove: (@MainActor (ExtensionAction) -> Void)?
   /// The remove sheet while it is up.
   public private(set) var removeSheet: ExtensionRemoveSheet?
+  /// The last context menu a row showed, and the extension it is about.
+  private weak var contextMenu: NSMenu?
+  private var contextMenuExtensionID: String?
   /// Cmd-E (KB-047): the running hold, and the app's event monitor and resign-active observer, live from
   /// `startCycleRouting()` until the window closes.
   private var cycle = PinnedExtensionCycle()
@@ -240,6 +243,7 @@ public final class ExtensionsPanelController: NSObject {
   /// the empty state.
   func refresh() {
     closeRemoveSheetIfGone()
+    closeContextMenuIfGone()
     guard let view = contentView, let window = panel, let button, let parent = button.window else { return }
     guard engineWindow() != nil else { hide(keyboard: false); return }
     view.reload(ExtensionsPanelModel(actions: actions))
@@ -251,11 +255,10 @@ public final class ExtensionsPanelController: NSObject {
   /// Asks before removing `action`'s extension: the panel closes and the remove sheet hangs from the panel's window,
   /// which it never blocks for other windows. Remove uninstalls through the engine with the Report abuse state, naming
   /// the panel's engine window so a report page opens there (#721); Cancel and Escape do nothing. Nothing happens while
-  /// a sheet is already up on the window, or for an extension the user may not uninstall.
+  /// a sheet is already up on the window, for an extension the user may not uninstall, or for one that is gone.
   public func presentRemoveSheet(for action: ExtensionAction) {
-    guard action.canUninstall, removeSheet == nil, let parent = button?.window, parent.attachedSheet == nil else {
-      return
-    }
+    guard action.canUninstall, isListed(action.extensionID), removeSheet == nil, let parent = button?.window,
+          parent.attachedSheet == nil else { return }
     hide(keyboard: false)
     let sheet = ExtensionRemoveSheet(action: action)
     let extensionID = sheet.extensionID              // not the sheet: it owns this closure
@@ -272,10 +275,18 @@ public final class ExtensionsPanelController: NSObject {
   /// The extension the sheet asks about went away (removed elsewhere, or the engine window closed): the sheet closes
   /// without a call.
   private func closeRemoveSheetIfGone() {
-    guard let sheet = removeSheet else { return }
-    if engineWindow() != nil, actions.contains(where: { $0.extensionID == sheet.extensionID }) { return }
+    guard let sheet = removeSheet, !isListed(sheet.extensionID) else { return }
     closeRemoveSheet()
   }
+
+  /// The same for an open context menu: nothing in it can act any more (#1182).
+  private func closeContextMenuIfGone() {
+    guard let menu = contextMenu, let id = contextMenuExtensionID, !isListed(id) else { return }
+    menu.cancelTracking()
+  }
+
+  /// Whether the engine window lists the extension; false without an engine window.
+  private func isListed(_ extensionID: String) -> Bool { actions.contains { $0.extensionID == extensionID } }
 
   /// Closes the remove sheet, if it is up, without a call.
   func closeRemoveSheet() {
@@ -337,6 +348,8 @@ public final class ExtensionsPanelController: NSObject {
       if self.onRemove == nil {
         for item in menu?.items ?? [] where item.tag == ExtensionContextCommand.remove.rawValue { item.isEnabled = false }
       }
+      self.contextMenu = menu
+      self.contextMenuExtensionID = self.actions.first { $0.id == id }?.extensionID
       return menu
     }
   }

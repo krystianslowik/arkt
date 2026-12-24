@@ -76,8 +76,13 @@ final class SidebarMenuKeyTests: XCTestCase {
     return try XCTUnwrap(NSEvent(cgEvent: event))
   }
 
-  /// What the open menu of a Today tab runs for one Command press.
+  /// What the open menu of a Today tab runs for one Command press. Returns once the menu's and the test's windows are
+  /// gone (#1143).
   private func actions(pressing code: Int, _ flags: CGEventFlags = .maskCommand) throws -> [SidebarMenuAction] {
+    try untilMenuWindowsGo { try openMenu(pressing: code, flags) }
+  }
+
+  private func openMenu(pressing code: Int, _ flags: CGEventFlags) throws -> [SidebarMenuAction] {
     let sidebar = StubSidebar()
     let tab = sidebar.addTab(url: URL(string: "https://example.com/a")!, title: "T",
                              in: .today(sidebar.addSpace(title: "Work")))

@@ -46,7 +46,7 @@ final class FakeProfileImporter: ProfileImporting {
 @MainActor
 final class FakeSpacesStep {
   var count: SpacesAndTabsCount? = SpacesAndTabsCount(items: 213, spaces: 4)
-  var result = SpacesAndTabsResult(items: 213, skipped: 0, failed: false, addedSpaces: [UUID()])
+  var result = SpacesAndTabsResult(items: 213, skipped: 0, failed: false, importedSpaces: [UUID()])
   private(set) var runs = 0
   var onRun: (@MainActor () -> Void)?
 
@@ -297,7 +297,7 @@ struct BrowserDataImportModelTests {
     #expect(rig.state.phase == .dismissed)
     #expect(rig.outcomes.finished.count == 1)
     #expect(rig.outcomes.finished.first?.importedAnything == true)
-    #expect(rig.outcomes.finished.first?.addedSpaces == rig.spaces.result.addedSpaces)
+    #expect(rig.outcomes.finished.first?.importedSpaces == rig.spaces.result.importedSpaces)
   }
 
   @Test func theCoordinatorRefusingToStartIsAResultNotACrash() async {
@@ -431,13 +431,13 @@ struct BrowserDataImportModelTests {
 
   @Test func aFailedSidebarStepIsRetriedWithTheRest() async {
     let rig = Rig()
-    rig.spaces.result = SpacesAndTabsResult(items: 0, skipped: 0, failed: true, addedSpaces: [])
+    rig.spaces.result = SpacesAndTabsResult(items: 0, skipped: 0, failed: true, importedSpaces: [])
     _ = await rig.reachProgress()
     #expect(rig.state.rows[.spacesAndTabs] == .notImported(.unreadable))
     rig.importer.finish(Self.summary([.history: .done(ImportItemCounts(written: 1))]))
     #expect(await settle { rig.state.phase == .result })
     #expect(rig.state.result.canRetry)
-    rig.spaces.result = SpacesAndTabsResult(items: 213, skipped: 2, failed: false, addedSpaces: [UUID()])
+    rig.spaces.result = SpacesAndTabsResult(items: 213, skipped: 2, failed: false, importedSpaces: [UUID()])
     rig.model.retry()
     #expect(await settle { rig.state.phase == .result })
     #expect(rig.spaces.runs == 2)
@@ -450,11 +450,11 @@ struct BrowserDataImportModelTests {
 
   @Test func aFailedSidebarStepAndADeniedKeychainAreRetriedTogether() async {
     let rig = Rig()
-    rig.spaces.result = SpacesAndTabsResult(items: 0, skipped: 0, failed: true, addedSpaces: [])
+    rig.spaces.result = SpacesAndTabsResult(items: 0, skipped: 0, failed: true, importedSpaces: [])
     _ = await rig.reachProgress()
     rig.importer.finish(Self.summary([.history: .done(ImportItemCounts(written: 1)), .cookies: Self.denial]))
     #expect(await settle { rig.state.phase == .result })
-    rig.spaces.result = SpacesAndTabsResult(items: 213, skipped: 0, failed: false, addedSpaces: [UUID()])
+    rig.spaces.result = SpacesAndTabsResult(items: 213, skipped: 0, failed: false, importedSpaces: [UUID()])
     rig.model.retry()
     #expect(await settle { rig.importer.retries.count == 1 })
     #expect(rig.spaces.runs == 2)
@@ -486,11 +486,11 @@ struct BrowserDataImportModelTests {
 
   @Test func cancelDuringARetrysSpacesRedoEndsInACancelledResult() async {
     let rig = Rig()
-    rig.spaces.result = SpacesAndTabsResult(items: 0, skipped: 0, failed: true, addedSpaces: [])
+    rig.spaces.result = SpacesAndTabsResult(items: 0, skipped: 0, failed: true, importedSpaces: [])
     _ = await rig.reachProgress()
     rig.importer.finish(Self.summary([.history: .done(ImportItemCounts(written: 1)), .cookies: Self.denial]))
     #expect(await settle { rig.state.phase == .result })
-    rig.spaces.result = SpacesAndTabsResult(items: 213, skipped: 0, failed: false, addedSpaces: [UUID()])
+    rig.spaces.result = SpacesAndTabsResult(items: 213, skipped: 0, failed: false, importedSpaces: [UUID()])
     rig.spaces.onRun = { rig.model.cancel() }
     rig.model.retry()
     #expect(await settle { rig.state.phase == .result })
@@ -610,7 +610,7 @@ struct BrowserDataImportModelTests {
 
   @Test func aCancelAfterTheSidebarPartFailedCountsAsAttempted() async {
     let rig = Rig()
-    rig.spaces.result = SpacesAndTabsResult(items: 0, skipped: 0, failed: true, addedSpaces: [])
+    rig.spaces.result = SpacesAndTabsResult(items: 0, skipped: 0, failed: true, importedSpaces: [])
     _ = await rig.reachProgress()
     rig.model.cancel()
     rig.importer.finish(Self.summary([.history: .skipped(reason: "cancelled")], cancelled: true))

@@ -1,7 +1,22 @@
+/// A closed row an undo brings back from the Archive (`ShellWindowController.onReopenArchived`).
+public struct ReturningRow: Equatable, Sendable {
+  public var node: NodeID
+  /// Where it goes back to when that is Today or a folder. Else, or nil: where a restore puts it, on top of Today.
+  public var location: SidebarLocation?
+  /// The rows of `location` when it closed, itself included (`ClosedNode.order`).
+  public var order: [NodeID]
+
+  public init(node: NodeID, location: SidebarLocation? = nil, order: [NodeID] = []) {
+    self.node = node
+    self.location = location
+    self.order = order
+  }
+}
+
 /// Where rows that an undo brings back go (#1095, #1109, #1117): next to their old neighbors. An index alone is wrong
 /// once other rows came or left in between. Lives for one undo, and builds its lookup once for rows that closed
 /// together, as those share one `ClosedNode.order`.
-struct ReturnPlaces {
+public struct ReturnPlaces {
   private struct Lookup {
     let order: [NodeID]
     let position: [NodeID: Int]
@@ -18,11 +33,15 @@ struct ReturnPlaces {
 
   private var lookups: [SidebarLocation: Lookup] = [:]
 
+  public init() {}
+
   /// The index for `node` among `rows`, the rows of `location` now without `node`: right after the nearest row that
   /// was above it, else right before the nearest one that was below it. With none of them left its old number, or the
   /// end when there are fewer rows. A row that is in another container now is no neighbor. Nil when `order` lacks
   /// `node`. The caller puts `node` there: it is a neighbor for the next one.
-  mutating func index(for node: NodeID, order: [NodeID], at location: SidebarLocation, among rows: [NodeID]) -> Int? {
+  public mutating func index(
+    for node: NodeID, order: [NodeID], at location: SidebarLocation, among rows: [NodeID]
+  ) -> Int? {
     var lookup = lookups.removeValue(forKey: location).flatMap { $0.order == order ? $0 : nil }
       ?? Lookup(order: order, rows: rows)
     guard let position = lookup.position[node] else { return nil }
