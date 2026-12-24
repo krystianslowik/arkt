@@ -21,13 +21,12 @@ says is said again below it.
 | Below | 12 to the block's end |
 
 - **Second line**: where the extension came from: "From the Chrome Web Store", "Loaded from a folder" or "Not from the
-  Chrome Web Store". For an extension the organization installed the row already says so, and the line says its site
-  access instead; without site access there is no line.
+  Chrome Web Store". For an extension the organization installed the row already says so while it is on, and the line
+  says its site access instead; without site access there is no line.
 - **Description**: left out when empty. A closed row whose extension has no site access shows the description in its
   caption; while open, that caption is only the version, and the description is in the block.
 - **Actions**: each only when it applies: Options... with an options page and the extension on, Keyboard Shortcuts...
-  with commands, Remove... unless the organization installed it. With only Remove... and no description, it sits on the
-  second line.
+  with commands, Remove... unless the organization installed it. Remove... alone sits on the second line.
 - **Pin**: pinned is the filled pin in `primaryText`, not pinned the outline in `secondaryText`, with no circle in
   either state. The hover circle stays. The Extensions panel keeps its own pin button (`design/extensions`).
 - **Turned off**: the name is `secondaryText`.
