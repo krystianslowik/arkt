@@ -711,9 +711,10 @@ final class AppSession {
   }
 
   /// Writes what is pending: the archive outbox first (#213: the on-disk sidebar never gets ahead of the archive
-  /// store), then the sidebar, each bounded by its own flush timeout (1 s, decision 11); favicons, the onboarding
-  /// record and the archive thresholds flush concurrently, each with its own bound (#344, #1069). Last, and not part
-  /// of the result, the entries of restored items the sidebar now has leave the archive (#1071).
+  /// store; a Little Arkt entry that is slow or fails does not hold it back, #1138), then the sidebar, each bounded by
+  /// its own flush timeout (1 s, decision 11); favicons, the onboarding record and the archive thresholds flush
+  /// concurrently, each with its own bound (#344, #1069). Last, and not part of the result, the entries of restored
+  /// items the sidebar now has leave the archive (#1071).
   func flush() async -> Bool {
     let favicons = Task { [faviconWriter] in
       if let faviconWriter { await faviconWriter.flush() }
@@ -724,7 +725,7 @@ final class AppSession {
     let thresholds = Task { [archiveSettings] in await archiveSettings.flush(atMost: Self.thresholdFlushTimeout) }
     let archived = await archive.flush()
     littleArktQuit.entriesFlushed()                     // #1128: a clean quit's recovery list goes once they landed
-    let sidebar = archived ? await autosaver.flush() : false
+    let sidebar = archived || !archive.holdsBackSidebar ? await autosaver.flush() : false
     await Self.wait(for: favicons, atMost: Self.faviconFlushTimeout)
     let onboardingSaved = await onboarding.value
     let thresholdsSaved = await thresholds.value
@@ -735,13 +736,14 @@ final class AppSession {
 
   /// `flush()` for a quit whose main thread never runs again (#298: Chromium's SIGTERM path blocks the main thread
   /// right after the quit-start seam, then exits). The recovery pages first, as they name the entries the quit made
-  /// (#1070); then the archive outbox (#213), the sidebar, the archive thresholds (#1069), the onboarding record
-  /// (#1136) and the archive entries of restored items (#1071). Each is bounded by its flush timeout while this thread
-  /// waits, the thresholds and the record by one together; favicons are skipped (the engine fetches them again).
+  /// (#1070); then the archive outbox (#213, #1138: as in `flush()`), the sidebar, the archive thresholds (#1069), the
+  /// onboarding record (#1136) and the archive entries of restored items (#1071). Each is bounded by its flush timeout
+  /// while this thread waits, the thresholds and the record by one together; favicons are skipped (the engine fetches
+  /// them again).
   func flushBlocking() -> Bool {
     let recoverySaved = recoveryPages.flushBlocking()
     let archived = archive.flushBlocking()
-    let sidebar = archived ? autosaver.flushBlocking() : false
+    let sidebar = archived || !archive.holdsBackSidebar ? autosaver.flushBlocking() : false
     // One second for both: they do not depend on each other, and a logout does not wait for long.
     let deadline = ContinuousClock.now + Self.thresholdFlushTimeout
     let thresholdsSaved = archiveSettings.flushBlocking(atMost: Self.thresholdFlushTimeout)
