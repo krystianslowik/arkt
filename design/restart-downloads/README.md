@@ -1,0 +1,16 @@
+# Restart while downloads run
+
+The question the update banner asks before Restart while downloads are running (#722). Three directions; no pick yet.
+Open [`prototype.html`](prototype.html) in a browser; states by hash, `#<state>[&dark][&shot]`. All file names are
+invented.
+
+| | A. Question with the number | B. With the files listed | C. With an answer that waits |
+|---|---|---|---|
+| Title | Stop 3 downloads and restart? | Stop 3 downloads and restart? | 3 downloads haven't finished |
+| Text | Arkt restarts to install the update. Downloads that haven't finished will stop. | These downloads stop when Arkt restarts to update. | Arkt can restart when they are done, or stop them and restart now. |
+| Buttons | Cancel, Restart | Cancel, Restart | Cancel, Restart Now, Restart When Done |
+| Return | Cancel | Cancel | Restart When Done |
+| Escape | Cancel | Cancel | Cancel |
+
+`screens/<state>-<light|dark>.png` are 2x: one, three and 13 downloads (`worst` is the smallest window), a long file
+name in B, and the waiting banner in C.
