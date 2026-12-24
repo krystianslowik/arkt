@@ -1865,6 +1865,7 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
 
   /// The node whose rename field is open in this outline.
   public private(set) var renamingNode: NodeID?
+  private weak var renamingCell: SidebarTabCellView?
   private var renameReloadPending = false
   /// The title the row showed when the field opened. Committing it unchanged stores nothing, so an accidental
   /// double-click never freezes the page title as a custom title.
@@ -1909,8 +1910,19 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     let opened = cell.beginRename(flavor: flavor, accessibilityLabel: label) { [weak self] typed in
       self?.finishRename(id, typed: typed)
     }
-    if !opened { renamingNode = nil }
+    if opened { renamingCell = cell } else { renamingNode = nil }
     return opened
+  }
+
+  /// Saves the typed name and closes the field when its row is one of `nodes` or inside one: they are about to be
+  /// archived (#1153). A split whose pane goes is not, so its field stays open.
+  func commitRename(within nodes: [NodeID]) {
+    guard var node = renamingNode else { return }
+    while !nodes.contains(node) {
+      guard let container = source.parent(of: node)?.containerNode else { return }
+      node = container
+    }
+    renamingCell?.endRename(commit: true)
   }
 
   private func finishRename(_ id: NodeID, typed: String?) {
