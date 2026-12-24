@@ -559,17 +559,16 @@ struct ClearArchiveBackupsTests {
       let store = SidebarStore(database: world.database)
       let queue = OwnQueue()
       let sidebars = (0..<14).map { TestSidebars.make("save \($0)") }
-      let saved = Mutex(0)
       try await world.archive.removeAll { _ in
-        let sidebar = sidebars[saved.withLock { $0 }]
+        let sidebar = sidebars[queue.saved.withLock { $0 }]
         let done = DispatchSemaphore(value: 0)
         Task.detached(executorPreference: queue) {
-          if case .written? = try? await store.save(sidebar, at: Self.at(5)) { saved.withLock { $0 += 1 } }
+          if case .written? = try? await store.save(sidebar, at: Self.at(5)) { queue.saved.withLock { $0 += 1 } }
           done.signal()
         }
         try #require(done.wait(timeout: .now() + 60) == .success, "the save waits for the clear")
       }
-      #expect(saved.withLock { $0 } == 14, "at every step")
+      #expect(queue.saved.withLock { $0 } == 14, "at every step")
       #expect(try await store.load() == sidebars[13])
       #expect(try await world.archive.count() == 0)
     }
@@ -578,6 +577,7 @@ struct ClearArchiveBackupsTests {
   /// Not the shared pool: the tests beside this one can block all of its threads on the backup lock.
   private final class OwnQueue: TaskExecutor {
     private let queue = DispatchQueue(label: "save during a clear")
+    let saved = Mutex(0)  // here, as Swift 6.3 takes no local Mutex in a detached task
     func enqueue(_ job: consuming ExecutorJob) {
       let job = UnownedJob(job)
       queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
