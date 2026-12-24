@@ -67,6 +67,29 @@ final class LittleArktTests: ArktUITestCase {
     XCTAssertTrue(shellWindow(of: app).exists, "the browser window stays")
   }
 
+  /// Cmd-Q with a Little Arkt window open: after the next launch its page is in the Archive, once (#1070).
+  @MainActor
+  func test_quitArchivesTheOpenPage() async throws {
+    let server = try await fixtureServer()
+    let (app, _) = try openLittleArkt(server)
+    let sandbox = try XCTUnwrap(self.sandbox)
+    quit(app)
+
+    let relaunched = try launch(sandbox)
+    relaunched.activate()
+    XCTAssertTrue(waitFor(relaunched, .runningForeground), "the app is frontmost before any click")
+    relaunched.menuBars.menuBarItems["Window"].click()
+    let show = relaunched.menuBars.menuItems["Show Archive"]
+    XCTAssertTrue(Waits.until("Show Archive is hittable") { show.isHittable })
+    show.click()
+    let archive = relaunched.windows[AXID.Archive.window]
+    XCTAssertTrue(waitFor(archive))
+    let rows = archive.tables[AXID.Archive.table].tableRows.matching(identifier: AXID.Archive.row)
+    XCTAssertTrue(waitFor(rows.firstMatch))
+    XCTAssertEqual(rows.count, 1)
+    XCTAssertEqual(rows.firstMatch.label, FixtureServer.title(ofPage: "alpha-next"))
+  }
+
   /// The chooser lists Open in New Window; it moves the page into a second browser window as a Today row.
   @MainActor
   func test_chooserOpenInNewWindowMovesThePageIntoANewWindow() async throws {

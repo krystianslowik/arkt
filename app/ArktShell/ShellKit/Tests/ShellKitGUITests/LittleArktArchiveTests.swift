@@ -7,8 +7,9 @@ import XCTest
 @testable import ShellUI
 
 /// Little Arkt archive (#355): the user's close (close button, Cmd-W) and the idle timer archive the page under the
-/// Little Arkt source (BH-138, KB-080, BH-137); a page that closes its own popup, or a quit, archives nothing; and
-/// Reopen Closed Tab brings the last closed Little Arkt window back at its last frame.
+/// Little Arkt source (BH-138, KB-080, BH-137); a page that closes its own popup archives nothing; a quit archives the
+/// open pages once, as it starts (#1070); and Reopen Closed Tab brings the last closed Little Arkt window back at its
+/// last frame.
 @MainActor
 final class LittleArktArchiveTests: XCTestCase {
   private var sets: [ShellWindowSet] = []
@@ -118,7 +119,7 @@ final class LittleArktArchiveTests: XCTestCase {
     XCTAssertFalse(set.canReopenClosedLittleArkt, "nothing the user closed")
   }
 
-  func testAQuitClosingTheWindowArchivesNothing() throws {
+  func testTheEnginesCloseForAQuitAddsNoEntryOfItsOwn() throws {
     let (set, engine) = try makeSet()
     let (little, id, _) = try openPopup(engine, set)
 
@@ -266,6 +267,196 @@ final class LittleArktArchiveTests: XCTestCase {
     XCTAssertTrue(little.isClosed)
     XCTAssertTrue(archived.isEmpty)
     XCTAssertFalse(set.canReopenClosedLittleArkt)
+  }
+
+  // MARK: Quit (#1070)
+
+  func testAQuitArchivesEveryOpenPageOnceBeforeTheWindowsClose() throws {
+    let (set, engine) = try makeSet()
+    let (_, first, _) = try openPopup(engine, set)
+    let lookup = set.openLittleArkt(url: URL(string: "arkt-test://page/Lookup")!)
+    let second = try XCTUnwrap(lookup.engineWindow)
+
+    set.archiveLittleArktsForTermination()
+    let urls = archived.map(\.url)
+    set.archiveLittleArktsForTermination()                  // the quit is asked for again
+    for id in [first, second] { engine.engineCloseWindow(id, reason: .appQuit) }
+    set.littleArkts.forEach { $0.finishMotion() }
+
+    XCTAssertEqual(urls, [popupURL, URL(string: "arkt-test://page/Lookup")!], "before any window closed")
+    XCTAssertEqual(archived.count, 2, "each page once")
+    XCTAssertEqual(archived.map(\.isIdle), [false, false])
+    XCTAssertTrue(set.littleArkts.isEmpty)
+    XCTAssertTrue(takenBack.isEmpty)
+  }
+
+  func testACancelledQuitTakesTheEntriesBackAndTheNextQuitArchivesAgain() throws {
+    let (set, engine) = try makeSet()
+    let (little, _, _) = try openPopup(engine, set)
+
+    set.archiveLittleArktsForTermination()
+    set.takeBackLittleArktsAfterCancelledQuit()
+    XCTAssertEqual(takenBack, archiveIDs, "no entry stays")
+    XCTAssertTrue(little.isOpen)
+    set.takeBackLittleArktsAfterCancelledQuit()
+    XCTAssertEqual(takenBack.count, 1)
+
+    set.archiveLittleArktsForTermination()
+    XCTAssertEqual(archived.count, 2)
+    XCTAssertEqual(takenBack, [archiveIDs[0]], "the second quit's entry stays")
+  }
+
+  /// A window that went with the quit before it was cancelled: its page is gone, so its entry is what is left of it.
+  func testACancelledQuitKeepsTheEntryOfAWindowThatIsGone() throws {
+    let (set, engine) = try makeSet()
+    let (_, gone, _) = try openPopup(engine, set)
+    _ = try openPopup(engine, set)
+    set.archiveLittleArktsForTermination()
+    engine.engineCloseWindow(gone, reason: .appQuit)        // still fading out as the quit is cancelled
+
+    set.takeBackLittleArktsAfterCancelledQuit()
+
+    XCTAssertEqual(takenBack, [archiveIDs[1]])
+  }
+
+  /// The page closed itself after the quit started, its window is still there: the entry is what is left of it.
+  func testACancelledQuitKeepsTheEntryOfAPageThatIsGone() throws {
+    let (set, engine) = try makeSet()
+    let (little, _, tab) = try openPopup(engine, set)
+    set.archiveLittleArktsForTermination()
+    engine.closeTab(tab)
+    XCTAssertNil(little.pageLostByQuit, "fixture: no page")
+
+    set.takeBackLittleArktsAfterCancelledQuit()
+
+    XCTAssertTrue(takenBack.isEmpty)
+  }
+
+  /// Cmd-W, then Cmd-Q while the window animates out: one entry, from whichever comes first, and Cmd-Shift-T takes back
+  /// that one after a cancelled quit.
+  func testAQuitDuringTheUsersCloseArchivesOnce() throws {
+    for engineReason in [WindowCloseReason.appQuit, .userClose] {
+      let (set, engine) = try makeSet()
+      archived = []
+      let (little, id, _) = try openPopup(engine, set)
+      little.closeTab(nil)
+      XCTAssertEqual(little.phaseName, .closing, "fixture: the motion runs")
+
+      set.archiveLittleArktsForTermination()
+      engine.engineEndWindow(id, reason: engineReason)
+      little.finishMotion()
+
+      XCTAssertTrue(little.isClosed, "\(engineReason)")
+      XCTAssertEqual(archived.map(\.url), [popupURL], "\(engineReason)")
+    }
+  }
+
+  func testAUserCloseGoesOnAfterACancelledQuitAndArchivesOnce() throws {
+    let (set, engine) = try makeSet()
+    let (little, _, _) = try openPopup(engine, set)
+    little.closeTab(nil)
+    set.archiveLittleArktsForTermination()
+    set.takeBackLittleArktsAfterCancelledQuit()
+
+    little.finishMotion()
+
+    XCTAssertTrue(little.isClosed)
+    XCTAssertEqual(archived.count - takenBack.count, 1, "one entry is left")
+    XCTAssertEqual(takenBack, [archiveIDs[0]])
+    XCTAssertTrue(set.canReopenClosedLittleArkt)
+  }
+
+  /// Closed by its page, the window still fades out as the quit starts.
+  func testAQuitDoesNotArchiveAPopupThatClosedItself() throws {
+    let (set, engine) = try makeSet()
+    let (little, id, _) = try openPopup(engine, set)
+    engine.closeWindow(id)                                  // window.close() in the page
+    XCTAssertFalse(little.isClosed, "fixture: fading out")
+
+    set.archiveLittleArktsForTermination()
+
+    XCTAssertTrue(archived.isEmpty)
+  }
+
+  /// Open in's fade ends after the quit started: the page has a Today row now, and its Archive entry goes.
+  func testAPageThatMovesToTheMainWindowDuringAQuitLeavesTheArchive() throws {
+    let (set, engine) = try makeSet()
+    let (little, _, tab) = try openPopup(engine, set)
+    little.openIn()                                         // no main window: the fade, then a new window takes it
+    XCTAssertEqual(little.phaseName, .handingOff)
+
+    set.archiveLittleArktsForTermination()
+    XCTAssertEqual(archived.map(\.url), [popupURL], "still in the small window")
+    little.finishMotion()
+
+    XCTAssertTrue(set.controllers.contains { $0.currentTab == tab }, "fixture: the page moved")
+    XCTAssertEqual(takenBack, archiveIDs)
+  }
+
+  /// A page in the air to the main window has its Today row already.
+  func testAQuitDuringTheFlightArchivesNothing() throws {
+    let (set, engine) = try makeSet()
+    let main = set.openWindow()
+    main.window?.contentView?.layoutSubtreeIfNeeded()
+    let (little, _, _) = try openPopup(engine, set)
+    little.mainWindowConditions = { _ in LittleArktFlightConditions() }
+    little.snapshotSource = { _ in nil }
+    little.openIn()
+    XCTAssertEqual(little.phaseName, .flying, "fixture")
+
+    set.archiveLittleArktsForTermination()
+
+    XCTAssertTrue(archived.isEmpty)
+    little.flight?.abort(.closeRequested)
+  }
+
+  /// Popups of blank and incognito windows open as private windows, never in Little Arkt: a quit has none to archive.
+  func testAQuitArchivesNoPrivatePage() throws {
+    for kind in [ShellWindowSet.WindowKind.blank, .incognito] {
+      let (set, engine) = try makeSet()
+      let window = set.openWindow(opensFirstTab: false, kind: kind)
+      window.openPrivately(try XCTUnwrap(URL(string: "https://example.com/private")))
+      let opener = try XCTUnwrap(window.engineWindow)
+      _ = engine.openEngineWindow(EngineWindowRequest(kind: .page, openerWindow: opener, bounds: nil,
+                                                      profile: EngineProfileID("default"), initialURL: popupURL,
+                                                      isPopup: true))
+      XCTAssertEqual(set.controllers.filter(\.isPrivateWindow).count, 2, "fixture: the popup is a private window")
+
+      set.archiveLittleArktsForTermination()
+
+      XCTAssertTrue(archived.isEmpty, "\(kind)")
+    }
+  }
+
+  /// Were a private page to get here anyway, neither a quit nor a close by hand keeps it.
+  func testAPrivatePageInLittleArktIsNeverArchived() throws {
+    let (set, engine) = try makeSet()
+    let (little, _, _) = try openPopup(engine, set)
+    little.isPrivate = true
+
+    set.archiveLittleArktsForTermination()
+    little.closeTab(nil)
+    little.finishMotion()
+
+    XCTAssertTrue(little.isClosed)
+    XCTAssertTrue(archived.isEmpty)
+  }
+
+  /// No page loaded yet: no entry from a quit, as from a close by hand.
+  func testAWindowWithoutAPageIsNotArchived() throws {
+    let (set, engine) = try makeSet()
+    let id = try XCTUnwrap(engine.openEngineWindow(EngineWindowRequest(
+      kind: .page, bounds: nil, profile: EngineProfileID("default"), isPopup: true)))
+    let little = try XCTUnwrap(set.littleArkts.first)
+    XCTAssertNil(engine.activeTab(in: id).flatMap { engine.snapshot(of: $0)?.url }, "fixture: no address")
+
+    set.archiveLittleArktsForTermination()
+    XCTAssertTrue(archived.isEmpty, "quit")
+    set.takeBackLittleArktsAfterCancelledQuit()
+    little.closeTab(nil)
+    little.finishMotion()
+
+    XCTAssertTrue(archived.isEmpty, "close by hand")
   }
 
   // MARK: Idle (BH-137)

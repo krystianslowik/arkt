@@ -13,8 +13,8 @@ import EngineAPI
 /// moves.
 ///
 /// A close the user asks for (close button, Cmd-W) and the idle timer's close archive the page under the Archive's
-/// Little Arkt source (#355, BH-138, BH-137) once the engine closed the window; a page that closes its own popup, a
-/// quit and a hand-off archive nothing.
+/// Little Arkt source (#355, BH-138, BH-137) once the engine closed the window; a page that closes its own popup and a
+/// hand-off archive nothing. A quit archives the page as it starts (`pageLostByQuit`, #1070).
 ///
 /// A responder after the window (`nextResponder`), so the main menu's Archive Tab (`closeTab:`) and Reopen Closed Tab
 /// (`reopenClosedTab:`) reach it.
@@ -87,6 +87,11 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
 
   public let engine: any EngineClient
   public let isPopup: Bool
+  /// The page is private: it goes neither to the Archive nor to the recovery list. A safety net, false today: only a
+  /// window the engine asks for gets it (`ShellWindowSet.makeLittleArkt(for:)`), `host(for:)` sends private requests
+  /// elsewhere (#669), and the engine does not name them yet (#705). Not set by either `openLittleArkt`: they show
+  /// links and tabs of normal windows.
+  var isPrivate = false
   /// Names the window for the idle timer (#355).
   public let id = UUID()
   let window: LittleArktWindow
@@ -153,6 +158,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   /// The window closed; the set forgets it.
   var onClosed: @MainActor (LittleArktWindowController) -> Void = { _ in }
   var onRecoveryPageChanged: (@MainActor () -> Void)?
+  /// The page moved to a main window, where it has a Today row.
+  var onHandedOff: @MainActor () -> Void = {}
   /// A close the user or the idle timer asked for ended: the page goes to the Archive and the window can be reopened.
   /// Runs before `onClosed`.
   var onArchiveClose: @MainActor (LittleArktClosedWindow) -> Void = { _ in }
@@ -534,9 +541,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   /// `.userClose`; forgotten when a leave-site prompt cancels the close, when Open in moves the page, and when the
   /// window closes for any other reason (a quit, an extension).
   private func beginClose(_ id: EngineWindowID, idle: Bool, withMotion: Bool) {
-    let archive = shownTab.flatMap { engine.snapshot(of: $0) }.flatMap { page in
-      page.url.map { LittleArktClosedWindow(url: $0, title: page.title, frame: window.frame, isIdle: idle) }
-    }
+    let archive = capturedPage(idle: idle)
     if let shownTab, engine.snapshot(of: shownTab)?.wouldHoldClose == true {
       phase = .open(id, heldClose: archive)
       engineHost.onCloseRequested?()
@@ -549,6 +554,28 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       return
     }
     run(.close) { [weak self] _ in self?.send(.closeMotionEnded) }
+  }
+
+  private func capturedPage(idle: Bool) -> LittleArktClosedWindow? {
+    guard !isPrivate else { return nil }
+    return shownTab.flatMap { engine.snapshot(of: $0) }.flatMap { page in
+      page.url.map { LittleArktClosedWindow(url: $0, title: page.title, frame: window.frame, isIdle: idle) }
+    }
+  }
+
+  /// The page that is gone if the app quits now (#1070): the one this window still has, or one whose close was asked
+  /// for and is not in the Archive yet. Nil for a page that closed itself, that moved to a main window, or that flies
+  /// there: it has its Today row already. If the quit closes the page in the air, the flight ends with `.pageClosed`
+  /// and the main window archives that row (`cancelReceiving`).
+  var pageLostByQuit: LittleArktClosedWindow? {
+    let asked: LittleArktClosedWindow?
+    switch phase {
+    case .open(_, let held), .handingOff(_, _, let held): asked = held
+    case .closing(_, let archive), .handedOff(_, let archive): asked = archive
+    case .pending, .flying, .closed: return nil
+    }
+    guard let engineWindow, let shownTab, engine.snapshot(of: shownTab)?.window == engineWindow else { return asked }
+    return capturedPage(idle: asked?.isIdle ?? false)
   }
 
   // MARK: Dock and Window menus (#356)
@@ -631,6 +658,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   private func handedOff(_ id: EngineWindowID?, spaceName: String?) {
     phase = .handedOff(id)
     onRecoveryPageChanged?()
+    onHandedOff()
     NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
       .announcement: LittleArktCopy.announcement(spaceName: isPopup ? nil : spaceName),
       .priority: NSAccessibilityPriorityLevel.high.rawValue,

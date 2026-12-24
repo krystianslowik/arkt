@@ -674,12 +674,13 @@ final class AppSession {
       || onboardingRecords.needsFlush || recoveryPages.needsFlush || archiveSettings.hasUnsavedChanges
   }
 
-  /// Runs before the termination flush: stops the auto-archive timer, then stamps every window's visible tabs
-  /// (decision 10).
+  /// Runs before the termination flush: stops the auto-archive timer, archives the pages of the open Little Arkt
+  /// windows (#1070), then stamps every window's visible tabs (decision 10).
   func prepareForTermination() {
     isTerminating = true
-    recoveryPages.suspendWrites() // Window teardown can still be cancelled; keep the pre-quit snapshot.
     autoArchive.stop()  // stop first: no auto-archive pass may run between the sidebar write and the outbox write
+    windows.archiveLittleArktsForTermination()        // before the suspension: the recovery list names the entries
+    recoveryPages.suspendWrites() // Window teardown can still be cancelled; keep the pre-quit snapshot.
     source.markInactive(windows.visibleNodes, at: .now)
     windows.saveSessionsForTermination()              // #116: before the engine closes the tabs
   }
@@ -689,10 +690,12 @@ final class AppSession {
     windows.finishSessionRecovery(cleanQuit: cleanQuit)
   }
 
-  /// The quit was cancelled (Chromium: a held leave-site prompt, or the user): auto-archive runs again. The visible
-  /// tabs keep the stamp `prepareForTermination` wrote; they are stamped again when they stop being visible.
+  /// The quit was cancelled (Chromium: a held leave-site prompt, or the user): auto-archive runs again, and the Little
+  /// Arkt pages that are still open leave the Archive. The visible tabs keep the stamp `prepareForTermination` wrote;
+  /// they are stamped again when they stop being visible.
   func terminationCancelled() {
     isTerminating = false
+    windows.takeBackLittleArktsAfterCancelledQuit()
     finishSessionRecovery(cleanQuit: false)
     windows.resumeSessions()
     resumeAutoArchive()
@@ -721,13 +724,14 @@ final class AppSession {
   }
 
   /// `flush()` for a quit whose main thread never runs again (#298: Chromium's SIGTERM path blocks the main thread
-  /// right after the quit-start seam, then exits). Archive outbox first (#213), then the sidebar, the recovery
-  /// pages, the archive thresholds (#1069) and the archive entries of restored items (#1071), each bounded by its
-  /// flush timeout while this thread waits; favicons are skipped (the engine fetches them again).
+  /// right after the quit-start seam, then exits). The recovery pages first, as they name the entries the quit made
+  /// (#1070); then the archive outbox (#213), the sidebar, the archive thresholds (#1069) and the archive entries of
+  /// restored items (#1071). Each is bounded by its flush timeout while this thread waits; favicons are skipped (the
+  /// engine fetches them again).
   func flushBlocking() -> Bool {
+    let recoverySaved = recoveryPages.flushBlocking()
     let archived = archive.flushBlocking()
     let sidebar = archived ? autosaver.flushBlocking() : false
-    let recoverySaved = recoveryPages.flushBlocking()
     let thresholdsSaved = archiveSettings.flushBlocking(atMost: Self.thresholdFlushTimeout)
     if sidebar { archive.flushRemovalsBlocking() }      // #1071, last, as in `flush()`
     return archived && sidebar && recoverySaved && thresholdsSaved

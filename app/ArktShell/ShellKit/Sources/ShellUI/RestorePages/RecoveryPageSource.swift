@@ -7,12 +7,15 @@ public struct ShellRecoveryPage: Equatable, Sendable {
   public var url: URL
   public var kind: Kind
   public var sourceNode: NodeID?
+  /// The Archive entry a quit made of this page (#1070): a launch offers the page only if the Archive lacks it.
+  public var archiveEntry: UUID?
 
-  public init(title: String, url: URL, kind: Kind, sourceNode: NodeID? = nil) {
+  public init(title: String, url: URL, kind: Kind, sourceNode: NodeID? = nil, archiveEntry: UUID? = nil) {
     self.title = title
     self.url = url
     self.kind = kind
     self.sourceNode = sourceNode
+    self.archiveEntry = archiveEntry
   }
 }
 
