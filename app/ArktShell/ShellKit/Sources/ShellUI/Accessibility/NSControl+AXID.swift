@@ -18,3 +18,13 @@ extension NSControl {
     return cell.isAccessibilityElement() ? [cell] : []
   }
 }
+
+extension NSView {
+  /// Takes a view out of what VoiceOver reaches, for a text or an image that something else already says. A control is
+  /// offered through its cell, so `setAccessibilityElement(false)` on the control alone leaves its text readable
+  /// (#1094). Make sure the text is said elsewhere, on the element's cell too when that element is a control.
+  func hideFromAccessibility() {
+    setAccessibilityElement(false)
+    (self as? NSControl)?.cell?.setAccessibilityElement(false)
+  }
+}
