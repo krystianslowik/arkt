@@ -333,10 +333,28 @@ struct ArchiverTests {
     #expect(items.map(\.section) == [ArchivedSection.pinned, .today, .today])
     #expect(Set(items.map(\.source)) == [.space(world.work)])
     #expect(Set(items.map(\.reason)) == [.manual])
-    #expect(Set(items.map(\.archivedAt)) == [Self.now])
     #expect(items[0].snapshot.allIDs == [world.folder, world.nested])
     #expect(world.sidebar.spaceOrder == [other])
     #expect(Set(world.sidebar.nodes.keys) == [world.favorite])
+  }
+
+  /// Each entry is a little newer than the one above it in the sidebar, so the Archive, newest first, has a fixed
+  /// order: the last Today row on top, the first pinned one at the end (#1110), like rows archived in one call (#1085).
+  @Test func entriesOfARemovedSpaceAreDatedInSidebarOrder() throws {
+    var sidebar = Sidebar()
+    let work = sidebar.addSpace(title: "Work")
+    var rows: [NodeID] = []
+    for section in [Location.pinned(work), .today(work)] {
+      for index in 0..<10 { rows.append(try sidebar.addTab(url: Self.url("\(index)"), title: "T", in: section)) }
+      let folder = try sidebar.addFolder(title: "F", in: section)
+      try sidebar.addTab(url: Self.url("n"), title: "N", in: .folder(folder))
+      rows.append(folder)
+    }
+    let items = Archiver.removeSpace(work, from: &sidebar, at: Self.now)
+    #expect(items.map(\.id) == rows)
+    #expect(items.first?.archivedAt == Self.now)
+    #expect(zip(items, items.dropFirst()).allSatisfy { $0.archivedAt < $1.archivedAt })
+    #expect(try #require(items.last).archivedAt < Self.now.addingTimeInterval(0.001))
   }
 
   /// The source Space is gone, so a restore uses the default rules in the fallback Space: a folder to Pinned, a tab
