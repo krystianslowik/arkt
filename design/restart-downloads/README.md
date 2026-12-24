@@ -1,6 +1,10 @@
 # Restart while downloads run
 
-The question the update banner asks before Restart while downloads are running (#722). Three directions; no pick yet.
+The question the update banner asks before Restart while downloads are running (#722). The picked direction is A: the
+question with the number of downloads. Return and Escape both cancel.
+
+Not picked: B (the files listed) and C (an answer that waits).
+
 Open [`prototype.html`](prototype.html) in a browser; states by hash, `#<state>[&dark][&shot]`. All file names are
 invented.
 
