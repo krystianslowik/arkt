@@ -651,6 +651,22 @@ final class CommandBarTests: XCTestCase {
     XCTAssertEqual(parent.makeKeyCalls, 2)
   }
 
+  /// Through the panel's own delegate, as when another window or app takes the focus.
+  func testTheBarHidesWhenItsPanelLosesTheFocus() {
+    let parent = SpyWindow(contentRect: NSRect(x: 100, y: 100, width: 1200, height: 800), styleMask: [.titled],
+                           backing: .buffered, defer: false)
+    parent.isReleasedWhenClosed = false
+    let spyBar = CommandBarController(parent: parent)
+    defer { spyBar.invalidate(); parent.close() }
+    spyBar.show(.newTab)
+    XCTAssertTrue(spyBar.isVisible)
+
+    spyBar.panel.resignKey()
+
+    XCTAssertFalse(spyBar.isVisible)
+    XCTAssertEqual(parent.makeKeyCalls, 0, "focus moved elsewhere; the bar must not take it back")
+  }
+
   func testInvalidateReleasesController() async throws {
     weak var weakBar: CommandBarController?
     autoreleasepool {
