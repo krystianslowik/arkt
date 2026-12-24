@@ -51,7 +51,7 @@ final class ShortcutWiringTests: ArktUITestCase {
       let isArchiveTab = key == "w"
       let expectedOwner = isArchiveTab ? "Archive Tab" : "Go to Sidebar Item " + key
       guard waitFor(notice) else { return }
-      let message = notice.label
+      let message = (notice.value as? String) ?? notice.label
       XCTAssertEqual(message, "Command " + key.uppercased() + " is already used by " + expectedOwner + "." +
                      (isArchiveTab ? "" : " This command cannot be changed here; keep the existing shortcut and try another."))
       let use = settings.buttons.matching(identifier: "settings.shortcuts.conflict.use").firstMatch

@@ -16,6 +16,10 @@ public struct RestoredItem: Hashable, Sendable {
 
 /// Moves nodes between the sidebar and archive entries. Pure: callers persist the results.
 public enum Archiver {
+  /// The step between the dates of entries archived in one call. A `Date` near today still tells about 0.1
+  /// microseconds apart, and a call takes longer than its steps add up to, so the next one starts later.
+  public static let dateStep: TimeInterval = 0.000_001
+
   /// Removes `id` and its subtree and returns the archive entry, recording the containing Space as source (Favorites
   /// give `.unknown`) and the top-level section it sat in.
   ///
@@ -39,13 +43,17 @@ public enum Archiver {
   }
 
   /// Removes Space `id` (decision on #86: its Pinned items, then its Today items, go to the archive with reason
-  /// `.manual`, each top-level item as one entry) and returns the entries in sidebar order. Unknown ids archive
-  /// nothing. The entries keep `.space(id)` as source, so a later restore uses its default rules in the fallback
-  /// Space. Asking for confirmation is the caller's job.
+  /// `.manual`, each top-level item as one entry) and returns the entries in sidebar order. The first is dated `date`
+  /// and each next one `dateStep` later, so the Archive, newest first, lists them in a fixed order, the last one on
+  /// top (#1110). Unknown ids archive nothing. The entries keep `.space(id)` as source, so a later restore uses its
+  /// default rules in the fallback Space. Asking for confirmation is the caller's job.
   public static func removeSpace(_ id: SpaceID, from sidebar: inout Sidebar, at date: Date) -> [ArchivedItem] {
     guard sidebar.spaces[id] != nil else { return [] }
     let roots = sidebar.children(of: .pinned(id)) + sidebar.children(of: .today(id))
-    let items = roots.compactMap { try? archive($0, from: &sidebar, reason: .manual, at: date) }
+    let items = roots.enumerated().compactMap { offset, root in
+      let entryDate = date.addingTimeInterval(Double(offset) * dateStep)
+      return try? archive(root, from: &sidebar, reason: .manual, at: entryDate)
+    }
     sidebar.removeSpace(id)
     return items
   }

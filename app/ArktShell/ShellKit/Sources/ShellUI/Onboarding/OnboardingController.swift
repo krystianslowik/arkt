@@ -28,7 +28,8 @@ public protocol OnboardingServices: AnyObject {
   func makeDefaultBrowser() async
   /// The step the user reached, saved as they move on (first run only).
   func saveProgress(_ snapshot: OnboardingFlow.Snapshot)
-  /// Start browsing or a confirmed Skip setup: `onboardingCompletedVersion` is written and the saved step cleared.
+  /// Start browsing or a confirmed Skip setup, Help > Welcome to Arkt included: `onboardingCompletedVersion` is
+  /// written and the saved step cleared.
   func markCompleted()
 }
 
@@ -115,16 +116,19 @@ public final class OnboardingController {
               appearance: OnboardingAppearance? = nil) {
     self.window = window
     self.services = services
-    var options = options
-    // Left at Welcome: nothing was set up yet, so it starts as a new run. Resuming would take a Space that a link made
-    // for the one Make it yours made (#1098).
-    if options.resume?.step == OnboardingStep.welcome.identifier { options.resume = nil }
-    self.options = options
     let conditions = OnboardingFlow.Conditions(
       arc: .checking, isDefaultBrowser: services.isDefaultBrowser(),
       includesExtensions: options.includesExtensions, mode: options.mode)
-    flow = options.resume.map { OnboardingFlow(resuming: $0, conditions: conditions) }
-      ?? OnboardingFlow(conditions: conditions)
+    let resumed = options.resume.map { OnboardingFlow(resuming: $0, conditions: conditions) }
+    var options = options
+    if let resumed, resumed.step != .welcome {
+      flow = resumed
+    } else {
+      // Left at Welcome (#1098), or at a step this version does not know (#1103): a new run, with nothing taken over.
+      options.resume = nil
+      flow = OnboardingFlow(conditions: conditions)
+    }
+    self.options = options
     let resolved = appearance ?? OnboardingAppearance.current(
       for: window.window?.effectiveAppearance ?? NSAppearance.currentDrawing())
     view = OnboardingView(stage: stage, appearance: resolved)
@@ -161,19 +165,44 @@ public final class OnboardingController {
     root.addSubview(view)
     view.layoutSubtreeIfNeeded()                      // the stage builds its first shape from the laid-out views
     hideBrowser(true)
-    if case .imported = flow.importPhase {
-      importedSpaces = Array(window.sidebar.spaceOrder.prefix(1))
-    } else if options.mode == .firstRun, options.resume != nil {
-      // A run left after Make it yours on the fresh path: the profile's only Space is the one it made (the window's
-      // menus are off during the flow), so a later visit edits it instead of adding another.
-      createdSpace = window.sidebar.spaceOrder.first
-    }
+    if options.mode == .firstRun, let resume = options.resume { takeSpace(of: resume, in: window.sidebar) }
     showStep(animated: false, firstReveal: options.resume == nil)
     window.window?.makeFirstResponder(view)
     Task { [weak self, services] in
       let found = await services.checkArc()
       self?.arcChecked(found)
     }
+  }
+
+  /// The Space a resumed run goes on with: the saved one, never a Space that a link made meanwhile, and none when it
+  /// was deleted since (#1103). Progress from before the id was saved: after an import the profile's first Space, and
+  /// after Make it yours the profile's Space when it is the only one. This version always has an id by then: leaving
+  /// Make it yours makes a Space when there is none to edit, and `ModelSidebarSource.addSpace` never throws.
+  private func takeSpace(of resume: OnboardingFlow.Snapshot, in sidebar: any SidebarSource) {
+    let spaces = sidebar.spaceOrder
+    if case .imported = flow.importPhase {
+      importedSpaces = resume.space.map { [$0] } ?? Array(spaces.prefix(1))
+    } else if let saved = resume.space {
+      createdSpace = saved
+    } else if flow.step.kind > .theme, spaces.count == 1 {
+      createdSpace = spaces.first
+    }
+  }
+
+  /// The imported Space Make it yours edits and the run ends on, while it exists.
+  private var importedSpace: SpaceID? {
+    guard case .imported = flow.importPhase, let first = importedSpaces.first,
+          window?.sidebar.space(first) != nil else { return nil }
+    return first
+  }
+
+  /// Saves the step with the Space Make it yours edits, on the first run only. The id of a deleted Space is kept:
+  /// without one the next launch would take this for older progress.
+  private func saveProgress() {
+    guard options.mode == .firstRun else { return }
+    var snapshot = flow.snapshot
+    snapshot.space = importedSpace ?? createdSpace ?? importedSpaces.first
+    services.saveProgress(snapshot)
   }
 
   private func arcChecked(_ found: Bool) {
@@ -212,7 +241,7 @@ public final class OnboardingController {
     if flow.step == .importData { startCountingIfNeeded() }
     // Welcome too: a link can make the profile's first Space under it, and without saved progress the first run would
     // not come back after a quit (#1098).
-    if options.mode == .firstRun { services.saveProgress(flow.snapshot) }
+    saveProgress()
     view.window?.makeFirstResponder(view)
     NSAccessibility.post(element: view, notification: .layoutChanged,
                          userInfo: [.uiElements: [stepView.title]])
@@ -274,7 +303,7 @@ public final class OnboardingController {
                    primary: B(title: C.importPrimaryTitle(phase), identifier: primaryID,
                               isEnabled: phase != .counting && phase != .importing))
     case .theme:
-      let lede = flow.themePath == .imported ? C.themeLedeImported : C.themeLedeFresh
+      let lede = importedSpace != nil ? C.themeLedeImported : C.themeLedeFresh
       return .init(step: step, eyebrow: C.themeEyebrow, title: theme?.resolvedName ?? "", titleRole: .nameField,
                    lede: lede, ledeRole: .note, extra: .theme,
                    secondary: B(title: C.skip, identifier: AXID.Onboarding.skip),
@@ -555,7 +584,7 @@ public final class OnboardingController {
     } else {
       flow.setImportPhase(.ready)
     }
-    if options.mode == .firstRun { services.saveProgress(flow.snapshot) }
+    saveProgress()
     if importEnded() {
       finish(skipped: true)
       return
@@ -582,7 +611,7 @@ public final class OnboardingController {
       flow.setImportPhase(.failed)
       announce(OnboardingCopy.importTitle(.failed))
     }
-    if options.mode == .firstRun { services.saveProgress(flow.snapshot) }
+    saveProgress()
     if importEnded() {
       finish(skipped: true)
       return
@@ -623,13 +652,11 @@ public final class OnboardingController {
 
   private func prepareTheme() {
     guard let window else { return }
-    let path = flow.themePath
     if options.mode == .reentry {
       if theme == nil, let space = window.currentSpace, let info = window.sidebar.space(space) {
         theme = .current(theme: info.theme, name: info.title, appearance: systemFlavor)
       }
-    } else if path == .imported, let first = importedSpaces.first ?? window.sidebar.spaceOrder.first,
-              let info = window.sidebar.space(first) {
+    } else if let first = importedSpace, let info = window.sidebar.space(first) {
       if theme?.swatches.first?.isOwn != true {
         theme = .imported(theme: info.theme, name: info.title, appearance: systemFlavor)
       }
@@ -703,8 +730,8 @@ public final class OnboardingController {
       theme = chosen
     }
     let sidebar = window.sidebar
-    switch (options.mode, flow.themePath) {
-    case (.firstRun, .fresh):
+    switch (options.mode, importedSpace) {
+    case (.firstRun, nil):
       if let created = createdSpace, sidebar.space(created) != nil {
         sidebar.renameSpace(created, to: chosen.resolvedName)
       } else {
@@ -714,8 +741,7 @@ public final class OnboardingController {
         }
       }
       if let created = createdSpace { sidebar.setTheme(created, to: chosen.resolvedTheme) }
-    case (.firstRun, .imported):
-      guard let first = importedSpaces.first ?? sidebar.spaceOrder.first else { return }
+    case (.firstRun, let first?):
       if !chosen.name.trimmingCharacters(in: .whitespaces).isEmpty { sidebar.renameSpace(first, to: chosen.resolvedName) }
       if !chosen.selectedSwatch.isOwn { sidebar.setTheme(first, to: chosen.resolvedTheme) }
     case (.reentry, _):
@@ -866,7 +892,7 @@ public final class OnboardingController {
     countTask?.cancel()
     countTimer?.invalidate()
     let signpost = ShellSignposts.signposter.beginInterval("onboarding.finish")
-    if options.mode == .firstRun { services.markCompleted() }
+    services.markCompleted()                         // Help > Welcome to Arkt too (#1103)
     let landing = landingSpace(skipped: skipped, window: window)
     let reduceMotion = view.appearanceModel.reduceMotion
     view.stepView?.conceal(duration: OnboardingStepView.finishConcealDuration)
@@ -915,9 +941,7 @@ public final class OnboardingController {
 
   private func landingSpace(skipped: Bool, window: ShellWindowController) -> SpaceID? {
     let sidebar = window.sidebar
-    if case .imported = flow.importPhase, let first = importedSpaces.first ?? sidebar.spaceOrder.first {
-      return first
-    }
+    if let first = importedSpace { return first }
     if let created = createdSpace, sidebar.space(created) != nil { return created }
     guard options.mode == .firstRun else { return window.currentSpace }
     if let existing = sidebar.spaceOrder.first { return existing }

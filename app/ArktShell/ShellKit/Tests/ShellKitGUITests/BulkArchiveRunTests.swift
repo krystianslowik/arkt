@@ -122,8 +122,8 @@ final class BulkArchiveRunTests: XCTestCase {
     }
 
     private static func closed(_ node: ClosedNode) -> Closed {
-      Closed(node: node.node, isArchived: node.isArchived, location: node.location, index: node.index,
-             parked: Set(node.parked.keys))
+      Closed(node: node.node, isArchived: node.isArchived, location: node.location,
+             index: node.order.firstIndex(of: node.node), parked: Set(node.parked.keys))
     }
 
     func tearDown() { for controller in set.controllers { controller.close() } }
@@ -151,11 +151,11 @@ final class BulkArchiveRunTests: XCTestCase {
   }
 
   /// Closes `nodes` with `closeAll` in one harness and one by one in another, both prepared by `prepare`, and expects the
-  /// same outcome after the close and after one undo, which puts the rows in their old places (`comeBackInPlace`).
+  /// same outcome after the close and after one undo, which puts the rows in their old places.
   /// Returns the first harness.
   @discardableResult
   private func assertClosesAsOneByOne(
-    _ world: World, _ nodes: [UUID], comeBackInPlace: Bool = true, after prepare: (Harness) throws -> Void,
+    _ world: World, _ nodes: [UUID], after prepare: (Harness) throws -> Void,
     line: UInt = #line
   ) throws -> Harness {
     let (runs, single) = (makeHarness(world), makeHarness(world))
@@ -173,7 +173,7 @@ final class BulkArchiveRunTests: XCTestCase {
     XCTAssertTrue(runs.controller.reopenClosed(), line: line)
     XCTAssertTrue(single.controller.reopenClosed(), line: line)
     XCTAssertEqual(runs.outcome, single.outcome, "after the undo", line: line)
-    if comeBackInPlace { XCTAssertEqual(runs.rows, before, "every row at its place", line: line) }
+    XCTAssertEqual(runs.rows, before, "every row at its place", line: line)
     return runs
   }
 
@@ -319,8 +319,7 @@ final class BulkArchiveRunTests: XCTestCase {
       XCTAssertTrue(runs.controller.reopenClosed())
       XCTAssertTrue(single.controller.reopenClosed())
       XCTAssertEqual(runs.outcome, single.outcome, "after the undo")
-      XCTAssertEqual(Set(runs.rows), Set(today))
-      if !leaves { XCTAssertEqual(runs.rows, today) }     // a row that left after its prompt comes back lower, as before
+      XCTAssertEqual(runs.rows, today, "every row at its place, also the one that left last")
     }
   }
 
@@ -420,21 +419,17 @@ final class BulkArchiveRunTests: XCTestCase {
 
   // MARK: - Folders
 
-  /// A selected tab inside a Today folder goes in the run with its neighbors. Undo leaves the rows as when each closed
-  /// on its own: the tab on top of Today and not back in its folder, so a row put back after it, at its old index,
-  /// comes one place too high.
+  /// A selected tab inside a Today folder goes in the run with its neighbors, and comes back into its folder (#1109).
   func testATabInsideAFolderClosesAsBefore() throws {
     var world = try World()
     let folder = try world.sidebar.addFolder(title: "F", in: .today(world.space))
     let inside = try world.sidebar.addTab(url: World.url("in"), title: "In", in: .folder(folder))
     let today = world.today
-    let harness = try assertClosesAsOneByOne(world, [today[1], inside, today[2]], comeBackInPlace: false) {
+    let harness = try assertClosesAsOneByOne(world, [today[1], inside, today[2]]) {
       $0.open([today[0]])
     }
     XCTAssertEqual(harness.calls, [[today[1], inside, today[2]]])
-    XCTAssertEqual(harness.source.children(of: .folder(folder)), [])
-    let others = world.sidebar.children(of: .today(world.space)).filter { $0 != today[0] && $0 != today[1] }
-    XCTAssertEqual(harness.rows, [inside, today[1], today[0]] + others)
+    XCTAssertEqual(harness.source.children(of: .folder(folder)), [inside])
   }
 
   /// Today folders come back at their places when a row between them stays.

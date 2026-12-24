@@ -3770,6 +3770,7 @@ git commit -m "Add typed archive settings with Arc defaults"
 9. Archive retention (#100, decided 2026-10-23): archive entries older than 30 days (`ArchiveStore.retentionInterval`)
    are pruned automatically (like Arc) via `ArchiveStore.pruneExpired(now:)`, in addition to restore
    (`ArchiveStore.remove`) and Clear Archive (`ArchiveStore.removeAll`, BH-087).
+   Dropped on 2026-12-24, see #1074.
 10. App Support directory name `Arkt` assumes the final bundle id; adjust `DatabaseLocation.applicationSupport()` if
     the product name or sandboxing changes.
 11. Window/session state (data-model section 3) is out of Track D scope; it will need its own table (`v4-...`).

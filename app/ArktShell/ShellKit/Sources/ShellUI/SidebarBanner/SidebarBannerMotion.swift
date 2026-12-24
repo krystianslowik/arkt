@@ -47,6 +47,10 @@ public enum SidebarBannerMetrics {
   public static let gap: CGFloat = 8
   public static let glyphSize: CGFloat = 16
   public static let labelFontSize: CGFloat = 13
+  /// A title that wraps: two lines fit in the row.
+  public static let wrappedLabelFontSize: CGFloat = 12
+  /// A title that wraps takes the chevron's room when it has less than this.
+  public static let wrappedLabelMinWidth: CGFloat = 92
   public static let pillHeight: CGFloat = 22
   public static let chevronWidth: CGFloat = 7
   public static let chevronHeight: CGFloat = 12
@@ -71,7 +75,8 @@ public enum SidebarBannerMetrics {
 
 /// Frames inside the banner row (origin top leading, y down). An update row fits the glyph, "Update" and the Restart
 /// pill; when they do not fit (the smallest window), the label hides and the pill takes the rest of the row. An
-/// announcement row's title truncates before the trailing chevron.
+/// announcement row's title truncates before the trailing chevron. A title narrower than `minLabelWidth` takes the
+/// chevron's place (a failed save in the smallest window).
 struct SidebarBannerLayout: Equatable {
   var glyph: CGRect
   var label: CGRect
@@ -79,7 +84,7 @@ struct SidebarBannerLayout: Equatable {
   var chevron: CGRect?
   var isCompact: Bool
 
-  init(rowWidth: CGFloat, isUpdate: Bool, labelWidth: CGFloat, pillWidth: CGFloat) {
+  init(rowWidth: CGFloat, isUpdate: Bool, labelWidth: CGFloat, pillWidth: CGFloat, minLabelWidth: CGFloat = 0) {
     typealias M = SidebarBannerMetrics
     let height = M.rowHeight
     let width = max(0, rowWidth)
@@ -104,8 +109,10 @@ struct SidebarBannerLayout: Equatable {
       let chevronMaxX = max(textX, trailing - M.chevronTrailing)
       let chevron = CGRect(x: max(textX, chevronMaxX - M.chevronWidth), y: (height - M.chevronHeight) / 2,
                            width: min(M.chevronWidth, chevronMaxX - textX), height: M.chevronHeight)
-      self.chevron = chevron
-      label = CGRect(x: textX, y: 0, width: max(0, chevron.minX - M.gap - textX), height: height)
+      let besideChevron = max(0, chevron.minX - M.gap - textX)
+      let fits = besideChevron >= minLabelWidth
+      self.chevron = fits ? chevron : nil
+      label = CGRect(x: textX, y: 0, width: fits ? besideChevron : trailing - textX, height: height)
     }
   }
 }

@@ -56,8 +56,7 @@ final class SettingsRowButton: NSButton {
     isBordered = false
     setButtonType(.momentaryChange)
     focusRingType = .none
-    setAccessibilityLabel(label)
-    cell?.setAccessibilityLabel(label)
+    setAccessibilityLabelWithCell(label)
   }
 
   @available(*, unavailable)

@@ -14,10 +14,15 @@ final class ArchiveClearSheet {
   /// The body for `count` archived items (nil when the count is unknown).
   static func body(count: Int?) -> String {
     switch count {
-    case nil: "All archived items are permanently deleted. This cannot be undone."
-    case 1?: "The 1 archived item is permanently deleted. This cannot be undone."
-    case let count?: "All \(count) archived items are permanently deleted. This cannot be undone."
+    case nil: "All archived items are removed from Arkt. \(warning(about: "them"))"
+    case 1?: "The 1 archived item is removed from Arkt. \(warning(about: "it"))"
+    case let count?: "All \(count) archived items are removed from Arkt. \(warning(about: "them"))"
     }
+  }
+
+  /// Clearing leaves the regular backups as they are (#1084).
+  private static func warning(about items: String) -> String {
+    "This cannot be undone. Backups on this Mac may keep \(items) for a while."
   }
 
   static let note = "This includes items hidden by the current filters."

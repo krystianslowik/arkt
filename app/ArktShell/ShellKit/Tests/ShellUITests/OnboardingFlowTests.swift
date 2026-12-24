@@ -126,29 +126,30 @@ struct OnboardingFlowTests {
     #expect(flow.secondaryAction == .startFresh)
   }
 
-  @Test func startFreshGoesToMakeItYoursFresh() {
+  @Test func startFreshGoesToMakeItYoursWithoutAnImport() {
     var flow = Self.flow()
     flow.advance()
     flow.setImportPhase(.ready)
     flow.advance()
     #expect(flow.step == .theme)
-    #expect(flow.themePath == .fresh)
+    #expect(flow.importPhase == .ready)
   }
 
-  @Test func afterAnImportMakeItYoursIsOnTheImportPath() {
+  @Test func afterAnImportMakeItYoursKeepsItImported() {
     var flow = Self.flow()
     flow.advance()
     flow.setImportPhase(.imported(skipped: 2))
     flow.advance()
-    #expect(flow.themePath == .imported)
+    #expect(flow.step == .theme)
+    #expect(flow.importPhase == .imported(skipped: 2))
   }
 
-  @Test func failedThenStartFreshIsFresh() {
+  @Test func failedThenStartFreshStaysNotImported() {
     var flow = Self.flow()
     flow.advance()
     flow.setImportPhase(.failed)
     flow.advance()
-    #expect(flow.step == .theme && flow.themePath == .fresh)
+    #expect(flow.step == .theme && flow.importPhase == .failed)
   }
 
   @Test func checkSayingNoArcReplacesImport() {
@@ -264,7 +265,6 @@ struct OnboardingFlowTests {
     let resumed = OnboardingFlow(resuming: snapshot, conditions: flow.conditions)
     #expect(resumed.step == .defaultBrowser)
     #expect(resumed.importPhase == .imported(skipped: 3))
-    #expect(resumed.themePath == .imported)
   }
 
   @Test func aFinishedImportStaysImported() {

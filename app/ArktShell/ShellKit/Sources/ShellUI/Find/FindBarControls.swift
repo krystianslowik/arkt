@@ -76,12 +76,10 @@ final class FindBarButton: NSButton {
     focusRingType = .none
     wantsLayer = true
     layer?.cornerRadius = FindBarLayout.buttonSize / 2
-    toolTip = label
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
-    setAccessibilityLabel(label)
+    setNameAndToolTip(label)
     setAccessibilityIdentifierWithCell(identifier)
-    cell?.setAccessibilityLabel(label)
     refreshColors()
   }
 

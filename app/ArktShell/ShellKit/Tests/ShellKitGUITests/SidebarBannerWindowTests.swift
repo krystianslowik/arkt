@@ -102,6 +102,29 @@ final class SidebarBannerWindowTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(harness.banner.restartButton.frame.minX, harness.banner.label.frame.maxX + 8)
   }
 
+  /// Saving keeps failing (#1069): the row opens a popover with the whole text and no buttons; both go when a save
+  /// lands.
+  func testAFailedSaveShowsItsWholeTextAndGoesWithTheRecovery() throws {
+    let harness = makeHarness(reduceMotion: true)
+    harness.model.isSaveFailing = true
+    XCTAssertEqual(harness.banner.notice, .saveFailure)
+    XCTAssertTrue(harness.container.bannerSlot.isShown)
+    let attachment = try XCTUnwrap(harness.attachment)
+    attachment.togglePopover()
+    let content = try XCTUnwrap(attachment.popover.contentView)
+    content.layoutSubtreeIfNeeded()
+    XCTAssertEqual(attachment.popover.panel?.accessibilityLabel(), "Changes not saved")
+    XCTAssertEqual(content.titleLabel.stringValue, "Arkt can't save your changes.")
+    XCTAssertEqual(content.bodyLabel.stringValue, "Check that your disk has free space.")
+    XCTAssertNil(content.actionButton)
+    XCTAssertNil(content.dismissButton.superview)
+    XCTAssertEqual(content.bodyLabel.frame.maxY + SidebarBannerMetrics.popoverPadding, content.preferredHeight,
+                   accuracy: 0.5, "no empty space where the buttons would be")
+    harness.model.isSaveFailing = false
+    XCTAssertFalse(attachment.popover.isShown)
+    XCTAssertFalse(harness.container.bannerSlot.isShown)
+  }
+
   func testVoiceOverLabelsAndNoFocusIsTaken() throws {
     let harness = makeHarness()
     let window = try XCTUnwrap(harness.controller.window)

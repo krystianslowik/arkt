@@ -127,16 +127,20 @@ final class AlertScreenshotTests: XCTestCase {
     }
   }
 
-  func testLaunchAlertShots() throws {
-    for dark in [false, true] {
-      let alert = DialogAlert(content: .launchFailure(errorCode: "SQLiteError 11"))
-      alert.panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-      alert.panel.center()
-      alert.panel.orderFrontRegardless()
-      alert.enter()
-      settle()
-      try save(alert.panel, "launch-failure-\(dark ? "dark" : "light")")
-      alert.panel.orderOut(nil)
+  func testAppModalAlertShots() throws {
+    let alerts: [(String, DialogContent)] = [("launch-failure", .launchFailure(errorCode: "SQLiteError 11")),
+                                             ("quit-unsaved", .quitUnsaved)]
+    for (name, content) in alerts {
+      for dark in [false, true] {
+        let alert = DialogAlert(content: content)
+        alert.panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        alert.panel.center()
+        alert.panel.orderFrontRegardless()
+        alert.enter()
+        settle()
+        try save(alert.panel, "\(name)-\(dark ? "dark" : "light")")
+        alert.panel.orderOut(nil)
+      }
     }
   }
 }

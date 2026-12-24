@@ -422,7 +422,7 @@ const STATES = {
   'clear': () => archWindow({
     rows: ALL.map((r, i) => row(r, { sel: i === 1 })).join(''),
     fmsg: '42 items',
-    sheet: dlg({ title: 'Clear the Archive?', paras: ['All 42 archived items are permanently deleted. This cannot be undone.'] }),
+    sheet: dlg({ title: 'Clear the Archive?', paras: ['All 42 archived items are removed from Arkt. This cannot be undone. Backups on this Mac may keep them for a while.'] }),
   }),
   /* After Clear Archive: the empty state and the confirmation toast. */
   'cleared': () => archWindow({

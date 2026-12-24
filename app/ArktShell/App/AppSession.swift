@@ -149,9 +149,18 @@ final class AppSession {
     windows.downloads?.onChangeLocation = { [weak self] in self?.showSettings(pane: .general) }
     // #648: the sidebar banner. The updater (#126) will be its notice source; until then a Debug build shows the
     // sample notice `ARKT_SIDEBAR_NOTICE` names, and an action withdraws it.
-    windows.sidebarBanner = SidebarBannerCenter(model: SidebarBannerModel(
-      source: AppEnvironment.sidebarNoticeSource(),
-      dismissals: SidebarNoticeDismissals(defaults: AppEnvironment.userDefaults)))
+    let banner = SidebarBannerModel(source: AppEnvironment.sidebarNoticeSource(),
+                                    dismissals: SidebarNoticeDismissals(defaults: AppEnvironment.userDefaults))
+    windows.sidebarBanner = SidebarBannerCenter(model: banner)
+    // #1069: the sidebar, the archive's entries or its thresholds keep failing to save.
+    let updateSaveFailure: @MainActor (Bool) -> Void = {
+      [weak banner, weak autosaver, weak archive, weak archiveSettings] _ in
+      banner?.isSaveFailing = autosaver?.isFailing == true || archive?.isFailing == true
+        || archiveSettings?.isFailing == true
+    }
+    archive.onFailingChange = updateSaveFailure
+    autosaver.onFailingChange = updateSaveFailure
+    archiveSettings.onFailingChange = updateSaveFailure
     settings.addObserver(self)
     ReorderHapticGate.bind(settings)
   }
@@ -297,7 +306,7 @@ final class AppSession {
   }
 
   /// A quit started and was not cancelled: auto-archive stays stopped.
-  private var isTerminating = false
+  private(set) var isTerminating = false
 
   /// Starts the timer (at launch, and again after a cancelled quit stopped it), unless a quit is under way. A start
   /// while the first one still loads keeps that load going (`AutoArchiveTimer.start`).
@@ -641,11 +650,28 @@ final class AppSession {
 
   // MARK: - Termination
 
+  /// A sidebar change, an archived entry or an archive threshold is not on disk yet (#1069). An entry counts by
+  /// itself: a closed Little Arkt page has no row, so no sidebar change waits with it.
+  var hasUnsavedChanges: Bool {
+    autosaver.needsFlush || !archive.pendingItems.isEmpty || archiveSettings.hasUnsavedChanges
+  }
+
+  /// Before a quit is decided (#1069): one more attempt to save, bounded by the flush timeouts. True when changes are
+  /// still unsaved because saving failed. A save that is only slow is left to the termination flush; one exception: a
+  /// sidebar save held back by slow archive entries counts as failed, so the user is asked.
+  func savingFailsBeforeQuit() async -> Bool {
+    let thresholds = Task { [archiveSettings] in await archiveSettings.flush(atMost: Self.thresholdFlushTimeout) }
+    await archive.flush()                             // before the sidebar, as in `flush()`
+    _ = await autosaver.flush()
+    _ = await thresholds.value
+    return autosaver.hasFailedSave || archive.hasFailedSave || archiveSettings.hasFailedSave
+  }
+
   /// True while a sidebar change is unsaved or being written, an archived entry is not yet in the archive store, a
-  /// favicon batch is pending, or the onboarding record is being written (#344).
+  /// favicon batch is pending, or the onboarding record (#344) or an archive threshold (#1069) is being written.
   var needsFlush: Bool {
     autosaver.needsFlush || archive.hasPendingWrites || (faviconWriter?.needsFlush ?? false)
-      || onboardingRecords.needsFlush || recoveryPages.needsFlush
+      || onboardingRecords.needsFlush || recoveryPages.needsFlush || archiveSettings.hasUnsavedChanges
   }
 
   /// Runs before the termination flush: stops the auto-archive timer, archives the pages of the open Little Arkt
@@ -676,9 +702,9 @@ final class AppSession {
   }
 
   /// Writes what is pending: the archive outbox first (#213: the on-disk sidebar never gets ahead of the archive
-  /// store), then the sidebar, each bounded by its own flush timeout (1 s, decision 11); favicons and the onboarding
-  /// record flush concurrently, each with its own bound (#344). Last, and not part of the result, the entries of
-  /// restored items the sidebar now has leave the archive (#1071).
+  /// store), then the sidebar, each bounded by its own flush timeout (1 s, decision 11); favicons, the onboarding
+  /// record and the archive thresholds flush concurrently, each with its own bound (#344, #1069). Last, and not part
+  /// of the result, the entries of restored items the sidebar now has leave the archive (#1071).
   func flush() async -> Bool {
     let favicons = Task { [faviconWriter] in
       if let faviconWriter { await faviconWriter.flush() }
@@ -686,29 +712,34 @@ final class AppSession {
     let onboarding = Task { [onboardingRecords] in
       await onboardingRecords.flush(atMost: Self.onboardingFlushTimeout)
     }
+    let thresholds = Task { [archiveSettings] in await archiveSettings.flush(atMost: Self.thresholdFlushTimeout) }
     let archived = await archive.flush()
     let sidebar = archived ? await autosaver.flush() : false
     await Self.wait(for: favicons, atMost: Self.faviconFlushTimeout)
     let onboardingSaved = await onboarding.value
+    let thresholdsSaved = await thresholds.value
     let recoverySaved = await recoveryPages.flush()
     if sidebar { await archive.flush() }                // #1071: last, as one that fails only stays as a duplicate
-    return sidebar && archived && onboardingSaved && recoverySaved
+    return sidebar && archived && onboardingSaved && thresholdsSaved && recoverySaved
   }
 
   /// `flush()` for a quit whose main thread never runs again (#298: Chromium's SIGTERM path blocks the main thread
   /// right after the quit-start seam, then exits). The recovery pages first, as they name the entries the quit made
-  /// (#1070); then the archive outbox (#213), the sidebar and the archive entries of restored items (#1071). Each is
-  /// bounded by its flush timeout while this thread waits; favicons are skipped (the engine fetches them again).
+  /// (#1070); then the archive outbox (#213), the sidebar, the archive thresholds (#1069) and the archive entries of
+  /// restored items (#1071). Each is bounded by its flush timeout while this thread waits; favicons are skipped (the
+  /// engine fetches them again).
   func flushBlocking() -> Bool {
     let recoverySaved = recoveryPages.flushBlocking()
     let archived = archive.flushBlocking()
     let sidebar = archived ? autosaver.flushBlocking() : false
+    let thresholdsSaved = archiveSettings.flushBlocking(atMost: Self.thresholdFlushTimeout)
     if sidebar { archive.flushRemovalsBlocking() }      // #1071, last, as in `flush()`
-    return archived && sidebar && recoverySaved
+    return archived && sidebar && recoverySaved && thresholdsSaved
   }
 
   static let faviconFlushTimeout: Duration = .seconds(1)
   static let onboardingFlushTimeout: Duration = .seconds(1)
+  static let thresholdFlushTimeout: Duration = .seconds(1)
 
   private static func wait(for task: Task<Void, Never>, atMost timeout: Duration) async {
     await withTaskGroup(of: Void.self) { group in

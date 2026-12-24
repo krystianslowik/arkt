@@ -293,12 +293,8 @@ public final class ModelSidebarSource: SidebarSource {
 
   // MARK: - Archive
 
-  /// The step between the dates of entries archived in one call. A `Date` near today still tells about 0.1
-  /// microseconds apart, and a call takes longer than its steps add up to, so the next one starts later.
-  static let archiveDateStep: TimeInterval = 0.000_001
-
   /// Archives nodes through `Archiver` and returns the entries in the order of `ids`; all of them leave the value in
-  /// one mutation (one `onDidChange`). The first entry is dated `date` and each next one `archiveDateStep` later, so
+  /// one mutation (one `onDidChange`). The first entry is dated `date` and each next one `Archiver.dateStep` later, so
   /// the Archive, newest first, lists them as if each was archived on its own (#1085). Unknown ids are skipped. Which
   /// nodes may be archived is the caller's decision.
   /// Production callers go through `ArchiveCoordinator.archive(_:reason:)` so the entries are queued to the archive
@@ -313,7 +309,7 @@ public final class ModelSidebarSource: SidebarSource {
     mutate(
       { sidebar in
         ids.enumerated().compactMap { offset, id in
-          let entryDate = date.addingTimeInterval(Double(offset) * Self.archiveDateStep)
+          let entryDate = date.addingTimeInterval(Double(offset) * Archiver.dateStep)
           return try? Archiver.archive(id, from: &sidebar, reason: reason, at: entryDate)
         }
       },

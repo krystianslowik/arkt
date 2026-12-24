@@ -160,11 +160,9 @@ final class SettingsRowView: SettingsBlockView {
     for view in trailing {
       guard let control = view as? NSControl else { continue }
       if control.accessibilityLabel()?.isEmpty ?? true {
-        control.setAccessibilityLabel(label.stringValue)
-        control.cell?.setAccessibilityLabel(label.stringValue)
+        control.setAccessibilityLabelWithCell(label.stringValue)
       }
-      control.setAccessibilityHelp(help)
-      control.cell?.setAccessibilityHelp(help)
+      control.setAccessibilityHelpWithCell(help)
     }
   }
 
@@ -331,8 +329,7 @@ final class SettingsAddRowButton: NSButton {
     wantsLayer = true
     layer?.cornerRadius = SettingsMetrics.rowRadius
     layer?.cornerCurve = .continuous
-    setAccessibilityLabel(title.replacingOccurrences(of: "...", with: ""))
-    cell.setAccessibilityLabel(accessibilityLabel())
+    setAccessibilityLabelWithCell(title.replacingOccurrences(of: "...", with: ""))
     needsDisplay = true
   }
 
@@ -404,8 +401,7 @@ final class SettingsAddRowView: SettingsBlockView {
     button.isEnabled = !planned
     button.alphaValue = planned ? SettingsTokens.disabledControlAlpha : 1
     if planned {
-      button.setAccessibilityHelp(SettingsRowView.notAvailable)
-      button.cell?.setAccessibilityHelp(SettingsRowView.notAvailable)
+      button.setAccessibilityHelpWithCell(SettingsRowView.notAvailable)
     }
   }
 

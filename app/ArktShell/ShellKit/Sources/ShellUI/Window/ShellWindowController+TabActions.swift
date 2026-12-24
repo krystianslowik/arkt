@@ -112,7 +112,7 @@ extension ShellWindowController {
   /// Archives rows without open pages in one call.
   private func archiveRun(_ nodes: [NodeID]) {
     guard !nodes.isEmpty else { return }
-    rememberClosesInOneCall(of: nodes)
+    for node in nodes { rememberClose(of: node, pages: [], archived: true) }
     onArchive?(nodes)
   }
 

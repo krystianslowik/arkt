@@ -7,13 +7,9 @@ import SidebarModel
 /// and section are columns. Every method is `@concurrent`: encoding and decoding run on the global executor even when
 /// called from the main actor, and SQL runs on GRDB's queue.
 ///
-/// Retention (Track D open question 9, #100 maintainer decision 2026-10-23): archive entries older than 30 days
-/// (`retentionInterval`) are pruned automatically (like Arc) via `pruneExpired(now:)`, in addition to user restore
-/// (`remove`) and Clear Archive (`removeAll`, BH-087).
+/// Entries have no age limit (#1074): they stay until the user restores or removes them (`remove`) or clears the
+/// Archive (`removeAll`, BH-087).
 public struct ArchiveStore: Sendable {
-  /// Archive retention window (30 days, matching Arc; #100 maintainer decision).
-  public static let retentionInterval: TimeInterval = 30 * 24 * 60 * 60
-
   /// `archived_item.format_version`: the version of the stored `NodeSnapshot` JSON. It is versioned apart from the
   /// sidebar document (`SidebarStorageFormat.currentVersion`) because a snapshot holds no Space data: sidebar format
   /// 2 added `Space.icon` and left `NodeSnapshot` unchanged, so archive rows stay at 1 and builds that read only
@@ -159,19 +155,6 @@ public struct ArchiveStore: Sendable {
     try await database.writer.write { db in
       try db.execute(sql: "DELETE FROM archived_item")
       try SidebarStore.writePendingArchiveRemovals(db, ids: [], updatedAt: 0)
-    }
-  }
-
-  /// Deletes archive entries whose `archived_at` is strictly older than `now - retentionInterval` (30 days, matching
-  /// Arc; #100 maintainer decision) and returns the number of pruned rows.
-  @concurrent
-  @discardableResult
-  public func pruneExpired(now: Date) async throws -> Int {
-    dispatchPrecondition(condition: .notOnQueue(.main))
-    let cutoff = now.timeIntervalSinceReferenceDate - Self.retentionInterval
-    return try await database.writer.write { db in
-      try db.execute(sql: "DELETE FROM archived_item WHERE archived_at < ?", arguments: [cutoff])
-      return db.changesCount
     }
   }
 

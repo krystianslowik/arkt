@@ -73,7 +73,18 @@ public final class SidebarAutosaver {
   private var stopRequested = false
 
   public private(set) var lastError: (any Error)?
-  public private(set) var consecutiveFailures = 0
+  /// Failed attempts since the last successful save.
+  public private(set) var consecutiveFailures = 0 {
+    didSet {
+      if isFailing != (oldValue > 1) { onFailingChange?(isFailing) }
+    }
+  }
+  /// Saving keeps failing (#1069): the attempt after a failed one failed too.
+  public var isFailing: Bool { consecutiveFailures > 1 }
+  /// Runs on the main actor when `isFailing` changes: true at the second failure in a row, false once a save landed.
+  public var onFailingChange: (@MainActor (Bool) -> Void)?
+  /// The newest sidebar is not on disk because the last attempt failed.
+  public var hasFailedSave: Bool { consecutiveFailures > 0 && needsFlush }
   public var hasPendingChanges: Bool { pending != nil }
   /// True while anything is unsaved or a write is still running. `applicationShouldTerminate` must check this (or
   /// always flush): `hasPendingChanges` alone is false while the last change is being written.

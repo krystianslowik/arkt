@@ -220,8 +220,7 @@ final class EditPinView: NSView {
     errorLine.addSubview(errorLabel)
     errorLine.wantsLayer = true
     errorLine.isHidden = true
-    useCurrentPageButton.setAccessibilityHelp("Sets the pinned URL to this tab's address")
-    useCurrentPageButton.cell?.setAccessibilityHelp("Sets the pinned URL to this tab's address")
+    useCurrentPageButton.setAccessibilityHelpWithCell("Sets the pinned URL to this tab's address")
     useCurrentPageButton.setAccessibilityIdentifierWithCell(AXID.EditPin.useCurrentPage)
     cancelButton.setAccessibilityLabelWithCell("Cancel")
     cancelButton.setAccessibilityIdentifierWithCell(AXID.EditPin.cancel)
@@ -267,7 +266,7 @@ final class EditPinView: NSView {
   func setErrorShown(_ shown: Bool) {
     urlBox.showsError = shown
     errorLine.isHidden = !shown
-    urlField.setAccessibilityHelp(shown ? EditPinForm.invalidAddressMessage : nil)
+    urlField.setAccessibilityHelpWithCell(shown ? EditPinForm.invalidAddressMessage : nil)
     needsLayout = true
   }
 
