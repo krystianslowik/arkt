@@ -7,7 +7,7 @@ import Foundation
 // change comes from only decides where the reload infobar goes when its panel closes. Titles are this engine's
 // stand-ins for the engine's strings.
 extension InMemoryEngine: EngineSiteSettings {
-  public var siteSettings: (any EngineSiteSettings)? { self }
+  public var siteSettings: (any EngineSiteSettings)? { offersSiteSettings ? self : nil }
 
   /// The permissions every site lists, in this order; others follow once the site has a setting for them.
   static let commonPermissions: [SitePermissionKind] = [.location, .camera, .microphone, .notifications]

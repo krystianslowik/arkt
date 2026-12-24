@@ -61,14 +61,15 @@ final class LittleArktTopBar: WindowDragView {
 
   override var wantsUpdateLayer: Bool { true }
 
-  /// The host, its full URL as help and tooltip, and the primary action's label and swatch.
-  func configure(host: String, fullURL: String, secure: Bool, openLabel: String, openHelp: String, accent: Bool,
-                 swatch: [RGBA]) {
+  /// The host, its full URL as help and tooltip, and the primary action's label and swatch. `securityNote`: page info's
+  /// words for a connection that is not secure. The bar draws no sign for it, so VoiceOver reads it before the URL.
+  func configure(host: String, fullURL: String, secure: Bool, securityNote: String? = nil, openLabel: String,
+                 openHelp: String, accent: Bool, swatch: [RGBA]) {
     hostLabel.stringValue = host
     hostLabel.toolTip = fullURL
     lockView.isHidden = !secure
     hostLabel.setAccessibilityLabel(host.isEmpty || !secure ? host : "\(host), secure")
-    hostLabel.setAccessibilityHelp(fullURL)
+    hostLabel.setAccessibilityHelp(securityNote.map { "\($0), \(fullURL)" } ?? fullURL)
     openButton.title = openLabel
     openButton.setAccessibilityHelp(openHelp)
     openButton.toolTip = openHelp
