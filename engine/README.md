@@ -311,8 +311,10 @@ self-contained: no component dylibs next to the bundle, so the app can be copied
       Info.plist                            ArktEngineFrameworkName, ArktEngineFrameworkVersion, CrProductDirName
 
 Build the app against the release framework without editing `Local.xcconfig` (it may point at `out/Spike` for
-development), into a folder on the Chromium disk:
+development), into a folder on the Chromium disk. Generate the Xcode project first: it is not committed, and
+an older one misses files added since, which can break the build:
 
+    cd $REPO/app/ArktShell && xcodegen generate
     cd $REPO/app/ArktShell && xcodebuild -scheme ArktShell -configuration Engine \
       ARKT_ENGINE_APP=$REL/Arkt.app CONFIGURATION_BUILD_DIR=$CHROMIUM_ROOT/embed-rel \
       -derivedDataPath $CHROMIUM_ROOT/arkt-shell-dd/embed-rel build
@@ -377,7 +379,7 @@ Ids in this bundle: see "Product identity" below.
 
 ## Alpha release
 
-How a maintainer cuts an alpha build (v0.1.0-alpha.1, "First light", tracking issue #481). Releases are named for
+How a maintainer cuts an alpha build (the first was v0.1.0-alpha.1, "First light", #481). Releases are named for
 times of day: First light is Alpha 1, Sunrise the later alphas, Morning the beta, Daylight 1.0. On GitHub the release
 title is the name and the tag carries the version; arkt.dev reads both, shows the first seven `- **Lead** rest`
 bullets of the notes and offers the first `.dmg` asset. An alpha is an unsigned, ad-hoc signed DMG on a GitHub
@@ -387,13 +389,29 @@ the top of this file (`$REPO`, `$CHROMIUM_ROOT`, `$CR`, `$PIN`). The release is 
 run steps 5 and 6 without that go-ahead.
 
     export REL=$CR/out/Arkt
-    export VERSION=0.1.0-alpha.1
-    export RELEASE_NAME="First light"              # the release title on GitHub
+    export VERSION=0.1.0-alpha.2                   # the version to release
+    export RELEASE_NAME="Sunrise"                  # the release title on GitHub
     export OUT=$CHROMIUM_ROOT/release-$VERSION     # build and staging folder, outside the repo
+
+### Before the build: raise the build number
+
+`CFBundleVersion` in `app/ArktShell/project.yml` is the app's build number. Raise it by one for every release, in a pull
+request that merges before step 1: 0.1.0-alpha.1 was build 1, so 0.1.0-alpha.2 is build 2. `CFBundleShortVersionString`
+stays `0.1.0` for the 0.1.0 alphas, so the build number is all that tells two of them apart in About Arkt and in crash
+reports.
 
 ### 1. Freeze the overlay and build the engine
 
-Check out the commit to release in `$REPO` and leave it there until the build ends: the build compiles whatever
+Check out the commit to release in `$REPO`, record it, and check that it is on `main`. Step 5 puts the tag on it, also
+when `main` has moved on:
+
+    mkdir -p $OUT
+    git -C $REPO rev-parse HEAD | tee $OUT/commit
+    git -C $REPO status --short                                 # nothing: the build is exactly this commit
+    git -C $REPO fetch origin
+    git -C $REPO merge-base --is-ancestor $(cat $OUT/commit) origin/main && echo "on main"
+
+Leave that commit checked out in `$REPO` until the build ends: the build compiles whatever
 overlay and patches are in `$CR`. Do not edit `engine/` or run Apply, Export or a rebase meanwhile. `$REPO` must be
 the worktree that the overlay link points at: `readlink $CR/arkt` prints `$REPO/engine/arkt`, otherwise the build
 compiles another checkout's overlay. Run the disk and swap checks of "Release build (out/Arkt)" first (swap was
@@ -425,11 +443,43 @@ app, into a folder outside the repo (see "Embedding in the app" for what the con
     mkdir -p $OUT
     cd $REPO/app/ArktShell && xcodegen generate
     cd $REPO && xcodebuild -project app/ArktShell/ArktShell.xcodeproj -scheme ArktShell -configuration Distribution \
-      ARKT_ENGINE_APP=$REL/Arkt.app CONFIGURATION_BUILD_DIR=$OUT/build build
+      ARKT_ENGINE_APP=$REL/Arkt.app CONFIGURATION_BUILD_DIR=$OUT/build -derivedDataPath $OUT/dd build
 
 Expect `BUILD SUCCEEDED` and `Engine framework copied: Arkt Framework.framework <version>` in the log (a
 "CoreSimulator is out of date" line from `xcodebuild` is harmless). The product is `$OUT/build/Arkt.app` (executable
-`Arkt`, bundle id `dev.arkt.Arkt`). Xcode signs only the app, ad hoc.
+`Arkt`, bundle id `dev.arkt.Arkt`). Xcode signs only the app, ad hoc. Check that it has the new build number and was
+built from the recorded commit:
+
+    /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' $OUT/build/Arkt.app/Contents/Info.plist
+    [[ $(git -C $REPO rev-parse HEAD) == $(cat $OUT/commit) ]] && echo "same commit"
+
+**Compare the async frame sizes (#1121).** This must pass before the release is published. Swift can link the code of an
+async function with a frame size from another copy that is too small; the function then writes over the memory next to
+it. Run the check on the machine that built the app, while the object files in `$OUT/dd` are still there and before
+anything strips the app. Save `frame_sizes.py` from
+[this comment](https://github.com/krystianslowik/arkt/issues/1121#issuecomment-8020702434) to `$OUT`, read it, then:
+
+    lipo -archs $OUT/build/Arkt.app/Contents/MacOS/Arkt
+    lipo $OUT/build/Arkt.app/Contents/MacOS/Arkt -thin arm64 -output $OUT/Arkt-arm64
+    find $OUT/dd/Build/Intermediates.noindex -path '*/Objects-normal/arm64/*.o' > $OUT/objects.txt
+    grep -c Persistence $OUT/objects.txt; grep -c CoreBridge $OUT/objects.txt       # neither may be 0
+    python3 $OUT/frame_sizes.py $OUT/Arkt-arm64 $OUT/objects.txt > $OUT/frame-sizes.txt; echo "exit $?"
+    tail -12 $OUT/frame-sizes.txt
+
+If the first line prints only `arm64`, skip the second and give the script the app's own program. The script splits
+lines at spaces, so `$OUT` must not contain any.
+
+The check passes only if the last line is `PASS` and the exit code is 0. The script always looks for the async closures
+of eight functions, among them the default `sleep` of `ArchiveCoordinator` and of `SidebarAutosaver`, so an empty list
+fails. The lines before the last one must say `FOUND 8 of 8 expected functions` and `RESULT: 0 async functions with a
+frame that is too small`. Anything else stops the release: add `frame-sizes.txt` to #1121.
+
+The separate `$OUT/dd` is only there so that the list holds the object files of this build and no older ones. Delete it
+once the check has passed.
+
+The script has not been tried on the app itself yet, only on the release libraries and the test programs. Try it on the
+first Distribution build, before the build that is released. If that run ends with `FAIL: 0 too small, ...`, look at the
+object list and the script first, not at the code.
 
 On a machine that has a development build, this build registers `$OUT/build/Arkt.app` and its helpers with
 LaunchServices under the product bundle id. When you delete `$OUT/build` and `$OUT/stage` (after step 4), unregister
@@ -522,7 +572,7 @@ Write the notes from `docs/release/$VERSION.md`: copy it to a file outside the r
 and put the checksum in. Keep the highlights as the only `- **Lead** rest` bullets, seven at most, because arkt.dev
 turns exactly those into its release cards. Create a draft pre-release; a draft is not visible to the public:
 
-    gh release create v$VERSION --draft --prerelease --target main \
+    gh release create v$VERSION --draft --prerelease --target $(cat $OUT/commit) \
       --title "$RELEASE_NAME" --notes-file <notes file> \
       $OUT/Arkt-$VERSION-arm64.dmg $OUT/Arkt-$VERSION-arm64.dmg.sha256
 
@@ -585,10 +635,14 @@ The window comes up in about 8 s. Kill that PID and delete the copy and the scra
 Run it on the fresh user, from `/Applications/Arkt.app`, on Apple silicon with macOS 15 or later.
 
 - [ ] Onboarding completes and lands in a window with a sidebar.
+- [ ] After that first setup, without the Chrome Web Store option, https://arkt.dev is the only tab, with the command
+      bar open over it; typing goes into the bar.
 - [ ] Browsing works; a YouTube video plays with sound.
 - [ ] Google sign-in completes.
 - [ ] A Chrome Web Store extension installs and runs.
 - [ ] Cmd-T, Cmd-L, Cmd-N and Cmd-F each do their job.
+- [ ] In Settings > Shortcuts, change and then clear the keys of Reload This Page and Archive Tab. The new key works;
+      the old Cmd-R and Cmd-W no longer reload the page or close the tab. Reset All Shortcuts brings them back.
 - [ ] Three Spaces exist and a trackpad swipe moves between them.
 - [ ] Quit and relaunch restores the Spaces and tabs.
 - [ ] Cmd-W closes a tab and reopening it brings it back.
@@ -632,6 +686,7 @@ loopback server are not in the binary), compiles the `ARKT_*` overrides and the 
 (`ArktEnvironmentOverrides` is `NO`; the stand-in shell and its probes go with them), and writes `CrProductDirName` = `Arkt/Engine`. Build it like the Engine
 configuration, against the self-contained engine app:
 
+    cd $REPO/app/ArktShell && xcodegen generate
     cd $REPO/app/ArktShell && xcodebuild -scheme ArktShell -configuration Distribution \
       ARKT_ENGINE_APP=$REL/Arkt.app CONFIGURATION_BUILD_DIR=<output dir> build
 
