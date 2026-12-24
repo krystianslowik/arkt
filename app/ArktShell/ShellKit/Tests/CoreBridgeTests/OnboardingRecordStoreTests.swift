@@ -26,9 +26,11 @@ struct OnboardingRecordStoreTests {
     let saved = #"{"onboardingCompletedVersion":0,"progress":{"step":"default","imported":true,"importSkipped":2}}"#
     var record = try JSONDecoder().decode(OnboardingRecord.self, from: Data(saved.utf8))
     #expect(record.progress == .init(step: "default", imported: true, importSkipped: 2))
+    #expect(record.progress?.savesSpace == nil, "an older version's (#1140)")
     #expect(record.showsAutomatically(profileHasSpaces: true))
 
     record.progress?.space = SpaceID()
+    record.progress?.savesSpace = true
     #expect(try JSONDecoder().decode(OnboardingRecord.self, from: JSONEncoder().encode(record)) == record)
   }
 

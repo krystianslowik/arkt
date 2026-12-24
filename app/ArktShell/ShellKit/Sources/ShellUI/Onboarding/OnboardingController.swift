@@ -176,16 +176,16 @@ public final class OnboardingController {
 
   /// The Space a resumed run goes on with: the saved one, never a Space that a link made meanwhile, and none when it
   /// was deleted since (#1103). Progress from before the id was saved: after an import the profile's first Space, and
-  /// after Make it yours the profile's Space when it is the only one. This version always has an id by then: leaving
-  /// Make it yours makes a Space when there is none to edit, and `ModelSidebarSource.addSpace` never throws.
+  /// after Make it yours the profile's Space when it is the only one. Newer progress without an id has no Space
+  /// (`savesSpace`, #1140).
   private func takeSpace(of resume: OnboardingFlow.Snapshot, in sidebar: any SidebarSource) {
-    let spaces = sidebar.spaceOrder
+    let olderSpaces = resume.savesSpace == true ? [] : sidebar.spaceOrder
     if case .imported = flow.importPhase {
-      importedSpaces = resume.space.map { [$0] } ?? Array(spaces.prefix(1))
+      importedSpaces = resume.space.map { [$0] } ?? Array(olderSpaces.prefix(1))
     } else if let saved = resume.space {
       createdSpace = saved
-    } else if flow.step.kind > .theme, spaces.count == 1 {
-      createdSpace = spaces.first
+    } else if flow.step.kind > .theme, olderSpaces.count == 1 {
+      createdSpace = olderSpaces.first
     }
   }
 
@@ -202,6 +202,7 @@ public final class OnboardingController {
     guard options.mode == .firstRun else { return }
     var snapshot = flow.snapshot
     snapshot.space = importedSpace ?? createdSpace ?? importedSpaces.first
+    snapshot.savesSpace = true
     services.saveProgress(snapshot)
   }
 
@@ -574,7 +575,7 @@ public final class OnboardingController {
     }
     schedule(0.22) { [weak hero] in hero?.removeFromSuperview() }
     if outcome.importedAnything {
-      importedSpaces = outcome.addedSpaces.isEmpty ? Array((window?.sidebar.spaceOrder ?? []).prefix(1)) : outcome.addedSpaces
+      importedSpaces = outcome.addedSpaces           // none: a Space already there is not an imported one (#1140)
       landed = Set(OnboardingCounts.Kind.allCases)
       flow.setImportPhase(.imported(skipped: outcome.skippedSidebarItems))
       announce(OnboardingCopy.importFinishedAnnouncement)
@@ -602,7 +603,7 @@ public final class OnboardingController {
   private func importFinished(_ result: OnboardingImportResult) {
     switch result {
     case .imported(let skipped, let added):
-      importedSpaces = added.isEmpty ? Array((window?.sidebar.spaceOrder ?? []).prefix(1)) : added
+      importedSpaces = added
       // Per-category completion is not reported by the importer: every category lands together (M4 fallback).
       landed = Set(OnboardingCounts.Kind.allCases)
       flow.setImportPhase(.imported(skipped: skipped))

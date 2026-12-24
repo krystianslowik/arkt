@@ -281,6 +281,9 @@ public struct OnboardingFlow: Equatable, Sendable {
     /// The Space Make it yours edits: the one it made, or the first one a finished import added. The controller fills
     /// it in. Nil before there is one, and in progress saved before this was kept (#1103).
     public var space: SpaceID?
+    /// True: a nil `space` says that there is none, for example after an import that added no Space (#1140). Nil in
+    /// progress from an older version, which does not tell.
+    public var savesSpace: Bool?
 
     public init(step: String, imported: Bool, importSkipped: Int, space: SpaceID? = nil) {
       self.step = step; self.imported = imported; self.importSkipped = importSkipped; self.space = space

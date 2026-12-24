@@ -108,6 +108,7 @@ flowchart TD
 | Arc not found | Import is left out; Make it yours is the first step ("1 of 5", no Back) |
 | Arc check still running when Welcome is left | Import is shown counting; if the check then says "no Arc", it is replaced by Make it yours with a normal step change |
 | Import path | Make it yours applies to the first imported Space, starts on "Imported", the name placeholder is that Space's name, Skip keeps the imported look |
+| Import that adds no Space | Make it yours shows the version without an import: it makes a new Space, or edits the one this run already made. A Space that was already there keeps its name and theme |
 | Start fresh, or failed then Start fresh | Make it yours starts on Dune |
 | Arkt is already the default browser | Default browser is left out |
 | Skip setup (footer, any step) or Escape on Welcome | Asks first (section 6.9). Confirm drops a theme preview. With no import: a fresh "Space 1" in Dune. After an import: no Space is added. During an import: no Space is added; the import finishes, then the browser opens on the first imported Space (or a fresh "Space 1" if it fails) |
@@ -558,9 +559,10 @@ Closing the window without either changes nothing: a first run that was not fini
   does one left at a step this version does not know; Spaces already there stay as they are.
 - The id of the Space that Make it yours edits is saved with the step: the one it made, or the first imported one. A
   resumed run changes only that Space; one that a link made keeps its name and theme. When that Space was deleted
-  since, the run takes no other: Make it yours makes a new one. Progress from a version that did not save the id takes
-  the profile's first Space after a finished import, and after Make it yours the profile's Space when it is the only
-  one; otherwise Make it yours makes a new Space.
+  since, the run takes no other: Make it yours makes a new one. The same goes for an import that added no Space: one
+  that was already there is not an imported one. Progress from a version that did not save the id takes the profile's
+  first Space after a finished import, and after Make it yours the profile's Space when it is the only one; otherwise
+  Make it yours makes a new Space.
 - `onboardingCompletedVersion` is written on Start browsing and on a confirmed Skip setup, in Help > Welcome to Arkt
   too.
 - Only one window runs the flow.
