@@ -429,20 +429,27 @@ struct ClearArchiveBackupsTests {
     }
   }
 
-  /// The text `quick_check` gave when the disk was pulled away while it ran. A disk that cannot be read is no damage:
-  /// it must not cost the user the copy from before an update.
-  @Test func aPageTheDiskCannotReadIsNoDamage() {
-    let pulled = """
-      *** in database main ***
-      Freelist: failed to get page 1162
-      Tree 3 page 3 cell 0: failed to get page 1547
-      Tree 2 page 2: unable to get the page. error code=8458
-      Page 4: never used
-      """
-    #expect(Backups.isReadFailure(quickCheck: [pulled]))
-    #expect(Backups.isReadFailure(quickCheck: ["Tree 2 page 2: unable to get the page. error code=266"]))
-    #expect(!Backups.isReadFailure(quickCheck: ["Tree 2 page 2: btreeInitPage() returns error code 11"]))
-    #expect(!Backups.isReadFailure(quickCheck: ["ok"]))
+  /// SQLite calls a page that the disk could not read corruption. That is no damage: it must not cost the user the copy
+  /// from before an update. `gone`: the file stays unreadable; otherwise the disk failed only for a moment.
+  @Test(arguments: [false, true], [false, true])
+  func aFileTheDiskCannotReadIsNoDamage(gone: Bool, halfway: Bool) async throws {
+    try await withTemporaryDirectory { directory in
+      let world = try await World(directory)
+      defer { try? world.database.close() }
+      let copy = try #require(try world.backups().last)
+      let bytes = try Data(contentsOf: copy)
+      let failed = Mutex(false)
+      await #expect(throws: (any Error).self) {
+        try await FailingReads.from(halfway ? bytes.count / 2 : 4096, of: copy, onFailure: {
+          failed.withLock { $0 = true }
+          if gone { chmod(copy.path, 0) }
+        }) { try await world.archive.removeAll() }
+      }
+      chmod(copy.path, 0o600)
+      #expect(failed.withLock { $0 })
+      #expect(try Data(contentsOf: copy) == bytes)
+      #expect(try await world.archive.count() == 121)
+    }
   }
 
   /// Only these results of SQLite are damage, with their extended codes; everything else keeps the file.

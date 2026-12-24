@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import SQLite3
 import SidebarModel
 import Synchronization
 
@@ -241,6 +242,31 @@ enum Backups {
 
   static func passesQuickCheck(_ database: some DatabaseReader) throws -> Bool {
     try database.read { try String.fetchOne($0, sql: "PRAGMA quick_check") } == "ok"
+  }
+
+  /// Whether the bytes of `file` are damaged. SQLite reports a page that the disk could not read as corruption too
+  /// (`SQLITE_CORRUPT`, or a finding of `quick_check`), so only its verdict on bytes that were read in full counts.
+  /// Throws when they cannot be read. Holds the whole file in memory: call it only for a file that looks damaged.
+  static func isDamaged(_ file: URL) throws -> Bool {
+    let bytes = try Data(contentsOf: file, options: .uncached)
+    let queue = try DatabaseQueue()
+    defer { try? queue.close() }
+    do {
+      try queue.writeWithoutTransaction { db in
+        guard let buffer = sqlite3_malloc64(UInt64(bytes.count)) else { throw DatabaseError(resultCode: .SQLITE_NOMEM) }
+        bytes.copyBytes(to: UnsafeMutableRawBufferPointer(start: buffer, count: bytes.count))
+        // SQLite frees the buffer, also when this fails.
+        let code = sqlite3_deserialize(
+          db.sqliteConnection, "main", buffer.assumingMemoryBound(to: UInt8.self), Int64(bytes.count),
+          Int64(bytes.count), UInt32(SQLITE_DESERIALIZE_FREEONCLOSE | SQLITE_DESERIALIZE_READONLY))
+        guard code == SQLITE_OK else { throw DatabaseError(resultCode: ResultCode(rawValue: code)) }
+      }
+      guard try passesQuickCheck(queue) else { return true }
+      try checkSidebarChecksum(queue)
+      return false
+    } catch where ArktLaunch.isCorruption(error) {
+      return true
+    }
   }
 
   /// The content of the backup at `url`, opened read-only; nil when it cannot be read or fails `quick_check`: launch

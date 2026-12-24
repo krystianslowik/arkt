@@ -87,23 +87,16 @@ extension Backups {
   /// Reads only. Throws when the file cannot be judged for a reason outside it (permissions, a disk error).
   private static func state(of backup: URL) throws -> BackupState {
     let state = try judge(backup)
-    // Damage can cost a pre-update copy its life, so the disk must be able to give back every byte of it.
-    if state == .damaged { _ = try Data(contentsOf: backup, options: .uncached) }
+    // Damage can cost a pre-update copy its life, so a disk that failed for a moment must not pass for it.
+    if state == .damaged, try !isDamaged(backup) { throw DatabaseError(resultCode: .SQLITE_IOERR) }
     return state
-  }
-
-  /// `quick_check` reports a page the disk could not read as a finding, like damage, and does not throw.
-  static func isReadFailure(quickCheck findings: [String]) -> Bool {
-    findings.contains { $0.contains("unable to get the page") || $0.contains("failed to get page") }
   }
 
   private static func judge(_ backup: URL) throws -> BackupState {
     do {
       let queue = try openReadOnly(backup)
       defer { try? queue.close() }
-      let findings = try queue.read { try String.fetchAll($0, sql: "PRAGMA quick_check") }
-      if isReadFailure(quickCheck: findings) { throw DatabaseError(resultCode: .SQLITE_IOERR) }
-      guard findings == ["ok"] else { return .damaged }
+      guard try passesQuickCheck(queue) else { return .damaged }
       if try queue.read(ArktDatabase.migrator.hasBeenSuperseded) { return .newer }
       try checkSidebarChecksum(queue)
       return try queue.read { db in
