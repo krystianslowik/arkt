@@ -16,8 +16,9 @@ final class LoadingEdgeView: NSView {
   static let breatheDuration: CFTimeInterval = 1.6
   static let breatheLow: Float = 0.35
   static let fadeDuration: CFTimeInterval = PageLoadingModel.fadeOut
-  /// Both loops run at an even 60 Hz. At the default rate, and at 80 to 120, the display showed two to three times as
-  /// many single late frames (20.83 ms) while the line moved, with the main thread idle (#649, #1134).
+  /// Both loops run at an even 60 Hz. While the line swept at the default rate, a display link measured two to three
+  /// times as many single late frames (20.83 ms), with the main thread idle; 80 to 120 did not clearly help (#649,
+  /// #1134). The Reduce Motion loop has the same rate but was not measured.
   static let loopFrameRate = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
   static let loopKey = "loop"
   static let fadeKey = "fade"
