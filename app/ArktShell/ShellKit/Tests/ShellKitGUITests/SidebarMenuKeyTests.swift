@@ -81,7 +81,7 @@ final class SidebarMenuKeyTests: XCTestCase {
   private func actions(pressing code: Int, _ flags: CGEventFlags = .maskCommand) throws -> [SidebarMenuAction] {
     let before = autoreleasepool { Set(NSApp.windows.map(ObjectIdentifier.init)) }
     let actions = try autoreleasepool { try openMenu(pressing: code, flags) }
-    waitUntil("the menu's windows to go") {
+    waitUntil("the menu's and the test's windows to go") {
       autoreleasepool { WindowLeakGuard.leftOpen(before: before, after: NSApp.windows).isEmpty }
     }
     return actions
