@@ -1,5 +1,6 @@
 import CoreBridge
 import CoreTestSupport
+import Foundation
 import ShellUI
 import Testing
 
@@ -18,6 +19,17 @@ struct OnboardingRecordStoreTests {
     store.markCompleted()
     #expect(!store.record.showsAutomatically(profileHasSpaces: true))
     #expect(!store.record.showsAutomatically(profileHasSpaces: false))
+  }
+
+  /// #1103: a record saved before the Space's id was kept still loads; a new one keeps the id.
+  @Test func progressWithoutASpaceStillLoads() throws {
+    let saved = #"{"onboardingCompletedVersion":0,"progress":{"step":"default","imported":true,"importSkipped":2}}"#
+    var record = try JSONDecoder().decode(OnboardingRecord.self, from: Data(saved.utf8))
+    #expect(record.progress == .init(step: "default", imported: true, importSkipped: 2))
+    #expect(record.showsAutomatically(profileHasSpaces: true))
+
+    record.progress?.space = SpaceID()
+    #expect(try JSONDecoder().decode(OnboardingRecord.self, from: JSONEncoder().encode(record)) == record)
   }
 
   /// #1098: the save at Welcome can fail (a full disk). The run goes on, and its later saves are still written.

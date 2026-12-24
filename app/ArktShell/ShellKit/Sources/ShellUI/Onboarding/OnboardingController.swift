@@ -28,7 +28,8 @@ public protocol OnboardingServices: AnyObject {
   func makeDefaultBrowser() async
   /// The step the user reached, saved as they move on (first run only).
   func saveProgress(_ snapshot: OnboardingFlow.Snapshot)
-  /// Start browsing or a confirmed Skip setup: `onboardingCompletedVersion` is written and the saved step cleared.
+  /// Start browsing or a confirmed Skip setup, Help > Welcome to Arkt included: `onboardingCompletedVersion` is
+  /// written and the saved step cleared.
   func markCompleted()
 }
 
@@ -115,16 +116,19 @@ public final class OnboardingController {
               appearance: OnboardingAppearance? = nil) {
     self.window = window
     self.services = services
-    var options = options
-    // Left at Welcome: nothing was set up yet, so it starts as a new run. Resuming would take a Space that a link made
-    // for the one Make it yours made (#1098).
-    if options.resume?.step == OnboardingStep.welcome.identifier { options.resume = nil }
-    self.options = options
     let conditions = OnboardingFlow.Conditions(
       arc: .checking, isDefaultBrowser: services.isDefaultBrowser(),
       includesExtensions: options.includesExtensions, mode: options.mode)
-    flow = options.resume.map { OnboardingFlow(resuming: $0, conditions: conditions) }
-      ?? OnboardingFlow(conditions: conditions)
+    let resumed = options.resume.map { OnboardingFlow(resuming: $0, conditions: conditions) }
+    var options = options
+    if let resumed, resumed.step != .welcome {
+      flow = resumed
+    } else {
+      // Left at Welcome (#1098), or at a step this version does not know (#1103): a new run, with nothing taken over.
+      options.resume = nil
+      flow = OnboardingFlow(conditions: conditions)
+    }
+    self.options = options
     let resolved = appearance ?? OnboardingAppearance.current(
       for: window.window?.effectiveAppearance ?? NSAppearance.currentDrawing())
     view = OnboardingView(stage: stage, appearance: resolved)
@@ -161,19 +165,36 @@ public final class OnboardingController {
     root.addSubview(view)
     view.layoutSubtreeIfNeeded()                      // the stage builds its first shape from the laid-out views
     hideBrowser(true)
-    if case .imported = flow.importPhase {
-      importedSpaces = Array(window.sidebar.spaceOrder.prefix(1))
-    } else if options.mode == .firstRun, options.resume != nil {
-      // A run left after Make it yours on the fresh path: the profile's only Space is the one it made (the window's
-      // menus are off during the flow), so a later visit edits it instead of adding another.
-      createdSpace = window.sidebar.spaceOrder.first
-    }
+    if options.mode == .firstRun, let resume = options.resume { takeSpace(of: resume, in: window.sidebar) }
     showStep(animated: false, firstReveal: options.resume == nil)
     window.window?.makeFirstResponder(view)
     Task { [weak self, services] in
       let found = await services.checkArc()
       self?.arcChecked(found)
     }
+  }
+
+  /// The Space a resumed run goes on with: the saved one, never a Space that a link made meanwhile (#1103). Progress
+  /// from before the id was saved: after an import the profile's first Space, and after Make it yours the profile's
+  /// Space when it is the only one.
+  private func takeSpace(of resume: OnboardingFlow.Snapshot, in sidebar: any SidebarSource) {
+    let saved = resume.space.flatMap { sidebar.space($0) == nil ? nil : $0 }
+    let spaces = sidebar.spaceOrder
+    if case .imported = flow.importPhase {
+      importedSpaces = saved.map { [$0] } ?? Array(spaces.prefix(1))
+    } else if let saved {
+      createdSpace = saved
+    } else if resume.space == nil, flow.step.kind > .theme, spaces.count == 1 {
+      createdSpace = spaces.first
+    }
+  }
+
+  /// Saves the step with the Space Make it yours edits, on the first run only.
+  private func saveProgress() {
+    guard options.mode == .firstRun else { return }
+    var snapshot = flow.snapshot
+    snapshot.space = if case .imported = flow.importPhase { importedSpaces.first } else { createdSpace }
+    services.saveProgress(snapshot)
   }
 
   private func arcChecked(_ found: Bool) {
@@ -212,7 +233,7 @@ public final class OnboardingController {
     if flow.step == .importData { startCountingIfNeeded() }
     // Welcome too: a link can make the profile's first Space under it, and without saved progress the first run would
     // not come back after a quit (#1098).
-    if options.mode == .firstRun { services.saveProgress(flow.snapshot) }
+    saveProgress()
     view.window?.makeFirstResponder(view)
     NSAccessibility.post(element: view, notification: .layoutChanged,
                          userInfo: [.uiElements: [stepView.title]])
@@ -555,7 +576,7 @@ public final class OnboardingController {
     } else {
       flow.setImportPhase(.ready)
     }
-    if options.mode == .firstRun { services.saveProgress(flow.snapshot) }
+    saveProgress()
     if importEnded() {
       finish(skipped: true)
       return
@@ -582,7 +603,7 @@ public final class OnboardingController {
       flow.setImportPhase(.failed)
       announce(OnboardingCopy.importTitle(.failed))
     }
-    if options.mode == .firstRun { services.saveProgress(flow.snapshot) }
+    saveProgress()
     if importEnded() {
       finish(skipped: true)
       return
@@ -866,7 +887,7 @@ public final class OnboardingController {
     countTask?.cancel()
     countTimer?.invalidate()
     let signpost = ShellSignposts.signposter.beginInterval("onboarding.finish")
-    if options.mode == .firstRun { services.markCompleted() }
+    services.markCompleted()                         // Help > Welcome to Arkt too (#1103)
     let landing = landingSpace(skipped: skipped, window: window)
     let reduceMotion = view.appearanceModel.reduceMotion
     view.stepView?.conceal(duration: OnboardingStepView.finishConcealDuration)

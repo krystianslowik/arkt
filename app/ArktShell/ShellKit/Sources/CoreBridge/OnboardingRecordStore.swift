@@ -2,7 +2,8 @@ import ShellUI
 import SidebarModel
 
 /// The first run's saved state, with the profile's data (onboarding spec, section 13): the version of the flow the
-/// user finished (written on Start browsing and on a confirmed Skip setup) and the step reached so far.
+/// user finished (written on Start browsing and on a confirmed Skip setup, Help > Welcome to Arkt included) and the
+/// step reached so far.
 public struct OnboardingRecord: Codable, Equatable, Sendable {
   /// The flow's version; a record below it shows the first run on a profile with no Space.
   public static let currentVersion = 1
