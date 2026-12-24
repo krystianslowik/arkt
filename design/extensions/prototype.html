@@ -834,9 +834,10 @@ const STATES = {
   'c-reorder': () => browser({ right: puzC(true), over: panelC({ reorder: true }) }),
   'c-install': () => browser({ right: puzC(true), over: installC(X.quiet) }),
   'c-install-long': () => browser({ right: puzC(true), over: installC(X.long) }),
-  /* Shared: context menu, keyboard commands */
-  'menu': () => browser({ afterUrl: stripA(), over: ctx(true, { style: 'left:14px;top:112px' }) }),
-  'menu-unpinned': () => browser({ right: puzC(true), over: panelC() + ctx(false, { name: 'Link Sorter', style: 'left:300px;top:408px' }) }),
+  /* C: the context menu, opened from a row of the panel */
+  'menu': () => browser({ right: puzC(true), over: panelC() + ctx(true, { style: 'left:318px;top:258px' }) }),
+  'menu-unpinned': () => browser({ right: puzC(true), over: panelC() + ctx(false, { name: 'Link Sorter', style: 'left:318px;top:466px' }) }),
+  /* Shared: keyboard commands */
   'shortcuts': settingsX(false), 'shortcuts-conflict': settingsX(true),
   /* Missing states for C + B (#590) */
   'c-empty': () => browser({ right: puzC(true), over: panelEmpty() }),

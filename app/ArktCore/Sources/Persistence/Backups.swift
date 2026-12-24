@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import SQLite3
 import SidebarModel
 import Synchronization
 
@@ -36,8 +37,9 @@ public struct DatabaseLocation: Hashable, Sendable {
 /// live in `Backups/Unusable/`, outside the rotation.
 ///
 /// Before an update (#1073): when this build would write a newer format than the file holds, opening it first puts one
-/// copy into `Backups/BeforeUpdate/`, outside the rotation. The newest two are kept, for 30 days at most, and Clear
-/// Archive removes them.
+/// copy into `Backups/BeforeUpdate/`, outside the rotation. The newest two are kept, for 30 days at most.
+///
+/// Clear Archive takes the entries out of the backups in both folders (`clearArchive`, #1084).
 enum Backups {
   static func stamp(_ date: Date) -> String { makeStampFormatter().string(from: date) }
 
@@ -103,11 +105,11 @@ enum Backups {
   }
 
   /// Serializes everything in the process that writes, moves or removes backup files: `write`, `writePreUpdate`,
-  /// `prunePreUpdate`, `removeExpired`, `removePreUpdateCopies`, `setAside` and `removeLeftovers`. So the free-name
-  /// check and the temp files of one backup can never race another. NOT re-entrant (`Mutex` deadlocks or traps on a
-  /// nested lock): none of these may be called while the lock is held, that is from `copyLocked`, `setAsideLocked`,
-  /// `removeLeftoversLocked` or a closure passed to `lock.withLock`.
-  private static let lock = Mutex(())
+  /// `prunePreUpdate`, `removeExpired`, `removePreUpdateCopy`, `clearArchive`, `setAside` and `removeLeftovers`. So the
+  /// free-name check and the temp files of one backup can never race another. NOT re-entrant (`Mutex` deadlocks or
+  /// traps on a nested lock): none of these may be called while the lock is held, that is from `copyLocked`,
+  /// `setAsideLocked`, `removeLeftoversLocked`, `removeEntriesLocked` or a closure passed to `lock.withLock`.
+  static let lock = Mutex(())
 
   /// Makes one rolling backup and prunes to the newest `DatabaseLocation.backupsKept`. Returns nil without writing
   /// when `source` holds no user data (see `Content.isEmpty`): an empty backup restores nothing, and writing it would
@@ -186,13 +188,8 @@ enum Backups {
     copy.lastPathComponent < fileName(for: now - DatabaseLocation.preUpdateBackupLifetime)
   }
 
-  /// Removes every pre-update copy (Clear Archive), or only `copy`.
-  static func removePreUpdateCopies(in directory: URL, only copy: URL? = nil) throws {
-    let target = copy ?? directory
-    try lock.withLock { _ in
-      guard FileManager.default.fileExists(atPath: target.path) else { return }
-      try FileManager.default.removeItem(at: target)
-    }
+  static func removePreUpdateCopy(_ copy: URL) throws {
+    try lock.withLock { _ in try FileManager.default.removeItem(at: copy) }
   }
 
   /// Copies `source` with SQLite's online backup API into a hidden temp file, checks it and renames it into place.
@@ -235,7 +232,7 @@ enum Backups {
 
   /// Launch refuses a file whose sidebar fails its checksum, and `quick_check` does not see that. Only this damage
   /// throws: a newer format, or a sidebar that cannot be judged, is backed up.
-  private static func checkSidebarChecksum(_ database: some DatabaseReader) throws {
+  static func checkSidebarChecksum(_ database: some DatabaseReader) throws {
     do {
       if let stored = try database.read(SidebarStore.fetchStored) { _ = try SidebarStore.checkedBody(stored) }
     } catch SidebarStoreError.checksumMismatch {
@@ -243,8 +240,42 @@ enum Backups {
     } catch {}
   }
 
-  private static func passesQuickCheck(_ database: some DatabaseReader) throws -> Bool {
+  static func passesQuickCheck(_ database: some DatabaseReader) throws -> Bool {
     try database.read { try String.fetchOne($0, sql: "PRAGMA quick_check") } == "ok"
+  }
+
+  /// SQLite opens a file with an unknown write version (byte 18 of the header) without an error, but only for reading.
+  static func hasKnownWriteVersion(_ header: Data) -> Bool { header.count <= 18 || header[18] <= 2 }
+
+  /// Whether the bytes of `file` are damaged. SQLite reports a page that the disk could not read as corruption too
+  /// (`SQLITE_CORRUPT`, or a finding of `quick_check`), so only its verdict on bytes that were read in full counts.
+  /// Throws when they cannot be read. Judges `file` alone, without a journal beside it. Holds the whole file in memory:
+  /// call it only for a file that looks damaged.
+  static func isDamaged(_ file: URL) throws -> Bool {
+    var bytes = try Data(contentsOf: file, options: .uncached)
+    if !hasKnownWriteVersion(bytes) { return true }
+    // Arkt never writes a file in WAL mode. SQLite cannot open one in memory unless its header says otherwise.
+    if bytes.count > 19 { for index in 18...19 where bytes[index] == 2 { bytes[index] = 1 } }
+    let queue = try DatabaseQueue()
+    defer { try? queue.close() }
+    do {
+      try queue.writeWithoutTransaction { db in
+        guard let buffer = sqlite3_malloc64(UInt64(bytes.count)) else { throw DatabaseError(resultCode: .SQLITE_NOMEM) }
+        bytes.copyBytes(to: UnsafeMutableRawBufferPointer(start: buffer, count: bytes.count))
+        // SQLite frees the buffer, also when this fails.
+        let code = sqlite3_deserialize(
+          db.sqliteConnection, "main", buffer.assumingMemoryBound(to: UInt8.self), Int64(bytes.count),
+          Int64(bytes.count), UInt32(SQLITE_DESERIALIZE_FREEONCLOSE | SQLITE_DESERIALIZE_READONLY))
+        guard code == SQLITE_OK else { throw DatabaseError(resultCode: ResultCode(rawValue: code)) }
+      }
+      // Not `quick_check`: that one does not compare an index with its table.
+      let check = try queue.read { try String.fetchOne($0, sql: "PRAGMA integrity_check") }
+      guard check == "ok" else { return true }
+      try checkSidebarChecksum(queue)
+      return false
+    } catch where ArktLaunch.isCorruption(error) {
+      return true
+    }
   }
 
   /// The content of the backup at `url`, opened read-only; nil when it cannot be read or fails `quick_check`: launch
@@ -264,7 +295,7 @@ enum Backups {
     lock.withLock { _ in removeLeftoversLocked(in: directory) }
   }
 
-  private static func removeLeftoversLocked(in directory: URL) {
+  static func removeLeftoversLocked(in directory: URL) {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
     for name in names where name.hasPrefix(".Arkt-") && (name.hasSuffix(".tmp") || name.hasSuffix(".tmp-journal")) {
       try? FileManager.default.removeItem(at: directory.appendingPathComponent(name, isDirectory: false))
