@@ -319,11 +319,12 @@ public final class SidebarController {
     view.pager.go(to: index)
   }
 
-  /// KB-033, GS-002: Cmd-Opt-Right and mouse button 4. Counts from the Space a running switch heads to; stops at the
-  /// last Space [I], PARITY(NEEDS-RUNTIME-CHECK #78: whether Arc wraps at the ends).
-  public func nextSpace() { goToSpace(at: min(view.pager.targetIndex + 1, pagedSpaces.count - 1)) }
+  /// KB-033, GS-002: Cmd-Opt-Right and mouse button 4. Counts from the Space a running switch heads to, or the
+  /// one a swipe shows (#1167); stops at the last Space [I], PARITY(NEEDS-RUNTIME-CHECK #78: whether Arc wraps at
+  /// the ends).
+  public func nextSpace() { goToSpace(at: min(view.pager.switchOrigin + 1, pagedSpaces.count - 1)) }
   /// KB-034, GS-002: Cmd-Opt-Left and mouse button 3. Stops at the first Space [I], PARITY(NEEDS-RUNTIME-CHECK #78).
-  public func previousSpace() { goToSpace(at: max(view.pager.targetIndex - 1, 0)) }
+  public func previousSpace() { goToSpace(at: max(view.pager.switchOrigin - 1, 0)) }
 
   /// Each Space's selected tab (its last active tab), saved with the window's session (#116).
   public var selectedTabs: [SpaceID: NodeID] { lastActive }

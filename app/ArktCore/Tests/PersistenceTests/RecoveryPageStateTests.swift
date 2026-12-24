@@ -1,3 +1,4 @@
+import CoreTestSupport
 import Foundation
 import GRDB
 import Testing
@@ -114,7 +115,8 @@ struct RecoveryPageWriterTests {
 
   @Test func failedWriteStaysPendingAndFlushRetries() async {
     let store = ControlledRecoveryStore(failFirst: true)
-    let writer = RecoveryPageWriter(store: store, initial: .defaultValue, timeout: .seconds(60))
+    let writer = RecoveryPageWriter(store: store, initial: .defaultValue, timeout: .seconds(60),
+                                    sleep: ManualSleeper().sleep)
     writer.schedule(state("retry"))
     await store.waitForFirst()
     await store.releaseFirst()
@@ -127,6 +129,256 @@ struct RecoveryPageWriterTests {
     #expect(await writer.flush())
     #expect(!writer.needsFlush)
     #expect(!writer.lastWriteFailed)
+  }
+
+  // MARK: - Retries (#1137)
+
+  /// The disk is full when a page opens and has room again later. Nothing else changes the list.
+  @Test func anUnchangedListIsStoredOnceTheStoreRecovers() async {
+    let store = FailingRecoveryStore(failures: 4)
+    let sleeper = ManualSleeper()
+    let writer = makeWriter(store, sleeper)
+    var failures = 0
+    writer.onFailure = { failures += 1 }
+
+    writer.schedule(state("open"))
+    for delay in [Duration.seconds(1), .seconds(5), .seconds(30), .seconds(30)] {
+      await waitUntil { sleeper.parkedDurations == [delay] }
+      #expect(writer.needsFlush)
+      sleeper.resumeNext()
+    }
+    await waitUntil { !writer.needsFlush }
+
+    #expect(await store.written == ["open"])
+    #expect(failures == 4)
+    #expect(!writer.lastWriteFailed)
+    #expect(sleeper.parkedCount == 0)
+  }
+
+  /// A write that lands starts the waits over.
+  @Test func theWaitsStartOverAfterAWriteThatLanded() async {
+    let store = FailingRecoveryStore(failures: 2)
+    let sleeper = ManualSleeper()
+    let writer = makeWriter(store, sleeper)
+    writer.schedule(state("first"))
+    await waitUntil { sleeper.parkedDurations == [.seconds(1)] }
+    sleeper.resumeNext()
+    await waitUntil { sleeper.parkedDurations == [.seconds(5)] }
+    sleeper.resumeNext()
+    await waitUntil { !writer.needsFlush }
+
+    await store.fail(1)
+    writer.schedule(state("second"))
+    await waitUntil { sleeper.parkedCount == 1 }
+    #expect(sleeper.parkedDurations == [.seconds(1)])
+  }
+
+  @Test func aNewListTakesThePlaceOfAWaitingRetry() async {
+    let store = FailingRecoveryStore(failures: 1)
+    let sleeper = ManualSleeper()
+    let writer = makeWriter(store, sleeper)
+    writer.schedule(state("old"))
+    await waitUntil { sleeper.parkedCount == 1 }
+
+    writer.schedule(state("new"))
+    await waitUntil { !writer.needsFlush && sleeper.parkedCount == 0 }
+    #expect(await store.written == ["new"])
+  }
+
+  /// The list changes while the write of an older one runs, and both fail: one retry, of the newest list.
+  @Test func aRetryNeverWritesAnOlderListOverANewerOne() async {
+    let store = FailingRecoveryStore(failures: 2, holdsFirst: true)
+    let sleeper = ManualSleeper()
+    let writer = makeWriter(store, sleeper)
+    writer.schedule(state("old"))
+    await store.waitForFirst()
+    writer.schedule(state("new"))
+    await store.releaseFirst()
+    await waitUntil { sleeper.parkedCount > 0 }
+    #expect(sleeper.parkedCount == 1)
+    #expect(await store.tried == ["old", "new"])
+
+    sleeper.resumeNext()
+    await waitUntil { !writer.needsFlush }
+    #expect(await store.written == ["new"])
+  }
+
+  /// A quit tries at once. When it fails and the quit is cancelled, the retries go on with the same list: the app
+  /// schedules nothing while the quit is held, so that is the list from before it.
+  @Test func aFailedFlushKeepsRetryingTheListFromBeforeTheQuit() async {
+    let store = FailingRecoveryStore(failures: 2)
+    let sleeper = ManualSleeper()
+    let writer = makeWriter(store, sleeper)
+    writer.schedule(state("before the quit"))
+    await waitUntil { sleeper.parkedDurations == [.seconds(1)] }
+
+    #expect(await writer.flush() == false)
+    #expect(writer.needsFlush)
+    await waitUntil { sleeper.parkedDurations == [.seconds(5)] }
+    sleeper.resumeNext()
+    await waitUntil { !writer.needsFlush }
+    #expect(await store.written == ["before the quit"])
+  }
+
+  @Test func aFlushThatLandsEndsTheRetries() async {
+    let store = FailingRecoveryStore(failures: 1)
+    let sleeper = ManualSleeper()
+    let writer = makeWriter(store, sleeper)
+    writer.schedule(state("open"))
+    await waitUntil { sleeper.parkedCount == 1 }
+
+    #expect(await writer.flush())
+    await waitUntil { sleeper.parkedCount == 0 }
+    #expect(await store.tried == ["open", "open"])
+  }
+
+  @Test func flushBlockingWritesTheUnsavedListAndEndsTheRetries() async {
+    let store = FailingRecoveryStore(failures: 1)
+    let sleeper = ManualSleeper()
+    let writer = makeWriter(store, sleeper)
+    writer.schedule(state("open"))
+    await waitUntil { sleeper.parkedCount == 1 }
+
+    #expect(blockingFlush(writer))
+    #expect(!writer.needsFlush)
+    await waitUntil { sleeper.parkedCount == 0 }
+    #expect(await store.written == ["open"])
+  }
+
+  @Test func aFailedFlushBlockingKeepsRetrying() async {
+    let store = FailingRecoveryStore(failures: 2)
+    let sleeper = ManualSleeper()
+    let writer = makeWriter(store, sleeper)
+    writer.schedule(state("open"))
+    await waitUntil { sleeper.parkedCount == 1 }
+
+    #expect(!blockingFlush(writer))
+    await waitUntil { sleeper.parkedDurations == [.seconds(5)] }
+    sleeper.resumeNext()
+    await waitUntil { !writer.needsFlush }
+    #expect(await store.written == ["open"])
+  }
+
+  /// The write outlives the deadline and lands afterwards: the retry sees that and writes nothing again.
+  @Test func aWriteThatLandsAfterTheDeadlineIsNotRepeated() async {
+    let store = FailingRecoveryStore(failures: 0, holdsFirst: true)
+    let sleeper = ManualSleeper()
+    let writer = RecoveryPageWriter(store: store, initial: .defaultValue, timeout: .milliseconds(20),
+                                    sleep: sleeper.sleep)
+    writer.schedule(state("open"))
+    await store.waitForFirst()
+    #expect(!blockingFlush(writer))
+    await waitUntil { sleeper.parkedCount == 1 }
+
+    await store.releaseFirst()
+    sleeper.resumeNext()
+    await waitUntil { !writer.needsFlush && !writer.lastWriteFailed }
+    #expect(await store.tried == ["open"])
+  }
+
+  /// `flush()` gives up at its deadline, but the write goes on: only its real result counts, and it lands.
+  @Test func aFlushThatTimesOutIsNotAFailedWrite() async {
+    let store = FailingRecoveryStore(failures: 0, holdsFirst: true)
+    let sleeper = ManualSleeper()
+    let writer = RecoveryPageWriter(store: store, initial: .defaultValue, timeout: .milliseconds(20),
+                                    sleep: sleeper.sleep)
+    var failures = 0
+    writer.onFailure = { failures += 1 }
+    writer.schedule(state("open"))
+    await store.waitForFirst()
+    #expect(await writer.flush() == false)
+    #expect(writer.needsFlush)
+    #expect(!writer.lastWriteFailed)
+
+    await store.releaseFirst()
+    await waitUntil { !writer.needsFlush }
+    #expect(sleeper.parkedCount == 0)
+    #expect(failures == 0)
+    #expect(await store.tried == ["open"])
+  }
+
+  /// The older list is still being written: the newer one waits for it, so the older one never lands last.
+  @Test func aNewerListWaitsForTheWriteInFlight() async {
+    let store = FailingRecoveryStore(failures: 0, holdsFirst: true)
+    let writer = RecoveryPageWriter(store: store, initial: .defaultValue, timeout: .milliseconds(20),
+                                    sleep: ManualSleeper().sleep)
+    writer.schedule(state("old"))
+    await store.waitForFirst()
+    writer.schedule(state("new"))
+    #expect(!blockingFlush(writer), "the older write is not passed")
+    #expect(await store.tried == ["old"])
+
+    await store.releaseFirst()
+    await waitUntil { !writer.needsFlush }
+    #expect(await store.written == ["old", "new"])
+  }
+
+  /// While "Restore pages?" is unanswered the app schedules nothing, so the stored list has to stay as it is.
+  @Test func withNothingScheduledNothingIsWrittenOrRetried() async {
+    let store = FailingRecoveryStore(failures: .max)
+    let sleeper = ManualSleeper()
+    let writer = RecoveryPageWriter(store: store, initial: state("offered"), timeout: .seconds(60),
+                                    sleep: sleeper.sleep)
+    writer.schedule(state("offered"))
+    #expect(await writer.flush())
+    #expect(blockingFlush(writer))
+    for _ in 0..<1000 { await Task.yield() }
+    #expect(await store.tried.isEmpty)
+    #expect(sleeper.parkedCount == 0)
+  }
+
+  private func makeWriter(_ store: FailingRecoveryStore, _ sleeper: ManualSleeper) -> RecoveryPageWriter {
+    RecoveryPageWriter(store: store, initial: .defaultValue, timeout: .seconds(60), sleep: sleeper.sleep)
+  }
+
+  /// Synchronous, as in the quit: the main actor runs nothing else meanwhile.
+  private func blockingFlush(_ writer: RecoveryPageWriter) -> Bool { writer.flushBlocking() }
+}
+
+/// Fails its next `failures` writes; can hold the first one until released.
+private actor FailingRecoveryStore: RecoveryPageSaving {
+  struct Full: Error {}
+  private(set) var tried: [String] = []
+  private(set) var written: [String] = []
+  private var failures: Int
+  private var holdsFirst: Bool
+  private var started: CheckedContinuation<Void, Never>?
+  private var gate: CheckedContinuation<Void, Never>?
+
+  init(failures: Int, holdsFirst: Bool = false) {
+    self.failures = failures
+    self.holdsFirst = holdsFirst
+  }
+
+  func fail(_ count: Int) { failures = count }
+
+  func saveRecoveryPages(_ state: RecoveryPageState) async throws {
+    let title = state.pages.first?.title ?? ""
+    tried.append(title)
+    if holdsFirst {
+      holdsFirst = false
+      await withCheckedContinuation {
+        gate = $0
+        started?.resume()
+        started = nil
+      }
+    }
+    if failures > 0 {
+      failures -= 1
+      throw Full()
+    }
+    written.append(title)
+  }
+
+  /// Returns once the first write is held.
+  func waitForFirst() async {
+    if gate != nil { return }
+    await withCheckedContinuation { started = $0 }
+  }
+
+  func releaseFirst() {
+    gate?.resume()
+    gate = nil
   }
 }
 

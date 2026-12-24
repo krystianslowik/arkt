@@ -90,6 +90,26 @@ final class TabSwitcherTests: XCTestCase {
     try releaseCtrl()
   }
 
+  /// #838: the rows are added after the highlight, and it stays under their titles and favicons.
+  func testTheHighlightIsBelowTheRowsBuiltOnTheFirstCtrlTab() throws {
+    view([tabs[0], tabs[1], tabs[2]])
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    try ctrlTab()
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    controller.window?.displayIfNeeded()                      // AppKit adds the rows' layers only now
+
+    let rowArea = try XCTUnwrap(panel.subviews.first)
+    XCTAssertEqual(rowArea.subviews.count, panel.rowViews.count + 1, "the rows and the one that fades out")
+    let layers = try XCTUnwrap(rowArea.layer?.sublayers)
+    let highlight = try XCTUnwrap(layers.firstIndex(of: panel.highlightLayer))
+    for row in rowArea.subviews {
+      let layer = try XCTUnwrap(row.layer)
+      XCTAssertGreaterThan(try XCTUnwrap(layers.firstIndex(of: layer)), highlight)
+      XCTAssertEqual(layer.zPosition, panel.highlightLayer.zPosition, "the order alone decides")
+    }
+    try releaseCtrl()
+  }
+
   func testOneViewedTabOpensNothing() throws {
     try ctrlTab()
     XCTAssertFalse(switcher.isOpen)
