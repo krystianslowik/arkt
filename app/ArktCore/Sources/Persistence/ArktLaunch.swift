@@ -38,6 +38,8 @@ public enum ArktLaunch {
   /// Only corruption (SQLITE_CORRUPT, SQLITE_NOTADB, failed quick_check, checksum mismatch, undecodable sidebar)
   /// quarantines the live file, once a second look confirms it (#1156, `attempt`). Anything else (busy, locked, I/O,
   /// disk full, permissions) and `ArktDatabaseError.newerSchema` (a downgrade) are thrown with the live file untouched.
+  /// When no backup can be read after the quarantine, the live file goes back to its place before that error is thrown
+  /// (#1169): nothing was changed then, and the next launch names the file it sets aside.
   @concurrent
   public static func openAndLoad(_ location: DatabaseLocation, now: Date) async throws -> LaunchState {
     try await openAndLoad(location, now: now, migrator: ArktDatabase.migrator)
@@ -61,6 +63,7 @@ public enum ArktLaunch {
     Backups.removeLeftovers(in: preUpdate)
 
     var quarantined: String?
+    var journalAside: String?
     if fileManager.fileExists(atPath: live.path) {
       if let opened = try await attempt(live, migrator, copyBeforeUpdate: (directory: preUpdate, now: now)) {
         return LaunchState(database: opened.database, sidebar: opened.sidebar, outcome: .opened)
@@ -68,9 +71,25 @@ public enum ArktLaunch {
       quarantined = try quarantine(live, journal: journal, in: location.directory, now: now)
     } else if fileManager.fileExists(atPath: journal.path) {
       // A journal without its database would be rolled back into whatever file takes the name next.
-      _ = try quarantine(nil, journal: journal, in: location.directory, now: now)
+      journalAside = try quarantine(nil, journal: journal, in: location.directory, now: now)
     }
 
+    do {
+      return try await restore(location, now: now, migrator: migrator, quarantined: quarantined)
+    } catch {
+      if let name = quarantined ?? journalAside { putBack(name, live, journal: journal, in: location.directory) }
+      throw error
+    }
+  }
+
+  /// Opens the newest usable backup under the live name, or a new empty database when there is none.
+  private static func restore(
+    _ location: DatabaseLocation, now: Date, migrator: DatabaseMigrator, quarantined: String?
+  ) async throws -> LaunchState {
+    let fileManager = FileManager.default
+    let live = location.databaseURL
+    let journal = URL(fileURLWithPath: live.path + "-journal")
+    let preUpdate = location.preUpdateBackupsDirectory
     // Newest first across both folders: a pre-update copy is used only when no newer good backup exists.
     let rolling = try Backups.list(in: location.backupsDirectory)
     var copies: [URL] = []
@@ -117,10 +136,29 @@ public enum ArktLaunch {
       }
     }
 
-    let database = try ArktDatabase.open(at: live, migrator: migrator)
+    let database = try create(live, migrator, in: location.directory)
     let outcome: OpenOutcome =
       quarantined == nil && backups.isEmpty ? .created : .recreatedEmpty(quarantinedAs: quarantined)
     return LaunchState(database: database, sidebar: nil, outcome: outcome)
+  }
+
+  /// A new empty database at `live`, made under another name first: opening `live` itself would also take a file that
+  /// is there after all, and a failure could not tell whose file it leaves. The move replaces nothing, a link to a
+  /// missing disk neither.
+  private static func create(_ live: URL, _ migrator: DatabaseMigrator, in directory: URL) throws -> ArktDatabase {
+    let new = directory.appendingPathComponent(stagingName, isDirectory: false)
+    do {
+      try ArktDatabase.open(at: new, migrator: migrator).close()
+      try FileManager.default.moveItem(at: new, to: live)
+    } catch {
+      removeCopy(new, journal: URL(fileURLWithPath: new.path + "-journal"))
+      throw error
+    }
+    Backups.syncDirectory(directory)
+    do { return try ArktDatabase.open(at: live, migrator: migrator) } catch {
+      removeCopy(live, journal: URL(fileURLWithPath: live.path + "-journal"))  // ours, still empty
+      throw error
+    }
   }
 
   /// Open, migrate, quick_check, checksum and decode. Nil when the file is damaged, with the connection closed; any
@@ -220,12 +258,15 @@ public enum ArktLaunch {
   /// fails there is an I/O error.
   private static func isDamage(_ error: any Error, in file: URL) throws -> Bool {
     if error is DecodingError || error is SidebarDocumentError { return true }
-    do { return try Backups.isDamaged(file) } catch is DatabaseError { return false }  // the bytes were read by then
+    // A wrong write version alone is put right, not a reason to set the file aside (#1170).
+    do { return try Backups.isDamaged(file, ignoresWriteVersion: true) } catch is DatabaseError {
+      return false  // the bytes were read by then
+    }
   }
 
   /// Renames the live file (journal first) to `Arkt.sqlite.corrupt-<stamp>[-n]`, never overwriting an earlier
   /// quarantine, and returns the new name.
-  private static func quarantine(_ live: URL?, journal: URL, in directory: URL, now: Date) throws -> String {
+  static func quarantine(_ live: URL?, journal: URL, in directory: URL, now: Date) throws -> String {
     let fileManager = FileManager.default
     let base = "Arkt.sqlite.corrupt-\(Backups.stamp(now))"
     var name = base
@@ -246,9 +287,29 @@ public enum ArktLaunch {
     if fileManager.fileExists(atPath: journal.path) {
       try fileManager.moveItem(at: journal, to: directory.appendingPathComponent(name + "-journal"))
     }
-    if let live { try fileManager.moveItem(at: live, to: directory.appendingPathComponent(name)) }
+    do {
+      if let live { try fileManager.moveItem(at: live, to: directory.appendingPathComponent(name)) }
+    } catch {
+      // Without its journal the next launch would open a database that stopped halfway through a write.
+      try? fileManager.moveItem(at: directory.appendingPathComponent(name + "-journal"), to: journal)
+      throw error
+    }
     Backups.syncDirectory(directory)
     return name
+  }
+
+  /// Undoes `quarantine`. Best effort, and it never replaces a file: on failure the files stay under `name`.
+  static func putBack(_ name: String, _ live: URL, journal: URL, in directory: URL) {
+    let fileManager = FileManager.default
+    let aside = directory.appendingPathComponent(name, isDirectory: false)
+    do {
+      // The database first: a journal alone under the live name would be set aside without it.
+      for (from, to) in [(aside, live), (URL(fileURLWithPath: aside.path + "-journal"), journal)]
+      where fileManager.fileExists(atPath: from.path) { try fileManager.moveItem(at: from, to: to) }
+    } catch {
+      log.error("damaged file not put back \(String(describing: type(of: error)), privacy: .public)")
+    }
+    Backups.syncDirectory(directory)
   }
 
   private static func removeCopy(_ live: URL, journal: URL) {

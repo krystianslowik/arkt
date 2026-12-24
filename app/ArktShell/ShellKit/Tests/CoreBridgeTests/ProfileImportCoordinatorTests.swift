@@ -178,6 +178,31 @@ struct ProfileImportCoordinatorTests {
     #expect(record.bookmarkKeys.count == manifest.bookmarkCount)
   }
 
+  /// The user stops the import after macOS refused the key (#1061): the refusal is still told, and Retry asks again.
+  @Test func aRefusedKeyIsStillToldWhenTheImportIsStoppedDuringHistory() async throws {
+    let harness = try Harness(
+      provider: FakeSafeStorageKeyProvider(failure: .accessDenied), historyVisitsPerBatch: 2)
+    let coordinator = harness.coordinator
+    harness.engine.afterCall = { name, count in if name == "history", count == 1 { coordinator.cancel() } }
+    let summary = try await harness.summary()
+    #expect(summary.cancelled)
+    #expect(summary.outcomes[.bookmarks] == .skipped(reason: "cancelled"))
+    guard case .failed(let reason)? = summary.outcomes[.cookies] else { throw Missing() }
+    #expect(reason.hasPrefix("Keychain"))
+    #expect(summary.outcomes[.passwords] == .failed(reason: reason))
+    #expect(summary.retryTypes == [.cookies, .passwords])
+  }
+
+  @Test func aStopWithoutARefusalSkipsCookiesAndPasswords() async throws {
+    let harness = try Harness(historyVisitsPerBatch: 2)
+    let coordinator = harness.coordinator
+    harness.engine.afterCall = { name, count in if name == "history", count == 1 { coordinator.cancel() } }
+    let summary = try await harness.summary()
+    #expect(summary.outcomes[.cookies] == .skipped(reason: "cancelled"))
+    #expect(summary.outcomes[.passwords] == .skipped(reason: "cancelled"))
+    #expect(!summary.canRetry)
+  }
+
   @Test func retryRunsOnlyTheFailedTypes() async throws {
     let folder = try ArcUserDataFolder()
     let engine = RecordingImportEngine()

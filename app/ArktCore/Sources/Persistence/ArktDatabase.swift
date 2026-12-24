@@ -1,6 +1,7 @@
 import Archive
 import Foundation
 import GRDB
+import SQLite3
 import SidebarModel
 import Synchronization
 
@@ -57,17 +58,35 @@ public struct ArktDatabase: Sendable {
     }
   }
 
+  /// Whether SQLite takes the file for one it may only read; known once something was read from it. `BEGIN IMMEDIATE`
+  /// does not tell: on such a file it succeeds as a read.
+  private static func isReadOnly(_ queue: DatabaseQueue) throws -> Bool {
+    try queue.read { sqlite3_db_readonly($0.sqliteConnection, "main") == 1 }
+  }
+
   /// `beforeUpdate` runs before any migration when the file has a pending update (#1073), so its caller can copy the
   /// data that neither a bad migration nor the first save in the new format can then lose.
   static func open(
-    at url: URL, migrator: DatabaseMigrator, beforeUpdate: ((DatabaseQueue, PendingUpdate) -> Void)? = nil
+    at url: URL, migrator: DatabaseMigrator, beforeUpdate: ((DatabaseQueue, PendingUpdate) -> Void)? = nil,
+    repair: (URL) throws -> Bool = { try Backups.repairWriteVersion(of: $0) }
   ) throws -> ArktDatabase {
     try createPrivateDirectory(at: url.deletingLastPathComponent())
-    let queue = try DatabaseQueue(path: url.path, configuration: configuration)
+    var queue = try DatabaseQueue(path: url.path, configuration: configuration)
     do {
       if try queue.read({ try migrator.hasBeenSuperseded($0) }) { throw ArktDatabaseError.newerSchema }
       let check = try queue.read { try String.fetchOne($0, sql: "PRAGMA quick_check") }
       guard check == "ok" else { throw ArktDatabaseError.integrityCheckFailed }
+      if try isReadOnly(queue) {
+        // Closed first: closing another handle on the file drops the locks of an open connection.
+        try queue.close()
+        let isRepaired = try repair(url)
+        queue = try DatabaseQueue(path: url.path, configuration: configuration)
+        if isRepaired {
+          guard try Backups.passesQuickCheck(queue) else { throw ArktDatabaseError.integrityCheckFailed }
+          // No damage: the file stays, and the launch stops.
+          if try isReadOnly(queue) { throw DatabaseError(resultCode: .SQLITE_READONLY) }
+        }
+      }
       if let beforeUpdate, let update = try pendingUpdate(queue, migrator: migrator) { beforeUpdate(queue, update) }
       try migrator.migrate(queue)
     } catch {
