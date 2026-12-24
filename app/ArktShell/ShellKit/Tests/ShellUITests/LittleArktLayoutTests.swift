@@ -64,6 +64,34 @@ struct LittleArktLayoutTests {
     #expect(!LittleArktRouting.opensInLittleArkt(EngineWindowRequest(kind: .startupURL, profile: profile)))
   }
 
+  /// #353: a web link another app opened, and only that.
+  @Test func aLinkFromAnotherAppIsAStartupRequestForAWebPage() throws {
+    func link(_ text: String?, kind: EngineWindowRequestKind = .startupURL, opener: EngineWindowID? = nil) -> URL? {
+      LittleArktRouting.linkFromOtherApp(EngineWindowRequest(kind: kind, openerWindow: opener,
+                                                             profile: EngineProfileID("p"),
+                                                             initialURL: text.flatMap { URL(string: $0) }))
+    }
+    #expect(link("https://example.com/a")?.absoluteString == "https://example.com/a")
+    #expect(link("HTTP://example.com") != nil)
+    #expect(link(nil) == nil, "the first Dock reopen of a session")
+    #expect(link("file:///tmp/a.html") == nil)
+    #expect(link("chrome://history") == nil)
+    #expect(link("https://example.com/a", kind: .reopen) == nil)
+    #expect(link("https://example.com/a", opener: EngineWindowID()) == nil)
+  }
+
+  @Test(arguments: [
+    ("https://example.com", "HTTPS://Example.com/", true), ("https://example.com/a", "https://example.com/a", true),
+    ("https://example.com/a", "https://example.com/A", false),
+    ("https://example.com/a", "https://example.com/a/", false),
+    ("https://example.com/?q=1", "https://example.com/?q=2", false),
+    ("https://example.com/", "http://example.com/", false),
+    ("https://example.com/#a", "https://example.com/#b", false),
+  ])
+  func theSameLinkIsTheSameAddress(one: String, other: String, same: Bool) throws {
+    #expect(LittleArktRouting.isSameLink(try #require(URL(string: one)), try #require(URL(string: other))) == same)
+  }
+
   @Test func theTopBarShowsTheHostAndTheOpenLabel() {
     #expect(LittleArktCopy.openLabel(isPopup: false, spaceName: "Personal") == "Open in Personal")
     #expect(LittleArktCopy.openLabel(isPopup: false, spaceName: nil) == "Open in New Window")

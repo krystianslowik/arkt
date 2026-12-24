@@ -101,6 +101,7 @@ final class AppSession {
     let windows = ShellWindowSet(engine: engine, sidebar: source, toolbarSetting: toolbarSetting,
                                  sidebarStateStore: SidebarWindowStateStore(defaults: AppEnvironment.userDefaults),
                                  sessionStore: WindowSessionStore(defaults: AppEnvironment.userDefaults),
+                                 littleArktSizeStore: LittleArktSizeStore(defaults: AppEnvironment.userDefaults),
                                  commandBarSettings: commandBarSettings, hostLookup: hostLookup,
                                  recoveryPageSource: recoveryPages)
     // BH-196: the one-off Copy URL tip remembers what it showed (#404).
@@ -145,6 +146,11 @@ final class AppSession {
       archive?.archiveLittleArkt(url: closed.url, title: closed.title, reason: closed.isIdle ? .auto : .manual).id
     }
     windows.onLittleArktTakeBack = { [weak archive] id in archive?.takeBackLittleArkt(id) ?? false }
+    // #353, BH-129: links from other apps. A link that starts Arkt for the first time waits under the first run.
+    windows.opensLinksInLittleArkt = { [weak self] in
+      guard let self else { return false }
+      return self.settings.opensLinksInLittleArkt && !self.awaitsFirstRun
+    }
     // Downloads (#132): the Library button, popover and window, for an engine that has downloads.
     windows.downloads = DownloadsCenter(engine: engine, settings: settings)
     windows.downloads?.onChangeLocation = { [weak self] in self?.showSettings(pane: .general) }
@@ -197,6 +203,14 @@ final class AppSession {
     #endif
   }
 
+  /// Until the launch window is open and the first run, if one is due, covers it.
+  private var isLaunching = true
+
+  /// This launch is going to show the first run, over a window that does not exist yet (#353).
+  private var awaitsFirstRun: Bool {
+    isLaunching && showsFirstRun(profile: windows.primary?.sidebarController.profile ?? source.defaultProfile)
+  }
+
   /// The recovery notice of this launch; shown in the launch window.
   private var launchNotice: RecoveryNotice?
 
@@ -204,11 +218,12 @@ final class AppSession {
   /// the shown tab. The Chromium engine passes false when the windows it queued before ready (a startup URL, an
   /// extension's `chrome.windows.create`) opened one already; then the default homepage stays out too (#809).
   func finishLaunch(opensWindow: Bool, links: [URL] = []) {
-    let window = opensWindow ? windows.openWindow() : windows.primary
+    let window = opensWindow ? windows.openLaunchWindow(links: links) : windows.primary
     let homepage = opensWindow ? AppEnvironment.homepage : nil
     if let window {
       presentOnboardingIfNeeded(on: window, homepage: homepage)
     }
+    isLaunching = false
     windows.openLaunchPages(links: links, homepage: homepage)
     askAboutCrashIfNeeded()
     if let window { presentLaunchNotice(on: window) }
@@ -216,11 +231,13 @@ final class AppSession {
     startAutoArchive()
   }
 
-  /// The launch's one-time crash report ask (#129), on the primary window unless a first run covers it.
+  /// The launch's one-time crash report ask (#129), on the primary window unless a first run covers it. Not at a launch
+  /// by a link (#353): the sheet would bring the main window forward. The next launch asks.
   private func askAboutCrashIfNeeded() {
     crashCapture.askAgain = { [weak self] in self?.askAboutCrashIfNeeded() }
     crashCapture.askIfNeeded { [weak self] in
-      guard let window = self?.windows.primary, !window.isShowingOnboarding else { return nil }
+      guard let self, !self.windows.hasLinkWindow, let window = self.windows.primary,
+            !window.isShowingOnboarding else { return nil }
       return window.window
     }
   }

@@ -18,6 +18,8 @@ public final class AppSettings {
     public static let globalLittleBrowserHotkeyEnabled = "globalLittleBrowserHotkeyEnabled"
     /// Arc's key for Opt-Cmd-click into Little Arkt (BH-132, #356).
     public static let optionCommandClickLittleArcEntryPointEnabled = "optionCommandClickLittleArcEntryPointEnabled"
+    /// Arc's key for links from other apps in Little Arkt (BH-129, BH-156, #353).
+    public static let openExternalLinksInLittleBrowserEnabled = "openExternalLinksInLittleBrowserEnabled"
     /// Settings > Privacy > Send crash reports (#129). The app reads both crash keys straight from the defaults when a
     /// crash is captured, so they are public.
     public static let sendsCrashReports = "crashReportsEnabled"
@@ -40,7 +42,8 @@ public final class AppSettings {
     /// (`AppSettingsTests`), or the reset and its tests miss it.
     @MainActor public static let preferences = [
       excludeFavoritesInSwitchToNthTab, switchToNinthSidebarItemEnabled, globalLittleBrowserHotkeyEnabled,
-      optionCommandClickLittleArcEntryPointEnabled, sendsCrashReports, shouldWarnBeforeQuitting,
+      optionCommandClickLittleArcEntryPointEnabled, openExternalLinksInLittleBrowserEnabled, sendsCrashReports,
+      shouldWarnBeforeQuitting,
       downloadsAskWhereToSave, downloadsFolder, tabReorderingHapticsDisabled,
       PeekLinkSettings.crossSiteKey, PeekLinkSettings.shiftClickKey,
       ToolbarSetting.defaultsKey, ToolbarSetting.showsFullURLDefaultsKey,
@@ -131,6 +134,17 @@ public final class AppSettings {
     set {
       guard newValue != opensLittleArktOnOptionCommandClick else { return }
       set(newValue, Key.optionCommandClickLittleArcEntryPointEnabled)
+      notifyObservers()
+    }
+  }
+
+  /// Settings > Links: "Links from other apps open in Little Arkt" (BH-129, BH-156, #353). On by default. Off: a link
+  /// opens as a Today tab in the main window.
+  public var opensLinksInLittleArkt: Bool {
+    get { bool(Key.openExternalLinksInLittleBrowserEnabled, default: true) }
+    set {
+      guard newValue != opensLinksInLittleArkt else { return }
+      set(newValue, Key.openExternalLinksInLittleBrowserEnabled)
       notifyObservers()
     }
   }

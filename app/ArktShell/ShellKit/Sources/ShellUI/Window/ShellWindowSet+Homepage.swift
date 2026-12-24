@@ -21,8 +21,9 @@ extension ShellWindowSet {
   public func openLaunchHomepage(_ url: URL) -> Bool {
     guard let window = homepageWindow else { return false }
     homepageWindow = nil
-    guard controllers.count == 1, !window.isClosed, !window.isPrivateWindow, !window.isShowingOnboarding,
-          window.currentNode == nil, !hasTabs(profile: window.sidebarController.profile) else { return false }
+    guard controllers.count == 1, !hasLinkWindow, !window.isClosed, !window.isPrivateWindow,
+          !window.isShowingOnboarding, window.currentNode == nil,
+          !hasTabs(profile: window.sidebarController.profile) else { return false }
     window.openInNewTab(url)
     return true
   }

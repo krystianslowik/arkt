@@ -112,6 +112,7 @@ extension SettingsWindowController {
       section("Links", [
         row(PeekLinkCopy.crossSite, PeekLinkCopy.crossSiteNote, [crossSite]),
         row(PeekLinkCopy.shiftClick, nil, [shift]),
+        littleArktLinksRow(),                      // #353
         littleArktLookupRow(),                     // #354
         littleArktClickRow(),                      // #356
       ]),

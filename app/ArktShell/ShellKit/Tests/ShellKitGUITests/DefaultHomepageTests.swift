@@ -133,6 +133,7 @@ final class DefaultHomepageTests: XCTestCase {
   func testAWindowTheEngineQueuedForALinkComesFirst() {
     let sidebar = StubSidebar()
     let set = makeSet(sidebar)
+    set.opensLinksInLittleArkt = { false }
     _ = set.host(for: EngineWindowRequest(kind: .startupURL, profile: EngineProfileID("default"),
                                           initialURL: URL(string: "https://link.test/")))
 
@@ -172,6 +173,7 @@ final class DefaultHomepageTests: XCTestCase {
     let second = URL(string: "https://second.test/")!
     let sidebar = StubSidebar()
     let set = makeSet(sidebar)
+    set.opensLinksInLittleArkt = { false }
     let window = set.openWindow()
 
     set.openLaunchPages(links: [page, second], homepage: homepage)

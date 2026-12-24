@@ -94,8 +94,10 @@ run).
 
 1. macOS hands Arkt the URL (#135). Air Traffic Control checks the routes (#113); with no match and Little Arkt as the
    default destination, the shell opens a Little Arkt window.
-2. If a Little Arkt window already shows this exact URL, it comes forward and nudges instead (BH-134).
-3. The profile is the one last chosen for this domain in Little Arkt, else the default profile (BH-135).
+2. If a Little Arkt window already shows this exact URL, it comes forward and nudges instead (BH-134). The window the
+   link was opened in also counts after a redirect, until its page moves on to another one.
+3. The profile is the one last chosen for this domain in Little Arkt, else the default profile (BH-135). Not built yet:
+   there is one profile until #611.
 4. The window appears without taking over the screen: it becomes key so the page can be read and scrolled at once,
    but the main window does not come forward.
 
@@ -270,7 +272,14 @@ as usual (Personal sample theme in light, Dev in dark).
 
 - A Little Arkt window is a second `EngineWindowHosting` implementation (`LittleArktWindowController`, through
   `LittleArktEngineHost`), chosen in `ShellWindowSet.host(for:)` by `LittleArktRouting`: a `.page` request and any
-  request with `isPopup` (#314). `.startupURL` joins when the link route resolves to Little Arkt (#353).
+  request with `isPopup` (#314).
+- Links from other apps (#353): a web link opens in Little Arkt while the setting is on, whether it reaches the shell
+  through `ShellWindowSet.openFromOtherApp` or as the engine's `.startupURL` request. Files, a `.startupURL` request
+  without a URL (a Dock reopen on Chromium's startup path) and links during a first run or Welcome stay in the main
+  window. The engine needs a host for every window it builds, so the request for a link that already has its window gets
+  one that is never shown (`DuplicateLinkWindow`) and is closed on the next turn. Chromium puts the links of one open in
+  one window, and a link in its last active window; each such page moves to a window of its own. At a launch by a link
+  the main window opens at the back (`openLaunchWindow`). The last size is in the user defaults (`LittleArktSizeStore`).
 - Engine pieces in place (#314): popup Browsers are Arkt windows and are reported by their Browser type
   (`TYPE_POPUP` as `.page`, `TYPE_APP_POPUP` as `.extension`, both `isPopup`) with the requested bounds, a size-only
   request centered over the last active window; `EngineClient.moveTab(_:to:)` moves a tab between engine windows

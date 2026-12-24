@@ -94,6 +94,10 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   var isPrivate = false
   /// Names the window for the idle timer (#355).
   public let id = UUID()
+  /// The link from another app this window was opened for (#353); nil for every other window.
+  var link: URL?
+  /// Pages the engine added next to the shown one that are about to get windows of their own (`onPageOfItsOwn`).
+  private var leavingTabs: Set<TabID> = []
   let window: LittleArktWindow
   let rootView: LittleArktRootView
   public let engineHost: LittleArktEngineHost
@@ -155,6 +159,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   var onOpenInNewWindow: @MainActor (TabID, JavaScriptDialog?) -> Bool = { _, _ in false }
   /// The user resized the window: new windows use the size (BH-142).
   var onResize: @MainActor (CGSize) -> Void = { _ in }
+  /// The engine added a page nobody in this window asked for: a link from another app (#353). It gets its own window.
+  var onPageOfItsOwn: @MainActor (TabID) -> Void = { _ in }
   /// The window closed; the set forgets it.
   var onClosed: @MainActor (LittleArktWindowController) -> Void = { _ in }
   var onRecoveryPageChanged: (@MainActor () -> Void)?
@@ -342,6 +348,10 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     }
     if let active = engine.activeTab(in: id) { mount(active) }
     phase = .open(id, heldClose: nil)
+    for tab in engine.tabIDs where engine.snapshot(of: tab)?.window == id && isPageOfItsOwn(tab) {
+      leavingTabs.insert(tab)
+      onPageOfItsOwn(tab)
+    }
     let reduce = reduceMotion()
     animator.jump(to: LittleArktMotion.appearStart(reduceMotion: reduce))
     window.makeKeyAndOrderFront(nil)
@@ -350,6 +360,11 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
 
   private func handle(_ event: EngineEvent) {
     switch event {
+    case .tabCreated(let tab) where isPageOfItsOwn(tab):
+      leavingTabs.insert(tab)
+      onPageOfItsOwn(tab)
+    case .activeTabChanged(let tab) where leavingTabs.contains(tab):
+      break                                                   // the shown page stays
     case .tabCreated(let tab) where shownTab == nil, .activeTabChanged(let tab):
       guard phaseName == .open || phaseName == .pending else { return }
       mount(tab)
@@ -386,6 +401,13 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     default:
       break
     }
+  }
+
+  /// A page the engine put behind or over the shown one on its own: Chromium adds a link from another app to its last
+  /// active window, and puts the links of one open in one window (#328). A page's own new tab has an opener.
+  private func isPageOfItsOwn(_ tab: TabID) -> Bool {
+    guard !isPopup, let shownTab, shownTab != tab, let page = engine.snapshot(of: tab) else { return false }
+    return page.origin == .engine && page.opener == nil
   }
 
   private var isCarrying: Bool { phaseName == .handingOff || phaseName == .flying }
@@ -589,8 +611,29 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   /// A Dock or Window menu row: the window comes forward as key, also from Hide All.
   func bringForward() {
     guard isOpen else { return }
+    if window.isMiniaturized { window.deminiaturize(nil) }
     window.makeKeyAndOrderFront(nil)
     NSApp.activate()
+  }
+
+  /// The same link again (BH-134): the window comes forward and swells, or dips its opacity with Reduce Motion.
+  func nudge() {
+    guard isOpen else { return }
+    bringForward()
+    run(.nudge) { _ in }
+  }
+
+  /// This window is the one a link to `url` has: it shows that address, or it was opened for the link and its page has
+  /// not moved on (a redirect leaves no history entry behind).
+  func isWindow(of url: URL) -> Bool {
+    guard isOpen, !isPopup, !isPrivate, let page = shownTab.flatMap({ engine.snapshot(of: $0) }) else { return false }
+    if let shown = page.url, LittleArktRouting.isSameLink(shown, url) { return true }
+    return !page.canGoBack && link.map { LittleArktRouting.isSameLink($0, url) } ?? false
+  }
+
+  /// Built for the engine's request for `url` and not announced yet.
+  func awaitsPage(of url: URL) -> Bool {
+    phaseName == .pending && link.map { LittleArktRouting.isSameLink($0, url) } ?? false
   }
 
   /// Close Little Arkt Windows: the same close as Cmd-W, so the page goes to the Archive and Cmd-Shift-T brings it

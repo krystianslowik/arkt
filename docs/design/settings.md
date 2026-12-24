@@ -53,7 +53,7 @@ engine bridge), **out** (deliberately not offered; see section 9).
 | Spaces | Archive Today tabs after | popup: 1 hour, 6 hours, 12 hours, 24 hours, 7 days, 30 days, Never | `autoArchiveTimeThresholdsPerProfile` | 12 hours | **exists** (#448; edits the Default profile until a profile pane exists) | BH-080, BH-081, BH-083 |
 | Spaces | Archive Little Arkt windows after | popup, same options | `autoArchiveLittleArcTimeThreshold` | 6 hours | **exists** (#448; archiving Little Arkt windows is #355) | BH-137 |
 | Spaces | Profiles list, New Profile... | rows with disclosure, button | profiles | Default | planned | BH-034, 2.13 |
-| Spaces | Links from other apps open in | popup: Current Space / Little Arkt | `openExternalLinksInLittleBrowserEnabled` | Little Arkt | planned (#28) | BH-129, BH-156 |
+| General | Links from other apps open in Little Arkt | toggle | `openExternalLinksInLittleBrowserEnabled` | on | **exists** (#353); the popup of the prototype belongs to link routes (#113) | BH-129, BH-156 |
 | Spaces | Link routes ("contains" / "is") | rows, Edit, Add Route... | routes | none | planned | BH-155 |
 | Appearance | Websites use | segmented: Light / Dark / Automatic | `appearance` | Automatic | engine, planned | BH-204 |
 | Appearance | Show Toolbar | toggle (also Cmd-Shift-D) | `topBarURLEnabled` | off | **exists** (`ToolbarSetting.isVisible`) | BH-032, KB-018 |

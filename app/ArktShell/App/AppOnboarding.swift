@@ -126,14 +126,18 @@ extension AppSession {
   /// was left mid-flow. Later windows with no Space keep the empty state; only one window runs it. It ends on
   /// `homepage` (#809).
   func presentOnboardingIfNeeded(on window: ShellWindowController, homepage: URL?) {
-    #if DEBUG
-    if EnvironmentOverrides(environment: ProcessInfo.processInfo.environment).skipsOnboarding { return }
-    if AppEnvironment.smokePhase != nil { return }
-    #endif
-    let profileHasSpaces = profilesWithSpacesAtLaunch.contains(window.sidebarController.profile)
-    guard onboardingRecord.showsAutomatically(profileHasSpaces: profileHasSpaces),
+    guard showsFirstRun(profile: window.sidebarController.profile),
           !windows.controllers.contains(where: \.isShowingOnboarding) else { return }
     presentOnboarding(on: window, mode: .firstRun, resume: onboardingRecord.progress, homepage: homepage)
+  }
+
+  /// Whether a launch window of `profile` shows the first run.
+  func showsFirstRun(profile: String) -> Bool {
+    #if DEBUG
+    if EnvironmentOverrides(environment: ProcessInfo.processInfo.environment).skipsOnboarding { return false }
+    if AppEnvironment.smokePhase != nil { return false }
+    #endif
+    return onboardingRecord.showsAutomatically(profileHasSpaces: profilesWithSpacesAtLaunch.contains(profile))
   }
 
   /// Help > Welcome to Arkt: the same flow over the frontmost browser window (section 12).

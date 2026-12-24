@@ -167,8 +167,10 @@ final class ShellWindowSetTests: XCTestCase {
 
   /// #328: a link from another app reaches Chromium with no engine window and arrives as `.startupURL`; like a Dock
   /// reopen, it takes the shown window that has no engine window instead of building a second one.
+  /// While links do not open in Little Arkt (#353).
   func testALinkRequestReusesAShownWindowWithoutAnEngineWindow() throws {
     let (set, engine, _, _) = try makeSet()
+    set.opensLinksInLittleArkt = { false }
     let shown = set.openWindow(opensFirstTab: false)
 
     let id = try XCTUnwrap(engine.openEngineWindow(EngineWindowRequest(
