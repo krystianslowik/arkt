@@ -73,6 +73,21 @@ final class WindowLeakGuard {
   }
 }
 
+/// Runs `open`, which opens and closes a menu for real, and returns once every window that came with it is gone
+/// (#1143, #1162): AppKit autoreleases a menu's windows, and now and then its own work on the main thread holds them for
+/// a few more turns. Without this the leak guard can count them. Not for an `async` test, which would keep that work
+/// from running (#873).
+@MainActor
+func untilMenuWindowsGo<Result>(file: StaticString = #filePath, line: UInt = #line,
+                                _ open: () throws -> Result) rethrows -> Result {
+  let before = autoreleasepool { Set(NSApp.windows.map(ObjectIdentifier.init)) }
+  let result = try autoreleasepool { try open() }
+  waitUntil("the menu's windows to go", file: file, line: line) {
+    autoreleasepool { WindowLeakGuard.leftOpen(before: before, after: NSApp.windows).isEmpty }
+  }
+  return result
+}
+
 /// Feeds each test class's suite to the guard and records its failures on the next test that starts. XCTest calls
 /// observers on the main thread.
 @MainActor
