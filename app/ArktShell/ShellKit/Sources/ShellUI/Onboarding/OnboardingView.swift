@@ -132,7 +132,7 @@ final class OnboardingView: NSView {
       button.isEnabled = false
       button.cell?.setAccessibilityElement(false)
     }
-    progressLabel.setAccessibilityElement(false)
+    progressLabel.hideFromAccessibility()
     setAccessibilityValue("")
     for layer in [backButton.layer, progressLabel.layer, skipButton.layer].compactMap({ $0 }) {
       OnboardingMotion.conceal(layer, duration: reduceMotion ? 0 : OnboardingStepView.finishConcealDuration)

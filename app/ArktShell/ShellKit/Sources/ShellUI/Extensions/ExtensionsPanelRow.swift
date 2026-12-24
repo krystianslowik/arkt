@@ -95,11 +95,10 @@ final class ExtensionsPanelRow: ExtensionContextMenuView {
     dot.isHidden = !status.needsAttention
     grip.isHidden = place == nil
     pinToggle.isOn = action.isPinned
-    pinToggle.setArchiveAccessibilityLabel("Pin \(action.name)")
+    pinToggle.setAccessibilityLabelWithCell("Pin \(action.name)")
     pinToggle.toolTip = action.isPinned ? "Unpin" : "Pin"     // [I] product wording
-    moreButton.setArchiveAccessibilityLabel("More for \(action.name)")
-    runButton.setArchiveAccessibilityLabel("\(action.name), \(status.text)")
-    runButton.setArchiveAccessibilityValue(action.id)
+    moreButton.setAccessibilityLabelWithCell("More for \(action.name)")
+    runButton.setAccessibilityLabelWithCell("\(action.name), \(status.text)")
     setAccessibilityLabel(action.name)
     setAccessibilityCustomActions(moveActions(place))
     if iconChanged || tile.contents == nil { applyIcon() }

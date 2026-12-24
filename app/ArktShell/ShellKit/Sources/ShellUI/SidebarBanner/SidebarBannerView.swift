@@ -46,8 +46,7 @@ public final class SidebarBannerView: NSView {
     label.cell?.isScrollable = false
     label.cell?.truncatesLastVisibleLine = true
     label.maximumNumberOfLines = 1
-    label.setAccessibilityElement(false)
-    label.cell?.setAccessibilityElement(false)       // AppKit exposes the cell, not the field
+    label.hideFromAccessibility()
     return label
   }
   let restartButton = ArchivePillButton(style: .primary, title: "Restart", metrics: .sidebarBanner)

@@ -83,7 +83,7 @@ final class DownloadIconButton: NSButton {
     wantsLayer = true
     layer?.addSublayer(body)
     body.cornerCurve = .continuous
-    setArchiveAccessibilityLabel(label)
+    setAccessibilityLabelWithCell(label)
     toolTip = label
     restyle()
   }

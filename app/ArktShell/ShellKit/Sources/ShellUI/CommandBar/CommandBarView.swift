@@ -93,10 +93,10 @@ final class CommandBarView: NSView {
     effectView.material = .popover
     effectView.blendingMode = .behindWindow
     effectView.state = .active
-    effectView.setAccessibilityElement(false)
+    effectView.hideFromAccessibility()
     addSubview(effectView)
     surfaceTint.wantsLayer = true
-    surfaceTint.setAccessibilityElement(false)
+    surfaceTint.hideFromAccessibility()
     addSubview(surfaceTint)
     innerEdge.borderWidth = 1
     innerEdge.cornerRadius = CommandBarGeometry.cornerRadius
@@ -104,7 +104,7 @@ final class CommandBarView: NSView {
     layer?.addSublayer(innerEdge)
 
     magnifier.imageScaling = .scaleProportionallyUpOrDown
-    magnifier.setAccessibilityElement(false)
+    magnifier.hideFromAccessibility()
     addSubview(magnifier)
 
     field.isBordered = false

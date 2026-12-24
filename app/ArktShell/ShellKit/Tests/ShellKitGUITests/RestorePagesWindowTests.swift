@@ -24,7 +24,7 @@ final class RestorePagesWindowTests: XCTestCase {
     XCTAssertEqual(panels.count, 1)
     let panel = try XCTUnwrap(panels.first)
     XCTAssertEqual(panel.rowLabels.count, 3)
-    XCTAssertEqual(panel.overflowLabel?.accessibilityLabel(), "and 2 more pages")
+    XCTAssertEqual(panel.overflowLabel?.stringValue, "and 2 more")
     XCTAssertEqual(panel.restoreButton.accessibilityLabel(), "Restore 5 pages")
     XCTAssertEqual(panel.restoreButton.keyEquivalent, "")
     XCTAssertEqual(panel.dismissButton.keyEquivalent, "")

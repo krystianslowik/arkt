@@ -29,7 +29,7 @@ final class ExtensionShortcutRecorder: ShortcutRecorderButton {
     keycaps = nil
     if let keys {
       let caps = SettingsKeycapsView(keys: keys, spoken: spoken)
-      caps.setAccessibilityElement(false)
+      caps.hideFromAccessibility()
       addSubview(caps)
       keycaps = caps
       title = ""
@@ -299,7 +299,7 @@ extension SettingsWindowController {
     let setShortcut = pill(.shortcuts, "extension.set.\(key)", "Set Shortcut") { [weak self] in
       self?.beginExtensionShortcutRecording(id)
     }
-    setShortcut.setArchiveAccessibilityLabel("Set Shortcut for \(title)")
+    setShortcut.setAccessibilityLabelWithCell("Set Shortcut for \(title)")
     let scope = popUp(.shortcuts, "extension.scope.\(key)", [Self.inArkt, Self.allApps], Self.inArkt)
     scope.setAccessibilityLabel("Where the shortcut for \(title) works")
     scope.toolTip = "In Arkt: only while Arkt is the active app. All Apps: also when another app is in front."

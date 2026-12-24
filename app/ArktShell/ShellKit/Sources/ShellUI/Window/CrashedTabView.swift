@@ -94,7 +94,7 @@ final class CrashedTabView: NSView {
     setAccessibilityIdentifier(AXID.CrashedTab.root)
     reloadButton.setAccessibilityIdentifierWithCell(AXID.CrashedTab.reload)
     closeButton.setAccessibilityIdentifierWithCell(AXID.CrashedTab.closeTab)
-    tile.setAccessibilityElement(false)
+    tile.hideFromAccessibility()
     applyTextColors()
   }
 
