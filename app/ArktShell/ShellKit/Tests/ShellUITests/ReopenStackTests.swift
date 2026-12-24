@@ -10,7 +10,7 @@ struct ReopenStackTests {
   private static let url = URL(string: "https://atlas.example/lisbon")!
 
   private static func node(_ id: NodeID = UUID(), parked: [NodeID: TabID] = [:], archived: Bool = true) -> ClosedNode {
-    ClosedNode(node: id, isArchived: archived, location: .today(UUID()), index: 2, parked: parked)
+    ClosedNode(node: id, isArchived: archived, location: .today(UUID()), order: [id], parked: parked)
   }
 
   private static func peek(parked: TabID? = TabID(), source: NodeID? = UUID()) -> ClosedPeek {
