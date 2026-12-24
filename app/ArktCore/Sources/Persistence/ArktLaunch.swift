@@ -142,11 +142,14 @@ public enum ArktLaunch {
         return try await open(url, migrator, copyBeforeUpdate: destination) { copies.append($0) }
       } catch where isCorruption(error) {
         if try isSecondTry || isDamage(error, in: url) {
-          if isSecondTry { _ = try Data(contentsOf: url, options: .uncached) }  // throws when the disk is the reason
+          if isSecondTry {
+            _ = try Data(contentsOf: url, options: .uncached)  // throws when the disk is the reason
+            log.notice("corruption reported twice, taken for damage")
+          }
           for copy in copies { try? Backups.removePreUpdateCopy(copy) }
           return nil
         }
-        log.notice("the disk failed for a moment, opening once more")
+        log.notice("corruption not confirmed, opening once more")
         isSecondTry = true
       }
     }
