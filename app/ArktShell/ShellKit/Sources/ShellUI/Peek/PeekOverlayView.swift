@@ -504,8 +504,8 @@ public final class PeekControlButton: NSButton {
     self.toolTip = toolTip
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
-    setAccessibilityLabel(label)
-    setAccessibilityHelp(help)
+    setAccessibilityLabelWithCell(label)
+    setAccessibilityHelpWithCell(help)
     setAccessibilityIdentifier(identifier)
     refreshColors()
   }

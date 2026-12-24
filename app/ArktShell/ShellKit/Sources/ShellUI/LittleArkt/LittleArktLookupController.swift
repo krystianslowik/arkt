@@ -315,7 +315,7 @@ final class LittleArktLookupView: NSView {
       .foregroundColor: ShellTokens.lookupSecondaryText.nsColor(),
     ])
     field.setAccessibilityIdentifierWithCell(AXID.LittleArktLookup.field)
-    field.setAccessibilityLabel(LittleArktLookup.fieldLabel)
+    field.setAccessibilityLabelWithCell(LittleArktLookup.fieldLabel)
     addSubview(tagView)
     addSubview(field)
 

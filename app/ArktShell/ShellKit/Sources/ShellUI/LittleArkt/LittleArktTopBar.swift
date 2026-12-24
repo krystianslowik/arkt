@@ -35,7 +35,7 @@ final class LittleArktTopBar: WindowDragView {
     hostLabel.cell?.truncatesLastVisibleLine = true
     hostLabel.setAccessibilityIdentifierWithCell(AXID.LittleArkt.host)
     copyButton.setAccessibilityIdentifier(AXID.LittleArkt.copyLink)
-    copyButton.toolTip = LittleArktCopy.copyLink
+    copyButton.setNameAndToolTip(LittleArktCopy.copyLink)
     openButton.font = ShellType.captionEmphasis.font
     openButton.imagePosition = .imageLeading
     openButton.setAccessibilityIdentifier(AXID.LittleArkt.open)
@@ -43,8 +43,8 @@ final class LittleArktTopBar: WindowDragView {
       .withSymbolConfiguration(.init(pointSize: 9, weight: .bold))
     chooserButton.imagePosition = .imageOnly
     chooserButton.title = ""                         // NSButton's default title would draw over the chevron
-    chooserButton.setAccessibilityLabel(LittleArktCopy.chooseSpace)
-    chooserButton.setAccessibilityHelp("Command-Option-O")
+    chooserButton.setAccessibilityLabelWithCell(LittleArktCopy.chooseSpace)
+    chooserButton.setAccessibilityHelpWithCell("Command-Option-O")
     chooserButton.toolTip = LittleArktCopy.chooseSpace
     chooserButton.setAccessibilityIdentifier(AXID.LittleArkt.chooser)
     split.wantsLayer = true
@@ -71,9 +71,9 @@ final class LittleArktTopBar: WindowDragView {
     hostLabel.toolTip = fullURL
     lockView.isHidden = !secure
     hostLabel.setAccessibilityValueWithCell(securityNote.map { "\($0), \(host)" } ?? host)
-    hostLabel.setAccessibilityHelp(fullURL)
+    hostLabel.setAccessibilityHelpWithCell(fullURL)
     openButton.title = openLabel
-    openButton.setAccessibilityHelp(openHelp)
+    openButton.setAccessibilityHelpWithCell(openHelp)
     openButton.toolTip = openHelp
     usesAccent = accent
     swatchColors = swatch
@@ -282,7 +282,7 @@ final class LittleArktIconButton: NSButton {
       .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
     imagePosition = .imageOnly
     focusRingType = .none
-    setAccessibilityLabel(label)
+    setAccessibilityLabelWithCell(label)
   }
 
   @available(*, unavailable)

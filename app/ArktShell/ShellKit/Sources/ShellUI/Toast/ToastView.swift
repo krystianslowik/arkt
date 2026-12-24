@@ -153,8 +153,7 @@ final class ToastView: NSView {
     actionButton.title = toast.actionTitle ?? ""
     actionButton.shortcut = toast.shortcut
     actionButton.isHidden = toast.actionTitle == nil
-    actionButton.setAccessibilityLabel(toast.actionTitle)
-    actionButton.cell?.setAccessibilityLabel(toast.actionTitle)
+    actionButton.setAccessibilityLabelWithCell(toast.actionTitle)
     dismissButton.isHidden = !multiLine
     layer?.cornerRadius = multiLine ? Self.multiLineRadius : Self.height / 2
     applyColors()
@@ -500,8 +499,7 @@ final class ToastDismissButton: NSButton {
     wantsLayer = true
     layer?.cornerRadius = ShellRadius.pill(height: ToastView.dismissSize)
     layer?.cornerCurve = .continuous
-    setAccessibilityLabel("Dismiss")
-    cell?.setAccessibilityLabel("Dismiss")
+    setAccessibilityLabelWithCell("Dismiss")
   }
 
   @available(*, unavailable)

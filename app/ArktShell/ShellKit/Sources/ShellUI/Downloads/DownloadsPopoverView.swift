@@ -62,7 +62,7 @@ final class DownloadsPopoverView: NSView {
   func showKey(_ key: ShortcutKeyText?) {
     keycaps.stringValue = key?.glyphs ?? ""
     keycaps.isHidden = key == nil
-    showLibraryButton.setAccessibilityHelp(key?.hyphenated)
+    showLibraryButton.setAccessibilityHelpWithCell(key?.hyphenated)
     needsLayout = true
   }
 

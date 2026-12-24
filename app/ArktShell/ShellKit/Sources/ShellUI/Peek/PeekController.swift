@@ -757,7 +757,7 @@ public final class PeekController {
     overlay.splitButton.isEnabled = !full && session.flatMap { shell.nodeByTab[$0.source] } != nil
     overlay.splitButton.toolTip = full ? "Split View is full" : "Add to Split View"
     let sourceTitle = session.flatMap { shell.engine.snapshot(of: $0.source)?.title } ?? ""
-    overlay.splitButton.setAccessibilityHelp(full ? "Split View is full"
+    overlay.splitButton.setAccessibilityHelpWithCell(full ? "Split View is full"
       : sourceTitle.isEmpty ? "Adds this page next to the current tab" : "Adds this page next to \(sourceTitle)")
   }
 
