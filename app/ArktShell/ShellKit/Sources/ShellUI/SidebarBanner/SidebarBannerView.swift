@@ -13,7 +13,7 @@ import Motion
 @MainActor
 public final class SidebarBannerView: NSView {
   /// The glyphs (SF Symbols): an update's arrow, an announcement's spark, a failed save's warning, the chevron.
-  static let updateSymbol = "arrow.down.circle"
+  nonisolated static let updateSymbol = "arrow.down.circle"
   static let announcementSymbol = "sparkle"
   static let saveFailureSymbol = "exclamationmark.triangle"
   static let chevronSymbol = "chevron.right"
