@@ -257,11 +257,46 @@ public struct ReopenStack: Sendable {
     return true
   }
 
-  /// Takes batch `id` off wherever it is (its toast's Undo); nil when it is gone.
+  /// Takes batch `id` off wherever it is (its toast's Undo); nil when it is gone. The closes above it happened without
+  /// its rows; these are back now, so they join the orders there, for those closes to come back around them (#1119).
   public mutating func remove(batch id: UUID) -> ClosedBatch? {
     guard let index = items.lastIndex(where: { if case .batch(let batch) = $0 { batch.id == id } else { false } }),
           case .batch(let batch) = items.remove(at: index) else { return nil }
+    var start = 0
+    while start < batch.nodes.count, index < items.count {
+      let first = batch.nodes[start]
+      let group = batch.nodes[start...].prefix { $0.location == first.location && $0.order == first.order }
+      start += group.count
+      guard let location = first.location else { continue }
+      addRows(Set(group.map(\.node)), of: first.order, toOrdersAt: location, from: index)
+    }
     return batch
+  }
+
+  /// Puts `rows` into the orders at `location` of the items from `index` on. Closes of one batch go on sharing a list.
+  private mutating func addRows(
+    _ rows: Set<NodeID>, of order: [NodeID], toOrdersAt location: SidebarLocation, from index: Int
+  ) {
+    var last: (old: [NodeID], new: [NodeID])?
+    func extend(_ closed: inout ClosedNode) {
+      guard closed.location == location else { return }
+      if last?.old != closed.order {
+        last = (closed.order, ReturnPlaces.order(closed.order, adding: rows, of: order))
+      }
+      closed.order = last?.new ?? closed.order
+    }
+    for position in items.indices[index...] {
+      switch items[position] {
+      case .node(var closed):
+        extend(&closed)
+        items[position] = .node(closed)
+      case .batch(var batch):
+        for node in batch.nodes.indices { extend(&batch.nodes[node]) }
+        items[position] = .batch(batch)
+      case .peek, .privatePage:
+        break
+      }
+    }
   }
 
   public func contains(batch id: UUID) -> Bool {
