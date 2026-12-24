@@ -120,6 +120,7 @@ run).
   KB-080, BH-088).
 - A Little Arkt window idle for the "Archive Little Arkts after:" time (6 hours by default) closes and is archived
   the same way (BH-137).
+- Quitting Arkt archives the page of every open Little Arkt window (#1070). A cancelled quit takes the entries back.
 - Cmd-Shift-T in Arkt reopens the last closed Little Arkt window at its last frame.
 
 ### Several windows

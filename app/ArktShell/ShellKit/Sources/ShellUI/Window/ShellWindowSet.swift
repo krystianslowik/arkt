@@ -90,6 +90,8 @@ public final class ShellWindowSet {
   var littleArktIsInUse: @MainActor (LittleArktWindowController) -> Bool = { NSApp.isActive && $0.window.isKeyWindow }
   /// Closed Little Arkt windows for Reopen Closed Tab, the most recent last.
   private var closedLittleArkts: [(closed: LittleArktClosedWindow, archiveID: UUID?)] = []
+  /// The Archive entries of the quit under way, by the Little Arkt window's `id` (#1070).
+  private var quitEntries: [UUID: UUID] = [:]
   /// How many closed Little Arkt windows Reopen Closed Tab can bring back. [I]
   static let closedLittleArktLimit = 50
   /// Closed blank and incognito windows for Reopen Closed Tab in a private window (#746), the most recent last. In
@@ -540,7 +542,8 @@ public final class ShellWindowSet {
       self?.recordRecoveryPages()
     }
     little.onRecoveryPageChanged = { [weak self] in self?.recordRecoveryPages() }
-    little.onArchiveClose = { [weak self] closed in self?.littleArktClosed(closed) }
+    little.onArchiveClose = { [weak self, id = little.id] closed in self?.littleArktClosed(closed, window: id) }
+    little.onHandedOff = { [weak self, id = little.id] in self?.takeBackQuitEntry(of: id) }
     little.onReopenClosed = { [weak self] in self?.reopenClosedLittleArkt() }
     little.canReopenClosed = { [weak self] in self?.canReopenClosedLittleArkt ?? false }
     little.now = { [weak self] in self?.littleArktNow() ?? Date() }
@@ -551,12 +554,33 @@ public final class ShellWindowSet {
 
   // MARK: Little Arkt archive and reopen (#355)
 
-  private func littleArktClosed(_ closed: LittleArktClosedWindow) {
-    let archiveID = onLittleArktArchive?(closed)
+  private func littleArktClosed(_ closed: LittleArktClosedWindow, window: UUID) {
+    let archiveID = quitEntries.removeValue(forKey: window) ?? onLittleArktArchive?(closed)
     closedLittleArkts.append((closed, archiveID))
     if closedLittleArkts.count > Self.closedLittleArktLimit {
       closedLittleArkts.removeFirst(closedLittleArkts.count - Self.closedLittleArktLimit)
     }
+  }
+
+  /// A quit started (#1070): the page of every open Little Arkt window goes to the Archive now, while the engine still
+  /// has it. The engine closes the windows after the quit's blocking save, and at a logout never reports them.
+  public func archiveLittleArktsForTermination() {
+    for little in littleArkts where quitEntries[little.id] == nil {
+      if let page = little.pageLostByQuit { quitEntries[little.id] = onLittleArktArchive?(page) }
+    }
+  }
+
+  /// The quit was cancelled: the entries it made go. The entry of a window that closed meanwhile stays, as its page is
+  /// gone.
+  public func takeBackLittleArktsAfterCancelledQuit() {
+    for little in littleArkts where little.engineWindow != nil || little.pageLostByQuit != nil {
+      takeBackQuitEntry(of: little.id)
+    }
+    quitEntries = [:]
+  }
+
+  private func takeBackQuitEntry(of window: UUID) {
+    if let entry = quitEntries.removeValue(forKey: window) { _ = onLittleArktTakeBack?(entry) }
   }
 
   /// A Little Arkt window the user or the idle timer closed can come back.
