@@ -1,5 +1,9 @@
 # Edit Pin design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the maintainer picked 2A, "a
+> solid panel with a tail that points at its button", and 3B, "soft rectangles, no pills". Replaced here: the corner
+> of 12 (now 14), the arrow's shape and the pills. The layout, copy and keys stay.
+
 Edit Pinned URL for a pinned tab and Rename for a Favorite (#363). Picked direction: **B, one "Edit Pin" popover**
 (maintainer, 2026-11-05). Prototype: [`prototype.html`](prototype.html), states by hash
 `#<url|fav|invalid|small>[&dark][&shot]`. Screens: `screens/edit-pin-<state>-<light|dark>.png` (2x). Synthetic data only.

@@ -1,5 +1,9 @@
 # Find in page design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the bar's capsule (radius 18) is
+> now a soft rectangle with corner 12, and its round buttons are soft squares of 24 (picks 1A and 3B). Its size, place
+> and behavior stay.
+
 The find bar (#134): Cmd-F, Cmd-G, Shift-Cmd-G, a match count and a "no matches" state. Three directions are drawn
 for the maintainer to pick from; none is built yet. The prototype is [`prototype.html`](prototype.html) (open it in a
 browser; the page is live, so type in the field and step through the matches). States by hash,

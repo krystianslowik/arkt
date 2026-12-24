@@ -1,5 +1,8 @@
 # Previews design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the preview's corner goes from 12
+> to 14. It gets no tail.
+
 Hover previews for pinned and Favorite sites, and link hover cards (#650): a side card with a native list of the
 site's items, read from the open signed-in tab, and a snapshot of the tab when that fails. Prototype:
 [`prototype.html`](prototype.html), states `#<mail|calendar|link|empty|long|fallback|settings>[&dark][&rm][&shot]`.

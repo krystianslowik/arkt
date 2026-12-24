@@ -1,5 +1,9 @@
 # Alerts, sheets and toasts design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the maintainer picked 3B, "soft
+> rectangles, no pills", and 4A, one card over the page. The pills, the permission prompt and the infobar in the table
+> and the screens below are the old look.
+
 The shared dialog and toast system (#306, built in #308), restyled to the brand direction set in #304. The spec is
 [`docs/design/alerts-sheets-toasts.md`](../../docs/design/alerts-sheets-toasts.md); the prototype is
 [`prototype.html`](prototype.html) (open it in a browser; states by hash, `#<state>[&dark][&rm][&rt]`, Replay plays

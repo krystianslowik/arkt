@@ -1,5 +1,11 @@
 # Alerts, sheets and toasts design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../../design/look-2027/README.md): the maintainer picked
+> 3B, "soft rectangles, no pills", and 4A, one card over the page. Replaced here: the pill buttons and their hover
+> fill (3.2, 4.2, 5, 6), panel corners of 12 (now 14), toast corners of 18 (now 12), the look of the permission panel
+> (3.3) and the infobar strip (5; the strip stays until an engine that reserves no height for it). Copy, order, keys,
+> hosts and toast behavior stay.
+
 Design issue: #306 (part of #304). Implementation issue: #308.
 Prototype: [`design/alerts-sheets-toasts/prototype.html`](../../design/alerts-sheets-toasts/prototype.html).
 Screenshots: [`design/alerts-sheets-toasts/screens/`](../../design/alerts-sheets-toasts/screens/). Restyled to the

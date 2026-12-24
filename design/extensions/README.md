@@ -1,5 +1,10 @@
 # Extensions design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the maintainer picked 2A, "a
+> solid panel with a tail that points at its button", and 3B, "soft rectangles, no pills". Also 4A for permission
+> prompts and infobars and 6B for `surf-crashed`. Replaced here: pills, the zoom pill's capsule (now corner 12),
+> panels without a tail, and those three surfaces. The rest of direction C stays.
+
 The spec picks **direction C** for pinned actions: one Extensions button opens a panel. It picks **direction B**
 for the install sheet (#590). The existing engine-drawn install sheet (#244, #548) is close enough; no restyle is
 needed. New extensions are unpinned and the install toast offers Pin. Extension shortcuts work in Arkt by default,

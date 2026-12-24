@@ -1,5 +1,9 @@
 # Downloads design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the maintainer picked 2A, "a
+> solid panel with a tail that points at its button", and 3B, "soft rectangles, no pills". Replaced here: the pills
+> and the popover's corner and tail. The Library window gains Archive as its first section (8A).
+
 The native Downloads UI (#132): progress at the bottom of the sidebar (BH-180), the Library window or panel with its
 last section remembered (BH-181, KB-065), the download location (BH-182) and the dangerous-file warning. Three
 directions are drawn for the maintainer to pick from; none is built yet. The prototype is

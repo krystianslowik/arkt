@@ -1,5 +1,8 @@
 # Tab switcher
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the panel's corner goes from 12
+> to 14 and the overflow pill becomes a soft rectangle with corner 6 (3B). It gets no tail.
+
 Design for the tab switcher and keyboard tab navigation (#103), part of the design-first pass in #304. The switcher
 is the Ctrl-Tab overlay: hold Ctrl, tap Tab, and the five most recently viewed tabs appear in a floating list; keep
 tapping to walk the list, release Ctrl to land. Around it sit the quiet keyboard paths with no overlay at all:

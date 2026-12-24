@@ -1,5 +1,10 @@
 # Site Control Center design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the maintainer picked 2A, "a
+> solid panel with a tail that points at its button", and 3B, "soft rectangles, no pills". Replaced here: the corner
+> of 12 (now 14), the panel without a tail, the 22 pt pop-ups (now 24) and the pills. The reload infobar becomes the
+> message card (4A).
+
 The Site Control Center (#651): one popover per site from the address pill, the page info panel grown into one
 scrolling list. Prototype: [`prototype.html`](prototype.html), states `#<default|insecure|long|file|reset|changed>`,
 each with `[&dark][&rm][&shot]`. Screens: `screens/site-control-center-<state>-<light|dark>.png` (2x). Hosts are

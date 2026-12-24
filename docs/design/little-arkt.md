@@ -1,5 +1,9 @@
 # Little Arkt
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../../design/look-2027/README.md): the maintainer picked
+> 7A, the quick lookup in the command bar's look. Replaced here: the "Quick lookup bar" row of the layout table and
+> the `la-lookup` screens. Its behavior stays.
+
 Design for Little Arkt (#28), part of the design-first pass in #304. Little Arkt is a small window for links that come
 from other apps and for the quick lookup hotkey. It has no sidebar and one job: show the page, then either close it or
 move it into a Space with "Open in". Popup windows from pages and extensions use the same window (#123).

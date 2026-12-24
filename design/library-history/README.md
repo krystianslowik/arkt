@@ -1,5 +1,9 @@
 # Library History design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the maintainer picked 8A, the
+> Archive as a section of the Library window. The rail's order is now Archive, Downloads, History, Spaces, Boosts.
+> Pills are now soft rectangles (3B).
+
 The History section of the Library window (#631). Picked direction: **A, one list by day** (maintainer, 2026-11-05).
 The Library window is the one drawn in `design/downloads` (A). Prototype: [`prototype.html`](prototype.html), states by
 hash `#<default|filter|search|delete-day|empty|worst|small>[&dark][&shot]`. Screens:

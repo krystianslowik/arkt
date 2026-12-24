@@ -1,5 +1,10 @@
 # Settings window design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../../design/look-2027/README.md): the maintainer picked
+> 5A, settings that do not work yet are not shown as rows but in one quiet "Coming later" line, and 3B, "soft
+> rectangles, no pills". Replaced here: decisions 4 and 6 (section 10), "Planned rows" in section 8, and the pill,
+> pop-up, key cap and Default capsule values in section 4. The tabs, the width and all behavior stay.
+
 Design issue: #305 (part of #304). Implementation issue: #307.
 Prototype: [`design/settings/prototype.html`](../../design/settings/prototype.html). Screenshots:
 [`design/settings/screens/`](../../design/settings/screens/). Restyled to the brand direction (#304); the before and

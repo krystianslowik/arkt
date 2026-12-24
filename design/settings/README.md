@@ -1,5 +1,9 @@
 # Settings window design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the maintainer picked 5A, one
+> quiet "Coming later" line in place of disabled rows, and 3B, "soft rectangles, no pills". The `-today` screens and
+> the pills below are the old look.
+
 The Settings window (#305, built in #307), restyled to the brand direction set in #304. The spec is
 [`docs/design/settings.md`](../../docs/design/settings.md); the prototype is [`prototype.html`](prototype.html)
 (open it in a browser; states by hash, `#<state>[&dark][&today][&rm][&rt]`).

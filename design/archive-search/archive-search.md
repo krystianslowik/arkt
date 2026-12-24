@@ -1,5 +1,10 @@
 # Archive search, filters, Clear Archive and the education banner design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the maintainer picked 8A, the
+> Archive as a section of the Library window, and 3B, "soft rectangles, no pills". Replaced here: the separate window,
+> its sizes, 34 pt rows, recessed list field and footer Restore (sections 2 and 9). Search, filters, Clear Archive,
+> the banner, the command bar results, keys and VoiceOver stay; that README lists each one.
+
 Design issue: #111 (part of the design-first rule in #304). Implementation issue: to be filed after this design merges.
 Prototype: [`design/archive-search/prototype.html`](prototype.html). Screenshots:
 [`design/archive-search/screens/`](screens/).
