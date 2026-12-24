@@ -429,31 +429,34 @@ struct PreUpdateBackupTests {
     }
   }
 
-  @Test func clearArchiveRemovesTheCopies() async throws {
+  @Test func clearArchiveKeepsTheCopies() async throws {
     try await withTemporaryDirectory { directory in
       let location = DatabaseLocation(directory: directory)
       try Self.seedV5(location.databaseURL)
       let state = try await ArktLaunch.openAndLoad(location, now: Self.at(0))
       defer { try? state.database.close() }
       let rolling = try await ArktLaunchTests.backup(state.database, location, at: 1)
-      #expect(try Self.preUpdate(location).count == 1)
+      let copies = try Self.preUpdate(location)
+      #expect(copies.count == 1)
       let archive = ArchiveStore(database: state.database)
       _ = try await archive.add([Self.archivedTab()], onConflict: .replace)
       try await archive.removeAll()
       #expect(try await archive.count() == 0)
-      #expect(!FileManager.default.fileExists(atPath: location.preUpdateBackupsDirectory.path))
+      #expect(try Self.preUpdate(location) == copies)
       #expect(try Backups.list(in: location.backupsDirectory) == [rolling])
     }
   }
 
-  @Test func clearArchiveClearsNothingWhenTheCopiesCannotBeRemoved() async throws {
+  @Test func clearArchiveClearsNothingWhenTheCopiesCannotBeCleaned() async throws {
     try await withTemporaryDirectory { directory in
       let location = DatabaseLocation(directory: directory)
       try Self.seedV5(location.databaseURL)
+      let seeded = try ArktDatabase.open(at: location.databaseURL)
+      _ = try await ArchiveStore(database: seeded).add([Self.archivedTab()], onConflict: .replace)
+      try seeded.close()
       let state = try await ArktLaunch.openAndLoad(location, now: Self.at(0))
       defer { try? state.database.close() }
       let archive = ArchiveStore(database: state.database)
-      _ = try await archive.add([Self.archivedTab()], onConflict: .replace)
       let folder = location.preUpdateBackupsDirectory.path
       try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder)
       defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder) }
