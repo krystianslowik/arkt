@@ -65,6 +65,12 @@ final class FolderTests: XCTestCase {
 
     func row(_ node: UUID) throws -> Int { try outline().row(for: node) }
 
+    /// Every node the outline has a row for, from the top.
+    func shownNodes() throws -> [UUID] {
+      let outline = try outline()
+      return (0..<outline.outlineView.numberOfRows).compactMap(outline.nodeID(atRow:))
+    }
+
     func click(_ node: UUID) throws {
       let row = try row(node)
       XCTAssertGreaterThanOrEqual(row, 0, "no row for the node")
@@ -387,6 +393,143 @@ final class FolderTests: XCTestCase {
     XCTAssertFalse(outline.isFolderOpen(world.folder))
     XCTAssertEqual(try harness.row(world.today[1]), try harness.row(world.folder) + 1)
     XCTAssertEqual(try harness.row(world.folderTabs[0]), -1)
+  }
+
+  /// A closed folder moved between Today and Pinned lists the tabs moved into it afterwards as before the move, in
+  /// the folder inside it too (#1149).
+  func testTabsMovedIntoAClosedFolderPeekAfterItMovedToPinned() throws {
+    try checkPeeksAfterMove(from: { .today($0) }, to: { .pinned($0) })
+  }
+
+  func testTabsMovedIntoAClosedFolderPeekAfterItMovedToToday() throws {
+    try checkPeeksAfterMove(from: { .pinned($0) }, to: { .today($0) })
+  }
+
+  private func checkPeeksAfterMove(
+    from start: (UUID) -> SidebarLocation, to end: (UUID) -> SidebarLocation, line: UInt = #line
+  ) throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    defer { harness.controller.close() }
+    let source = harness.source
+    let added = try (0..<4).map {
+      try source.addTab(url: Self.url("a\($0)"), title: "A\($0)", in: .today(world.work), at: nil)
+    }
+    if source.parent(of: world.folder) != start(world.work) {
+      try source.moveNode(world.folder, to: start(world.work), at: 0)
+    }
+    // The outline is made here, with the folder in its first section.
+    try harness.show(current: world.today[0])
+    let outline = try harness.outline()
+    outline.toggleFolder(world.folder, animated: false)
+    let watched = [world.folder, world.inner, world.innerTab] + world.folderTabs + added
+    func shown() throws -> [UUID] { try harness.shownNodes().filter(watched.contains) }
+
+    try source.moveNode(world.folder, to: end(world.work), at: 0)
+    try source.moveNode(added[0], to: .folder(world.folder), at: 0)
+    try source.moveNode(added[1], to: .folder(world.inner), at: 0)
+    try source.moveNode(added[2], to: .folder(world.folder), at: 0)
+    try source.moveNode(added[3], to: .folder(world.inner), at: 0)
+    XCTAssertFalse(outline.isFolderOpen(world.folder), "the folder stays closed", line: line)
+    let inFolder = [world.folder, added[2], added[0], world.inner, added[3], added[1]]
+    XCTAssertEqual(try shown(), inFolder, "every tab peeks, with its path", line: line)
+
+    outline.toggleFolder(world.folder, animated: false)
+    XCTAssertEqual(
+      try shown(),
+      [world.folder, added[2], added[0]] + world.folderTabs + [world.inner, added[3], added[1], world.innerTab],
+      "an open folder lists all its rows", line: line)
+  }
+
+  /// An open folder or a split moved to any other place lists the tabs that come into it afterwards, as a new window
+  /// does (#1149).
+  func testAMovedFolderOrSplitListsWhatComesIntoItAfterwards() throws {
+    for isSplit in [false, true] {
+      for start in 0..<4 {
+        for end in 0..<4 where end != start {
+          var world = try Self.makeWorld()
+          let places: [SidebarModel.Location] = [
+            .pinned(world.work), .today(world.work), .folder(world.folder), .folder(world.inner),
+          ]
+          let moved: UUID
+          if isSplit {
+            moved = try world.sidebar.addSplit(orientation: .horizontal, widthFactors: [0.5, 0.5], in: places[start])
+            for name in ["s0", "s1"] {
+              try world.sidebar.addTab(url: Self.url(name), title: name, in: .split(moved))
+            }
+          } else {
+            moved = try world.sidebar.addFolder(title: "Moved", in: places[start])
+            try world.sidebar.addTab(url: Self.url("m0"), title: "M0", in: .folder(moved))
+          }
+          let harness = Harness(world.sidebar)
+          defer { harness.controller.close() }
+          try harness.show(current: world.today[0])
+
+          let destinations: [SidebarLocation] = [
+            .pinned(world.work), .today(world.work), .folder(world.folder), .folder(world.inner),
+          ]
+          try harness.source.moveNode(moved, to: destinations[end], at: 0)
+          if isSplit {
+            _ = try harness.source.addToSplit(
+              .existing(world.today[1]), target: moved, at: 0, orientation: .horizontal)
+          } else {
+            try harness.source.moveNode(world.today[1], to: .folder(moved), at: 0)
+          }
+
+          let fresh = Harness(world.sidebar, source: harness.source)
+          defer { fresh.controller.close() }
+          try fresh.show(current: world.today[0])
+          let label = "\(isSplit ? "split" : "folder") from place \(start) to \(end)"
+          XCTAssertEqual(try harness.row(world.today[1]), try harness.row(moved) + 1, label)
+          XCTAssertEqual(try harness.shownNodes(), try fresh.shownNodes(), label)
+        }
+      }
+    }
+  }
+
+  /// A selected tab stays selected when its folder moves and still shows it, and leaves the selection when the
+  /// folder goes into a closed one (#1149).
+  func testTheSelectionFollowsAMovedFolderUntilItsRowsAreHidden() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    defer { harness.controller.close() }
+    let moved = try harness.source.addFolder(title: "Moved", in: .today(world.work), at: nil)
+    let tab = try harness.source.addTab(url: Self.url("m0"), title: "M0", in: .folder(moved), at: nil)
+    try harness.show(current: world.today[0])
+    let outline = try harness.outline()
+    outline.handleClick(row: try harness.row(tab), modifiers: .command)
+    XCTAssertTrue(outline.selection.contains(tab), "fixture: selected")
+
+    try harness.source.moveNode(moved, to: .pinned(world.work), at: 0)
+    XCTAssertTrue(outline.selection.contains(tab))
+
+    // Out of Pinned the old place is reported first, so the row is gone for a moment and the selection with it.
+    try harness.source.moveNode(moved, to: .folder(world.inner), at: 0)
+    outline.handleClick(row: try harness.row(tab), modifiers: .command)
+    XCTAssertTrue(outline.selection.contains(tab), "fixture: selected again")
+    let closed = try harness.source.addFolder(title: "Closed", in: .pinned(world.work), at: nil)
+    outline.toggleFolder(closed, animated: false)
+    try harness.source.moveNode(moved, to: .folder(closed), at: 0)
+    XCTAssertEqual(try harness.row(tab), -1)
+    XCTAssertFalse(outline.selection.contains(tab))
+  }
+
+  /// The Clear control goes off when the last Today row, a folder, moves to Pinned (#1149).
+  func testClearIsOffAfterTheLastTodayFolderMovedToPinned() throws {
+    var world = try Self.makeWorld()
+    for tab in world.today { try world.sidebar.move(tab, to: .pinned(world.work), at: 0) }
+    let harness = Harness(world.sidebar)
+    defer { harness.controller.close() }
+    let moved = try harness.source.addFolder(title: "Moved", in: .today(world.work), at: nil)
+    try harness.show(current: world.today[0])
+    let outline = try harness.outline()
+    func isClearEnabled() throws -> Bool {
+      let row = outline.outlineView.view(atColumn: 0, row: outline.dividerRow, makeIfNecessary: true)
+      return try XCTUnwrap(row as? SidebarDividerView).isClearEnabled
+    }
+    XCTAssertTrue(try isClearEnabled(), "fixture")
+    try harness.source.moveNode(moved, to: .pinned(world.work), at: 0)
+    XCTAssertFalse(try isClearEnabled())
   }
 
   /// Closing the folder of the current tab keeps the current tab in view under it [I].

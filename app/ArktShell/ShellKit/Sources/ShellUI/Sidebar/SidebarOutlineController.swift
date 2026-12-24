@@ -1121,11 +1121,13 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     defer {
       outlineView.axProxyRows.invalidate()
       presentFolderMotion(folderMotion.progress())
+      pruneSelection()
     }
     switch location {
     case .pinned(let space) where space == spaceID:
       let new = source.children(of: location)
       guard new != pinnedIDs else { return }
+      removeOldRows(ofArrivals: new, notIn: pinnedIDs)
       let old = rootItems
       pinnedIDs = new
       rebuildRootItems()
@@ -1133,6 +1135,7 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     case .today(let space) where space == spaceID:
       let new = source.children(of: location)
       guard new != todayIDs else { return }
+      removeOldRows(ofArrivals: new, notIn: todayIDs)
       let old = rootItems
       todayIDs = new
       rebuildRootItems()
@@ -1143,6 +1146,7 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
       guard let parent = items[id], let old = containerChildren[id] else { return }
       let new = source.children(of: location)
       containerChildren[id] = new
+      removeOldRows(ofArrivals: new, notIn: old)
       // BH-092: a tab (or split) moved into a closed folder peeks out under it; the folder stays closed (BH-091). A
       // moved folder does not peek itself; the current tab inside it does.
       if case .folder = location, !display.settled.isEffectivelyOpen(id, in: source) {
@@ -1166,6 +1170,33 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
       }
     default:
       return
+    }
+  }
+
+  /// A move can be reported at its new place before its old one (sections first, then folders from the top). A folder
+  /// or split that arrives leaves its old place here first: with one item in two places the outline view loses its
+  /// child rows, and later changes under it no longer show (#1149). The selection is pruned by the caller, once the
+  /// row is back.
+  private func removeOldRows(ofArrivals new: [NodeID], notIn old: [NodeID]) {
+    let moved = Set(new).subtracting(old).filter { items[$0] != nil && source.node($0)?.childLocation != nil }
+    guard !moved.isEmpty else { return }
+    func offsets(in listed: [OutlineItem]) -> IndexSet {
+      IndexSet(listed.indices.filter { listed[$0].nodeID.map(moved.contains) ?? false })
+    }
+    let rootOffsets = offsets(in: rootItems)
+    let leavesToday = todayIDs.contains(where: moved.contains)
+    pinnedIDs.removeAll(where: moved.contains)
+    todayIDs.removeAll(where: moved.contains)
+    if !rootOffsets.isEmpty {
+      rebuildRootItems()
+      outlineView.removeItems(at: rootOffsets, inParent: nil, withAnimation: [])
+    }
+    if leavesToday { updateClearControl(animated: true) }
+    for (parent, listed) in shownChildren where listed.contains(where: moved.contains) {
+      shownChildren[parent] = listed.filter { !moved.contains($0) }
+      let item = item(for: parent)
+      guard outlineView.isItemExpanded(item) else { continue }
+      outlineView.removeItems(at: offsets(in: listed.map { self.item(for: $0) }), inParent: item, withAnimation: [])
     }
   }
 
