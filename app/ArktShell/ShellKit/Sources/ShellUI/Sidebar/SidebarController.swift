@@ -132,6 +132,7 @@ public final class SidebarController {
     didSet { if visible != oldValue { applyRowStates() } }
   }
   private var observation: SidebarObservation?
+  private var archivingObservation: SidebarObservation?
   private let buttonTarget = ButtonTarget()
 
   /// The appearance and Increase Contrast setting the Space themes are drawn for (#410). The window keeps it current;
@@ -177,6 +178,9 @@ public final class SidebarController {
     view.newTabButton.target = buttonTarget
     view.newTabButton.action = #selector(ButtonTarget.newTab(_:))
     observation = source.observe { [weak self] change in self?.apply(change) }
+    archivingObservation = source.observeArchiving { [weak self] nodes in
+      for page in self?.pages.values.map(\.self) ?? [] { page.outlineController.commitRename(within: nodes) }
+    }
     if let first = spaces.first { showSpace(first) }
   }
 
@@ -558,6 +562,9 @@ public final class SidebarController {
   public func beginRename(node: NodeID) -> Bool {
     currentPage?.outlineController.beginRename(node) ?? false
   }
+
+  /// The rows whose name field is open, on any page.
+  public var renamingNodes: Set<NodeID> { Set(pages.values.compactMap(\.outlineController.renamingNode)) }
 
   // MARK: Edit Pin (#363)
 
