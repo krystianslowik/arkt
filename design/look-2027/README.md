@@ -198,7 +198,8 @@ Nothing of today's Archive window is lost:
 | Tooltip with host, Space, close type and exact date; VoiceOver labels | the same |
 | Opens unfiltered, focus on the list | the same, also when switching to the section |
 
-The sidebar's Archive button and Window > Show Archive open the Library on Archive. Show Library still opens the section
+Window > Show Archive opens the Library on Archive, and so does a click on the sidebar's Archive button, which has no
+action today; its context menu (Clear Today Tabs, Clear unselected Today tabs) stays. Show Library still opens the section
 used last. There is no second Archive window. The smallest size grows from 360 x 240 to the Library's 640 x 420.
 
 ## Accessibility
@@ -238,6 +239,7 @@ Not asked; the simplest answer that fits the picks. The maintainer can change an
 8. The Archive can restore several items at once. No other bulk action.
 9. The Library is the only place for the Archive, so its smallest window is larger than the old one.
 10. The Peek's circles and the onboarding pills stay.
+11. A click on the sidebar's Archive button opens the Archive; today the button only has a context menu.
 
 ## Building it
 
