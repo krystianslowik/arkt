@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 @testable import Persistence
 
@@ -55,6 +56,30 @@ struct RecoveryPageStateTests {
 
     try await settings.save(state, at: date)                   // after "Stay": the entry is taken back
     #expect(try await settings.loadRecoveryPages(at: date) == state)
+  }
+
+  /// A full disk at launch: the pages still load, without the one the Archive has.
+  @Test func aFailedStoreDoesNotFailTheLoad() async throws {
+    let database = try ArktDatabase.inMemory()
+    let settings = SettingsStore(database: database)
+    let entry = ArchiveStoreTests.tab("Landed", url: "https://example.invalid/landed", source: .littleArc, at: 1)
+    let date = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    let state = RecoveryPageState(pages: [entry.id, nil].map {
+      RecoveryPageRecord(title: $0 == nil ? "open" : "landed", url: URL(string: "https://example.invalid")!,
+                         kind: .littleArkt, archiveEntry: $0)
+    })
+    try await settings.save(state, at: date)
+    _ = try await ArchiveStore(database: database).add([entry], onConflict: .replace)
+    try await database.writer.write { db in
+      for event in ["INSERT", "UPDATE"] {
+        try db.execute(sql: """
+          CREATE TRIGGER fail_\(event) BEFORE \(event) ON setting BEGIN SELECT RAISE(ABORT, 'test'); END
+          """)
+      }
+    }
+
+    #expect(try await settings.loadRecoveryPages(at: date).pages.map(\.title) == ["open"])
+    #expect(try await settings.load(RecoveryPageState.self) == state, "fixture: the store failed")
   }
 
   @Test func recordsWithoutAnArchiveEntryStillLoad() throws {

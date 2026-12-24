@@ -52,23 +52,27 @@ public struct SettingsStore: Sendable {
   }
 
   /// The recovery pages at launch, without those a quit put in the Archive (#1070): after a crash a page is offered or
-  /// in the Archive, whichever of the two writes landed. The rest is stored in the same transaction, so a page whose
-  /// entry the user restores or deletes later is not offered then.
+  /// in the Archive, whichever of the two writes landed. The rest is stored, so a page whose entry the user restores or
+  /// deletes later is not offered then. A store that fails is only logged: a full disk must not stop the launch.
   @concurrent
   public func loadRecoveryPages(at date: Date) async throws -> RecoveryPageState {
     dispatchPrecondition(condition: .notOnQueue(.main))
     let key = RecoveryPageState.storageKey
-    let updatedAt = date.timeIntervalSinceReferenceDate
-    return try await database.writer.write { db in
+    let (stored, kept) = try await database.writer.read { db in
       let stored = Self.decode(RecoveryPageState.self, from: try Self.fetchValue(db, key: key))
       let kept = RecoveryPageState(pages: try stored.pages.filter { page in
         guard let entry = page.archiveEntry else { return true }
         return try !Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM archived_item WHERE id = ?)",
                                   arguments: [entry.uuidString])!
       })
-      if kept != stored { try Self.store(db, key: key, value: try Self.encode(kept), updatedAt: updatedAt) }
-      return kept
+      return (stored, kept)
     }
+    if kept != stored {
+      do { try await save(kept, at: date) } catch {
+        ArktLaunch.log.error("recovery pages not stored \(String(describing: type(of: error)), privacy: .public)")
+      }
+    }
+    return kept
   }
 
   /// `ArchiveState.autoArchiveStartedAt`, set to `now` and persisted the first time, in one transaction. Feed the

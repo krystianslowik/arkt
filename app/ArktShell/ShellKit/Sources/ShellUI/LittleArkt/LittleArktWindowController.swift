@@ -87,8 +87,10 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
 
   public let engine: any EngineClient
   public let isPopup: Bool
-  /// The page is private: it goes neither to the Archive nor to the recovery list. No such page gets here today
-  /// (`ShellWindowSet.host(for:)`, #669); the engine does not name private requests yet (#705).
+  /// The page is private: it goes neither to the Archive nor to the recovery list. A safety net, false today: only a
+  /// window the engine asks for gets it (`ShellWindowSet.makeLittleArkt(for:)`), `host(for:)` sends private requests
+  /// elsewhere (#669), and the engine does not name them yet (#705). Not set by either `openLittleArkt`: they show
+  /// links and tabs of normal windows.
   var isPrivate = false
   /// Names the window for the idle timer (#355).
   public let id = UUID()
