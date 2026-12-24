@@ -239,12 +239,11 @@ final class AppSession {
     presentLaunchNotice(on: window)
     window.onImportFromArc = { [weak self] in self?.importFromArc() }
     window.onArchive = { [weak self] ids in self?.archive.archive(ids, reason: .manual) }      // Cmd-W, BH-071
-    window.onReopenArchived = { [weak self, weak window] id in                                // Cmd-Shift-T, BH-074
-      guard let self, let restored = try? self.archive.restoreRecent(id, fallbackSpace: window?.currentSpace) else {
-        return nil
-      }
-      self.loadFavicons(of: restored.nodeID)
-      return restored.nodeID
+    window.onReopenArchived = { [weak self, weak window] rows in                              // Cmd-Shift-T, BH-074
+      guard let self else { return [:] }
+      let nodes = self.archive.restoreRecent(rows, fallbackSpace: window?.currentSpace).mapValues(\.nodeID)
+      self.loadFavicons(of: Array(nodes.values))
+      return nodes
     }
     window.onRemoveSpace = { [weak self] id in self?.archive.removeSpace(id) }                 // #206, decision on #86
     window.onManageExtensions = { [weak self] id in self?.showSettings(pane: .extensions, extensionID: id) } // #600
@@ -422,13 +421,14 @@ final class AppSession {
       window.showWindow(nil)
       window.activate(node: restored.nodeID)
     }
-    loadFavicons(of: restored.nodeID)
+    loadFavicons(of: [restored.nodeID])
   }
 
-  /// A restored item's favicons come back from the favicon folder (the sidebar dropped them when the item left).
-  private func loadFavicons(of node: NodeID) {
-    guard let writer = faviconWriter, let snapshot = source.sidebar.snapshot(of: node) else { return }
-    let load = writer.loadStored(Set(FaviconRetention.ids(in: snapshot)))
+  /// The favicons of restored items come back from the favicon folder (the sidebar dropped them when the items left).
+  private func loadFavicons(of nodes: [NodeID]) {
+    let snapshots = nodes.compactMap { source.sidebar.snapshot(of: $0) }
+    guard let writer = faviconWriter, !snapshots.isEmpty else { return }
+    let load = writer.loadStored(Set(snapshots.flatMap(FaviconRetention.ids)))
     Task { [weak self] in
       let loaded = await load.value
       self?.setFavicons(loaded)
@@ -594,11 +594,11 @@ final class AppSession {
       },
       run: { [weak self] in
         guard let outcome = await self?.performImport(showsFailureToast: false) else {
-          return SpacesAndTabsResult(items: 0, skipped: 0, failed: true, addedSpaces: [])
+          return SpacesAndTabsResult(items: 0, skipped: 0, failed: true, importedSpaces: [])
         }
         let summary = outcome.summary
         return SpacesAndTabsResult(items: summary.tabs + summary.favorites, skipped: summary.skipped + summary.archiveSkipped,
-                                   failed: false, addedSpaces: outcome.addedSpaces)
+                                   failed: false, importedSpaces: outcome.importedSpaces)
       })
     return BrowserDataImportModel(
       coordinator: profileImporter, root: arcFiles.directory.appendingPathComponent("User Data", isDirectory: true),

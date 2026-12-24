@@ -398,7 +398,7 @@ struct ArchiveListModelTests {
     await eventually { !harness.coordinator.hasPendingWrites }
     #expect(await harness.model.loadPage().total == 3)
 
-    #expect(try harness.coordinator.restoreRecent(id, fallbackSpace: nil) != nil)
+    #expect(harness.coordinator.restoreRecent(id, fallbackSpace: nil) != nil)
     for save in 1...3 {
       let page = await harness.model.loadPage()
       #expect(page.rows.map(\.title) == ["Kept", "Kept too"])
@@ -430,7 +430,7 @@ struct ArchiveListModelTests {
     var changes = 0
     harness.model.onChange = { changes += 1 }
 
-    #expect(try harness.coordinator.restoreRecent(id, fallbackSpace: nil) != nil)
+    #expect(harness.coordinator.restoreRecent(id, fallbackSpace: nil) != nil)
     #expect(changes == 1)
     #expect(await harness.model.refresh().rows.isEmpty)
 
@@ -447,7 +447,7 @@ struct ArchiveListModelTests {
     let id = try harness.source.addTab(url: URL(string: "https://a.example")!, title: "Back", in: .today(space))
     harness.coordinator.archive([id], reason: .manual)
     await eventually { !harness.coordinator.hasPendingWrites }
-    #expect(try harness.coordinator.restoreRecent(id, fallbackSpace: nil) != nil)
+    #expect(harness.coordinator.restoreRecent(id, fallbackSpace: nil) != nil)
     harness.coordinator.archive([id], reason: .manual)
     await eventually { !harness.coordinator.hasPendingWrites }
 

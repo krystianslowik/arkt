@@ -15,6 +15,7 @@ public final class ModelSidebarSource: SidebarSource {
   /// The profile `addSpace(title:)` creates Spaces in.
   public let defaultProfile: String
   private let hub = SidebarChangeHub()
+  private let archiving = SidebarHub<[UUID]>()
   private let now: @MainActor () -> Date
 
   public init(
@@ -46,6 +47,10 @@ public final class ModelSidebarSource: SidebarSource {
 
   public func observe(_ handler: @escaping @MainActor (SidebarChange) -> Void) -> SidebarObservation {
     hub.observe(handler)
+  }
+
+  public func observeArchiving(_ handler: @escaping @MainActor ([UUID]) -> Void) -> SidebarObservation {
+    archiving.observe(handler)
   }
 
   // MARK: - SidebarSource (writes)
@@ -306,7 +311,8 @@ public final class ModelSidebarSource: SidebarSource {
   func archive(
     _ ids: [UUID], reason: ArchiveReason, at date: Date, beforeDidChange: ([ArchivedItem]) -> Void
   ) -> [ArchivedItem] {
-    mutate(
+    archiving.emit(ids)                            // a name still being typed is saved first, as a change of its own
+    return mutate(
       { sidebar in
         ids.enumerated().compactMap { offset, id in
           let entryDate = date.addingTimeInterval(Double(offset) * Archiver.dateStep)
@@ -323,7 +329,8 @@ public final class ModelSidebarSource: SidebarSource {
   func removeSpace(
     _ id: UUID, at date: Date, beforeDidChange: ([ArchivedItem]) -> Void = { _ in }
   ) -> [ArchivedItem] {
-    mutate({ Archiver.removeSpace(id, from: &$0, at: date) }, beforeDidChange: beforeDidChange)
+    archiving.emit(sidebar.children(of: .pinned(id)) + sidebar.children(of: .today(id)))
+    return mutate({ Archiver.removeSpace(id, from: &$0, at: date) }, beforeDidChange: beforeDidChange)
   }
 
   /// Puts `item` back through `Archiver.restore` (its placement rules and fresh ids when an id is taken). Throws the
@@ -332,11 +339,56 @@ public final class ModelSidebarSource: SidebarSource {
     try mutate { try Archiver.restore(item, into: &$0, fallbackSpace: fallbackSpace) }
   }
 
+  /// Puts the rows an undo brings back in place, in the order of `rows` and in one mutation (#1105): each between its
+  /// old neighbors (`ReturnPlaces`), in its folder too when that still exists, else where `Archiver.restore` puts it.
+  /// `items`: their entries by id. A row without an entry, one the sidebar already has and one the model refuses are
+  /// left out, and do not stop the others. Returns what came back, by the row's old id.
+  public func restore(
+    _ rows: [ReturningRow], from items: [NodeID: ArchivedItem], fallbackSpace: UUID
+  ) -> [NodeID: RestoredItem] {
+    mutate { sidebar in
+      var places = ReturnPlaces()
+      var restored: [NodeID: RestoredItem] = [:]
+      for row in rows where restored[row.node] == nil && sidebar.nodes[row.node] == nil {
+        guard let item = items[row.node] else { continue }
+        if let place = Self.place(of: row, item, in: sidebar, fallbackSpace: fallbackSpace, places: &places) {
+          restored[row.node] = try? Archiver.restore(item, into: &sidebar, fallbackSpace: fallbackSpace, at: place)
+        }
+        if restored[row.node] == nil {                                       // no place, or refused there
+          restored[row.node] = try? Archiver.restore(item, into: &sidebar, fallbackSpace: fallbackSpace)
+        }
+      }
+      return restored
+    }
+  }
+
+  /// The old place of `row` in Today or a folder; nil when that folder or Space is gone.
+  private static func place(
+    of row: ReturningRow, _ item: ArchivedItem, in sidebar: SidebarModel.Sidebar, fallbackSpace: UUID,
+    places: inout ReturnPlaces
+  ) -> (location: SidebarModel.Location, index: Int)? {
+    guard let old = row.location else { return nil }
+    let location = BridgeMapping.location(old)
+    switch location {
+    case .today:
+      let destination = Archiver.destination(of: item, in: sidebar, fallbackSpace: fallbackSpace)
+      guard destination.location == location else { return nil }
+    case .folder(let folder):
+      guard case .folder? = sidebar.nodes[folder]?.kind else { return nil }
+    case .pinned, .favorites, .split:
+      return nil
+    }
+    return places.index(for: row.node, order: row.order, at: old, among: sidebar.children(of: location))
+      .map { (location, $0) }
+  }
+
   // MARK: - Mutation
 
   /// Runs `body` on a copy; when it returns and the value changed, stores it, emits the diffed changes and calls
   /// `onDidChange` once. A throw leaves everything untouched. Observers and `onDidChange` must not call `mutate`
   /// synchronously while a change is being delivered (the remaining changes would describe a stale value); defer it.
+  /// One exception: a row that moves while it is being renamed ends the rename inside the delivery, so `onDidChange`
+  /// passes the current value (#1152).
   @discardableResult
   public func mutate<T>(_ body: (inout SidebarModel.Sidebar) throws -> T) rethrows -> T {
     try mutate(body, beforeDidChange: { _ in })
@@ -353,7 +405,7 @@ public final class ModelSidebarSource: SidebarSource {
     sidebar = copy
     for change in SidebarDiff.changes(from: old, to: copy) { hub.emit(change) }
     beforeDidChange(result)
-    onDidChange?(copy)
+    onDidChange?(sidebar)                          // not `copy`: an observer may have changed it since (#1152)
     return result
   }
 }

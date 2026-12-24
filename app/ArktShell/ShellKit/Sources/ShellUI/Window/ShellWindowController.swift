@@ -184,9 +184,10 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// Today items to archive (the app's ArchiveCoordinator); Cmd-W on a Today tab calls it. Nil: Cmd-W on a Today tab
   /// does nothing.
   public var onArchive: (@MainActor ([NodeID]) -> Void)?
-  /// Puts a Today row the user closed back from the Archive (the app's ArchiveCoordinator) and returns its node, for
-  /// Reopen Closed Tab (#110, BH-074). Nil, or nil returned: the row stays in the Archive.
-  public var onReopenArchived: (@MainActor (NodeID) -> NodeID?)?
+  /// Puts rows the user closed back from the Archive at their old places, in one sidebar change (the app's
+  /// ArchiveCoordinator), for Reopen Closed Tab and undo (#110, BH-074, #1105). Returns the node each came back as, by
+  /// its old id. Nil, or a row left out: it stays in the Archive.
+  public var onReopenArchived: (@MainActor ([ReturningRow]) -> [NodeID: NodeID])?
   /// Closed tabs and Peeks, most recent on top (#346, #110); see `ShellWindowController+Reopen.swift`.
   var reopenStack = ReopenStack()
   /// Reopen Closed Tab when this window has nothing of its own to reopen: the last closed Little Arkt window comes
