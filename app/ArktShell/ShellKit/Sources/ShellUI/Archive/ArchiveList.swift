@@ -368,10 +368,9 @@ final class ArchiveRowCellView: NSTableCellView {
     timeField.lineBreakMode = .byClipping
     [chevron, icon, titleView, countField, placeView, timeField].forEach(addSubview)
     for view in [chevron, icon, countField, placeView, timeField] as [NSView] {
-      view.setAccessibilityElement(false)
-      (view as? NSControl)?.cell?.setAccessibilityElement(false)
+      view.hideFromAccessibility()
     }
-    titleView.setAccessibilityElement(false)
+    titleView.hideFromAccessibility()
     setAccessibilityElement(true)
     setAccessibilityRole(.cell)
   }
@@ -492,8 +491,7 @@ final class ArchiveLoadingCellView: NSTableCellView {
     label.font = ShellType.caption.font
     addSubview(spinner)
     addSubview(label)
-    label.setAccessibilityElement(false)
-    label.cell?.setAccessibilityElement(false)
+    label.hideFromAccessibility()
     setAccessibilityElement(true)
     setAccessibilityRole(.cell)
     setAccessibilityLabel("Loading more")
@@ -545,8 +543,7 @@ final class ArchiveEmptyStateView: NSView {
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     for field in [titleField, detailField] {
-      field.setAccessibilityElement(false)
-      field.cell?.setAccessibilityElement(false)
+      field.hideFromAccessibility()
     }
   }
 

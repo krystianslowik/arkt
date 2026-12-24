@@ -61,7 +61,7 @@ public final class PeekOverlayView: NSView {
     }
     grabber.wantsLayer = true
     grabber.layer?.cornerRadius = PeekLayout.grabberRadius
-    grabber.setAccessibilityElement(false)
+    grabber.hideFromAccessibility()
     controlsView.wantsLayer = true
     for button in controls { controlsView.addSubview(button) }
     card.onEscape = { [weak self] in self?.onEscape?() }

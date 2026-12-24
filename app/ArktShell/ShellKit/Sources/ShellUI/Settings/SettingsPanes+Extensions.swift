@@ -261,7 +261,7 @@ extension SettingsWindowController {
     let id = info.id
     let pin = ExtensionsPinToggle()
     pin.isOn = pinned
-    pin.setArchiveAccessibilityLabel("Pin \(info.name)")
+    pin.setAccessibilityLabelWithCell("Pin \(info.name)")
     pin.toolTip = pinned ? "Unpin" : "Pin"
     let pinTarget = target { [weak self, weak pin] in
       guard let pin else { return }

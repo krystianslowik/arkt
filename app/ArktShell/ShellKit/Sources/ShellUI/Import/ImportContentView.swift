@@ -19,7 +19,7 @@ final class ImportNoticeView: NSView {
     addSubview(icon)
     addSubview(text)
     icon.imageScaling = .scaleProportionallyUpOrDown
-    icon.setAccessibilityElement(false)
+    icon.hideFromAccessibility()
     apply(notice, style: style)
   }
 

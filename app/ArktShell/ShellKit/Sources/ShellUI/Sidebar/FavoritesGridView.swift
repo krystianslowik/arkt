@@ -126,7 +126,7 @@ public final class FavoriteTileView: NSView {
     stackLayer.mask = stackMask
     faviconView.imageScaling = .scaleProportionallyUpOrDown
     faviconView.autoresizingMask = []
-    faviconView.setAccessibilityElement(false)
+    faviconView.hideFromAccessibility()
     addSubview(faviconView)
     addSubview(closeButton)
     keyboardFocusRing.cornerRadius = FavoritesLayout.tileCornerRadius

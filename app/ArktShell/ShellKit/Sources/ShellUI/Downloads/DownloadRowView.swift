@@ -58,7 +58,7 @@ final class DownloadRowView: NSView {
     for field in [nameField, statusField] {
       field.lineBreakMode = .byTruncatingMiddle
       field.isSelectable = false
-      field.setAccessibilityElement(false)
+      field.hideFromAccessibility()
       addSubview(field)
     }
     statusField.lineBreakMode = .byTruncatingTail

@@ -76,13 +76,11 @@ final class ToastView: NSView {
       layer.borderWidth = 0.5
     }
     glyphView.imageScaling = .scaleProportionallyDown
-    glyphView.setAccessibilityElement(false)
-    glyphView.cell?.setAccessibilityElement(false)        // decorative: the text says it
+    glyphView.hideFromAccessibility()        // decorative: the text says it
     addSubview(glyphView)
     label.font = ShellType.rowTitle.font
     label.isSelectable = false
-    label.setAccessibilityElement(false)
-    label.cell?.setAccessibilityElement(false)      // AppKit exposes the cell, not the field
+    label.hideFromAccessibility()
     addSubview(label)
     actionButton.refusesFirstResponder = true
     actionButton.target = self
