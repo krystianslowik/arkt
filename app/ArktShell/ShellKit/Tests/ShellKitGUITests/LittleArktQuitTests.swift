@@ -147,6 +147,31 @@ final class LittleArktQuitTests: XCTestCase {
     XCTAssertEqual(archive.pendingItems.count, 1, "one entry was tried, before and after the question")
   }
 
+  /// The entry has no row, so the sidebar is saved while it fails, before the question and at the end (#1138), and the
+  /// question still comes. The saves ask as `AppSession` does; the autosaver itself is not linked here.
+  func testTheSidebarIsSavedWhileAPageCannotBeArchived() async throws {
+    _ = try openPopup()
+    let space = try XCTUnwrap(source.spaceOrder.first)
+    await store.setFailsAdds(true)
+    var saved: Sidebar?
+    _ = try source.addTab(url: URL(string: "arkt-test://page/New")!, title: "New", in: .today(space))
+
+    XCTAssertEqual(gate.begin(warns: false, hasUnsaved: quit.hasUnsavedEntries), .save)
+    await quit.saveBeforeQuestion()
+    if await archive.flushPendingAdds() { saved = source.sidebar }         // `SidebarAutosaver.beforeSave`
+    XCTAssertEqual(saved, source.sidebar)
+    XCTAssertEqual(gate.saved(isUnsaved: archive.hasFailedSave, warns: false), .ask(.unsavedChanges))
+    XCTAssertEqual(gate.reply(confirmed: true), .proceed)
+
+    _ = try source.addTab(url: URL(string: "arkt-test://page/Newer")!, title: "Newer", in: .today(space))
+    set.archiveLittleArktsForTermination()
+    let archived = archive.flushBlocking()
+    XCTAssertFalse(archived, "fixture: the store still refuses")
+    if archived || !archive.holdsBackSidebar { saved = source.sidebar }    // `AppSession.flushBlocking()`
+    XCTAssertEqual(saved, source.sidebar)
+    XCTAssertEqual(archive.pendingItems.count, 1)
+  }
+
   // MARK: The store works
 
   func testAPageThatIsArchivedIsNotAskedAboutAndTheListIsClearedAfterTheWrite() async throws {
