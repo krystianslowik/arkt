@@ -54,13 +54,13 @@ public final class AutoArchiveTimer {
     state: any ArchiveStateStoring,
     interval: Duration = AutoArchiveTimer.defaultInterval,
     now: @escaping @MainActor () -> Date = { Date() },
-    sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
+    sleep: Sleep? = nil
   ) {
     self.coordinator = coordinator
     self.state = state
     self.interval = interval
     self.now = now
-    self.sleep = sleep
+    self.sleep = sleep ?? { try await Task.sleep(for: $0) }
   }
 
   /// Loads the clock start and the settings, ticks once, then ticks every `interval`. Throws the store's error and
