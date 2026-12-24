@@ -134,7 +134,6 @@ final class DownloadRowView: NSView {
     statusField.stringValue = style == .popover ? DownloadsFormat.popoverLine(next) : DownloadsFormat.libraryLine(next)
     if showsBar { bar.setFraction(next.fraction) }
     setAccessibilityLabel(DownloadsFormat.accessibilityLabel(next))
-    setAccessibilityValue(next.id.rawValue)
     if previous.state != next.state || previous.dangerType != next.dangerType { crossFadeControls() }
     restyle()
     needsLayout = true

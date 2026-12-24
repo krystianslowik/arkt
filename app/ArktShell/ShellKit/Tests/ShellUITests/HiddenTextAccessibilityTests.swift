@@ -25,6 +25,14 @@ struct HiddenTextAccessibilityTests {
     }
   }
 
+  /// Every label, title, value and help among them.
+  private func spoken(in root: NSView) -> [String] {
+    reached(from: root).flatMap { part in
+      [part.accessibilityLabel(), part.accessibilityTitle(), part.accessibilityValue() as? String,
+       part.accessibilityHelp()].compactMap { $0 }
+    }
+  }
+
   /// The one element with `identifier`.
   private func element(_ identifier: String, in root: NSView,
                        sourceLocation: SourceLocation = #_sourceLocation) throws -> any NSAccessibilityProtocol {
@@ -126,6 +134,19 @@ struct HiddenTextAccessibilityTests {
     #expect(read == ["Today", "new.zip, finished", "Earlier", "old.zip, finished"])
   }
 
+  /// The internal id, as with the extensions panel's (#1108).
+  @Test(arguments: [DownloadRowView.Style.popover, .library],
+        [DownloadState.inProgress, .complete, .cancelled])
+  func aDownloadsRowNeverSaysItsInternalID(style: DownloadRowView.Style, state: DownloadState) {
+    let item = DownloadItem(url: URL(string: "https://files.example/new.zip")!, filename: "new.zip", state: state,
+                            startTime: Date(timeIntervalSince1970: 1_800_000_000))
+    let row = DownloadRowView(style: style, item: item)
+    row.update(item)
+    let said = spoken(in: row)
+    #expect(said.contains { $0.contains("new.zip") }, "the row still says its file")
+    #expect(!said.contains { $0.contains(item.id.rawValue) }, "\(said)")
+  }
+
   @Test func theDownloadsPopoverSaysTheKeyAsTheButtonsHelp() throws {
     let view = DownloadsPopoverView(frame: NSRect(x: 0, y: 0, width: 320, height: 200))
     let key = try #require(ShortcutKeyText(ShortcutBinding(key: "l", modifiers: [.command, .option])))
@@ -168,11 +189,7 @@ struct HiddenTextAccessibilityTests {
     let run = try element(AXID.Extensions.rowRun, in: row)
     #expect(run.accessibilityRole() == .button)
     #expect(run.accessibilityLabel() == "Notes, \(state.status)")
-    for part in reached(from: row) {                                   // the internal ID is not for VoiceOver (#1108)
-      let spoken = [part.accessibilityLabel(), part.accessibilityTitle(), part.accessibilityValue() as? String,
-                    part.accessibilityHelp()].compactMap { $0 }
-      #expect(!spoken.contains { $0.contains(Self.extensionID) }, "\(spoken)")
-    }
+    #expect(!spoken(in: row).contains { $0.contains(Self.extensionID) }, "the internal ID is not for VoiceOver (#1108)")
     #expect(run.isAccessibilityEnabled())
     #expect(!row.runButton.isHidden && !row.runButton.frame.isEmpty)
   }

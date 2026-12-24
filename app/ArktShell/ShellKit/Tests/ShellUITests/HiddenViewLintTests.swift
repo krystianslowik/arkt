@@ -1,15 +1,17 @@
 import Foundation
 import Testing
 
-/// ShellUI takes a view out of what VoiceOver reaches with `hideFromAccessibility()` (#1094). AppKit offers a control
+/// The shell takes a view out of what VoiceOver reaches with `hideFromAccessibility()` (#1094). AppKit offers a control
 /// through its cell, so `label.setAccessibilityElement(false)` leaves the label's text readable. Let through: a cell
 /// switched off alone (a button that comes back), and a view that switches itself off without naming a receiver.
+/// The helper is internal to ShellUI: make it public when another target needs it.
 struct HiddenViewLintTests {
-  /// app/ArktShell/ShellKit/Sources/ShellUI, derived from this file's location:
+  /// app/ArktShell/ShellKit, derived from this file's location:
   /// app/ArktShell/ShellKit/Tests/ShellUITests/HiddenViewLintTests.swift
-  static let shellUI = URL(fileURLWithPath: #filePath).standardizedFileURL
+  static let shellKit = URL(fileURLWithPath: #filePath).standardizedFileURL
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    .appending(path: "Sources/ShellUI")
+  /// Every ShellKit target and the app.
+  static let roots = [shellKit.appending(path: "Sources"), shellKit.deletingLastPathComponent().appending(path: "App")]
 
   static let pattern = #"(?<!\bcell)(?<!\bcell[?!])\.setAccessibilityElement\(\s*false\s*\)"#
 
@@ -32,8 +34,9 @@ struct HiddenViewLintTests {
     }
   }
 
-  @Test func noViewIsSwitchedOffWithoutItsCell() throws {
-    let walker = try #require(FileManager.default.enumerator(at: Self.shellUI, includingPropertiesForKeys: nil))
+  @Test(arguments: roots)
+  func noViewIsSwitchedOffWithoutItsCell(root: URL) throws {
+    let walker = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
     var files = 0
     var offending: [String: [String]] = [:]
     for case let url as URL in walker where url.pathExtension == "swift" {
@@ -41,7 +44,7 @@ struct HiddenViewLintTests {
       let lines = Self.offendingLines(in: try String(contentsOf: url, encoding: .utf8))
       if !lines.isEmpty { offending[url.lastPathComponent] = lines }
     }
-    #expect(files > 100, "the sources are found")
+    #expect(files > 10, "the sources are found")
     #expect(offending.isEmpty, "use hideFromAccessibility(): \(offending)")
   }
 }
