@@ -34,7 +34,7 @@ final class DownloadsPopoverView: NSView {
     listView.addSubview(emptyLabel)
     layer?.addSublayer(divider)
     keycaps.font = .systemFont(ofSize: Self.keycapsFontSize, weight: .medium)
-    keycaps.setAccessibilityElement(false)
+    keycaps.hideFromAccessibility()                // the button's help says it
     for view in [showLibraryButton, keycaps, clearButton] as [NSView] { addSubview(view) }
     showLibraryButton.target = self
     showLibraryButton.action = #selector(showLibraryPressed(_:))
@@ -62,6 +62,7 @@ final class DownloadsPopoverView: NSView {
   func showKey(_ key: ShortcutKeyText?) {
     keycaps.stringValue = key?.glyphs ?? ""
     keycaps.isHidden = key == nil
+    showLibraryButton.setAccessibilityHelp(key?.hyphenated)
     needsLayout = true
   }
 

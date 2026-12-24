@@ -113,7 +113,7 @@ public final class URLBarView: NSView {
       label.maximumNumberOfLines = 1
       label.cell?.usesSingleLineMode = true
       label.autoresizingMask = []
-      label.setAccessibilityElement(false)
+      label.hideFromAccessibility()             // the bar's value says the address
       addSubview(label)
     }
     if let darkLabel {

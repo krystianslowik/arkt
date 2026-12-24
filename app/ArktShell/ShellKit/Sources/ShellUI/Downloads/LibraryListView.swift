@@ -66,9 +66,8 @@ final class LibraryListView: NSView {
       headers[title] = nil
     }
     for section in next where headers[section.title] == nil {
-      let header = NSTextField(labelWithString: section.title)
+      let header = NSTextField(labelWithString: section.title)     // read by VoiceOver: nothing else says the day
       header.font = ShellType.captionEmphasis.font
-      header.setAccessibilityElement(false)
       addSubview(header)
       headers[section.title] = header
     }

@@ -93,8 +93,8 @@ final class EditPinFieldView: NSView {
     field.cell?.isScrollable = true
     field.cell?.wraps = false
     field.cell?.usesSingleLineMode = true
-    field.setAccessibilityLabel(label)
-    field.setAccessibilityIdentifier(identifier)
+    field.setArchiveAccessibilityLabel(label)
+    field.setAccessibilityIdentifierWithCell(identifier)
     field.onFocusChange = { [weak self] focused in self?.focusRing.setFocused(focused) }
     addSubview(field)
   }
@@ -209,7 +209,7 @@ final class EditPinView: NSView {
     titleLabel.lineBreakMode = .byTruncatingTail
     for label in [nameLabel, urlLabel] {
       label.font = ShellType.sectionHeader.font
-      label.setAccessibilityElement(false)          // the fields carry the same names
+      label.hideFromAccessibility()          // the fields carry the same names
     }
     errorLabel.font = ShellType.footnote.font
     errorLabel.lineBreakMode = .byTruncatingTail

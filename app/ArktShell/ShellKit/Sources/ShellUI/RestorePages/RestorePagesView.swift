@@ -57,13 +57,13 @@ final class RestorePagesView: NSView {
       let row = label(page.title, size: 13, weight: .medium)
       row.lineBreakMode = .byTruncatingTail
       row.frame = NSRect(x: 52, y: 108 + CGFloat(index) * 40, width: 256, height: 19)
-      row.setAccessibilityLabel("\(page.title), \(kind)")
+      row.setArchiveAccessibilityLabel("\(page.title), \(kind)")
       addSubview(row)
       rowLabels.append(row)
       let subtitle = label(kind, size: 11)
       subtitle.identifier = NSUserInterfaceItemIdentifier("recovery.secondary")
       subtitle.frame = NSRect(x: 52, y: 127 + CGFloat(index) * 40, width: 256, height: 16)
-      subtitle.setAccessibilityElement(false)
+      subtitle.hideFromAccessibility()             // the title's label says the kind
       addSubview(subtitle)
     }
     if pages.count > 3 {
@@ -71,7 +71,7 @@ final class RestorePagesView: NSView {
       let overflow = label("and \(extra) more", size: 12)
       overflow.identifier = NSUserInterfaceItemIdentifier("recovery.secondary")
       overflow.frame = NSRect(x: 30, y: 108 + CGFloat(count) * 40, width: 278, height: 20)
-      overflow.setAccessibilityLabel("and \(extra) more pages")
+      overflow.setArchiveAccessibilityLabel("and \(extra) more pages")
       addSubview(overflow)
       overflowLabel = overflow
     }
