@@ -216,6 +216,19 @@ final class RenameArchiveTests: XCTestCase {
     XCTAssertEqual(source.splitTitle(split), "Typed")
   }
 
+  /// Closing one of two panes ends the split, and the name typed for it goes with it: nothing is left to carry it.
+  func testArchivingOneOfTwoPanesEndsTheSplitAndItsNameField() throws {
+    controller.activate(node: today[0])
+    controller.close(node: panes[0])
+    try type(on: split)
+    controller.close(node: panes[1])
+    XCTAssertNil(source.node(split), "the split ended")
+    XCTAssertEqual(source.parent(of: panes[2]), .today(work), "its last tab stays")
+    XCTAssertNil(customTitle(panes[2]))
+    XCTAssertNil(try outline().renamingNode)
+    XCTAssertEqual(archived.map(\.title), ["S0", "S1"])
+  }
+
   func testDeletingAFolderKeepsItsTypedName() throws {
     controller.activate(node: today[0])
     try type(on: folder)
