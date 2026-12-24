@@ -311,13 +311,6 @@ h2 { font-size: 12px; font-weight: 600; margin: 0 0 6px; padding: 0 10px; color:
 .det { padding: 2px 12px 12px 40px; } .det p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text); max-width: 540px; }
 .det .src { font-size: 12px; color: var(--text-2); margin-top: 4px; }
 .acts { display: flex; align-items: center; gap: 14px; margin-top: 12px; } .acts .sp { flex: 1; }
-.facts { display: grid; grid-template-columns: 92px 1fr; gap: 5px 12px; font-size: 13px; line-height: 1.4; margin: 0; }
-.facts dt { color: var(--text-2); } .facts dd { margin: 0; color: var(--text); }
-.back { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 10px 6px; } .back svg { transform: scaleX(-1); width: 6px; height: 10px; }
-.hd { margin-bottom: 16px; display: flex; gap: 14px; padding: 0 10px; } .hd .gl { width: 44px; height: 44px; border-radius: 11px; font-size: 22px; } .hd .gl.none svg { width: 24px; height: 24px; }
-.hd h3 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.3; color: var(--text); } .hd .src { font-size: 12px; color: var(--text-2); margin-top: 2px; }
-.hd p { margin: 8px 0 0; font-size: 13px; line-height: 1.45; max-width: 540px; }
-.pill.icon.circle[aria-pressed="true"] { background: var(--fill-hover); border-radius: 50%; }
 </style>
 </head>
 <body>
@@ -534,35 +527,22 @@ const E = {
   long: { n: 'Coastal Survey Companion for Tide Tables, Field Recordings, Lichen Plates and Harbour Weather Reports', g: NOICON, v: '2026.12.24.1108', s: 'Loaded from a folder', a: 'Can read and change data on all sites.', on: 1, pin: 1, opt: 1, keys: 1, rm: 1,
     d: 'Collects tide tables, field recordings and photographs from the pages you visit, sorts them by place and season, compares them with last year\u2019s survey and prepares one tidy report for the whole team, with every source listed at the end.' },
 };
-const pin = (on, c) => `<button class="pill small icon${c ? ' circle' : ''}" aria-pressed="${!!on}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 1.5h4l-.6 3.2L9.5 7h-7l2.1-2.3zM6 7v3.6" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/></svg></button>`;
+const pin = on => `<button class="pill small icon" aria-pressed="${!!on}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 1.5h4l-.6 3.2L9.5 7h-7l2.1-2.3zM6 7v3.6" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/></svg></button>`;
 const cap = e => `Version ${e.v}. ${!e.on ? 'Turned off.' : e.org ? 'Installed by your organization.' : e.a}`;
-const ctl = (e, c) => pin(e.pin, c) + tg(e.on, e.org);
-const line = (e, c) => `<div class="row indent${e.on ? '' : ' dim'}">${e.g}<div class="lbl"><div class="one">${e.n}</div><div class="cap one">${cap(e)}</div></div>${ctl(e, c)}</div>`;
-const openRow = (e, below, sub, c) => `<div class="open1"><div class="row indent top open${e.on ? '' : ' dim'}">${e.g}<div class="lbl"><div>${e.n}</div>${sub ? `<div class="cap">${sub}</div>` : ''}</div>${ctl(e, c)}</div><div class="det">${below}</div></div>`;
+const ctl = e => pin(e.pin) + tg(e.on, e.org);
+const line = e => `<div class="row indent${e.on ? '' : ' dim'}">${e.g}<div class="lbl"><div class="one">${e.n}</div><div class="cap one">${cap(e)}</div></div>${ctl(e)}</div>`;
+const openRow = (e, below, sub) => `<div class="open1"><div class="row indent top open${e.on ? '' : ' dim'}">${e.g}<div class="lbl"><div>${e.n}</div>${sub ? `<div class="cap">${sub}</div>` : ''}</div>${ctl(e)}</div><div class="det">${below}</div></div>`;
 const acts = e => { const l = (e.opt && e.on ? btn('Options...', 'small') : '') + (e.keys ? link('Keyboard Shortcuts...') : ''); return l || e.rm ? `<div class="acts">${l}<span class="sp"></span>${e.rm ? link('Remove...', 'destructive') : ''}</div>` : ''; };
-/* A: the row and its details are one block; what the row says is not said again */
-const A = (e, c) => openRow(e, `${e.d ? `<p>${e.d}</p>` : ''}${e.org ? `<div class="src">${e.a}</div>` : `<div class="src" ${e.d ? '' : 'style="margin-top:0;display:flex;justify-content:space-between;align-items:center"'}>${e.s}${e.d || e.opt || e.keys || !e.rm ? '' : link('Remove...', 'destructive')}</div>`}${e.d || e.opt || e.keys ? acts(e) : ''}`, cap(e), c);
-/* B: the facts as labelled lines */
-const B = e => openRow(e, `<dl class="facts">${[['About', e.d], ['Version', e.v], ['Source', e.s], ['Site access', e.a]].filter(f => f[1]).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>${acts(e)}`, '');
+/* The row and its details are one block; what the row says is not said again */
+const A = e => openRow(e, `${e.d ? `<p>${e.d}</p>` : ''}${e.org ? `<div class="src">${e.a}</div>` : `<div class="src" ${e.d ? '' : 'style="margin-top:0;display:flex;justify-content:space-between;align-items:center"'}>${e.s}${e.d || e.opt || e.keys || !e.rm ? '' : link('Remove...', 'destructive')}</div>`}${e.d || e.opt || e.keys ? acts(e) : ''}`, cap(e));
 const listPane = (all, open, how, dev) => [
   sec('Installed', all.map(e => e === open ? how(e) : line(e)), 'Click an extension for its details, options and keyboard shortcuts. Remove it from its details.'),
   sec('', [row('Get more extensions', '', btn('Open Chrome Web Store', 'small')), row('Developer mode', 'Load unpacked extensions from a folder.', tg(dev)), ...(dev ? [add('Load Unpacked...')] : [])]),
 ].join('');
-/* C: the details are a page of their own */
-const go = t => row(t, '', chev);
-const C = e => [
-  `<button class="quiet back">${chev}Extensions</button><div class="hd">${e.g}<div><h3>${e.n}</h3><div class="src">Version ${e.v} \u00B7 ${e.s}</div>${e.d ? `<p>${e.d}</p>` : ''}</div></div>`,
-  sec('', [row('Turned on', e.org ? 'Your organization decides this.' : '', tg(e.on, e.org)), row('Pinned', 'Shows in the extensions panel\u2019s pinned list.', tg(e.pin, !e.on)), ...(e.a ? [row('Site access', e.a, '', 'static')] : [])]),
-  (e.opt && e.on) || e.keys ? sec('', [...(e.opt && e.on ? [go('Options...')] : []), ...(e.keys ? [go('Keyboard Shortcuts...')] : [])]) : '',
-  e.rm ? `<div class="section" style="padding:0 10px">${link('Remove...', 'destructive')}</div>` : '',
-].join('');
 const X = html => () => ['extensions', html];
 const three = [E.lamp, E.crane, E.tide], worst = [E.long, E.long2, E.tide], org = [E.org, E.crane, E.tide];
 const STATES = {
-  'a-typical': X(listPane(three, E.tide, A)), 'a-worst': X(listPane(worst, E.long, A, true)), 'a-bare': X(listPane(three, E.crane, A)), 'a-policy': X(listPane(org, E.org, A)),
-  'b-typical': X(listPane(three, E.tide, B)), 'b-worst': X(listPane(worst, E.long, B, true)), 'b-bare': X(listPane(three, E.crane, B)), 'b-policy': X(listPane(org, E.org, B)),
-  'c-typical': X(C(E.tide)), 'c-worst': X(C(E.long)), 'c-bare': X(C(E.crane)), 'c-policy': X(C(E.org)),
-  'pin-circle': X(listPane(three, E.tide, e => A(e, true))),
+  'typical': X(listPane(three, E.tide, A)), 'worst': X(listPane(worst, E.long, A, true)), 'bare': X(listPane(three, E.crane, A)), 'policy': X(listPane(org, E.org, A)),
 };
 const MAXH = 860, CHROME = 84;   /* the window caps at the screen's visible height minus 120 pt; the prototype uses 860 */
 const tabs = document.getElementById('tabs'), content = document.getElementById('content'), win = document.getElementById('win');
@@ -571,7 +551,7 @@ tabs.innerHTML = PANES.map(([id, label], i) =>
 
 let current = null;
 function show(state, animate) {
-  const [paneId, html] = (STATES[state] || STATES['a-typical'])();
+  const [paneId, html] = (STATES[state] || STATES['typical'])();
   const root = document.documentElement;
   if (!animate) root.classList.remove('anim');
   tabs.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', t.dataset.pane === paneId));
