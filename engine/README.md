@@ -465,16 +465,24 @@ anything strips the app. Save `frame_sizes.py` from
     wc -l < $OUT/objects.txt
     python3 $OUT/frame_sizes.py $OUT/Arkt-arm64 $OUT/objects.txt | tee $OUT/frame-sizes.txt
 
-If the first line prints only `arm64`, skip the second and give the script the app's own program. The count must not be
-0; the script splits lines at spaces, so `$OUT` must not contain any.
+If the first line prints only `arm64`, skip the second and give the script the app's own program. The script splits
+lines at spaces, so `$OUT` must not contain any.
 
+- **First, that it looked at something:** the list must hold at least `<minimum>` async closures, among them the default
+  `sleep` of `ArchiveCoordinator` and of `SidebarAutosaver` by name. If these lines are missing, or the script's
+  first line says 0 objects, 0 async functions or 0 in the program, the check failed, whatever the last line says. (Fill
+  in the minimum from #1121 before the release; without it the check cannot pass.)
 - **Pass:** the last line is `RESULT: 0 async functions with a frame that is too small`, and every entry marked
   `unknown` says `program records None` (that function is not in the program).
 - **Fail:** any `TOO SMALL`. Do not publish; add the output to #1121.
 - **Not a pass:** any other `unknown`. The script could not tell which copy was linked. Add the output to #1121 and
   settle it before you publish.
 
-The script has not been tried on the app itself yet, only on the ShellKit test programs.
+The separate `$OUT/dd` is only there so that the list holds the object files of this build and no older ones. Delete it
+once the check has passed.
+
+The script has not been tried on the app itself yet, only on the ShellKit test programs. Try it on the first
+Distribution build and correct this step if needed, before the build that is released.
 
 On a machine that has a development build, this build registers `$OUT/build/Arkt.app` and its helpers with
 LaunchServices under the product bundle id. When you delete `$OUT/build` and `$OUT/stage` (after step 4), unregister
