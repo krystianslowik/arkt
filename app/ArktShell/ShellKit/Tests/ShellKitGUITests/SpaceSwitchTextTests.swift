@@ -25,12 +25,15 @@ final class SpaceSwitchTextTests: XCTestCase {
 
   // XCTest keeps each test case object until the run ends: release the windows too, not only hide them (#805).
   override func tearDown() async throws {
+    hostedPager = nil
     controller.close()
     controller = nil
     sidebar = nil
   }
 
-  private var pager: SpacePagerView { controller.pager }
+  /// A test's own pager, which takes the place of the window's.
+  private var hostedPager: SpacePagerView?
+  private var pager: SpacePagerView { hostedPager ?? controller.pager }
 
   /// The part of `view` AppKit draws: its visible rect, within its bounds.
   private func drawnRect(_ view: NSView) -> NSRect { view.visibleRect.intersection(view.bounds) }
@@ -474,6 +477,110 @@ final class SpaceSwitchTextTests: XCTestCase {
     XCTAssertTrue(pager.isSettling, "the switch goes on")
     pager.jump(to: 2)
     pager.setPages(old, index: 2)
+  }
+
+  /// The same with a real page: its Space name and row titles are drawn in the first frame, whose layout comes after
+  /// the switch's first step (#1097).
+  func testAPageAddedJustBeforeASwitchShowsItsTitlesInTheFirstFrame() throws {
+    presentFramesByHand()
+    let space = sidebar.addSpace(title: "New", after: sidebar.spaceOrder[0])
+    let url = try XCTUnwrap(URL(string: "https://example.com"))
+    for i in 1...5 { _ = sidebar.addTab(url: url, title: "Tab \(i)", in: .today(space)) }
+    let page = try XCTUnwrap(pager.pages[1] as? SpacePageView)
+    XCTAssertEqual(page.titleLabel.stringValue, "New")
+    XCTAssertTrue(pager.needsLayout, "no layout since the page was added")
+    pager.go(to: 1)
+    pager.driver.tick(at: CACurrentMediaTime() + 1.0 / 60)
+    XCTAssertTrue(pager.isSettling)
+    pager.layoutSubtreeIfNeeded()
+    XCTAssertFalse(page.isHidden)
+    XCTAssertEqual(assertShownPagesDrawText("first frame"), 2)
+    assertShownTitlesFullyDrawn("first frame")
+    pager.stopInteraction()
+  }
+
+  /// A Space is moved past the current one and switched to before the next layout: its page still has the frame of
+  /// its old place, which is now the visible slot (#1097).
+  func testAPageMovedJustBeforeASwitchShowsItsTitlesInTheFirstFrame() throws {
+    presentFramesByHand()
+    let moved = pager.pages[1]
+    sidebar.moveSpace(sidebar.spaceOrder[1], to: 0)
+    XCTAssertTrue(pager.pages[0] === moved)
+    XCTAssertEqual(pager.index, 1, "the current Space moved up")
+    pager.go(to: 0)
+    pager.driver.tick(at: CACurrentMediaTime() + 1.0 / 60)
+    XCTAssertTrue(pager.isSettling)
+    pager.layoutSubtreeIfNeeded()
+    XCTAssertFalse(moved.isHidden)
+    XCTAssertEqual(assertShownPagesDrawText("first frame"), 2)
+    assertShownTitlesFullyDrawn("first frame")
+    pager.stopInteraction()
+  }
+
+  // MARK: Whole pixels in rare cases (#1102)
+
+  /// A hidden page's rows change during a swipe, so the release builds them before it settles.
+  func testAReleaseThatBuildsAPageStaysOnWholePixels() {
+    presentFramesByHand()
+    var clock = 0.0
+    pager.nowForTesting = { clock }
+    pager.beginTracking()
+    pager.track(delta: -0.6 * pager.bounds.width - 0.3, at: 0.01)
+    let offset = pager.offset * pager.shellBackingScale
+    XCTAssertGreaterThan(abs(offset - offset.rounded()), 0.001, "a fractional offset")
+    XCTAssertTrue(pager.pages[2].isHidden)
+    pager.pageRowsChanged(pager.pages[2])
+    let syncs = pager.stripFrameSyncsForTesting
+    pager.endTracking()
+    XCTAssertEqual(pager.stripFrameSyncsForTesting, syncs + 1, "the release built the page")
+    assertOnWholePixels("released")
+    clock += 1.0 / 120
+    pager.driver.tick(at: clock)
+    XCTAssertTrue(pager.isSettling)
+    assertOnWholePixels("settle frame")
+    settleByHand(from: &clock, "settle")
+    assertRestsExactly("at rest")
+  }
+
+  private final class ScaledWindow: NSWindow {
+    var scale: CGFloat = 2
+    override var backingScaleFactor: CGFloat { scale }
+  }
+
+  /// A touch holds a settle on half a point, and the window moves from a 2x to a 1x display.
+  func testACaughtStripThatMovesToA1xDisplayStaysOnWholePixels() {
+    let window = ScaledWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 400), styleMask: .borderless,
+                              backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    let hosted = SpacePagerView(frame: NSRect(x: 0, y: 0, width: 240, height: 400))
+    window.contentView = hosted
+    hostedPager = hosted
+    defer { window.close() }
+    presentFramesByHand()
+    var clock = 0.0
+    pager.nowForTesting = { clock }
+    pager.setPages([NSView(), NSView(), NSView()], index: 0)
+    pager.layoutSubtreeIfNeeded()
+    pager.go(to: 1)
+    var isOnHalfAPoint: Bool { Int((pager.offset * 2).rounded()) % 2 != 0 }
+    repeat {
+      clock += 1.0 / 120
+      pager.driver.tick(at: clock)
+    } while pager.isSettling && !isOnHalfAPoint
+    XCTAssertTrue(pager.isSettling)
+    pager.gestureMayBegin()
+    XCTAssertNotNil(pager.frozenTarget)
+    assertOnWholePixels("caught at 2x")
+    window.scale = 1
+    pager.viewDidChangeBackingProperties()
+    assertOnWholePixels("caught, now at 1x")
+    pager.gestureEndedWithoutPaging()
+    clock += 1.0 / 120
+    pager.driver.tick(at: clock)
+    XCTAssertTrue(pager.isSettling)
+    assertOnWholePixels("settle frame at 1x")
+    settleByHand(from: &clock, "settle at 1x")
+    assertRestsExactly("at rest")
   }
 
   /// A pointer sync half way through a swipe puts the strip frame between two pages; when the fingers turn back, the
