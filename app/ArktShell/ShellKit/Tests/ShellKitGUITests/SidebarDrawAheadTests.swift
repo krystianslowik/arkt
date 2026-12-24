@@ -71,6 +71,7 @@ final class SidebarDrawAheadTests: XCTestCase {
     controller.showWindow(nil)
     await finishPendingPasses()
     if !hiddenFromTheStart {
+      await waitUntilTrue("the sidebar was drawn") { draws > 0 }
       controller.rootView.sidebarVisible = false
       await finishPendingPasses()
     }
@@ -86,11 +87,17 @@ final class SidebarDrawAheadTests: XCTestCase {
     }
   }
 
-  /// Lets started tasks reach their wait, which they do off the main actor. The 5 s are a ceiling for a failure.
+  /// Lets started tasks reach their wait, which they do off the main actor.
   private func waitForParked(_ count: Int, file: StaticString = #filePath, line: UInt = #line) async {
+    await waitUntilTrue("\(count) waits", file: file, line: line) { sleeper.parkedCount == count }
+  }
+
+  /// The 5 s are a ceiling for a failure.
+  private func waitUntilTrue(_ what: String, file: StaticString = #filePath, line: UInt = #line,
+                             _ condition: () -> Bool) async {
     let deadline = ContinuousClock.now + .seconds(5)
-    while sleeper.parkedCount != count, ContinuousClock.now < deadline { await Task.yield() }
-    XCTAssertEqual(sleeper.parkedCount, count, "waits", file: file, line: line)
+    while !condition(), ContinuousClock.now < deadline { await Task.yield() }
+    XCTAssertTrue(condition(), what, file: file, line: line)
   }
 
   /// The pointer reaches the edge and half the wait passes.
