@@ -28,7 +28,7 @@ final class DialogTests: XCTestCase {
     XCTAssertTrue(gate.show(alert))
     let late = DialogAlert(content: .quitUnsaved)
     late.panel.alphaValue = 0
-    RunLoop.main.perform(inModes: [.modalPanel]) { late.close(answering: .cancel) }
+    RunLoop.main.perform(inModes: [.modalPanel]) { [weak late] in late?.close(answering: .cancel) }
     XCTAssertTrue(gate.show(late), "a question about to open does not open")
     rescue.invalidate()
     XCTAssertFalse(gaveUp)
