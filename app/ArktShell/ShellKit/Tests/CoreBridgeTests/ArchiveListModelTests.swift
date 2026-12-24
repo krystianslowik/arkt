@@ -456,6 +456,43 @@ struct ArchiveListModelTests {
     #expect(page.total == 1)
   }
 
+  /// #1088: an undo brings back more rows than a page holds, and the store has all of them until the sidebar is saved.
+  /// They use up no places in the page: the older entries are listed, and Load More goes on to the end.
+  @Test func rowsBroughtBackElsewhereUseUpNoPlacesInAPage() async throws {
+    let entries = Self.tabs(460)
+    let harness = try Harness(items: entries)
+    for item in entries.prefix(250) { try harness.coordinator.restore(item, fallbackSpace: harness.space) }
+
+    let first = await harness.model.loadPage()
+    #expect(first.rows.map(\.id) == entries[250..<450].map(\.id))
+    #expect(first.mayHaveMore)
+    #expect(first.total == 210)
+
+    let second = await harness.model.loadMore()
+    #expect(second.rows.map(\.id) == entries[250...].map(\.id))
+    #expect(!second.mayHaveMore)
+    #expect(await harness.store.limits == [450, 650])
+
+    harness.coordinator.sidebarSaveStarted(1)
+    harness.coordinator.sidebarSaveSucceeded(1)
+    await eventually { !harness.coordinator.hasPendingWrites }
+    #expect(await harness.model.loadPage().rows.map(\.id) == entries[250..<450].map(\.id))
+    #expect(await harness.store.limits.last == 200, "the store has none of them any more")
+  }
+
+  /// Only entries the query finds use up places in its page.
+  @Test func rowsBroughtBackThatTheFilterLeavesOutDoNotWidenThePage() async throws {
+    let auto = Self.tab("Auto", ago: 1, reason: .auto)
+    let manual = Self.tabs(3)
+    let harness = try Harness(items: [auto] + manual)
+    for item in [auto] + manual { try harness.coordinator.restore(item, fallbackSpace: harness.space) }
+
+    harness.model.setQuery(ArchiveQuery(closeType: .autoArchived))
+    _ = await harness.model.loadPage()
+
+    #expect(await harness.store.limits == [201])
+  }
+
   @Test func restoredRowStaysHiddenUntilTheStoreRemoveLands() async throws {
     let harness = try Harness()
     let space = try #require(harness.space)
