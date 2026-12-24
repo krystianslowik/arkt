@@ -3,6 +3,9 @@
 The question the update banner asks before Restart while downloads are running (#722). The picked direction is A: the
 question with the number of downloads. Return and Escape both cancel.
 
+The text stays as it was when the question opened, also when downloads finish meanwhile; Restart then just restarts.
+It goes without an answer when the update notice or its window goes.
+
 Not picked: B (the files listed) and C (an answer that waits).
 
 Open [`prototype.html`](prototype.html) in a browser; states by hash, `#<state>[&dark][&shot]`. All file names are
