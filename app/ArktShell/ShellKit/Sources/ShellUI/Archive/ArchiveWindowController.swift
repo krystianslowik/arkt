@@ -43,6 +43,8 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
   public private(set) var query = ArchiveQuery()
   /// The load started by `show()`, a search, a filter or auto-load; tests await it.
   public private(set) var pendingLoad: Task<Void, Never>?
+  /// The generation of a refresh that is scheduled and has not begun to read: it reads later changes too.
+  private var waitingRefresh: Int?
   /// More pages may exist beyond `rows`.
   public private(set) var mayHaveMore = false
   /// The next page is loading (the auto-load row shows).
@@ -160,7 +162,8 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
 
   /// The list changed elsewhere: on screen, read it again at the loaded depth; hidden, nothing (`show()` reloads).
   /// When the list starts over before the refresh begins, that load reads the change, and the refresh must not
-  /// overtake it. While a first page loads, that load takes the change over.
+  /// overtake it. While a first page loads, that load takes the change over. Changes in one turn (an undo of many rows)
+  /// are read once.
   private func dataSourceDidChange() {
     guard window?.isVisible == true else { return }
     if case .firstPage = load.phase {
@@ -168,8 +171,12 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
       return
     }
     let generation = load.generation
+    guard waitingRefresh != generation else { return }
+    waitingRefresh = generation
     pendingLoad = Task { [weak self] in
-      guard let self, self.load.accepts(generation: generation) else { return }
+      guard let self else { return }
+      if self.waitingRefresh == generation { self.waitingRefresh = nil }
+      guard self.load.accepts(generation: generation) else { return }
       let page = await self.dataSource.refresh()
       guard self.load.accepts(generation: generation) else { return }
       self.load.send(.refreshed(failed: page.failed))

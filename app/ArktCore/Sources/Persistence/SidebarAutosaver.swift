@@ -46,6 +46,13 @@ public final class SidebarAutosaver {
   /// sidebar never gets ahead of the archive store). Returning false aborts the save attempt and backs off to retry.
   public var beforeSave: @MainActor () async -> Bool
 
+  /// Runs on the main actor as the newest sidebar goes to the store, with the save's number; numbers only grow (#1071:
+  /// what must wait for a save that has a change notes the number of the next one).
+  public var onSaveStarted: (@MainActor (_ number: Int) -> Void)?
+  /// Runs on the main actor once save `number` is on disk. A failed save reports nothing; the retry is a new number.
+  /// The same number can be reported twice when `flushBlocking` waited for a save in flight.
+  public var onSaveSucceeded: (@MainActor (_ number: Int) -> Void)?
+
   private var pending: Sidebar?
   private var timer: Task<Void, Never>?
   /// The one write in progress: the debounced write loop or a flush attempt.
@@ -129,14 +136,17 @@ public final class SidebarAutosaver {
     defer { if pending != nil, timer == nil, writer == nil { armTimer() } }  // a cancelled quit keeps saving
     guard let sidebar = pending else {
       guard let inFlight = storeCall else { return true }
-      return BlockingFlush.run(timeout: flushTimeout) { await inFlight.value.isSuccess } ?? false
+      let saved = BlockingFlush.run(timeout: flushTimeout) { await inFlight.value.isSuccess } ?? false
+      if saved { onSaveSucceeded?(submissions) }
+      return saved
     }
-    let call = submitSave(sidebar, at: now()).call
+    let (call, number) = submitSave(sidebar, at: now())
     switch BlockingFlush.run(timeout: flushTimeout, { await call.value }) {
     case .success?:
       pending = nil
       lastError = nil
       consecutiveFailures = 0
+      onSaveSucceeded?(number)
       return true
     case .failure(let error)?:
       lastError = error
@@ -192,6 +202,7 @@ public final class SidebarAutosaver {
     pending = nil
     let (call, number) = submitSave(sidebar, at: now())
     let result = await call.value
+    if case .success = result { onSaveSucceeded?(number) }
     // `flushBlocking` submitted a newer value after this one: its outcome is the one that counts.
     guard number == submissions else { return true }
     switch result {
@@ -223,6 +234,7 @@ public final class SidebarAutosaver {
     }
     storeCall = call
     submissions += 1
+    onSaveStarted?(submissions)
     return (call, submissions)
   }
 

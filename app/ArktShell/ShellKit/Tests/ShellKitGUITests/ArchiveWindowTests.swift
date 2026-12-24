@@ -277,6 +277,29 @@ final class ArchiveWindowTests: XCTestCase {
     XCTAssertEqual(controller.tableView.numberOfRows, 2)
   }
 
+  /// An undo of many rows reports each one: the window reads once for them, and again for a change after that.
+  func testManyChangesInOneTurnAreReadOnce() async throws {
+    let source = StubArchiveSource()
+    source.pages = [
+      ArchiveListPage(rows: Self.rows(3), unreadable: 0, mayHaveMore: false),
+      ArchiveListPage(rows: Self.rows(1), unreadable: 0, mayHaveMore: false),
+      ArchiveListPage(rows: Self.rows(2), unreadable: 0, mayHaveMore: false),
+    ]
+    let controller = makeWindow(source)
+    controller.show()
+    await controller.pendingLoad?.value
+
+    for _ in 0..<100 { source.onChange?() }
+    await controller.pendingLoad?.value
+    XCTAssertEqual(source.calls, [.loadPage, .refresh])
+    XCTAssertEqual(controller.tableView.numberOfRows, 1)
+
+    source.onChange?()
+    await controller.pendingLoad?.value
+    XCTAssertEqual(source.calls, [.loadPage, .refresh, .refresh])
+    XCTAssertEqual(controller.tableView.numberOfRows, 2)
+  }
+
   /// A hidden window does not read; showing it loads anyway.
   func testDataSourceChangeIsIgnoredWhileHidden() async throws {
     let source = StubArchiveSource()

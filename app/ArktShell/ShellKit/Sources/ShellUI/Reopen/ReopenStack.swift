@@ -129,6 +129,17 @@ public struct ReopenStack: Sendable {
   /// Every parked copy, oldest item first.
   public var parkedTabs: [TabID] { items.flatMap(\.parkedTabs) }
 
+  /// The rows whose way back is their archive entry.
+  public var archivedNodes: Set<NodeID> {
+    items.reduce(into: []) { result, item in
+      switch item {
+      case .node(let closed) where closed.isArchived: result.insert(closed.node)
+      case .batch(let batch): result.formUnion(batch.nodes.lazy.filter(\.isArchived).map(\.node))
+      default: break
+      }
+    }
+  }
+
   public func isParked(_ tab: TabID) -> Bool { items.contains { $0.parkedTabs.contains(tab) } }
 
   /// Open `beginBatch()` calls; while any is open nothing falls off the bottom, so a batch never loses its first rows.

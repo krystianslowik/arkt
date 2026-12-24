@@ -119,6 +119,11 @@ final class AppSession {
     let archive = ArchiveCoordinator(source: source, store: archiveStore)
     self.archive = archive
     autosaver.beforeSave = { [weak archive] in await archive?.flushPendingAdds() ?? true }
+    // #1071: a restored item leaves the archive only once a saved sidebar has it.
+    autosaver.onSaveStarted = { [weak archive] in archive?.sidebarSaveStarted($0) }
+    autosaver.onSaveSucceeded = { [weak archive] in archive?.sidebarSaveSucceeded($0) }
+    archive.heldForReopen = { [weak windows] in windows?.archivedRowsToReopen ?? [] }   // #1072
+    archive.saveSidebar = { [weak autosaver] in await autosaver?.flush() ?? false }
     let autoArchive = AutoArchiveTimer(coordinator: archive, state: settingsStore)
     self.autoArchive = autoArchive
     let archiveSettings = ArchiveSettingsModel(state: settingsStore)
@@ -151,8 +156,9 @@ final class AppSession {
   }
 
   /// `defersWindows`: the launch window and auto-archive wait for `finishLaunch(opensWindow:)` (the Chromium engine
-  /// calls it after `embedderReady`, when the windows it queued exist).
-  func start(outcome: OpenOutcome, defersWindows: Bool = false) {
+  /// calls it after `embedderReady`, when the windows it queued exist). `links` started the app (#1040; FakeEngine
+  /// only) and open in the launch window.
+  func start(outcome: OpenOutcome, links: [URL] = [], defersWindows: Bool = false) {
     crashCapture.updateRedactions(from: source.sidebar)
     crashCapture.start()                              // #129: before anything else can crash
     startFavicons(prune: outcome == .opened)          // before a window can create engine tabs
@@ -161,7 +167,7 @@ final class AppSession {
       // The notice case only: `OpenOutcome` carries file names, which never go to the log.
       Self.log.notice("launch outcome \(String(describing: notice), privacy: .public)")
     }
-    if !defersWindows { finishLaunch(opensWindow: true) }
+    if !defersWindows { finishLaunch(opensWindow: true, links: links) }
     refreshArcImportAvailability()
     refreshArchiveHasItems()
     syncLittleArktHotKey()                            // #354: off by default, so usually nothing is registered
@@ -186,13 +192,13 @@ final class AppSession {
   /// Opens the launch window (with the launch's recovery notice), then starts auto-archive, so its first pass sees
   /// the shown tab. The Chromium engine passes false when the windows it queued before ready (a startup URL, an
   /// extension's `chrome.windows.create`) opened one already; then the default homepage stays out too (#809).
-  func finishLaunch(opensWindow: Bool) {
+  func finishLaunch(opensWindow: Bool, links: [URL] = []) {
     let window = opensWindow ? windows.openWindow() : windows.primary
     let homepage = opensWindow ? AppEnvironment.homepage : nil
     if let window {
       presentOnboardingIfNeeded(on: window, homepage: homepage)
     }
-    if let homepage { windows.openLaunchHomepage(homepage) }
+    windows.openLaunchPages(links: links, homepage: homepage)
     askAboutCrashIfNeeded()
     if let window { presentLaunchNotice(on: window) }
     windows.beginSessionRecovery(engine.sessionRecovery)
@@ -664,7 +670,8 @@ final class AppSession {
 
   /// Writes what is pending: the archive outbox first (#213: the on-disk sidebar never gets ahead of the archive
   /// store), then the sidebar, each bounded by its own flush timeout (1 s, decision 11); favicons and the onboarding
-  /// record flush concurrently, each with its own bound (#344).
+  /// record flush concurrently, each with its own bound (#344). Last, and not part of the result, the entries of
+  /// restored items the sidebar now has leave the archive (#1071).
   func flush() async -> Bool {
     let favicons = Task { [faviconWriter] in
       if let faviconWriter { await faviconWriter.flush() }
@@ -677,16 +684,19 @@ final class AppSession {
     await Self.wait(for: favicons, atMost: Self.faviconFlushTimeout)
     let onboardingSaved = await onboarding.value
     let recoverySaved = await recoveryPages.flush()
+    if sidebar { await archive.flush() }                // #1071: last, as one that fails only stays as a duplicate
     return sidebar && archived && onboardingSaved && recoverySaved
   }
 
   /// `flush()` for a quit whose main thread never runs again (#298: Chromium's SIGTERM path blocks the main thread
-  /// right after the quit-start seam, then exits). Archive outbox first (#213), then the sidebar, each bounded by its
-  /// flush timeout while this thread waits; favicons are skipped (the engine fetches them again).
+  /// right after the quit-start seam, then exits). Archive outbox first (#213), then the sidebar, the recovery
+  /// pages and the archive entries of restored items (#1071), each bounded by its flush timeout while this thread
+  /// waits; favicons are skipped (the engine fetches them again).
   func flushBlocking() -> Bool {
     let archived = archive.flushBlocking()
     let sidebar = archived ? autosaver.flushBlocking() : false
     let recoverySaved = recoveryPages.flushBlocking()
+    if sidebar { archive.flushRemovalsBlocking() }      // #1071, last, as in `flush()`
     return archived && sidebar && recoverySaved
   }
 

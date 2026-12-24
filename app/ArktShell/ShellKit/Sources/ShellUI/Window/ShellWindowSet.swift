@@ -648,6 +648,11 @@ public final class ShellWindowSet {
     controllers.reduce(into: []) { $0.formUnion($1.nodesHoldingClose) }
   }
 
+  /// The closed rows any window can still take back from the Archive, for `ArchiveCoordinator.heldForReopen` (#1072).
+  public var archivedRowsToReopen: Set<NodeID> {
+    controllers.reduce(into: []) { $0.formUnion($1.archivedRowsToReopen) }
+  }
+
   /// What auto-archive skips this pass: every window's visible tabs, the tabs that would hold their close, and
   /// loaded tabs the engine reports as audible (BH-076), including a muted page that still plays.
   public var autoArchiveExempt: Set<NodeID> {
