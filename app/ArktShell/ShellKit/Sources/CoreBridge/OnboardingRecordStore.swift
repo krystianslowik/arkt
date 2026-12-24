@@ -42,8 +42,8 @@ public final class OnboardingRecordStore {
   /// Counts the changes of `record`; `savedRevision` is the newest one a write stored.
   private var revision = 0
   private var savedRevision = 0
-  /// The last write submitted; the next one waits for it.
-  private var lastWrite: Task<Bool, Never>?
+  /// The last write submitted, and the revision it writes; the next one waits for it.
+  private var lastWrite: (call: Task<Bool, Never>, revision: Int)?
   /// Failed attempts since the last write that landed.
   private(set) var failedAttempts = 0
   /// The wait before the next attempt, after a failed one.
@@ -120,16 +120,17 @@ public final class OnboardingRecordStore {
       try? await sleep(delay)
       guard !Task.isCancelled, let self else { return }
       self.retry = nil
-      if self.needsFlush { self.attempt() }
+      self.attempt()
     }
   }
 
-  /// Starts a write of the newest record after the previous one returned, so an older value never lands last.
+  /// Starts a write of the newest record after the previous one returned, so an older value never lands last. When the
+  /// previous one stored this same record, nothing is written again.
   /// Detached: it must run while the main thread is blocked in `flushBlocking`.
   private func submit() -> Task<Bool, Never> {
-    let (value, write, previous) = (record, write, lastWrite)
+    let (value, write, previous, revision) = (record, write, lastWrite, revision)
     let call = Task.detached {
-      _ = await previous?.value
+      if let previous, await previous.call.value, previous.revision == revision { return true }
       do {
         try await write(value)
         return true
@@ -138,7 +139,7 @@ public final class OnboardingRecordStore {
         return false
       }
     }
-    lastWrite = call
+    lastWrite = (call, revision)
     return call
   }
 }

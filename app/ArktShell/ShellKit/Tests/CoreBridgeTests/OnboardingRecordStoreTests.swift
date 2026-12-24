@@ -130,7 +130,7 @@ struct OnboardingRecordStoreTests {
     #expect(await storage.record?.isCompleted == true)
 
     sleeper.resumeNext()                                 // the quit was cancelled: the retry has nothing left to do
-    await turns { sleeper.parkedCount == 0 }
+    for _ in 0..<1000 { await Task.yield() }
     #expect(await storage.written.count == 1)
   }
 
@@ -190,9 +190,9 @@ struct OnboardingRecordStoreTests {
     #expect(store.needsFlush)
 
     await gate.open()
-    await turns { !store.needsFlush }
+    #expect(blockingFlush(store, atMost: nil))
     #expect(!store.needsFlush)
-    #expect(await storage.record?.isCompleted == true)
+    #expect(await storage.written.map(\.isCompleted) == [true], "one write, not one for each flush")
   }
 
   /// Synchronous, as `flushBlocking` is called on a quit.
