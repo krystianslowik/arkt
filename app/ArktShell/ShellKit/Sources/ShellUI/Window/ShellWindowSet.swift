@@ -582,6 +582,7 @@ public final class ShellWindowSet {
   /// recovery list names the entries, so call this before its writes are suspended.
   public func archiveLittleArktsForTermination() {
     for little in littleArkts {
+      if little.phaseName == .flying { takeBackQuitEntry(of: little.id) }      // it has its Today row already
       guard let page = little.pageLostByQuit, quitEntries[little.id]?.url != page.url else { continue }
       takeBackQuitEntry(of: little.id)
       guard let entry = onLittleArktArchive?(page) else { continue }

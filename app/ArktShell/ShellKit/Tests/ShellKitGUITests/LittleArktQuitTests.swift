@@ -234,6 +234,26 @@ final class LittleArktQuitTests: XCTestCase {
     XCTAssertEqual(rows(at: popupURL), 1)
   }
 
+  /// In the air to the main window as the quit starts: it has its Today row already, so its entry goes.
+  func testAPageInFlightAsTheQuitStartsIsARowOnly() async throws {
+    let main = set.openWindow()
+    main.window?.contentView?.layoutSubtreeIfNeeded()
+    let (little, _, _) = try openPopup()
+    little.mainWindowConditions = { _ in LittleArktFlightConditions() }
+    little.snapshotSource = { _ in nil }
+    _ = await askToQuit(warns: true)
+    little.openIn()
+    XCTAssertEqual(little.phaseName, .flying, "fixture")
+
+    set.archiveLittleArktsForTermination()
+    await archive.flush()
+
+    let stored = await storedURLs()
+    XCTAssertEqual(stored, [])
+    XCTAssertEqual(rows(at: popupURL), 1)
+    little.flight?.abort(.closeRequested)
+  }
+
   /// The page went on to another address: the entry the quit leaves is the page the window shows, once.
   func testAPageThatNavigatedDuringTheQuestionIsArchivedAsItIsNow() async throws {
     let next = URL(string: "arkt-test://page/Next")!
