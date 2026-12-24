@@ -41,6 +41,7 @@ struct InjectedFailure: Error {}
 final class RecordingStore: SidebarSaving, Sendable {
   private struct State {
     var saved: [Sidebar] = []
+    var restored: [Set<NodeID>] = []
     var started = 0
     var inFlight = 0
     var maxInFlight = 0
@@ -52,6 +53,8 @@ final class RecordingStore: SidebarSaving, Sendable {
   private let state = Mutex(State())
 
   var saved: [Sidebar] { state.withLock { $0.saved } }
+  /// The restored ids each saved sidebar came with.
+  var restored: [Set<NodeID>] { state.withLock { $0.restored } }
   var started: Int { state.withLock { $0.started } }
   /// The most saves that were ever running at the same time.
   var maxInFlight: Int { state.withLock { $0.maxInFlight } }
@@ -72,7 +75,7 @@ final class RecordingStore: SidebarSaving, Sendable {
     for continuation in waiting { continuation.resume(returning: failing) }
   }
 
-  func save(_ sidebar: Sidebar, at date: Date) async throws -> SaveOutcome {
+  func save(_ sidebar: Sidebar, at date: Date, restored: Set<NodeID>) async throws -> SaveOutcome {
     let fail = state.withLock { state -> Bool in
       state.started += 1
       guard state.failuresLeft > 0 else { return false }
@@ -94,7 +97,9 @@ final class RecordingStore: SidebarSaving, Sendable {
     }
     state.withLock { state in
       state.inFlight -= 1
-      if !failHeld { state.saved.append(sidebar) }
+      guard !failHeld else { return }
+      state.saved.append(sidebar)
+      state.restored.append(restored)
     }
     if failHeld { throw InjectedFailure() }
     return .written

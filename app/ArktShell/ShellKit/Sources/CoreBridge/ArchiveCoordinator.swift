@@ -251,6 +251,11 @@ public final class ArchiveCoordinator {
 
   // MARK: - Restored items and the sidebar save (#1071)
 
+  /// The restored items the store may still have (`SidebarAutosaver.restoredIDs`): once a sidebar save has them, a
+  /// launch after a crash no longer takes them out again (#1079). Every save names them until their remove has landed,
+  /// or until they are archived again. Both lists: `clear()` empties `leaving` alone.
+  public var restoredInStore: Set<NodeID> { Set(leaving.keys).union(awaitingSave.map(\.id)) }
+
   /// Sidebar save `number` takes the sidebar as it is now, so it has every item restored so far
   /// (`SidebarAutosaver.onSaveStarted`).
   public func sidebarSaveStarted(_ number: Int) {

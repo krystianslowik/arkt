@@ -28,7 +28,7 @@ final class LibraryRailItem: NSButton {
     layer?.cornerCurve = .continuous
     countField.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
     countField.alignment = .right
-    countField.setAccessibilityElement(false)
+    countField.hideFromAccessibility()
     addSubview(countField)
     setAccessibilityIdentifierWithCell(AXID.Downloads.railItem(section.rawValue))
     restyle()
@@ -328,7 +328,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     content.onLayout = { [weak self] in self?.layoutContent() }
     content.onAppearanceChange = { [weak self] in self?.appearanceDidChange() }
     titleLabel.font = ShellType.bodyEmphasis.font
-    titleLabel.setAccessibilityElement(false)
+    titleLabel.hideFromAccessibility()             // the window title says it
     searchField.delegate = self
     undoReporter = FieldUndoReporter(searchField)
     searchField.setAccessibilityIdentifier(AXID.Downloads.librarySearch)

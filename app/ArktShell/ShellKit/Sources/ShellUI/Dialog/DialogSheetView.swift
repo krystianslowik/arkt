@@ -144,7 +144,7 @@ final class DialogSheetView: NSView {
       checkboxTitleLabel.font = ShellType.body.font
       checkboxTitleLabel.isSelectable = false
       checkboxTitleLabel.passesMouseThrough = true
-      checkboxTitleLabel.setAccessibilityElement(false)
+      checkboxTitleLabel.hideFromAccessibility()
       addSubview(checkboxTitleLabel, positioned: .above, relativeTo: checkboxButton)
     }
     if let footerLinkButton {

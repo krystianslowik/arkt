@@ -26,13 +26,16 @@ public struct SidebarStore: Sendable {
   /// Encodes and writes `sidebar`. `@concurrent`: encoding runs on the global executor even when called from the
   /// main actor, and the write runs on GRDB's queue. An unchanged sidebar is written only when a backup found the
   /// stored one damaged (#1080): its checksum can still match, and reading the body on every save would cost too much.
+  /// `restored`: the archived items that are back in `sidebar`, so a launch must not take them out again (#1079). Any
+  /// other id in both places belongs to a save that started before the archive, and stays pending (#213).
+  /// An item archived again while this save runs can be in both places after a crash; nothing is lost.
   @concurrent
-  public func save(_ sidebar: Sidebar, at date: Date) async throws -> SaveOutcome {
+  public func save(_ sidebar: Sidebar, at date: Date, restored: Set<NodeID> = []) async throws -> SaveOutcome {
     dispatchPrecondition(condition: .notOnQueue(.main))
     let body = try SidebarStorageFormat.encode(sidebar)
     let digest = Self.sha256(body)
     let savedAt = date.timeIntervalSinceReferenceDate
-    let presentIDs = Set(sidebar.nodes.keys)
+    let presentIDs = Set(sidebar.nodes.keys).subtracting(restored)
     let outcome = try await database.writer.write { [database] db -> SaveOutcome in
       let remaining = try Self.fetchPendingArchiveRemovals(db).filter { presentIDs.contains($0) }
       try Self.writePendingArchiveRemovals(db, ids: remaining, updatedAt: savedAt)

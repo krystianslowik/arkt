@@ -54,7 +54,7 @@ final class ExtensionsPanelRow: ExtensionContextMenuView {
       label.lineBreakMode = .byTruncatingTail
       label.maximumNumberOfLines = 1
       label.cell?.truncatesLastVisibleLine = true
-      label.setAccessibilityElement(false)
+      label.hideFromAccessibility()             // the run button says both
     }
     nameLabel.font = ShellType.body.font
     statusLabel.font = ShellType.caption.font

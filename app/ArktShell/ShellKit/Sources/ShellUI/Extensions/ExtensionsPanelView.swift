@@ -74,7 +74,7 @@ final class ExtensionsPanelView: NSView {
     hintView.layer?.cornerCurve = .continuous
     hintView.layer?.borderWidth = 1
     hintLabel.font = ShellType.caption.font
-    hintLabel.setAccessibilityElement(false)
+    hintLabel.hideFromAccessibility()
     hintView.addSubview(hintGlyph)
     hintView.addSubview(hintLabel)
     hintView.setAccessibilityElement(true)

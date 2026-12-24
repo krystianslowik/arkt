@@ -780,6 +780,39 @@ struct ArchiveCoordinatorTests {
     #expect(harness.coordinator.isRestored(item.id))
   }
 
+  /// #1079: every save names the restored item until its remove has landed.
+  @Test func aRestoredItemIsNamedUntilItsRemoveLands() async throws {
+    let harness = try Harness()
+    let id = harness.today[0]
+    let item = try #require(harness.coordinator.archive([id], reason: .manual).first)
+    await harness.drain()
+    #expect(harness.coordinator.restoredInStore.isEmpty)
+    _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+    #expect(harness.coordinator.restoredInStore == [id])
+    harness.saveSidebar(succeeds: false)
+    #expect(harness.coordinator.restoredInStore == [id])
+    harness.saveSidebar()
+    #expect(harness.coordinator.restoredInStore == [id], "the remove is only queued")
+    await harness.drain()
+    #expect(harness.coordinator.restoredInStore.isEmpty)
+  }
+
+  /// An item archived again is never named as restored, also when the save had it and its remove still waits.
+  @Test(arguments: [false, true])
+  func anItemArchivedAgainIsNotNamedAsRestored(savedBefore: Bool) async throws {
+    let harness = try Harness()
+    let id = harness.today[0]
+    let item = try #require(harness.coordinator.archive([id], reason: .manual).first)
+    await harness.drain()
+    _ = try harness.coordinator.restore(item, fallbackSpace: nil)
+    if savedBefore { harness.saveSidebar() }
+    #expect(harness.coordinator.restoredInStore == [id])
+    harness.coordinator.archive([id], reason: .manual)
+    #expect(harness.coordinator.restoredInStore.isEmpty)
+    await harness.drain()
+    #expect(harness.coordinator.restoredInStore.isEmpty)
+  }
+
   @Test func aFailingSidebarSaveKeepsTheRestoredItemInTheStore() async throws {
     let harness = try Harness()
     let item = try #require(harness.coordinator.archive([harness.today[0]], reason: .manual).first)
