@@ -1,12 +1,14 @@
 import Archive
 import Foundation
 import ShellUI
+import SidebarModel
 import os
 
 /// The archive thresholds the app runs with (#448): "Archive Today tabs after" for the Default profile and "Archive
 /// Little Arkt windows after". Settings changes them here; `onChange` hears each change at once (the auto-archive
 /// timer applies it from its next tick) and the change is stored in the background, one field per write, so the two
-/// rows never overwrite each other. Until `load()` finishes the values are the defaults (12 hours, 6 hours).
+/// rows never overwrite each other. A failed write is tried again until it lands (#1069). Until `load()` finishes the
+/// values are the defaults (12 hours, 6 hours).
 ///
 /// Only the Default profile is edited until a profile detail pane exists; the BH-083 "all profiles or only this one"
 /// prompt needs two profiles, which #101 brings.
@@ -26,10 +28,35 @@ public final class ArchiveSettingsModel {
   private var pendingSaves = 0
   /// Counts every write that started or finished. A load is applied only when none did while it ran.
   private var saveEvents = 0
+  /// Failed attempts since the last write that landed.
+  private var consecutiveFailures = 0 {
+    didSet {
+      if isFailing != (oldValue > 1) { onFailingChange?(isFailing) }
+    }
+  }
+  /// Saving keeps failing (#1069): the attempt after a failed one failed too.
+  public var isFailing: Bool { consecutiveFailures > 1 }
+  /// Hears `isFailing` change, on the main actor.
+  public var onFailingChange: (@MainActor (Bool) -> Void)?
+  /// A change is not stored yet.
+  public var hasUnsavedChanges: Bool { pendingSaves > 0 }
+  /// A change is not stored because the last attempt failed.
+  public var hasFailedSave: Bool { consecutiveFailures > 0 && pendingSaves > 0 }
+  private let retryDelays: [Duration]
+  private let sleep: ArchiveCoordinator.Sleep
+  /// The wait between two attempts; cancelled to try at once.
+  private var backoff: Task<Void, Never>?
+  /// Those waiting in `flush()` for the running attempt.
+  private var attemptWaiters: [CheckedContinuation<Void, Never>] = []
   private static let log = Logger(subsystem: ShellSignposts.subsystem, category: "archive-settings")
 
-  public init(state: any ArchiveStateStoring, now: @escaping @MainActor () -> Date = { Date() }) {
+  /// `sleep`: nil waits in real time; tests pass their own.
+  public init(state: any ArchiveStateStoring, retryDelays: [Duration] = [.seconds(1), .seconds(5), .seconds(30)],
+              sleep: ArchiveCoordinator.Sleep? = nil, now: @escaping @MainActor () -> Date = { Date() }) {
+    precondition(!retryDelays.isEmpty, "retryDelays must not be empty")
     self.state = state
+    self.retryDelays = retryDelays
+    self.sleep = sleep ?? Self.realSleep
     self.now = now
   }
 
@@ -73,8 +100,25 @@ public final class ArchiveSettingsModel {
     }
   }
 
-  /// Returns when every change made so far is stored (or failed to store).
-  public func flush() async { await saving?.value }
+  /// Tries to store every change now, without waiting for the next retry. True when nothing is left unstored; false
+  /// after one more failed attempt (the retries go on).
+  @discardableResult
+  public func flush() async -> Bool {
+    while pendingSaves > 0 {
+      backoff?.cancel()
+      let failures = consecutiveFailures
+      await withCheckedContinuation { attemptWaiters.append($0) }
+      if consecutiveFailures > failures { return false }
+    }
+    return true
+  }
+
+  /// `flush()` for a quit: false too when `timeout` passed first.
+  public func flush(atMost timeout: Duration) async -> Bool {
+    await FlushRace.run(timeout: timeout, sleep: sleep, attempt: Task { await self.flush() })
+  }
+
+  nonisolated private static func realSleep(_ duration: Duration) async throws { try await Task.sleep(for: duration) }
 
   /// The Settings window's Archive rows, as pop-up titles.
   public var settingsRows: SettingsArchiveRows {
@@ -101,23 +145,45 @@ public final class ArchiveSettingsModel {
     saveEvents += 1
     saving = Task { [weak self] in
       await previous?.value                       // writes land in the order they were made
-      var stored: ArchiveSettings?
-      do {
-        stored = try await state.updateArchiveSettings(at: date, edit)
-      } catch {
-        Self.log.error("archive settings not saved \(String(describing: type(of: error)), privacy: .public)")
-        // Keep the change in effect for this run, over the stored value of every other field.
-        if var reloaded = try? await state.loadArchiveSettings() {
-          edit(&reloaded)
-          stored = reloaded
+      while true {
+        var (stored, isStored): (ArchiveSettings?, Bool) = (nil, false)
+        do {
+          stored = try await state.updateArchiveSettings(at: date, edit)
+          isStored = true
+        } catch {
+          Self.log.error("archive settings not saved \(String(describing: type(of: error)), privacy: .public)")
+          // Keep the change in effect for this run, over the stored value of every other field.
+          if var reloaded = try? await state.loadArchiveSettings() {
+            edit(&reloaded)
+            stored = reloaded
+          }
         }
+        // The stored value carries fields this model had not loaded yet; a newer change keeps its own.
+        if let self, let stored, self.generation == current { self.adopt(stored) }
+        guard let wait = self?.attemptEnded(isStored: isStored) else { return }
+        await wait.value
       }
-      guard let self else { return }
-      self.pendingSaves -= 1
-      self.saveEvents += 1
-      // The stored value carries fields this model had not loaded yet; a newer change keeps its own.
-      if let stored, self.generation == current { self.adopt(stored) }
     }
+    backoff?.cancel()                             // a new change does not wait behind the retry of an older one
+  }
+
+  /// Counts an attempt; after a failed one, returns the wait before the next.
+  private func attemptEnded(isStored: Bool) -> Task<Void, Never>? {
+    var wait: Task<Void, Never>?
+    if isStored {
+      pendingSaves -= 1
+      saveEvents += 1
+      consecutiveFailures = 0
+    } else {
+      consecutiveFailures += 1
+      let delay = retryDelays[min(consecutiveFailures, retryDelays.count) - 1]
+      wait = Task { [sleep] in try? await sleep(delay) }
+    }
+    backoff = wait
+    let waiters = attemptWaiters
+    attemptWaiters = []
+    for waiter in waiters { waiter.resume() }
+    return wait
   }
 
   private func adopt(_ new: ArchiveSettings) {

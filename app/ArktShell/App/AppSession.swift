@@ -149,9 +149,15 @@ final class AppSession {
     windows.downloads?.onChangeLocation = { [weak self] in self?.showSettings(pane: .general) }
     // #648: the sidebar banner. The updater (#126) will be its notice source; until then a Debug build shows the
     // sample notice `ARKT_SIDEBAR_NOTICE` names, and an action withdraws it.
-    windows.sidebarBanner = SidebarBannerCenter(model: SidebarBannerModel(
-      source: AppEnvironment.sidebarNoticeSource(),
-      dismissals: SidebarNoticeDismissals(defaults: AppEnvironment.userDefaults)))
+    let banner = SidebarBannerModel(source: AppEnvironment.sidebarNoticeSource(),
+                                    dismissals: SidebarNoticeDismissals(defaults: AppEnvironment.userDefaults))
+    windows.sidebarBanner = SidebarBannerCenter(model: banner)
+    // #1069: the sidebar or the archive thresholds keep failing to save.
+    let updateSaveFailure: @MainActor (Bool) -> Void = { [weak banner, weak autosaver, weak archiveSettings] _ in
+      banner?.isSaveFailing = autosaver?.isFailing == true || archiveSettings?.isFailing == true
+    }
+    autosaver.onFailingChange = updateSaveFailure
+    archiveSettings.onFailingChange = updateSaveFailure
     settings.addObserver(self)
     ReorderHapticGate.bind(settings)
   }
@@ -297,7 +303,7 @@ final class AppSession {
   }
 
   /// A quit started and was not cancelled: auto-archive stays stopped.
-  private var isTerminating = false
+  private(set) var isTerminating = false
 
   /// Starts the timer (at launch, and again after a cancelled quit stopped it), unless a quit is under way. A start
   /// while the first one still loads keeps that load going (`AutoArchiveTimer.start`).
@@ -640,6 +646,18 @@ final class AppSession {
   }
 
   // MARK: - Termination
+
+  /// A sidebar or archive threshold change is not on disk yet (#1069).
+  var hasUnsavedChanges: Bool { autosaver.needsFlush || archiveSettings.hasUnsavedChanges }
+
+  /// Before a quit is decided (#1069): one more attempt to save, bounded by the flush timeouts. True when changes are
+  /// still unsaved because saving failed; one that is only slow does not count, the termination flush waits for it.
+  func savingFailsBeforeQuit() async -> Bool {
+    let thresholds = Task { [archiveSettings] in await archiveSettings.flush(atMost: .seconds(1)) }
+    _ = await autosaver.flush()                       // writes the archive's pending entries first
+    _ = await thresholds.value
+    return autosaver.hasFailedSave || archiveSettings.hasFailedSave
+  }
 
   /// True while a sidebar change is unsaved or being written, an archived entry is not yet in the archive store, a
   /// favicon batch is pending, or the onboarding record is being written (#344).

@@ -115,6 +115,75 @@ struct SidebarAutosaverTests {
     await waitUntil { store.saved.count == 1 }
   }
 
+  // MARK: Repeated failure (#1069)
+
+  /// Sends the pending sidebar and runs `retries` retries, each one failing or not as the store was told.
+  private func runAttempts(_ saver: SidebarAutosaver, retries: Int) async {
+    for attempt in 1...(retries + 1) {
+      await waitUntil { sleeper.parkedCount == 1 }
+      sleeper.resumeNext()
+      await waitUntil { store.started == attempt }
+    }
+  }
+
+  @Test func oneFailureTheRetryFixesReportsNothing() async {
+    let saver = makeAutosaver()
+    var reports: [Bool] = []
+    saver.onFailingChange = { reports.append($0) }
+    store.failNext(1)
+    saver.scheduleSave(TestSidebars.make("a"))
+    await runAttempts(saver, retries: 1)
+    await waitUntil { !saver.needsFlush }
+    #expect(store.saved.count == 1)
+    #expect(reports.isEmpty)
+    #expect(!saver.hasFailedSave)
+  }
+
+  @Test func repeatedFailureIsReportedOnceAndSoIsTheRecovery() async {
+    let saver = makeAutosaver()
+    var reports: [Bool] = []
+    saver.onFailingChange = { reports.append($0) }
+    store.failNext(3)
+    saver.scheduleSave(TestSidebars.make("a"))
+    await runAttempts(saver, retries: 2)
+    await waitUntil { saver.consecutiveFailures == 3 }
+    #expect(reports == [true])
+    #expect(saver.isFailing)
+    #expect(saver.hasFailedSave)
+    await waitUntil { sleeper.parkedCount == 1 }
+    sleeper.resumeNext()
+    await waitUntil { !saver.needsFlush }
+    #expect(reports == [true, false])
+    #expect(!saver.hasFailedSave)
+  }
+
+  @Test func anArchiveThatCannotBeWrittenCountsAsAFailureToo() async {
+    let saver = makeAutosaver()
+    var reports: [Bool] = []
+    var archiveWorks = false
+    saver.onFailingChange = { reports.append($0) }
+    saver.beforeSave = { archiveWorks }
+    saver.scheduleSave(TestSidebars.make("a"))
+    #expect(await saver.flush() == false)
+    #expect(await saver.flush() == false)
+    #expect(reports == [true])
+    archiveWorks = true
+    #expect(await saver.flush())
+    #expect(reports == [true, false])
+  }
+
+  @Test func theBlockingFlushReportsToo() {
+    let saver = makeAutosaver()
+    var reports: [Bool] = []
+    saver.onFailingChange = { reports.append($0) }
+    store.failNext(2)
+    saver.scheduleSave(TestSidebars.make("a"))
+    #expect(!saver.flushBlocking())
+    #expect(!saver.flushBlocking())
+    #expect(saver.flushBlocking())
+    #expect(reports == [true, false])
+  }
+
   @Test func flushDuringBackoffMakesOneAttemptAndReturns() async {
     let saver = makeAutosaver()
     store.failNext(1)

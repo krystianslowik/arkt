@@ -6,6 +6,29 @@ import XCTest
 /// The shared dialog (alerts design 3): layout, buttons and keys, and its three hosts.
 @MainActor
 final class DialogTests: XCTestCase {
+  /// A logout that starts while the quit question is up answers Quit, so the question never holds it up (#1069).
+  func testALogoutAnswersTheQuitQuestion() {
+    _ = NSApplication.shared
+    let alert = DialogAlert(content: .quitUnsaved)
+    alert.panel.alphaValue = 0                         // nothing to see on screen
+    let center = NotificationCenter()
+    RunLoop.main.perform(inModes: [.common]) {
+      center.post(name: NSWorkspace.willPowerOffNotification, object: nil)
+    }
+    var gaveUp = false
+    let rescue = Timer(timeInterval: 10, repeats: false) { _ in
+      MainActor.assumeIsolated {
+        gaveUp = true
+        alert.close(answering: .cancel)
+      }
+    }
+    RunLoop.main.add(rescue, forMode: .common)         // only so that a broken build fails instead of hanging
+    XCTAssertTrue(QuitWarningGate.Question.run(alert, powerOff: center))
+    rescue.invalidate()
+    XCTAssertFalse(gaveUp)
+    XCTAssertFalse(alert.panel.isVisible)
+  }
+
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)

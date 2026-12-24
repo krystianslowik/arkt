@@ -25,4 +25,26 @@ struct SidebarBannerAccessibilityTests {
     #expect(found.filter { $0.accessibilityRole() == .staticText }.isEmpty)
     #expect(banner.accessibilityLabel() == notice.title)
   }
+
+  /// A failed save (#1069) offers its row, not a close button, also when it takes the place of another notice.
+  @Test func aFailedSaveHasNoCloseButton() {
+    _ = NSApplication.shared
+    let banner = SidebarBannerView(frame: NSRect(x: 0, y: 0, width: 240, height: 40))
+    banner.isHidden = false
+    banner.reduceMotion = { true }
+    banner.setNotice(.update(version: "1.4.2"))
+    banner.setHovered(true)
+    #expect(banner.closeButton.isShown)
+    banner.setNotice(.saveFailure)
+    banner.layoutSubtreeIfNeeded()
+    let found = listed(under: banner).map { $0.accessibilityIdentifier() }
+    #expect(!found.contains(AXID.SidebarBanner.dismiss))
+    #expect(found.contains(AXID.SidebarBanner.open))
+    #expect(!banner.closeButton.isShown)
+    #expect(banner.accessibilityLabel() == "Arkt can't save your changes.")
+    #expect(NSImage(systemSymbolName: SidebarBannerView.saveFailureSymbol, accessibilityDescription: nil) != nil)
+    banner.setNotice(.update(version: "1.4.2"))
+    #expect(!banner.closeButton.isHidden)
+    #expect(banner.closeButton.isShown, "the pointer is still over the banner")
+  }
 }

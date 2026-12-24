@@ -1,5 +1,6 @@
 import Archive
 import CoreBridge
+import CoreTestSupport
 import Foundation
 import ShellUI
 import Testing
@@ -164,6 +165,70 @@ struct ArchiveSettingsModelTests {
     #expect(model.littleArktThreshold == .thirtyDays)
     #expect(heard.last == model.settings, "the timer hears the merged settings")
     #expect(await state.settingsUpdateCount == 0)
+  }
+
+  /// The write is tried again until it lands (#1069): one failure the retry fixes says nothing, repeated failure is
+  /// reported once, and so is the recovery.
+  @Test(arguments: [1, 3]) func aFailedWriteIsRetriedAndOnlyRepeatedFailureIsReported(failures: Int) async {
+    let state = FakeArchiveState()
+    let sleeper = ManualSleeper()
+    let model = ArchiveSettingsModel(state: state, retryDelays: [.seconds(1), .seconds(5)], sleep: sleeper.sleep,
+                                     now: { Self.date })
+    var reports: [Bool] = []
+    model.onFailingChange = { reports.append($0) }
+    await state.setFailsUpdates(true)
+
+    model.setTabThreshold(.oneHour)
+    for failure in 1...failures {
+      await eventually { sleeper.parkedCount == 1 }
+      #expect(sleeper.parkedDurations == [failure == 1 ? .seconds(1) : .seconds(5)])
+      #expect(model.hasFailedSave)
+      if failure == failures { await state.setFailsUpdates(false) }
+      sleeper.resumeNext()
+      await eventually { sleeper.parkedCount == 0 }
+    }
+    await eventually { !model.hasFailedSave }
+
+    #expect(reports == (failures == 1 ? [] : [true, false]))
+    #expect(await state.storedSettings.tabThreshold(forProfile: ArchiveSettings.defaultProfile) == .oneHour)
+    #expect(await state.settingsUpdateCount == 1)
+  }
+
+  /// A quit does not wait for the next retry: `flush` tries at once, and gives up after one failure.
+  @Test func flushTriesAtOnceAndAnswersAfterOneAttempt() async {
+    let state = FakeArchiveState()
+    let sleeper = ManualSleeper()
+    let model = ArchiveSettingsModel(state: state, sleep: sleeper.sleep, now: { Self.date })
+    await state.setFailsUpdates(true)
+    model.setTabThreshold(.oneHour)
+    #expect(await model.flush() == false)
+    #expect(await model.flush() == false)
+    #expect(model.isFailing)
+
+    await state.setFailsUpdates(false)
+    #expect(await model.flush())
+    #expect(!model.isFailing)
+    #expect(await state.settingsUpdateCount == 1)
+    #expect(await model.flush(), "nothing left")
+  }
+
+  /// A new change does not wait behind the retry of an older one, and both land.
+  @Test func aNewChangeRetriesTheOlderOneAtOnce() async {
+    let state = FakeArchiveState()
+    let sleeper = ManualSleeper()
+    let model = ArchiveSettingsModel(state: state, sleep: sleeper.sleep, now: { Self.date })
+    await state.setFailsUpdates(true)
+    model.setTabThreshold(.oneHour)
+    await eventually { sleeper.parkedCount == 1 }
+
+    await state.setFailsUpdates(false)
+    model.setLittleArktThreshold(.never)
+    await eventually { await state.settingsUpdateCount == 2 }
+
+    let stored = await state.storedSettings
+    #expect(stored.tabThreshold(forProfile: ArchiveSettings.defaultProfile) == .oneHour)
+    #expect(stored.littleArcThreshold == .never)
+    #expect(model.settings == stored)
   }
 
   @Test func aFailedLoadKeepsTheDefaults() async {

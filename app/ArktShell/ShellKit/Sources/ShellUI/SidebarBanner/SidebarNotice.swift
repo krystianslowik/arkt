@@ -7,6 +7,7 @@ public struct SidebarNotice: Equatable, Sendable, Identifiable {
   public enum Kind: Equatable, Sendable {
     case update
     case announcement
+    case saveFailure
   }
 
   public let id: String
@@ -37,13 +38,24 @@ public struct SidebarNotice: Equatable, Sendable, Identifiable {
     SidebarNotice(id: "announcement-\(id)", kind: .announcement, title: title, body: body, actionTitle: actionTitle)
   }
 
+  /// Saving keeps failing (#1069): stays until a save lands, so it cannot be dismissed.
+  public static let saveFailure = SidebarNotice(id: "save-failure", kind: .saveFailure,
+                                                title: "Arkt can't save your changes.",
+                                                body: "Check that your disk has free space.")
+
   public var isUpdate: Bool { kind == .update }
+  public var canDismiss: Bool { kind != .saveFailure }
+  /// What VoiceOver calls the popover.
+  public var popoverName: String { kind == .saveFailure ? "Changes not saved" : "What's new" }
   /// What the row's label shows: "Update", or the announcement's title (truncated by the row).
   public var rowLabel: String { isUpdate ? "Update" : title }
   /// What VoiceOver says once when the notice first shows (design: "Update ready. Restart").
   public var spokenText: String {
-    guard isUpdate else { return title }
-    return [title, actionTitle].compactMap { $0 }.joined(separator: ". ")
+    switch kind {
+    case .update: [title, actionTitle].compactMap { $0 }.joined(separator: ". ")
+    case .announcement: title
+    case .saveFailure: "\(title) \(body)"
+    }
   }
 }
 
@@ -123,11 +135,19 @@ public final class SidebarBannerObservation {
 /// The banner's state, one per app and shared by every window: the source's first notice that was not dismissed.
 /// Dismissing stores the id; an announcement's action retires it too, while an update stays until the source
 /// withdraws it. VoiceOver hears each notice once, however many windows show it, and only once a window shows it.
+/// While saving keeps failing (`isSaveFailing`), that notice goes before the source's.
 @MainActor
 public final class SidebarBannerModel {
   public let source: any SidebarNoticeSource
   public let dismissals: SidebarNoticeDismissals
   public private(set) var current: SidebarNotice?
+  /// Saving keeps failing (#1069). Each time it starts again VoiceOver hears the notice again.
+  public var isSaveFailing = false {
+    didSet {
+      if !isSaveFailing { announced.remove(SidebarNotice.saveFailure.id) }
+      refresh()
+    }
+  }
   /// Reduce Motion, read when a window shows or hides the banner (tests set it).
   public var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
@@ -169,21 +189,21 @@ public final class SidebarBannerModel {
 
   /// The close button or the popover's Dismiss: the notice goes and does not come back.
   public func dismiss() {
-    guard let current else { return }
+    guard let current, current.canDismiss else { return }
     dismissals.insert(current.id)
     refresh()
   }
 
   /// Restart, or the popover's action. An announcement is done with once its action ran.
   public func performAction() {
-    guard let notice = current else { return }
+    guard let notice = current, notice.actionTitle != nil else { return }
     if !notice.isUpdate { dismissals.insert(notice.id) }
     source.perform(notice)
     refresh()
   }
 
   private func refresh() {
-    let next = source.notices.first { !dismissals.contains($0.id) }
+    let next = isSaveFailing ? .saveFailure : source.notices.first { !dismissals.contains($0.id) }
     guard next != current else { return }
     current = next
     announceIfNew(next)

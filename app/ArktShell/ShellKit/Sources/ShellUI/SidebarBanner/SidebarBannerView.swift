@@ -4,7 +4,7 @@ import Motion
 /// The sidebar banner (design/sidebar-banner, direction B): one 34 pt row shaped like a tab row, above the bottom bar.
 /// An update shows its glyph, "Update" and a small Restart pill; an announcement shows its title on one truncated line
 /// and a chevron, and a click opens the popover. Hovering shows an 18 pt close button over the row's top leading
-/// corner.
+/// corner. A failed save (#1069) looks like an announcement with a warning glyph and without the close button.
 ///
 /// The view's frame is the row's outset by the close button's overhang at the top and leading edges, so the button
 /// stays inside the view; only the row (and the close button while shown) take clicks. Nothing here takes focus on its
@@ -12,9 +12,10 @@ import Motion
 /// button shows while it has keyboard focus.
 @MainActor
 public final class SidebarBannerView: NSView {
-  /// The glyphs (SF Symbols): an update's arrow, an announcement's spark, its chevron.
+  /// The glyphs (SF Symbols): an update's arrow, an announcement's spark, a failed save's warning, the chevron.
   static let updateSymbol = "arrow.down.circle"
   static let announcementSymbol = "sparkle"
+  static let saveFailureSymbol = "exclamationmark.triangle"
   static let chevronSymbol = "chevron.right"
 
   public private(set) var notice: SidebarNotice?
@@ -115,6 +116,8 @@ public final class SidebarBannerView: NSView {
     setAccessibilityLabel(notice.title)
     row.isAnnouncement = !notice.isUpdate
     row.setAccessibilityLabel(notice.isUpdate ? nil : notice.title)
+    closeButton.isHidden = !notice.canDismiss
+    refreshCloseButton()
     // A notice swapped in place can hide the focused Restart or turn the focused row into one that takes no focus.
     resignFocusInside { $0.isHiddenOrHasHiddenAncestor || !$0.acceptsFirstResponder }
     prepareImages()
@@ -138,9 +141,13 @@ public final class SidebarBannerView: NSView {
   }
 
   private func glyphImage(_ flavor: ThemeFlavor) -> NSImage {
-    symbols.symbol(notice?.isUpdate ?? true ? Self.updateSymbol : Self.announcementSymbol,
-                   box: SidebarBannerMetrics.glyphSize, color: ShellTokens.primaryText.resolve(flavor),
-                   scale: shellBackingScale)
+    let name = switch notice?.kind {
+    case .update, nil: Self.updateSymbol
+    case .announcement: Self.announcementSymbol
+    case .saveFailure: Self.saveFailureSymbol
+    }
+    return symbols.symbol(name, box: SidebarBannerMetrics.glyphSize, color: ShellTokens.primaryText.resolve(flavor),
+                          scale: shellBackingScale)
   }
 
   private func chevronImage(_ flavor: ThemeFlavor) -> NSImage {
@@ -218,7 +225,7 @@ public final class SidebarBannerView: NSView {
 
   /// The close button shows while the pointer is over the banner or the button has keyboard focus.
   private func refreshCloseButton() {
-    let shown = isHovered || closeButton.hasKeyboardFocus
+    let shown = (isHovered || closeButton.hasKeyboardFocus) && notice?.canDismiss != false
     guard shown != closeButton.isShown else { return }
     closeButton.setShown(shown, animated: window != nil && !reduceMotion())
   }
