@@ -111,9 +111,13 @@ final class RecordingStore: SidebarSaving, Sendable {
 func waitUntil(
   _ condition: @MainActor () -> Bool, sourceLocation: SourceLocation = #_sourceLocation
 ) async {
-  let deadline = ContinuousClock.now + .seconds(5)  // a failure ceiling, not a wait: passing tests return at once
-  while ContinuousClock.now < deadline {
+  // A failure ceiling, not a wait: passing tests return at once. Time alone does not end it: another test can keep the
+  // main actor longer than that, and then the condition was hardly looked at (#1146).
+  let deadline = ContinuousClock.now + .seconds(5)
+  var checks = 0
+  while ContinuousClock.now < deadline || checks < 20_000 {
     if condition() { return }
+    checks += 1
     await Task.yield()
   }
   Issue.record("condition never became true", sourceLocation: sourceLocation)

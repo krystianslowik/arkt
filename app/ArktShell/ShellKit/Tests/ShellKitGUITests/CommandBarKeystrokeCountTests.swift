@@ -1,3 +1,5 @@
+// The counters exist in Debug builds only (#1120).
+#if DEBUG
 import AppKit
 import CoreBridge
 import EngineAPITestSupport
@@ -86,3 +88,4 @@ final class CommandBarKeystrokeCountTests: XCTestCase {
     XCTAssertEqual(bar.results.filter { $0.group == .tabs }.count, CommandBarResults.maxRowsPerGroup)
   }
 }
+#endif
