@@ -574,6 +574,7 @@ public final class ArchiveCoordinator {
       let restored = ids.filter(restoredIDs.contains)
       for id in restored { leaving[id] = nil }
       consecutiveFailures = 0
+      failuresWithEntries = 0
       if !restored.isEmpty { onPendingItemsChange?() }        // the store's count changed
       return true
     }

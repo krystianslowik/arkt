@@ -23,7 +23,8 @@ public final class ArchiveSettingsModel {
   private let now: @MainActor () -> Date
   /// Changes made since the model was created; a load or store answer older than the latest change is not applied.
   private var generation = 0
-  private var saving: Task<Void, Never>?
+  /// The one write loop, while a change waits.
+  private var writer: Task<Void, Never>?
   private typealias Edit = @Sendable (inout ArchiveSettings) -> Void
   /// Changes not stored yet, oldest first. A load that starts while there is one is not applied: it may read the row
   /// before the write.
@@ -149,31 +150,32 @@ public final class ArchiveSettingsModel {
 
   private func change(_ edit: @escaping Edit) {
     generation += 1
-    let current = generation
     var updated = settings
     edit(&updated)
     adopt(updated)
-    let (state, date, previous) = (state, now(), saving)
     pendingEdits.append(edit)
     saveEvents += 1
-    saving = Task { [weak self] in
-      await previous?.value                       // writes land in the order they were made
-      while true {
-        guard let call = self?.submit([edit], at: date) else { return }
-        var stored = await call.value
-        let isStored = stored != nil
-        // Keep the change in effect for this run, over the stored value of every other field.
-        if !isStored, var reloaded = try? await state.loadArchiveSettings() {
-          edit(&reloaded)
-          stored = reloaded
-        }
-        // The stored value carries fields this model had not loaded yet; a newer change keeps its own.
-        if let self, let stored, self.generation == current { self.adopt(stored) }
-        guard let wait = self?.attemptEnded(isStored: isStored) else { return }
-        await wait.value
-      }
-    }
     backoff?.cancel()                             // a new change does not wait behind the retry of an older one
+    if writer == nil { writer = Task { [weak self] in await self?.writeLoop() } }
+  }
+
+  /// Writes every waiting change in one store call, until none is left. Always all of them, in the order they were
+  /// made: a repeated write never puts an older value of a row back.
+  private func writeLoop() async {
+    while hasUnsavedChanges {
+      let (edits, current) = (pendingEdits, generation)
+      var stored = await submit(edits, at: now()).value
+      let isStored = stored != nil
+      // Keep the changes in effect for this run, over the stored value of every other field.
+      if !isStored, var reloaded = try? await state.loadArchiveSettings() {
+        for edit in edits { edit(&reloaded) }
+        stored = reloaded
+      }
+      // The stored value carries fields this model had not loaded yet; a newer change keeps its own.
+      if let stored, generation == current { adopt(stored) }
+      await attemptEnded(stored: isStored ? edits.count : nil)?.value
+    }
+    writer = nil
   }
 
   /// Starts one write of `edits`, off the main actor and after the previous store call returned; nil: it failed.
@@ -195,11 +197,11 @@ public final class ArchiveSettingsModel {
     return call
   }
 
-  /// Counts an attempt; after a failed one, returns the wait before the next.
-  private func attemptEnded(isStored: Bool) -> Task<Void, Never>? {
+  /// Counts an attempt that stored the first `stored` changes; nil: it failed, and the wait before the next returns.
+  private func attemptEnded(stored: Int?) -> Task<Void, Never>? {
     var wait: Task<Void, Never>?
-    if isStored {
-      pendingEdits.removeFirst()                  // stored in the order they were made
+    if let stored {
+      pendingEdits.removeFirst(stored)
       saveEvents += 1
       consecutiveFailures = 0
     } else {

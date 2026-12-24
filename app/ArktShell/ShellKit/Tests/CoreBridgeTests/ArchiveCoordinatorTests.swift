@@ -1201,6 +1201,31 @@ struct ArchiveCoordinatorTests {
     #expect(await harness.store.stored[item.id] == item)
   }
 
+  /// The store answered in between, so the entry's one failure is the first in a row.
+  @Test func aRemoveThatLandsStartsTheCountAgain() async throws {
+    let harness = try Harness(todayTabs: 0)
+    var reports: [Bool] = []
+    harness.coordinator.onFailingChange = { reports.append($0) }
+    let first = harness.coordinator.archiveLittleArkt(url: Self.url, title: "A", reason: .manual)
+    await harness.drain()
+    await harness.store.setFailsRemoves(true)
+    await harness.store.holdRemoves()
+    #expect(harness.coordinator.takeBackLittleArkt(first.id))
+    await eventually { await harness.store.removeCalls.count == 1 }
+    harness.coordinator.archiveLittleArkt(url: Self.url, title: "B", reason: .manual)   // behind the remove
+    await harness.store.releaseRemoves()
+    await eventually { harness.sleeper.parkedCount == 1 }
+    #expect(harness.coordinator.hasFailedSave)
+
+    await harness.store.setFailsRemoves(false)
+    await harness.store.setFailsAdds(true)
+    harness.sleeper.resumeNext()
+    await eventually { await harness.store.addCalls.count == 2 }
+    await eventually { harness.sleeper.parkedCount == 1 }
+    #expect(harness.coordinator.hasFailedSave)
+    #expect(reports.isEmpty)
+  }
+
   /// Reopened instead: nothing is left to save, though the store still fails.
   @Test func takingBackAnEntryThatCannotBeWrittenEndsTheReport() async throws {
     let harness = try Harness(todayTabs: 0)

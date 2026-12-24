@@ -223,7 +223,7 @@ struct ArchiveSettingsModelTests {
 
     await state.setFailsUpdates(false)
     model.setLittleArktThreshold(.never)
-    await eventually { await state.settingsUpdateCount == 2 }
+    await eventually { !model.hasUnsavedChanges }
 
     let stored = await state.storedSettings
     #expect(stored.tabThreshold(forProfile: ArchiveSettings.defaultProfile) == .oneHour)
@@ -236,8 +236,8 @@ struct ArchiveSettingsModelTests {
     let model = ArchiveSettingsModel(state: state, now: { Self.date })
     await state.holdUpdates()
     model.setTabThreshold(.oneHour)
-    model.setLittleArktThreshold(.never)
     await eventually { await state.heldUpdateCount == 1 }
+    model.setLittleArktThreshold(.never)               // waits for the write under way
     var stored: Bool?
     let flush = Task { stored = await model.flush() }
     #expect(stored == nil)
@@ -282,6 +282,22 @@ struct ArchiveSettingsModelTests {
     await model.flush()                                // a cancelled quit: written once more, same values
     #expect(await state.storedSettings == stored)
     #expect(!model.hasUnsavedChanges)
+  }
+
+  /// Changes of one row that wait together are stored in one write, so a write repeated after `flushBlocking` never
+  /// puts the older value back.
+  @Test func changesThatWaitTogetherAreStoredTogether() async {
+    let state = FakeArchiveState()
+    let sleeper = ManualSleeper()
+    let model = ArchiveSettingsModel(state: state, sleep: sleeper.sleep, now: { Self.date })
+    await state.setFailsUpdates(true)
+    model.setTabThreshold(.oneHour)
+    model.setTabThreshold(.never)
+    await eventually { sleeper.parkedCount == 1 }
+    await state.setFailsUpdates(false)
+    #expect(await model.flush())
+    #expect(await state.settingsUpdateCount == 1)
+    #expect(await state.storedSettings.tabThreshold(forProfile: ArchiveSettings.defaultProfile) == .never)
   }
 
   @Test func aFailedLoadKeepsTheDefaults() async {
