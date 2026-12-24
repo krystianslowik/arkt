@@ -145,10 +145,9 @@ public final class SidebarOverflowPill: NSView {
     surface.borderWidth = 0.5
     layer?.addSublayer(surface)
     label.font = ShellType.footnote.font
-    label.setAccessibilityElement(false)
-    label.cell?.setAccessibilityElement(false)
+    label.hideFromAccessibility()
     chevron.imageScaling = .scaleProportionallyUpOrDown
-    chevron.setAccessibilityElement(false)
+    chevron.hideFromAccessibility()
     addSubview(chevron)
     addSubview(label)
     setAccessibilityElement(true)

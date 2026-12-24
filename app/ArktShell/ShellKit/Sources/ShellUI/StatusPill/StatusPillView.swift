@@ -66,8 +66,7 @@ final class StatusPillView: NSView {
       label.usesSingleLineMode = true
       label.maximumNumberOfLines = 1
       label.lineBreakMode = .byTruncatingMiddle
-      label.setAccessibilityElement(false)
-      label.cell?.setAccessibilityElement(false)       // AppKit exposes the cell, not the field
+      label.hideFromAccessibility()
       addSubview(label)
     }
     applyColors()

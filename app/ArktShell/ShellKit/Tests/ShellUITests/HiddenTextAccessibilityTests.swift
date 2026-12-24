@@ -25,6 +25,14 @@ struct HiddenTextAccessibilityTests {
     }
   }
 
+  /// Every label, title, value and help among them.
+  private func spoken(in root: NSView) -> [String] {
+    reached(from: root).flatMap { part in
+      [part.accessibilityLabel(), part.accessibilityTitle(), part.accessibilityValue() as? String,
+       part.accessibilityHelp()].compactMap { $0 }
+    }
+  }
+
   /// The one element with `identifier`.
   private func element(_ identifier: String, in root: NSView,
                        sourceLocation: SourceLocation = #_sourceLocation) throws -> any NSAccessibilityProtocol {
@@ -108,6 +116,37 @@ struct HiddenTextAccessibilityTests {
     #expect(texts(in: list) == ["Today"])
   }
 
+  /// A download that arrives later is added after the rows that were there; VoiceOver still gets the order on screen.
+  @Test func theLibraryIsReadInTheOrderOnScreen() {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    func item(_ name: String, daysAgo: Double) -> DownloadItem {
+      DownloadItem(url: URL(string: "https://files.example/\(name)")!, filename: name, state: .complete,
+                   startTime: now.addingTimeInterval(-daysAgo * 86_400))
+    }
+    let list = LibraryListView(frame: NSRect(x: 0, y: 0, width: 500, height: 400))
+    list.now = { now }
+    let old = item("old.zip", daysAgo: 7), new = item("new.zip", daysAgo: 0)
+    list.reload([old], animated: false)
+    list.reload([new, old], animated: false)
+    let read = (list.accessibilityChildren() ?? []).compactMap { $0 as? any NSAccessibilityProtocol }.map {
+      $0.accessibilityRole() == .staticText ? $0.accessibilityValue() as? String : $0.accessibilityLabel()
+    }
+    #expect(read == ["Today", "new.zip, finished", "Earlier", "old.zip, finished"])
+  }
+
+  /// The internal id, as with the extensions panel's (#1108).
+  @Test(arguments: [DownloadRowView.Style.popover, .library],
+        [DownloadState.inProgress, .complete, .cancelled])
+  func aDownloadsRowNeverSaysItsInternalID(style: DownloadRowView.Style, state: DownloadState) {
+    let item = DownloadItem(url: URL(string: "https://files.example/new.zip")!, filename: "new.zip", state: state,
+                            startTime: Date(timeIntervalSince1970: 1_800_000_000))
+    let row = DownloadRowView(style: style, item: item)
+    row.update(item)
+    let said = spoken(in: row)
+    #expect(said.contains { $0.contains("new.zip") }, "the row still says its file")
+    #expect(!said.contains { $0.contains(item.id.rawValue) }, "\(said)")
+  }
+
   @Test func theDownloadsPopoverSaysTheKeyAsTheButtonsHelp() throws {
     let view = DownloadsPopoverView(frame: NSRect(x: 0, y: 0, width: 320, height: 200))
     let key = try #require(ShortcutKeyText(ShortcutBinding(key: "l", modifiers: [.command, .option])))
@@ -126,6 +165,8 @@ struct HiddenTextAccessibilityTests {
     #expect(texts(in: view).filter { $0 == ExtensionsPanelCopy.hint }.count == 1)
   }
 
+  private static let extensionID = "abcdefghijklmnopabcdefghijklmnop"
+
   /// Every state a row has: each site access, not available on the page, pinned or not.
   @Test(arguments: [
     (true, ExtensionSiteAccess.noSiteAccess, "Doesn't need site access"),
@@ -138,8 +179,9 @@ struct HiddenTextAccessibilityTests {
     state: (isEnabled: Bool, access: ExtensionSiteAccess, status: String), isPinned: Bool
   ) throws {
     // The row starts in another state, so the update in place is covered too.
-    let row = ExtensionsPanelRow(action: ExtensionAction(id: "a", name: "Before", isEnabled: !state.isEnabled))
-    let action = ExtensionAction(id: "a", name: "Notes", isEnabled: state.isEnabled, isPinned: isPinned,
+    let row = ExtensionsPanelRow(action: ExtensionAction(id: Self.extensionID, name: "Before",
+                                                         isEnabled: !state.isEnabled))
+    let action = ExtensionAction(id: Self.extensionID, name: "Notes", isEnabled: state.isEnabled, isPinned: isPinned,
                                  siteAccess: state.access)
     row.apply(action, place: isPinned ? (index: 0, count: 1) : nil)
     row.layoutSubtreeIfNeeded()
@@ -147,6 +189,7 @@ struct HiddenTextAccessibilityTests {
     let run = try element(AXID.Extensions.rowRun, in: row)
     #expect(run.accessibilityRole() == .button)
     #expect(run.accessibilityLabel() == "Notes, \(state.status)")
+    #expect(!spoken(in: row).contains { $0.contains(Self.extensionID) }, "the internal ID is not for VoiceOver (#1108)")
     #expect(run.isAccessibilityEnabled())
     #expect(!row.runButton.isHidden && !row.runButton.frame.isEmpty)
   }
@@ -180,8 +223,8 @@ struct HiddenTextAccessibilityTests {
 
   // MARK: Restore pages
 
-  /// The kind is a text of its own under the title. It stays readable: a label with both on the title's cell would
-  /// differ from the cell's value, and VoiceOver may read only the value.
+  /// The kind stays a text of its own: a label with both on the title's cell would differ from the cell's value, and
+  /// VoiceOver may read only the value.
   @Test func theRestoreOfferSaysEachTitleAndKindOnce() {
     let engine = InMemoryEngine()
     let pages = ["One", "Two", "Three", "Four", "Five"].enumerated().map { index, title in
@@ -226,5 +269,56 @@ struct HiddenTextAccessibilityTests {
     #expect(texts(in: view).isEmpty)
     #expect(try element(AXID.PrivatePages.list, in: view).accessibilityLabel() == "Pages")
     #expect(try element(AXID.PrivatePages.row, in: view).accessibilityLabel() == "Radio")
+  }
+
+  // MARK: Icons
+
+  /// The roles and names of the images a client reaches.
+  private func images(in root: NSView) -> [String?] {
+    reached(from: root).filter { $0.accessibilityRole() == .image }.map { $0.accessibilityLabel() }
+  }
+
+  /// An image view is offered through its cell too, under its symbol's name ("lock", "globe").
+  @Test func iconsBesideATextAreNotOffered() throws {
+    let bar = URLBarView(style: .full)
+    bar.frame = NSRect(x: 0, y: 0, width: 300, height: 32)
+    bar.url = URL(string: "http://fieldguide.example")
+    bar.siteSymbol = "exclamationmark.triangle"
+    bar.siteDescription = "Not secure"
+    #expect(images(in: bar).isEmpty)
+    #expect((bar.accessibilityValue() as? String)?.hasPrefix("Not secure, ") == true, "the value says what it shows")
+
+    let editPin = EditPinView(nodeID: NodeID(), title: "Edit Pinned Tab")
+    editPin.setErrorShown(true)
+    #expect(images(in: editPin).isEmpty)
+    #expect(texts(in: editPin).contains(EditPinForm.invalidAddressMessage))
+
+    let extensions = ExtensionsPanelView(frame: NSRect(x: 0, y: 0, width: ExtensionsPanelMetrics.width, height: 400))
+    extensions.reload(ExtensionsPanelModel(actions: [ExtensionAction(id: "a", name: "Notes")]))
+    #expect(images(in: extensions).isEmpty)
+
+    let info = PageInfo(tab: TabID(), origin: "https://fieldguide.example", host: "fieldguide.example",
+                        connection: .secure,
+                        permissions: [SitePermission(kind: .camera, title: "Camera", setting: .ask, isDefault: true)])
+    let panel = PageInfoPanelView(frame: NSRect(x: 0, y: 0, width: 320, height: 400))
+    let model = try #require(PageInfoModel(info))
+    panel.reload(model)
+    #expect(images(in: panel).isEmpty)
+    #expect(texts(in: panel).contains(model.connectionText))
+  }
+
+  /// The lock of a Little Arkt window is the only sign of a secure connection, so it stays, with a name. The host's
+  /// value says any other connection in page info's words; without either, nothing is said about it.
+  @Test(arguments: [(true, nil), (false, "Not secure"), (false, "Dangerous"), (false, nil)] as [(Bool, String?)])
+  func littleArktSaysWhetherTheConnectionIsSecure(secure: Bool, note: String?) throws {
+    let bar = LittleArktTopBar(frame: NSRect(x: 0, y: 0, width: 600, height: 40))
+    bar.configure(host: "example.com", fullURL: "example.com/trails", secure: secure, securityNote: note,
+                  openLabel: "Open in Work", openHelp: "Command-O", accent: false, swatch: [])
+    #expect(images(in: bar).filter { $0 == "Secure" }.count == (secure ? 1 : 0))
+    let host = try element(AXID.LittleArkt.host, in: bar)
+    #expect(host.accessibilityValue() as? String == note.map { "\($0), example.com" } ?? "example.com")
+    #expect((host.accessibilityLabel() ?? "").isEmpty, "a label could be read instead of the value")
+    #expect(host.accessibilityHelp() == "example.com/trails")
+    #expect(texts(in: bar).count == 1)
   }
 }

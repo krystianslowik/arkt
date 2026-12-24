@@ -341,10 +341,10 @@ final class CountsView: NSView {
       let large = kind == .pinnedTabs
       let number = BrandLabel(text: "0", role: large ? .countLarge : .countRow, color: appearance.textPrimary)
       number.compact = compact
-      number.setAccessibilityElement(false)
+      number.hideFromAccessibility()
       let label = BrandLabel(text: OnboardingCopy.countLabel(kind, 2), role: large ? .countLabelLarge : .countLabel,
                              color: appearance.textSecondary)
-      label.setAccessibilityElement(false)
+      label.hideFromAccessibility()
       let tick = Self.tickLayer(appearance: appearance)
       tick.opacity = 0
       let element = CountElement()

@@ -31,10 +31,9 @@ final class ArchiveChipView: NSView {
     label.stringValue = name
     label.font = ShellType.chip.font
     label.lineBreakMode = .byTruncatingTail
-    label.setAccessibilityElement(false)
-    label.cell?.setAccessibilityElement(false)
+    label.hideFromAccessibility()
     markView.imageScaling = .scaleNone
-    markView.setAccessibilityElement(false)
+    markView.hideFromAccessibility()
     removeButton.isBordered = false
     removeButton.bezelStyle = .regularSquare
     removeButton.imagePosition = .imageOnly
@@ -42,7 +41,7 @@ final class ArchiveChipView: NSView {
     removeButton.layer?.cornerRadius = ArchiveMetrics.chipRemoveRadius
     removeButton.target = self
     removeButton.action = #selector(removePressed(_:))
-    removeButton.setArchiveAccessibilityLabel("Remove filter")
+    removeButton.setAccessibilityLabelWithCell("Remove filter")
     [markView, label, removeButton].forEach(addSubview)
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
@@ -217,11 +216,10 @@ final class ArchiveBannerView: NSView {
     detail.font = ShellType.caption.font
     for field in [headline, detail] {
       field.isSelectable = false
-      field.setAccessibilityElement(false)
-      field.cell?.setAccessibilityElement(false)
+      field.hideFromAccessibility()
     }
     glyph.imageScaling = .scaleNone
-    glyph.setAccessibilityElement(false)
+    glyph.hideFromAccessibility()
     openSettings.isHidden = !showsSettings
     [glyph, headline, detail, gotIt, openSettings].forEach(addSubview)
     setAccessibilityElement(true)

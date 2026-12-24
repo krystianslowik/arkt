@@ -420,11 +420,9 @@ public final class TabSwitcherRowView: NSView {
     splitView.imageScaling = .scaleProportionallyUpOrDown
     for view in [faviconView, titleField, spaceField, splitView] as [NSView] {
       view.autoresizingMask = []
-      view.setAccessibilityElement(false)
+      view.hideFromAccessibility()
       addSubview(view)
     }
-    titleField.cell?.setAccessibilityElement(false)
-    spaceField.cell?.setAccessibilityElement(false)
     dot.cornerRadius = Self.dotSize / 2
     layer?.addSublayer(dot)
     setAccessibilityElement(true)
