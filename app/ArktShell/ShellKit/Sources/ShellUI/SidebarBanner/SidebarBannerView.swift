@@ -66,11 +66,11 @@ public final class SidebarBannerView: NSView {
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     setAccessibilityIdentifier(AXID.SidebarBanner.root)
-    restartButton.setAccessibilityLabel("Restart to update")
+    restartButton.setAccessibilityLabelWithCell("Restart to update")
     restartButton.setAccessibilityIdentifierWithCell(AXID.SidebarBanner.restart)
     restartButton.target = self
     restartButton.action = #selector(restartPressed(_:))
-    closeButton.setAccessibilityLabel("Dismiss notice")
+    closeButton.setAccessibilityLabelWithCell("Dismiss notice")
     closeButton.setAccessibilityIdentifierWithCell(AXID.SidebarBanner.dismiss)
     closeButton.target = self
     closeButton.action = #selector(dismissPressed(_:))

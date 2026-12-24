@@ -16,8 +16,21 @@ extension DialogContent {
     return DialogContent(title: dialog.title, paragraphs: dialog.message.isEmpty ? [] : [.init(dialog.message)],
                   primaryTitle: dialog.acceptTitle, cancelTitle: dialog.cancelTitle, defaultButton: .primary,
                   width: width,
-                  input: dialog.defaultPromptText.map { .init(text: $0, accessibilityLabel: "Response") },
+                  input: dialog.defaultPromptText.map {
+                    .init(text: $0, accessibilityLabel: fieldName(for: dialog))
+                  },
                   bodyMaxHeight: 240)
+  }
+
+  /// The longest question that also names its prompt's field.
+  static let fieldNameLimit = 120
+
+  /// A prompt's field is named by its question. A long one, or one of several lines, stands in the text above the
+  /// field; as a name VoiceOver would read all of it again on every focus, so the title stands in.
+  private static func fieldName(for dialog: JavaScriptDialog) -> String {
+    let question = dialog.message.trimmingCharacters(in: .whitespacesAndNewlines)
+    let fits = !question.isEmpty && question.count <= fieldNameLimit && !question.contains(where: \.isNewline)
+    return fits ? question : dialog.title
   }
 
   /// How long after a leave-site prompt appears that presses and Return are ignored, so a click that was already on

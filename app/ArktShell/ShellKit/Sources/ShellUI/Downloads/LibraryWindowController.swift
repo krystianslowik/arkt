@@ -263,7 +263,6 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     listView.reload(isDownloads ? visibleItems : [], animated: animated)
     let place = settings.downloadLocation.placeName(defaultFolder: model.engine.downloadDefaultFolder)
     savingLabel.stringValue = settings.downloadLocation.asksWhereToSave ? "Asking where to save" : "Saving to \(place)"
-    savingLabel.setAccessibilityLabel(savingLabel.stringValue)
     clearLink.isEnabled = model.items.contains { $0.state.isFinished && !$0.dangerType.needsSheet }
     applyEmpty()
     footerVisibility(isDownloads)

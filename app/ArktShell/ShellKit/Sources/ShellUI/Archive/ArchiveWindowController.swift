@@ -431,7 +431,6 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
     }
     if footerLabel.stringValue != text {
       footerLabel.stringValue = text
-      footerLabel.setAccessibilityValue(text)
       if !text.isEmpty {
         NSAccessibility.post(element: footerLabel, notification: .announcementRequested,
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])

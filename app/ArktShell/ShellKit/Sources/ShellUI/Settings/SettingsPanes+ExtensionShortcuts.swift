@@ -78,10 +78,8 @@ final class ExtensionConflictRowView: SettingsBlockView {
     layer?.cornerCurve = .continuous
     icon.image = NSImage(systemSymbolName: "exclamationmark.circle", accessibilityDescription: nil)
     icon.symbolConfiguration = .init(pointSize: 15, weight: .regular)
-    message.setAccessibilityIdentifier("settings.shortcuts.conflict.message")
-    message.setAccessibilityLabel(text)
+    message.setAccessibilityIdentifierWithCell("settings.shortcuts.conflict.message")
     detail.setAccessibilityIdentifier("settings.shortcuts.conflict.detail")
-    detail.setAccessibilityLabel(detailText)
     setAccessibilityIdentifier("settings.shortcuts.extension.conflict")
     [icon, message, detail, keep, use].forEach(addSubview)
     restyle()
@@ -287,7 +285,7 @@ extension SettingsWindowController {
     let recorder = ExtensionShortcutRecorder(title: "", target: nil, action: nil)
     recorder.bezelStyle = .rounded
     recorder.setAccessibilityIdentifierWithCell("settings.shortcuts.extension.record.\(key)")
-    recorder.setAccessibilityLabel("Shortcut for \(title)")
+    recorder.setAccessibilityLabelWithCell("Shortcut for \(title)")
     let begin = SettingsActionTarget { [weak self] in self?.beginExtensionShortcutRecording(id) }
     actionTargets.append(begin)
     recorder.target = begin
@@ -301,7 +299,7 @@ extension SettingsWindowController {
     }
     setShortcut.setAccessibilityLabelWithCell("Set Shortcut for \(title)")
     let scope = popUp(.shortcuts, "extension.scope.\(key)", [Self.inArkt, Self.allApps], Self.inArkt)
-    scope.setAccessibilityLabel("Where the shortcut for \(title) works")
+    scope.setAccessibilityLabelWithCell("Where the shortcut for \(title) works")
     scope.toolTip = "In Arkt: only while Arkt is the active app. All Apps: also when another app is in front."
     scope.onChange = { [weak self] chosen in self?.chooseExtensionScope(chosen, for: id) }
     let controls = ExtensionShortcutControls(recorder: recorder, setShortcut: setShortcut, scope: scope)
@@ -320,11 +318,11 @@ extension SettingsWindowController {
     let recording = model.recordingCommand == command.id
     if recording {
       controls.recorder.show(keys: nil, spoken: "")
-      controls.recorder.setAccessibilityValue("Recording, press the new shortcut")
+      controls.recorder.setAccessibilityValueWithCell("Recording, press the new shortcut")
     } else if let shortcut = command.shortcut {
       let shown = ExtensionShortcutsModel.display(shortcut)
       controls.recorder.show(keys: shown.keys, spoken: shown.spoken)
-      controls.recorder.setAccessibilityValue(shown.spoken)
+      controls.recorder.setAccessibilityValueWithCell(shown.spoken)
     }
     controls.scope.show(model.scope(of: command) == .global ? Self.allApps : Self.inArkt)
     let first: NSView = recording || command.shortcut != nil ? controls.recorder : controls.setShortcut
@@ -487,7 +485,6 @@ extension SettingsWindowController {
     }
     let label = settingsLabel(text, size: 12)
     label.setAccessibilityIdentifier("settings.shortcuts.extension.notice")
-    label.setAccessibilityLabel(text)
     label.frame = NSRect(x: 40, y: 85, width: root.bounds.width - 80, height: 28)
     root.addSubview(label)
     shortcutWarningView = label

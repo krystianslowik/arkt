@@ -44,11 +44,10 @@ public final class SplitPaneCloseButton: NSButton {
     wantsLayer = true
     layer?.cornerRadius = Self.size / 2
     alphaValue = 0
-    toolTip = "Close Pane"
     // Explicit: AppKit reports a borderless button at alpha 0 as an unknown element.
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
-    setAccessibilityLabel("Close Pane")
+    setNameAndToolTip("Close Pane")
     setAccessibilityIdentifier(AXID.Split.close)
     refreshColors()
   }
