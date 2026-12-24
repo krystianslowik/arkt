@@ -339,7 +339,7 @@ extension SettingsWindowController {
     let details = SettingsExtensionDetailsView(description: info.description,
                                                secondLine: Self.extensionSecondLine(info), actions: actions,
                                                remove: remove)
-    details.setAccessibilityElement(true)
+    details.setAccessibilityElement(!details.isEmpty)
     details.setAccessibilityRole(.group)
     details.setAccessibilityLabel("\(info.name) details")
     details.setAccessibilityIdentifier(AXID.Settings.control("extensions", "details.\(id)"))
