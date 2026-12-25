@@ -245,6 +245,9 @@ the pane that asked. Never two questions at once.
 - In: opacity and scale 0.97 to 1 from the top leading corner, 0.16 s. Next card: a 0.12 s crossfade. Reduce Motion:
   opacity only.
 
+Saving a password, choosing a device and the sheets a page waits for (sign-in, passkeys, paying, opening another app) are in
+[`design/page-prompts`](../page-prompts/README.md).
+
 **Engine step.** The engine reserves 40 for each infobar (`ArktInfobarRowHeight`) and draws its own copy of dialog buttons
 and corners (extension install sheets). Until an engine with 0 reserved is built (not before 2027-01-06), infobars stay
 a strip with the new small buttons. Permission questions become the card at once.

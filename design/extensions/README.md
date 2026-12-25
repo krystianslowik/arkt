@@ -100,6 +100,7 @@ survives updates to the extension.
 | Page context menu | native `NSMenu` (items from the engine; #121 comment) | no |
 | Sign-in QR code infobar | known gap, recorded with a no-crash check | no |
 | Docked DevTools | known gap this release (undocked works) | no |
+| Passwords, devices, sign-in, passkeys, paying, opening another app | cards and sheets in the page | [`design/page-prompts`](../page-prompts/README.md) |
 | Autofill and payments bubbles | known gap with a no-crash check on `GetAutofillBubbleHandler()` callers | no |
 | Translate | none on desktop (bubble, no Arkt case) | no |
 
