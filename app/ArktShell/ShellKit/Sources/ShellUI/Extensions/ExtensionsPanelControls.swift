@@ -71,6 +71,8 @@ final class ExtensionsPinToggle: NSButton {
   private let body = CALayer()
   private var hovering = false
   private var tracking: NSTrackingArea?
+  /// The filled circle behind a pinned pin. Off in Settings (#970): there the filled glyph says it; hover keeps its.
+  var showsPinnedCircle = true { didSet { restyleLayer() } }
 
   /// Pinned: the toggle is pressed.
   var isOn = false {
@@ -127,7 +129,7 @@ final class ExtensionsPinToggle: NSButton {
 
   private func restyleLayer() {
     let flavor = archiveFlavor
-    let fill: RGBA? = isOn ? ShellTokens.sidebarItemHovered.resolve(flavor)
+    let fill: RGBA? = isOn && showsPinnedCircle ? ShellTokens.sidebarItemHovered.resolve(flavor)
       : hovering ? ShellTokens.sidebarItemBackground.resolve(flavor) : nil
     ArchiveMotion.set { body.backgroundColor = fill?.cgColor }
   }

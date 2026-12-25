@@ -93,6 +93,65 @@ final class DialogLabelColorTests: XCTestCase {
                     "footer link", file: file, line: line)
   }
 
+  // MARK: - Settings (#1188)
+
+  func testSettingsTextDrawsItsTokens() throws {
+    for flavor in [ThemeFlavor.light, .dark] {
+      let row = SettingsRowView(label: "Developer mode", caption: "Load unpacked extensions from a folder.")
+      let section = SettingsSectionView(title: "Installed", body: SettingsGroupView([row]), note: "Click a row.")
+      let window = NSWindow(contentRect: NSRect(x: 120, y: 120, width: 480, height: 160), styleMask: [.borderless],
+                            backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      window.appearance = SidebarBannerPopoverView.appearance(for: flavor)
+      windows.append(window)
+      let root = try XCTUnwrap(window.contentView)
+      root.wantsLayer = true
+      root.layer?.backgroundColor = AlertTokens.dialogSurface.resolve(flavor).cgColor
+      section.frame = root.bounds
+      root.addSubview(section)
+      window.orderFrontRegardless()
+      window.display()
+      let shot = try Shot(root)
+      func label(_ text: String, in view: NSView) throws -> NSTextField {
+        try XCTUnwrap(view.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == text }, text)
+      }
+      try shot.assert(try label("Installed", in: section), drawn: ShellTokens.secondaryText, flavor: flavor,
+                      "section title", file: #filePath, line: #line)
+      try shot.assert(try label("Click a row.", in: section), drawn: ShellTokens.secondaryText, flavor: flavor,
+                      "note", file: #filePath, line: #line)
+      try shot.assert(try label(row.labelText, in: row), drawn: ShellTokens.primaryText, flavor: flavor, "label",
+                      over: SettingsTokens.groupField, file: #filePath, line: #line)
+      try shot.assert(try label(row.captionText, in: row), drawn: ShellTokens.secondaryText, flavor: flavor,
+                      "caption", over: SettingsTokens.groupField, file: #filePath, line: #line)
+    }
+  }
+
+  /// No pane, and not the window's title, draws text through AppKit's own text layer.
+  func testEverySettingsPaneUsesLabelsThatDrawTheirTokens() throws {
+    let suiteName = "dev.arkt.tests.settingsLabels.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+    defer { UserDefaults().removePersistentDomain(forName: suiteName) }
+    var services = SettingsServices()
+    let shortcuts = MainMenu.make(commands: AppCommands()).menu
+    services.shortcutsMenu = { shortcuts }
+    let controller = SettingsWindowController(settings: AppSettings(defaults: defaults), services: services)
+    let window = try XCTUnwrap(controller.window)
+    windows.append(window)
+    func labels(in view: NSView) -> [NSTextField] {
+      view.subviews.flatMap { child -> [NSTextField] in
+        if let field = child as? NSTextField { return field.isEditable ? [] : [field] }
+        return labels(in: child)
+      }
+    }
+    for pane in SettingsPane.allCases {
+      controller.show(pane: pane)
+      let found = labels(in: try XCTUnwrap(window.contentView))
+      XCTAssertGreaterThan(found.count, 3, "\(pane)")
+      let plain = found.filter { !($0 is TokenLabel) && !($0 is ShortcutRangeLabel) }.map(\.stringValue)
+      XCTAssertEqual(plain, [], "\(pane)")
+    }
+  }
+
   // MARK: - Checkbox, subtitle and list
 
   /// A dialog with every kind of text the sheet draws: subtitle, paragraph, a list with its heading, and a checkbox.

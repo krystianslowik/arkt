@@ -511,7 +511,7 @@ final class SettingsKeycapsView: NSView {
 @MainActor
 final class SettingsDefaultCapsule: NSView {
   private let check = NSImageView()
-  private let label = NSTextField(labelWithString: "Default")
+  private let label = TokenLabel(labelWithString: "Default")
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
