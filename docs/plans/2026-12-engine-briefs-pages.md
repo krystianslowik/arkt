@@ -94,7 +94,9 @@ estimates.
 - Cookies: `DATA_TYPE_COOKIES`, with `DATA_TYPE_AVOID_CLOSING_CONNECTIONS` so other tabs keep their connections. (read in source)
 - Cache: `DATA_TYPE_CACHE`, plus `DATA_TYPE_CACHE_STORAGE` if a service worker's cache should go too. (read in source)
 - Origin type: `ORIGIN_TYPE_UNPROTECTED_WEB`. (read in source)
-- Reload from the completion: `ReloadType::NORMAL` after cookies, `ReloadType::BYPASSING_CACHE` after cache. (read in source)
+- The call takes a `BrowsingDataRemover::Observer`, not a callback. Add our observer first, keep it alive until
+  `OnBrowsingDataRemoverDone`, then remove it. (read in source)
+- Reload when it is done: `ReloadType::NORMAL` after cookies, `ReloadType::BYPASSING_CACHE` after cache. (read in source)
 
 **Network panel**
 
@@ -130,6 +132,8 @@ it, and a cookie of a second host still present. For the cache, count server hit
 - `DATA_TYPE_CACHE`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#89)
 - `DATA_TYPE_CACHE_STORAGE`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#73)
 - `ORIGIN_TYPE_UNPROTECTED_WEB`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#179)
+- `BrowsingDataRemover::Observer`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#190)
+- `OnBrowsingDataRemoverDone`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#197)
 - `ReloadType::NORMAL`: [content/public/browser/reload_type.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/reload_type.h#17)
 - `ReloadType::BYPASSING_CACHE`: [content/public/browser/reload_type.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/reload_type.h#19)
 - `DevToolsOptions`: [content/public/browser/devtools_manager_delegate.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/devtools_manager_delegate.h#32)
@@ -306,8 +310,9 @@ were not checked for a key.
 4. **New windows.** The shell enters full screen for a window created from a full screen one (BH-171).
 
 **Facade:** event `ExclusiveAccessChanged` with the kind (none, window full screen, page full screen, pointer lock,
-keyboard lock) and the origin; `exitFullScreen()` on the browser, through `ExclusiveAccessManager::ExitExclusiveAccess`
-for page full screen and `toggleFullScreen:` for the window.
+keyboard lock) and the origin; `exitFullScreen()` on the browser, through `ExclusiveAccessManager::ExitExclusiveAccess`.
+That call also leaves window full screen, so never follow it with `toggleFullScreen:`, which could turn full screen on
+again. (read in source)
 
 **Traps**
 
@@ -474,6 +479,9 @@ the result back; do not write our own trigger without a decision.
 
 **Traps**
 
+- In private windows "ask" counts as "block", so auto Picture in Picture is off there. A default of Allow would turn it
+  on. Keep the default at "ask" for private profiles. (read in source; that a private profile takes over the default is an
+  assumption)
 - `EngineLaunchArguments` merges `--disable-features` only. Give `--enable-features` the same merge, or a second value
   replaces the first. (read in source for ours; Chromium's part is an assumption)
 - Triggers are tab switches. Hiding the window, or switching Spaces without changing Chromium's active tab, triggers
@@ -582,8 +590,9 @@ engine build. Limit the call to scripts the app ships.
 
 **Traps**
 
-- Pick the world id from the public range, and not one that
-  [Chrome uses](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/common/chrome_isolated_world_ids.h#14). Few are free: list them in one overlay header. (read in source)
+- Use world id 1, [`ISOLATED_WORLD_ID_CONTENT_END`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/common/isolated_world_ids.h#19). The call accepts 1 to
+  11, but [Chrome uses 2 to 5](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/common/chrome_isolated_world_ids.h#14) and extensions count up from 6. Previews, the
+  page-size script, the element picker and script Boosts share it, so keep their variable names apart. (read in source)
 - Check that the page's host matches the reader before running it and again in the reply.
 - Never wake a discarded tab for a preview: that makes a network request. (assumption)
 - Treat the result as untrusted text. Limit its size and never render it as HTML.
@@ -646,7 +655,7 @@ near the cap of 12 seam files, so this needs the maintainer's yes (decision 3).
    [`WebDocument::InsertStyleSheet`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/third_party/blink/public/web/web_document.h#152) at
    [`WebCssOrigin::kUser`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/third_party/blink/public/web/web_css_origin.h). Rules at that level with `!important` win over
    the page's. (calls read in source; the timing before first paint is an assumption)
-5. Scripts run at the same moment with `ExecuteScriptInIsolatedWorld`, in a world of our own. (read in source, as
+5. Scripts run at the same moment with `ExecuteScriptInIsolatedWorld`, in world 1 (see section 9.1). (read in source, as
    [`JsCommunication`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/js_injection/renderer/js_communication.cc) uses it)
 6. Live preview uses the same interface: remove the old sheet, add the new one. (assumption)
 
@@ -683,8 +692,11 @@ Chromium's embedder scripts would be simpler, but reach
 - **A built-in extension may run on every page.**
   [`PermissionsData`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/common/permissions/permissions_data.cc) exempts it from the restricted list, which covers
   `chrome://` pages, the Web Store and other extensions. (read in source)
-- It runs in private windows by default; set `set_incognito_enabled(false)` on each script. (read in source; that this is
-  enough is an assumption)
+- Each script id must start with `kDynamicContentScriptPrefix` or `kDynamicUserScriptPrefix`. Any other id stops the
+  browser. (read in source)
+- Pass an empty set of persistent ids to `AddDynamicScripts`, or the scripts are stored between sessions. (read in source)
+- A script stays out of private windows unless `set_incognito_enabled(true)` is set on it, so "off" is the default.
+  (read in source)
 - The manifest is read on the UI thread, and scripts load later. The shell waits for the completion before it opens the
   first window. (read in source)
 - An empty script or stylesheet is taken for a file and read from disk. Never add one. (read in source)
@@ -726,7 +738,10 @@ untouched, back and forward, and the first page after a restart.
 - `ExecuteJavaScriptInIsolatedWorld`: [content/public/browser/render_frame_host.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/render_frame_host.h#624)
 - `Add`: [chrome/browser/extensions/component_loader.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/extensions/component_loader.h#86)
 - `UserScript`: [extensions/common/user_script.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/common/user_script.h#32)
-- `set_incognito_enabled(false)`: [extensions/common/user_script.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/common/user_script.h#260)
+- `kDynamicContentScriptPrefix`: [extensions/common/user_script.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/common/user_script.h#62)
+- `kDynamicUserScriptPrefix`: [extensions/common/user_script.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/common/user_script.h#65)
+- `AddDynamicScripts`: [extensions/browser/extension_user_script_loader.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/browser/extension_user_script_loader.h#86)
+- `set_incognito_enabled(true)`: [extensions/common/user_script.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/common/user_script.h#260)
 
 </details>
 
