@@ -692,10 +692,10 @@ final class CommandBarBehaviourTests: XCTestCase {
   func testGroupHeadersMakeTheirRowsTaller() throws {
     showAllGroups()
     let table = bar.barView.table
-    XCTAssertEqual(table.rect(ofRow: 0).height, 36 + 20)
-    XCTAssertEqual(table.rect(ofRow: 1).height, 36)
-    XCTAssertEqual(table.rect(ofRow: 2).height, 36 + 26)
-    let spec: CGFloat = 54 + 1 + 6 + 8 + 7 * 36 + 20 + 4 * 26
+    XCTAssertEqual(table.rect(ofRow: 0).height, 34 + 32)
+    XCTAssertEqual(table.rect(ofRow: 1).height, 34)
+    XCTAssertEqual(table.rect(ofRow: 2).height, 34 + 32)
+    let spec: CGFloat = 48 + 1 + 7 * 34 + 5 * 32 + 6
     XCTAssertEqual(bar.panel.frame.height, spec)
   }
 

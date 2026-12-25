@@ -737,8 +737,8 @@ final class OnboardingTests: XCTestCase {
 
     onboarding.view.onSkipSetup?()
     try XCTUnwrap(onboarding.skipSheet).view.primaryButton.performClick(nil)
-    XCTAssertNotEqual(onboarding.flow.step, step, "Skip setup ends the first run")
     handOff(window)
+    XCTAssertTrue(onboarding.isFinished, "Skip setup ends the first run")
     window.close()
   }
 

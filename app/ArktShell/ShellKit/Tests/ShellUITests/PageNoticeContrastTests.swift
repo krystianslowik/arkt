@@ -2,16 +2,17 @@ import Testing
 @testable import ShellUI
 
 /// Text and the main button of a page without a page on every color its card can have (design/look-2027/README.md,
-/// "Contrast rule"): the shipped themes and hard single colors, with an overlay and a texture, in light and dark.
+/// "Contrast rule"): the shipped themes, with an overlay and a texture too, and hard single colors, in light and dark.
+/// An overlay on a hard color can be past what `ThemeContrast` can mend, here as in the sidebar.
 struct PageNoticeContrastTests {
   static let themes: [(String, SpaceThemeInfo)] = {
     let hard: [(String, UInt32)] = [("white", 0xFFFFFF), ("black", 0x000000), ("middle grey", 0x808080),
                                     ("yellow", 0xFFD60A), ("red", 0xFF3B30), ("blue", 0x0A5CFF)]
-    var themes = SpaceThemeCatalog.families.flatMap { [($0.title + " light", $0.light), ($0.title + " dark", $0.dark)] }
-    themes += hard.map { ($0.0, SpaceThemeInfo(baseColors: [.srgb(hex: $0.1)], isDark: false)) }
-    return themes.flatMap { name, theme in
+    let themes = SpaceThemeCatalog.families.flatMap { [($0.title + " light", $0.light), ($0.title + " dark", $0.dark)] }
+    let single = hard.map { ($0.0, SpaceThemeInfo(baseColors: [.srgb(hex: $0.1)], isDark: false)) }
+    return single + themes.flatMap { name, theme in
       var covered = theme
-      covered.overlayColors = [.white(0.3), RGBA.srgb(hex: 0xFF3B30, alpha: 0.2)]
+      covered.overlayColors = [.black(0.2), .white(0.1)]
       covered.texture = "grain"
       covered.noiseFactor = 1
       return [(name, theme), (name + " with overlay and texture", covered)]

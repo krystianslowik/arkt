@@ -376,9 +376,12 @@ final class AppearanceSegmentView: NSView {
     link = nil
   }
 
-  /// The chosen segment's plate: opaque, so its shadow stays outside it.
+  /// The chosen segment's plate, in dark as far above the track as in Settings: opaque, so its shadow stays outside
+  /// it.
   static func plate(_ flavor: ThemeFlavor) -> RGBA {
-    flavor == .dark ? BrandTokens.composite(.white(0.18), over: BrandTokens.surfaceBrand.dark) : .white(1)
+    guard flavor == .dark else { return .white(1) }
+    let track = BrandTokens.composite(ShellTokens.controlFill1.dark, over: BrandTokens.surfaceBrand.dark)
+    return BrandTokens.composite(.white(0.18), over: track)
   }
 
   private func choose(_ flavor: ThemeFlavor) {
@@ -490,7 +493,7 @@ final class AppearanceSegment: NSView {
   func setChecked(_ checked: Bool, appearance: OnboardingAppearance) {
     setAccessibilityValue(checked ? 1 : 0)
     let text = NSAttributedString(string: title, attributes: [
-      .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: appearance.textPrimary,
+      .font: ShellType.bodyEmphasis.font, .foregroundColor: appearance.textPrimary,
     ])
     let size = BrandTextRenderer.measure(text, maxWidth: 1000)
     glyphSize = size

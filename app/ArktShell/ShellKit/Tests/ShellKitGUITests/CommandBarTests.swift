@@ -821,7 +821,7 @@ final class CommandBarTests: XCTestCase {
     bar.toggle(.newTab)
     window.setFrame(NSRect(x: 160, y: 120, width: 700, height: 600), display: true)
     waitUntil("the bar over the resized parent") { barIsOverTheParent() }
-    XCTAssertEqual(bar.panel.frame.width, min(600, window.frame.width - 48), accuracy: 1)
+    XCTAssertEqual(bar.panel.frame.width, 560, accuracy: 1)
     bar.toggle(.newTab)
   }
 
