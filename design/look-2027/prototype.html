@@ -248,6 +248,17 @@ Object.assign(S,{
 'tools-small':()=>W(640,420,'right',250,'',16),
 'tools-small-bottom':()=>W(640,420,'bottom',170,'',24)
 })}
+/* Link cards from what is already open or known (#650, design/previews) */{
+const link=(c,o={})=>{const T=`<div style="position:absolute;left:60px;top:56px;width:620px;font-size:15px;line-height:26px;color:var(--ink)"><div style="font:700 24px/32px var(--sys);margin-bottom:14px">North ridge trail conditions</div>The upper switchbacks are clear after the weekend thaw. Expect mud below the tree line and loose rock on the last two hundred meters. The <span style="color:${A=='L'?'#1a5fd0':'#8ab4f8'};text-decoration:underline">winter access notes</span> list the gates that stay closed until spring.<div style="margin-top:16px">Water is available at the second hut. Carry layers: the wind on the ridge is stronger than the forecast suggests, and the descent takes longer than the map shows.</div></div>`;
+return[1080,680,win(1080,680,{rows:sr('N','North ridge trail','background:var(--cur);box-shadow:0 1px 3px rgba(0,0,0,.12)')+sr('W','Winter access notes')+sr('T','Tram timetable')+'<div class="hr" style="margin:8px 9px 12px"></div>',card:T+c})]};
+const lc=(pic,t,s,h)=>`<div class="abs panel" style="left:300px;top:184px;width:300px;padding:10px">${pic}<div style="padding:${pic?10:2}px 4px 2px"><div class="b" style="line-height:18px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${t}</div>${s?`<div class="c12" style="margin-top:2px">${s}</div>`:''}<div class="row c12" style="gap:7px;margin-top:8px">${tile(h[0].toUpperCase(),'#8a6a2f').replace(/width:\d+px;height:\d+px/,'width:16px;height:16px')}<span class="ell">${h}</span></div></div></div>`;
+const shot=`<div style="position:relative;height:150px;border-radius:8px;overflow:hidden;background:var(--page);box-shadow:inset 0 0 0 1px var(--line)">${pg(330,18,18)}</div>`;
+Object.assign(S,{
+'preview-link':()=>link(lc(shot,'Winter access notes','Open in Work','fieldguide.example')),
+'preview-link-no-picture':()=>link(lc('','Winter access notes','Open in Work','fieldguide.example')),
+'preview-link-visited':()=>link(lc('','Winter access notes','Last visited yesterday','fieldguide.example')),
+'preview-link-long':()=>link(lc('','Gates, huts and winter access on the northern ridge: everything that stays closed until the end of April','Last visited 3 March','notes.library-of-lichens-and-mosses-of-the-north.example'))
+})}
 const P12=[['Default','Used by Personal'],['Work','Used by Work and Planning'],['Clients','Used by Clients'],['Side project','Used by Workshop'],['Family','Used by Home'],['School','Used by Classes'],['Banking','Used by Money'],['Volunteering','Used by Garden club'],['Testing','Not used by a Space'],['Travel','Used by Trips'],['Writing','Used by Drafts'],['Old client','Not used by a Space']];
 Object.assign(S,{
 'profiles-one':()=>pane(576,sect('Spaces',SP('personal','bell','Personal','6 pinned, 4 in Today')+SP('work','box','Work','11 pinned, 7 in Today'))+N(NS1)+sect('Archive',srow('Archive Today tabs after','Tabs you haven\'t looked at for this long move to the Archive.',pop('12 hours'))+LA)+sect('Profiles',PR('Default',0,'Used by Personal and Work')+add)+N(NP)+LK),
