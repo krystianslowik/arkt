@@ -523,15 +523,17 @@ final class DialogIconView: NSView {
   }
 
   private func drawMark(_ mark: SpaceIconInfo?, isDark: Bool) {
-    let color = (isDark ? ShellTokens.primaryText.dark : ShellTokens.primaryText.light).nsColor()
+    let ink = isDark ? ShellTokens.primaryText.dark : ShellTokens.primaryText.light
+    let color = ink.nsColor()
     switch mark {
     case .symbol(let name)?:
       guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
         .withSymbolConfiguration(.init(pointSize: 14, weight: .semibold)
-          .applying(.init(paletteColors: [color]))) else { return }
+          .applying(.init(paletteColors: [color.withAlphaComponent(1)]))) else { return }
       let size = image.size
       image.draw(in: NSRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2,
-                            width: size.width, height: size.height))
+                            width: size.width, height: size.height),
+                 from: .zero, operation: .sourceOver, fraction: ink.alpha)      // once: see SymbolImageCache
     case .emoji(let text)?:
       let string = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: Self.emojiFontSize)])
       let size = string.size()

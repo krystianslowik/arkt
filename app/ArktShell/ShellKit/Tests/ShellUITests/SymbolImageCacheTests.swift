@@ -59,6 +59,25 @@ struct SymbolImageCacheTests {
     #expect(center.redComponent > 0.9 && center.greenComponent < 0.1 && center.blueComponent < 0.1)
   }
 
+  /// A symbol is as strong as its token says: 0.60 stays 0.60 (it was drawn at 0.36, the alpha applied twice),
+  /// from the first render, from the cache, and when the cached image is drawn again.
+  @Test(arguments: [0.49, 0.60, 0.66, 1.0])
+  func aSymbolKeepsItsColorsAlpha(alpha: Double) throws {
+    let cache = SymbolImageCache()
+    let ink = RGBA(red: 0, green: 0, blue: 0, alpha: alpha)
+    for _ in 0..<2 {
+      let image = cache.symbol("square.fill", box: 16, color: ink, scale: 2)
+      let rep = try #require(image.representations.first as? NSBitmapImageRep)
+      let drawn = try #require(color(rep, x: 16, y: 16)).alphaComponent
+      #expect(abs(drawn - alpha) < 0.01, "\(alpha) drawn at \(drawn)")
+      let again = cache.bitmap(key: "again", size: 16, scale: 2) { image.draw(in: $0) }
+      let againRep = try #require(again.representations.first as? NSBitmapImageRep)
+      let redrawn = try #require(color(againRep, x: 16, y: 16)).alphaComponent
+      #expect(abs(redrawn - alpha) < 0.01, "\(alpha) drawn again at \(redrawn)")
+    }
+    #expect(cache.renderCount == 2)
+  }
+
   // Pre-merge review: tokens are mostly Display P3, so bitmaps are rendered in Display P3 (not device RGB),
   // which holds sRGB tokens exactly too.
   @Test func bitmapsAreDisplayP3AndKeepAP3TokenExact() throws {
