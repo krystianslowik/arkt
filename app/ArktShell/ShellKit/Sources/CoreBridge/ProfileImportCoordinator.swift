@@ -168,7 +168,9 @@ public final class ProfileImportCoordinator {
     for type in runnable {
       if summary.cancelled || Task.isCancelled {
         summary.cancelled = true
-        finish(type, .skipped(reason: "cancelled"))
+        // A key that macOS refused before the cancel stays a refusal, with Retry (#1061).
+        let refused = type == .cookies || type == .passwords ? keyFailure : nil
+        finish(type, refused ?? .skipped(reason: "cancelled"))
         continue
       }
       let result = await importType(type, context, emit: emit)
