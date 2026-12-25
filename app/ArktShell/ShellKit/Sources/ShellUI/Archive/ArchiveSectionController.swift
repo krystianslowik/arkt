@@ -1007,7 +1007,8 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
     ButtonGroup(action: restoreSeveralPill).placeRow(in: footer, at: .trailing)
     let labelHeight = ceil(footerLabel.intrinsicContentSize.height)
     let labelX = clearLink.frame.maxX + 2
-    let labelEnd = restoreSeveralPill.isHidden ? footer.maxX
+    // The count ends under the times.
+    let labelEnd = restoreSeveralPill.isHidden ? scrollView.frame.maxX - ArchiveMetrics.rowPadding - 2
       : restoreSeveralPill.frame.minX - ArchiveMetrics.countToRestore
     footerLabel.frame = NSRect(x: labelX, y: (footer.midY - labelHeight / 2).rounded(),
                                width: max(0, labelEnd + 2 - labelX), height: labelHeight)

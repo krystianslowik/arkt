@@ -256,7 +256,8 @@ struct ArchiveListModelSearchTests {
   @Test func bannerFollowsTheArchiveThreshold() async throws {
     let harness = try Harness(items: [Self.tab("Idle", ago: 20, reason: .auto)])
     var settings = ArchiveSettings()
-    settings.setTabThreshold(.sevenDays, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile)
+    settings.setTabThreshold(
+      .sevenDays, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile, knownProfiles: [])
     await harness.state.setSettings(settings)
     #expect(await harness.model.educationBanner()?.headline
       == "Arkt archives Today tabs you haven\u{2019}t used in the past 7 days.")

@@ -365,12 +365,15 @@ final class ArchiveInLibraryTests: XCTestCase {
     }
   }
 
-  func testClearArchiveStartsUnderTheHeadings() async throws {
+  func testTheFooterStandsUnderTheHeadingsAndTheTimes() async throws {
     let archive = try await shown(DayArchiveSource(days: [1]))
     let day = try XCTUnwrap(archive.tableView.view(atColumn: 0, row: 0, makeIfNecessary: true) as? ArchiveDayCellView)
     day.layoutSubtreeIfNeeded()
     let heading = day.convert(day.titleField.frame, to: archive.view).minX + 2   // a label's text starts 2 pt in
     XCTAssertEqual(archive.clearLink.frame.minX + archive.clearLink.textInset, heading)
+    let cell = try XCTUnwrap(archive.cell(ofItem: 0))
+    cell.layoutSubtreeIfNeeded()
+    XCTAssertEqual(archive.footerLabel.frame.maxX, cell.convert(cell.timeField.frame, to: archive.view).maxX)
   }
 
   // MARK: Buttons on the rows
