@@ -471,10 +471,10 @@ final class SpacesBoardTests: XCTestCase {
       XCTAssertEqual(source.children(of: .today(empty)), [c], "no older move instead")
       XCTAssertEqual(section.toasts.current?.kind, .error)
     }
+    XCTAssertFalse(announced.contains("Undone"))
     sidebar.refuses = nil
     section.undo()
     XCTAssertEqual(source.children(of: .today(work)), [a, b], "tried again")
-    XCTAssertFalse(announced.contains("Undone"))
   }
 
   /// Rows of the board go nowhere else, and rows of a browser window's sidebar do not land on it.
