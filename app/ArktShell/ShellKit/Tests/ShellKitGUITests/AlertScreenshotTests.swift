@@ -93,6 +93,26 @@ final class AlertScreenshotTests: XCTestCase {
     }
   }
 
+  /// Restart in the update banner while downloads run (#722, design/restart-downloads): one, three, and many downloads.
+  func testRestartWithDownloadsShots() throws {
+    for dark in [false, true] {
+      for (name, count) in [("one", 1), ("three", 3), ("many", 128)] {
+        let controller = makeWindow(dark: dark)
+        let window = try XCTUnwrap(controller.window)
+        let source = ManualSidebarNoticeSource(notices: [.update(version: "1.4.2")])
+        let model = SidebarBannerModel(source: source, dismissals: .ephemeral()) { _, _ in }
+        let center = SidebarBannerCenter(model: model)
+        center.activeDownloadCount = { count }
+        center.attach(to: controller)
+        controller.sidebarController.view.banner.restartButton.performClick(nil)
+        settle(1.2)
+        try save(window, "restart-downloads-\(name)-\(dark ? "dark" : "light")")
+        center.closeRestartSheet()
+        controller.close()
+      }
+    }
+  }
+
   /// The extension remove sheet (#720, `ext-remove`), plus the 85-character worst case.
   func testExtensionRemoveShots() throws {
     let icon: Data = {

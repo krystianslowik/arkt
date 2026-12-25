@@ -41,6 +41,22 @@ struct DialogContentTests {
     #expect(content.paragraphs == [.init("This cannot be undone.")])
   }
 
+  // MARK: Restart while downloads run (#722)
+
+  @Test(arguments: [(1, "Stop 1 download and restart?"), (3, "Stop 3 downloads and restart?"),
+                    (13, "Stop 13 downloads and restart?")])
+  func restartNamesTheNumberOfDownloads(count: Int, title: String) {
+    let content = DialogContent.restart(stoppingDownloads: count)
+    #expect(content.title == title)
+    #expect(content.paragraphs
+      == [.init("Arkt restarts to install the update. Downloads that haven't finished will stop.")])
+    #expect(content.primaryTitle == "Restart" && content.cancelTitle == "Cancel")
+    #expect(content.isDestructive)
+    #expect(content.defaultButton == .cancel && content.escapeAnswersCancel, "Return and Escape both cancel")
+    #expect(content.primaryHelp == "Stops the downloads and restarts Arkt")
+    #expect(content.icon == .symbol("arrow.down.circle"), "the banner's glyph")
+  }
+
   // MARK: Crash report ask (#129)
 
   @Test func theCrashReportAskIsTheSharedAlertWithThreeAnswers() {
