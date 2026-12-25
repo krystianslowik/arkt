@@ -185,7 +185,7 @@ extension SettingsWindowController {
     extensionIconCache = extensionIconCache.filter { current.contains($0.key) }
     let engine = services.extensions
     let hasList = !state.list.isEmpty
-    let store = pill(.extensions, "openWebStore", Self.openWebStoreTitle, primary: !hasList, small: hasList) {
+    let store = pill(.extensions, "openWebStore", Self.openWebStoreTitle, primary: !hasList) {
       [weak self] in self?.services.openWebStore?()
     }
     let developer = toggle(.extensions, "developerMode", on: state.developerMode) { [weak self] on in
@@ -283,7 +283,7 @@ extension SettingsWindowController {
                             developerMode: Bool) -> SettingsRowView {
     let id = info.id
     let pin = ExtensionsPinToggle()
-    pin.showsPinnedCircle = false
+    pin.showsPinnedFill = false
     pin.isOn = pinned
     pin.setAccessibilityLabelWithCell("Pin \(info.name)")
     pin.toolTip = pinned ? "Unpin" : "Pin"
@@ -324,7 +324,7 @@ extension SettingsWindowController {
     let id = info.id
     var actions: [NSView] = []
     if info.hasOptionsPage, info.isEnabled {
-      actions.append(pill(.extensions, "options.\(id)", "Options...", small: true) { [weak self] in
+      actions.append(pill(.extensions, "options.\(id)", "Options...") { [weak self] in
         self?.services.extensions?.openExtensionOptionsPage(id)
       })
     }

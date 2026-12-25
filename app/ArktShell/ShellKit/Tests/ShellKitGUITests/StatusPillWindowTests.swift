@@ -353,7 +353,7 @@ final class StatusPillWindowTests: XCTestCase {
     for (name, flavor) in [(NSAppearance.Name.aqua, ThemeFlavor.light), (.darkAqua, .dark)] {
       shown.appearance = NSAppearance(named: name)
       XCTAssertEqual(shown.layer?.backgroundColor, BrandTokens.surfaceBrand.resolve(flavor).cgColor, "\(flavor)")
-      XCTAssertEqual(shown.layer?.cornerRadius, 13)
+      XCTAssertEqual(shown.layer?.cornerRadius, 7)
       XCTAssertEqual(shown.layer?.shadowRadius, ShellTokens.toastShadow.radius)
     }
     shown.increaseContrast = { true }

@@ -8,9 +8,8 @@ import Motion
 enum ArchiveMotion {
   /// The strong ease-out of the design system.
   static let easeOut = MotionCurve.strongEaseOut.timingFunction
-  /// Press feedback on a pill: scale 0.97 for 160 ms.
+  /// Press feedback on a text button.
   static let pressDuration: CFTimeInterval = 0.16
-  static let pressScale: CGFloat = 0.97
   /// The chip strip fades in and out in 150 ms; layout never animates.
   static let fadeDuration: CFTimeInterval = FadeDuration.standard
   /// Test seam and Reduce Motion: AppKit's setting unless overridden.
@@ -43,80 +42,65 @@ extension NSView {
   var archiveFlavor: ThemeFlavor { ThemeFlavor(appearance: effectiveAppearance) }
 }
 
-// MARK: - Pill button
+// MARK: - Text button
 
-/// The brand's pills, shared by the Archive window (design section 2), the dialogs and the toasts (alerts design 3.2,
-/// 4.2): the mustard primary (Restore, Try Again), and neutral pills (Got It, Cancel, a toast's Undo) whose title may
-/// be destructive (Clear Archive, Delete Space). A real `NSButton`, so Space, VoiceOver's press and the key view loop
-/// work; the cell draws nothing, layers draw the pill and `KeyboardFocusRingView` its focus ring (#642). Colors follow
-/// the effective appearance, so a host sets `appearance` to choose the flavor (a toast takes its Space theme's), or
-/// `flavor`.
+/// The one text button (#1196, design/look-2027/README.md), in every window, sheet, bar and row: a soft rectangle whose
+/// size, padding, corner and state colors come from `ControlStyle`. A real `NSButton`, so Space, VoiceOver's press and
+/// the key view loop work; the cell draws nothing, layers draw the button and `KeyboardFocusRingView` its focus ring
+/// (#642). Colors follow the effective appearance, so a host sets `appearance` to choose the flavor (a toast takes its
+/// Space theme's), or `flavor`.
 @MainActor
-final class ArchivePillButton: NSButton {
-  enum Style { case primary, neutral, destructive }
+class ArchivePillButton: NSButton {
+  /// `primary`: the main button, one on a surface, graphite or ivory. `neutral`: every other. `destructive`: red text
+  /// on the neutral fill. `plate`: a neutral button on a Space color, which needs a surface of its own. `quiet`: no
+  /// fill until the pointer comes.
+  enum Style { case primary, neutral, destructive, plate, quiet, quietDestructive }
 
-  /// Size and type of a pill. `archive`: the Archive window's (13 pt, medium for neutral pills). `dialog`: 28 high,
-  /// 13 semibold, padding 16, at least 76 wide. `toastAction`: 24 high, 12 semibold, padding 12.
-  struct Metrics: Equatable {
-    var height: CGFloat
-    var fontSize: CGFloat
-    /// Nil: semibold for the primary, medium otherwise (the Archive's pills).
-    var weight: NSFont.Weight?
-    var padding: CGFloat
-    /// Nil: twice the height.
-    var minWidth: CGFloat?
-    var pressScale: CGFloat
+  typealias Metrics = ControlStyle.Size
 
-    static func archive(height: CGFloat = ArchiveMetrics.pillHeight) -> Metrics {
-      Metrics(height: height, fontSize: 13, weight: nil, padding: 16, minWidth: nil, pressScale: 0.97)
-    }
-
-    static let dialog = Metrics(height: 28, fontSize: 13, weight: .semibold, padding: 16, minWidth: 76, pressScale: 0.97)
-    /// An infobar's buttons: 24 high, 12 semibold, padding 12 (design: the small neutral pill).
-    static let infobar = Metrics(height: 24, fontSize: 12, weight: .semibold, padding: 12, minWidth: 0, pressScale: 0.97)
-    static let toastAction = Metrics(height: 24, fontSize: 12, weight: .semibold, padding: 12, minWidth: 0,
-                                     pressScale: 0.96)
-    /// The sidebar banner's Restart (design/sidebar-banner): 22 high, 12 semibold, padding 10.
-    static let sidebarBanner = Metrics(height: 22, fontSize: 12, weight: .semibold, padding: 10, minWidth: 0,
-                                       pressScale: 0.97)
-  }
-
-  let style: Style
+  var style: Style { didSet { if style != oldValue { restyle() } } }
   let metrics: Metrics
-  private var pillHeight: CGFloat { metrics.height }
   /// A key drawn after the title at half strength (the Peek toast's Reopen, #346); nil: none.
   var shortcut: String? { didSet { restyle(); invalidateIntrinsicContentSize() } }
-  /// A 1 pt edge (Increase Contrast on a toast's pill); nil: none.
+  /// A 1 pt edge in a host's own color (a toast's); nil: the Increase Contrast edge when that is on.
   var edge: RGBA? { didSet { restyle() } }
-  private let body = CALayer()
-  private let label = CATextLayer()
+  private let body: CALayer
+  private let label = ControlLabelLayer()
   /// The colors of the last `restyle()`.
   private var drawnFill: RGBA?
   private var drawnTitle: RGBA?
-  private var hovering = false
+  private(set) var hovering = false
   private(set) var pressing = false
   private var tracking: NSTrackingArea?
-  /// `ShellTokens.focusRing` around the capsule while the pill has keyboard focus (#642).
-  private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self, radius: metrics.height / 2)
+  /// The ring's distance: less in a 36 bar.
+  var ringGap = ControlStyle.ringGap
+  /// `ShellTokens.focusRing` around the button while it has keyboard focus (#642).
+  private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self, radius: metrics.corner,
+                                                                         gap: ringGap)
   private var hasKeyboardFocus = false
+  /// Only the host's own content shows (a recorder's key caps); the ring follows a key cap's corner.
+  var isBare = false {
+    didSet {
+      guard isBare != oldValue else { return }
+      ArchiveMotion.set { body.isHidden = isBare }
+      keyboardFocusRing.cornerRadius = (isBare ? ControlStyle.smallCorner : metrics.corner) + ringGap
+        + ControlStyle.ringWidth
+    }
+  }
   /// The host's flavor, for a host that recolors before its appearance changes (the sidebar banner, #275); nil follows
   /// the appearance.
   var flavor: ThemeFlavor? {
     didSet {
       guard flavor != oldValue else { return }
-      // An enabled primary is the same in both: drawing its title again would be all a Space switch gets (#1038).
       if drawnFill != displayedFill || drawnTitle != displayedTitleColor { restyle() }
       if hasKeyboardFocus { keyboardFocusRing.flavor = flavor }
     }
   }
 
-  convenience init(style: Style, title: String, height: CGFloat = ArchiveMetrics.pillHeight) {
-    self.init(style: style, title: title, metrics: .archive(height: height))
-  }
-
-  init(style: Style, title: String, metrics: Metrics) {
+  init(style: Style, title: String, metrics: Metrics = ControlStyle.normal) {
     self.style = style
     self.metrics = metrics
+    body = style == .plate ? ShadowPathLayer() : CALayer()
     super.init(frame: .zero)
     let cell = ArchivePillCell()
     cell.owner = self
@@ -128,9 +112,7 @@ final class ArchivePillButton: NSButton {
     focusRingType = .none
     wantsLayer = true
     layer?.masksToBounds = false
-    body.cornerCurve = .continuous
-    label.alignmentMode = .center
-    label.truncationMode = .end
+    ControlStyle.round(body, corner: metrics.corner)
     body.addSublayer(label)
     layer?.addSublayer(body)
     restyle()
@@ -141,7 +123,7 @@ final class ArchivePillButton: NSButton {
 
   override var title: String { didSet { restyle(); invalidateIntrinsicContentSize() } }
   /// The opacity while disabled; Settings dims the whole row control itself and sets 1.
-  var disabledOpacity: Float = 0.4 { didSet { restyle() } }
+  var disabledOpacity = ControlStyle.offOpacity { didSet { restyle() } }
   override var isEnabled: Bool { didSet { restyle() } }
   override var mouseDownCanMoveWindow: Bool { false }
   override var wantsUpdateLayer: Bool { true }
@@ -166,8 +148,11 @@ final class ArchivePillButton: NSButton {
 
   override func updateLayer() { restyle() }
 
-  private var titleFont: NSFont {
-    .systemFont(ofSize: metrics.fontSize, weight: metrics.weight ?? (style == .primary ? .semibold : .medium))
+  private var isQuiet: Bool { style == .quiet || style == .quietDestructive }
+  /// The title is a value, such as a recorded shortcut, not an action: it has the pickers' regular weight.
+  var showsValue: Bool { false }
+  var titleFont: NSFont {
+    .systemFont(ofSize: metrics.fontSize, weight: showsValue ? .regular : isQuiet ? .medium : .semibold)
   }
 
   private var displayedTitle: NSAttributedString {
@@ -187,53 +172,69 @@ final class ArchivePillButton: NSButton {
 
   /// The title color the label layer holds now, not the one the appearance would give (tests).
   var drawnTitleColor: NSColor? {
-    guard let text = label.string as? NSAttributedString, text.length > 0 else { return nil }
+    guard let text = label.text, text.length > 0 else { return nil }
     return text.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
   }
 
   override var intrinsicContentSize: NSSize {
     let width = ceil(displayedTitle.size().width) + 2 * metrics.padding
-    return NSSize(width: max(width, metrics.minWidth ?? pillHeight * 2), height: pillHeight)
+    return NSSize(width: max(width, isQuiet ? 0 : metrics.minWidth), height: metrics.height)
   }
 
-  /// The fill drawn now, for tests: mustard for an enabled primary (hover and pressed shades), the neutral fill
-  /// otherwise, and the quiet fill for a disabled primary (a disabled primary is not mustard).
+  /// The blank cell knows nothing of the padding.
+  override func sizeToFit() { setFrameSize(intrinsicContentSize) }
+
+  private var drawnFlavor: ThemeFlavor { flavor ?? archiveFlavor }
+
+  /// The fill drawn now, for tests; clear for a quiet button at rest.
   var displayedFill: RGBA {
-    let flavor = self.flavor ?? archiveFlavor
-    switch style {
-    case .primary where isEnabled:
-      return (pressing ? BrandTokens.accentPressed : hovering ? BrandTokens.accentHighlight : BrandTokens.accent)
-        .resolve(flavor)
-    case .primary:
-      return ShellTokens.sidebarItemBackground.resolve(flavor)
-    case .neutral, .destructive:
-      return (hovering && isEnabled ? ShellTokens.sidebarItemBackground : ShellTokens.sidebarItemHovered)
-        .resolve(flavor)
-    }
+    let flavor = drawnFlavor
+    let fill = ControlStyle.fill(style, hovering: hovering, pressing: pressing, enabled: isEnabled)?.resolve(flavor)
+      ?? .black(0)
+    guard style == .plate, isEnabled, let over = overPlate else { return fill }
+    return BrandTokens.composite(over, over: fill)
+  }
+
+  /// The step over a plate.
+  private var overPlate: RGBA? {
+    ControlStyle.plateOverlay(hovering: hovering, pressing: pressing)?.resolve(drawnFlavor)
   }
 
   var displayedTitleColor: RGBA {
-    let flavor = self.flavor ?? archiveFlavor
-    switch style {
-    case .primary: return isEnabled ? BrandTokens.onAccent.resolve(flavor) : ShellTokens.primaryText.resolve(flavor)
-    case .neutral: return ShellTokens.primaryText.resolve(flavor)
-    case .destructive: return ArchiveTokens.destructiveText.resolve(flavor)
+    ControlStyle.text(style, hovering: hovering, pressing: pressing, enabled: isEnabled).resolve(drawnFlavor)
+  }
+
+  private func restyle(fading: Bool = false) {
+    let fill = displayedFill
+    drawnFill = fill
+    drawnTitle = displayedTitleColor
+    let edge = edge ?? (fill.alpha > 0 && ControlStyle.increaseContrast()
+      ? AlertTokens.increasedContrastEdge.resolve(drawnFlavor) : nil)
+    if fading, window != nil {
+      ArchiveMotion.animate(body, "backgroundColor", to: fill.cgColor, duration: ControlStyle.hoverDuration)
+    } else {
+      body.removeAnimation(forKey: "backgroundColor")
+    }
+    ArchiveMotion.set {
+      body.backgroundColor = fill.cgColor
+      body.borderColor = edge?.cgColor
+      body.borderWidth = edge == nil ? 0 : 1
+      if style == .plate {
+        body.shadowColor = CGColor(gray: 0, alpha: 1)
+        body.shadowOpacity = 0.16
+        body.shadowRadius = 1
+        body.shadowOffset = CGSize(width: 0, height: layer?.contentsAreFlipped() == true ? 1 : -1)
+      }
+      layer?.opacity = isEnabled ? 1 : disabledOpacity
+      drawLabel()
     }
   }
 
-  private func restyle() {
-    let scale = window?.backingScaleFactor ?? 2
-    drawnFill = displayedFill
-    drawnTitle = displayedTitleColor
-    ArchiveMotion.set {
-      body.backgroundColor = displayedFill.cgColor
-      body.borderColor = edge?.cgColor
-      body.borderWidth = edge == nil ? 0 : 1
-      label.string = displayedTitle
-      label.contentsScale = scale
-      layer?.opacity = isEnabled ? 1 : disabledOpacity
-    }
-    needsLayout = true
+  private func drawLabel() {
+    let scale = shellBackingScale
+    label.show(displayedTitle, in: bounds.size, x: nil, inset: min(ControlStyle.gap, metrics.padding / 2),
+               baseline: ControlStyle.baseline(height: bounds.height, capHeight: titleFont.capHeight, scale: scale),
+               scale: scale)
   }
 
   override func layout() {
@@ -241,11 +242,7 @@ final class ArchivePillButton: NSButton {
     ArchiveMotion.set {
       body.bounds = bounds
       body.position = CGPoint(x: bounds.midX, y: bounds.midY)
-      body.cornerRadius = bounds.height / 2
-      let lineHeight = ceil(titleFont.ascender - titleFont.descender + titleFont.leading)
-      let inset = min(8, metrics.padding / 2)
-      label.frame = CGRect(x: inset, y: ((bounds.height - lineHeight) / 2).rounded(),
-                           width: max(0, bounds.width - 2 * inset), height: lineHeight)
+      drawLabel()
     }
   }
 
@@ -261,32 +258,36 @@ final class ArchivePillButton: NSButton {
 
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
-    if let tracking { removeTrackingArea(tracking) }
+    guard tracking == nil else { return }       // `.inVisibleRect` follows the frame; added once
     let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
                               owner: self)
     addTrackingArea(area)
     tracking = area
   }
 
-  override func mouseEntered(with event: NSEvent) {
-    hovering = true
-    restyle()
+  override func mouseEntered(with event: NSEvent) { setHovering(true) }
+  override func mouseExited(with event: NSEvent) { setHovering(false) }
+
+  /// A button that hides under the pointer gets no exit.
+  override func viewDidHide() {
+    super.viewDidHide()
+    setHovering(false)
   }
 
-  override func mouseExited(with event: NSEvent) {
-    hovering = false
-    restyle()
+  func setHovering(_ now: Bool) {
+    guard now != hovering else { return }
+    hovering = now
+    restyle(fading: true)
   }
 
-  /// Follows the cell's highlight while the pointer is down: the pressed fill, plus the metrics' press scale for 160 ms
-  /// ease-out (feedback; Reduce Motion keeps the fill change only). A destructive or neutral pill keeps its hover fill
-  /// while pressed (no pressed fill under destructive text, alerts design 3.2).
+  /// Follows the cell's highlight while the pointer is down: the pressed fill at once, and a small scale (Reduce Motion
+  /// keeps the fill only).
   fileprivate func setPressed(_ pressed: Bool) {
-    guard isEnabled, pressed != pressing else { return }
+    guard isEnabled || !pressed, pressed != pressing else { return }
     pressing = pressed
     restyle()
-    guard !ArchiveMotion.reduceMotion() else { return }
-    let scale = pressed ? metrics.pressScale : 1
+    let scale = pressed && !ArchiveMotion.reduceMotion() ? ControlStyle.pressScale : 1
+    guard body.transform.m11 != scale else { return }
     ArchiveMotion.animate(body, "transform", to: NSValue(caTransform3D: CATransform3DMakeScale(scale, scale, 1)),
                           duration: ArchiveMotion.pressDuration)
   }
@@ -309,210 +310,62 @@ final class ArchivePillCell: NSButtonCell {
     didSet { owner?.setPressed(isHighlighted) }
   }
 
+  /// AppKit's own tracking and `NSButton.highlight(_:)` go past the property.
+  override func highlight(_ flag: Bool, withFrame cellFrame: NSRect, in controlView: NSView) {
+    super.highlight(flag, withFrame: cellFrame, in: controlView)
+    owner?.setPressed(flag)
+  }
+
   override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {}
 }
 
-// MARK: - Text link
+// MARK: - Quiet button
 
-/// A quiet text button (Clear Archive..., Clear Filters, Open Settings): 12 pt, no fill and no bezel. A destructive
-/// link is `destructiveText` and underlines on hover; a secondary one turns `primaryText` on hover. Accessibility
-/// reads it as a button.
+/// A quiet text button (Clear Archive..., Clear Filters, Site Settings): no fill until the pointer comes. Its text
+/// starts `textInset` inside its frame, so a host that lines the text up with other text moves the frame out by that.
 @MainActor
-final class ArchiveLinkButton: TokenTitleButton {
+final class ArchiveLinkButton: ArchivePillButton {
   enum Style { case secondary, destructive }
 
-  let style: Style
-  /// 12 pt in the Archive window, 13 pt as a dialog's footer link.
-  let fontSize: CGFloat
-  private var hovering = false
-  private var tracking: NSTrackingArea?
-  /// `ShellTokens.focusRing` around the link while it has keyboard focus (#642).
-  private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self, radius: Self.focusRadius)
-  /// The ring's corner radius around the text.
-  static let focusRadius: CGFloat = 4
+  var textInset: CGFloat { metrics.padding }
 
+  /// `fontSize` 12: the small button; 13: the normal one.
   init(style: Style, title: String, fontSize: CGFloat = 12) {
-    self.style = style
-    self.fontSize = fontSize
-    super.init(frame: .zero)
-    self.title = title
-    isBordered = false
-    bezelStyle = .regularSquare
-    setButtonType(.momentaryChange)
-    focusRingType = .none
-    restyle()
+    super.init(style: style == .destructive ? .quietDestructive : .quiet, title: title,
+               metrics: fontSize > ControlStyle.small.fontSize ? ControlStyle.normal : ControlStyle.small)
     nameAfterTitle()
   }
 
-  @available(*, unavailable)
-  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+  override var title: String { didSet { nameAfterTitle() } }
 
-  override var title: String {
-    didSet {
-      restyle()
-      nameAfterTitle()
-    }
-  }
-  override var isEnabled: Bool { didSet { restyle() } }
-  override var mouseDownCanMoveWindow: Bool { false }
-  /// The opacity while disabled; Settings dims the whole row control itself and sets 1.
-  var disabledOpacity: Float = 0.4 { didSet { restyle() } }
-
-  override func becomeFirstResponder() -> Bool {
-    let became = super.becomeFirstResponder()
-    if became { keyboardFocusRing.setFocused(true) }
-    return became
-  }
-
-  override func resignFirstResponder() -> Bool {
-    let resigned = super.resignFirstResponder()
-    if resigned { keyboardFocusRing.setFocused(false) }
-    return resigned
-  }
-
-  var displayedColor: RGBA {
-    let flavor = archiveFlavor
-    switch style {
-    case .destructive: return ArchiveTokens.destructiveText.resolve(flavor)
-    case .secondary: return (hovering ? ShellTokens.primaryText : ShellTokens.secondaryText).resolve(flavor)
-    }
-  }
-
-  private func restyle() {
-    var attributes: [NSAttributedString.Key: Any] = [
-      .font: NSFont.systemFont(ofSize: fontSize), .foregroundColor: displayedColor.nsColor(),
-    ]
-    if style == .destructive, hovering, isEnabled { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
-    attributedTitle = NSAttributedString(string: title, attributes: attributes)
-    alphaValue = isEnabled ? 1 : CGFloat(disabledOpacity)
-  }
-
-  /// Not in `restyle()`: a hover would take back a longer name the owner gave ("Remove Notes", #1114).
+  /// Not on every restyle: a hover would take back a longer name the owner gave ("Remove Notes", #1114).
   private func nameAfterTitle() {
     setAccessibilityLabelWithCell(title.replacingOccurrences(of: "...", with: ""))
-  }
-
-  override func viewDidChangeEffectiveAppearance() {
-    super.viewDidChangeEffectiveAppearance()
-    restyle()
-  }
-
-  override func updateTrackingAreas() {
-    super.updateTrackingAreas()
-    if let tracking { removeTrackingArea(tracking) }
-    let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                              owner: self)
-    addTrackingArea(area)
-    tracking = area
-  }
-
-  override func mouseEntered(with event: NSEvent) {
-    hovering = true
-    restyle()
-  }
-
-  override func mouseExited(with event: NSEvent) {
-    hovering = false
-    restyle()
   }
 }
 
 // MARK: - Filter button
 
-/// The 32 x 32 filter button at the trailing edge of the title bar: `line.3.horizontal.decrease` in
-/// `sidebarForeground`, `sidebarItemBackground` on hover; while any filter is on it keeps the `sidebarItemHovered`
-/// fill and the glyph turns `primaryText`.
+/// The filter button at the trailing edge of the title bar; while any filter is on it stays lit.
 @MainActor
-final class ArchiveFilterButton: NSButton {
-  var isActive = false { didSet { if isActive != oldValue { restyle() } } }
-  private var hovering = false
-  private var tracking: NSTrackingArea?
-  /// `ShellTokens.focusRing` around the button while it has keyboard focus (#642).
-  private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self,
-                                                                         radius: ArchiveMetrics.fieldRadius)
+final class ArchiveFilterButton: ShellIconButton {
+  var isActive: Bool {
+    get { isLit }
+    set { isLit = newValue }
+  }
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
-    title = ""
-    isBordered = false
-    bezelStyle = .regularSquare
-    setButtonType(.momentaryChange)
-    imagePosition = .imageOnly
-    focusRingType = .none
-    wantsLayer = true
-    layer?.cornerRadius = ArchiveMetrics.fieldRadius
-    layer?.cornerCurve = .continuous
-    restyle()
-  }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-  override var mouseDownCanMoveWindow: Bool { false }
-  override var wantsUpdateLayer: Bool { true }
-  override func updateLayer() { restyle() }
-
-  var displayedFill: RGBA? {
-    let flavor = archiveFlavor
-    if isActive { return ShellTokens.sidebarItemHovered.resolve(flavor) }
-    return hovering ? ShellTokens.sidebarItemBackground.resolve(flavor) : nil
-  }
-
-  private func restyle() {
-    let flavor = archiveFlavor
-    let color = (isActive ? ShellTokens.primaryText : ShellTokens.sidebarForeground).resolve(flavor)
-    image = SymbolImageCache.shared.symbol("line.3.horizontal.decrease", box: 16, color: color,
-                                           scale: window?.backingScaleFactor ?? 2)
-    ArchiveMotion.set { layer?.backgroundColor = displayedFill?.cgColor }
-  }
-
-  override func viewDidChangeEffectiveAppearance() {
-    super.viewDidChangeEffectiveAppearance()
-    restyle()
-  }
-
-  override func viewDidChangeBackingProperties() {
-    super.viewDidChangeBackingProperties()
-    restyle()
-  }
-
-  override func becomeFirstResponder() -> Bool {
-    let became = super.becomeFirstResponder()
-    if became { keyboardFocusRing.setFocused(true) }
-    return became
-  }
-
-  override func resignFirstResponder() -> Bool {
-    let resigned = super.resignFirstResponder()
-    if resigned { keyboardFocusRing.setFocused(false) }
-    return resigned
-  }
-
-  override func updateTrackingAreas() {
-    super.updateTrackingAreas()
-    if let tracking { removeTrackingArea(tracking) }
-    let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                              owner: self)
-    addTrackingArea(area)
-    tracking = area
-  }
-
-  override func mouseEntered(with event: NSEvent) {
-    hovering = true
-    restyle()
-  }
-
-  override func mouseExited(with event: NSEvent) {
-    hovering = false
+    size = ControlStyle.large
+    symbolName = "line.3.horizontal.decrease"
     restyle()
   }
 }
 
 // MARK: - Search field
 
-/// The search field, drawn like the sidebar's URL pill rather than a stock bezel: 32 high, radius 9,
-/// `sidebarItemBackground`, a 14 pt magnifier in `sidebarForeground` at 10 leading, 13 pt text, and the system
-/// focus ring around the pill.
+/// The search field, drawn like the sidebar's address field rather than a stock bezel: 32 high, its corner by its
+/// height, `controlFill0`, a 14 pt magnifier at 10 leading, 13 pt text, and the system focus ring around it.
 @MainActor
 final class ArchiveSearchField: NSSearchField {
   /// The placeholder text.
@@ -549,14 +402,14 @@ final class ArchiveSearchField: NSSearchField {
       .font: ShellType.body.font, .foregroundColor: ShellTokens.secondaryText.resolve(flavor).nsColor(),
     ])
     guard let cell = cell as? ArchiveSearchFieldCell else { return }
-    cell.fill = ShellTokens.sidebarItemBackground.resolve(flavor)
+    cell.fill = ShellTokens.controlFill0.resolve(flavor)
     cell.edge = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
       ? ArchiveTokens.increasedContrastEdge.resolve(flavor) : nil
     cell.searchButtonCell?.image = SymbolImageCache.shared.symbol(
-      "magnifyingglass", box: 14, color: ShellTokens.sidebarForeground.resolve(flavor), scale: scale)
+      "magnifyingglass", box: 14, color: ShellTokens.controlIcon.resolve(flavor), scale: scale)
     cell.searchButtonCell?.alternateImage = nil
     cell.cancelButtonCell?.image = SymbolImageCache.shared.symbol(
-      "xmark.circle.fill", box: 14, color: ShellTokens.sidebarForeground.resolve(flavor), scale: scale)
+      "xmark.circle.fill", box: 14, color: ShellTokens.controlIcon.resolve(flavor), scale: scale)
     cell.cancelButtonCell?.alternateImage = nil
     needsDisplay = true
   }
@@ -581,17 +434,16 @@ final class ArchiveSearchFieldCell: NSSearchFieldCell {
   private static let trailing: CGFloat = 8
   private static let cancel: CGFloat = 16
 
-  /// Increase Contrast: a 1 pt edge around the pill.
+  /// Increase Contrast: a 1 pt edge around the field.
   var edge: RGBA?
 
   override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
     fill.nsColor().setFill()
-    let radius = ArchiveMetrics.fieldRadius
-    NSBezierPath(roundedRect: cellFrame, xRadius: radius, yRadius: radius).fill()
+    let corner = ControlStyle.fieldCorner(height: cellFrame.height)
+    ControlStyle.bezier(in: cellFrame, corner: corner).fill()
     if let edge {
       edge.nsColor().setStroke()
-      let path = NSBezierPath(roundedRect: cellFrame.insetBy(dx: 0.5, dy: 0.5), xRadius: radius - 0.5,
-                              yRadius: radius - 0.5)
+      let path = ControlStyle.bezier(in: cellFrame.insetBy(dx: 0.5, dy: 0.5), corner: corner - 0.5)
       path.lineWidth = 1
       path.stroke()
     }
@@ -599,8 +451,7 @@ final class ArchiveSearchFieldCell: NSSearchFieldCell {
   }
 
   override func drawFocusRingMask(withFrame cellFrame: NSRect, in controlView: NSView) {
-    let radius = ArchiveMetrics.fieldRadius
-    NSBezierPath(roundedRect: cellFrame, xRadius: radius, yRadius: radius).fill()
+    ControlStyle.bezier(in: cellFrame, corner: ControlStyle.fieldCorner(height: cellFrame.height)).fill()
   }
 
   override func focusRingMaskBounds(forFrame cellFrame: NSRect, in controlView: NSView) -> NSRect { cellFrame }

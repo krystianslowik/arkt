@@ -17,7 +17,8 @@ extension DialogContent {
   public static func permissionRequest(_ request: PermissionRequest, width: CGFloat = 320) -> DialogContent {
     DialogContent(title: request.title, listItems: request.items, primaryTitle: request.allowTitle,
                   secondaryTitle: request.allowThisTimeTitle, cancelTitle: request.blockTitle, defaultButton: .none,
-                  width: width, stackedButtons: true, neutralPrimary: true, escapeDismisses: true,
+                  width: width, stackedButtons: request.allowThisTimeTitle != nil, neutralPrimary: true,
+                  escapeDismisses: true,
                   inputProtection: permissionInputProtection)
   }
 }

@@ -69,13 +69,13 @@ final class PrivatePageControlsTests: XCTestCase {
     let playing = try row(window, pages[1])
     XCTAssertFalse(playing.muteButton.isHidden, "shown without hover")
     XCTAssertEqual(playing.muteButton.accessibilityLabel(), "Mute Weekly radio stream")
-    XCTAssertFalse(playing.muteButton.isPressedLook)
+    XCTAssertFalse(playing.muteButton.isLit)
 
     playing.muteButton.performClick(nil)
     XCTAssertEqual(engine.snapshot(of: pages[1])?.isMuted, true)
     XCTAssertEqual(playing.muteButton.accessibilityLabel(), "Unmute Weekly radio stream")
     XCTAssertEqual(playing.muteButton.symbolName, "speaker.slash.fill")
-    XCTAssertTrue(playing.muteButton.isPressedLook, "a muted page's button takes the pressed fill")
+    XCTAssertTrue(playing.muteButton.isLit, "a muted page's button keeps the first step")
 
     engine.setAudible(pages[1], false)
     XCTAssertFalse(try row(window, pages[1]).muteButton.isHidden, "a quiet muted page keeps its button")
@@ -137,18 +137,19 @@ final class PrivatePageControlsTests: XCTestCase {
     for row in rows(window) {
       row.layoutSubtreeIfNeeded()
       XCTAssertFalse(row.muteButton.isHidden)
-      XCTAssertEqual(row.muteButton.frame.size, NSSize(width: 16, height: 16))
-      XCTAssertLessThanOrEqual(row.muteButton.frame.maxX, row.bounds.width - PrivatePageRowView.padding)
-      XCTAssertLessThanOrEqual(row.titleLabel.frame.maxX, row.muteButton.frame.minX - PrivatePageRowView.gap)
+      XCTAssertEqual(row.muteButton.frame.size, NSSize(width: 24, height: 24))
+      XCTAssertEqual(row.muteButton.frame.maxX, row.bounds.width - SidebarMetrics.closeButtonTrailing)
+      XCTAssertLessThanOrEqual(row.titleLabel.frame.maxX, row.muteButton.frame.minX - SidebarMetrics.closeButtonTitleGap)
       XCTAssertGreaterThan(row.titleLabel.frame.width, 20, "some title stays")
       XCTAssertGreaterThanOrEqual(row.faviconView.frame.minX, PrivatePageRowView.padding)
     }
     let hovered = rows(window)[0]
     hovered.setHovered(true)
     hovered.layoutSubtreeIfNeeded()
-    XCTAssertLessThanOrEqual(hovered.closeButton.frame.maxX, hovered.bounds.width - PrivatePageRowView.padding)
-    XCTAssertLessThanOrEqual(hovered.muteButton.frame.maxX, hovered.closeButton.frame.minX - PrivatePageRowView.gap)
-    XCTAssertLessThanOrEqual(hovered.titleLabel.frame.maxX, hovered.muteButton.frame.minX - PrivatePageRowView.gap)
+    XCTAssertLessThanOrEqual(hovered.closeButton.frame.maxX, hovered.bounds.width - SidebarMetrics.closeButtonTrailing)
+    XCTAssertLessThanOrEqual(hovered.muteButton.frame.maxX, hovered.closeButton.frame.minX - ControlStyle.iconGap)
+    XCTAssertLessThanOrEqual(hovered.titleLabel.frame.maxX,
+                             hovered.muteButton.frame.minX - SidebarMetrics.closeButtonTitleGap)
     XCTAssertGreaterThan(hovered.titleLabel.frame.width, 0)
 
     window.openPrivately(EngineWorld.url("refused"), inNewPage: true)

@@ -342,11 +342,12 @@ final class ExtensionShortcutsSettingsTests: XCTestCase {
     XCTAssertEqual(try find("settings.shortcuts.conflict.detail", in: controller, as: NSTextField.self).stringValue,
                    "Using it here removes it there.")
     let keep = try find("settings.shortcuts.conflict.keep", in: controller, as: ArchivePillButton.self)
-    let use = try find("settings.shortcuts.conflict.use", in: controller, as: ArchiveLinkButton.self)
-    XCTAssertEqual(keep.style, .primary, "Keep Existing is the one mustard pill")
+    let use = try find("settings.shortcuts.conflict.use", in: controller, as: ArchivePillButton.self)
+    XCTAssertEqual([keep.style, use.style], [.neutral, .neutral], "two equal answers, no main button")
+    XCTAssertEqual(keep.frame.maxX, use.frame.minX - 8, "Use at the trailing end, Keep Existing left of it")
     XCTAssertEqual(use.title, "Use \u{2318}T")
     XCTAssertTrue(window.firstResponder === keep, "Keep Existing is the default (#590)")
-    XCTAssertEqual(controller.primaryActionCount(in: .shortcuts), 1)
+    XCTAssertEqual(controller.primaryActionCount(in: .shortcuts), 0)
     // The notice is the row under the command, inside the group.
     let notice = try find("settings.shortcuts.extension.conflict", in: controller)
     let readRow = try XCTUnwrap(try recorder(read, in: controller).superview)

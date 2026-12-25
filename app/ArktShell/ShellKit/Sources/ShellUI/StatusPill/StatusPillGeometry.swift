@@ -12,6 +12,7 @@ enum StatusPillCorner: Equatable, Sendable {
 /// The card is not flipped: the bottom edge is `minY`.
 enum StatusPillGeometry {
   static let height: CGFloat = 26
+  static let cornerRadius = ControlStyle.corner(height: height)
   /// From the card's bottom and its leading or trailing edge.
   static let inset: CGFloat = 12
   /// The pill's own limit.

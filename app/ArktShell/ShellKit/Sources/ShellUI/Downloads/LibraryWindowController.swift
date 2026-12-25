@@ -423,11 +423,13 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     changeLink.sizeToFit()
     clearLink.sizeToFit()
     let footerY = footerTop + ((DownloadsMetrics.footerHeight - 16) / 2).rounded()
-    clearLink.frame.origin = NSPoint(x: bounds.width - 16 - clearLink.frame.width, y: footerY - 1)
+    let linkY = footerTop + ((DownloadsMetrics.footerHeight - clearLink.frame.height) / 2).rounded()
+    // Quiet buttons: their text keeps the margins, not their edges.
+    clearLink.frame.origin = NSPoint(x: bounds.width - 16 + clearLink.textInset - clearLink.frame.width, y: linkY)
     let savingX = mainX + 16
     let room = max(0, clearLink.frame.minX - savingX - changeLink.frame.width - 24)
     savingLabel.frame = NSRect(x: savingX, y: footerY, width: min(savingLabel.frame.width, room), height: 16)
-    changeLink.frame.origin = NSPoint(x: savingLabel.frame.maxX + 8, y: footerY - 1)
+    changeLink.frame.origin = NSPoint(x: savingLabel.frame.maxX + 2, y: linkY)
     // The empty state, centered in the main area.
     let center = NSPoint(x: mainFrame.midX, y: mainFrame.midY)
     let pillHeight = openFolderPill.isHidden ? 0 : ArchiveMetrics.pillHeight + 14

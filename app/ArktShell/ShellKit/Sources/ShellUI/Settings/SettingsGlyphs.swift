@@ -44,7 +44,7 @@ final class SettingsSpaceSwatch: NSView {
   }
 }
 
-/// A profile's monogram: 20 x 20, radius 5, its first letter in white on a color picked from its name.
+/// A profile's monogram: 20 x 20, radius 6, its first letter in white on a color picked from its name.
 @MainActor
 final class SettingsMonogram: NSView {
   /// The monogram letter.
@@ -69,7 +69,7 @@ final class SettingsMonogram: NSView {
 
   override func draw(_ dirtyRect: NSRect) {
     fill.nsColor().setFill()
-    NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5).fill()
+    ControlStyle.bezier(in: bounds, corner: ShellRadius.small).fill()
     let font = NSFont.systemFont(ofSize: Self.letterFontSize, weight: .bold)
     let text = NSAttributedString(string: letter, attributes: [.font: font, .foregroundColor: NSColor.white])
     let size = text.size()
@@ -231,15 +231,15 @@ final class SettingsAppearancePreview: NSView {
       dots.append(dot)
       layer?.addSublayer(dot)
     }
-    sidebarURL.cornerRadius = Radius.sidebarURL
+    ControlStyle.round(sidebarURL, corner: Radius.sidebarURL)
     layer?.addSublayer(sidebarURL)
     for _ in 0..<4 {
       let row = CALayer()
-      row.cornerRadius = Radius.row
+      ControlStyle.round(row, corner: Radius.row)
       sidebarRows.append(row)
       layer?.addSublayer(row)
     }
-    card.cornerRadius = Radius.card
+    ControlStyle.round(card, corner: Radius.card)
     card.masksToBounds = true
     layer?.addSublayer(card)
     card.addSublayer(page)
@@ -250,7 +250,7 @@ final class SettingsAppearancePreview: NSView {
       page.addSublayer(line)
     }
     card.addSublayer(strip)
-    stripURL.cornerRadius = Radius.stripURL
+    ControlStyle.round(stripURL, corner: Radius.stripURL)
     strip.addSublayer(stripURL)
     setAccessibilityElement(false)
     layoutLayers()

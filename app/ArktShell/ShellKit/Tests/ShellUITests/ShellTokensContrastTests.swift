@@ -301,11 +301,10 @@ struct ShellTokensContrastTests {
 
   // MARK: Command bar (#371, design/command-bar/README.md, Accessibility)
 
-  /// The fills a command bar text sits on, over the opaque surface: bare, the selected row, the key cap.
+  /// The fills a command bar text sits on, over the opaque surface: bare and the selected row.
   private static func commandBarFills(_ flavor: ThemeFlavor) -> [RGBA] {
     let surface = ShellTokens.commandBarSurfaceOpaque.resolve(flavor)
-    let layers = [ShellTokens.commandBarSelectedRow, ShellTokens.commandBarKeyCap]
-    return [surface] + layers.map { ShellContrastProbe.over($0.resolve(flavor), surface) }
+    return [surface, ShellContrastProbe.over(ShellTokens.commandBarSelectedRow.resolve(flavor), surface)]
   }
 
   @Test(arguments: flavors)
@@ -316,6 +315,15 @@ struct ShellTokensContrastTests {
         let ratio = ShellContrastProbe.ratio(token.resolve(flavor), onOpaque: fill)
         #expect(ratio >= Contrast.minimumText, "commandBar \(name) \(flavor): \(ratio)")
       }
+    }
+  }
+
+  /// A key cap in a selected row: the first step over the row's fill (#1196).
+  @Test(arguments: flavors)
+  func keyCapsReadOnTheCommandBar(flavor: ThemeFlavor) {
+    for fill in Self.commandBarFills(flavor) {
+      let cap = ShellContrastProbe.over(ShellTokens.controlFill1.resolve(flavor), fill)
+      #expect(ShellContrastProbe.ratio(ShellTokens.primaryText.resolve(flavor), onOpaque: cap) >= Contrast.minimumText)
     }
   }
 

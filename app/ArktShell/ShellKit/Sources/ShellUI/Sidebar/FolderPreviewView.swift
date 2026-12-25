@@ -23,7 +23,7 @@ final class FolderPreviewView: NSView {
   static let rowHeight: CGFloat = 28
   static let maximumVisibleRows = 8
   static let cornerRadius: CGFloat = 10
-  static let rowCornerRadius: CGFloat = 6
+  static let rowCornerRadius = ShellRadius.panelRow
   static let enterDuration: CFTimeInterval = 0.15
   static let exitDuration: CFTimeInterval = 0.10
   static let enterOpacityKey = "folderPreview.enter.opacity"
@@ -185,8 +185,7 @@ final class FolderPreviewView: NSView {
   private func layoutChrome() {
     let p = Self.padding
     surface.frame = bounds
-    let shape = CGPath(roundedRect: bounds, cornerWidth: Self.cornerRadius, cornerHeight: Self.cornerRadius,
-                       transform: nil)
+    let shape = ControlStyle.path(in: bounds, corner: Self.cornerRadius)
     for drop in dropLayers {
       drop.frame = bounds
       drop.shadowPath = shape

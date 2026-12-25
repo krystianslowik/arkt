@@ -20,16 +20,9 @@ public final class FavoriteTileView: NSView {
     didSet {
       guard flavor != oldValue else { return }
       if fillLayer.superlayer == nil { needsDisplay = true } else { recolorFill() }
-      if closeButton.isHidden { closeButtonNeedsImage = true } else { applyCloseImage() }
+      closeButton.iconFlavor = flavor
       keyboardFocusRing.flavor = flavor
     }
-  }
-  /// The hidden X keeps its old image until it is shown: a new one lays the button out, in a Space switch's frame
-  /// (#275).
-  private var closeButtonNeedsImage = true
-  private func applyCloseImage() {
-    closeButtonNeedsImage = false
-    closeButton.image = SidebarGlyphs.close(flavor: flavor, scale: shellBackingScale)
   }
   public var isCurrent = false {
     didSet {
@@ -128,6 +121,7 @@ public final class FavoriteTileView: NSView {
     faviconView.autoresizingMask = []
     faviconView.hideFromAccessibility()
     addSubview(faviconView)
+    closeButton.iconFlavor = flavor
     addSubview(closeButton)
     keyboardFocusRing.cornerRadius = FavoritesLayout.tileCornerRadius
     keyboardFocusRing.flavor = flavor
@@ -194,8 +188,7 @@ public final class FavoriteTileView: NSView {
   /// Explicit path so Core Animation never derives the shadow from layer contents offscreen.
   private func updateFillShadowPath() {
     let radius = FavoritesLayout.tileCornerRadius
-    fillLayer.shadowPath = CGPath(roundedRect: fillLayer.bounds, cornerWidth: radius, cornerHeight: radius,
-                                  transform: nil)
+    fillLayer.shadowPath = ControlStyle.path(in: fillLayer.bounds, corner: radius)
   }
 
   public override func layout() {
@@ -221,7 +214,7 @@ public final class FavoriteTileView: NSView {
     let origin = FavoriteSplitStack.boxOrigin(in: bounds.size)
     let frame = NSRect(x: origin.x, y: bounds.height - origin.y - size.height, width: size.width, height: size.height)
     let plate = closeButton.frame.offsetBy(dx: -frame.minX, dy: -frame.minY)
-    let platePath = CGPath(ellipseIn: plate, transform: nil)
+    let platePath = ControlStyle.path(in: plate, corner: closeButton.corner)
     let outside = CGMutablePath()
     outside.addRect(CGRect(origin: .zero, size: size).insetBy(dx: -size.width, dy: -size.height))
     outside.addPath(platePath)
@@ -294,10 +287,6 @@ public final class FavoriteTileView: NSView {
     CATransaction.commit()
   }
 
-  public override func viewDidChangeBackingProperties() {
-    super.viewDidChangeBackingProperties()
-    applyCloseImage()
-  }
 
   /// Sets what the X does (nil: nothing to close) and its tooltip. A tile that gains or loses its action under the
   /// pointer shows or hides the X at once.
@@ -313,7 +302,6 @@ public final class FavoriteTileView: NSView {
     let shown = shown && closeAction != nil
     guard shown != isCloseButtonShown || !animated else { return }   // unanimated calls always settle the state
     isCloseButtonShown = shown
-    if shown, closeButtonNeedsImage { applyCloseImage() }
     closeButton.setShown(shown, animated: animated)
     setPlateShown(shown, animated: animated)
   }

@@ -40,16 +40,6 @@ enum FindBarMotion {
       : Nudge(duration: 0.24, keyTimes: [0, 0.2, 0.45, 0.7, 1], offsets: [0, -3, 3, -2, 0], curve: strongEaseOut)
   }
 
-  struct Press: Equatable {
-    var scale: CGFloat
-    var duration: CFTimeInterval
-  }
-
-  /// A pressed round button shrinks to 0.94 in 0.12 s; nil with Reduce Motion.
-  static func press(reduceMotion: Bool) -> Press? {
-    reduceMotion ? nil : Press(scale: 0.94, duration: 0.12)
-  }
-
   // MARK: Animations
 
   static func fadeAnimation(_ entrance: Entrance) -> CABasicAnimation {

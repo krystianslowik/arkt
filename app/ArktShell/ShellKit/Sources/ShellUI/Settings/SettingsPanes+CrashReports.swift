@@ -16,9 +16,7 @@ extension SettingsWindowController {
       trailing: [toggle])
 
     let services = services
-    let button = ArchivePillButton(style: .neutral, title: "Send Crash Report",
-                                   metrics: .init(height: 24, fontSize: 12, weight: .semibold, padding: 16,
-                                                  minWidth: nil, pressScale: 0.97))
+    let button = ArchivePillButton(style: .neutral, title: "Send Crash Report")
     button.setAccessibilityLabelWithCell("Send Crash Report")
     let target = SettingsActionTarget { services.sendCrashReport() }
     actionTargets.append(target)                    // targets are weak

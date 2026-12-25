@@ -11,9 +11,9 @@ final class DownloadsPopoverView: NSView {
   private let listView = FlippedView(frame: .zero)
   private let emptyLabel = NSTextField(labelWithString: "No downloads yet")
   private let divider = CALayer()
-  private let showLibraryButton = ArchiveLinkButton(style: .secondary, title: "Show Library", fontSize: 12)
+  private let showLibraryButton = ArchivePillButton(style: .neutral, title: "Show Library", metrics: .small)
   private let keycaps = NSTextField(labelWithString: "")
-  let clearButton = ArchiveLinkButton(style: .secondary, title: "Clear", fontSize: 12)
+  let clearButton = ArchivePillButton(style: .neutral, title: "Clear", metrics: .small)
   private(set) var rows: [DownloadID: DownloadRowView] = [:]
   /// The ids listed, newest first.
   private(set) var order: [DownloadID] = []
@@ -122,11 +122,12 @@ final class DownloadsPopoverView: NSView {
     divider.frame = CGRect(x: pad + 2, y: footer, width: bounds.width - 2 * (pad + 2), height: 1)
     showLibraryButton.sizeToFit()
     let baseline = ((footer - showLibraryButton.frame.height) / 2).rounded()
-    showLibraryButton.frame.origin = NSPoint(x: pad + 8, y: baseline - 2)
+    showLibraryButton.frame.origin = NSPoint(x: pad + 4, y: baseline)
     keycaps.sizeToFit()
-    keycaps.frame.origin = NSPoint(x: showLibraryButton.frame.maxX + 6, y: ((footer - keycaps.frame.height) / 2).rounded() - 2)
+    keycaps.frame.origin = NSPoint(x: showLibraryButton.frame.maxX + 6,
+                                   y: ((footer - keycaps.frame.height) / 2).rounded())
     clearButton.sizeToFit()
-    clearButton.frame.origin = NSPoint(x: bounds.width - pad - 8 - clearButton.frame.width, y: baseline - 2)
+    clearButton.frame.origin = NSPoint(x: bounds.width - pad - 4 - clearButton.frame.width, y: baseline)
   }
 
   override func viewDidChangeEffectiveAppearance() {

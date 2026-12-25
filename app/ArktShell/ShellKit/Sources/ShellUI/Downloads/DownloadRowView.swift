@@ -32,18 +32,18 @@ final class DownloadRowView: NSView {
   let cancelButton = DownloadIconButton(symbol: "xmark", label: "Cancel download")
   let showButton = DownloadIconButton(symbol: "folder", label: "Show in Finder")
   let removeButton = DownloadIconButton(symbol: "xmark", label: "Remove from list")
-  let openPill = ArchivePillButton(style: .neutral, title: "Open", height: DownloadsMetrics.pill)
-  let primaryOpenPill = ArchivePillButton(style: .primary, title: "Open", height: DownloadsMetrics.pill)
-  let retryPill = ArchivePillButton(style: .neutral, title: "Retry", height: DownloadsMetrics.pill)
-  let reviewPill = ArchivePillButton(style: .neutral, title: "Review", height: DownloadsMetrics.pill)
-  let keepPill = ArchivePillButton(style: .neutral, title: "Keep", height: DownloadsMetrics.pill)
-  let deletePill = ArchivePillButton(style: .destructive, title: "Delete", height: DownloadsMetrics.pill)
+  let openPill = ArchivePillButton(style: .neutral, title: "Open", metrics: .small)
+  let primaryOpenPill = ArchivePillButton(style: .primary, title: "Open", metrics: .small)
+  let retryPill = ArchivePillButton(style: .neutral, title: "Retry", metrics: .small)
+  let reviewPill = ArchivePillButton(style: .neutral, title: "Review", metrics: .small)
+  let keepPill = ArchivePillButton(style: .neutral, title: "Keep", metrics: .small)
+  let deletePill = ArchivePillButton(style: .destructive, title: "Delete", metrics: .small)
 
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion } {
     didSet { bar.reduceMotion = reduceMotion }
   }
 
-  /// Library: the row the keyboard or a click selected. Its Open pill is the mustard primary.
+  /// Library: the row the keyboard or a click selected. Its Open is the main button.
   var isSelected = false { didSet { if isSelected != oldValue { restyle(); needsLayout = true } } }
   private(set) var isHovered = false
   private var tracking: NSTrackingArea?
@@ -191,21 +191,18 @@ final class DownloadRowView: NSView {
     func place(_ view: NSView, width: CGFloat? = nil) {
       guard !view.isHidden else { return }
       let width = width ?? (view as? NSControl)?.intrinsicContentSize.width ?? DownloadsMetrics.iconButton
-      let height = view is ArchivePillButton ? DownloadsMetrics.pill : DownloadsMetrics.iconButton
+      let height = DownloadsMetrics.iconButton
       view.frame = NSRect(x: trailing - width, y: ((bounds.height - height) / 2).rounded(), width: width, height: height)
-      trailing = view.frame.minX - 6
+      trailing = view.frame.minX - ControlStyle.gap
     }
     place(removeButton); place(cancelButton)
-    place(deletePill, width: deletePill.intrinsicContentSize.width)
-    place(keepPill, width: keepPill.intrinsicContentSize.width)
-    place(reviewPill, width: reviewPill.intrinsicContentSize.width)
-    place(retryPill, width: retryPill.intrinsicContentSize.width)
-    place(openPill, width: openPill.intrinsicContentSize.width)
-    place(primaryOpenPill, width: primaryOpenPill.intrinsicContentSize.width)
+    let group = ButtonGroup(extra: [reviewPill], cancel: keepPill,
+                            action: [deletePill, retryPill, openPill, primaryOpenPill].first { !$0.isHidden })
+    group.placeRow(in: NSRect(x: 0, y: 0, width: trailing, height: bounds.height), at: .trailing)
+    if !group.row.isEmpty { trailing -= group.rowWidth + ControlStyle.gap }
     place(showButton)
     let textX = tile.frame.maxX + 10
-    // `trailing + 6` is the left edge of the leftmost button (or the row's right edge): 8 pt of air before it.
-    let textWidth = max(0, trailing + 6 - 8 - textX)
+    let textWidth = max(0, trailing - textX)          // 8 before the leftmost button
     let nameHeight: CGFloat = 16, statusHeight: CGFloat = 14, gap: CGFloat = 1
     let barBlock: CGFloat = showsBar ? DownloadsMetrics.barHeight + 5 : 0
     let block = nameHeight + gap + statusHeight + barBlock

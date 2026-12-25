@@ -222,7 +222,7 @@ struct SidebarBannerLayoutTests {
     #expect(!layout.isCompact)
     #expect(layout.glyph == CGRect(x: 9, y: 9, width: 16, height: 16))
     #expect(layout.label.minX == 33)
-    #expect(layout.pill == CGRect(x: 224 - 5 - 62, y: 6, width: 62, height: 22))
+    #expect(layout.pill == CGRect(x: 224 - 5 - 62, y: 5, width: 62, height: 24))
     #expect(layout.label.maxX <= layout.pill.minX - 8)
     #expect(layout.chevron == nil)
   }

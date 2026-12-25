@@ -22,14 +22,6 @@ public final class LibraryButton: SidebarBarButton {
 
   public init() {
     super.init(frame: .zero)
-    title = ""
-    isBordered = false
-    bezelStyle = .regularSquare
-    imagePosition = .imageOnly
-    setButtonType(.momentaryChange)
-    focusRingType = .default
-    autoresizingMask = []
-    wantsLayer = true
     layer?.addSublayer(ring.layer)
     dot.cornerRadius = DownloadsMetrics.dotSize / 2
     dot.isHidden = true
@@ -40,8 +32,6 @@ public final class LibraryButton: SidebarBarButton {
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-  override public var mouseDownCanMoveWindow: Bool { false }
 
   /// The ring's arc position, for tests.
   var ringStrokeEnd: Double { ring.arcStrokeEnd }
@@ -78,31 +68,20 @@ public final class LibraryButton: SidebarBarButton {
       setNameAndToolTip(label)
     }
     // A moving ring changes no glyph or colour: only the arc above and the label change, not the image.
-    if styleKey != shownKey || shownFlavor != drawnFlavor { restyle() }
+    let rest = next == .idle ? ShellTokens.sidebarForeground : ShellTokens.primaryText
+    if restColor != rest { restColor = rest }
+    symbolName = glyphName
   }
 
   /// The chrome's flavor, set by the sidebar; nil follows the appearance.
-  var flavor: ThemeFlavor? { didSet { if flavor != oldValue, shownFlavor != drawnFlavor { restyle() } } }
-  private var drawnFlavor: ThemeFlavor { flavor ?? archiveFlavor }
-
-  private var shownKey = ""
-  /// The glyph and whether it is the quiet idle colour: what the image depends on.
-  private var styleKey: String { glyphName + (ringState == .idle ? "/idle" : "/live") }
-  private var shownFlavor = ThemeFlavor.light
-
-  private func restyle() {
-    let flavor = drawnFlavor
-    let color = (ringState == .idle ? ShellTokens.sidebarForeground : ShellTokens.primaryText).resolve(flavor)
-    let next = SymbolImageCache.shared.symbol(glyphName, box: DownloadsMetrics.glyphSize, weight: .regular, color: color,
-                                              scale: shellBackingScale)
-    if image !== next { image = next }
-    shownKey = styleKey
-    shownFlavor = flavor
-    restyleLayer()
+  var flavor: ThemeFlavor? {
+    get { iconFlavor }
+    set { iconFlavor = newValue }
   }
 
-  /// The ring's and the dot's colours.
-  private func restyleLayer() {
+  /// The ring's and the dot's colours with the glyph's.
+  override func restyle(fading: Bool = false) {
+    super.restyle(fading: fading)
     let flavor = drawnFlavor
     ring.restyle(flavor: flavor)
     CATransaction.begin()
@@ -122,15 +101,5 @@ public final class LibraryButton: SidebarBarButton {
     let size = DownloadsMetrics.dotSize
     dot.frame = NSRect(x: ring.layer.frame.maxX - size - 1, y: ring.layer.frame.maxY - size - 1, width: size, height: size)
     CATransaction.commit()
-  }
-
-  override public func viewDidChangeEffectiveAppearance() {
-    super.viewDidChangeEffectiveAppearance()
-    restyle()
-  }
-
-  override public func viewDidChangeBackingProperties() {
-    super.viewDidChangeBackingProperties()
-    restyle()
   }
 }

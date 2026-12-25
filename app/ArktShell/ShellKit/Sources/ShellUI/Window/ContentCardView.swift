@@ -223,8 +223,7 @@ public final class ContentCardView: NSView, PageControlsHost {
     let ring = ShellTokens.splitPaneFocusRingWidth
     paneFocusRing.frame = bounds.insetBy(dx: -ring, dy: -ring)
     // An explicit shadow path avoids an offscreen pass to derive the shadow shape from content alpha.
-    layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: metrics.cardCornerRadius,
-                               cornerHeight: metrics.cardCornerRadius, transform: nil)
+    layer?.shadowPath = ControlStyle.path(in: bounds, corner: metrics.cardCornerRadius)
     CATransaction.commit()
   }
 
@@ -305,7 +304,7 @@ public final class ContentCardView: NSView, PageControlsHost {
   /// the page, below its infobar strip.
   private func layoutCloseButton() {
     guard let closeButton else { return }
-    let size = SplitPaneCloseButton.size
+    let size = SplitPaneCloseButton.side
     let top = showsToolbar ? ((ContentToolbarView.stripHeight - size) / 2).rounded()
       : infobarHeight + SplitPaneCloseButton.inset
     let trailing = showsToolbar ? ContentToolbarView.horizontalPadding : SplitPaneCloseButton.inset

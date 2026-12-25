@@ -22,7 +22,6 @@ enum DownloadsMetrics {
   // The Library button's ring.
   static let ringSize: CGFloat = 28
   static let ringLineWidth: CGFloat = 2.2
-  static let glyphSize: CGFloat = 16
   static let dotSize: CGFloat = 8
   static let recentLimit = 6
 
@@ -38,9 +37,8 @@ enum DownloadsMetrics {
   static let tilePopover: CGFloat = 32
   static let tileLibrary: CGFloat = 36
   static let barHeight: CGFloat = 3
-  static let iconButton: CGFloat = 24
-  static let pill: CGFloat = 24
-  static let rowCorner: CGFloat = 9
+  static let iconButton = ControlStyle.small.height
+  static let rowCorner = ShellRadius.panelRow
   static let rowInset: CGFloat = 8
 
   // The Library window.

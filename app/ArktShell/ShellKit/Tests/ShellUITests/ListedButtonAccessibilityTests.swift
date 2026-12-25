@@ -156,13 +156,13 @@ struct ListedButtonAccessibilityTests {
     var actions: [InfobarAction] = []
     row.onAction = { actions.append($0) }
     #expect(children(of: row).map { $0.accessibilityIdentifier() }
-              == [AXID.Infobar.link, AXID.Infobar.ok, AXID.Infobar.cancel, AXID.Infobar.close], "in reading order")
+              == [AXID.Infobar.link, AXID.Infobar.cancel, AXID.Infobar.ok, AXID.Infobar.close], "in reading order")
     #expect(children(of: row).map { $0.accessibilityRole() } == [.button, .button, .button, .button])
-    #expect(children(of: row).map { $0.accessibilityLabel() } == ["Learn more about this", "Allow", "Block", "Dismiss"])
-    #expect(children(of: row).prefix(3).map { $0.accessibilityTitle() } == ["Learn more", "Allow", "Block"])
+    #expect(children(of: row).map { $0.accessibilityLabel() } == ["Learn more about this", "Block", "Allow", "Dismiss"])
+    #expect(children(of: row).prefix(3).map { $0.accessibilityTitle() } == ["Learn more", "Block", "Allow"])
     #expect(try button(AXID.Infobar.cancel, under: row).accessibilityHelp() == "Keep it blocked")
     for child in children(of: row) { _ = child.accessibilityPerformPress() }
-    #expect(actions == [.link, .ok, .cancel, .close])
+    #expect(actions == [.link, .cancel, .ok, .close])
 
     row.update(infobar(okEnabled: false))
     #expect(try !button(AXID.Infobar.ok, under: row).isAccessibilityEnabled())

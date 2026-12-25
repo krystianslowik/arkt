@@ -109,11 +109,12 @@ public final class SidebarRevealer {
   }
 }
 
-/// The overflow pill: 24 pt high, the toast surface and shadow, a chevron and the count. Not interactive.
+/// The overflow mark: 24 pt high, the toast surface and shadow, a chevron and the count. Not interactive.
 @MainActor
 public final class SidebarOverflowPill: NSView {
-  static let height: CGFloat = 24
-  static let horizontalPadding: CGFloat = 10
+  static let height = ControlStyle.small.height
+  static let cornerRadius = ControlStyle.small.corner
+  static let horizontalPadding = ControlStyle.small.padding
   static let chevronSize: CGFloat = 9
   static let gap: CGFloat = 5
   /// From the sidebar list's edge.
@@ -140,7 +141,7 @@ public final class SidebarOverflowPill: NSView {
       drops.append(drop)
       layer?.addSublayer(drop)
     }
-    surface.cornerRadius = Self.height / 2
+    ControlStyle.round(surface, corner: Self.cornerRadius)
     surface.cornerCurve = .continuous
     surface.borderWidth = 0.5
     layer?.addSublayer(surface)
@@ -193,8 +194,7 @@ public final class SidebarOverflowPill: NSView {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     surface.frame = bounds
-    let path = CGPath(roundedRect: bounds, cornerWidth: Self.height / 2, cornerHeight: Self.height / 2,
-                      transform: nil)
+    let path = ControlStyle.path(in: bounds, corner: Self.cornerRadius)
     for drop in drops {
       drop.frame = bounds
       drop.shadowPath = path

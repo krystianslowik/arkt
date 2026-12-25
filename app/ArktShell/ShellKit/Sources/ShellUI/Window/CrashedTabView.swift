@@ -2,7 +2,7 @@ import AppKit
 import EngineAPI
 
 /// Covers the page of a tab whose page process went away (#578, design/extensions `surf-crashed`): a 52 pt tile with a
-/// face, "This page quit unexpectedly", one line naming the page, Reload (the one primary) and a quiet Close Tab. It
+/// face, "This page quit unexpectedly", one line naming the page, a quiet Close Tab and Reload (the main button). It
 /// sits over the page area of the card that shows the tab, below the card's Toolbar, so the Toolbar's own Reload still
 /// works. Frames are set in `layout()`.
 @MainActor
@@ -13,7 +13,7 @@ final class CrashedTabView: NSView {
   /// The page's own background (the prototype's `--page`): the dead page draws nothing, so the view does.
   static let background = TokenPair(light: .white(1), dark: .srgb(hex: 0x1E1F22))
   static let tileSide: CGFloat = 52
-  static let tileRadius: CGFloat = 14
+  static let tileRadius = ShellRadius.tile
   static let glyphSide: CGFloat = 22
   static let bodyMaxWidth: CGFloat = 340
 
@@ -28,7 +28,7 @@ final class CrashedTabView: NSView {
   let tile = CrashedTabTileView(frame: .zero)
   let titleLabel = NSTextField(labelWithString: CrashedTabView.title)
   let bodyLabel = NSTextField(wrappingLabelWithString: "")
-  let reloadButton = ArchivePillButton(style: .primary, title: CrashedTabView.reloadTitle, metrics: .dialog)
+  let reloadButton = ArchivePillButton(style: .primary, title: CrashedTabView.reloadTitle, metrics: .normal)
   let closeButton = ArchiveLinkButton(style: .secondary, title: CrashedTabView.closeTitle, fontSize: 13)
   /// Holds everything but the background; the entrance moves it.
   let content = CrashedTabContentView(frame: .zero)
@@ -138,9 +138,8 @@ final class CrashedTabView: NSView {
     let body = bodyLabel.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: bodyWidth, height: .greatestFiniteMagnitude))
       ?? .zero
     let reload = reloadButton.intrinsicContentSize
-    let close = closeButton.intrinsicContentSize
-    let rowWidth = ceil(reload.width) + 12 + ceil(close.width)
-    let width = max(bodyWidth, ceil(title.width), rowWidth, Self.tileSide)
+    let group = ButtonGroup(cancel: closeButton, action: reloadButton)
+    let width = max(bodyWidth, ceil(title.width), group.rowWidth, Self.tileSide)
     let heights = [Self.tileSide, 12, ceil(title.height), 4, ceil(body.height), 18, reload.height]
     let height = heights.reduce(0, +)
     let frame = NSRect(x: ((bounds.width - width) / 2).rounded(), y: ((bounds.height - height) / 2).rounded(),
@@ -153,10 +152,7 @@ final class CrashedTabView: NSView {
     y += ceil(title.height) + 4
     bodyLabel.frame = NSRect(x: ((width - bodyWidth) / 2).rounded(), y: y, width: bodyWidth, height: ceil(body.height))
     y += ceil(body.height) + 18
-    let x = ((width - rowWidth) / 2).rounded()
-    reloadButton.frame = NSRect(x: x, y: y, width: ceil(reload.width), height: reload.height)
-    closeButton.frame = NSRect(x: x + ceil(reload.width) + 12, y: y + ((reload.height - close.height) / 2).rounded(),
-                               width: ceil(close.width), height: close.height)
+    group.placeRow(in: NSRect(x: 0, y: y, width: width, height: reload.height), at: .center)
   }
 
   /// The crash happened on screen: the content fades in and grows from 0.97 about its center (the design's panel
@@ -198,7 +194,7 @@ final class CrashedTabTileView: NSView {
 
   override func draw(_ dirtyRect: NSRect) {
     let flavor = ThemeFlavor(appearance: effectiveAppearance)
-    let tile = NSBezierPath(roundedRect: bounds, xRadius: CrashedTabView.tileRadius, yRadius: CrashedTabView.tileRadius)
+    let tile = ControlStyle.bezier(in: bounds, corner: CrashedTabView.tileRadius)
     ShellTokens.sidebarItemBackground.resolve(flavor).nsColor().setFill()
     tile.fill()
     let side = CrashedTabView.glyphSide

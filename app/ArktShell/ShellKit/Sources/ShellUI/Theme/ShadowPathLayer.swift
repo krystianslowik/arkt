@@ -8,8 +8,7 @@ import QuartzCore
 /// The path follows the bounds' own animation: when a bounds change is not animated (actions off, as the controls set
 /// their geometry), the path changes at once too; when it is, the path animates in the same transaction.
 ///
-/// The path has circular corners. For the small radii and soft, faint shadows that use it, that is indistinguishable
-/// from a layer drawn with `.continuous` corners.
+/// The path has the layer's own curve: continuous corners for a layer that draws them, round ones for a disc.
 final class ShadowPathLayer: CALayer {
   override var bounds: CGRect {
     didSet { if bounds != oldValue { updateShadowPath() } }
@@ -19,6 +18,10 @@ final class ShadowPathLayer: CALayer {
     didSet { if cornerRadius != oldValue { updateShadowPath() } }
   }
 
+  override var cornerCurve: CALayerCornerCurve {
+    didSet { if cornerCurve != oldValue { updateShadowPath() } }
+  }
+
   override func action(forKey event: String) -> (any CAAction)? {
     guard event == "shadowPath" else { return super.action(forKey: event) }
     // Animate the path only when the bounds would animate now.
@@ -26,14 +29,18 @@ final class ShadowPathLayer: CALayer {
     return super.action(forKey: event)
   }
 
-  /// The shape the shadow is cast from, for `bounds` with `cornerRadius` corners (clamped to a capsule).
-  static func shadowPath(for bounds: CGRect, cornerRadius: CGFloat) -> CGPath? {
+  /// The shape the shadow is cast from, for `bounds` with `cornerRadius` corners (cut to what fits).
+  static func shadowPath(for bounds: CGRect, cornerRadius: CGFloat, curve: CALayerCornerCurve = .continuous)
+    -> CGPath? {
     guard bounds.width > 0, bounds.height > 0 else { return nil }
-    let radius = max(0, min(cornerRadius, bounds.width / 2, bounds.height / 2))
-    return CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    guard curve == .continuous else {
+      let radius = max(0, min(cornerRadius, bounds.width / 2, bounds.height / 2))
+      return CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    }
+    return ControlStyle.path(in: bounds, corner: cornerRadius)
   }
 
   private func updateShadowPath() {
-    shadowPath = Self.shadowPath(for: bounds, cornerRadius: cornerRadius)
+    shadowPath = Self.shadowPath(for: bounds, cornerRadius: cornerRadius, curve: cornerCurve)
   }
 }

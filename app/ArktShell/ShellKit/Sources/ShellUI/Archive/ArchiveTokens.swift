@@ -31,18 +31,20 @@ enum ArchiveMetrics {
   static let trafficLightSpacing: CGFloat = 20
   static let titleLeading: CGFloat = 92
   static let titleToField: CGFloat = 16
-  static let fieldHeight: CGFloat = 32
-  static let fieldRadius: CGFloat = 9
-  static let filterButtonSize: CGFloat = 32
+  static let fieldHeight = ControlStyle.large.height
+  /// The banner's glyph tile.
+  static let bannerTileRadius = ControlStyle.corner(height: 32)
+  static let filterButtonSize = ControlStyle.large.height
   static let filterButtonTrailing: CGFloat = 10
   static let fieldToFilterButton: CGFloat = 8
-  static let chipHeight: CGFloat = 24
-  static let chipRemoveRadius = ShellRadius.control
+  static let chipHeight = ControlStyle.small.height
+  static let chipRadius = ShellRadius.small
+  static let chipRemoveSize: CGFloat = 16
   static let chipBelow: CGFloat = 10
   static let sideMargin: CGFloat = 12
   static let chipSpacing: CGFloat = 6
   static let bannerBelow: CGFloat = 10
-  static let bannerRadius: CGFloat = 12
+  static let bannerRadius = ControlStyle.groupCorner
   static let listInset: CGFloat = 8
   static let listRadius = ShellRadius.field
   static let listPaddingY: CGFloat = 4
@@ -62,8 +64,8 @@ enum ArchiveMetrics {
   static let footerLeading: CGFloat = 16
   static let footerTrailing: CGFloat = 12
   static let countToRestore: CGFloat = 14
-  static let pillHeight: CGFloat = 28
-  static let smallPillHeight: CGFloat = 24
+  static let pillHeight = ControlStyle.normal.height
+  static let smallPillHeight = ControlStyle.small.height
   static let toastAboveFooter: CGFloat = 16
   /// Auto-load starts when the list shows a row this close to its end.
   static let autoLoadDistance = 10

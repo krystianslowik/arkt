@@ -123,6 +123,8 @@ final class InfobarPanel: AnchoredPanel {
   /// The control VoiceOver was last told about: its infobar, its index in the row and its label. A row refreshed with
   /// new buttons keeps the same entry, so a new list that leaves the keyboard where it was tells nothing again.
   private var announcedFocus: (id: InfobarID, index: Int, label: String?)?
+  /// What the control the keyboard is on does, so that a new list finds it again.
+  private var focusedAction: InfobarAction?
   private var isShown = false
 
   init(infobars: [Infobar], width: CGFloat) {
@@ -161,14 +163,20 @@ final class InfobarPanel: AnchoredPanel {
 
   // MARK: Keyboard (#478)
 
-  /// Puts the keyboard in the strip, on the first control of the first row that has one, or at `.last` on the last
-  /// control of the last such row (Shift-Tab from the page, #930): the strip becomes the key window and its stack takes
-  /// the keys. False, and nothing changes, when no row has a control to reach.
+  /// Puts the keyboard in the strip: with no edge (F6) where the first row that has a control starts, OK in most
+  /// (`InfobarRowView.keyboardStart`); at `.first` (Tab from the page, #930) on that row's first control; at `.last`
+  /// (Shift-Tab) on the last control of the last such row. The strip becomes the key window and its stack takes the
+  /// keys. False, and nothing changes, when no row has a control to reach.
   @discardableResult
-  func focusKeyboard(at edge: PageFocusEdge = .first) -> Bool {
+  func focusKeyboard(at edge: PageFocusEdge? = nil) -> Bool {
     let reachable = rows.filter { !$0.keyboardControls.isEmpty }
-    guard let row = edge == .first ? reachable.first : reachable.last else { return false }
-    keyboardFocus = (row.infobar.id, edge == .first ? 0 : row.keyboardControls.count - 1)
+    guard let row = edge == .last ? reachable.last : reachable.first else { return false }
+    let index = switch edge {
+    case nil: row.keyboardStart
+    case .first: 0
+    case .last: row.keyboardControls.count - 1
+    }
+    keyboardFocus = (row.infobar.id, index)
     stack.keyHandler = { [weak self] event in self?.handleKey(event) ?? false }
     // Before the stack becomes first responder: AppKit's own focus change then already finds the control (#943).
     stack.focusedControl = keyboardFocusedControl
@@ -204,6 +212,9 @@ final class InfobarPanel: AnchoredPanel {
   /// leaves, on a key that moves nothing, or on a new list that leaves it on the same control.
   private func showKeyboardFocus() {
     let focused = keyboardFocusedControl
+    focusedAction = keyboardFocus.flatMap { focus in
+      rows.first { $0.infobar.id == focus.id }?.keyboardAction(at: focus.index)
+    }
     for row in rows { row.showKeyboardFocus(on: focused) }
     stack.focusedControl = focused
     guard let focused, let focus = keyboardFocus else {
@@ -217,15 +228,15 @@ final class InfobarPanel: AnchoredPanel {
     postFocusChange(focused)
   }
 
-  /// After a new list: the focus stays on its infobar's row, or moves to the row that took its place; the strip lets
-  /// the keyboard go when no control is left.
+  /// After a new list: the focus stays on its infobar's row and its control, wherever that is now, or moves to where
+  /// the row that took its place starts; the strip lets the keyboard go when no control is left.
   private func keepKeyboardFocus() {
     guard let focus = keyboardFocus else { return }
     let reachable = rows.filter { !$0.keyboardControls.isEmpty }
     if let row = reachable.first(where: { $0.infobar.id == focus.id }) {
-      keyboardFocus = (row.infobar.id, min(focus.index, row.keyboardControls.count - 1))
+      keyboardFocus = (row.infobar.id, row.keyboardIndex(of: focusedAction))
     } else if let row = reachable.first {
-      keyboardFocus = (row.infobar.id, 0)
+      keyboardFocus = (row.infobar.id, row.keyboardStart)
     } else {
       endKeyboard(returningToPage: true)
       return
@@ -235,8 +246,8 @@ final class InfobarPanel: AnchoredPanel {
 
   /// Tab and Shift-Tab go through every control of every row; Tab past the last control enters the page at its first
   /// element and Shift-Tab before the first control at its last (#930). Left and Right go along the row (around),
-  /// mirrored right to left; Up and Down go to the row above or below; Return, Enter and Space press the control; Esc
-  /// and F6 give the keyboard back to the page.
+  /// mirrored right to left; Up and Down go to the same control of the row above or below; Return, Enter and Space
+  /// press the control; Esc and F6 give the keyboard back to the page.
   private func handleKey(_ event: NSEvent) -> Bool {
     guard let focus = keyboardFocus else { return false }
     let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
@@ -266,7 +277,7 @@ final class InfobarPanel: AnchoredPanel {
       let target = event.keyCode == KeyCode.down ? rowIndex + 1 : rowIndex - 1
       guard reachable.indices.contains(target) else { return true }
       let row = reachable[target]
-      keyboardFocus = (row.infobar.id, min(focus.index, row.keyboardControls.count - 1))
+      keyboardFocus = (row.infobar.id, row.keyboardIndex(of: focusedAction))
     default:
       return false
     }
@@ -355,7 +366,7 @@ final class InfobarPanel: AnchoredPanel {
     guard let layer = stack.layer, layer.cornerRadius != radius else { return }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    layer.cornerRadius = radius
+    ControlStyle.round(layer, corner: radius)
     CATransaction.commit()
   }
 

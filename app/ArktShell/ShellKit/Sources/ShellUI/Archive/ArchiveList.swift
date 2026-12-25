@@ -251,9 +251,8 @@ final class ArchiveRowView: NSTableRowView {
       let edged = isInteractive && isSelected && NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
       fillLayer.borderWidth = edged ? 1 : 0
       fillLayer.borderColor = ArchiveTokens.increasedContrastEdge.resolve(flavor).cgColor
-      fillLayer.shadowPath = CGPath(roundedRect: CGRect(origin: .zero, size: fillRect.size),
-                                    cornerWidth: SidebarMetrics.rowCornerRadius,
-                                    cornerHeight: SidebarMetrics.rowCornerRadius, transform: nil)
+      fillLayer.shadowPath = ControlStyle.path(in: CGRect(origin: .zero, size: fillRect.size),
+                                               corner: SidebarMetrics.rowCornerRadius)
     }
   }
 
@@ -330,7 +329,7 @@ final class ArchiveTitleView: NSView {
         let width = (String(text[range]) as NSString).size(withAttributes: attributes).width
         guard x < bounds.width else { continue }
         let rect = NSRect(x: x - 1, y: y - 1, width: min(width + 2, bounds.width - x + 1), height: lineHeight + 2)
-        NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3).fill()
+        ControlStyle.bezier(in: rect, corner: 3).fill()
       }
     }
     let style = NSMutableParagraphStyle()

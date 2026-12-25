@@ -23,15 +23,14 @@ enum EditPinMetrics {
   static let labelHeight: CGFloat = 14
   /// Between a label and its field.
   static let labelToField: CGFloat = 4
-  static let fieldHeight: CGFloat = 28
-  static let fieldRadius: CGFloat = 8
+  static let fieldHeight = ControlStyle.normal.height
+  static let fieldRadius = ControlStyle.fieldCorner(height: fieldHeight)
   static let fieldInset: CGFloat = 9
   static let errorGap: CGFloat = 5
   static let errorHeight: CGFloat = 14
   static let glyphSize: CGFloat = 12
   static let actionsGap: CGFloat = 16
-  static let buttonHeight: CGFloat = 28
-  static let buttonSpacing: CGFloat = 8
+  static let buttonHeight = ControlStyle.normal.height
 
   /// The popover's height, with or without the invalid address line.
   static func height(showingError: Bool) -> CGFloat {
@@ -163,8 +162,8 @@ final class EditPinView: NSView {
   let errorGlyph = NSImageView()
   let errorLabel = NSTextField(labelWithString: EditPinForm.invalidAddressMessage)
   let useCurrentPageButton = ArchiveLinkButton(style: .secondary, title: "Use Current Page", fontSize: 13)
-  let cancelButton = ArchivePillButton(style: .neutral, title: "Cancel", metrics: .dialog)
-  let saveButton = ArchivePillButton(style: .primary, title: "Save", metrics: .dialog)
+  let cancelButton = ArchivePillButton(style: .neutral, title: "Cancel", metrics: .normal)
+  let saveButton = ArchivePillButton(style: .primary, title: "Save", metrics: .normal)
   /// The node the popover edits.
   let nodeID: NodeID
 
@@ -295,18 +294,13 @@ final class EditPinView: NSView {
       y += m.errorHeight
     }
     y += m.actionsGap
-    let save = pillWidth(saveButton), cancel = pillWidth(cancelButton)
-    saveButton.frame = NSRect(x: bounds.width - m.padding - save, y: y, width: save, height: m.buttonHeight)
-    cancelButton.frame = NSRect(x: saveButton.frame.minX - m.buttonSpacing - cancel, y: y, width: cancel,
-                                height: m.buttonHeight)
-    let link = useCurrentPageButton.intrinsicContentSize
-    let linkWidth = min(ceil(link.width), max(0, cancelButton.frame.minX - m.buttonSpacing - m.padding))
-    useCurrentPageButton.frame = NSRect(x: m.padding, y: y + (m.buttonHeight - ceil(link.height)) / 2,
-                                        width: linkWidth, height: ceil(link.height))
+    let line = NSRect(x: m.padding, y: y, width: inner, height: m.buttonHeight)
+    ButtonGroup(cancel: cancelButton, action: saveButton).placeRow(in: line, at: .trailing)
+    // Its text stands at the margin, not its edge.
+    ButtonGroup(extra: [useCurrentPageButton])
+      .placeRow(in: line.insetBy(dx: -useCurrentPageButton.textInset, dy: 0), at: .leading)
     layoutSurface()
   }
-
-  private func pillWidth(_ button: NSButton) -> CGFloat { ceil(button.intrinsicContentSize.width) }
 
   private func layoutSurface() {
     let path = Self.surfacePath(size: bounds.size, arrow: arrow)

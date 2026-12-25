@@ -117,15 +117,11 @@ final class FlavorFlipTests: XCTestCase {
       return container.extensionsButton
     }())
     extensions.isOpen = true
-    let scale = library.shellBackingScale
-    func glyph(_ flavor: ThemeFlavor) -> NSImage {
-      SymbolImageCache.shared.symbol(library.glyphName, box: DownloadsMetrics.glyphSize, weight: .regular,
-                                     color: ShellTokens.sidebarForeground.resolve(flavor), scale: scale)
-    }
-    XCTAssertTrue(library.image === glyph(.light))
+    XCTAssertTrue(library.image === library.glyphImage(.light))
     drag(to: 0.6)
-    XCTAssertTrue(library.image === glyph(.dark))
-    XCTAssertEqual(extensions.fillColor, ShellTokens.sidebarItemHovered.resolve(.dark).cgColor)
+    XCTAssertTrue(library.image === library.glyphImage(.dark))
+    XCTAssertFalse(library.image === library.glyphImage(.light))
+    XCTAssertEqual(extensions.displayedFill, ShellTokens.controlFill1.resolve(.dark))
     XCTAssertEqual(container.appearance?.name, .aqua)
   }
 
@@ -318,7 +314,7 @@ final class FlavorFlipTests: XCTestCase {
     }
   }
 
-  /// AppKit draws the pressed look, from the appearance; the new image reaches it too.
+  /// The pressed look takes the new appearance too.
   func testAButtonPressedInTheWaitTakesTheNewAppearance() throws {
     let button = container.archiveButton
     let light = try XCTUnwrap(button.image)
@@ -330,9 +326,8 @@ final class FlavorFlipTests: XCTestCase {
     button.performClick(nil)
     XCTAssertEqual(container.appearance?.name, .darkAqua)
     button.highlight(true)
-    button.display()
-    let cell = try XCTUnwrap(button.cell as? NSButtonCell)
-    XCTAssertTrue(cell.image === button.image, "drawn pressed in the new color")
+    XCTAssertEqual(button.displayedFill, ShellTokens.controlFill2.resolve(.dark))
+    XCTAssertEqual(button.displayedGlyphColor, ShellTokens.primaryText.resolve(.dark), "drawn pressed in the new color")
     button.highlight(false)
   }
 
@@ -411,11 +406,18 @@ final class FlavorFlipTests: XCTestCase {
     }
   }
 
-  func testAFlipUnderAPressedButtonAppliesTheAppearanceAtOnce() {
-    container.archiveButton.highlight(true)
+  /// The pressed look is the button's own layers (#1196), so it needs no appearance: that still waits for the rest.
+  func testAFlipUnderAPressedButtonTakesTheNewColorsAtOnce() {
+    let button = container.archiveButton
+    button.highlight(true)
     drag(to: 0.6)
-    XCTAssertEqual(container.appearance?.name, .darkAqua)
-    container.archiveButton.highlight(false)
+    XCTAssertEqual(button.displayedFill, ShellTokens.controlFill2.resolve(.dark))
+    XCTAssertTrue(button.image === button.symbols.symbol(
+      "archivebox", box: ControlStyle.glyphBox("archivebox", icon: ControlStyle.large.icon),
+      weight: ControlStyle.glyphWeight(ControlStyle.large), color: ShellTokens.primaryText.resolve(.dark),
+      scale: button.shellBackingScale))
+    XCTAssertEqual(container.appearance?.name, .aqua, "the appearance waits")
+    button.highlight(false)
   }
 
   func testASecondSwitchInTheWaitAppliesOnlyTheLastAppearance() {
@@ -526,7 +528,7 @@ final class FlavorFlipTests: XCTestCase {
     let pill = banner.restartButton, close = banner.closeButton, row = announcement.row
     XCTAssertTrue(window.makeFirstResponder(pill) || pill.becomeFirstResponder())
     check("Restart", pill.keyboardFocusRing) { banner.flavor = $0 }
-    XCTAssertEqual(pill.displayedFill, BrandTokens.accent.resolve(.dark), "the pill's own colors too")
+    XCTAssertEqual(pill.displayedFill, ShellTokens.controlPlate.resolve(.dark), "the button's own colors too")
     XCTAssertTrue(window.makeFirstResponder(close) || close.becomeFirstResponder())
     check("Dismiss", close.keyboardFocusRing) { banner.flavor = $0 }
     XCTAssertTrue(window.makeFirstResponder(row))
@@ -553,7 +555,7 @@ final class FlavorFlipTests: XCTestCase {
       window.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
       pill.keyboardFocusRing.displayIfNeeded()
       XCTAssertEqual(pill.keyboardFocusRing.ring.strokeColor, ShellTokens.focusRing.resolve(flavor).cgColor)
-      XCTAssertEqual(pill.displayedFill, ShellTokens.sidebarItemHovered.resolve(flavor))
+      XCTAssertEqual(pill.displayedFill, ShellTokens.controlFill1.resolve(flavor))
       XCTAssertEqual(pill.drawnTitleColor, ShellTokens.primaryText.resolve(flavor).nsColor())
     }
   }
@@ -615,14 +617,13 @@ final class FlavorFlipTests: XCTestCase {
   /// A hidden X is not re-imaged by a flip; it has the flipped flavor's glyph as soon as it shows.
   func testTheHoverCloseTakesTheFlavorWhenItShows() throws {
     let tile = try XCTUnwrap(tiles.first)
-    let scale = tile.shellBackingScale
     tile.setCloseAction(.closeFavorite)
     container.setFlavor(.dark)
-    XCTAssertFalse(tile.closeButton.image === SidebarGlyphs.close(flavor: .dark, scale: scale))
+    XCTAssertFalse(tile.closeButton.image === tile.closeButton.glyphImage(.dark))
     tile.isHovered = true
-    XCTAssertTrue(tile.closeButton.image === SidebarGlyphs.close(flavor: .dark, scale: scale))
+    XCTAssertTrue(tile.closeButton.image === tile.closeButton.glyphImage(.dark))
     container.setFlavor(.light)
-    XCTAssertTrue(tile.closeButton.image === SidebarGlyphs.close(flavor: .light, scale: scale), "a shown X flips at once")
+    XCTAssertTrue(tile.closeButton.image === tile.closeButton.glyphImage(.light), "a shown X flips at once")
   }
 
   private func shownBanner(_ notice: SidebarNotice) -> (NSWindow, SidebarBannerView) {
@@ -661,7 +662,7 @@ final class FlavorFlipTests: XCTestCase {
   }
 
   /// #1038: the glyphs and the text change, and AppKit gets nothing to lay out or draw for them, for Restart, which
-  /// looks the same in both flavors, or for the hidden X.
+  /// takes its new colors on its layers, or for the hidden X.
   func testABannersFlipLeavesNothingToLayOutOrDraw() throws {
     for notice in Self.notices {
       let (window, banner) = shownBanner(notice)
@@ -687,7 +688,7 @@ final class FlavorFlipTests: XCTestCase {
       }
       banner.setHovered(true)
       XCTAssertTrue(banner.closeButton.image === banner.closeButton.glyphImage(.dark), "it shows in the new flavor")
-      XCTAssertEqual(banner.closeButton.layer?.backgroundColor, BrandTokens.surfaceBrand.resolve(.dark).cgColor)
+      XCTAssertEqual(banner.closeButton.displayedFill, BrandTokens.surfaceBrand.resolve(.dark))
       banner.flavor = .light
       XCTAssertTrue(banner.closeButton.image === banner.closeButton.glyphImage(.light), "a shown X flips at once")
     }

@@ -15,25 +15,21 @@ enum PageInfoMetrics {
   static let gap: CGFloat = 6
   /// Header: 30 pt badge, padding 12 top / 14 sides / 10 bottom; host 13 semibold, connection line 12.
   static let badge: CGFloat = 30
-  static let badgeCorner: CGFloat = 8
+  static let badgeCorner = ControlStyle.corner(height: badge)
   static let headerTop: CGFloat = 12
   static let headerBottom: CGFloat = 10
   static let sideInset: CGFloat = 14
   static let headerTextGap: CGFloat = 10
   static let headerHeight: CGFloat = 54
-  /// Rows: 32 pt, 16 pt glyph, a 22 pt pop-up with radius 6.
+  /// Rows: 32 pt, 16 pt glyph, a small picker.
   static let rowHeight: CGFloat = 32
   /// A row with a note under its title ("Turned off in macOS", #786): the 17 pt title, 1 pt, the 14 pt note line.
   static let notedRowHeight: CGFloat = 44
   static let glyph: CGFloat = 16
   static let glyphGap: CGFloat = 12
-  static let popUpHeight: CGFloat = 22
-  static let popUpCorner: CGFloat = 6
   static let sectionPadding: CGFloat = 6
   static let sectionTitleHeight: CGFloat = 24
   static let footerHeight: CGFloat = 44
-  /// The footer's quiet buttons sit this far in from the panel's edges.
-  static let footerInset: CGFloat = 22
   static let readOnlyNoteHeight: CGFloat = 22
   static let noteBottom: CGFloat = 14
   /// The scrolling list's faded bottom edge.

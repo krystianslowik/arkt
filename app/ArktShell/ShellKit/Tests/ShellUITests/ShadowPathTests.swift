@@ -31,9 +31,11 @@ struct ShadowPathTests {
     layer.bounds = CGRect(x: 0, y: 0, width: 80, height: 24)
     layer.cornerRadius = 12
     expectPath(of: layer)
-    #expect(layer.shadowPath == ShadowPathLayer.shadowPath(for: layer.bounds, cornerRadius: 12))
+    #expect(layer.shadowPath == ShadowPathLayer.shadowPath(for: layer.bounds, cornerRadius: 12, curve: .circular))
     layer.cornerRadius = 3
-    #expect(layer.shadowPath == ShadowPathLayer.shadowPath(for: layer.bounds, cornerRadius: 3))
+    #expect(layer.shadowPath == ShadowPathLayer.shadowPath(for: layer.bounds, cornerRadius: 3, curve: .circular))
+    layer.cornerCurve = .continuous
+    #expect(layer.shadowPath == ControlStyle.path(in: layer.bounds, corner: 3), "the shadow follows the curve")
   }
 
   @Test func aRadiusPastACapsuleIsClampedAndEmptyBoundsHaveNoPath() {

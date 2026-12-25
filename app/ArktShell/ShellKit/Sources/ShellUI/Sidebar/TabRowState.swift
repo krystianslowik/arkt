@@ -14,15 +14,14 @@ public enum SidebarMetrics {
   public static let titleLeading: CGFloat = 34
   public static let titleTrailing: CGFloat = 9           // Arc 1.168, inferred: title end to the row fill's edge
   // Hover close (X) button at the row's trailing edge (GS-043).
-  public static let closeButtonSize: CGFloat = 20        // TODO(measure): hit box
-  public static let closeButtonGlyphSize: CGFloat = 10   // TODO(measure)
-  public static let closeButtonTrailing: CGFloat = 7     // TODO(measure): cell trailing edge to hit box
+  public static let closeButtonSize = ControlStyle.small.height
+  /// The same gap at the row's end as above and below, so the two corners run parallel.
+  public static let closeButtonTrailing = (rowBackgroundHeight - closeButtonSize) / 2
   public static let closeButtonTitleGap: CGFloat = 4     // TODO(measure): title end to hit box
   public static let closeButtonFadeDuration: Double = 0.12  // TODO(measure): fade in and out with the hover
   // Audio button of a page that plays or is muted (#364), left of the X's slot. [I] PARITY(NEEDS-RUNTIME-CHECK)
-  public static let audioButtonSize: CGFloat = 20        // hit box, as the X's
-  public static let audioButtonGlyphSize: CGFloat = 12
-  public static let audioButtonGap: CGFloat = 2          // audio hit box to the X's hit box
+  public static let audioButtonSize = closeButtonSize
+  public static let audioButtonGap = ControlStyle.iconGap
   /// Fade when the sound starts or stops: ease-out, under the X's 120 ms is too quick to read as a change of state.
   public static let audioButtonFadeDuration: Double = 0.18
   public static let titleFontSize: CGFloat = 14          // measured, medium weight
@@ -36,12 +35,11 @@ public enum SidebarMetrics {
   public static let favoritesTopGap: CGFloat = 8
   public static let favoritesBottomGap: CGFloat = 8      // Arc 1.168: tile bottom to the Space header
   public static let bottomBarHeight: CGFloat = 50        // Arc 1.168: Space dock strip, 9 pt above and below buttons
-  public static let bottomBarButtonSize: CGFloat = 32    // Arc 1.168: archive and new-tab hit boxes
+  public static let bottomBarButtonSize = ControlStyle.large.height   // Arc 1.168: archive and new-tab hit boxes
   public static let favoriteFaviconSize: CGFloat = 20
   // Hover close (X) on a loaded Favorite tile (#82); same glyph and fade as the rows'.
   public static let favoriteCloseButtonSize: CGFloat = 16   // TODO(measure): hit box
   public static let favoriteCloseButtonInset: CGFloat = 3   // TODO(measure): tile top and trailing edge to hit box
-  public static let bottomBarIconSize: CGFloat = 16       // archive and new-tab symbols
   /// Arc 1.168. Arc's idle dot is about white 8 % over the theme, measured in a non-key dark 2x window; Arkt keeps
   /// `sidebarForeground` so the dot reaches 3:1 (#72).
   public static let spaceDotSize: CGFloat = 4
@@ -55,8 +53,8 @@ public enum SidebarMetrics {
   // URL bar under the traffic lights (BH-031), shown while the Toolbar is off. The titlebar container that hosts the
   // traffic lights ends at the strip (ShellWindow.layoutTrafficLights), so it never takes the bar's clicks.
   public static let urlBarTopGap: CGFloat = 4            // TODO(measure): traffic-light strip to URL bar
-  public static let urlBarHeight: CGFloat = 30           // TODO(measure)
-  public static let urlBarCornerRadius: CGFloat = 9      // TODO(measure)
+  public static let urlBarHeight = rowBackgroundHeight
+  public static let urlBarCornerRadius = ControlStyle.fieldCorner(height: urlBarHeight)
   public static let urlBarTextInset: CGFloat = 10        // TODO(measure)
   public static let urlBarFontSize: CGFloat = 13         // TODO(measure)
 }

@@ -88,7 +88,7 @@ final class SettingsResetTests: XCTestCase {
   @discardableResult
   private func openSheet(_ controller: SettingsWindowController) throws -> DialogSheet {
     controller.show(pane: .advanced)
-    let link = try find(AXID.Settings.control("advanced", "resetAll"), in: controller, as: ArchiveLinkButton.self)
+    let link = try find(AXID.Settings.control("advanced", "resetAll"), in: controller, as: ArchivePillButton.self)
     XCTAssertTrue(link.isEnabled)
     link.performClick(nil)
     return try XCTUnwrap(controller.resetSheet, "Reset... opens the sheet")
@@ -96,11 +96,11 @@ final class SettingsResetTests: XCTestCase {
 
   // MARK: The row and the sheet
 
-  func testTheRowIsBuiltAndQuiet() throws {
+  func testTheRowIsBuiltAndRed() throws {
     let controller = make(settings: AppSettings(defaults: defaults))
     controller.show(pane: .advanced)
-    let link = try find(AXID.Settings.control("advanced", "resetAll"), in: controller, as: ArchiveLinkButton.self)
-    XCTAssertEqual(link.style, .destructive, "destructive is a quiet red link")
+    let link = try find(AXID.Settings.control("advanced", "resetAll"), in: controller, as: ArchivePillButton.self)
+    XCTAssertEqual(link.style, .destructive, "red text on the neutral fill")
     XCTAssertEqual(link.title, "Reset...")
     let row = try XCTUnwrap(link.enclosingSettingsRow)
     XCTAssertFalse(row.isPlanned)
@@ -135,7 +135,7 @@ final class SettingsResetTests: XCTestCase {
   func testASecondClickKeepsTheOneSheet() throws {
     let controller = make(settings: AppSettings(defaults: defaults))
     let sheet = try openSheet(controller)
-    let link = try find(AXID.Settings.control("advanced", "resetAll"), in: controller, as: ArchiveLinkButton.self)
+    let link = try find(AXID.Settings.control("advanced", "resetAll"), in: controller, as: ArchivePillButton.self)
     link.performClick(nil)
     XCTAssertTrue(controller.resetSheet === sheet)
   }

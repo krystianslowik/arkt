@@ -4,7 +4,7 @@ import EngineAPI
 /// Toolbar button (Back, Forward, Reload) that records click modifiers, handles middle-click (`buttonNumber == 2`),
 /// and shows a history menu on right-click or long-press (#81, GS-024..026, BH-027, BH-165, BH-166).
 @MainActor
-public final class ToolbarNavigationButton: NSButton {
+public final class ToolbarNavigationButton: ShellIconButton {
   public static let longPressDuration: Duration = .milliseconds(350)
 
   /// Modifier flags of the mouse-down currently firing the button's action.
@@ -22,6 +22,7 @@ public final class ToolbarNavigationButton: NSButton {
 
   public override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
+    size = ControlStyle.toolbar
     onShowHistoryMenu = { [weak self] menu in
       guard let self else { return }
       menu.popUp(positioning: nil, at: NSPoint(x: 0, y: self.bounds.maxY), in: self)
@@ -125,9 +126,8 @@ public final class ContentToolbarView: NSView {
   static let hairlineHeight: CGFloat = 1                 // Arc 1.168; color `ShellTokens.toolbarHairline`
   /// The strip and its hairline.
   public static let height: CGFloat = stripHeight + hairlineHeight
-  static let buttonSize = CGSize(width: 32, height: 24)  // Arc 1.168: centered in the strip, 4 pt from the top
+  static let buttonSize = ControlStyle.toolbarButton     // Arc 1.168: centered in the strip, 4 pt from the top
   static let buttonSpacing: CGFloat = 5                  // Arc 1.168: 37 pt pitch
-  static let iconSize: CGFloat = 14                      // Arc 1.168, inferred from the glyph boxes
   static let horizontalPadding: CGFloat = 5              // Arc 1.168: card edge to the first and last button
   /// The URL's press target, as tall as the buttons. Arc 1.168 draws no pill: plain text in a 16 pt frame, centered
   /// in the strip.
@@ -162,14 +162,11 @@ public final class ContentToolbarView: NSView {
     wantsLayer = true
     layerContentsRedrawPolicy = .onSetNeedsDisplay
     layer?.addSublayer(hairline)
-    for (button, _, label, action) in buttons {
-      button.isBordered = false
-      button.bezelStyle = .regularSquare
-      button.imagePosition = .imageOnly
+    for (button, symbol, label, action) in buttons {
+      button.symbolName = symbol
       button.setNameAndToolTip(label)
       button.target = self
       button.action = action
-      button.autoresizingMask = []
       addSubview(button)
     }
     setHistory(canGoBack: false, canGoForward: false)
@@ -255,26 +252,12 @@ public final class ContentToolbarView: NSView {
     guard flavor != self.flavor else { return }
     self.flavor = flavor
     urlBar.flavor = flavor
-    applyButtonImages(flavor)
     needsDisplay = true
-  }
-
-  private func applyButtonImages(_ flavor: ThemeFlavor) {
-    let color = ShellTokens.secondaryText.resolve(flavor)
-    for (button, symbol, _, _) in buttons {
-      button.image = SymbolImageCache.shared.symbol(symbol, box: Self.iconSize, color: color,
-                                                    scale: shellBackingScale)
-    }
   }
 
   public override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
     applyFlavor()
-  }
-
-  public override func viewDidChangeBackingProperties() {
-    super.viewDidChangeBackingProperties()
-    if let flavor { applyButtonImages(flavor) }
   }
 
   public override func updateLayer() {

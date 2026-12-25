@@ -12,17 +12,17 @@ public final class ZoomPillView: NSView {
   static let riseKey = "zoomPillRise"
 
   weak var presenter: ZoomPillPresenter?
-  let zoomOutButton = FindBarButton(symbol: "minus", pointSize: 11, label: "Zoom out", identifier: AXID.Zoom.zoomOut)
-  let zoomInButton = FindBarButton(symbol: "plus", pointSize: 11, label: "Zoom in", identifier: AXID.Zoom.zoomIn)
+  let zoomOutButton = FindBarButton(symbol: "minus", label: "Zoom out", identifier: AXID.Zoom.zoomOut)
+  let zoomInButton = FindBarButton(symbol: "plus", label: "Zoom in", identifier: AXID.Zoom.zoomIn)
   let percentLabel = NSTextField(labelWithString: "")
-  let resetButton = ArchivePillButton(style: .neutral, title: "Reset", metrics: .infobar)
+  let resetButton = ArchivePillButton(style: .neutral, title: "Reset", metrics: FindBarLayout.button)
   /// The pill: the surface fill, the 0.5 pt edge and the radius. Two shadow layers sit under it.
   let surfaceLayer = CALayer()
   private var dropLayers: [CALayer] = []
   private var hoverArea: NSTrackingArea?
   /// Reduce Motion, read when the pill comes. Tests set it.
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion } {
-    didSet { for button in [zoomOutButton, zoomInButton] { button.reduceMotion = reduceMotion } }
+    didSet { for button in [zoomOutButton, zoomInButton] { button.pressReducesMotion = reduceMotion } }
   }
   /// Where the pointer is in the window, for a pill that appears under it; nil: unknown. Tests set it, so the real
   /// pointer never decides a test.
@@ -145,8 +145,7 @@ public final class ZoomPillView: NSView {
       view.frame = frame
       view.isHidden = !ZoomPillLayout.fits(frame, inWidth: bounds.width)     // a narrow pane drops Reset first
     }
-    let shape = CGPath(roundedRect: bounds, cornerWidth: ZoomPillLayout.cornerRadius,
-                       cornerHeight: ZoomPillLayout.cornerRadius, transform: nil)
+    let shape = ControlStyle.path(in: bounds, corner: ZoomPillLayout.cornerRadius)
     surfaceLayer.frame = bounds
     for drop in dropLayers {
       drop.frame = bounds
@@ -189,7 +188,6 @@ public final class ZoomPillView: NSView {
       drop.shadowOffset = CGSize(width: 0, height: -shadow.offsetY)         // y points up: the drop falls below
     }
     percentLabel.textColor = ShellTokens.primaryText.resolve(flavor).nsColor()
-    for button in [zoomOutButton, zoomInButton] { button.refreshColors() }
   }
 
   public override func viewDidChangeEffectiveAppearance() {

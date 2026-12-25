@@ -48,7 +48,7 @@ enum FavoriteSplitStack {
   static func shape(of frame: CGRect, outset: CGFloat = 0) -> CGPath {
     let rect = frame.insetBy(dx: -outset, dy: -outset)
     let radius = frame.width * layerCornerRatio + outset
-    return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    return ControlStyle.path(in: rect, corner: radius)
   }
 
   // MARK: Rendering

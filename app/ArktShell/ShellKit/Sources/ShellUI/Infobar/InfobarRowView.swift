@@ -9,7 +9,7 @@ enum InfobarMetrics {
   static let inset: CGFloat = 12
   static let iconSize: CGFloat = 20
   static let gap: CGFloat = 8
-  static let closeSize: CGFloat = 22
+  static let closeSize = ControlStyle.small.height
   static let messageFontSize: CGFloat = 13
   /// A row that appears fades in over 0.14 s; none fades out. Reduce Motion: instant.
   static let fadeDuration: CFTimeInterval = 0.14
@@ -89,57 +89,23 @@ final class InfobarMessageView: NSTextView, NSTextViewDelegate {
   }
 }
 
-/// The close button: a 22 pt round hover fill under a small cross, as the toast's dismiss button.
+/// The close button at the row's trailing end.
 @MainActor
-final class InfobarCloseButton: NSButton {
-  private var hovering = false
-  private var tracking: NSTrackingArea?
-  /// `ShellTokens.focusRing` around the button while the strip's keyboard focus is on it (#478).
-  private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self,
-                                                                         radius: InfobarMetrics.closeSize / 2)
-
+final class InfobarCloseButton: ShellIconButton {
   init(label: String) {
     super.init(frame: .zero)
-    isBordered = false
-    bezelStyle = .regularSquare
-    imagePosition = .imageOnly
-    image = NSImage(systemSymbolName: "xmark", accessibilityDescription: label)?
-      .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
-    wantsLayer = true
-    layer?.cornerRadius = InfobarMetrics.closeSize / 2
-    layer?.cornerCurve = .continuous
+    symbolName = "xmark"
+    hoverScope = .activeAlways
     setNameAndToolTip(label)
-    restyle()
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-  override var mouseDownCanMoveWindow: Bool { false }
-
-  override func updateTrackingAreas() {
-    super.updateTrackingAreas()
-    if let tracking { removeTrackingArea(tracking) }
-    let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-                              owner: self)
-    addTrackingArea(area)
-    tracking = area
-  }
-
-  override func mouseEntered(with event: NSEvent) { hovering = true; restyle() }
-  override func mouseExited(with event: NSEvent) { hovering = false; restyle() }
-  override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); restyle() }
-
-  private func restyle() {
-    let flavor = archiveFlavor
-    contentTintColor = ShellTokens.secondaryText.resolve(flavor).nsColor()
-    layer?.backgroundColor = hovering ? ShellTokens.sidebarItemHovered.resolve(flavor).cgColor : nil
-  }
 }
 
 /// One infobar as a 40 pt row on the brand surface: icon, one line of message, a quiet link, the engine's buttons as
-/// small neutral pills, and a close button. Clicks report an `InfobarAction`; the owner sends it to the engine and the
-/// row goes when the engine's next list says so (a delegate may keep its infobar).
+/// small neutral buttons, and a close button. Clicks report an `InfobarAction`; the owner sends it to the engine and
+/// the row goes when the engine's next list says so (a delegate may keep its infobar).
 @MainActor
 final class InfobarRowView: NSView {
   private(set) var infobar: Infobar
@@ -203,7 +169,7 @@ final class InfobarRowView: NSView {
   private func build() {
     showValues()
     if let title = infobar.linkTitle {
-      let link = ArchiveLinkButton(style: .secondary, title: title, fontSize: InfobarMetrics.messageFontSize)
+      let link = ArchiveLinkButton(style: .secondary, title: title)
       link.target = self
       link.action = #selector(linkPressed(_:))
       link.setAccessibilityIdentifierWithCell(AXID.Infobar.link)
@@ -223,8 +189,8 @@ final class InfobarRowView: NSView {
     }
     // VoiceOver reads the message (the row's label), then the link, the buttons and the close button, in that order;
     // the icon is decoration.
-    let controls: [NSButton?] = [linkButton, okButton, cancelButton, closeButton]
-    setAccessibilityChildren(controls.compactMap { $0 }.flatMap(\.listedAccessibilityElements))
+    let controls = buttonGroup.row + [closeButton].compactMap { $0 }
+    setAccessibilityChildren(controls.flatMap(\.listedAccessibilityElements))
   }
 
   /// The message, the label and the icon.
@@ -251,7 +217,7 @@ final class InfobarRowView: NSView {
 
   private func makeButton(_ button: InfobarButton?, id: String, action: Selector) -> ArchivePillButton? {
     guard let button else { return nil }
-    let pill = ArchivePillButton(style: .neutral, title: button.title, metrics: .infobar)
+    let pill = ArchivePillButton(style: .neutral, title: button.title, metrics: .small)
     pill.target = self
     pill.action = action
     pill.setAccessibilityIdentifierWithCell(id)
@@ -275,13 +241,39 @@ final class InfobarRowView: NSView {
     if let label = infobar.linkAccessibilityLabel { linkButton.setAccessibilityLabelWithCell(label) }
   }
 
-  /// The controls F6 reaches (#478), in reading order: the link when it comes before the buttons, OK, Cancel, the link
-  /// after them, the close button. Disabled ones are skipped.
+  private var buttonGroup: ButtonGroup { ButtonGroup(extra: [linkButton], cancel: cancelButton, action: okButton) }
+
+  /// The controls the keyboard reaches (#478), in reading order: the link, Cancel, OK, the close button. Disabled ones
+  /// are skipped.
   var keyboardControls: [NSButton] {
-    let link: [NSButton] = linkButton.map { [$0] } ?? []
-    let ordered: [NSButton?] = (infobar.linkBeforeButtons ? link : []) + [okButton, cancelButton]
-      + (infobar.linkBeforeButtons ? [] : link) + [closeButton]
-    return ordered.compactMap { $0 }.filter(\.isEnabled)
+    (buttonGroup.row + [closeButton].compactMap { $0 }).filter(\.isEnabled)
+  }
+
+  /// Where F6 starts: OK, though Cancel stands before it. Cancel is not always the way out: in the tab sharing bar it
+  /// is "Share this tab instead" and OK is "Stop", and the engine does not say which bar this is. A link the engine
+  /// puts before the buttons still comes first.
+  var keyboardStart: Int {
+    let order = [infobar.linkBeforeButtons ? linkButton : nil, okButton, cancelButton, linkButton] as [NSButton?]
+    let controls = keyboardControls
+    return order.lazy.compactMap { button in controls.firstIndex { $0 === button } }.first ?? 0
+  }
+
+  /// What the control at `index` of `keyboardControls` does. It names the control across a refresh, where its place can
+  /// change and the button can be made again.
+  func keyboardAction(at index: Int) -> InfobarAction? {
+    let controls = keyboardControls
+    guard controls.indices.contains(index) else { return nil }
+    return keyboardActions.first { $0.button === controls[index] }?.action
+  }
+
+  /// The place of the control that does `action`; where F6 starts when the row has none.
+  func keyboardIndex(of action: InfobarAction?) -> Int {
+    guard let button = keyboardActions.first(where: { $0.action == action })?.button else { return keyboardStart }
+    return keyboardControls.firstIndex { $0 === button } ?? keyboardStart
+  }
+
+  private var keyboardActions: [(button: NSButton?, action: InfobarAction)] {
+    [(linkButton, .link), (okButton, .ok), (cancelButton, .cancel), (closeButton, .close)]
   }
 
   /// Draws the keyboard focus ring on `control` (one of `keyboardControls`) and on no other control of the row; nil
@@ -322,7 +314,7 @@ final class InfobarRowView: NSView {
   }
 
   // Frames are set directly (the row sits on the page card's hot path). Laid out left to right and mirrored for a
-  // right-to-left interface: icon, message, then [link] OK, Cancel [link] and the close button at the far end.
+  // right-to-left interface: icon, message, then link, Cancel, OK and the close button at the far end.
   override func layout() {
     super.layout()
     let width = bounds.width
@@ -343,13 +335,15 @@ final class InfobarRowView: NSView {
     var trailing = inset
     var trailingViews: [(NSView, NSSize)] = []
     if let closeButton { trailingViews.append((closeButton, NSSize(width: InfobarMetrics.closeSize, height: InfobarMetrics.closeSize))) }
-    if let linkButton, !infobar.linkBeforeButtons { trailingViews.append((linkButton, linkButton.fittingSize)) }
-    if let cancelButton { trailingViews.append((cancelButton, cancelButton.intrinsicContentSize)) }
-    if let okButton { trailingViews.append((okButton, okButton.intrinsicContentSize)) }
-    if let linkButton, infobar.linkBeforeButtons { trailingViews.append((linkButton, linkButton.fittingSize)) }
     for (view, size) in trailingViews {
       place(view, x: width - trailing - size.width, size: size)
       trailing += size.width + gap
+    }
+    let group = buttonGroup
+    if !group.row.isEmpty {
+      let far = mirrored ? trailing : 0
+      group.placeRow(in: NSRect(x: far, y: 0, width: width - trailing, height: InfobarMetrics.rowHeight), at: .trailing)
+      trailing += group.rowWidth + gap
     }
     let messageWidth = max(0, width - trailing - leading)
     let lineHeight = ceil(NSFont.systemFont(ofSize: InfobarMetrics.messageFontSize).boundingRectForFont.height)

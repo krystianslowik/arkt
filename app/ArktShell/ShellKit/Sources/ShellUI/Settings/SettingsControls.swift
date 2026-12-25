@@ -179,6 +179,22 @@ class SettingsBlankCell: NSButtonCell {
   override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {}
 }
 
+/// Reports the pointer-down highlight.
+@MainActor
+final class SettingsHighlightCell: SettingsBlankCell {
+  var onHighlight: (@MainActor (Bool) -> Void)?
+
+  override var isHighlighted: Bool {
+    didSet { if isHighlighted != oldValue { onHighlight?(isHighlighted) } }
+  }
+
+  /// AppKit's own tracking and `NSButton.highlight(_:)` go past the property.
+  override func highlight(_ flag: Bool, withFrame cellFrame: NSRect, in controlView: NSView) {
+    super.highlight(flag, withFrame: cellFrame, in: controlView)
+    onHighlight?(flag)
+  }
+}
+
 /// Reports the pointer-down highlight to the switch.
 @MainActor
 final class SettingsSwitchCell: SettingsBlankCell {
@@ -187,45 +203,51 @@ final class SettingsSwitchCell: SettingsBlankCell {
   override var isHighlighted: Bool {
     didSet { owner?.setPressed(isHighlighted) }
   }
+
+  /// AppKit's own tracking and `NSButton.highlight(_:)` go past the property.
+  override func highlight(_ flag: Bool, withFrame cellFrame: NSRect, in controlView: NSView) {
+    super.highlight(flag, withFrame: cellFrame, in: controlView)
+    owner?.setPressed(flag)
+  }
 }
 
 // MARK: - Pop-up button
 
-/// A pop-up button in the sidebar URL pill's shape (section 4): 26 high, radius 8, `sidebarItemHovered`, no edge,
-/// the title and a 9 pt chevron.up.chevron.down in `sidebarForeground`. Clicking shows a native menu.
+/// The picker of the Settings rows (`PickerFace`). Clicking shows a native menu.
 @MainActor
 public final class SettingsPopUpButton: NSButton {
   public private(set) var items: [String]
   public private(set) var selectedTitle: String { didSet { cell?.setAccessibilityValue(selectedTitle) } }
   var onChange: (@MainActor (String) -> Void)?
-  private let body = CALayer()
-  private let label = CATextLayer()
-  private let chevron = CALayer()
+  static let size = ControlStyle.normal
+  private let face = PickerFace()
+  private var hovering = false
+  private var tracking: NSTrackingArea?
   /// `ShellTokens.focusRing` around the button while it has keyboard focus (#642).
-  private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self,
-                                                                         radius: SettingsMetrics.popUpRadius)
+  private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self, radius: Self.size.corner)
 
   init(items: [String], selected: String) {
     self.items = items
     selectedTitle = selected
     super.init(frame: .zero)
-    cell = SettingsBlankCell()
+    let cell = SettingsHighlightCell()
+    cell.onHighlight = { [weak self] pressed in
+      self?.restyle()
+      self?.face.setPressed(pressed)
+    }
+    self.cell = cell
     title = ""
     isBordered = false
     setButtonType(.momentaryChange)
     focusRingType = .none
     wantsLayer = true
+    layer?.masksToBounds = false
     target = self
     action = #selector(pressed(_:))
-    body.cornerRadius = SettingsMetrics.popUpRadius
-    body.cornerCurve = .continuous
-    label.truncationMode = .end
-    body.addSublayer(label)
-    body.addSublayer(chevron)
-    layer?.addSublayer(body)
+    layer?.addSublayer(face)
     setAccessibilityRole(.popUpButton)
-    cell?.setAccessibilityRole(.popUpButton)
-    cell?.setAccessibilityValue(selected)
+    cell.setAccessibilityRole(.popUpButton)
+    cell.setAccessibilityValue(selected)
     restyle()
   }
 
@@ -249,11 +271,8 @@ public final class SettingsPopUpButton: NSButton {
     return resigned
   }
 
-  private static let font = ShellType.body.font
-
   override public var intrinsicContentSize: NSSize {
-    let text = ceil((selectedTitle as NSString).size(withAttributes: [.font: Self.font]).width)
-    return NSSize(width: 10 + text + 6 + 9 + 8, height: SettingsMetrics.popUpHeight)
+    NSSize(width: PickerFace.width(of: selectedTitle, size: Self.size), height: Self.size.height)
   }
 
   @objc private func pressed(_ sender: Any?) {
@@ -285,36 +304,15 @@ public final class SettingsPopUpButton: NSButton {
     return true
   }
 
-  private func restyle() {
-    let flavor = archiveFlavor
-    let scale = window?.backingScaleFactor ?? 2
-    ArchiveMotion.set {
-      body.backgroundColor = ShellTokens.sidebarItemHovered.resolve(flavor).cgColor
-      let increase = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-      body.borderWidth = increase ? 1 : 0
-      body.borderColor = SettingsTokens.separatorIncreasedContrast.resolve(flavor).cgColor
-      label.string = NSAttributedString(string: selectedTitle, attributes: [
-        .font: Self.font, .foregroundColor: ShellTokens.primaryText.resolve(flavor).nsColor(),
-      ])
-      label.contentsScale = scale
-      let image = SymbolImageCache.shared.symbol("chevron.up.chevron.down", box: 11, weight: .semibold,
-                                                 color: ShellTokens.sidebarForeground.resolve(flavor), scale: scale)
-      chevron.contents = image.layerContents(forContentsScale: scale)
-      chevron.contentsScale = scale
-      chevron.contentsGravity = .resizeAspect
-    }
-    needsLayout = true
+  /// The row dims a control that is off, so its fill only stays at rest.
+  private func restyle(fading: Bool = false) {
+    face.show(selectedTitle, size: Self.size, in: bounds, hovering: hovering, pressing: isHighlighted,
+              enabled: isEnabled, fading: fading && window != nil, flavor: archiveFlavor, scale: shellBackingScale)
   }
 
   override public func layout() {
     super.layout()
-    ArchiveMotion.set {
-      body.frame = bounds
-      let line = ceil(Self.font.ascender - Self.font.descender + Self.font.leading)
-      label.frame = CGRect(x: 10, y: ((bounds.height - line) / 2).rounded(), width: max(0, bounds.width - 33),
-                           height: line)
-      chevron.frame = CGRect(x: bounds.width - 7 - 11, y: ((bounds.height - 11) / 2).rounded(), width: 11, height: 11)
-    }
+    restyle()
   }
 
   override public func viewDidChangeEffectiveAppearance() {
@@ -322,12 +320,34 @@ public final class SettingsPopUpButton: NSButton {
     restyle()
   }
 
+  override public func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    restyle()
+  }
+
+  override public func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    guard tracking == nil else { return }       // `.inVisibleRect` follows the frame; added once
+    let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                              owner: self)
+    addTrackingArea(area)
+    tracking = area
+  }
+
+  override public func mouseEntered(with event: NSEvent) { setHovering(true) }
+  override public func mouseExited(with event: NSEvent) { setHovering(false) }
+
+  func setHovering(_ now: Bool) {
+    guard now != hovering else { return }
+    hovering = now
+    restyle(fading: true)
+  }
 }
 
 // MARK: - Segmented control
 
-/// "Websites use": a recessed track (radius 9, 2 inset, `sidebarItemHovered`) whose selected 80 x 24 segment lifts
-/// on a `tabCurrent` plate (white 18 % in dark); the plate slides on `firm`.
+/// "Websites use": a recessed track of 28 (`sidebarItemHovered`) whose selected 80 x 24 segment lifts on a `tabCurrent`
+/// plate (white 18 % in dark), 2 inside it and with a corner 2 smaller; the plate slides on `firm`.
 @MainActor
 final class SettingsSegmentedControl: NSControl {
   let segments: [String]
@@ -367,7 +387,8 @@ final class SettingsSegmentedControl: NSControl {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   override var intrinsicContentSize: NSSize {
-    NSSize(width: segmentWidth * CGFloat(segments.count) + 4, height: Self.segmentSize.height + 4)
+    NSSize(width: segmentWidth * CGFloat(segments.count) + 2 * SettingsMetrics.segmentedInset,
+           height: Self.segmentSize.height + 2 * SettingsMetrics.segmentedInset)
   }
 
   override var isFlipped: Bool { true }
@@ -425,31 +446,18 @@ final class SettingsSegmentedControl: NSControl {
 
 // MARK: - Keycaps
 
-/// Keycaps (section 4): 22 high, at least 22 wide, radius 6, 12 medium `primaryText` on `sidebarItemHovered`, 3 apart.
-/// VoiceOver reads the keys as words ("Shift Command D").
+/// A shortcut as key caps (`KeyCapLayer`), 3 apart. VoiceOver reads the keys as words ("Shift Command D").
 @MainActor
 final class SettingsKeycapsView: NSView {
-  /// The key label's size on a keycap of `SettingsMetrics.keycapHeight`; it scales with the cap.
-  static let fontSizeAtKeycapHeight: CGFloat = 12
   let keys: [String]
-  private let capHeight: CGFloat
-  private var caps: [(layer: CALayer, text: CATextLayer, width: CGFloat)] = []
+  private let caps: [KeyCapLayer]
 
-  init(keys: [String], spoken: String, height: CGFloat = SettingsMetrics.keycapHeight) {
+  init(keys: [String], spoken: String) {
     self.keys = keys
-    capHeight = height
+    caps = keys.map { _ in KeyCapLayer() }
     super.init(frame: .zero)
     wantsLayer = true
-    for _ in keys {
-      let cap = CALayer()
-      cap.cornerRadius = SettingsMetrics.keycapRadius * height / SettingsMetrics.keycapHeight
-      cap.cornerCurve = .continuous
-      let text = CATextLayer()
-      text.alignmentMode = .center
-      cap.addSublayer(text)
-      layer?.addSublayer(cap)
-      caps.append((cap, text, 0))
-    }
+    for cap in caps { layer?.addSublayer(cap) }
     setAccessibilityElement(true)
     setAccessibilityRole(.staticText)
     setAccessibilityLabel(spoken)
@@ -459,38 +467,23 @@ final class SettingsKeycapsView: NSView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  private var font: NSFont { .systemFont(ofSize: Self.fontSizeAtKeycapHeight * capHeight / SettingsMetrics.keycapHeight, weight: .medium) }
-
   override var isFlipped: Bool { true }
 
   override var intrinsicContentSize: NSSize {
-    let widths = caps.map(\.width)
-    return NSSize(width: widths.reduce(0, +) + CGFloat(max(0, widths.count - 1)) * 3, height: capHeight)
+    NSSize(width: keys.reduce(0) { $0 + KeyCapLayer.size(of: $1).width }
+             + CGFloat(max(0, keys.count - 1)) * ControlStyle.keyCapGap,
+           height: ControlStyle.keyCapHeight)
   }
 
   private func restyle() {
     let flavor = archiveFlavor
-    let scale = window?.backingScaleFactor ?? 2
+    let edge = ControlStyle.increaseContrast() ? AlertTokens.increasedContrastEdge.resolve(flavor) : nil
     var x: CGFloat = 0
-    ArchiveMotion.set {
-      for index in caps.indices {
-        let key = keys[index]
-        let textWidth = ceil((key as NSString).size(withAttributes: [.font: font]).width)
-        let width = max(capHeight, textWidth + 12 * capHeight / SettingsMetrics.keycapHeight)
-        caps[index].width = width
-        let cap = caps[index].layer
-        cap.backgroundColor = ShellTokens.sidebarItemHovered.resolve(flavor).cgColor
-        cap.frame = CGRect(x: x, y: 0, width: width, height: capHeight)
-        let line = ceil(font.ascender - font.descender)
-        caps[index].text.string = NSAttributedString(string: key, attributes: [
-          .font: font, .foregroundColor: ShellTokens.primaryText.resolve(flavor).nsColor(),
-        ])
-        caps[index].text.contentsScale = scale
-        caps[index].text.frame = CGRect(x: 0, y: ((capHeight - line) / 2).rounded(), width: width, height: line)
-        x += width + 3
-      }
+    for (cap, key) in zip(caps, keys) {
+      cap.show(key, at: CGPoint(x: x, y: 0), fill: ShellTokens.controlFill1.resolve(flavor),
+               text: ShellTokens.primaryText.resolve(flavor), edge: edge, scale: shellBackingScale)
+      x += KeyCapLayer.size(of: key).width + ControlStyle.keyCapGap
     }
-    invalidateIntrinsicContentSize()
   }
 
   override func viewDidChangeEffectiveAppearance() {
@@ -504,20 +497,19 @@ final class SettingsKeycapsView: NSView {
   }
 }
 
-// MARK: - Default capsule
+// MARK: - Default tag
 
 /// "Default": the status shown instead of Make Default once Arkt is the default browser. Neutral (a status is not an
-/// action): 24 high, radius 12, `sidebarItemHovered`, a 12 pt check and 12 semibold `primaryText`.
+/// action): a tag of 24 with a 12 pt check and 12 semibold `primaryText`.
 @MainActor
-final class SettingsDefaultCapsule: NSView {
+final class SettingsDefaultTag: NSView {
   private let check = NSImageView()
   private let label = TokenLabel(labelWithString: "Default")
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
     wantsLayer = true
-    layer?.cornerRadius = ShellRadius.pill(height: SettingsMetrics.capsuleHeight)
-    layer?.cornerCurve = .continuous
+    ControlStyle.round(layer, corner: SettingsMetrics.tagRadius)
     label.font = ShellType.captionEmphasis.font
     addSubview(check)
     addSubview(label)
@@ -533,7 +525,7 @@ final class SettingsDefaultCapsule: NSView {
   override var isFlipped: Bool { true }
 
   override var intrinsicContentSize: NSSize {
-    NSSize(width: 7 + 12 + 6 + ceil(label.intrinsicContentSize.width) + 10, height: SettingsMetrics.capsuleHeight)
+    NSSize(width: 7 + 12 + 6 + ceil(label.intrinsicContentSize.width) + 10, height: SettingsMetrics.tagHeight)
   }
 
   override func layout() {

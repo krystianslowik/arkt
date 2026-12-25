@@ -3,8 +3,8 @@ import AppKit
 // The Extensions pane's own views (#600): the 20 pt icon, the button that covers a row, and an open extension's
 // block.
 
-/// An extension's 20 pt icon (section 4, leading glyph): its image clipped to radius 5, or the puzzle piece on a
-/// neutral tile when it has none. Decorative: the row's name says what it is.
+/// An extension's 20 pt icon (section 4, leading glyph): its image clipped to the small corner, or the puzzle piece on
+/// a neutral tile when it has none. Decorative: the row's name says what it is.
 @MainActor
 final class SettingsExtensionIcon: NSView {
   private let image: NSImage?
@@ -19,7 +19,7 @@ final class SettingsExtensionIcon: NSView {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   override func draw(_ dirtyRect: NSRect) {
-    let clip = NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5)
+    let clip = ControlStyle.bezier(in: bounds, corner: ShellRadius.small)
     if let image {
       NSGraphicsContext.saveGraphicsState()
       clip.addClip()
@@ -130,8 +130,8 @@ final class SettingsOpenExtensionView: SettingsBlockView {
 }
 
 /// What an open extension's block says under its row, aligned with the row's name: the description (at most 540 wide),
-/// a second line, then Options... (a small neutral pill) and Keyboard Shortcuts... (a quiet link), with Remove... (a
-/// quiet red link) at the trailing edge. Each only when it applies; Remove... alone sits on the second line.
+/// a second line, then Options... (a small button) and Keyboard Shortcuts... (a quiet one), with Remove... (a quiet
+/// red one) at the trailing edge. Each only when it applies; Remove... alone sits on the second line.
 @MainActor
 final class SettingsExtensionDetailsView: SettingsBlockView {
   private let summary: NSTextField?
@@ -142,11 +142,11 @@ final class SettingsExtensionDetailsView: SettingsBlockView {
   private static let top: CGFloat = 4
   private static let bottom: CGFloat = 12
   private static let trailing: CGFloat = 12
-  /// AppKit draws a label's and a link's text this far inside its frame.
+  /// AppKit draws a label's text this far inside its frame.
   private static let textInset: CGFloat = 2
   private static let secondLineAbove: CGFloat = 4
   private static let actionsAbove: CGFloat = 12
-  private static let actionGap: CGFloat = 14
+  private static let actionGap = ControlStyle.gap
   private static let summaryMaxWidth: CGFloat = 540
   /// The row's name: leading padding, the 20 pt icon, 12 to the text.
   private static let textX: CGFloat = SettingsMetrics.rowPaddingLeading + 20 + 12
@@ -203,11 +203,11 @@ final class SettingsExtensionDetailsView: SettingsBlockView {
     if !shown.isEmpty {
       if summary != nil || second != nil { y += Self.actionsAbove }
       let line = shown.map { $0.intrinsicContentSize.height }.max() ?? 0
-      var x = Self.textX + Self.textInset
-      for view in actions {
-        let size = view.intrinsicContentSize
-        place(view, NSRect(x: x, y: y + ((line - size.height) / 2).rounded(), width: size.width, height: size.height))
-        x += size.width + Self.actionGap
+      // A quiet button first in the line has no edge of its own: its text starts where the lines above do.
+      let lead = Self.textInset - ((actions.first as? ArchiveLinkButton)?.textInset ?? 0)
+      if apply {
+        ButtonGroup(extra: actions.map { $0 as? NSButton })
+          .placeRow(in: NSRect(x: Self.textX + lead, y: y, width: textWidth, height: line), at: .leading)
       }
       if let remove, !removeOnSecondLine {
         placeRemove(remove, remove.intrinsicContentSize, y: y, line: line, width: width, place)
@@ -219,7 +219,7 @@ final class SettingsExtensionDetailsView: SettingsBlockView {
 
   private func placeRemove(_ view: NSView, _ size: NSSize, y: CGFloat, line: CGFloat, width: CGFloat,
                            _ place: (NSView, NSRect) -> Void) {
-    let x = width - Self.trailing + Self.textInset - size.width
+    let x = width - Self.trailing + ((view as? ArchiveLinkButton)?.textInset ?? 0) - size.width
     place(view, NSRect(x: x, y: y + ((line - size.height) / 2).rounded(), width: size.width, height: size.height))
   }
 

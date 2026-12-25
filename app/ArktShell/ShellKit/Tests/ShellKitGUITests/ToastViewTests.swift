@@ -141,7 +141,7 @@ final class ToastLayoutTests: XCTestCase {
     return view
   }
 
-  /// One line: 36 high, the glyph 16 x 16 at 12 from the leading edge, the action a 24 pt pill 6 from the trailing
+  /// One line: 36 high, the glyph 16 x 16 at 12 from the leading edge, the action 28 high and 4 from the trailing
   /// edge, no key hint on Undo.
   func testTheUndoToastHasAGlyphAndASmallPill() throws {
     let controller = makeController()
@@ -149,11 +149,11 @@ final class ToastLayoutTests: XCTestCase {
     XCTAssertEqual(view.frame.height, 36)
     XCTAssertFalse(view.glyphView.isHidden)
     XCTAssertEqual(view.glyphView.frame, NSRect(x: 12, y: 10, width: 16, height: 16))
-    XCTAssertEqual(view.actionButton.frame.height, 24)
-    XCTAssertEqual(view.actionButton.frame.maxX, view.bounds.width - 6, accuracy: 0.5)
+    XCTAssertEqual(view.actionButton.frame.height, 28)
+    XCTAssertEqual(view.actionButton.frame.maxX, view.bounds.width - 4, accuracy: 0.5)
     XCTAssertEqual(view.actionButton.displayedTitleText, "Undo")
     XCTAssertTrue(view.dismissButton.isHidden)
-    XCTAssertEqual(view.layer?.cornerRadius, 18)
+    XCTAssertEqual(view.layer?.cornerRadius, 12)
     XCTAssertTrue(view.showsWholeText)
     XCTAssertGreaterThanOrEqual(view.label.frame.minX, view.glyphView.frame.maxX + 6)
     XCTAssertLessThanOrEqual(view.label.frame.maxX, view.actionButton.frame.minX)
@@ -185,7 +185,7 @@ final class ToastLayoutTests: XCTestCase {
       XCTAssertLessThanOrEqual(view.label.frame.width, ToastView.textColumnWidth + 2)
       XCTAssertLessThanOrEqual(view.label.frame.height, ToastView.lineHeight * 3)
       XCTAssertGreaterThan(view.frame.height, ToastView.height, "the long text wraps")
-      XCTAssertEqual(view.layer?.cornerRadius, ToastView.multiLineRadius)
+      XCTAssertEqual(view.layer?.cornerRadius, ToastView.cornerRadius)
       XCTAssertFalse(view.dismissButton.isHidden)
       XCTAssertEqual(view.actionButton.frame.midY, view.dismissButton.frame.midY, accuracy: 0.5)
       XCTAssertLessThan(view.actionButton.frame.midY, view.bounds.midY, "actions sit on the first line")

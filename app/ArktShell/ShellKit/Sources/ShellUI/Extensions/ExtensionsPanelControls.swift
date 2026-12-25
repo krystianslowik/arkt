@@ -23,9 +23,13 @@ enum ExtensionsPanelMotion {
 
 /// The row's main button: the icon, name and status area. Clicking it runs the extension's action, anchored to the
 /// row. A real `NSButton` that always takes keyboard focus (the panel is a keyboard surface even without Full Keyboard
-/// Access), drawing the system focus ring around the row's content.
+/// Access), with the ink focus ring on its inside edge: the list clips what lies outside a row.
 @MainActor
 final class ExtensionsRowButton: NSButton {
+  /// Shown while the button has keyboard focus.
+  private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(inside: self,
+                                                                         radius: ExtensionsPanelMetrics.rowCorner)
+
   init() {
     super.init(frame: .zero)
     title = ""
@@ -33,7 +37,7 @@ final class ExtensionsRowButton: NSButton {
     bezelStyle = .regularSquare
     setButtonType(.momentaryChange)
     imagePosition = .noImage
-    focusRingType = .default
+    focusRingType = .none
   }
 
   @available(*, unavailable)
@@ -43,11 +47,18 @@ final class ExtensionsRowButton: NSButton {
   override var canBecomeKeyView: Bool { true }
   override var mouseDownCanMoveWindow: Bool { false }
   override func draw(_ dirtyRect: NSRect) {}
-  override func drawFocusRingMask() {
-    NSBezierPath(roundedRect: bounds, xRadius: ExtensionsPanelMetrics.rowCorner,
-                 yRadius: ExtensionsPanelMetrics.rowCorner).fill()
+
+  override func becomeFirstResponder() -> Bool {
+    let became = super.becomeFirstResponder()
+    if became { keyboardFocusRing.setFocused(true) }
+    return became
   }
-  override var focusRingMaskBounds: NSRect { bounds }
+
+  override func resignFirstResponder() -> Bool {
+    let resigned = super.resignFirstResponder()
+    if resigned { keyboardFocusRing.setFocused(false) }
+    return resigned
+  }
 
   /// Right-click on the row's main area: the row's context menu.
   override func menu(for event: NSEvent) -> NSMenu? { superview?.menu(for: event) }
@@ -62,45 +73,37 @@ final class ExtensionsRowButton: NSButton {
   }
 }
 
-/// The row's pin toggle (design: "Pin <name>", pressed when pinned): a 28 pt circle, filled with the pin in
-/// `primaryText` when pinned, a quiet pin otherwise. VoiceOver reads it as a toggle button with its state; the state
-/// changes only when the engine reports the new pin, never on the click itself.
+/// The row's pin toggle (design: "Pin <name>", pressed when pinned): lit with the filled pin when pinned, a quiet pin
+/// otherwise. VoiceOver reads it as a toggle button with its state; the state changes only when the engine reports the
+/// new pin, never on the click itself.
 @MainActor
-final class ExtensionsPinToggle: NSButton {
-  static let symbolName = "pin"
-  private let body = CALayer()
-  private var hovering = false
-  private var tracking: NSTrackingArea?
-  /// The filled circle behind a pinned pin. Off in Settings (#970): there the filled glyph says it; hover keeps its.
-  var showsPinnedCircle = true { didSet { restyleLayer() } }
+final class ExtensionsPinToggle: ShellIconButton {
+  static let symbol = "pin"
+  /// The fill behind a pinned pin. Off in Settings (#970): there the filled glyph says it; hover keeps its.
+  var showsPinnedFill = true { didSet { isLit = isOn && showsPinnedFill } }
 
   /// Pinned: the toggle is pressed.
   var isOn = false {
     didSet {
       guard isOn != oldValue else { return }
       setAccessibilityValueWithCell(isOn)
-      restyle()
+      restColor = isOn ? ShellTokens.primaryText : ShellTokens.controlIcon
+      isLit = isOn && showsPinnedFill
+      symbolName = isOn ? "pin.fill" : Self.symbol
     }
   }
 
   init() {
     super.init(frame: NSRect(x: 0, y: 0, width: ExtensionsPanelMetrics.buttonSize,
                              height: ExtensionsPanelMetrics.buttonSize))
-    title = ""
-    isBordered = false
-    bezelStyle = .regularSquare
-    setButtonType(.momentaryChange)
-    imagePosition = .imageOnly
-    focusRingType = .default
-    wantsLayer = true
-    layer?.addSublayer(body)
-    body.cornerCurve = .continuous
+    size = ControlStyle.normal
+    symbolName = Self.symbol
+    hoverScope = .activeAlways
     setAccessibilityRole(.checkBox)
     setAccessibilitySubrole(.toggle)
     cell?.setAccessibilityRole(.checkBox)
     cell?.setAccessibilitySubrole(.toggle)
     setAccessibilityValueWithCell(false)
-    restyle()
   }
 
   @available(*, unavailable)
@@ -108,58 +111,8 @@ final class ExtensionsPinToggle: NSButton {
 
   override var acceptsFirstResponder: Bool { true }
   override var canBecomeKeyView: Bool { true }
-  override var mouseDownCanMoveWindow: Bool { false }
-  override var wantsUpdateLayer: Bool { true }
-  override func updateLayer() { restyleLayer() }
   override func accessibilityValue() -> Any? { isOn }
-  /// The 28 pt circle, for a row that lays out by intrinsic size (Settings > Extensions, #600); the panel sets frames.
-  override var intrinsicContentSize: NSSize {
-    NSSize(width: ExtensionsPanelMetrics.buttonSize, height: ExtensionsPanelMetrics.buttonSize)
-  }
   override func menu(for event: NSEvent) -> NSMenu? { superview?.menu(for: event) }
-
-  private func restyle() {
-    let flavor = archiveFlavor
-    let color = (isOn || hovering ? ShellTokens.primaryText : ShellTokens.secondaryText).resolve(flavor)
-    let next = SymbolImageCache.shared.symbol(isOn ? "pin.fill" : Self.symbolName, box: 13, weight: .medium,
-                                              color: color, scale: window?.backingScaleFactor ?? 2)
-    if image !== next { image = next }
-    restyleLayer()
-  }
-
-  private func restyleLayer() {
-    let flavor = archiveFlavor
-    let fill: RGBA? = isOn && showsPinnedCircle ? ShellTokens.sidebarItemHovered.resolve(flavor)
-      : hovering ? ShellTokens.sidebarItemBackground.resolve(flavor) : nil
-    ArchiveMotion.set { body.backgroundColor = fill?.cgColor }
-  }
-
-  override func layout() {
-    super.layout()
-    ArchiveMotion.set {
-      body.frame = bounds
-      body.cornerRadius = bounds.height / 2
-    }
-  }
-
-  override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); restyle() }
-  override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); restyle() }
-
-  override func updateTrackingAreas() {
-    super.updateTrackingAreas()
-    if let tracking { removeTrackingArea(tracking) }
-    let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-                              owner: self)
-    addTrackingArea(area)
-    tracking = area
-  }
-
-  override func mouseEntered(with event: NSEvent) { hovering = true; restyle() }
-  override func mouseExited(with event: NSEvent) { hovering = false; restyle() }
-  override func keyDown(with event: NSEvent) {
-    if event.charactersIgnoringModifiers == " " { performClick(nil); return }
-    super.keyDown(with: event)
-  }
 }
 
 /// The 10 pt grip at a pinned row's leading edge (six dots). Pressing it lifts the row; dragging moves it among the

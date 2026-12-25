@@ -7,8 +7,8 @@ import EngineAPI
 @MainActor
 final class RestorePagesView: NSView {
   let model: RestorePagesModel
-  let restoreButton = ArchivePillButton(style: .primary, title: "", metrics: .dialog)
-  let dismissButton = ArchivePillButton(style: .neutral, title: "Dismiss", metrics: .dialog)
+  let restoreButton = ArchivePillButton(style: .primary, title: "", metrics: .normal)
+  let dismissButton = ArchivePillButton(style: .neutral, title: "Dismiss", metrics: .normal)
   private(set) var rowLabels: [NSTextField] = []
   private(set) var overflowLabel: NSTextField?
   private var closing = false
@@ -28,7 +28,7 @@ final class RestorePagesView: NSView {
     let height: CGFloat = 168 + CGFloat(count) * 40 + (pages.count > 3 ? 22 : 0)
     super.init(frame: NSRect(x: 0, y: 0, width: 340, height: height))
     wantsLayer = true
-    layer?.cornerRadius = ShellRadius.sheet
+    ControlStyle.round(layer, corner: ShellRadius.sheet)
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     setAccessibilitySubrole(.dialog)
@@ -46,7 +46,7 @@ final class RestorePagesView: NSView {
     let list = NSView(frame: NSRect(x: 18, y: 104, width: 304,
                                    height: CGFloat(count) * 40 + (pages.count > 3 ? 22 : 0) + 8))
     list.wantsLayer = true
-    list.layer?.cornerRadius = ShellRadius.field
+    ControlStyle.round(list.layer, corner: ShellRadius.field)
     addSubview(list)
     for (index, page) in pages.prefix(3).enumerated() {
       let kind = page.kind == .peek ? "Peek" : "Little Arkt window"
@@ -74,14 +74,14 @@ final class RestorePagesView: NSView {
     }
     dismissButton.target = self
     dismissButton.action = #selector(dismissPressed)
-    dismissButton.frame = NSRect(x: 143, y: height - 42, width: 78, height: 26)
     addSubview(dismissButton)
     restoreButton.title = "Restore \(pages.count)"
     restoreButton.setAccessibilityLabelWithCell("Restore \(pages.count) pages")
     restoreButton.target = self
     restoreButton.action = #selector(restorePressed)
-    restoreButton.frame = NSRect(x: 225, y: height - 42, width: 97, height: 26)
     addSubview(restoreButton)
+    ButtonGroup(cancel: dismissButton, action: restoreButton)
+      .placeRow(in: NSRect(x: 18, y: height - 44, width: 304, height: 28), at: .trailing)
     applyAppearance()
     list.layer?.backgroundColor = ArchiveTokens.listField.resolve(flavor).cgColor
   }

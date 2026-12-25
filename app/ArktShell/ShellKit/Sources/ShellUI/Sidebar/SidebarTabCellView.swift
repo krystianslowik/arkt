@@ -92,7 +92,7 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
   }
 
   private func styleCloseButton() {
-    madeCloseButton?.image = SidebarGlyphs.close(flavor: flavor, scale: shellBackingScale)
+    madeCloseButton?.iconFlavor = flavor
   }
 
   private func labelCloseButton() {
@@ -101,9 +101,8 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
 
   private func styleAudioButton() {
     guard let button = madeAudioButton else { return }
-    if let symbol = audio.symbolName {
-      button.image = SidebarGlyphs.audio(symbol, flavor: flavor, scale: shellBackingScale)
-    }
+    button.iconFlavor = flavor
+    if let symbol = audio.symbolName { button.symbolName = symbol }
     button.toolTip = audio.tooltip
     button.setAccessibilityLabelWithCell(audio.toggleTitle)
   }
@@ -199,7 +198,7 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
 
   /// The rename field's font size (design 4.1) and height (the native rounded field at that size).
   static let renameFontSize: CGFloat = 13
-  static let renameFieldHeight: CGFloat = 22
+  static let renameFieldHeight = ControlStyle.small.height
 
   /// Opens the field over the title with the title selected. False when the cell has no window or the field could
   /// not take focus (nothing changes then).
@@ -207,10 +206,11 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
   public func beginRename(flavor: ThemeFlavor, accessibilityLabel: String = "Tab name",
                           onEnd: @escaping @MainActor (String?) -> Void) -> Bool {
     guard !isRenaming, let window else { return false }
-    let field = NSTextField(string: titleField.stringValue)
+    let field = SidebarRenameField(string: titleField.stringValue)
     field.font = .systemFont(ofSize: Self.renameFontSize)
-    field.isBezeled = true
-    field.bezelStyle = .roundedBezel
+    field.isBezeled = false
+    field.isBordered = false
+    field.drawsBackground = false
     field.focusRingType = .default
     field.usesSingleLineMode = true
     field.cell?.isScrollable = true
@@ -274,10 +274,11 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
   /// The field takes the title's horizontal bounds and the native field height, centered on the row.
   private func layoutRenameField() {
     guard let field = renameField else { return }
-    let height = Self.renameFieldHeight
-    let x = SidebarMetrics.titleLeading - 4
-    let end = bounds.width - SidebarMetrics.titleTrailing
-    field.frame = NSRect(x: x, y: ((bounds.height - height) / 2).rounded(), width: max(0, end - x), height: height)
+    // The text stays where the title was; the plate reaches past it.
+    let height = ceil(titleField.intrinsicContentSize.height)
+    let end = bounds.width - SidebarMetrics.titleTrailing - SidebarRenameField.outset
+    field.frame = NSRect(x: SidebarMetrics.titleLeading, y: ((bounds.height - height) / 2).rounded(),
+                         width: max(0, end - SidebarMetrics.titleLeading), height: height)
   }
 
   /// The proxy of the row this cell is in (#269): the proxy lists the cell as its child. Outside a sidebar outline,
@@ -287,12 +288,6 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
     while let view = ancestor, !(view is SidebarOutlineView) { ancestor = view.superview }
     if let outline = ancestor as? SidebarOutlineView, let proxy = outline.axProxyRow(hosting: self) { return proxy }
     return super.accessibilityParent()
-  }
-
-  public override func viewDidChangeBackingProperties() {
-    super.viewDidChangeBackingProperties()
-    styleCloseButton()
-    styleAudioButton()
   }
 
   public override func layout() {
@@ -441,6 +436,56 @@ public final class SidebarDividerView: NSView {
   }
 }
 
+/// The field over a row's title while it is renamed: the title's own text place on a plate 4 larger at the sides, the
+/// small button's height, with the system's focus ring around the plate.
+@MainActor
+final class SidebarRenameField: NSTextField {
+  static let outset: CGFloat = 4
+  private var plate: NSRect {
+    bounds.insetBy(dx: -Self.outset, dy: -((SidebarTabCellView.renameFieldHeight - bounds.height) / 2))
+  }
+
+  override var focusRingMaskBounds: NSRect { plate }
+
+  override func drawFocusRingMask() {
+    ControlStyle.bezier(in: plate, corner: ControlStyle.fieldCorner(height: plate.height)).fill()
+  }
+
+  private let fill = CALayer()
+
+  override var wantsUpdateLayer: Bool { false }
+
+  override func layout() {
+    super.layout()
+    wantsLayer = true
+    clipsToBounds = false
+    guard let host = superview?.layer, let own = layer else { return }
+    ArchiveMotion.set {
+      if fill.superlayer !== host { host.insertSublayer(fill, below: own) }
+      fill.frame = convert(plate, to: superview)
+      ControlStyle.round(fill, corner: ControlStyle.fieldCorner(height: plate.height))
+    }
+    colorPlate()
+  }
+
+  /// The window can turn dark while a name is being edited, without a layout.
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    colorPlate()
+  }
+
+  private func colorPlate() {
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      ArchiveMotion.set { fill.backgroundColor = NSColor.textBackgroundColor.cgColor }
+    }
+  }
+
+  override func viewWillMove(toSuperview newSuperview: NSView?) {
+    super.viewWillMove(toSuperview: newSuperview)
+    if newSuperview == nil { fill.removeFromSuperlayer() }
+  }
+}
+
 /// The Clear control on the divider above Today (#413): "Clear", 12 pt semibold, secondary text on the sidebar item
 /// fill (radius 6, padding 1 x 6). Hovered, the fill is the item's hover fill; pressed, the title is primary text.
 @MainActor
@@ -448,12 +493,16 @@ public final class TodayClearButton: NSButton {
   static let fontSize: CGFloat = 12
   static let paddingX: CGFloat = 6
   static let paddingY: CGFloat = 1
-  static let cornerRadius: CGFloat = 6
+  static let cornerRadius = ShellRadius.small
+
+  /// Shown while it has the keyboard focus.
+  private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self, radius: Self.cornerRadius,
+                                                                         raisesHost: true)
 
   var flavor: ThemeFlavor = .light { didSet { refresh() } }
   private(set) var isHovered = false { didSet { if isHovered != oldValue { refresh() } } }
   private var hoverArea: NSTrackingArea?
-  /// Tab from a focused sidebar row reaches it (#413); while it has the focus it is drawn with the system ring.
+  /// Tab from a focused sidebar row reaches it (#413); while it has the focus it has the shared ring.
   private(set) var hasKeyboardFocus = false
   var onFocusChange: (@MainActor () -> Void)?
   var onKeyboardLeave: (@MainActor (_ escape: Bool) -> Void)?
@@ -465,12 +514,12 @@ public final class TodayClearButton: NSButton {
     setButtonType(.momentaryChange)
     title = "Clear"
     wantsLayer = true
-    layer?.cornerRadius = Self.cornerRadius
+    ControlStyle.round(layer, corner: Self.cornerRadius)
     autoresizingMask = []
     setAccessibilityLabelWithCell("Clear Today tabs")
     setAccessibilityHelpWithCell("Moves the tabs under Today to the Archive")
     setAccessibilityIdentifierWithCell(AXID.Sidebar.clearToday)
-    focusRingType = .exterior
+    focusRingType = .none
     refresh()
   }
 
@@ -483,6 +532,8 @@ public final class TodayClearButton: NSButton {
     let became = super.becomeFirstResponder()
     if became {
       hasKeyboardFocus = true
+      keyboardFocusRing.flavor = flavor
+      keyboardFocusRing.setFocused(true)
       onFocusChange?()
     }
     return became
@@ -492,6 +543,7 @@ public final class TodayClearButton: NSButton {
     let resigned = super.resignFirstResponder()
     if resigned, hasKeyboardFocus {
       hasKeyboardFocus = false
+      keyboardFocusRing.setFocused(false)
       onFocusChange?()
     }
     return resigned
@@ -506,12 +558,6 @@ public final class TodayClearButton: NSButton {
     default: super.keyDown(with: event)
     }
   }
-
-  public override func drawFocusRingMask() {
-    NSBezierPath(roundedRect: bounds, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius).fill()
-  }
-
-  public override var focusRingMaskBounds: NSRect { bounds }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -581,7 +627,7 @@ enum SidebarGlyphs {
     let fill = letterFill.resolve(flavor)
     let ink = letterInk.resolve(flavor)
     return cache.bitmap(key: "letter-\(letter)-\(flavor)", size: size, scale: scale) { rect in
-      let path = NSBezierPath(roundedRect: rect, xRadius: rect.width * 0.25, yRadius: rect.height * 0.25)
+      let path = ControlStyle.bezier(in: rect, corner: rect.height * 0.25)
       fill.nsColor().setFill()
       path.fill()
       let attributes: [NSAttributedString.Key: Any] = [
@@ -601,17 +647,17 @@ enum SidebarGlyphs {
     return source.first.map { String($0).uppercased() } ?? "?"
   }
 
-  /// The audio button's glyph (#364): `symbol` in the X's color, a little larger than the X.
+  /// The audio button's glyph at rest (#364): `symbol` in the X's color.
   static func audio(_ symbol: String, flavor: ThemeFlavor, scale: CGFloat,
                     cache: SymbolImageCache = .shared) -> NSImage {
-    cache.symbol(symbol, box: SidebarMetrics.audioButtonGlyphSize, weight: .semibold,
+    cache.symbol(symbol, box: ControlStyle.glyphBox(symbol, icon: ControlStyle.small.icon),
+                 weight: ControlStyle.glyphWeight(ControlStyle.small),
                  color: ShellTokens.sidebarForeground.resolve(flavor), scale: scale)
   }
 
-  /// The hover close (X) glyph for `flavor` (GS-043).
+  /// The hover close (X) glyph at rest for `flavor` (GS-043).
   static func close(flavor: ThemeFlavor, scale: CGFloat, cache: SymbolImageCache = .shared) -> NSImage {
-    cache.symbol("xmark", box: SidebarMetrics.closeButtonGlyphSize, weight: .semibold,
-                 color: ShellTokens.sidebarForeground.resolve(flavor), scale: scale)
+    audio("xmark", flavor: flavor, scale: scale, cache: cache)
   }
 
   static func customIcon(_ icon: SpaceIconInfo, flavor: ThemeFlavor, size: CGFloat, scale: CGFloat,

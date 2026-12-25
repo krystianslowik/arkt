@@ -142,8 +142,7 @@ public final class SidebarOverlayView: NSView {
     clip.frame = bounds
     backdrop.frame = clip.bounds
     sidebar.frame = clip.bounds
-    layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: cornerRadius, cornerHeight: cornerRadius,
-                               transform: nil)
+    layer?.shadowPath = ControlStyle.path(in: bounds, corner: cornerRadius)
     // A concealed overlay stays fully off the window whatever its new size.
     if !isDocked, !isRevealed, !driver.isRunning { offset = concealedOffset }
     present()
@@ -181,8 +180,7 @@ public final class SidebarOverlayView: NSView {
     layer.shadowColor = ShellTokens.sidebarOverlayLiftShadow.color.resolve(flavor).cgColor
     layer.shadowRadius = ShellTokens.sidebarOverlayLiftShadow.radius
     layer.shadowOffset = ShellTokens.sidebarOverlayLiftShadow.flippedOffset   // this view is flipped
-    layer.shadowPath = CGPath(roundedRect: bounds, cornerWidth: cornerRadius, cornerHeight: cornerRadius,
-                              transform: nil)
+    layer.shadowPath = ControlStyle.path(in: bounds, corner: cornerRadius)
   }
 
   // MARK: Pointer (GS-018)

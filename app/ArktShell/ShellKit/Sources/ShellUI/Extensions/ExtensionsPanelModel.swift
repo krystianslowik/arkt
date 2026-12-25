@@ -97,14 +97,14 @@ enum ExtensionsPanelMetrics {
   static let padding: CGFloat = 6
   static let corner: CGFloat = 14
   static let rowHeight: CGFloat = 44
-  static let rowCorner: CGFloat = 9
+  static let rowCorner = ShellRadius.panelRow
   static let headerHeight: CGFloat = 28
   static let hintHeight: CGFloat = 56
   static let footerHeight: CGFloat = 40
   static let iconSize: CGFloat = 30
-  static let iconCorner: CGFloat = 8
+  static let iconCorner = ShellRadius.control
   static let gripWidth: CGFloat = 10
-  static let buttonSize: CGFloat = 28
+  static let buttonSize = ControlStyle.normal.height
   static let insertionHeight: CGFloat = 2
   /// The panel's left edge sits this far in from the sidebar's, and this far above the bottom bar's button.
   static let sidebarInset: CGFloat = 12

@@ -49,11 +49,14 @@ final class KeyboardFocusRingView: NSView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  /// A ring drawn just outside `host`, whose shape has corner `radius`; it follows the host's size. The host must not
-  /// clip its subviews (the default) and calls `setFocused(_:)` from its responder methods.
-  static func attach(outside host: NSView, radius: CGFloat, raisesHost: Bool = false) -> KeyboardFocusRingView {
-    let ring = KeyboardFocusRingView(frame: host.bounds.insetBy(dx: -lineWidth, dy: -lineWidth))
-    ring.cornerRadius = radius + lineWidth
+  /// A ring around `host`, whose shape has corner `radius`: it starts `gap` away, so the surface shows between the two,
+  /// and follows the host's size. The host must not clip its subviews (the default) and calls `setFocused(_:)` from its
+  /// responder methods.
+  static func attach(outside host: NSView, radius: CGFloat, gap: CGFloat = ControlStyle.ringGap,
+                     raisesHost: Bool = false) -> KeyboardFocusRingView {
+    let reach = gap + lineWidth
+    let ring = KeyboardFocusRingView(frame: host.bounds.insetBy(dx: -reach, dy: -reach))
+    ring.cornerRadius = radius + reach
     ring.raisesHost = raisesHost
     ring.autoresizingMask = [.width, .height]
     host.addSubview(ring, positioned: .above, relativeTo: nil)
@@ -69,12 +72,12 @@ final class KeyboardFocusRingView: NSView {
     return ring
   }
 
-  /// Draws the ring just outside `rect` (the superview's coordinates), whose shape has corner `radius`; for a ring
-  /// around a part of its host. The host calls it again whenever that part moves.
-  func place(around rect: NSRect, radius: CGFloat) {
-    let lineWidth = Self.lineWidth
-    frame = rect.insetBy(dx: -lineWidth, dy: -lineWidth)
-    cornerRadius = radius + lineWidth
+  /// Draws the ring around `rect` (the superview's coordinates), whose shape has corner `radius`, `gap` away from it;
+  /// for a ring around a part of its host. The host calls it again whenever that part moves.
+  func place(around rect: NSRect, radius: CGFloat, gap: CGFloat = ControlStyle.ringGap) {
+    let reach = gap + Self.lineWidth
+    frame = rect.insetBy(dx: -reach, dy: -reach)
+    cornerRadius = radius + reach
     refreshVisibility()
   }
 
@@ -138,10 +141,9 @@ final class KeyboardFocusRingView: NSView {
     CATransaction.setDisableActions(true)
     let inset = Self.lineWidth / 2
     let rect = bounds.insetBy(dx: inset, dy: inset)
-    let radius = min(max(cornerRadius - inset, 0), max(min(rect.width, rect.height), 0) / 2)
     ring.frame = bounds
     ring.path = rect.width > 0 && rect.height > 0
-      ? CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil) : nil
+      ? ControlStyle.path(in: rect, corner: cornerRadius - inset) : nil
     ring.strokeColor = strokeColor
     CATransaction.commit()
   }

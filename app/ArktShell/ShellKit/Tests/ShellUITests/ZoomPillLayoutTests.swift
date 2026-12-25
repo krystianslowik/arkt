@@ -8,16 +8,16 @@ struct ZoomPillLayoutTests {
 
   @Test func `the parts sit in a row, 2 points apart, Reset 4 points further`() {
     let parts = ZoomPillLayout.parts(resetWidth: 60)
-    #expect(parts.zoomOut == CGRect(x: 6, y: 6, width: 24, height: 24))
-    #expect(parts.percent == CGRect(x: 32, y: 8, width: 48, height: 20))
-    #expect(parts.zoomIn == CGRect(x: 82, y: 6, width: 24, height: 24))
-    #expect(parts.reset == CGRect(x: 112, y: 6, width: 60, height: 24))
-    #expect(ZoomPillLayout.width(resetWidth: 60) == parts.reset.maxX + 6)
+    #expect(parts.zoomOut == CGRect(x: 4, y: 4, width: 28, height: 28))
+    #expect(parts.percent == CGRect(x: 34, y: 8, width: 48, height: 20))
+    #expect(parts.zoomIn == CGRect(x: 84, y: 4, width: 28, height: 28))
+    #expect(parts.reset == CGRect(x: 118, y: 4, width: 60, height: 28))
+    #expect(ZoomPillLayout.width(resetWidth: 60) == parts.reset.maxX + 4)
   }
 
   @Test func `the pill is 12 points from the top and trailing edges`() {
     let frame = ZoomPillLayout.frame(in: page, resetWidth: 60)
-    #expect(frame == CGRect(x: 900 - 12 - 178, y: 600 - 12 - 36, width: 178, height: 36))
+    #expect(frame == CGRect(x: 900 - 12 - 182, y: 600 - 12 - 36, width: 182, height: 36))
   }
 
   @Test func `below an open find bar with 8 points between them`() {
@@ -40,7 +40,7 @@ struct ZoomPillLayoutTests {
     let full = ZoomPillLayout.width(resetWidth: 60)
     #expect(ZoomPillLayout.fits(parts.reset, inWidth: full))
     #expect(!ZoomPillLayout.fits(parts.reset, inWidth: full - 1))
-    #expect(ZoomPillLayout.fits(parts.zoomIn, inWidth: 112), "minus, the percent and plus need 112")
-    #expect(!ZoomPillLayout.fits(parts.zoomIn, inWidth: 100))
+    #expect(ZoomPillLayout.fits(parts.zoomIn, inWidth: 116), "minus, the percent and plus need 116")
+    #expect(!ZoomPillLayout.fits(parts.zoomIn, inWidth: 115))
   }
 }

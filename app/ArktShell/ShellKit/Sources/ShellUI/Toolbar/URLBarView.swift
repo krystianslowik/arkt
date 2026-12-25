@@ -179,7 +179,7 @@ public final class URLBarView: NSView {
   /// Layer properties only, so a flavor flip needs no display pass.
   private func applyPill() {
     guard let layer, showsPill else { return }   // the Toolbar's URL is plain text
-    layer.cornerRadius = SidebarMetrics.urlBarCornerRadius
+    ControlStyle.round(layer, corner: SidebarMetrics.urlBarCornerRadius)
     let token = isHovered ? ShellTokens.sidebarItemHovered : ShellTokens.sidebarItemBackground
     layer.backgroundColor = token.resolve(flavor).cgColor
     IncreasedContrast.setEdge(on: layer, increased: increaseContrast(), flavor: flavor)

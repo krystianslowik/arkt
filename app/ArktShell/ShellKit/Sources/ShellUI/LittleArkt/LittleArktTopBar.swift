@@ -12,16 +12,17 @@ final class LittleArktTopBar: WindowDragView {
   let openButton = LittleArktSegmentButton()
   let chooserButton = LittleArktSegmentButton()
   private let split = NSView()
-  private let divider = CALayer()
+  let divider = CALayer()
+  let dividerLine = CALayer()
 
-  /// The mustard fill ("Open in <Space>"), or the quiet style for a popup's "Open as Tab".
+  /// The main button's fill ("Open in <Space>"), or the quiet style for a popup's "Open as Tab".
   private(set) var usesAccent = true
   private var swatchColors: [RGBA] = []
 
   static let hostX: CGFloat = 80
   static let rightInset: CGFloat = 8
-  static let controlHeight: CGFloat = 26
-  static let gap: CGFloat = 4
+  static let controlHeight = ControlStyle.normal.height
+  static let gap = ControlStyle.gap
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -36,7 +37,7 @@ final class LittleArktTopBar: WindowDragView {
     hostLabel.setAccessibilityIdentifierWithCell(AXID.LittleArkt.host)
     copyButton.setAccessibilityIdentifier(AXID.LittleArkt.copyLink)
     copyButton.setNameAndToolTip(LittleArktCopy.copyLink)
-    openButton.font = ShellType.captionEmphasis.font
+    openButton.font = LittleArktSegmentButton.labelFont
     openButton.imagePosition = .imageLeading
     openButton.setAccessibilityIdentifier(AXID.LittleArkt.open)
     chooserButton.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
@@ -51,6 +52,7 @@ final class LittleArktTopBar: WindowDragView {
     split.layer?.cornerRadius = LittleArktSegmentButton.cornerRadius
     split.layer?.cornerCurve = .continuous
     split.layer?.masksToBounds = true
+    divider.addSublayer(dividerLine)
     split.layer?.addSublayer(divider)
     split.addSubview(openButton)
     split.addSubview(chooserButton)
@@ -77,7 +79,7 @@ final class LittleArktTopBar: WindowDragView {
     openButton.toolTip = openHelp
     usesAccent = accent
     swatchColors = swatch
-    openButton.image = accent && !swatch.isEmpty ? Self.swatchImage(swatch, leadingInset: Self.swatchLeadingInset) : nil
+    openButton.image = accent && !swatch.isEmpty ? Self.swatchImage(swatch) : nil
     needsDisplay = true
     needsLayout = true
   }
@@ -86,8 +88,8 @@ final class LittleArktTopBar: WindowDragView {
     super.layout()
     let height = bounds.height
     let y = ((height - Self.controlHeight) / 2).rounded()
-    let openWidth = ceil(openButton.intrinsicContentSize.width) + 20
-    let chooserWidth: CGFloat = 22
+    let openWidth = openButton.contentWidth + 2 * ControlStyle.normal.padding
+    let chooserWidth = Self.controlHeight
     let splitWidth = openWidth + 1 + chooserWidth
     let splitX = bounds.maxX - Self.rightInset - splitWidth
     split.frame = CGRect(x: splitX, y: y, width: splitWidth, height: Self.controlHeight)
@@ -96,6 +98,7 @@ final class LittleArktTopBar: WindowDragView {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     divider.frame = CGRect(x: openWidth, y: 0, width: 1, height: Self.controlHeight)
+    dividerLine.frame = divider.bounds
     CATransaction.commit()
     copyButton.frame = CGRect(x: splitX - Self.gap - Self.controlHeight, y: y, width: Self.controlHeight,
                               height: Self.controlHeight)
@@ -108,28 +111,32 @@ final class LittleArktTopBar: WindowDragView {
 
   override func updateLayer() {
     let flavor = ThemeFlavor(appearance: effectiveAppearance)
-    let fill = usesAccent ? BrandTokens.accent.resolve(flavor) : ShellTokens.sidebarItemBackground.resolve(flavor)
-    let text = usesAccent ? BrandTokens.onAccent.resolve(flavor) : ShellTokens.primaryText.resolve(flavor)
+    let kind: ArchivePillButton.Style = usesAccent ? .primary : .neutral
+    func fill(hovering: Bool = false, pressing: Bool = false) -> RGBA {
+      ControlStyle.fill(kind, hovering: hovering, pressing: pressing, enabled: true)?.resolve(flavor) ?? .black(0)
+    }
+    let text = ControlStyle.text(kind, hovering: false, pressing: false, enabled: true).resolve(flavor)
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    split.layer?.backgroundColor = fill.cgColor
-    var line = usesAccent ? BrandTokens.onAccent.resolve(flavor) : ShellTokens.primaryText.resolve(flavor)
-    line.alpha = usesAccent ? 0.18 : 0.10
-    divider.backgroundColor = line.cgColor
+    let edge = ControlStyle.increaseContrast()
+    split.layer?.borderWidth = edge ? 1 : 0
+    split.layer?.borderColor = AlertTokens.increasedContrastEdge.resolve(flavor).cgColor
+    // The segments bring their own fill, so a hovered step never lies on another one; the divider between them has the
+    // fill at rest under its line, or the window would show through.
+    var line = text
+    line.alpha = usesAccent ? 0.24 : 0.10
+    divider.backgroundColor = fill().cgColor
+    dividerLine.backgroundColor = line.cgColor
     CATransaction.commit()
     for button in [openButton, chooserButton] {
-      // The ring sits on the segment's fill: on mustard it takes the fill's text tone, graphite (`onAccent`) in both
-      // appearances; on the quiet fill it follows the window.
-      button.keyboardFocusRing.flavor = usesAccent ? .light : nil
+      // The ring sits on the segment's fill: on the main button it takes the text's tone, the other flavor's ink; on
+      // the quiet fill it follows the window.
+      button.keyboardFocusRing.flavor = usesAccent ? (flavor == .light ? .dark : .light) : nil
       button.textColor = text.littleArktColor
-      button.hoverFill = usesAccent ? BrandTokens.accentHighlight.resolve(flavor) : nil
-      button.pressedFill = usesAccent ? BrandTokens.accentPressed.resolve(flavor)
-        : ShellTokens.sidebarItemBackground.resolve(flavor)
+      button.setFills(rest: fill(), hovered: fill(hovering: true), pressed: fill(pressing: true))
     }
     hostLabel.textColor = ShellTokens.primaryText.resolve(flavor).littleArktColor
     lockView.contentTintColor = ShellTokens.secondaryText.resolve(flavor).littleArktColor
-    copyButton.contentTintColor = ShellTokens.sidebarForeground.resolve(flavor).littleArktColor
-    copyButton.hoverFill = ShellTokens.sidebarItemBackground.resolve(flavor)
   }
 
   override func viewDidChangeEffectiveAppearance() {
@@ -137,18 +144,10 @@ final class LittleArktTopBar: WindowDragView {
     needsDisplay = true
   }
 
-  /// Clear space before the "Open in" segment's swatch: the cell draws a leading image flush with the segment's edge,
-  /// where the focus ring (3 pt, inside the segment) would cover it (#687). The chooser menu's swatches have none.
-  static let swatchLeadingInset: CGFloat = 5
-
-  /// The target Space's theme as a 10 pt swatch with 3 pt corners and a hairline (the prototype's `.sw`), after
-  /// `leadingInset` of clear space.
-  static func swatchImage(_ colors: [RGBA], leadingInset: CGFloat = 0) -> NSImage {
-    let inset = leadingInset
-    let size = NSSize(width: inset + 10, height: 10)
-    return NSImage(size: size, flipped: false) { _ in
-      let swatch = NSRect(x: inset, y: 0, width: 10, height: 10)
-      let path = NSBezierPath(roundedRect: swatch.insetBy(dx: 0.25, dy: 0.25), xRadius: 3, yRadius: 3)
+  /// The target Space's theme as a 10 pt swatch with 3 pt corners and a hairline (the prototype's `.sw`).
+  static func swatchImage(_ colors: [RGBA]) -> NSImage {
+    NSImage(size: NSSize(width: 10, height: 10), flipped: false) { swatch in
+      let path = ControlStyle.bezier(in: swatch.insetBy(dx: 0.25, dy: 0.25), corner: 3)
       let stops = colors.count == 1 ? [colors[0], colors[0]] : colors
       NSGradient(colors: stops.map { NSColor(cgColor: $0.cgColor) ?? .clear })?.draw(in: path, angle: -45)
       NSColor.black.withAlphaComponent(0.25).setStroke()
@@ -161,20 +160,33 @@ final class LittleArktTopBar: WindowDragView {
 
 // MARK: - Controls
 
-/// One segment of the split button: its own hover and pressed fill over the split's background, and a 0.97 press
-/// scale (feedback, `firmFast`). The split clips its segments, so the ink focus ring is drawn inside the segment
+/// One segment of the split button: its own fill, one step stronger under the pointer and while pressed, and a 0.97
+/// press scale (feedback, `firmFast`). The split clips its segments, so the ink focus ring is drawn inside the segment
 /// (#687).
 @MainActor
 final class LittleArktSegmentButton: NSButton {
   /// The split button's radius; the segment's focus ring follows it.
-  static let cornerRadius = ShellRadius.control
+  static let cornerRadius = ControlStyle.normal.corner
+  static let labelFont = NSFont.systemFont(ofSize: ControlStyle.normal.fontSize, weight: .semibold)
   var textColor: NSColor = .labelColor { didSet { applyTitleColor() } }
   /// Shown while the segment has keyboard focus, on its edge; the bar sets its tone.
   private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(inside: self, radius: Self.cornerRadius)
-  var hoverFill: RGBA?
-  var pressedFill: RGBA?
+  private(set) var restFill: RGBA?
+  private(set) var hoverFill: RGBA?
+  private(set) var pressedFill: RGBA?
   private var hovering = false { didSet { refreshFill() } }
   private var tracking: NSTrackingArea?
+
+  override class var cellClass: AnyClass? {
+    get { LittleArktSegmentCell.self }
+    set { super.cellClass = newValue }
+  }
+
+  /// The swatch, the gap and the label, without the padding at both ends.
+  var contentWidth: CGFloat {
+    let label = ceil(attributedTitle.size().width)
+    return image.map { $0.size.width + LittleArktSegmentCell.gap + label } ?? label
+  }
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -211,7 +223,7 @@ final class LittleArktSegmentButton: NSButton {
     contentTintColor = textColor
     guard !title.isEmpty else { return }
     attributedTitle = NSAttributedString(string: title, attributes: [
-      .font: font ?? ShellType.captionEmphasis.font, .foregroundColor: textColor,
+      .font: font ?? Self.labelFont, .foregroundColor: textColor,
     ])
   }
 
@@ -237,8 +249,8 @@ final class LittleArktSegmentButton: NSButton {
   /// `firmFast` spring from wherever the last press left it.
   private func press(_ down: Bool) {
     guard let layer else { return }
-    layer.backgroundColor = (down ? pressedFill : (hovering ? hoverFill : nil))?.cgColor
-    let target = centeredScale(down ? 0.97 : 1)
+    layer.backgroundColor = (down ? pressedFill : (hovering ? hoverFill : restFill))?.cgColor
+    let target = centeredScale(down && !ArchiveMotion.reduceMotion() ? ControlStyle.pressScale : 1)
     let current = layer.presentation()?.transform ?? layer.transform
     let p = SpringPreset.firmFast.parameters
     let spring = CASpringAnimation(keyPath: "transform")
@@ -258,62 +270,56 @@ final class LittleArktSegmentButton: NSButton {
   }
 
   private func refreshFill() {
-    layer?.backgroundColor = (hovering ? hoverFill : nil)?.cgColor
+    layer?.backgroundColor = (hovering ? hoverFill : restFill)?.cgColor
+  }
+
+  func setFills(rest: RGBA, hovered: RGBA, pressed: RGBA) {
+    restFill = rest
+    hoverFill = hovered
+    pressedFill = pressed
+    refreshFill()
   }
 }
 
-/// A 26 pt icon button (Copy Link): `sidebarForeground`, `sidebarItemBackground` on hover, the ink focus ring outside
-/// it (#687).
+/// Puts a swatch at the button's padding and the label right after it: AppKit draws the image at the segment's edge,
+/// under the focus ring (#687), and centers the label in what is left.
 @MainActor
-final class LittleArktIconButton: NSButton {
-  static let cornerRadius: CGFloat = 7
-  var hoverFill: RGBA?
-  /// Shown while the button has keyboard focus.
-  private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self, radius: Self.cornerRadius)
-  private var tracking: NSTrackingArea?
+final class LittleArktSegmentCell: NSButtonCell {
+  static let gap: CGFloat = 6
 
+  override func imageRect(forBounds rect: NSRect) -> NSRect {
+    guard !title.isEmpty, let size = image?.size else { return super.imageRect(forBounds: rect) }
+    let x = isRightToLeft ? rect.maxX - ControlStyle.normal.padding - size.width : rect.minX + ControlStyle.normal.padding
+    return NSRect(x: x, y: rect.midY - size.height / 2, width: size.width, height: size.height)
+  }
+
+  override func titleRect(forBounds rect: NSRect) -> NSRect {
+    var title = super.titleRect(forBounds: rect)
+    guard !self.title.isEmpty, image != nil else { return title }
+    let swatch = imageRect(forBounds: rect)
+    title.size.width = ceil(attributedTitle.size().width)
+    title.origin.x = isRightToLeft ? swatch.minX - Self.gap - title.width : swatch.maxX + Self.gap
+    return title
+  }
+
+  private var isRightToLeft: Bool { controlView?.userInterfaceLayoutDirection == .rightToLeft }
+}
+
+/// The bar's icon button (Copy Link).
+@MainActor
+final class LittleArktIconButton: ShellIconButton {
   init(symbol: String, label: String) {
     super.init(frame: .zero)
-    isBordered = false
-    wantsLayer = true
-    layer?.cornerRadius = Self.cornerRadius
-    layer?.cornerCurve = .continuous
-    image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
-      .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
-    imagePosition = .imageOnly
-    focusRingType = .none
-    setAccessibilityLabelWithCell(label)
+    size = .normal
+    hoverScope = .activeInActiveApp
+    setNameAndToolTip(label)
+    symbolName = symbol
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  override var mouseDownCanMoveWindow: Bool { false }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-  override func becomeFirstResponder() -> Bool {
-    let became = super.becomeFirstResponder()
-    if became { keyboardFocusRing.setFocused(true) }
-    return became
-  }
-
-  override func resignFirstResponder() -> Bool {
-    let resigned = super.resignFirstResponder()
-    if resigned { keyboardFocusRing.setFocused(false) }
-    return resigned
-  }
-
-  override func updateTrackingAreas() {
-    super.updateTrackingAreas()
-    if let tracking { removeTrackingArea(tracking) }
-    let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
-                              owner: self)
-    addTrackingArea(area)
-    tracking = area
-  }
-
-  override func mouseEntered(with event: NSEvent) { layer?.backgroundColor = hoverFill?.cgColor }
-  override func mouseExited(with event: NSEvent) { layer?.backgroundColor = nil }
 }
 
 extension RGBA {

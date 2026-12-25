@@ -126,7 +126,7 @@ final class ThemeCreatorTests: XCTestCase {
     let popover = try harness.open()
     XCTAssertEqual(popover.pad.frame.size, NSSize(width: 272, height: 212))
     XCTAssertEqual(popover.pad.frame.minX, 14)
-    XCTAssertEqual(popover.countButton.frame.size, NSSize(width: 30, height: 22))
+    XCTAssertEqual(popover.countButton.frame.size, NSSize(width: 32, height: 24))
     XCTAssertEqual(popover.amountSlider.frame.height, 24)
     XCTAssertEqual(popover.opacitySlider.frame.width, 264)
     XCTAssertEqual(ThemeTextureSwatchesView.width, 5 * 18 + 4 * 6)

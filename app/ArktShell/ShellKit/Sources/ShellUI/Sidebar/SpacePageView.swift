@@ -5,11 +5,10 @@ import Motion
 extension SidebarMetrics {
   /// Title end to the hover edit button's hit box.
   static let spaceEditButtonGap: CGFloat = 2
-  static let spaceEditGlyphSize: CGFloat = 11
   /// The rename field's fill reaches this far past the text on each side.
   static let spaceRenameFillInsetX: CGFloat = 6
   static let spaceRenameFillInsetY: CGFloat = 3
-  static let spaceRenameFillCornerRadius: CGFloat = 6
+  static let spaceRenameFillCornerRadius = ShellRadius.small
 }
 
 /// One Space page: the Space header (title, 12 pt secondary at x 16) above the scrolling pinned + Today outline.
@@ -32,7 +31,7 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
   /// BH-038: the header "..." menu (icon, theme, disabled Profile). Shown with the edit button.
   public let optionsButton = HoverCloseButton(frame: .zero)
   /// BH-065: the caret that collapses / expands the Pinned section; shown only while the Space has pinned tabs.
-  public let collapsePinnedButton = NSButton(frame: .zero)
+  public let collapsePinnedButton = ShellIconButton(frame: .zero)
   public let scrollView: SidebarScrollView
   public let outlineController: SidebarOutlineController
   /// The title field is open for editing.
@@ -97,19 +96,20 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
     titleLabel.setAccessibilityIdentifierWithCell(AXID.Sidebar.spaceTitle)
     titleLabel.toolTip = Self.reorderToolTip
     renameFill.wantsLayer = true
-    renameFill.layer?.cornerRadius = SidebarMetrics.spaceRenameFillCornerRadius
+    ControlStyle.round(renameFill.layer, corner: SidebarMetrics.spaceRenameFillCornerRadius)
     renameFill.isHidden = true
     renameFill.autoresizingMask = []
+    editButton.symbolName = "pencil"
     editButton.target = self
     editButton.action = #selector(editButtonPressed(_:))
     editButton.setNameAndToolTip("Rename Space")                                  // [I] wording
     editButton.setAccessibilityIdentifierWithCell(AXID.Sidebar.spaceRename)
+    optionsButton.symbolName = "ellipsis"
     optionsButton.target = self
     optionsButton.action = #selector(optionsButtonPressed(_:))
     optionsButton.setNameAndToolTip("Space Options")
     optionsButton.setAccessibilityIdentifierWithCell(AXID.Sidebar.spaceOptions)
-    collapsePinnedButton.isBordered = false
-    collapsePinnedButton.title = ""
+    collapsePinnedButton.restColor = ShellTokens.sidebarForeground
     collapsePinnedButton.target = self
     collapsePinnedButton.action = #selector(collapsePinnedPressed(_:))
     collapsePinnedButton.setNameAndToolTip("Collapse Pinned")
@@ -198,21 +198,13 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
   }
 
   private func applyHeaderGlyphs() {
-    let color = ShellTokens.sidebarForeground.resolve(flavor)
-    let scale = shellBackingScale
-    editButton.image = SymbolImageCache.shared.symbol(
-      "pencil", box: SidebarMetrics.spaceEditGlyphSize, weight: .semibold, color: color, scale: scale)
-    optionsButton.image = SymbolImageCache.shared.symbol(
-      "ellipsis", box: SidebarMetrics.spaceEditGlyphSize, weight: .semibold, color: color, scale: scale)
-    collapsePinnedButton.image = SymbolImageCache.shared.symbol(
-      isPinnedCollapsed ? "chevron.right" : "chevron.down", box: SidebarMetrics.spaceEditGlyphSize,
-      weight: .semibold, color: color, scale: scale)
+    for button in [editButton, optionsButton, collapsePinnedButton] as [ShellIconButton] { button.iconFlavor = flavor }
+    collapsePinnedButton.symbolName = isPinnedCollapsed ? "chevron.right" : "chevron.down"
   }
 
   /// Glyph bitmaps are per backing scale; re-render the realized rows when the window's scale changes.
   public override func viewDidChangeBackingProperties() {
     super.viewDidChangeBackingProperties()
-    applyHeaderGlyphs()
     outlineController.refreshRealizedCells()
   }
 

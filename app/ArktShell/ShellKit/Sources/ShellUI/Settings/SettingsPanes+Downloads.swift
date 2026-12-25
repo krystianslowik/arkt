@@ -26,7 +26,7 @@ extension SettingsWindowController {
                         downloadFolderControls())
     downloadFolderRow = folderRow
     folderRow.setDimmed(location.asksWhereToSave)
-    let library = pill(.general, "openLibrary", "Open Library", small: true) { [weak self] in self?.services.openLibrary?() }
+    let library = pill(.general, "openLibrary", "Open Library") { [weak self] in self?.services.openLibrary?() }
     library.isEnabled = services.openLibrary != nil
     library.setAccessibilityIdentifierWithCell(AXID.Downloads.openLibrary)
     let libraryRow = row("Library", libraryCaption, [library])
@@ -74,7 +74,7 @@ extension SettingsWindowController {
     popUp.setAccessibilityIdentifier(AXID.Downloads.locationFolder)
     popUp.setAccessibilityLabelWithCell("Folder")
     popUp.onChange = { [weak self] title in self?.chooseDownloadFolder(titled: title) }
-    let choose = pill(.general, "downloadsChoose", "Choose...", small: true) { [weak self] in self?.pickDownloadFolder() }
+    let choose = pill(.general, "downloadsChoose", "Choose...") { [weak self] in self?.pickDownloadFolder() }
     choose.setAccessibilityIdentifierWithCell(AXID.Downloads.locationChoose)
     return [popUp, choose]
   }

@@ -50,7 +50,7 @@ final class CommandBarRowView: NSTableRowView {
     guard isSelected else { return }
     ShellTokens.commandBarSelectedRow.resolve(flavor).nsColor().setFill()
     let radius = CommandBarGeometry.rowRadius
-    NSBezierPath(roundedRect: fillRect, xRadius: radius, yRadius: radius).fill()
+    ControlStyle.bezier(in: fillRect, corner: radius).fill()
   }
 
   override func drawSelection(in dirtyRect: NSRect) {}
@@ -95,9 +95,8 @@ final class CommandBarCellView: NSTableCellView {
   let trailingText = CommandBarCellView.label(size: 12)
   let returnKey = CommandBarKeyCapView(frame: .zero)
   /// A history row's remove button, shown while the pointer is over the row (BH-109): removes it from history.
-  let removeButton = NSButton()
-  static let removeButtonSize: CGFloat = 20
-  static let removeGlyphSize: CGFloat = 10
+  let removeButton = ShellIconButton(frame: .zero)
+  static let removeButtonSize = ControlStyle.small.height
   static let removeLabel = "Remove from History"
   /// Removes the row; nil for a row that is not removable.
   var onRemove: (() -> Void)?
@@ -123,7 +122,7 @@ final class CommandBarCellView: NSTableCellView {
     identifier = Self.identifier
     icon.imageScaling = .scaleProportionallyUpOrDown
     icon.wantsLayer = true
-    icon.layer?.cornerRadius = CommandBarGeometry.faviconRadius
+    ControlStyle.round(icon.layer, corner: CommandBarGeometry.faviconRadius)
     icon.layer?.masksToBounds = true
     title.lineBreakMode = .byTruncatingTail
     title.cell?.usesSingleLineMode = true
@@ -135,8 +134,9 @@ final class CommandBarCellView: NSTableCellView {
     header.isHidden = true
     // Not an accessibility element: it has no published label. The controller publishes headers from its model.
     [icon, title, subtitle, trailingText, returnKey, header].forEach(addSubview)
-    removeButton.isBordered = false
-    removeButton.imagePosition = .imageOnly
+    removeButton.symbolName = "xmark"
+    removeButton.hoverScope = .activeAlways
+    removeButton.refusesFirstResponder = true      // the field keeps the keyboard
     removeButton.setNameAndToolTip(Self.removeLabel)
     removeButton.setAccessibilityIdentifierWithCell(AXID.CommandBar.rowRemove)
     removeButton.isHidden = true
@@ -193,8 +193,8 @@ final class CommandBarCellView: NSTableCellView {
     subtitle.textColor = tertiaryColor
     setAccessibilityLabel(result.commandBarLabel(position: position, of: count))
     setAccessibilityValue(result.accessibilityCaption)
-    removeButton.image = SymbolImageCache.shared.symbol("xmark", box: Self.removeGlyphSize,
-                                                        color: tertiaryToken.resolve(flavor), scale: scale)
+    removeButton.restColor = tertiaryToken
+    removeButton.iconFlavor = flavor
     applyIcon()
     applyTitle()
     applyTrailing()

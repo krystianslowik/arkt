@@ -74,15 +74,15 @@ struct JavaScriptDialogContentTests {
                      cancelTitle: "Stay")
   }
 
-  @Test func leaveSiteMakesStayThePrimaryAndLeaveTheNeutralAnswer() {
+  @Test func leaveSiteMakesLeaveTheRedActionAndStayTheDefault() {
     let content = DialogContent.javaScriptDialog(leaveSite())
     #expect(content.title == "Leave site?")
     #expect(content.paragraphs == [.init("Changes you made may not be saved.")])
-    #expect(content.primaryTitle == "Stay")
-    #expect(content.secondaryTitle == "Leave")
-    #expect(content.cancelTitle == nil)
-    #expect(content.defaultButton == .primary)
-    #expect(!content.isDestructive)
+    #expect(content.primaryTitle == "Leave")
+    #expect(content.secondaryTitle == nil)
+    #expect(content.cancelTitle == "Stay")
+    #expect(content.defaultButton == .cancel, "Return stays")
+    #expect(content.isDestructive)
     #expect(!content.neutralPrimary)
     #expect(content.input == nil)
     #expect(content.escapeAnswersCancel)
@@ -99,8 +99,7 @@ struct JavaScriptDialogContentTests {
 
   @Test func leaveSiteLeavesOnlyOnLeave() {
     let dialog = leaveSite()
-    #expect(dialog.response(for: .secondary, input: nil) == (true, nil))
-    #expect(dialog.response(for: .primary, input: nil) == (false, nil))
+    #expect(dialog.response(for: .primary, input: nil) == (true, nil))
     // Escape answers cancel: the user stays.
     #expect(dialog.response(for: .cancel, input: "x") == (false, nil))
   }
@@ -110,8 +109,8 @@ struct JavaScriptDialogContentTests {
     dialog.acceptTitle = "Verlassen"
     dialog.cancelTitle = "Bleiben"
     let content = DialogContent.javaScriptDialog(dialog)
-    #expect(content.primaryTitle == "Bleiben")
-    #expect(content.secondaryTitle == "Verlassen")
+    #expect(content.primaryTitle == "Verlassen")
+    #expect(content.cancelTitle == "Bleiben")
   }
 
   /// Every page dialog hangs from the card's top edge (#693, design/extensions `surf-dialog`), as the leave-site

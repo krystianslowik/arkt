@@ -2,13 +2,14 @@ import CoreGraphics
 import Testing
 @testable import ShellUI
 
-/// The find bar's geometry (direction A, design/find-in-page/README.md and prototype.html `.fa`): a 372 x 36 pill, 12
-/// points from the top and trailing edges of the page, padding 13 before and 6 after, 8 between the parts.
+/// The find bar's geometry (direction A, design/find-in-page/README.md and prototype.html `.fa`): a 372 x 36 bar, 12
+/// points from the top and trailing edges of the page, padding 12 before and 4 after, 8 between the parts, the buttons
+/// 2 apart (#1196).
 struct FindBarLayoutTests {
-  @Test func `the pill is 372 by 36 with a radius of 18`() {
+  @Test func `the bar is 372 by 36 with the corner of its height`() {
     #expect(FindBarLayout.preferredWidth == 372)
     #expect(FindBarLayout.height == 36)
-    #expect(FindBarLayout.cornerRadius == 18)
+    #expect(FindBarLayout.cornerRadius == 12)
   }
 
   @Test func `it sits 12 points from the top and trailing edges of the card`() {
@@ -41,27 +42,27 @@ struct FindBarLayoutTests {
 
   @Test func `the parts at 372 with the minimum count width`() {
     let parts = FindBarLayout.parts(width: 372, countWidth: 56)
-    #expect(parts.glyph == CGRect(x: 13, y: 11, width: 14, height: 14))
-    #expect(parts.close == CGRect(x: 342, y: 6, width: 24, height: 24))
-    #expect(parts.next == CGRect(x: 310, y: 6, width: 24, height: 24))
-    #expect(parts.previous == CGRect(x: 278, y: 6, width: 24, height: 24))
-    #expect(parts.separator == CGRect(x: 267, y: 11, width: 1, height: 14))
-    #expect(parts.count == CGRect(x: 201, y: 8, width: 56, height: 20))
-    #expect(parts.field == CGRect(x: 35, y: 8, width: 158, height: 20))
+    #expect(parts.glyph == CGRect(x: 12, y: 11, width: 14, height: 14))
+    #expect(parts.close == CGRect(x: 340, y: 4, width: 28, height: 28))
+    #expect(parts.next == CGRect(x: 310, y: 4, width: 28, height: 28))
+    #expect(parts.previous == CGRect(x: 280, y: 4, width: 28, height: 28))
+    #expect(parts.separator == CGRect(x: 269, y: 11, width: 1, height: 14))
+    #expect(parts.count == CGRect(x: 203, y: 8, width: 56, height: 20))
+    #expect(parts.field == CGRect(x: 34, y: 8, width: 161, height: 20))
   }
 
   @Test func `a wider count takes its room from the field, never from the buttons`() {
     let parts = FindBarLayout.parts(width: 372, countWidth: 70)
     #expect(parts.count.width == 70)
-    #expect(parts.count.maxX == 257)
+    #expect(parts.count.maxX == 259)
     #expect(parts.field.maxX == parts.count.minX - 8)
-    #expect(parts.field.width == 144)
-    #expect(parts.previous.minX == 278)
+    #expect(parts.field.width == 147)
+    #expect(parts.previous.minX == 280)
   }
 
   @Test func `a long query scrolls inside the field, so the field never grows the bar`() {
     let parts = FindBarLayout.parts(width: 372, countWidth: 56)
-    #expect(parts.field.width == 158, "its width is what is left, whatever the text")
+    #expect(parts.field.width == 161, "its width is what is left, whatever the text")
   }
 
   @Test func `the count width is at least 56 and follows the text`() {
@@ -80,7 +81,7 @@ struct FindBarLayoutTests {
   }
 
   @Test func `a slot moves to the baseline and keeps its size`() {
-    let slot = CGRect(x: 35, y: 8, width: 158, height: 20)
-    #expect(FindBarLayout.place(slot, baseline: 13.5, offset: 13) == CGRect(x: 35, y: 6.5, width: 158, height: 20))
+    let slot = CGRect(x: 34, y: 8, width: 161, height: 20)
+    #expect(FindBarLayout.place(slot, baseline: 13.5, offset: 13) == CGRect(x: 34, y: 6.5, width: 161, height: 20))
   }
 }

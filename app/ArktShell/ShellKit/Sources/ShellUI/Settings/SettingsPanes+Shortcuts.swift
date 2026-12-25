@@ -3,7 +3,11 @@ import Carbon.HIToolbox
 
 /// The recorder field of the app and the extension shortcut rows (#119, #597).
 @MainActor
-class ShortcutRecorderButton: NSButton {
+class ShortcutRecorderButton: ArchivePillButton {
+  init() { super.init(style: .neutral, title: "") }
+
+  override var showsValue: Bool { true }
+
   override var acceptsFirstResponder: Bool { true }
   /// Focus left the recorder (a click on another control, the search field); the owner stops listening.
   var onResign: (@MainActor () -> Void)?
@@ -34,8 +38,7 @@ extension SettingsWindowController {
 
   func shortcutRecorder(for id: ShortcutActionID, title: String) -> NSButton {
     if let existing = shortcutRecorders[id] { return existing }
-    let button = ShortcutRecorderButton(title: "", target: nil, action: nil)
-    button.bezelStyle = .rounded
+    let button = ShortcutRecorderButton()
     button.setAccessibilityIdentifierWithCell("settings.shortcuts.record.\(id.rawValue)")
     button.setAccessibilityLabelWithCell("Record shortcut for \(title)")
     button.onResign = { [weak self] in
@@ -118,7 +121,7 @@ extension SettingsWindowController {
     let key = keyText(for: ShortcutCommands.toggleToolbar)
     if let shown = toolbarRow.captionAccessory as? SettingsKeycapsView, shown.keys == key?.keys { return }
     toolbarRow.setCaption(key == nil ? nil : "Also with",
-                          accessory: key.map { SettingsKeycapsView(keys: $0.keys, spoken: $0.spoken, height: 18) })
+                          accessory: key.map { SettingsKeycapsView(keys: $0.keys, spoken: $0.spoken) })
   }
 
   private func refreshShortcutPresentation() {
@@ -261,15 +264,16 @@ extension SettingsWindowController {
     root.effectiveAppearance.performAsCurrentDrawingAppearance {
       panel.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
     }
-    panel.layer?.cornerRadius = ShellRadius.popover
+    ControlStyle.round(panel.layer, corner: ShellRadius.popover)
     panel.autoresizingMask = [.width]
     let message = settingsLabel(text, size: 13)
     message.setAccessibilityIdentifierWithCell("settings.shortcuts.conflict.message")
     message.frame = NSRect(x: 12, y: 12, width: panel.bounds.width - 24, height: 64)
     message.autoresizingMask = [.width]
     panel.addSubview(message)
-    let keep = NSButton(title: "Keep Existing", target: nil, action: nil)
-    let use = NSButton(title: useTitle, target: nil, action: nil)
+    // Neither is the main button: Return keeps the shortcut, since Use takes it from another command (#590).
+    let keep = ArchivePillButton(style: .neutral, title: "Keep Existing")
+    let use = ArchivePillButton(style: .neutral, title: useTitle)
     keep.setAccessibilityIdentifierWithCell("settings.shortcuts.conflict.keep")
     use.setAccessibilityIdentifierWithCell("settings.shortcuts.conflict.use")
     use.isEnabled = canUse
@@ -281,10 +285,13 @@ extension SettingsWindowController {
     keep.action = #selector(SettingsActionTarget.fire(_:))
     use.target = useTarget
     use.action = #selector(SettingsActionTarget.fire(_:))
-    keep.frame = NSRect(x: 12, y: 84, width: 140, height: 30)
-    use.frame = NSRect(x: 160, y: 84, width: max(140, use.intrinsicContentSize.width + 16), height: 30)
     panel.addSubview(keep)
     panel.addSubview(use)
+    ButtonGroup(cancel: keep, action: use)
+      .placeRow(in: NSRect(x: 12, y: 86, width: panel.bounds.width - 24, height: keep.metrics.height), at: .trailing)
+    for button in [keep, use] { button.autoresizingMask = [.minXMargin] }
+    keep.nextKeyView = use
+    use.nextKeyView = keep
     root.addSubview(panel)
     shortcutConflictView = panel
     window?.defaultButtonCell = keep.cell as? NSButtonCell

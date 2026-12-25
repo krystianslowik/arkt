@@ -50,7 +50,7 @@ public final class SidebarBannerView: NSView {
     label.hideFromAccessibility()
     return label
   }
-  let restartButton = ArchivePillButton(style: .primary, title: "Restart", metrics: .sidebarBanner)
+  let restartButton = ArchivePillButton(style: .plate, title: "Restart", metrics: .small)
   let chevron = SidebarBannerIconView(frame: .zero)
   let closeButton = SidebarBannerCloseButton(frame: .zero)
   /// Whether the pointer is over the banner (the close button shows).
@@ -464,97 +464,73 @@ final class SidebarBannerRowView: NSView {
   }
 }
 
-/// The 18 pt close button over the row's top leading corner: the brand surface with the overlay shadow, an X in
-/// `secondaryText`. Invisible and not hit-tested until the banner is hovered or the button has keyboard focus (Tab with
+/// The close button over the row's top leading corner: an opaque surface with the overlay shadow, since it hangs over
+/// the row's edge. Invisible and not hit-tested until the banner is hovered or the button has keyboard focus (Tab with
 /// Full Keyboard Access), yet always in the accessibility tree, so VoiceOver can dismiss without a pointer.
 @MainActor
-final class SidebarBannerCloseButton: NSButton {
+final class SidebarBannerCloseButton: ShellIconButton {
   /// A full fade's length (the rows' X).
   static let fadeDuration = SidebarMetrics.closeButtonFadeDuration
   /// A hidden button takes it when it shows (#1038).
-  var flavor: ThemeFlavor = .light {
-    didSet {
-      if isShown { restyle() }
-      if hasKeyboardFocus { keyboardFocusRing.flavor = flavor }
-    }
+  var flavor: ThemeFlavor {
+    get { iconFlavor ?? .light }
+    set { iconFlavor = newValue }
   }
   private(set) var isShown = false
-  var symbols = SymbolImageCache.shared
   /// Keyboard focus came or went (the banner shows the button while it has it).
   var onFocusChange: (@MainActor () -> Void)?
-  private(set) var hasKeyboardFocus = false
-  /// `ShellTokens.focusRing` around the disc while it has keyboard focus.
-  private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self,
-                                                                         radius: SidebarBannerMetrics.closeSize / 2)
+  var hasKeyboardFocus: Bool { hasFocusRing }
+  private let lift = ShadowPathLayer()
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
-    isBordered = false
-    bezelStyle = .regularSquare
-    imagePosition = .imageOnly
-    imageScaling = .scaleNone
-    focusRingType = .none
-    wantsLayer = true
-    layer?.masksToBounds = false
-    layer?.cornerRadius = SidebarBannerMetrics.closeSize / 2
+    size = SidebarBannerMetrics.close
+    surface = BrandTokens.surfaceBrand
+    symbolName = "xmark"
+    lift.cornerCurve = .continuous
+    layer?.insertSublayer(lift, at: 0)
     alphaValue = 0
+    iconFlavor = .light
     restyle()
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  override var mouseDownCanMoveWindow: Bool { false }
-  override var wantsUpdateLayer: Bool { true }
-  override func updateLayer() { restyle() }
-
-  override func becomeFirstResponder() -> Bool {
-    let became = super.becomeFirstResponder()
-    if became { setKeyboardFocus(true) }
-    return became
+  override func flavorChanged() {
+    if isShown { super.flavorChanged() }
   }
 
-  override func resignFirstResponder() -> Bool {
-    let resigned = super.resignFirstResponder()
-    if resigned { setKeyboardFocus(false) }
-    return resigned
-  }
-
-  private func setKeyboardFocus(_ focused: Bool) {
-    hasKeyboardFocus = focused
-    keyboardFocusRing.flavor = flavor
-    keyboardFocusRing.setFocused(focused)
+  override func focusChanged(_ focused: Bool) {
+    super.focusChanged(focused)
     onFocusChange?()
   }
 
-  private func restyle() {
-    guard let layer else { return }
+  override func restyle(fading: Bool = false) {
+    super.restyle(fading: fading)
     let shadow = ShellTokens.overlayShadow
-    layer.backgroundColor = BrandTokens.surfaceBrand.resolve(flavor).cgColor
-    layer.borderColor = ShellTokens.overlayEdge.resolve(flavor).cgColor
-    layer.borderWidth = 0.5
-    layer.shadowColor = shadow.contactColor.resolve(flavor).cgColor
-    layer.shadowOpacity = 1
-    layer.shadowRadius = shadow.contactRadius
-    layer.shadowOffset = CGSize(width: 0, height: layer.contentsAreFlipped() ? shadow.contactOffsetY
+    ArchiveMotion.set {
+      lift.backgroundColor = BrandTokens.surfaceBrand.resolve(drawnFlavor).cgColor
+      lift.shadowColor = shadow.contactColor.resolve(drawnFlavor).cgColor
+      lift.shadowOpacity = 1
+      lift.shadowRadius = shadow.contactRadius
+      lift.shadowOffset = CGSize(width: 0, height: lift.contentsAreFlipped() ? shadow.contactOffsetY
                                                                              : -shadow.contactOffsetY)
-    image = glyphImage(flavor)
-  }
-
-  func glyphImage(_ flavor: ThemeFlavor) -> NSImage {
-    symbols.symbol("xmark", box: 8, weight: .bold, color: ShellTokens.secondaryText.resolve(flavor),
-                   scale: shellBackingScale)
+    }
   }
 
   override func layout() {
     super.layout()
-    layer?.shadowPath = CGPath(ellipseIn: bounds, transform: nil)
+    ArchiveMotion.set {
+      lift.frame = bounds
+      lift.cornerRadius = corner
+    }
   }
 
   func setShown(_ shown: Bool, animated: Bool) {
     isShown = shown
     guard let layer else { return }
-    if shown { restyle() }
+    if shown { super.flavorChanged() }
     let target: Float = shown ? 1 : 0
     let from = layer.presentation()?.opacity ?? Float(alphaValue)
     layer.removeAnimation(forKey: "opacity")

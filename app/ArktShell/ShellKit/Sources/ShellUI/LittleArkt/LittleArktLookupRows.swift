@@ -49,7 +49,7 @@ final class LittleArktLookupRowView: NSTableRowView {
     let r = LittleArktGeometry.selectedRowRadius
     let rect = bounds.insetBy(dx: LittleArktGeometry.listPadding, dy: 0)
     ShellTokens.lookupSelectedRow.nsColor().setFill()
-    NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r).fill()
+    ControlStyle.bezier(in: rect, corner: r).fill()
   }
 
   override func drawSelection(in dirtyRect: NSRect) {}
@@ -66,15 +66,18 @@ final class LittleArktLookupCellView: NSTableCellView {
   let subtitle = LittleArktLookupCellView.label(size: 12, color: ShellTokens.lookupSecondaryText)
   let hint = LittleArktLookupCellView.label(size: 12, color: ShellTokens.lookupSecondaryText)
   /// The hovered row's remove button (BH-109); hidden unless the row is removable and hovered.
-  let closeButton = NSButton()
+  let closeButton = ShellIconButton(frame: .zero)
 
   override init(frame: NSRect) {
     super.init(frame: frame)
     identifier = Self.identifier
     icon.imageScaling = .scaleProportionallyUpOrDown
     [icon, title, subtitle, hint].forEach(addSubview)
-    closeButton.isBordered = false
-    closeButton.imagePosition = .imageOnly
+    closeButton.symbolName = "xmark"
+    closeButton.iconFlavor = .dark                 // the lookup is always dark until #1198
+    closeButton.restColor = TokenPair(light: ShellTokens.lookupSecondaryText, dark: ShellTokens.lookupSecondaryText)
+    closeButton.hoverScope = .activeAlways
+    closeButton.refusesFirstResponder = true       // the field keeps the keyboard
     closeButton.setNameAndToolTip("Remove Suggestion")
     closeButton.setAccessibilityIdentifier(AXID.CommandBar.rowRemove)
     closeButton.isHidden = true
@@ -119,8 +122,6 @@ final class LittleArktLookupCellView: NSTableCellView {
     }
     icon.image = SymbolImageCache.shared.symbol(symbol, box: Self.iconSize, color: ShellTokens.lookupText,
                                                 scale: scale)
-    closeButton.image = SymbolImageCache.shared.symbol("xmark", box: 10,
-                                                       color: ShellTokens.lookupSecondaryText, scale: scale)
     closeButton.isHidden = true
     title.stringValue = result.title
     subtitle.stringValue = result.subtitle
@@ -138,7 +139,7 @@ final class LittleArktLookupCellView: NSTableCellView {
     let iconSize = Self.iconSize
     icon.frame = NSRect(x: leading, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
     if !closeButton.isHidden {
-      let closeSize: CGFloat = 20
+      let closeSize = ControlStyle.small.height
       closeButton.frame = NSRect(x: trailing - closeSize, y: (bounds.height - closeSize) / 2,
                                  width: closeSize, height: closeSize)
       trailing = closeButton.frame.minX - 8

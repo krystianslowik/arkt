@@ -1,19 +1,21 @@
 import CoreGraphics
 
 /// The find bar's geometry, direction A (design/find-in-page/prototype.html `.fa`): a 372 x 36 pill 12 points from the
-/// top and trailing edges of the page, 13 points of padding before the glyph and 6 after the close button, 8 points
-/// between the parts, and a 1 x 14 hairline with 2 points of margin before the step buttons. Y points up.
+/// top and trailing edges of the page, 12 points of padding before the glyph and 4 after the close button of 28, 8
+/// points between the parts, and a 1 x 14 hairline with 2 points of margin before the step buttons. Y points up.
 enum FindBarLayout {
   static let preferredWidth: CGFloat = 372
-  static let height: CGFloat = 36
-  static let cornerRadius = ShellRadius.pill(height: height)
+  static let height = ControlStyle.barHeight
+  static let cornerRadius = ShellRadius.bar
   /// From the top and trailing edges of the page.
   static let edgeInset: CGFloat = 12
-  static let leadingPadding: CGFloat = 13
-  static let trailingPadding: CGFloat = 6
+  static let leadingPadding = ControlStyle.barPadding
+  static let trailingPadding = ControlStyle.barButtonPadding
   static let gap: CGFloat = 8
   static let glyphSize: CGFloat = 14
-  static let buttonSize: CGFloat = 24
+  static let button = ControlStyle.normal
+  static let buttonSize = button.height
+  static let buttonGap = ControlStyle.iconGap
   static let separatorMargin: CGFloat = 2
   static let separatorHeight: CGFloat = 14
   /// The field and the count are one text line, 20 points high.
@@ -59,8 +61,8 @@ enum FindBarLayout {
     let textY = (height - textHeight) / 2
     func button(_ x: CGFloat) -> CGRect { CGRect(x: x, y: buttonY, width: buttonSize, height: buttonSize) }
     let close = button(width - trailingPadding - buttonSize)
-    let next = button(close.minX - gap - buttonSize)
-    let previous = button(next.minX - gap - buttonSize)
+    let next = button(close.minX - buttonGap - buttonSize)
+    let previous = button(next.minX - buttonGap - buttonSize)
     let separator = CGRect(x: previous.minX - gap - separatorMargin - 1, y: (height - separatorHeight) / 2,
                            width: 1, height: separatorHeight)
     let count = CGRect(x: separator.minX - separatorMargin - gap - countWidth, y: textY, width: countWidth,

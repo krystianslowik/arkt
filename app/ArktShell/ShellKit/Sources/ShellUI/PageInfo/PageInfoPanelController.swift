@@ -77,7 +77,6 @@ public final class PageInfoPanelController: NSObject {
   func show(for tab: TabID, anchoredTo anchor: URLBarView) -> Bool {
     guard !isShown, let parent = anchor.window, let model = model(for: tab) else { return false }
     let view = PageInfoPanelView(frame: .zero)
-    view.increaseContrast = { [weak self] in self?.increaseContrast() ?? false }
     wire(view)
     contentView = view
     self.tab = tab

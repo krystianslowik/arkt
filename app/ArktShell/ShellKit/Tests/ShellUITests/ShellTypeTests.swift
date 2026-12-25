@@ -46,7 +46,7 @@ struct ShellTypeTests {
   /// Sizes that fit no role keep their values under their own names in their surfaces.
   @Test @MainActor func namedSizesArePinned() {
     #expect(CommandBarCellView.titleFontSize == 14)
-    #expect(CommandBarKeyCapView.fontSize == 11)
+    #expect(ControlStyle.keyCapFontSize == 11)
     #expect(ExtensionsPanelView.emptyTitleFontSize == 14)
     #expect(ExtensionsPanelView.emptyBodyFontSize == 12.5)
     #expect(EmptyStateView.headingFontSize == 22)
@@ -55,7 +55,6 @@ struct ShellTypeTests {
     #expect(SettingsMonogram.letterFontSize == 11)
     #expect(SettingsPaneItemView.labelFontSize == 11)
     #expect(DownloadsPopoverView.keycapsFontSize == 11)
-    #expect(SettingsKeycapsView.fontSizeAtKeycapHeight == 12)
   }
 
   /// The sidebar keeps its own measured metrics (tab titles 14 medium, #186); the roles do not move them.

@@ -24,16 +24,13 @@ public enum CommandBarGeometry {
   public static let slotWidth: CGFloat = 18
   public static let slotGap: CGFloat = 12
   public static let iconSize: CGFloat = 16
-  public static let faviconRadius: CGFloat = 4
+  public static let faviconRadius = ControlStyle.faviconCorner
   public static let listSidePadding: CGFloat = 6
   public static let listTopPadding: CGFloat = 6
   public static let listBottomPadding: CGFloat = 8
   /// A group header: 26 high including 10 above; 20 high, 4 above, for the group that starts the list.
   public static let groupHeaderHeight: CGFloat = 26
   public static let firstGroupHeaderHeight: CGFloat = 20
-  /// The Return key cap.
-  public static let keyCapHeight: CGFloat = 20
-  public static let keyCapRadius: CGFloat = 5
   /// A secondary text narrower than this is dropped rather than shown as a stub.
   public static let minimumURLWidth: CGFloat = 48
   /// The inset `NSTextField` draws its text at; labels are placed this much left so their text sits on the spec's

@@ -45,7 +45,7 @@ struct ContentToolbarMetricsTests {
     #expect(ContentToolbarView.height == 33)
     #expect(ContentToolbarView.buttonSize == CGSize(width: 32, height: 24))
     #expect(ContentToolbarView.buttonSpacing == 5)
-    #expect(ContentToolbarView.iconSize == 14)
+    #expect(ControlStyle.toolbar.icon == 14)
     #expect(ContentToolbarView.horizontalPadding == 5)
     #expect(ContentToolbarView.urlBarHeight == 24)
   }

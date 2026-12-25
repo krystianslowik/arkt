@@ -3,76 +3,90 @@ import Foundation
 import Testing
 @testable import ShellUI
 
-/// The chrome's corner radius scale (#620). The values are the ones the surfaces used before the scale existed, so a
-/// change here is a visible change and needs screenshots.
+/// The chrome's corner radius scale (#620, values of design/look-2027/README.md since #1196). A change here is a
+/// visible change and needs screenshots.
 @MainActor
 struct ShellRadiusTests {
   @Test func scaleValuesArePinned() {
-    #expect(ShellRadius.row == 9)
+    #expect(ShellRadius.small == 6)
     #expect(ShellRadius.control == 8)
-    #expect(ShellRadius.field == 10)
+    #expect(ShellRadius.panelRow == 10)
+    #expect(ShellRadius.row == 11)
+    #expect(ShellRadius.field == 12)
     #expect(ShellRadius.tile == 12)
+    #expect(ShellRadius.bar == 12)
     #expect(ShellRadius.card == 10)
-    #expect(ShellRadius.popover == 12)
+    #expect(ShellRadius.popover == 16)
     #expect(ShellRadius.sheet == 14)
-    #expect(ShellRadius.pill(height: 36) == 18)
-    #expect(ShellRadius.pill(height: 28) == 14)
     #expect(ShellRadius.pill(height: 24) == 12)
   }
 
-  @Test func rowShapedFillsFollowTheRowToken() {
+  @Test func rowShapedFillsFollowTheirHeight() {
     #expect(SidebarMetrics.rowCornerRadius == ShellRadius.row)
-    #expect(SidebarDropCanvas.slotCornerRadius == ShellRadius.row)
-    #expect(SettingsMetrics.rowRadius == ShellRadius.row)
-    #expect(SettingsMetrics.paneItemRadius == ShellRadius.row)
+    #expect(SidebarMetrics.urlBarCornerRadius == ShellRadius.row)
+    #expect(SidebarDropCanvas.slotCornerRadius == ControlStyle.corner(height: 30))
+    #expect(SettingsMetrics.rowRadius == ShellRadius.panelRow)
+    #expect(SettingsMetrics.paneItemRadius == ControlStyle.groupCorner)
+    #expect(FolderPreviewView.rowCornerRadius == ShellRadius.panelRow)
+    #expect(TabSwitcherView.rowCornerRadius == ShellRadius.panelRow)
+    #expect(DownloadsMetrics.rowCorner == ShellRadius.panelRow)
+    #expect(ExtensionsPanelMetrics.rowCorner == ShellRadius.panelRow)
+    #expect(FavoritesLayout.tileCornerRadius == ShellRadius.bar)
   }
 
-  @Test func smallControlsFollowTheControlToken() {
-    #expect(SettingsMetrics.popUpRadius == ShellRadius.control)
+  @Test func controlsAndFieldsFollowTheirHeight() {
     #expect(DialogMetrics.inputRadius == ShellRadius.control)
+    #expect(EditPinMetrics.fieldRadius == ShellRadius.control)
     #expect(LittleArktSegmentButton.cornerRadius == ShellRadius.control)
-    #expect(ArchiveMetrics.chipRemoveRadius == ShellRadius.control)
+    #expect(ThemeCreatorMetrics.buttonRadius == ShellRadius.small)
+    #expect(PageInfoMetrics.badgeCorner == ControlStyle.corner(height: PageInfoMetrics.badge))
+    #expect(StatusPillGeometry.cornerRadius == ControlStyle.corner(height: StatusPillGeometry.height))
+  }
+
+  @Test func chipsTagsAndMarksTakeTheSmallCorner() {
+    #expect(ArchiveMetrics.chipRadius == ShellRadius.small)
+    #expect(SettingsMetrics.tagRadius == ShellRadius.small)
+    #expect(SettingsMetrics.swatchRadius == ShellRadius.small)
+    #expect(TodayClearButton.cornerRadius == ShellRadius.small)
+    #expect(LittleArktLookupTagView.cornerRadius == ShellRadius.small)
   }
 
   @Test func recessedFieldsFollowTheFieldToken() {
     #expect(SettingsMetrics.groupRadius == ShellRadius.field)
     #expect(ArchiveMetrics.listRadius == ShellRadius.field)
+    #expect(ArchiveMetrics.bannerRadius == ShellRadius.field)
   }
 
-  @Test func cardsTilesPopoversAndSheetsFollowTheirTokens() {
+  @Test func cardsPanelsAndSheetsFollowTheirTokens() {
     #expect(ShellMetrics.standard.cardCornerRadius == ShellRadius.card)
-    #expect(LittleArktGeometry.cornerRadius == ShellRadius.popover)
-    #expect(LittleArktLayout.cornerRadius == ShellRadius.popover)
     #expect(TabSwitcherView.cornerRadius == ShellRadius.popover)
     #expect(EditPinMetrics.cornerRadius == ShellRadius.popover)
     #expect(DialogMetrics.panelCornerRadius == ShellRadius.popover)
-    #expect(ToastView.multiLineRadius == ShellRadius.popover)
     #expect(DialogMetrics.sheetCornerRadius == ShellRadius.sheet)
     #expect(DialogMetrics.alertCornerRadius == ShellRadius.sheet)
   }
 
-  @Test func pillRadiiArePinned() {
-    #expect(ZoomPillLayout.cornerRadius == 18)
-    #expect(FindBarLayout.cornerRadius == 18)
-    #expect(SettingsMetrics.capsuleHeight == 24)
-    #expect(ToastView.dismissSize == 24)
+  /// The 36 bars, toasts of any height and Little Arkt's window.
+  @Test func barsShareOneCorner() {
+    #expect(ZoomPillLayout.cornerRadius == ShellRadius.bar)
+    #expect(FindBarLayout.cornerRadius == ShellRadius.bar)
+    #expect(ToastView.cornerRadius == ShellRadius.bar)
+    #expect(LittleArktGeometry.cornerRadius == ShellRadius.bar)
+    #expect(LittleArktLayout.cornerRadius == ShellRadius.bar)
+  }
+
+  /// The segment's plate is one gap smaller than its track, so the two curves run parallel.
+  @Test func segmentPlateRunsParallelToItsTrack() {
+    #expect(SettingsMetrics.segmentedRadius - SettingsMetrics.segmentedPlateRadius == SettingsMetrics.segmentedInset)
   }
 
   /// Radii that fit no role keep their own names; their values are the literals they replaced (#620).
   @Test func surfaceRadiiArePinned() {
-    #expect(SettingsMetrics.segmentedRadius == 9)
-    #expect(SettingsMetrics.segmentedPlateRadius == 7)
-    #expect(SettingsMetrics.keycapRadius == 6)
-    #expect(SettingsMetrics.swatchRadius == 6)
-    #expect(ArchiveMetrics.bannerRadius == 12)
     #expect(PeekLayout.grabberRadius == 3)
     #expect(CommandBarGeometry.rowRadius == 8)
     #expect(CommandBarGeometry.cornerRadius == 14)
-    #expect(CommandBarGeometry.keyCapRadius == 5)
     #expect(ExtensionsPanelMetrics.dotRadius == 4)
     #expect(ExtensionsPanelMetrics.insertionLineRadius == 1)
-    #expect(PrivatePageRowView.buttonRadius == 4)
-    #expect(LittleArktIconButton.cornerRadius == 7)
     #expect(ImportCheckbox.cornerRadius == 4.5)
   }
 }

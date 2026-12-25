@@ -248,7 +248,7 @@ final class CommandBarBehaviourTests: XCTestCase {
     XCTAssertFalse(history.removeButton.isHidden)
     XCTAssertEqual(history.removeButton.accessibilityLabel(), "Remove from History")
     XCTAssertEqual(history.removeButton.accessibilityIdentifier(), AXID.CommandBar.rowRemove)
-    XCTAssertEqual(history.removeButton.frame.size, NSSize(width: 20, height: 20))
+    XCTAssertEqual(history.removeButton.frame.size, NSSize(width: 24, height: 24))
     XCTAssertEqual(history.removeButton.frame.maxX, history.bounds.width - CommandBarGeometry.rowHorizontalPadding)
     XCTAssertLessThanOrEqual(history.trailingText.frame.maxX, history.removeButton.frame.minX - 8)
     bar.barView.setHoveredRow(0)

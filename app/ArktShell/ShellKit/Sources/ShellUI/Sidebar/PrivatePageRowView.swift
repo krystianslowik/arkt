@@ -46,9 +46,9 @@ enum PrivatePagesMotion {
 final class PrivatePageRowView: NSView {
   static let padding: CGFloat = 9
   static let gap: CGFloat = 9
-  static let faviconRadius: CGFloat = 4
-  static let buttonRadius: CGFloat = 4
-  static let buttonSize: CGFloat = 16
+  static let faviconRadius = ControlStyle.faviconCorner
+  static let buttonSize = SidebarMetrics.closeButtonSize
+  static let buttonTrailing = SidebarMetrics.closeButtonTrailing
 
   let tab: TabID
   let faviconView = NSImageView()
@@ -87,7 +87,7 @@ final class PrivatePageRowView: NSView {
     background.shadowOffset = ShellTokens.rowLiftShadow.flippedOffset   // a sublayer of this flipped view
     faviconView.imageScaling = .scaleProportionallyUpOrDown
     faviconView.wantsLayer = true
-    faviconView.layer?.cornerRadius = Self.faviconRadius
+    ControlStyle.round(faviconView.layer, corner: Self.faviconRadius)
     faviconView.layer?.masksToBounds = true
     faviconView.hideFromAccessibility()
     addSubview(faviconView)
@@ -125,11 +125,10 @@ final class PrivatePageRowView: NSView {
     setAccessibilitySelected(content.isShown)
     muteButton.isHidden = content.audio == .silent
     muteButton.symbolName = content.audio.symbolName
-    muteButton.isPressedLook = content.audio == .muted
+    muteButton.isLit = content.audio == .muted
     muteButton.setAccessibilityLabelWithCell("\(content.audio.toggleTitle) \(title)")
     muteButton.toolTip = content.audio.tooltip
     closeButton.symbolName = "xmark"
-    closeButton.symbolSize = SidebarMetrics.closeButtonGlyphSize
     closeButton.setAccessibilityLabelWithCell("Close \(title)")
     closeButton.toolTip = "Close"
     applyStyle()
@@ -169,8 +168,8 @@ final class PrivatePageRowView: NSView {
 
   private func applyStyle() {
     titleLabel.textColor = ShellTokens.primaryText.resolve(flavor).nsColor()
-    muteButton.flavor = flavor
-    closeButton.flavor = flavor
+    muteButton.iconFlavor = flavor
+    closeButton.iconFlavor = flavor
     applyFavicon()
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -188,25 +187,26 @@ final class PrivatePageRowView: NSView {
     // Below the subviews' layers, which AppKit adds after this one: the fill never covers the favicon or the title.
     if let layer, layer.sublayers?.first !== background { layer.insertSublayer(background, at: 0) }
     background.frame = bounds
-    background.shadowPath = CGPath(roundedRect: bounds, cornerWidth: SidebarMetrics.rowCornerRadius,
-                                   cornerHeight: SidebarMetrics.rowCornerRadius, transform: nil)
+    background.shadowPath = ControlStyle.path(in: bounds, corner: SidebarMetrics.rowCornerRadius)
     CATransaction.commit()
     let icon = SidebarMetrics.faviconSize
     faviconView.frame = NSRect(x: Self.padding, y: ((bounds.height - icon) / 2).rounded(), width: icon, height: icon)
     // Trailing buttons from the right edge: the close button while hovered, then the mute button while it shows.
     let size = Self.buttonSize
     let buttonY = ((bounds.height - size) / 2).rounded()
-    var trailing = bounds.width - Self.padding
+    var trailing = bounds.width - Self.buttonTrailing
     if isHovered {
       closeButton.frame = NSRect(x: trailing - size, y: buttonY, width: size, height: size)
-      trailing = closeButton.frame.minX - Self.gap
+      trailing = closeButton.frame.minX - ControlStyle.iconGap
     } else {
-      closeButton.frame = NSRect(x: bounds.width - Self.padding - size, y: buttonY, width: size, height: size)
+      closeButton.frame = NSRect(x: bounds.width - Self.buttonTrailing - size, y: buttonY, width: size, height: size)
     }
     if !muteButton.isHidden {
       muteButton.frame = NSRect(x: trailing - size, y: buttonY, width: size, height: size)
-      trailing = muteButton.frame.minX - Self.gap
+      trailing = muteButton.frame.minX - SidebarMetrics.closeButtonTitleGap
     }
+    if isHovered, muteButton.isHidden { trailing = closeButton.frame.minX - SidebarMetrics.closeButtonTitleGap }
+    if trailing == bounds.width - Self.buttonTrailing { trailing = bounds.width - Self.padding }
     let titleX = faviconView.frame.maxX + Self.gap
     let titleHeight = ceil(titleLabel.intrinsicContentSize.height)
     titleLabel.frame = NSRect(x: titleX, y: ((bounds.height - titleHeight) / 2).rounded(),
@@ -243,34 +243,16 @@ final class PrivatePageRowView: NSView {
   @objc private func close(_ sender: Any?) { onClose?(tab) }
 }
 
-/// A row's 16 pt mute or close button: a symbol in `secondaryText`, radius 4, with the `sidebarItemHovered` fill while
-/// pressed (a muted page's mute button keeps it).
+/// A row's mute or close button; a muted page's mute button stays lit.
 @MainActor
-final class PrivatePageRowButton: NSButton {
-  var symbolName: String? { didSet { if symbolName != oldValue { applyImage() } } }
-  /// The glyph's box: 14 pt for the speaker, 10 pt for the xmark.
-  var symbolSize: CGFloat = 14 { didSet { if symbolSize != oldValue { applyImage() } } }
-  var isPressedLook = false { didSet { if isPressedLook != oldValue { applyFill() } } }
-  var flavor: ThemeFlavor = .light {
-    didSet {
-      guard flavor != oldValue else { return }
-      applyImage()
-      applyFill()
-    }
-  }
+final class PrivatePageRowButton: ShellIconButton {
   /// The close button takes clicks only while it shows (the row is hovered); VoiceOver reaches it always.
   var respondsOnlyWhenVisible = false
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
-    isBordered = false
-    bezelStyle = .regularSquare
-    imagePosition = .imageOnly
-    title = ""
+    restColor = ShellTokens.sidebarForeground
     refusesFirstResponder = true
-    wantsLayer = true
-    layer?.cornerRadius = PrivatePageRowView.buttonRadius
-    layer?.cornerCurve = .continuous
     setAccessibilityRole(.button)
   }
 
@@ -280,22 +262,5 @@ final class PrivatePageRowButton: NSButton {
   override func hitTest(_ point: NSPoint) -> NSView? {
     if respondsOnlyWhenVisible, alphaValue == 0 { return nil }
     return super.hitTest(point)
-  }
-
-  override func highlight(_ flag: Bool) {
-    super.highlight(flag)
-    applyFill(highlighted: flag)
-  }
-
-  private func applyImage() {
-    image = symbolName.map {
-      SymbolImageCache.shared.symbol($0, box: symbolSize, color: ShellTokens.secondaryText.resolve(flavor),
-                                     scale: shellBackingScale)
-    }
-  }
-
-  private func applyFill(highlighted: Bool = false) {
-    let filled = isPressedLook || highlighted
-    layer?.backgroundColor = filled ? ShellTokens.sidebarItemHovered.resolve(flavor).cgColor : nil
   }
 }

@@ -63,8 +63,8 @@ final class DialogTests: XCTestCase {
     XCTAssertEqual(tryAgain.frame.maxX, 400)
     XCTAssertEqual(quit.frame.maxX, tryAgain.frame.minX - 8)
     XCTAssertEqual(tryAgain.frame.height, 28)
-    XCTAssertGreaterThanOrEqual(quit.frame.width, 76)
-    XCTAssertEqual(link.frame.minX, 20)
+    XCTAssertGreaterThanOrEqual(quit.frame.width, 64)
+    XCTAssertEqual(link.frame.minX + ControlStyle.normal.padding, 20, "its text starts where the text above does")
     XCTAssertEqual(link.frame.midY, tryAgain.frame.midY, accuracy: 1)
     XCTAssertEqual(height, tryAgain.frame.maxY + 20)
     XCTAssertTrue(view.initialFocus === tryAgain, "focus starts on the default button")
@@ -72,8 +72,36 @@ final class DialogTests: XCTestCase {
     XCTAssertEqual(view.accessibilityLabel(), "Arkt couldn't open its data")
   }
 
-  /// The crash report ask (#129) in its sheet: Send is the mustard Return default on the trailing edge, Always Send
-  /// and Don't Send neutral to its left in that order, all inside the 420 pt width, nothing clipped.
+  /// Labels that do not fit side by side stack whole, the action on top and Cancel at the bottom, and Tab follows what
+  /// one sees (#1196).
+  func testLongLabelsStackAndNeverTruncate() throws {
+    let content = DialogContent(title: "Move them?", paragraphs: [.init("Text")],
+                                primaryTitle: "Move Every Open Tab There", secondaryTitle: "Copy Them",
+                                cancelTitle: "Keep Every Open Tab Where It Is", width: 320)
+    let view = DialogSheetView(content: content, insets: .sheet)
+    view.frame = NSRect(x: 0, y: 0, width: 320, height: view.layoutContent(width: 320))
+    let action = view.primaryButton
+    let extra = try XCTUnwrap(view.secondaryButton), cancel = try XCTUnwrap(view.cancelButton)
+    XCTAssertEqual([action, extra, cancel].map(\.frame.width), [280, 280, 280])
+    XCTAssertEqual(extra.frame.minY, action.frame.maxY + 8)
+    XCTAssertEqual(cancel.frame.minY, extra.frame.maxY + 8)
+    for button in [action, extra, cancel] {
+      XCTAssertLessThanOrEqual(button.intrinsicContentSize.width, button.frame.width, "\(button.title) is whole")
+    }
+    XCTAssertTrue(action.nextKeyView === extra && extra.nextKeyView === cancel && cancel.nextKeyView === action)
+  }
+
+  func testTabFollowsTheRow() throws {
+    let view = DialogSheetView(content: .crashReportAsk, insets: .sheet)
+    _ = view.layoutContent(width: 420)
+    let row = [try XCTUnwrap(view.secondaryButton), try XCTUnwrap(view.cancelButton), view.primaryButton]
+    XCTAssertEqual(row.map(\.frame.minX), row.map(\.frame.minX).sorted())
+    XCTAssertTrue(row[0].nextKeyView === row[1] && row[1].nextKeyView === row[2])
+    XCTAssertEqual(row.map(\.style), [.neutral, .neutral, .primary], "one main button, the action")
+  }
+
+  /// The crash report ask (#129) in its sheet: Send is the main button and the Return default on the trailing edge,
+  /// Don't Send directly left of it and Always Send before that, all inside the 420 pt width, nothing clipped.
   func testTheCrashReportAskLaysOutThreeAnswers() throws {
     let view = DialogSheetView(content: .crashReportAsk, insets: .sheet)
     let height = view.layoutContent(width: 420)
@@ -84,9 +112,9 @@ final class DialogTests: XCTestCase {
     XCTAssertEqual(send.style, .primary)
     XCTAssertEqual(send.keyEquivalent, "\r")
     XCTAssertEqual(send.frame.maxX, 400)
-    XCTAssertEqual(always.frame.maxX, send.frame.minX - 8)
-    XCTAssertEqual(dont.frame.maxX, always.frame.minX - 8)
-    XCTAssertGreaterThanOrEqual(dont.frame.minX, 20, "the row fits the sheet")
+    XCTAssertEqual(dont.frame.maxX, send.frame.minX - 8)
+    XCTAssertEqual(always.frame.maxX, dont.frame.minX - 8)
+    XCTAssertGreaterThanOrEqual(always.frame.minX, 20, "the row fits the sheet")
     XCTAssertEqual(view.paragraphFields.count, 2)
     for field in view.paragraphFields {
       XCTAssertLessThanOrEqual(field.frame.maxX, 400)
@@ -238,7 +266,7 @@ final class DialogTests: XCTestCase {
     XCTAssertEqual(panel.panel.frame.maxY, anchor.maxY - 12)
     XCTAssertTrue(panel.panel.styleMask.contains(.nonactivatingPanel))
     XCTAssertTrue(panel.panel.parent === parent)
-    XCTAssertEqual(panel.container.layer?.cornerRadius, 12)
+    XCTAssertEqual(panel.container.layer?.cornerRadius, 16)
     XCTAssertTrue(panel.container.layer?.animation(forKey: "dialogTransform") is CASpringAnimation)
     var answers: [DialogContent.Answer] = []
     panel.onAnswer = { answers.append($0) }
