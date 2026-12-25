@@ -45,7 +45,9 @@ final class FavoriteSplitTileRenderTests: XCTestCase {
   /// In the ring around the front favicon, where the second favicon lies below, the tile shows its own fill: the
   /// same pixels as a bare part of the tile. Resting, hovered and selected; light and dark; on two themes.
   func testTheRingMatchesTheTileFillInEveryState() throws {
-    let ring = CGPoint(x: 30, y: 21.5)            // in the front's ring, over the second favicon
+    // In the front's ring, over the second favicon; its inner point, as the outer one is on the corner's soft edge
+    // on a 1x display.
+    let ring = CGPoint(x: 29, y: 21.5)
     let secondRing = CGPoint(x: 42, y: 30)        // in the second's ring, over the third favicon
     let bare = CGPoint(x: 4, y: 30)               // the tile's fill, nothing drawn on it
     for theme in [Self.sand, Self.plum] {
