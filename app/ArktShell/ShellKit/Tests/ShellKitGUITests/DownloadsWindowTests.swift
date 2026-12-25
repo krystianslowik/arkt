@@ -375,6 +375,23 @@ final class DownloadsWindowTests: XCTestCase {
     XCTAssertEqual(library.listView.rows.count, 2)
   }
 
+  /// Down goes from the search to the list, and stays in the field while there is no list.
+  func testDownFromTheSearchNeedsAList() throws {
+    let library = center.library
+    _ = start("alpha.zip")
+    library.show(section: .downloads)
+    library.focusSearch()
+    let window = try XCTUnwrap(library.window)
+    try window.typeSteps(["zzz"])
+    XCTAssertEqual(library.empty, .noMatches)
+    window.sendEdit("moveDown:")
+    XCTAssertNotNil(library.searchField.currentEditor(), "\(String(describing: window.firstResponder))")
+    library.setSearchText("alp")
+    window.sendEdit("moveDown:")
+    XCTAssertTrue(window.firstResponder === library.listView, "\(String(describing: window.firstResponder))")
+    XCTAssertNotNil(library.listView.selectedID)
+  }
+
   /// The list shows what the search field shows after an undo and after a redo (#1067).
   func testUndoAndRedoFilterTheLibraryByTheTextOnScreen() throws {
     let library = center.library

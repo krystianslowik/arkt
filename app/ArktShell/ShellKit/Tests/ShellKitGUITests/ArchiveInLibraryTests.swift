@@ -438,6 +438,23 @@ final class ArchiveInLibraryTests: XCTestCase {
     XCTAssertEqual(archive.selectedItems, [1])
   }
 
+  /// Down goes from the search to the list, and stays in the field while nothing matches.
+  func testDownFromTheSearchNeedsAResult() async throws {
+    let archive = try await shown(DayArchiveSource(days: [2]))
+    let window = try XCTUnwrap(archive.window)
+    archive.setSearchText("zzz")
+    await archive.pendingLoad?.value
+    XCTAssertTrue(archive.rows.isEmpty)
+    window.makeFirstResponder(archive.searchField)
+    window.sendEdit("moveDown:")
+    XCTAssertNotNil(archive.searchField.currentEditor(), "\(String(describing: window.firstResponder))")
+    archive.setSearchText("Item 1")
+    await archive.pendingLoad?.value
+    window.sendEdit("moveDown:")
+    XCTAssertTrue(window.firstResponder === archive.tableView, "\(String(describing: window.firstResponder))")
+    XCTAssertEqual(archive.selectedItems.count, 1)
+  }
+
   // MARK: The look
 
   /// Every current section has the fill of a current tab, and an edge under Increase Contrast.
