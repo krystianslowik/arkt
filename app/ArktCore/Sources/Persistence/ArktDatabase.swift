@@ -127,6 +127,10 @@ public struct ArktDatabase: Sendable {
   static var migrator: DatabaseMigrator {
     var migrator = DatabaseMigrator()
     // Never set eraseDatabaseOnSchemaChange: it deletes user data.
+    // Before a migration changes stored sidebar data, read #1087: when its result does not load, the only good data is
+    // the copy in `Backups/BeforeUpdate/Kept`. Test that with the migration, and name `docs/restore-after-update.md`
+    // in the release notes. Before the first such migration ships, Clear Archive must name the kept copy, which still
+    // holds the entries, and offer to remove it.
     // A migration that adds a table also adds it to `Backups.Content`, or its changes alone lead to no backup.
     migrator.registerMigration("v1-sidebar") { db in
       try db.execute(sql: """

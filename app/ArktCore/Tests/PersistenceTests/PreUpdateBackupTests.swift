@@ -268,7 +268,7 @@ struct PreUpdateBackupTests {
         Issue.record("unexpected outcome \(rejected.outcome)")
         return
       }
-      let copy = try #require(try Self.preUpdate(location).first)
+      let copy = try #require(try Backups.list(in: location.keptBackupsDirectory).first)
       let body = try Self.frozenV5()
       #expect(try Self.stored(copy) == (5, body))
 
@@ -404,9 +404,11 @@ struct PreUpdateBackupTests {
         return
       }
       #expect(name == Backups.fileName(for: Self.at(1)))
-      // One fresh copy of what was restored, none of what could not be read.
+      // One fresh copy of what was restored; the one of what could not be read is kept apart (#1087).
       let copies = try Self.preUpdate(location)
-      #expect(copies.map(\.lastPathComponent) == [Backups.fileName(for: Self.at(now))])
+      #expect(copies.map(\.lastPathComponent) == [Backups.fileName(for: Self.at(now + 0.001))])
+      #expect(try Backups.list(in: location.keptBackupsDirectory).map(\.lastPathComponent)
+        == [Backups.fileName(for: Self.at(now))])
       #expect(try Self.stored(try #require(copies.first)).body == Self.frozenV5())
     }
   }

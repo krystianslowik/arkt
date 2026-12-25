@@ -90,11 +90,14 @@ public enum ArktLaunch {
     let live = location.databaseURL
     let journal = URL(fileURLWithPath: live.path + "-journal")
     let preUpdate = location.preUpdateBackupsDirectory
-    // Newest first across both folders: a pre-update copy is used only when no newer good backup exists.
+    // Newest first across the folders: a pre-update copy is used only when no newer good backup exists. A kept one is
+    // tried too: this build may have the migration put right.
     let rolling = try Backups.list(in: location.backupsDirectory)
     var copies: [URL] = []
-    do { copies = try Backups.list(in: preUpdate) } catch {
-      log.error("copies before update not listed \(String(describing: type(of: error)), privacy: .public)")
+    for directory in [preUpdate, location.keptBackupsDirectory] {
+      do { copies += try Backups.list(in: directory) } catch {
+        log.error("copies before update not listed \(String(describing: type(of: error)), privacy: .public)")
+      }
     }
     let backups = (rolling + copies).sorted { $0.lastPathComponent > $1.lastPathComponent }
     for backup in backups {
@@ -110,6 +113,7 @@ public enum ArktLaunch {
       }
       try fileManager.moveItem(at: staging, to: live)
       Backups.syncDirectory(location.directory)
+      var isNewer = false
       do {
         // A backup from a newer build is as unusable here as a damaged one.
         if let opened = try await attempt(live, migrator, copyBeforeUpdate: nil) {
@@ -119,13 +123,23 @@ public enum ArktLaunch {
             outcome: .restoredFromBackup(fileName: backup.lastPathComponent, quarantinedAs: quarantined))
         }
       } catch ArktDatabaseError.newerSchema {
+        isNewer = true
       } catch {
         removeCopy(live, journal: journal)
         throw error
       }
       removeCopy(live, journal: journal)  // only our copy; the backup file itself is unchanged
-      // A pre-update copy is outside the rotation already, and must stay where it expires.
-      guard rolling.contains(backup) else { continue }
+      guard rolling.contains(backup) else {
+        // A pre-update copy is outside the rotation already. One that is sound but did not load may be the only good
+        // data left, so it must not expire (#1087). A damaged one, or one a newer build can open, stays where it does.
+        if !isNewer, backup.deletingLastPathComponent().lastPathComponent == preUpdate.lastPathComponent {
+          // Best effort: on failure it stays where it expires, as the next launch opens the new database.
+          do { try Backups.keepIfSound(backup) } catch {
+            log.error("copy before update not kept \(String(describing: type(of: error)), privacy: .public)")
+          }
+        }
+        continue
+      }
       // Out of the rotation: later routine backups would otherwise prune it, and a newer build's backup may hold the
       // user's newest real data. Best effort: on failure the backup stays in rotation, as before; throwing would block
       // every launch. Logged with the error type only (no paths).
@@ -164,8 +178,7 @@ public enum ArktLaunch {
   /// Open, migrate, quick_check, checksum and decode. Nil when the file is damaged, with the connection closed; any
   /// other error is rethrown. `copyBeforeUpdate`: where a file with a pending update is copied first (#1073); nil
   /// while trying backups. Older copies are pruned only after a successful load. When the data turns out to be
-  /// unreadable, the copy goes again if only the sidebar format was older, as the quarantined file still holds the
-  /// same. After a schema migration that file is changed, and the copy stays: the migration may have spoiled it.
+  /// unreadable, `restore` tries the copy next and keeps it for good when it does not load either (#1087).
   ///
   /// SQLite reports a page that the disk could not read as corruption too (#1156). So the file is damaged when its
   /// bytes, read in full, are (`Backups.isDamaged`), or when a second try from the start ends in corruption again. The
@@ -173,18 +186,16 @@ public enum ArktLaunch {
   private static func attempt(
     _ url: URL, _ migrator: DatabaseMigrator, copyBeforeUpdate destination: (directory: URL, now: Date)?
   ) async throws -> (database: ArktDatabase, sidebar: Sidebar?)? {
-    var copies: [URL] = []
     var isSecondTry = false
     while true {
       do {
-        return try await open(url, migrator, copyBeforeUpdate: destination) { copies.append($0) }
+        return try await open(url, migrator, copyBeforeUpdate: destination)
       } catch where isCorruption(error) {
         if try isSecondTry || isDamage(error, in: url) {
           if isSecondTry {
             _ = try Data(contentsOf: url, options: .uncached)  // throws when the disk is the reason
             log.notice("corruption reported twice, taken for damage")
           }
-          for copy in copies { try? Backups.removePreUpdateCopy(copy) }
           return nil
         }
         log.notice("corruption not confirmed, opening once more")
@@ -193,19 +204,16 @@ public enum ArktLaunch {
     }
   }
 
-  /// One try of `attempt`. `onCopy` gets the copy it made of an older sidebar format.
+  /// One try of `attempt`.
   private static func open(
-    _ url: URL, _ migrator: DatabaseMigrator, copyBeforeUpdate destination: (directory: URL, now: Date)?,
-    onCopy: @escaping (URL) -> Void
+    _ url: URL, _ migrator: DatabaseMigrator, copyBeforeUpdate destination: (directory: URL, now: Date)?
   ) async throws -> (database: ArktDatabase, sidebar: Sidebar?) {
     var isProtected = false
     let database = try ArktDatabase.open(at: url, migrator: migrator) { queue, update in
       guard let destination else { return }
       do {
-        let copy = try Backups.writePreUpdate(
-          from: queue, before: update, to: destination.directory, now: destination.now)
+        _ = try Backups.writePreUpdate(from: queue, before: update, to: destination.directory, now: destination.now)
         isProtected = true
-        if let copy, update == .sidebarFormat { onCopy(copy) }
       } catch {
         logFailedCopy(error)
       }

@@ -20,6 +20,7 @@ public final class ArchiveSettingsModel {
   public var onChange: (@MainActor (ArchiveSettings) -> Void)?
 
   private let state: any ArchiveStateStoring
+  private let profiles: @MainActor () -> [ProfileID]
   private let now: @MainActor () -> Date
   /// Changes made since the model was created; a load or store answer older than the latest change is not applied.
   private var generation = 0
@@ -55,11 +56,14 @@ public final class ArchiveSettingsModel {
   private var attemptWaiters: [CheckedContinuation<Void, Never>] = []
   nonisolated private static let log = Logger(subsystem: ShellSignposts.subsystem, category: "archive-settings")
 
+  /// `profiles`: the ids of all profiles there are now, so that a change to Default leaves the others alone (#611).
   /// `sleep`: nil waits in real time; tests pass their own.
-  public init(state: any ArchiveStateStoring, retryDelays: [Duration] = [.seconds(1), .seconds(5), .seconds(30)],
+  public init(state: any ArchiveStateStoring, profiles: @escaping @MainActor () -> [ProfileID],
+              retryDelays: [Duration] = [.seconds(1), .seconds(5), .seconds(30)],
               sleep: ArchiveCoordinator.Sleep? = nil, now: @escaping @MainActor () -> Date = { Date() }) {
     precondition(!retryDelays.isEmpty, "retryDelays must not be empty")
     self.state = state
+    self.profiles = profiles
     self.retryDelays = retryDelays
     self.sleep = sleep ?? Self.realSleep
     self.now = now
@@ -87,7 +91,11 @@ public final class ArchiveSettingsModel {
 
   public func setTabThreshold(_ threshold: AutoArchiveThreshold) {
     guard threshold != tabThreshold else { return }
-    change { $0.setTabThreshold(threshold, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile) }
+    let known = profiles()
+    change {
+      $0.setTabThreshold(
+        threshold, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile, knownProfiles: known)
+    }
   }
 
   public func setLittleArktThreshold(_ threshold: AutoArchiveThreshold) {
@@ -99,8 +107,10 @@ public final class ArchiveSettingsModel {
   /// change. Only those two: another profile's own tab threshold is not a row in Settings and stays.
   public func resetToDefaults() {
     guard tabThreshold != .tabsDefault || littleArktThreshold != .littleArcDefault else { return }
+    let known = profiles()
     change {
-      $0.setTabThreshold(.tabsDefault, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile)
+      $0.setTabThreshold(
+        .tabsDefault, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile, knownProfiles: known)
       $0.littleArcThreshold = .littleArcDefault
     }
   }

@@ -9,8 +9,8 @@ import os
 /// with or without its entries, and the next launch sweeps the temp file. The live Archive is emptied last: until then
 /// the user still sees the entries and can clear again, which goes on where the last clear stopped.
 ///
-/// Not touched: a damaged backup, `Backups/Unusable` and `Arkt.sqlite.corrupt-*`, which may be the only copy of some
-/// data, and a backup whose schema a newer build migrated.
+/// Not touched: a damaged backup, `Backups/Unusable`, `Backups/BeforeUpdate/Kept` and `Arkt.sqlite.corrupt-*`, which
+/// may be the only copy of some data, and a backup whose schema a newer build migrated.
 extension Backups {
   /// Where a clear is; tests stop it there.
   enum ClearStep: Hashable, CaseIterable { case copied, cleaned, replaced, beforeLive, beforeVacuum }
