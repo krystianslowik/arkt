@@ -591,7 +591,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 
   /// GS-025, BH-165: Cmd-click or middle-click on Back / Forward opens that history entry in a new background Today
   /// tab in the current Space without changing the active tab (#81).
-  private func openHistoryEntryInBackgroundTab(_ entry: HistoryEntry) {
+  func openHistoryEntryInBackgroundTab(_ entry: HistoryEntry) {
     if isPrivateWindow { return openPrivatelyInBackground(entry.url) }      // #1203: never a row on the shared sidebar
     guard let space = sidebarController.currentSpace ?? createSpace() else { return }
     let title = entry.title.isEmpty ? HostDisplay.savedTitle(for: entry.url) : entry.title

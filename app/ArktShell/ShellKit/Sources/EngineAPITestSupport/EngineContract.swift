@@ -309,6 +309,13 @@ public struct EngineHarness {
 ///     opens no tab. An id the engine does not have changes nothing. Not applicable to an engine without
 ///     `EngineExtensions` or without the `removableExtension` driver.
 ///
+/// 28. Browsing history (#631). A page that loaded is listed by `browsingHistory` with its address and title, newest
+///     first and once a day; a page of a window whose host is private never is, nor does it change the title or the
+///     icon of a visit. Text matches titles and addresses. Pages of a list neither repeat nor skip a visit and add up to
+///     `count(matching:)`. `delete(_:)` removes the page's visits of that day, `delete(in:)` those of an interval
+///     without its end, and nothing else; observers hear of both. Not applicable to an engine whose `browsingHistory`
+///     is nil.
+///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.
 @MainActor

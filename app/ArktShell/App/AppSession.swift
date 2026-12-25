@@ -39,6 +39,8 @@ final class AppSession {
   let settingsStore: SettingsStore
   /// The engine, for the import's writes (`EngineImporting`) next to what `windows` does with it.
   private let engine: any EngineClient
+  /// The pages the command bar's History group searches; nil for an engine without a history to read (#631).
+  private lazy var historySuggestions = engine.browsingHistory.map { HistorySuggestions(history: $0) }
   let importer: ArcImportCoordinator
   /// Archive and restore: the model first, then an outbox to `archiveStore` (decision 11).
   let archive: ArchiveCoordinator
@@ -152,6 +154,8 @@ final class AppSession {
       self?.makeArchiveSection()
     }, spaces: { [weak self] in
       self?.makeSpacesSection()
+    }, history: { [weak self] in
+      self?.makeHistorySection()
     })
     windows.downloads?.onChangeLocation = { [weak self] in self?.showSettings(pane: .general) }
     // #648: the sidebar banner. The updater (#126) will be its notice source; until then a Debug build shows the
@@ -264,6 +268,9 @@ final class AppSession {
     window.peek.linkSettings = { [weak self] in self?.settings.peekLinks ?? PeekLinkSettings() }
     window.opensLittleArktOnOptionCommandClick = { [weak self] in                                // #356, BH-132
       self?.settings.opensLittleArktOnOptionCommandClick ?? true
+    }
+    if let historySuggestions {                                                                 // #993, #631
+      window.commandBar.historyProvider = { historySuggestions.current() }
     }
     guard let writer = faviconWriter else { return }
     let load = writer.loadStored(Set(source.sidebar.nodes.keys))
@@ -402,6 +409,22 @@ final class AppSession {
     let section = windows.makeSpacesSection()
     section.onTabEnteredToday = { [weak self] id in self?.source.markInactive([id], at: .now) }
     section.storedFavicons = { [weak self] ids in await self?.faviconWriter?.loadStored(ids).value ?? [:] }
+    return section
+  }
+
+  /// The Library's History (#631), made with its window; nil for an engine without one to read. Its Clear browsing data
+  /// link stays hidden until that sheet exists (#637).
+  private func makeHistorySection() -> HistorySectionController? {
+    guard let history = engine.browsingHistory else { return nil }
+    let section = HistorySectionController(history: history)
+    section.onOpen = { [weak self] visit, inBackground in
+      guard let self else { return }
+      if inBackground, let window = self.windows.primaryRegular {
+        window.openInBackgroundTab(visit.url, title: visit.title)
+      } else {
+        self.openInBrowserTab(visit.url)
+      }
+    }
     return section
   }
 

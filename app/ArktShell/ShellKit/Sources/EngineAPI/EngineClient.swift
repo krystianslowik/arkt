@@ -337,6 +337,12 @@ public protocol EngineClient: AnyObject {
   /// panel. Default: nil.
   var siteSettings: (any EngineSiteSettings)? { get }
 
+  // MARK: Browsing history (#631, EngineBrowsingHistory.swift)
+
+  /// The profile's history; nil for an engine whose history the shell cannot read: the Library's History section then
+  /// shows its placeholder. Default: nil.
+  var browsingHistory: (any EngineBrowsingHistory)? { get }
+
   /// Ordered, main-thread delivery of every event. Delivery is synchronous, except that an
   /// event emitted from inside a handler is queued behind the event being delivered, so it
   /// arrives after the call that caused it returns. During queued delivery `snapshot(of:)`

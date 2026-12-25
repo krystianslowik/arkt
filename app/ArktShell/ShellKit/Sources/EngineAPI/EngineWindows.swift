@@ -99,6 +99,9 @@ public protocol EngineWindowHosting: AnyObject {
   /// True when the host took it. Called after the engine finished with the event, never from inside the page's own
   /// handling. Default: false.
   func handleUnhandledKeyDown(_ event: NSEvent, in tab: TabID?) -> Bool
+  /// A blank or incognito window: its pages never reach the browsing history (#631, contract rule 28). Read whenever a
+  /// page would be written. Default: false.
+  var isPrivate: Bool { get }
 }
 
 /// Why the engine asks for a window of its own (Decision 2).

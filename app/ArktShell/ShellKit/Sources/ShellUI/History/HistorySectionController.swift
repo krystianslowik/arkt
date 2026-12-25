@@ -1,0 +1,978 @@
+import AppKit
+import EngineAPI
+import Motion
+
+/// The History in the Library window (#631, design/library-history, with the rows of design/look-2027): the pages
+/// visited, by day, with the Show pop-up above them and Clear browsing data and the total below. Open is on the
+/// selected row; Delete removes what is selected, Delete Day a whole day.
+///
+/// Reading, searching and counting are the engine's, off the main actor; the section awaits pages of the list and reads
+/// on as it scrolls. A page is one line a day (`BrowsingVisit`). Not a hot path, but AppKit and Core Animation only,
+/// never a SwiftUI list.
+///
+/// The Library (`LibraryWindowController`) places `view` and `searchField`, hides them while another section shows, and
+/// calls `open(startsOver:)`. Without a history to read there is no section, and the Library shows its placeholder.
+@MainActor
+public final class HistorySectionController: NSObject, NSTableViewDataSource, NSTableViewDelegate,
+  NSSearchFieldDelegate {
+  private let table = ArchiveTableView(frame: .zero, identifier: AXID.History.table)
+  var tableView: NSTableView { table }
+  private(set) lazy var view = ArchiveSectionView(table: table, scrollView: scrollView, label: "History")
+  let searchField = ArchiveSearchField(frame: .zero)
+  private var undoReporter: FieldUndoReporter?
+  let sourcePopUp = ShellPopUpButton(size: ControlStyle.normal)
+  /// "3 results", beside the pop-up.
+  let resultsLabel = NSTextField(labelWithString: "")
+  let openPill = ArchivePillButton(style: .primary, title: "Open", metrics: .small)
+  let clearLink = ArchiveLinkButton(style: .secondary, title: "Clear browsing data...", fontSize: 13)
+  let footerLabel = NSTextField(labelWithString: "")
+  let emptyState = ArchiveEmptyStateView(frame: .zero)
+  let tryAgainPill = ArchivePillButton(style: .neutral, title: "Try Again")
+  private(set) var deleteDaySheet: HistoryDeleteDaySheet?
+  public let toasts = ToastPresenter()
+  let toastView = ToastView(frame: .zero)
+  private let scrollView = NSScrollView(frame: .zero)
+
+  /// Opens a page in a browser window; true: in the background, without leaving the Library.
+  public var onOpen: (@MainActor (BrowsingVisit, Bool) -> Void)?
+  /// Shows the Clear browsing data sheet on the window; the link is hidden while nil.
+  public var onClearBrowsingData: (@MainActor (NSWindow) -> Void)? {
+    didSet {
+      clearLink.isHidden = onClearBrowsingData == nil
+      view.needsLayout = true
+    }
+  }
+  /// The views Tab reaches changed.
+  var onKeyViewsChange: (@MainActor () -> Void)?
+  /// Has VoiceOver say something; tests replace it.
+  var announce: @MainActor (String, NSView) -> Void = { text, element in
+    NSAccessibility.post(element: element, notification: .announcementRequested, userInfo: [
+      .announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+    ])
+  }
+  /// The debounce between a keystroke and the search it starts.
+  var searchDebounce: Duration = .milliseconds(150)
+  var reduceMotion: @MainActor () -> Bool = { ArchiveMotion.reduceMotion() }
+  /// How rows leave; tests take the time out of it.
+  var removalMotion: @MainActor (Bool) -> HistoryMotion.Removal = { HistoryMotion.removal(reduceMotion: $0) }
+  /// The time and the calendar the days and times are read in; tests set them.
+  var now: @MainActor () -> Date = { Date() }
+  var calendar: @MainActor () -> Calendar = {
+    var calendar = Calendar.autoupdatingCurrent
+    calendar.locale = .autoupdatingCurrent
+    return calendar
+  } {
+    didSet { clock = ArchiveClock(calendar: calendar()) }
+  }
+  private lazy var clock = ArchiveClock(calendar: calendar())
+  private var clockObservers: [NSObjectProtocol] = []
+
+  private let history: any EngineBrowsingHistory
+  private var observation: EngineObservation?
+
+  /// The pages on screen, newest first, and the table's lines for them.
+  private(set) var visits: [BrowsingVisit] = []
+  private(set) var entries: [HistoryListEntry] = []
+  private(set) var query = BrowsingHistoryQuery()
+  private(set) var mayHaveMore = false
+  /// What is loading, and the list it is loading for.
+  private(set) var load = ArchiveLoad()
+  /// The read or the search started last; tests await it.
+  private(set) var pendingLoad: Task<Void, Never>?
+  private var searchTask: Task<Void, Never>?
+  /// The generation of a refresh that is scheduled and has not begun to read: it reads later changes too.
+  private var waitingRefresh: Int?
+  private var failed = false
+  /// Every page of the history, the ones that match the query, and the imported ones; nil until counted.
+  private(set) var total: Int?
+  private(set) var matching: Int?
+  private(set) var importedCount: Int?
+  private(set) var pendingCount: Task<Void, Never>?
+  private var countGeneration = 0
+  /// A list is being put on screen: the selection it restores is not the user's.
+  private var isApplying = false
+
+  /// What was deleted here and is not gone from the engine yet: a page of the list read meanwhile leaves it out.
+  private var deletions: [Int: Deletion] = [:]
+  private var nextDeletion = 0
+  /// The engine's answers to the deletions; tests await them.
+  private(set) var pendingDeletions: [Int: Task<Void, Never>] = [:]
+  /// Rows that fade out before they leave the table (Reduce Motion): what the list becomes after that.
+  private var fading: (visits: [BrowsingVisit], entries: [HistoryListEntry], removed: IndexSet, next: PageID?)?
+  /// Row removals on screen now; a refresh waits for them, or it would cut them short.
+  private var runningRemovals = 0
+  private var refreshIsDue = false
+
+  private var favicons: [URL: NSImage] = [:]
+  private let faviconLoader = FaviconImageLoader<URL>()
+  private var requestedFavicons: Set<URL> = []
+
+  /// A page on a day, whatever its latest visit.
+  private struct PageID: Hashable {
+    var url: URL
+    var day: Date
+  }
+
+  private enum Deletion {
+    case pages(Set<PageID>)
+    case day(DateInterval)
+  }
+
+  public init(history: any EngineBrowsingHistory) {
+    self.history = history
+    super.init()
+    buildContent()
+    table.axProxyRows.content = { [weak self] row in self?.accessibilityContent(row: row) }
+    table.axProxyRows.children = { [weak self] row in self?.accessibilityButtons(row: row) ?? [] }
+    table.axProxyRows.customActionNames = { [weak self] row in self?.accessibilityActions(row: row) ?? [] }
+    table.axProxyRows.performCustomAction = { [weak self] row, _ in
+      self?.performAccessibilityAction(row: row) ?? false
+    }
+    observation = history.observe { [weak self] in self?.historyDidChange() }
+    // Midnight, another time zone, another language or clock: the days and times are other ones.
+    for name in [Notification.Name.NSCalendarDayChanged, .NSSystemTimeZoneDidChange, .NSSystemClockDidChange,
+                 NSLocale.currentLocaleDidChangeNotification] {
+      clockObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) {
+        [weak self] _ in MainActor.assumeIsolated { self?.clockDidChange() }
+      })
+    }
+  }
+
+  isolated deinit { clockObservers.forEach(NotificationCenter.default.removeObserver) }
+
+  var window: NSWindow? { view.window }
+  /// The section is what the Library shows now.
+  private var isOnScreen: Bool { window?.isVisible == true && !view.isHidden }
+
+  // MARK: Showing and loading
+
+  /// The Library shows the section. `startsOver`: it was not on screen before, so it starts with every page and an
+  /// empty search.
+  func open(startsOver: Bool) {
+    if startsOver {
+      searchTask?.cancel()
+      searchField.stringValue = ""
+      query = BrowsingHistoryQuery()
+      sourcePopUp.selectItem(at: 0)
+      sourceDidChange()
+    }
+    startOver()
+  }
+
+  /// Another section shows now: a search that waits for the end of the typing does not start any more.
+  func leave() { searchTask?.cancel() }
+
+  /// Reads the first page of the list `query` stands for. A read overtaken by a newer one is dropped.
+  private func startOver(isNewQuery: Bool = false) {
+    load.send(.startOver)
+    let generation = load.generation
+    pendingLoad = Task { [weak self] in await self?.readFirstPage(generation: generation, isNewQuery: isNewQuery) }
+  }
+
+  private func readFirstPage(generation: Int, isNewQuery: Bool) async {
+    guard load.accepts(generation: generation) else { return }
+    var page = await read(after: nil, limit: HistoryMetrics.pageSize)
+    // The history changed while the page was read: read it again before the load ends.
+    while load.accepts(generation: generation), load.phase == .firstPage(changed: true) {
+      load.send(.readingChange)
+      page = await read(after: nil, limit: HistoryMetrics.pageSize)
+    }
+    guard load.accepts(generation: generation) else { return }
+    load.send(.landed(generation: generation, failed: page == nil))
+    if isNewQuery { crossfade() }
+    // Rows of another query are no answer to this one, so a failure does not leave them there.
+    show(page ?? BrowsingHistoryPage(), failed: page == nil)
+    if isNewQuery { table.scrollRowToVisible(0) }
+    await count()
+    if !query.text.isEmpty, load.accepts(generation: generation) {
+      say(resultsLabel.stringValue, from: resultsLabel)
+    }
+  }
+
+  private func readNextPage(generation: Int) async {
+    guard load.accepts(generation: generation) else { return }
+    let page = await read(after: visits.last, limit: HistoryMetrics.pageSize)
+    guard load.accepts(generation: generation) else { return }
+    load.send(.landed(generation: generation, failed: page == nil))
+    let known = Set(visits)
+    let next = page?.visits.filter { !known.contains($0) } ?? []
+    show(BrowsingHistoryPage(visits: visits + next, hasMore: page?.hasMore ?? mayHaveMore), failed: page == nil)
+  }
+
+  private func read(after: BrowsingVisit?, limit: Int) async -> BrowsingHistoryPage? {
+    try? await history.visits(matching: query, after: after, limit: limit)
+  }
+
+  /// The history changed: on screen, read the list again at the loaded depth; otherwise nothing, `open(startsOver:)`
+  /// reads it. Changes in one turn are read once, and none while rows leave or a deletion is on its way.
+  private func historyDidChange() {
+    guard isOnScreen else { return }
+    if case .firstPage = load.phase { return load.send(.changed) }
+    guard runningRemovals == 0, deletions.isEmpty else {
+      refreshIsDue = true
+      return
+    }
+    let generation = load.generation
+    guard waitingRefresh != generation else { return }
+    waitingRefresh = generation
+    pendingLoad = Task { [weak self] in await self?.refresh(generation: generation) }
+  }
+
+  private func refresh(generation: Int) async {
+    if waitingRefresh == generation { waitingRefresh = nil }
+    guard load.accepts(generation: generation) else { return }
+    let page = await read(after: nil, limit: max(HistoryMetrics.pageSize, visits.count))
+    guard load.accepts(generation: generation) else { return }
+    load.send(.refreshed(failed: page == nil))
+    // Rows began to leave meanwhile: what was read is of before that.
+    if runningRemovals > 0 || !deletions.isEmpty {
+      refreshIsDue = true
+    } else if let page {
+      show(page, failed: false)
+    } else {
+      show(BrowsingHistoryPage(visits: visits, hasMore: mayHaveMore), failed: true)
+    }
+    await count()
+  }
+
+  private func refreshIfDue() {
+    guard refreshIsDue, runningRemovals == 0, deletions.isEmpty else { return }
+    refreshIsDue = false
+    historyDidChange()
+  }
+
+  /// Counts the history, what matches, and the imported pages. The newest call wins.
+  private func count() async {
+    countGeneration += 1
+    let generation = countGeneration
+    let query = query
+    let isAll = query == BrowsingHistoryQuery()
+    let total = try? await history.count(matching: BrowsingHistoryQuery())
+    let imported = try? await history.count(matching: BrowsingHistoryQuery(source: .imported))
+    let matching = isAll ? total : try? await history.count(matching: query)
+    guard generation == countGeneration, query == self.query else { return }
+    (self.total, importedCount, self.matching) = (total, imported, matching)
+    updateCounts()
+  }
+
+  // MARK: Search and filter
+
+  /// Escape's first use: true when there was a search to clear.
+  func clearSearchText() -> Bool {
+    guard !searchField.stringValue.isEmpty else { return false }
+    setSearchText("", debounce: .zero)
+    return true
+  }
+
+  func setSearchText(_ text: String) { setSearchText(text, debounce: searchDebounce) }
+
+  private func setSearchText(_ text: String, debounce: Duration) {
+    if searchField.stringValue != text { searchField.stringValue = text }
+    searchTask?.cancel()
+    let task = Task { [weak self] in
+      if debounce > .zero {
+        do { try await Task.sleep(for: debounce) } catch { return }
+      }
+      guard let self, !Task.isCancelled else { return }
+      self.searchTask = nil
+      var next = self.query
+      next.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard next != self.query else { return }
+      self.query = next
+      self.load.send(.startOver)
+      await self.readFirstPage(generation: self.load.generation, isNewQuery: true)
+    }
+    searchTask = task
+    pendingLoad = task
+  }
+
+  public func controlTextDidChange(_ obj: Notification) {
+    guard (obj.object as? NSSearchField) === searchField else { return }
+    setSearchText(searchField.stringValue)
+  }
+
+  /// In the search field: Escape clears a query (then closes, with an empty one); Down moves to the first row.
+  public func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+    guard control === searchField else { return false }
+    switch selector {
+    case #selector(NSResponder.cancelOperation(_:)):
+      if !clearSearchText() { window?.performClose(nil) }
+      return true
+    case #selector(NSResponder.moveDown(_:)):
+      window?.makeFirstResponder(tableView)
+      if table.selectedRow < 0 { table.moveSelection(by: 1) }
+      return true
+    case #selector(NSResponder.insertNewline(_:)):
+      return true
+    default:
+      return false
+    }
+  }
+
+  @objc private func sourceChosen(_ sender: Any?) {
+    let index = sourcePopUp.indexOfSelectedItem
+    guard BrowsingHistorySource.allCases.indices.contains(index) else { return }
+    setSource(BrowsingHistorySource.allCases[index])
+  }
+
+  func setSource(_ source: BrowsingHistorySource) {
+    guard source != query.source else { return }
+    query.source = source
+    sourcePopUp.selectItem(at: BrowsingHistorySource.allCases.firstIndex(of: source) ?? 0)
+    sourceDidChange()
+    startOver(isNewQuery: true)
+  }
+
+  private func sourceDidChange() {
+    sourcePopUp.setAccessibilityLabelWithCell("Show: \(HistoryText.source(query.source))")
+    sourcePopUp.invalidateIntrinsicContentSize()
+    sourcePopUp.needsLayout = true
+    view.needsLayout = true
+  }
+
+  // MARK: The list on screen
+
+  private var isFiltered: Bool { query != BrowsingHistoryQuery() }
+
+  /// Says `text`, unless another section shows.
+  private func say(_ text: String, from element: NSView) {
+    if isOnScreen, !text.isEmpty { announce(text, element) }
+  }
+
+  /// Puts a list on screen without what is being deleted; the selected pages stay selected when they are listed.
+  private func show(_ page: BrowsingHistoryPage, failed: Bool) {
+    endFade()
+    let selected = selectedPages
+    let keyboard = pageID(atRow: table.keyboardRow)
+    visits = deletions.isEmpty ? page.visits : page.visits.filter { !isBeingDeleted($0) }
+    mayHaveMore = page.hasMore
+    self.failed = failed
+    entries = HistoryListEntry.lines(for: visits, now: now(), calendar: calendar())
+    if load.phase == .nextPage { entries.append(.loading) }
+    reloadTable(selecting: selected, keyboard: keyboard)
+    updateState()
+    loadFavicons()
+    checkAutoLoad()
+  }
+
+  private func reloadTable(selecting selected: Set<PageID>, keyboard: PageID?) {
+    isApplying = true
+    defer { isApplying = false }
+    tableView.reloadData()
+    var chosen = IndexSet()
+    if !selected.isEmpty || keyboard != nil {
+      for row in entries.indices {
+        guard let id = pageID(atRow: row) else { continue }
+        if selected.contains(id) { chosen.insert(row) }
+        if id == keyboard { table.keepKeyboard(at: row) }
+      }
+    }
+    if chosen != tableView.selectedRowIndexes { tableView.selectRowIndexes(chosen, byExtendingSelection: false) }
+    updateOpenButton()
+    table.hoverUnderPointer()
+  }
+
+  private func isBeingDeleted(_ visit: BrowsingVisit) -> Bool {
+    let id = pageID(of: visit)
+    return deletions.values.contains {
+      switch $0 {
+      case .pages(let pages): pages.contains(id)
+      case .day(let day): visit.visited >= day.start && visit.visited < day.end
+      }
+    }
+  }
+
+  private func pageID(of visit: BrowsingVisit) -> PageID {
+    PageID(url: visit.url, day: calendar().startOfDay(for: visit.visited))
+  }
+
+  private func visitIndex(_ row: Int) -> Int? { entries.indices.contains(row) ? entries[row].visitIndex : nil }
+  private func pageID(atRow row: Int) -> PageID? { visitIndex(row).map { pageID(of: visits[$0]) } }
+  private var selectedPages: Set<PageID> { Set(tableView.selectedRowIndexes.compactMap { pageID(atRow: $0) }) }
+
+  /// The day, the time zone or the way times are written changed.
+  private func clockDidChange() {
+    clock = ArchiveClock(calendar: calendar())
+    show(BrowsingHistoryPage(visits: visits, hasMore: mayHaveMore), failed: failed)
+  }
+
+  /// Search results replace the list with a fade of the whole list, never row by row.
+  private func crossfade() {
+    guard isOnScreen, let duration = HistoryMotion.swap(reduceMotion: reduceMotion()) else { return }
+    let fade = CATransition()
+    fade.type = .fade
+    fade.duration = duration
+    fade.timingFunction = ArchiveMotion.easeOut
+    scrollView.layer?.add(fade, forKey: Self.swapKey)
+  }
+  static let swapKey = "historySwap"
+  /// Tests: whether the list is being replaced with a fade.
+  var isCrossfading: Bool { scrollView.layer?.animation(forKey: Self.swapKey) != nil }
+
+  /// The empty state, the counts and the footer.
+  private func updateState() {
+    let empty = visits.isEmpty && !mayHaveMore && load.phase != .nextPage
+    emptyState.isHidden = !empty
+    scrollView.isHidden = empty
+    let hadRetry = !tryAgainPill.isHidden
+    tryAgainPill.isHidden = !(empty && failed)
+    if empty {
+      if failed {
+        emptyState.show(title: "History could not be read", detail: "Nothing was changed or deleted.",
+                        symbol: "exclamationmark.triangle")
+      } else if !query.text.isEmpty {
+        emptyState.show(title: "No results", detail: "Nothing in History matches \u{201C}\(query.text)\u{201D}.",
+                        symbol: "magnifyingglass")
+      } else if query.source == .imported {
+        emptyState.show(title: "No imported history", detail: "History you import from another browser is listed here.",
+                        symbol: "square.and.arrow.down")
+      } else {
+        emptyState.show(title: "No history yet", detail: "Pages you visit will be listed here.",
+                        symbol: "clock.arrow.circlepath")
+      }
+      if window?.firstResponder === tableView { window?.makeFirstResponder(nil) }
+    }
+    if hadRetry == tryAgainPill.isHidden { onKeyViewsChange?() }
+    updateCounts()
+  }
+
+  private func updateCounts() {
+    let selected = tableView.numberOfSelectedRows
+    if selected > 1 {
+      footerLabel.stringValue = "\(selected.formatted()) of \((matching ?? visits.count).formatted()) selected"
+    } else if failed, !visits.isEmpty {
+      footerLabel.stringValue = "History could not be read."
+    } else {
+      footerLabel.stringValue = total.map { $0 == 0 ? "" : HistoryText.visits($0) } ?? ""
+    }
+    resultsLabel.stringValue = isFiltered && !failed ? matching.map(HistoryText.results) ?? "" : ""
+    if let item = sourcePopUp.item(at: BrowsingHistorySource.allCases.firstIndex(of: .imported) ?? 0) {
+      item.badge = importedCount.flatMap { $0 > 0 ? NSMenuItemBadge(string: $0.formatted()) : nil }
+    }
+    clearLink.isEnabled = total != 0
+    view.needsLayout = true
+  }
+
+  @objc func tryAgain(_ sender: Any?) { startOver() }
+
+  // MARK: Auto-load
+
+  /// Reads the next page when the list shows a row within 10 of its end, unless something loads or a read failed.
+  func checkAutoLoad() {
+    guard mayHaveMore, load.phase == .idle, fading == nil, isOnScreen else { return }
+    let visible = tableView.rows(in: tableView.visibleRect)
+    let last = max(visible.length > 0 ? visible.location + visible.length - 1 : -1, tableView.selectedRow)
+    guard last >= entries.count - 1 - ArchiveMetrics.autoLoadDistance else { return }
+    load.send(.loadMore)
+    let generation = load.generation
+    entries.append(.loading)
+    tableView.insertRows(at: [entries.count - 1], withAnimation: [])
+    table.axProxyRows.invalidate()
+    pendingLoad = Task { [weak self] in await self?.readNextPage(generation: generation) }
+  }
+
+  @objc private func listDidScroll(_ notification: Notification) {
+    table.hoverUnderPointer()
+    checkAutoLoad()
+  }
+
+  @objc private func userDidScroll(_ notification: Notification) { userDidMove() }
+
+  /// The user scrolled or pressed a navigation key: a failed read is tried again when the end is near.
+  private func userDidMove() {
+    load.send(.retry)
+    checkAutoLoad()
+  }
+
+  // MARK: Open
+
+  /// The row that has Open: the selected one, when it is one.
+  private var openRow: Int { tableView.numberOfSelectedRows == 1 ? tableView.selectedRow : -1 }
+
+  @objc private func openPressed(_ sender: Any?) {
+    openSelected(inBackground: NSApp.currentEvent?.modifierFlags.contains(.command) ?? false)
+  }
+
+  /// Open, Return and a double-click; with Command in the background.
+  func openSelected(inBackground: Bool) {
+    guard let index = visitIndex(openRow) else { return }
+    onOpen?(visits[index], inBackground)
+  }
+
+  @objc private func rowDoubleClicked(_ sender: Any?) {
+    guard visitIndex(tableView.clickedRow) != nil, tableView.clickedRow == openRow else { return }
+    openPressed(sender)
+  }
+
+  private func updateOpenButton() {
+    openPill.isEnabled = openRow >= 0
+    let hadFocus = window?.firstResponder === openPill
+    var isPlaced = false
+    tableView.enumerateAvailableRowViews { rowView, row in
+      guard let rowView = rowView as? ArchiveRowView else { return }
+      if row == self.openRow {
+        isPlaced = true
+        rowView.setButton(self.openPill)
+      } else if rowView.button != nil {
+        rowView.setButton(nil)
+      }
+    }
+    if !isPlaced { openPill.removeFromSuperview() }
+    if hadFocus, !isPlaced { window?.makeFirstResponder(tableView) }
+  }
+
+  // MARK: Delete
+
+  /// The Delete key: the selected pages go at once, and the page after them is selected, so Delete can go on.
+  func deleteSelected() {
+    endFade()
+    let gone = IndexSet(tableView.selectedRowIndexes.compactMap(visitIndex))
+    guard let last = gone.last else { return }
+    let pages = gone.map { visits[$0] }
+    let after = visits.indices.first { $0 > last } ?? visits.indices.last { !gone.contains($0) }
+    delete(.pages(Set(pages.map(pageID(of:)))), rows: gone, selecting: after.map { pageID(of: visits[$0]) }) {
+      try await $0.delete(pages)
+    }
+    say("\(HistoryText.pages(pages.count)) deleted", from: tableView)
+  }
+
+  /// Delete Day...: asks first, with the number of pages the whole day has.
+  func askToDelete(_ day: HistoryDay) {
+    guard deleteDaySheet == nil, window != nil else { return }
+    pendingCount = Task { [weak self, history] in
+      let count = try? await history.count(matching: BrowsingHistoryQuery(interval: day.interval))
+      guard let self, self.deleteDaySheet == nil, self.isOnScreen, let window = self.window else { return }
+      let sheet = HistoryDeleteDaySheet(content: HistoryDeleteDaySheet.content(
+        day: day.heading.title, date: HistoryText.fullDate(day, now: self.now(), calendar: self.calendar()),
+        count: count, isFiltered: self.isFiltered))
+      sheet.onFinish = { [weak self] confirmed in
+        self?.deleteDaySheet = nil
+        if confirmed { self?.delete(day) }
+      }
+      self.deleteDaySheet = sheet
+      sheet.begin(on: window)
+    }
+  }
+
+  private func delete(_ day: HistoryDay) {
+    endFade()
+    let gone = IndexSet(visits.indices.filter {
+      visits[$0].visited >= day.interval.start && visits[$0].visited < day.interval.end
+    })
+    delete(.day(day.interval), rows: gone, selecting: nil) { try await $0.delete(in: day.interval) }
+    say("\(day.heading.title) deleted", from: tableView)
+  }
+
+  /// Takes the rows off the list and has the engine delete them. When it cannot, the list is read again with them.
+  private func delete(_ deletion: Deletion, rows gone: IndexSet, selecting next: PageID?,
+                      _ run: @escaping @MainActor (any EngineBrowsingHistory) async throws -> Void) {
+    let key = nextDeletion
+    nextDeletion += 1
+    deletions[key] = deletion
+    removeRows(gone, selecting: next)
+    pendingDeletions[key] = Task { [weak self, history] in
+      var isDone = true
+      do { try await run(history) } catch { isDone = false }
+      guard let self else { return }
+      self.deletions[key] = nil
+      self.pendingDeletions[key] = nil
+      if !isDone { self.toasts.show(Toast(text: "History could not be deleted.", kind: .error)) }
+      self.refreshIsDue = true                  // the counts, and the rows again when they are not gone
+      self.refreshIfDue()
+    }
+  }
+
+  private func removeRows(_ gone: IndexSet, selecting next: PageID?) {
+    guard !gone.isEmpty else { return }
+    var left = visits
+    for index in gone.reversed() { left.remove(at: index) }
+    let after = HistoryListEntry.removing(gone, from: entries)
+    let motion = removalMotion(reduceMotion())
+    fading = (left, after.lines, after.removed, next)
+    guard isOnScreen else { return endFade() }
+    runningRemovals += 1
+    if motion.slides {
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = motion.duration
+        context.timingFunction = motion.curve.timingFunction
+        context.allowsImplicitAnimation = true
+        self.endFade(animation: [.effectFade, .slideUp])
+      } completionHandler: { [weak self] in
+        MainActor.assumeIsolated { self?.removalDidEnd() }
+      }
+    } else {
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = motion.duration
+        context.timingFunction = motion.curve.timingFunction
+        self.tableView.enumerateAvailableRowViews { rowView, row in
+          if after.removed.contains(row) { rowView.animator().alphaValue = 0 }
+        }
+      } completionHandler: { [weak self] in
+        MainActor.assumeIsolated {
+          self?.endFade()
+          self?.removalDidEnd()
+        }
+      }
+    }
+  }
+
+  /// Takes the rows that go out of the table, now. Before anything else changes the list, too.
+  private func endFade(animation: NSTableView.AnimationOptions = []) {
+    guard let fading else { return }
+    self.fading = nil
+    isApplying = true
+    let first = entries.first
+    tableView.enumerateAvailableRowViews { rowView, _ in rowView.alphaValue = 1 }
+    (visits, entries) = (fading.visits, fading.entries)
+    tableView.beginUpdates()
+    tableView.removeRows(at: fading.removed, withAnimation: animation)
+    tableView.endUpdates()
+    // The first heading stands closer to the top than the others.
+    if entries.first != first, !entries.isEmpty { tableView.noteHeightOfRows(withIndexesChanged: [0]) }
+    table.axProxyRows.invalidate()
+    if let next = fading.next, let row = entries.indices.first(where: { pageID(atRow: $0) == next }) {
+      tableView.selectRowIndexes([row], byExtendingSelection: false)
+      table.keepKeyboard(at: row)
+      tableView.scrollRowToVisible(row)
+    }
+    isApplying = false
+    updateOpenButton()
+    if animation.isEmpty { updateState() } else { updateCounts() }
+  }
+
+  private func removalDidEnd() {
+    runningRemovals -= 1
+    if runningRemovals == 0 {
+      updateState()
+      checkAutoLoad()
+    }
+    refreshIfDue()
+  }
+
+  /// Tests: no rows leave and no deletion is on its way.
+  var isSettled: Bool { runningRemovals == 0 && deletions.isEmpty && !refreshIsDue }
+
+  private func dayMenu(_ day: HistoryDay) -> NSMenu {
+    let menu = NSMenu()
+    let item = HistoryDayMenuItem(title: "Delete Day...", action: #selector(deleteDayChosen(_:)), keyEquivalent: "")
+    item.target = self
+    item.day = day
+    menu.addItem(item)
+    return menu
+  }
+
+  @objc private func deleteDayChosen(_ sender: NSMenuItem) {
+    if let day = (sender as? HistoryDayMenuItem)?.day { askToDelete(day) }
+  }
+
+  @objc func clearPressed(_ sender: Any?) {
+    if let window { onClearBrowsingData?(window) }
+  }
+
+  // MARK: Favicons
+
+  /// Asks once for the icons of the pages listed; a row shows its letter until its icon arrives.
+  private func loadFavicons() {
+    let wanted = Set(visits.map(\.url)).subtracting(requestedFavicons)
+    guard !wanted.isEmpty else { return }
+    requestedFavicons.formUnion(wanted)
+    Task { [weak self, history] in
+      let found = await history.favicons(of: Array(wanted))
+      guard let self, !found.isEmpty else { return }
+      self.faviconLoader.load(found) { [weak self] images in
+        guard let self else { return }
+        for (url, image) in images { self.favicons[url] = image }
+        self.redrawCells()
+      }
+    }
+  }
+
+  private func redrawCells() {
+    tableView.enumerateAvailableRowViews { rowView, row in
+      guard rowView.numberOfColumns > 0, let cell = rowView.view(atColumn: 0) as? NSView else { return }
+      self.fill(cell, row: row)
+    }
+  }
+
+  // MARK: Table
+
+  public func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
+
+  public func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+    guard entries.indices.contains(row) else { return ArchiveMetrics.rowPitch }
+    return switch entries[row] {
+    case .day: row == 0 ? ArchiveMetrics.firstDayHeight : ArchiveMetrics.dayHeight
+    case .visit: ArchiveMetrics.rowPitch
+    case .loading: ArchiveMetrics.loadingRowHeight
+    }
+  }
+
+  public func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+    guard entries.indices.contains(row) else { return nil }
+    let cell: NSView = switch entries[row] {
+    case .day: tableView.makeView(withIdentifier: HistoryDayCellView.identifier, owner: self) ?? HistoryDayCellView()
+    case .visit: tableView.makeView(withIdentifier: HistoryRowCellView.identifier, owner: self) ?? HistoryRowCellView()
+    case .loading:
+      tableView.makeView(withIdentifier: ArchiveLoadingCellView.identifier, owner: self) ?? ArchiveLoadingCellView()
+    }
+    fill(cell, row: row)
+    return cell
+  }
+
+  private func fill(_ cell: NSView, row: Int) {
+    guard entries.indices.contains(row) else { return }
+    let flavor = tableView.archiveFlavor            // a new cell is not in the window yet; the table is
+    switch entries[row] {
+    case .day(let day):
+      guard let cell = cell as? HistoryDayCellView else { return }
+      let date = HistoryText.fullDate(day, now: now(), calendar: calendar())
+      cell.show(day, hint: "Deletes every page visited on \(date)", flavor: flavor)
+      cell.isHovered = table.hoveredRow == row
+      cell.onDelete = { [weak self] in self?.askToDelete(day) }
+    case .visit(let index):
+      let visit = visits[index]
+      (cell as? HistoryRowCellView)?.show(visit, query: query.text, favicon: favicons[visit.url], clock: clock,
+                                          flavor: flavor, scale: window?.backingScaleFactor ?? 2)
+    case .loading:
+      (cell as? ArchiveLoadingCellView)?.start(flavor: flavor)
+    }
+  }
+
+  public func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+    let rowView = tableView.makeView(withIdentifier: ArchiveRowView.identifier, owner: self) as? ArchiveRowView
+      ?? ArchiveRowView(frame: .zero)
+    rowView.alphaValue = 1                           // it may have faded out as another row
+    rowView.isInteractive = visitIndex(row) != nil
+    rowView.isHovered = table.hoveredRow == row
+    rowView.hasKeyboardRing = table.hasKeyboardRing(row)
+    rowView.setAccessibilityIdentifier(AXID.History.row)
+    if let content = accessibilityContent(row: row) { rowView.setAccessibilityLabel(content.label) }
+    return rowView
+  }
+
+  public func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
+    (rowView as? ArchiveRowView)?.setButton(row == openRow ? openPill : nil)
+  }
+
+  public func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow row: Int) {
+    guard let rowView = rowView as? ArchiveRowView, let button = rowView.button else { return }
+    let hadFocus = window?.firstResponder === button
+    rowView.setButton(nil)
+    if hadFocus { window?.makeFirstResponder(tableView) }
+  }
+
+  public func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { visitIndex(row) != nil }
+
+  /// A click, also with Shift or Command: pages only. One that hits nothing else changes nothing.
+  public func tableView(_ tableView: NSTableView, selectionIndexesForProposedSelection proposed: IndexSet) -> IndexSet {
+    let pages = proposed.filteredIndexSet { visitIndex($0) != nil }
+    return pages.isEmpty && !proposed.isEmpty ? tableView.selectedRowIndexes : pages
+  }
+
+  public func tableViewSelectionDidChange(_ notification: Notification) {
+    guard !isApplying else { return }
+    updateCounts()
+    updateOpenButton()
+    userDidMove()
+  }
+
+  private func hoverDidChange() {
+    tableView.enumerateAvailableRowViews { rowView, row in
+      guard rowView.numberOfColumns > 0, let cell = rowView.view(atColumn: 0) as? HistoryDayCellView else { return }
+      cell.isHovered = row == self.table.hoveredRow
+    }
+  }
+
+  // MARK: Accessibility
+
+  private func accessibilityContent(row: Int) -> AXProxyRowContent? {
+    guard entries.indices.contains(row) else { return nil }
+    switch entries[row] {
+    case .day(let day):
+      return AXProxyRowContent(identifier: AXID.History.day, label: day.heading.label, role: .heading)
+    case .visit(let index):
+      let visit = visits[index]
+      let label = "\(HistoryText.title(of: visit)), \(HistoryText.host(of: visit.url)), \(clock.time(visit.visited))"
+      return AXProxyRowContent(identifier: AXID.History.row, label: label)
+    case .loading:
+      return AXProxyRowContent(identifier: AXID.History.row, label: "Loading more")
+    }
+  }
+
+  /// Open as the selected row's child, and a heading's Delete Day, of the row views there are.
+  private func accessibilityButtons(row: Int) -> [NSView] {
+    let button: NSButton
+    if row == openRow, openPill.window != nil {
+      button = openPill
+    } else if let cell = tableView.view(atColumn: 0, row: row, makeIfNecessary: false) as? HistoryDayCellView {
+      button = cell.deleteLink
+    } else {
+      return []
+    }
+    let parent = table.axProxyRows.rowElement(forRow: row)
+    button.setAccessibilityParent(parent)
+    button.cell?.setAccessibilityParent(parent)
+    return [button]
+  }
+
+  /// A page can be deleted where VoiceOver is, without the keyboard's selection.
+  private func accessibilityActions(row: Int) -> [String] { visitIndex(row) == nil ? [] : ["Delete"] }
+
+  private func performAccessibilityAction(row: Int) -> Bool {
+    guard visitIndex(row) != nil else { return false }
+    tableView.selectRowIndexes([row], byExtendingSelection: false)
+    deleteSelected()
+    return true
+  }
+
+  // MARK: Building
+
+  private func buildContent() {
+    let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("page"))
+    column.resizingMask = .autoresizingMask
+    tableView.addTableColumn(column)
+    tableView.headerView = nil
+    tableView.rowHeight = ArchiveMetrics.rowPitch
+    tableView.intercellSpacing = .zero
+    tableView.usesAutomaticRowHeights = false
+    tableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+    tableView.allowsMultipleSelection = true
+    tableView.allowsEmptySelection = true
+    tableView.style = .plain
+    tableView.backgroundColor = .clear
+    tableView.selectionHighlightStyle = .none        // ArchiveRowView draws the selection
+    tableView.focusRingType = .none
+    tableView.dataSource = self
+    tableView.delegate = self
+    tableView.target = self
+    tableView.doubleAction = #selector(rowDoubleClicked(_:))
+    table.isSelectableRow = { [weak self] row in self?.visitIndex(row) != nil }
+    table.isHoverableRow = { [weak self] row in
+      guard let self, self.entries.indices.contains(row) else { return false }
+      return self.entries[row] != .loading
+    }
+    table.onHoverChange = { [weak self] in self?.hoverDidChange() }
+    table.onNavigationKey = { [weak self] in self?.userDidMove() }
+    table.onReturn = { [weak self] in self?.openPressed(nil) }
+    table.onDelete = { [weak self] in self?.deleteSelected() }
+    table.menuForRow = { [weak self] row in
+      guard let self, self.entries.indices.contains(row), case .day(let day) = self.entries[row] else { return nil }
+      return self.dayMenu(day)
+    }
+
+    view.onLayout = { [weak self] in self?.layoutContent() }
+    view.onAppearanceChange = { [weak self] in self?.appearanceDidChange() }
+
+    scrollView.wantsLayer = true
+    scrollView.drawsBackground = false
+    scrollView.hasVerticalScroller = true
+    scrollView.autohidesScrollers = true
+    scrollView.documentView = tableView
+    scrollView.contentView.postsBoundsChangedNotifications = true
+    NotificationCenter.default.addObserver(self, selector: #selector(listDidScroll(_:)),
+                                           name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
+    NotificationCenter.default.addObserver(self, selector: #selector(userDidScroll(_:)),
+                                           name: NSScrollView.didLiveScrollNotification, object: scrollView)
+
+    searchField.placeholder = "Search history"
+    searchField.delegate = self
+    undoReporter = FieldUndoReporter(searchField)
+    searchField.setAccessibilityIdentifierWithCell(AXID.History.search)
+    searchField.setAccessibilityLabelWithCell("Search history")
+
+    sourcePopUp.titlePrefix = "Show: "
+    sourcePopUp.addItems(withTitles: BrowsingHistorySource.allCases.map(HistoryText.source))
+    sourcePopUp.target = self
+    sourcePopUp.action = #selector(sourceChosen(_:))
+    sourcePopUp.setAccessibilityIdentifierWithCell(AXID.History.source)
+    sourceDidChange()
+
+    openPill.target = self
+    openPill.action = #selector(openPressed(_:))
+    openPill.isEnabled = false
+    openPill.setAccessibilityIdentifierWithCell(AXID.History.open)
+    clearLink.target = self
+    clearLink.action = #selector(clearPressed(_:))
+    clearLink.isHidden = true
+    clearLink.setAccessibilityIdentifierWithCell(AXID.History.clearData)
+    tryAgainPill.target = self
+    tryAgainPill.action = #selector(tryAgain(_:))
+    tryAgainPill.isHidden = true
+    tryAgainPill.setAccessibilityIdentifierWithCell(AXID.History.tryAgain)
+
+    for label in [resultsLabel, footerLabel] {
+      label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    }
+    footerLabel.alignment = .right
+    footerLabel.lineBreakMode = .byTruncatingHead
+    resultsLabel.lineBreakMode = .byTruncatingTail
+    resultsLabel.setAccessibilityIdentifierWithCell(AXID.History.results)
+    footerLabel.setAccessibilityIdentifierWithCell(AXID.History.footer)
+    emptyState.isHidden = true
+    toastView.presenter = toasts
+    toasts.view = toastView
+
+    for subview in [sourcePopUp, resultsLabel, scrollView, emptyState, tryAgainPill, clearLink, footerLabel,
+                    toastView] as [NSView] {
+      view.addSubview(subview)
+    }
+    appearanceDidChange()
+  }
+
+  private func appearanceDidChange() {
+    let flavor = view.archiveFlavor
+    for label in [resultsLabel, footerLabel] {
+      label.textColor = ShellTokens.secondaryText.resolve(flavor).nsColor()
+    }
+    toastView.theme = ToastView.plainTheme(flavor)       // the Library follows the system, untinted
+    searchField.restyle()
+    redrawCells()
+  }
+
+  /// What Tab reaches in the section, after the title bar and the rail. AppKit passes over hidden ones.
+  var keyViews: [NSView] { [sourcePopUp, tableView, openPill, tryAgainPill, clearLink] }
+  /// What has the focus when the section opens.
+  var firstView: NSView { tableView }
+
+  private func layoutContent() {
+    let width = view.bounds.width
+    let footerTop = view.bounds.height - ArchiveMetrics.footerHeight
+    let listX = ArchiveMetrics.listLeading
+    let listWidth = max(0, width - listX - ArchiveMetrics.listTrailing)
+    let popUp = sourcePopUp.intrinsicContentSize
+    let rowTop = ArchiveMetrics.stripAbove
+    sourcePopUp.frame = NSRect(x: listX, y: rowTop + ((HistoryMetrics.filterRow - popUp.height) / 2).rounded(),
+                               width: popUp.width, height: popUp.height)
+    let labelHeight = ceil(footerLabel.intrinsicContentSize.height)
+    let resultsX = sourcePopUp.frame.maxX + HistoryMetrics.filterToResults
+    resultsLabel.frame = NSRect(x: resultsX, y: (sourcePopUp.frame.midY - labelHeight / 2).rounded(),
+                                width: max(0, listX + listWidth - resultsX), height: labelHeight)
+    let top = rowTop + HistoryMetrics.filterRow + ArchiveMetrics.stripBelow
+    scrollView.frame = NSRect(x: listX, y: top, width: listWidth, height: max(0, footerTop - top))
+    emptyState.frame = scrollView.frame
+    let retry = tryAgainPill.intrinsicContentSize
+    tryAgainPill.frame = NSRect(x: (scrollView.frame.midX - retry.width / 2).rounded(),
+                                y: (scrollView.frame.midY + 62).rounded(), width: retry.width, height: retry.height)
+
+    let footer = NSRect(x: ArchiveMetrics.footerLeading, y: footerTop,
+                        width: max(0, width - ArchiveMetrics.footerLeading - ArchiveMetrics.footerTrailing),
+                        height: ArchiveMetrics.footerHeight)
+    ButtonGroup(extra: [clearLink]).placeRow(in: footer.offsetBy(dx: -clearLink.textInset, dy: 0), at: .leading)
+    let labelX = clearLink.isHidden ? footer.minX : clearLink.frame.maxX + 2
+    // The total ends under the times.
+    let labelEnd = scrollView.frame.maxX - ArchiveMetrics.rowPadding
+    footerLabel.frame = NSRect(x: labelX, y: (footer.midY - labelHeight / 2).rounded(),
+                               width: max(0, labelEnd - labelX), height: labelHeight)
+
+    let toastSize = toastView.preferredSize(maxWidth: max(0, width - 32))
+    toastView.frame = NSRect(x: ((width - toastSize.width) / 2).rounded(),
+                             y: footerTop - ArchiveMetrics.toastAboveFooter - toastSize.height,
+                             width: toastSize.width, height: toastSize.height)
+  }
+}
+
+/// "Delete Day..." of a heading's menu, with its day.
+@MainActor
+private final class HistoryDayMenuItem: NSMenuItem {
+  var day: HistoryDay?
+}

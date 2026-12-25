@@ -1,0 +1,91 @@
+import EngineAPI
+import Foundation
+
+// MARK: - Rule 28 (#631): browsing history
+
+extension EngineContract {
+  static func browsingHistory(_ engine: any EngineClient) throws -> any EngineBrowsingHistory {
+    guard let history = engine.browsingHistory else { throw ContractNotApplicable(driver: "browsingHistory") }
+    return history
+  }
+
+  /// Waits until the history lists `count` pages: a real engine writes them on a thread of its own.
+  private static func waitForVisits(_ count: Int, in history: any EngineBrowsingHistory) async throws {
+    let deadline = ContinuousClock.now + .seconds(10)
+    while try await history.count(matching: BrowsingHistoryQuery()) != count {
+      if ContinuousClock.now > deadline {
+        let found = try await history.count(matching: BrowsingHistoryQuery())
+        throw ContractViolation(description: "the history lists \(found) pages, not \(count)")
+      }
+      try await Task.sleep(for: .milliseconds(10))
+    }
+  }
+
+  public static func loadedPagesAreListedNewestFirst(_ h: EngineHarness) async throws {
+    let engine = h.makeEngine()
+    let history = try browsingHistory(engine)
+    let (first, second) = try h.pagesOnTwoHosts()
+    let window = engine.createWindow(host: h.makeWindowHost())
+    var changes = 0
+    let observation = history.observe { changes += 1 }
+    defer { observation.cancel() }
+    for url in [first, second] {
+      try await h.settle(engine, engine.createTab(url: url, in: window))
+    }
+    try await waitForVisits(2, in: history)
+    try require(changes > 0, "a visit is announced")
+    let all = try await history.visits(matching: BrowsingHistoryQuery(), after: nil, limit: 10)
+    try require(all.visits.map(\.url) == [second, first] && !all.hasMore, "newest first: \(all.visits.map(\.url))")
+
+    // One page at a time, the list is the same.
+    let top = try await history.visits(matching: BrowsingHistoryQuery(), after: nil, limit: 1)
+    let rest = try await history.visits(matching: BrowsingHistoryQuery(), after: top.visits.last, limit: 1)
+    try require(top.hasMore && !rest.hasMore && top.visits + rest.visits == all.visits, "two pages make the list")
+
+    let host = try requireValue(first.host(), "host of \(first)")
+    let found = try await history.visits(matching: BrowsingHistoryQuery(text: host), after: nil, limit: 10)
+    try require(found.visits.map(\.url) == [first], "text matches addresses: \(found.visits.map(\.url))")
+  }
+
+  public static func privatePagesNeverReachTheHistory(_ h: EngineHarness) async throws {
+    let engine = h.makeEngine()
+    let history = try browsingHistory(engine)
+    let host = StubWindowHost()
+    host.isPrivate = true
+    let (hidden, listed) = try h.pagesOnTwoHosts()
+    try await h.settle(engine, engine.createTab(url: hidden, in: engine.createWindow(host: host)))
+    // The next page is written after it, so once that is listed the private one would be too.
+    try await h.settle(engine, engine.createTab(url: listed, in: engine.createWindow(host: h.makeWindowHost())))
+    try await waitForVisits(1, in: history)
+    let all = try await history.visits(matching: BrowsingHistoryQuery(), after: nil, limit: 10)
+    try require(all.visits.map(\.url) == [listed], "a private page was written: \(all.visits.map(\.url))")
+  }
+
+  public static func deletingTakesOnlyWhatWasNamed(_ h: EngineHarness) async throws {
+    let engine = h.makeEngine()
+    let history = try browsingHistory(engine)
+    let (first, second) = try h.pagesOnTwoHosts()
+    let window = engine.createWindow(host: h.makeWindowHost())
+    for url in [first, second] {
+      try await h.settle(engine, engine.createTab(url: url, in: window))
+    }
+    try await waitForVisits(2, in: history)
+    let all = try await history.visits(matching: BrowsingHistoryQuery(), after: nil, limit: 10).visits
+    let gone = try requireValue(all.first { $0.url == first }, "visit to \(first)")
+    var changes = 0
+    let observation = history.observe { changes += 1 }
+    defer { observation.cancel() }
+    try await history.delete([gone])
+    try await waitForVisits(1, in: history)
+    try require(changes > 0, "a deletion is announced")
+    try await history.delete([gone])
+    let left = try requireValue(
+      try await history.visits(matching: BrowsingHistoryQuery(), after: nil, limit: 10).visits.first, "the other visit")
+    try require(left.url == second, "the other page stays")
+
+    try await history.delete(in: DateInterval(start: left.visited.addingTimeInterval(-60), end: left.visited))
+    try await waitForVisits(1, in: history)
+    try await history.delete(in: DateInterval(start: left.visited, duration: 60))
+    try await waitForVisits(0, in: history)
+  }
+}

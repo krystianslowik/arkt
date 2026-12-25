@@ -88,6 +88,9 @@ final class ShellPopUpButton: NSPopUpButton {
   private var hovering = false
   private var pressing = false
   private var tracking: NSTrackingArea?
+  /// Written before the choice on the button, never in the menu: "Show: ".
+  var titlePrefix = "" { didSet { invalidateIntrinsicContentSize(); needsLayout = true } }
+  private var shownTitle: String { titlePrefix + (titleOfSelectedItem ?? "") }
   private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self, radius: size.corner)
 
   init(size: ControlStyle.Size) {
@@ -113,7 +116,7 @@ final class ShellPopUpButton: NSPopUpButton {
   override var isEnabled: Bool { didSet { restyle() } }
 
   override var intrinsicContentSize: NSSize {
-    NSSize(width: PickerFace.width(of: titleOfSelectedItem ?? "", size: size), height: size.height)
+    NSSize(width: PickerFace.width(of: shownTitle, size: size), height: size.height)
   }
 
   /// The fill drawn now, for tests.
@@ -122,7 +125,7 @@ final class ShellPopUpButton: NSPopUpButton {
   }
 
   func restyle(fading: Bool = false) {
-    face.show(titleOfSelectedItem ?? "", size: size, in: bounds, hovering: hovering, pressing: pressing,
+    face.show(shownTitle, size: size, in: bounds, hovering: hovering, pressing: pressing,
               enabled: isEnabled, fading: fading && window != nil, flavor: archiveFlavor, scale: shellBackingScale)
     ArchiveMotion.set { layer?.opacity = isEnabled ? 1 : ControlStyle.offOpacity }
   }
