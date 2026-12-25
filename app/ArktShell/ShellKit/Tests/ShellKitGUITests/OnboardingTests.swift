@@ -1139,8 +1139,6 @@ final class OnboardingTests: XCTestCase {
     }
   }
 
-  /// Make it yours stands on the chosen Space's own gradient (#1198), so its text takes the tone of that color, not of
-  /// the window. The next step has the window's look again.
   /// M7: the line under the name widens by 60 while the name is edited; under Reduce Motion it is wide at once.
   func testTheNamesLineWidensWhileTheNameIsEdited() throws {
     for reduceMotion in [false, true] {
@@ -1165,6 +1163,8 @@ final class OnboardingTests: XCTestCase {
     }
   }
 
+  /// Make it yours stands on the chosen Space's own gradient (#1198), so its text takes the tone of that color, not of
+  /// the window. The next step has the window's look again.
   func testMakeItYoursTakesTheToneOfTheChosenSpaceColor() throws {
     let window = makeWindow()
     let onboarding = present(window, FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false))

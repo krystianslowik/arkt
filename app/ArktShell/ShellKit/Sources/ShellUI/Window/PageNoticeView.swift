@@ -64,7 +64,8 @@ final class PageNoticeView: NSView {
   let titleLabel = TokenLabel(wrappingLabelWithString: "")
   let sentenceLabel = TokenLabel(wrappingLabelWithString: "")
   let mainButton: ArchivePillButton
-  let secondButton: ArchivePillButton
+  /// Made for the pages that have one.
+  private(set) lazy var secondButton = makeSecondButton()
   /// Increase Contrast; tests replace it.
   var increaseContrast: @MainActor () -> Bool = { IncreasedContrast.systemSetting } { didSet { contrastChanged() } }
 
@@ -74,30 +75,32 @@ final class PageNoticeView: NSView {
   /// Something over the card answers the keyboard now (a Peek, the first run). The window sets it.
   var keyboardIsElsewhere: @MainActor () -> Bool = { false }
 
+  /// The text is styled once, at the end of `init`, not for each thing set in it.
+  private var isSetUp = false
+
   init(_ kind: Kind, theme: SpaceThemeInfo?) {
     self.kind = kind
     self.theme = theme
     background = theme == nil ? nil : ThemeBackgroundView(frame: .zero)
     mainButton = ArchivePillButton(style: theme == nil ? .neutral : .primary, title: "")
-    secondButton = ArchivePillButton(style: theme == nil ? .neutral : .plate, title: "")
     super.init(frame: .zero)
     wantsLayer = true
     layer?.masksToBounds = true                       // the symbol reaches past the top trailing corner
     background?.hideFromAccessibility()
     titleLabel.font = Self.titleFont
     sentenceLabel.font = ShellType.body.font
-    for view in [background, symbolView, titleLabel, sentenceLabel, secondButton, mainButton] as [NSView?] {
+    for view in [background, symbolView, titleLabel, sentenceLabel, mainButton] as [NSView?] {
       view.map(addSubview)
     }
-    for button in [mainButton, secondButton] {
-      button.target = self
-      button.action = #selector(pressed(_:))
-    }
+    mainButton.target = self
+    mainButton.action = #selector(pressed(_:))
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     IncreasedContrast.observe(self, selector: #selector(displayOptionsChanged(_:)))
     applyKind()
     applyTheme(crossfade: false)
+    isSetUp = true
+    applyText()
   }
 
   @available(*, unavailable)
@@ -157,8 +160,12 @@ final class PageNoticeView: NSView {
   private func applyKind() {
     let actions = Self.actions(of: kind)
     show(actions.main, on: mainButton)
-    secondButton.isHidden = actions.second == nil
-    if let second = actions.second { show(second, on: secondButton) }
+    if let second = actions.second {
+      show(second, on: secondButton)
+      secondButton.isHidden = false
+    } else if hasSecondButton {
+      secondButton.isHidden = true
+    }
     symbolView.symbol = Self.symbol(of: kind)
     if case .welcome = kind {
       if markView == nil {
@@ -175,6 +182,18 @@ final class PageNoticeView: NSView {
     setAccessibilityIdentifier(Self.identifier(of: kind))
     applyText()
     needsLayout = true
+  }
+
+  private var hasSecondButton = false
+
+  private func makeSecondButton() -> ArchivePillButton {
+    let button = ArchivePillButton(style: theme == nil ? .neutral : .plate, title: "")
+    button.target = self
+    button.action = #selector(pressed(_:))
+    button.isHidden = true
+    addSubview(button, positioned: .below, relativeTo: mainButton)
+    hasSecondButton = true
+    return button
   }
 
   private func show(_ action: Action, on button: ArchivePillButton) {
@@ -205,6 +224,7 @@ final class PageNoticeView: NSView {
   }
 
   private func applyText() {
+    guard isSetUp else { return }
     let color = ShellTokens.primaryText.resolve(tone).nsColor()
     let paragraph = NSMutableParagraphStyle()
     paragraph.minimumLineHeight = Self.titleLineHeight
@@ -293,7 +313,8 @@ final class PageNoticeView: NSView {
     background?.frame = bounds
     titleLabel.frame = placed.title.insetBy(dx: -Self.labelInset, dy: 0)
     sentenceLabel.frame = placed.sentence.insetBy(dx: -Self.labelInset, dy: 0)
-    ButtonGroup(extra: [secondButton], action: mainButton).placeRow(in: placed.buttons, at: .leading)
+    ButtonGroup(extra: hasSecondButton ? [secondButton] : [], action: mainButton)
+      .placeRow(in: placed.buttons, at: .leading)
     symbolView.isMirrored = mirrored
     let picture: NSView = markView ?? symbolView
     symbolView.isHidden = picture !== symbolView || placed.picture == nil
