@@ -11,8 +11,8 @@ Facade names, shell work, sizes and smoke cases are proposals and carry no mark.
 
 ## 1. Summary
 
-**By reading, one brief needs a patch: docked Developer Tools (#996). Web notifications (#627) need one only to always select
-the sending tab.** Everything else uses seams Chromium already has.
+**By reading, two briefs need a small patch: docked Developer Tools (#996), and on Chromium 160 the password prompt (#632). Web
+notifications (#627) need one only to always select the sending tab.** Everything else uses seams Chromium already has.
 
 | Order | Work | Issue | Section | Size | Patch | Waits for |
 |---|---|---|---|---|---|---|
@@ -22,7 +22,7 @@ the sending tab.** Everything else uses seams Chromium already has.
 | 4 | Default permissions | #629 | 6.2 | S | none | nothing |
 | 5 | Bookmarks in the command bar | #639 | 10 | S | none | nothing |
 | 6 | Notifications: delivery check | #627 | 7.1 | S | none, unless macOS refuses | a Distribution build |
-| 7 | Password page, save prompt, suggestions | #632 | 5 | M to L | none | design of the prompt |
+| 7 | Password page, save prompt, suggestions | #632 | 5 | M to L | none at our pin, 1 file on 160 | design of the prompt, decision 5 |
 | 8 | Notifications: click | #627 | 7.2 | S | 1 file | row 6, decision 3 |
 | 9 | Pointer lock hint | #626 | 9 | S | none | #613 |
 | 10 | macOS permission states, leftovers | #133, #265 | 6.1, 6.3 | S | none | a person at a clean macOS user |
@@ -45,6 +45,14 @@ Each has a proposal that holds until answered.
 3. **Notification click (#627):** if the page itself does nothing, should Arkt still select its tab? Chrome does not. Proposal: yes, with
    the one-file patch, as the issue asks.
 4. **Docked Developer Tools (#996):** accept one upstream file for it. Proposal: yes.
+5. **Password prompt on Chromium 160 (#632):** accept one hunk in one upstream file. Proposal: yes. The way without a patch uses a
+   hook made for tests.
+
+### Names on Chromium 160
+
+Links and names are at our pin, 156.0.8078.48. The engine moves to 160.0.8195.45. All linked names still exist there, except in section
+5.2: Chromium changed how a tab gets its dialogs, which costs the password prompt one patch. (read in source) That the other names behave
+the same was checked only for deleting visits (3.2), notification delivery (7.1) and docking (11.2): those are unchanged.
 
 ## 2. What history and clearing have in common
 
@@ -90,10 +98,14 @@ deletion while one runs. (read in source) The public
    [`ScheduleDBTask`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_service.h#758). It runs on the history thread and answers on the
    main thread. (built before, in the import)
 3. **Without text**, read with [`GetVisibleVisitsInRange`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/visit_database.h#179) and
-   [`KEEP_ALL_DUPLICATES`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#408). Each row carries its source. Read in chunks,
-   and return `false` from `RunOnDBThread` between them, so other history work gets its turn. (read in source)
+   [`KEEP_ALL_DUPLICATES`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#408). Each row carries its source. A visit without a
+   stored source is a normal one: "This Mac". Read in chunks, and return `false` from `RunOnDBThread` between them, so other history
+   work gets its turn. (read in source) Visits can share a time, so let the next chunk include the last time again and drop the ids
+   already seen.
 4. **With text**, call [`HistoryBackend::QueryHistory`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_backend.h#325) inside the task,
-   then [`GetVisitsSource`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/visit_database.h#290) for the visit ids found. (read in source)
+   also with `KEEP_ALL_DUPLICATES`,
+   then [`GetVisitsSource`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/visit_database.h#290) for the visit ids found. The default keeps one visit per address in the whole
+   range, so older days and imported visits would be missing. (read in source)
 5. Filter by source first, then keep the newest visit per address and local day. In this order a page visited here and also
    imported on the same day shows up under both filters.
 6. **Paging.** The cursor is the last visit's time and address. Start each page at the end of the cursor's day, drop rows
@@ -102,12 +114,23 @@ deletion while one runs. (read in source) The public
    the finished result for the current text in the facade, serve pages and the count from it, and drop it on any change.
 8. **Count.** Without text or source filter use
    [`GetHistoryCount`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_service.h#416), which counts each address once per local day.
-   (read in source) Otherwise count what steps 3 to 5 find.
-9. **Delete a visit:** [`ExpireHistory`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_service.h#536) with one
-   [`ExpireHistoryArgs`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#730) per row, its address, and `SetTimeRangeForOneDay`.
-   It removes every visit to that address on that local day, from every source. (read in source)
-10. **Delete a day or everything:** [`ExpireHistoryBetween`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_service.h#524) with no
-    addresses. The start is included, the end is not. Null times mean everything. (read in source)
+   (read in source) For "all time" pass `base::Time::Max()` as the end: here a null end gives 0, unlike in the query. (read in
+   source) Otherwise count what steps 3 to 5 find.
+9. **Delete never removes what the filter hides.** (decided) With "Imported" on, only imported visits go; with "This
+   Mac" on, imported ones stay.
+   - **Filter "All":** [`ExpireHistory`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_service.h#536) with one
+     [`ExpireHistoryArgs`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#730) per row, its address, and `SetTimeRangeForOneDay`. It
+     removes every visit to that address on that local day, from every source. (read in source)
+   - **Another filter:** Chromium's delete calls take no source. In our own task, collect the visits to that address on that day,
+     keep those with the right source, and pass them to
+     [`HistoryBackend::RemoveVisits`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_backend.h#743) with `DeletionInfo::Reason::kOther`. The
+     method is public and also sends the change signal. (read in source; never tried)
+   - `RemoveVisits` also removes the visits that redirected to the ones passed. (read in source) Our import writes visits
+     without a referrer, so they have no such link. (read in source)
+10. **Delete a day or everything:** without filter and text,
+    [`ExpireHistoryBetween`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_service.h#524) with no addresses. The start is included, the end is
+    not. Null times mean everything. (read in source) With a filter or a search text, find the matching rows as in steps 3 to 5 and
+    delete them as in step 9.
 11. **Icons:** [`GetRawFaviconForPageURL`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/favicon/core/favicon_service.h#74), one call per address. Ask only for
     rows on screen.
 12. **Changes:** observe [`OnURLVisited`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_service_observer.h#41),
@@ -116,12 +139,12 @@ deletion while one runs. (read in source) The public
 
 **Facade** (additive)
 
-- `queryHistory:after:limit:completion:`, `countHistory:completion:`, `deleteHistoryVisits:completion:`,
-  `deleteHistoryFrom:to:completion:`, `historyFaviconsForURLs:completion:`.
+- `queryHistory:after:limit:completion:`, `countHistory:completion:`, `deleteHistoryVisits:source:completion:`,
+  `deleteHistoryMatching:completion:` (text, source and range), `historyFaviconsForURLs:completion:`.
 - One event, `HistoryChanged`, without details.
 - Each completion can say "not available".
 
-This matches the `EngineBrowsingHistory` protocol being built for #631.
+This matches the `EngineBrowsingHistory` protocol being built for #631, once its two delete calls carry the filter.
 
 **Traps**
 
@@ -145,12 +168,15 @@ This matches the `EngineBrowsingHistory` protocol being built for #631.
 2. Page with a limit of one. Every row comes once, also the page visited twice.
 3. Import two visits, one to a page also visited here today. "This Mac" and "Imported" each list it once, "All" once.
 4. Search for the start of a title word, for its middle (no result), and for a host.
-5. Delete one row, then a day. The rows are gone, `HistoryChanged` came, and an open tab lost the matching back entry but kept
+5. Search for a page visited on two days: two rows. Search for one visited here and imported on the same day: one row under each
+   filter.
+6. Delete that page under "Imported". It stays under "This Mac" and "All". Do the same the other way round, and with a whole day.
+7. Delete one row, then a day. The rows are gone, `HistoryChanged` came, and an open tab lost the matching back entry but kept
    its page.
-6. Open a page in a private window. The list does not change.
-7. Fill 100,000 visits over 90 days. Record the time of the first page, of a search and of a count, and whether the command
+8. Open a page in a private window. The list does not change.
+9. Fill 100,000 visits over 90 days. Record the time of the first page, of a search and of a count, and whether the command
    bar still answers meanwhile.
-8. Quit during a search. The app ends, and the completion was called.
+10. Quit during a search. The app ends, and the completion was called.
 
 **Shell needs:** the History section, its sheets and the command bar's History group (#993), which can use the same query with
 a small limit. Ranking by frequency is not in this API; Chromium's own ranking is a separate question for #993.
@@ -163,7 +189,9 @@ a small limit. Ranking by frequency is not in this API; Chromium's own ranking i
 - `BrowsingHistoryService`: [components/history/core/browser/browsing_history_service.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/browsing_history_service.h#46)
 - `ServiceAccessType::EXPLICIT_ACCESS`: [components/keyed_service/core/service_access_type.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/keyed_service/core/service_access_type.h#25)
 - `RunOnDBThread`: [components/history/core/browser/history_db_task.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_db_task.h#28)
+- `KEEP_ALL_DUPLICATES`: [components/history/core/browser/history_types.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#408)
 - `SetTimeRangeForOneDay`: [components/history/core/browser/history_types.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#737)
+- `DeletionInfo::Reason::kOther`: [components/history/core/browser/history_types.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#799)
 - `matching_algorithm`: [components/history/core/browser/history_types.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#418)
 - `DoneRunOnMainThread`: [components/history/core/browser/history_db_task.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_db_task.h#33)
 - `HistoryServiceBeingDeleted`: [components/history/core/browser/history_service_observer.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_service_observer.h#79)
@@ -186,7 +214,7 @@ a small limit. Ranking by frequency is not in this API; Chromium's own ranking i
 
 | Kind | Value to pass | What it covers |
 |---|---|---|
-| History | [`DATA_TYPE_HISTORY`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h#24) | visits from every source, and what section 2 says about open tabs |
+| History | [`DATA_TYPE_HISTORY`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h#24) | visits from every source, and what section 2 says about open tabs; also accepted certificate warnings and, for all time, the DNS cache and the extensions' activity log |
 | Cookies and site data | [`DATA_TYPE_SITE_DATA`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h#56) | cookies, local storage, databases, service workers |
 | Cached files | [`DATA_TYPE_CACHE`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#89) | the page cache, and compiled scripts |
 | Downloads list | [`DATA_TYPE_DOWNLOADS`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#90) | finished and stopped entries; files and active downloads stay |
@@ -198,13 +226,14 @@ a small limit. Ranking by frequency is not in this API; Chromium's own ranking i
 - **Pages:** [`GetHistoryCount`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_service.h#416). Do not use Chromium's `HistoryCounter`:
   at our pin it [counts sites, not pages](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/browsing_data/core/counters/history_counter.cc#56). (read in source)
 - **Sites:** [`SiteDataCountingHelper`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/browsing_data/counters/site_data_counting_helper.h#34). It counts hosts
-  with cookies created, or storage changed, in the range. It deletes itself when done. (read in source)
+  with cookies created, or storage changed, in the range. It deletes itself when done. (read in source) See the trap about short ranges below.
 - **Cache size:** [`ConditionalCacheCountingHelper::Count`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/browsing_data/content/conditional_cache_counting_helper.h#34).
   The Mac uses [the simple cache](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/net/disk_cache/backend_experiment.h#16), which can measure a range, so the size is not just an
   upper limit. A negative result is an error: answer "cannot tell". (read in source)
 - **Downloads:** count the download manager's items ourselves and leave out active ones. Chromium's own
   [`DownloadsCounter`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/browsing_data/counters/downloads_counter.cc#57) includes them, but clearing
-  [skips them](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/download/download_manager_impl.cc#1231). (read in source)
+  [skips them](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/download/download_manager_impl.cc#1231). The range goes by start time, as in the clear. (read in
+  source)
 
 **Facade** (additive)
 
@@ -225,6 +254,9 @@ This matches the `EngineDataClearing` protocol being built for #637.
   be alive or already removed. (read in source)
 - **Cookies go by creation date.** A sign-in from last month survives "Today", even if it was used today. The sheet must
   not promise that a short range signs the user out. (read in source)
+- **The number of sites can be too high for a short range.** The helper also counts every site that may keep storage permanently or was
+  offered as an app, [whatever the date](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/browsing_data/counters/site_data_counting_helper.cc#109). (read in source)
+  Proposal: accept it, and do not promise an exact number in the sheet.
 - **Two things ignore the range.** Clearing site data also resets which sites may keep storage permanently, and how much
   each site was used, for all time. (read in source) Neither is visible in Arkt, so the sheet need not name them.
 - **Open tabs are not closed or reloaded.** A page can look signed in until it reloads. Leave it that way, as Chrome does.
@@ -242,12 +274,43 @@ This matches the `EngineDataClearing` protocol being built for #637.
 4. Clear the cache. The size falls close to 0; record what is left.
 5. Clear the downloads list. The running download goes on, and the finished file stays on disk.
 6. Repeat with "last hour" and data on both sides of the limit. The older data stays.
-7. Quit while clearing. The app ends, and the next start is clean.
+7. Quit while clearing. The app ends, and Arkt starts normally afterwards.
 
 **Shell needs:** the sheet, built first against the fakes. For "Today", pass local midnight. Work out `since` once and use it for
 both calls, so what was counted is what goes.
 
 **Depends on:** nothing.
+
+### 4.1 One site's data (#651, #133)
+
+**Result:** count and clear for one site, without an open page info panel. No patch. Size S. Settings and the page info sheet use the same
+two calls. Spec: "Scope" in `design/site-control-center/README.md` (#1230).
+
+1. **Scope:** the registrable domain with every address under it, from
+   `net::registry_controlled_domains::GetDomainAndRegistry` with private registries included. Without one, as for localhost or an IP
+   address, the host alone.
+2. **Count:** build the model with [`BrowsingDataModel::BuildFromDisk`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/browsing_data/content/browsing_data_model.h#241) and add
+   up every entry whose owner is in the scope. Today's `CountSiteData` uses `Matches`, which wants the page's exact origin or host.
+   (read in source) Change it there, so the page info row and Settings agree. The build does not need a tab.
+3. **Clear:** [`RemoveWithFilterAndReply`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#240) for all time with `DATA_TYPE_SITE_DATA`
+   and a filter in delete mode with
+   [`AddRegisterableDomain`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#90). It takes a registrable domain, an internal host
+   name or an IP address, the same three cases as the scope. (read in source)
+4. Use the remover and model of the right profile: the tab's own from page info, the normal one from Settings.
+
+**Facade** (additive): `siteDataForSite:completion:` and `clearSiteDataForSite:completion:` on the engine, for the normal profile, and
+`clearSiteData` on the tab's page info, for its own.
+
+**Traps**
+
+- The count leaves out cookies this site set inside other sites (partitioned ones), but the clear removes them. (read in source) After a
+  clear the count is right either way.
+- Reading the model takes time on a large profile. Count once when a row opens, not for the whole list. (assumption)
+- Open tabs are not reloaded, as above.
+
+**Smoke:** two hosts under one test domain and a second domain, each with a cookie and local storage. The count for the first covers both
+hosts. Clear it: both are empty, the second domain keeps its data. The same for localhost, and from a private window: only the private
+data goes.
 
 <details><summary>Files</summary>
 
@@ -255,6 +318,10 @@ both calls, so what was counted is what goes.
 - `ORIGIN_TYPE_UNPROTECTED_WEB`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#179)
 - `ORIGIN_TYPE_EXTENSION`: [chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h#122)
 - `HistoryCounter`: [components/browsing_data/core/counters/history_counter.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/browsing_data/core/counters/history_counter.h#24)
+- `net::registry_controlled_domains::GetDomainAndRegistry`: [net/base/registry_controlled_domains/registry_controlled_domain.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/net/base/registry_controlled_domains/registry_controlled_domain.h#182)
+- `CountSiteData`: `engine/arkt/api/arkt_page_info.cc`
+- `Matches`: [components/browsing_data/content/browsing_data_model.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/browsing_data/content/browsing_data_model.h#114)
+- `DATA_TYPE_SITE_DATA`: [chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h#56)
 
 </details>
 
@@ -263,7 +330,7 @@ both calls, so what was counted is what goes.
 **Decided:** Chromium's password page first, opened from Settings and behind macOS authentication. An own manager comes later.
 
 **Result:** the password page from Settings, a native save and update prompt, and Chromium's own suggestion list under the
-field. No patch by reading. Size M to L: 5.1 S, 5.2 M, 5.3 S if the list already shows.
+field. No patch at our pin, one hunk on Chromium 160. Size M to L: 5.1 S, 5.2 M, 5.3 S if the list already shows.
 
 ### 5.1 The password page
 
@@ -280,11 +347,17 @@ field. No patch by reading. Size M to L: 5.1 S, 5.2 M, 5.3 S if the list already
 Today nothing shows. [`PasswordBubbleViewBase::ShowBubble`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/views/passwords/password_bubble_view_base.cc#54)
 returns silently, because an Arkt window has no Chromium toolbar to anchor to. (read in source)
 
-1. **Seam:** [`TabDialogs`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/tab_dialogs.h#25) is an abstract per-tab object. Chromium attaches its own in
-   [`tab_helpers.cc`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/tab_helpers.cc#579). On tab insert, where the permission prompt is installed today,
-   replace it with our `ArktTabDialogs` through `SetUserData` and [`UserDataKey`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/tab_dialogs.h#73), which a
-   subclass can reach. Pass every other call on to a
-   [`TabDialogsViews`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/views/tab_dialogs_views.h#12) it owns. (read in source)
+1. **Seam:** [`TabDialogs`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/tab_dialogs.h#25) is an abstract per-tab object. Our `ArktTabDialogs` takes its place and
+   passes every other call on to a [`TabDialogsViews`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/views/tab_dialogs_views.h#12). How it gets there depends on the
+   version. (read in source)
+   - **On 160, the version to build on:** the tab's `TabFeatures` creates and owns the object (`chrome/browser/ui/tabs/tab_features.cc`),
+     and registering a second one for the tab stops the browser. So change `TabDialogs::Create` in
+     `chrome/browser/ui/views/tab_dialogs_views.cc` with one hunk to return ours for every tab. `TabDialogsViews` registers itself too, so
+     derive from it there instead of owning one, and call the base class when the tab is not in an Arkt window.
+   - **At our pin:** Chromium attaches its own in [`tab_helpers.cc`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/tab_helpers.cc#579). On tab insert, replace it
+     through `SetUserData` and [`UserDataKey`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/tab_dialogs.h#73). No patch.
+   - **On 160 without a patch:** `TabFeatures::GetUserDataFactoryForTesting` can swap in a subclass of `ManagePasswordsUIController` with
+     its own `ShowBubble`. It is a hook for tests and does not cover the "page not responding" dialog. Not proposed.
 2. In [`ShowManagePasswordsBubble`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/tab_dialogs.h#69) read the state from
    [`PasswordsModelDelegateFromWebContents`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/passwords/passwords_model_delegate.h#236).
 3. For `PENDING_PASSWORD_STATE` and `PENDING_PASSWORD_UPDATE_STATE`, create a
@@ -349,6 +422,8 @@ imported passwords (#512) are already in the same store. (built before)
 <details><summary>Files</summary>
 
 - `SetUserData`: [base/supports_user_data.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/base/supports_user_data.h#54)
+- `ManagePasswordsUIController`: [chrome/browser/ui/passwords/manage_passwords_ui_controller.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/passwords/manage_passwords_ui_controller.h#68)
+- `ShowBubble`: [chrome/browser/ui/passwords/manage_passwords_ui_controller.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/passwords/manage_passwords_ui_controller.h#241)
 - `PENDING_PASSWORD_STATE`: [components/password_manager/core/common/password_manager_ui.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/password_manager/core/common/password_manager_ui.h#18)
 - `PENDING_PASSWORD_UPDATE_STATE`: [components/password_manager/core/common/password_manager_ui.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/password_manager/core/common/password_manager_ui.h#40)
 - `HideManagePasswordsBubble`: [chrome/browser/ui/tab_dialogs.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/tab_dialogs.h#70)
@@ -427,10 +502,23 @@ No new patch is proposed. Size S.
   while it is open. No crash is the bar for now.
 - **Device choosers** (USB, Bluetooth, serial, HID) do not show today. (read in source) They are batch E3a, not this issue.
 
+### 6.4 One site's permissions without a tab (#133, #629)
+
+Settings lists sites through `sitesWithPermissions`, which needs no tab. (built before) Setting and resetting do need one today. Add the
+same two calls on the engine, for the profile it started with: `setPermission:toSetting:forOrigin:` and `resetPermissionsForOrigin:`.
+No patch. Size S.
+
+- Share the code with the tab's calls, so patterns and embargoes are handled the same way.
+- The "reload this page" bar belongs to a tab's open panel. A change from Settings does not show it.
+- Send `PageInfoChanged` to open tabs of that site, as today, and `DefaultPermissionsChanged` only for defaults.
+
+**Smoke:** without any tab of the site, set camera to Block and reset it. With a tab open, its page info follows.
+
 <details><summary>Files</summary>
 
 - `HostContentSettingsMap`: [components/content_settings/core/browser/host_content_settings_map.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#76)
 - `GEOLOCATION_WITH_OPTIONS`: [components/content_settings/core/common/content_settings_types.mojom](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/common/content_settings_types.mojom#43)
+- `sitesWithPermissions`: `engine/arkt/api/arkt_engine.h`
 
 </details>
 
@@ -668,7 +756,7 @@ A tracker, not engine work of its own. Its engine issues are closed except #580,
 | Account chooser | cancelled (patch 0015) | batch E3b |
 | Device choosers | not shown | batch E3a |
 | Permission element | Chromium's | section 6.3, then batch E3a |
-| "Page not responding", cookies in use | Chromium's | `ArktTabDialogs` of section 5.2 is the seam for both |
+| "Page not responding", cookies in use | Chromium's | `ArktTabDialogs` of section 5.2 is the seam for the first |
 | Docked Developer Tools | opens undocked | section 11 |
 | Translate | declined | #908, #652 |
 | Bookmark, profile, caret browsing, Chrome Labs | do nothing | known gaps, listed under #589 in the week 3 results |
