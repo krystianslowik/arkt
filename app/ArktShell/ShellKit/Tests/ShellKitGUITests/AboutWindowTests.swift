@@ -49,17 +49,29 @@ final class AboutWindowTests: XCTestCase {
     XCTAssertFalse(window.styleMask.contains(.resizable))
   }
 
-  /// The letters stand where the text does, 34 high and one gap over it.
+  /// Where the wordmark's letters are in the window, without the artwork's empty space.
+  private func drawnLetters(of view: AboutView) -> CGRect {
+    let frame: CGRect = view.wordmarkView.frame
+    let letters: CGRect = AboutView.wordmarkLetters
+    let scale: CGFloat = frame.width / AboutView.wordmarkArtwork.width
+    let x: CGFloat = letters.minX * scale
+    let y: CGFloat = letters.minY * scale
+    let width: CGFloat = letters.width * scale
+    let height: CGFloat = letters.height * scale
+    return CGRect(x: frame.minX + x, y: frame.minY + y, width: width, height: height)
+  }
+
+  /// The letters stand where the text does, 34 high, at the design's place.
   func testTheWordmarkLinesUpWithTheText() throws {
-    let view = open().content, scale = 34 / AboutView.wordmarkLetters.height
-    let letters = AboutView.wordmarkLetters
-    let drawn = NSRect(x: view.wordmarkView.frame.minX + letters.minX * scale,
-                       y: view.wordmarkView.frame.minY + letters.minY * scale, width: letters.width * scale, height: 34)
+    let view = open().content
+    let drawn = drawnLetters(of: view)
     XCTAssertEqual(drawn.minX, 28, accuracy: 0.01)
-    XCTAssertEqual(drawn.maxY, 272 - 28 - 18 - 2 * 19 - 18, accuracy: 0.01)
+    XCTAssertEqual(drawn.minY, 136, accuracy: 0.01)
+    XCTAssertEqual(drawn.height, 34, accuracy: 0.01)
     XCTAssertLessThan(drawn.maxX, view.markView.frame.minX)
 
     // The artwork really has its letters there.
+    let letters = AboutView.wordmarkLetters
     let image = try XCTUnwrap(AboutView.wordmark), bitmap = try XCTUnwrap(NSBitmapImageRep(
       bitmapDataPlanes: nil, pixelsWide: 360, pixelsHigh: 152, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
       isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
@@ -73,19 +85,23 @@ final class AboutWindowTests: XCTestCase {
         ink = ink.union(CGRect(x: x, y: y, width: 1, height: 1))
       }
     }
-    XCTAssertEqual(ink.minX / 2, letters.minX, accuracy: 1)
-    XCTAssertEqual(ink.minY / 2, letters.minY, accuracy: 1)
-    XCTAssertEqual(ink.width / 2, letters.width, accuracy: 1)
-    XCTAssertEqual(ink.height / 2, letters.height, accuracy: 1)
+    let half = CGAffineTransform(scaleX: 0.5, y: 0.5)
+    let found: CGRect = ink.applying(half)
+    XCTAssertEqual(found.minX, letters.minX, accuracy: 1)
+    XCTAssertEqual(found.minY, letters.minY, accuracy: 1)
+    XCTAssertEqual(found.width, letters.width, accuracy: 1)
+    XCTAssertEqual(found.height, letters.height, accuracy: 1)
   }
 
   func testWithoutTheEngineTheLinesMoveDown() throws {
-    let full = open().content.wordmarkView.frame
+    let full: CGRect = drawnLetters(of: open().content)
     controller.close()
     let view = open(AboutInfo(infoDictionary: ["CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "2"])).content
     XCTAssertTrue(view.chromiumLabel.isHidden)
-    XCTAssertEqual(view.wordmarkView.frame.minY, full.minY + 19, accuracy: 0.01)
-    XCTAssertEqual(view.websiteButton.frame.minY - view.versionLabel.frame.midY, 18 + 9.5, accuracy: 1)
+    XCTAssertEqual(full.minY, 136, accuracy: 0.01)
+    XCTAssertEqual(drawnLetters(of: view).minY, 155, accuracy: 0.01)
+    XCTAssertEqual(view.versionLabel.frame.maxY, 226, accuracy: 0.01)
+    XCTAssertEqual(view.websiteButton.frame.minY, 244, accuracy: 0.01)
   }
 
   func testAskingAgainKeepsTheOneWindowWhereItIs() throws {
@@ -142,9 +158,12 @@ final class AboutWindowTests: XCTestCase {
     let about = open(), window = try XCTUnwrap(about.window)
     for step in 1...3 {
       window.selectNextKeyView(nil)
-      XCTAssertFalse(window.firstResponder is NSText, "Tab \(step) went to a version line")
+      let focused = window.firstResponder
+      XCTAssertFalse(focused is NSText, "Tab \(step) went to a version line")
+      XCTAssertFalse(focused === about.content.versionLabel, "Tab \(step) went to the version")
+      XCTAssertFalse(focused === about.content.chromiumLabel, "Tab \(step) went to the Chromium version")
       if NSApp.isFullKeyboardAccessEnabled {
-        XCTAssertTrue(window.firstResponder === about.content.websiteButton, "Tab \(step)")
+        XCTAssertTrue(focused === about.content.websiteButton, "Tab \(step)")
       }
     }
   }
@@ -194,8 +213,7 @@ final class AboutWindowTests: XCTestCase {
     view.layoutSubtreeIfNeeded()
     XCTAssertEqual(view.markView.frame, NSRect(x: 44, y: 44, width: 176, height: 167))
     XCTAssertEqual(view.websiteButton.frame.maxX, 452)
-    let scale = 34 / AboutView.wordmarkLetters.height
-    XCTAssertEqual(view.wordmarkView.frame.minX + AboutView.wordmarkLetters.maxX * scale, 452, accuracy: 0.01)
+    XCTAssertEqual(drawnLetters(of: view).maxX, 452, accuracy: 0.01)
     XCTAssertEqual(view.wordmarkView.frame.size, wide.size)
     let style = view.versionLabel.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil)
     XCTAssertEqual((style as? NSParagraphStyle)?.alignment, .right)
