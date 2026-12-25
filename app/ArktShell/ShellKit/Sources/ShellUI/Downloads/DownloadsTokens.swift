@@ -43,9 +43,18 @@ enum DownloadsMetrics {
 
   // The Library window.
   static let libraryContent = NSSize(width: 800, height: 540)
-  static let libraryMinimum = NSSize(width: 560, height: 320)
+  static let libraryMinimum = NSSize(width: 640, height: 420)
   static let barHeightWindow: CGFloat = 52
-  static let railWidth: CGFloat = 176
+  static let trafficLightX: CGFloat = 20
+  static let trafficLightSpacing: CGFloat = 20
+  static let titleLeading: CGFloat = 92
+  /// The search field and the filter button: from the window's trailing edge, and how wide the field gets.
+  static let titleBarTrailing: CGFloat = 16
+  static func searchWidth(window width: CGFloat) -> CGFloat { min(240, max(180, width - 460)) }
+  /// The rail: its margin and the width of its items; the section starts right after them.
+  static let railMargin: CGFloat = 10
+  static let railItemWidth: CGFloat = 176
+  static let railWidth = railMargin + railItemWidth
   static let railRow: CGFloat = 32
   static let libraryRow: CGFloat = 56
   static let footerHeight: CGFloat = 44

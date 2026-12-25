@@ -31,22 +31,20 @@ final class FlippedShadowScreenshotTests: XCTestCase {
     for flavor in [ThemeFlavor.light, .dark] { try settingsAndRowShot(flavor) }
   }
 
-  /// #796: the Archive window's own table with its second row selected from the keyboard, focused (light) and as
-  /// drawn in dark. Writes `archive-selected-row-<light|dark>.png`: the `tabCurrent` fill and, in light, its lift.
+  /// #796: the Archive's own table with its second row selected. Writes `archive-selected-row-<light|dark>.png`: the
+  /// `controlFill1` fill, and the lift of the rail's current item.
   func testArchiveTableShots() async throws {
     for flavor in [ThemeFlavor.light, .dark] { try await archiveTableShot(flavor) }
   }
 
   private func archiveTableShot(_ flavor: ThemeFlavor) async throws {
-    let controller = ArchiveWindowController(dataSource: ArchiveRowsStub(count: 3))
+    let controller = openArchive(ArchiveRowsStub(count: 3))
     let window = try XCTUnwrap(controller.window)
     defer { window.close() }
     window.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
     await controller.reload()
     window.orderFront(nil)
-    let table = controller.tableView
-    table.selectRowIndexes([1], byExtendingSelection: false)
-    table.rowView(atRow: 1, makeIfNecessary: false)?.isEmphasized = true
+    controller.select(1)
     window.contentView?.layoutSubtreeIfNeeded()
     window.displayIfNeeded()
 
@@ -94,11 +92,10 @@ final class FlippedShadowScreenshotTests: XCTestCase {
     sidebarRow.flavor = flavor
     sidebarRow.state = .current
     container.addSubview(sidebarRow)
-    let archiveRow = ArchiveRowView(frame: NSRect(x: 300, y: 112, width: 230, height: 37))
-    // Outside a table AppKit paints its own selection over a selected row; off, so the fill and its lift are drawn.
-    archiveRow.selectionHighlightStyle = .none
-    container.addSubview(archiveRow)
-    archiveRow.isSelected = true
+    let railItem = LibraryRailItem(section: .archive)
+    railItem.frame = NSRect(x: 300, y: 112, width: 176, height: 32)
+    railItem.isCurrent = true
+    container.addSubview(railItem)
 
     window.orderFront(nil)
     container.layoutSubtreeIfNeeded()
