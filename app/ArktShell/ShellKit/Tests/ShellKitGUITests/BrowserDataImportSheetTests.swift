@@ -195,7 +195,7 @@ final class BrowserDataImportSheetTests: XCTestCase {
     XCTAssertEqual(rig.content.title.text, "Nothing to import")
     XCTAssertFalse(rig.content.primaryButton.isEnabled)
     XCTAssertTrue(rig.content.secondaryButton.isEnabled)
-    XCTAssertTrue(rig.content.rowViews.values.allSatisfy { !$0.checkbox.isEnabled })
+    XCTAssertTrue(rig.content.rowViews.values.filter { $0.superview != nil }.allSatisfy { !$0.checkbox.isEnabled })
     XCTAssertNil(rig.content.groupViews[1].noticeView)
     rig.content.secondaryButton.performClick(nil)
     await browserDataImportUntil("closed") { rig.window.attachedSheet == nil }
@@ -221,7 +221,7 @@ final class BrowserDataImportSheetTests: XCTestCase {
     XCTAssertEqual(values[.cookies], "2.1B")
     XCTAssertEqual(values[.passwords], "9,999,999")
     XCTAssertEqual(values[.spacesAndTabs], "123.4M")
-    for (_, view) in rig.content.rowViews {
+    for (_, view) in rig.content.rowViews where view.superview != nil {     // the Archive's comes with the result
       XCTAssertLessThanOrEqual(view.valueText.frame.maxX, view.bounds.width - 12 + 0.5, "\(view.kind)")
       XCTAssertGreaterThanOrEqual(view.valueText.frame.minX, view.nameText.frame.maxX, "the name never runs under the count: \(view.kind)")
       XCTAssertEqual(view.valueText.frame.height, view.valueText.fitting(width: 400).height, "one line")

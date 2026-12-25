@@ -37,7 +37,7 @@ Typeface: the system font (SF Pro) throughout, as in every AppKit view in the sh
 | Shift-click any link in any tab | Peek over that tab | BH-145, GS-027 |
 | Click a meeting link (Meet, Zoom, Teams) in a pinned tab | New Today tab, no Peek | BH-146 |
 | An Air Traffic Control route matches the link | The route's destination wins | BH-147, BH-157 (#113) |
-| Cmd-Shift-E with Gmail as a Favorite | Latest mail from the site in Peek | BH-153 (out of scope for the first build) |
+| Cmd-Shift-E with Gmail as a Favorite | Latest mail from the site in Peek | BH-153 (not planned, #634) |
 | Today tabs, links without modifiers | Unaffected | BH-144 |
 
 Settings (Settings > Links, final copy): "Open a Peek window when clicking on links to other sites" with the note

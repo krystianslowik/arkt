@@ -440,8 +440,6 @@ extension SettingsWindowController {
       ], note: "The arrow lists the sites you allowed or blocked. Change one site from the page with the site "
         + "controls in the URL bar."),
       section("Data", [
-        row("Let websites read your Space\u{2019}s theme colors", nil, [toggle(.privacy, "themeColors", on: false)],
-            planned: true),
         row("Clear browsing data", "History, cookies and cached files, for a time range.", [clear], planned: true),
       ]),
       crashReportsSection(),

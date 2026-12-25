@@ -7,11 +7,13 @@ import Foundation
 
 /// One row of the sheet. The coordinator's bookmarks are their own row (the design's five rows had no place for them).
 public enum BrowserDataKind: CaseIterable, Hashable, Sendable {
-  case spacesAndTabs, history, bookmarks, extensions, cookies, passwords
+  /// `archive` comes over with `spacesAndTabs`: it cannot be chosen and has a row in the result only (#1020).
+  case spacesAndTabs, archive, history, bookmarks, extensions, cookies, passwords
 
   public var title: String {
     switch self {
     case .spacesAndTabs: "Spaces and tabs"
+    case .archive: "Archive"
     case .history: "History"
     case .bookmarks: "Bookmarks"
     case .extensions: "Extensions"
@@ -24,6 +26,7 @@ public enum BrowserDataKind: CaseIterable, Hashable, Sendable {
   public var identifier: String {
     switch self {
     case .spacesAndTabs: "spaces"
+    case .archive: "archive"
     case .history: "history"
     case .bookmarks: "bookmarks"
     case .extensions: "extensions"
@@ -35,7 +38,7 @@ public enum BrowserDataKind: CaseIterable, Hashable, Sendable {
   /// Read with the browser's Safe Storage key, which macOS asks the user's password for.
   public var needsPassword: Bool { self == .cookies || self == .passwords }
 
-  /// The kinds that need no password, in row order.
+  /// The kinds to choose that need no password, in row order.
   public static let readyKinds: [BrowserDataKind] = [.spacesAndTabs, .history, .bookmarks, .extensions]
   /// The kinds behind the Keychain prompt, in row order.
   public static let passwordKinds: [BrowserDataKind] = [.cookies, .passwords]

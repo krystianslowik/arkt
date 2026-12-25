@@ -31,9 +31,29 @@ public struct SpacesAndTabsResult: Equatable, Sendable {
   public var failed: Bool
   /// The Spaces of the import, in the source's order: the added ones, or without any those already in Arkt (#1140).
   public var importedSpaces: [SpaceID]
+  /// Archived items added, and those that could not be imported (#1020). nil: no archive was read.
+  public var archived: Int?
+  public var archiveSkipped: Int
+  /// There is an archive, and it could not be read or saved.
+  public var archiveFailed: Bool
 
-  public init(items: Int, skipped: Int, failed: Bool, importedSpaces: [SpaceID]) {
+  public init(items: Int, skipped: Int, failed: Bool, importedSpaces: [SpaceID], archived: Int? = nil,
+              archiveSkipped: Int = 0, archiveFailed: Bool = false) {
     self.items = items; self.skipped = skipped; self.failed = failed; self.importedSpaces = importedSpaces
+    self.archived = archived; self.archiveSkipped = archiveSkipped; self.archiveFailed = archiveFailed
+  }
+
+  public init(_ summary: ArcImportSummary, importedSpaces: [SpaceID]) {
+    self.init(items: summary.tabs + summary.favorites, skipped: summary.skipped, failed: false,
+              importedSpaces: importedSpaces, archived: summary.archiveImported, archiveSkipped: summary.archiveSkipped,
+              archiveFailed: summary.archiveFailed)
+  }
+
+  /// The Archive's row in the result; nil when there is nothing to say.
+  var archiveStatus: BrowserDataRowStatus? {
+    if archiveFailed { return .notImported(.unreadable) }
+    let count = archived ?? 0
+    return count > 0 || archiveSkipped > 0 ? .imported(count: count, failed: archiveSkipped) : nil
   }
 }
 
@@ -182,7 +202,7 @@ public final class BrowserDataImportModel: BrowserDataImportSource {
     state.phase = .progress
     let stream: AsyncStream<ProfileImportEvent>
     do { stream = try coordinator.retry(root: root, after: summary) } catch {
-      for (kind, status) in rowsBefore where kind != .spacesAndTabs { state.rows[kind] = status }
+      for (kind, status) in rowsBefore where kind != .spacesAndTabs && kind != .archive { state.rows[kind] = status }
       state.isRetry = false
       state.result = BrowserDataImportResult(canRetry: true)
       state.phase = .result
@@ -232,8 +252,11 @@ public final class BrowserDataImportModel: BrowserDataImportSource {
     state.rows[.spacesAndTabs] = .working(done: 0, total: state.counts[.spacesAndTabs])
     let result = await spaces.run()
     spacesResult = result
-    state.rows[.spacesAndTabs] = result.failed
+    var rows = state.rows
+    rows[.spacesAndTabs] = result.failed
       ? .notImported(.unreadable) : .imported(count: result.items, failed: result.skipped)
+    rows[.archive] = result.archiveStatus
+    state.rows = rows                                // one change: only Spaces and tabs is announced
   }
 
   // MARK: - Events
@@ -324,8 +347,8 @@ public final class BrowserDataImportModel: BrowserDataImportSource {
     let stoppedUntouched = state.result.cancelled && !anything && !refused && !state.result.couldNotRead
     onFinish?(BrowserDataImportOutcome(
       importedAnything: anything, attempted: !stoppedUntouched && (!state.rows.isEmpty || state.result.couldNotRead),
-      skippedSidebarItems: spacesResult?.skipped ?? 0,
-      importedSpaces: spacesResult?.importedSpaces ?? []))
+      skippedSidebarItems: (spacesResult?.skipped ?? 0) + (spacesResult?.archiveSkipped ?? 0),
+      importedSpaces: spacesResult?.importedSpaces ?? [], isPartial: anything && state.isIncomplete))
   }
 
   // MARK: - Mapping
@@ -342,7 +365,7 @@ public final class BrowserDataImportModel: BrowserDataImportSource {
 
   static func dataType(_ kind: BrowserDataKind) -> ImportDataType? {
     switch kind {
-    case .spacesAndTabs: nil
+    case .spacesAndTabs, .archive: nil
     case .history: .history
     case .bookmarks: .bookmarks
     case .cookies: .cookies

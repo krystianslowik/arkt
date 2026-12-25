@@ -374,11 +374,12 @@ extension ShellWindowController {
   // MARK: Links (KB-013, KB-014, KB-016, BH-095)
 
   /// Copy Link, Copy Links, Copy All Links: the URLs of every tab in `ids` (a folder's nested tabs and a split's
-  /// panes included), one per line; Markdown links with the Option alternates.
+  /// panes included), one per line; Markdown links with the Option alternates. Without a name and
+  /// password in them (#1172).
   func copyLinks(_ ids: [NodeID], markdown: Bool) {
     let links = ids.flatMap { tabs(in: $0) }.compactMap { node -> SidebarLink? in
       guard case .tab(_, let stored, let title)? = sidebar.node(node) else { return nil }
-      return SidebarLink(title: title, url: pageURL(of: node) ?? stored)
+      return SidebarLink(title: title, url: (pageURL(of: node) ?? stored).withoutLogin)
     }
     guard !links.isEmpty else { return }
     linkPasteboard.clearContents()
