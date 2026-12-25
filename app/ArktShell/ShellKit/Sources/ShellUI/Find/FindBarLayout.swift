@@ -41,12 +41,16 @@ enum FindBarLayout {
     max(minimumCountWidth, textWidth.rounded(.up))
   }
 
-  /// Where a one-line text goes to have its line on the middle of `slot` (#1193): a text field draws its line at the
-  /// top of its frame, so the frame moves down by half of what is left, on a whole pixel. It keeps the slot's
-  /// height, the room of a taller script.
-  static func centred(_ slot: CGRect, lineHeight: CGFloat, scale: CGFloat) -> CGRect {
-    let drop = (max(0, slot.height - lineHeight) / 2 * scale).rounded() / scale
-    return slot.offsetBy(dx: 0, dy: -drop)
+  /// The baseline that puts capitals and digits `capHeight` high on the middle of a pill (#1193), on a whole pixel of a
+  /// display of `scale`. The texts of one pill share it, whatever their sizes.
+  static func baseline(capHeight: CGFloat, scale: CGFloat) -> CGFloat {
+    ((height - capHeight) / 2 * scale).rounded() / scale
+  }
+
+  /// `slot` moved so that the text in it has its baseline at `baseline`; a field draws its baseline `offset` below its
+  /// top. It keeps the slot's height, the room of a taller script.
+  static func place(_ slot: CGRect, baseline: CGFloat, offset: CGFloat) -> CGRect {
+    CGRect(x: slot.minX, y: baseline + offset - slot.height, width: slot.width, height: slot.height)
   }
 
   /// The parts of a bar `width` wide: laid out from the trailing edge, the field takes what is left.

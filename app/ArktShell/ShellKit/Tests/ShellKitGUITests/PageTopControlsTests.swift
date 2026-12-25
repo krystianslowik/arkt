@@ -255,7 +255,8 @@ final class PageTopControlsTests: XCTestCase {
   }
 
   /// The bottom and top of the ink in the first `width` points of `control`, in points above the bottom of the pill, as
-  /// a display of the control's window draws it: on that display's whole pixels.
+  /// a display of the control's window draws it: on that display's whole pixels. For text with flat ends (H, 1): round
+  /// ones end in a faint row, and whether that counts depends on how the system smooths it.
   private func ink(of control: NSView, first width: CGFloat? = nil) throws -> (bottom: CGFloat, top: CGFloat) {
     let scale = try XCTUnwrap(control.window).backingScaleFactor
     let size = control.bounds.size
@@ -267,7 +268,7 @@ final class PageTopControlsTests: XCTestCase {
     control.cacheDisplay(in: control.bounds, to: rep)
     let columns = min(rep.pixelsWide, width.map { Int($0 * scale) } ?? rep.pixelsWide)
     let rows = (0..<rep.pixelsHigh).filter { y in
-      (0..<columns).contains { x in (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.4 }
+      (0..<columns).contains { x in (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 }
     }
     let first = try XCTUnwrap(rows.first, "no ink"), last = try XCTUnwrap(rows.last)     // counted from the top
     let top = control.frame.minY + size.height
@@ -297,10 +298,10 @@ final class PageTopControlsTests: XCTestCase {
       try XCTUnwrap(bar.field.currentEditor()).selectedRange = NSRange(location: 1, length: 0)
       try expectCentred(bar.field, first: 8, "text being edited at \(scale)x")
       window.makeFirstResponder(nil)
-      bar.countLabel.stringValue = "888"
+      bar.countLabel.stringValue = "111"
       bar.refreshLayout()
       try expectCentred(bar.countLabel, "count at \(scale)x")
-      XCTAssertEqual(try ink(of: bar.countLabel).bottom, try ink(of: bar.field, first: 8).bottom, accuracy: 0.5,
+      XCTAssertEqual(try ink(of: bar.countLabel).bottom, try ink(of: bar.field, first: 8).bottom, accuracy: 0.01,
                      "the count and the query on one baseline at \(scale)x")
     }
   }
@@ -310,10 +311,30 @@ final class PageTopControlsTests: XCTestCase {
       let presenter = ZoomPillPresenter(engine: InMemoryEngine())
       let pill = ZoomPillView(presenter: presenter)
       let size = CGSize(width: ZoomPillLayout.width(resetWidth: pill.resetWidth), height: ZoomPillLayout.height)
-      pill.percentLabel.stringValue = "110%"
+      pill.percentLabel.stringValue = "111"
       let window = host(pill, size: size, scale: scale)
       defer { window.close() }
       try expectCentred(pill.percentLabel, "percent at \(scale)x")
+    }
+  }
+
+  /// A window dragged to a display of another scale: the text is placed for the new one.
+  func testTheTextFollowsTheWindowToADisplayOfAnotherScale() throws {
+    let bar = FindBarView(presenter: FindBarPresenter(engine: InMemoryEngine()))
+    let pill = ZoomPillView(presenter: ZoomPillPresenter(engine: InMemoryEngine()))
+    bar.countLabel.stringValue = "111"
+    for (view, controls) in [(bar, [bar.field, bar.countLabel]), (pill, [pill.percentLabel])]
+      as [(NSView, [NSTextField])] {
+      let size = CGSize(width: FindBarLayout.preferredWidth, height: FindBarLayout.height)
+      let window = try XCTUnwrap(host(view, size: size, scale: 1) as? ScaledWindow)
+      defer { window.close() }
+      let atOne = controls.map(\.frame.minY)
+      for (scale, moved) in [(2, 0.5), (1, 0)] as [(CGFloat, CGFloat)] {
+        window.scale = scale
+        view.viewDidChangeBackingProperties()                       // AppKit's call after such a move
+        view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(controls.map(\.frame.minY), atOne.map { $0 + moved }, "at \(scale)x")
+      }
     }
   }
 

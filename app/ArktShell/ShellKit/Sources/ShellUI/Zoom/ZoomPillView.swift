@@ -133,8 +133,10 @@ public final class ZoomPillView: NSView {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     let parts = ZoomPillLayout.parts(resetWidth: resetWidth)
-    let percent = FindBarLayout.centred(parts.percent, lineHeight: percentLabel.lineHeight,
-                                        scale: window?.backingScaleFactor ?? 2)
+    let baseline = FindBarLayout.baseline(capHeight: percentLabel.font?.capHeight ?? 0,
+                                          scale: window?.backingScaleFactor ?? 2)
+    let percent = FindBarLayout.place(parts.percent, baseline: baseline,
+                                      offset: percentLabel.firstBaselineOffsetFromTop)
     let placed: [(NSView, CGRect)] = [(zoomOutButton, parts.zoomOut), (percentLabel, percent),
                                       (zoomInButton, parts.zoomIn), (resetButton, parts.reset)]
     for (view, frame) in placed {

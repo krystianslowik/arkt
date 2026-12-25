@@ -1,10 +1,5 @@
 import AppKit
 
-extension NSTextField {
-  /// The height of one line of the field's font.
-  var lineHeight: CGFloat { font.map { ceil($0.ascender - $0.descender + $0.leading) } ?? 0 }
-}
-
 /// The field editor of the find field. It remembers the modifiers of the last key it saw, because the `insertNewline:`
 /// that Return and Shift-Return both become does not say whether Shift was down.
 @MainActor
