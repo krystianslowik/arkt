@@ -183,7 +183,8 @@ final class ArchiveInLibraryTests: XCTestCase {
         try rail(.history, archive).performClick(nil)
         XCTAssertTrue(window.firstResponder === window, "\(String(describing: window.firstResponder))")
         try rail(section, archive).performClick(nil)
-        XCTAssertTrue(window.firstResponder === view, "\(section): \(String(describing: window.firstResponder))")
+        XCTAssertTrue(window.firstResponder === view,
+                      "\(section), key \(window.isKeyWindow): \(String(describing: window.firstResponder))")
       }
       let item = try rail(.downloads, archive)
       window.makeFirstResponder(item)
@@ -213,10 +214,22 @@ final class ArchiveInLibraryTests: XCTestCase {
     XCTAssertEqual(library.empty, .noDownloads)
     XCTAssertTrue(window.firstResponder === window, "\(String(describing: window.firstResponder))")
 
+    window.displayIfNeeded()
+    XCTAssertTrue(window.firstResponder === window, "also after the window has drawn")
+
     library.focusSearch()
     try addDownload()
     library.reload()
     XCTAssertNotNil(library.searchField.currentEditor(), "a list that comes does not interrupt typing")
+
+    window.close()
+    library.show(section: .downloads)
+    XCTAssertTrue(window.firstResponder === library.listView, "opened with a file")
+    window.close()
+    library.model.clearList()
+    library.show(section: .downloads)
+    window.displayIfNeeded()
+    XCTAssertTrue(window.firstResponder === window, "opened without one")
   }
 
   /// Escape closes the window also when nothing has the focus, or a rail item.

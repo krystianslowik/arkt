@@ -219,9 +219,9 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     if let requested, requested != section || !keepsItsState(requested) { switchTo(requested) }
     showWindow(nil)
     window?.makeKeyAndOrderFront(nil)
-    if isNew || !keepsItsState(section) { window?.makeFirstResponder(firstView) }
     startObserving()
     reload()
+    if isNew || !keepsItsState(section) { window?.makeFirstResponder(firstView) }
     enter(isNew: isNew)
   }
 
@@ -365,7 +365,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
 
   func reload(animated: Bool = false) {
     let isDownloads = section == .downloads
-    let hadList = !scrollView.isHidden, focused = window?.firstResponder
+    let hadList = !scrollView.isHidden
     for item in railItems {
       item.isCurrent = item.section == section
     }
@@ -382,11 +382,12 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     let place = settings.downloadLocation.placeName(defaultFolder: model.engine.downloadDefaultFolder)
     savingLabel.stringValue = settings.downloadLocation.asksWhereToSave ? "Asking where to save" : "Saving to \(place)"
     clearLink.isEnabled = model.items.contains { $0.state.isFinished && !$0.dangerType.needsSheet }
+    if window?.firstResponder === listView, firstView !== listView { window?.makeFirstResponder(nil) }
     applyEmpty()
     footerVisibility(isDownloads)
-    if hadList == scrollView.isHidden {        // the list came or went: the focus with it, unless something else has it
+    if hadList == scrollView.isHidden {        // the list came or went
       updateKeyViewLoop()
-      if focused === listView || focused === window { window?.makeFirstResponder(firstView) }
+      if window?.firstResponder === window { window?.makeFirstResponder(firstView) }
     }
     content.needsLayout = true
     window?.setAccessibilityLabel(section.title)
