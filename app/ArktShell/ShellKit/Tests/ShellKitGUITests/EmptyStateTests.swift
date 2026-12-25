@@ -25,15 +25,17 @@ final class EmptyStateTests: XCTestCase {
     XCTAssertTrue(controller.rootView.card.emptyStateView === view)
     XCTAssertTrue(view.superview === controller.rootView.card.clipView)
     XCTAssertFalse(view.isHidden)
-    XCTAssertEqual(view.headingLabel.stringValue, "Welcome to Arkt")
-    XCTAssertEqual(view.bodyLabel.stringValue,
-                   "Bring your Spaces, pinned tabs and Archive over, or start fresh.")
-    XCTAssertTrue(view.importButton.isHidden)
-    XCTAssertFalse(view.newSpaceButton.isHidden)
+    XCTAssertEqual(view.titleLabel.stringValue, "Welcome to Arkt")
+    XCTAssertEqual(view.sentenceLabel.stringValue, "Make a Space to start browsing.")
+    XCTAssertTrue(view.secondButton.isHidden)
+    XCTAssertEqual(view.mainButton.title, "New Space", "the only button is the main one")
 
     controller.isArcImportAvailable = true
-    XCTAssertFalse(view.importButton.isHidden)
-    XCTAssertEqual(view.importButton.keyEquivalent, "\r", "Import from Arc is the default button")
+    XCTAssertEqual(view.sentenceLabel.stringValue,
+                   "Bring your Spaces, pinned tabs and Archive over, or start fresh.")
+    XCTAssertFalse(view.secondButton.isHidden)
+    XCTAssertEqual(view.mainButton.title, "Import")
+    XCTAssertEqual(view.secondButton.title, "New Space")
     controller.close()
   }
 
@@ -84,13 +86,13 @@ final class EmptyStateTests: XCTestCase {
     let view = try XCTUnwrap(controller.madeEmptyState)
     XCTAssertTrue(controller.rootView.card.emptyStateView === view)
     XCTAssertEqual(view.frame, controller.rootView.card.clipView.bounds)
-    XCTAssertFalse(view.importButton.isHidden, "Arc data was found before the view was made")
-    view.importButton.performClick(nil)
+    XCTAssertFalse(view.secondButton.isHidden, "browser data was found before the view was made")
+    view.mainButton.performClick(nil)
     XCTAssertEqual(imports, 1)
     controller.isArcImportAvailable = false
-    XCTAssertTrue(view.importButton.isHidden, "it follows a later change")
+    XCTAssertTrue(view.secondButton.isHidden, "it follows a later change")
 
-    view.newSpaceButton.performClick(nil)
+    view.mainButton.performClick(nil)
     let space = try XCTUnwrap(stub.spaceOrder.first)
     XCTAssertNil(controller.rootView.card.emptyStateView)
     XCTAssertNil(view.superview)
@@ -111,7 +113,7 @@ final class EmptyStateTests: XCTestCase {
     let controller = makeController(stub)
     var calls = 0
     controller.onNewSpace = { calls += 1 }
-    controller.emptyState.newSpaceButton.performClick(nil)
+    controller.emptyState.mainButton.performClick(nil)
     XCTAssertEqual(calls, 1)
     XCTAssertTrue(stub.spaceOrder.isEmpty)
     controller.close()
@@ -120,7 +122,7 @@ final class EmptyStateTests: XCTestCase {
   func testDefaultNewSpaceCreatesOneSpaceAndHidesTheEmptyState() throws {
     let stub = StubSidebar()
     let controller = makeController(stub)
-    controller.emptyState.newSpaceButton.performClick(nil)
+    controller.emptyState.mainButton.performClick(nil)
     XCTAssertEqual(stub.spaceOrder.count, 1)
     let space = try XCTUnwrap(stub.spaceOrder.first)
     XCTAssertEqual(stub.space(space)?.title, "Space 1", "decision on #106")
@@ -136,7 +138,7 @@ final class EmptyStateTests: XCTestCase {
     controller.isArcImportAvailable = true
     var calls = 0
     controller.onImportFromArc = { calls += 1 }
-    controller.emptyState.importButton.performClick(nil)
+    controller.emptyState.mainButton.performClick(nil)
     XCTAssertEqual(calls, 1)
     XCTAssertTrue(stub.spaceOrder.isEmpty)
     XCTAssertTrue(controller.isShowingEmptyState)

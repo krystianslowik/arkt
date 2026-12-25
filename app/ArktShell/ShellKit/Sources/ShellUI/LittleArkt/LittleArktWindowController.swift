@@ -375,7 +375,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       infobarStrips.handle(event)                             // #400; rows hide in HTML fullscreen (#581)
       javaScriptDialogs.refresh()                             // the panel follows the rows' height
     case .tabCrashed(let tab, _) where tab == shownTab:
-      refreshCrashedTab(crashed: tab)                         // #683
+      refreshCrashedTab()                                     // #683
     case .tabRecovered(let tab) where tab == shownTab:
       refreshCrashedTab()
     case .tabClosed(let tab, _) where tab == shownTab:

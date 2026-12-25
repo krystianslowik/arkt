@@ -74,7 +74,9 @@ final class OnboardingView: NSView {
   var isCompact: Bool { bounds.height < 700 }
 
   private func restyle() {
-    OnboardingMotion.set { surface.backgroundColor = appearanceModel.surface.cgColor }
+    if appearanceModel.spaceColor == nil {              // a Space's gradient covers it: it keeps the window's own tone
+      OnboardingMotion.set { surface.backgroundColor = appearanceModel.surface.cgColor }
+    }
     backButton.appearanceModel = appearanceModel
     skipButton.appearanceModel = appearanceModel
     progressLabel.color = appearanceModel.textSecondary
@@ -143,13 +145,16 @@ final class OnboardingView: NSView {
   /// "Step {n} of {total}", set by the controller with the footer.
   var stepValue = ""
 
+  /// The Space's gradient over the whole window, as `ThemeContrast` draws it; nil: the brand surface.
   func setWash(_ theme: SpaceThemeInfo?, animated: Bool) {
     if let theme {
-      let colors = theme.baseColors.map(\.cgColor)
+      let stops = ThemeGradient.composite(base: theme.baseColors, overlay: theme.overlayColors)
+      let colors = stops.map(\.color.cgColor)
+      OnboardingMotion.set { wash.locations = colors.count > 1 ? stops.map { NSNumber(value: $0.location) } : nil }
       OnboardingMotion.animate(wash, "colors", to: colors.count > 1 ? colors : colors + colors,
                                duration: animated ? 0.28 : 0)
     }
-    OnboardingMotion.animate(wash, "opacity", to: theme == nil ? Float(0) : appearanceModel.washOpacity,
+    OnboardingMotion.animate(wash, "opacity", to: Float(theme == nil ? 0 : 1),
                              duration: animated ? 0.6 : 0, timing: CAMediaTimingFunction(name: .default))
   }
 
@@ -173,13 +178,14 @@ final class OnboardingView: NSView {
       laidOutSize = bounds.size
       if !first { onResize?() }
     }
-    let y = bounds.height - 16 - PillButton.quietHeight
+    let y = bounds.height - 16 - ControlStyle.Size.firstRunFooter.height
     let back = backButton.intrinsicContentSize, skip = skipButton.intrinsicContentSize
-    backButton.frame = NSRect(x: 26 - 14, y: y, width: back.width, height: back.height)
-    skipButton.frame = NSRect(x: bounds.width - 26 + 14 - skip.width, y: y, width: skip.width, height: skip.height)
+    backButton.frame = NSRect(x: 26 - backButton.textInset, y: y, width: back.width, height: back.height)
+    skipButton.frame = NSRect(x: bounds.width - 26 + skipButton.textInset - skip.width, y: y, width: skip.width,
+                              height: skip.height)
     let progress = progressLabel.textSize
     progressLabel.frame = NSRect(x: (bounds.midX - progress.width / 2).rounded(),
-                                 y: (y + (PillButton.quietHeight - progress.height) / 2).rounded(),
+                                 y: (y + (ControlStyle.Size.firstRunFooter.height - progress.height) / 2).rounded(),
                                  width: ceil(progress.width), height: ceil(progress.height))
   }
 

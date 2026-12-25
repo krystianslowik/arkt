@@ -204,6 +204,15 @@ public final class ShellRootView: NSView {
     CATransaction.commit()
   }
 
+  /// Where pages are drawn, on screen: the card, or all panes of a split together. Computed from the current size, so
+  /// it is right before the next layout pass too.
+  var pageAreaOnScreen: CGRect? {
+    guard let window else { return nil }
+    let card = ShellLayout.compute(bounds: bounds, sidebarWidth: sidebarWidth, sidebarVisible: sidebarVisible,
+                                   metrics: metrics).cardFrame
+    return window.convertToScreen(convert(card, to: nil))
+  }
+
   /// Sidebar width as laid out (clamped; 0 when hidden).
   public var effectiveSidebarWidth: CGFloat {
     sidebarVisible ? ShellLayout.clampedWidth(sidebarWidth, metrics: metrics) : 0

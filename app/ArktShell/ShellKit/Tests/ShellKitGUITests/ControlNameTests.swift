@@ -225,8 +225,8 @@ final class ControlNameTests: XCTestCase {
                   openHelp: "Command-O", accent: false, swatch: [])
     check("Little Arkt bar", mounted(bar), atLeast: 4)
     XCTAssertEqual(bar.chooserButton.cell?.accessibilityLabel(), LittleArktCopy.chooseSpace)
-    let row = LittleArktLookupCellView(frame: NSRect(x: 0, y: 0, width: 500, height: 40))
-    row.closeButton.isHidden = false
+    let row = CommandBarCellView(frame: NSRect(x: 0, y: 0, width: 500, height: 40))
+    row.removeButton.isHidden = false
     check("lookup row", mounted(row))
     check("lookup", mounted(LittleArktLookupView(frame: NSRect(x: 0, y: 0, width: 500, height: 300))))
   }

@@ -22,6 +22,7 @@ extension ShellWindowController {
 
   func endPageChange() {
     pageChangeDepth -= 1
+    refreshEmptyPage()                                      // #1198: before a sheet is placed again
     placeSheetAgain()
   }
 
