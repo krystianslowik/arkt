@@ -77,7 +77,8 @@ struct WindowLifecycleStateTests {
     #expect(life.closingPrivateWindow == note)
     life.send(.windowClosed)
     #expect(life.closingPrivateWindow == nil)
-    #expect(lifecycle(.pageClosedWithWindow(note: note), .pageClosedWithWindow(note: later)).closingPrivateWindow == note)
+    let byEngine = lifecycle(.pageClosedWithWindow(note: note), .pageClosedWithWindow(note: later))
+    #expect(byEngine.closingPrivateWindow == note)
   }
 
   @Test func aCloseRequestEndsTheReactivationExpectation() {
