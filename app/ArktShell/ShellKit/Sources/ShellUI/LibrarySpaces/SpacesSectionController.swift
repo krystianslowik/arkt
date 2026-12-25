@@ -196,8 +196,12 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   /// Shows what changed since the last time.
   func flush(animated: Bool) {
     guard isOpen else { return }
-    let focused = board.window?.firstResponder, hadRows = firstView != nil
-    let focusedIndex = columns.firstIndex { $0.table === focused }
+    let place = focusPlace
+    showChanges(animated: animated)
+    keepFocus(from: place)
+  }
+
+  private func showChanges(animated: Bool) {
     let reduce = reduceMotion()
     if isBoardStale {
       isBoardStale = false
@@ -220,26 +224,35 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
       }
     }
     onKeyViewsChange?()
-    keepFocus(from: focused, at: focusedIndex, hadRows: hadRows)
+  }
+
+  /// The focus before a change: what has it, the position of its column, and whether the board had rows.
+  private var focusPlace: (holder: NSResponder?, index: Int?, hadRows: Bool) {
+    let holder = board.window?.firstResponder
+    return (holder, columns.firstIndex { $0.table === holder }, firstView != nil)
   }
 
   /// A column that lost its rows, or went with its Space, gave up the focus: the nearest one with rows takes it and
   /// comes into sight. When nothing had the focus because there were no rows, the first column that has some takes it.
-  private func keepFocus(from focused: NSResponder?, at index: Int?, hadRows: Bool) {
+  private func keepFocus(from place: (holder: NSResponder?, index: Int?, hadRows: Bool)) {
     guard let window = board.window else { return }
-    guard let index else {
-      if focused === window, !hadRows, let firstView { window.makeFirstResponder(firstView) }
+    guard let index = place.index else {
+      if place.holder === window, !place.hadRows, let firstView { window.makeFirstResponder(firstView) }
       return
     }
     let withRows = columns.indices.filter { !columns[$0].column.nodes.isEmpty }
-    guard !withRows.contains(where: { columns[$0].table === focused }) else { return }
+    guard !withRows.contains(where: { columns[$0].table === place.holder }) else { return }
     guard let nearest = withRows.min(by: { abs($0 - index) < abs($1 - index) }) else {
       window.makeFirstResponder(nil)
       return
     }
+    focus(columns[nearest])
+  }
+
+  private func focus(_ column: SpacesColumnView) {
     board.layoutSubtreeIfNeeded()
-    board.reveal(columns[nearest])
-    window.makeFirstResponder(columns[nearest].table)
+    board.reveal(column)
+    board.window?.makeFirstResponder(column.table)
   }
 
   private func show(_ column: SpacesColumn, in view: SpacesColumnView, animated: Bool, reduceMotion: Bool) {
@@ -441,14 +454,15 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     board.needsLayout = true
   }
 
-  /// The rows show in their new place, selected, and the focus goes with them when it was on the board.
+  /// The rows show in their new place, selected, and the focus goes with them when it was on the board: straight there,
+  /// so the board does not scroll to a column near the old place first.
   private func showMoved(_ move: SpacesMove) {
-    let hadFocus = board.window?.firstResponder is SpacesColumnTable
-    flush(animated: true)
-    guard let column = self.column(of: move.space) else { return }
-    column.select(move.nodes)
-    guard hadFocus, !column.column.nodes.isEmpty else { return }
-    board.window?.makeFirstResponder(column.table)
+    let place = focusPlace
+    if isOpen { showChanges(animated: true) }
+    let column = self.column(of: move.space)
+    column?.select(move.nodes)
+    // A search can hide the moved rows.
+    if place.index != nil, let column, !column.column.nodes.isEmpty { focus(column) } else { keepFocus(from: place) }
   }
 
   func undo() { step(from: \.undoStack, to: \.redoStack, verb: "Undone") }

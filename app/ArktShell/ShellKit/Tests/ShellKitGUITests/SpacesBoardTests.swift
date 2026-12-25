@@ -706,6 +706,28 @@ final class SpacesBoardTests: XCTestCase {
     XCTAssertTrue(clip.bounds.minX <= frame.minX && frame.maxX <= clip.bounds.maxX)
   }
 
+  /// The last row of a Space goes to a column far away: the board stays there, and does not go back to the columns near
+  /// the old place. Undo brings the old place into sight.
+  func testTheBoardStaysWithARowMovedFarAway() throws {
+    let more = (0..<5).map { source.addSpace(title: "Space \($0)") }
+    open()
+    let clip = section.board.scrollView.contentView, last = try column(more[4])
+    window.makeFirstResponder(try column(home).table)
+    section.board.reveal(last)
+    let end = clip.bounds.minX
+    XCTAssertGreaterThan(end, try column(home).frame.minX)
+    section.beginDrag(of: [c])
+    XCTAssertTrue(last.dropDragged(at: NSPoint(x: 70, y: 90)))
+    XCTAssertEqual(try nodes(home), [])
+    XCTAssertEqual(clip.bounds.minX, end)
+    XCTAssertTrue(window.firstResponder === last.table)
+    XCTAssertEqual(last.selectedNodes, [c])
+    section.undo()
+    XCTAssertTrue(window.firstResponder === (try column(home).table))
+    let frame = try column(home).frame
+    XCTAssertTrue(clip.bounds.minX <= frame.minX && frame.maxX <= clip.bounds.maxX)
+  }
+
   func testAMoveIntoAClosedFolderSelectsTheFolder() throws {
     let folder = source.addFolder(title: "Trips", in: .today(home))
     open()
