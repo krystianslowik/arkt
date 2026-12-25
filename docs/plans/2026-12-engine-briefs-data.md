@@ -1,8 +1,5 @@
 # Engine briefs: history, clearing, passwords, permissions and page settings
 
-> **Draft.** #631 and #637 are ready to read. #632, #133, #629, #265, #627, #628, #626, #639, #996, #122 and #636 follow in
-> this pull request.
-
 Second file of the build-ready briefs, written on 2026-12-25 while no engine build was possible. Nothing here was
 compiled or run. It uses the form, marks and rules of `docs/plans/2026-12-engine-briefs-pages.md` (sections 1 and 2):
 
@@ -14,19 +11,42 @@ Facade names, shell work, sizes and smoke cases are proposals and carry no mark.
 
 ## 1. Summary
 
-**By reading, neither history nor clearing needs a Chromium patch.**
+**By reading, one brief needs a patch: docked Developer Tools (#996). Web notifications (#627) need one only to always select
+the sending tab.** Everything else uses seams Chromium already has.
 
-| Order | Work | Issue | Size | Patch | Waits for |
-|---|---|---|---|---|---|
-| 1 | Clear browsing data | #637 | M | none | nothing |
-| 2 | History: list, search, delete | #631 | M | none | nothing |
+| Order | Work | Issue | Section | Size | Patch | Waits for |
+|---|---|---|---|---|---|---|
+| 1 | Clear browsing data | #637 | 4 | M | none | nothing |
+| 2 | History: list, search, delete | #631 | 3 | M | none | nothing |
+| 3 | Light and dark for pages | #628 | 8 | S | none | nothing |
+| 4 | Default permissions | #629 | 6.2 | S | none | nothing |
+| 5 | Bookmarks in the command bar | #639 | 10 | S | none | nothing |
+| 6 | Notifications: delivery check | #627 | 7.1 | S | none, unless macOS refuses | a Distribution build |
+| 7 | Password page, save prompt, suggestions | #632 | 5 | M to L | none | design of the prompt |
+| 8 | Notifications: click | #627 | 7.2 | S | 1 file | row 6, decision 3 |
+| 9 | Pointer lock hint | #626 | 9 | S | none | #613 |
+| 10 | macOS permission states, leftovers | #133, #265 | 6.1, 6.3 | S | none | a person at a clean macOS user |
+| 11 | Docked Developer Tools | #996 | 11 | L | 1 file | design |
+| - | Remaining Chromium windows | #122 | 12 | - | - | tracker |
+| - | Cookie banners | #636 | 13 | - | - | not in version 1 |
 
 Sizes: S is up to a day of engine work, M is two to four days, L is a week or more, each with its smoke run.
 
-The two share one piece, the history task of section 3.2. #637 needs it only to say whether imported pages are among those
+#637 and #631 share one piece, the history task of section 3.2. #637 needs it only to say whether imported pages are among those
 counted, so it can land first and answer "no" until #631 is in.
 
-## 2. What both have in common
+### Decisions needed from the maintainer
+
+Each has a proposal that holds until answered.
+
+1. **Camera and microphone defaults (#629):** Chromium does not allow "Allow" as a default. Proposal: these two rows offer only Ask and
+   Block.
+2. **Suggestion list under login fields (#632):** Chromium's own list, or a native one with a one-hunk patch? Proposal: Chromium's first.
+3. **Notification click (#627):** if the page itself does nothing, should Arkt still select its tab? Chrome does not. Proposal: yes, with
+   the one-file patch, as the issue asks.
+4. **Docked Developer Tools (#996):** accept one upstream file for it. Proposal: yes.
+
+## 2. What history and clearing have in common
 
 - **Profile.** Both act on the normal profile the engine started with, never on a private one.
 - **Retention.** Chromium deletes visits older than 90 days,
@@ -167,7 +187,7 @@ a small limit. Ranking by frequency is not in this API; Chromium's own ranking i
 | Kind | Value to pass | What it covers |
 |---|---|---|
 | History | [`DATA_TYPE_HISTORY`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h#24) | visits from every source, and what section 2 says about open tabs |
-| Cookies and site data | [`DATA_TYPE_SITE_DATA`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h#56) | cookies, local storage, databases, service workers, and saved file access permissions |
+| Cookies and site data | [`DATA_TYPE_SITE_DATA`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h#56) | cookies, local storage, databases, service workers |
 | Cached files | [`DATA_TYPE_CACHE`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#89) | the page cache, and compiled scripts |
 | Downloads list | [`DATA_TYPE_DOWNLOADS`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#90) | finished and stopped entries; files and active downloads stay |
 
@@ -205,6 +225,8 @@ This matches the `EngineDataClearing` protocol being built for #637.
   be alive or already removed. (read in source)
 - **Cookies go by creation date.** A sign-in from last month survives "Today", even if it was used today. The sheet must
   not promise that a short range signs the user out. (read in source)
+- **Two things ignore the range.** Clearing site data also resets which sites may keep storage permanently, and how much
+  each site was used, for all time. (read in source) Neither is visible in Arkt, so the sheet need not name them.
 - **Open tabs are not closed or reloaded.** A page can look signed in until it reloads. Leave it that way, as Chrome does.
   (assumption: Chrome's clearing code has no reload)
 - **Clearing the cache drops pages kept for a fast Back**, so the next Back loads again. (read in source)
@@ -235,3 +257,428 @@ both calls, so what was counted is what goes.
 - `HistoryCounter`: [components/browsing_data/core/counters/history_counter.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/browsing_data/core/counters/history_counter.h#24)
 
 </details>
+
+## 5. Passwords and autofill (#632)
+
+**Decided:** Chromium's password page first, opened from Settings and behind macOS authentication. An own manager comes later.
+
+**Result:** the password page from Settings, a native save and update prompt, and Chromium's own suggestion list under the
+field. No patch by reading. Size M to L: 5.1 S, 5.2 M, 5.3 S if the list already shows.
+
+### 5.1 The password page
+
+1. Open [`kChromeUIPasswordManagerURL`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/common/webui_url_constants.h#270) as a normal tab through the facade's existing
+   open call. (assumption: the page was never opened in Arkt)
+2. Revealing, copying and exporting ask for authentication in
+   [`PasswordsPrivateDelegateImpl::AuthenticateUser`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/extensions/api/passwords_private/passwords_private_delegate_impl.cc#1273),
+   which ends in [`DeviceAuthenticatorMac::AuthenticateWithMessage`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/device_reauth/mac/device_authenticator_mac.mm#72):
+   Touch ID, or the macOS password dialog. (read in source)
+3. The list itself shows sites and user names without authentication. If Settings must ask before opening, the shell asks.
+
+### 5.2 Save and update prompt
+
+Today nothing shows. [`PasswordBubbleViewBase::ShowBubble`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/views/passwords/password_bubble_view_base.cc#54)
+returns silently, because an Arkt window has no Chromium toolbar to anchor to. (read in source)
+
+1. **Seam:** [`TabDialogs`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/tab_dialogs.h#25) is an abstract per-tab object. Chromium attaches its own in
+   [`tab_helpers.cc`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/tab_helpers.cc#579). On tab insert, where the permission prompt is installed today,
+   replace it with our `ArktTabDialogs` through `SetUserData` and [`UserDataKey`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/tab_dialogs.h#73), which a
+   subclass can reach. Pass every other call on to a
+   [`TabDialogsViews`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/views/tab_dialogs_views.h#12) it owns. (read in source)
+2. In [`ShowManagePasswordsBubble`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/tab_dialogs.h#69) read the state from
+   [`PasswordsModelDelegateFromWebContents`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/passwords/passwords_model_delegate.h#236).
+3. For `PENDING_PASSWORD_STATE` and `PENDING_PASSWORD_UPDATE_STATE`, create a
+   [`SaveUpdateBubbleController`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/passwords/bubble_controllers/save_update_bubble_controller.h#16). It has no
+   Views code and carries Chromium's rules for save, update, "never" and "not now". (read in source)
+4. For every other state, report the prompt as shown and hidden at once, so Chromium's queue moves on. These are confirmations
+   and upsells, a known gap.
+5. Close the prompt from `HideManagePasswordsBubble`, on tab close, and when the shell answers.
+
+**Facade** (additive)
+
+- Event `PasswordPromptRequested` with a prompt object: tab, save or update, site, user name, the user names to choose from,
+  and the length of the password, not the password.
+- `savePasswordPrompt:username:`, `neverSavePasswordPrompt:`, `dismissPasswordPrompt:`.
+- Event `PasswordPromptClosed`, for closing from the engine side.
+
+**Traps**
+
+- **Always close the controller.** Its constructor reports "shown". Only
+  [`OnBubbleClosing`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/passwords/bubble_controllers/password_bubble_controller_base.cc#31) reports "hidden", and
+  destroying it without that call fails a check. If "hidden" never comes, no later prompt shows in that tab. (read in source)
+- **Wrong tab.** The request goes through a window command,
+  [`ManagePasswordsForPage`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/browser_commands.cc#2334), which acts on the active tab. In Split View, a sign-in
+  in the other pane can ask for the active pane. (read in source; the effect is an assumption) Test it, and drop a prompt whose tab
+  has no pending state.
+- **Nested loop.** The macOS password dialog runs its own loop. Facade calls during it need `RunOrDefer`. (read in source)
+- **Popup windows** take the same path. If the shell has no place for the prompt there, answer "dismissed" at once.
+
+### 5.3 Suggestions under a field
+
+- Chromium creates the list in
+  [`AutofillPopupView::Create`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/views/autofill/popup/popup_view_views.cc#1970), a plain function without a hook. It
+  looks for a Chromium window but copes without one. (read in source) So the list probably shows in Arkt windows already
+  (assumption). Smoke this first.
+- A native list needs a patch of one hunk in that function. Proposal: keep Chromium's list first.
+- The list shows only while the page has focus. (read in source) The shell must not take focus while the user types in a page.
+- Without a Chromium window, VoiceOver announcements from the list are lost. (read in source) Record it as a known gap.
+
+### 5.4 Cards, addresses, account chooser
+
+- **Cards and addresses:** our bubble handler closes these prompts without a crash. (built before) Keep it as the recorded gap
+  that #632 allows.
+- **Account chooser and automatic sign-in:** cancelled today by our patch 0015. (built before) They are created in
+  [`CreateAccountChooser`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/passwords/manage_passwords_ui_controller.h#277) and belong to the sheets of batch E3b,
+  not here.
+- **Leak check:** needs Google keys our build does not have. Do not offer it in Settings.
+
+**Smoke**
+
+1. Sign in on a local page. The prompt names the site and the user. Save, reload, and the fields fill.
+2. Sign in with a new password. The prompt says update.
+3. "Never" and sign in again: no prompt. "Not now" and sign in again: the prompt returns.
+4. Navigate away and close the tab while the prompt is open. No crash, and the next sign-in asks again.
+5. Sign in within the inactive pane of a split, and in a popup window.
+6. Click into a filled-in login field. The list shows at the field, also after moving the window. Record what VoiceOver reads.
+7. Open the password page and reveal a password. macOS asks. Cancel, and it stays hidden.
+8. In a private window, record whether the prompt comes and that nothing is kept after closing.
+
+**Shell needs:** the prompt's design, anchored to the pane, and the Settings row. **Depends on:** nothing in the engine. The
+imported passwords (#512) are already in the same store. (built before)
+
+<details><summary>Files</summary>
+
+- `SetUserData`: [base/supports_user_data.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/base/supports_user_data.h#54)
+- `PENDING_PASSWORD_STATE`: [components/password_manager/core/common/password_manager_ui.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/password_manager/core/common/password_manager_ui.h#18)
+- `PENDING_PASSWORD_UPDATE_STATE`: [components/password_manager/core/common/password_manager_ui.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/password_manager/core/common/password_manager_ui.h#40)
+- `HideManagePasswordsBubble`: [chrome/browser/ui/tab_dialogs.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/tab_dialogs.h#70)
+- `RunOrDefer`: `engine/arkt/api/arkt_engine_facade.mm`
+
+</details>
+
+## 6. Permissions
+
+### 6.1 Camera, microphone and location with macOS (#133)
+
+The native prompt is built. What is left is mostly testing on a clean macOS user. No patch. Size S.
+
+- [`CanPrompt`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/permissions/system/system_permission_settings.h#42) and
+  [`IsDenied`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/permissions/system/system_permission_settings.h#54) say what macOS allows Arkt itself.
+  [`Request`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/permissions/system/system_permission_settings.h#75) asks macOS. Our prompt already uses it for location
+  after Allow. (read in source)
+- When macOS blocks Arkt, a page's Allow has no effect. Offer
+  [`OpenSystemSettings`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/permissions/system/system_permission_settings.h#70) there. It opens the right pane for camera
+  and microphone, but for notifications it only covers installed web apps. (read in source)
+
+**Facade** (additive): `systemPermissionStateForKind:` (allowed, can ask, blocked) and `openSystemSettingsForKind:`.
+
+**Smoke:** on a clean macOS user, Allow and Block each for camera, microphone and location. Then block Arkt in System Settings and
+ask again: the shell shows the way to System Settings, and nothing hangs. This needs a person at the Mac.
+
+### 6.2 Defaults in Settings (#629)
+
+**Result:** each row reads and writes Chromium's default. No patch. Size S.
+
+1. Read with [`GetDefaultContentSetting`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#114), write with
+   [`SetDefaultContentSetting`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#208), on the normal profile's
+   `HostContentSettingsMap`. (read in source)
+2. Send one event when the map's observer reports a change.
+
+| Row | Choices Chromium accepts |
+|---|---|
+| Camera, microphone | Ask, Block |
+| Location, notifications | Ask, Allow, Block |
+| Pop-ups | Allow, Block; the default is Block |
+
+(read in source)
+
+**The Settings design offers "Allow" for camera and microphone, and Chromium does not support it.**
+[`IsDefaultSettingValid`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/content_settings_info.cc#48) refuses it, and only a debug check
+guards the write. (read in source) The facade must refuse it, and the two rows should offer two choices.
+
+**Traps**
+
+- Location has a second, newer type, `GEOLOCATION_WITH_OPTIONS`. Whether a default must be written to both is open. (assumption: only
+  if its feature is on; check at build time)
+- For location and notifications, private windows take over Block, but not Allow. (read in source)
+- A default does not change sites that already have their own choice. The per-site list uses the API of #583. (built before)
+
+**Facade** (additive): `defaultPermissionForKind:`, `setDefaultPermission:forKind:` (returns whether it was accepted), and event
+`DefaultPermissionsChanged`.
+
+**Smoke:** for each row, set each choice and load a page that asks. Set notifications to Block and check a private window. Restart and
+check that the choice stayed. Try to set camera to Allow: it is refused, without a crash.
+
+### 6.3 Left over from the prompt work (#265)
+
+No new patch is proposed. Size S.
+
+- **Factory seam.** We install our prompt through
+  [`set_view_factory_for_testing`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/permissions/permission_request_manager.h#264). (built before) Keep it. Replace it by a
+  named hook only if batch E3a opens this file anyway.
+- **Before a tab is in a window**, Chromium's default prompt is used
+  ([the default factory](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/permissions/permission_request_manager.cc#1041)). (read in source) Smoke: a page opened in the
+  background that asks at once.
+- **Pointer lock no longer asks.** At our pin
+  [`RequestToLockPointer`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/pointer_lock_controller.cc#47) locks without a prompt. (read in source)
+  The keyboard lock prompt is off by default. ([`kKeyboardLockPrompt`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/permissions/features.cc#26), read in source) Neither
+  needs a native prompt now.
+- **Permission element** (`<permission>`, `<geolocation>`): still Chromium's own view. Smoke: click one, answer it, close the tab
+  while it is open. No crash is the bar for now.
+- **Device choosers** (USB, Bluetooth, serial, HID) do not show today. (read in source) They are batch E3a, not this issue.
+
+<details><summary>Files</summary>
+
+- `HostContentSettingsMap`: [components/content_settings/core/browser/host_content_settings_map.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#76)
+- `GEOLOCATION_WITH_OPTIONS`: [components/content_settings/core/common/content_settings_types.mojom](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/common/content_settings_types.mojom#43)
+
+</details>
+
+## 7. Web notifications (#627)
+
+**Result:** delivery under Arkt's name, and a click that lands on the right tab. Delivery needs no patch by reading. "Always select
+the sending tab" needs one small patch. Size M.
+
+### 7.1 Delivery: check this first
+
+- Normal notifications are sent from Arkt's own process
+  ([`LaunchProvider`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/notifications/mac/mac_notification_provider_factory.cc#76)). (read in source)
+- Notifications that stay until answered go through the Alerts helper
+  ([`IsAlertNotificationMac`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/notifications/mac/notification_utils.cc#197)). (read in source) It is a separate
+  bundle with its own identifier, so macOS may list and ask for it separately. (assumption)
+- **Risk:** for Arkt itself, Chromium uses `NSUserNotificationCenter`
+  ([`BindNotificationService`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/services/mac_notifications/mac_notification_provider_impl.mm#29)), which Apple has deprecated.
+  The newer system is used only for installed web apps. (read in source) Whether macOS 27 still delivers these for a Distribution
+  build of Arkt is unknown. If not, the fix is a patch in this function, and its size must be judged again.
+
+### 7.2 What a click does
+
+| Notification | Chromium's behavior |
+|---|---|
+| From an open page, the page handles the click | The page's code runs. [Nothing else happens](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/third_party/blink/renderer/modules/notifications/notification.cc#252): the tab comes forward only if the page calls `window.focus()` |
+| From a page that is gone | [`DidDispatchClickEvent`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/notifications/non_persistent_notification_handler.cc#92) opens the site in a new tab |
+| From a service worker | The worker decides: [focus a tab](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/service_worker/service_worker_client_utils.cc#470), [open a page](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/service_worker/service_worker_client_utils.cc#517), or nothing |
+
+(read in source)
+
+1. **Bringing a tab forward** ends in
+   [`ActivateContents`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc#744): it selects the tab in
+   its window and activates the window. (read in source) The shell gets its usual active tab event and must then switch to the tab's
+   Space.
+2. **A new tab** arrives through the normal path for tabs opened by the engine. The shell files it as a Today tab. Without a window,
+   it asks for one through the window request it already answers.
+3. **Always select the sending tab** (#627 asks for this): add one hunk to
+   [`DispatchNonPersistentClickEvent`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/notifications/notification_event_dispatcher_impl.cc#561). The listener there knows
+   the exact document, so it can activate its tab. One file outside Chromium's UI code. Service worker notifications do not name a tab
+   and keep the worker's choice.
+
+Do not replace Chromium's click handler through
+[`AddNotificationHandler`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/notifications/notification_display_service_impl.h#73). It accepts one handler per type, and a
+second one fails a debug check. (read in source)
+
+**Facade:** nothing new for 7.1 and 7.2. The existing tab and window events carry it.
+
+**Traps**
+
+- A click can arrive when Arkt was just started by it. The profile loads first, then the handler runs. (read in source) The shell must
+  have restored its session before a new tab is filed. (assumption)
+- macOS asks for its own permission on top of the page's. Until the user allows it, the page believes its notification was shown.
+  (assumption)
+- On quit, Chromium closes all notifications it still shows. (read in source)
+
+**Smoke** (Distribution build, throwaway profile)
+
+1. Allow a local page and send one. It shows in Notification Center with Arkt's name and icon. Repeat with `requireInteraction`.
+2. Click with the tab in another Space, in the background, in another window, and minimized.
+3. Close the tab, then click. The site opens as one Today tab.
+4. Close all windows, then click.
+5. Service worker: one that focuses a tab, one that opens a page, one that does nothing.
+6. Send from a private window, close it, and look for leftovers in Notification Center.
+
+**Depends on:** #133 for the page's permission, which is built.
+
+<details><summary>Files</summary>
+
+- `NSUserNotificationCenter`: [chrome/services/mac_notifications/mac_notification_provider_impl.mm](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/services/mac_notifications/mac_notification_provider_impl.mm#43)
+
+</details>
+
+## 8. Light and dark for pages (#628)
+
+**Result:** Automatic, Light and Dark for every profile and private windows, live. No patch. Size S.
+
+1. Set [`NativeTheme::SetPreferredColorSchemeOverride`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/ui/native_theme/native_theme.h#391): light, dark, or nothing for Automatic. It is
+   one value for the whole process and wins over macOS. (read in source)
+2. Make `ArktBrowserWindow` observe the theme and call `NotifyColorProviderChanged`. Tabs in an Arkt window take their scheme from the
+   window, and the window never reports a change today. (read in source) So an open page probably does not follow macOS live either.
+   (assumption: smoke it before the change)
+3. The shell stores the choice and sets it again at each start, before the first tab opens.
+
+**Why not Chrome's own setting:**
+[`SetBrowserColorScheme`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/themes/theme_service.h#77) belongs to one profile, our window does not read it, and private pages
+[ignore it](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/chrome_content_browser_client.cc#4058): they follow the process value. (read in source)
+
+**Facade** (additive): `setPageColorScheme:` on the engine. No event.
+
+**Traps**
+
+- Automatic reads the app's appearance, not the system's
+  ([`PreferredColorScheme`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/ui/native_theme/os_settings_provider_mac.mm#128)). (read in source) If the shell ever forces its own appearance on
+  the whole app, pages follow it.
+- Chromium's remaining own surfaces follow the choice too, for example Developer Tools and dialogs. (read in source for the shared value)
+- In private windows the page's scroll bar stays dark, because our window's colors are always dark there. (read in source)
+
+**Smoke:** a local page that prints `matchMedia('(prefers-color-scheme: dark)')`. All three choices, live, in an active tab, a background
+tab, a split pane, a private window and a popup. With Automatic, switch the test app's appearance and then macOS. Restart with Dark: no
+white flash on the first page.
+
+**Depends on:** nothing. The preferences bridge of #616 is not needed.
+
+<details><summary>Files</summary>
+
+- `ArktBrowserWindow`: `engine/arkt/browser/arkt_browser_window.h`
+- `NotifyColorProviderChanged`: [ui/color/color_provider_source.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/ui/color/color_provider_source.h#40)
+
+</details>
+
+## 9. Pointer lock hint (#626)
+
+**Result:** the hint over the pane that locked the pointer. No patch. Size S, after the full screen hint (#613).
+
+- Pointer lock reports through the same call as full screen,
+  `ArktExclusiveAccessContext::UpdateExclusiveAccessBubble`. (read in source) Use the `ExclusiveAccessChanged` event of the full screen
+  brief with its "pointer lock" kind, and add the tab. #626 no longer waits for #265, because pointer lock no longer asks.
+- **When to show:** follow
+  [`GetExclusiveAccessExitBubbleType`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/exclusive_access_manager.cc#98). It answers "none" for a
+  [silent lock](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/pointer_lock_controller.h#38), when a page locks again after releasing by itself.
+  (read in source)
+- **Full screen and pointer lock together** is one state with its own kind: one hint, not two. (read in source)
+- **Esc** goes to [`HandleUserPressedEscape`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/pointer_lock_controller.cc#102) and frees the pointer.
+  (read in source) The shell must not take Esc first. This is the same rule as in the full screen brief.
+
+**Smoke:** lock from a click: hint. Esc: pointer and hint gone. Lock, release by script, lock again: no hint. Lock in one split pane: the
+hint is over that pane. Lock in full screen: one hint. Close the tab while locked: the pointer is back.
+
+<details><summary>Files</summary>
+
+- `ArktExclusiveAccessContext::UpdateExclusiveAccessBubble`: `engine/arkt/browser/arkt_browser_window_parts.mm`
+
+</details>
+
+## 10. Bookmarks in the command bar (#639)
+
+**Decided:** imported bookmarks are only command bar results. No folder, no section.
+
+**Result:** one call that returns matches. No patch. Size S.
+
+1. Get the model with [`BookmarkModelFactory::GetForBrowserContext`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/bookmarks/bookmark_model_factory.h#23). (built
+   before, in the import)
+2. Call [`GetBookmarksMatching`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/bookmarks/browser/bookmark_model.h#400) with the text, a limit and `ALWAYS_PREFIX_SEARCH`, the
+   same rule as for history. It searches in memory and answers at once. (read in source)
+3. Return title, address and folder path. Merge equal addresses in the shell, also with history rows.
+
+**Facade** (additive): `bookmarksMatching:limit:completion:`. The completion is posted, as everywhere.
+
+**Traps:** until the model has loaded, answer with an empty list, never wait. In private windows use the same call; reading leaves
+no trace. (assumption)
+
+**Smoke:** import three bookmarks. Find one by the start of a title word and one by host. The middle of a word finds nothing. Fill 10,000
+and record the time per key press.
+
+**Depends on:** nothing. #993 consumes it.
+
+<details><summary>Files</summary>
+
+- `ALWAYS_PREFIX_SEARCH`: [components/query_parser/query_parser.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/query_parser/query_parser.h#34)
+
+</details>
+
+## 11. Docked Developer Tools (#996)
+
+**Result:** right, left and bottom, undock, one state per tab. **One small patch.** Size L, mostly shell work and smoke. Batch E4.
+
+### 11.1 How Chromium docks
+
+- The Developer Tools page covers the whole content area and leaves a hole for the inspected page. It draws the divider, handles
+  dragging and remembers the size. The host only places two views. (read in source)
+- [`GetInTabWebContents`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_window.cc#606) returns the docked tools of a tab and where the hole is.
+  [`ApplyDevToolsContentsResizingStrategy`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_contents_resizing_strategy.cc#37) turns this into two
+  rectangles. (read in source)
+- Docking is refused if the window has no [`DevtoolsUIController`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_ui_controller.h#44). (read in source)
+  That is why every try stays undocked today. (built before: no crash)
+
+### 11.2 Why a patch
+
+Every change goes through [`DevToolsWindow::UpdateBrowserWindow`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_window_views.cc#127), which calls
+`DevtoolsUIController::UpdateDevtools` and nothing else. That class works on Chromium's Views containers, and the method is not virtual. We
+could register it with no containers, and docking would be allowed, but Arkt would never hear about a change. (read in source)
+
+**Patch:** in `devtools_ui_controller.h`, make the destructor, `UpdateDevtools` and `SetDevtoolsScrimVisibility` virtual. One upstream
+file, three words. Our subclass is registered from the `ArktBrowserWindow` constructor with an empty container list, like our other
+per-window objects. Chromium creates its own [only for a BrowserView](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/browser_window/internal/browser_window_features.cc#792), so
+the two never meet. (read in source)
+
+### 11.3 Steps
+
+1. In our `UpdateDevtools`, read `GetInTabWebContents` for the tab and post `DockedDevToolsChanged`.
+2. The facade gives the shell the tools' view. The shell puts it into the pane at full size, behind the page's view, and places the page
+   at the reported rectangle.
+3. When the pane's size changes, compute both rectangles again.
+4. When there are no docked tools any more, remove the view and give the page the whole pane.
+5. Take our controller down with the window, before its tabs go.
+
+**Facade** (additive): event `DockedDevToolsChanged` with the tab; `dockedDevToolsForTab:`, returning the view and a layout object;
+`layoutForSize:` on it, returning two rectangles and whether to hide the page.
+
+**Traps**
+
+- **Little Arkt and popups:** Chromium's class allows docking only in normal windows. (read in source) There the tools open in their own
+  window, as today.
+- **Hide the page:** in some modes the layout asks for this. Hide the view, but do not unload it. (read in source for the flag)
+- **Two ways to look at one tab.** With Split View, the event names the tab, not the window. Each pane keeps its own tools.
+- **Coordinates:** Chromium's rectangles start at the top, AppKit's at the bottom.
+- **Smallest size:** Chromium's layout keeps at least 250 points of width, or 72 of height, for the tools. (read in source) In a narrow
+  split pane little or nothing is left for the page. The design must say what happens.
+- **Undock** moves the same page into a new window. Remove its view before that. (read in source for the move)
+
+**Smoke:** repeat the dock matrix of #586. Then: drag the divider; switch tabs with tools docked in one; undock and dock again; Cmd-Shift-D;
+device mode; Split View with tools in both panes; full screen; 640 by 420; close the tab, then the window, with tools docked; 20 rounds of
+docking without a leak.
+
+**Shell needs:** the design comes first and has not been made. **Depends on:** the design, and the patch number.
+
+<details><summary>Files</summary>
+
+- `DevtoolsUIController::UpdateDevtools`: [chrome/browser/devtools/devtools_ui_controller.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_ui_controller.h#44)
+- `devtools_ui_controller.h`: [chrome/browser/devtools/devtools_ui_controller.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_ui_controller.h#10)
+- `UpdateDevtools`: [chrome/browser/devtools/devtools_ui_controller.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_ui_controller.h#44)
+- `SetDevtoolsScrimVisibility`: [chrome/browser/devtools/devtools_ui_controller.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_ui_controller.h#51)
+- `ArktBrowserWindow`: `engine/arkt/browser/arkt_browser_window.h`
+- `GetInTabWebContents`: [chrome/browser/devtools/devtools_window.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_window.h#133)
+
+</details>
+
+## 12. What still uses Chromium's own windows (#122)
+
+A tracker, not engine work of its own. Its engine issues are closed except #580, which waits for a check by a person. What is left:
+
+| Surface | Today | Where it goes |
+|---|---|---|
+| Password prompt | not shown | section 5.2 |
+| Suggestion list | Chromium's, probably shown | section 5.3 |
+| Cards and addresses | closed at once | known gap, section 5.4 |
+| Account chooser | cancelled (patch 0015) | batch E3b |
+| Device choosers | not shown | batch E3a |
+| Permission element | Chromium's | section 6.3, then batch E3a |
+| "Page not responding", cookies in use | Chromium's | `ArktTabDialogs` of section 5.2 is the seam for both |
+| Docked Developer Tools | opens undocked | section 11 |
+| Translate | declined | #908, #652 |
+| Bookmark, profile, caret browsing, Chrome Labs | do nothing | known gaps, listed under #589 in the week 3 results |
+
+Proposal: when section 5.2 is built, make the "page not responding" dialog native in the same class. It is the only one of these that a
+user meets without asking for anything.
+
+## 13. Cookie banners (#636)
+
+**Decided:** not in version 1. Chromium has no blocker for them, so it would take a filter list or a bundled extension. There is no
+engine work, and the row should not appear in Settings.
