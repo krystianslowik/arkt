@@ -61,9 +61,9 @@ Waiting for the maintainer. Build nothing of it.
 | Camera and microphone in use ([#117](https://github.com/krystianslowik/arkt/issues/117)) | where Arkt shows it | A |
 | Sites in Settings ([#133](https://github.com/krystianslowik/arkt/issues/133), [#629](https://github.com/krystianslowik/arkt/issues/629)) | how the list is built | A |
 | Media controls ([#117](https://github.com/krystianslowik/arkt/issues/117)), loading sign in Little Arkt and Peek ([#1173](https://github.com/krystianslowik/arkt/issues/1173)) | one question each | A for each |
-
-Still being prepared: choosing what to share, translating a page ([#652](https://github.com/krystianslowik/arkt/issues/652)),
-casting a tab ([#653](https://github.com/krystianslowik/arkt/issues/653)).
+| Choosing what to share | our tabs with the Mac's own picker for windows and screens (A), or everything in our list (B) | A |
+| Translating a page ([#652](https://github.com/krystianslowik/arkt/issues/652)) | a sign in the address field (A), or a card that asks (B) | A |
+| Casting a tab ([#653](https://github.com/krystianslowik/arkt/issues/653)) | now or later; one drawing | now, the tab only, after a try with a real device |
 
 ## Everything older
 
