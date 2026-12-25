@@ -16,7 +16,7 @@ public struct BoostContent: Equatable, Hashable, Sendable {
   public var site: String
   /// A style sheet of the user's origin: it applies over the page's own.
   public var css: String
-  /// Runs once in each page of the site, when its document is ready; empty: none.
+  /// Runs once in each page of the site, at document start; empty: none. An error in it stays in its own world.
   public var script: String
 
   public init(site: String, css: String, script: String = "") {
