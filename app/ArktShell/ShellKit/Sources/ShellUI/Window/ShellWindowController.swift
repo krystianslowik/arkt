@@ -317,7 +317,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     // Tab out of a page reaches its infobar strip (#930); set with the window, as Little Arkt does, not in the
     // presenter's lazy factory (#941).
     window.keyViewHandoff = { [weak self] view, reverse in
-      self?.focusMessages(leaving: view, reverse: reverse) ?? false
+      self?.messageCards.focus(leaving: view, reverse: reverse) ?? false
     }
     let toastView = ToastView(frame: .zero)
     toastView.presenter = toasts
@@ -882,7 +882,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     if let existing = tabsByNode[node] { return existing }
     guard case .tab(_, let url, _)? = sidebar.node(node) else { return nil }
     switch onTakeOverLiveTab?(node) ?? .notLive {                  // one loaded copy (BH-066)
-    case .released(let tab, let dialog): return adoptHandedOffTab(tab, for: node, dialog: dialog)
+    case .released(let tab, let dialog, let question):
+      return adoptHandedOffTab(tab, for: node, dialog: dialog, question: question)
     case .held: return nil
     case .notLive: break
     }

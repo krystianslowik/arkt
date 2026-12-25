@@ -21,6 +21,8 @@ public final class MessagePresenter {
   /// What was announced; a panel made again for the same things says nothing.
   private var seen: [TabID: Set<MessageQueue.Card.ID>] = [:]
 
+  /// The page's infobar strip, which the card stands below (`stand(below:)`).
+  private weak var strips: InfobarPresenter?
   /// The height of the infobar strip over a page.
   var stripHeight: @MainActor (TabID) -> CGFloat = { _ in 0 }
   /// Whether the find bar is over this page now.
@@ -60,6 +62,19 @@ public final class MessagePresenter {
 
   /// The unanswered question of each tab.
   public var pending: [TabID: PermissionRequest] { queues.compactMapValues(\.question) }
+
+  /// Takes the question of a page that moves here, before it moves. The engine ends it with the move and asks again
+  /// here; one it keeps is answered from here.
+  func adopt(_ question: PermissionRequest) { change(question.tab) { $0.question = question } }
+
+  /// Lets go of everything of a page that moves to another window. The panel goes; nothing here answers the question.
+  @discardableResult
+  func release(_ tab: TabID) -> PermissionRequest? {
+    let question = queues.removeValue(forKey: tab)?.question
+    seen[tab] = nil
+    host.dismiss(tab)
+    return question
+  }
 
   public func handle(_ event: EngineEvent) {
     switch event {
@@ -122,6 +137,34 @@ public final class MessagePresenter {
   public func closeAll() { host.dismissAll() }
 
   // MARK: Keyboard
+
+  /// The card stands below the page's infobar strip, so Tab goes strip, card, page and Shift-Tab the other way (#930).
+  func stand(below strips: InfobarPresenter) {
+    self.strips = strips
+    stripHeight = { [weak strips] tab in strips?.height(of: tab) ?? 0 }
+    focusPageAtEdge = { [weak self] tab, edge in
+      if edge == .last, self?.strips?.strip(for: tab)?.focusKeyboard(at: .last) == true { return }
+      self?.engine.focusPage(of: tab, at: edge)
+    }
+    strips.focusPageAtEdge = { [weak self] tab, edge in
+      if edge == .first, self?.focusCard(of: tab, at: .first) == true { return }
+      self?.engine.focusPage(of: tab, at: edge)
+    }
+  }
+
+  /// Tab out of a page goes to what stands over it.
+  func focus(leaving view: NSView, reverse: Bool) -> Bool {
+    let strip = { [strips] in strips?.focusStrip(leaving: view, reverse: reverse) == true }
+    return reverse ? focusCard(leaving: view, reverse: true) || strip()
+      : strip() || focusCard(leaving: view, reverse: false)
+  }
+
+  /// An F6 the page did not use puts the keyboard in what waits over that page: the card, else the infobar strip
+  /// (#478); false when it shows neither.
+  func focus(with event: NSEvent, in tab: TabID?, holding responder: NSResponder?) -> Bool {
+    guard InfobarPanel.isStripShortcut(event) else { return false }
+    return focusCard(of: tab, holding: responder) || strips?.focusStrip(of: tab, holding: responder) == true
+  }
 
   /// F6 from the page `tab`, or, when the engine did not name it, from the page that holds `responder`.
   func focusCard(of tab: TabID?, holding responder: NSResponder?) -> Bool {

@@ -12,11 +12,6 @@ extension ShellWindowController {
       return view
     }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
-    presenter.focusPageAtEdge = { [weak self] tab, edge in
-      // Tab past the last control: the card stands below the strip.
-      if edge == .first, self?.messageCards.focusCard(of: tab, at: .first) == true { return }
-      self?.engine.focusPage(of: tab, at: edge)
-    }
     presenter.heightDidChange = { [weak self] in
       self?.refreshInfobarHeights()
       self?.placeSheetAgain()
@@ -34,12 +29,9 @@ extension ShellWindowController {
     }
   }
 
-  /// An F6 the page did not use puts the keyboard in what waits over that page: the card, else the infobar strip
-  /// (#478); false when it shows neither.
+  /// An F6 the page did not use (`MessagePresenter.focus(with:in:holding:)`).
   func focusInfobarStrip(_ event: NSEvent, in tab: TabID?) -> Bool {
-    guard InfobarPanel.isStripShortcut(event) else { return false }
-    let responder = window?.firstResponder
-    return messageCards.focusCard(of: tab, holding: responder) || infobarStrips.focusStrip(of: tab, holding: responder)
+    messageCards.focus(with: event, in: tab, holding: window?.firstResponder)
   }
 
   /// A page's dialogs point at the page below the infobar strip, not at the strip.
