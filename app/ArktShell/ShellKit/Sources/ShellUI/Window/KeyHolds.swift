@@ -46,12 +46,11 @@ final class KeyHolds {
   var isMouseButtonDown: @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 }
   /// The modifiers down now, whatever events are still waiting.
   var currentModifiers: @MainActor () -> NSEvent.ModifierFlags = { NSEvent.modifierFlags }
-  /// Whether a key was pressed, a button clicked or something scrolled since then, in any app: macOS keeps the Tab of
-  /// Command-Tab and the keys of Spotlight and Mission Control to itself.
-  var hadInput: @MainActor (_ since: TimeInterval) -> Bool = { since in
-    let elapsed = ProcessInfo.processInfo.systemUptime - since
-    let types: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
-    return types.contains { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) < elapsed }
+  /// The system's uptime clock, which events carry the time of.
+  var uptime: @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+  /// How long ago the keyboard or the mouse last did this, in any app.
+  var secondsSinceLast: @MainActor (CGEventType) -> TimeInterval = {
+    CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0)
   }
 
   private var state = State.idle
@@ -180,12 +179,23 @@ final class KeyHolds {
     state = .waiting(key, since: since, id: id)
     schedule(Self.duration) { [weak self] in
       guard let self, case .waiting(let key, let since, id) = self.state else { return }
-      guard Self.tracked(self.currentModifiers()) == key.flag, !self.hadInput(since),
+      guard Self.tracked(self.currentModifiers()) == key.flag, !self.hadInput(after: since),
             let window = self.canOpen() else { self.state = .spent; return }
       self.state = .open(key, isSettled: false)
       self.window = window
       key == .command ? window.newTab(nil) : window.searchMenus(nil)
     }
+  }
+
+  /// Whether a modifier changed, a key was pressed, a button clicked or something scrolled after `press`. By the times
+  /// of the events themselves: the timer can run late, before events that wait, so a quick tap is no hold. Asked of
+  /// the system, since macOS keeps the Tab of Command-Tab and the keys of Spotlight and Mission Control to itself.
+  private func hadInput(after press: TimeInterval) -> Bool {
+    let elapsed = uptime() - press
+    let sameMoment = 0.02                    // the press is a change of modifiers too; its two times can differ
+    if secondsSinceLast(.flagsChanged) < elapsed - sameMoment { return true }
+    let types: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+    return types.contains { secondsSinceLast($0) < elapsed }
   }
 
   // MARK: Until the held key is let go

@@ -212,7 +212,10 @@ final class MenuSearchTests: XCTestCase {
   private final class Keyboard {
     let holds: KeyHolds
     var down: Set<UInt16> = []
-    var inputElsewhere = false
+    /// The press is at 10 s; when the system last saw each kind of input.
+    static let press: TimeInterval = 10
+    var clock = press + 0.3
+    var lastInput: [CGEventType: TimeInterval] = [:]
     /// What the system says is down now; an event can still be waiting.
     var now: NSEvent.ModifierFlags = []
     private var waiting: [@MainActor () -> Void] = []
@@ -226,7 +229,10 @@ final class MenuSearchTests: XCTestCase {
       holds.isKeyDown = { [unowned self] in down.contains($0) }
       holds.isMouseButtonDown = { false }
       holds.currentModifiers = { [unowned self] in now }
-      holds.hadInput = { [unowned self] _ in inputElsewhere }
+      holds.uptime = { [unowned self] in clock }
+      holds.secondsSinceLast = { [unowned self] in
+        clock - (lastInput[$0] ?? ($0 == .flagsChanged ? Self.press + 0.001 : 0))
+      }
       holds.enabled = [.command, .control]
     }
 
@@ -254,8 +260,8 @@ final class MenuSearchTests: XCTestCase {
 
     @MainActor private func event(_ type: NSEvent.EventType, _ characters: String, _ flags: NSEvent.ModifierFlags,
                                   _ code: Int, _ repeats: Bool = false) throws -> NSEvent {
-      try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
-                                     context: nil, characters: characters, charactersIgnoringModifiers: characters,
+      try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: Self.press,
+                                     windowNumber: 0, context: nil, characters: characters, charactersIgnoringModifiers: characters,
                                      isARepeat: repeats, keyCode: UInt16(code)))
     }
   }
@@ -319,7 +325,8 @@ final class MenuSearchTests: XCTestCase {
       ("a click", { _ = keys.holds.handle(try self.click(in: self.shell.window, .command)) }),
       ("scrolling", { _ = keys.holds.handle(scroll) }),
       ("a menu", { NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: NSMenu()) }),
-      ("a key macOS keeps, such as Command-Tab's", { keys.inputElsewhere = true }),
+      ("a key macOS keeps, such as Command-Tab's", { keys.lastInput[.keyDown] = 10.1 }),
+      ("a tap and a second press, seen after a stall", { keys.lastInput[.flagsChanged] = 10.2; keys.clock = 11 }),
       ("letting go, the event still waiting", { keys.now = [] }),
       ("Shift, the event still waiting", { keys.now = [.command, .shift] }),
       ("letting go", { try keys.modifiers([]) }),
@@ -330,7 +337,8 @@ final class MenuSearchTests: XCTestCase {
       keys.elapse()
       XCTAssertFalse(bar.isVisible, name)
       NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: NSMenu())
-      keys.inputElsewhere = false
+      keys.lastInput = [:]
+      keys.clock = Keyboard.press + 0.3
       try keys.modifiers([])
       if name == "a key" {
         try keys.modifiers(.command)
@@ -401,6 +409,7 @@ final class MenuSearchTests: XCTestCase {
     for (hold, code, characters, flags) in [
       (NSEvent.ModifierFlags.control, kVK_Tab, "\t", NSEvent.ModifierFlags.control),
       (.control, kVK_ANSI_Equal, "+", [.control, .shift]), (.command, kVK_ANSI_C, "c", .command),
+      (.command, kVK_ANSI_V, "v", .command),           // only the hold opened the bar: the page gets the paste
     ] {
       try keys.modifiers(hold)
       keys.elapse()
@@ -433,10 +442,17 @@ final class MenuSearchTests: XCTestCase {
       XCTAssertTrue(bar.isVisible)
       if case .currentTab = bar.mode { XCTAssertEqual(character, "l") } else { XCTAssertEqual(character, "t") }
       try keys.release(code)
-      XCTAssertNotNil(try keys.press(kVK_ANSI_V, "v", .command))
+      for (code, character, flags) in [
+        (kVK_ANSI_V, "v", NSEvent.ModifierFlags.command), (kVK_ANSI_C, "c", .command), (kVK_ANSI_X, "x", .command),
+        (kVK_ANSI_A, "a", .command), (kVK_ANSI_Z, "z", .command), (kVK_ANSI_Z, "z", [.command, .shift]),
+      ] {
+        let event = try XCTUnwrap(try keys.press(code, character, flags))
+        XCTAssertEqual(event.windowNumber, 0, "not sent on to the page: the bar has the keyboard")
+        XCTAssertTrue(bar.isVisible)
+        try keys.release(code)
+      }
       XCTAssertNotNil(keys.holds.handle(try click(in: bar.panel, .command)))
-      XCTAssertTrue(bar.isVisible, "an ordinary bar now: Command-V pastes into it and a click runs a row")
-      try keys.release(kVK_ANSI_V)
+      XCTAssertTrue(bar.isVisible, "an ordinary bar now")
       XCTAssertNotNil(try keys.press(code, character, .command), "pressed again, the menu gets it and closes the bar")
       try keys.release(code)
       try keys.modifiers([])

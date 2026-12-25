@@ -240,8 +240,9 @@ The shortcut always wins over the hold, and a mistake runs nothing. A shortcut p
 | Control | a letter, digit, Space or punctuation mark, no other modifier | text in the field, also N and P. Someone who types while still holding loses nothing |
 | Control | Return, Esc, Delete or an arrow, no other modifier | works as without Control. With nothing selected, Return still runs nothing. A key that macOS takes for itself, such as Control with an arrow for Mission Control, never reaches the bar |
 | Control | Tab, a click, or a key with a further modifier | the bar closes, then the shortcut or click does what it always does |
-| Command | T or L | the bar stays open, as Cmd-T or Cmd-L opens it. It opens once and never closes by itself: repeats of a held T or L are ignored. From then on it is an ordinary bar, also while Command is still down: Command-V pastes into it |
-| Command | any other shortcut, or a click | the bar closes, then the shortcut or click does what it always does |
+| Command | T or L | the bar stays open, as Cmd-T or Cmd-L opens it. It opens once and never closes by itself: repeats of a held T or L are ignored. |
+| Command, after that T or L | any shortcut, or a click | as in an ordinary bar, also while Command is still down: V, C, X, A, Z and Shift-Z act on the bar's field |
+| Command, no T or L yet | any other shortcut, or a click | the bar closes, then the shortcut or click does what it always does: a slow Command-V pastes into the page |
 
 After the key was let go once, the table under Keyboard holds: Ctrl-N and Ctrl-P move the selection, and the field's own Control keys work.
 
