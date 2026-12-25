@@ -10,8 +10,8 @@ it after #847.
   `#<resting|hover|selected|loading|menu|menu-rename|rename-popover>[&dark][&shot]`.
 - Screens: [`screens/`](screens/), `<state>-<light|dark>.png`, at 2x. Each shows the sidebar at its real size on the
   left and the split tile at 2x on the right for a split of 2 panes side by side, 2 stacked, 3 and 4.
-  They were rendered before #824, at 52 x 46 pt with a 9 pt gap; the stack's offsets and every other value are the
-  same at 47 pt.
+  Except for `menu-*`, redrawn with Share Split View (#362), they were rendered before #824, at 52 x 46 pt with a 9 pt
+  gap; the stack's offsets and every other value are the same at 47 pt.
 - The directions compared: [Considered](#considered), with their prototype and screens in
   [`directions/`](directions/).
 - The build: [`shots/`](shots/), `favorite-split-<state>-<light|dark>.png` at 2x for 2, 3 and 4 panes, written by
@@ -98,6 +98,7 @@ Accepted by the maintainer. In order:
 | Convert to Vertical Split View | | always | Retitled Convert to Horizontal Split View for a vertical split. BH-120, shipped title |
 | (separator) | | | |
 | Copy Links | | always | Every pane's URL. Option: Copy Links as Markdown. Shipped in #802 |
+| Share Split View | | a pane has a web link | The system share sheet with every pane's web link (#362, `design/tab-context-menus` 3.9) |
 | (separator) | | | |
 | Remove from Favorites | | always | The split moves to the top of Today, whole. Shipped in #802 |
 | Close and Keep Favorite | Cmd-W | always | Closes every pane's page; the tile stays. Shipped in #802 |
@@ -127,7 +128,6 @@ Left out, and why:
 - **Change Icon, Edit Pinned URL..., Back to Pinned URL.** They act on one tab's pin; a split has no pinned URL.
 - **Pin Tab, Move To.** Not on a Favorite's tab menu either; dragging the tile below the Space title moves it out
   (#802).
-- **Share Split View.** Not built (#362).
 
 ## Accessibility
 

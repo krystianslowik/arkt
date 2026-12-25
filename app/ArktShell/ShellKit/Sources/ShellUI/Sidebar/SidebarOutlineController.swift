@@ -462,6 +462,8 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
   public var audioProvider: (@MainActor (NodeID) -> TabAudio)?
   /// True while the row's tab has a page open; the menu's Mute needs one (#364).
   public var loadedProvider: (@MainActor (NodeID) -> Bool)?
+  /// The address a tab's open page shows, nil without one; the menu's Share goes by it (#362).
+  var pageURLProvider: (@MainActor (NodeID) -> URL?)?
 
   private let divider = OutlineItem(.divider)
   private var items: [NodeID: OutlineItem] = [:]
@@ -2014,8 +2016,12 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
       if loadedProvider?(id) == true { loaded.insert(id) }
       sound[id] = audio(of: id)
     }
-    return SidebarMenuContext(spaces: spaces, navigatedPins: navigated, clipboardHasURL: clipboardURL() != nil,
-                              loadedTabs: loaded, audio: sound)
+    var context = SidebarMenuContext(spaces: spaces, navigatedPins: navigated, clipboardHasURL: clipboardURL() != nil,
+                                     loadedTabs: loaded, audio: sound)
+    if case .rows(let ids) = target {
+      for tab in SidebarShare.tabs(in: ids, of: source) { context.pageURLs[tab] = pageURLProvider?(tab) }
+    }
+    return context
   }
 
   @objc private func menuActionChosen(_ sender: NSMenuItem) {

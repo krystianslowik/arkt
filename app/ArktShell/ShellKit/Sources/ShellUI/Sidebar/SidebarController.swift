@@ -66,6 +66,8 @@ public final class SidebarController {
   public var onPinnedFaviconClick: (@MainActor (NodeID, NSEvent.ModifierFlags) -> Void)?
   /// Whether a pinned tab sits away from its pinned URL (the window knows the live page's URL).
   public var pinnedNavigatedProvider: (@MainActor (NodeID) -> Bool)?
+  /// The address a tab's open page shows, nil without one; the menus' Share goes by it (#362).
+  var pageURLProvider: (@MainActor (NodeID) -> URL?)?
   /// A loaded Favorite past the recency limit should unload (BH-049); the window closes its page like the X does.
   public var onFavoriteUnload: (@MainActor (NodeID) -> Void)?
   /// A context menu action of any Space page that has no callback of its own (#105); the window runs it.
@@ -168,6 +170,7 @@ public final class SidebarController {
     view.favorites.onClose = { [weak self] id in self?.onClose?(id) }
     view.favorites.onMenuAction = { [weak self] action in self?.onMenuAction?(action) }
     view.favorites.pageLoadedProvider = { [weak self] id in self?.loadedNodes.contains(id) ?? false }
+    view.favorites.pageURLProvider = { [weak self] id in self?.pageURLProvider?(id) }
     view.favorites.onNodeDragBegan = { [weak self] id in self?.nodeDragBegan(id) }
     view.favorites.onNodeDragEnded = { [weak self] in self?.nodeDragEnded() }
     view.spaceDots.onSelect = { [weak self] index in self?.goToSpace(at: index) }
@@ -540,6 +543,7 @@ public final class SidebarController {
     page.outlineController.closingProvider = { [weak self] node in self?.closingNodes.contains(node) ?? false }
     page.outlineController.audioProvider = { [weak self] node in self?.audio[node] ?? .silent }
     page.outlineController.loadedProvider = { [weak self] node in self?.loadedNodes.contains(node) ?? false }
+    page.outlineController.pageURLProvider = { [weak self] node in self?.pageURLProvider?(node) }
     page.outlineController.onFolderHover = { [weak self, weak page] folder, hovered in
       guard let self, page === self.currentPage else { return }
       self.folderPreview.folderHoverChanged(folder, hovered: hovered)
