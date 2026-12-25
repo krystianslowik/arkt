@@ -92,6 +92,9 @@ It must stay the only heavy thing (`dialogs`, `window-indigo`):
 - Beside a switch that is on, which has the same color: the button is larger and has a label, the switch is 32 x 20.
 - Beside a segmented control (`first-run-theme`): the chosen segment is a raised plate in the surface's own tone with normal
   text, never graphite or ivory.
+  In `first-run-theme` the build keeps three things the picture leaves out: the small window shows its window buttons,
+  Favorites and the Space's name; the color's name stands below the swatches; the Space's name keeps its size of today.
+  The small window has the picture's soft shadow (`0 1px 4px`, 10 % black).
 - With a destructive button: that one keeps the light fill with red text, never a red or graphite fill. A dialog that
   destroys something has no main button.
 - On a page without a page: the second button is a plate, porcelain in light and in dark the grey of every other second
