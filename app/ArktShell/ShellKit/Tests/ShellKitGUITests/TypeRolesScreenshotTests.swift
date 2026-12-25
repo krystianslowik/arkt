@@ -88,7 +88,7 @@ final class TypeRolesScreenshotTests: XCTestCase {
 
   private func archiveShot(_ flavor: ThemeFlavor) async throws {
     let source = ArchiveShotSource()
-    let controller = ArchiveWindowController(dataSource: source)
+    let controller = openArchive(source)
     controller.searchDebounce = .zero
     let window = try XCTUnwrap(controller.window)
     defer { window.close() }

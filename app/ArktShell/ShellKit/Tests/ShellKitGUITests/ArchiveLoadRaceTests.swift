@@ -47,7 +47,7 @@ final class ArchiveLoadRaceTests: XCTestCase {
     let model = ArchiveListModel(
       source: source, store: store, coordinator: ArchiveCoordinator(source: source, store: store, now: { now }),
       banner: store, now: { now })
-    let controller = ArchiveWindowController(dataSource: model)
+    let controller = openArchive(model)
     if let window = controller.window { windows.append(window) }
     return Harness(store: store, model: model, controller: controller)
   }

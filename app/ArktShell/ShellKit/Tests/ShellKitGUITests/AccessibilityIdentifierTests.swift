@@ -431,7 +431,7 @@ final class AccessibilityIdentifierTests: XCTestCase {
     }
 
     let source = FixedArchiveDataSource()
-    let archive = ArchiveWindowController(dataSource: source)
+    let archive = openArchive(source)
     await archive.reload()
     let window = try XCTUnwrap(archive.window)
     window.contentView?.layoutSubtreeIfNeeded()

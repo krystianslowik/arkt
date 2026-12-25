@@ -38,7 +38,7 @@ final class FlippedShadowScreenshotTests: XCTestCase {
   }
 
   private func archiveTableShot(_ flavor: ThemeFlavor) async throws {
-    let controller = ArchiveWindowController(dataSource: ArchiveRowsStub(count: 3))
+    let controller = openArchive(ArchiveRowsStub(count: 3))
     let window = try XCTUnwrap(controller.window)
     defer { window.close() }
     window.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)

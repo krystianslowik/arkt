@@ -163,7 +163,7 @@ final class ShadowDirectionInWindowTests: XCTestCase {
   /// own (`selectionHighlightStyle = .none`), so AppKit adds no selection view over the row. The selection is made
   /// with the keyboard, and the row and the accessibility table both report it.
   func testTheSelectedArchiveRowInTheArchiveTable() async throws {
-    let controller = ArchiveWindowController(dataSource: ArchiveRowsStub(count: 2))
+    let controller = openArchive(ArchiveRowsStub(count: 2))
     let archive = try XCTUnwrap(controller.window)
     defer { archive.close() }
     archive.appearance = NSAppearance(named: .aqua)

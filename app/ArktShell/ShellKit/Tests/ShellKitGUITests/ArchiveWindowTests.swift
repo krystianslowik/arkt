@@ -22,7 +22,7 @@ final class ArchiveWindowTests: XCTestCase {
   }
 
   private func makeWindow(_ source: StubArchiveSource) -> ArchiveWindowController {
-    let controller = ArchiveWindowController(dataSource: source)
+    let controller = openArchive(source)
     if let window = controller.window { windows.append(window) }
     return controller
   }
@@ -362,7 +362,7 @@ final class ArchiveWindowTests: XCTestCase {
     let store = FixedArchiveStore(items: [item])
     let model = ArchiveListModel(
       source: source, store: store, coordinator: ArchiveCoordinator(source: source, store: store))
-    let controller = ArchiveWindowController(dataSource: model)
+    let controller = openArchive(model)
     if let window = controller.window { windows.append(window) }
     controller.show()
     await controller.pendingLoad?.value

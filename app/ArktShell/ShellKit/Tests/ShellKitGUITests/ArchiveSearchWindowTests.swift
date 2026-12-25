@@ -26,7 +26,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
   }
 
   private func makeWindow(_ source: RecordingArchiveSource) -> ArchiveWindowController {
-    let controller = ArchiveWindowController(dataSource: source)
+    let controller = openArchive(source)
     controller.searchDebounce = .zero
     if let window = controller.window { windows.append(window) }
     return controller
