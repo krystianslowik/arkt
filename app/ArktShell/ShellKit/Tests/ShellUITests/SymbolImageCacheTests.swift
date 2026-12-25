@@ -78,6 +78,28 @@ struct SymbolImageCacheTests {
     #expect(cache.renderCount == 2)
   }
 
+  /// A Space's symbol in a dialog, which draws without the cache: upright in the flipped view, and as strong as its
+  /// token (0.90, not 0.81).
+  @Test func aDialogsSpaceSymbolStandsUprightAtItsColorsAlpha() throws {
+    let white = RGBA(red: 1, green: 1, blue: 1, alpha: 1)
+    let view = DialogIconView(icon: .spaceSwatch(colors: [white], isDark: false,
+                                                 mark: .symbol("arrowtriangle.down.fill")), size: 32)
+    let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+    view.cacheDisplay(in: view.bounds, to: rep)
+    var upper = 0.0, lower = 0.0, darkest = 1.0
+    // The middle of the swatch, clear of its edge; the first row is the top one.
+    for y in (rep.pixelsHigh / 4)..<(rep.pixelsHigh * 3 / 4) {
+      for x in (rep.pixelsWide / 4)..<(rep.pixelsWide * 3 / 4) {
+        let green = try #require(rep.colorAt(x: x, y: y)).greenComponent
+        darkest = min(darkest, green)
+        if y < rep.pixelsHigh / 2 { upper += 1 - green } else { lower += 1 - green }
+      }
+    }
+    #expect(upper > lower * 1.4, "the triangle points down: \(upper) above, \(lower) below")
+    let ink = ShellTokens.primaryText.light
+    #expect(abs(darkest - (1 - ink.alpha + ink.alpha * ink.green)) < 0.04, "drawn at \(darkest)")
+  }
+
   // Pre-merge review: tokens are mostly Display P3, so bitmaps are rendered in Display P3 (not device RGB),
   // which holds sRGB tokens exactly too.
   @Test func bitmapsAreDisplayP3AndKeepAP3TokenExact() throws {

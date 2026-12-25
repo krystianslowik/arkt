@@ -533,7 +533,8 @@ final class DialogIconView: NSView {
       let size = image.size
       image.draw(in: NSRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2,
                             width: size.width, height: size.height),
-                 from: .zero, operation: .sourceOver, fraction: ink.alpha)      // once: see SymbolImageCache
+                 from: .zero, operation: .sourceOver, fraction: ink.alpha,      // once: see SymbolImageCache
+                 respectFlipped: true, hints: nil)
     case .emoji(let text)?:
       let string = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: Self.emojiFontSize)])
       let size = string.size()
