@@ -35,6 +35,15 @@ struct PeekLayoutTests {
     #expect(g.controls.allSatisfy { g.card.contains($0) })
   }
 
+  /// #347: inside the card the controls go below the Toolbar strip; outside it they stay top-aligned with the card.
+  @Test func theToolbarMovesOnlyTheControlsInsideTheCard() {
+    let narrow = CGRect(x: 0, y: 0, width: 560, height: 700), wide = CGRect(x: 0, y: 0, width: 1080, height: 780)
+    let g = PeekLayout.compute(content: narrow, toolbarHeight: 33)
+    #expect(g.controls[0].minY == g.card.minY + 33 + 12)
+    #expect(g.card == PeekLayout.compute(content: narrow).card)
+    #expect(PeekLayout.compute(content: wide, toolbarHeight: 33) == PeekLayout.compute(content: wide))
+  }
+
   @Test func atExactlySixHundredTheNormalLayoutHolds() {
     let g = PeekLayout.compute(content: CGRect(x: 0, y: 0, width: 600, height: 700))
     #expect(g.card.minX == 56 && !g.controlsInside)

@@ -214,7 +214,7 @@ public final class SettingsPaneItemView: NSView {
 /// `.titlebar` vibrancy behind `toolbarMaterial`; with Reduce Transparency it is opaque `surfaceBrand`.
 @MainActor
 final class SettingsChromeView: NSView {
-  let titleLabel = NSTextField(labelWithString: "")
+  let titleLabel: NSTextField = TokenLabel(labelWithString: "")
   let items: [SettingsPaneItemView]
   private let material = NSVisualEffectView()
   private let tint = CALayer()

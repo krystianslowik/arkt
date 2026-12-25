@@ -33,15 +33,16 @@ public enum PeekLayout {
   static let grabberRadius: CGFloat = 3
 
   /// The Peek over `content` (the content card's frame), or over `sourcePane` inside a split when that pane is at
-  /// least `minimumWidth` wide.
-  public static func compute(content: CGRect, sourcePane: CGRect? = nil) -> PeekGeometry {
+  /// least `minimumWidth` wide. `toolbarHeight`: the card's Toolbar strip, 0 while it is off; controls inside the card
+  /// go below it, on the page (#347).
+  public static func compute(content: CGRect, sourcePane: CGRect? = nil, toolbarHeight: CGFloat = 0) -> PeekGeometry {
     if let pane = sourcePane, pane.width >= minimumWidth {
       let card = inset(pane, left: narrowInset, top: topInset, right: paneGutter, bottom: bottomInset)
       return geometry(coverage: pane, card: card, inside: false)
     }
     if content.width < minimumWidth {
       let card = inset(content, left: narrowInset, top: topInset, right: narrowInset, bottom: bottomInset)
-      return geometry(coverage: content, card: card, inside: true)
+      return geometry(coverage: content, card: card, inside: true, toolbarHeight: toolbarHeight)
     }
     let card = inset(content, left: sideInset, top: topInset, right: sideInset, bottom: bottomInset)
     return geometry(coverage: content, card: card, inside: false)
@@ -52,9 +53,10 @@ public enum PeekLayout {
            height: max(0, r.height - top - bottom))
   }
 
-  private static func geometry(coverage: CGRect, card: CGRect, inside: Bool) -> PeekGeometry {
+  private static func geometry(coverage: CGRect, card: CGRect, inside: Bool,
+                               toolbarHeight: CGFloat = 0) -> PeekGeometry {
     let x = inside ? card.maxX - controlOffset - controlSize : card.maxX + controlOffset
-    let top = inside ? card.minY + controlOffset : card.minY
+    let top = inside ? card.minY + toolbarHeight + controlOffset : card.minY
     let controls = (0..<3).map { i in
       CGRect(x: x, y: top + CGFloat(i) * (controlSize + controlSpacing), width: controlSize, height: controlSize)
     }
