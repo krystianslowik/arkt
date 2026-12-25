@@ -154,13 +154,17 @@ public enum AXID {
     public static let rowRemove = "commandBar.row.remove"
   }
 
-  /// Archive window, table, rows, search, filters, buttons and footer (group U4c, #111).
+  /// The Archive in the Library window: table, rows, search, filters, buttons and footer (group U4c, #111).
   public enum Archive {
-    public static let window = "archive.window"
     public static let table = "archive.table"
+    /// A day's heading in the table. Label: "Today, 25 December".
+    public static let day = "archive.day"
     /// Label: archived item title.
     public static let row = "archive.row"
+    /// Restore on the selected row.
     public static let restore = "archive.restore"
+    /// "Restore 3 Items" in the footer, while several rows are selected.
+    public static let restoreSeveral = "archive.restoreSeveral"
     /// Value: footer text.
     public static let footer = "archive.footer"
     /// The search field (#111). Label "Search Archive".

@@ -37,7 +37,6 @@ struct ControlStyleLintTests {
     pattern: #"(let|var)\s+\w*([cC]orner|[rR]adius)\w*(:\s*CGFloat)?\s*=\s*[0-9]|corner:\s*[0-9]"#,
     stays: ["Sidebar/FavoriteSplitStack.swift": 1,                // the share of a small pictured card
             "LittleArkt/LittleArktTopBar.swift": 1,               // the color swatch of 10
-            "Archive/ArchiveList.swift": 1,                       // the tint behind matching letters
             "Extensions/ExtensionsPanelModel.swift": 2,           // the dot and the insertion line
             "Peek/PeekLayout.swift": 1,                           // the grabber
             "Onboarding/Particles/ParticleFormationBuilder.swift": 1],
@@ -74,8 +73,6 @@ struct ControlStyleLintTests {
   static let ungrouped: [String: String] = [
     "Settings/SettingsPanes.swift": "one button to a row",
     "Settings/SettingsPanes+Extensions.swift": "one button to a row",
-    "Archive/ArchiveWindowController.swift": "footer, one at each end (D)",
-    "Downloads/LibraryWindowController.swift": "footer, one at each end (D)",
     "Import/BrowserDataImportSheet.swift": "makes the buttons that ImportContentView groups",
   ]
 

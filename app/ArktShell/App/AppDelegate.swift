@@ -147,8 +147,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// apps do (maintainer decision on #241); Quit is the way out.
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-  /// Dock click (or `open`) with no browser window on screen: one comes back (#241), also when only the Archive window
-  /// is open.
+  /// Dock click (or `open`) with no browser window on screen: one comes back (#241), also when only the Library is
+  /// open.
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
     guard let windows = composition.session?.windows,
           !windows.controllers.contains(where: { $0.window?.isVisible == true }) else { return true }

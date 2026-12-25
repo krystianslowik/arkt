@@ -78,7 +78,7 @@ final class ControlsScreenshotTests: XCTestCase {
   func testArchiveAndLibraryShots() async throws {
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     for dark in [false, true] {
-      let archive = ArchiveWindowController(dataSource: ArchiveRowsStub(count: 6))
+      let archive = openArchive(ArchiveRowsStub(count: 6))
       let archiveWindow = try XCTUnwrap(archive.window)
       archiveWindow.appearance = Self.appearance(dark)
       await archive.reload()
