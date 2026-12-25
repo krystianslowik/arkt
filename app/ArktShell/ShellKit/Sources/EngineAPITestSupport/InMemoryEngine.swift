@@ -122,6 +122,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public internal(set) var developerModeDisabledIDs: Set<String> = []
   /// The actions of turned-off extensions, by extension and window, restored when they are turned on again.
   var turnedOffActions: [String: [EngineWindowID: [ExtensionAction]]] = [:]
+  /// Their commands with the saved shortcuts, which the engine lists only for enabled extensions (#1033).
+  var turnedOffCommands: [String: [ExtensionCommand]] = [:]
   /// Extensions Chromium turned off for new permissions: turning one on answers `.needsPermissionApproval`.
   public var permissionApprovalIDs: Set<String> = []
   /// The reason the next unpacked loads fail with; nil: they load.
