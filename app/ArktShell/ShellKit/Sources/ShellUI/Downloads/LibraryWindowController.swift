@@ -192,6 +192,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     window.setAccessibilityIdentifier(AXID.Downloads.libraryWindow)
     super.init(window: window)
     window.onFind = { [weak self] in self?.focusSearch() }
+    window.onEscape = { [weak self] in self?.cancelOperation(nil) }
     buildContent(in: window)
   }
 
@@ -232,12 +233,12 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     section == .archive ? archive?.searchField ?? searchField : searchField
   }
 
-  /// What has the focus when the window opens on the section. Nothing on History, whose search is off: Tab goes to its
-  /// rail item then.
+  /// What has the focus when the window opens on the section. Nothing on History, whose search is off, and on Downloads
+  /// without a list: macOS 26 would give the focus of a hidden list to the search field. Tab goes to the rail then.
   private var firstView: NSView? {
     switch section {
     case .archive: archive?.tableView ?? listView
-    case .downloads: listView
+    case .downloads: empty == .none ? listView : nil
     case .history: nil
     }
   }
@@ -338,6 +339,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
 
   func reload(animated: Bool = false) {
     let isDownloads = section == .downloads
+    let hadList = !scrollView.isHidden, focused = window?.firstResponder
     for item in railItems {
       item.isCurrent = item.section == section
     }
@@ -354,6 +356,10 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     clearLink.isEnabled = model.items.contains { $0.state.isFinished && !$0.dangerType.needsSheet }
     applyEmpty()
     footerVisibility(isDownloads)
+    if hadList == scrollView.isHidden {        // the list came or went: the focus with it, unless something else has it
+      updateKeyViewLoop()
+      if focused === listView || focused === window { window?.makeFirstResponder(firstView) }
+    }
     content.needsLayout = true
     window?.setAccessibilityLabel(section.title)
   }

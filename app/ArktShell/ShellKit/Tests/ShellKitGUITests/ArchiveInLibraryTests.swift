@@ -25,6 +25,15 @@ final class ArchiveInLibraryTests: XCTestCase {
     return archive
   }
 
+  /// A file for Downloads, which has no list without one.
+  @discardableResult
+  private func addDownload() throws -> DownloadID {
+    let item = DownloadItem(url: try XCTUnwrap(URL(string: "https://files.example/item")), filename: "Field guide.pdf",
+                            state: .complete)
+    engine.addScriptedDownload(item)
+    return item.id
+  }
+
   private func rail(_ section: LibrarySection, _ archive: ArchiveSectionController) throws -> LibraryRailItem {
     try XCTUnwrap(archive.window?.contentView?.subviews.compactMap { $0 as? LibraryRailItem }
       .first { $0.section == section })
@@ -96,6 +105,7 @@ final class ArchiveInLibraryTests: XCTestCase {
 
   /// Each section has its own search field, in the same place; the search ends when another section shows.
   func testSwitchingSectionsSwapsTheTitleBarAndTheContent() async throws {
+    try addDownload()
     let archive = try await shown(DayArchiveSource(days: [2]))
     let library = try XCTUnwrap(archive.library)
     XCTAssertTrue(library.searchField.isHidden)
@@ -109,6 +119,7 @@ final class ArchiveInLibraryTests: XCTestCase {
     XCTAssertEqual(library.section, .downloads)
     XCTAssertTrue(archive.view.isHidden && archive.searchField.isHidden && archive.filterButton.isHidden)
     XCTAssertFalse(library.searchField.isHidden)
+    XCTAssertEqual(library.empty, .none)
     XCTAssertEqual(library.searchField.frame, archive.searchField.frame)
     XCTAssertTrue(archive.window?.firstResponder === library.listView, "the focus leaves the hidden field: \(before), "
                   + "then \(String(describing: archive.window?.firstResponder))")
@@ -155,6 +166,7 @@ final class ArchiveInLibraryTests: XCTestCase {
   /// A section that shows takes the focus, also when nothing had it, as on History, so the arrow keys work in its list
   /// at once. A rail item keeps the focus. All of it also in a window that is not the key window.
   func testAnotherSectionTakesTheFocusAlsoWhenNothingHasIt() async throws {
+    try addDownload()
     let archive = try await shown(DayArchiveSource(days: [1]))
     let window = try XCTUnwrap(archive.window)
     let list = try XCTUnwrap(archive.library?.listView)
@@ -178,6 +190,47 @@ final class ArchiveInLibraryTests: XCTestCase {
       item.performClick(nil)
       XCTAssertTrue(window.firstResponder === item, "the keyboard stays in the rail")
       window.makeFirstResponder(nil)
+    }
+  }
+
+  /// Without a file Downloads has no list: nothing has the focus, not its search field either (macOS 26 moves the focus
+  /// of a hidden list there). The list takes the focus when it comes.
+  func testDownloadsWithoutAListHasNoFocus() async throws {
+    let archive = try await shown(DayArchiveSource(days: [1]))
+    let window = try XCTUnwrap(archive.window)
+    let library = try XCTUnwrap(archive.library)
+    try rail(.downloads, archive).performClick(nil)
+    XCTAssertEqual(library.empty, .noDownloads)
+    XCTAssertTrue(window.firstResponder === window, "\(String(describing: window.firstResponder))")
+    XCTAssertTrue(window.initialFirstResponder === (try rail(.downloads, archive)))
+
+    let id = try addDownload()
+    library.reload()
+    XCTAssertTrue(window.firstResponder === library.listView, "\(String(describing: window.firstResponder))")
+    XCTAssertTrue(window.initialFirstResponder === library.listView)
+    library.model.remove(id)
+    library.reload()
+    XCTAssertEqual(library.empty, .noDownloads)
+    XCTAssertTrue(window.firstResponder === window, "\(String(describing: window.firstResponder))")
+
+    library.focusSearch()
+    try addDownload()
+    library.reload()
+    XCTAssertNotNil(library.searchField.currentEditor(), "a list that comes does not interrupt typing")
+  }
+
+  /// Escape closes the window also when nothing has the focus, or a rail item.
+  func testEscapeClosesTheLibraryWithoutAFocusedList() async throws {
+    let archive = try await shown(DayArchiveSource(days: [1]))
+    let window = try XCTUnwrap(archive.window)
+    for (section, focusesRail) in [(LibrarySection.history, false), (.downloads, false), (.history, true)] {
+      archive.library?.show(section: section)
+      window.makeFirstResponder(focusesRail ? try rail(section, archive) : nil)
+      XCTAssertTrue(window.isVisible)
+      window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+        context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)))
+      XCTAssertFalse(window.isVisible, "\(section), rail \(focusesRail)")
     }
   }
 
