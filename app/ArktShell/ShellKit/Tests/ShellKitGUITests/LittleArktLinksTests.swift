@@ -14,7 +14,9 @@ import XCTest
 final class LittleArktLinksTests: XCTestCase {
   private var sets: [ShellWindowSet] = []
   private var suites: [String] = []
-  private let screen = CGRect(x: 0, y: 0, width: 1440, height: 875)
+  /// The area new windows are placed in. AppKit moves a shown window onto the machine's real screen, so this one lies
+  /// inside the visible part of the smallest screen the tests run on (1024 x 768, with a menu bar and a Dock).
+  private let screen = CGRect(x: 0, y: 80, width: 1000, height: 640)
   private let link = URL(string: "https://example.com/story")!
   private let other = URL(string: "https://example.com/other")!
 
@@ -211,7 +213,11 @@ final class LittleArktLinksTests: XCTestCase {
   // MARK: Every link its own window (BH-133)
 
   func testEveryLinkGetsItsOwnCascadedWindow() throws {
-    let rig = try makeRig()
+    let suite = "arkt.links.\(UUID().uuidString)"
+    suites.append(suite)
+    let sizes = LittleArktSizeStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+    sizes.save(CGSize(width: 400, height: 420))       // three of them, cascaded, fit into `screen`
+    let rig = try makeRig(sizes: sizes)
     let third = try XCTUnwrap(URL(string: "https://example.org/third"))
 
     rig.set.openFromOtherApp([link, other])
@@ -220,7 +226,8 @@ final class LittleArktLinksTests: XCTestCase {
     XCTAssertEqual(shownURLs(rig), [link, other, third])
     let frames = rig.set.littleArkts.map(\.window.frame)
     guard frames.count == 3 else { return XCTFail("three windows") }
-    XCTAssertEqual(frames[0].maxX, screen.maxX - LittleArktLayout.rightInset)
+    XCTAssertEqual(frames[0], CGRect(x: screen.maxX - LittleArktLayout.rightInset - 400,
+                                     y: screen.maxY - LittleArktLayout.topInset - 420, width: 400, height: 420))
     XCTAssertEqual(frames[1], frames[0].offsetBy(dx: -28, dy: -28))
     XCTAssertEqual(frames[2], frames[0].offsetBy(dx: -56, dy: -56))
   }

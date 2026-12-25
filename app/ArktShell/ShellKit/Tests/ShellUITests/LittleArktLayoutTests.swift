@@ -30,6 +30,19 @@ struct LittleArktLayoutTests {
     #expect(next == first)
   }
 
+  /// A 1024 x 768 screen with a menu bar and a Dock: every window of a long cascade is fully visible.
+  @Test func aSmallScreenKeepsEveryWindowOfACascadeInside() {
+    let small = CGRect(x: 0, y: 63, width: 1024, height: 674)
+    var frontmost: CGRect?
+    for _ in 0..<6 {
+      let next = LittleArktLayout.placement(size: LittleArktLayout.defaultSize, frontmost: frontmost, in: small)
+      #expect(small.contains(next))
+      #expect(next.size == LittleArktLayout.defaultSize)
+      #expect(next != frontmost)
+      frontmost = next
+    }
+  }
+
   @Test func theRememberedSizeIsUsedAndKeptAboveTheMinimum() {
     let frame = LittleArktLayout.placement(size: CGSize(width: 300, height: 900), frontmost: nil, in: visible)
     #expect(frame.size == CGSize(width: 360, height: 875 - 20))
