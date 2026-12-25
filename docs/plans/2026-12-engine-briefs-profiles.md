@@ -44,7 +44,7 @@ What changes our plans:
 
 | Step | Issue | What | Size | Needs |
 |---|---|---|---|---|
-| 0 | #101, part 1 | Shell: an engine window per profile, against `InMemoryEngine` (4.4) | L | #1223, #1226, #1217 merged |
+| 0 | #101, part 1 | Shell: an engine window per profile, no engine build (4.4) | L | #1223, #1226, #1217 |
 | 1 | #977 | Release the DevTools keep-alive when the app ends | S | - |
 | 2 | #928, #975 | Facade quit call, Arkt's question, the quit Apple event | M | the alert design for #928 |
 | 3 | #705 | `isOffTheRecord` on the window request | S | - |
@@ -134,7 +134,8 @@ whenever a browser of another profile becomes active (read). `ArktBrowserMainExt
 the initial profile as the embedder profile. All profile-wide facade calls then use that one (read).
 
 - **Fix.** Add `--profile-directory=Default` in `EngineLaunchArguments`. The path at [startup_browser_creator.cc:1635]
-  then wins over "last used" (read). Keep a `--profile-directory` that a test run passes itself.
+  then wins over "last used" (read); that it does so in our launch path is not tried (assumed). Keep a
+  `--profile-directory` that a test run passes itself.
 - **Profile id.** The id is the profile's folder name, with `"default"` for the folder `Default`. Return it from the
   request and from `ArktBrowserHandle.profileId`. An off-the-record window returns its parent profile's id.
 - **Moves.** `moveToBrowser:` detaches a tab from one strip and inserts it into another. Neither
@@ -240,7 +241,8 @@ returns the first match, and the app controller uses it when a window becomes ma
 `ArktBrowserWindow::ReplaceHost` already moves a browser from one host to another; windows held at start use it (built).
 The Swift `WindowHostAdapter.detach()` already has a stand-in window that is never shown (built). Combine them: the
 browser of the Space in front has the real host, every other browser of that shell window has a stand-in host with a
-hidden window of the same frame. One macOS window then always belongs to one browser, and Chromium's lookups stay right.
+hidden window of the same frame. One macOS window then always belongs to one browser, and Chromium's lookups stay right
+(assumed).
 
 Facade: `-[ArktBrowserHandle replaceHost:]`, and an optional `activationRequested` block or method on `ArktWindowHost`.
 
@@ -255,7 +257,7 @@ What `ReplaceHost` does not do yet:
    the shell brings that Space forward, or marks it.
 4. Dialog hosts are cleared (read). A question that is up on a page of the Space that goes back must survive or be
    answered. Test this one first; it decides whether the design holds.
-5. A page in full screen leaves full screen before the swap (assumed).
+5. Nothing handles a page in full screen. Leave full screen before the swap.
 
 Order of a swap: old browser to its stand-in, new browser to the real host, then the shell mounts the tab view. All of
 it happens in one main-thread turn, outside a notification (`CheckNotInNotification`).
@@ -264,7 +266,7 @@ it happens in one main-thread turn, outside a notification (`CheckNotInNotificat
 and Favorites into Default (`ArcImportMerge.mergeSpaces`), and new Spaces get it too (read). The imported cookies,
 passwords and history are in Default as well (built). A Space opens in another engine profile only after the user gives
 it one, and that profile starts empty: signed out everywhere, no history, no extensions. The question before the change
-(#611) should say so.
+(#611) names the other sign-ins and cookies already.
 
 ### 4.3 The fallback
 
@@ -303,12 +305,19 @@ Each step is a commit that passes the whole test suite. Steps 1 to 4 change no b
    | `isProfileOpen(_:)`, `openProfile(_:) async -> Bool` | true only for Default |
    | `createWindow(host:profile:) -> EngineWindowID?` | Default: `createWindow(host:)`; else nil |
    | `profile(of: EngineWindowID)` | Default |
-   | `bringToFront(_: EngineWindowID)` | does nothing; `replaceHost:` on the engine day |
+   | `bringToFront(_:)`, `sendToBack(_:)`, each for an `EngineWindowID` | do nothing |
 
    Contract rules: a window for a profile that is not open is nil; `moveTab` between profiles does nothing; opening
    twice is the same as once.
-2. **`InMemoryEngine`**: the rules above, and test drivers. A profile can open late or fail. `bringToFront` calls are
-   recorded. `engineQuit()` closes all windows as Chromium does: all leave-site questions first, then the windows.
+
+   Front and back, for engine windows whose hosts name the same `NSWindow`: at most one is in front, and only that one
+   uses the real window. A new one is in front when no other is, else it starts at the back. `bringToFront` sends the
+   other one back first. After `sendToBack`, or when the front one closes, none is in front until the next call or the
+   next new window. On the engine day both calls become `replaceHost:`, so `EngineAPI` does not change again.
+
+2. **`InMemoryEngine`**: the rules above, and test drivers. A profile can open late or fail. It keeps the front and back
+   state and records both calls. `engineQuit()` closes all windows as Chromium does: all leave-site questions first,
+   then the windows.
 3. **One value per engine window.** `EngineWindowSlot`: host, `EngineWindowID?`, engine-active tab, the two
    observations, and what #1223 calls `EngineSide` (keeps the window, reactivation). `WindowLifecycle` keeps the phase
    of the shell window. The controller gets `slots: [EngineProfileID: EngineWindowSlot]` and `frontProfile`.
@@ -317,9 +326,12 @@ Each step is a commit that passes the whole test suite. Steps 1 to 4 change no b
 5. **Profile of a row.** `engineProfile(of: NodeID)`: the profile of its Space, or of its Favorites. `openEngineTab`,
    `adoptHandedOffTab`, Peek and Little Arkt's "Open in" use the slot of the row, never the front one.
 6. **The Space chooses the front.** `SidebarController.profile` becomes the profile of the current Space, `spaces` lists
-   all Spaces, and the Favorites change with the Space. This is a criterion of #611; do it here, as nothing after this
-   can be tested without it. On a change of profile: close Peek, find bar, extension panel and page info; set
-   `frontProfile`; point `ShellWindow.commandHost` at the new host; call `bringToFront`; then mount the page.
+   all Spaces, and the Favorites change with the Space. This is a criterion of #611. Take it over here, as nothing after
+   this can be tested without it; the lead has to confirm that, so that it is not built twice. On a change of profile:
+   close Peek, find bar, extension panel and page info; set `frontProfile`; point `ShellWindow.commandHost` at the new
+   host; then mount the page. When the new slot has an engine window, call `bringToFront` before mounting. When it has
+   none yet, call `sendToBack` for the old one; the window made later is then in front by itself. Without this, the old
+   profile's extensions would go on answering keys.
 7. **A profile that is not open yet.** Default is always open, so its path stays synchronous. For another one the card
    shows the loading state, `openProfile` runs, and the row is activated again if it is still current. When opening
    fails, a page notice with "Try Again". Never fall back to Default: it would show the page with the wrong sign-ins.
@@ -328,7 +340,7 @@ Each step is a commit that passes the whole test suite. Steps 1 to 4 change no b
 
 | Reader | With several slots |
 |---|---|
-| `engineDidCreateTab`, `placeOpenedTab` | any slot of this window; the row goes into the last shown Space of that profile |
+| `engineDidCreateTab`, `placeOpenedTab` | any slot; the row goes into that profile's last shown Space |
 | `engineDidActivate`, `.activeTabChanged` | store it in the tab's slot; show the page only when the slot is in front |
 | `releaseLiveTab`, `.lastPageLeft`, `tabsByNode.isEmpty` | the pages of that slot, not of the window |
 | `windowClosed` with `.lastTabClosed` | drops the slot; the window stays |
@@ -343,7 +355,8 @@ An engine tab that appears in a back slot must not land in the Space in front: i
 
 #### What stays the same with one profile
 
-- One `createWindow` per window, on the first page, with the same host object. No `openProfile`, no `bringToFront`.
+- One `createWindow` per window, on the first page, with the same host object. No `openProfile`, `bringToFront` or
+  `sendToBack`.
 - The same order of engine calls and events; the same close, Stay, quit and Dock reopen.
 - Saved sessions and the sidebar file are byte for byte the same. No new row, menu item or question.
 
@@ -353,7 +366,8 @@ An engine tab that appears in a back slot must not land in the Space in front: i
 `WindowLifecycleTests`, `ShellWindowSetTests`, `TabHandoffTests`, `LeaveSiteDialogWindowTests`, `PeekWindowTests`,
 `ExtensionsPanelTests`, `LittleArktWindowTests`, `LittleArktQuitTests`, `SessionRestoreTests`, `PrivatePagesTests`,
 `PrivateWindowTargetTests`, `WindowSessionTests`, `EngineContract`, and from #1223 `WindowCloseSequenceTests` and
-`WindowLifecycleStateTests`. The last one may need a new type name when `EngineSide` moves; no expected value may
+`WindowLifecycleStateTests`. No existing test builds a window or a sidebar controller with a second profile (read), so
+step 6 should not touch one either. The last one may need a new type name when `EngineSide` moves; no expected value may
 change.
 
 Add one test before step 3: a recording engine writes down every engine call while a window opens three pages, switches
@@ -367,8 +381,9 @@ Space, moves a page to another window and back, meets a Stay, and closes. The li
 4. The engine activates a page in the back slot: nothing on screen changes; it is current when B is shown.
 5. The last page of B closes: the window stays, A keeps its pages, B makes a new engine window later.
 6. B's profile opens late, and the user has gone back to A: B's page does not come forward. It fails: the notice shows.
-7. Swapping 50 times leaves two engine windows and no extra observation; closed controllers are released.
-8. The close, quit and move cases below, one test per row.
+7. Going to B while B has no page: no engine window is in front; B's first page makes one, and it is in front.
+8. Swapping 50 times leaves two engine windows and no extra observation; closed controllers are released.
+9. The close, quit and move cases below, one test per row.
 
 #### A held close with two engine windows
 
@@ -412,17 +427,24 @@ A live page cannot change its profile, so **the page opens again from its addres
 |---|---|
 | text typed into the page | the row, its name and its place |
 | back and forward history | the address the page showed last |
-| the sign-in, unless the other profile is signed in there too | what the old profile stores: its cookies and history stay |
+| the sign-in, unless the other profile has one there | the old profile's cookies and visited pages |
 | scroll position, playing media, the tab's session storage | |
 
-- The picked design already asks before every such move and says that the page reloads and typed text is lost. It does
-  not name the history and the sign-in. The text needs the user's word (section 10).
+- The picked design already asks before every such move and says that the page reloads and typed text is lost. It also
+  names the other profile's sign-ins and cookies. It does not name the back and forward history; that sentence needs the
+  user's word (section 10).
 - Order: ask; close the old page with `.skipUnloadHandlers`, as the question has been answered; move the row; open the
   address in the slot of the new profile when the row is shown. A page that is not open only moves its row.
 - Undo opens the page once more, without a question, as the design says.
 - With #612 the list of addresses could go along. Recommendation: do not. It would carry visits of one profile into the
   other, and that separation is why the user has profiles.
 - A Space that gets another profile does this for all its pages. The old slot closes when it has no page left.
+
+#### If the swap fails on the engine day
+
+Part 1 starts before anyone has tried point 4 of 4.2, the page dialog that must survive a swap. If it cannot be solved,
+4.3 applies. Steps 1, 2, 5, 7 and 9 are needed there too. Steps 3, 4 and 8 stay correct with one slot, but would not
+have been necessary. Step 6 would have to be undone, and the design picked again.
 
 **Read:** the shell files named here, `InMemoryEngine`, #1223, `browser_close_manager.cc`. **Assumed:** closing the
 panels at a change of profile is acceptable; keeping them open would need them per slot.
@@ -443,7 +465,7 @@ close either browser; quit from each; hold a close in each.
 it. No patch. The self-test has proven that Arkt windows work this way (built).
 
 **One jar per profile, not per window.** Chromium refuses browser windows on other off-the-record profiles
-([profile.cc:123]; DevTools and media router are exceptions), and `profile.h` says such profiles are only for cases
+([profile.cc:123]; DevTools and media router are exceptions), and [profile.h:92] says such profiles are only for cases
 where extensions must not run (read). So two private windows of one profile share logins until the last one closes. The
 issue says "discarded when it closes", which is true for the last window. This is Chrome's behaviour.
 
@@ -452,8 +474,8 @@ issue says "discarded when it closes", which is true for the last window. This i
 ([profile_destroyer.cc:37]), and then deletes the profile in any case ([profile_destroyer.cc:445]) (read).
 
 - **Trap: a new private window during that second.** `GetPrimaryOTRProfile` returns the existing object as long as the
-  parent holds it ([profile_impl.cc], `GetOffTheRecordProfile`). No check for "already ending" was found (read). The new
-  window would get the old cookies and then lose its profile (assumed). Remember the profile in
+  parent holds it (`ProfileImpl::GetOffTheRecordProfile`, [profile_impl.cc:1063]). No check for "already ending" was
+  found (read). The new window would get the old cookies and then lose its profile (assumed). Remember the profile in
   `OnProfileWillBeDestroyed`. If it is still there when a private window is requested, call
   `ProfileDestroyer::DestroyOTRProfileImmediately` first.
 - **Trap: page copies.** Copies for Reopen Closed Tab (`ParkDuplicate`) are `WebContents` outside every strip. They
@@ -489,9 +511,9 @@ first. The Save panel was not traced.
 
 ### 5.2 #558: extensions only when allowed (size S)
 
-**Chromium does the gating once #557 is in.** The content scripts, events and actions follow
-`extensions::util::IsIncognitoEnabled` ([extension_util.cc:115] in `extensions/browser`). `ToolbarActionsModel` lists
-only allowed extensions for a private window and treats pins as read-only there (read).
+**Chromium does the gating once #557 is in.** Events and actions follow `extensions::util::IsIncognitoEnabled`
+([extension_util.cc:115] in `extensions/browser`) (read), and so do content scripts (assumed). `ToolbarActionsModel`
+lists only allowed extensions for a private window and treats pins as read-only there (read).
 
 - **Facade.** `runsInIncognito` and `canRunInIncognito` (from `CanBeIncognitoEnabled`, [extension_util.cc:109]) on
   `ArktInstalledExtension`. A setter calls `SetIsIncognitoEnabled` ([extension_util.cc:187] in `chrome/browser`) with
@@ -522,8 +544,8 @@ title, nearest first, and the current index follows from their counts (built).
    ([navigation_controller.h:473]) and inserts the tab.
 3. Do it inside the same binding that `createTab` uses, so the tab gets its handle and origin `client`.
 
-Only a visible tab loads ([browser_tabrestore.cc:113]). A background tab keeps its list and loads when it is shown,
-which also makes a restart cheap.
+Only a visible tab loads ([browser_tabrestore.cc:113]) (read). A background tab keeps its list and loads when the shell
+shows it (assumed), which also makes a restart cheap.
 
 **Leave the page state out.** `PageState` ([page_state.h:30]) holds form values and scroll positions. Chromium removes
 password data only for entries with post data (read). Saved in our database, it would be a new kind of private data on
@@ -657,7 +679,8 @@ check.
 ### 9.4 #977: the process stays with a debugging port (size S)
 
 With `--no-startup-window` and a remote debugging port, Chromium takes a keep-alive
-([chrome_devtools_manager_delegate.cc:205]) that only DevTools releases. The public
+([chrome_devtools_manager_delegate.cc:205]) that only DevTools releases (read). That this keeps the process alive after
+a quit is not reproduced (assumed). The public
 `ChromeDevToolsManagerDelegate::AllowBrowserToClose()` ([chrome_devtools_manager_delegate.h:59]) drops it; the self-test
 already uses it (built).
 
@@ -674,7 +697,7 @@ held. **Assumed:** the same with no window open. The bug itself was inferred in 
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | Text before a move to another profile: name history and sign-in too? | Yes, one sentence more. |
+| 1 | Text before a move to another profile: say that Back and Forward are lost too? | Yes, a few words more. |
 | 2 | Private windows of one profile share logins until the last closes? | Yes, as Chrome; else no extensions. |
 | 3 | Which profile does a new private window belong to? | The profile of the Space in front. |
 | 4 | Forget closed private windows when the last private window closes? | Yes (section 8). |
@@ -684,7 +707,8 @@ held. **Assumed:** the same with no window open. The bug itself was inferred in 
 | 8 | Does a Blank window stay on the normal profile? | Yes, as today. |
 | 9 | Import: keep Arc's profiles apart, or all in Default as today? | Offer it once #101 is done (part 3). |
 
-**Decided, no answer needed:** several browsers per window (4.2), from the picked design of 2026-12-25. Questions 1, 7
+**Decided, no answer needed:** several browsers per window (4.2), from the picked design of 2026-12-25. The risk that is
+left: the swap has not been tried. If it fails, the design has to be picked again (end of 4.4). Questions 1, 7
 and 9 do not hold up part 1 of #101: nothing of it is visible before part 3.
 
 ## 11. Changes to the issues
@@ -697,74 +721,87 @@ and 9 do not hold up part 1 of #101: nothing of it is visible before part 3.
 
 ## 12. Chromium names and paths
 
-All at 156.0.8078.48, and all **read**. The rows without a name in code style point to a rule, not to one function.
+All at 156.0.8078.48, and all **read**. Sorted by path. An entry without a name in code style points to a rule, not to
+one function.
 
-| Name | Path and line |
-|---|---|
-| `Browser`, one profile for its life | [chrome/browser/ui/browser.h:102] |
-| `BrowserWindow::ConfirmBrowserCloseWithPendingDownloads` | [chrome/browser/ui/browser_window.h:384] |
-| `AddRestoredTab` | [chrome/browser/ui/browser_tabrestore.cc:268] |
-| load only when visible | [chrome/browser/ui/browser_tabrestore.cc:113] |
-| `AppController::tryToTerminateApplication` | [chrome/browser/app_controller_mac.mm:937] |
-| downloads alert | [chrome/browser/app_controller_mac.mm:1421] |
-| profile of the last main window | [chrome/browser/app_controller_mac.mm:1127] |
-| `BrowserCrApplication terminate:` | [chrome/browser/chrome_browser_application_mac.mm:310] |
-| `chrome::OnClosingAllBrowsers` | [chrome/browser/lifetime/application_lifetime_desktop.cc:469] |
-| `chrome::CloseAllBrowsersAndQuit` | [chrome/browser/lifetime/application_lifetime_desktop.cc:335] |
-| `chrome::AttemptRestart` | [chrome/browser/lifetime/application_lifetime_desktop.cc:361] |
-| `BrowserCloseManager::TryToCloseBrowsers` | [chrome/browser/lifetime/browser_close_manager.cc:90] |
-| `BrowserActiveStateManager::DidBecomeActive` | [chrome/browser/ui/browser_active_state_manager/browser_active_state_manager.cc:52] |
-| `BrowserActiveStateManager::DidBecomeInactive` | [chrome/browser/ui/browser_active_state_manager/browser_active_state_manager.cc:60] |
-| `BrowserCollection::FindBrowserWithWindow` | [chrome/browser/ui/browser_window/internal/browser_collection.cc:82] |
-| `BrowserManagerService`, last private browser gone | [chrome/browser/ui/browser_manager_service.cc:161] |
-| `CreateBrowserWindow` | [chrome/browser/ui/browser_window/public/create_browser_window.h:246] |
-| `GetBrowserWindowCreationStatusForProfile` | [chrome/browser/ui/browser_window/public/create_browser_window.h:273] |
-| `ChromeDevToolsManagerDelegate::AllowBrowserToClose` | [chrome/browser/devtools/chrome_devtools_manager_delegate.h:59] |
-| DevTools keep-alive | [chrome/browser/devtools/chrome_devtools_manager_delegate.cc:205] |
-| `DownloadCoreService::BlockingShutdownCountAllProfiles` | [chrome/browser/download/download_core_service.h:99] |
-| `kDestroyProfileOnBrowserClose` | [chrome/browser/browser_features.h:47] |
-| `chrome.windows.create`, choice of profile | [chrome/browser/extensions/api/tabs/tabs_api.cc:1033] |
-| `extensions::util::SetIsIncognitoEnabled` | [chrome/browser/extensions/extension_util.cc:187] |
-| `extensions::util::CanBeIncognitoEnabled` | [extensions/browser/extension_util.cc:109] |
-| `extensions::util::IsIncognitoEnabled` | [extensions/browser/extension_util.cc:115] |
-| `ToolbarActionsModel::ShouldAddExtension` | [chrome/browser/ui/toolbar/toolbar_actions_model.cc:344] |
-| `ToolbarActionsModel::IncognitoPopulate` | [chrome/browser/ui/toolbar/toolbar_actions_model.cc:674] |
-| `Profile::GetPrimaryOTRProfile` | [chrome/browser/profiles/profile.h:264] |
-| off-the-record profiles that may have windows | [chrome/browser/profiles/profile.cc:123] |
-| `ProfileImpl::GetOffTheRecordProfile` | [chrome/browser/profiles/profile_impl.cc:1063] |
-| `ProfileDestroyer::DestroyOTRProfileImmediately` | [chrome/browser/profiles/profile_destroyer.cc:176] |
-| one second for renderer processes | [chrome/browser/profiles/profile_destroyer.cc:37] |
-| profile deleted in any case | [chrome/browser/profiles/profile_destroyer.cc:445] |
-| `ProfileManager::GetProfile` | [chrome/browser/profiles/profile_manager.cc:792] |
-| `ProfileManager::CreateProfileAsync` | [chrome/browser/profiles/profile_manager.cc:835] |
-| allowed profile paths | [chrome/browser/profiles/profile_manager.cc:993] |
-| `ProfileManager::GetProfileByPath` | [chrome/browser/profiles/profile_manager.cc:1007] |
-| `ProfileManager::CreateMultiProfileAsync` | [chrome/browser/profiles/profile_manager.cc:1037] |
-| `ProfileManager::GetDeleteProfileHelper` | [chrome/browser/profiles/profile_manager.cc:1977] |
-| `DeleteProfileHelper::MaybeScheduleProfileForDeletion` | [chrome/browser/profiles/delete_profile_helper.cc:109] |
-| folder removed at the next start | [chrome/browser/profiles/delete_profile_helper.cc:247] |
-| `ProfileManagerObserver`, no off-the-record calls | [chrome/browser/profiles/profile_manager_observer.h:21] |
-| `ProfileObserver::OnOffTheRecordProfileCreated` | [chrome/browser/profiles/profile_observer.h:20] |
-| `ProfileObserver::OnProfileWillBeDestroyed` | [chrome/browser/profiles/profile_observer.h:31] |
-| `ScopedProfileKeepAlive` | [chrome/browser/profiles/keep_alive/scoped_profile_keep_alive.h:28] |
-| closed-tab service, no private profiles | [chrome/browser/sessions/tab_restore_service_factory.cc:22] |
-| profile at start | [chrome/browser/ui/startup/startup_browser_creator.cc:1606] |
-| `--profile-directory` | [chrome/browser/ui/startup/startup_browser_creator.cc:1635] |
-| picker skipped with `--no-startup-window` | [chrome/browser/ui/startup/startup_browser_creator.cc:997] |
-| `TabModel::OnAddedToModel` | [chrome/browser/ui/tabs/tab_model.cc:79] |
-| `TabStripModel`, insert a detached tab | [chrome/browser/ui/tabs/tab_strip_model.cc:360] |
-| `WillCloseAllTabs` is sent | [chrome/browser/ui/tabs/tab_strip_model.cc:4017] |
-| `TabStripModel::closing_all` | [chrome/browser/ui/tabs/tab_strip_model.h:258] |
-| `TabStripModelObserver::WillCloseAllTabs` | [chrome/browser/ui/tabs/tab_strip_model_observer.h:596] |
-| `TabStripModelObserver::CloseAllTabsStopped` | [chrome/browser/ui/tabs/tab_strip_model_observer.h:597] |
-| `UnloadController::RunBeforeUnloadForShutdown` | [chrome/browser/ui/unload_controller.cc:499] |
-| `UnloadController::ProcessPendingTabs` | [chrome/browser/ui/unload_controller.cc:745] |
-| `sessions::SerializedNavigationEntry` | [components/sessions/core/serialized_navigation_entry.h:34] |
-| `ContentSerializedNavigationBuilder` | [components/sessions/content/content_serialized_navigation_builder.cc:73] |
-| `NavigationController::Restore` | [content/public/browser/navigation_controller.h:473] |
-| `NavigationControllerImpl::Restore` | [content/browser/renderer_host/navigation_controller_impl.cc:899] |
-| `blink::PageState` | [third_party/blink/public/common/page_state/page_state.h:30] |
-| `blink::kMaxSessionHistoryEntries` | [third_party/blink/public/common/history/session_history_constants.h:11] |
+- `AppController::tryToTerminateApplication`: [chrome/browser/app_controller_mac.mm:937]
+- profile of the last main window: [chrome/browser/app_controller_mac.mm:1127]
+- downloads alert: [chrome/browser/app_controller_mac.mm:1421]
+- `kDestroyProfileOnBrowserClose`: [chrome/browser/browser_features.h:47]
+- `BrowserCrApplication terminate:`: [chrome/browser/chrome_browser_application_mac.mm:310]
+- `ChromeBrowserMainExtraParts::PostProfileInit`: [chrome/browser/chrome_browser_main_extra_parts.h:41]
+- DevTools keep-alive: [chrome/browser/devtools/chrome_devtools_manager_delegate.cc:205]
+- `ChromeDevToolsManagerDelegate::AllowBrowserToClose`: [chrome/browser/devtools/chrome_devtools_manager_delegate.h:59]
+- `DownloadCoreService::BlockingShutdownCountAllProfiles`: [chrome/browser/download/download_core_service.h:99]
+- `chrome.windows.create`, choice of profile: [chrome/browser/extensions/api/tabs/tabs_api.cc:1033]
+- `extensions::util::SetIsIncognitoEnabled`: [chrome/browser/extensions/extension_util.cc:187]
+- `chrome::CloseAllBrowsersAndQuit`: [chrome/browser/lifetime/application_lifetime_desktop.cc:335]
+- `chrome::AttemptRestart`: [chrome/browser/lifetime/application_lifetime_desktop.cc:361]
+- `chrome::OnClosingAllBrowsers`: [chrome/browser/lifetime/application_lifetime_desktop.cc:469]
+- `BrowserCloseManager::TryToCloseBrowsers`: [chrome/browser/lifetime/browser_close_manager.cc:90]
+- `DeleteProfileHelper::MaybeScheduleProfileForDeletion`: [chrome/browser/profiles/delete_profile_helper.cc:109]
+- folder removed at the next start: [chrome/browser/profiles/delete_profile_helper.cc:247]
+- `ScopedProfileKeepAlive`: [chrome/browser/profiles/keep_alive/scoped_profile_keep_alive.h:28]
+- off-the-record profiles that may have windows: [chrome/browser/profiles/profile.cc:123]
+- no extensions in other off-the-record profiles: [chrome/browser/profiles/profile.h:92]
+- `Profile::IsOffTheRecord`: [chrome/browser/profiles/profile.h:222]
+- `Profile::GetPrimaryOTRProfile`: [chrome/browser/profiles/profile.h:264]
+- `Profile::GetOriginalProfile`: [chrome/browser/profiles/profile.h:280]
+- one second for renderer processes: [chrome/browser/profiles/profile_destroyer.cc:37]
+- `ProfileDestroyer::DestroyOTRProfileImmediately`: [chrome/browser/profiles/profile_destroyer.cc:176]
+- profile deleted in any case: [chrome/browser/profiles/profile_destroyer.cc:445]
+- `ProfileImpl::GetOffTheRecordProfile`: [chrome/browser/profiles/profile_impl.cc:1063]
+- `ProfileManager::GetProfile`: [chrome/browser/profiles/profile_manager.cc:792]
+- `ProfileManager::CreateProfileAsync`: [chrome/browser/profiles/profile_manager.cc:835]
+- allowed profile paths: [chrome/browser/profiles/profile_manager.cc:993]
+- `ProfileManager::GetProfileByPath`: [chrome/browser/profiles/profile_manager.cc:1007]
+- `ProfileManager::CreateMultiProfileAsync`: [chrome/browser/profiles/profile_manager.cc:1037]
+- `ProfileManager::GetDeleteProfileHelper`: [chrome/browser/profiles/profile_manager.cc:1977]
+- `ProfileManagerObserver`, no off-the-record calls: [chrome/browser/profiles/profile_manager_observer.h:21]
+- `ProfileObserver::OnOffTheRecordProfileCreated`: [chrome/browser/profiles/profile_observer.h:20]
+- `ProfileObserver::OnProfileWillBeDestroyed`: [chrome/browser/profiles/profile_observer.h:31]
+- closed-tab service, no private profiles: [chrome/browser/sessions/tab_restore_service_factory.cc:22]
+- `Browser`, one profile for its life: [chrome/browser/ui/browser.h:102]
+- `BrowserActiveStateManager::DidBecomeActive`:
+  [chrome/browser/ui/browser_active_state_manager/browser_active_state_manager.cc:52]
+- `BrowserActiveStateManager::DidBecomeInactive`:
+  [chrome/browser/ui/browser_active_state_manager/browser_active_state_manager.cc:60]
+- `BrowserManagerService`, last private browser gone: [chrome/browser/ui/browser_manager_service.cc:161]
+- load only when visible: [chrome/browser/ui/browser_tabrestore.cc:113]
+- `AddRestoredTab`: [chrome/browser/ui/browser_tabrestore.cc:268]
+- `BrowserWindow::ConfirmBrowserCloseWithPendingDownloads`: [chrome/browser/ui/browser_window.h:384]
+- `BrowserCollection::FindBrowserWithWindow`: [chrome/browser/ui/browser_window/internal/browser_collection.cc:82]
+- `BrowserWindowInterface::GetProfile`: [chrome/browser/ui/browser_window/public/browser_window_interface.h:95]
+- `CreateBrowserWindow`: [chrome/browser/ui/browser_window/public/create_browser_window.h:246]
+- `GetBrowserWindowCreationStatusForProfile`: [chrome/browser/ui/browser_window/public/create_browser_window.h:273]
+- picker skipped with `--no-startup-window`: [chrome/browser/ui/startup/startup_browser_creator.cc:997]
+- profile at start: [chrome/browser/ui/startup/startup_browser_creator.cc:1606]
+- `--profile-directory`: [chrome/browser/ui/startup/startup_browser_creator.cc:1635]
+- `TabModel::OnAddedToModel`: [chrome/browser/ui/tabs/tab_model.cc:79]
+- `TabStripModel`, insert a detached tab: [chrome/browser/ui/tabs/tab_strip_model.cc:360]
+- `WillCloseAllTabs` is sent: [chrome/browser/ui/tabs/tab_strip_model.cc:4017]
+- `TabStripModel::closing_all`: [chrome/browser/ui/tabs/tab_strip_model.h:258]
+- `TabStripModelObserver::WillCloseAllTabs`: [chrome/browser/ui/tabs/tab_strip_model_observer.h:596]
+- `TabStripModelObserver::CloseAllTabsStopped`: [chrome/browser/ui/tabs/tab_strip_model_observer.h:597]
+- `ToolbarActionsModel::ShouldAddExtension`: [chrome/browser/ui/toolbar/toolbar_actions_model.cc:344]
+- `ToolbarActionsModel::IncognitoPopulate`: [chrome/browser/ui/toolbar/toolbar_actions_model.cc:674]
+- `UnloadController::RunBeforeUnloadForShutdown`: [chrome/browser/ui/unload_controller.cc:499]
+- `UnloadController::ProcessPendingTabs`: [chrome/browser/ui/unload_controller.cc:745]
+- `ContentSerializedNavigationBuilder`: [components/sessions/content/content_serialized_navigation_builder.cc:73]
+- `sessions::SerializedNavigationEntry`: [components/sessions/core/serialized_navigation_entry.h:34]
+- `NavigationControllerImpl::Restore`: [content/browser/renderer_host/navigation_controller_impl.cc:899]
+- `NavigationController::Restore`: [content/public/browser/navigation_controller.h:473]
+- `NavigationEntry::GetURL`: [content/public/browser/navigation_entry.h:72]
+- `NavigationEntry::GetVirtualURL`: [content/public/browser/navigation_entry.h:100]
+- `content::WebContents`: [content/public/browser/web_contents.h:179]
+- `extensions::util::CanBeIncognitoEnabled`: [extensions/browser/extension_util.cc:109]
+- `extensions::util::IsIncognitoEnabled`: [extensions/browser/extension_util.cc:115]
+- `blink::kMaxSessionHistoryEntries`: [third_party/blink/public/common/history/session_history_constants.h:11]
+- `blink::PageState`: [third_party/blink/public/common/page_state/page_state.h:30]
+- `ui::BaseWindow::GetNativeWindow`: [ui/base/base_window.h:41]
+- `ui::BaseWindow::Show`: [ui/base/base_window.h:56]
+- `ui::BaseWindow::ShowInactive`: [ui/base/base_window.h:66]
+- `ui::BaseWindow::Activate`: [ui/base/base_window.h:74]
 
 [browser_tabrestore.cc:113]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/browser_tabrestore.cc#L113
 [profile_manager_observer.h:21]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile_manager_observer.h#L21
@@ -794,7 +831,6 @@ All at 156.0.8078.48, and all **read**. The rows without a name in code style po
 [profile.h:264]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile.h#L264
 [profile_destroyer.cc:37]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile_destroyer.cc#L37
 [profile_destroyer.cc:445]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile_destroyer.cc#L445
-[profile_impl.cc]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile_impl.cc
 [profile_manager.cc:1007]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile_manager.cc#L1007
 [profile_manager.cc:1037]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile_manager.cc#L1037
 [profile_manager.cc:835]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile_manager.cc#L835
@@ -874,3 +910,17 @@ All at 156.0.8078.48, and all **read**. The rows without a name in code style po
 [third_party/blink/public/common/history/session_history_constants.h:11]: https://github.com/chromium/chromium/blob/156.0.8078.48/third_party/blink/public/common/history/session_history_constants.h#L11
 [chrome/browser/ui/browser.h:102]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/browser.h#L102
 [chrome/browser/ui/browser_window.h:384]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/browser_window.h#L384
+[chrome/browser/ui/browser_window/public/browser_window_interface.h:95]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/browser_window/public/browser_window_interface.h#L95
+[chrome/browser/profiles/profile.h:222]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile.h#L222
+[chrome/browser/profiles/profile.h:280]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile.h#L280
+[chrome/browser/profiles/profile.h:92]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile.h#L92
+[chrome/browser/chrome_browser_main_extra_parts.h:41]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/chrome_browser_main_extra_parts.h#L41
+[ui/base/base_window.h:41]: https://github.com/chromium/chromium/blob/156.0.8078.48/ui/base/base_window.h#L41
+[content/public/browser/web_contents.h:179]: https://github.com/chromium/chromium/blob/156.0.8078.48/content/public/browser/web_contents.h#L179
+[content/public/browser/navigation_entry.h:72]: https://github.com/chromium/chromium/blob/156.0.8078.48/content/public/browser/navigation_entry.h#L72
+[content/public/browser/navigation_entry.h:100]: https://github.com/chromium/chromium/blob/156.0.8078.48/content/public/browser/navigation_entry.h#L100
+[ui/base/base_window.h:56]: https://github.com/chromium/chromium/blob/156.0.8078.48/ui/base/base_window.h#L56
+[ui/base/base_window.h:74]: https://github.com/chromium/chromium/blob/156.0.8078.48/ui/base/base_window.h#L74
+[ui/base/base_window.h:66]: https://github.com/chromium/chromium/blob/156.0.8078.48/ui/base/base_window.h#L66
+[profile.h:92]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile.h#L92
+[profile_impl.cc:1063]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile_impl.cc#L1063
