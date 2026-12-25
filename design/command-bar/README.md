@@ -179,7 +179,7 @@ it shows 12 whole rows (`commands-long-*.png`).
 
 Hold Control alone, type the name of a menu command, press Return. The maintainer picked a group in the ordinary bar on
 2026-12-25, from three directions (the others: a list of its own, and holding the key until the command runs). The words
-"Type Travel" are not shown to people; the app says "Search Menus".
+"Type Travel" are not shown to people; the app says "Search Menus...".
 
 ### Two ways to open the bar
 
@@ -195,6 +195,7 @@ Hold Control alone, type the name of a menu command, press Return. The maintaine
 
 - **Nothing selected**, in the menu search with an empty field: Return and Opt-Return do nothing (a beep), never the first row. Down and
   Tab select the first row, Up the last, Shift-Tab does nothing. Deleting the text brings this state back.
+  Moving the pointer onto a row selects it, as in every list here; Return then runs it.
 - **After Cmd-T or Cmd-L, Return never runs a command that the user did not select.** When only commands match, the Search for
   row is selected although a command is above it: Return still searches, and Up from there goes to the command.
 - A typed address keeps its Go row on top, selected, however the bar was opened.
@@ -239,8 +240,9 @@ The shortcut always wins over the hold, and a mistake runs nothing. A shortcut p
 | Control | a letter, digit, Space or punctuation mark, no other modifier | text in the field, also N and P. Someone who types while still holding loses nothing |
 | Control | Return, Esc, Delete or an arrow, no other modifier | works as without Control. With nothing selected, Return still runs nothing. A key that macOS takes for itself, such as Control with an arrow for Mission Control, never reaches the bar |
 | Control | Tab, a click, or a key with a further modifier | the bar closes, then the shortcut or click does what it always does |
-| Command | T or L | the bar stays open, as Cmd-T or Cmd-L opens it. It opens once and never closes by itself: repeats of a held T or L are ignored |
-| Command | any other shortcut, or a click | the bar closes, then the shortcut or click does what it always does |
+| Command | T or L | the bar stays open, as Cmd-T or Cmd-L opens it. It opens once and never closes by itself: repeats of a held T or L are ignored. |
+| Command, after that T or L | any shortcut, or a click | as in an ordinary bar, also while Command is still down: V, C, X, A, Z and Shift-Z act on the bar's field |
+| Command, no T or L yet | any other shortcut, or a click | the bar closes, then the shortcut or click does what it always does: a slow Command-V pastes into the page |
 
 After the key was let go once, the table under Keyboard holds: Ctrl-N and Ctrl-P move the selection, and the field's own Control keys work.
 
@@ -256,7 +258,7 @@ After the key was let go once, the table under Keyboard holds: Ctrl-N and Ctrl-P
 
 Settings > Shortcuts, `settings-shortcuts` in [`design/look-2027`](../look-2027/README.md): a first group **Hold a key** with "Open the command bar
 when I hold Command ⌘" and "Search menus when I hold Control ⌃" ("Finds any menu command by its name."). Below it: "Hold the key alone
-for a moment. Pressing another key or clicking cancels it." The menu item is a normal row in the File section, **Search Menus**, with
+for a moment. Pressing another key or clicking cancels it." The menu item is a normal row in the File section, **Search Menus...**, with
 Set Shortcut. The search field finds all three.
 
 ## Keyboard

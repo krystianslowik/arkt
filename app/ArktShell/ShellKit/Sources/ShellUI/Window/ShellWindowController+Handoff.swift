@@ -16,14 +16,14 @@ public enum LiveTabHandoff: Equatable, Sendable {
 
 /// Two windows show the same Space, and a tab's page is loaded in one window at a time. Selecting a row whose page is
 /// live in another window moves that page here with the engine's no-reload move (`moveTab`, #314), with its history
-/// and state; the window it left shows `HandoffPlaceholderView` where it showed the page, and selecting the row there
+/// and state; the window it left shows a `PageNoticeView` where it showed the page, and selecting the row there
 /// moves it back. PARITY(BH-066): the move is Arc's Tab Handoff; the placeholder's wording and look are [I].
 extension ShellWindowController {
   /// Maps `tab`, which another window just let go of for `node`, and moves it into this window's engine window. The
   /// caller shows it.
   func adoptHandedOffTab(_ tab: TabID, for node: NodeID, dialog: JavaScriptDialog? = nil) -> TabID {
     let target = ensureEngineWindow()
-    keepsWindowWithoutEngine = false
+    lifecycle.send(.pageOpened)
     tabsByNode[node] = tab
     nodeByTab[tab] = node
     sidebarController.markLoaded(node: node)
@@ -59,7 +59,7 @@ extension ShellWindowController {
       if !tabsByNode.isEmpty { expectEngineReactivation() }
     }
     // The engine closes a window whose last tab moved out; this window stays open without one (as after New Window).
-    if tabsByNode.isEmpty { keepsWindowWithoutEngine = true }
+    if tabsByNode.isEmpty { lifecycle.send(.lastPageLeft) }
     sidebarController.deactivate(node: node)
     if wasShown { setShown(shownNodes.filter { $0 != node }) }
     if splitState.panes.contains(node) {
@@ -73,12 +73,14 @@ extension ShellWindowController {
 
   /// The card shows the placeholder for `node` until another tab is shown.
   private func showHandoffPlaceholder(for node: NodeID) {
-    let placeholder = handoffPlaceholder ?? HandoffPlaceholderView(frame: .zero)
+    let theme = noticeTheme(for: node)
+    let placeholder = handoffPlaceholder ?? PageNoticeView(.movedAway, theme: theme)
     if handoffPlaceholder == nil {
-      placeholder.onMoveHere = { [weak self] node in self?.activate(node: node) }
+      wireNotice(placeholder)
       handoffPlaceholder = placeholder
     }
     placeholder.node = node
+    placeholder.show(theme: theme)
     hideSplit()
     rootView.card.setContent(placeholder)
     refreshAddress()

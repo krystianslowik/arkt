@@ -224,7 +224,7 @@ enum TourDrawing {
     let cap = CALayer()
     cap.name = keyCapName
     cap.frame = CGRect(origin: origin, size: CGSize(width: capSize, height: capSize))
-    cap.cornerRadius = 16 * factor
+    ControlStyle.round(cap, corner: TourCapLayout.corner * factor)
     cap.borderWidth = 1.5
     cap.borderColor = ink.withAlphaComponent(0.85).cgColor
     cap.backgroundColor = surface.cgColor
@@ -249,7 +249,7 @@ enum TourDrawing {
   static func tray(in rect: CGRect, ink: NSColor) -> CALayer {
     let tray = CAShapeLayer()
     let path = CGMutablePath()
-    path.addRoundedRect(in: rect.insetBy(dx: 0, dy: 10), cornerWidth: 10, cornerHeight: 10)
+    path.addPath(ControlStyle.path(in: rect.insetBy(dx: 0, dy: 10), corner: ControlStyle.rowCorner))
     path.move(to: CGPoint(x: rect.minX + 30, y: rect.midY))
     path.addLine(to: CGPoint(x: rect.maxX - 30, y: rect.midY))
     tray.path = path

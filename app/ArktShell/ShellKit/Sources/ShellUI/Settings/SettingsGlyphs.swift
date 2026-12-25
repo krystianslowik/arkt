@@ -44,65 +44,6 @@ final class SettingsSpaceSwatch: NSView {
   }
 }
 
-/// A profile's monogram: 20 x 20, radius 6, its first letter in white on a color picked from its name.
-@MainActor
-final class SettingsMonogram: NSView {
-  /// The monogram letter.
-  static let letterFontSize: CGFloat = 11
-  private static let fills: [RGBA] = [.srgb(hex: 0x7C8A6E), .srgb(hex: 0x5B7AA6), .srgb(hex: 0x8A6E7C),
-                                      .srgb(hex: 0x6E7C8A), .srgb(hex: 0xA6845B)]
-  private let letter: String
-  private let fill: RGBA
-
-  init(name: String) {
-    letter = String(name.prefix(1)).uppercased()
-    let sum = name.unicodeScalars.reduce(0) { $0 + Int($1.value) }
-    fill = Self.fills[sum % Self.fills.count]
-    super.init(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
-    setAccessibilityElement(false)
-  }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-  override var isFlipped: Bool { true }
-
-  override func draw(_ dirtyRect: NSRect) {
-    fill.nsColor().setFill()
-    ControlStyle.bezier(in: bounds, corner: ShellRadius.small).fill()
-    let font = NSFont.systemFont(ofSize: Self.letterFontSize, weight: .bold)
-    let text = NSAttributedString(string: letter, attributes: [.font: font, .foregroundColor: NSColor.white])
-    let size = text.size()
-    text.draw(at: NSPoint(x: ((bounds.width - size.width) / 2).rounded(), y: ((bounds.height - size.height) / 2).rounded()))
-  }
-}
-
-/// A trailing disclosure chevron (a profile's or a permission's site list).
-@MainActor
-final class SettingsChevron: NSView {
-  override init(frame frameRect: NSRect) {
-    super.init(frame: NSRect(x: 0, y: 0, width: 7, height: 12))
-    setAccessibilityElement(false)
-  }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-  override var intrinsicContentSize: NSSize { NSSize(width: 7, height: 12) }
-
-  override func draw(_ dirtyRect: NSRect) {
-    let image = SymbolImageCache.shared.symbol("chevron.right", box: 12, weight: .semibold,
-                                               color: ShellTokens.sidebarForeground.resolve(archiveFlavor),
-                                               scale: window?.backingScaleFactor ?? 2)
-    image.draw(in: NSRect(x: -2.5, y: 0, width: 12, height: 12))
-  }
-
-  override func viewDidChangeEffectiveAppearance() {
-    super.viewDidChangeEffectiveAppearance()
-    needsDisplay = true
-  }
-}
-
 // MARK: - Empty state
 
 /// The Archive's empty-state pattern inside a group: a 44 pt tile (radius 12, `sidebarItemBackground`) with a 22 pt

@@ -39,15 +39,17 @@ public final class SymbolImageCache {
                   scale: Double(scale))
     if let image = images[key] { return image }
     let configuration = NSImage.SymbolConfiguration(pointSize: box, weight: weight)
-      .applying(NSImage.SymbolConfiguration(paletteColors: [color.nsColor()]))
+      .applying(NSImage.SymbolConfiguration(paletteColors: [color.nsColor().withAlphaComponent(1)]))
     let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
       .withSymbolConfiguration(configuration)
     let image = render(size: box, scale: scale) { rect in
       guard let symbol, symbol.size.width > 0, symbol.size.height > 0 else { return }
       let fit = min(rect.width / symbol.size.width, rect.height / symbol.size.height)
       let size = NSSize(width: symbol.size.width * fit, height: symbol.size.height * fit)
+      // The palette color is opaque and the alpha is applied here: AppKit applies a palette color's alpha twice.
       symbol.draw(in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2,
-                             width: size.width, height: size.height))
+                             width: size.width, height: size.height),
+                  from: .zero, operation: .sourceOver, fraction: color.alpha)
     }
     images[key] = image
     return image

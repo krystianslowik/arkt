@@ -584,6 +584,7 @@ final class MainMenuInventoryTests: XCTestCase {
       ("New Incognito Window", #selector(AppCommands.newIncognitoWindow(_:)), "n", [.command, .shift]),
       ("New Blank Window", #selector(AppCommands.newBlankWindow(_:)), "n", [.command, .control]),
       ("Open Command Bar", #selector(ShellWindowController.openLocation(_:)), "l", .command),
+      ("Search Menus...", #selector(ShellWindowController.searchMenus(_:)), "", []),                  // BH-114, #561
       ("Archive Tab", #selector(ShellWindowController.closeTab(_:)), "w", .command),
       ("Reopen Closed Tab", #selector(ShellWindowController.reopenClosedTab(_:)), "t", [.command, .shift]),   // KB-010
       ("Clear Today Tabs", #selector(ShellWindowController.clearTodayTabs(_:)), "k", [.command, .shift]),     // KB-019

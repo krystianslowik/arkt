@@ -56,6 +56,17 @@ final class LastTabCloseTests: XCTestCase {
 
   // MARK: - Last page closed
 
+  /// The page of an empty Space (#1198) comes only when no other tab takes the place.
+  func testClosingATabWithASuccessorShowsNoEmptyPage() throws {
+    let harness = try Harness(today: 2)
+    harness.controller.activate(node: harness.today[0])
+    harness.controller.closeTab(nil)
+    XCTAssertEqual(harness.controller.currentNode, harness.today[1])
+    XCTAssertNotNil(harness.controller.rootView.card.contentView)
+    XCTAssertNil(harness.controller.rootView.card.pageOverlayView)
+    harness.controller.close()
+  }
+
   /// The maintainer's setup: five rows, one loaded. Cmd-W on a pinned one closes its page and keeps every row; the
   /// window stays on the Space with the empty card.
   func testCmdWOnTheLastLoadedPinnedTabKeepsTheWindowWithTheEmptyCard() throws {
@@ -71,6 +82,8 @@ final class LastTabCloseTests: XCTestCase {
     XCTAssertNil(harness.controller.engineWindow)
     XCTAssertNil(harness.controller.currentTab)
     XCTAssertNil(harness.controller.rootView.card.contentView, "the empty card of an empty Space")
+    let notice = try XCTUnwrap(harness.controller.rootView.card.pageOverlayView as? PageNoticeView)
+    XCTAssertTrue(notice.titleLabel.stringValue.hasPrefix("Nothing open in "))
     XCTAssertNil(harness.controller.rootView.card.emptyStateView, "not the first-run panel")
     XCTAssertEqual(harness.rows, harness.pinned, "every row stays")
     XCTAssertEqual(harness.controller.currentSpace, harness.space)

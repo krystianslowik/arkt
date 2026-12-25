@@ -62,12 +62,13 @@ final class OnboardingStepView: NSView {
     self.content = content
     self.appearanceModel = appearance
     self.compact = compact
-    eyebrowLabel = BrandLabel(text: content.eyebrow ?? "", role: .eyebrow, color: appearance.accentText)
+    eyebrowLabel = BrandLabel(text: content.eyebrow ?? "", role: content.step == .theme ? .spaceEyebrow : .eyebrow,
+                              color: content.step == .theme ? appearance.textPrimary : appearance.accentText)
     title = WordRevealTitle(text: content.title, role: content.titleRole, color: appearance.textPrimary)
     let welcome = content.step == .welcome
     ledeLabel = BrandLabel(text: content.lede ?? "", role: content.ledeRole,
                            color: welcome ? appearance.textPrimary : appearance.textSecondary)
-    secondaryButton = content.secondary.map { PillButton(style: .glass, title: $0.title, appearance: appearance) }
+    secondaryButton = content.secondary.map { PillButton(style: .neutral, title: $0.title, appearance: appearance) }
     primaryButton = content.primary.map { PillButton(style: .primary, title: $0.title, appearance: appearance) }
     super.init(frame: .zero)
     wantsLayer = true
@@ -254,14 +255,8 @@ final class OnboardingStepView: NSView {
       y += isWelcome ? 34 : (compact ? 24 : 30)
     }
     stageElement.frame = stageRect
-    let buttons = [secondaryButton, primaryButton].compactMap { $0 }
-    let sizes = buttons.map(\.intrinsicContentSize)
-    let width = sizes.map(\.width).reduce(0, +) + CGFloat(max(buttons.count - 1, 0)) * 10
-    var x = (midX - width / 2).rounded()
-    for (button, size) in zip(buttons, sizes) {
-      button.frame = NSRect(x: x, y: y.rounded(), width: size.width, height: size.height)
-      x += size.width + 10
-    }
+    ButtonGroup(cancel: secondaryButton, action: primaryButton).placeRow(
+      in: NSRect(x: 0, y: y.rounded(), width: 2 * midX, height: ControlStyle.Size.firstRun.height), at: .center)
   }
 
   // MARK: - Motion
@@ -281,7 +276,9 @@ final class OnboardingStepView: NSView {
       if let layer = view.layer { OnboardingMotion.reveal(layer, rise: rise, delay: 0.36, reduceMotion: reduceMotion) }
     }
     for button in [secondaryButton, primaryButton].compactMap({ $0 }) {
-      if let layer = button.layer { OnboardingMotion.reveal(layer, rise: rise, delay: 0.42, reduceMotion: reduceMotion) }
+      guard let layer = button.layer else { continue }
+      OnboardingMotion.reveal(layer, rise: rise, delay: 0.42, reduceMotion: reduceMotion,
+                              opacity: button.isEnabled ? 1 : button.disabledOpacity)
     }
   }
 

@@ -1,4 +1,6 @@
 import AppKit
+import EngineAPI
+import EngineAPITestSupport
 import XCTest
 @testable import ShellUI
 
@@ -126,7 +128,8 @@ final class DialogLabelColorTests: XCTestCase {
     }
   }
 
-  /// No pane, and not the window's title, draws text through AppKit's own text layer.
+  /// No pane, and not the window's title, draws text through AppKit's own text layer. The Spaces,
+  /// Archive and extension rows are only drawn with something in them, so the test gives them something.
   func testEverySettingsPaneUsesLabelsThatDrawTheirTokens() throws {
     let suiteName = "dev.arkt.tests.settingsLabels.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -134,6 +137,13 @@ final class DialogLabelColorTests: XCTestCase {
     var services = SettingsServices()
     let shortcuts = MainMenu.make(commands: AppCommands()).menu
     services.shortcutsMenu = { shortcuts }
+    services.spaces = { SettingsSpaceSummary.list(from: StubSidebar.sample()) }
+    services.archiveRows = SettingsArchiveRows(tabsAfter: { "12 hours" }, setTabsAfter: { _ in },
+                                               littleArktAfter: { "6 hours" }, setLittleArktAfter: { _ in })
+    let engine = InMemoryEngine()
+    engine.setInstalledExtensions([InstalledExtensionInfo(id: "json", name: "JSON Formatter", version: "0.9",
+                                                          description: "Formats JSON.")])
+    services.extensions = engine
     let controller = SettingsWindowController(settings: AppSettings(defaults: defaults), services: services)
     let window = try XCTUnwrap(controller.window)
     windows.append(window)
@@ -146,7 +156,19 @@ final class DialogLabelColorTests: XCTestCase {
     for pane in SettingsPane.allCases {
       controller.show(pane: pane)
       let found = labels(in: try XCTUnwrap(window.contentView))
-      XCTAssertGreaterThan(found.count, 3, "\(pane)")
+      // The labels were found: the window's title, a row's text and the last line.
+      let texts = found.map(\.stringValue)
+      let row = switch pane {
+      case .general: "Warn before quitting"
+      case .spaces: "Archive Little Arkt windows after"
+      case .appearance: "Haptic feedback when reordering tabs"
+      case .shortcuts: "New Tab"
+      case .extensions: "JSON Formatter"
+      case .privacy: "Send crash reports"
+      case .advanced: "Reset all settings"
+      }
+      let last = SettingsWindowController.comingLater(in: pane).map { "\(SettingsComingLaterView.lead) \($0)" }
+      for text in [pane.title, row, last].compactMap(\.self) { XCTAssertTrue(texts.contains(text), "\(pane): \(text)") }
       let plain = found.filter { !($0 is TokenLabel) && !($0 is ShortcutRangeLabel) }.map(\.stringValue)
       XCTAssertEqual(plain, [], "\(pane)")
     }
@@ -197,90 +219,98 @@ final class DialogLabelColorTests: XCTestCase {
     try shot.assert(label, drawn: ShellTokens.primaryText, flavor: flavor, "checkbox title", file: file, line: line)
   }
 
-  /// The checkbox keeps AppKit's own box, accent and focus ring: only its title moved to a `TokenLabel`. Its box is
-  /// drawn pixel for pixel like a plain checkbox's, off and on (the accent fill), and its title still toggles it.
-  func testTheCheckboxKeepsAppKitsBoxAccentAndFocusRing() throws {
+  /// The box's edge when off, its fill when on, and the check on that fill stand out at 3:1 as drawn.
+  func testTheCheckboxsBoxStandsOutFromTheDialog() throws {
     for flavor in [ThemeFlavor.light, .dark] {
       for isOn in [false, true] {
         var content = Self.fullContent
         content.checkbox = .init("Report abuse", isOn: isOn)
         let alert = makeAlert(content, flavor)
-        let checkbox = try XCTUnwrap(alert.view.checkboxButton)
-        XCTAssertTrue(type(of: checkbox) == NSButton.self, "AppKit's checkbox, not a subclass that redraws it")
-        XCTAssertEqual(checkbox.title, "Report abuse", "VoiceOver and the click target keep the title")
-        XCTAssertEqual(checkbox.accessibilityLabel(), "Report abuse")
-        XCTAssertNotEqual(checkbox.focusRingType, .none)
-        XCTAssertFalse(try XCTUnwrap(alert.view.checkboxTitleLabel).isAccessibilityElement())
-
-        let reference = NSButton(checkboxWithTitle: "Report abuse", target: nil, action: nil)
-        reference.font = .systemFont(ofSize: 13)
-        reference.state = isOn ? .on : .off
-        reference.frame = checkbox.frame
-        let host = try XCTUnwrap(alert.panel.contentView)
-        host.addSubview(reference, positioned: .below, relativeTo: nil)
-        defer { reference.removeFromSuperview() }
-        XCTAssertEqual(checkbox.focusRingMaskBounds, reference.focusRingMaskBounds, "the same focus ring")
-        let box = NSRect(x: 0, y: 0, width: checkbox.frame.height, height: checkbox.frame.height)
-        let drawn = try Shot(checkbox)
-        let plain = try Shot(reference)
-        let difference = drawn.largestDifference(from: plain, in: box)
-        XCTAssertLessThanOrEqual(difference, 2, "\(flavor) \(isOn ? "on" : "off"): the box as AppKit draws it")
-
-        // The title's text starts where the plain checkbox draws its own, within a point.
-        let labelInk = try XCTUnwrap(try Shot(title(alert)).inkOrigin(after: 0))
-        let plainInk = try XCTUnwrap(plain.inkOrigin(after: box.width))
-        let labelOffset = NSPoint(x: try title(alert).frame.minX - checkbox.frame.minX,
-                                  y: try title(alert).frame.minY - checkbox.frame.minY)
-        XCTAssertEqual(labelInk.x + labelOffset.x, plainInk.x, accuracy: 1, "\(flavor): the title's leading edge")
-        XCTAssertEqual(labelInk.y + labelOffset.y, plainInk.y, accuracy: 1, "\(flavor): the title's top")
-        let labelEnd = try XCTUnwrap(try Shot(title(alert)).inkEnd()) + labelOffset.x
-        let plainEnd = try XCTUnwrap(plain.inkEnd())
-        XCTAssertEqual(labelEnd, plainEnd, accuracy: 0.5, "\(flavor): the whole title shows, not clipped")
-
-        // A click on the title lands on the checkbox, as before.
-        let title = try XCTUnwrap(alert.view.checkboxTitleLabel)
-        let point = alert.view.convert(NSPoint(x: title.frame.midX, y: title.frame.midY), to: alert.view.superview)
-        XCTAssertTrue(alert.view.hitTest(point) === checkbox, "a click on the title toggles the box")
-        XCTAssertTrue(alert.panel.makeFirstResponder(checkbox), "the box takes keyboard focus")
+        let shot = try Shot(alert.container)
+        let checkbox = try XCTUnwrap(alert.view.checkbox)
+        XCTAssertEqual(checkbox.frame.size, NSSize(width: 16, height: 16))
+        let box = checkbox.convert(checkbox.bounds, to: alert.container)
+        let top = alert.container.isFlipped ? box.minY : alert.container.bounds.height - box.maxY
+        func color(_ x: CGFloat, _ y: CGFloat) throws -> RGBA { try shot.color(x: box.minX + x, y: top + y) }
+        let surface = try color(-3, 8)
+        let name = "\(flavor) \(isOn ? "on" : "off")"
+        for (x, y) in [(0.75, 8.0), (15.25, 8), (8, 0.75), (8, 15.25)] {
+          XCTAssertGreaterThanOrEqual(Contrast.ratio(try color(x, y), surface), Contrast.minimumNonText,
+                                      "\(name): the edge at \(x), \(y)")
+        }
+        let inside = try color(4, 4)
+        if isOn {
+          XCTAssertGreaterThanOrEqual(Contrast.ratio(inside, surface), Contrast.minimumNonText, "\(name): the fill")
+          XCTAssertGreaterThanOrEqual(Contrast.ratio(try color(7, 10.5), inside), Contrast.minimumNonText,
+                                      "\(name): the check")
+        } else {
+          XCTAssertLessThan(Contrast.ratio(inside, surface), 1.05, "\(name): empty")
+        }
       }
     }
   }
 
-  /// Right to left, the cell draws its title left of the box; the label's text lands where a plain checkbox's does.
-  func testTheCheckboxTitleFollowsARightToLeftCheckbox() throws {
-    let alert = makeAlert(Self.fullContent, .light)
-    let checkbox = try XCTUnwrap(alert.view.checkboxButton)
-    checkbox.userInterfaceLayoutDirection = .rightToLeft
-    _ = alert.view.layoutContent(width: alert.view.bounds.width)
-    alert.panel.display()
-    let reference = NSButton(checkboxWithTitle: "Report abuse", target: nil, action: nil)
-    reference.font = .systemFont(ofSize: 13)
-    reference.userInterfaceLayoutDirection = .rightToLeft
-    reference.frame = checkbox.frame
-    try XCTUnwrap(alert.panel.contentView).addSubview(reference, positioned: .below, relativeTo: nil)
-    defer { reference.removeFromSuperview() }
-    let label = try title(alert)
-    let labelShot = try Shot(label)
-    let plain = try Shot(reference)
-    let offset = label.frame.minX - checkbox.frame.minX
-    let labelStart = try XCTUnwrap(labelShot.inkOrigin(after: 0)).x + offset
-    let labelEnd = try XCTUnwrap(labelShot.inkEnd()) + offset
-    // The title is the ink on the other side of the box from the cell's image rect. macOS 27 draws a right-to-left
-    // checkbox's box on the right; macOS 26 keeps it on the left. Either way the label follows the cell's title rect.
-    let cell = try XCTUnwrap(checkbox.cell)
-    let boxRect = cell.imageRect(forBounds: checkbox.bounds)
-    let boxOnRight = boxRect.midX > checkbox.bounds.midX
-    let plainStart = try XCTUnwrap(plain.inkOrigin(after: boxOnRight ? 0 : boxRect.maxX)).x
-    let plainEnd = try XCTUnwrap(plain.inkEnd(before: boxOnRight ? boxRect.minX : nil))
-    let geometry = "label \(label.frame), checkbox \(checkbox.frame), title rect "
-      + "\(cell.titleRect(forBounds: checkbox.bounds)), box rect \(cell.imageRect(forBounds: checkbox.bounds)), "
-      + "label ink \(labelStart)...\(labelEnd), plain ink \(plainStart)...\(plainEnd)"
-    XCTAssertEqual(labelStart, plainStart, accuracy: 1, "the title's left edge; \(geometry)")
-    XCTAssertEqual(labelEnd, plainEnd, accuracy: 1, "the title's right edge, beside the box; \(geometry)")
+  /// The box and its title are one checkbox: a click on either, or between them, toggles it; Space
+  /// toggles it; VoiceOver reads the title and the state, and nothing twice. Mirrored right to left.
+  func testTheCheckboxAndItsTitleAreOneControl() throws {
+    for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+      let alert = makeAlert(Self.fullContent, .light)
+      let view = alert.view
+      view.userInterfaceLayoutDirection = direction
+      _ = view.layoutContent(width: view.bounds.width)
+      let checkbox = try XCTUnwrap(view.checkbox)
+      let title = try XCTUnwrap(view.checkboxTitleLabel)
+      let gap: CGFloat
+      if direction == .leftToRight {
+        XCTAssertEqual(checkbox.frame.minX, view.paragraphFields[0].frame.minX)
+        gap = title.frame.minX + DialogSheetView.labelTextInset - checkbox.frame.maxX
+      } else {
+        gap = checkbox.frame.minX + DialogSheetView.labelTextInset - title.frame.maxX
+      }
+      XCTAssertEqual(gap, DialogSheetView.checkboxTitleGap, "from the box to the text")
+      XCTAssertEqual(checkbox.frame.midY, title.frame.midY, accuracy: 1)
+
+      let betweenX = direction == .leftToRight ? checkbox.frame.maxX + 3 : checkbox.frame.minX - 3
+      let clicks = [("box", checkbox.frame.midX), ("title", title.frame.midX), ("gap", betweenX)]
+      for (index, (name, x)) in clicks.enumerated() {
+        try click(NSPoint(x: x, y: title.frame.midY), in: view)
+        XCTAssertEqual(view.isCheckboxOn, index.isMultiple(of: 2), "a click on the \(name) toggles it")
+      }
+      XCTAssertTrue(view.isCheckboxOn)
+      XCTAssertEqual(checkbox.accessibilityValue() as? Int, 1)
+      try click(NSPoint(x: title.frame.midX, y: title.frame.maxY + 6), in: view)
+      XCTAssertTrue(view.isCheckboxOn, "a click below it does nothing")
+
+      XCTAssertTrue(alert.panel.makeFirstResponder(checkbox))
+      XCTAssertTrue(checkbox.keyboardFocusRing.isFocused, "the keyboard's focus draws the ring")
+      let space = try XCTUnwrap(NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: alert.panel.windowNumber,
+        context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
+      checkbox.keyDown(with: space)
+      XCTAssertFalse(view.isCheckboxOn, "Space toggles it")
+
+      XCTAssertEqual(checkbox.accessibilityRole(), .checkBox)
+      XCTAssertEqual(checkbox.accessibilityLabel(), "Report abuse")
+      XCTAssertEqual(checkbox.accessibilityValue() as? Int, 0)
+      XCTAssertEqual(checkbox.accessibilityIdentifier(), AXID.Dialog.checkbox)
+      XCTAssertFalse(title.isAccessibilityElement(), "the title is not read a second time")
+      XCTAssertTrue(checkbox.accessibilityPerformPress())
+      XCTAssertTrue(view.isCheckboxOn, "VoiceOver toggles it")
+    }
   }
 
-  private func title(_ alert: DialogAlert) throws -> TokenLabel {
-    try XCTUnwrap(alert.view.checkboxTitleLabel)
+  /// Presses and releases at `point` (the dialog view's coordinates) on the view the window would send it to.
+  private func click(_ point: NSPoint, in view: DialogSheetView) throws {
+    let window = try XCTUnwrap(view.window)
+    let location = view.convert(point, to: nil)
+    let root = try XCTUnwrap(window.contentView)
+    let target = try XCTUnwrap(root.hitTest(root.superview?.convert(location, from: nil) ?? location))
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+      let event = try XCTUnwrap(NSEvent.mouseEvent(
+        with: type, location: location, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+        context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+      if type == .leftMouseDown { target.mouseDown(with: event) } else { target.mouseUp(with: event) }
+    }
   }
 
   // MARK: - Screenshots
@@ -386,48 +416,10 @@ private struct Shot {
                              "\(name) in \(flavor): drawn \(drawn), token \(expected)", file: file, line: line)
   }
 
-  /// The largest per-channel difference (0 to 255) from `other` inside `rect` (points, top-left origin).
-  func largestDifference(from other: Shot, in rect: NSRect) -> Int {
-    var largest = 0
-    let minX = Int(rect.minX * scale), maxX = min(rep.pixelsWide, other.rep.pixelsWide, Int(rect.maxX * scale))
-    let minY = Int(rect.minY * scale), maxY = min(rep.pixelsHigh, other.rep.pixelsHigh, Int(rect.maxY * scale))
-    for y in minY..<maxY {
-      for x in minX..<maxX {
-        guard let a = rep.colorAt(x: x, y: y), let b = other.rep.colorAt(x: x, y: y) else { continue }
-        for (p, q) in [(a.redComponent, b.redComponent), (a.greenComponent, b.greenComponent),
-                       (a.blueComponent, b.blueComponent), (a.alphaComponent, b.alphaComponent)] {
-          largest = max(largest, Int((abs(p - q) * 255).rounded()))
-        }
-      }
-    }
-    return largest
-  }
-
-  /// The top-left of the opaque pixels (text) right of `minX` points, in points from the view's top-left.
-  func inkOrigin(after minX: CGFloat) -> NSPoint? {
-    var left = Int.max, top = Int.max
-    for y in 0..<rep.pixelsHigh {
-      for x in Int(minX * scale)..<rep.pixelsWide {
-        guard let color = rep.colorAt(x: x, y: y), color.alphaComponent > 0.5 else { continue }
-        left = min(left, x)
-        top = min(top, y)
-      }
-    }
-    guard left != .max else { return nil }
-    return NSPoint(x: CGFloat(left) / scale, y: CGFloat(top) / scale)
-  }
-
-  /// The right edge of the opaque pixels left of `maxX` points, in points from the view's left edge.
-  func inkEnd(before maxX: CGFloat? = nil) -> CGFloat? {
-    var right = -1
-    let limit = maxX.map { min(rep.pixelsWide, Int($0 * scale)) } ?? rep.pixelsWide
-    for y in 0..<rep.pixelsHigh {
-      for x in 0..<limit {
-        guard let color = rep.colorAt(x: x, y: y), color.alphaComponent > 0.5 else { continue }
-        right = max(right, x)
-      }
-    }
-    return right < 0 ? nil : CGFloat(right + 1) / scale
+  /// The color drawn at a point (from the top left).
+  func color(x: CGFloat, y: CGFloat) throws -> RGBA {
+    let color = try XCTUnwrap(rep.colorAt(x: Int(x * scale), y: Int(y * scale)))
+    return RGBA(red: color.redComponent, green: color.greenComponent, blue: color.blueComponent, alpha: 1)
   }
 
   func write(to file: URL) throws {

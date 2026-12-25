@@ -1,8 +1,8 @@
 import AppKit
 
-/// A table row that draws its own selection: a neutral `commandBarSelectedRow` fill with 8 pt corners over the row's
-/// content (not its group header). No tick, no stroke, no slide. It tells its cell whether it is selected (the trailing
-/// group changes) and speaks for the row to accessibility.
+/// A table row that draws its own selection: a neutral `commandBarSelectedRow` fill with the panel row's corner over
+/// the row's content (not its group header). No tick, no stroke, no slide. It tells its cell whether it is selected
+/// (the trailing group changes) and speaks for the row to accessibility.
 @MainActor
 final class CommandBarRowView: NSTableRowView {
   static let identifier = NSUserInterfaceItemIdentifier("commandBar.row")
@@ -78,25 +78,39 @@ final class CommandBarRowView: NSTableRowView {
   }
 }
 
-/// One result, by the README's row anatomy: an 18 pt slot (a 16 pt favicon, letter tile, extension icon or symbol),
-/// the title (14) with the query match in semibold, the secondary text (13) that truncates first and is dropped under
-/// 48 pt, and the trailing group: the selected row's verb and Return key cap, or an unselected history row's time.
-/// A row that starts a group carries the group header above its content.
+/// One result, by the README's row anatomy: an icon of 16 (favicon, letter tile, extension icon or symbol), the title
+/// with the query match in semibold, the secondary text that truncates first and is dropped under 48 pt, and the
+/// trailing group: the selected row's verb and Return key cap, or an unselected history row's time. A row that starts a
+/// group carries the group header above its content. Little Arkt's lookup shows the same rows in its own words
+/// (`Wording.lookup`).
 @MainActor
 final class CommandBarCellView: NSTableCellView {
-  static let titleFontSize: CGFloat = 14
+  /// Whose words the row shows.
+  enum Wording {
+    case commandBar
+    /// The query as the search row's title with "Search ..." after it, no matches in semibold, and "Switch to Tab" on
+    /// an open tab that is not selected too.
+    case lookup
+  }
+
+  static let titleFont = ShellType.body.font
+  static let matchFont = ShellType.bodyEmphasis.font
   static let identifier = NSUserInterfaceItemIdentifier("commandBar.cell")
   static let iconSize: CGFloat = CommandBarGeometry.iconSize
 
   let icon = NSImageView()
   let title = NSTextField(labelWithString: "")
-  let subtitle = CommandBarCellView.label(size: 13)
-  /// The verb (selected) or the time (an unselected history row).
-  let trailingText = CommandBarCellView.label(size: 12)
+  let subtitle = CommandBarCellView.label(ShellType.body)
+  /// The verb (selected), the time (an unselected history row) or a menu command's shortcut (always, #561).
+  let trailingText = CommandBarCellView.label(ShellType.caption)
   let returnKey = CommandBarKeyCapView(frame: .zero)
   /// A history row's remove button, shown while the pointer is over the row (BH-109): removes it from history.
   let removeButton = ShellIconButton(frame: .zero)
-  static let removeButtonSize = ControlStyle.small.height
+  /// A cross of 10 in a click area of 20: `glyphBox` draws a cross at 0.68 of the icon size.
+  static let removeSize = ControlStyle.Size(
+    height: CommandBarGeometry.removeClickArea, fontSize: ControlStyle.small.fontSize,
+    icon: (CommandBarGeometry.removeGlyphSize / 0.68).rounded(), iconToText: ControlStyle.small.iconToText,
+    minWidth: CommandBarGeometry.removeClickArea)
   static let removeLabel = "Remove from History"
   /// Removes the row; nil for a row that is not removable.
   var onRemove: (() -> Void)?
@@ -104,10 +118,9 @@ final class CommandBarCellView: NSTableCellView {
   /// The group header over the first row of a group: 11 pt semibold, tertiary text.
   let header = CommandBarGroupHeaderLabel(labelWithString: "")
   private(set) var headerHeight: CGFloat = 0
-  private var isFirstRow = false
-
   private(set) var result: CommandBarResults.Result?
   private var query = ""
+  private var wording = Wording.commandBar
   private var flavor: ThemeFlavor = .dark
   private var scale: CGFloat = 2
   private var increasedContrast = false
@@ -134,6 +147,7 @@ final class CommandBarCellView: NSTableCellView {
     header.isHidden = true
     // Not an accessibility element: it has no published label. The controller publishes headers from its model.
     [icon, title, subtitle, trailingText, returnKey, header].forEach(addSubview)
+    removeButton.size = Self.removeSize
     removeButton.symbolName = "xmark"
     removeButton.hoverScope = .activeAlways
     removeButton.refusesFirstResponder = true      // the field keeps the keyboard
@@ -151,9 +165,9 @@ final class CommandBarCellView: NSTableCellView {
   /// Top-down, so a group header sits at the top of the cell.
   override var isFlipped: Bool { true }
 
-  private static func label(size: CGFloat) -> NSTextField {
+  private static func label(_ style: ShellTypeStyle) -> NSTextField {
     let label = NSTextField(labelWithString: "")
-    label.font = .systemFont(ofSize: size)
+    label.font = style.font
     label.lineBreakMode = .byTruncatingTail
     label.cell?.usesSingleLineMode = true
     return label
@@ -173,25 +187,24 @@ final class CommandBarCellView: NSTableCellView {
   /// `scale`: pixels per point for symbol bitmaps (the bar's backing scale). `favicon`: the tab's cached favicon or the extension's icon.
   /// `increasedContrast`: tertiary text (URL, time, header) takes the secondary color.
   func configure(_ result: CommandBarResults.Result, query: String, position: Int, count: Int, flavor: ThemeFlavor,
-                 scale: CGFloat, groupHeader: String?, isFirstRow: Bool, favicon: NSImage?,
-                 increasedContrast: Bool) {
+                 scale: CGFloat, groupHeader: String?, favicon: NSImage?, increasedContrast: Bool,
+                 wording: Wording = .commandBar) {
     self.result = result
     self.query = query
     self.flavor = flavor
     self.scale = scale
     self.favicon = favicon
     self.increasedContrast = increasedContrast
-    self.isFirstRow = isFirstRow
+    self.wording = wording
     header.isHidden = groupHeader == nil
-    headerHeight = groupHeader == nil ? 0 : (isFirstRow ? CommandBarGeometry.firstGroupHeaderHeight
-                                                       : CommandBarGeometry.groupHeaderHeight)
+    headerHeight = groupHeader == nil ? 0 : CommandBarGeometry.groupHeaderHeight
     header.attributedStringValue = NSAttributedString(string: groupHeader ?? "", attributes: [
       .font: ShellType.sectionHeader.font, .kern: ShellType.sectionHeader.font.pointSize * 0.02,
       .foregroundColor: tertiaryColor,
     ])
-    subtitle.stringValue = result.secondaryText
+    subtitle.stringValue = wording == .lookup ? result.subtitle : result.secondaryText
     subtitle.textColor = tertiaryColor
-    setAccessibilityLabel(result.commandBarLabel(position: position, of: count))
+    setAccessibilityLabel(wording == .lookup ? result.title : result.commandBarLabel(position: position, of: count))
     setAccessibilityValue(result.accessibilityCaption)
     removeButton.restColor = tertiaryToken
     removeButton.iconFlavor = flavor
@@ -225,14 +238,16 @@ final class CommandBarCellView: NSTableCellView {
   private func applyTitle() {
     guard let result else { return }
     let color = ShellTokens.commandBarText.resolve(flavor).nsColor()
-    let regular = NSFont.systemFont(ofSize: Self.titleFontSize)
-    let bold = NSFont.systemFont(ofSize: Self.titleFontSize, weight: .semibold)
-    let text = result.displayTitle
-    let attributed = NSMutableAttributedString(string: text, attributes: [.font: regular, .foregroundColor: color])
+    let bold = Self.matchFont
+    let text = wording == .lookup ? result.title : result.displayTitle
+    let attributed = NSMutableAttributedString(string: text, attributes: [.font: Self.titleFont,
+                                                                          .foregroundColor: color])
     let paragraph = NSMutableParagraphStyle()
     paragraph.lineBreakMode = .byTruncatingTail
     attributed.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: attributed.length))
     switch result.kind {
+    case _ where wording == .lookup:
+      break
     case .search:
       if let range = text.range(of: "\u{201C}" + result.title + "\u{201D}") {
         attributed.addAttribute(.font, value: bold, range: NSRange(range, in: text))
@@ -251,12 +266,13 @@ final class CommandBarCellView: NSTableCellView {
   private func applyTrailing() {
     guard let result else { return }
     if isRowSelected {
-      trailingText.stringValue = result.verb ?? ""
+      trailingText.stringValue = (wording == .lookup ? result.trailingHint : nil) ?? result.verb ?? result.shortcut
       trailingText.textColor = ShellTokens.commandBarSecondaryText.resolve(flavor).nsColor()
-      returnKey.configure(CommandBarKeyCaps.return, flavor: flavor)
+      returnKey.configure(flavor: flavor)
       returnKey.isHidden = false
     } else {
-      trailingText.stringValue = result.group == .history ? (result.timeText ?? "") : ""
+      let time = result.group == .history ? result.timeText : nil
+      trailingText.stringValue = (wording == .lookup ? result.trailingHint : nil) ?? time ?? result.shortcut
       trailingText.textColor = tertiaryColor
       returnKey.isHidden = true
     }
@@ -264,53 +280,58 @@ final class CommandBarCellView: NSTableCellView {
     needsLayout = true
   }
 
+  /// Every distance here is between what is drawn: a label's frame reaches `labelInset` past its text on each side.
   override func layout() {
     super.layout()
     let g = CommandBarGeometry.self
-    let content = NSRect(x: 0, y: headerHeight, width: bounds.width, height: max(0, bounds.height - headerHeight))
-    if !header.isHidden {
-      let h = ceil(header.intrinsicContentSize.height)
-      // The header's text starts `above` from the top of the row (10, or 4 for the group that starts the list); the
-      // label's line box carries about 2 pt of leading above the glyphs.
-      let above: CGFloat = isFirstRow ? 4 : 10
-      header.frame = NSRect(x: g.rowHorizontalPadding - g.labelInset, y: above - 2,
-                            width: max(0, bounds.width - 2 * g.rowHorizontalPadding), height: h)
+    let middle = headerHeight + (bounds.height - headerHeight) / 2
+    func centered(x: CGFloat, _ size: CGSize) -> NSRect {
+      NSRect(x: x, y: middle - size.height / 2, width: size.width, height: size.height)
     }
-    var trailing = bounds.width - g.rowHorizontalPadding
+    if !header.isHidden {
+      place(header, x: g.partGap, width: bounds.width - 2 * g.partGap, baseline: g.groupHeaderBaseline)
+    }
+    var end = bounds.width - g.partGap
     if !removeButton.isHidden {
-      let size = Self.removeButtonSize
-      removeButton.frame = NSRect(x: trailing - size, y: content.minY + (content.height - size) / 2,
-                                  width: size, height: size)
-      trailing = removeButton.frame.minX - 8
+      let size = CGSize(width: g.removeClickArea, height: g.removeClickArea)
+      removeButton.frame = centered(x: end - (g.removeGlyphSize + size.width) / 2, size)
+      end -= g.removeGlyphSize + g.partGap
     }
     if !returnKey.isHidden {
-      let size = returnKey.size
-      returnKey.frame = NSRect(x: trailing - size.width, y: content.minY + (content.height - size.height) / 2,
-                               width: size.width, height: size.height)
-      trailing = returnKey.frame.minX - 8
+      returnKey.frame = centered(x: end - g.returnKeyCap.width, g.returnKeyCap)
+      end = returnKey.frame.minX - (trailingText.isHidden ? 0 : g.partGap)
     }
     if !trailingText.isHidden {
-      let width = ceil(trailingText.fittingSize.width)
-      trailingText.frame = centered(x: trailing - width, width: width, field: trailingText, in: content)
-      trailing = trailingText.frame.minX
+      let width = Self.textWidth(trailingText)
+      placeInRow(trailingText, x: end - width, width: width)
+      end -= width
     }
-    let hasTrailing = !returnKey.isHidden || !trailingText.isHidden
-    let textLimit = trailing - (hasTrailing ? g.slotGap : 0)
-    icon.frame = NSRect(x: g.rowHorizontalPadding + (g.slotWidth - g.iconSize) / 2,
-                        y: content.minY + (content.height - g.iconSize) / 2, width: g.iconSize, height: g.iconSize)
-    let textX = g.rowHorizontalPadding + g.slotWidth + g.slotGap - g.labelInset
+    if !returnKey.isHidden || !trailingText.isHidden || !removeButton.isHidden { end -= g.trailingGap }
+    icon.frame = centered(x: g.partGap, CGSize(width: g.iconSize, height: g.iconSize))
+    let textX = icon.frame.maxX + g.partGap
     // The title is protected: it takes what it needs; the secondary text gets the rest, or nothing under 48 pt.
-    let titleWidth = min(ceil(title.fittingSize.width), max(0, textLimit - textX))
-    title.frame = centered(x: textX, width: titleWidth, field: title, in: content)
-    let subtitleX = title.frame.maxX + g.slotGap
-    let subtitleWidth = textLimit - subtitleX
-    subtitle.isHidden = subtitle.stringValue.isEmpty || subtitleWidth < g.minimumURLWidth
-    subtitle.frame = centered(x: subtitleX, width: max(0, subtitleWidth), field: subtitle, in: content)
+    let titleWidth = min(Self.textWidth(title), max(0, end - textX))
+    placeInRow(title, x: textX, width: titleWidth)
+    let subtitleX = textX + titleWidth + g.partGap
+    subtitle.isHidden = subtitle.stringValue.isEmpty || end - subtitleX < g.minimumURLWidth
+    placeInRow(subtitle, x: subtitleX, width: max(0, end - subtitleX))
   }
 
-  private func centered(x: CGFloat, width: CGFloat, field: NSTextField, in content: NSRect) -> NSRect {
-    let h = ceil(field.intrinsicContentSize.height)
-    return NSRect(x: x, y: (content.minY + (content.height - h) / 2).rounded(), width: width, height: h)
+  private static func textWidth(_ field: NSTextField) -> CGFloat {
+    ceil(field.fittingSize.width) - 2 * CommandBarGeometry.labelInset
+  }
+
+  /// Capitals in the middle of the row, on the display's pixels.
+  private func placeInRow(_ field: NSTextField, x: CGFloat, width: CGFloat) {
+    let capHeight = (field.font ?? Self.titleFont).capHeight
+    place(field, x: x, width: width, baseline: headerHeight + ControlStyle.baseline(
+      height: bounds.height - headerHeight, capHeight: capHeight, scale: shellBackingScale))
+  }
+
+  private func place(_ field: NSTextField, x: CGFloat, width: CGFloat, baseline: CGFloat) {
+    let inset = CommandBarGeometry.labelInset
+    field.frame = NSRect(x: x - inset, y: baseline - field.firstBaselineOffsetFromTop,
+                         width: max(0, width) + 2 * inset, height: ceil(field.intrinsicContentSize.height))
   }
 }
 
