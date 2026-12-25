@@ -8,18 +8,27 @@ extension InMemoryEngine {
   // MARK: - Pin state and order
 
   public func setExtensionPinned(_ extensionID: String, pinned: Bool) {
-    guard knownExtensionIDs.contains(extensionID), pinnedExtensionIDs.contains(extensionID) != pinned else { return }
+    guard knownExtensionIDs.contains(extensionID), canChangePin(of: extensionID),
+          pinnedExtensionIDs.contains(extensionID) != pinned else { return }
     if pinned { pinnedExtensionIDs.append(extensionID) } else { pinnedExtensionIDs.removeAll { $0 == extensionID } }
     announceActions(of: extensionID)
   }
 
   public func movePinnedExtension(_ extensionID: String, to index: Int) {
-    guard let from = pinnedExtensionIDs.firstIndex(of: extensionID) else { return }
+    guard canChangePin(of: extensionID),
+          let from = pinnedExtensionIDs.firstIndex(of: extensionID) else { return }
     let to = min(max(index, 0), pinnedExtensionIDs.count - 1)
     guard to != from else { return }
     pinnedExtensionIDs.remove(at: from)
     pinnedExtensionIDs.insert(extensionID, at: to)
     announceActions(of: extensionID)
+  }
+
+  /// Pins are the profile's, so an extension is held only when no window lists it as changeable, as a policy does
+  /// (#917). One that only a private window's list holds still changes from the others.
+  private func canChangePin(of extensionID: String) -> Bool {
+    let listed = actions.values.joined().filter { $0.extensionID == extensionID }
+    return listed.isEmpty || listed.contains { $0.canChangePin }
   }
 
   /// `list` with `isPinned` from the profile, pinned actions first in pin order, the rest in their own order.
@@ -62,12 +71,13 @@ extension InMemoryEngine {
     menu += [
       EngineMenuItem(title: "Options...", command: ExtensionContextCommand.options, isEnabled: action.hasOptionsPage),
       EngineMenuItem(title: action.isPinned ? "Unpin" : "Pin",
-                     command: ExtensionContextCommand.togglePin),
+                     command: ExtensionContextCommand.togglePin, isEnabled: action.canChangePin),
     ]
     if let place = pinnedExtensionIDs.firstIndex(of: action.extensionID) {
-      menu.append(EngineMenuItem(title: "Move Up", command: ExtensionContextCommand.moveUp, isEnabled: place > 0))
+      menu.append(EngineMenuItem(title: "Move Up", command: ExtensionContextCommand.moveUp,
+                                 isEnabled: action.canChangePin && place > 0))
       menu.append(EngineMenuItem(title: "Move Down", command: ExtensionContextCommand.moveDown,
-                                 isEnabled: place < pinnedExtensionIDs.count - 1))
+                                 isEnabled: action.canChangePin && place < pinnedExtensionIDs.count - 1))
     }
     if action.siteAccess != .noSiteAccess {
       let host = activeTab(in: window).flatMap { snapshots[$0]?.url?.host() } ?? "This Site"
@@ -92,6 +102,11 @@ extension InMemoryEngine {
                                              in window: EngineWindowID) {
     guard let action = extensionActions(in: window).first(where: { $0.id == id }) else { return }
     let extensionID = action.extensionID
+    switch command {
+    case ExtensionContextCommand.togglePin, ExtensionContextCommand.moveUp, ExtensionContextCommand.moveDown:
+      guard action.canChangePin else { return }
+    default: break
+    }
     switch command {
     case ExtensionContextCommand.togglePin:
       setExtensionPinned(extensionID, pinned: !action.isPinned)

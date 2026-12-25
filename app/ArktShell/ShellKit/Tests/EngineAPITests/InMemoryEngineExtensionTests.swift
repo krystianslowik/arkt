@@ -35,6 +35,7 @@ struct InMemoryEngineExtensionTests {
     #expect(plain.isPinned == false)
     #expect(plain.hasOptionsPage == false)
     #expect(plain.siteAccess == .noSiteAccess)
+    #expect(plain.canChangePin, "an engine that does not report it leaves every pin changeable (#917)")
     let full = ExtensionAction(id: "act", name: "N", extensionID: "ext", isPinned: true, hasOptionsPage: true,
                                siteAccess: .onAllSites)
     #expect(full.extensionID == "ext" && full.isPinned && full.hasOptionsPage && full.siteAccess == .onAllSites)
@@ -55,6 +56,54 @@ struct InMemoryEngineExtensionTests {
     #expect(engine.setExtensionCommandShortcut(id, to: nil, scope: .inApp, replacingConflict: false) == .unknownCommand)
     #expect(events.isEmpty)
     token.cancel()
+  }
+
+  // MARK: - Pins the user cannot change (#917)
+
+  /// A policy holds "b" in both windows: no pin, move or menu command changes it, and nothing is reported.
+  @Test func aPolicyPinnedExtensionRefusesPinMoveAndItsMenu() throws {
+    let engine = InMemoryEngine()
+    let windows = [engine.createWindow(host: StubWindowHost()), engine.createWindow(host: StubWindowHost())]
+    let list = ["a", "b", "c"].map { id in
+      ExtensionAction(id: id, name: id.uppercased(), isPinned: true, canChangePin: id != "b")
+    }
+    for window in windows { engine.setExtensionActions(list, in: window) }
+    var events: [EngineWindowEvent] = []
+    let token = engine.observeWindows { events.append($0) }
+
+    engine.setExtensionPinned("b", pinned: false)
+    engine.movePinnedExtension("b", to: 0)
+    for command in [ExtensionContextCommand.togglePin, ExtensionContextCommand.moveUp,
+                    ExtensionContextCommand.moveDown] {
+      engine.performExtensionContextCommand(command, forAction: "b", in: windows[0])
+    }
+    #expect(engine.pinnedExtensionIDs == ["a", "b", "c"])
+    #expect(events.isEmpty && engine.performedExtensionContextCommands.isEmpty)
+    #expect(engine.extensionActions(in: windows[0]).map(\.canChangePin) == [true, false, true])
+
+    func enabled(_ id: String) -> [Bool] {
+      let menu = engine.extensionContextMenu(forAction: id, in: windows[0])
+      return ["Unpin", "Move Up", "Move Down"].map { title in menu.first { $0.title == title }?.isEnabled ?? false }
+    }
+    #expect(enabled("b") == [false, false, false])
+    #expect(enabled("c") == [true, true, false])
+    engine.movePinnedExtension("c", to: 0)
+    #expect(engine.pinnedExtensionIDs == ["c", "a", "b"], "the engine does not keep the others from passing it")
+    token.cancel()
+  }
+
+  /// Only the private window lists "a" as held: its menu is off there, and the profile's pin still changes.
+  @Test func aPinHeldInOnePrivateWindowStillChangesFromAnother() {
+    let engine = InMemoryEngine()
+    let normal = engine.createWindow(host: StubWindowHost())
+    let incognito = engine.createWindow(host: StubWindowHost())
+    engine.setExtensionActions([ExtensionAction(id: "a", name: "A")], in: normal)
+    engine.setExtensionActions([ExtensionAction(id: "a", name: "A", canChangePin: false)], in: incognito)
+
+    engine.performExtensionContextCommand(ExtensionContextCommand.togglePin, forAction: "a", in: incognito)
+    #expect(engine.pinnedExtensionIDs.isEmpty)
+    engine.performExtensionContextCommand(ExtensionContextCommand.togglePin, forAction: "a", in: normal)
+    #expect(engine.pinnedExtensionIDs == ["a"])
   }
 
   // MARK: - Pin and order

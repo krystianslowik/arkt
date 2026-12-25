@@ -222,7 +222,8 @@ public final class ChromiumEngine: EngineClient, EngineExtensions, EngineDownloa
   }
 
   public func navigate(_ id: TabID, to url: URL) { tabs[id]?.handle.navigate(to: url) }
-  /// #784: TYPED | FROM_ADDRESS_BAR (`navigateFromAddressBarToURL:` in the facade header).
+  /// #784: TYPED | FROM_ADDRESS_BAR (`navigateFromAddressBarToURL:` in the facade header). A search goes the same way
+  /// through the default of `navigateFromAddressBar(_:to:isSearch:)`: the facade has no GENERATED call yet (#819).
   public func navigateFromAddressBar(_ id: TabID, to url: URL) { tabs[id]?.handle.navigate(fromAddressBarTo: url) }
   public func reload(_ id: TabID) { tabs[id]?.handle.reload() }
   public func goBack(_ id: TabID) { tabs[id]?.handle.goBack() }

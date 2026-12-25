@@ -782,12 +782,17 @@ final class MainMenuInventoryTests: XCTestCase {
     for title in walk(built.menu) { XCTAssertNil(title.firstMatch(of: word), title) }
   }
 
-  /// The Dock menu without Little Arkt windows: New Window, then New Little Arkt Window with its key (#356).
-  func testTheDockMenuEndsWithNewWindowAndNewLittleArktWindow() throws {
+  /// The Dock menu without Little Arkt windows: the File menu's window commands, in its order and with its keys (#356;
+  /// New Incognito Window: GS-041, #658).
+  func testTheDockMenuEndsWithTheNewWindowCommands() throws {
     _ = NSApplication.shared
     let commands = AppCommands()
     let menu = MainMenu.dockMenu(commands: commands, littleArkts: nil)
-    XCTAssertEqual(menu.items.map(\.title), ["New Window", "New Little Arkt Window"])
+    XCTAssertEqual(menu.items.map(\.title), ["New Window", "New Incognito Window", "New Little Arkt Window"])
+    let incognito = menu.items[1]
+    XCTAssertEqual(incognito.action, #selector(AppCommands.newIncognitoWindow(_:)))
+    XCTAssertEqual(incognito.keyEquivalent, "n")
+    XCTAssertEqual(incognito.keyEquivalentModifierMask, [.command, .shift])
     let little = try XCTUnwrap(menu.items.last)
     XCTAssertEqual(little.keyEquivalent, "n")
     XCTAssertEqual(little.keyEquivalentModifierMask, [.command, .option])

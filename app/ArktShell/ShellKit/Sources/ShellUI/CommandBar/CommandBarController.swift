@@ -24,6 +24,8 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
 
   /// Return on Go, Search, a suggestion, Paste and Go or a history row.
   public var onOpen: ((URL, OpenTarget) -> Void)?
+  /// The same for a web search: Search, a suggestion or Cmd-Return (#819). Nil: `onOpen` gets it.
+  public var onSearch: ((URL, OpenTarget) -> Void)?
   /// Return on a tab row.
   public var onSwitch: ((NodeID) -> Void)?
   /// Return on a folder row: show the folder in the sidebar (BH-104).
@@ -473,7 +475,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     guard !text.isEmpty else { NSSound.beep(); return }
     let target = openTarget
     hide()
-    onOpen?(URLInputParser.searchURL(for: text), target)
+    (onSearch ?? onOpen)?(URLInputParser.searchURL(for: text), target)
   }
 
   /// True for a key-down of Return or keypad Enter whose Cmd / Opt / Ctrl / Shift modifiers are exactly one of
@@ -498,8 +500,8 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     let target = forced ?? openTarget
     hide()
     switch kind {
-    case .open(let url), .search(let url), .suggestion(let url), .pasteAndGo(let url), .history(let url):
-      onOpen?(url, target)
+    case .open(let url), .pasteAndGo(let url), .history(let url): onOpen?(url, target)
+    case .search(let url), .suggestion(let url): (onSearch ?? onOpen)?(url, target)
     // A tab row switches in every mode, the split pane bar included: the tab is already open.
     case .switchTo(let node): onSwitch?(node)
     // KB-004: Return reloads; Opt-Return opens the page again in a new tab.

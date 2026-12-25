@@ -173,7 +173,7 @@ final class ExtensionsPanelView: NSView {
     for (index, action) in shown.enumerated() {
       let place = action.isPinned ? (index: index, count: model.pinned.count) : nil
       if let row = rows[action.id] {
-        row.apply(action, place: place)
+        apply(action, to: row, place: place)
       } else {
         let row = makeRow(action, place: place)
         rows[action.id] = row
@@ -194,9 +194,14 @@ final class ExtensionsPanelView: NSView {
     }
   }
 
+  private func apply(_ action: ExtensionAction, to row: ExtensionsPanelRow, place: (index: Int, count: Int)?) {
+    row.apply(action, place: place, moves: place.map { model.moveRange(from: $0.index) },
+              lock: model.pinLock(of: action))
+  }
+
   private func makeRow(_ action: ExtensionAction, place: (index: Int, count: Int)?) -> ExtensionsPanelRow {
     let row = ExtensionsPanelRow(action: action)
-    row.apply(action, place: place)
+    apply(action, to: row, place: place)
     row.onRun = { [weak self] row in self?.onRun?(row.action, row) }
     row.onTogglePin = { [weak self] row in self?.onSetPinned?(row.action.extensionID, !row.action.isPinned) }
     row.onMove = { [weak self] row, step in self?.move(row, by: step) ?? false }
@@ -208,7 +213,7 @@ final class ExtensionsPanelView: NSView {
     return row
   }
 
-  /// Move Up (-1) or Move Down (1) of a pinned row; false at the end it moves towards.
+  /// Move Up (-1) or Move Down (1) of a pinned row; false where it cannot move further that way.
   @discardableResult
   func move(_ row: ExtensionsPanelRow, by step: Int) -> Bool {
     guard let target = model.moveTarget(of: row.action.extensionID, by: step) else { return false }
@@ -270,9 +275,10 @@ final class ExtensionsPanelView: NSView {
   /// A dropped row waits for the engine's order.
   var isAwaitingDrop: Bool { pendingSettle != nil }
 
-  /// Lifts a pinned row; `point` is in the list's coordinates.
+  /// Lifts a pinned row that may move; `point` is in the list's coordinates.
   func beginDrag(_ row: ExtensionsPanelRow, at point: NSPoint) {
-    guard drag == nil, pendingSettle == nil, let from = pinnedRows.firstIndex(where: { $0 === row }) else { return }
+    guard drag == nil, pendingSettle == nil, model.pinLock(of: row.action) == nil,
+          let from = pinnedRows.firstIndex(where: { $0 === row }) else { return }
     let drag = Drag(row: row, from: from, startY: point.y, reduceMotion: reduceMotion(), gap: from)
     self.drag = drag
     row.setLifted(true)
@@ -290,7 +296,8 @@ final class ExtensionsPanelView: NSView {
     drag.offset = min(max(point.y - drag.startY, low), high)
     let middles = pinned.map(\.frame.midY)
     let pointer = drag.row.frame.midY + (point.y - drag.startY)
-    drag.gap = ExtensionsPanelModel.insertionGap(pointerY: pointer, rowMiddles: middles)
+    drag.gap = model.dropGap(ExtensionsPanelModel.insertionGap(pointerY: pointer, rowMiddles: middles),
+                             from: drag.from)
     self.drag = drag
     setTransform(of: drag.row, offset: drag.offset, scaled: !drag.reduceMotion)
     if ExtensionsPanelModel.dropIndex(from: drag.from, gap: drag.gap) == nil {

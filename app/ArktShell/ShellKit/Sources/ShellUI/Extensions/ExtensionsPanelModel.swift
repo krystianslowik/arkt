@@ -21,11 +21,27 @@ struct ExtensionsPanelModel: Equatable {
     var needsAttention: Bool
   }
 
+  /// Why a row's pin and place cannot change (#917); `reason` is the pin button's tooltip and VoiceOver help.
+  enum PinLock: Equatable {
+    case policy
+    case privateWindow
+
+    var reason: String {
+      switch self {
+      case .policy: "Pinned by your organization"
+      case .privateWindow: "Pins can't be changed in a private window"
+      }
+    }
+  }
+
   let pinned: [ExtensionAction]
   let unpinned: [ExtensionAction]
+  /// The panel of an incognito window: no pin changes there.
+  let isPrivate: Bool
 
   /// `actions` in the engine's toolbar order: pinned ones first, in `pinnedExtensionIDs` order.
-  init(actions: [ExtensionAction]) {
+  init(actions: [ExtensionAction], isPrivate: Bool = false) {
+    self.isPrivate = isPrivate
     pinned = actions.filter(\.isPinned)
     unpinned = actions.filter { !$0.isPinned }
   }
@@ -48,12 +64,43 @@ struct ExtensionsPanelModel: Equatable {
 
   // MARK: Order
 
+  func pinLock(of action: ExtensionAction) -> PinLock? {
+    if isPrivate { return .privateWindow }
+    return action.canChangePin ? nil : .policy
+  }
+
+  /// The places in the pin order the row at `place` may take: between the nearest locked rows above and below it,
+  /// never past one. A locked row keeps its own.
+  func moveRange(from place: Int) -> ClosedRange<Int> {
+    guard pinLock(of: pinned[place]) == nil else { return place...place }
+    let isLocked = { (index: Int) in pinLock(of: pinned[index]) != nil }
+    let above = pinned.indices[..<place].last(where: isLocked)
+    let below = pinned.indices[(place + 1)...].first(where: isLocked)
+    return (above.map { $0 + 1 } ?? 0)...((below ?? pinned.count) - 1)
+  }
+
+  /// `gap` for the row dragged from `place`, held at the nearest locked row it may not pass.
+  func dropGap(_ gap: Int, from place: Int) -> Int {
+    let range = moveRange(from: place)
+    return min(max(gap, range.lowerBound), range.upperBound + 1)
+  }
+
+  /// The context menu's pin and move commands that `extensionID` cannot take here. The engine disables its own
+  /// (a policy, the ends of the order); it does not know the rule about passing a locked row.
+  func disabledPinCommands(of extensionID: String) -> [EngineMenuCommand] {
+    guard let action = (pinned + unpinned).first(where: { $0.extensionID == extensionID }) else { return [] }
+    var commands: [EngineMenuCommand] = pinLock(of: action) == nil ? [] : [ExtensionContextCommand.togglePin]
+    if moveTarget(of: extensionID, by: -1) == nil { commands.append(ExtensionContextCommand.moveUp) }
+    if moveTarget(of: extensionID, by: 1) == nil { commands.append(ExtensionContextCommand.moveDown) }
+    return commands
+  }
+
   /// The index in the pin order a Move Up (`by: -1`) or Move Down (`by: 1`) of `extensionID` goes to; nil at the end
-  /// it moves towards, and for an extension that is not pinned.
+  /// it moves towards, at a locked row, and for an extension that is locked or not pinned.
   func moveTarget(of extensionID: String, by step: Int) -> Int? {
     guard let place = pinned.firstIndex(where: { $0.extensionID == extensionID }) else { return nil }
     let target = place + step
-    return pinned.indices.contains(target) ? target : nil
+    return moveRange(from: place).contains(target) ? target : nil
   }
 
   /// The gap (0 before the first row, `rowMiddles.count` after the last) a pointer at `pointerY` points at, in a

@@ -343,13 +343,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     sidebarController.onOpenInLittleArkt = { [weak self] node in self?.moveToLittleArkt(node) ?? false }   // #356
     wirePinned()                                      // pin/unpin, reset, Replace Pin, Separate, the favicon click
     wireTabActions()                                  // the row context menus, multi-selection, empty-area click
-    commandBar.onOpen = { [weak self] url, target in
-      switch target {
-      case .currentTab where self?.peek.openFromAddressBar(url) == true: break            // #347
-      case .currentTab, .newTab: self?.open(url, inNewTab: target == .newTab)
-      case .newSplitPane: self?.openInNewSplitPane(url)                                 // KB-070, BH-117
-      }
-    }
+    commandBar.onOpen = { [weak self] url, target in self?.openFromCommandBar(url, target, isSearch: false) }
+    commandBar.onSearch = { [weak self] url, target in self?.openFromCommandBar(url, target, isSearch: true) }   // #819
     commandBar.onReload = { [weak self] in                                                // KB-004, BH-102
       guard let self, !self.peek.reloadFromAddressBar(), let tab = self.currentTab else { return }
       self.engine.reload(tab)
@@ -771,12 +766,20 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     commandBar.toggle(.currentTab(peekURL ?? currentTab.flatMap { engine.snapshot(of: $0)?.url }))
   }
 
+  private func openFromCommandBar(_ url: URL, _ target: CommandBarController.OpenTarget, isSearch: Bool) {
+    switch target {
+    case .currentTab where peek.openFromAddressBar(url, isSearch: isSearch): break                          // #347
+    case .currentTab, .newTab: open(url, inNewTab: target == .newTab, isSearch: isSearch)
+    case .newSplitPane: openInNewSplitPane(url)                                                    // KB-070, BH-117
+    }
+  }
+
   /// Cmd-T: new Today tab in the current Space (BH-100). Cmd-L: navigate the current tab (BH-101), as the address bar
   /// does (#784). A blank or incognito window opens it in a private page instead, never a row on the shared sidebar
-  /// (#559).
-  func open(_ url: URL, inNewTab: Bool) {
+  /// (#559). `isSearch`: `url` is a web search, not an address; only a navigation can say so, a new tab cannot (#819).
+  func open(_ url: URL, inNewTab: Bool, isSearch: Bool = false) {
     if isPrivateWindow {
-      openPrivately(url, inNewPage: inNewTab, fromAddressBar: !inNewTab)
+      openPrivately(url, inNewPage: inNewTab, fromAddressBar: !inNewTab, isSearch: isSearch)
       return
     }
     if inNewTab || currentTab == nil {
@@ -791,7 +794,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
         onError?(.addTab, error)
       }
     } else if let tab = currentTab {
-      engine.navigateFromAddressBar(tab, to: url)
+      engine.navigateFromAddressBar(tab, to: url, isSearch: isSearch)
     }
   }
 

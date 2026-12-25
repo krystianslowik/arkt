@@ -16,6 +16,8 @@ public protocol ChromiumEmbedderDelegate: AnyObject {
   /// A host for a window the engine creates on its own (Chromium is inside `Browser` construction). Build the window
   /// and return its host; never call the engine before the window's `.windowOpened`.
   func host(for request: EngineWindowRequest, in engine: ChromiumEngine) -> any EngineWindowHosting
+  /// The Dock menu, built fresh on each click on the Dock icon (#658). Nil: Chromium's own. Default: nil.
+  func dockMenu() -> NSMenu?
   /// Quit started; the windows still exist (stamp visible tabs). On SIGTERM (session end) this is the last call: the
   /// engine then blocks the main thread and exits without `engineWillTerminate`, so write what must survive here,
   /// synchronously (#298).
@@ -24,6 +26,10 @@ public protocol ChromiumEmbedderDelegate: AnyObject {
   func engineDidCancelTerminating()
   /// The application is terminating: flush. The engine waits for the return, at most 5 s.
   func engineWillTerminate() async
+}
+
+extension ChromiumEmbedderDelegate {
+  public func dockMenu() -> NSMenu? { nil }
 }
 
 /// The embedder the engine's in-process hook finds by name (Decision 1): `NSClassFromString(@"ArktShellEmbedder")`,
@@ -68,6 +74,10 @@ final class ArktShellEmbedder: NSObject, ArktEngineEmbedder {
     guard let engine else { preconditionFailure("ArktShellEmbedder: a window request before engineDidStart") }
     return engine.host(for: request)
   }
+
+  /// The shell's Dock menu; nil falls back to Chromium's (#658). The facade header does not declare it yet, so the
+  /// engine finds it by this selector: keep the name.
+  @objc(applicationDockMenu) func applicationDockMenu() -> NSMenu? { delegate?.dockMenu() }
 
   func engineWillBeginTerminating() { delegate?.engineWillBeginTerminating() }
 
