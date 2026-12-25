@@ -84,7 +84,7 @@ Reload (`changed`), raised when a change needs a reload.
 Opened by the row "Cookies and site data". It is the small sister of the Clear browsing data sheet
 (`../clear-browsing-data/README.md`): same width (440), padding, note, button row and states, without a time range and
 without checkboxes. Prototype: `../look-2027/prototype.html#site-data`, pictures in
-`screens/site-data*-<light|dark>.png`.
+`screens/site-data*-<light|dark>.png`. The point marked with (1) is the designer's choice.
 
 | State | What it shows |
 |---|---|
@@ -102,8 +102,9 @@ without checkboxes. Prototype: `../look-2027/prototype.html#site-data`, pictures
 | Note | "The settings and permissions of this site stay as they are." |
 | Buttons | Cancel (Escape, has the focus) and Clear Data (red title, no Return) |
 
+- **Counting**: until the numbers are there, the panel's row and both rows of the sheet say "Counting..." (1). Clear Data works meanwhile.
 - **No second question**: the sheet itself is the confirmation.
-- **Done**: the sheet closes; the panel's row says "None" the next time it opens. The open page is not reloaded by itself;
+- **Done**: the sheet closes; the panel's row says "None" the next time it opens. No open tab of the site is reloaded by itself;
   the bar "To apply your updated settings to this site, reload this page." appears, as after a permission change.
 - **Long wait** after 10 s: the same text and Close as in `clear-data-long`. After Close the panel's row says "Clearing..." in
   place of the counts and opens nothing, then the new counts. If something stayed, the row says "Could not remove all of it"
@@ -118,5 +119,6 @@ without checkboxes. Prototype: `../look-2027/prototype.html#site-data`, pictures
   localhost, the sheet names the host alone.
 - **Profile**: the tab's own. In a private window that is the private data.
 - **Engine**: it has no call yet to clear one site's data. Until it has one, the row keeps opening the site's settings.
+  The engine also has to report the site's domain; the shell never works it out from the address.
 - **VoiceOver**: sheet "Cookies and site data for fieldguide.example and all addresses under it"; Clear Data has the hint "Removes what this site
   stored. This cannot be undone."
