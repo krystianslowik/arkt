@@ -335,22 +335,24 @@ or when `ARKT_PACING_GATE=1` is set, and only when the 1-minute load is below th
 a busy machine and CI only report. `ARKT_PACING_GATE=1` lifts only the class-alone part.
 
 CPU gates (`SpaceSwipeHitchTests`, `FolderMotionBudgetTests`, `CommandBarKeystrokeBudgetTests`, the `show()` budget in
-`CommandBarTests`, the drop preview in `SidebarDragDropTests`) apply it through `PacingEnvironment.checkCPUGate`, which
-prints a `<name>.cpu` line per budget with `asserted=yes`, or `asserted=no` and the reason. Assertions that do not
-depend on speed always run.
+`CommandBarTests`, the drop preview in `SidebarDragDropTests`, the page loading line in `PageLoadingPacingTests`) apply
+it through `PacingEnvironment.checkCPUGate`, which prints a `<name>.cpu` line per budget with `asserted=yes`, or
+`asserted=no` and the reason. Assertions that do not depend on speed always run.
 
 Frame-time gates (no frame over 8.6 ms at 120 Hz: Space pager, split divider and reflow, sidebar reveal, Peek) apply
 this rule through `PacingEnvironment.checkFrameGate`. Every run measures and prints a `<name>.pacing` summary line per
-interaction, with `asserted=yes` or `asserted=no`. The test is skipped as NOT-MEASURABLE on a screen below 120 Hz or
-at a 1-minute load at or above the core count or in a niced run, and the hitch count is reported but not asserted when
-the load read after measuring reaches the core count. Inside a longer GUI batch a gate only reports, because the tests
+interaction, with `asserted=yes` or `asserted=no`. The test is skipped as NOT-MEASURABLE on a screen below 120 Hz or at
+a 1-minute load at or above the core count or in a niced run, and the hitch count is reported but not asserted when the
+load read after measuring reaches the core count. Inside a longer GUI batch a gate only reports, because the tests
 before it leave main-thread work in its frames; it asserts when its class runs alone or when `ARKT_PACING_GATE=1` is
-set. On a quiet 120 Hz machine, check the gates one class at a time; each run is its class alone, so it asserts
-without the switch:
+set. `PageLoadingPacingTests` is the exception: it asserts main-thread CPU time and only reports its frame lengths, next
+to those of a plain moving layer (#649, #1134). On a quiet 120 Hz machine, check the gates one class at a time; each run
+is its class alone, so it asserts without the switch:
 
 ```zsh
 cd app/ArktShell/ShellKit
-for c in SpacePagerTests SplitPacingTests SplitReflowPacingTests SidebarHideTests PeekMotionOnScreenTests; do
+for c in SpacePagerTests SplitPacingTests SplitReflowPacingTests SidebarHideTests PeekMotionOnScreenTests \
+  PageLoadingPacingTests; do
   swift test --filter "ShellKitGUITests.$c" || break
 done
 ```
