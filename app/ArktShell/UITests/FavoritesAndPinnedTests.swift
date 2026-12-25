@@ -10,7 +10,7 @@ final class FavoritesAndPinnedTests: ArktUITestCase {
   private let mailPath = "/mail"
   private let wikiTitle = "Example Wiki"
   private let wikiPath = "/wiki"
-  /// Seeded archive (`ArcFixture.expected.archive`), as `ArchiveWindowController.countText` prints it.
+  /// Seeded archive (`ArcFixture.expected.archive`), as `ArchiveSectionController.countText` prints it.
   private let seededArchiveFooter = "7 items"
 
   func test_BH048_GS043_favoriteXClosesPageKeepsTile() async throws {
@@ -242,7 +242,7 @@ final class FavoritesAndPinnedTests: ArktUITestCase {
                   file: file, line: line)
     try foreground(app)
     item.click()
-    let window = app.windows[AXID.Archive.window]
+    let window = app.windows[AXID.Downloads.libraryWindow]
     XCTAssertTrue(waitFor(window, file: file, line: line), file: file, line: line)
     let clear = window.buttons[AXID.Archive.clear]
     guard clear.exists else {

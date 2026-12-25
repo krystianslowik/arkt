@@ -82,7 +82,7 @@ final class LittleArktTests: ArktUITestCase {
     let show = relaunched.menuBars.menuItems["Show Archive"]
     XCTAssertTrue(Waits.until("Show Archive is hittable") { show.isHittable })
     show.click()
-    let archive = relaunched.windows[AXID.Archive.window]
+    let archive = relaunched.windows[AXID.Downloads.libraryWindow]
     XCTAssertTrue(waitFor(archive))
     let rows = archive.tables[AXID.Archive.table].tableRows.matching(identifier: AXID.Archive.row)
     XCTAssertTrue(waitFor(rows.firstMatch))

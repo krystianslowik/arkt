@@ -449,7 +449,7 @@ final class OnboardingTests: XCTestCase {
     XCTAssertEqual(hero.content.groupViews.map { $0.heading.text }, ["Ready to import", "Needs your Mac password"])
     XCTAssertEqual(hero.primaryButton.title, "Import")
     XCTAssertEqual(hero.secondaryButton.title, "Not now")
-    XCTAssertEqual(hero.primaryButton.frame.height, 50, "the website's pills")
+    XCTAssertEqual(hero.primaryButton.frame.height, 40)
     // 52 pt rows, 44 pt in a window under 700 pt (the runner's screen decides): the layout's own constant.
     XCTAssertEqual(hero.content.rowViews[.history]?.preferredHeight, hero.content.style.rowHeight)
     XCTAssertTrue([44, 52].contains(hero.content.style.rowHeight))
@@ -710,6 +710,37 @@ final class OnboardingTests: XCTestCase {
   }
 
   // MARK: - Skip setup
+
+  /// The question is Arkt's own dialog (#1198): Cancel, then Skip setup, which Return presses. Cancel gives the
+  /// focus back.
+  func testSkipSetupAsksInTheSharedDialog() throws {
+    let window = makeWindow()
+    window.showWindow(nil)
+    let nsWindow = try XCTUnwrap(window.window)
+    let onboarding = presentTourAfterABack(window)
+    let step = onboarding.flow.step
+    let button = try XCTUnwrap(stepView(onboarding).primaryButton)
+    XCTAssertTrue(nsWindow.makeFirstResponder(button))
+    onboarding.view.onSkipSetup?()
+    let dialog = try XCTUnwrap(onboarding.skipSheet)
+    XCTAssertTrue(nsWindow.attachedSheet === dialog.window)
+    XCTAssertEqual(dialog.content.title, "Skip setup?")
+    XCTAssertEqual(dialog.view.primaryButton.title, "Skip setup")
+    XCTAssertEqual(dialog.view.primaryButton.keyEquivalent, "\r")
+    let cancel = try XCTUnwrap(dialog.view.cancelButton)
+    XCTAssertLessThan(cancel.frame.maxX, dialog.view.primaryButton.frame.minX)
+    cancel.performClick(nil)
+    XCTAssertNil(onboarding.skipSheet)
+    XCTAssertNil(nsWindow.attachedSheet)
+    XCTAssertEqual(onboarding.flow.step, step)
+    XCTAssertTrue(nsWindow.firstResponder === button)
+
+    onboarding.view.onSkipSetup?()
+    try XCTUnwrap(onboarding.skipSheet).view.primaryButton.performClick(nil)
+    handOff(window)
+    XCTAssertTrue(onboarding.isFinished, "Skip setup ends the first run")
+    window.close()
+  }
 
   func testSkipSetupCancelKeepsTheStepAndConfirmMakesSpace1InDune() throws {
     let stub = StubSidebar()
@@ -1106,6 +1137,55 @@ final class OnboardingTests: XCTestCase {
       XCTAssertNotNil(field.field.currentEditor(), "accepts \(accepts): the editing goes on")
       window.close()
     }
+  }
+
+  /// M7: the line under the name widens by 60 while the name is edited; under Reduce Motion it is wide at once.
+  func testTheNamesLineWidensWhileTheNameIsEdited() throws {
+    for reduceMotion in [false, true] {
+      let window = makeWindow()
+      window.showWindow(nil)
+      let onboarding = present(window, FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false))
+      onboarding.appearanceChanged(OnboardingAppearance(flavor: .light, reduceMotion: reduceMotion))
+      onboarding.performPrimary()
+      let name = try XCTUnwrap(stepView(onboarding).nameField)
+      window.window?.contentView?.layoutSubtreeIfNeeded()
+      let rest = name.underlineFrame
+      XCTAssertEqual(name.underlineMotion, 0)
+      XCTAssertEqual(window.window?.makeFirstResponder(name.field), true)
+      XCTAssertEqual(name.underlineFrame.width, rest.width + 60)
+      XCTAssertEqual(name.underlineFrame.midX, rest.midX)
+      XCTAssertEqual(name.underlineMotion, reduceMotion ? 0 : 0.3)
+      name.layout()
+      XCTAssertEqual(name.underlineMotion, reduceMotion ? 0 : 0.3, "a layout leaves the motion alone")
+      XCTAssertEqual(window.window?.makeFirstResponder(nil), true)
+      XCTAssertEqual(name.underlineFrame, rest)
+      window.close()
+    }
+  }
+
+  /// Make it yours stands on the chosen Space's own gradient (#1198), so its text takes the tone of that color, not of
+  /// the window. The next step has the window's look again.
+  func testMakeItYoursTakesTheToneOfTheChosenSpaceColor() throws {
+    let window = makeWindow()
+    let onboarding = present(window, FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false))
+    onboarding.appearanceChanged(OnboardingAppearance(flavor: .light, reduceMotion: true))
+    onboarding.performPrimary()
+    XCTAssertEqual(onboarding.flow.step, .theme)
+    XCTAssertNotNil(onboarding.view.appearanceModel.spaceColor)
+    XCTAssertEqual(onboarding.view.wash.opacity, 1)
+    for flavor in [ThemeFlavor.dark, .light, .dark] {
+      try XCTUnwrap(stepView(onboarding).segment).onChange?(flavor)
+      let step = try stepView(onboarding)
+      XCTAssertEqual(onboarding.theme?.appearance, flavor)
+      XCTAssertEqual(step.appearanceModel.flavor, flavor)
+      XCTAssertEqual(step.primaryButton?.displayedFill, ShellTokens.mainButton.resolve(flavor))
+      XCTAssertEqual(onboarding.view.skipButton.flavor, flavor)
+      XCTAssertEqual(step.segment?.appearanceModel, onboarding.view.appearanceModel)
+    }
+    onboarding.performPrimary()
+    XCTAssertEqual(onboarding.view.appearanceModel, OnboardingAppearance(flavor: .light, reduceMotion: true))
+    XCTAssertEqual(onboarding.view.wash.opacity, 0)
+    window.close()
   }
 
   /// Focus the user moved while composing is not taken back by the waiting redraw (#1056).

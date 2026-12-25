@@ -76,7 +76,7 @@ final class CommandBarScreenshotTests: XCTestCase {
     case "empty":
       return State(tabs: [lin, gh, road], history: [mail, hmaps, hbook],
                    clipboard: URL(string: "https://example.com/notes/2026/launch-checklist"))
-    case "search":
+    case "search", "hover":
       return State(query: "git", tabs: [git, gh], folders: [.init(node: UUID(), title: "Git reading list", tabCount: 6)],
                    history: [hbook, cheat],
                    extensions: [.init(id: "pilot", name: "Git Pilot", description: "Pull request shortcuts in your toolbar")],
@@ -123,7 +123,13 @@ final class CommandBarScreenshotTests: XCTestCase {
     }
   }
 
-  private func render(_ name: String, _ flavor: ThemeFlavor) async throws {
+  /// The panel alone on its solid surface, for measuring the drawn pixels against design/look-2027/README.md, group 7:
+  /// `solid-<state>.png`, `hover` with the pointer on a history row.
+  func testRenderTheSolidPanelForMeasuring() async throws {
+    for name in ["search", "empty", "hover", "worst"] { try await render(name, .light, solid: true) }
+  }
+
+  private func render(_ name: String, _ flavor: ThemeFlavor, solid: Bool = false) async throws {
     let data = state(name)
     let shell = ShellWindowController(engine: InMemoryEngine(), sidebar: StubSidebar.sample())
     self.shell = shell
@@ -135,6 +141,8 @@ final class CommandBarScreenshotTests: XCTestCase {
     window.makeKeyAndOrderFront(nil)
     let bar = CommandBarController(parent: window)
     self.bar = bar
+    bar.pageAreaProvider = { [weak shell] in shell?.rootView.pageAreaOnScreen }
+    if solid { bar.barView.reduceTransparency = { true } }
     bar.openTabsProvider = { data.tabs }
     bar.foldersProvider = { data.folders }
     bar.historyProvider = { data.history }
@@ -149,9 +157,20 @@ final class CommandBarScreenshotTests: XCTestCase {
       await Task.yield()
     }
     bar.barView.field.currentEditor()?.selectedRange = NSRange(location: data.query.utf16.count, length: 0)
+    if name == "hover" {
+      _ = bar.barView.onHoverRow?(3)
+      bar.barView.setHoveredRow(3)
+    }
     bar.panel.displayIfNeeded()
     try await Task.sleep(for: .milliseconds(500))      // a picture, not an assertion: let the window server draw
-    try compose(parent: window, panel: bar.panel, name: "\(name)-\(flavor == .dark ? "dark" : "light")")
+    if solid {
+      let image = try capture(bar.panel, to: XCTUnwrap(folder).appendingPathComponent("panel.png"))
+      let bitmap = image.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0) }
+      try XCTUnwrap(bitmap?.representation(using: .png, properties: [:]))
+        .write(to: XCTUnwrap(folder).appendingPathComponent("solid-\(name).png"))
+    } else {
+      try compose(parent: window, panel: bar.panel, name: "\(name)-\(flavor == .dark ? "dark" : "light")")
+    }
     bar.invalidate()
     shell.close()
     self.bar = nil

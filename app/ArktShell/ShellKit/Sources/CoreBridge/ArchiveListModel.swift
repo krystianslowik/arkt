@@ -3,9 +3,9 @@ import Foundation
 import ShellUI
 import SidebarModel
 
-/// The Archive window's data (E5c, #111): pages of archived items from the store, worded as rows, filtered by the
-/// window's search and filters (`setQuery`), restore through the `ArchiveCoordinator`, Clear Archive, and the one-time
-/// education banner (BH-089).
+/// The Archive's data in the Library window (E5c, #111): pages of archived items from the store, worded as rows,
+/// filtered by its search and filters (`setQuery`), restore through the `ArchiveCoordinator`, Clear Archive, and the
+/// one-time education banner (BH-089).
 ///
 /// `ArchiveStoring` exposes only a limit, so paging re-queries with a growing one (200, 400, 600 ...); fine at Arc's
 /// ~1200 entries, a cursor is a later optimization. The limit grows by the restored entries the store still has
@@ -30,6 +30,8 @@ public final class ArchiveListModel: ArchiveListDataSource {
   public var currentSpaceProvider: @MainActor () -> UUID? = { nil }
   /// After a restore: what came back and the toast text (BH-086).
   public var onRestored: (@MainActor (RestoredItem, String) -> Void)?
+  /// After a restore of several rows: what came back and the one toast text (#1199). None when none came back.
+  public var onRestoredSeveral: (@MainActor ([RestoredItem], String?) -> Void)?
   /// A restore the sidebar model refused (a `SidebarError`): the toast text (#91).
   public var onRestoreFailed: (@MainActor (String) -> Void)?
   /// Stored favicons of archived node ids (the app reads its favicon folder); none when unset.
@@ -47,8 +49,6 @@ public final class ArchiveListModel: ArchiveListDataSource {
   private let banner: (any ArchiveBannerStoring)?
   private let archiveState: (any ArchiveStateStoring)?
   private let now: @MainActor () -> Date
-  private let calendar: Calendar
-  private let locale: Locale
   private let formatter: RelativeDateTimeFormatter
   private var query = ArchiveQuery()
   /// Dismissed in this session; the stored flag may still be on its way.
@@ -71,7 +71,7 @@ public final class ArchiveListModel: ArchiveListDataSource {
   public init(
     source: ModelSidebarSource, store: any ArchiveStoring, coordinator: ArchiveCoordinator,
     banner: (any ArchiveBannerStoring)? = nil, archiveState: (any ArchiveStateStoring)? = nil,
-    now: @escaping @MainActor () -> Date = { Date() }, locale: Locale = .current, calendar: Calendar = .current
+    now: @escaping @MainActor () -> Date = { Date() }, locale: Locale = .current
   ) {
     self.source = source
     self.store = store
@@ -79,10 +79,6 @@ public final class ArchiveListModel: ArchiveListDataSource {
     self.banner = banner
     self.archiveState = archiveState
     self.now = now
-    self.locale = locale
-    var calendar = calendar
-    calendar.locale = locale
-    self.calendar = calendar
     formatter = RelativeDateTimeFormatter()
     formatter.locale = locale
     formatter.unitsStyle = .full
@@ -124,17 +120,49 @@ public final class ArchiveListModel: ArchiveListDataSource {
       onRestoreFailed?(ToastText.restoreFailed)
       return false
     }
-    restored[id] = item.archivedAt
-    items[id] = nil
-    rows.removeAll { $0.id == id }
-    total = total.map { max(0, $0 - 1) }
-    matching = matching.map { max(0, $0 - 1) }
+    drop([item])
     if let result {
       // nil: back in Favorites. The Space was just restored into, so its title is there.
       let spaceTitle = result.space.map { source.sidebar.spaces[$0]?.title ?? "" }
       onRestored?(result, ToastText.restored(kind: ToastText.RestoredKind(item.snapshot.kind), spaceTitle: spaceTitle))
     }
     return true
+  }
+
+  /// Several rows at once, in one sidebar change, each to its own place; the ones that share a list stand there in the
+  /// order the Archive shows them. One toast says how many came back, or that some did not.
+  public func restore(_ ids: [UUID]) -> Set<UUID> {
+    let wanted = ids.compactMap { items[$0] }
+    guard canRestore, !wanted.isEmpty else { return [] }
+    let result = coordinator.restore(wanted, fallbackSpace: currentSpaceProvider())
+    let gone = wanted.filter { result.gone.contains($0.id) }
+    drop(gone)
+    let failed = wanted.count - gone.count
+    if !result.restored.isEmpty {
+      onRestoredSeveral?(result.restored, failed > 0 ? nil : ToastText.restored(count: result.restored.count))
+    }
+    // The only toast then, so it says both.
+    if failed > 0 { onRestoreFailed?(ToastText.restoreFailed(count: failed, restored: result.restored.count)) }
+    return Set(gone.map(\.id))
+  }
+
+  /// Takes restored items off the list.
+  private func drop(_ gone: [ArchivedItem]) {
+    for item in gone {
+      restored[item.id] = item.archivedAt
+      items[item.id] = nil
+    }
+    let ids = Set(gone.map(\.id))
+    rows.removeAll { ids.contains($0.id) }
+    total = total.map { max(0, $0 - gone.count) }
+    matching = matching.map { max(0, $0 - gone.count) }
+  }
+
+  /// The store's entries and the outbox's, less the restored ones it still has. An entry archived again while the store
+  /// holds the older one counts twice until its write lands, which reports a change.
+  public func count() async -> Int? {
+    guard let stored = try? await store.count(matching: ArchiveFilter()) else { return nil }
+    return max(0, stored + coordinator.pendingItems.count - coordinator.restoredEntriesInStore.count)
   }
 
   public func setQuery(_ query: ArchiveQuery) {
@@ -358,20 +386,21 @@ public final class ArchiveListModel: ArchiveListDataSource {
     case .folder: .folder(tabCount: Self.tabCount(item.snapshot))
     case .split: .split
     }
-    return ArchiveRow(id: item.id, title: Self.shownTitle(of: item),
-                      detail: "\(what) - \(placeTitle(of: item)) - \(date)",
-                      reason: reason, kind: kind, place: place(of: item),
-                      time: Self.compactTime(item.archivedAt, now: now(), calendar: calendar, locale: locale))
+    return ArchiveRow(id: item.id, title: Self.shownTitle(of: item), origin: origin(of: item),
+                      detail: "\(what) - \(placeTitle(of: item)) - \(date)", reason: reason,
+                      isAutoArchived: item.reason == .auto, archivedAt: item.archivedAt, kind: kind)
   }
 
-  /// The trailing mark: the Space's color dot, Little Arkt's glyph, or nothing for Favorites and unknown Spaces.
-  private func place(of item: ArchivedItem) -> ArchiveRowPlace {
-    if case .favorites? = item.section { return .none }
-    switch item.source {
-    case .space(let id): return source.sidebar.spaces[id] == nil ? .none : .space(color: spaceColor(id))
-    case .littleArc: return .littleArkt
-    case .unknown: return .none
+  /// "fieldguide.example, from Work", "4 tabs, from Work"; without a place the Archive does not know.
+  private func origin(of item: ArchivedItem) -> String {
+    let what: String
+    switch item.snapshot.kind {
+    case .tab(let tab): what = HostDisplay.hostOrAddress(tab.url)
+    case .folder, .split:
+      let count = Self.tabCount(item.snapshot)
+      what = "\(count) \(count == 1 ? "tab" : "tabs")"
     }
+    return Self.knownPlace(of: item, in: source.sidebar).map { "\(what), from \($0)" } ?? what
   }
 
   /// The Space theme's first stop (the tab switcher's Space chip color, BH-011); nil on the default theme.
@@ -387,34 +416,20 @@ public final class ArchiveListModel: ArchiveListDataSource {
     }
   }
 
-  /// The row's short time (design section 9): "now" under a minute, "12m" under an hour, "3h" earlier today,
-  /// "Yesterday", the weekday within a week, else day and month, plus the year when it is not this year.
-  public nonisolated static func compactTime(_ date: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
-    let seconds = now.timeIntervalSince(date)
-    if seconds < 60 { return "now" }
-    if seconds < 3600 { return "\(Int(seconds / 60))m" }
-    if calendar.isDate(date, inSameDayAs: now) { return "\(Int(seconds / 3600))h" }
-    if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
-      return "Yesterday"
-    }
-    var style = Date.FormatStyle(date: .omitted, time: .omitted, locale: locale, calendar: calendar,
-                                 timeZone: calendar.timeZone)
-    if seconds < 7 * 86_400 { return date.formatted(style.weekday(.abbreviated)) }
-    style = style.month(.abbreviated).day()
-    if calendar.component(.year, from: date) != calendar.component(.year, from: now) { style = style.year() }
-    return date.formatted(style)
-  }
-
   private func placeTitle(of item: ArchivedItem) -> String { Self.placeTitle(of: item, in: source.sidebar) }
 
   /// Where an item was archived from, for row details and the command bar: the Space's title, "Favorites",
   /// "Little Arkt" or "Unknown Space".
   static func placeTitle(of item: ArchivedItem, in sidebar: SidebarModel.Sidebar) -> String {
+    knownPlace(of: item, in: sidebar) ?? "Unknown Space"
+  }
+
+  private static func knownPlace(of item: ArchivedItem, in sidebar: SidebarModel.Sidebar) -> String? {
     if case .favorites? = item.section { return "Favorites" }   // [I] Favorites entries carry no Space
     switch item.source {
-    case .space(let id): return sidebar.spaces[id]?.title ?? "Unknown Space"
+    case .space(let id): return sidebar.spaces[id]?.title
     case .littleArc: return "Little Arkt"
-    case .unknown: return "Unknown Space"
+    case .unknown: return nil
     }
   }
 }

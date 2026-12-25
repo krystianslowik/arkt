@@ -52,7 +52,7 @@ final class ShadowDirectionInWindowTests: XCTestCase {
     let knob = try XCTUnwrap(layers(under: try XCTUnwrap(slider.layer)).first { $0 is ShadowPathLayer })
     let image = try render()
     try expectCastsDown(knob, in: image, band: 3)
-    try expectCastsDown(try XCTUnwrap(preview.layer), in: image, band: 16)
+    try expectCastsDown(try XCTUnwrap(preview.layer), in: image, band: 1.5)
   }
 
   /// #773: the Settings switch, segmented control and pane item, and the sidebar and Archive row lifts, as the
@@ -72,11 +72,10 @@ final class ShadowDirectionInWindowTests: XCTestCase {
     let sidebarRow = SidebarRowView(frame: NSRect(x: 40, y: 120, width: 220, height: 41))
     sidebarRow.state = .current
     container.addSubview(sidebarRow)
-    let archiveRow = ArchiveRowView(frame: NSRect(x: 280, y: 120, width: 220, height: 37))
-    // Outside a table AppKit paints its own selection over a selected row; off, so the fill and its lift are drawn.
-    archiveRow.selectionHighlightStyle = .none
-    container.addSubview(archiveRow)
-    archiveRow.isSelected = true
+    let railItem = LibraryRailItem(section: .archive)
+    railItem.frame = NSRect(x: 280, y: 120, width: 176, height: 32)
+    railItem.isCurrent = true
+    container.addSubview(railItem)
     window.orderFront(nil)
     container.layoutSubtreeIfNeeded()
     window.displayIfNeeded()
@@ -88,8 +87,7 @@ final class ShadowDirectionInWindowTests: XCTestCase {
       try expectCastsDown(plate, in: image, band: band)
     }
     try expectCastsDown(sidebarRow.backgroundLayer, in: image, band: 1.5)
-    let fill = try XCTUnwrap(archiveRow.layer?.sublayers?.first { $0.shadowOpacity > 0 }, "the selected fill")
-    try expectCastsDown(fill, in: image, band: 1.5)
+    try expectCastsDown(railItem.plate, in: image, band: 1.5)
   }
 
   /// #794: the shown private page's row and the extensions row lifted during a drag, in light.
@@ -158,12 +156,12 @@ final class ShadowDirectionInWindowTests: XCTestCase {
     try expectCastsDown(flight.shadowLayer, in: try render(flight.overlay), band: 2)
   }
 
-  /// #796: the selected Archive row in the Archive window's own table, focused and unfocused: its fill shows
-  /// (`tabCurrent`, lighter than the window behind it) and its lift casts down. The table draws no selection of its
-  /// own (`selectionHighlightStyle = .none`), so AppKit adds no selection view over the row. The selection is made
-  /// with the keyboard, and the row and the accessibility table both report it.
+  /// #796, #1199: the selected row in the Archive's own table, focused and unfocused: its fill shows (`controlFill1`,
+  /// darker than the window behind it) and lies flat. The table draws no selection of its own
+  /// (`selectionHighlightStyle = .none`), so AppKit adds no selection view over the row. The selection is made with the
+  /// keyboard, and the row and the accessibility table both report it.
   func testTheSelectedArchiveRowInTheArchiveTable() async throws {
-    let controller = ArchiveWindowController(dataSource: ArchiveRowsStub(count: 2))
+    let controller = openArchive(ArchiveRowsStub(count: 2))
     let archive = try XCTUnwrap(controller.window)
     defer { archive.close() }
     archive.appearance = NSAppearance(named: .aqua)
@@ -172,21 +170,23 @@ final class ShadowDirectionInWindowTests: XCTestCase {
     let table = try XCTUnwrap(controller.tableView as? ArchiveTableView)
     XCTAssertEqual(table.selectionHighlightStyle, .none, "the rows draw the selection themselves")
     XCTAssertTrue(archive.makeFirstResponder(table))
-    for _ in 0..<2 { table.keyDown(with: try Self.down()) }   // Down from no selection: row 0, then row 1
-    XCTAssertEqual(table.selectedRow, 1)
+    for _ in 0..<2 { table.keyDown(with: try Self.down()) }   // Down from no selection: the first item, then the second
+    XCTAssertEqual(controller.selectedItems, [1])
     archive.contentView?.layoutSubtreeIfNeeded()
     archive.displayIfNeeded()
-    let row = try XCTUnwrap(table.rowView(atRow: 1, makeIfNecessary: false) as? ArchiveRowView)
-    let other = try XCTUnwrap(table.rowView(atRow: 0, makeIfNecessary: false) as? ArchiveRowView)
+    let index = controller.row(ofItem: 1)
+    let row = try XCTUnwrap(table.rowView(atRow: index, makeIfNecessary: false) as? ArchiveRowView)
+    let other = try XCTUnwrap(table.rowView(atRow: index - 1, makeIfNecessary: false) as? ArchiveRowView)
     XCTAssertTrue(row.isSelected)
     XCTAssertFalse(other.isSelected)
-    XCTAssertEqual(row.displayedFill, ShellTokens.tabCurrent.resolve(.light))
+    XCTAssertEqual(row.displayedFill, ShellTokens.controlFill1.resolve(.light))
     XCTAssertNil(other.displayedFill)
     XCTAssertTrue(row.isAccessibilitySelected())
     XCTAssertFalse(other.isAccessibilitySelected())
     let selected = try XCTUnwrap(table.axProxyRows.element.accessibilitySelectedRows())
-    XCTAssertEqual(selected.compactMap { ($0 as? AXProxyRow)?.accessibilityIndex() }, [1])
-    XCTAssertEqual(row.subviews.filter { !($0 is NSTableCellView) }, [], "no selection view over the row")
+    XCTAssertEqual(selected.compactMap { ($0 as? AXProxyRow)?.accessibilityIndex() }, [index])
+    let extra = row.subviews.filter { !($0 is NSTableCellView || $0 is KeyboardFocusRingView || $0 === row.button) }
+    XCTAssertEqual(extra, [], "no selection view over the row")
     let rowLayer = try XCTUnwrap(row.layer)
 
     // The table emphasizes its selection while it is first responder in the key window; the runner is never active,
@@ -195,13 +195,13 @@ final class ShadowDirectionInWindowTests: XCTestCase {
       row.isEmphasized = focused
       archive.displayIfNeeded()
       let image = try render(archive)   // the render's display pass inserts the fill
-      let fill = try XCTUnwrap(rowLayer.sublayers?.first { $0.cornerRadius == SidebarMetrics.rowCornerRadius })
+      let fill = try XCTUnwrap(rowLayer.sublayers?.first { $0.cornerRadius == ArchiveMetrics.rowRadius })
+      XCTAssertEqual(fill.shadowOpacity, 0, "a flat fill")
       let rect = fill.convert(fill.bounds, to: image.root)
       let height = image.root.bounds.height
       let shown = image.luminance(x: rect.midX, yFromTop: height - rect.midY)
       let window = image.luminance(x: rect.midX, yFromTop: height - rect.minY + 40)   // the empty table below
-      XCTAssertGreaterThan(shown, window + 0.02, "focused \(focused): the fill (\(shown)) over the window (\(window))")
-      try expectCastsDown(fill, in: image, band: 1.5)
+      XCTAssertLessThan(shown, window - 0.02, "focused \(focused): the fill (\(shown)) on the window (\(window))")
     }
   }
 
@@ -285,14 +285,14 @@ private struct Rendered {
   }
 }
 
-/// A few archived tabs, for the Archive window's rows.
+/// Archived tabs, for the Archive's rows.
 @MainActor
 final class ArchiveRowsStub: ArchiveListDataSource {
   var canRestore = true
   var onChange: (@MainActor () -> Void)?
   private let rows: [ArchiveRow]
   init(count: Int = 1) {
-    rows = (0..<count).map { ArchiveRow(id: UUID(), title: "Archived \($0)", detail: "a.example - Work", reason: "Closed") }
+    rows = (0..<count).map { .sample("Archived \($0)", detail: "a.example - Work", ago: 3600 + Double($0)) }
   }
   func loadPage() async -> ArchiveListPage { ArchiveListPage(rows: rows, unreadable: 0, mayHaveMore: false) }
   func loadMore() async -> ArchiveListPage { await loadPage() }

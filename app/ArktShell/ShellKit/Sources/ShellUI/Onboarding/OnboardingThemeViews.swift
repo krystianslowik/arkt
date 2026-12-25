@@ -3,8 +3,8 @@ import AppKit
 // MARK: - Name field
 
 /// The Space name as the headline (section 6.3): a text field at display size with the placeholder "Space 1" (or
-/// the imported Space's name), 40 characters at most. A 120 pt hairline under it widens to 180 and turns mustard
-/// while it is focused (M7, 300 ms ease-out, a scale of the underline layer). Escape ends editing and restores the
+/// the imported Space's name), 40 characters at most. A line in the text's color, as wide as the name, runs under it
+/// (design/look-2027) and widens by 60 while it is focused (M7, 300 ms ease-out). Escape ends editing and restores the
 /// value it had on focus; Return moves on like Continue (the default button's key equivalent).
 @MainActor
 final class SpaceNameField: NSView, NSTextFieldDelegate {
@@ -103,10 +103,28 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
     (field.cell as? NameFieldCell)?.placeholder = NSAttributedString(string: placeholder, attributes: attributes)
     field.needsDisplay = true
     applyTypingAttributes()
-    OnboardingMotion.set {
-      underline.backgroundColor = (isEditing ? appearanceModel.accent : appearanceModel.hairline).cgColor
-    }
+    OnboardingMotion.set { underline.backgroundColor = appearanceModel.textPrimary.cgColor }
+    placeUnderline()
   }
+
+  /// The line under the name, 6 past it on both sides, and 30 more while the field is focused.
+  private func placeUnderline(duration: CFTimeInterval = 0) {
+    let text = field.stringValue.isEmpty ? placeholder : field.stringValue
+    let measured = (text as NSString).size(withAttributes: fieldAttributes(color: .black)).width
+    let width = ceil(measured) + (isEditing ? 72 : 12)
+    let shown = min(width, bounds.width)
+    OnboardingMotion.set {
+      underline.position = CGPoint(x: ((bounds.width - shown) / 2).rounded() + shown / 2, y: lineHeight + 5)
+    }
+    let size = CGRect(x: 0, y: 0, width: shown, height: 2)
+    // What else places the line while it moves (the text's color, a layout) leaves the motion alone.
+    guard duration > 0 || underline.bounds != size else { return }
+    OnboardingMotion.animate(underline, "bounds", to: size, duration: duration)
+  }
+
+  /// The line's frame and the time its motion takes, 0 at rest (tests).
+  var underlineFrame: CGRect { underline.frame }
+  var underlineMotion: CFTimeInterval { underline.animation(forKey: "bounds")?.duration ?? 0 }
 
   private func applyTypingAttributes() {
     guard let editor = field.currentEditor() as? NSTextView else { return }
@@ -122,21 +140,15 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
     let natural = ceil(font.ascender - font.descender + font.leading)
     let shift = BrandType.cssShift(font: font, lineHeight: lineHeight)
     field.frame = NSRect(x: 0, y: -shift - 1, width: bounds.width, height: natural + 4)
-    OnboardingMotion.set {
-      underline.bounds = CGRect(x: 0, y: 0, width: 180, height: 2)
-      underline.position = CGPoint(x: bounds.midX, y: lineHeight + 5)
-      if !isEditing { underline.transform = CATransform3DMakeScale(120.0 / 180.0, 1, 1) }
-    }
+    placeUnderline()
   }
 
-  /// The field's own focus: the underline widens and turns mustard.
+  /// The field got the focus or lost it.
   fileprivate func editingChanged(_ editing: Bool) {
     isEditing = editing
     if editing { valueOnFocus = field.stringValue }
+    placeUnderline(duration: appearanceModel.reduceMotion ? 0 : 0.3)
     restyle()
-    let scale = editing ? 1 : 120.0 / 180.0
-    OnboardingMotion.animate(underline, "transform", to: NSValue(caTransform3D: CATransform3DMakeScale(scale, 1, 1)),
-                             duration: appearanceModel.reduceMotion ? 0 : 0.3)
     if !editing {
       NotificationCenter.default.removeObserver(self)
       onEditorChange?()
@@ -171,6 +183,7 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
     if field.stringValue.count > OnboardingTheme.maximumNameLength {
       field.stringValue = String(field.stringValue.prefix(OnboardingTheme.maximumNameLength))
     }
+    placeUnderline()
     onChange?(field.stringValue)
     onEditorChange?()
   }
@@ -269,15 +282,12 @@ final class SpacePreviewView: NSView {
     guard let layer else { return }
     let token = BrandTokens.spacePreviewShadow
     let s = bounds.width / 340
-    let inset = BrandTokens.spacePreviewShadowSpread * s
-    let shape = bounds.insetBy(dx: inset, dy: inset)
     OnboardingMotion.set {
       layer.shadowColor = token.color.resolve(ThemeFlavor(appearance: effectiveAppearance)).cgColor
-      layer.shadowOpacity = shape.isEmpty ? 0 : 1
+      layer.shadowOpacity = bounds.isEmpty ? 0 : 1
       layer.shadowRadius = token.radius * s
       layer.shadowOffset = CGSize(width: 0, height: token.flippedOffset.height * s)
-      // CSS shrinks the corner radius by a negative spread too: 14 - 26 clamps to 0, so the shape is square.
-      layer.shadowPath = CGPath(rect: shape.isEmpty ? .zero : shape, transform: nil)
+      layer.shadowPath = ControlStyle.path(in: bounds, corner: gradient.cornerRadius)
     }
   }
 
