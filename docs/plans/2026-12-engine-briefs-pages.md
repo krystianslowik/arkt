@@ -1,16 +1,23 @@
 # Engine briefs: pages, links, media and privacy
 
 Build-ready briefs for #114, #613, #616, #630, #650, #117, #646 and #645, written on 2026-12-25 while no engine build
-was possible. Nothing here was compiled or run. Each brief says what was read and what is assumed; turn an assumption
-into a smoke result before building on it.
+was possible. Nothing here was compiled or run. Each claim about the engine carries one of these marks:
+
+- **read in source:** seen in Chromium's or our code at the pin, but not run by us;
+- **built before:** already works in Arkt;
+- **assumption:** inferred. Turn it into a smoke result before building on it.
+
+Facade names, shell work, sizes and smoke cases are proposals and carry no mark. Each name links to its file, or is
+listed under "Files" at the end of its brief.
 
 All Chromium links are at our pin, `156.0.8078.48`. Overlay means `engine/arkt/browser`, facade means `engine/arkt/api`.
 The background is `docs/plans/2026-11-07-engine-connector-design.md`.
 
 ## 1. Summary
 
-**By reading, seven of the eight issues need no Chromium patch.** The external protocol dialog (#114) needs the hook
-already planned for batch E3b, or a seam named for tests. Boosts (#645) may need one line if their first check fails.
+**By reading, six of the eight issues need no Chromium patch.** The external protocol dialog (#114) needs the hook
+already planned for batch E3b, or a seam named for tests. For Boosts (#645) one small new patch is recommended; a route
+without it exists.
 
 | Order | Work | Issue | Size | Patch | Waits for |
 |---|---|---|---|---|---|
@@ -24,7 +31,7 @@ already planned for batch E3b, or a seam named for tests. Boosts (#645) may need
 | 8 | Full page capture | #646 | M | none | 7 |
 | 9 | Pinned-site previews (mail, calendar) | #650 | M | none | nothing |
 | 10 | Auto Picture in Picture | #117 | M | none | 1, and the preferences bridge from 3 |
-| 11 | Boosts: CSS first, then scripts and the picker | #645 | L | none, or 1 line | its first check |
+| 11 | Boosts: CSS first, then scripts and the picker | #645 | L | 1 new, small | decision 3 |
 | 12 | External protocol "always allow" | #114 | M | 0 or 1 hunk | batch E3b |
 | - | Safe Browsing row | #616 | S | none | a decision about an API key |
 | - | Link previews with a snapshot | #650 | M | none | a decision about network requests |
@@ -35,14 +42,16 @@ estimates.
 
 ### Decisions needed from the maintainer
 
-1. **Safe Browsing key (#616).** Without a Google API key the threat lists never download, so the setting would do
-   nothing. Get a key (its terms and quota were not read), or leave the row out.
+1. **Safe Browsing (#616).** Without a Google API key the threat lists never download, so the setting would do nothing.
+   A key is free for non-commercial use, but Google's pages disagree on shipping one in a public app. Proposed: leave the
+   row out and ask Google first. Facts in section 4.2.
 2. **Link previews (#650).** The design promises "Nothing is fetched for a preview", but a picture of a link's target
    has to load that target. The two cannot both hold.
-3. **Boosts in private windows (#645).** The route below can run in them. Proposed default: off.
-4. **Full page capture in private windows (#646).** The recommended service does not exist for private profiles.
+3. **A new patch for Boosts (#645).** Proposed: yes, route A in section 10.
+4. **Boosts in private windows (#645).** Proposed: off.
+5. **Full page capture in private windows (#646).** The recommended service does not exist for private profiles.
    Proposed: region capture only there.
-5. **JavaScript Boosts in the first release (#645),** still open in the design. Proposed: CSS first.
+6. **JavaScript Boosts in the first release (#645),** still open in the design. Proposed: CSS first.
 
 ## 2. Rules for every brief
 
@@ -62,27 +71,37 @@ estimates.
   page title over `engine/tools/cdp.mjs`. Launch with a throwaway `--user-data-dir` and `--use-mock-keychain`. Real
   key presses matter for #613 and #114: use the runner's key senders, not script events.
 
+<details><summary>Files</summary>
+
+- `InstalledExtensionsChanged = 33`: `engine/arkt/api/arkt_engine.h`
+- `RunOrDefer`: `engine/arkt/api/arkt_engine_facade.mm`
+- `WebContents`: [content/public/browser/web_contents.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/web_contents.h#179)
+- `runCommand:onTab:`: `engine/arkt/api/arkt_selftest_embedder.mm`
+
+</details>
+
 ## 3. Developer commands (#630)
 
-**Result:** no patch. All three commands use public calls.
+**Result:** no patch. All three commands use public calls. (read in source)
 
 **Clear cookies or cache, then reload**
 
 - Get the remover with `BrowserContext::GetBrowsingDataRemover()` and call
-  [`BrowsingDataRemover::RemoveWithFilterAndReply`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#240).
+  [`BrowsingDataRemover::RemoveWithFilterAndReply`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#240). (read in source)
 - Filter with [`BrowsingDataFilterBuilder::Create`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#69)`(Mode::kDelete)`
   and [`AddRegisterableDomain`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#90). `AddOrigin` does not work for
-  cookies. Use the registrable domain, or the host itself for localhost and IP addresses.
-- Cookies: `DATA_TYPE_COOKIES`, with `DATA_TYPE_AVOID_CLOSING_CONNECTIONS` so other tabs keep their connections.
-- Cache: `DATA_TYPE_CACHE`, plus `DATA_TYPE_CACHE_STORAGE` if a service worker's cache should go too.
-- Origin type: `ORIGIN_TYPE_UNPROTECTED_WEB`.
-- Reload from the completion: `ReloadType::NORMAL` after cookies, `ReloadType::BYPASSING_CACHE` after cache.
+  cookies. Use the registrable domain, or the host itself for localhost and IP addresses. (read in source)
+- Cookies: `DATA_TYPE_COOKIES`, with `DATA_TYPE_AVOID_CLOSING_CONNECTIONS` so other tabs keep their connections. (read in source)
+- Cache: `DATA_TYPE_CACHE`, plus `DATA_TYPE_CACHE_STORAGE` if a service worker's cache should go too. (read in source)
+- Origin type: `ORIGIN_TYPE_UNPROTECTED_WEB`. (read in source)
+- Reload from the completion: `ReloadType::NORMAL` after cookies, `ReloadType::BYPASSING_CACHE` after cache. (read in source)
 
 **Network panel**
 
 - Call the [`DevToolsWindow::OpenDevToolsWindow`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_window.h#154) overload that takes
   `DevToolsOptions`, with `DevToolsOptions("network")`. The value becomes `&panel=network` in the
-  [DevTools address](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_window.cc#1463).
+  [DevTools address](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_window.cc#1463). (read in source; that `network` is the panel's id
+  is an assumption)
 
 **Facade:** `clearSiteCookiesAndReload(completion:)`, `clearSiteCacheAndReload(completion:)` and
 `openNetworkInspector()` on the tab. No event.
@@ -90,9 +109,9 @@ estimates.
 **Traps**
 
 - The panel applies only when the DevTools window is created. If DevTools is already open for the tab, it stays on its
-  current panel. Accept this in the first version.
-- The remover works for the whole site: cookies on `a.example.com` and `b.example.com` both go. The menu text should
-  say "site".
+  current panel. (read in source) Accept this in the first version.
+- The remover works for the whole site: cookies on `a.example.com` and `b.example.com` both go. (read in source) The menu
+  text should say "site".
 - The tab may have moved to another site before the reply. Reload only if the registrable domain is still the same.
 - Decline on `chrome://`, extension and `file:` pages.
 
@@ -102,58 +121,158 @@ it, and a cookie of a second host still present. For the cache, count server hit
 
 **Shell:** three items under View > Developer, enabled only on http(s) pages (Network Inspector everywhere).
 
-**Read:** all calls above. **Assumed:** `network` is the panel's id in the DevTools front end.
+<details><summary>Files</summary>
+
+- `BrowserContext::GetBrowsingDataRemover()`: [content/public/browser/browser_context.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browser_context.h#149)
+- `AddOrigin`: [content/public/browser/browsing_data_filter_builder.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#82)
+- `DATA_TYPE_COOKIES`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#88)
+- `DATA_TYPE_AVOID_CLOSING_CONNECTIONS`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#101)
+- `DATA_TYPE_CACHE`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#89)
+- `DATA_TYPE_CACHE_STORAGE`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#73)
+- `ORIGIN_TYPE_UNPROTECTED_WEB`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#179)
+- `ReloadType::NORMAL`: [content/public/browser/reload_type.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/reload_type.h#17)
+- `ReloadType::BYPASSING_CACHE`: [content/public/browser/reload_type.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/reload_type.h#19)
+- `DevToolsOptions`: [content/public/browser/devtools_manager_delegate.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/devtools_manager_delegate.h#32)
+- `DevToolsOptions("network")`: [content/public/browser/devtools_manager_delegate.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/devtools_manager_delegate.h#32)
+
+</details>
 
 ## 4. Third-party cookies and Safe Browsing (#616)
 
-**Result:** no patch. Cookies can ship now. Safe Browsing needs a decision first.
+**Result:** no patch. Cookies can ship now. Safe Browsing needs a decision first; section 4.2 has the facts for it.
 
-**Cookies**
+### 4.1 Third-party cookies
 
 - Pref: [`prefs::kCookieControlsMode`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/common/pref_names.h#19). Block is
   [`CookieControlsMode`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/cookie_settings.h#41)`::kBlockThirdParty` (1), allow is
-  `kIncognitoOnly` (2).
-- Chromium's default is `kIncognitoOnly`; the design wants block. Set the default on the profile's prefs with
-  `SetDefaultPrefValue` in `ArktBrowserMainExtraParts::PostProfileInit`, as `PreProfileInit` already does for local
-  state. A user's own choice then still wins, and reset is `ClearPref`.
-- `CookieSettings` observes the pref, so a change applies without a relaunch. Private windows always block third-party
-  cookies, whatever the switch says.
+  `kIncognitoOnly` (2). (read in source)
+- Chromium's default is `kIncognitoOnly`; the design wants block. (read in source)
+- Set our default with `SetDefaultPrefValue` in `ArktBrowserMainExtraParts::PostProfileInit`. A user's own choice still
+  wins, and reset is `ClearPref`. (assumption; the same call on local state in `PreProfileInit` was built before)
+- `CookieSettings` observes the pref, so a change applies without a relaunch. Private windows block third-party cookies
+  whatever the switch says. (read in source)
 - Per-site exceptions exist when a design asks for them:
   [`SetThirdPartyCookieSetting`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/cookie_settings.h#132) and
-  `ResetThirdPartyCookieSetting`.
+  `ResetThirdPartyCookieSetting`. (read in source)
 
-**Safe Browsing**
+### 4.2 Safe Browsing: facts for the decision
 
-- [`GetSafeBrowsingState`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/safe_browsing/core/common/safe_browsing_prefs.h#439) and
-  [`SetSafeBrowsingState`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/safe_browsing/core/common/safe_browsing_prefs.h#448) cover Enhanced, Standard and
-  No protection. The service observes the prefs and applies a change at once.
-- **The lists need a key.** `google_api_key` is empty by default, and Chromium then sends the placeholder
-  ["dummytoken"](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/google_apis/default_api_keys.h#19). On 2026-12-25 Google's v4 and v5 endpoints both refused that
-  placeholder with HTTP 400, "API key not valid". The `out/Arkt` arguments in `engine/README.md` set no key.
-- Until there is one, do not enable the row. [`google_apis::HasAPIKeyConfigured`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/google_apis/google_api_keys.h#72) tells
-  the shell whether to.
-- A key goes in as the GN argument `google_api_key` or the `GOOGLE_API_KEY` environment variable. It is a credential:
-  it never goes into this repository.
-- Several further lists sync only in Chrome-branded builds, so Arkt has less coverage than Chrome even with a key.
+The setting itself is simple.
+[`GetSafeBrowsingState`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/safe_browsing/core/common/safe_browsing_prefs.h#439) and
+[`SetSafeBrowsingState`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/safe_browsing/core/common/safe_browsing_prefs.h#448) cover Enhanced, Standard and No
+protection, and a change applies at once. (read in source) The question is the key behind it. Google's documents below
+were read on 2026-12-25. This is a reading of public pages, not legal advice.
 
-**Facade:** `blocksThirdPartyCookies` (read and write), `safeBrowsingLevel` (read and write), `safeBrowsingAvailable`
-and `...IsManaged` for each, on the engine, next to `downloadPromptsForLocation`. No event is needed while Settings is
-the only writer.
+**Which key and which API**
+
+- One Google API key, the GN argument `google_api_key` or the environment variable `GOOGLE_API_KEY`, with the "Safe
+  Browsing API" enabled in its Google Cloud project. (read in source, and
+  [Chromium's key guide](https://www.chromium.org/developers/how-tos/api-keys/))
+- At our pin the lists come from **v4**: the switch to v5,
+  [`kLocalListsUseSBv5`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/safe_browsing/core/common/features.cc#392), is off. (read in source)
+- v5 is used for Chrome's real-time check, which runs
+  [only in Chrome-branded builds](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/safe_browsing/core/common/hashprefix_realtime/hash_realtime_utils.cc#24).
+  (read in source)
+- Without a key Chromium sends the placeholder ["dummytoken"](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/google_apis/default_api_keys.h#19). (read in source) Both
+  versions refused it with HTTP 400, "API key not valid". (tested once, 2026-12-25)
+- [`google_apis::HasAPIKeyConfigured`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/google_apis/google_api_keys.h#72) tells the shell whether a key is there. (read in
+  source)
+
+**May Arkt use it, and at what price**
+
+| Question | What Google's pages say |
+|---|---|
+| Who may use it | Non-commercial use only, explained as "not for sale or revenue generating purposes" ([usage limits](https://developers.google.com/safe-browsing/v4/usage-limits)). Other use needs a separate agreement ([terms](https://developers.google.com/safe-browsing/terms)). |
+| A third-party browser | Not excluded by name in the pages read. Chromium's key guide lists the API for custom builds and forks, and adds that many of its APIs are "not intended for use in derived products", without saying which. |
+| Price | Free ([pricing](https://developers.google.com/safe-browsing/v4/pricing)). |
+| Quota | A default per project, with no number published; it is shown in the project's console. More can be requested and is reviewed. |
+| Paid alternative | Web Risk, for commercial use. List updates are free; checks of a possible match cost $50 per 1,000 ([pricing](https://cloud.google.com/web-risk/pricing)). It is a different API, and no support for it was seen in the files read. |
+
+All Arkt users would share one key and one quota. Chromium asks for list updates about every 30 minutes, so roughly 48
+requests per user and day. (interval read in source; the total is an estimate)
+
+**What we would have to do** ([terms](https://developers.google.com/safe-browsing/terms),
+[usage limits](https://developers.google.com/safe-browsing/v4/usage-limits),
+[API terms](https://developers.google.com/terms))
+
+- Tell users that protection is not perfect **before** it starts. With Standard as the default, that means in the first
+  setup, not only in Settings.
+- Word warnings as a possible risk and add "Advisory provided by Google" with a link. Chromium's own warning pages need
+  a check against this.
+- Publish a privacy policy that says what is sent to Google.
+- Not misrepresent the client. Chromium sends the client name
+  ["chromium"](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/safe_browsing/chrome_sb_protocol_config_provider.cc#31) for every build that is not
+  Chrome's. (read in source) Whether that is fine for Arkt is a question for Google.
+
+**What leaves the Mac with Standard protection**
+
+| When | What | To |
+|---|---|---|
+| about every 30 minutes | the state of the local lists, no browsing data; [cookies from a separate Safe Browsing store](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/safe_browsing/core/browser/db/v4_update_protocol_manager.cc#232) are allowed | Google |
+| an address matches a local list | [a 4-byte part of its hash](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/safe_browsing/core/browser/db/v4_get_hash_protocol_manager.cc#336), not the address | Google |
+| some downloads | [address, file hash, size, file name, signature and the pages that led there](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/safe_browsing/download_protection/download_request_maker.cc#208) | Google |
+
+- The contents of all three requests are read in source. Which downloads trigger the third one in a build like ours is
+  an assumption: that some do.
+- Each request carries the user's IP address, as any request does. Chrome hides it behind a relay for its real-time
+  check, but that check does not run in our build, so **Arkt would have less privacy and less protection than Chrome
+  describes**. (read in source) Do not copy Chrome's description of Standard protection.
+- Enhanced protection sends full addresses and samples of page content
+  ([Chrome help](https://support.google.com/chrome/answer/9890866)). Leave it out of a first version.
+
+**May the key be in a public app**
+
+The pages do not agree:
+
+- Chromium's key guide says "Software distribution with keys acquired for yourself is allowed", but the keys may not be
+  shared outside the legal entity that accepted the terms.
+- The same guide later says the keys "are not for distribution purposes".
+- Google's API terms ask to keep keys confidential, and say they "may not be embedded in open source projects".
+
+Anyone can read a key out of a downloaded app. A key in this repository would clearly break the terms; a key added only
+to the release build is a gray area. What other Chromium browsers do was not researched.
+
+**Proposal:** ship the cookies row and leave the Safe Browsing row out of alpha.2 and the next version. If the user
+wants it, ask Google first whether a free, open source browser may ship a key and under which client name. Then add the
+key to the release build only, show the notice in the first setup, and offer Standard and No protection.
+
+### 4.3 Building it
+
+**Facade:** `blocksThirdPartyCookies` (read and write) and `isThirdPartyCookieSettingManaged` on the engine, next to
+`downloadPromptsForLocation`. Later, if decided, `safeBrowsingLevel` and `safeBrowsingAvailable`. No event is needed
+while Settings is the only writer. (proposal)
 
 **Traps**
 
-- `SetDefaultPrefValue` must run before the first page loads. `PostProfileInit` is early enough by reading; confirm it.
-- When a policy manages a pref, the write does nothing. Show the row dimmed.
+- `SetDefaultPrefValue` must run before the first page loads. (assumption: `PostProfileInit` is early enough)
+- When a policy manages a pref, the write does nothing. Show the row dimmed. (assumption for cookies; for Safe Browsing,
+  [`IsSafeBrowsingPolicyManaged`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/safe_browsing/core/common/safe_browsing_prefs.h#478) is read in source)
+- Several further lists sync only in Chrome-branded builds. (read in source)
 
 **Smoke:** a page on `127.0.0.1` embeds a frame from `localhost` that sets a `SameSite=None; Secure` cookie (over https,
 or it is refused for another reason). Expect it missing with the switch on and present after switching off, with no
 relaunch. Restart with the same profile and read the value back.
 
-**Shell:** two rows in Settings > Privacy; both join "Reset all settings" (#617). This also creates the engine
-preferences bridge of `docs/design/settings.md`, section 8, which brief 7 reuses.
+**Shell:** one row in Settings > Privacy, joining "Reset all settings" (#617). This also creates the engine preferences
+bridge of `docs/design/settings.md`, section 8, which brief 7 reuses. The maintainer's real `args.gn` and environment
+were not checked for a key.
 
-**Read:** the prefs, defaults, observers and key handling. **Assumed:** the maintainer's real build has no key either;
-its `args.gn` and environment were not checked.
+<details><summary>Files</summary>
+
+- `kBlockThirdParty`: [components/content_settings/core/browser/cookie_settings.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/cookie_settings.h#43)
+- `kIncognitoOnly`: [components/content_settings/core/browser/cookie_settings.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/cookie_settings.h#42)
+- `SetDefaultPrefValue`: [components/prefs/pref_service.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/prefs/pref_service.h#312)
+- `ArktBrowserMainExtraParts::PostProfileInit`: `engine/arkt/browser/arkt_browser_main_extra_parts.mm`
+- `ClearPref`: [components/prefs/pref_service.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/prefs/pref_service.h#261)
+- `PreProfileInit`: `engine/arkt/browser/arkt_browser_main_extra_parts.mm`
+- `CookieSettings`: [components/content_settings/core/browser/cookie_settings.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/cookie_settings.h#55)
+- `ResetThirdPartyCookieSetting`: [components/content_settings/core/browser/cookie_settings.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/cookie_settings.h#141)
+- `google_api_key`: [google_apis/BUILD.gn](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/google_apis/BUILD.gn#25)
+- `GOOGLE_API_KEY`: [google_apis/google_api_keys.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/google_apis/google_api_keys.h#5)
+- `downloadPromptsForLocation`: `engine/arkt/api/arkt_engine.h`
+- `PostProfileInit`: `engine/arkt/browser/arkt_browser_main_extra_parts.mm`
+
+</details>
 
 ## 5. Full screen (#613)
 
@@ -163,14 +282,14 @@ its `args.gn` and environment were not checked.
 
 - `BrowserWebContentsDelegate::PreHandleKeyboardEvent` hands page keys to
   [`ExclusiveAccessManager::HandleUserKeyEvent`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/exclusive_access_manager.cc#196)
-  before it asks our window.
+  before it asks our window. (read in source)
 - In window full screen, one Esc goes on to the page. Holding it for
   [1.5 seconds](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/exclusive_access_manager.cc#30) calls
   [`FullscreenController::HandleUserHeldEscape`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/fullscreen_controller.cc#474), which
-  exits.
-- In HTML element full screen (a video), one Esc exits. That is the behavior the issue wants to keep.
+  exits. (read in source)
+- In HTML element full screen (a video), one Esc exits. (read in source) That is the behavior the issue wants to keep.
 - The feature is
-  [`kPressAndHoldEscToExitBrowserFullscreen`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/ui_features.cc#213).
+  [`kPressAndHoldEscToExitBrowserFullscreen`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/ui_features.cc#213). (read in source)
 
 **What to build**
 
@@ -178,11 +297,11 @@ its `args.gn` and environment were not checked.
    Chromium calls it on entry from
    [`WindowFullscreenStateChanged`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/fullscreen_controller.cc#384), again 0.5 s into a
    held Esc, and with an empty type when the hint should go. Forward it as an event. The same event carries the
-   pointer lock hint (BH-176).
+   pointer lock hint (BH-176). (read in source)
 2. **Double Esc.** Detect it in `ArktBrowserWindow::PreHandleKeyboardEvent`, which sees every page Esc in window full
    screen. The unhandled-key path does not: a page that uses Esc keeps it. Return `NOT_HANDLED` so the page still gets
-   both presses, then post the exit.
-3. **Focus outside the page.** No page key event arrives when the sidebar or a shell field has focus. The shell handles
+   both presses, then post the exit. (read in source)
+3. **Focus outside the page.** No page key event arrives when the sidebar or a shell field has focus. (assumption) The shell handles
    hold and double Esc there, and calls the same exit.
 4. **New windows.** The shell enters full screen for a window created from a full screen one (BH-171).
 
@@ -192,12 +311,12 @@ for page full screen and `toggleFullScreen:` for the window.
 
 **Traps**
 
-- **Do not add a second hold timer for page focus.** Chromium's would run as well.
+- **Do not add a second hold timer for page focus.** Chromium's would run as well. (read in source)
 - **The hold timer stops only on a key-up that reaches `HandleUserKeyEvent`.** If a tap of Esc moves the focus off the
-  page before the key-up, full screen could exit 1.5 s later. Test every Esc owner: Peek, find bar, command bar.
-- Ignore key-downs with auto-repeat when counting a double Esc, or a hold counts as a double.
-- Always run the hint's hide callback, once. The stub answers `kNotShown` now; keep that for a window without a host.
-- `HandleUserKeyEvent` can destroy the manager while it runs. Post the exit; never call it from the key path.
+  page before the key-up, full screen could exit 1.5 s later. (timer read in source; the lost key-up is an assumption) Test every Esc owner: Peek, find bar, command bar.
+- Ignore key-downs with auto-repeat when counting a double Esc, or a hold counts as a double. (assumption)
+- Always run the hint's hide callback, once. The stub answers `kNotShown` now; keep that for a window without a host. (built before)
+- `HandleUserKeyEvent` can destroy the manager while it runs. Post the exit; never call it from the key path. (read in source)
 - An Esc that exits full screen must not also stop the page. Add full screen as an owner in
   `ShellWindowController.escapeStopsLoading`.
 
@@ -207,31 +326,44 @@ full screen (exits the video only), and one tap for each Esc owner followed by 2
 
 **Shell:** the hint as a toast with a Reduce Motion variant, Fn-F, the owner order above, and new windows.
 
-**Read:** the whole key path, both controllers and our stub. **Assumed:** AppKit's own full screen Esc handling does not
-get in first on our `NSWindow`; the first smoke case answers it.
+AppKit's own Esc handling in full screen must not get in first on our `NSWindow`. (assumption; the first smoke case
+answers it)
+
+<details><summary>Files</summary>
+
+- `BrowserWebContentsDelegate::PreHandleKeyboardEvent`: [chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc#312)
+- `ArktExclusiveAccessContext::UpdateExclusiveAccessBubble`: `engine/arkt/browser/arkt_browser_window_parts.mm`
+- `ArktBrowserWindow::PreHandleKeyboardEvent`: `engine/arkt/browser/arkt_browser_window.mm`
+- `NOT_HANDLED`: [content/public/browser/keyboard_event_processing_result.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/keyboard_event_processing_result.h#21)
+- `ExclusiveAccessManager::ExitExclusiveAccess`: [chrome/browser/ui/exclusive_access/exclusive_access_manager.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/exclusive_access_manager.h#99)
+- `HandleUserKeyEvent`: [chrome/browser/ui/exclusive_access/exclusive_access_manager.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/exclusive_access_manager.h#93)
+- `kNotShown`: [chrome/browser/ui/exclusive_access/exclusive_access_bubble_hide_callback.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/exclusive_access_bubble_hide_callback.h#17)
+- `ShellWindowController.escapeStopsLoading`: `app/ArktShell/ShellKit/Sources/ShellUI/Window/ShellWindowController+EscapeStop.swift`
+
+</details>
 
 ## 6. Links (#114)
 
 ### 6.1 Opt-click (BH-164)
 
 **Result:** nothing to build. An Opt-click already downloads the link: the renderer sends it to
-[the download path](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/renderer/render_frame_impl.cc#5834) directly, so neither patch 0008 nor 0009 sees it. Our
-downloads UI should show it. Add a smoke case with a real Opt-click.
+[the download path](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/renderer/render_frame_impl.cc#5834) directly, so neither patch 0008 nor 0009 sees it. (read in
+source) Our downloads UI should show it. (assumption) Add a smoke case with a real Opt-click.
 
 ### 6.2 Cmd-Opt-click
 
 **A gap found while reading.** Chromium maps Cmd-Opt-click to
 [`NEW_SPLIT_VIEW`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/ui/base/window_open_disposition_utils.cc#28). Patch 0009's hook ignores that value, so Chromium
 [makes a split in its own tab strip](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/navigator/browser_navigator.cc#1008), which the shell knows
-nothing about. Later Cmd-Opt-clicks in that tab then
+nothing about. (read in source) Later Cmd-Opt-clicks in that tab then
 [navigate the other half](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc#555) before
-our hook runs.
+our hook runs. (read in source)
 
 - Add `NEW_SPLIT_VIEW` to the switch in `ShouldDropLinkOpenedFromTab`, to `ModifierFlagsForDisposition` in the facade
   (Command and Option), and to `EngineDisposition` in Swift.
 - The shell opens the link in its own Split View and always answers "cancel". An answer of "navigate" would make
-  Chromium's split again, so the facade should treat it as "open a background tab" for this value.
-- Links the hook filters out (not http(s), or not a user's click) still reach Chromium's split. Check whether they need
+  Chromium's split again (read in source), so the facade should treat it as "open a background tab" for this value.
+- Links the hook filters out (not http(s), or not a user's click) still reach Chromium's split. (read in source) Check whether they need
   the same handling.
 
 ### 6.3 External protocol "always allow" (BH-169)
@@ -240,21 +372,23 @@ our hook runs.
 
 - [`ExternalProtocolHandler::SetBlockState`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/external_protocol/external_protocol_handler.cc#470) stores
   the choice per site and scheme in the profile, and
-  [`GetBlockState`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/external_protocol/external_protocol_handler.cc#390) already honors it.
+  [`GetBlockState`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/external_protocol/external_protocol_handler.cc#390) already honors it. (read in source)
 - Only a trustworthy origin may be remembered
   ([`MayRememberAllowDecisionsForThisOrigin`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/external_protocol/external_protocol_handler.cc#383)), so
-  hide the checkbox on plain http pages.
-- Launch with [`LaunchUrlWithoutSecurityCheck`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/external_protocol/external_protocol_handler.cc#614).
+  hide the checkbox on plain http pages. (read in source)
+- Launch with [`LaunchUrlWithoutSecurityCheck`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/external_protocol/external_protocol_handler.cc#614). (read in source)
 
 | Way to draw the dialog | Patch | Cost |
 |---|---|---|
 | **Hook in [`RunExternalProtocolDialog`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/views/external_protocol_dialog.cc#95) (recommended)** | 1 hunk, planned in E3b | gets every argument |
 | [`SetDelegateForTesting`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/external_protocol/external_protocol_handler.h#101) | none | a test seam; it does not pass the initiating document, and our delegate must also take over the block state and launch steps |
 
+Both ways are read in source, and neither was tried.
+
 **Facade:** event `ExternalProtocolRequested` with tab, request id, app name, scheme, origin and `mayRemember`;
 `respondToExternalProtocol(_:open:remember:)`; a list and a remove call for the saved pairs.
 
-**Traps:** the request comes back from a worker, so the tab may be gone. Cancel it on navigation and on close. Ignore
+**Traps:** the request comes back from a worker, so the tab may be gone. (read in source) Cancel it on navigation and on close. Ignore
 clicks for a moment after the dialog appears, as Chromium's dialogs do, so a page cannot steal one.
 
 **Smoke:** register a test scheme for a small test app; ask once, choose "always", and expect the second link to open
@@ -266,11 +400,17 @@ without asking. A second site must still ask.
 `performWindowDragWithEvent:`. Holding Cmd opts out, and it is off in full screen.
 
 A transparent view over the strip is the wrong tool: the page under it would lose hover and clicks. Watch the event in
-the window's `sendEvent:` instead, and pass it on when no drag starts. This is a design suggestion and was not tried.
+the window's `sendEvent:` instead, and pass it on when no drag starts. This is an assumption and was not tried.
 The hard case is a page control that uses dragging itself, such as a slider at the top of the page.
 
-**Read:** the disposition mapping, both hooks, the protocol handler and its dialog. **Assumed:** the download from 6.1
-shows up in our list.
+<details><summary>Files</summary>
+
+- `NEW_SPLIT_VIEW`: [ui/base/window_open_disposition.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/ui/base/window_open_disposition.h#30)
+- `ShouldDropLinkOpenedFromTab`: `engine/arkt/browser/arkt_link_activation.cc`
+- `ModifierFlagsForDisposition`: `engine/arkt/api/arkt_engine_facade.mm`
+- `EngineDisposition`: `app/ArktShell/ShellKit/Sources/EngineAPI/EngineCommand.swift`
+
+</details>
 
 ## 7. Media (#117)
 
@@ -282,14 +422,16 @@ shows up in our list.
   [`MediaStreamCaptureIndicator::Observer`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/media/webrtc/media_stream_capture_indicator.h#54), reached
   through
   [`MediaCaptureDevicesDispatcher::GetMediaStreamCaptureIndicator`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/media/webrtc/media_capture_devices_dispatcher.h#149).
+  (read in source)
 - `IsCapturingVideo` and `IsCapturingAudio` give the state for a new handle;
   [`StopMediaCapturing`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/media/webrtc/media_stream_capture_indicator.h#117) is there for a later Stop
-  button.
+  button. (read in source)
 
 **Facade:** event `CaptureStateChanged` and `isUsingCamera`, `isUsingMicrophone` on the tab.
 
-**Traps:** the observer list checks at shutdown that it is empty, so remove ours before that. Callbacks may name a
+**Traps:** the observer list checks at shutdown that it is empty, so remove ours before that. (read in source) Callbacks may name a
 `WebContents` without a tab handle, such as a DevTools window or a page inside another: ignore it or map it to its tab.
+(assumption)
 
 **Smoke:** `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`, a page that starts and stops each
 device, and closing the tab while both are on.
@@ -298,9 +440,9 @@ device, and closing the tab while both are on.
 
 **Result:** no patch so far, but **Chromium's default does not cover ordinary videos.**
 
-[`AutoPictureInPictureTabHelper`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/tab_helpers.cc#289) is attached to each tab and follows our tab
-strip. It
-[enters only when](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.cc#663) all of these hold:
+[`AutoPictureInPictureTabHelper`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/tab_helpers.cc#289) is attached to each tab. (read in
+source) It should follow our tab strip. (assumption) It
+[enters only when](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.cc#663) all of these hold (read in source):
 
 - the page is https or a file, and the site registered the `enterpictureinpicture` media action;
 - it uses the camera or microphone, or it plays sound, has audio focus, passed a URL safety check, and the user visits
@@ -309,22 +451,23 @@ strip. It
 
 So calls and sites with support can work. Any other video needs the feature
 [`BrowserInitiatedAutomaticPictureInPicture`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/third_party/blink/renderer/platform/runtime_enabled_features.json5#990),
-marked experimental at our pin.
+marked experimental at our pin. (read in source)
 
 **First step, before any code:** launch with `--enable-features=BrowserInitiatedAutomaticPictureInPicture`, play a video
 with sound on an https page without the media action, and switch tabs. Repeat it with Safe Browsing set to No
 protection: the
 [safety check](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/picture_in_picture/auto_picture_in_picture_safe_browsing_checker_client.cc#106) answers
-"unsafe" when it times out, and our lists are empty without a key (brief 4). If the flag does not work, stop and bring
+"unsafe" when it times out (read in source), and our lists are empty without a key (section 4.2). If the flag does not work, stop and bring
 the result back; do not write our own trigger without a decision.
 
 **Then**
 
 - **On and off:** the content setting `AUTO_PICTURE_IN_PICTURE` through `HostContentSettingsMap`. Allow as the default
-  skips the visit-count rule and Chromium's own first-use question; Block per site covers BH-185.
+  skips the visit-count rule and Chromium's own first-use question; Block per site covers BH-185. (read in source)
 - **State:** [`PictureInPictureWindowManager::Observer`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/picture_in_picture/picture_in_picture_window_manager.h#60)
-  for enter and exit.
-- **Keys:** Space and the arrow keys are handled by Chromium's own window (KB-087).
+  for enter and exit. (read in source)
+- **Keys:** Space and the arrow keys are handled by Chromium's own window (KB-087). (read in source) The hardware play
+  key (KB-088) was not checked.
 
 **Facade:** `autoPictureInPictureEnabled` on the engine, a per-site value in the site settings, event
 `PictureInPictureChanged`.
@@ -332,12 +475,12 @@ the result back; do not write our own trigger without a decision.
 **Traps**
 
 - `EngineLaunchArguments` merges `--disable-features` only. Give `--enable-features` the same merge, or a second value
-  replaces the first.
+  replaces the first. (read in source for ours; Chromium's part is an assumption)
 - Triggers are tab switches. Hiding the window, or switching Spaces without changing Chromium's active tab, triggers
-  nothing.
+  nothing. (read in source; the Spaces case is an assumption)
 - [The saved position](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/picture_in_picture/picture_in_picture_bounds_cache.h#30) is per tab. "Opens where
-  it was last" across tabs (BH-187) has no Chromium support and needs its own small brief.
-- "Back to tab" ends in `BrowserWebContentsDelegate::ActivateContents`, which activates the tab and window. Check that
+  it was last" across tabs (BH-187) has no Chromium support and needs its own small brief. (read in source)
+- "Back to tab" ends in `BrowserWebContentsDelegate::ActivateContents`, which activates the tab and window. (read in source) Check that
   the shell also switches to the right Space.
 
 **Smoke:** the first step above as a repeatable case, a call page with fake devices, a site set to Block, and "back to
@@ -346,8 +489,20 @@ tab" from another Space.
 **Shell:** the setting, the per-site switch, the indicators in the sidebar and tab switcher. The media tray (BH-184)
 still needs a design.
 
-**Read:** the helper, its conditions and its timeout. **Assumed:** that the feature works on our windows at all, that a
-muted tab is excluded, and KB-088 (the hardware play key), which was not checked.
+Two more assumptions: that the feature works on our windows at all, and that a muted tab is excluded.
+
+<details><summary>Files</summary>
+
+- `IsCapturingVideo`: [chrome/browser/media/webrtc/media_stream_capture_indicator.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/media/webrtc/media_stream_capture_indicator.h#97)
+- `IsCapturingAudio`: [chrome/browser/media/webrtc/media_stream_capture_indicator.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/media/webrtc/media_stream_capture_indicator.h#100)
+- `WebContents`: [content/public/browser/web_contents.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/web_contents.h#179)
+- `enterpictureinpicture`: [chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.h#48)
+- `AUTO_PICTURE_IN_PICTURE`: [components/content_settings/core/common/content_settings_types.mojom](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/common/content_settings_types.mojom#346)
+- `HostContentSettingsMap`: [components/content_settings/core/browser/host_content_settings_map.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#76)
+- `EngineLaunchArguments`: `app/ArktShell/ShellKit/Sources/ChromiumEngineKit/EngineLaunchArguments.swift`
+- `BrowserWebContentsDelegate::ActivateContents`: [chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc#744)
+
+</details>
 
 ## 8. Capture (#646)
 
@@ -357,37 +512,39 @@ muted tab is excluded, and KB-088 (the hardware play key), which was not checked
 
 The facade's `CopyFrame` already calls
 [`RenderWidgetHostView::CopyFromSurface`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/render_widget_host_view.h#249) with an empty source
-rectangle, meaning the whole view. Add a rectangle.
+rectangle, meaning the whole view. (built before) Add a rectangle. (read in source)
 
 **Facade:** `copyFrame(rect:maxPixelSize:completion:)`, with the rectangle in points from the page view's top left.
 
 **Traps:** clamp the rectangle to the view. Copy the frame when the selection starts, or the page may move under it.
-Shell overlays are not in the result, which is what we want.
+Shell overlays are not in the result, which is what we want. (assumption)
 
 ### 8.2 Full page
 
 Use [`PageContentScreenshotService::RequestScreenshot`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/page_content_annotations/content/page_content_screenshot_service.h#53)
 from `PageContentScreenshotServiceFactory::GetForProfile`. It records the page's drawing and paints it in a separate
-process, without scrolling or resizing the page. That fits the design's "Scroll stays where it is".
+process, without scrolling or resizing the page. (read in source) That fits the design's "Scroll stays where it is".
 
 - Ask for strips with `clip_rect`, one request at a time, for the design's "Part 3 of 7" and to limit memory.
-- Read the page size first with a script in an isolated world (`scrollWidth`, `scrollHeight`).
-- Encode on the thread pool, as `CopyFrame` does.
+  (`clip_rect` read in source; the strips are an assumption)
+- Read the page size first with a script in an isolated world (`scrollWidth`, `scrollHeight`). (assumption)
+- Encode on the thread pool, as `CopyFrame` does. (built before)
 
 **Facade:** `captureFullPage(progress:completion:)` returning a cancel handle. Send strips or a file, not one huge
 bitmap. State the maximum height and say so in the result when a page is cut.
 
 **Traps**
 
-- The bitmap is valid only during the callback. Copy it.
-- The service is missing for private profiles. Decline there (decision 4).
-- Each strip records the page again, so a page that changes can show a seam. Compare one large request with strips
+- The bitmap is valid only during the callback. Copy it. (read in source)
+- The service is missing for private profiles. Decline there (decision 5). (read in source)
+- Each strip records the page again, so a page that changes can show a seam. (assumption) Compare one large request with strips
   before choosing.
-- Video, WebGL and canvas may be missing or empty in a recording. Test all three.
+- Video, WebGL and canvas may be missing or empty in a recording. Test all three. (assumption)
 
 **Fallback:** DevTools' `Page.captureScreenshot` with `captureBeyondViewport`
 ([`page_handler.cc`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/devtools/protocol/page_handler.cc#1420)), through `DevToolsAgentHost`. It draws the
-real page but resizes the view while it works, so the user may see it flicker.
+real page but resizes the view while it works, so the user may see it flicker. (read in
+source; the flicker is an assumption)
 
 **Smoke:** a page 10,000 points tall with a numbered stripe every 100 points; read the stripes back from the PNG. Add a
 fixed header, a lazy image, a canvas, a WebGL scene, a cross-site frame, a closed tab during capture, and Little Arkt.
@@ -395,7 +552,16 @@ fixed header, a lazy image, a canvas, a WebGL scene, a cross-site frame, a close
 **Shell:** the frame, dock and toast of `design/capture/README.md`, and Cmd-Shift-drag, which must be taken before the
 page gets it.
 
-**Read:** the service, its factory and `CopyFrame`. **Assumed:** how well video, WebGL and cross-site frames come out.
+<details><summary>Files</summary>
+
+- `CopyFrame`: `engine/arkt/api/arkt_engine_facade.mm`
+- `PageContentScreenshotServiceFactory::GetForProfile`: [chrome/browser/page_content_annotations/page_content_screenshot_service_factory.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/page_content_annotations/page_content_screenshot_service_factory.h#26)
+- `clip_rect`: [components/page_content_annotations/content/page_content_screenshot_service.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/page_content_annotations/content/page_content_screenshot_service.h#42)
+- `Page.captureScreenshot`: [content/browser/devtools/protocol/page_handler.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/devtools/protocol/page_handler.cc#140)
+- `captureBeyondViewport`: [content/browser/devtools/protocol/page_handler.cc](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/devtools/protocol/page_handler.cc#1416)
+- `DevToolsAgentHost`: [content/public/browser/devtools_agent_host.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/devtools_agent_host.h#43)
+
+</details>
 
 ## 9. Previews (#650)
 
@@ -405,9 +571,11 @@ page gets it.
 
 - **Reader:** [`RenderFrameHost::ExecuteJavaScriptInIsolatedWorld`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/render_frame_host.h#624) on
   the pinned tab's main frame, with a world id of our own. The page cannot see or change the script.
+  (read in source)
 - **Fallback picture:** `copyFrame` as it is. A tab hidden for a while has no frame to copy;
   [`WebContents::IncrementCapturerCount`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/web_contents.h#933) with `stay_hidden` keeps one coming
-  while its returned handle lives.
+  while its returned handle lives. (read in source; that a picture is ready for a card at 500 ms is an
+  assumption)
 
 **Facade:** `readPage(script:completion:)` returning JSON text. The scripts live in the app, so a changed site needs no
 engine build. Limit the call to scripts the app ships.
@@ -415,18 +583,18 @@ engine build. Limit the call to scripts the app ships.
 **Traps**
 
 - Pick the world id from the public range, and not one that
-  [Chrome uses](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/common/chrome_isolated_world_ids.h#14). Few are free: list them in one overlay header.
+  [Chrome uses](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/common/chrome_isolated_world_ids.h#14). Few are free: list them in one overlay header. (read in source)
 - Check that the page's host matches the reader before running it and again in the reply.
-- Never wake a discarded tab for a preview: that makes a network request.
+- Never wake a discarded tab for a preview: that makes a network request. (assumption)
 - Treat the result as untrusted text. Limit its size and never render it as HTML.
-- Hold the capture handle for one picture only, or the hidden tab keeps drawing.
+- Hold the capture handle for one picture only, or the hidden tab keeps drawing. (read in source)
 
 **Smoke:** a loopback page with a fake message list: the reader returns it, a page script cannot see the reader's
 variables, and a hidden tab still gives a picture. Log server hits and expect none.
 
 ### 9.2 Link previews
 
-**Blocked by decision 2.** The hover event exists (`TargetURLChanged`, patch 0010). A picture of the target needs a
+**Blocked by decision 2.** The hover event exists (`TargetURLChanged`, patch 0010). (built before) A picture of the target needs a
 hidden page that really loads it: requests, scripts and possibly side effects of opening a link.
 
 | Choice | Network | What the card shows |
@@ -435,78 +603,138 @@ hidden page that really loads it: requests, scripts and possibly side effects of
 | Load on Shift only | yes, asked for by the user | a real picture, from a private profile without cookies |
 | Load after a pause | yes, for any hovered link | as designed, but the copy must change |
 
-**Read:** the calls above and the design's text. **Assumed:** that a hidden tab produces a frame soon enough for a card
-at 500 ms.
+<details><summary>Files</summary>
+
+- `copyFrame`: `engine/arkt/api/arkt_engine.h`
+- `stay_hidden`: [content/public/browser/web_contents.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/web_contents.h#935)
+- `TargetURLChanged`: `engine/arkt/api/arkt_engine.h`
+
+</details>
 
 ## 10. Boosts (#645)
 
-**Result:** probably no patch, but this is the least certain brief. Do the first check before anything else.
+**Result:** two routes can work. **Recommended: our own small class in the page process, for one new patch.** The
+built-in extension needs no patch but has more traps. Neither was tried.
 
-**The obvious routes are closed**
+| | A. Our own engine code | B. Built-in extension |
+|---|---|---|
+| Patch | 1 patch file, 2 upstream files, 1 code hunk | none, or 1 line if its first check fails |
+| Which pages | the browser sends a Boost only to a frame of its host | the extension may run everywhere; we must limit it |
+| CSS strength | can win over the page's `!important` | page rules can win |
+| First page after launch | rules go out with each navigation, no waiting | the shell must wait for a load |
+| Our own code | more: a class, an interface, a browser part | less, but on a loader meant for developers |
 
-- Chromium's embedder user scripts reach
-  [guest processes only](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/browser/user_script_loader.cc#553), not normal tabs.
-- `js_injection` needs a renderer part that Chrome does not create, so it would need a patch.
-- A DevTools session could add scripts too, but every tab would need one open all the time.
+Route A takes the budget to 18 patch files, 24 upstream files and 9 seam files, before E3a and E3b. E3 is planned to end
+near the cap of 12 seam files, so this needs the maintainer's yes (decision 3).
 
-**Route: a built-in extension that owns the scripts**
+### 10.1 Route A: our own engine code
+
+1. A class in the overlay, `arkt/renderer/boost_agent`, derived from
+   [`content::RenderFrameObserver`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/renderer/render_frame_observer.h), with one small interface of ours
+   (rules in, nothing out). (proposal)
+2. The patch: create it in
+   [`ChromeContentRendererClient::RenderFrameCreated`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/renderer/chrome_content_renderer_client.cc), where Chrome
+   creates about twenty classes of the same kind, and add the dependency to `chrome/renderer/BUILD.gn`. (the place is
+   read in source)
+3. In the browser, an observer per tab sends the matching rules in
+   [`ReadyToCommitNavigation`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/web_contents_observer.h#356) through
+   [`RenderFrameHost::GetRemoteAssociatedInterfaces`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/render_frame_host.h#689). Chromium's ad
+   filter [does the
+   same](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.cc#189) for the page about to load. (read in source) That the rules arrive before the new page starts follows from
+   this, but is an assumption for ours.
+4. In [`DidCreateDocumentElement`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/renderer/render_frame_observer.h#129), add the CSS with
+   [`WebDocument::InsertStyleSheet`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/third_party/blink/public/web/web_document.h#152) at
+   [`WebCssOrigin::kUser`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/third_party/blink/public/web/web_css_origin.h). Rules at that level with `!important` win over
+   the page's. (calls read in source; the timing before first paint is an assumption)
+5. Scripts run at the same moment with `ExecuteScriptInIsolatedWorld`, in a world of our own. (read in source, as
+   [`JsCommunication`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/js_injection/renderer/js_communication.cc) uses it)
+6. Live preview uses the same interface: remove the old sheet, add the new one. (assumption)
+
+**Also looked at**
+
+- **`js_injection`,** Chromium's ready-made part for this, used by
+  [Android's WebView](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/android_webview/renderer/aw_content_renderer_client.cc#274). It has document start, host rules and
+  separate worlds, but Chrome does not create it. It needs the same patch with two or three hunks and handles scripts
+  only, not CSS. Better than our own class only if script Boosts become the main case. (read in source)
+- **From the browser only, no patch:** run a script through `ExecuteJavaScriptInIsolatedWorld` when a navigation
+  finishes. It arrives after the page has begun, so the page can flash without its Boost. Good for the element picker,
+  not for Boosts. (the call is read in source; the flash is an assumption)
+
+### 10.2 Route B: a built-in extension
 
 1. Ship a folder in the app with a manifest only: a fixed `key`, `<all_urls>` host permission and `scripting`.
-2. Load it with
-   [`ComponentLoader::AddOrReplace`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/extensions/component_loader.cc#389).
+2. Load it with [`ComponentLoader::AddOrReplace`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/extensions/component_loader.cc#389). A comment calls it a
+   developer tool, and no caller outside its tests was found. If it does not hold, add our id to
+   [the allowlist](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/extensions/component_extensions_allowlist/allowlist.cc) and use `Add`. (read in source)
 3. Get its loader from
-   [`UserScriptManager::GetUserScriptLoaderForExtension`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/browser/user_script_manager.h#52).
-4. For each Boost, build a `UserScript` with the host's URL patterns, document start and inline CSS or script, then call
+   [`UserScriptManager::GetUserScriptLoaderForExtension`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/browser/user_script_manager.h#52). (read in source)
+4. For each Boost, build a `UserScript` with the host's patterns, document start and inline CSS or script, then call
    [`AddPendingDynamicScriptIDs`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/browser/extension_user_script_loader.h#68) and
-   [`AddDynamicScripts`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/browser/extension_user_script_loader.h#86), or the update and remove calls.
+   [`AddDynamicScripts`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/browser/extension_user_script_loader.h#86). (calls read in source; that they reach
+   normal pages for a built-in extension is an assumption)
 
-New documents then get the Boost at document start, in an isolated world. The page's own content policy should not block
-it.
+Chromium's embedder scripts would be simpler, but reach
+[guest processes only](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/browser/user_script_loader.cc#553). (read in source)
 
-**First check (half a day):** load the folder, add one CSS Boost, and see it on the first paint of a page.
-`AddOrReplace` is commented as a developer tool, and no caller outside its tests was found. If it does not hold, add our
-id to `component_extensions_allowlist/allowlist.cc` (one line, one patch) and use `Add`.
+**Traps of route B only**
 
-**The open page:** a Boost applies to documents loaded later. For the current one, use
-[`extensions::ScriptExecutor`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/browser/script_executor.h#48) to add and remove CSS while the user edits.
-**Hide an element:** the picker is a script in the isolated world that returns a selector, stored as a CSS rule.
+- **A manifest without a `key` stops the browser at startup.**
+  [`GenerateId`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/extensions/component_loader.cc#130) checks for it. (read in source)
+- **A built-in extension may run on every page.**
+  [`PermissionsData`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/common/permissions/permissions_data.cc) exempts it from the restricted list, which covers
+  `chrome://` pages, the Web Store and other extensions. (read in source)
+- It runs in private windows by default; set `set_incognito_enabled(false)` on each script. (read in source; that this is
+  enough is an assumption)
+- The manifest is read on the UI thread, and scripts load later. The shell waits for the completion before it opens the
+  first window. (read in source)
+- An empty script or stylesheet is taken for a file and read from disk. Never add one. (read in source)
+- CSS is added at the page's own level, so a page rule with `!important` can win. (read in source)
+- Keep it out of our extension list, "Reset" and import. (assumption: component extensions are already left out of the
+  list, which was built before)
+
+### 10.3 Both routes
+
+**First check (half a day):** on one page, one CSS Boost at first paint with route A. Try route B only if the patch is
+declined.
 
 **Facade:** `setBoosts(_:completion:)` with the full list (id, host, CSS, script, enabled), `previewBoostCSS(_:)` and
-`pickElement(completion:)` on the tab.
+`pickElement(completion:)` on the tab. (proposal) The picker is a script in an isolated world that returns a selector,
+stored as a CSS rule.
 
 **Traps**
 
-- **A manifest without a `key` stops the browser at startup.**
-  [`GenerateId`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/extensions/component_loader.cc#130) checks for it.
-- **A built-in extension may run on every page.**
-  [`PermissionsData`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/common/permissions/permissions_data.cc) exempts it from the restricted list, which covers
-  `chrome://` pages, the Web Store and other extensions. The overlay must accept http(s) hosts only and refuse the Web
-  Store itself.
-- It also runs in private windows by default. Set `set_incognito_enabled(false)` on each script (decision 3), and check
-  that this is enough.
-- `AddOrReplace` reads the manifest on the UI thread. Call it once at startup.
-- Scripts load asynchronously. The shell waits for the completion before it opens the first window, or the first page
-  misses its Boost.
-- Never add an empty script or stylesheet: the loader takes empty content for a file and tries to read it.
-- CSS goes in as the page's own origin level, so a page rule with `!important` can win. Generate `!important` for colors,
-  fonts and hidden elements.
-- "A broken script cannot crash the tab" is true for errors. An endless loop still hangs the page, so a Boost needs an
-  off switch that works while its page is stuck.
-- Keep the extension out of our list, and test that "Reset" and extension import leave it alone.
+- Accept http(s) hosts only, and refuse the Web Store, in one place in the overlay. (proposal)
+- Decide what happens to frames from other hosts inside a page. Proposed: a Boost applies to the page's own host only.
+- A page can move to another host, or a frame can be reused, between sending and loading. Clear old rules on every
+  navigation. (assumption)
+- "A broken script cannot crash the tab" holds for errors. An endless loop still hangs the page, so a Boost needs an off
+  switch that works while its page is stuck. (assumption)
+- Pages restored from the back-forward cache keep the CSS they had. Update them when shown, or keep them out of the
+  cache after a Boost changes. (assumption)
 
-**Smoke:** CSS visible at first paint, another host untouched, off and on without a restart, a script that throws, a
-page with a strict content policy, a private window, the Web Store and `chrome://version` untouched, and the first page
-after a restart.
+**Smoke:** CSS visible at first paint, another host untouched, off and on without a restart, a script that throws, a page
+with a strict content policy, a page with `!important` rules, a private window, the Web Store and `chrome://version`
+untouched, back and forward, and the first page after a restart.
 
-**Shell:** the panel and code pane of `design/boosts/README.md`, the model in ArktCore, and the wait at startup.
+**Shell:** the panel and code pane of `design/boosts/README.md`, and the model in ArktCore.
 
-**Read:** the loaders, the allowlist, the permission exemption and the CSS level. **Assumed:** the whole route end to
-end, including that dynamic scripts of a built-in extension reach normal pages.
+<details><summary>Files</summary>
+
+- `chrome/renderer/BUILD.gn`: [chrome/renderer/BUILD.gn](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/renderer/BUILD.gn#1)
+- `ExecuteScriptInIsolatedWorld`: [third_party/blink/public/web/web_local_frame.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/third_party/blink/public/web/web_local_frame.h#404)
+- `js_injection`: [components/js_injection/renderer/js_communication.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/js_injection/renderer/js_communication.h#13)
+- `ExecuteJavaScriptInIsolatedWorld`: [content/public/browser/render_frame_host.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/render_frame_host.h#624)
+- `Add`: [chrome/browser/extensions/component_loader.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/extensions/component_loader.h#86)
+- `UserScript`: [extensions/common/user_script.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/common/user_script.h#32)
+- `set_incognito_enabled(false)`: [extensions/common/user_script.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/extensions/common/user_script.h#260)
+
+</details>
 
 ## 11. What was read, and how
 
 - Chromium files at the tag, fetched one by one from the public mirror. Links point to the lines used.
 - In this repository: the connector design, the overlay window and link code, patches 0008 to 0010, the facade and its
   header, the smoke runner, `EngineAPI`, and the designs for settings, previews, capture and Boosts.
-- One outside test: a request to each public Safe Browsing endpoint with Chromium's placeholder key.
-- Not done: no build, no run, no reading of Google's terms for an API key.
+- One outside test: one request to each public Safe Browsing endpoint with Chromium's placeholder key.
+- Google's public pages linked in section 4.2, read on 2026-12-25. No sign-up and no key request.
+- Not done: no build and no run.
