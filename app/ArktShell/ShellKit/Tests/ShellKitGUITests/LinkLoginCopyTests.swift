@@ -9,8 +9,8 @@ import XCTest
 /// Arkt. The saved address and the page keep the login. Own pasteboards only; the share picker is replaced.
 @MainActor
 final class LinkLoginCopyTests: XCTestCase {
-  private let engine = InMemoryEngine()
-  private let sidebar = StubSidebar()
+  private var engine = InMemoryEngine()
+  private var sidebar = StubSidebar()
   private var controller: ShellWindowController?
   private var little: LittleArktWindowController?
   private var board = NSPasteboard.withUniqueName()
@@ -26,6 +26,8 @@ final class LinkLoginCopyTests: XCTestCase {
     little = nil
     controller?.close()
     controller = nil
+    engine = InMemoryEngine()             // the used ones hold their windows (#805)
+    sidebar = StubSidebar()
     board.releaseGlobally()
   }
 
