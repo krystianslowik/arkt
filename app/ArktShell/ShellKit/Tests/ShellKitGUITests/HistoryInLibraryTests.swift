@@ -462,7 +462,7 @@ final class HistoryInLibraryTests: XCTestCase {
     await section.pendingCount?.value
     let view = try XCTUnwrap(section.deleteDaySheet?.sheet.view)
     XCTAssertTrue(view.paragraphFields[0].stringValue.hasPrefix("2 pages"))
-    XCTAssertEqual(view.paragraphFields[1].stringValue, HistoryDeleteDaySheet.note)
+    XCTAssertEqual(view.paragraphFields.last?.stringValue, HistoryDeleteDaySheet.note)
     view.primaryButton.performClick(nil)
     await suspendUntil("the day is deleted") { section.deleteDaySheet == nil && section.isSettled }
     let left = try await memory.visits(matching: .init(), after: nil, limit: 9).visits.map(\.title)
