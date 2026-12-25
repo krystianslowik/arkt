@@ -297,6 +297,7 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
       if !clearSearchText() { window?.performClose(nil) }
       return true
     case #selector(NSResponder.moveDown(_:)):
+      guard !rows.isEmpty else { return true }           // no list to go to: typing goes on
       window?.makeFirstResponder(tableView)
       if archiveTable.selectedRow < 0 { archiveTable.moveSelection(by: 1) }
       return true

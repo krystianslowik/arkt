@@ -8,7 +8,6 @@ KB-074	Edit the focused pane URL: S4 shipped, the U15 UI test is not written	#18
 KB-075	Expand Current Split: S5 shipped, the U15 UI test is not written	#180
 BH-040	Space icon animation during a swipe stays manual with GS-001	#26
 BH-069	Second Cmd-W on an already-closed pinned tab follows RT-17, not implemented yet	#85
-BH-087 (search)	Archive search shipped in #111; the U9 archive UI test is not written	#174
 BH-115	A split as one sidebar item: S4 shipped, the U15 UI test is not written	#180
 BH-116	The full-split toast: S5 shipped, the U15 UI test is not written	#180
 BH-117	Creating a split: S7 shipped, the U15 UI test is not written	#180
