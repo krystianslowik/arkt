@@ -305,6 +305,37 @@ final class LittleArktLinksTests: XCTestCase {
     XCTAssertEqual(rig.engine.snapshot(of: tab)?.window, main.engineWindow)
   }
 
+  // MARK: Never an incognito window
+
+  /// An incognito window as the most recent main window. Its pages, to see that none is added.
+  private func openIncognito(_ rig: Rig) throws -> (window: ShellWindowController, pages: Int) {
+    let incognito = rig.set.openWindow(kind: .incognito)
+    NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: incognito.window)
+    XCTAssertTrue(rig.set.primary === incognito, "the case under test")
+    return (incognito, pages(incognito, rig))
+  }
+
+  private func pages(_ window: ShellWindowController, _ rig: Rig) -> Int {
+    guard let id = window.engineWindow else { return 0 }
+    return rig.engine.tabIDs.filter { rig.engine.snapshot(of: $0)?.window == id }.count
+  }
+
+  func testALinkMovedOutOfLittleArktSkipsAnIncognitoWindow() throws {
+    let rig = try makeRig()
+    rig.set.openFromOtherApp([link])
+    let little = try XCTUnwrap(rig.set.littleArkts.first)
+    let (incognito, before) = try openIncognito(rig)
+    rig.set.opensLinksInLittleArkt = { false }
+
+    let tab = rig.engine.engineCreateTab(url: other, in: try XCTUnwrap(little.engineWindow))
+    finishTurn()
+
+    let regular = try XCTUnwrap(rig.set.primaryRegular, "a regular window opens")
+    XCTAssertEqual(rig.engine.snapshot(of: tab)?.window, regular.engineWindow)
+    XCTAssertEqual(todayURLs(regular).first, other)
+    XCTAssertEqual(pages(incognito, rig), before)
+  }
+
   /// A page's own new tab is not a link from another app.
   func testATabAPageOpensInALittleArktWindowStaysThere() throws {
     let rig = try makeRig()

@@ -69,7 +69,7 @@ extension ShellWindowSet {
   /// A window of its own when the sidebar refuses the row, so that the page is never left unseen behind another.
   private func moveToMainWindow(_ tab: TabID, page: TabSnapshot) {
     let dialog = releaseDialog(of: tab, page: page)
-    let main = primary ?? openWindow(opensFirstTab: false)
+    let main = primaryRegular ?? openWindow(opensFirstTab: false)       // never a blank or incognito window
     if !main.receiveMovedTab(tab, in: nil, dialog: dialog) { openLittleArkt(moving: tab, dialog: dialog) }
   }
 
