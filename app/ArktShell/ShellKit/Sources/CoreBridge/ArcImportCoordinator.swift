@@ -229,6 +229,7 @@ public final class ArcImportCoordinator {
         summary.archiveImported = try await archive.add(items.items, onConflict: .keepExisting)
       } catch {
         summary.archiveFailed = true
+        summary.archiveSkipped = 0                    // the whole Archive is missing, not only these
       }
     }
     let favicons = bundle.favicons.filter { counts.addedNodes.contains($0.key) }

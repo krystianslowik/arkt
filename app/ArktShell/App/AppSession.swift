@@ -128,7 +128,8 @@ final class AppSession {
     archive.saveSidebar = { [weak autosaver] in await autosaver?.flush() ?? false }
     let autoArchive = AutoArchiveTimer(coordinator: archive, state: settingsStore)
     self.autoArchive = autoArchive
-    let archiveSettings = ArchiveSettingsModel(state: settingsStore)
+    let archiveSettings = ArchiveSettingsModel(
+      state: settingsStore, profiles: { source.sidebar.profiles.map(\.id) })
     archiveSettings.onChange = { [weak autoArchive] in autoArchive?.apply($0) }
     self.archiveSettings = archiveSettings
     self.faviconStore = faviconStore
@@ -591,9 +592,7 @@ final class AppSession {
         guard let outcome = await self?.performImport(showsFailureToast: false) else {
           return SpacesAndTabsResult(items: 0, skipped: 0, failed: true, importedSpaces: [])
         }
-        let summary = outcome.summary
-        return SpacesAndTabsResult(items: summary.tabs + summary.favorites, skipped: summary.skipped + summary.archiveSkipped,
-                                   failed: false, importedSpaces: outcome.importedSpaces)
+        return SpacesAndTabsResult(outcome.summary, importedSpaces: outcome.importedSpaces)
       })
     return BrowserDataImportModel(
       coordinator: profileImporter, root: arcFiles.directory.appendingPathComponent("User Data", isDirectory: true),

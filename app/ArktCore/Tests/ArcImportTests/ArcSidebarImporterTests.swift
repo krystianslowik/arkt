@@ -303,8 +303,30 @@ struct ArcSidebarImporterTests {
         try Self.mutateEntry(id, in: "spaces", of: &global) { $0["profile"] = profile }
       }
     }
-    #expect(sidebar.spaceOrder.allSatisfy { sidebar.spaces[$0]?.profile == "profile-custom" })
-    #expect(report.warnings == [.unrecognizedProfile("profile-custom")])
+    let id = try #require(sidebar.profiles.last?.id)
+    #expect(sidebar.profiles == [.default, Profile(id: id, name: "Profile 1", color: 1)])
+    #expect(id.hasPrefix("profile-custom-"))
+    #expect(sidebar.spaceOrder.allSatisfy { sidebar.spaces[$0]?.profile == id })
+    #expect(report.warnings == [.unrecognizedProfile(id)])
+  }
+
+  /// Two profiles stay two, with the same ids on every import (#611).
+  @Test func differentProfilesStayApart() throws {
+    func imported() throws -> Sidebar {
+      try Self.importMutated { global in
+        for (id, folder) in [(Self.alphaID, "Profile 1"), (Self.betaID, "Profile 2")] {
+          try Self.mutateEntry(id, in: "spaces", of: &global) {
+            $0["profile"] = ["custom": ["_0": ["directoryBasename": folder, "machineID": "synthetic"]]]
+          }
+        }
+      }.0
+    }
+    let sidebar = try imported()
+    let alpha = try #require(sidebar.spaces[try Self.spaceID(sidebar, titled: "Alpha")]?.profile)
+    let beta = try #require(sidebar.spaces[try Self.spaceID(sidebar, titled: "Beta")]?.profile)
+    #expect(alpha != beta)
+    #expect(Set(sidebar.profiles.map(\.name)) == ["Default", "Profile 1", "Profile 2"])
+    #expect(try imported().profiles == sidebar.profiles)
   }
 
   // MARK: Sections

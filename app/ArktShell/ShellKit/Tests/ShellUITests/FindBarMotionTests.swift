@@ -45,10 +45,11 @@ struct FindBarMotionTests {
     #expect(fade.keyPath == "opacity")
     #expect(fade.fromValue as? Double == 0 && fade.toValue as? Double == 1)
     #expect(fade.duration == 0.12)
-    let rise = try #require(FindBarMotion.riseAnimation(enter))
+    let rise = try #require(FindBarMotion.riseAnimation(enter, flipped: false))
     #expect(rise.keyPath == "transform.translation.y")
     #expect(rise.fromValue as? Double == 6 && rise.toValue as? Double == 0)
-    #expect(FindBarMotion.riseAnimation(FindBarMotion.entrance(reduceMotion: true)) == nil)
+    #expect(FindBarMotion.riseAnimation(enter, flipped: true)?.fromValue as? Double == -6, "from above there too")
+    #expect(FindBarMotion.riseAnimation(FindBarMotion.entrance(reduceMotion: true), flipped: false) == nil)
 
     let nudge = try #require(FindBarMotion.nudge(reduceMotion: false))
     let shake = FindBarMotion.nudgeAnimation(nudge)

@@ -58,20 +58,42 @@ public enum Archiver {
     return items
   }
 
+  /// Deletes profile `id` and archives its Favorites, each top-level item as one entry, dated as in `removeSpace`.
+  /// Throws `ProfileError` for the Default profile and for one that Spaces use (BH-178); the sidebar is unchanged then.
+  /// Its archive threshold is the caller's to remove (`ArchiveSettings.removeProfile`), and so is asking first.
+  public static func removeProfile(
+    _ id: ProfileID, from sidebar: inout Sidebar, at date: Date
+  ) throws -> [ArchivedItem] {
+    try sidebar.checkRemovable(id)
+    var changed = sidebar
+    let items = try sidebar.children(of: .favorites(profile: id)).enumerated().map { offset, root in
+      let entryDate = date.addingTimeInterval(Double(offset) * dateStep)
+      return try archive(root, from: &changed, reason: .manual, at: entryDate)
+    }
+    try changed.removeProfile(id)
+    sidebar = changed
+    return items
+  }
+
   /// Puts `item` back (BH-086). With a recorded section the item returns to the same kind of section [I]: Pinned
   /// (appended) or the top of Today in its source Space when that Space still exists, or the end of its profile's
-  /// Favorites. Otherwise the default rules apply: folders appended to Pinned (BH-090) [I], tabs and splits at the
-  /// top of Today [I], in the source Space if it still exists, else in `fallbackSpace`; Little Arc (BH-138) and
-  /// unknown sources use `fallbackSpace` [I]. Air Traffic Control routing (BH-157) is applied by the caller when
-  /// choosing `fallbackSpace`. Original ids are kept unless any id in the subtree is taken, then the whole subtree
-  /// gets fresh ids. Any `SidebarError` from the insert (including `.nestingTooDeep`) is rethrown and the sidebar is
-  /// unchanged on throw. `place` puts it there instead of where these rules do (#1105).
+  /// Favorites, the Default profile's when that one was deleted (#611). Otherwise the default rules apply: folders
+  /// appended to Pinned (BH-090) [I], tabs and splits at the top of Today [I], in the source Space if it still exists,
+  /// else in `fallbackSpace`; Little Arc (BH-138) and unknown sources use `fallbackSpace` [I]. Air Traffic Control
+  /// routing (BH-157) is applied by the caller when choosing `fallbackSpace`. Original ids are kept unless any id in
+  /// the subtree is taken, then the whole subtree gets fresh ids. Any `SidebarError` from the insert (including
+  /// `.nestingTooDeep`) is rethrown and the sidebar is unchanged on throw. `place` puts it there instead of where these
+  /// rules do (#1105), unless it is in the Favorites of a deleted profile.
   public static func restore(
     _ item: ArchivedItem, into sidebar: inout Sidebar, fallbackSpace: SpaceID,
     at place: (location: Location, index: Int)? = nil
   ) throws -> RestoredItem {
     let (location, index): (Location, Int?) =
-      if let place { place } else { destination(of: item, in: sidebar, fallbackSpace: fallbackSpace) }
+      if let place, holds(place.location, in: sidebar) {
+        place
+      } else {
+        destination(of: item, in: sidebar, fallbackSpace: fallbackSpace)
+      }
     let taken = item.snapshot.allIDs.contains { sidebar.nodes[$0] != nil }
     let snapshot = taken ? item.snapshot.withFreshIDs() : item.snapshot
     try sidebar.insert(snapshot, in: location, at: index)
@@ -82,6 +104,11 @@ public enum Archiver {
     return RestoredItem(nodeID: snapshot.id, space: space, location: location)
   }
 
+  /// False for the Favorites of a deleted profile: an insert there would bring the profile back under its id.
+  private static func holds(_ location: Location, in sidebar: Sidebar) -> Bool {
+    if case .favorites(let profile) = location { sidebar.hasProfile(profile) } else { true }
+  }
+
   /// Where `restore` puts `item` by its own rules; a nil index is the end.
   public static func destination(
     of item: ArchivedItem, in sidebar: Sidebar, fallbackSpace: SpaceID
@@ -89,7 +116,8 @@ public enum Archiver {
     var original: SpaceID?
     if case .space(let space) = item.source, sidebar.spaces[space] != nil { original = space }
     switch (item.section, original) {
-    case (.favorites(let profile)?, _): return (.favorites(profile: profile), nil)
+    case (.favorites(let profile)?, _):
+      return (.favorites(profile: sidebar.hasProfile(profile) ? profile : Profile.defaultID), nil)
     case (.pinned?, let original?): return (.pinned(original), nil)
     case (.today?, let original?): return (.today(original), 0)
     default:

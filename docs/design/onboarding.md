@@ -51,7 +51,7 @@ the system font) were rejected as generic. Three directions were then drawn from
 | 7 | First-launch window size | **At least 1000 x 680 pt**, clamped to the screen's visible frame |
 | 8 | Look and experience | **Hero**: every step is the arkt.dev hero. Window-wide brand field, Avenir Next at the website's scale, the website's pill buttons, one particle field as the stage |
 | 9 | Arc in the product | **The word "Arc" never appears in the product's UI** (onboarding copy, swatch names, alerts, menu items, accessibility labels and announcements), and no visual depicts Arc. The copy speaks of "your browser data" and "your other browser". This spec and engineering text still name Arc as the data source |
-| 10 | Imported note when items were skipped (#375) | **"All of it came over." only when nothing failed**; otherwise "Most of it came over. {n} items couldn't be imported." |
+| 10 | Imported title and note when something was skipped (#375, #1020) | **"All of it came over." only when nothing failed**; otherwise the title is "Most of it came over." and the note "{n} items couldn't be imported.", or "Your other browser stays as it is." without a count (a type failed or was stopped, or only its items were refused) |
 | 11 | Particle fallback trigger (#375) | **30 of the last 60 frames over 2 ms of GPU time** (a sliding window), not 30 consecutive frames |
 | 12 | Footer during the finish fold (#375) | **The footer fades out at the start of the fold**, with the content, so the ribbon never passes behind it |
 
@@ -262,7 +262,7 @@ also real text for accessibility (drawn transparent over the field, visible with
 | Counting | Looking for your browser data | Bring your stuff over. | Your other browser stays as it is. | Start fresh, Import (disabled). Numbers rise as the pass finds items |
 | Ready | We found your browser data | Bring your stuff over. | Your other browser stays as it is. | Start fresh, **Import** |
 | Importing | Importing your browser data | Bringing it over. | Your other browser stays as it is. | Start fresh (disabled), Importing... (disabled). Each category's number turns mustard and its label gets a tick as it lands, in the importer's real order |
-| Imported | Imported | Your setup is here. | Nothing skipped: All of it came over. Your other browser stays as it is. Some skipped: Most of it came over. {n} items couldn't be imported. ("1 item" for one; decision 10) | **Continue**. Every label ticked |
+| Imported | Imported | Your setup is here. Something skipped: Most of it came over. | Nothing skipped: All of it came over. Your other browser stays as it is. Some skipped: {n} items couldn't be imported. ("1 item" for one; decision 10) | **Continue**. Every label ticked |
 | Failed | Your browser data | Couldn't import your data. | Arkt couldn't read it. Try again, or import later from File > Import Browser Data. | Start fresh, **Try again**. The numbers scatter into a loose cloud and the labels hide |
 
 Counts only: no Space names, titles, URLs or paths. The first-run import shows Imported instead of the

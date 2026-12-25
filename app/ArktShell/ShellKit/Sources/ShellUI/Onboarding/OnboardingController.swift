@@ -4,7 +4,7 @@ import os
 /// How an import run by the first run ended.
 public enum OnboardingImportResult: Equatable, Sendable {
   /// `importedSpaces` in the source's order; the browser lands on the first one.
-  case imported(skipped: Int, importedSpaces: [SpaceID])
+  case imported(skipped: Int, importedSpaces: [SpaceID], isPartial: Bool = false)
   case failed
 }
 
@@ -579,7 +579,7 @@ public final class OnboardingController {
     if outcome.importedAnything {
       importedSpaces = outcome.importedSpaces        // none: a link's Space is not an imported one (#1140)
       landed = Set(OnboardingCounts.Kind.allCases)
-      flow.setImportPhase(.imported(skipped: outcome.skippedSidebarItems))
+      flow.setImportPhase(.imported(skipped: outcome.skippedSidebarItems, isPartial: outcome.isPartial))
       announce(OnboardingCopy.importFinishedAnnouncement)
     } else if outcome.attempted {
       flow.setImportPhase(.failed)
@@ -604,11 +604,11 @@ public final class OnboardingController {
 
   private func importFinished(_ result: OnboardingImportResult) {
     switch result {
-    case .imported(let skipped, let added):
+    case .imported(let skipped, let added, let isPartial):
       importedSpaces = added
       // Per-category completion is not reported by the importer: every category lands together (M4 fallback).
       landed = Set(OnboardingCounts.Kind.allCases)
-      flow.setImportPhase(.imported(skipped: skipped))
+      flow.setImportPhase(.imported(skipped: skipped, isPartial: isPartial))
       announce(OnboardingCopy.importFinishedAnnouncement)
     case .failed:
       flow.setImportPhase(.failed)
