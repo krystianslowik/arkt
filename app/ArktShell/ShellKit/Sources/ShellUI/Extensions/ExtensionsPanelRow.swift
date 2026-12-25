@@ -167,8 +167,8 @@ final class ExtensionsPanelRow: ExtensionContextMenuView {
     let m = ExtensionsPanelMetrics.self
     let height = bounds.height
     let button = m.buttonSize
-    let moreX = bounds.width - 4 - button
-    let pinX = moreX - 2 - button
+    let moreX = bounds.width - (PopoverMetrics.lineInset - PopoverMetrics.padding) - button
+    let pinX = moreX - ControlStyle.iconGap - button
     let gripX: CGFloat = 4
     let iconX = gripX + m.gripWidth + 8
     let iconY = ((height - m.iconSize) / 2).rounded()
@@ -206,15 +206,15 @@ final class ExtensionsPanelRow: ExtensionContextMenuView {
         "puzzlepiece.extension", box: 16, color: ShellTokens.sidebarForeground.resolve(flavor),
         scale: window?.backingScaleFactor ?? 2)
       dot.backgroundColor = ShellTokens.primaryText.resolve(flavor).cgColor
-      dot.borderColor = AlertTokens.dialogSurface.resolve(flavor).cgColor
+      dot.borderColor = ShellTokens.panelSurface.resolve(flavor).cgColor
       dot.borderWidth = 1.5
-      background.backgroundColor = isLifted ? AlertTokens.dialogSurface.resolve(flavor).cgColor : nil
+      background.backgroundColor = isLifted ? ShellTokens.panelSurface.resolve(flavor).cgColor : nil
       background.borderWidth = showsContrastEdge ? 1 : 0
       background.borderColor = AlertTokens.increasedContrastEdge.resolve(flavor).cgColor
       background.shadowColor = shadow.color.resolve(flavor).cgColor
       background.shadowOpacity = isLifted ? 1 : 0
-      background.shadowRadius = shadow.radius / 2
-      background.shadowOffset = CGSize(width: 0, height: shadow.flippedOffset.height / 2)   // this view is flipped
+      background.shadowRadius = shadow.radius
+      background.shadowOffset = shadow.flippedOffset   // this view is flipped
     }
   }
 }

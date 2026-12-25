@@ -54,16 +54,6 @@ struct ControlShadowTokenTests {
     for token in [thumb, preview] { expectNoContactShadow(token) }
   }
 
-  @Test func theFloatingSidebarKeepsItsColorAndTheRevealsBlur() {
-    let token = ShellTokens.sidebarOverlayLiftShadow
-    #expect(token.color == ShellTokens.sidebarOverlayShadow)
-    #expect(token.radius == SidebarRevealMotion.shadowRadius)
-    #expect(token.radius == 12)
-    #expect(token.offsetY == 2)
-    #expect(token.flippedOffset == CGSize(width: 0, height: 2))
-    expectNoContactShadow(token)
-  }
-
   // MARK: Every site draws its token
 
   @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
@@ -124,9 +114,13 @@ struct ControlShadowTokenTests {
     overlay.appearance = NSAppearance(named: appearance)
     overlay.isDocked = false
     overlay.updateLayer()
-    let layer = try #require(overlay.layer)
-    expectDraws(ShellTokens.sidebarOverlayLiftShadow, ThemeFlavor(appearance: overlay.effectiveAppearance),
-                offset: CGSize(width: 0, height: 2), on: layer)
+    overlay.layout()
+    let layer = try #require(overlay.panel.shadows.first)
+    expectDraws(ShellTokens.overlayShadow, ThemeFlavor(appearance: overlay.effectiveAppearance),
+                offset: CGSize(width: 0, height: 18), on: layer)
+    #expect(SidebarRevealMotion.shadowRadius == ShellTokens.overlayShadow.radius, "the conceal clears the shadow too")
+    overlay.isDocked = true
+    #expect(overlay.panel.shadows.allSatisfy(\.isHidden))
   }
 
   // MARK: Helpers

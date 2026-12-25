@@ -58,18 +58,13 @@ struct ShadowDirectionTests {
     overlay.isDocked = false
     let host = Host(overlay, dark: appearance == .darkAqua)
     overlay.updateLayer()
+    overlay.layout()
     // The revealed rest state, without running the reveal spring: shown, no translation.
     overlay.isHidden = false
     overlay.alphaValue = 1
     let layer = try #require(overlay.layer)
     layer.setAffineTransform(.identity)
-    #expect(layer.opacity == 1 && layer.shadowOpacity == 1, "the overlay and its shadow are drawn")
-    // On screen the window joins the sidebar's views to this layer. The offscreen renderer draws no shadow for a
-    // layer with no content of its own, so an opaque sublayer stands in for them.
-    let content = CALayer()
-    content.frame = layer.bounds
-    content.backgroundColor = CGColor(gray: 0.5, alpha: 1)
-    layer.addSublayer(content)
+    #expect(layer.opacity == 1 && overlay.panel.shadows.allSatisfy { !$0.isHidden }, "the overlay and its shadow show")
     try host.expectCastsDown(layer, band: 4)
   }
 

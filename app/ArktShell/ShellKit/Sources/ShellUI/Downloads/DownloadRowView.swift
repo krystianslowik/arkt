@@ -101,7 +101,10 @@ final class DownloadRowView: NSView {
   // MARK: Metrics
 
   private var tileSize: CGFloat { style == .popover ? DownloadsMetrics.tilePopover : DownloadsMetrics.tileLibrary }
-  var rowHeight: CGFloat { style == .popover ? DownloadsMetrics.popoverRowMin : DownloadsMetrics.libraryRow }
+  var rowHeight: CGFloat {
+    guard style == .popover else { return DownloadsMetrics.libraryRow }
+    return showsBar ? DownloadsMetrics.popoverActiveRow : DownloadsMetrics.popoverRow
+  }
   private var nameFont: NSFont { ShellType.rowTitle.font }
   private var statusFont: NSFont { ShellType.hint.font }
 
@@ -159,8 +162,7 @@ final class DownloadRowView: NSView {
     statusField.font = statusFont
     nameField.textColor = ShellTokens.primaryText.resolve(flavor).nsColor()
     statusField.textColor = ShellTokens.secondaryText.resolve(flavor).nsColor()
-    let fill: RGBA? = isSelected ? DownloadsTokens.rowFill.resolve(flavor) : isHovered && style == .library
-      ? DownloadsTokens.rowFill.resolve(flavor) : nil
+    let fill: RGBA? = isSelected || isHovered ? DownloadsTokens.rowFill.resolve(flavor) : nil
     ArchiveMotion.set { layer?.backgroundColor = fill?.cgColor }
     let controls = visibleControls
     cancelButton.isHidden = !controls.contains(.cancel)
@@ -187,7 +189,7 @@ final class DownloadRowView: NSView {
     let size = tileSize
     tile.frame = NSRect(x: inset + (style == .library ? 2 : 0), y: ((bounds.height - size) / 2).rounded(), width: size, height: size)
     // Trailing buttons, right to left.
-    var trailing = bounds.width - inset - (style == .library ? 2 : 0)
+    var trailing = bounds.width - (style == .library ? inset + 2 : PopoverMetrics.lineInset - PopoverMetrics.padding)
     func place(_ view: NSView, width: CGFloat? = nil) {
       guard !view.isHidden else { return }
       let width = width ?? (view as? NSControl)?.intrinsicContentSize.width ?? DownloadsMetrics.iconButton

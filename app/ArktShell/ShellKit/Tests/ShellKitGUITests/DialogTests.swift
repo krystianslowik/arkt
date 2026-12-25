@@ -45,11 +45,11 @@ final class DialogTests: XCTestCase {
   /// Launch failure: the 56 pt app icon above the title, Try Again the mustard Return default on the trailing edge,
   /// Quit neutral to its left, Show Data Folder a quiet link at the leading edge, the error code its own line.
   func testTheLaunchAlertLayout() throws {
-    let view = DialogSheetView(content: Self.failure, insets: .alert)
+    let view = DialogSheetView(content: Self.failure)
     let height = view.layoutContent(width: 420)
     view.frame = NSRect(x: 0, y: 0, width: 420, height: height)
     let icon = try XCTUnwrap(view.iconView)
-    XCTAssertEqual(icon.frame, NSRect(x: 20, y: 24, width: 56, height: 56))
+    XCTAssertEqual(icon.frame, NSRect(x: 20, y: 20, width: 56, height: 56))
     XCTAssertGreaterThan(view.titleField.frame.minY, icon.frame.maxY, "the title stacks under the icon")
     XCTAssertEqual(view.titleField.frame.minX, 20)
     XCTAssertEqual(view.paragraphFields.map(\.stringValue),
@@ -78,7 +78,7 @@ final class DialogTests: XCTestCase {
     let content = DialogContent(title: "Move them?", paragraphs: [.init("Text")],
                                 primaryTitle: "Move Every Open Tab There", secondaryTitle: "Copy Them",
                                 cancelTitle: "Keep Every Open Tab Where It Is", width: 320)
-    let view = DialogSheetView(content: content, insets: .sheet)
+    let view = DialogSheetView(content: content)
     view.frame = NSRect(x: 0, y: 0, width: 320, height: view.layoutContent(width: 320))
     let action = view.primaryButton
     let extra = try XCTUnwrap(view.secondaryButton), cancel = try XCTUnwrap(view.cancelButton)
@@ -92,7 +92,7 @@ final class DialogTests: XCTestCase {
   }
 
   func testTabFollowsTheRow() throws {
-    let view = DialogSheetView(content: .crashReportAsk, insets: .sheet)
+    let view = DialogSheetView(content: .crashReportAsk)
     _ = view.layoutContent(width: 420)
     let row = [try XCTUnwrap(view.secondaryButton), try XCTUnwrap(view.cancelButton), view.primaryButton]
     XCTAssertEqual(row.map(\.frame.minX), row.map(\.frame.minX).sorted())
@@ -103,7 +103,7 @@ final class DialogTests: XCTestCase {
   /// The crash report ask (#129) in its sheet: Send is the main button and the Return default on the trailing edge,
   /// Don't Send directly left of it and Always Send before that, all inside the 420 pt width, nothing clipped.
   func testTheCrashReportAskLaysOutThreeAnswers() throws {
-    let view = DialogSheetView(content: .crashReportAsk, insets: .sheet)
+    let view = DialogSheetView(content: .crashReportAsk)
     let height = view.layoutContent(width: 420)
     view.frame = NSRect(x: 0, y: 0, width: 420, height: height)
     let send = view.primaryButton
@@ -167,14 +167,27 @@ final class DialogTests: XCTestCase {
     XCTAssertFalse(view.escape(), "the launch alert ignores Escape")
   }
 
-  /// The app-modal alert: a borderless dialog panel with 14 pt corners and an edge, Escape ignored; its entrance
+  /// A page's dialog hangs from the page's top edge: the panel's upper corners lie above its window, its content fills
+  /// the window.
+  func testAHungDialogShowsOnlyItsLowerCorners() throws {
+    let panel = DialogPanel(content: DialogContent(title: "example.com says", primaryTitle: "OK"), attachment: .topEdge)
+    let frameView = try XCTUnwrap(panel.container as? DialogFrameView)
+    let body = frameView.body
+    XCTAssertEqual(body.frame.minY, 0)
+    XCTAssertGreaterThanOrEqual(body.frame.maxY, frameView.bounds.maxY + 16)
+    XCTAssertEqual(panel.view.convert(panel.view.bounds, to: frameView), frameView.bounds)
+  }
+
+  /// The app-modal alert: a borderless dialog window that shows the shared panel, Escape ignored; its entrance
   /// scales about the center on a spring with a fade (Reduce Motion: the fade only). Not run modally here.
   func testTheAppModalAlertPanel() throws {
     let alert = DialogAlert(content: Self.failure)
     XCTAssertEqual(alert.panel.accessibilitySubrole(), .dialog)
     XCTAssertTrue(alert.panel.styleMask.contains(.borderless))
-    XCTAssertEqual(alert.container.layer?.cornerRadius, 14)
-    XCTAssertEqual(alert.container.layer?.borderWidth, 0.5)
+    let frameView = try XCTUnwrap(alert.container as? DialogFrameView)
+    XCTAssertFalse(alert.panel.isOpaque)
+    XCTAssertEqual(frameView.body.clip.layer?.cornerRadius, 16)
+    XCTAssertEqual(frameView.body.frame, frameView.bounds)
     alert.reduceMotion = { false }
     alert.enter()
     XCTAssertTrue(alert.container.layer?.animation(forKey: "dialogTransform") is CASpringAnimation)
@@ -266,7 +279,12 @@ final class DialogTests: XCTestCase {
     XCTAssertEqual(panel.panel.frame.maxY, anchor.maxY - 12)
     XCTAssertTrue(panel.panel.styleMask.contains(.nonactivatingPanel))
     XCTAssertTrue(panel.panel.parent === parent)
-    XCTAssertEqual(panel.container.layer?.cornerRadius, 16)
+    let frameView = try XCTUnwrap(panel.container as? DialogFrameView)
+    XCTAssertEqual(frameView.body.clip.layer?.cornerRadius, 16)
+    panel.resize(width: 280)
+    XCTAssertEqual(frameView.body.frame, frameView.bounds, "the panel follows a new size at once")
+    XCTAssertEqual(panel.view.frame.size, frameView.bounds.size)
+    panel.resize(width: 320)
     XCTAssertTrue(panel.container.layer?.animation(forKey: "dialogTransform") is CASpringAnimation)
     var answers: [DialogContent.Answer] = []
     panel.onAnswer = { answers.append($0) }

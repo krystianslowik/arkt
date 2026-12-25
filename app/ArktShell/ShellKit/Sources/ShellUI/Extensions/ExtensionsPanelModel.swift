@@ -76,16 +76,9 @@ struct ExtensionsPanelModel: Equatable {
     var scrolls: Bool
   }
 
-  /// The panel's height: its content's, capped to the room the window has (the smallest window), never below the
-  /// footer and one row. When capped the list scrolls with a faded edge and the footer stays.
-  static func panelHeight(content: CGFloat, available: CGFloat) -> Height {
-    let cap = max(available, ExtensionsPanelMetrics.minimumHeight)
-    return content <= cap ? Height(height: content, scrolls: false) : Height(height: cap, scrolls: true)
-  }
-
-  /// 316 pt, narrowed to leave 8 pt either side in a narrower window.
+  /// 340 pt, narrowed to leave 8 pt either side in a narrower window.
   static func panelWidth(windowWidth: CGFloat) -> CGFloat {
-    min(ExtensionsPanelMetrics.width, max(0, windowWidth - 2 * ExtensionsPanelMetrics.windowMargin))
+    min(ExtensionsPanelMetrics.width, max(0, windowWidth - 2 * PopoverMetrics.windowMargin))
   }
 }
 
@@ -93,25 +86,15 @@ struct ExtensionsPanelModel: Equatable {
 enum ExtensionsPanelMetrics {
   static let dotRadius: CGFloat = 4
   static let insertionLineRadius: CGFloat = 1
-  static let width: CGFloat = 316
-  static let padding: CGFloat = 6
-  static let corner: CGFloat = 14
-  static let rowHeight: CGFloat = 44
+  static let width: CGFloat = 340
+  static let rowHeight = PopoverMetrics.tallRowHeight
   static let rowCorner = ShellRadius.panelRow
   static let headerHeight: CGFloat = 28
   static let hintHeight: CGFloat = 56
-  static let footerHeight: CGFloat = 40
-  static let iconSize: CGFloat = 30
+  static let iconSize: CGFloat = 28
   static let iconCorner = ShellRadius.control
   static let gripWidth: CGFloat = 10
-  static let buttonSize = ControlStyle.normal.height
+  static let buttonSize = ControlStyle.small.height
   static let insertionHeight: CGFloat = 2
-  /// The panel's left edge sits this far in from the sidebar's, and this far above the bottom bar's button.
-  static let sidebarInset: CGFloat = 12
-  static let gap: CGFloat = 8
-  /// Room kept between the panel and the window's top edge (below the traffic lights).
-  static let topMargin: CGFloat = 40
-  static let windowMargin: CGFloat = 8
   static let fadeHeight: CGFloat = 36
-  static var minimumHeight: CGFloat { padding * 2 + headerHeight + rowHeight + footerHeight }
 }

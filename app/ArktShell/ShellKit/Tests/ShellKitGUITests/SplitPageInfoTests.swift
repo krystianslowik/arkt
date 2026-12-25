@@ -30,7 +30,6 @@ final class SplitPageInfoTests: XCTestCase {
       controller.rootView.split.reduceMotion = { true }
       controller.rootView.reduceMotion = { true }
       controller.pageInfo.reduceMotion = { true }         // a hide takes the panel down at once
-      controller.pageInfo.increaseContrast = { false }
       controller.pageInfo.deniedInMacOS = { [:] }        // never the host's real location state (#856)
       controller.onArchive = { ids in _ = source.archive(ids, reason: .manual, at: SplitPageInfoTests.now) }
       controller.toolbarSetting.isVisible = true
@@ -134,20 +133,18 @@ final class SplitPageInfoTests: XCTestCase {
     XCTAssertTrue(harness.panel.isShown)
     XCTAssertEqual(harness.panel.tab, right)
     let window = try XCTUnwrap(harness.panel.panel)
+    let placement = try XCTUnwrap(harness.panel.shell?.placement)
     XCTAssertEqual(window.accessibilityLabel(), "Site controls for old-mirror.fieldguide.example")
     XCTAssertTrue(window.parent === harness.controller.window)
     harness.layout()
     let parent = try XCTUnwrap(bar.window)
     let barRect = parent.convertToScreen(bar.convert(bar.bounds, to: nil))
     let glyph = parent.convertToScreen(bar.convert(bar.siteGlyph.frame, to: nil))
-    XCTAssertEqual(window.frame.maxY, barRect.minY - PageInfoMetrics.gap, accuracy: 0.5, "below that Toolbar")
-    // Under its glyph, as the main Toolbar's panel, unless the window's trailing edge holds it back (a runner's small
-    // screen shrinks the window).
-    let wanted = glyph.minX - PageInfoMetrics.sideInset
-    let rightmost = parent.frame.maxX - PageInfoMetrics.windowMargin - window.frame.width
-    XCTAssertEqual(window.frame.minX, min(wanted, rightmost), accuracy: 0.5, "under its glyph, inside the window")
-    XCTAssertLessThanOrEqual(window.frame.minX, glyph.minX, "the panel spans its glyph")
-    XCTAssertGreaterThanOrEqual(window.frame.maxX, glyph.maxX)
+    XCTAssertEqual(placement.body.maxY, barRect.minY - PopoverMetrics.distance, accuracy: 0.5, "below that Toolbar")
+    XCTAssertEqual(placement.body.minX + placement.tail.offset, glyph.midX, accuracy: 0.5, "at its glyph's middle")
+    // A runner's small screen shrinks the window: its trailing edge may hold the panel back.
+    let wanted = glyph.midX - PopoverMetrics.tailInset
+    let rightmost = parent.frame.maxX - PopoverMetrics.windowMargin - window.frame.width
     if wanted <= rightmost {
       let left = harness.bar(0)
       let leftRect = parent.convertToScreen(left.convert(left.bounds, to: nil))
@@ -170,10 +167,10 @@ final class SplitPageInfoTests: XCTestCase {
     harness.layout()
     let parent = try XCTUnwrap(bar.window)
     let glyph = parent.convertToScreen(bar.convert(bar.siteGlyph.frame, to: nil))
-    XCTAssertGreaterThan(glyph.minX - PageInfoMetrics.sideInset,
-                         parent.frame.maxX - PageInfoMetrics.windowMargin - window.frame.width,
+    XCTAssertGreaterThan(glyph.midX - PopoverMetrics.tailInset,
+                         parent.frame.maxX - PopoverMetrics.windowMargin - window.frame.width,
                          "the glyph sits too far right for the panel to start under it: the clamp is what is tested")
-    XCTAssertLessThanOrEqual(window.frame.maxX, parent.frame.maxX - PageInfoMetrics.windowMargin + 0.5,
+    XCTAssertLessThanOrEqual(window.frame.maxX, parent.frame.maxX - PopoverMetrics.windowMargin + 0.5,
                              "inside the window")
     XCTAssertLessThanOrEqual(window.frame.minX, glyph.minX, "the panel spans its glyph")
     XCTAssertGreaterThanOrEqual(window.frame.maxX, glyph.maxX)

@@ -2,9 +2,9 @@ import AppKit
 import Carbon.HIToolbox
 import EngineAPI
 
-/// One window's Extensions panel (#595, design/extensions direction C): a 316 pt panel over the page, its left edge
-/// 12 pt in from the sidebar's and 8 pt above the bottom bar, opened and closed by the Extensions button. Height
-/// follows the content, capped by the window (the list then scrolls with a faded edge). Esc closes it and gives the
+/// One window's Extensions panel (#595, design/extensions direction C): a 340 pt popover above the
+/// Extensions button that opens and closes it, its left edge on the sidebar rows'. Height follows the content, capped
+/// by the window (the list then scrolls with a faded edge). Esc closes it and gives the
 /// keyboard back to the button; a mouse down in the browser window outside the panel and the button closes it.
 /// Clicks in other windows leave it up: clicking a row runs the extension's action anchored to that row, and the
 /// engine draws the popup in a window of its own, which must not take its anchor away.
@@ -16,9 +16,9 @@ public final class ExtensionsPanelController: NSObject {
   private weak var extensions: (any EngineExtensions)?
   private weak var button: ExtensionsButton?
   private let engineWindow: @MainActor () -> EngineWindowID?
-  private(set) var panel: DialogWindow?
+  private(set) var shell: PopoverPanel?
+  var panel: DialogWindow? { shell?.panel }
   private(set) var contentView: ExtensionsPanelView?
-  private let container = ExtensionsPanelContainer(frame: .zero)
   private var monitor: Any?
   /// Reduce Motion, read when the panel opens and for each drag (tests set it).
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
@@ -53,7 +53,6 @@ public final class ExtensionsPanelController: NSObject {
     self.button = button
     self.engineWindow = engineWindow
     super.init()
-    container.onAppearanceChange = { [weak self] in self?.restyleContainer() }
     button.target = self
     button.action = #selector(buttonPressed(_:))
   }
@@ -179,32 +178,16 @@ public final class ExtensionsPanelController: NSObject {
     wire(view)
     contentView = view
     view.reload(ExtensionsPanelModel(actions: actions))
-    let window = DialogWindow(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
-                              defer: false)
-    window.isOpaque = false
-    window.backgroundColor = .clear
-    window.hasShadow = true
+    let shell = PopoverPanel(content: view, label: "Extensions")
+    let window = shell.panel
     window.becomesKeyOnlyIfNeeded = false
     window.autorecalculatesKeyViewLoop = true
-    window.appearance = parent.appearance             // a child window does not inherit the browser window's
-    window.setAccessibilitySubrole(.dialog)
-    window.setAccessibilityLabel("Extensions")
-    container.wantsLayer = true
-    container.layer?.cornerRadius = ExtensionsPanelMetrics.corner
-    container.layer?.cornerCurve = .continuous
-    container.layer?.masksToBounds = true
-    container.layer?.borderWidth = 0.5
-    view.autoresizingMask = [.width, .height]
-    container.subviews.forEach { $0.removeFromSuperview() }
-    container.addSubview(view)
-    window.contentView = container
     window.onEscape = { [weak self] in self?.hide(keyboard: true); return true }
-    panel = window
-    restyleContainer()
-    place(window, view: view, in: parent, anchoredTo: button)
-    parent.addChildWindow(window, ordered: .above)
-    window.orderFront(nil)
-    window.makeKey()                                  // Tab enters the rows; no ring until the keyboard is used
+    OpenPopover.willOpen(self, in: parent) { [weak self] in self?.hide(keyboard: false) }
+    self.shell = shell
+    place(shell, view: view, in: parent, anchoredTo: button)
+    // Key: Tab enters the rows; no ring until the keyboard is used.
+    shell.show(over: parent, takesKey: true, reduceMotion: reduceMotion())
     if fromKeyboard {
       if let first = view.displayedRowIDs.first.flatMap(view.row(for:)) {
         window.makeFirstResponder(first.runButton)
@@ -214,27 +197,16 @@ public final class ExtensionsPanelController: NSObject {
     }
     button.isOpen = true
     installMonitor()
-    playAppearance()
   }
 
   func hide(keyboard: Bool) {
-    guard let window = panel else { return }
+    guard let shell else { return }
     if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
-    panel = nil
+    self.shell = nil
     contentView = nil
+    OpenPopover.didClose(self)
     button?.isOpen = false
-    let leave = { @MainActor in
-      window.parent?.removeChildWindow(window)
-      window.orderOut(nil)
-    }
-    if keyboard || reduceMotion() || window.parent == nil {
-      leave()
-    } else {
-      NSAnimationContext.runAnimationGroup({ context in
-        context.duration = ExtensionsPanelMotion.exitDuration
-        window.animator().alphaValue = 0
-      }, completionHandler: { MainActor.assumeIsolated { leave() } })
-    }
+    shell.leave(atOnce: keyboard)
     if keyboard { button?.window?.makeFirstResponder(button) }
   }
 
@@ -244,10 +216,10 @@ public final class ExtensionsPanelController: NSObject {
   func refresh() {
     closeRemoveSheetIfGone()
     closeContextMenuIfGone()
-    guard let view = contentView, let window = panel, let button, let parent = button.window else { return }
+    guard let view = contentView, let shell, let button, let parent = button.window else { return }
     guard engineWindow() != nil else { hide(keyboard: false); return }
     view.reload(ExtensionsPanelModel(actions: actions))
-    place(window, view: view, in: parent, anchoredTo: button)
+    place(shell, view: view, in: parent, anchoredTo: button)
   }
 
   // MARK: Remove from Arkt... (#720)
@@ -297,8 +269,8 @@ public final class ExtensionsPanelController: NSObject {
 
   /// The browser window resized: the panel keeps its place above the bar and its height cap.
   func windowDidResize() {
-    guard let view = contentView, let window = panel, let button, let parent = button.window else { return }
-    place(window, view: view, in: parent, anchoredTo: button)
+    guard let view = contentView, let shell, let button, let parent = button.window else { return }
+    place(shell, view: view, in: parent, anchoredTo: button)
   }
 
   /// The sidebar was hidden or resized. Hidden, the button is gone, so the panel goes too; resized, it moves along.
@@ -354,27 +326,14 @@ public final class ExtensionsPanelController: NSObject {
     }
   }
 
-  /// Sizes the panel to its content within the window and puts it above the button's bar, 12 pt in from the sidebar.
-  /// In a blank or incognito window the button sits in the sidebar's footer band, so the bar is the sidebar itself.
-  private func place(_ window: NSWindow, view: ExtensionsPanelView, in parent: NSWindow,
+  /// Sizes the panel to its content within the window and puts it above the button.
+  private func place(_ shell: PopoverPanel, view: ExtensionsPanelView, in parent: NSWindow,
                      anchoredTo button: ExtensionsButton) {
-    let m = ExtensionsPanelMetrics.self
     parent.contentView?.layoutSubtreeIfNeeded()        // the button's place, after a resize not laid out yet
-    let bar = button.superview ?? button
-    let barRect = parent.convertToScreen(bar.convert(bar.bounds, to: nil))
-    let buttonRect = parent.convertToScreen(button.convert(button.bounds, to: nil))
     let width = ExtensionsPanelModel.panelWidth(windowWidth: parent.frame.width)
-    let bottom = buttonRect.maxY + m.gap
-    let available = parent.frame.maxY - m.topMargin - bottom
-    let height = ExtensionsPanelModel.panelHeight(content: view.preferredHeight(width: width),
-                                                  available: available).height
-    var x = barRect.minX + m.sidebarInset
-    x = min(max(x, parent.frame.minX + m.windowMargin), parent.frame.maxX - m.windowMargin - width)
-    let frame = NSRect(x: x, y: bottom, width: width, height: height)
-    if window.frame != frame { window.setFrame(frame, display: true) }
-    container.frame = NSRect(origin: .zero, size: frame.size)
-    view.frame = container.bounds
-    view.layoutSubtreeIfNeeded()
+    let control = button.convert(button.bounds, to: nil)
+    shell.place(NSSize(width: width, height: view.preferredHeight(width: width)), at: control, in: parent,
+                sides: [.above, .below], lead: control.midX - SidebarMetrics.horizontalPadding)
   }
 
   // MARK: Dismissal
@@ -395,55 +354,6 @@ public final class ExtensionsPanelController: NSObject {
     hide(keyboard: false)
   }
 
-  // MARK: Motion
-
-  private func restyleContainer() {
-    let flavor = container.archiveFlavor
-    container.layer?.backgroundColor = AlertTokens.dialogSurface.resolve(flavor).cgColor
-    container.layer?.borderColor = AlertTokens.overlayEdge.resolve(flavor).cgColor
-  }
-
-  /// Opacity 0 to 1, scale 0.97 to 1 from the corner nearest the button and 4 pt down into place, 0.22 s on
-  /// `firmFast`; Reduce Motion: the fade alone, 0.15 s.
-  private func playAppearance() {
-    guard let layer = container.layer else { return }
-    layer.removeAnimation(forKey: "appear.opacity")
-    layer.removeAnimation(forKey: "appear.transform")
-    let reduced = reduceMotion()
-    let duration = reduced ? ExtensionsPanelMotion.reducedAppearDuration : ExtensionsPanelMotion.appearDuration
-    let curve = reduced ? ExtensionsPanelMotion.easeOut : ExtensionsPanelMotion.firmFast
-    let fade = CABasicAnimation(keyPath: "opacity")
-    fade.fromValue = 0
-    fade.toValue = 1
-    fade.duration = duration
-    fade.timingFunction = curve
-    layer.add(fade, forKey: "appear.opacity")
-    guard !reduced else { return }
-    let from = DialogMotion.transform(scale: ExtensionsPanelMotion.appearScale, offsetY: ExtensionsPanelMotion.appearOffset,
-                                      about: .zero, bounds: layer.bounds, layerAnchor: layer.anchorPoint)
-    let grow = CABasicAnimation(keyPath: "transform")
-    grow.fromValue = NSValue(caTransform3D: from)
-    grow.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-    grow.duration = duration
-    grow.timingFunction = curve
-    layer.add(grow, forKey: "appear.transform")
-  }
-
   /// The entrance animations on the panel's layer, for tests.
-  var entranceAnimations: [String: CABasicAnimation] {
-    guard let layer = container.layer else { return [:] }
-    var found: [String: CABasicAnimation] = [:]
-    for key in layer.animationKeys() ?? [] { found[key] = layer.animation(forKey: key) as? CABasicAnimation }
-    return found
-  }
-}
-
-/// The panel's rounded container; it restyles its fill and edge when the appearance changes.
-@MainActor
-final class ExtensionsPanelContainer: NSView {
-  var onAppearanceChange: (@MainActor () -> Void)?
-  override func viewDidChangeEffectiveAppearance() {
-    super.viewDidChangeEffectiveAppearance()
-    onAppearanceChange?()
-  }
+  var entranceAnimations: [String: CABasicAnimation] { shell?.entranceAnimations ?? [:] }
 }

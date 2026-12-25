@@ -5,12 +5,8 @@ import Motion
 
 /// Sizes of the theme creator popover (design/theme-creator/README.md, "Layout"), in points.
 enum ThemeCreatorMetrics {
-  static let width: CGFloat = 300
-  static let padding: CGFloat = 14
-  static let cornerRadius: CGFloat = 18
-  /// The arrow on the leading edge: how far its tip stands out, and half its base.
-  static let arrowDepth: CGFloat = 7
-  static let arrowHalfBase: CGFloat = 8
+  static let padding = PopoverMetrics.formPadding
+  static let width = ThemePad.size.width + 2 * padding
   static let headerHeight: CGFloat = 24
   static let headerGap: CGFloat = 10
   static let titleInsetX: CGFloat = 4
@@ -40,8 +36,8 @@ enum ThemeCreatorMetrics {
       + 2 * (sectionGap + labelRow + labelGap + sliderHeight) + padding
   }
 
-  /// The arrow's centre, from the top: level with the header's title.
-  static var arrowCenterY: CGFloat { padding + headerHeight / 2 }
+  /// The tail's middle from the top: level with the header's title.
+  static var tailOffset: CGFloat { padding + headerHeight / 2 }
 }
 
 /// Shadows of the theme creator's controls (#764). One black in both appearances: they sit on the popover's own
@@ -63,11 +59,6 @@ enum ThemeCreatorTokens {
 
 /// Motion of the theme creator (README, "Motion"): transform and opacity only.
 public enum ThemeCreatorMotion {
-  /// Popover open: scale 0.96 to 1 and fade in from the arrow.
-  static let openScale: CGFloat = 0.96
-  static let open = SpringPreset.springyFast.parameters
-  /// Popover close: fade out.
-  static let closeDuration: TimeInterval = 0.12
   /// Dot pick-up and release.
   static let pickUp = SpringPreset.springyExtraFast.parameters
   /// A second dot springing out of the first.

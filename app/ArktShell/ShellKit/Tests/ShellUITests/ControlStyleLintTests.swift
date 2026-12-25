@@ -14,7 +14,7 @@ struct ControlStyleLintTests {
     let pattern: String
     /// Round shapes the design keeps, because the shape is the meaning; and shapes that are no control.
     var stays: [String: Int] = [:]
-    /// Surfaces the next issues convert: B panels (#1197), C Settings, first run and command bar, D Library.
+    /// Surfaces the next issues convert: C Settings, first run and command bar, D Library.
     var waits: [String: Int] = [:]
   }
 
@@ -22,8 +22,8 @@ struct ControlStyleLintTests {
   static let circular = Rule(
     name: "circular corner", pattern: #"(NSBezierPath|CGPath)\(roundedRect|addRoundedRect|xRadius:"#,
     stays: ["Theme/ShadowPathLayer.swift": 1],                   // the shadow of a layer that is itself circular
-    waits: ["Peek/PeekOverlayView.swift": 1, "Onboarding/OnboardingButtons.swift": 1,
-            "Onboarding/OnboardingControls.swift": 2, "Onboarding/OnboardingStage.swift": 1])
+    waits: ["Onboarding/OnboardingButtons.swift": 1, "Onboarding/OnboardingControls.swift": 2,
+            "Onboarding/OnboardingStage.swift": 1])
 
   /// A stock button.
   static let bezel = Rule(
@@ -38,14 +38,11 @@ struct ControlStyleLintTests {
     stays: ["Sidebar/FavoriteSplitStack.swift": 1,                // the share of a small pictured card
             "LittleArkt/LittleArktTopBar.swift": 1,               // the color swatch of 10
             "Archive/ArchiveList.swift": 1,                       // the tint behind matching letters
-            "Extensions/ExtensionsPanelModel.swift": 3,           // dot and insertion line; the panel waits for B
+            "Extensions/ExtensionsPanelModel.swift": 2,           // the dot and the insertion line
             "Window/SidebarRevealMotion.swift": 1,                // a shadow's blur
             "Peek/PeekLayout.swift": 1,                           // the grabber
             "Onboarding/Particles/ParticleFormationBuilder.swift": 1],
-    waits: ["Sidebar/FolderPreviewView.swift": 1, "PageInfo/PageInfoModel.swift": 1,
-            "ThemeCreator/ThemeCreatorControls.swift": 2, "SidebarBanner/SidebarBannerMotion.swift": 1,
-            "CommandBar/CommandBarGeometry.swift": 2, "Import/ImportViewParts.swift": 1,
-            "Downloads/DownloadsTokens.swift": 1])
+    waits: ["CommandBar/CommandBarGeometry.swift": 2])
 
   /// A button's height with a value of its own.
   static let height = Rule(

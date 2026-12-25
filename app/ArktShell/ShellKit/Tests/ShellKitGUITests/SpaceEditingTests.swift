@@ -343,11 +343,24 @@ final class SpaceEditingTests: XCTestCase {
     XCTAssertTrue(SpaceEmojiPrompt(current: "\u{1F680}").canSet, "an emoji icon opens with it filled in")
   }
 
+  /// Return presses Set Icon, so it sets nothing while the field holds no single emoji.
+  func testReturnInTheEmojiPromptGoesThroughTheButton() {
+    let prompt = SpaceEmojiPrompt(current: nil)
+    var answers: [DialogContent.Answer] = []
+    prompt.sheet.view.onAnswer = { answers.append($0) }
+    XCTAssertEqual(prompt.sheet.view.primaryButton.keyEquivalent, "\r")
+    prompt.sheet.view.primaryButton.performClick(nil)
+    XCTAssertTrue(answers.isEmpty)
+    prompt.field.stringValue = "\u{1F680}"
+    prompt.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: prompt.field))
+    prompt.sheet.view.primaryButton.performClick(nil)
+    XCTAssertEqual(answers, [.primary])
+  }
+
   /// Set Icon follows the text on screen after an undo and after a redo (#1067).
   func testEmojiPromptFollowsUndoAndRedo() throws {
     let prompt = SpaceEmojiPrompt(current: nil)
-    let window = prompt.alert.window
-    prompt.alert.layout()                             // puts the field in the window, without showing it
+    let window = try XCTUnwrap(prompt.sheet.window)
     XCTAssertTrue(window.makeFirstResponder(prompt.field))
     try window.typeSteps(["\u{1F680}", "x"])
     XCTAssertFalse(prompt.canSet)

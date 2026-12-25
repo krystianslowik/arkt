@@ -42,7 +42,6 @@ final class PageInfoPanelTests: XCTestCase {
     controller.showWindow(nil)
     controller.window?.contentView?.layoutSubtreeIfNeeded()
     controller.pageInfo.reduceMotion = { reduceMotion }
-    controller.pageInfo.increaseContrast = { false }
     controller.pageInfo.deniedInMacOS = { [:] }          // never the host's real location state (#786)
   }
 
@@ -133,9 +132,12 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertTrue(window.parent === controller.window, "a child of the browser window")
     let bar = controller.urlBar
     let pill = try XCTUnwrap(bar.window).convertToScreen(bar.convert(bar.bounds, to: nil))
-    XCTAssertEqual(window.frame.width, 330)
-    XCTAssertEqual(window.frame.minX, pill.minX, "its leading edge on the pill's")
-    XCTAssertEqual(window.frame.maxY, pill.minY - PageInfoMetrics.gap, "below the pill")
+    let placement = try XCTUnwrap(panel.shell?.placement)
+    XCTAssertEqual(placement.body.width, 330)
+    XCTAssertEqual(placement.body.minX, try XCTUnwrap(bar.window).frame.minX + 8, accuracy: 0.5, "the window's margin")
+    XCTAssertEqual(placement.body.maxY, pill.minY - PopoverMetrics.distance, accuracy: 0.5, "below the pill")
+    XCTAssertEqual(placement.tail, PopoverTail(edge: .top, offset: 26), "beside the glyph, clear of the corner")
+    XCTAssertTrue(bar.isOpen, "the address shows that it is open")
 
     let view = try XCTUnwrap(view)
     XCTAssertEqual(view.hostLabel.stringValue, "fieldguide.example")
@@ -147,7 +149,7 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertFalse(view.resetButton.isEnabled, "nothing to reset")
     XCTAssertFalse(view.listScrolls)
     XCTAssertTrue(window.firstResponder === view.rows.first?.popUp, "focus starts on the first control")
-    XCTAssertEqual(window.frame.height, view.preferredHeight(width: 330), accuracy: 0.5, "height follows the content")
+    XCTAssertEqual(placement.body.height, view.preferredHeight(width: 330), accuracy: 0.5, "height follows the content")
   }
 
   func testGlyphTogglesThePanel() throws {
@@ -169,11 +171,11 @@ final class PageInfoPanelTests: XCTestCase {
 
     pressGlyph(bar)
 
-    let window = try XCTUnwrap(panel.panel)
+    let placement = try XCTUnwrap(panel.shell?.placement)
     let toolbarRect = try XCTUnwrap(bar.window).convertToScreen(bar.convert(bar.bounds, to: nil))
-    XCTAssertEqual(window.frame.maxY, toolbarRect.minY - PageInfoMetrics.gap)
+    XCTAssertEqual(placement.body.maxY, toolbarRect.minY - PopoverMetrics.distance, accuracy: 0.5)
     let glyph = try XCTUnwrap(bar.window).convertToScreen(bar.convert(bar.siteGlyph.frame, to: nil))
-    XCTAssertEqual(window.frame.minX, glyph.minX - PageInfoMetrics.sideInset, accuracy: 0.5)
+    XCTAssertEqual(placement.body.minX + placement.tail.offset, glyph.midX, accuracy: 0.5, "at the glyph's middle")
   }
 
   // MARK: Worst cases
@@ -222,12 +224,12 @@ final class PageInfoPanelTests: XCTestCase {
     pressGlyph()
     let view = try XCTUnwrap(view)
     XCTAssertEqual(view.rows.count, 16)
-    XCTAssertEqual(panel.panel?.frame.height, PageInfoMetrics.maxHeight)
+    XCTAssertEqual(panel.shell?.bodyFrame.height, PageInfoMetrics.maxHeight)
     XCTAssertTrue(view.listScrolls)
     XCTAssertNotNil(view.scrollView.layer?.mask, "the list fades at its bottom edge")
     XCTAssertFalse(view.resetButton.isHidden)
-    XCTAssertEqual(view.resetButton.frame.maxY, view.bounds.height - (PageInfoMetrics.footerHeight - 24) / 2,
-                   accuracy: 1, "the footer stays")
+    XCTAssertEqual(view.resetButton.frame.maxY, view.bounds.height - PopoverMetrics.lineInset, accuracy: 0.5,
+                   "the footer stays")
   }
 
   func testLocalFileShowsTheNoteAndNothingElse() throws {
@@ -254,7 +256,7 @@ final class PageInfoPanelTests: XCTestCase {
     pressGlyph()
     let window = try XCTUnwrap(panel.panel)
     let parent = try XCTUnwrap(controller.window)
-    XCTAssertGreaterThanOrEqual(window.frame.minY, parent.frame.minY + PageInfoMetrics.windowMargin - 0.5)
+    XCTAssertGreaterThanOrEqual(window.frame.minY, parent.frame.minY + PopoverMetrics.windowMargin - 0.5)
     XCTAssertTrue(view?.listScrolls == true)
   }
 
@@ -468,9 +470,9 @@ final class PageInfoPanelTests: XCTestCase {
     controller.window?.contentView?.layoutSubtreeIfNeeded()
     let bar = controller.urlBar
     let pill = try XCTUnwrap(bar.window).convertToScreen(bar.convert(bar.bounds, to: nil))
-    let window = try XCTUnwrap(panel.panel)
-    XCTAssertEqual(window.frame.maxY, pill.minY - PageInfoMetrics.gap)
-    XCTAssertEqual(window.frame.minX, pill.minX)
+    let body = try XCTUnwrap(panel.shell).bodyFrame
+    XCTAssertEqual(body.maxY, pill.minY - PopoverMetrics.distance, accuracy: 0.5)
+    XCTAssertEqual(body.minX, try XCTUnwrap(bar.window).frame.minX + 8, accuracy: 0.5)
   }
 
   // MARK: Motion
@@ -481,7 +483,7 @@ final class PageInfoPanelTests: XCTestCase {
     try open("https://fieldguide.example/")
     pressGlyph()
     let animations = panel.entranceAnimations
-    XCTAssertEqual(animations["appear.opacity"]?.duration, 0.22)
+    XCTAssertEqual(animations["appear.opacity"]?.duration, 0.18)
     XCTAssertNotNil(animations["appear.transform"])
     let curve = try XCTUnwrap(animations["appear.transform"]?.timingFunction)
     var first: [Float] = [0, 0]
@@ -497,7 +499,7 @@ final class PageInfoPanelTests: XCTestCase {
     try open("https://fieldguide.example/")
     pressGlyph()
     let animations = panel.entranceAnimations
-    XCTAssertEqual(animations["appear.opacity"]?.duration, 0.15)
+    XCTAssertEqual(animations["appear.opacity"]?.duration, 0.18)
     XCTAssertNil(animations["appear.transform"], "no scale or movement")
   }
 }

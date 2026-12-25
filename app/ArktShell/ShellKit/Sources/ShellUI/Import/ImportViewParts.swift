@@ -480,13 +480,13 @@ final class ImportBarView: NSView {
 
 // MARK: - Checkbox
 
-/// The consent checkbox: 16 pt, radius 4.5, graphite fill (ivory in dark) with an inverted check when on. Mustard is
+/// The consent checkbox: 16 pt, graphite fill (ivory in dark) with an inverted check when on. Mustard is
 /// never a checkbox fill: it stays on the one primary pill. Space toggles; the system focus ring; VoiceOver reads a
 /// checkbox with the row's label ("Spaces and tabs, 213"), its value and the note as help.
 @MainActor
 final class ImportCheckbox: NSView {
   /// The box's radius; the focus ring follows it.
-  static let cornerRadius: CGFloat = 4.5
+  static let cornerRadius = ControlStyle.corner(height: 16)
   var onToggle: (@MainActor (Bool) -> Void)?
   /// The chrome's ink focus ring outside the box while it has keyboard focus (#687), in the style's tone.
   private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self, radius: Self.cornerRadius)

@@ -9,12 +9,10 @@ import Motion
 final class EditPinController: NSObject, NSTextFieldDelegate {
   /// What the popover points at, in the host view's coordinates.
   enum Anchor: Equatable {
-    /// A pinned row: the arrow on the leading edge touches the row's trailing edge, level with its middle. When the
-    /// popover does not fit beside the row (a wide sidebar in a small window), it opens below the row, or above it
-    /// near the window's bottom, against the window's trailing margin so it covers as little of the sidebar as it
-    /// can, and never the row itself; the arrow on its top or bottom edge points at the row.
+    /// A pinned row: the popover stands beside it, the tail at its trailing end. When it does not fit there (a wide
+    /// sidebar in a small window), it opens below the row, or above it near the window's bottom.
     case row(NSRect)
-    /// A Favorite tile: the popover opens below it, the arrow on its top edge centered on the tile.
+    /// A Favorite tile: the popover opens below it, or above.
     case tile(NSRect)
   }
 
@@ -65,13 +63,14 @@ final class EditPinController: NSObject, NSTextFieldDelegate {
   /// Adds the popover to `host` pointing at `anchor`, focuses the field the menu item named with its text selected,
   /// and starts watching for clicks outside and the window resigning key.
   func show(in host: NSView, anchor: Anchor) {
+    if let window = host.window { OpenPopover.willOpen(self, in: window) { [weak self] in self?.cancel() } }
     place(in: host, anchor: anchor)
     host.addSubview(view, positioned: .above, relativeTo: nil)
     view.layoutSubtreeIfNeeded()
     keyboardReturn = KeyboardReturn(from: host.window)
     let field = focus == .name ? view.nameField : view.urlField
     if host.window?.makeFirstResponder(field) == true { field.currentEditor()?.selectAll(nil) }
-    animateOpen()
+    PopoverMotion.open(view, from: view.tail.tip(size: view.bounds.size), reduceMotion: reducesMotion())
     outsideClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
       [weak self] event in
       MainActor.assumeIsolated { self?.handleOutsideClick(event) }
@@ -84,51 +83,12 @@ final class EditPinController: NSObject, NSTextFieldDelegate {
     }
   }
 
-  /// Sets the frame and the arrow for `anchor`: the popover keeps its width and stays `windowMargin` inside `host`;
-  /// the arrow keeps pointing at the anchor when the body has to move.
   private func place(in host: NSView, anchor: Anchor) {
-    let m = EditPinMetrics.self
-    let size = view.frame.size
-    let hostHeight = host.bounds.height
-    /// `rect` with y measured from the top of `host`.
-    func fromTop(_ rect: NSRect) -> NSRect {
-      host.isFlipped ? rect : NSRect(x: rect.minX, y: hostHeight - rect.maxY, width: rect.width, height: rect.height)
-    }
-    let maxX = max(host.bounds.width - size.width - m.windowMargin, m.windowMargin)
-    let maxTop = max(hostHeight - size.height - m.windowMargin, m.windowMargin)
-    let origin: NSPoint
     switch anchor {
-    case .row(let rect):
-      let row = fromTop(rect)
-      let lowest = m.cornerRadius + m.arrowHalfBase
-      if row.maxX + m.arrowDepth + size.width + m.windowMargin <= host.bounds.width {
-        let top = min(max(row.midY - m.arrowCenter, m.windowMargin), maxTop)
-        view.setArrow(.leading(y: min(max(row.midY - top, lowest), size.height - lowest)))
-        origin = NSPoint(x: row.maxX + m.arrowDepth, y: top)
-      } else {
-        let x = maxX
-        let arrowX = min(max(row.maxX - m.rowArrowInset - x, lowest), size.width - lowest)
-        let below = row.maxY + m.arrowDepth + m.anchorGap
-        if below + size.height + m.windowMargin <= hostHeight {
-          view.setArrow(.top(x: arrowX))
-          origin = NSPoint(x: x, y: below)
-        } else {
-          view.setArrow(.bottom(x: arrowX))
-          origin = NSPoint(x: x, y: max(row.minY - m.arrowDepth - m.anchorGap - size.height, m.windowMargin))
-        }
-      }
-    case .tile(let rect):
-      let tile = fromTop(rect)
-      let x = min(max(tile.midX - size.width / 2, m.windowMargin), maxX)
-      let top = min(tile.maxY + m.arrowDepth + m.anchorGap, maxTop)
-      let lowest = m.cornerRadius + m.arrowHalfBase
-      view.setArrow(.top(x: min(max(tile.midX - x, lowest), size.width - lowest)))
-      origin = NSPoint(x: x, y: top)
+    case .row(let row): view.tail = view.placeAsPopover(at: row, in: host, sides: [.trailing, .below, .above])
+    case .tile(let tile):
+      view.tail = view.placeAsPopover(at: tile, in: host, sides: [.below, .above], lead: view.frame.width / 2)
     }
-    let y = host.isFlipped ? origin.y : hostHeight - origin.y - size.height
-    view.frame = NSRect(x: origin.x, y: y, width: size.width, height: size.height)
-    // Stays level with its anchor when the window resizes: the margin below the popover is the flexible one.
-    view.autoresizingMask = host.isFlipped ? [.maxYMargin] : [.minYMargin]
   }
 
   func handleOutsideClick(_ event: NSEvent) {
@@ -159,49 +119,13 @@ final class EditPinController: NSObject, NSTextFieldDelegate {
        owner.isDescendant(of: view), let window {
       keyboardReturn.give(in: window, leaving: leaving)
     }
+    OpenPopover.didClose(self)
     defer { onClose?() }
-    guard animated, let layer = view.layer, window != nil else {
+    guard animated else {
       view.removeFromSuperview()
       return
     }
-    CATransaction.begin()
-    CATransaction.setCompletionBlock { [view] in
-      MainActor.assumeIsolated { view.removeFromSuperview() }
-    }
-    let fade = CABasicAnimation(keyPath: "opacity")
-    fade.fromValue = layer.presentation()?.opacity ?? 1
-    fade.toValue = 0
-    fade.duration = EditPinMotion.closeDuration
-    fade.timingFunction = MotionCurve.strongEaseOut.timingFunction
-    view.alphaValue = 0
-    layer.add(fade, forKey: EditPinMotion.closeKey)
-    CATransaction.commit()
-  }
-
-  /// Scale 0.97 to 1 from the arrow's tip on `firm`, fading in over 0.22 s; Reduce Motion fades only (0.15 s).
-  private func animateOpen() {
-    guard let layer = view.layer else { return }
-    if reducesMotion() {
-      layer.add(Self.fade(duration: EditPinMotion.reducedOpenDuration, curve: .systemEaseOut),
-                forKey: EditPinMotion.openFadeKey)
-      return
-    }
-    let tip = view.convertToLayer(view.arrowTip)
-    let scale = EditPinMotion.openScale
-    let from = CATransform3DConcat(CATransform3DConcat(CATransform3DMakeTranslation(-tip.x, -tip.y, 0),
-                                                       CATransform3DMakeScale(scale, scale, 1)),
-                                   CATransform3DMakeTranslation(tip.x, tip.y, 0))
-    let parameters = SpringPreset.firm.parameters
-    let grow = CASpringAnimation(keyPath: "transform")
-    grow.mass = CGFloat(parameters.mass)
-    grow.stiffness = CGFloat(parameters.stiffness)
-    grow.damping = CGFloat(parameters.damping)
-    grow.fromValue = NSValue(caTransform3D: from)
-    grow.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-    grow.duration = max(parameters.settlingDuration(), grow.settlingDuration)
-    layer.add(grow, forKey: EditPinMotion.openScaleKey)
-    layer.add(Self.fade(duration: EditPinMotion.openDuration, curve: .strongEaseOut),
-              forKey: EditPinMotion.openFadeKey)
+    PopoverMotion.close(view) { [view] in view.removeFromSuperview() }
   }
 
   private static func fade(duration: CFTimeInterval, curve: MotionCurve) -> CABasicAnimation {
@@ -248,8 +172,8 @@ final class EditPinController: NSObject, NSTextFieldDelegate {
     guard view.errorLine.isHidden == shown else { return }
     let height = EditPinMetrics.height(showingError: shown)
     var frame = view.frame
-    // The edge with the arrow stays put: the top, or the bottom for an arrow below the popover.
-    let keepsTop: Bool = if case .bottom = view.arrow { false } else { true }
+    // The edge with the tail stays put.
+    let keepsTop = view.tail.edge != .bottom
     if let host = view.superview, host.isFlipped != keepsTop { frame.origin.y = frame.maxY - height }
     frame.size.height = height
     view.setErrorShown(shown)

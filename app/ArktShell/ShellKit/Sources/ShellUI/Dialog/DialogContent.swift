@@ -59,10 +59,12 @@ public struct DialogContent: Equatable, Sendable {
     public var text: String
     /// What VoiceOver calls the field.
     public var accessibilityLabel: String
+    public var placeholder: String?
 
-    public init(text: String, accessibilityLabel: String) {
+    public init(text: String, accessibilityLabel: String, placeholder: String? = nil) {
       self.text = text
       self.accessibilityLabel = accessibilityLabel
+      self.placeholder = placeholder
     }
   }
 

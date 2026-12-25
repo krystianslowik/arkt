@@ -148,7 +148,7 @@ final class EditPinTests: XCTestCase {
 
   // MARK: Pinned tab: Edit Pinned URL
 
-  /// The popover anchors to the row (arrow on its leading edge at the row's middle), focuses Pinned URL with the
+  /// The popover anchors to the row (tail on its leading edge at the row's middle), focuses Pinned URL with the
   /// text selected, and reads as a dialog named for the kind.
   func testEditPinnedURLOpensOnTheRowWithTheAddressSelected() throws {
     let world = try Self.makeWorld()
@@ -172,11 +172,11 @@ final class EditPinTests: XCTestCase {
 
     let outline = try harness.outline()
     let row = outline.outlineView.convert(outline.outlineView.rect(ofRow: outline.row(for: world.p0)), to: harness.root)
-    let arrowY = harness.root.isFlipped ? popover.frame.minY + EditPinMetrics.arrowCenter
-      : popover.frame.maxY - EditPinMetrics.arrowCenter
-    XCTAssertEqual(arrowY, row.midY, accuracy: 0.5, "the arrow points at the row")
-    XCTAssertEqual(popover.frame.minX - EditPinMetrics.arrowDepth, row.maxX, accuracy: 0.5,
-                   "the arrow's tip touches the row's trailing edge")
+    XCTAssertEqual(popover.tail.edge, .leading)
+    let tailY = harness.root.isFlipped ? popover.frame.minY + popover.tail.offset
+      : popover.frame.maxY - popover.tail.offset
+    XCTAssertEqual(tailY, row.midY, accuracy: 0.5, "the tail points at the row's middle")
+    XCTAssertEqual(popover.frame.minX, row.maxX + PopoverMetrics.distance, accuracy: 0.5)
     harness.controller.close()
   }
 
@@ -346,7 +346,7 @@ final class EditPinTests: XCTestCase {
 
   // MARK: Favorite
 
-  /// Rename on a tile opens the popover under the tile (arrow on its top edge, centered on the tile) with Name
+  /// Rename on a tile opens the popover under the tile (tail on its top edge, centered on the tile) with Name
   /// focused; the saved name is the custom title, the tile's tooltip and its VoiceOver label.
   func testFavoriteRenameOpensUnderTheTileAndTheNameBecomesTheTooltip() throws {
     let world = try Self.makeWorld()
@@ -359,9 +359,9 @@ final class EditPinTests: XCTestCase {
     XCTAssertTrue(harness.isFocusedWithAllSelected(popover.nameField))
     let tile = try XCTUnwrap(harness.sidebarController.view.favorites.tile(for: world.favorite))
     let tileFrame = tile.convert(tile.bounds, to: harness.root)
-    XCTAssertEqual(popover.frame.minX + popover.arrowX, tileFrame.midX, accuracy: 0.5, "the arrow is on the tile")
+    XCTAssertEqual(popover.frame.minX + popover.tail.offset, tileFrame.midX, accuracy: 0.5, "the tail is on the tile")
     let below = harness.root.isFlipped ? popover.frame.minY - tileFrame.maxY : tileFrame.minY - popover.frame.maxY
-    XCTAssertEqual(below, EditPinMetrics.arrowDepth + EditPinMetrics.anchorGap, accuracy: 0.5)
+    XCTAssertEqual(below, PopoverMetrics.distance, accuracy: 0.5)
 
     try harness.type("Team calendar", into: popover.nameField)
     popover.saveButton.performClick(nil)
@@ -426,22 +426,22 @@ final class EditPinTests: XCTestCase {
     harness.controller.close()
   }
 
-  /// Opening scales up from the arrow and fades in; with Reduce Motion it only fades.
+  /// Opening scales up from the tail and fades in; with Reduce Motion it only fades.
   func testOpeningMotionAndItsReduceMotionVariant() throws {
     let world = try Self.makeWorld()
     let moving = Harness(world.sidebar, reducesMotion: false)
     try moving.choose("Edit Pinned URL\u{2026}", on: world.p0)
     let layer = try XCTUnwrap(try moving.popover().layer)
-    XCTAssertNotNil(layer.animation(forKey: EditPinMotion.openScaleKey))
-    XCTAssertNotNil(layer.animation(forKey: EditPinMotion.openFadeKey))
+    XCTAssertNotNil(layer.animation(forKey: PopoverMotion.scaleKey))
+    XCTAssertNotNil(layer.animation(forKey: PopoverMotion.fadeKey))
     moving.controller.close()
 
     let still = Harness(world.sidebar, reducesMotion: true)
     try still.choose("Edit Pinned URL\u{2026}", on: world.p0)
     let stillLayer = try XCTUnwrap(try still.popover().layer)
-    XCTAssertNil(stillLayer.animation(forKey: EditPinMotion.openScaleKey), "Reduce Motion: no scale")
-    let fade = try XCTUnwrap(stillLayer.animation(forKey: EditPinMotion.openFadeKey) as? CABasicAnimation)
-    XCTAssertEqual(fade.duration, EditPinMotion.reducedOpenDuration, accuracy: 0.001)
+    XCTAssertNil(stillLayer.animation(forKey: PopoverMotion.scaleKey), "Reduce Motion: no scale")
+    let fade = try XCTUnwrap(stillLayer.animation(forKey: PopoverMotion.fadeKey) as? CABasicAnimation)
+    XCTAssertEqual(fade.duration, PopoverMotion.openDuration, accuracy: 0.001)
     still.controller.close()
   }
 
@@ -489,7 +489,7 @@ final class EditPinTests: XCTestCase {
       if reduces {
         XCTAssertEqual(popover.frame.height, EditPinMetrics.height(showingError: true), "at once")
         XCTAssertEqual(harness.root.isFlipped ? popover.frame.minY : popover.frame.maxY, top, accuracy: 0.5,
-                       "the popover grows downward; its top and arrow stay")
+                       "the popover grows downward; its top and tail stay")
       }
       harness.controller.close()
     }
@@ -498,7 +498,7 @@ final class EditPinTests: XCTestCase {
   // MARK: Wide sidebar, hover-revealed sidebar
 
   /// A 400 pt sidebar in a 640 pt window leaves no room beside the row: the popover opens below the row against the
-  /// window's trailing margin, covering none of the row and as little of the sidebar as it can, its top arrow
+  /// window's trailing margin, covering none of the row and as little of the sidebar as it can, its top tail
   /// pointing into the row.
   func testAWideSidebarInASmallWindowOpensBelowTheRow() throws {
     let world = try Self.makeWorld()
@@ -512,18 +512,18 @@ final class EditPinTests: XCTestCase {
 
     XCTAssertEqual(popover.frame.width, EditPinMetrics.width)
     XCTAssertTrue(harness.root.bounds.contains(popover.frame), "inside the window")
-    XCTAssertEqual(popover.frame.maxX, harness.root.bounds.maxX - EditPinMetrics.windowMargin, accuracy: 0.5,
+    XCTAssertEqual(popover.frame.maxX, harness.root.bounds.maxX - PopoverMetrics.windowMargin, accuracy: 0.5,
                    "against the trailing margin: as little of the sidebar as it can")
     XCTAssertFalse(popover.frame.intersects(row), "the row stays visible")
-    guard case .top = popover.arrow else { return XCTFail("the arrow is on the top edge") }
-    let tipX = popover.frame.minX + popover.arrowTip.x
-    XCTAssertTrue((row.minX...row.maxX).contains(tipX), "the arrow points into the row")
+    XCTAssertEqual(popover.tail.edge, .top)
+    let tipX = popover.frame.minX + popover.tail.offset
+    XCTAssertTrue((row.minX...row.maxX).contains(tipX), "the tail points into the row")
     let gap = harness.root.isFlipped ? popover.frame.minY - row.maxY : row.minY - popover.frame.maxY
-    XCTAssertEqual(gap, EditPinMetrics.arrowDepth + EditPinMetrics.anchorGap, accuracy: 0.5)
+    XCTAssertEqual(gap, PopoverMetrics.distance, accuracy: 0.5)
     harness.controller.close()
   }
 
-  /// With no room below either, it opens above the row with the arrow on its bottom edge.
+  /// With no room below either, it opens above the row with the tail on its bottom edge.
   func testAWideSidebarNearTheBottomOpensAboveTheRow() throws {
     var world = try Self.makeWorld()
     var last = world.p1
@@ -542,7 +542,7 @@ final class EditPinTests: XCTestCase {
                       "the row is not near the bottom on this screen")
     try harness.choose("Edit Pinned URL\u{2026}", on: last)
     let popover = try harness.popover()
-    guard case .bottom = popover.arrow else { return XCTFail("the arrow is on the bottom edge") }
+    XCTAssertEqual(popover.tail.edge, .bottom)
     XCTAssertFalse(popover.frame.intersects(row))
     XCTAssertTrue(harness.root.bounds.contains(popover.frame))
     harness.controller.close()
@@ -572,7 +572,7 @@ final class EditPinTests: XCTestCase {
     XCTAssertTrue(overlay.isHeldOpen)
     overlay.pointerLeft()                                   // the pointer moves onto the popover
     await overlay.pendingForTesting?.value
-    XCTAssertTrue(overlay.isRevealed, "the sidebar stays out under the popover's arrow")
+    XCTAssertTrue(overlay.isRevealed, "the sidebar stays out under the popover's tail")
 
     try XCTUnwrap(harness.editPin).cancel()
     XCTAssertFalse(overlay.isHeldOpen)

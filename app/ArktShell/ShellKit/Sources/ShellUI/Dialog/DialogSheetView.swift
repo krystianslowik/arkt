@@ -1,22 +1,13 @@
 import AppKit
 
-/// Draws a `DialogContent` (docs/design/alerts-sheets-toasts.md, section 3.2) on the porcelain (graphite in dark)
-/// surface, following the system appearance: icon, title, subtitle, body paragraphs, a recessed list, a checkbox, then the footer
+/// Draws a `DialogContent` (docs/design/alerts-sheets-toasts.md, section 3.2) in a panel that follows the system
+/// appearance: icon, title, subtitle, body paragraphs, a recessed list, a checkbox, then the footer
 /// link at the leading edge and the buttons at the trailing edge (`ButtonGroup`: secondary, cancel, primary). Frames
 /// are set directly; `fittingHeight` lays it out top down. The hosts (`DialogSheet`, `DialogPanel`, `DialogAlert`) size
 /// their window from it and wire the answers.
 @MainActor
 final class DialogSheetView: NSView {
-  /// Insets: 20 (16 in a panel, 24 at the top of an app-modal alert).
-  struct Insets: Equatable {
-    var top: CGFloat
-    var side: CGFloat
-
-    static let sheet = Insets(top: 20, side: 20)
-    static let panel = Insets(top: 16, side: 16)
-    static let alert = Insets(top: 24, side: 20)
-  }
-
+  static let inset: CGFloat = 20
   static let besideIconSize: CGFloat = 32
   static let stackedIconSize: CGFloat = 56
   static let iconGap: CGFloat = 12
@@ -30,7 +21,6 @@ final class DialogSheetView: NSView {
   static let labelTextInset: CGFloat = 2
 
   let content: DialogContent
-  let insets: Insets
   let iconView: DialogIconView?
   let titleField = TokenLabel(wrappingLabelWithString: "")
   let subtitleField: NSTextField?
@@ -60,9 +50,8 @@ final class DialogSheetView: NSView {
   var clock: @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
   private var protectedUntil: TimeInterval?
 
-  init(content: DialogContent, insets: Insets = .sheet) {
+  init(content: DialogContent) {
     self.content = content
-    self.insets = insets
     iconView = content.icon == .none ? nil : DialogIconView(icon: content.icon, size: content.iconPlacement == .stacked
       ? Self.stackedIconSize : Self.besideIconSize)
     subtitleField = content.subtitle.map { TokenLabel(wrappingLabelWithString: $0) }
@@ -94,15 +83,9 @@ final class DialogSheetView: NSView {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   override var isFlipped: Bool { true }
-  override var wantsUpdateLayer: Bool { true }
-
-  override func updateLayer() {
-    layer?.backgroundColor = AlertTokens.dialogSurface.resolve(archiveFlavor).cgColor
-  }
 
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
-    needsDisplay = true
     restyle()
   }
 
@@ -231,8 +214,8 @@ final class DialogSheetView: NSView {
 
   /// Lays the content out for `width` and returns the height it needs.
   func layoutContent(width: CGFloat) -> CGFloat {
-    let side = insets.side
-    var y = insets.top
+    let side = Self.inset
+    var y = side
     var textX = side
     if let iconView {
       switch content.iconPlacement {
@@ -422,6 +405,7 @@ final class DialogInputView: NSView {
     layer?.cornerRadius = DialogMetrics.inputRadius
     layer?.cornerCurve = .continuous
     field.stringValue = input.text
+    field.placeholderString = input.placeholder
     field.isBordered = false
     field.isBezeled = false
     field.drawsBackground = false
@@ -460,9 +444,6 @@ final class DialogInputView: NSView {
 
 enum DialogMetrics {
   static let buttonHeight = ControlStyle.normal.height
-  static let sheetCornerRadius = ShellRadius.sheet
-  static let panelCornerRadius = ShellRadius.popover
-  static let alertCornerRadius = ShellRadius.sheet
   static let inputRadius = ControlStyle.fieldCorner(height: ControlStyle.normal.height)
 }
 

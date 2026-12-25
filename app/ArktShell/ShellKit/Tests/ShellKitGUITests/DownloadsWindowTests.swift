@@ -124,8 +124,12 @@ final class DownloadsWindowTests: XCTestCase {
     XCTAssertTrue(popover.isShown)
     let panel = try XCTUnwrap(popover.panel)
     let anchor = try XCTUnwrap(button.window).convertToScreen(button.convert(button.bounds, to: nil))
-    XCTAssertEqual(panel.frame.minY, anchor.maxY + DownloadsMetrics.popoverGap, accuracy: 0.5)
-    XCTAssertEqual(panel.frame.width, DownloadsMetrics.popoverWidth)
+    let placement = try XCTUnwrap(popover.shell?.placement)
+    XCTAssertEqual(placement.body.minY, anchor.maxY + PopoverMetrics.distance, accuracy: 0.5)
+    XCTAssertEqual(placement.body.width, 320)
+    XCTAssertEqual(placement.tail.edge, .bottom)
+    XCTAssertEqual(placement.body.minX + placement.tail.offset, anchor.midX, accuracy: 0.5, "at the button's middle")
+    XCTAssertTrue(button.isOpen, "the button stays lit")
     XCTAssertTrue(panel.parent === controller.window)
     XCTAssertEqual(panel.accessibilityLabel(), "Downloads")
     XCTAssertTrue(panel.onEscape?() == true)
@@ -159,7 +163,7 @@ final class DownloadsWindowTests: XCTestCase {
     let view = try XCTUnwrap(popover.contentView)
     XCTAssertEqual(view.order.count, 6)
     XCTAssertEqual(view.order.compactMap { id in engine.download(id)?.filename }.first, "file-50.zip", "newest first")
-    XCTAssertEqual(try XCTUnwrap(popover.panel).frame.height, view.preferredHeight)
+    XCTAssertEqual(try XCTUnwrap(popover.shell).bodyFrame.height, view.preferredHeight)
     popover.hide(keyboard: true)
     center.library.show()
     XCTAssertEqual(center.library.listView.rows.count, 50)
@@ -170,12 +174,12 @@ final class DownloadsWindowTests: XCTestCase {
     let popover = try XCTUnwrap(center.popover(of: controller))
     let first = start("a.bin")
     popover.show(takesKey: false)
-    let height = try XCTUnwrap(popover.panel).frame.height
+    let height = try XCTUnwrap(popover.shell).bodyFrame.height
     let second = start("b.bin")
     let view = try XCTUnwrap(popover.contentView)
     XCTAssertEqual(view.order, [second, first])
-    XCTAssertGreaterThan(try XCTUnwrap(popover.panel).frame.height, height)
-    XCTAssertEqual(try XCTUnwrap(popover.panel).frame.height, view.preferredHeight)
+    XCTAssertGreaterThan(try XCTUnwrap(popover.shell).bodyFrame.height, height)
+    XCTAssertEqual(try XCTUnwrap(popover.shell).bodyFrame.height, view.preferredHeight)
     popover.show(takesKey: false)                                      // already shown: nothing
     model().cancel(first)
     XCTAssertEqual(view.order, [second])
@@ -211,7 +215,7 @@ final class DownloadsWindowTests: XCTestCase {
     let view = try XCTUnwrap(popover.contentView)
     XCTAssertTrue(view.order.isEmpty)
     XCTAssertFalse(view.clearButton.isEnabled)
-    XCTAssertEqual(try XCTUnwrap(popover.panel).frame.height, view.preferredHeight)
+    XCTAssertEqual(try XCTUnwrap(popover.shell).bodyFrame.height, view.preferredHeight)
   }
 
   func testShowLibraryInThePopoverOpensTheLibraryAndClosesThePopover() throws {
@@ -231,14 +235,14 @@ final class DownloadsWindowTests: XCTestCase {
     popover.reduceMotion = { false }
     popover.show(takesKey: false)
     var animations = popover.entranceAnimations
-    XCTAssertEqual(animations["appear.opacity"]?.duration, 0.22)
-    XCTAssertEqual(animations["appear.transform"]?.duration, 0.22)
+    XCTAssertEqual(animations["appear.opacity"]?.duration, 0.18)
+    XCTAssertEqual(animations["appear.transform"]?.duration, 0.18)
     XCTAssertNotNil(animations["appear.transform"]?.fromValue)
     popover.hide(keyboard: true)
     popover.reduceMotion = { true }
     popover.show(takesKey: false)
     animations = popover.entranceAnimations
-    XCTAssertEqual(animations["appear.opacity"]?.duration, 0.15)
+    XCTAssertEqual(animations["appear.opacity"]?.duration, 0.18)
     XCTAssertNil(animations["appear.transform"], "Reduce Motion fades only")
   }
 

@@ -1,8 +1,8 @@
 import AppKit
 import Motion
 
-/// The Space theme creator popover (#410, design/theme-creator/README.md): a 300 pt porcelain or graphite surface
-/// with an arrow on its leading edge, holding the header (Space name and colour-count button), the colour pad, the
+/// The Space theme creator popover (#410, design/theme-creator/README.md): a 304 pt panel with its tail at the
+/// Space name, holding the header (Space name and colour-count button), the colour pad, the
 /// Texture row with its amount slider, and the Opacity slider. No primary action: every change applies live.
 ///
 /// AppKit and Core Animation, frames set directly. The controller (`ThemeCreatorController`) owns the state; this
@@ -22,9 +22,8 @@ final class ThemeCreatorView: NSView {
 
   /// Focus rings show once the keyboard is used in the popover.
   private(set) var keyboardFocusVisible = false
-  private let surface = CAShapeLayer()
-  private let dropShadow = CAShapeLayer()
-  private let contactShadow = CAShapeLayer()
+  var tail = PopoverTail(edge: .leading, offset: ThemeCreatorMetrics.tailOffset) { didSet { needsLayout = true } }
+  private lazy var surface = PopoverSurface(in: layer, castsShadow: true)
   private let amountGradient = CAGradientLayer()
   private let opacityChecker = CALayer()
   private let opacityGradient = CAGradientLayer()
@@ -38,14 +37,7 @@ final class ThemeCreatorView: NSView {
                              height: ThemeCreatorMetrics.height))
     wantsLayer = true
     layer?.masksToBounds = false
-    for sublayer in [contactShadow, dropShadow, surface] {
-      sublayer.actions = ["path": NSNull(), "fillColor": NSNull(), "strokeColor": NSNull(), "shadowPath": NSNull()]
-      layer?.addSublayer(sublayer)
-    }
-    surface.lineWidth = 0.5
-    dropShadow.fillColor = CGColor.black
-    contactShadow.fillColor = CGColor.black
-    titleLabel.font = ShellType.bodyEmphasis.font
+    titleLabel.font = ShellType.dialogTitle.font
     titleLabel.lineBreakMode = .byTruncatingTail
     for label in [textureLabel, opacityLabel] { label.font = ShellType.captionEmphasis.font }
     for label in [titleLabel, textureLabel, opacityLabel] {
@@ -130,55 +122,7 @@ final class ThemeCreatorView: NSView {
   }
 
   private func layoutSurface() {
-    let path = Self.surfacePath(size: bounds.size)
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    for sublayer in [surface, dropShadow, contactShadow] {
-      sublayer.frame = bounds
-      sublayer.path = path
-    }
-    let token = ShellTokens.overlayShadow
-    dropShadow.shadowPath = path
-    dropShadow.shadowColor = token.color.resolve(flavor).cgColor
-    dropShadow.shadowOpacity = 1
-    dropShadow.shadowRadius = token.radius
-    dropShadow.shadowOffset = CGSize(width: 0, height: token.offsetY)
-    contactShadow.shadowPath = path
-    contactShadow.shadowColor = token.contactColor.resolve(flavor).cgColor
-    contactShadow.shadowOpacity = 1
-    contactShadow.shadowRadius = token.contactRadius
-    contactShadow.shadowOffset = CGSize(width: 0, height: token.contactOffsetY)
-    let fill = ShellTokens.themePopoverSurface.resolve(flavor).cgColor
-    surface.fillColor = fill
-    surface.strokeColor = ShellTokens.overlayEdge.resolve(flavor).cgColor
-    // The shadow casters are hidden under the surface; only their shadows show.
-    dropShadow.fillColor = fill
-    contactShadow.fillColor = fill
-    CATransaction.commit()
-  }
-
-  /// A rounded rectangle with the arrow on its leading edge, level with the header.
-  static func surfacePath(size: CGSize) -> CGPath {
-    let m = ThemeCreatorMetrics.self
-    let r = m.cornerRadius
-    let arrowY = m.arrowCenterY, half = m.arrowHalfBase, tip = m.arrowDepth
-    let path = CGMutablePath()
-    path.move(to: CGPoint(x: r, y: 0))
-    path.addLine(to: CGPoint(x: size.width - r, y: 0))
-    path.addArc(tangent1End: CGPoint(x: size.width, y: 0), tangent2End: CGPoint(x: size.width, y: r), radius: r)
-    path.addLine(to: CGPoint(x: size.width, y: size.height - r))
-    path.addArc(tangent1End: CGPoint(x: size.width, y: size.height),
-                tangent2End: CGPoint(x: size.width - r, y: size.height), radius: r)
-    path.addLine(to: CGPoint(x: r, y: size.height))
-    path.addArc(tangent1End: CGPoint(x: 0, y: size.height), tangent2End: CGPoint(x: 0, y: size.height - r), radius: r)
-    path.addLine(to: CGPoint(x: 0, y: arrowY + half))
-    // The arrow: softened at its tip.
-    path.addQuadCurve(to: CGPoint(x: -tip, y: arrowY), control: CGPoint(x: -tip * 0.55, y: arrowY + half * 0.3))
-    path.addQuadCurve(to: CGPoint(x: 0, y: arrowY - half), control: CGPoint(x: -tip * 0.55, y: arrowY - half * 0.3))
-    path.addLine(to: CGPoint(x: 0, y: r))
-    path.addArc(tangent1End: CGPoint(x: 0, y: 0), tangent2End: CGPoint(x: r, y: 0), radius: r)
-    path.closeSubpath()
-    return path
+    surface.update(size: bounds.size, tail: tail, flavor: flavor, scale: window?.backingScaleFactor ?? 2)
   }
 
   private func layoutTrackPreviews() {
@@ -213,7 +157,7 @@ final class ThemeCreatorView: NSView {
     }
     let stored = model.theme.baseColors
     let dotColors = model.dots.map(\.color)
-    let surfaceColor = ShellTokens.themePopoverSurface.resolve(flavor)
+    let surfaceColor = ShellTokens.panelSurface.resolve(flavor)
     countButton.update(colors: dotColors, flavor: flavor, surface: surfaceColor, animated: animated)
     pad.update(points: model.dots.map(\.point), colors: dotColors, animated: animated)
     if textureChanged { swatches.update(selected: model.theme.textureKind, flavor: flavor) }

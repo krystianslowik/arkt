@@ -12,12 +12,6 @@ struct DownloadsMotionTests {
     #expect(reduced.offset == 0 && reduced.scale == 1 && reduced.duration == 0.15)
   }
 
-  @Test func `the popover scales from 0.97 over 0.22 s, and fades only under Reduce Motion`() {
-    let step = DownloadsMotion.popoverAppears(reduceMotion: false)
-    #expect(step.scale == 0.97 && step.offset == 0 && step.duration == 0.22 && step.curve == DownloadsMotion.firmFast)
-    #expect(DownloadsMotion.popoverAppears(reduceMotion: true).scale == 1)
-  }
-
   @Test func `the small numbers of the design`() {
     #expect(DownloadsMotion.removeDuration == 0.16 && DownloadsMotion.swapDuration == 0.12)
     #expect(DownloadsMotion.progressDuration == 0.5)

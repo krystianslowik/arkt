@@ -22,12 +22,6 @@ public struct TokenPair: Sendable, Equatable {
 public enum ShellTokens {
   public static let cardBorder = TokenPair(light: .black(0.10), dark: .white(0.20))       // FloatingScrimBorder
   public static let cardShadow = TokenPair(light: .black(0.20), dark: .black(0))           // Shadow
-  /// The hover-revealed sidebar floating over the page (BH-004). Unlike the card it needs a shadow in dark too: its
-  /// edge sits on page content, not on the theme. TODO(measure): RT-10.
-  public static let sidebarOverlayShadow = TokenPair(light: .black(0.22), dark: .black(0.45))
-  /// The floating sidebar's lift, 2 pt down: `sidebarOverlayShadow` at the reveal's blur, which the conceal clears too.
-  public static let sidebarOverlayLiftShadow = ShadowToken(color: sidebarOverlayShadow,
-                                                           radius: SidebarRevealMotion.shadowRadius, offsetY: 2)
   /// Icon-only (idle page dots, bottom-bar symbols, the hover close X): WCAG non-text 3:1 over every shipped
   /// Space theme and row fill. Raised from Arc's 0.30 / 0.45 (#72), and light from 0.48 to 0.49 for the Blossom
   /// family's sRGB pink stop (#310); worst cases are the close X on a hovered row over that stop (light) and on
@@ -134,7 +128,7 @@ public enum ShellTokens {
   /// The Space theme creator's popover (#410): porcelain (`BrandTokens.surfaceBrand`'s light) in light, a step above
   /// graphite in dark, so it lifts off the window. Opaque; `primaryText` and `secondaryText` read on it
   /// (`ShellTokensContrastTests`).
-  public static let themePopoverSurface = TokenPair(light: .srgb(hex: 0xFAF9F5), dark: .srgb(hex: 0x262927))
+  public static let panelSurface = TokenPair(light: .srgb(hex: 0xFAF9F5), dark: .srgb(hex: 0x262927))
   // Drag hint and focus ring (#641, #642, design/drag-hint-focus-ring/README.md): the ink tone, graphite where the
   // text is dark and porcelain where it is light. Over a Space they resolve with the Space's text tone (the sidebar's
   // appearance follows it); over the page card (the Split View drop zone) and on Settings, with the window's.
