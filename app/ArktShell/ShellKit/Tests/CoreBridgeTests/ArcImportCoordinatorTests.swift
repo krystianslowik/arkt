@@ -349,6 +349,7 @@ struct ArcImportCoordinatorTests {
     #expect(outcome.summary.spaces == 2)
     #expect(outcome.summary.archiveFailed)
     #expect(outcome.summary.archiveImported == nil)
+    #expect(outcome.summary.archiveSkipped == 0, "no count of three when all of it is missing")
     #expect(outcome.summary.lines.contains { $0.contains("Archive") })
   }
 

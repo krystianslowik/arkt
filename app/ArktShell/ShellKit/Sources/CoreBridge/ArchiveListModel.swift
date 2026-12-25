@@ -31,7 +31,7 @@ public final class ArchiveListModel: ArchiveListDataSource {
   /// After a restore: what came back and the toast text (BH-086).
   public var onRestored: (@MainActor (RestoredItem, String) -> Void)?
   /// After a restore of several rows: what came back and the one toast text (#1199). None when none came back.
-  public var onRestoredSeveral: (@MainActor ([RestoredItem], String) -> Void)?
+  public var onRestoredSeveral: (@MainActor ([RestoredItem], String?) -> Void)?
   /// A restore the sidebar model refused (a `SidebarError`): the toast text (#91).
   public var onRestoreFailed: (@MainActor (String) -> Void)?
   /// Stored favicons of archived node ids (the app reads its favicon folder); none when unset.
@@ -139,9 +139,9 @@ public final class ArchiveListModel: ArchiveListDataSource {
     drop(gone)
     let failed = wanted.count - gone.count
     if !result.restored.isEmpty {
-      onRestoredSeveral?(result.restored, ToastText.restored(count: result.restored.count))
+      onRestoredSeveral?(result.restored, failed > 0 ? nil : ToastText.restored(count: result.restored.count))
     }
-    // It takes the other one's place, so it says both.
+    // The only toast then, so it says both.
     if failed > 0 { onRestoreFailed?(ToastText.restoreFailed(count: failed, restored: result.restored.count)) }
     return Set(gone.map(\.id))
   }

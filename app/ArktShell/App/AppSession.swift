@@ -381,7 +381,7 @@ final class AppSession {
     model.currentSpaceProvider = { [weak self] in self?.windows.primaryRegular?.currentSpace }
     model.onRestored = { [weak self] restored, text in self?.didRestore(restored, toast: text) }
     model.onRestoredSeveral = { [weak self] restored, text in
-      self?.shownWindow().toasts.show(Toast(text: text, glyph: ToastText.restoredGlyph))
+      if let text { self?.shownWindow().toasts.show(Toast(text: text, glyph: ToastText.restoredGlyph)) }
       self?.loadFavicons(of: restored.map(\.nodeID))
     }
     model.onRestoreFailed = { [weak self] text in self?.shownWindow().toasts.show(Toast(text: text, kind: .error)) }
@@ -597,9 +597,7 @@ final class AppSession {
         guard let outcome = await self?.performImport(showsFailureToast: false) else {
           return SpacesAndTabsResult(items: 0, skipped: 0, failed: true, importedSpaces: [])
         }
-        let summary = outcome.summary
-        return SpacesAndTabsResult(items: summary.tabs + summary.favorites, skipped: summary.skipped + summary.archiveSkipped,
-                                   failed: false, importedSpaces: outcome.importedSpaces)
+        return SpacesAndTabsResult(outcome.summary, importedSpaces: outcome.importedSpaces)
       })
     return BrowserDataImportModel(
       coordinator: profileImporter, root: arcFiles.directory.appendingPathComponent("User Data", isDirectory: true),
