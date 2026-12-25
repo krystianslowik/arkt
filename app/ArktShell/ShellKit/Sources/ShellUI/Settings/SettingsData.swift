@@ -44,7 +44,7 @@ public struct SettingsServices {
   /// Settings > Spaces and Profiles > Archive (#448); no Archive group while nil.
   public var archiveRows: SettingsArchiveRows?
   /// Settings > Privacy and Security > Clear browsing data (#637); no row while nil: the engine cannot clear.
-  public var clearBrowsingData: ClearBrowsingDataAction?
+  public var browsingDataClearer: BrowsingDataClearer?
 
   public init() {}
 }

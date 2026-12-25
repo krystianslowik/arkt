@@ -8,11 +8,12 @@ import Foundation
 public enum ClearableData: String, CaseIterable, Hashable, Sendable {
   /// Visited pages, imported ones included.
   case history
-  /// Cookies and what sites store (local storage, databases, service workers).
+  /// Cookies and what sites store (local storage, databases, service workers), by the date they were created: an old
+  /// sign-in used today is not in today's range.
   case cookies
   /// Cached images and files.
   case cache
-  /// The list of downloads. The downloaded files stay.
+  /// The list of downloads, without active ones. The downloaded files stay.
   case downloads
 }
 
@@ -52,7 +53,7 @@ public struct ClearableDataEstimate: Equatable, Sendable {
 public protocol EngineDataClearing: AnyObject {
   func estimateClearableData(since: Date?) async -> ClearableDataEstimate
   /// Removes `kinds` and returns once they are gone, with the kinds that could not be removed completely (empty: all
-  /// went). It always returns: the sheet waits for it. An active download stays in the list.
+  /// went). The clearing goes on when nobody waits for it. An active download stays in the list.
   func clear(_ kinds: Set<ClearableData>, since: Date?) async -> Set<ClearableData>
 }
 

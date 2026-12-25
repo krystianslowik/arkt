@@ -54,8 +54,8 @@ struct ClearBrowsingDataState: Equatable {
   enum Phase: Equatable {
     case choosing
     case clearing
-    /// These could not be removed.
-    case failed(Set<ClearableData>)
+    /// These could not be removed; `restRemoved`: this try removed the others.
+    case failed(Set<ClearableData>, restRemoved: Bool)
     /// The sheet closes.
     case done
   }
@@ -68,9 +68,12 @@ struct ClearBrowsingDataState: Equatable {
   static let title = "Clear browsing data"
   static let keepNote = "Your Spaces, sidebar tabs and Archive stay as they are."
   static let clearingText = "Clearing..."
+  static let longWaitText = "Still clearing. You can close this, but keep Arkt open."
   static let clearHelp = "Removes the checked data. This cannot be undone."
 
   var phase = Phase.choosing
+  /// The engine takes long: the sheet can close, and the clearing goes on.
+  var isLongWait = false
   private(set) var range = ClearingRange.lastHour
   private(set) var selection: Set<ClearableData> = [.history, .cache]
   /// The engine's counts for `range`; nil while it counts.
@@ -101,17 +104,33 @@ struct ClearBrowsingDataState: Equatable {
   /// The engine answered: closes the sheet, or keeps what failed checked and counts again.
   mutating func finish(failed: Set<ClearableData>) {
     let failed = failed.intersection(selection)
-    if failed != selection { hasCleared = true }
+    let restRemoved = failed != selection
+    if restRemoved { hasCleared = true }
+    isLongWait = false
     guard !failed.isEmpty else {
       phase = .done
       return
     }
-    phase = .failed(failed)
+    phase = .failed(failed, restRemoved: restRemoved)
     selection = failed
     estimate = nil
   }
 
+  /// Shows a clearing of `kinds` that runs already.
+  mutating func follow(_ kinds: Set<ClearableData>) {
+    selection = kinds
+    phase = .clearing
+    isLongWait = true
+  }
+
   // MARK: Words
+
+  static func failure(_ kinds: Set<ClearableData>) -> String {
+    "Could not remove \(list(ClearableData.allCases.filter(kinds.contains).map(\.phrase)))."
+  }
+
+  /// Beside the spinner while it clears.
+  var progress: String { isLongWait ? Self.longWaitText : Self.clearingText }
 
   func cost(_ kind: ClearableData) -> Cost {
     if kind == .cookies, range == .allTime, estimate?.isEmpty(.cookies) != true {
@@ -141,9 +160,8 @@ struct ClearBrowsingDataState: Equatable {
 
   /// The line under the kinds: the total of what is checked, or what could not be removed.
   var summary: Cost {
-    if case .failed(let kinds) = phase {
-      let names = Self.list(ClearableData.allCases.filter(kinds.contains).map(\.phrase))
-      return Cost(text: "Could not remove \(names)." + (hasCleared ? " The rest was removed." : ""), isWarning: true)
+    if case .failed(let kinds, let restRemoved) = phase {
+      return Cost(text: Self.failure(kinds) + (restRemoved ? " The rest was removed." : ""), isWarning: true)
     }
     if selection.isEmpty { return Cost(text: "Nothing selected.") }
     let parts = ClearableData.allCases.filter(selection.contains).compactMap(part)
@@ -179,6 +197,8 @@ struct ClearBrowsingDataState: Equatable {
   // MARK: Buttons
 
   var isClearing: Bool { phase == .clearing }
+  /// Closing never stops a clearing, so it waits until the user has waited long.
+  var canClose: Bool { !isClearing || isLongWait }
 
   /// Something is checked, and the engine did not say there is none of it. What failed can be tried again whatever
   /// the count says.
@@ -191,5 +211,5 @@ struct ClearBrowsingDataState: Equatable {
   }
 
   var clearTitle: String { if case .failed = phase { "Try Again" } else { "Clear Data" } }
-  var cancelTitle: String { hasCleared ? "Close" : "Cancel" }
+  var cancelTitle: String { hasCleared || isLongWait ? "Close" : "Cancel" }
 }

@@ -5,7 +5,7 @@ import AppKit
 /// group 5). There is no ad and tracker blocking row (decision 3), and no user-facing "Arc".
 extension SettingsWindowController {
   func blocks(for pane: SettingsPane) -> [SettingsBlockView] {
-    let coming = Self.comingLater(in: pane, canClearBrowsingData: services.clearBrowsingData != nil)
+    let coming = Self.comingLater(in: pane, canClearBrowsingData: services.browsingDataClearer != nil)
     return groups(for: pane) + (coming.map { [SettingsComingLaterView($0)] } ?? [])
   }
 

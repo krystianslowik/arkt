@@ -1,4 +1,5 @@
 import AppKit
+import CoreTestSupport
 import EngineAPI
 import EngineAPITestSupport
 import FakeEngineKit
@@ -45,8 +46,10 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
   @MainActor private final class Spoken { var texts: [String] = [] }
 
   private func open(_ data: InMemoryDataClearing, on window: NSWindow? = nil, profile: String? = nil,
-                    reduceMotion: Bool = false) -> (ClearBrowsingDataSheet, Spoken) {
-    let model = ClearBrowsingDataModel(clearing: data, locale: Locale(identifier: "en_US"))
+                    reduceMotion: Bool = false, longWait: ManualSleeper = ManualSleeper())
+    -> (ClearBrowsingDataSheet, Spoken) {
+    let model = ClearBrowsingDataModel(clearer: BrowsingDataClearer(data), locale: Locale(identifier: "en_US"),
+                                       sleep: longWait.sleep)
     let sheet = ClearBrowsingDataSheet(model: model, profileName: profile, reduceMotion: reduceMotion)
     let spoken = Spoken()
     sheet.announce = { text, _ in spoken.texts.append(text) }
@@ -200,6 +203,36 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
     }
   }
 
+  /// An engine that never answers locks nothing.
+  func testAfterALongWaitTheSheetClosesAndTheClearingGoesOn() async throws {
+    for reduceMotion in [false, true] {
+      let data = Self.sample(), window = parent(), hold = Hold(data), longWait = ManualSleeper()
+      let (sheet, spoken) = open(data, on: window, reduceMotion: reduceMotion, longWait: longWait)
+      XCTAssertEqual(sheet.window?.preventsApplicationTerminationWhenModal, false, "Quit is never locked")
+      await counted(sheet)
+      let content = sheet.content
+      let height = content.layoutContent(width: 440)
+      content.clearButton.performClick(nil)
+      await browserDataImportUntil("the long wait") { hold.isWaiting && longWait.parkedCount == 1 }
+      longWait.resumeNext()
+      await browserDataImportUntil("the long wait's line") { content.cancelButton.isEnabled }
+      let line = "Still clearing. You can close this, but keep Arkt open."
+      XCTAssertEqual(content.progressLabel.stringValue, line)
+      XCTAssertEqual(spoken.texts.filter { $0 == line }.count, 1)
+      XCTAssertEqual(content.cancelButton.title, "Close")
+      XCTAssertTrue(sheet.window?.firstResponder === content.cancelButton)
+      XCTAssertFalse(content.clearButton.isEnabled)
+      XCTAssertLessThanOrEqual(content.progressLabel.frame.maxX, content.cancelButton.frame.minX)
+      XCTAssertTrue(content.bounds.contains(content.progressLabel.frame))
+      XCTAssertLessThanOrEqual(content.layoutContent(width: 440), height + 4)
+      sheet.window?.cancelOperation(nil)
+      XCTAssertNil(window.attachedSheet)
+      XCTAssertEqual(data.entries.count, 101, "not done yet")
+      hold.release()
+      await browserDataImportUntil("the clearing's end") { data.entries.count == 14 }
+    }
+  }
+
   func testAPartialFailureKeepsTheSheetAndSaysWhat() async throws {
     let data = Self.sample(), window = parent()
     data.failing = [.cache]
@@ -207,7 +240,7 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
     await counted(sheet)
     let content = sheet.content
     content.clearButton.performClick(nil)
-    await browserDataImportUntil("the failure") { sheet.model.state.phase == .failed([.cache]) }
+    await browserDataImportUntil("the failure") { sheet.model.state.phase == .failed([.cache], restRemoved: true) }
     XCTAssertTrue(window.attachedSheet === sheet.window)
     XCTAssertEqual(content.summaryLabel.stringValue, "Could not remove cached files. The rest was removed.")
     XCTAssertEqual(content.rows.map(\.checkbox.isOn), [false, false, true, false])
@@ -263,9 +296,10 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
 
   // MARK: - Settings
 
-  private func settings(_ engine: any EngineClient) throws -> SettingsWindowController {
+  private func settings(_ engine: any EngineClient,
+                        clearer: BrowsingDataClearer? = nil) throws -> SettingsWindowController {
     var services = SettingsServices()
-    services.clearBrowsingData = ClearBrowsingDataSheet.action(for: engine.dataClearing)
+    services.browsingDataClearer = clearer ?? BrowsingDataClearer(engine: engine.dataClearing)
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     let controller = SettingsWindowController(settings: AppSettings(defaults: defaults), services: services)
     controller.show(pane: .privacy)
@@ -296,11 +330,10 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
   func testTheSettingsRowOpensTheSheetAndSaysClearedJustNow() async throws {
     let engine = FakeEngine(), data = Self.sample()
     engine.dataClearing = data
-    let controller = try settings(engine)
-    var now = Date(timeIntervalSince1970: 1_800_000_000)
-    controller.clock = { now }
+    var now = Date()
+    let controller = try settings(engine, clearer: BrowsingDataClearer(data, now: { now }))
     let window = try XCTUnwrap(controller.window), root = try XCTUnwrap(window.contentView)
-    let captions = { self.texts(in: root).filter { $0.hasPrefix("History, cookies") || $0 == "Cleared just now" } }
+    let captions = { self.captions(in: root) }
     XCTAssertEqual(captions(), ["History, cookies and cached files, for a time range."])
     XCTAssertTrue(texts(in: root).contains { $0.hasSuffix("Safe Browsing and default site permissions.") })
     let button = try XCTUnwrap(clearButton(in: root))
@@ -317,6 +350,31 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
     XCTAssertEqual(captions(), ["History, cookies and cached files, for a time range."])
   }
 
+  private func captions(in view: NSView) -> [String] {
+    texts(in: view).filter { text in
+      ["History, cookies", "Cleared just now", "Clearing...", "Could not"].contains { text.hasPrefix($0) }
+    }
+  }
+
+  func testTheSettingsRowFollowsTheClearingAndNeverHidesAFailure() async throws {
+    let engine = FakeEngine(), data = Self.sample(), hold = Hold(data)
+    engine.dataClearing = data
+    data.failing = [.cookies]
+    let clearer = try XCTUnwrap(BrowsingDataClearer(engine: data))
+    let controller = try settings(engine, clearer: clearer)
+    let root = try XCTUnwrap(controller.window?.contentView), button = try XCTUnwrap(clearButton(in: root))
+    clearer.clear([.history, .cookies], since: nil) { _ in }
+    XCTAssertEqual(captions(in: root), ["Clearing..."])
+    XCTAssertFalse(button.isEnabled)
+    await browserDataImportUntil("the engine clearing") { hold.isWaiting }
+    hold.release()
+    await browserDataImportUntil("the end") { !clearer.isClearing }
+    XCTAssertEqual(captions(in: root), ["Could not remove cookies."], "history went, but not everything did")
+    XCTAssertTrue(button.isEnabled)
+    controller.refreshLiveRows()
+    XCTAssertEqual(captions(in: root), ["Could not remove cookies."], "until the next try")
+  }
+
   // MARK: - Pictures
 
   /// Writes `clear-browsing-data-<state>-<light|dark>.png` to the folder `ARKT_CLEAR_SHOTS_DIR` names; skipped without.
@@ -327,24 +385,32 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
     let folder = URL(fileURLWithPath: path, isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     for dark in [false, true] {
-      for name in ["default", "alltime", "clearing", "nothing", "empty", "failed"] {
+      for name in ["default", "alltime", "clearing", "long", "nothing", "empty", "failed"] {
         let data = name == "empty" ? InMemoryDataClearing() : Self.sample()
         if name == "failed" { data.failing = [.cookies] }
-        let hold = name == "clearing" ? Hold(data) : nil
+        let hold = ["clearing", "long"].contains(name) ? Hold(data) : nil
+        let longWait = ManualSleeper()
         let window = parent()
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        let (sheet, _) = open(data, on: window)
+        let (sheet, _) = open(data, on: window, longWait: longWait)
         sheet.window?.appearance = window.appearance
-        if ["alltime", "clearing", "failed"].contains(name) { sheet.content.rangePopUp.select("All time") }
+        if ["alltime", "clearing", "long", "failed"].contains(name) { sheet.content.rangePopUp.select("All time") }
         await counted(sheet)
         if name == "nothing" {
           for kind in [ClearableData.history, .cache] { _ = try row(kind, sheet).checkbox.accessibilityPerformPress() }
         }
-        if ["clearing", "failed"].contains(name) {
+        if ["clearing", "long", "failed"].contains(name) {
           sheet.content.clearButton.performClick(nil)
           await browserDataImportUntil(name) {
-            hold?.isWaiting ?? (sheet.model.state.estimate != nil && sheet.model.state.phase == .failed([.cookies]))
+            let state = sheet.model.state
+            return hold?.isWaiting
+              ?? (state.estimate != nil && state.phase == .failed([.cookies], restRemoved: true))
           }
+        }
+        if name == "long" {
+          await browserDataImportUntil(name) { longWait.parkedCount == 1 }
+          longWait.resumeNext()
+          await browserDataImportUntil(name) { sheet.model.state.isLongWait }
         }
         let view = try XCTUnwrap(sheet.window?.contentView)
         view.layoutSubtreeIfNeeded()

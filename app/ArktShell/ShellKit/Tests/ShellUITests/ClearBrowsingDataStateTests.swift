@@ -113,13 +113,27 @@ struct ClearBrowsingDataStateTests {
   @Test func whatFailedStaysCheckedAndCanBeTriedAgain() {
     var state = state(.allTime, Self.all)
     state.finish(failed: [.cookies])
-    #expect(state.phase == .failed([.cookies]))
+    #expect(state.phase == .failed([.cookies], restRemoved: true))
     #expect(state.selection == [.cookies])
     #expect(state.summary == .init(text: "Could not remove cookies. The rest was removed.", isWarning: true))
     #expect(state.clearTitle == "Try Again" && state.cancelTitle == "Close" && state.canClear)
     state.set(.history, isOn: true)
     #expect(state.phase == .choosing)
     #expect(state.clearTitle == "Clear Data" && state.cancelTitle == "Close")
+    state.finish(failed: state.selection)
+    #expect(state.summary.text == "Could not remove history and cookies.", "this try removed nothing")
+    #expect(state.cancelTitle == "Close", "an earlier one did")
+  }
+
+  @Test func aLongWaitCanBeClosed() {
+    var state = state()
+    state.phase = .clearing
+    #expect(!state.canClose && state.progress == "Clearing...")
+    state.isLongWait = true
+    #expect(state.canClose && !state.canClear && state.cancelTitle == "Close")
+    #expect(state.progress == "Still clearing. You can close this, but keep Arkt open.")
+    state.finish(failed: [.history, .cache])
+    #expect(!state.isLongWait && state.cancelTitle == "Cancel")
   }
 
   @Test func whenNothingCouldBeRemovedNothingSaysItWas() {
@@ -133,8 +147,10 @@ struct ClearBrowsingDataStateTests {
 
   private static let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-  private func model(_ data: InMemoryDataClearing) -> ClearBrowsingDataModel {
-    ClearBrowsingDataModel(clearing: data, locale: Locale(identifier: "en_US"), now: { Self.now })
+  private func model(_ data: InMemoryDataClearing, now: @escaping @MainActor () -> Date = { Self.now })
+    -> ClearBrowsingDataModel {
+    ClearBrowsingDataModel(clearer: BrowsingDataClearer(data, now: now), locale: Locale(identifier: "en_US"),
+                           sleep: { _ in try await Task.sleep(for: .seconds(3_600)) })
   }
 
   private func settle(_ condition: () -> Bool) async {
@@ -179,6 +195,61 @@ struct ClearBrowsingDataStateTests {
     #expect(data.entries.map(\.kind) == [.cookies])
   }
 
+  /// "Last hour" of a sheet that waited two hours in the background is not three hours.
+  @Test func anOldRangeIsCountedAgainWhenTheSheetComesBack() async {
+    let data = InMemoryDataClearing([.init(.history, at: Self.now)])
+    var now = Self.now
+    let model = model(data, now: { now })
+    model.start()
+    await settle { model.state.estimate != nil }
+    now += 60
+    model.cameToFront()
+    #expect(data.calls.count == 1, "a minute is not old")
+    now += 7_200
+    model.cameToFront()
+    await settle { model.state.estimate != nil }
+    #expect(data.calls.last == .estimate(since: now.addingTimeInterval(-3_600)))
+    #expect(model.state.estimate?.pages == 0)
+  }
+
+  // MARK: The app's clearing
+
+  @Test func itEndsWithoutAnySheetAndTellsHow() async {
+    let data = InMemoryDataClearing([.init(.history, at: Self.now), .init(.cookies, at: Self.now)])
+    data.failing = [.cookies]
+    let clearer = BrowsingDataClearer(data, now: { Self.now })
+    var seen: [BrowsingDataClearer.Status] = [], cleared: [Set<ClearableData>] = []
+    clearer.observe { [unowned clearer] in seen.append(clearer.status) }
+    var model: ClearBrowsingDataModel? = ClearBrowsingDataModel(clearer: clearer)
+    model?.onCleared = { cleared.append($0) }
+    model?.set(.cookies, isOn: true)
+    model?.clear()
+    model = nil
+    await settle { !clearer.isClearing }
+    #expect(seen == [.clearing, .failed([.cookies])])
+    #expect(cleared == [[.history, .cache]])
+    data.failing = []
+    clearer.clear([.cookies], since: nil) { _ in }
+    await settle { !clearer.isClearing }
+    #expect(clearer.status == .cleared(at: Self.now))
+  }
+
+  @Test func aSecondClearingFollowsTheFirst() async {
+    let data = InMemoryDataClearing([.init(.history, at: Self.now), .init(.cookies, at: Self.now)])
+    let clearer = BrowsingDataClearer(data, now: { Self.now })
+    let second = ClearBrowsingDataModel(clearer: clearer)
+    clearer.clear([.cookies], since: nil) { _ in }
+    second.clear()
+    #expect(second.state.isClearing && second.state.canClose && second.state.selection == [.cookies])
+    await settle { second.state.phase == .done }
+    #expect(data.calls == [.clear([.cookies], since: nil)], "history was not asked for twice, nor now")
+    #expect(data.entries.map(\.kind) == [.history])
+  }
+
+  @Test func noClearerWithoutAnEngineThatClears() {
+    #expect(BrowsingDataClearer(engine: nil) == nil)
+  }
+
   @Test func onlyWhatWentIsReportedAndTheRestIsTriedAgain() async {
     let data = InMemoryDataClearing([.init(.history, at: Self.now), .init(.cache, at: Self.now, bytes: 5_000)])
     data.failing = [.cache]
@@ -187,7 +258,7 @@ struct ClearBrowsingDataStateTests {
     model.onCleared = { cleared.append($0) }
     model.start()
     model.clear()
-    await settle { model.state.phase == .failed([.cache]) && model.state.estimate != nil }
+    await settle { model.state.phase == .failed([.cache], restRemoved: true) && model.state.estimate != nil }
     #expect(cleared == [[.history]])
     #expect(model.state.cost(.history).text == "No pages", "counted again")
     model.clear()

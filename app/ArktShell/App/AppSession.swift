@@ -509,6 +509,8 @@ final class AppSession {
   // MARK: - Settings window (#307)
 
   private var settingsWindow: SettingsWindowController?
+  /// Clears browsing data (#637); nil while the engine cannot.
+  private(set) lazy var browsingDataClearer = BrowsingDataClearer(engine: engine.dataClearing)
 
   /// Arkt > Settings... (Cmd-,): creates the window on first use, then fronts it, on `pane` or the last one shown.
   /// `extensionID`: Manage Extension... (#600), Extensions with that extension's details open.
@@ -539,7 +541,7 @@ final class AppSession {
     services.sendCrashReport = { [weak self] in self?.crashCapture.sendNewest() }
     services.spaces = { [weak self] in self.map { SettingsSpaceSummary.list(from: $0.source) } ?? [] }
     services.archiveRows = archiveSettings.settingsRows                                // #448
-    services.clearBrowsingData = ClearBrowsingDataSheet.action(for: engine.dataClearing)   // #637
+    services.browsingDataClearer = browsingDataClearer                                  // #637
     return services
   }
 

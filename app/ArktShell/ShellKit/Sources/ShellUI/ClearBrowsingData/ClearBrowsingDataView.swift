@@ -43,7 +43,7 @@ final class ClearBrowsingDataView: NSView {
   private let keepGlyph = NSImageView()
   let keepLabel = TokenLabel(wrappingLabelWithString: ClearBrowsingDataState.keepNote)
   let spinner: ImportGlyphView
-  let progressLabel = TokenLabel(labelWithString: ClearBrowsingDataState.clearingText)
+  let progressLabel = TokenLabel(wrappingLabelWithString: ClearBrowsingDataState.clearingText)
   let cancelButton = ArchivePillButton(style: .neutral, title: "Cancel", metrics: .normal)
   let clearButton = ArchivePillButton(style: .destructive, title: "Clear Data", metrics: .normal)
 
@@ -134,12 +134,13 @@ final class ClearBrowsingDataView: NSView {
       if animated, !style.reduceMotion { summaryLabel.layer?.add(Self.crossfade(), forKey: kCATransition) }
       summaryLabel.stringValue = summary
     }
-    for button in [cancelButton, clearButton] { button.isEnabled = !busy }
+    cancelButton.isEnabled = state.canClose
     clearButton.isEnabled = state.canClear
     for (button, title) in [(cancelButton, state.cancelTitle), (clearButton, state.clearTitle)] {
       button.title = title
       button.setAccessibilityLabelWithCell(title)
     }
+    progressLabel.stringValue = state.progress
     progressLabel.isHidden = !busy
     spinner.isHidden = !busy || style.reduceMotion
     spinner.set(busy ? .working : .checkbox(isOn: false, isEnabled: false), animated: false)
@@ -246,14 +247,17 @@ final class ClearBrowsingDataView: NSView {
     CATransaction.commit()
     y = noteBottom + 9 + Self.actionsGap
 
-    let line = NSRect(x: side, y: y, width: room, height: DialogMetrics.buttonHeight)
-    ButtonGroup(cancel: cancelButton, action: clearButton).placeRow(in: line, at: .trailing)
+    // The long wait's text takes two lines beside the buttons, which may be a little more than their height.
+    let buttons = ButtonGroup(cancel: cancelButton, action: clearButton)
     let size = style.glyphSize
-    put(spinner, NSRect(x: side, y: (line.midY - size / 2).rounded(), width: size, height: size))
     let progressX = style.reduceMotion ? side : side + size + 8
-    let progressHeight = progressLabel.cell?.cellSize.height ?? 0
-    _ = place(progressLabel, x: progressX, y: (line.midY - progressHeight / 2).rounded(),
-              width: textWidth(progressLabel))
+    let progressWidth = side + room - buttons.rowWidth - Self.summaryGap - progressX
+    let progressHeight = place(progressLabel, x: progressX, y: 0, width: progressWidth)
+    let line = NSRect(x: side, y: y, width: room,
+                      height: max(DialogMetrics.buttonHeight, state.isClearing ? progressHeight : 0))
+    buttons.placeRow(in: line, at: .trailing)
+    put(spinner, NSRect(x: side, y: (line.midY - size / 2).rounded(), width: size, height: size))
+    _ = place(progressLabel, x: progressX, y: (line.midY - progressHeight / 2).rounded(), width: progressWidth)
     return line.maxY + side
   }
 

@@ -314,8 +314,8 @@ public struct EngineHarness {
 ///     `EngineExtensions` or without the `removableExtension` driver.
 ///
 /// 28. Clearing browsing data (#637). `clear` removes the kinds it is asked for and no other, and has removed them when
-///     it returns: the next estimate counts none. It names the kinds it could not remove. Open tabs stay. Not
-///     applicable to an engine whose `dataClearing` is nil.
+///     it returns: the next estimate counts none. What is older than the start date stays. It names the kinds it could
+///     not remove. Open tabs stay. Not applicable to an engine whose `dataClearing` is nil.
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

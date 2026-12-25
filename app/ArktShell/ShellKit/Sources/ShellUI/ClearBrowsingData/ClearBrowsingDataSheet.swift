@@ -2,11 +2,12 @@ import AppKit
 import EngineAPI
 
 /// Clear browsing data as a window sheet (#637; design/clear-browsing-data/README.md), from Settings > Privacy and
-/// Security and from the Library's History. Nothing has Return: Clear Data is destructive. Escape cancels, except
-/// while the engine clears, which cannot be taken back. The sheet closes when everything checked is gone; what could
-/// not be removed keeps it open.
+/// Security and from the Library's History. Nothing has Return: Clear Data is destructive. Escape cancels. While the
+/// engine clears, which cannot be taken back, it waits; after ten seconds the sheet can be closed and the clearing goes
+/// on (`BrowsingDataClearer`). The sheet closes when everything checked is gone; what could not be removed keeps it
+/// open.
 @MainActor
-public final class ClearBrowsingDataSheet: NSWindowController {
+final class ClearBrowsingDataSheet: NSWindowController, NSWindowDelegate {
   static let width: CGFloat = 440
 
   let model: ClearBrowsingDataModel
@@ -16,19 +17,9 @@ public final class ClearBrowsingDataSheet: NSWindowController {
   private var keepAlive: ClearBrowsingDataSheet?
   private var lastSummary: String?
   private var lastPhase = ClearBrowsingDataState.Phase.choosing
+  private var wasLongWait = false
   /// What VoiceOver is told; tests read it.
   var announce: AXAnnouncement.Poster = { AXAnnouncement.post($0, priority: $1) }
-
-  /// The way in for Settings and the Library; nil while the engine cannot clear.
-  public static func action(for clearing: (any EngineDataClearing)?,
-                                   profileName: String? = nil) -> ClearBrowsingDataAction? {
-    guard let clearing else { return nil }
-    return { window, onCleared in
-      let sheet = ClearBrowsingDataSheet(model: ClearBrowsingDataModel(clearing: clearing), profileName: profileName)
-      sheet.model.onCleared = onCleared
-      sheet.begin(on: window)
-    }
-  }
 
   init(model: ClearBrowsingDataModel, profileName: String? = nil, reduceMotion: Bool? = nil) {
     self.model = model
@@ -45,6 +36,9 @@ public final class ClearBrowsingDataSheet: NSWindowController {
     window.contentView = root
     window.setAccessibilityLabel(ClearBrowsingDataState.title)
     window.setAccessibilityIdentifier(AXID.ClearBrowsingData.sheet)
+    // Arkt can quit under it: an engine that does not answer must not keep it running.
+    window.preventsApplicationTerminationWhenModal = false
+    window.delegate = self
     window.initialFirstResponder = content.rangePopUp
     window.onEscape = { [weak self] in
       self?.cancel(nil)
@@ -86,10 +80,12 @@ public final class ClearBrowsingDataSheet: NSWindowController {
     model.start()
   }
 
+  func windowDidBecomeKey(_ notification: Notification) { model.cameToFront() }
+
   @objc private func clear(_ sender: Any?) { model.clear() }
 
   @objc private func cancel(_ sender: Any?) {
-    guard !model.state.isClearing else { return }
+    guard model.state.canClose else { return }
     close(sender)
   }
 
@@ -102,7 +98,10 @@ public final class ClearBrowsingDataSheet: NSWindowController {
 
   private func modelChanged() {
     let state = model.state
-    defer { lastPhase = state.phase }
+    defer {
+      lastPhase = state.phase
+      wasLongWait = state.isLongWait
+    }
     if state.phase == .done {
       announce("Browsing data cleared", .medium)
       close(nil)
@@ -111,17 +110,18 @@ public final class ClearBrowsingDataSheet: NSWindowController {
     content.show(state, animated: true)
     resize()
     speak(state)
-    if case .failed = state.phase, state.phase != lastPhase { window?.makeFirstResponder(content.cancelButton) }
+    var closeIsNext = state.isLongWait && !wasLongWait
+    if case .failed = state.phase, state.phase != lastPhase { closeIsNext = true }
+    if closeIsNext { window?.makeFirstResponder(content.cancelButton) }
   }
 
   /// The summary is a live region: its new text is told politely, once the engine has counted. Clearing and a failure
   /// are told as they happen.
   private func speak(_ state: ClearBrowsingDataState) {
-    if state.phase != lastPhase, state.isClearing {
-      announce(ClearBrowsingDataState.clearingText, .medium)
+    if state.isClearing {
+      if state.phase != lastPhase || state.isLongWait != wasLongWait { announce(state.progress, .medium) }
       return
     }
-    guard !state.isClearing else { return }
     var isCounted = state.estimate != nil
     if case .failed = state.phase { isCounted = true }
     let summary = state.summary.text

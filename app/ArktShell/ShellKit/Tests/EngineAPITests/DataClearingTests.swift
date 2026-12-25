@@ -6,7 +6,7 @@ import Testing
 /// Rule 28 (#637) on InMemoryEngine with made-up data, and that an engine offers no clearing unless it is given one.
 @MainActor
 struct DataClearingTests {
-  private static let now = Date(timeIntervalSince1970: 1_800_000_000)
+  private static let now = Date(timeIntervalSince1970: 1_700_000_000)
 
   private static func sample() -> InMemoryDataClearing {
     InMemoryDataClearing([
@@ -34,6 +34,13 @@ struct DataClearingTests {
     #expect(await data.clear([.history], since: hourAgo).isEmpty)
     #expect(await data.estimateClearableData(since: nil)
               == ClearableDataEstimate(pages: 1, includesImportedPages: true, sites: 1, cacheBytes: 400, downloads: 1))
+  }
+
+  @Test func aRunningDownloadIsNotCountedAndStays() async {
+    let data = InMemoryDataClearing([.init(.downloads, at: Self.now), .init(.downloads, at: Self.now, isActive: true)])
+    #expect(await data.estimateClearableData(since: nil).downloads == 1)
+    #expect(await data.clear([.downloads], since: nil).isEmpty)
+    #expect(data.entries.map(\.isActive) == [true])
   }
 
   @Test func whatFailsStaysAndIsNamed() async {

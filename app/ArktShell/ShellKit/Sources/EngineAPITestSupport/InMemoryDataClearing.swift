@@ -11,12 +11,16 @@ public final class InMemoryDataClearing: EngineDataClearing {
     public var date: Date
     public var bytes: Int64
     public var isImported: Bool
+    /// A download that still runs: not counted, and it stays.
+    public var isActive: Bool
 
-    public init(_ kind: ClearableData, at date: Date, bytes: Int64 = 0, isImported: Bool = false) {
+    public init(_ kind: ClearableData, at date: Date, bytes: Int64 = 0, isImported: Bool = false,
+                isActive: Bool = false) {
       self.kind = kind
       self.date = date
       self.bytes = bytes
       self.isImported = isImported
+      self.isActive = isActive
     }
   }
 
@@ -55,5 +59,7 @@ public final class InMemoryDataClearing: EngineDataClearing {
     await beforeAnswer?(call)
   }
 
-  private static func isIn(_ entry: Entry, _ since: Date?) -> Bool { since.map { entry.date >= $0 } ?? true }
+  private static func isIn(_ entry: Entry, _ since: Date?) -> Bool {
+    !entry.isActive && (since.map { entry.date >= $0 } ?? true)
+  }
 }

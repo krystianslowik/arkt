@@ -107,10 +107,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   var archiveLittleArktPopUp: SettingsPopUpButton?
   /// The Reset all settings confirmation while it shows (#617).
   var resetSheet: DialogSheet?
-  /// Clear browsing data (#637): its row, when it last removed something, and the clock "just now" reads.
+  /// Clear browsing data (#637), while the engine can clear.
   var clearBrowsingDataRow: SettingsRowView?
-  var browsingDataClearedAt: Date?
-  var clock: @MainActor () -> Date = { Date() }
   /// Settings > Extensions (#600): the engine's observation while the window is open, the extension whose details
   /// show, what the pane shows (it rebuilds only when that changes), the developer mode switch, the remove sheet and
   /// the load error while they show, and the unpacked load in flight (tests await it).
