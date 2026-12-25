@@ -44,7 +44,7 @@ struct ControlStyleLintTests {
             "Onboarding/Particles/ParticleFormationBuilder.swift": 1],
     waits: ["Sidebar/FolderPreviewView.swift": 1, "PageInfo/PageInfoModel.swift": 1,
             "ThemeCreator/ThemeCreatorControls.swift": 2, "SidebarBanner/SidebarBannerMotion.swift": 1,
-            "CommandBar/CommandBarGeometry.swift": 2, "Import/ImportViewParts.swift": 1,
+            "Import/ImportViewParts.swift": 1,
             "Downloads/DownloadsTokens.swift": 1])
 
   /// A button's height with a value of its own.

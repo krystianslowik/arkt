@@ -311,7 +311,9 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       self?.javaScriptDialogs.layoutDidFinish()                                      // #400
       self?.permissionPrompts.layoutDidFinish()
       self?.infobarStrips.layoutDidFinish()
+      self?.commandBar.pageAreaDidChange()
     }
+    commandBar.pageAreaProvider = { [weak root] in root?.pageAreaOnScreen }
     engineHost.controller = self
     window.commandHost = engineHost
     // Tab out of a page reaches its infobar strip (#930); set with the window, as Little Arkt does, not in the

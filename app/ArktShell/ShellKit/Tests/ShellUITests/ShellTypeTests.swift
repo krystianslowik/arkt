@@ -17,7 +17,7 @@ struct ShellTypeTests {
     #expect(ShellType.footnote == ShellTypeStyle(size: 11, weight: .regular))
     #expect(ShellType.sectionHeader == ShellTypeStyle(size: 11, weight: .semibold))
     #expect(ShellType.dialogTitle == ShellTypeStyle(size: 15, weight: .semibold))
-    #expect(ShellType.commandInput == ShellTypeStyle(size: 22, weight: .regular))
+    #expect(ShellType.commandInput == ShellTypeStyle(size: 17, weight: .regular))
   }
 
   /// A role's font is the system font the surfaces built by hand before, descriptor for descriptor.
@@ -25,7 +25,7 @@ struct ShellTypeTests {
     #expect(ShellType.body.font == NSFont.systemFont(ofSize: 13))
     #expect(ShellType.caption.font == NSFont.systemFont(ofSize: 12))
     #expect(ShellType.hint.font == NSFont.systemFont(ofSize: 11.5))
-    #expect(ShellType.commandInput.font == NSFont.systemFont(ofSize: 22))
+    #expect(ShellType.commandInput.font == NSFont.systemFont(ofSize: 17))
     #expect(ShellType.footnote.font == NSFont.systemFont(ofSize: 11, weight: .regular))
     #expect(ShellType.rowTitle.font == NSFont.systemFont(ofSize: 13, weight: .medium))
     #expect(ShellType.bodyEmphasis.font == NSFont.systemFont(ofSize: 13, weight: .semibold))
@@ -45,12 +45,10 @@ struct ShellTypeTests {
 
   /// Sizes that fit no role keep their values under their own names in their surfaces.
   @Test @MainActor func namedSizesArePinned() {
-    #expect(CommandBarCellView.titleFontSize == 14)
     #expect(ControlStyle.keyCapFontSize == 11)
     #expect(ExtensionsPanelView.emptyTitleFontSize == 14)
     #expect(ExtensionsPanelView.emptyBodyFontSize == 12.5)
     #expect(EmptyStateView.headingFontSize == 22)
-    #expect(LittleArktLookupView.fieldFontSize == 18)
     #expect(DialogIconView.emojiFontSize == 17)
     #expect(SettingsMonogram.letterFontSize == 11)
     #expect(SettingsPaneItemView.labelFontSize == 11)

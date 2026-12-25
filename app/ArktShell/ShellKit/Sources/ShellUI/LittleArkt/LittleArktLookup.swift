@@ -16,10 +16,10 @@ public enum LittleArktLookup {
   /// Under the switch when another app holds the combination.
   public static let conflictMessage = "\u{2325}\u{2318}N is used by another app."
 
-  /// The command bar panel on the current screen: 766 pt wide (narrower on small screens), 60 pt input, 50 pt rows,
-  /// its top at 34 % of the screen. `screen` is a visible frame in screen coordinates.
+  /// The panel on the current screen: the command bar's measures, centered. `screen` is a visible frame in screen
+  /// coordinates. The lookup has no groups.
   public static func frame(in screen: CGRect, rowCount: Int) -> CGRect {
-    LittleArktGeometry.frame(parentFrame: screen,
-                             contentHeight: LittleArktGeometry.contentHeight(rowCount: rowCount))
+    CommandBarGeometry.frame(in: screen, typicalHeight: CommandBarGeometry.lookupTypicalHeight, rowCount: rowCount,
+                             headers: [])
   }
 }

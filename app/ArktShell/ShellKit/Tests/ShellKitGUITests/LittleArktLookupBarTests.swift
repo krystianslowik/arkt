@@ -66,7 +66,7 @@ final class LittleArktLookupBarTests: XCTestCase {
 
   // MARK: Bar
 
-  /// The tag, the placeholder and the field's label; the panel is the command bar's, at 34 % of the screen.
+  /// The tag, the placeholder and the field's label; the panel is the command bar's, centered on the screen.
   func testTheBarShowsTheTagAndTheFieldLabel() throws {
     let bar = makeBar()
     let screen = try XCTUnwrap(NSScreen.main)
@@ -78,7 +78,7 @@ final class LittleArktLookupBarTests: XCTestCase {
     let expected = LittleArktLookup.frame(in: screen.visibleFrame, rowCount: bar.results.count)
     XCTAssertEqual(bar.panel.frame.size, expected.size)
     XCTAssertEqual(bar.panel.frame.midX, expected.midX, accuracy: 0.5)
-    XCTAssertEqual(bar.panel.frame.maxY, expected.maxY, accuracy: 1, "top edge at 34 % of the screen")
+    XCTAssertEqual(bar.panel.frame.maxY, expected.maxY, accuracy: 1)
     XCTAssertEqual(bar.barView.tagView.text, "Little Arkt")
     XCTAssertEqual(bar.barView.field.placeholderAttributedString?.string, "Search or Enter URL...")
     XCTAssertEqual(bar.barView.field.accessibilityLabel(), "Little Arkt: Search or Enter URL")
@@ -95,6 +95,43 @@ final class LittleArktLookupBarTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(bar.barView.field.frame.minX, bar.barView.tagView.frame.maxX,
                                "no overlap between the tag and the field")
     XCTAssertLessThan(bar.barView.tagView.frame.minX, bar.barView.field.frame.minX)
+  }
+
+  /// The rows are the command bar's in the lookup's words: the query, then "Search ..."; an open tab says so also when
+  /// it is not selected.
+  func testTheRowsAreTheCommandBarsInTheLookupsWords() throws {
+    let bar = makeBar()
+    bar.openTabsProvider = {
+      [.init(node: NodeID(), title: "Notes", url: URL(string: "https://notes.example")!),
+       .init(node: NodeID(), title: "Notes two", url: URL(string: "https://two.example")!, isSplitPane: true)]
+    }
+    bar.show(on: try XCTUnwrap(NSScreen.main))
+    bar.setQueryForTesting("notes")
+    func cell(_ row: Int) throws -> CommandBarCellView {
+      try XCTUnwrap(bar.barView.table.view(atColumn: 0, row: row, makeIfNecessary: true) as? CommandBarCellView)
+    }
+    XCTAssertEqual(try cell(0).trailingText.stringValue, "Switch to Tab")
+    XCTAssertFalse(try cell(0).returnKey.isHidden)
+    XCTAssertEqual(try cell(1).trailingText.stringValue, CommandBarResults.switchToSplitHint)
+    XCTAssertTrue(try cell(1).returnKey.isHidden)
+    XCTAssertEqual(try cell(2).title.stringValue, "notes")
+    XCTAssertTrue(try cell(2).subtitle.stringValue.hasPrefix("Search "))
+  }
+
+  /// Light or dark with the system, on each show; the caret is the command bar's.
+  func testTheBarFollowsTheSystemsAppearance() throws {
+    let bar = makeBar()
+    bar.openTabsProvider = { [.init(node: NodeID(), title: "Notes", url: URL(string: "https://notes.example")!)] }
+    for (name, flavor) in [(NSAppearance.Name.aqua, ThemeFlavor.light), (.darkAqua, .dark), (.aqua, .light)] {
+      bar.appearance = { NSAppearance(named: name)! }
+      bar.show(on: try XCTUnwrap(NSScreen.main))
+      XCTAssertEqual(bar.barView.flavor, flavor)
+      let row = try XCTUnwrap(bar.barView.table.rowView(atRow: 0, makeIfNecessary: true) as? CommandBarRowView)
+      XCTAssertEqual(row.flavor, flavor)
+      let editor = try XCTUnwrap(bar.barView.field.currentEditor() as? CommandBarFieldEditor)
+      XCTAssertEqual(editor.insertionPointColor, BrandTokens.accentText.resolve(flavor).nsColor())
+      bar.hide()
+    }
   }
 
   /// Return opens the typed URL through the app and closes the bar with no close animation (one alpha step).
@@ -203,7 +240,7 @@ final class LittleArktLookupBarTests: XCTestCase {
     XCTAssertEqual(spoken.last?.text, bar.results[count - 1].accessibilityLabel(position: count, of: count),
                    "wraps to the last row")
     XCTAssertEqual(spoken.count, 3)
-    bar.barView.onHoverRow?(0)
+    _ = bar.barView.onHoverRow?(0)
     XCTAssertEqual(bar.barView.table.selectedRow, 0)
     XCTAssertEqual(spoken.count, 3, "a pointer hover selects without speaking")
   }

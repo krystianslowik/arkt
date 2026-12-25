@@ -126,9 +126,9 @@ final class CommandBarTests: XCTestCase {
     // The window server may clamp the 1800 x 1072 request to the screen, so expect from the actual frame.
     // Tolerance 1 pt: panel origins snap to backing pixels.
     let parent = window.frame
-    XCTAssertEqual(panel.frame.width, min(600, parent.width - 48), accuracy: 1)
+    XCTAssertEqual(panel.frame.width, min(560, parent.width - 48), accuracy: 1)
     XCTAssertEqual(panel.frame.midX, parent.midX, accuracy: 1)
-    XCTAssertEqual(panel.frame.maxY, parent.maxY - CommandBarGeometry.top(windowHeight: parent.height), accuracy: 1)
+    XCTAssertEqual(panel.frame.maxY, parent.maxY - CommandBarGeometry.top(in: parent.height, typicalHeight: 520), accuracy: 1)
     XCTAssertEqual(panel.frame.height, CommandBarGeometry.inputHeight)          // empty Cmd-T: input row only
     // The surface follows the window behind it, light or dark (the panel no longer forces dark).
     let expected: NSAppearance.Name = ThemeFlavor(appearance: window.effectiveAppearance) == .dark ? .darkAqua : .aqua
@@ -143,7 +143,7 @@ final class CommandBarTests: XCTestCase {
     bar.setQueryForTesting("example.com")
     XCTAssertEqual(bar.results.map(\.kind.name), ["open", "search"])
     XCTAssertEqual(bar.panel.frame.height,
-                   CommandBarGeometry.contentHeight(rowCount: 2, headerCount: 1, firstRowHasHeader: false))
+                   CommandBarGeometry.height(rowCount: 2, headers: [1]))
     XCTAssertEqual(bar.panel.frame.maxY, top, accuracy: 0.5)
     XCTAssertEqual(bar.barView.table.selectedRow, 0)
   }
@@ -789,10 +789,7 @@ final class CommandBarTests: XCTestCase {
   /// Where the bar belongs over the parent's actual frame (the window server may clamp a requested one).
   func expectedFrame() throws -> NSRect {
     let window = try XCTUnwrap(shell.window)
-    return CommandBarGeometry.frame(parentFrame: window.frame,
-                                    contentHeight: CommandBarGeometry.contentHeight(
-                                      rowCount: bar.results.count, headerCount: bar.groupHeaders.count,
-                                      firstRowHasHeader: bar.groupHeaders[0] != nil))
+    return CommandBarGeometry.frame(in: window.frame, rowCount: bar.results.count, headers: Set(bar.groupHeaders.keys))
   }
 
   /// Within 1 pt: panel origins snap to backing pixels.
@@ -1215,7 +1212,7 @@ final class CommandBarTests: XCTestCase {
     let last = bar.results.count - 1
     // Shorten the panel to make the list scroll.
     var frame = bar.panel.frame
-    frame.size.height = CommandBarGeometry.contentHeight(rowCount: 2, headerCount: 1, firstRowHasHeader: true)
+    frame.size.height = CommandBarGeometry.height(rowCount: 2, headers: [0])
     bar.panel.setFrame(frame, display: true)
     bar.panel.layoutIfNeeded()
     table.selectRowIndexes([last], byExtendingSelection: false)

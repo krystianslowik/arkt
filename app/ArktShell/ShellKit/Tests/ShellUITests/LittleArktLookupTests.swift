@@ -34,21 +34,17 @@ struct LittleArktLookupTests {
 
   // MARK: Geometry
 
-  /// The bar is the command bar panel: 766 pt wide (narrower on small screens), 60 pt input, 50 pt rows, at 34 % of
-  /// the screen, top edge pinned.
+  /// The command bar's panel, centered on the screen's visible area, by the lookup's own typical height.
   @Test func theBarIsTheCommandBarPanelOnTheCurrentScreen() {
-    let screen = CGRect(x: 0, y: 0, width: 1600, height: 1000)
-    let frame = LittleArktLookup.frame(in: screen, rowCount: 3)
-    #expect(frame.width == LittleArktGeometry.preferredWidth)
-    #expect(frame.height == LittleArktGeometry.contentHeight(rowCount: 3))
-    #expect(abs(frame.maxY - (screen.maxY - LittleArktGeometry.topFraction * screen.height)) < 0.001)
-    #expect(frame.midX == screen.midX)
+    let screen = CGRect(x: 1440, y: 80, width: 1440, height: 795)
+    let frame = LittleArktLookup.frame(in: screen, rowCount: 5)
+    #expect(frame == CGRect(x: 1880, y: screen.maxY - 233 - 231, width: 560, height: 231))
+    #expect(LittleArktLookup.frame(in: screen, rowCount: 8).maxY == frame.maxY, "the results never move it")
   }
 
   @Test func aNarrowScreenNarrowsTheBar() {
-    let screen = CGRect(x: 0, y: 0, width: 700, height: 900)
-    #expect(LittleArktLookup.frame(in: screen, rowCount: 0).width
-      == 700 - 2 * LittleArktGeometry.sideMargin)
+    let screen = CGRect(x: 0, y: 0, width: 580, height: 900)
+    #expect(LittleArktLookup.frame(in: screen, rowCount: 0).width == 532)
   }
 
   // MARK: Settings

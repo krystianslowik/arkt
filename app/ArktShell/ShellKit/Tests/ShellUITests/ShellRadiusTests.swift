@@ -71,7 +71,6 @@ struct ShellRadiusTests {
     #expect(ZoomPillLayout.cornerRadius == ShellRadius.bar)
     #expect(FindBarLayout.cornerRadius == ShellRadius.bar)
     #expect(ToastView.cornerRadius == ShellRadius.bar)
-    #expect(LittleArktGeometry.cornerRadius == ShellRadius.bar)
     #expect(LittleArktLayout.cornerRadius == ShellRadius.bar)
   }
 
@@ -83,8 +82,6 @@ struct ShellRadiusTests {
   /// Radii that fit no role keep their own names; their values are the literals they replaced (#620).
   @Test func surfaceRadiiArePinned() {
     #expect(PeekLayout.grabberRadius == 3)
-    #expect(CommandBarGeometry.rowRadius == 8)
-    #expect(CommandBarGeometry.cornerRadius == 14)
     #expect(ExtensionsPanelMetrics.dotRadius == 4)
     #expect(ExtensionsPanelMetrics.insertionLineRadius == 1)
     #expect(ImportCheckbox.cornerRadius == 4.5)
