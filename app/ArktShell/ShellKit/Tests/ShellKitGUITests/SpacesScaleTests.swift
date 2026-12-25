@@ -84,6 +84,18 @@ final class SpacesScaleTests: XCTestCase {
       measure("drag over a column, a step", steps: 200) { step in
         _ = column.drag(to: NSPoint(x: 70, y: 60 + CGFloat(step)))
       }
+      section.dragClock.drivesDisplayLink = false
+      column.scrollView.contentView.scroll(to: .zero)
+      _ = column.drag(to: NSPoint(x: 70, y: column.scrollView.frame.maxY - 6))
+      measure("scroll the rows under a drag, a frame", steps: 200) { _ in
+        XCTAssertTrue(section.scrollForDrag(seconds: 1.0 / 120))
+      }
+      _ = section.dragMoved(to: section.board.convert(NSPoint(x: section.board.bounds.width - 4, y: 60), to: nil),
+                            over: section.board.columnsView)
+      measure("scroll the board under a drag, a frame", steps: 200) { _ in
+        XCTAssertTrue(section.scrollForDrag(seconds: 1.0 / 120))
+      }
+      board.contentView.scroll(to: .zero)
       section.endDrag()
       column.table.selectAll(nil)
       let all = column.selectedNodes

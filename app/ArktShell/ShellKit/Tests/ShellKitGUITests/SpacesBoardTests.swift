@@ -354,7 +354,7 @@ final class SpacesBoardTests: XCTestCase {
     section.beginDrag(of: [a])
     // Above the columns, near the trailing edge.
     let edge = section.board.convert(NSPoint(x: section.board.bounds.width - 4, y: 1), to: nil)
-    XCTAssertEqual(columns.drag(at: edge), [])
+    XCTAssertEqual(columns.drag(at: edge), .move, "a column may come under the pointer")
     XCTAssertTrue(section.scrollForDrag(seconds: 1.0 / 60))
     XCTAssertEqual(clip.bounds.minX, 8)
     XCTAssertEqual(columns.drag(at: section.board.convert(NSPoint(x: 300, y: 1), to: nil)), [])
@@ -403,6 +403,9 @@ final class SpacesBoardTests: XCTestCase {
     try column(home).draggingExited(nil)
     XCTAssertTrue(clock.isRunning, "a view the drag left before")
     columns.draggingExited(nil)
+    XCTAssertFalse(clock.isRunning)
+    _ = columns.drag(at: edge)
+    XCTAssertFalse(section.performDrop(at: edge), "nothing lands in a gap")
     XCTAssertFalse(clock.isRunning)
     _ = columns.drag(at: edge)
     section.endDrag()
@@ -685,6 +688,22 @@ final class SpacesBoardTests: XCTestCase {
     source.removeSpace(empty)
     section.flush(animated: false)
     XCTAssertTrue(window.firstResponder === (try column(home).table))
+  }
+
+  func testTheNearestColumnTakesTheFocusAndComesIntoSight() throws {
+    let more = (0..<5).map { source.addSpace(title: "Space \($0)") }
+    let near = tab("Near", .today(more[1])), last = tab("Last", .today(more[4]))
+    open()
+    let clip = section.board.scrollView.contentView
+    section.board.reveal(try column(more[4]))
+    window.makeFirstResponder(try column(more[4]).table)
+    clip.scroll(to: .zero)
+    source.removeNode(last)
+    section.flush(animated: false)
+    XCTAssertTrue(window.firstResponder === (try column(more[1]).table))
+    XCTAssertEqual(try nodes(more[1]), [near])
+    let frame = try column(more[1]).frame
+    XCTAssertTrue(clip.bounds.minX <= frame.minX && frame.maxX <= clip.bounds.maxX)
   }
 
   func testAMoveIntoAClosedFolderSelectsTheFolder() throws {

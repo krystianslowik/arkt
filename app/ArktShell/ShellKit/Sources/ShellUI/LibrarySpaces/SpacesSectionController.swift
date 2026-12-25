@@ -197,6 +197,7 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   func flush(animated: Bool) {
     guard isOpen else { return }
     let focused = board.window?.firstResponder, hadRows = firstView != nil
+    let focusedIndex = columns.firstIndex { $0.table === focused }
     let reduce = reduceMotion()
     if isBoardStale {
       isBoardStale = false
@@ -219,17 +220,26 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
       }
     }
     onKeyViewsChange?()
-    keepFocus(from: focused, hadRows: hadRows)
+    keepFocus(from: focused, at: focusedIndex, hadRows: hadRows)
   }
 
-  /// A column that lost its rows gave up the focus: the next one with rows takes it, also when nothing had it because
-  /// there were none.
-  private func keepFocus(from focused: NSResponder?, hadRows: Bool) {
+  /// A column that lost its rows, or went with its Space, gave up the focus: the nearest one with rows takes it and
+  /// comes into sight. When nothing had the focus because there were no rows, the first column that has some takes it.
+  private func keepFocus(from focused: NSResponder?, at index: Int?, hadRows: Bool) {
     guard let window = board.window else { return }
-    let isLost = (focused as? SpacesColumnTable).map { table in
-      !columns.contains { $0.table === table && !$0.column.nodes.isEmpty }
-    } ?? (focused === window && !hadRows && firstView != nil)
-    if isLost { window.makeFirstResponder(firstView) }
+    guard let index else {
+      if focused === window, !hadRows, let firstView { window.makeFirstResponder(firstView) }
+      return
+    }
+    let withRows = columns.indices.filter { !columns[$0].column.nodes.isEmpty }
+    guard !withRows.contains(where: { columns[$0].table === focused }) else { return }
+    guard let nearest = withRows.min(by: { abs($0 - index) < abs($1 - index) }) else {
+      window.makeFirstResponder(nil)
+      return
+    }
+    board.layoutSubtreeIfNeeded()
+    board.reveal(columns[nearest])
+    window.makeFirstResponder(columns[nearest].table)
   }
 
   private func show(_ column: SpacesColumn, in view: SpacesColumnView, animated: Bool, reduceMotion: Bool) {
@@ -445,7 +455,8 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   func redo() { step(from: \.redoStack, to: \.undoStack, verb: "Moved again") }
 
   /// Takes the newest move back. One whose rows have all moved on since has nothing to take back: with `triesOlder` the
-  /// next older one is tried. One the sidebar refuses stays the newest, so it can be tried again.
+  /// next older one is tried. One the sidebar refuses whole stays the newest, so it can be tried again, and no older one
+  /// goes before it. When only some rows are refused, the others are taken back and the refused ones stay where they are.
   private func step(from: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>,
                     to: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>, verb: String,
                     triesOlder: Bool = true) {
@@ -486,13 +497,11 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     dragPlace = (windowPoint, ObjectIdentifier(view))
     let (column, drop) = target(at: windowPoint)
     showTarget(drop, in: column)
-    if board.scrollTarget(forDragAt: windowPoint, step: 1) != nil
-        || column?.scrollTarget(forDragAt: windowPoint, step: 1) != nil {
-      dragClock.start(in: board)
-    } else {
-      dragClock.stop()
-    }
-    return drop == nil ? [] : .move
+    let scrolls = board.scrollTarget(forDragAt: windowPoint, step: 1) != nil
+      || column?.scrollTarget(forDragAt: windowPoint, step: 1) != nil
+    if scrolls { dragClock.start(in: board) } else { dragClock.stop() }
+    // AppKit may not ask again before the drop, and the scroll can still bring a column here: `performDrop` decides.
+    return drop != nil || scrolls ? .move : []
   }
 
   /// The drag left `view`; it may be over another one already.
@@ -504,7 +513,12 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   }
 
   func performDrop(at windowPoint: NSPoint) -> Bool {
-    guard let drop = target(at: windowPoint).drop else { return false }
+    dragPlace = nil
+    dragClock.stop()
+    guard let drop = target(at: windowPoint).drop else {
+      showTarget(nil, in: nil)
+      return false
+    }
     let nodes = dragged
     endDrag()
     return perform(nodes, to: drop.place)
