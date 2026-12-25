@@ -1271,7 +1271,11 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
   }
 
   /// Whether this Space has a folder anywhere in Pinned or Today.
-  public var hasFolders: Bool { !folders(under: [.pinned(spaceID), .today(spaceID)]).isEmpty }
+  public var hasFolders: Bool {
+    [SidebarLocation.pinned(spaceID), .today(spaceID)].contains { location in
+      source.children(of: location).contains { if case .folder? = source.node($0) { true } else { false } }
+    }
+  }
 
   /// The style `node`'s row draws in the current folder motion frame.
   func rowStyle(for node: NodeID) -> FolderMotionLayout.RowStyle {
@@ -1813,8 +1817,11 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
   /// The rows selected with Cmd-click and Shift-click in this outline.
   public private(set) var selection = SidebarSelection()
 
-  /// The selected nodes in display order.
-  public var selectedNodes: [NodeID] { selection.ordered(by: displayedNodes) }
+  /// The selected nodes in display order. Looks up only their rows: each Cmd-T asks several times (#561).
+  public var selectedNodes: [NodeID] {
+    let rows = IndexSet(selection.nodes.map(row(for:)).filter { $0 >= 0 })
+    return selection.ordered(by: rows.compactMap(nodeID(atRow:)))
+  }
 
   /// Ends the selection (a plain click, a Space switch); only rows that change are redrawn.
   public func clearSelection() {
