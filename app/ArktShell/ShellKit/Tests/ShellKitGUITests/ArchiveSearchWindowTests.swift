@@ -595,7 +595,8 @@ final class ArchiveSearchWindowTests: XCTestCase {
   }
 
   func testTheKeptCopyTexts() throws {
-    for (locale, day) in [("en_US", "January 15, 2001"), ("pl_PL", "15 January 2001"), ("de_DE", "15 January 2001")] {
+    for (locale, day) in [("en_US", "January 15, 2001"), ("pl_PL", "15 January 2001"), ("de_DE", "15 January 2001"),
+                          ("th_TH@calendar=buddhist", "15 January 2001")] {
       XCTAssertEqual(ArchiveClearSheet.keptNote([Self.copy], also: true, locale: Locale(identifier: locale)),
                      "Arkt also kept a copy of your data from before an update, made on \(day). It may hold archived "
                        + "items and stays on this Mac until you delete it.", locale)

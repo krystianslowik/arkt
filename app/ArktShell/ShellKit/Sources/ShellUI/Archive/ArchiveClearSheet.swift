@@ -48,7 +48,8 @@ final class ArchiveClearSheet {
     let region = Locale(languageCode: .english, languageRegion: locale.region)
     let dayFirst = DateFormatter.dateFormat(fromTemplate: "dMMMM", options: 0, locale: region)?.hasPrefix("d") == true
     let english = Locale(identifier: dayFirst ? "en_GB" : "en_US")
-    let day = date.formatted(.dateTime.day().month(.wide).year().locale(english))
+    let style = Date.FormatStyle(locale: english, calendar: Calendar(identifier: .gregorian))   // the Mac's can differ
+    let day = date.formatted(style.day().month(.wide).year())
     return "\(kept) a copy of your data from before an update, made on \(day). It may hold archived items and stays on "
       + "this Mac until you delete it."
   }
