@@ -182,7 +182,7 @@ private final class ShotSource: ArchiveListDataSource {
       found = []
     }
     return ArchiveListPage(rows: found, unreadable: 0, mayHaveMore: false, total: rows.count, matching: found.count,
-                    keptCopies: keptCopies)
+                           keptCopies: keptCopies)
   }
   func loadPage() async -> ArchiveListPage { page }
   func loadMore() async -> ArchiveListPage { page }

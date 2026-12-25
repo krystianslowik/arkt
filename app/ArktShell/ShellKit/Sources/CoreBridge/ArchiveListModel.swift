@@ -55,8 +55,8 @@ public final class ArchiveListModel: ArchiveListDataSource {
   /// Dismissed in this session; the stored flag may still be on its way.
   private var bannerDismissed = false
   private var limit = 0
-  /// nil: they could not be listed.
-  private var keptCopies: [ArchiveKeptCopy]? = []
+  /// nil: not listed yet, or they could not be listed.
+  private var keptCopies: [ArchiveKeptCopy]?
   private var items: [UUID: ArchivedItem] = [:]
   /// The store's items from the last read that succeeded; a failed read lists them again with the outbox.
   private var storedItems: [ArchivedItem] = []

@@ -92,8 +92,8 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
   private var total: Int? { didSet { if let total { count = total } } }
   private var matching: Int?
   private var unreadable = 0
-  /// nil: they could not be listed.
-  private var keptCopies: [ArchiveKeptCopy]? = []
+  /// nil: not listed yet, or they could not be listed.
+  private var keptCopies: [ArchiveKeptCopy]?
   private var failed = false
   /// Favicons by id, decoded off the main actor when their bytes arrive (#605); rows show their letter until then.
   private var favicons: [UUID: NSImage] = [:]
