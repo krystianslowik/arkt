@@ -9,6 +9,7 @@ final class AppCommands: NSObject {
   @objc func newBlankWindow(_ sender: Any?) {}
   @objc func newIncognitoWindow(_ sender: Any?) {}
   @objc func newLittleArktWindow(_ sender: Any?) {}
+  @objc func orderFrontStandardAboutPanel(_ sender: Any?) {}
   @objc func showSettings(_ sender: Any?) {}
   @objc func importFromArc(_ sender: Any?) {}
   @objc func showArchive(_ sender: Any?) {}

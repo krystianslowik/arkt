@@ -536,9 +536,9 @@ final class AppSession {
     return services
   }
 
-  /// Settings' links into a browser window (#600): a new tab of the most recent regular window (never a blank or
-  /// incognito one), or of a new window (no blank first tab) when none is open.
-  private func openInBrowserTab(_ url: URL) {
+  /// The links of Settings (#600) and About (#71) into a browser window: a new tab of the most recent regular window
+  /// (never a blank or incognito one), or of a new window (no blank first tab) when none is open.
+  func openInBrowserTab(_ url: URL) {
     let window = windows.primaryRegular ?? windows.openWindow(opensFirstTab: false)
     window.showWindow(nil)
     window.openInNewTab(url)

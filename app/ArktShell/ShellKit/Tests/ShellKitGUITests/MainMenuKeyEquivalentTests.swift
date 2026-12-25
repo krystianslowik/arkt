@@ -473,7 +473,6 @@ final class MainMenuInventoryTests: XCTestCase {
 
   func testAppLevelItemsHaveExplicitTargets() throws {
     let toApp: [(String, Selector)] = [
-      ("About Arkt", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
       ("Hide Arkt", #selector(NSApplication.hide(_:))),
       ("Hide Others", #selector(NSApplication.hideOtherApplications(_:))),
       ("Show All", #selector(NSApplication.unhideAllApplications(_:))),
@@ -485,6 +484,7 @@ final class MainMenuInventoryTests: XCTestCase {
       XCTAssertTrue(item.target === NSApp, title)
     }
     let toCommands: [(String, Selector)] = [
+      ("About Arkt", #selector(AppCommands.orderFrontStandardAboutPanel(_:))),
       ("New Window", #selector(AppCommands.newWindow(_:))),
       ("New Incognito Window", #selector(AppCommands.newIncognitoWindow(_:))),
       ("New Blank Window", #selector(AppCommands.newBlankWindow(_:))),
