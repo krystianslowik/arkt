@@ -25,6 +25,7 @@ extension ShellWindowController {
     else { return false }
     return ShortcutCatalog.matches(
       ShortcutBinding(key: item.keyEquivalent, modifiers: item.keyEquivalentModifierMask),
-      typed: [event.charactersIgnoringModifiers ?? "", event.characters(byApplyingModifiers: []) ?? ""], keyCode: Int(event.keyCode), modifiers: event.modifierFlags)
+      typed: [event.charactersIgnoringModifiers ?? "", event.characters(byApplyingModifiers: []) ?? ""],
+      keyCode: Int(event.keyCode), modifiers: event.modifierFlags)
   }
 }
