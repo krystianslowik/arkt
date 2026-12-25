@@ -75,6 +75,7 @@ All values in points, on the shell's existing grid (`ShellMetrics.standard`: con
 | The source's address (when "Show Toolbar" is on) | not drawn while the Peek is open, because the grabber sits on it: it fades out as the grabber fades in and back as it goes, only in the pane or panes under the Peek; its accessibility value stays | #347 |
 | Keyboard focus ring | 3 pt, outside the circle (`KeyboardFocusRingView`, #687) | `ShellTokens.focusRing` in the Peek's tone |
 | Toolbar inside Peek (when "Show Toolbar" is on) | the Toolbar strip (32 pt plus 1 pt hairline) at the top of the Peek card, the page below it; Back, Forward, Reload and the address are the Peek's | `ContentToolbarView`, BH-151 |
+| Find bar and zoom pill | 12 pt from the top and trailing edges of the Peek's page, the pill 8 pt below the bar, as on a content card; left of the three controls while those sit inside the card | `FindBarLayout`, `ZoomPillLayout` |
 | "Peek closed" toast | `ToastView`: 36 high, radius 18, 16 above the card bottom | `ShellTokens.toastSurface`, `toastText` |
 
 New tokens this design adds (`ShellTokens`, `TokenPair`, light and dark): `peekScrim`, `peekShadow` (color plus
@@ -238,6 +239,7 @@ at 120 ms) at 150.
 | Cmd-Shift-T, Cmd-Z | Reopen the last closed Peek | KB-010, KB-011, KB-079 |
 | Cmd-Shift-C, Cmd-Shift-Opt-C | Copy the Peek's URL, as Markdown | KB-013, KB-014 |
 | Cmd-L | Open the command bar with the Peek's URL, as a click on the URL bar or the Toolbar's address does; Return navigates the Peek, and reloads it when the URL is untouched. When that Peek is no longer open (closed, replaced, or hidden with its source), the address opens in a new tab and the other pages stay | KB-002, KB-004 (#347) |
+| Cmd-F, Cmd-G, Shift-Cmd-G, Cmd-+, Cmd--, Cmd-0 | Find and zoom act on the Peek's page. Esc in the find bar closes the bar and gives the Peek's page the keyboard. Each page keeps its own search: the source's comes back when the Peek starts to close, the Peek's goes with it into a tab or a pane. A pane without a search takes over the one of the pane that had the focus (#493) | proposed |
 | Tab, Shift-Tab | Move through the page, then the three controls, then the Toolbar's buttons while it shows, then back to the page; focus never leaves the Peek while it is open | proposed |
 
 Keyboard-initiated closes use the fastest preset and travel nowhere. The controls show the ink focus ring

@@ -65,6 +65,7 @@ for the rows. A page enters the open-order list once, when it becomes a private 
 | How the page opened | Open-order list | `privateTabs` (unchanged) |
 |---|---|---|
 | Command bar or Paste and Go, first page | appended (bottom row) | appended, shown |
+| Command bar or Paste and Go while a Peek covers the shown page | appended (bottom row) | appended, shown |
 | Paste URL as New Tab | appended (bottom row) | appended, shown |
 | Engine tab the engine makes active (`window.open`, `chrome.tabs.create`) | appended (bottom row) | appended, shown |
 | Background engine tab: one adopted from a `target=_blank` link (or `window.open`) that the engine did not make active | **appended (bottom row)**, not next to its opener | inserted just behind the shown page |
