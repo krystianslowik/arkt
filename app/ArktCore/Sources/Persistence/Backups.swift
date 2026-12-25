@@ -21,6 +21,8 @@ public struct DatabaseLocation: Hashable, Sendable {
   public var backupsDirectory: URL { directory.appendingPathComponent("Backups", isDirectory: true) }
   /// Copies made before an update writes a newer format (#1073); the rotation never touches them.
   var preUpdateBackupsDirectory: URL { Backups.preUpdateDirectory(in: backupsDirectory) }
+  /// Those of them whose migrated data did not load (#1087).
+  var keptBackupsDirectory: URL { Backups.keptDirectory(in: backupsDirectory) }
 
   /// `~/Library/Application Support/Arkt`. Never Arc's directory.
   public static func applicationSupport() throws -> DatabaseLocation {
@@ -37,9 +39,11 @@ public struct DatabaseLocation: Hashable, Sendable {
 /// live in `Backups/Unusable/`, outside the rotation.
 ///
 /// Before an update (#1073): when this build would write a newer format than the file holds, opening it first puts one
-/// copy into `Backups/BeforeUpdate/`, outside the rotation. The newest two are kept, for 30 days at most.
+/// copy into `Backups/BeforeUpdate/`, outside the rotation. The newest two are kept, for 30 days at most. A copy whose
+/// migrated data did not load may be the only good data left: it moves to `Backups/BeforeUpdate/Kept/`, where nothing
+/// expires (#1087). How to get it back: `docs/restore-after-update.md`.
 ///
-/// Clear Archive takes the entries out of the backups in both folders (`clearArchive`, #1084).
+/// Clear Archive takes the entries out of the backups in `Backups` and `BeforeUpdate` (`clearArchive`, #1084).
 enum Backups {
   static func stamp(_ date: Date) -> String { makeStampFormatter().string(from: date) }
 
@@ -78,17 +82,29 @@ enum Backups {
     directory.appendingPathComponent("BeforeUpdate", isDirectory: true)
   }
 
+  /// `Backups/BeforeUpdate/Kept/`: see the type comment. Only the user removes these.
+  static func keptDirectory(in directory: URL) -> URL {
+    preUpdateDirectory(in: directory).appendingPathComponent("Kept", isDirectory: true)
+  }
+
+  /// Takes a pre-update copy that did not load out of the reach of expiry and Clear Archive, unchanged (#1087). Not a
+  /// damaged one: that is no good data. Throws when its bytes cannot be read.
+  static func keepIfSound(_ copy: URL) throws {
+    guard try !isDamaged(copy) else { return }
+    let backups = copy.deletingLastPathComponent().deletingLastPathComponent()
+    try lock.withLock { _ in _ = try moveLocked(copy, to: keptDirectory(in: backups)) }
+  }
+
   /// Moves `backup` into `unusableDirectory`, keeping its name or adding `-2`, `-3`, ... before the extension; never
   /// overwrites a file already set aside. Returns the new location. Runs under the backup lock, so its free-name
   /// check never races another set-aside or a backup's pruning.
   @discardableResult
   static func setAside(_ backup: URL) throws -> URL {
-    try lock.withLock { _ in try setAsideLocked(backup) }
+    try lock.withLock { _ in try moveLocked(backup, to: unusableDirectory(in: backup.deletingLastPathComponent())) }
   }
 
-  private static func setAsideLocked(_ backup: URL) throws -> URL {
+  private static func moveLocked(_ backup: URL, to destination: URL) throws -> URL {
     let fileManager = FileManager.default
-    let destination = unusableDirectory(in: backup.deletingLastPathComponent())
     try ArktDatabase.createOwnedDirectory(at: destination)
     let stem = backup.deletingPathExtension().lastPathComponent
     let pathExtension = backup.pathExtension
@@ -105,10 +121,10 @@ enum Backups {
   }
 
   /// Serializes everything in the process that writes, moves or removes backup files: `write`, `writePreUpdate`,
-  /// `prunePreUpdate`, `removeExpired`, `removePreUpdateCopy`, `clearArchive`, `setAside` and `removeLeftovers`. So the
-  /// free-name check and the temp files of one backup can never race another. NOT re-entrant (`Mutex` deadlocks or
-  /// traps on a nested lock): none of these may be called while the lock is held, that is from `copyLocked`,
-  /// `setAsideLocked`, `removeLeftoversLocked`, `removeEntriesLocked` or a closure passed to `lock.withLock`.
+  /// `prunePreUpdate`, `removeExpired`, `removePreUpdateCopy`, `clearArchive`, `setAside`, `keepIfSound` and
+  /// `removeLeftovers`. So the free-name check and the temp files of one backup can never race another. NOT re-entrant
+  /// (`Mutex` deadlocks or traps on a nested lock): none of these may be called while the lock is held, that is from
+  /// `copyLocked`, `moveLocked`, `removeLeftoversLocked`, `removeEntriesLocked` or a closure passed to `lock.withLock`.
   static let lock = Mutex(())
 
   /// Makes one rolling backup and prunes to the newest `DatabaseLocation.backupsKept`. Returns nil without writing
@@ -199,7 +215,10 @@ enum Backups {
     try ArktDatabase.createOwnedDirectory(at: directory)
     // Always the newest name of the rotation and the pre-update copies, also after the clock was set back: the order
     // of the names decides what is pruned and restored. A name that is no date (month 99) has no time to count from.
-    let newest = [directory, directory.deletingLastPathComponent(), preUpdateDirectory(in: directory)]
+    let parent = directory.deletingLastPathComponent()
+    let newest = [
+      directory, parent, preUpdateDirectory(in: directory), keptDirectory(in: directory), keptDirectory(in: parent),
+    ]
       .compactMap { (try? list(in: $0))?.map(\.lastPathComponent).first { Self.date(ofFileName: $0) != nil } }
       .max() ?? ""
     var date = now

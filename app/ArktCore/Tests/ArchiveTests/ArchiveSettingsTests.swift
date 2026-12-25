@@ -48,6 +48,26 @@ struct ArchiveSettingsTests {
     #expect(settings.tabThreshold(forProfile: "default") == .twelveHours)
   }
 
+  /// "Only this Profile" on Default leaves the profiles that follow it at the value they have (#611).
+  @Test func changingOnlyDefaultLeavesTheOtherProfilesAlone() {
+    var settings = ArchiveSettings()
+    settings.setTabThreshold(.oneHour, forProfile: "home", scope: .thisProfile)
+    let known = ["default", "work", "home"]
+    settings.setTabThreshold(.sevenDays, forProfile: "default", scope: .thisProfile, knownProfiles: known)
+    #expect(known.map { settings.tabThreshold(forProfile: $0) } == [.sevenDays, .twelveHours, .oneHour])
+    #expect(settings.tabThreshold(forProfile: "created later") == .sevenDays)
+  }
+
+  @Test func aDeletedProfileLeavesNoThreshold() {
+    var settings = ArchiveSettings()
+    settings.setTabThreshold(.sevenDays, forProfile: "default", scope: .thisProfile)
+    let before = settings
+    settings.setTabThreshold(.oneHour, forProfile: "work", scope: .thisProfile)
+    settings.removeProfile("work")
+    settings.removeProfile("default")
+    #expect(settings == before)
+  }
+
   /// BH-083: "apply to all Profiles".
   @Test func allProfilesScopeChangesEveryKnownProfile() {
     var settings = ArchiveSettings()

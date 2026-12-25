@@ -90,11 +90,14 @@ public enum ArktLaunch {
     let live = location.databaseURL
     let journal = URL(fileURLWithPath: live.path + "-journal")
     let preUpdate = location.preUpdateBackupsDirectory
-    // Newest first across both folders: a pre-update copy is used only when no newer good backup exists.
+    // Newest first across the folders: a pre-update copy is used only when no newer good backup exists. A kept one is
+    // tried too: this build may have the migration put right.
     let rolling = try Backups.list(in: location.backupsDirectory)
     var copies: [URL] = []
-    do { copies = try Backups.list(in: preUpdate) } catch {
-      log.error("copies before update not listed \(String(describing: type(of: error)), privacy: .public)")
+    for directory in [preUpdate, location.keptBackupsDirectory] {
+      do { copies += try Backups.list(in: directory) } catch {
+        log.error("copies before update not listed \(String(describing: type(of: error)), privacy: .public)")
+      }
     }
     let backups = (rolling + copies).sorted { $0.lastPathComponent > $1.lastPathComponent }
     for backup in backups {
@@ -110,6 +113,7 @@ public enum ArktLaunch {
       }
       try fileManager.moveItem(at: staging, to: live)
       Backups.syncDirectory(location.directory)
+      var isNewer = false
       do {
         // A backup from a newer build is as unusable here as a damaged one.
         if let opened = try await attempt(live, migrator, copyBeforeUpdate: nil) {
@@ -119,13 +123,22 @@ public enum ArktLaunch {
             outcome: .restoredFromBackup(fileName: backup.lastPathComponent, quarantinedAs: quarantined))
         }
       } catch ArktDatabaseError.newerSchema {
+        isNewer = true
       } catch {
         removeCopy(live, journal: journal)
         throw error
       }
       removeCopy(live, journal: journal)  // only our copy; the backup file itself is unchanged
-      // A pre-update copy is outside the rotation already, and must stay where it expires.
-      guard rolling.contains(backup) else { continue }
+      guard rolling.contains(backup) else {
+        // A pre-update copy is outside the rotation already. One that is sound but did not load may be the only good
+        // data left, so it must not expire (#1087). A damaged one, or one a newer build can open, stays where it does.
+        if !isNewer, backup.deletingLastPathComponent().lastPathComponent == preUpdate.lastPathComponent {
+          do { try Backups.keepIfSound(backup) } catch {
+            log.error("copy before update not kept \(String(describing: type(of: error)), privacy: .public)")
+          }
+        }
+        continue
+      }
       // Out of the rotation: later routine backups would otherwise prune it, and a newer build's backup may hold the
       // user's newest real data. Best effort: on failure the backup stays in rotation, as before; throwing would block
       // every launch. Logged with the error type only (no paths).
@@ -166,6 +179,7 @@ public enum ArktLaunch {
   /// while trying backups. Older copies are pruned only after a successful load. When the data turns out to be
   /// unreadable, the copy goes again if only the sidebar format was older, as the quarantined file still holds the
   /// same. After a schema migration that file is changed, and the copy stays: the migration may have spoiled it.
+  /// `restore` tries the copy next and keeps it for good when it does not load either (#1087).
   ///
   /// SQLite reports a page that the disk could not read as corruption too (#1156). So the file is damaged when its
   /// bytes, read in full, are (`Backups.isDamaged`), or when a second try from the start ends in corruption again. The

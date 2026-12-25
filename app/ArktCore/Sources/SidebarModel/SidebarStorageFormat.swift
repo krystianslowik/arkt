@@ -33,6 +33,12 @@ import Foundation
 /// through the older shape (`SpaceThemeV5`): the fields stay nil and nothing else changes. Those keys inside an older
 /// document are ignored.
 ///
+/// Version 7 adds `profiles` (#611): the id, name and color number of every profile, in order. Versions 1 to 6 only
+/// name a profile's id in each Space and in `favorites`. The migration gives them the Default profile, and any other id
+/// they name an entry of its own, named after the id; no Space or Favorite changes. A `profiles` key inside an older
+/// document is ignored. A version 7 document is read the same way where its list lacks an entry, and a name that is
+/// there twice gets a number: neither is a reason to refuse the sidebar.
+///
 /// Equality: two stored documents hold the same sidebar when their decoded values are equal. Byte equality is only a
 /// fast path (the encoding is deterministic for a given build), never the definition.
 ///
@@ -40,13 +46,14 @@ import Foundation
 /// `Sidebar.maximumNestingDepth`, enforced by `insert`, bounds how deep the decoded tree may be, and is reported as
 /// `.invalidTree(.nestingTooDeep(id))`.
 public enum SidebarStorageFormat {
-  public static let currentVersion = 6
+  public static let currentVersion = 7
 
   /// Documents this build reads. Version 1 migrates by leaving `Space.icon` nil (the field did not exist); versions
   /// 1 and 2 give themes the version 3 defaults; versions 1 to 4 leave splits unnamed; versions 1 to 5
-  /// leave the imported theme fields nil. `SidebarStorageFormat` versions only the sidebar document; archived
+  /// leave the imported theme fields nil; versions 1 to 6 get their profile list. `SidebarStorageFormat` versions only
+  /// the sidebar document; archived
   /// `NodeSnapshot`s carry no Space data and are versioned on their own (`ArchiveStore.snapshotFormatVersion`).
-  public static let readableVersions: Set<Int> = [1, 2, 3, 4, 5, 6]
+  public static let readableVersions: Set<Int> = [1, 2, 3, 4, 5, 6, 7]
 
   /// Same value as `Sidebar.maximumNestingDepth`, the model invariant that decoding enforces through `insert`.
   public static let maximumNestingDepth = Sidebar.maximumNestingDepth
@@ -74,6 +81,8 @@ public enum SidebarDocumentError: Error, Hashable, Sendable {
   case unsupportedVersion(Int)
   /// The same profile appears twice in `favorites`.
   case duplicateFavoritesProfile(String)
+  /// The same id appears twice in `profiles`.
+  case duplicateProfile(ProfileID)
   /// The tree breaks a model rule (duplicate id, a folder in a split, children under a tab, ...).
   case invalidTree(SidebarError)
 }
@@ -209,7 +218,7 @@ private struct FavoritesEntry: Codable {
 }
 
 extension Sidebar: Codable {
-  private enum CodingKeys: String, CodingKey { case version, spaces, favorites }
+  private enum CodingKeys: String, CodingKey { case version, profiles, spaces, favorites }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -237,6 +246,15 @@ extension Sidebar: Codable {
       readsSplitTitles ? snapshot : snapshot.withoutSplitTitles()
     }
     var sidebar = Sidebar()
+    if version >= 7 {
+      let stored = try container.decode([Profile].self, forKey: .profiles)
+      var ids: Set<ProfileID> = []
+      for profile in stored where !ids.insert(profile.id).inserted {
+        throw SidebarDocumentError.duplicateProfile(profile.id)
+      }
+      if let own = stored.first(where: { $0.id == Profile.defaultID }) { sidebar.profiles = [own] }
+      for profile in stored { sidebar.addProfile(id: profile.id, name: profile.name, color: profile.color) }
+    }
     var profiles: Set<String> = []
     do {
       for entry in spaces {
@@ -261,16 +279,18 @@ extension Sidebar: Codable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(SidebarStorageFormat.currentVersion, forKey: .version)
+    try container.encode(profiles, forKey: .profiles)
     let spaceEntries = spaceOrder.compactMap { id in
       spaces[id].map { SpaceEntry(space: $0, pinned: trees(in: .pinned(id)), today: trees(in: .today(id))) }
     }
     try container.encode(spaceEntries, forKey: .spaces)
-    let profiles = Set(childOrder.keys.compactMap { location -> String? in
+    let favoritesProfiles = Set(childOrder.keys.compactMap { location -> String? in
       if case .favorites(let profile) = location { return profile }
       return nil
     }).sorted()
     try container.encode(
-      profiles.map { FavoritesEntry(profile: $0, items: trees(in: .favorites(profile: $0))) }, forKey: .favorites)
+      favoritesProfiles.map { FavoritesEntry(profile: $0, items: trees(in: .favorites(profile: $0))) },
+      forKey: .favorites)
   }
 
   private func trees(in location: Location) -> [NodeSnapshot] {

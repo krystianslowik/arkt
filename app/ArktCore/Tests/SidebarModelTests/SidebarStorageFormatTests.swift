@@ -111,8 +111,9 @@ struct SidebarStorageFormatTests {
     var expected = try Self.addingMigratedThemeFields(
       try #require(try JSONSerialization.jsonObject(with: fixture) as? [String: Any]))
     expected["version"] = SidebarStorageFormat.currentVersion
+    expected["profiles"] = Self.migratedProfiles
     let actual = try #require(try JSONSerialization.jsonObject(with: reencoded) as? NSDictionary)
-    #expect(SidebarStorageFormat.currentVersion == 6)
+    #expect(SidebarStorageFormat.currentVersion == 7)
     #expect(actual == (expected as NSDictionary))
   }
 
@@ -131,6 +132,7 @@ struct SidebarStorageFormatTests {
     var expected = try Self.addingMigratedThemeFields(
       try #require(try JSONSerialization.jsonObject(with: fixture) as? [String: Any]))
     expected["version"] = SidebarStorageFormat.currentVersion
+    expected["profiles"] = Self.migratedProfiles
     let actual = try #require(try JSONSerialization.jsonObject(with: reencoded) as? NSDictionary)
     #expect(actual == (expected as NSDictionary))
   }
@@ -148,6 +150,7 @@ struct SidebarStorageFormatTests {
     let reencoded = try SidebarStorageFormat.encode(sidebar)
     var expected = try #require(try JSONSerialization.jsonObject(with: fixture) as? [String: Any])
     expected["version"] = SidebarStorageFormat.currentVersion
+    expected["profiles"] = Self.migratedProfiles
     let actual = try #require(try JSONSerialization.jsonObject(with: reencoded) as? NSDictionary)
     #expect(actual == (expected as NSDictionary))
   }
@@ -162,6 +165,7 @@ struct SidebarStorageFormatTests {
     let reencoded = try SidebarStorageFormat.encode(sidebar)
     var expected = try #require(try JSONSerialization.jsonObject(with: fixture) as? [String: Any])
     expected["version"] = SidebarStorageFormat.currentVersion
+    expected["profiles"] = Self.migratedProfiles
     let actual = try #require(try JSONSerialization.jsonObject(with: reencoded) as? NSDictionary)
     #expect(actual == (expected as NSDictionary))
   }
@@ -185,13 +189,99 @@ struct SidebarStorageFormatTests {
     let reencoded = try SidebarStorageFormat.encode(sidebar)
     var expected = try #require(try JSONSerialization.jsonObject(with: fixture) as? [String: Any])
     expected["version"] = SidebarStorageFormat.currentVersion
+    expected["profiles"] = Self.migratedProfiles
     let actual = try #require(try JSONSerialization.jsonObject(with: reencoded) as? NSDictionary)
     #expect(actual == (expected as NSDictionary))
   }
 
-  /// Golden test: decoding and re-encoding the frozen v6 fixture reproduces it (compared as JSON values, not bytes),
-  /// including the four imported theme fields (#624) next to a split's title and node icons.
-  @Test func reencodingVersion6FixtureReproducesIt() throws {
+  /// Golden test: decoding and re-encoding the frozen v7 fixture reproduces it (compared as JSON values, not bytes),
+  /// including a renamed Default profile and one that nothing uses (#611).
+  @Test func reencodingVersion7FixtureReproducesIt() throws {
+    let fixture = try Self.fixtureData(version: "sidebar-v7")
+    let sidebar = try SidebarStorageFormat.decode(fixture)
+    #expect(sidebar.profiles.map(\.name) == ["Home", "Work", "Unused"])
+    #expect(sidebar.profiles.map(\.color) == [0, 5, 1])
+    let last = try #require(sidebar.spaceOrder.last)
+    #expect(sidebar.spaces[last]?.profile == sidebar.profiles[1].id)
+    #expect(sidebar.children(of: .favorites(profile: sidebar.profiles[1].id)).count == 1)
+    let reencoded = try SidebarStorageFormat.encode(sidebar)
+    let expected = try #require(try JSONSerialization.jsonObject(with: fixture) as? NSDictionary)
+    let actual = try #require(try JSONSerialization.jsonObject(with: reencoded) as? NSDictionary)
+    #expect(SidebarStorageFormat.currentVersion == 7)
+    #expect(actual == expected)
+  }
+
+  /// The profiles the migration to version 7 gives the frozen documents: the Default profile, and "work", which their
+  /// second Space names.
+  static var migratedProfiles: [[String: Any]] {
+    [["id": "default", "name": "Default", "color": 0], ["id": "work", "name": "work", "color": 1]]
+  }
+
+  /// An older document that names other profiles keeps every reference and gets an entry for each (#611). Its own
+  /// `profiles` key is not part of its version and is ignored, whatever it holds.
+  @Test(arguments: 1...6)
+  func olderDocumentsKeepTheirProfileReferences(version: Int) throws {
+    var json = try #require(
+      try JSONSerialization.jsonObject(with: Self.fixtureData(version: "sidebar-v\(version)")) as? [String: Any])
+    var spaces = try #require(json["spaces"] as? [[String: Any]])
+    var space = try #require(spaces[0]["space"] as? [String: Any])
+    space["profile"] = "work"
+    spaces[0]["space"] = space
+    json["spaces"] = spaces
+    var favorites = try #require(json["favorites"] as? [[String: Any]])
+    favorites[0]["profile"] = "personal"
+    json["favorites"] = favorites
+    json["profiles"] = "ignored"
+    let sidebar = try SidebarStorageFormat.decode(try JSONSerialization.data(withJSONObject: json))
+    #expect(sidebar.profiles == [
+      .default, Profile(id: "work", name: "work", color: 1), Profile(id: "personal", name: "personal", color: 2),
+    ])
+    #expect(sidebar.spaces[sidebar.spaceOrder[0]]?.profile == "work")
+    #expect(!sidebar.children(of: .favorites(profile: "personal")).isEmpty)
+    #expect(try Self.roundTrip(sidebar) == sidebar)
+  }
+
+  private static func mutatedV7(_ profiles: Any) throws -> Data {
+    var json = try #require(
+      try JSONSerialization.jsonObject(with: fixtureData(version: "sidebar-v7")) as? [String: Any])
+    json["profiles"] = profiles
+    return try JSONSerialization.data(withJSONObject: json)
+  }
+
+  /// A list that lacks entries never costs the user the sidebar.
+  @Test func aVersion7DocumentWithoutAnEntryStillLoads() throws {
+    let complete = try SidebarStorageFormat.decode(Self.fixtureData(version: "sidebar-v7"))
+    let sidebar = try SidebarStorageFormat.decode(Self.mutatedV7([] as [Any]))
+    #expect(sidebar.profiles.first == .default)
+    #expect(Set(sidebar.profiles.map(\.id)) == Set(complete.profiles.prefix(2).map(\.id)))
+    #expect(sidebar.spaces == complete.spaces)
+    #expect(sidebar.nodes == complete.nodes)
+    #expect(sidebar.childOrder == complete.childOrder)
+  }
+
+  /// The model never writes such a list; reading one puts it right instead of refusing the sidebar.
+  @Test func aVersion7ListIsPutRight() throws {
+    let odd: [[String: Any]] = [
+      ["id": "a", "name": "Work", "color": 99], ["id": "b", "name": " work ", "color": 3],
+      ["id": "c", "name": "", "color": 3], ["id": "default", "name": "Home", "color": 4],
+    ]
+    let sidebar = try SidebarStorageFormat.decode(Self.mutatedV7(odd))
+    #expect(sidebar.profiles.prefix(4) == [
+      Profile(id: "default", name: "Home", color: 4), Profile(id: "a", name: "Work", color: 0),
+      Profile(id: "b", name: "work 2", color: 3), Profile(id: "c", name: "Profile", color: 3),
+    ])
+  }
+
+  @Test func rejectsDuplicateProfile() throws {
+    let twice: [[String: Any]] = [["id": "a", "name": "A", "color": 1], ["id": "a", "name": "B", "color": 2]]
+    #expect(throws: SidebarDocumentError.duplicateProfile("a")) {
+      try SidebarStorageFormat.decode(Self.mutatedV7(twice))
+    }
+  }
+
+  /// Version 6 has no profile list: decoding adds it and changes nothing else, including the four imported theme fields
+  /// (#624) next to a split's title and node icons.
+  @Test func reencodingVersion6FixtureMigratesToTheCurrentVersion() throws {
     let fixture = try Self.fixtureData(version: "sidebar-v6")
     let sidebar = try SidebarStorageFormat.decode(fixture)
     let alpha = try #require(UUID(uuidString: "D1000000-0000-4000-8000-0000000000A1"))
@@ -201,10 +291,12 @@ struct SidebarStorageFormatTests {
     #expect(theme.translucencyStyle == "light")
     #expect(theme.contentAppearance == "dark")
     let reencoded = try SidebarStorageFormat.encode(sidebar)
-    let expected = try #require(try JSONSerialization.jsonObject(with: fixture) as? NSDictionary)
+    var expected = try #require(try JSONSerialization.jsonObject(with: fixture) as? [String: Any])
+    expected["version"] = SidebarStorageFormat.currentVersion
+    expected["profiles"] = Self.migratedProfiles
     let actual = try #require(try JSONSerialization.jsonObject(with: reencoded) as? NSDictionary)
-    #expect(SidebarStorageFormat.currentVersion == 6)
-    #expect(actual == expected)
+    #expect(SidebarStorageFormat.currentVersion == 7)
+    #expect(actual == (expected as NSDictionary))
   }
 
   /// The version 6 theme keys are not part of versions 3 to 5: an older document that holds them, whatever their

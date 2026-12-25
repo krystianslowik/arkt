@@ -268,7 +268,7 @@ struct PreUpdateBackupTests {
         Issue.record("unexpected outcome \(rejected.outcome)")
         return
       }
-      let copy = try #require(try Self.preUpdate(location).first)
+      let copy = try #require(try Backups.list(in: location.keptBackupsDirectory).first)
       let body = try Self.frozenV5()
       #expect(try Self.stored(copy) == (5, body))
 
