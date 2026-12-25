@@ -211,7 +211,7 @@ private struct FavoritesEntryLegacy: Decodable {
   var entry: FavoritesEntry { FavoritesEntry(profile: profile, items: items.map(\.snapshot)) }
 }
 
-/// An entry of `profiles`. Always written in full; only a missing id is a reason to refuse one.
+/// An entry of `profiles`. Always written in full; a missing name or color is not a reason to refuse it.
 private struct ProfileEntry: Codable {
   var id: ProfileID
   var name: String?

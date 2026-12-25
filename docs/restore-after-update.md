@@ -14,8 +14,9 @@ merged; step 3 keeps it in a file of its own.
 2. Quit Arkt normally. Open `~/Library/Application Support/Arkt` in Finder (Go > Go to Folder). If there is a file
    `Arkt.sqlite-journal`, open Arkt and quit it again. If the file is still there, stop and report a bug.
 3. Look into `Backups/BeforeUpdate/Kept`. The newest file is the copy; its name holds the date and time in UTC. If
-   there is no such folder, or the newest file is not from the day of the update, stop and report a bug. Do not delete
-   anything in the `Arkt` folder until then. Otherwise move `Arkt.sqlite` to a safe place outside the `Arkt` folder.
+   there is no such folder, or the newest file is not from about the time you first opened the new version, stop and
+   report a bug. Do not delete anything in the `Arkt` folder until the bug is answered. Otherwise move `Arkt.sqlite` to
+   a safe place outside the `Arkt` folder.
 4. Copy the newest file from `Kept` into the `Arkt` folder and name it `Arkt.sqlite`. Copy it, do not move it.
 5. Open Arkt.
 
