@@ -76,3 +76,45 @@ Reload (`changed`), raised when a change needs a reload.
 2. Keyboard shortcut: the proposed Cmd-Option-I collides with Developer Tools, so the panel ships without a shortcut
    until a free one is picked.
 3. Reset site asks for confirmation: yes, as drawn in `reset`.
+
+## The data sheet: cookies and site data of one site (#651)
+
+Opened by the row "Cookies and site data". It is the small sister of the Clear browsing data sheet
+(`../clear-browsing-data/README.md`): same width (440), padding, note, button row and states, without a time range and
+without checkboxes. Prototype: `../look-2027/prototype.html#site-data`, pictures in
+`screens/site-data*-<light|dark>.png`.
+
+| State | What it shows |
+|---|---|
+| `site-data` | what the site keeps, and what clearing costs |
+| `site-data-clearing` | content at 50 %, spinner and "Clearing...", both buttons off |
+| `site-data-partly` | new counts, "Could not remove all of it." in `destructive`, Close (has the focus) and Try Again |
+| `site-data-long` | a long name wraps and is never cut, because it says whose data goes |
+
+| Part | Value |
+|---|---|
+| Sheet | a sheet on the browser window (`beginSheet`); the page info panel closes first |
+| Title | "Cookies and site data", 15 semibold; below it, 13, `secondaryText`, 6 pt gap: "fieldguide.example and all addresses under it" |
+| Counts | one group, rows 32 high: "Cookies" and "Stored data", values trailing in `secondaryText` with tabular digits. The same numbers as in the panel's row; "None" for zero |
+| Cost | "Clearing can sign you out of this site.", 12 pt |
+| Note | "The settings and permissions of this site stay as they are." |
+| Buttons | Cancel (Escape, has the focus) and Clear Data (red title, no Return) |
+
+- **No second question**: the sheet itself is the confirmation.
+- **Done**: the sheet closes; the panel's row says "None" the next time it opens. The open page is not reloaded by itself;
+  the bar "To apply your updated settings to this site, reload this page." appears, as after a permission change.
+- **Long wait** after 10 s: the same text and Close as in `clear-data-long`. After Close the panel's row says "Clearing..." in
+  place of the counts and opens nothing, then the new counts. If something stayed, the row says "Could not remove all of it"
+  and opens the sheet again, until the next try or until Arkt quits. Clearing is kept per site and profile, outside the
+  sheet, the panel and the tab.
+- **Quitting** meanwhile: as in `../clear-browsing-data/README.md`.
+- **Nothing kept**: the panel's row says "None", has no chevron and opens nothing.
+- **Scope**: the whole site, which is the registrable domain with every address under it. On maps.fieldguide.example the
+  sheet names fieldguide.example, because cookies can belong to the whole site and clearing them signs out everywhere on it.
+  The row and the sheet count this same scope. Today the engine counts only what matches the page's own address
+  (`CountSiteData`), so that count has to change together with the clearing. For an address without a domain, such as
+  localhost, the sheet names the host alone.
+- **Profile**: the tab's own. In a private window that is the private data.
+- **Engine**: it has no call yet to clear one site's data. Until it has one, the row keeps opening the site's settings.
+- **VoiceOver**: sheet "Cookies and site data for fieldguide.example and all addresses under it"; Clear Data has the hint "Removes what this site
+  stored. This cannot be undone."
