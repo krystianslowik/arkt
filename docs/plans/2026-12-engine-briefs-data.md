@@ -11,8 +11,8 @@ Facade names, shell work, sizes and smoke cases are proposals and carry no mark.
 
 ## 1. Summary
 
-**By reading, two briefs need a small patch: docked Developer Tools (#996), and on Chromium 160 the password prompt (#632). Web
-notifications (#627) need one only to always select the sending tab.** Everything else uses seams Chromium already has.
+**By reading, three briefs plan a patch of one file each: docked Developer Tools (#996), the click on a web notification (#627), and,
+on Chromium 160, the password prompt (#632).** Everything else uses seams Chromium already has.
 
 | Order | Work | Issue | Section | Size | Patch | Waits for |
 |---|---|---|---|---|---|---|
@@ -37,10 +37,9 @@ counted, so it can land first and answer "no" until #631 is in.
 
 ### Decisions needed from the maintainer
 
-Each has a proposal that holds until answered.
+Each open one has a proposal that holds until answered.
 
-1. **Camera and microphone defaults (#629):** Chromium does not allow "Allow" as a default. Proposal: these two rows offer only Ask and
-   Block.
+1. **Default permissions (#629):** answered. Location, camera, microphone and notifications offer Ask and Block, pop-ups Allow and Block.
 2. **Suggestion list under login fields (#632):** Chromium's own list, or a native one with a one-hunk patch? Proposal: Chromium's first.
 3. **Notification click (#627):** if the page itself does nothing, should Arkt still select its tab? Chrome does not. Proposal: yes, with
    the one-file patch, as the issue asks.
@@ -363,22 +362,36 @@ returns silently, because an Arkt window has no Chromium toolbar to anchor to. (
 3. For `PENDING_PASSWORD_STATE` and `PENDING_PASSWORD_UPDATE_STATE`, create a
    [`SaveUpdateBubbleController`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/passwords/bubble_controllers/save_update_bubble_controller.h#16). It has no
    Views code and carries Chromium's rules for save, update, "never" and "not now". (read in source)
-4. For every other state, report the prompt as shown and hidden at once, so Chromium's queue moves on. These are confirmations
+4. For every other state, report the prompt as shown and hidden, so Chromium's queue moves on. Post this pair, with a weak pointer: inside
+   the call the queue [does not move](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/autofill/bubble_manager_impl.cc#295). (read in source) These are confirmations
    and upsells, a known gap.
-5. Close the prompt from `HideManagePasswordsBubble`, on tab close, and when the shell answers.
+5. Take the site from the controller's `GetOrigin`, not from the tab's address. A login in a frame can belong to another site. (read in
+   source)
+6. To save, call `OnCredentialEdited` with the chosen user name and the unchanged password, then `OnSaveClicked`. Another user name can
+   turn "save" into "update" (`IsCurrentStateUpdate`), so the title can change while the prompt is open. (read in source)
+7. Close the prompt from `HideManagePasswordsBubble`, on tab close, and when the shell answers. In `HideManagePasswordsBubble` close the
+   controller at once, not posted: a new prompt can follow in the same call.
 
 **Facade** (additive)
 
-- Event `PasswordPromptRequested` with a prompt object: tab, save or update, site, user name, the user names to choose from,
-  and the length of the password, not the password.
-- `savePasswordPrompt:username:`, `neverSavePasswordPrompt:`, `dismissPasswordPrompt:`.
+- Event `PasswordPromptRequested` with a prompt object: tab, save or update, site, user name and the user names to choose from.
+  Nothing about the password, not even its length. The shell draws a fixed number of dots.
+- `savePasswordPrompt:username:`, `neverSavePasswordPrompt:`, `dismissPasswordPrompt:`. For an update, "never" is refused and the prompt
+  does not offer it, and "dismiss" only closes the controller.
 - Event `PasswordPromptClosed`, for closing from the engine side.
 
 **Traps**
 
-- **Always close the controller.** Its constructor reports "shown". Only
-  [`OnBubbleClosing`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/passwords/bubble_controllers/password_bubble_controller_base.cc#31) reports "hidden", and
-  destroying it without that call fails a check. If "hidden" never comes, no later prompt shows in that tab. (read in source)
+- **Privacy.** The password never crosses the facade. Password, user name and site never go into a log line, the prompt object's
+  description, an error text or a crash key.
+- **Two answers crash in the update state.** `OnNeverForThisSiteClicked` and `OnNotNowClicked` check for the save state and stop the browser
+  otherwise. (read in source) Hence the rule above.
+- **Always close the controller.** Its constructor reports "shown" and
+  [`OnBubbleClosing`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/passwords/bubble_controllers/password_bubble_controller_base.cc#31) reports "hidden". If "hidden"
+  never comes, no later prompt shows in that tab. This controller's destructor calls it as well, but close it explicitly, so the moment
+  does not depend on who holds it. (read in source)
+- **Changing tabs closes the prompt.** Chromium hides it when its tab goes to the background, may show it again on return, and keeps
+  prompts of inactive tabs waiting. (read in source) The shell must expect `PasswordPromptClosed`, then a new request.
 - **Wrong tab.** The request goes through a window command,
   [`ManagePasswordsForPage`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/browser_commands.cc#2334), which acts on the active tab. In Split View, a sign-in
   in the other pane can ask for the active pane. (read in source; the effect is an assumption) Test it, and drop a prompt whose tab
@@ -408,13 +421,14 @@ returns silently, because an Arkt window has no Chromium toolbar to anchor to. (
 **Smoke**
 
 1. Sign in on a local page. The prompt names the site and the user. Save, reload, and the fields fill.
-2. Sign in with a new password. The prompt says update.
+2. Sign in with a new password. The prompt says update. Dismiss it, sign in again, and update.
 3. "Never" and sign in again: no prompt. "Not now" and sign in again: the prompt returns.
-4. Navigate away and close the tab while the prompt is open. No crash, and the next sign-in asks again.
+4. With the prompt open: switch tabs and back, navigate away, close the tab. No crash, and the next sign-in asks again.
 5. Sign in within the inactive pane of a split, and in a popup window.
 6. Click into a filled-in login field. The list shows at the field, also after moving the window. Record what VoiceOver reads.
 7. Open the password page and reveal a password. macOS asks. Cancel, and it stays hidden.
-8. In a private window, record whether the prompt comes and that nothing is kept after closing.
+8. In a private window no prompt comes: Chromium never offers to save there. (read in source)
+9. After saving a synthetic login, search Arkt's log for its user name and its password. Neither appears.
 
 **Shell needs:** the prompt's design, anchored to the pane, and the Settings row. **Depends on:** nothing in the engine. The
 imported passwords (#512) are already in the same store. (built before)
@@ -426,7 +440,13 @@ imported passwords (#512) are already in the same store. (built before)
 - `ShowBubble`: [chrome/browser/ui/passwords/manage_passwords_ui_controller.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/passwords/manage_passwords_ui_controller.h#241)
 - `PENDING_PASSWORD_STATE`: [components/password_manager/core/common/password_manager_ui.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/password_manager/core/common/password_manager_ui.h#18)
 - `PENDING_PASSWORD_UPDATE_STATE`: [components/password_manager/core/common/password_manager_ui.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/password_manager/core/common/password_manager_ui.h#40)
+- `GetOrigin`: [chrome/browser/ui/passwords/bubble_controllers/save_update_bubble_controller.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/passwords/bubble_controllers/save_update_bubble_controller.h#0)
+- `OnCredentialEdited`: [chrome/browser/ui/passwords/bubble_controllers/save_update_bubble_controller.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/passwords/bubble_controllers/save_update_bubble_controller.h#0)
+- `OnSaveClicked`: [chrome/browser/ui/passwords/bubble_controllers/save_update_bubble_controller.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/passwords/bubble_controllers/save_update_bubble_controller.h#25)
+- `IsCurrentStateUpdate`: [chrome/browser/ui/passwords/bubble_controllers/save_update_bubble_controller.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/passwords/bubble_controllers/save_update_bubble_controller.h#37)
 - `HideManagePasswordsBubble`: [chrome/browser/ui/tab_dialogs.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/tab_dialogs.h#70)
+- `OnNeverForThisSiteClicked`: [chrome/browser/ui/passwords/bubble_controllers/save_update_bubble_controller.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/passwords/bubble_controllers/save_update_bubble_controller.h#29)
+- `OnNotNowClicked`: [chrome/browser/ui/passwords/bubble_controllers/save_update_bubble_controller.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/passwords/bubble_controllers/save_update_bubble_controller.h#32)
 - `RunOrDefer`: `engine/arkt/api/arkt_engine_facade.mm`
 
 </details>
@@ -467,22 +487,23 @@ ask again: the shell shows the way to System Settings, and nothing hangs. This n
 
 (read in source)
 
-**The Settings design offers "Allow" for camera and microphone, and Chromium does not support it.**
-[`IsDefaultSettingValid`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/content_settings_info.cc#48) refuses it, and only a debug check
-guards the write. (read in source) The facade must refuse it, and the two rows should offer two choices.
+**Decided (#629):** the first four rows offer Ask and Block, pop-ups Allow and Block. For camera and microphone Chromium leaves no choice:
+[`IsDefaultSettingValid`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/content_settings_info.cc#48) refuses Allow, and only a debug check
+guards the write. (read in source) The facade refuses Allow for all four. `docs/design/settings.md` still names Allow and has to follow.
 
 **Traps**
 
 - Location has a second, newer type, `GEOLOCATION_WITH_OPTIONS`. Whether a default must be written to both is open. (assumption: only
   if its feature is on; check at build time)
-- For location and notifications, private windows take over Block, but not Allow. (read in source)
+- A profile can already hold Allow for location or notifications, set on Chromium's own settings page. The facade reports it; the shell
+  shows it as Ask until the user picks. (proposal)
 - A default does not change sites that already have their own choice. The per-site list uses the API of #583. (built before)
 
 **Facade** (additive): `defaultPermissionForKind:`, `setDefaultPermission:forKind:` (returns whether it was accepted), and event
 `DefaultPermissionsChanged`.
 
 **Smoke:** for each row, set each choice and load a page that asks. Set notifications to Block and check a private window. Restart and
-check that the choice stayed. Try to set camera to Allow: it is refused, without a crash.
+check that the choice stayed. Try to set each of the four to Allow: it is refused, without a crash.
 
 ### 6.3 Left over from the prompt work (#265)
 
@@ -557,7 +578,8 @@ the sending tab" needs one small patch. Size M.
    the engine should ask for one through the window request the shell already answers. (assumption for both; smoke cases 3 and 4)
 3. **Always select the sending tab** (#627 asks for this): add one hunk to
    [`DispatchNonPersistentClickEvent`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/notifications/notification_event_dispatcher_impl.cc#561). The listener there knows
-   the exact document, so it can activate its tab. One file outside Chromium's UI code. Service worker notifications do not name a tab
+   the exact document, so it can activate its tab. Do it before the click is sent to the page: a page that opens a new tab on click would
+   otherwise lose it behind the sender. The document can be gone, so handle null. One file outside Chromium's UI code. Service worker notifications do not name a tab
    and keep the worker's choice.
 
 Do not replace Chromium's click handler through
@@ -615,7 +637,8 @@ second one fails a debug check. (read in source)
   ([`PreferredColorScheme`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/ui/native_theme/os_settings_provider_mac.mm#128)). (read in source) If the shell ever forces its own appearance on
   the whole app, pages follow it.
 - Chromium's remaining own surfaces follow the choice too, for example Developer Tools and dialogs. (read in source for the shared value)
-- In private windows the page's scroll bar stays dark, because our window's colors are always dark there. (read in source)
+- In private windows Chromium's own pages (`chrome://`) and the page's scroll bar stay dark, because our window's colors are always dark
+  there. (read in source)
 
 **Smoke:** a local page that prints `matchMedia('(prefers-color-scheme: dark)')`. All three choices, live, in an active tab, a background
 tab, a split pane, a private window and a popup. With Automatic, switch the test app's appearance and then macOS. Restart with Dark: no
@@ -663,7 +686,12 @@ hint is over that pane. Lock in full screen: one hint. Close the tab while locke
 
 **Facade** (additive): `bookmarksMatching:limit:completion:`. The completion is posted, as everywhere.
 
-**Traps:** until the model has loaded, answer with an empty list, never wait. In private windows use the same call; reading leaves
+**Traps**
+
+- The search also matches the names of the folders above a bookmark, so "work" returns everything in a folder "Work". (read in source)
+  Proposal: keep it, and show the folder path in the row so the match makes sense.
+- It looks at 1000 candidates at most. (read in source) With many bookmarks a short text can miss some.
+- Until the model has loaded, answer with an empty list, never wait. In private windows use the same call; reading leaves
 no trace. (assumption)
 
 **Smoke:** import three bookmarks. Find one by the start of a title word and one by host. The middle of a word finds nothing. Fill 10,000
@@ -704,9 +732,11 @@ the two never meet. (read in source)
 
 ### 11.3 Steps
 
-1. In our `UpdateDevtools`, read `GetInTabWebContents` for the tab and post `DockedDevToolsChanged`.
+1. In our `UpdateDevtools`, read `GetInTabWebContents` for the tab. If the docked view changed or went, take the old view out of its
+   superview **at once**, inside the call, and only then post `DockedDevToolsChanged`. Chromium deletes the tools or moves them to
+   a new window right after this call, so a posted event alone comes too late. (read in source)
 2. The facade gives the shell the tools' view. The shell puts it into the pane at full size, behind the page's view, and places the page
-   at the reported rectangle.
+   at the reported rectangle. Then it gives the tools the focus: Chromium's own attempt comes before the view is in place. (read in source)
 3. When the pane's size changes, compute both rectangles again.
 4. When there are no docked tools any more, remove the view and give the page the whole pane.
 5. Take our controller down with the window, before its tabs go.
@@ -725,10 +755,12 @@ the two never meet. (read in source)
 - **Coordinates:** Chromium's rectangles start at the top, AppKit's at the bottom.
 - **Smallest size:** Chromium's layout keeps at least 250 points of width, or 72 of height, for the tools. (read in source) In a narrow
   split pane little or nothing is left for the page. The design must say what happens.
-- **Undock** moves the same page into a new window. Remove its view before that. (read in source for the move)
+- **Undocked tools can still take part in the layout.** With device mode on, `GetInTabWebContents` returns the device toolbar's contents
+  although the tools are in their own window. (read in source) "Something came back" does not mean "docked", and undocking then must not
+  give the page the whole pane.
 
 **Smoke:** repeat the dock matrix of #586. Then: drag the divider; switch tabs with tools docked in one; undock and dock again; Cmd-Shift-D;
-device mode; Split View with tools in both panes; full screen; 640 by 420; close the tab, then the window, with tools docked; 20 rounds of
+device mode, also undocked while it is on; Split View with tools in both panes; full screen; 640 by 420; close the tab, then the window, with tools docked; 20 rounds of
 docking without a leak.
 
 **Shell needs:** the design comes first and has not been made. **Depends on:** the design, and the patch number.
