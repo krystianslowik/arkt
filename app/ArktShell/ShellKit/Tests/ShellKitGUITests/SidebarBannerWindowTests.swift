@@ -28,8 +28,9 @@ final class SidebarBannerWindowTests: XCTestCase {
   // A click and a change of notice close the popover with a fade, and its window lives until that has ended (#805).
   // Synchronous: inside an async tearDown the turns of the run loop never run the fade's completion.
   override func tearDown() {
+    let windows = controllers.compactMap { $0.window }
     waitUntil("the popovers faded out") {
-      !controllers.contains { ($0.window?.childWindows ?? []).contains { $0 is DialogWindow } }
+      !windows.contains { ($0.childWindows ?? []).contains { $0 is DialogWindow } }
     }
     for controller in controllers { controller.close() }
     controllers = []

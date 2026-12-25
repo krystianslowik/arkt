@@ -61,7 +61,7 @@ public final class MessagePresenter {
       [weak self] _ in
       MainActor.assumeIsolated {
         guard let self else { return }
-        for tab in queues.keys { panel(for: tab)?.updateVisibility() }
+        for tab in self.queues.keys { self.panel(for: tab)?.updateVisibility() }
       }
     }
   }

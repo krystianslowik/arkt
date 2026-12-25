@@ -46,6 +46,7 @@ final class MessageCardTests: XCTestCase {
 
   // Synchronous: inside an async tearDown the turns of the run loop never run the fade's completion.
   override func tearDown() {
+    let window: NSWindow? = window
     waitUntil("the closed cards faded out") {
       !(window?.childWindows ?? []).contains { $0 is InfobarWindow && $0.contentView?.alphaValue == 0 }
     }

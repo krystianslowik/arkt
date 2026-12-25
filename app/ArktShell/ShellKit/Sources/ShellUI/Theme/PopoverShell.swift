@@ -336,7 +336,7 @@ enum OpenPopover {
     let tail: PopoverTail?
   }
 
-  private final class Entry {
+  @MainActor private final class Entry {
     weak var owner: AnyObject?
     weak var window: NSWindow?
     let close: @MainActor () -> Void
