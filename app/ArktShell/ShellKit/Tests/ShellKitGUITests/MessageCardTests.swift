@@ -206,14 +206,17 @@ final class MessageCardTests: XCTestCase {
 
   // MARK: Keyboard
 
-  func testF6StartsAtTheCardAndTabWalksEverythingTopToBottom() throws {
+  func testF6StartsAtTheAnswerThatGrantsNothingAndTabWalksEverythingTopToBottom() throws {
     engine.raiseInfobar(in: tab, message: "Sharing", okTitle: "Stop", cancelTitle: nil, isCloseable: false)
     _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation]))
     XCTAssertTrue(presenter.focusCard(of: tab, holding: nil))
-    XCTAssertEqual(try focused(), "Allow while visiting the site", "the first one sees in the card")
-    XCTAssertTrue(try panel().question?.allowButton.keyboardFocusRing.isFocused == true)
-    try press(KeyCode.tab)
+    XCTAssertEqual(try focused(), "Never allow", "not an answer that allows")
+    XCTAssertTrue(try panel().question?.blockButton.keyboardFocusRing.isFocused == true)
+    try press(KeyCode.tab, shift: true)
     XCTAssertEqual(try focused(), "Allow this time")
+    try press(KeyCode.tab, shift: true)
+    XCTAssertEqual(try focused(), "Allow while visiting the site")
+    try press(KeyCode.tab)
     try press(KeyCode.tab)
     XCTAssertEqual(try focused(), "Never allow")
     try press(KeyCode.tab)
@@ -237,7 +240,7 @@ final class MessageCardTests: XCTestCase {
     XCTAssertTrue(engine.permissionAnswers.isEmpty)
     now += 0.51
     try press(KeyCode.returnKey)
-    XCTAssertEqual(engine.permissionAnswers.map(\.choice), [.allow])
+    XCTAssertEqual(engine.permissionAnswers.map(\.choice), [.block], "F6 and Return allow nothing")
     XCTAssertEqual(pageFocused, 1, "the page has the keyboard again")
   }
 

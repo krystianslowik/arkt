@@ -235,6 +235,7 @@ the pane that asked. Never two questions at once.
   side by side (page narrower than 728), the card and status lines start 8 below it.
 - **Toast**: bottom center of its pane, 36 high, corner 12; longer (persistent) toasts keep their layout.
 - F6 moves the keyboard into the card and back, as it does for infobars today; for permission questions this is new.
+  On a question it starts on the answer that grants nothing (Block, Never allow); Escape is "not now".
 - Kept from today: Tab past either end returns to the page, nothing shows
   while the page is in HTML fullscreen, each pane has its own, a hidden tab keeps its list. A page's JavaScript dialog keeps
   its place and dim, and lies above the cards.

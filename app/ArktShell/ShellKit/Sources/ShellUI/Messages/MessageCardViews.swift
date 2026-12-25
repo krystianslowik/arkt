@@ -187,8 +187,8 @@ final class QuestionCardView: NSView, MessageCardContent {
   }
 
   var keyboardControls: [NSButton] { stacks ? footer.group.stack : footer.group.row }
-  /// The first that one sees, not Allow by name.
-  var keyboardStart: Int { 0 }
+  /// The answer that grants nothing, so F6 and then Return never allow by habit. The softer answer, not now, is Escape.
+  var keyboardStart: Int { keyboardControls.firstIndex { $0 === blockButton } ?? 0 }
 
   func showKeyboardFocus(on control: NSButton?) {
     for button in [allowButton, allowThisTimeButton, blockButton].compactMap({ $0 }) {
