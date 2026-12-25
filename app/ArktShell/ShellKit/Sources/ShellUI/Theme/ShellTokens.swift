@@ -163,6 +163,13 @@ public enum ShellTokens {
   public static let splitPaneFocusRing = TokenPair(light: .srgb(hex: 0x202321, alpha: 0.50),
                                                    dark: .srgb(hex: 0xFAF9F5, alpha: 0.60))
   public static let splitPaneFocusRingWidth: CGFloat = 2
+  // Page loading (#649, design/page-loading/README.md).
+  /// The loading line on a card's top edge: the ink tone, the same over every Space theme.
+  public static let loadingEdge = TokenPair(light: .srgb(hex: 0x202321, alpha: 0.62),
+                                            dark: .srgb(hex: 0xFAF9F5, alpha: 0.72))
+  /// The same line under Increase Contrast.
+  public static let loadingEdgeIncreasedContrast = TokenPair(light: .srgb(hex: 0x202321, alpha: 0.85),
+                                                             dark: .srgb(hex: 0xFAF9F5, alpha: 0.85))
   // Space theme background (C6).
   /// Texture overlay alpha at noiseFactor 1: the texture multiplies the gradient by `mix(1, texel, alpha)` with alpha
   /// the noiseFactor itself (parity estimate, PARITY(NEEDS-RUNTIME-CHECK)); each texture's strength is in its texels
