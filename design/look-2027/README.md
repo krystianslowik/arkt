@@ -249,6 +249,9 @@ the pane that asked. Never two questions at once.
 and corners (extension install sheets). Until an engine with 0 reserved is built (not before 2027-01-06), infobars stay
 a strip with the new small buttons. Permission questions become the card at once.
 
+The hint in full screen is a bar of the same kind at the top of the screen: [`design/full-screen`](../full-screen/README.md)
+(#613), states `fullscreen-*`.
+
 ## 5. Settings (`settings-general`, `-spaces`, `-shortcuts`, `-privacy`, `-dialog`)
 
 Only rows that work. Under a pane's last group, 18 below, 12 pt `secondaryText`, at most 600 wide, not a control:
