@@ -110,8 +110,8 @@ struct OnboardingCopyTests {
     #expect(C.foundAnnouncement(one) == "Found 1 Space, 1 pinned tab, 1 Favorite and 1 folder.")
   }
 
-  /// Decision of #375: "All of it came over." only when nothing failed; otherwise the title says "Most of it came over." and the note gives the
-  /// count, so the note never contradicts itself.
+  /// Decision of #375: "All of it came over." only when nothing failed; otherwise the title says "Most of it came
+  /// over." and the note gives the count, so the two never contradict each other.
   @Test func importedNoteSaysAllOnlyWhenNothingFailed() {
     #expect(C.importedNote(skipped: 0) == "All of it came over. Your other browser stays as it is.")
     #expect(C.importNote(.imported(skipped: 0), mode: .firstRun)
