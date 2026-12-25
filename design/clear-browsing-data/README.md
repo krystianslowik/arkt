@@ -75,11 +75,14 @@ an older picture here shows a pill, this one counts. Layout, order and copy of t
 | `clear-data-counting` | "Counting..." until the engine has counted; the summary names the kinds without numbers. The choices and Clear Data work meanwhile |
 | `clear-data-empty` | "No pages", "No sites", "No files", "The list is empty"; the summary says "Nothing to remove in this time range." ("Nothing to remove." for All time); Clear Data is disabled |
 | `clear-data-clearing` | the spinner and "Clearing..." lead the button row; the choices are at 50 % and both buttons are off |
-| `clear-data-long` | after 10 s: "Still clearing. You can close this, and it goes on."; Cancel becomes Close and works, also with Escape |
+| `clear-data-long` | after 10 s: "Still clearing. You can close this, but keep Arkt open."; Cancel becomes Close and works, also with Escape |
 | `clear-data-partly` | "Could not remove cookies. The rest was removed." in `destructive` in place of the summary. Only what failed stays checked. Close (has the focus) and Try Again (red title, no Return) |
 
 - **Long wait**: Close never stops the clearing. The text wraps to two lines beside the buttons, and the sheet grows by at
   most 4 pt. VoiceOver reads the new line once.
+- **Where the state lives**: outside the sheet and the Settings window, so both can close while the engine works.
+- **Quitting** during a clearing asks nothing and does not wait. What is gone stays gone, the rest may stay. The next launch
+  shows the ordinary caption: neither "Cleared just now" nor an error.
 - **After Close during a long wait**: the Settings row's caption says "Clearing..." and Clear... is disabled, then "Cleared
   just now". If something stayed, the caption says "Could not remove cookies." until the next try or until Arkt quits.
 - **Nothing at all was removed**: the line is "Could not remove cookies." alone, and the left button stays Cancel.

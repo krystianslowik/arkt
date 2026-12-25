@@ -199,4 +199,5 @@ Prototype: `../look-2027/prototype.html#extensions-policy`, pictures in `screens
   the pointer; the line shows where it will land. Move Up and Move Down are disabled at that row.
 - **The rest of the row** works as always: a click runs the extension, and the more button opens its menu.
 - **Private window**: no row can change. Every grip is hidden and every pin button is disabled, with the tooltip "Pins
-  can't be changed in a private window". No extra line in the panel.
+  can't be changed in a private window". No extra line in the panel. It is also the tooltip of a policy-pinned
+  extension there.
