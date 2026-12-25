@@ -20,10 +20,12 @@ Prototype: [`prototype.html`](prototype.html), states by hash `#<state>[&dark][&
 Screens: `screens/<state>-<light|dark>.png` (2x). Synthetic data only.
 
 **The main button is graphite.** The maintainer picked this on 2026-12-25: "graphite wins". Graphite on light, ivory on
-dark; mustard stays for the logo and highlights. Picked over mustard with an edge and a darker mustard.
+dark; mustard stays for the logo and highlights. Picked over mustard with an edge and a darker mustard
+(`directions/main-button-<light|dark>.png`).
 
 **Corners and padding.** The maintainer asked for real squircles, measured, the same everywhere, and picked the middle one
-of three measured sets on 2026-12-25: "B is ok". The sizes sit in one file in the code.
+of three measured sets on 2026-12-25: "B is ok" (`directions/measures-<light|dark>.png`).
+The sizes sit in one file in the code.
 
 ## Shared values
 
@@ -84,6 +86,8 @@ Lowest contrast over the three states: text 12.0 light, 11.7 dark; the shape on 
 It must stay the only heavy thing (`dialogs`, `window-indigo`):
 
 - Beside a switch that is on, which has the same color: the button is larger and has a label, the switch is 32 x 20.
+- Beside a segmented control (`first-run-theme`): the chosen segment is a raised plate in the surface's own tone with normal
+  text, never graphite or ivory.
 - With a destructive button: that one keeps the light fill with red text, never a red or graphite fill. A dialog that
   destroys something has no main button.
 - On a page without a page: the second button is a plate of the surface's own tone.
@@ -391,6 +395,8 @@ Not asked; the simplest answer that fits the picks. The maintainer can change an
 9. The Library is the only place for the Archive, so its smallest window is larger than both old ones.
 10. The first run takes the large buttons (32) instead of the website's pills (50), and graphite instead of mustard. The Peek's circles stay.
 11. A click on the sidebar's Archive button opens the Archive; today the button only has a context menu.
+12. The focus ring starts 2 away from the main button, because both have one color.
+13. The page info tail points at the address field, 9 beside the lock, which is too near the window's edge.
 
 ## Building it
 
