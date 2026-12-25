@@ -72,6 +72,7 @@ All values in points, on the shell's existing grid (`ShellMetrics.standard`: con
 | Control glyph | 14 pt, `secondaryText`; `primaryText` on hover | |
 | Control order, top to bottom | Close, Open as Tab, Add to Split View | proposed; Arc lists expand, split, close (BH-148), PARITY(NEEDS-RUNTIME-CHECK) |
 | Grabber | 36 x 5, radius 3, 12 above the card's top edge, centered, full opacity at rest; light black 50 % (3.6:1 over a white page under the light scrim, 4.0:1 over plain white), dark white 55 % (6.3:1 over a near-black page under the dark scrim); WCAG 1.4.11 asks 3:1 | proposed `ShellTokens.peekGrabber` |
+| The source's address (when "Show Toolbar" is on) | not drawn while the Peek is open, because the grabber sits on it: it fades out as the grabber fades in and back as it goes, only in the pane or panes under the Peek; its accessibility value stays | #347 |
 | Keyboard focus ring | 3 pt, outside the circle (`KeyboardFocusRingView`, #687) | `ShellTokens.focusRing` in the Peek's tone |
 | Toolbar inside Peek (when "Show Toolbar" is on) | the Toolbar strip (32 pt plus 1 pt hairline) at the top of the Peek card, the page below it; Back, Forward, Reload and the address are the Peek's | `ContentToolbarView`, BH-151 |
 | "Peek closed" toast | `ToastView`: 36 high, radius 18, 16 above the card bottom | `ShellTokens.toastSurface`, `toastText` |

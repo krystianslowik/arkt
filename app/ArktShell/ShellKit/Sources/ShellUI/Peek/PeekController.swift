@@ -73,6 +73,8 @@ public final class PeekController {
   private var lastMouseDown: (point: CGPoint, time: TimeInterval)?
   /// The views that recede under the Peek (the source card, a pane card, or the whole split).
   private var receded: [NSView] = []
+  /// The Toolbar addresses under the Peek: they fade out as its grabber, which sits on them, fades in (#347).
+  private var coveredAddresses: [URLBarView] = []
   /// The views suppressed from accessibility while the Peek is open (the receding ones, so the sidebar stays
   /// reachable).
   private var accessibilitySuppressedSource: [NSView] = []
@@ -262,6 +264,7 @@ public final class PeekController {
     sourceNode = preservedSourceNode ?? shell.nodeByTab[source]
     closeGeneration += 1
     hideSourceFromAccessibility()
+    refreshCoveredAddresses()
     refreshSplitControl()
     refreshToolbar()
     observe()
@@ -298,7 +301,10 @@ public final class PeekController {
     let overlay = PeekOverlayView(frame: root.bounds)
     overlay.autoresizingMask = [.width, .height]
     overlay.flavor = shell.toasts.view?.flavor ?? .light
-    overlay.geometryProvider = { [weak self] _ in self?.currentGeometry() ?? PeekLayout.compute(content: .zero) }
+    overlay.geometryProvider = { [weak self] _ in
+      self?.refreshCoveredAddresses()                           // a resize can take the Peek from a pane to the split
+      return self?.currentGeometry() ?? PeekLayout.compute(content: .zero)
+    }
     overlay.onScrimClick = { [weak self] in self?.close(.scrim) }
     overlay.onOpenAsTab = { [weak self] in self?.openAsTab() }
     overlay.onEscape = { [weak self] in _ = self?.handleEscape(in: nil) }
@@ -377,6 +383,7 @@ public final class PeekController {
     overlay?.apply(scene)
     let scale = CGFloat(scene[.recede])
     for view in receded { setScale(view, scale) }
+    fadeCoveredAddresses(scene)
   }
 
   /// Scale about the view's center, whatever the layer's anchor point (AppKit uses the origin).
@@ -398,6 +405,24 @@ public final class PeekController {
   }
 
   // MARK: - Toolbar and Cmd-L (#347, BH-151)
+
+  /// The addresses under the Peek now: the source pane's, or every one the Peek covers. Opacity only, so a bar keeps
+  /// its accessibility value and its press.
+  private func refreshCoveredAddresses() {
+    guard session != nil, overlay != nil else { return }
+    let covered = recedingViews().flatMap { view in
+      ((view as? SplitContainerView)?.paneCards ?? [view as? ContentCardView].compactMap { $0 }).map(\.toolbar.urlBar)
+    }
+    guard covered != coveredAddresses else { return }
+    for bar in coveredAddresses { bar.alphaValue = 1 }
+    coveredAddresses = covered
+    fadeCoveredAddresses(animator.currentScene)
+  }
+
+  private func fadeCoveredAddresses(_ scene: PeekScene) {
+    let alpha = 1 - min(max(CGFloat(scene[.grabber]), 0), 1)    // the spring overshoots
+    for bar in coveredAddresses { bar.alphaValue = alpha }
+  }
 
   /// Show Toolbar or Show Full URL changed, or the overlay is new: the strip comes or goes at once, as the content
   /// card's does.
@@ -586,6 +611,8 @@ public final class PeekController {
     animator.jump(to: .rest)
     for view in receded { setScale(view, 1) }
     receded = []
+    for bar in coveredAddresses { bar.alphaValue = 1 }
+    coveredAddresses = []
     showSourceInAccessibility()
     overlay?.restoreKeyLoop()
     overlay?.card.unmount()

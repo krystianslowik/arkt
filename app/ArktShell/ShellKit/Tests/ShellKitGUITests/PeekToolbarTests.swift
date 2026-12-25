@@ -211,6 +211,72 @@ final class PeekToolbarTests: XCTestCase {
     XCTAssertEqual(span(view, in: card), [33, card.bounds.height - 33])
   }
 
+  // MARK: The source's address
+
+  /// The grabber sits on the source's address, so the address is not drawn while the Peek is open. It keeps its text
+  /// and its value, and is back after every way out.
+  func testTheSourcesAddressIsNotDrawnUnderThePeek() throws {
+    let ways: [(String, @MainActor (Harness) throws -> Void)] = [
+      ("close", { $0.peek.close(.control) }), ("tab", { $0.peek.openAsTab() }),
+      ("split", { $0.peek.addToSplitView() }),
+      ("another tab", {
+        let other = try $0.sidebar.addTab(url: Self.porto, title: "Other", in: .today($0.space), at: nil)
+        $0.controller.activate(node: other)
+      }),
+    ]
+    for (name, leave) in ways {
+      let harness = try Harness()
+      defer { harness.controller.close() }
+      let bar = harness.controller.rootView.card.toolbar.urlBar
+      let value = bar.accessibilityValue() as? String
+      XCTAssertEqual(bar.alphaValue, 1)
+      let (_, card, _) = try harness.open()
+      XCTAssertEqual(bar.alphaValue, 0, name)
+      XCTAssertEqual(card.toolbar.urlBar.alphaValue, 1, "the Peek's own address shows")
+      XCTAssertEqual(bar.accessibilityValue() as? String, value)
+      XCTAssertFalse(bar.isHidden)
+      try leave(harness)
+      harness.settle()
+      XCTAssertNil(harness.peek.overlay, name)
+      XCTAssertEqual(bar.alphaValue, 1, name)
+      XCTAssertEqual(harness.controller.rootView.split.paneCards.filter { $0.toolbar.urlBar.alphaValue != 1 }.count, 0,
+                     name)
+    }
+  }
+
+  /// A drag takes the grabber away, so the address comes back with it, and goes again when the card springs back.
+  func testTheSourcesAddressFollowsTheGrabberInADrag() throws {
+    let harness = try Harness()
+    defer { harness.controller.close() }
+    _ = try harness.open()
+    let handle = try XCTUnwrap(harness.peek.overlay).dragHandle
+    let bar = harness.controller.rootView.card.toolbar.urlBar
+    handle.onBegan?()
+    handle.onChanged?(30)
+    XCTAssertGreaterThan(bar.alphaValue, 0)
+    XCTAssertLessThan(bar.alphaValue, 1)
+    handle.onChanged?(80)
+    XCTAssertEqual(bar.alphaValue, 1)
+    handle.onEnded?(80, 0)
+    harness.settle()
+    XCTAssertEqual(bar.alphaValue, 0)
+  }
+
+  /// Over a wide pane only that pane's address goes; a window made narrow puts the Peek over both panes.
+  func testOnlyTheAddressUnderThePeekGoesInASplit() throws {
+    let harness = try Harness(width: 1720, split: true)
+    defer { harness.controller.close() }
+    _ = try harness.open()
+    let bars = harness.controller.rootView.split.paneCards.map(\.toolbar.urlBar)
+    XCTAssertEqual(bars.map(\.alphaValue), [0, 1])
+    harness.controller.window?.setContentSize(NSSize(width: 1000, height: 800))
+    harness.layout()
+    XCTAssertEqual(bars.map(\.alphaValue), [0, 0])
+    harness.peek.close(.control)
+    harness.settle()
+    XCTAssertEqual(bars.map(\.alphaValue), [1, 1])
+  }
+
   // MARK: Split View
 
   /// Over a wide pane the strip belongs to the Peek; both panes keep their own address.
