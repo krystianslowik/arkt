@@ -903,6 +903,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     javaScriptDialogs.refresh()
     permissionPrompts.refresh()
     infobarStrips.refresh()
+    refreshInfobarHeights()                                         // #1193: before what sits below the strip
     refreshFindBar()
     refreshZoomPill()
     statusPill.refresh()

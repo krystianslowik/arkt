@@ -22,6 +22,11 @@ public final class ContentCardView: NSView {
       needsLayout = true
     }
   }
+  /// The height of the infobar strip over the top of this card's page (#1193); the window keeps it current. What the
+  /// card draws at the top of the page starts below it.
+  var infobarHeight: CGFloat = 0 {
+    didSet { if infobarHeight != oldValue { needsLayout = true } }
+  }
   /// Drawn above the page (a sibling of `clipView`, added after it), centered near the bottom edge.
   var toastView: ToastView? {
     didSet {
@@ -311,21 +316,30 @@ public final class ContentCardView: NSView {
     closeButton?.setRevealed(allowsClose && (isHovered || closeHasFocus), animated: animated)
   }
 
-  /// Top trailing: centered in the Toolbar strip at the Toolbar's padding when it shows, else inset from the corner.
+  /// Top trailing: centered in the Toolbar strip at the Toolbar's padding when it shows, else inset from the corner of
+  /// the page, below its infobar strip.
   private func layoutCloseButton() {
     guard let closeButton else { return }
     let size = SplitPaneCloseButton.size
-    let top = showsToolbar ? ((ContentToolbarView.stripHeight - size) / 2).rounded() : SplitPaneCloseButton.inset
+    let top = showsToolbar ? ((ContentToolbarView.stripHeight - size) / 2).rounded()
+      : infobarHeight + SplitPaneCloseButton.inset
     let trailing = showsToolbar ? ContentToolbarView.horizontalPadding : SplitPaneCloseButton.inset
     let frame = CGRect(x: bounds.maxX - trailing - size, y: bounds.maxY - top - size, width: size, height: size)
     if closeButton.frame != frame { closeButton.frame = frame }
   }
 
-  /// 12 points from the top and trailing edges of this card's page area, below the Toolbar when it shows. On a split
+  /// The page area without the infobar strip over its top.
+  private var openContentFrame: CGRect {
+    var frame = split.contentFrame
+    frame.size.height = max(0, frame.height - infobarHeight)
+    return frame
+  }
+
+  /// 12 points from the top and trailing edges of this card's page area, below the Toolbar and the infobars. On a split
   /// pane that page area is the pane, so the bar anchors there rather than to the whole content card.
   func layoutFindBar() {
     guard let findBarView, !findBarView.isHidden, findBarView.superview === self else { return }
-    let frame = FindBarLayout.frame(in: split.contentFrame)
+    let frame = FindBarLayout.frame(in: openContentFrame)
     if findBarView.frame != frame { findBarView.frame = frame }
   }
 
@@ -334,7 +348,7 @@ public final class ContentCardView: NSView {
   func layoutZoomPill() {
     guard let zoomPillView, !zoomPillView.isHidden, zoomPillView.superview === self else { return }
     let findBar = findBarView.flatMap { $0.isHidden || $0.superview !== self ? nil : $0.frame }
-    let frame = ZoomPillLayout.frame(in: split.contentFrame, resetWidth: zoomPillView.resetWidth, below: findBar)
+    let frame = ZoomPillLayout.frame(in: openContentFrame, resetWidth: zoomPillView.resetWidth, below: findBar)
     if zoomPillView.frame != frame { zoomPillView.frame = frame }
   }
 
