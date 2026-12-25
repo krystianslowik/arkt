@@ -52,7 +52,7 @@ final class ShadowDirectionInWindowTests: XCTestCase {
     let knob = try XCTUnwrap(layers(under: try XCTUnwrap(slider.layer)).first { $0 is ShadowPathLayer })
     let image = try render()
     try expectCastsDown(knob, in: image, band: 3)
-    try expectCastsDown(try XCTUnwrap(preview.layer), in: image, band: 16)
+    try expectCastsDown(try XCTUnwrap(preview.layer), in: image, band: 1.5)
   }
 
   /// #773: the Settings switch, segmented control and pane item, and the sidebar and Archive row lifts, as the
