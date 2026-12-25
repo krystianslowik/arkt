@@ -213,6 +213,8 @@ final class MenuSearchTests: XCTestCase {
     let holds: KeyHolds
     var down: Set<UInt16> = []
     var inputElsewhere = false
+    /// What the system says is down now; an event can still be waiting.
+    var now: NSEvent.ModifierFlags = []
     private var waiting: [@MainActor () -> Void] = []
 
     @MainActor init(_ shell: ShellWindowController) {
@@ -223,6 +225,7 @@ final class MenuSearchTests: XCTestCase {
       }
       holds.isKeyDown = { [unowned self] in down.contains($0) }
       holds.isMouseButtonDown = { false }
+      holds.currentModifiers = { [unowned self] in now }
       holds.hadInput = { [unowned self] _ in inputElsewhere }
       holds.enabled = [.command, .control]
     }
@@ -234,6 +237,7 @@ final class MenuSearchTests: XCTestCase {
     }
 
     @MainActor func modifiers(_ flags: NSEvent.ModifierFlags) throws {
+      now = flags
       _ = holds.handle(try event(.flagsChanged, "", flags, 55))
     }
 
@@ -262,8 +266,8 @@ final class MenuSearchTests: XCTestCase {
     return keyboard
   }
 
-  private func click(in window: NSWindow?) throws -> NSEvent {
-    try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 5, y: 5), modifierFlags: [],
+  private func click(in window: NSWindow?, _ flags: NSEvent.ModifierFlags = .control) throws -> NSEvent {
+    try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 5, y: 5), modifierFlags: flags,
                                      timestamp: 0, windowNumber: try XCTUnwrap(window).windowNumber, context: nil,
                                      eventNumber: 0, clickCount: 1, pressure: 1))
   }
@@ -312,10 +316,12 @@ final class MenuSearchTests: XCTestCase {
     let cases: [(String, () throws -> Void)] = [
       ("a key", { _ = try keys.press(kVK_ANSI_C, "c", .command) }),
       ("a second modifier", { try keys.modifiers([.command, .shift]); try keys.modifiers(.command) }),
-      ("a click", { _ = keys.holds.handle(try self.click(in: self.shell.window)) }),
+      ("a click", { _ = keys.holds.handle(try self.click(in: self.shell.window, .command)) }),
       ("scrolling", { _ = keys.holds.handle(scroll) }),
       ("a menu", { NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: NSMenu()) }),
       ("a key macOS keeps, such as Command-Tab's", { keys.inputElsewhere = true }),
+      ("letting go, the event still waiting", { keys.now = [] }),
+      ("Shift, the event still waiting", { keys.now = [.command, .shift] }),
       ("letting go", { try keys.modifiers([]) }),
     ]
     for (name, cancel) in cases {
@@ -362,6 +368,33 @@ final class MenuSearchTests: XCTestCase {
     XCTAssertTrue(later.modifierFlags.contains(.control), "let go once: Ctrl-N moves the selection")
   }
 
+  func testAReleaseThatNeverArrivedLeavesTheBarAlone() throws {
+    let keys = keyboard()
+    for flag in [NSEvent.ModifierFlags.control, .command] {
+      try keys.modifiers(flag)
+      keys.elapse()
+      let letter = try XCTUnwrap(try keys.press(kVK_ANSI_A, "a", []))
+      XCTAssertEqual(letter.windowNumber, 0, "the event goes on as it came")
+      XCTAssertNotNil(keys.holds.handle(try click(in: bar.panel, [])))
+      XCTAssertTrue(bar.isVisible)
+      try keys.release(kVK_ANSI_A)
+      bar.hide()
+    }
+  }
+
+  func testComingBackWithKeysDownWaitsForAllToGoUp() throws {
+    let keys = keyboard()
+    keys.now = [.command, .shift]
+    NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+    try keys.modifiers(.command)
+    keys.elapse()
+    XCTAssertFalse(bar.isVisible)
+    try keys.modifiers([])
+    try keys.modifiers(.command)
+    keys.elapse()
+    XCTAssertTrue(bar.isVisible)
+  }
+
   func testASlowShortcutClosesTheBarAndGoesToTheWindow() throws {
     let keys = keyboard()
     let window = try XCTUnwrap(shell.window)
@@ -400,6 +433,10 @@ final class MenuSearchTests: XCTestCase {
       XCTAssertTrue(bar.isVisible)
       if case .currentTab = bar.mode { XCTAssertEqual(character, "l") } else { XCTAssertEqual(character, "t") }
       try keys.release(code)
+      XCTAssertNotNil(try keys.press(kVK_ANSI_V, "v", .command))
+      XCTAssertNotNil(keys.holds.handle(try click(in: bar.panel, .command)))
+      XCTAssertTrue(bar.isVisible, "an ordinary bar now: Command-V pastes into it and a click runs a row")
+      try keys.release(kVK_ANSI_V)
       XCTAssertNotNil(try keys.press(code, character, .command), "pressed again, the menu gets it and closes the bar")
       try keys.release(code)
       try keys.modifiers([])

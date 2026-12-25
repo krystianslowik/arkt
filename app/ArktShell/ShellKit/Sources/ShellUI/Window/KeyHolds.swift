@@ -44,6 +44,8 @@ final class KeyHolds {
   }
   var isKeyDown: @MainActor (UInt16) -> Bool = { CGEventSource.keyState(.combinedSessionState, key: $0) }
   var isMouseButtonDown: @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 }
+  /// The modifiers down now, whatever events are still waiting.
+  var currentModifiers: @MainActor () -> NSEvent.ModifierFlags = { NSEvent.modifierFlags }
   /// Whether a key was pressed, a button clicked or something scrolled since then, in any app: macOS keeps the Tab of
   /// Command-Tab and the keys of Spotlight and Mission Control to itself.
   var hadInput: @MainActor (_ since: TimeInterval) -> Bool = { since in
@@ -66,6 +68,8 @@ final class KeyHolds {
 
   var isListening: Bool { monitor != nil }
 
+  isolated deinit { stopListening() }
+
   private func startListening() {
     guard monitor == nil else { return }
     monitor = NSEvent.addLocalMonitorForEvents(matching: [
@@ -76,7 +80,8 @@ final class KeyHolds {
     }
     observe(NSMenu.didBeginTrackingNotification) { $0.openMenus += 1; $0.cancelWait() }
     observe(NSMenu.didEndTrackingNotification) { $0.openMenus = max(0, $0.openMenus - 1) }
-    observe(NSApplication.didResignActiveNotification) { $0.forgetKeys() }      // the keys are let go elsewhere
+    observe(NSApplication.didResignActiveNotification) { $0.forgetKeys() }
+    observe(NSApplication.didBecomeActiveNotification) { $0.forgetKeys() }      // keys went up or down elsewhere
   }
 
   private func observe(_ name: Notification.Name, _ body: @escaping @MainActor (KeyHolds) -> Void) {
@@ -94,9 +99,9 @@ final class KeyHolds {
   }
 
   private func forgetKeys() {
-    state = .idle
-    modifiers = []
+    modifiers = Self.tracked(currentModifiers())
     keysDown = []
+    state = modifiers.isEmpty ? .idle : .spent
   }
 
   private func cancelWait() {
@@ -108,6 +113,9 @@ final class KeyHolds {
   /// Every key, click and scroll of the app comes through here first. Returns what the app gets instead, nil for
   /// nothing.
   func handle(_ event: NSEvent) -> NSEvent? {
+    if event.type != .flagsChanged {
+      modifiers.formIntersection(event.modifierFlags)   // macOS can keep a modifier's release to itself
+    }
     switch event.type {
     case .flagsChanged:
       modifiersChanged(event)
@@ -120,10 +128,11 @@ final class KeyHolds {
       keysDown.insert(event.keyCode)
       cancelWait()
       guard let (key, isSettled, window) = heldBar() else { return event }
-      return key == .command ? slowCommand(event, window, isSettled: isSettled) : slowControl(event, window)
+      if isSettled { return event.isARepeat && opensBar(event, window) ? nil : event }
+      return key == .command ? slowCommand(event, window) : slowControl(event, window)
     case .leftMouseDown, .rightMouseDown, .otherMouseDown:
       cancelWait()
-      guard let (_, _, window) = heldBar() else { return event }
+      guard let (_, isSettled, window) = heldBar(), !isSettled else { return event }
       let isOnBar = event.window === window.commandBar.panel
       closeBar(window)
       return isOnBar ? nil : event
@@ -135,7 +144,7 @@ final class KeyHolds {
 
   private func modifiersChanged(_ event: NSEvent) {
     let previous = modifiers
-    modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift, .function])
+    modifiers = Self.tracked(event.modifierFlags)
     keysDown = keysDown.filter(isKeyDown)               // a key's release is not always reported while Command is down
     switch state {
     case .idle:
@@ -171,7 +180,8 @@ final class KeyHolds {
     state = .waiting(key, since: since, id: id)
     schedule(Self.duration) { [weak self] in
       guard let self, case .waiting(let key, let since, id) = self.state else { return }
-      guard !self.hadInput(since), let window = self.canOpen() else { self.state = .spent; return }
+      guard Self.tracked(self.currentModifiers()) == key.flag, !self.hadInput(since),
+            let window = self.canOpen() else { self.state = .spent; return }
       self.state = .open(key, isSettled: false)
       self.window = window
       key == .command ? window.newTab(nil) : window.searchMenus(nil)
@@ -180,10 +190,14 @@ final class KeyHolds {
 
   // MARK: Until the held key is let go
 
-  /// The held key and the bar it opened, while that bar is still open.
+  /// The held key and the bar it opened, while the key is down and that bar is still open.
   private func heldBar() -> (Key, isSettled: Bool, ShellWindowController)? {
     guard case .open(let key, let isSettled) = state else { return nil }
-    guard let window, window.commandBar.isVisible else { state = .spent; return nil }
+    guard modifiers.contains(key.flag), let window, window.commandBar.isVisible else {
+      state = .spent
+      settleIfAllUp()
+      return nil
+    }
     return (key, isSettled, window)
   }
 
@@ -199,15 +213,13 @@ final class KeyHolds {
     return Self.copy(event, flags: event.modifierFlags, characters: event.characters, to: window.window)
   }
 
-  /// A slow New Tab or Open Command Bar leaves the bar open in its own mode, once; the held key's repeats do nothing.
-  /// Any other shortcut closes the bar, and the window gets it.
-  private func slowCommand(_ event: NSEvent, _ window: ShellWindowController, isSettled: Bool) -> NSEvent? {
-    let opensAddress = window.isShortcut(event, for: ShortcutCommands.openLocation)
-    if opensAddress || window.isShortcut(event, for: ShortcutCommands.newTab) {
-      if event.isARepeat { return nil }
-      if isSettled { return event }                    // pressed again: the menu closes the bar, as always
+  /// A slow New Tab or Open Command Bar leaves the bar open in its own mode, once. From then on it is an ordinary
+  /// bar: only the repeats of these two do nothing, and Command-V pastes into it. Any other shortcut closes the
+  /// bar, and the window gets it.
+  private func slowCommand(_ event: NSEvent, _ window: ShellWindowController) -> NSEvent? {
+    if opensBar(event, window) {
       state = .open(.command, isSettled: true)
-      if opensAddress {
+      if window.isShortcut(event, for: ShortcutCommands.openLocation) {
         window.commandBar.hide()
         window.openLocation(nil)
       }
@@ -217,9 +229,18 @@ final class KeyHolds {
     return Self.copy(event, flags: event.modifierFlags, characters: event.characters, to: window.window)
   }
 
+  private func opensBar(_ event: NSEvent, _ window: ShellWindowController) -> Bool {
+    window.isShortcut(event, for: ShortcutCommands.newTab)
+      || window.isShortcut(event, for: ShortcutCommands.openLocation)
+  }
+
   private func closeBar(_ window: ShellWindowController) {
     state = .spent
     window.commandBar.hide()
+  }
+
+  private static func tracked(_ flags: NSEvent.ModifierFlags) -> NSEvent.ModifierFlags {
+    flags.intersection([.command, .control, .option, .shift, .function])
   }
 
   private static func significant(_ event: NSEvent) -> NSEvent.ModifierFlags {
@@ -233,8 +254,8 @@ final class KeyHolds {
 
   private static func isTextOrEditing(_ event: NSEvent) -> Bool {
     if editingKeys.contains(Int(event.keyCode)) { return true }
-    guard event.keyCode != UInt16(kVK_Tab), let scalar = event.charactersIgnoringModifiers?.unicodeScalars.first
-    else { return false }
+    if event.keyCode == UInt16(kVK_Tab) { return false }
+    guard let scalar = event.charactersIgnoringModifiers?.unicodeScalars.first else { return true }     // a dead key
     // AppKit's function keys (F1, Home, Page Down) have characters from 0xF700 to 0xF8FF.
     return scalar.value >= 0x20 && scalar.value != 0x7F && !(0xF700...0xF8FF).contains(scalar.value)
   }

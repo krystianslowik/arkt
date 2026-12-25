@@ -195,6 +195,7 @@ Hold Control alone, type the name of a menu command, press Return. The maintaine
 
 - **Nothing selected**, in the menu search with an empty field: Return and Opt-Return do nothing (a beep), never the first row. Down and
   Tab select the first row, Up the last, Shift-Tab does nothing. Deleting the text brings this state back.
+  Moving the pointer onto a row selects it, as in every list here; Return then runs it.
 - **After Cmd-T or Cmd-L, Return never runs a command that the user did not select.** When only commands match, the Search for
   row is selected although a command is above it: Return still searches, and Up from there goes to the command.
 - A typed address keeps its Go row on top, selected, however the bar was opened.
@@ -239,7 +240,7 @@ The shortcut always wins over the hold, and a mistake runs nothing. A shortcut p
 | Control | a letter, digit, Space or punctuation mark, no other modifier | text in the field, also N and P. Someone who types while still holding loses nothing |
 | Control | Return, Esc, Delete or an arrow, no other modifier | works as without Control. With nothing selected, Return still runs nothing. A key that macOS takes for itself, such as Control with an arrow for Mission Control, never reaches the bar |
 | Control | Tab, a click, or a key with a further modifier | the bar closes, then the shortcut or click does what it always does |
-| Command | T or L | the bar stays open, as Cmd-T or Cmd-L opens it. It opens once and never closes by itself: repeats of a held T or L are ignored |
+| Command | T or L | the bar stays open, as Cmd-T or Cmd-L opens it. It opens once and never closes by itself: repeats of a held T or L are ignored. From then on it is an ordinary bar, also while Command is still down: Command-V pastes into it |
 | Command | any other shortcut, or a click | the bar closes, then the shortcut or click does what it always does |
 
 After the key was let go once, the table under Keyboard holds: Ctrl-N and Ctrl-P move the selection, and the field's own Control keys work.
