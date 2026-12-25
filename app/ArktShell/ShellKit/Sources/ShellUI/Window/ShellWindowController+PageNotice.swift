@@ -1,5 +1,4 @@
 import AppKit
-import SidebarModel
 
 // Pages without a page in the shell window (#1198, design/look-2027/README.md, group 6): the theme each one draws and
 // the page of an empty Space or private window. What each card shows is derived from the window's state, so no place

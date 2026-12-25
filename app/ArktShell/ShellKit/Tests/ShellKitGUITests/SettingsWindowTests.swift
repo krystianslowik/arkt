@@ -363,7 +363,7 @@ final class SettingsWindowTests: XCTestCase {
       guard let line = found.first else { continue }
       XCTAssertTrue(view.blocks.last === line)
       XCTAssertLessThanOrEqual(line.label.frame.width, 600)
-      XCTAssertEqual(line.label.accessibilityRole(), .staticText)
+      XCTAssertEqual(line.label.cell?.accessibilityRole(), .staticText)
       if view.blocks.count > 1 {
         XCTAssertEqual(line.frame.minY - view.blocks[view.blocks.count - 2].frame.maxY, 18, "\(pane)")
       }

@@ -49,12 +49,12 @@ struct CommandBarGeometryTests {
   }
 
   @Test(arguments: [(420.0, 48.0), (593, 48), (616, 48), (800, 140), (1200, 340), (1560, 520), (1800, 600)])
-  func `the command bar's top`(_ height: Double, _ top: Double) {
+  func `the command bar's top`(_ height: CGFloat, _ top: CGFloat) {
     #expect(G.top(in: height, typicalHeight: G.typicalHeight) == top)
   }
 
   @Test(arguments: [(420.0, 48.0), (875, 273), (990, 330), (1200, 400)])
-  func `the lookup's top`(_ height: Double, _ top: Double) {
+  func `the lookup's top`(_ height: CGFloat, _ top: CGFloat) {
     #expect(G.top(in: height, typicalHeight: G.lookupTypicalHeight) == top)
   }
 

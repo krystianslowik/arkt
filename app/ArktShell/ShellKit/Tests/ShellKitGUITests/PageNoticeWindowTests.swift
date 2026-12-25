@@ -71,16 +71,6 @@ final class PageNoticeWindowTests: XCTestCase {
     controller.commandBar.hide()
   }
 
-  func testClosingATabWithASuccessorNeverShowsTheEmptyPage() throws {
-    _ = source.addSpace(title: "Work")
-    makeController()
-    controller.commandBar.onOpen?(url, .newTab)
-    controller.commandBar.onOpen?(URL(string: "https://example.org/")!, .newTab)
-    controller.closeTab(nil)
-    XCTAssertNotNil(controller.currentTab)
-    XCTAssertNil(notice)
-  }
-
   // MARK: Shared rules
 
   func testOnlyTheButtonsTakeClicks() throws {

@@ -42,7 +42,8 @@ final class PageNoticeView: NSView {
     }
   }
 
-  static let titleFont = NSFont.systemFont(ofSize: 24, weight: .semibold)
+  static let titleSize: CGFloat = 24
+  static let titleFont = NSFont.systemFont(ofSize: titleSize, weight: .semibold)
   static let titleLineHeight: CGFloat = 29
   static let titleTracking: CGFloat = -0.24
 

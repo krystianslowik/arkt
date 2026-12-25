@@ -224,7 +224,7 @@ enum TourDrawing {
     let cap = CALayer()
     cap.name = keyCapName
     cap.frame = CGRect(origin: origin, size: CGSize(width: capSize, height: capSize))
-    ControlStyle.round(cap, corner: 16 * factor)
+    ControlStyle.round(cap, corner: TourCapLayout.corner * factor)
     cap.borderWidth = 1.5
     cap.borderColor = ink.withAlphaComponent(0.85).cgColor
     cap.backgroundColor = surface.cgColor
