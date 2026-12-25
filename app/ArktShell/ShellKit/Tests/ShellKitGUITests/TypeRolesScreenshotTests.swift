@@ -146,13 +146,10 @@ private final class ArchiveShotSource: ArchiveListDataSource {
   private var page: ArchiveListPage {
     let link = URL(string: "https://a.example")
     let rows = [
-      ArchiveRow(id: UUID(), title: "Quarterly planning notes", detail: "a.example - Work - 1 hour ago",
-                 reason: "Closed", kind: .tab(link), place: .space(color: nil), time: "1h"),
-      ArchiveRow(id: UUID(), title: "Release checklist", detail: "a.example - Work - 3 hours ago", reason: "Closed",
-                 kind: .tab(link), place: .space(color: nil), time: "3h",
-                 matchedChildren: [ArchiveChildRow(id: UUID(), title: "Example changelog", url: link)]),
-      ArchiveRow(id: UUID(), title: "Design review", detail: "a.example - Work - yesterday", reason: "Closed",
-                 kind: .tab(link), place: .space(color: nil), time: "1d"),
+      ArchiveRow.sample("Quarterly planning notes"),
+      .sample("Release checklist", ago: 10_800,
+              children: [ArchiveChildRow(id: UUID(), title: "Example changelog", url: link)]),
+      .sample("Design review", ago: 86_400),
     ]
     return ArchiveListPage(rows: rows, unreadable: 0, mayHaveMore: false, total: 42, matching: rows.count)
   }

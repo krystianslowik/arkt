@@ -25,9 +25,15 @@ extension ShellWindowController {
     unselected.target = self
     menu.addItem(clear)
     menu.addItem(unselected)
-    sidebarController.view.archiveButton.menu = menu
+    let archiveButton = sidebarController.view.archiveButton
+    archiveButton.menu = menu
+    archiveButton.target = self
+    archiveButton.action = #selector(showArchiveInLibrary(_:))
     updateTodayBarMenu(menu)
   }
+
+  /// The sidebar's Archive button (#1199): the Library on the Archive. Its menu stays on the right click.
+  @objc func showArchiveInLibrary(_ sender: Any?) { onShowLibrary?(.archive) }
 
   /// File > Clear Today Tabs (Shift-Cmd-K, KB-019, BH-075): the Today rows of the current Space go to the Archive,
   /// except the ones a window shows (#429).

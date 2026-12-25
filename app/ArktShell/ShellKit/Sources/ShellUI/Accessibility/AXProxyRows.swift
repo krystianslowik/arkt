@@ -9,7 +9,12 @@ struct AXProxyRowContent: Equatable, Sendable {
   enum Role: Equatable, Sendable {
     case row
     case separator
+    /// A heading between groups of rows (the Archive's days): VoiceOver's headings rotor stops there.
+    case heading
   }
+
+  /// AppKit names no heading role; the raw one is what WebKit reports.
+  static let headingRole = NSAccessibility.Role(rawValue: "AXHeading")
 
   var identifier: String
   var label: String
@@ -133,11 +138,15 @@ final class AXProxyRow: NSAccessibilityElement, NSAccessibilityRow {
 
   override func accessibilityRole() -> NSAccessibility.Role? {
     // The divider is a plain group, not a splitter: it resizes nothing (#297).
-    content?.role == .separator ? .group : .row
+    switch content?.role {
+    case .separator: .group
+    case .heading: AXProxyRowContent.headingRole
+    case .row, nil: .row
+    }
   }
 
   override func accessibilitySubrole() -> NSAccessibility.Subrole? {
-    guard content?.role != .separator, table?.accessibilityRole() == .outline else { return nil }
+    guard content?.role == .row, table?.accessibilityRole() == .outline else { return nil }
     return .outlineRow
   }
 

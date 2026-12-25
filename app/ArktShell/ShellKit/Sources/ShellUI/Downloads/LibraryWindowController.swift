@@ -1,9 +1,10 @@
 import AppKit
 import EngineAPI
 
-/// One row of the Library's rail: the section's glyph, its name and, for Downloads, how many there are. The current one
-/// takes the `tabCurrent` fill. A real button, so the keyboard and VoiceOver reach it. The ink focus ring sits outside
-/// it (#687); the items are 2 pt apart, so a focused one is raised above its neighbors.
+/// One row of the Library's rail: the section's glyph, its name and, but for History, how many there are. The current
+/// one takes the `tabCurrent` fill and the light shadow of a current tab. A real button, so the keyboard and VoiceOver
+/// reach it. The ink focus ring sits outside it (#687); the items are 2 pt apart, so a focused one is raised above its
+/// neighbors.
 @MainActor
 final class LibraryRailItem: NSButton {
   let section: LibrarySection
@@ -26,6 +27,8 @@ final class LibraryRailItem: NSButton {
     wantsLayer = true
     layer?.cornerRadius = DownloadsMetrics.rowCorner
     layer?.cornerCurve = .continuous
+    layer?.shadowRadius = ShellTokens.rowLiftShadow.radius
+    layer?.shadowOffset = ShellTokens.rowLiftShadow.flippedOffset
     countField.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
     countField.alignment = .right
     countField.hideFromAccessibility()
@@ -61,20 +64,23 @@ final class LibraryRailItem: NSButton {
 
   private func restyle() {
     let flavor = archiveFlavor
-    countField.stringValue = count.map(String.init) ?? ""
+    countField.stringValue = count.map { $0.formatted() } ?? ""
     countField.textColor = ShellTokens.secondaryText.resolve(flavor).nsColor()
     countField.isHidden = (count ?? 0) == 0
     ArchiveMotion.set {
       layer?.backgroundColor = isCurrent ? ShellTokens.tabCurrent.resolve(flavor).cgColor : nil
-      layer?.shadowOpacity = 0
+      let shadow = ShellTokens.rowLiftShadow.color.resolve(flavor)
+      layer?.shadowColor = shadow.cgColor
+      layer?.shadowOpacity = isCurrent && shadow.alpha > 0 ? 1 : 0
     }
-    let label = count.map { $0 > 0 ? "\(section.title), \($0)" : section.title } ?? section.title
+    let label = count.map { $0 > 0 ? "\(section.title), \($0.formatted())" : section.title } ?? section.title
     setAccessibilityLabelWithCell(label)
     setAccessibilityValueWithCell(isCurrent ? "selected" : nil)
   }
 
   override func layout() {
     super.layout()
+    layer?.shadowPath = ControlStyle.path(in: bounds, corner: DownloadsMetrics.rowCorner)
     countField.sizeToFit()
     countField.frame = NSRect(x: bounds.width - 10 - max(24, countField.frame.width),
                               y: ((bounds.height - countField.frame.height) / 2).rounded(),
@@ -93,21 +99,24 @@ final class LibraryRailItem: NSButton {
   }
 }
 
-/// The Library window (design/downloads, direction A; Cmd-Shift-L, Cmd-Shift-J on Downloads, Cmd-Y on History; KB-065):
-/// a section rail (Downloads and History) and the list of the section, with a search field in the title bar and, for
-/// Downloads, the place files go and Clear List in the footer. One window per app. It reopens on the section used last
-/// (BH-181). AppKit and Core Animation only: frames are set in `layoutContent()`.
+/// The Library window (design/downloads, direction A; design/look-2027, group 8; Cmd-Shift-L, Cmd-Shift-J on Downloads,
+/// Cmd-Y on History; KB-065): a section rail (Archive, Downloads and History) and the section, with its search field in
+/// the title bar and, for Downloads, the place files go and Clear List in the footer. The Archive brings its own views
+/// (`ArchiveSectionController`). One window per app. It reopens on the section used last (BH-181). AppKit and Core
+/// Animation only: frames are set in `layoutContent()`.
 @MainActor
 public final class LibraryWindowController: NSWindowController, NSSearchFieldDelegate {
   let model: DownloadsModel
+  /// The Archive; nil leaves it out of the rail.
+  public let archive: ArchiveSectionController?
   private let settings: AppSettings
   private(set) var section: LibrarySection
   private let content = LibraryContentView(frame: .zero)
   private let dragView = ArchiveDragView(frame: .zero)
-  private let titleLabel = NSTextField(labelWithString: "Library")
+  let titleLabel = NSTextField(labelWithString: "Library")
   let searchField = ArchiveSearchField(frame: .zero)
   private var undoReporter: FieldUndoReporter?
-  private let railItems = LibrarySection.allCases.map { LibraryRailItem(section: $0) }
+  private let railItems: [LibraryRailItem]
   let listView = LibraryListView(frame: .zero)
   private let scrollView = NSScrollView(frame: .zero)
   private let savingLabel = NSTextField(labelWithString: "")
@@ -130,13 +139,17 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     didSet { listView.reduceMotion = reduceMotion }
   }
 
-  public init(model: DownloadsModel, settings: AppSettings) {
+  public init(model: DownloadsModel, settings: AppSettings, archive: ArchiveSectionController? = nil) {
     self.model = model
     self.settings = settings
-    section = settings.libraryLastSection
+    self.archive = archive
+    let sections = LibrarySection.allCases.filter { $0 != .archive || archive != nil }
+    railItems = sections.map { LibraryRailItem(section: $0) }
+    let last = settings.libraryLastSection
+    section = sections.contains(last) ? last : .downloads
     let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
     let frame = NSWindow.frameRect(forContentRect: NSRect(origin: .zero, size: DownloadsMetrics.libraryContent), styleMask: style)
-    let window = ArchiveWindow(contentRect: NSRect(origin: .zero, size: frame.size),
+    let window = LibraryWindow(contentRect: NSRect(origin: .zero, size: frame.size),
                                styleMask: style.union(.fullSizeContentView), backing: .buffered, defer: true)
     window.title = "Library"
     window.titleVisibility = .hidden
@@ -156,20 +169,25 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
 
   // MARK: Showing
 
-  /// Shows the window on `section` (the last one used when nil), and clears the unseen dot.
+  /// Shows the window on `section` (the last one used when nil). Downloads clears the unseen dot. The Archive starts
+  /// unfiltered with the focus on its list, unless it is what the window shows already.
   public func show(section requested: LibrarySection? = nil) {
-    if let requested { select(requested) }
-    model.markSeen()
+    let wasOpen = window.map { $0.isVisible || $0.isMiniaturized } ?? false
+    let isNew = !wasOpen || (requested ?? section) != section
+    if let requested, requested != section || requested != .archive { switchTo(requested) }
     showWindow(nil)
     window?.makeKeyAndOrderFront(nil)
-    window?.makeFirstResponder(section == .downloads ? listView : searchField)
+    if isNew || section != .archive { window?.makeFirstResponder(firstView) }
     startObserving()
     reload()
+    enter(isNew: isNew)
   }
 
   /// Escape: clears a search, else closes the window.
   public override func cancelOperation(_ sender: Any?) {
-    if !searchField.stringValue.isEmpty {
+    if section == .archive, let archive {
+      if !archive.clearSearchText() { window?.performClose(sender) }
+    } else if !searchField.stringValue.isEmpty {
       searchField.stringValue = ""
       setSearchText("")
     } else {
@@ -177,15 +195,46 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     }
   }
 
-  func focusSearch() { window?.makeFirstResponder(searchField) }
+  func focusSearch() { window?.makeFirstResponder(shownSearchField) }
 
-  /// Shows `next` and remembers it for the next opening.
+  private var shownSearchField: ArchiveSearchField {
+    section == .archive ? archive?.searchField ?? searchField : searchField
+  }
+
+  /// What has the focus when the window opens on the section.
+  private var firstView: NSView {
+    switch section {
+    case .archive: archive?.tableView ?? listView
+    case .downloads: listView
+    case .history: searchField
+    }
+  }
+
+  /// The rail: shows `next`. The Archive's item changes nothing while the Archive shows.
   func select(_ next: LibrarySection) {
+    guard next != section || next != .archive else { return }
+    let isNew = next != section
+    switchTo(next)
+    if window?.isVisible == true { enter(isNew: isNew) }
+  }
+
+  /// Shows `next` and remembers it for the next opening. The focus leaves a section that goes away.
+  private func switchTo(_ next: LibrarySection) {
+    guard next != .archive || archive != nil else { return }
+    let hadFocus = window?.firstResponder as? NSView
     section = next
     settings.libraryLastSection = next
     searchField.stringValue = ""
     filterText = ""
     reload()
+    updateKeyViewLoop()
+    if let hadFocus, !(hadFocus is LibraryRailItem) { window?.makeFirstResponder(firstView) }
+  }
+
+  /// The section came on screen: what it shows is read again, and the rail's count of the Archive beside another one.
+  private func enter(isNew: Bool) {
+    if section == .downloads { model.markSeen() }
+    if section == .archive { archive?.open(startsOver: isNew) } else { archive?.refreshCount() }
   }
 
   private func startObserving() {
@@ -246,6 +295,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
 
   var empty: Empty {
     switch section {
+    case .archive: .none                              // it has its own
     case .history: .history
     case .downloads: model.items.isEmpty ? .noDownloads : (visibleItems.isEmpty ? .noMatches : .none)
     }
@@ -255,8 +305,11 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     let isDownloads = section == .downloads
     for item in railItems {
       item.isCurrent = item.section == section
-      item.count = item.section == .downloads ? model.items.count : nil
     }
+    updateRailCounts()
+    let isArchive = section == .archive
+    searchField.isHidden = isArchive
+    for view in archiveViews { view.isHidden = !isArchive }
     searchField.isEnabled = isDownloads
     searchField.placeholder = isDownloads ? "Search downloads" : "Search history"
     searchField.setAccessibilityLabelWithCell(searchField.placeholder)
@@ -270,6 +323,18 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     window?.setAccessibilityLabel(section.title)
   }
 
+  private func updateRailCounts() {
+    for item in railItems {
+      item.count = switch item.section {
+      case .archive: archive?.count
+      case .downloads: model.items.count
+      case .history: nil
+      }
+    }
+  }
+
+  private var archiveViews: [NSView] { archive.map { [$0.view, $0.searchField, $0.filterButton] } ?? [] }
+
   private func footerVisibility(_ shown: Bool) {
     for view in [savingLabel, changeLink, clearLink] as [NSView] { view.isHidden = !shown }
   }
@@ -280,7 +345,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     let showsEmpty = state != .none
     for view in [emptyTitle, emptyDetail, emptyGlyph, openFolderPill] as [NSView] { view.isHidden = !showsEmpty }
     emptyTile.isHidden = !showsEmpty
-    scrollView.isHidden = showsEmpty
+    scrollView.isHidden = showsEmpty || section == .archive
     openFolderPill.isHidden = state != .noDownloads
     switch state {
     case .none: break
@@ -369,16 +434,26 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
                  emptyGlyph, openFolderPill] as [NSView] {
       content.addSubview(view)
     }
+    for view in archiveViews { content.addSubview(view) }
     for view in railItems { content.addSubview(view) }
+    archive?.onCountChange = { [weak self] in self?.updateRailCounts() }
+    archive?.onKeyViewsChange = { [weak self] in self?.updateKeyViewLoop() }
     window.contentView = content
     window.autorecalculatesKeyViewLoop = false
-    window.initialFirstResponder = listView
-    var loop: [NSView] = [searchField] + railItems + [listView, changeLink, clearLink]
-    loop.append(openFolderPill)
-    for (index, view) in loop.enumerated() { view.nextKeyView = loop[(index + 1) % loop.count] }
+    window.initialFirstResponder = firstView
+    updateKeyViewLoop()
     appearanceDidChange()
     reload()
     window.center()
+  }
+
+  /// Tab's order: the title bar, the rail, the section from top to bottom, and around again.
+  private func updateKeyViewLoop() {
+    let bar: [NSView] = section == .archive ? archive.map { [$0.filterButton, $0.searchField] } ?? [] : [searchField]
+    let views: [NSView] = section == .archive ? archive?.keyViews ?? []
+      : [listView, changeLink, clearLink, openFolderPill]
+    let loop = bar + railItems + views
+    for (index, view) in loop.enumerated() { view.nextKeyView = loop[(index + 1) % loop.count] }
   }
 
   @objc private func railPressed(_ sender: LibraryRailItem) { select(sender.section) }
@@ -402,34 +477,45 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     let bounds = contentView.bounds
     let bar = DownloadsMetrics.barHeightWindow
     dragView.frame = bounds
-    (window as? ArchiveWindow)?.layoutTrafficLights()
+    (window as? LibraryWindow)?.layoutTrafficLights()
     titleLabel.sizeToFit()
-    titleLabel.frame.origin = NSPoint(x: ArchiveMetrics.titleLeading, y: ((bar - titleLabel.frame.height) / 2).rounded())
-    let fieldWidth: CGFloat = min(240, max(120, bounds.width - titleLabel.frame.maxX - 40))
-    searchField.frame = NSRect(x: bounds.width - 16 - fieldWidth, y: ((bar - ArchiveMetrics.fieldHeight) / 2).rounded(),
-                               width: fieldWidth, height: ArchiveMetrics.fieldHeight)
+    titleLabel.frame.origin = NSPoint(x: DownloadsMetrics.titleLeading,
+                                      y: ((bar - titleLabel.frame.height) / 2).rounded())
+    let fieldWidth = DownloadsMetrics.searchWidth(window: bounds.width)
+    let field = NSRect(x: bounds.width - DownloadsMetrics.titleBarTrailing - fieldWidth,
+                       y: ((bar - ArchiveMetrics.fieldHeight) / 2).rounded(),
+                       width: fieldWidth, height: ArchiveMetrics.fieldHeight)
+    searchField.frame = field
     var y = bar + 6
     for item in railItems {
-      item.frame = NSRect(x: 10, y: y, width: DownloadsMetrics.railWidth - 20, height: DownloadsMetrics.railRow)
+      item.frame = NSRect(x: DownloadsMetrics.railMargin, y: y, width: DownloadsMetrics.railItemWidth,
+                          height: DownloadsMetrics.railRow)
       y += DownloadsMetrics.railRow + 2
     }
     let mainX = DownloadsMetrics.railWidth
+    if let archive {
+      let button = ArchiveMetrics.filterButtonSize
+      archive.searchField.frame = field
+      archive.filterButton.frame = NSRect(x: field.minX - ArchiveMetrics.fieldToFilterButton - button,
+                                          y: ((bar - button) / 2).rounded(), width: button, height: button)
+      archive.view.frame = NSRect(x: mainX, y: bar, width: bounds.width - mainX, height: max(0, bounds.height - bar))
+    }
     let footer = section == .downloads ? DownloadsMetrics.footerHeight : 0
     let mainFrame = NSRect(x: mainX, y: bar, width: bounds.width - mainX, height: max(0, bounds.height - bar - footer))
     scrollView.frame = NSRect(x: mainX, y: bar, width: mainFrame.width - 10, height: mainFrame.height)
     listView.frame = NSRect(x: 0, y: 0, width: scrollView.contentSize.width, height: max(scrollView.contentSize.height, listView.contentHeight))
     let footerTop = bounds.height - DownloadsMetrics.footerHeight
     savingLabel.sizeToFit()
-    changeLink.sizeToFit()
-    clearLink.sizeToFit()
-    let footerY = footerTop + ((DownloadsMetrics.footerHeight - 16) / 2).rounded()
-    let linkY = footerTop + ((DownloadsMetrics.footerHeight - clearLink.frame.height) / 2).rounded()
+    let footerRect = NSRect(x: mainX + 16, y: footerTop, width: bounds.width - mainX - 32,
+                            height: DownloadsMetrics.footerHeight)
     // Quiet buttons: their text keeps the margins, not their edges.
-    clearLink.frame.origin = NSPoint(x: bounds.width - 16 + clearLink.textInset - clearLink.frame.width, y: linkY)
-    let savingX = mainX + 16
-    let room = max(0, clearLink.frame.minX - savingX - changeLink.frame.width - 24)
-    savingLabel.frame = NSRect(x: savingX, y: footerY, width: min(savingLabel.frame.width, room), height: 16)
-    changeLink.frame.origin = NSPoint(x: savingLabel.frame.maxX + 2, y: linkY)
+    let clear = ButtonGroup(extra: [clearLink]), change = ButtonGroup(extra: [changeLink])
+    clear.placeRow(in: footerRect.offsetBy(dx: clearLink.textInset, dy: 0), at: .trailing)
+    let room = max(0, clearLink.frame.minX - footerRect.minX - change.rowWidth - 24)
+    savingLabel.frame = NSRect(x: footerRect.minX, y: (footerRect.midY - 8).rounded(),
+                               width: min(savingLabel.frame.width, room), height: 16)
+    change.placeRow(in: NSRect(x: savingLabel.frame.maxX + 2, y: footerTop, width: change.rowWidth,
+                               height: footerRect.height), at: .leading)
     // The empty state, centered in the main area.
     let center = NSPoint(x: mainFrame.midX, y: mainFrame.midY)
     let pillHeight = openFolderPill.isHidden ? 0 : ArchiveMetrics.pillHeight + 14

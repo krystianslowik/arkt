@@ -565,6 +565,92 @@ struct ArchiveListModelTests {
     #expect(harness.model.rows.map(\.id) == [id])
   }
 
+  // MARK: Several at once (#1199)
+
+  /// Each goes to its own Space and section, those that share a list in the Archive's order; one sidebar change and one
+  /// toast for all.
+  @Test func severalRowsComeBackTogetherEachToItsPlace() async throws {
+    let harness = try Harness()
+    let work = try #require(harness.space)
+    let home = try harness.source.addSpace(title: "Home")
+    let items = [
+      Self.tab("A", ago: 10, source: .space(work)), Self.tab("B", ago: 20, source: .space(home)),
+      Self.tab("Pin 1", ago: 30, source: .space(work), section: .pinned), Self.tab("C", ago: 40, source: .space(work)),
+      Self.tab("Pin 2", ago: 50, source: .space(work), section: .pinned), Self.tab("Stays", ago: 60),
+    ]
+    await harness.store.seed(items)
+    _ = await harness.model.loadPage()
+    var changes = 0
+    harness.source.onDidChange = { _ in changes += 1 }
+    var toasts: [(Int, String)] = []
+    harness.model.onRestoredSeveral = { toasts.append(($0.count, $1)) }
+    let ids = items.dropLast().map(\.id)
+
+    #expect(harness.model.restore(ids) == Set(ids))
+
+    #expect(harness.source.children(of: .today(work)) == [items[0].id, items[3].id])
+    #expect(harness.source.children(of: .today(home)) == [items[1].id])
+    #expect(harness.source.children(of: .pinned(work)) == [items[2].id, items[4].id])
+    #expect(changes == 1)
+    #expect(toasts.map(\.0) == [5])
+    #expect(toasts.map(\.1) == ["5 items restored"])
+    #expect(harness.restored.isEmpty, "no toast of its own for any of them")
+    #expect(harness.model.rows.map(\.title) == ["Stays"])
+    #expect(await harness.model.count() == 1)
+  }
+
+  @Test func rowsTheModelRefusesStayAndAreCounted() async throws {
+    let harness = try Harness()
+    let space = try #require(harness.space)
+    let tooDeep = (0..<Sidebar.maximumNestingDepth).reduce(
+      NodeSnapshot(kind: .folder(FolderItem(title: "Deepest")), createdAt: Self.now)
+    ) { inner, _ in NodeSnapshot(kind: .folder(FolderItem(title: "Outer")), createdAt: Self.now, children: [inner]) }
+    let refused = ArchivedItem(reason: .manual, archivedAt: Self.now.addingTimeInterval(-10), source: .space(space),
+                               section: .pinned, snapshot: tooDeep)
+    let fine = [Self.tab("A", ago: 20), Self.tab("B", ago: 30)]
+    await harness.store.seed([refused] + fine)
+    _ = await harness.model.loadPage()
+    var failures: [String] = []
+    harness.model.onRestoreFailed = { failures.append($0) }
+
+    #expect(harness.model.restore([refused.id] + fine.map(\.id)) == Set(fine.map(\.id)))
+
+    #expect(failures == ["2 items restored, but 1 couldn't be."])
+    #expect(harness.model.rows.map(\.id) == [refused.id])
+    #expect(harness.model.restore([refused.id]).isEmpty)
+    #expect(failures.last == "Couldn't restore from the Archive.")
+  }
+
+  /// An id the sidebar has again comes back under a fresh one, as from a single restore.
+  @Test func severalRowsWithATakenIdComeBackToo() async throws {
+    let harness = try Harness()
+    let space = try #require(harness.space)
+    let items = [Self.tab("A", ago: 10, source: .space(space)), Self.tab("B", ago: 20, source: .space(space))]
+    try harness.source.mutate { try $0.insert(items[0].snapshot, in: .today(space)) }
+    await harness.store.seed(items)
+    _ = await harness.model.loadPage()
+
+    #expect(harness.model.restore(items.map(\.id)) == Set(items.map(\.id)))
+
+    #expect(harness.source.children(of: .today(space)).count == 3)
+    #expect(harness.model.rows.isEmpty)
+  }
+
+  /// The rail's count: the stored entries and the ones on their way, less the restored ones.
+  @Test func theCountKnowsWhatIsNotWrittenYet() async throws {
+    let harness = try Harness()
+    let space = try #require(harness.space)
+    await harness.store.seed(Self.tabs(3))
+    #expect(await harness.model.count() == 3)
+    await harness.store.setFails(true)
+    #expect(await harness.model.count() == nil)
+    await harness.store.setFails(false)
+    let tab = try harness.source.addTab(url: try #require(URL(string: "https://a.example")), title: "New",
+                                        in: .today(space))
+    harness.coordinator.archive([tab], reason: .manual)
+    #expect(await harness.model.count() == 4)
+  }
+
   @Test func unknownRowIsIgnored() async throws {
     let harness = try Harness(items: [Self.tab("One", ago: 10)])
     _ = await harness.model.loadPage()

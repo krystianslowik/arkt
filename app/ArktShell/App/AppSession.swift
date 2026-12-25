@@ -145,8 +145,11 @@ final class AppSession {
       archive?.archiveLittleArkt(url: closed.url, title: closed.title, reason: closed.isIdle ? .auto : .manual).id
     }
     windows.onLittleArktTakeBack = { [weak archive] id in archive?.takeBackLittleArkt(id) ?? false }
-    // Downloads (#132): the Library button, popover and window, for an engine that has downloads.
-    windows.downloads = DownloadsCenter(engine: engine, settings: settings)
+    // Downloads (#132) and the Archive (#1199): the Library button, popover and window, for an engine that has
+    // downloads.
+    windows.downloads = DownloadsCenter(engine: engine, settings: settings) { [weak self] in
+      self?.makeArchiveSection()
+    }
     windows.downloads?.onChangeLocation = { [weak self] in self?.showSettings(pane: .general) }
     // #648: the sidebar banner. The updater (#126) will be its notice source; until then a Debug build shows the
     // sample notice `ARKT_SIDEBAR_NOTICE` names, and an action withdraws it.
@@ -363,16 +366,13 @@ final class AppSession {
     faviconWriter = FaviconWriter(store: store, after: pruning)   // each window loads the stored ones (`wire`)
   }
 
-  // MARK: - Archive window (E5c)
+  // MARK: - Archive (E5c), in the Library
 
-  private var archiveWindow: ArchiveWindowController?
+  /// Window > Show Archive: the Library on its Archive section.
+  func showArchive() { windows.downloads?.showLibrary(section: .archive) }
 
-  /// Window > Show Archive: creates the window on first use, then fronts it and reloads its first page.
-  func showArchive() {
-    if let archiveWindow {
-      archiveWindow.show()
-      return
-    }
+  /// The Library's Archive, made with its window.
+  private func makeArchiveSection() -> ArchiveSectionController {
     let model = ArchiveListModel(source: source, store: archiveStore, coordinator: archive, banner: settingsStore,
                                  archiveState: settingsStore)
     // Archived ids keep their stored favicons (`FaviconRetention`), so the rows show them.
@@ -380,21 +380,24 @@ final class AppSession {
     // The source Space wins; when it is gone the item lands in the Space on screen (BH-157 routing comes later).
     model.currentSpaceProvider = { [weak self] in self?.windows.primaryRegular?.currentSpace }
     model.onRestored = { [weak self] restored, text in self?.didRestore(restored, toast: text) }
+    model.onRestoredSeveral = { [weak self] restored, text in
+      self?.shownWindow().toasts.show(Toast(text: text, glyph: ToastText.restoredGlyph))
+      self?.loadFavicons(of: restored.map(\.nodeID))
+    }
     model.onRestoreFailed = { [weak self] text in self?.shownWindow().toasts.show(Toast(text: text, kind: .error)) }
-    let controller = ArchiveWindowController(dataSource: model)
-    controller.onOpenSettings = { [weak self] in self?.showSettings(pane: .spaces) }   // the education banner
-    archiveWindow = controller
-    controller.show()
+    let section = ArchiveSectionController(dataSource: model)
+    section.onOpenSettings = { [weak self] in self?.showSettings(pane: .spaces) }   // the education banner
+    return section
   }
 
-  /// Window > Clear Archive... (BH-087): fronts the Archive window and asks there once its count is loaded, so the
+  /// Window > Clear Archive... (BH-087): shows the Archive and asks there once its count is loaded, so the
   /// question, the empty list and the cleared toast are seen in one place (design open question 3).
   func clearArchive() {
     showArchive()
-    guard let archiveWindow else { return }
-    Task { [weak archiveWindow] in
-      await archiveWindow?.pendingLoad?.value
-      archiveWindow?.confirmClearArchive()
+    guard let section = windows.downloads?.library.archive else { return }
+    Task { [weak section] in
+      await section?.pendingLoad?.value
+      section?.confirmClearArchive()
     }
   }
 

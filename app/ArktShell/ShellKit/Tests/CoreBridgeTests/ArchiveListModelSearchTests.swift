@@ -12,12 +12,6 @@ import Testing
 struct ArchiveListModelSearchTests {
   private static let now = Date(timeIntervalSinceReferenceDate: 900_000_000)   // Monday 9 July 2029, 16:00 GMT
   private static let locale = Locale(identifier: "en_US")
-  private static var calendar: Calendar {
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = TimeZone(identifier: "GMT")!
-    calendar.locale = locale
-    return calendar
-  }
 
   @MainActor
   private final class Harness {
@@ -40,8 +34,7 @@ struct ArchiveListModelSearchTests {
                                        sleep: sleeper.sleep)
       model = ArchiveListModel(
         source: source, store: store, coordinator: coordinator, banner: state, archiveState: state,
-        now: { ArchiveListModelSearchTests.now }, locale: ArchiveListModelSearchTests.locale,
-        calendar: ArchiveListModelSearchTests.calendar)
+        now: { ArchiveListModelSearchTests.now }, locale: ArchiveListModelSearchTests.locale)
     }
   }
 
@@ -132,45 +125,33 @@ struct ArchiveListModelSearchTests {
 
   // MARK: - Row presentation
 
-  @Test func rowsCarryTheirPlaceAndKind() async throws {
+  /// The printed second line; VoiceOver's `detail` keeps its own words.
+  @Test func rowsPrintWhereTheyCameFrom() async throws {
     let harness = try Harness()
-    let blue = SpaceThemeInfo(baseColors: [RGBA(red: 0.2, green: 0.4, blue: 0.9, alpha: 1)], isDark: false)
-    harness.source.setTheme(harness.work, to: blue)
     let plain = try harness.source.addSpace(title: "Plain")
     harness.source.setTheme(plain, to: nil)
+    let inside = (0..<2).map { index in
+      NodeSnapshot(kind: .tab(TabItem(url: URL(string: "https://docs.example/\(index)")!, title: "Q\(index)")),
+                   createdAt: Self.now)
+    }
     await harness.store.seed([
       Self.tab("In Work", ago: 10, source: .space(harness.work)),
-      Self.tab("In Plain", ago: 20, source: .space(plain)),
       Self.tab("Little", url: "https://little.example", ago: 30, source: .littleArc),
       Self.tab("Lost", ago: 40, source: .unknown),
+      Self.tab("By itself", ago: 50, source: .space(plain), reason: .auto),
+      Self.folder("Two", ago: 60, source: .space(plain), children: inside),
+      Self.folder("One", ago: 70, source: .space(UUID()), children: [inside[0]]),
     ])
 
     let rows = await harness.model.loadPage().rows
-    let byTitle = Dictionary(uniqueKeysWithValues: rows.map { ($0.title, $0) })
 
-    let workColor = try #require(harness.model.spaceOptions.first { $0.id == harness.work }?.color)
-    #expect(byTitle["In Work"]?.place == .space(color: workColor))
-    #expect(byTitle["In Plain"]?.place == .space(color: nil))
-    #expect(byTitle["Little"]?.place == .littleArkt)
-    #expect(byTitle["Lost"]?.place == ArchiveRowPlace.none)
-    #expect(byTitle["Little"]?.kind == .tab(URL(string: "https://little.example")))
+    #expect(rows.map(\.origin) == ["news.example.com, from Work", "little.example, from Little Arkt",
+                                   "news.example.com", "news.example.com, from Plain", "2 tabs, from Plain", "1 tab"])
+    #expect(rows.map(\.isAutoArchived) == [false, false, false, true, false, false])
+    #expect(rows.map(\.archivedAt) == [10, 30, 40, 50, 60, 70].map { Self.now.addingTimeInterval(-$0) })
+    #expect(rows[1].kind == .tab(URL(string: "https://little.example")))
     #expect(harness.model.spaceOptions.map(\.title) == ["Work", "Plain"])
     #expect(harness.model.spaceOptions.last?.color == nil)
-  }
-
-  @Test(arguments: [
-    (30.0, "now"), (600, "10m"), (7200, "2h"), (50_000, "13h"), (129_600, "Yesterday"), (259_200, "Fri"),
-    (864_000, "Jun 29"), (34_560_000, "Jun 4, 2028"),
-  ])
-  func compactRelativeTime(_ ago: TimeInterval, _ expected: String) {
-    let date = Self.now.addingTimeInterval(-ago)
-    #expect(ArchiveListModel.compactTime(date, now: Self.now, calendar: Self.calendar, locale: Self.locale)
-      == expected)
-  }
-
-  @Test func rowsPrintTheCompactTime() async throws {
-    let harness = try Harness(items: [Self.tab("Recent", ago: 600)])
-    #expect(await harness.model.loadPage().rows.first?.time == "10m")
   }
 
   // MARK: - Clear Archive

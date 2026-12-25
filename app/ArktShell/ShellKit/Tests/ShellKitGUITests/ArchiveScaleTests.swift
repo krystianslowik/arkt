@@ -17,7 +17,9 @@ final class ArchiveScaleTests: XCTestCase {
       let window = try XCTUnwrap(controller.window)
       window.setFrame(NSRect(x: 80, y: 80, width: 800, height: 568), display: false)
       func measure(_ name: String, _ body: () async -> Void) async {
-        let time = await clock.measure(body)
+        let start = clock.now
+        await body()
+        let time = start.duration(to: clock.now)
         // The first round also loads fonts and symbols.
         if round > 0 { results[name, default: []].append(time / .milliseconds(1)) }
       }

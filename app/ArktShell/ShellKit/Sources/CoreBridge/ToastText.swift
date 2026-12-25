@@ -47,6 +47,9 @@ public enum ToastText {
     "\(kind.noun) restored to \(spaceTitle ?? "Favorites")"
   }
 
+  /// Shown once after a restore of several items (#1199).
+  public static func restored(count: Int) -> String { "\(count) \(count == 1 ? "item" : "items") restored" }
+
   /// The restore toast's glyph.
   public static let restoredGlyph = "arrow.counterclockwise"
 
@@ -55,4 +58,10 @@ public enum ToastText {
 
   /// Shown when the sidebar model refuses a restore (#91).
   public static let restoreFailed = "Couldn't restore from the Archive."
+
+  /// Shown when `count` of several items could not be restored; `restored` of them were (#1199).
+  public static func restoreFailed(count: Int, restored: Int) -> String {
+    guard restored > 0 else { return restoreFailed }
+    return "\(Self.restored(count: restored)), but \(count) couldn't be."
+  }
 }

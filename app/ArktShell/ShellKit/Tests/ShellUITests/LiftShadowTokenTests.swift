@@ -84,14 +84,13 @@ struct LiftShadowTokenTests {
   }
 
   @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
-  func theSelectedArchiveRow(appearance: NSAppearance.Name) {
-    let row = ArchiveRowView(frame: NSRect(x: 0, y: 0, width: 400, height: 36))
-    row.appearance = NSAppearance(named: appearance)
-    row.isSelected = true
-    row.updateLayer()
-    let fill = row.layer?.sublayers?.first { $0.cornerRadius == SidebarMetrics.rowCornerRadius }
-    #expect(fill != nil, "the row's fill layer")
-    if let fill { expectDraws(ShellTokens.rowLiftShadow, row.archiveFlavor, flipped: true, on: fill) }
+  func theCurrentLibraryRailItem(appearance: NSAppearance.Name) throws {
+    let item = LibraryRailItem(section: .archive)
+    item.frame = NSRect(x: 0, y: 0, width: 176, height: 32)
+    item.appearance = NSAppearance(named: appearance)
+    item.isCurrent = true
+    item.viewDidChangeEffectiveAppearance()
+    expectDraws(ShellTokens.rowLiftShadow, item.archiveFlavor, flipped: true, on: try #require(item.layer))
   }
 
   @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
