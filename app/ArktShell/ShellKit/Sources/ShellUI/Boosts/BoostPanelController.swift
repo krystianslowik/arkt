@@ -26,6 +26,7 @@ final class BoostPanelController {
   isolated deinit { stopWatching() }
 
   var isShown: Bool { shell != nil }
+  var isAnchorShown: Bool { anchor?.window != nil && anchor?.isHiddenOrHasHiddenAncestor == false }
 
   func show(for site: String, anchoredTo anchor: NSView) {
     guard !isShown, let parent = anchor.window else { return }

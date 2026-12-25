@@ -1,6 +1,8 @@
 import AppKit
+import CoreBridge
 import EngineAPI
 import EngineAPITestSupport
+import SidebarModel
 import XCTest
 @testable import ShellUI
 
@@ -109,6 +111,15 @@ final class BoostsWindowTests: XCTestCase {
     XCTAssertTrue(boosts.panel.isShown)
   }
 
+  func testVoiceOverHasTheWayInAsAnAction() throws {
+    let bar = controller.urlBar
+    let action = try XCTUnwrap(bar.accessibilityCustomActions()?.first { $0.name == "Boost This Site" })
+    XCTAssertEqual(action.handler?(), true)
+    XCTAssertTrue(boosts.panel.isShown)
+    try open("chrome://settings/")
+    XCTAssertFalse((bar.accessibilityCustomActions() ?? []).contains { $0.name == "Boost This Site" })
+  }
+
   // MARK: The panel
 
   func testOpeningThePanelMakesNoBoost() throws {
@@ -191,10 +202,10 @@ final class BoostsWindowTests: XCTestCase {
     }
     try makeWindow(width: 760, height: 480)
     let view = try openPanel()
-    let screen = try XCTUnwrap(controller.window?.screen?.visibleFrame)
-    XCTAssertTrue(screen.contains(try XCTUnwrap(boosts.panel.shell).body.window!.frame.intersection(screen)))
+    let window = try XCTUnwrap(controller.window)
+    XCTAssertTrue(window.frame.contains(try XCTUnwrap(boosts.panel.shell).panel.frame))
     for button in [view.doneButton, view.deleteButton] {
-      XCTAssertTrue(view.bounds.contains(button.frame.intersection(view.bounds)))
+      XCTAssertTrue(view.bounds.contains(button.frame))
       XCTAssertGreaterThanOrEqual(button.frame.minY, view.scrollView.frame.maxY)
       XCTAssertLessThanOrEqual(button.frame.maxY, view.bounds.maxY)
     }
@@ -253,16 +264,16 @@ final class BoostsWindowTests: XCTestCase {
     XCTAssertTrue(controller.window?.firstResponder === picker.doneButton)
 
     fake.hover(banner, in: tab)
-    XCTAssertFalse(picker.label.isHidden)
+    XCTAssertFalse(picker.details.isHidden)
     XCTAssertEqual(picker.nameLabel.stringValue, "Newsletter banner")
     XCTAssertEqual(picker.outline.path?.boundingBox, banner.frame.insetBy(dx: -3, dy: -3))
-    XCTAssertEqual(picker.label.frame.maxY, banner.frame.minY, "the pointer gets there without leaving the element")
+    XCTAssertEqual(picker.details.frame.maxY, banner.frame.minY, "the pointer gets there without leaving the element")
 
     fake.click(banner, in: tab)
     XCTAssertEqual(stored?.hidden, [.init(selector: "#banner", name: "Newsletter banner")])
     XCTAssertTrue(css.contains("#banner"))
     XCTAssertEqual(picker.countLabel.stringValue, "1 hidden")
-    XCTAssertTrue(picker.label.isHidden)
+    XCTAssertTrue(picker.details.isHidden)
     XCTAssertTrue(controller.window?.firstResponder === picker.doneButton)
 
     picker.doneButton.performClick(nil)
@@ -301,7 +312,7 @@ final class BoostsWindowTests: XCTestCase {
     func hit(_ point: NSPoint) -> NSView? { picker.hitTest(picker.convert(point, to: host)) }
     XCTAssertNil(hit(NSPoint(x: 140, y: 230)))
     XCTAssertNotNil(hit(NSPoint(x: picker.bar.frame.midX, y: picker.bar.frame.midY)))
-    XCTAssertNotNil(hit(NSPoint(x: picker.label.frame.midX, y: picker.label.frame.midY)))
+    XCTAssertNotNil(hit(NSPoint(x: picker.details.frame.midX, y: picker.details.frame.midY)))
   }
 
   func testUnderThePointerOnTheLabelTheElementStays() throws {
@@ -372,6 +383,24 @@ final class BoostsWindowTests: XCTestCase {
     XCTAssertNil(pane.superview)
     controller.window?.contentView?.layoutSubtreeIfNeeded()
     XCTAssertEqual(page.frame, before)
+  }
+
+  func testWhatLiesOverThePageStaysBesideTheCode() throws {
+    let card = controller.rootView.card, pane = try openCode()
+    engine.zoomIn(tab)
+    controller.findBar.open()
+    let pill = card.ensureStatusPill()
+    pill.isHidden = false
+    card.needsLayout = true
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    let left = pane.convert(pane.bounds, to: card).minX
+    for (name, view) in [("find bar", card.findBarView), ("zoom pill", card.zoomPillView), ("status pill", pill)]
+      as [(String, NSView?)] {
+      let view = try XCTUnwrap(view, name)
+      XCTAssertFalse(view.isHidden, name)
+      XCTAssertLessThanOrEqual(view.frame.maxX, left, name)
+    }
+    XCTAssertLessThanOrEqual(StatusPillGeometry.frame(corner: .trailing, width: 200, in: card.pageBounds).maxX, left)
   }
 
   func testCSSAppliesWhileTyping() throws {
@@ -480,8 +509,74 @@ final class BoostsWindowTests: XCTestCase {
   func testClosingTheWindowEndsPickingAndLetsGo() throws {
     _ = try startPicking()
     weak let gone = controller.boosts
-    closeWindow()
+    autoreleasepool { closeWindow() }
     XCTAssertFalse(engine.inMemoryBoosts.isPicking(in: tab))
     XCTAssertNil(gone)
+  }
+}
+
+/// Boosts in a Split View (#645): each pane's bar has its own site's way in, and the code pane and the picker stand in
+/// the pane they belong to.
+@MainActor
+final class BoostsInSplitTests: XCTestCase {
+  private var engine: InMemoryEngine!
+  private var controller: ShellWindowController!
+
+  override func setUp() async throws {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    engine = InMemoryEngine()
+    engine.offersBoosts = true
+    var sidebar = SidebarModel.Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    let split = try sidebar.addSplit(orientation: .horizontal, widthFactors: [0.5, 0.5], in: .today(space))
+    let panes = try ["https://left.example/", "https://right.example/"].map {
+      try sidebar.addTab(url: try XCTUnwrap(URL(string: $0)), title: "Page", in: .split(split))
+    }
+    controller = ShellWindowController(engine: engine, sidebar: ModelSidebarSource(sidebar: sidebar, now: { .now }),
+                                       toolbarSetting: .ephemeral())
+    let boosts = WindowBoosts(center: try XCTUnwrap(BoostsCenter(engine: engine, boosts: [])), owner: controller)
+    boosts.reduceMotion = { true }
+    boosts.announce = { _ in }
+    controller.boosts = boosts
+    controller.showWindow(nil)
+    controller.window?.setFrame(NSRect(x: 100, y: 100, width: 1200, height: 800), display: false)
+    controller.rootView.split.reduceMotion = { true }
+    controller.rootView.reduceMotion = { true }
+    controller.toolbarSetting.isVisible = true
+    controller.activate(node: panes[0])
+    for pane in panes { engine.finishLoad(try XCTUnwrap(controller.engineTab(of: pane)), title: "Page") }
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+  }
+
+  override func tearDown() async throws {
+    controller.boosts?.closeAll()
+    controller.close()
+    controller = nil
+    engine = nil
+  }
+
+  private func bar(_ index: Int) -> URLBarView { controller.rootView.split.paneCards[index].toolbar.urlBar }
+
+  func testAPanesBarOpensThePanelForItsOwnSite() throws {
+    let boosts = try XCTUnwrap(controller.boosts)
+    XCTAssertEqual(bar(1).contextMenu().items.first?.title, "Boost This Site")
+    try XCTUnwrap(bar(1).onBoost)()
+    XCTAssertEqual(boosts.panel.site, "right.example")
+    let body = try XCTUnwrap(boosts.panel.shell).panel.frame
+    let pane = try XCTUnwrap(controller.window).convertToScreen(bar(1).convert(bar(1).bounds, to: nil))
+    XCTAssertTrue(body.minX < pane.maxX && body.maxX > pane.minX, "below the pane's own bar")
+  }
+
+  func testTheCodeStandsInTheFocusedPaneAndGoesWithTheFocus() throws {
+    let boosts = try XCTUnwrap(controller.boosts)
+    try XCTUnwrap(bar(1).onBoost)()
+    boosts.showCode()
+    let pane = try XCTUnwrap(boosts.codePane)
+    XCTAssertTrue(pane.isDescendant(of: controller.rootView.split.paneCards[1]))
+    XCTAssertNil(controller.rootView.split.paneCards[0].sidePaneView)
+    XCTAssertNotNil(controller.focusPaneForToolbar(0))
+    XCTAssertNil(boosts.codePane)
+    XCTAssertNil(controller.rootView.split.paneCards[1].sidePaneView)
   }
 }

@@ -22,16 +22,16 @@ final class BoostPickerView: NSView {
   let doneButton = ArchivePillButton(style: .primary, title: "Done")
 
   let outline = CAShapeLayer()
-  let label = PanelView(frame: .zero)
+  let details = PanelView(frame: .zero)
   let nameLabel = TokenLabel(labelWithString: "")
   let selectorLabel = TokenLabel(labelWithString: "")
   let hideButton = ArchivePillButton(style: .neutral, title: "Hide", metrics: .small)
 
   private(set) var element: BoostElement?
-  /// Whether the pointer is on the element's label: what it covers of the page is not meant then. Tests replace it.
+  /// Whether the pointer is on the element's details: what it covers of the page is not meant then. Tests replace it.
   lazy var isPointerOnLabel: @MainActor () -> Bool = { [weak self] in
-    guard let self, !label.isHidden, let window else { return false }
-    return label.bounds.contains(label.convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    guard let self, !details.isHidden, let window else { return false }
+    return details.bounds.contains(details.convert(window.mouseLocationOutsideOfEventStream, from: nil))
   }
 
   var onHide: (@MainActor (BoostElement) -> Void)?
@@ -52,8 +52,8 @@ final class BoostPickerView: NSView {
     selectorLabel.font = .monospacedSystemFont(ofSize: ShellType.footnote.size, weight: .regular)
     for text in [promptLabel, nameLabel, selectorLabel] { text.lineBreakMode = .byTruncatingTail }
     for view in [glyph, promptLabel, countLabel, undoButton, doneButton] as [NSView] { bar.addSubview(view) }
-    for view in [nameLabel, selectorLabel, hideButton] as [NSView] { label.addSubview(view) }
-    label.isHidden = true
+    for view in [nameLabel, selectorLabel, hideButton] as [NSView] { details.addSubview(view) }
+    details.isHidden = true
     for (button, action) in [(undoButton, #selector(undoPressed(_:))), (doneButton, #selector(donePressed(_:))),
                              (hideButton, #selector(hidePressed(_:)))] {
       button.target = self
@@ -65,9 +65,9 @@ final class BoostPickerView: NSView {
     bar.setAccessibilityRole(.group)
     bar.setAccessibilityLabel("Hide an element")
     bar.setAccessibilityIdentifier(AXID.Boosts.pickerBar)
-    label.setAccessibilityElement(true)
-    label.setAccessibilityRole(.group)
-    addSubview(label)
+    details.setAccessibilityElement(true)
+    details.setAccessibilityRole(.group)
+    addSubview(details)
     addSubview(bar)
     showCount(0)
   }
@@ -111,9 +111,9 @@ final class BoostPickerView: NSView {
     element = next
     nameLabel.stringValue = next?.name ?? ""
     selectorLabel.stringValue = next?.selector ?? ""
-    label.setAccessibilityLabel(next?.name)
+    details.setAccessibilityLabel(next?.name)
     hideButton.setAccessibilityLabelWithCell("Hide \(next?.name ?? "")")
-    label.isHidden = next == nil
+    details.isHidden = next == nil
     layoutElement()
   }
 
@@ -157,7 +157,7 @@ final class BoostPickerView: NSView {
                                          corner: ControlStyle.smallestCorner)
       }
     }
-    label.isHidden = shown == nil
+    details.isHidden = shown == nil
     guard let shown else { return }
     let button = ButtonGroup.width(of: hideButton), end = (Self.labelHeight - ControlStyle.small.height) / 2
     let name = ceil(nameLabel.intrinsicContentSize.width), selector = ceil(selectorLabel.intrinsicContentSize.width)
@@ -168,7 +168,7 @@ final class BoostPickerView: NSView {
     let above = shown.minY - Self.labelHeight, below = shown.maxY
     let y = above >= bar.frame.maxY + 4 ? above
       : below + Self.labelHeight <= bounds.height - 4 ? below : max(bar.frame.maxY + 4, shown.minY)
-    label.frame = NSRect(x: min(max(8, shown.minX), max(8, bounds.width - 8 - width)).rounded(), y: y.rounded(),
+    details.frame = NSRect(x: min(max(8, shown.minX), max(8, bounds.width - 8 - width)).rounded(), y: y.rounded(),
                          width: width, height: Self.labelHeight)
     nameLabel.frame = NSRect(x: 12, y: 10, width: nameWidth, height: 16)
     selectorLabel.frame = NSRect(x: nameLabel.frame.maxX + 8, y: 11, width: selectorWidth, height: 15)

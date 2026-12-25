@@ -137,6 +137,13 @@ public final class ContentCardView: NSView, PageControlsHost {
     return split
   }
 
+  /// The card without a side pane, for what lies over the page and keeps its place as the Toolbar comes and goes.
+  var pageBounds: CGRect {
+    guard sidePaneView != nil else { return bounds }
+    let page = split.contentFrame
+    return CGRect(x: page.minX, y: bounds.minY, width: page.width, height: bounds.height)
+  }
+
   /// The side pane's place: what the page left of the area below the Toolbar.
   private var sidePaneFrame: CGRect {
     let page = split.contentFrame
@@ -369,7 +376,7 @@ public final class ContentCardView: NSView, PageControlsHost {
   /// Centered, `ToastView.bottomInset` above the bottom edge, at most `ToastView.maxWidth` wide.
   private func layoutToast() {
     guard let toastView, !toastView.isHidden else { return }       // laid out again when it shows
-    toastView.frame = toastView.frame(centeredIn: bounds)
+    toastView.frame = toastView.frame(centeredIn: pageBounds)
   }
 
   // MARK: Status pill (#114)
@@ -388,8 +395,8 @@ public final class ContentCardView: NSView, PageControlsHost {
   /// Bottom corner of its side, `StatusPillGeometry.inset` in; the width follows the text and the card.
   private func layoutStatusPill() {
     guard let pill = statusPillView, !pill.isHidden else { return }
-    let width = pill.preferredWidth(maxWidth: StatusPillGeometry.maxWidth(cardWidth: bounds.width))
-    let frame = StatusPillGeometry.frame(corner: pill.corner, width: width, in: bounds)
+    let width = pill.preferredWidth(maxWidth: StatusPillGeometry.maxWidth(cardWidth: pageBounds.width))
+    let frame = StatusPillGeometry.frame(corner: pill.corner, width: width, in: pageBounds)
     if pill.frame != frame { pill.frame = frame }
   }
 

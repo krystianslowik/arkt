@@ -67,7 +67,7 @@ final class BoostCodePane: NSView, NSTextViewDelegate {
     statusLabel.lineBreakMode = .byTruncatingTail
     noteLabel.font = ShellType.footnote.font
     noteLabel.isSelectable = false
-    languagePicker?.setAccessibilityLabel("Language")
+    languagePicker?.setAccessibilityLabelWithCell("Language")
     languagePicker?.onChange = { [weak self] in self?.show(BoostLanguage(rawValue: $0) ?? .css) }
     well.wantsLayer = true
     ControlStyle.round(well.layer, corner: ShellRadius.card)

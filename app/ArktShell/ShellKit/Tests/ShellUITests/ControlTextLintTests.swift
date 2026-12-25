@@ -18,11 +18,11 @@ struct ControlTextLintTests {
   /// The one place that makes the plain calls.
   static let helperFile = "NSControl+AXID.swift"
 
-  /// Receivers that are no controls: windows, plain views, rows and elements. `cell` is the cell itself, `header` the
+  /// Receivers that are no controls: windows, plain views, rows and elements. `editor` is a text view, `cell` is the cell itself, `header` the
   /// command bar's group header, a text field that is listed as itself, and `super` its override.
   static let views: Set<String> = [
     "panel",
-    "window", "element", "stageElement", "row", "rowView", "tile", "bar", "list", "card", "details", "hintView",
+    "window", "element", "stageElement", "row", "rowView", "tile", "bar", "list", "card", "details", "hintView", "editor",
     "emptyView", "checkbox", "header", "cell", "super",
   ]
 

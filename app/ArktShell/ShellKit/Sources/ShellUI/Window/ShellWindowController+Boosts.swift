@@ -1,7 +1,8 @@
 import AppKit
 import EngineAPI
 
-// Boosts in the shell window (#645). The address pill's menu opens the panel. Without a `BoostsCenter` (an engine that
+// Boosts in the shell window (#645). The address pill's menu, and
+// its action for VoiceOver, open the panel. Without a `BoostsCenter` (an engine that
 // applies none), in a private window and on a page without a site there is no item, and nothing opens.
 extension ShellWindowController {
   /// Whether the current page's site can have a Boost.
@@ -28,6 +29,19 @@ extension ShellWindowController {
     let action: @MainActor () -> Void = { [weak self] in self?.toggleBoostPanel() }
     urlBar.onBoost = canBoost ? action : nil
     rootView.card.toolbar.urlBar.onBoost = canBoost ? action : nil
+    // A pane's own bar focuses the pane, as its other controls do, and has the panel below it.
+    for (index, card) in rootView.split.paneCards.enumerated() {
+      let bar = card.toolbar.urlBar
+      let pane = splitState.panes.indices.contains(index) ? splitState.panes[index] : nil
+      guard boosts.site(of: pane.flatMap(engineTab(of:))) != nil else {
+        bar.onBoost = nil
+        continue
+      }
+      bar.onBoost = { [weak self, weak bar] in
+        guard let self, let bar, self.focusPaneForToolbar(index) != nil else { return }
+        self.boosts?.togglePanel(anchoredTo: bar)
+      }
+    }
     boosts.pageDidChange()
   }
 }

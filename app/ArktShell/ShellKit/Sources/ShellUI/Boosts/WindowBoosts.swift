@@ -50,9 +50,11 @@ final class WindowBoosts {
 
   /// The site a Boost can be made for now: the current page's, as the engine names it. None in a private window, under
   /// a Peek, whose page is another one, and during the first run.
-  var site: String? {
+  var site: String? { site(of: owner?.currentTab) }
+
+  func site(of tab: TabID?) -> String? {
     guard let owner, !owner.isPrivateWindow, owner.peek.addressOverride == nil, owner.onboarding == nil,
-          let tab = owner.currentTab else { return nil }
+          let tab else { return nil }
     return center.engine.site(of: tab)
   }
 
@@ -75,9 +77,11 @@ final class WindowBoosts {
   /// The current tab, its page or what covers it changed.
   func pageDidChange() {
     let site = site
-    if panel.isShown, panel.site != site { panel.hide(keyboard: false) }
+    if panel.isShown, panel.site != site || !panel.isAnchorShown { panel.hide(keyboard: false) }
     guard let place else { return }
-    if place.tab != owner?.currentTab || place.site != site {
+    // The page may have moved to another card, as when it joins a split.
+    let card = (codePane ?? picker)?.owningCard
+    if place.tab != owner?.currentTab || place.site != site || card !== owner?.pageControlsHost {
       closeCode(keyboard: false)
       stopPicking(reopens: false)
     }

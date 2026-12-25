@@ -47,7 +47,7 @@ final class BoostsScreenshotTests: XCTestCase {
 
   private static let bannerFrame = CGRect(x: 60, y: 210, width: 460, height: 72)
 
-  private func boosts(rows: Int = 2) -> [SiteBoost] {
+  private func samples(rows: Int = 2) -> [SiteBoost] {
     var guide = SiteBoost(site: Self.site)
     guide.pageColor = .paper
     guide.font = .serif
@@ -72,7 +72,7 @@ final class BoostsScreenshotTests: XCTestCase {
                       _ show: (WindowBoosts, ShellWindowController) -> Void) throws {
     let engine = InMemoryEngine()
     engine.offersBoosts = true
-    let center = try XCTUnwrap(BoostsCenter(engine: engine, boosts: boosts(rows: rows)))
+    let center = try XCTUnwrap(BoostsCenter(engine: engine, boosts: samples(rows: rows)))
     let stub = StubSidebar()
     let space = stub.addSpace(title: "Work", theme: AlertScreenshotTests.workTheme(dark: dark))
     let node = stub.addTab(url: try XCTUnwrap(URL(string: "https://\(Self.site)/lichens")),
@@ -105,7 +105,7 @@ final class BoostsScreenshotTests: XCTestCase {
     let engine = InMemoryEngine()
     engine.offersBoosts = true
     let settings = AppSettings.ephemeral()
-    let center = try XCTUnwrap(BoostsCenter(engine: engine, boosts: boosts()))
+    let center = try XCTUnwrap(BoostsCenter(engine: engine, boosts: samples()))
     let library = LibraryWindowController(model: DownloadsModel(engine: engine, settings: settings), settings: settings,
                                           boosts: BoostsSectionController(center: center))
     let window = try XCTUnwrap(library.window)
