@@ -38,13 +38,13 @@ Drawn in [#1200](https://github.com/krystianslowik/arkt/pull/1200), all picked o
 | Profiles ([#611](https://github.com/krystianslowik/arkt/issues/611)) | A, A, A: details open in the list; a used profile cannot be deleted; moving a tab to another profile always asks | [`profiles`](profiles/README.md), [#1211](https://github.com/krystianslowik/arkt/pull/1211) | only the model, [#1213](https://github.com/krystianslowik/arkt/pull/1213). Stays hidden until the engine separates profiles ([#101](https://github.com/krystianslowik/arkt/issues/101)) |
 | About window ([#71](https://github.com/krystianslowik/arkt/issues/71)) | B: the wide layout | [`about`](about/README.md), [#1224](https://github.com/krystianslowik/arkt/pull/1224) | in review, [#1226](https://github.com/krystianslowik/arkt/pull/1226), without the motions |
 | Logo motions | 1 Fold, 2 Close, 4 Line, 6 Press | [`logo-motion`](logo-motion/README.md), [#1214](https://github.com/krystianslowik/arkt/pull/1214) | not built |
-| First page after setup ([#1050](https://github.com/krystianslowik/arkt/issues/1050)) | B: the setup steps that were skipped | `first-page`, [#1227](https://github.com/krystianslowik/arkt/pull/1227) | being built |
+| First page after setup ([#1050](https://github.com/krystianslowik/arkt/issues/1050)) | B: the setup steps that were skipped | [`first-page`](first-page/README.md), [#1235](https://github.com/krystianslowik/arkt/pull/1235) | being built |
 | Clear browsing data ([#637](https://github.com/krystianslowik/arkt/issues/637)) | A with B's summary line (2026-11-05); missing states: one drawing | [`clear-browsing-data`](clear-browsing-data/README.md), [#1230](https://github.com/krystianslowik/arkt/pull/1230) | in review as a draft, [#1234](https://github.com/krystianslowik/arkt/pull/1234). Hidden until the engine can clear |
 | Data of one site ([#651](https://github.com/krystianslowik/arkt/issues/651)) | one drawing | [`site-control-center`](site-control-center/README.md), #1230 | being built |
 | Extensions pinned by a policy ([#917](https://github.com/krystianslowik/arkt/issues/917)) | one drawing | [`extensions`](extensions/README.md), #1230 | not built |
-| Full screen hint and Esc ([#613](https://github.com/krystianslowik/arkt/issues/613)) | one drawing | `full-screen`, [#1232](https://github.com/krystianslowik/arkt/pull/1232) | not built |
-| Quitting ([#928](https://github.com/krystianslowik/arkt/issues/928), [#975](https://github.com/krystianslowik/arkt/issues/975)) | one drawing: one question at most | `quitting`, [#1233](https://github.com/krystianslowik/arkt/pull/1233) | not built in this form |
-| What a page asks for: passwords, devices, signing in, paying ([#122](https://github.com/krystianslowik/arkt/issues/122), [#632](https://github.com/krystianslowik/arkt/issues/632)) | one drawing: a card when the page goes on, a sheet when it waits | `page-prompts`, [#1235](https://github.com/krystianslowik/arkt/pull/1235) | not built |
+| Full screen hint and Esc ([#613](https://github.com/krystianslowik/arkt/issues/613)) | one drawing | [`full-screen`](full-screen/README.md), [#1235](https://github.com/krystianslowik/arkt/pull/1235) | not built |
+| Quitting ([#928](https://github.com/krystianslowik/arkt/issues/928), [#975](https://github.com/krystianslowik/arkt/issues/975)) | one drawing: one question at most | [`quitting`](quitting/README.md), [#1235](https://github.com/krystianslowik/arkt/pull/1235) | not built in this form |
+| What a page asks for: passwords, devices, signing in, paying ([#122](https://github.com/krystianslowik/arkt/issues/122), [#632](https://github.com/krystianslowik/arkt/issues/632)) | one drawing: a card when the page goes on, a sheet when it waits | [`page-prompts`](page-prompts/README.md), [#1235](https://github.com/krystianslowik/arkt/pull/1235) | not built |
 | Docked Developer Tools ([#996](https://github.com/krystianslowik/arkt/issues/996)) | one drawing: one card for page and tools | [`docked-tools`](docked-tools/README.md), [#1236](https://github.com/krystianslowik/arkt/pull/1236) | not built |
 | Link cards ([#650](https://github.com/krystianslowik/arkt/issues/650)) | one drawing: only what is already open or known | [`previews`](previews/README.md), #1236 | not built |
 | Unread counts on Favorites ([#338](https://github.com/krystianslowik/arkt/issues/338)) | one drawing | [`favorite-unread`](favorite-unread/README.md), #1236 | not built |
@@ -52,8 +52,6 @@ Drawn in [#1200](https://github.com/krystianslowik/arkt/pull/1200), all picked o
 | Search engine in Settings ([#562](https://github.com/krystianslowik/arkt/issues/562)) | one drawing | [`command-bar`](command-bar/README.md), "Search engine", #1236 | not built |
 | Share in the menu bar ([#1171](https://github.com/krystianslowik/arkt/issues/1171)) | text only | [`tab-context-menus`](tab-context-menus/tab-context-menus.md), 3.9, #1236 | not built |
 | Web icons ([#75](https://github.com/krystianslowik/arkt/issues/75)) | from the existing mark | [`brand`](brand/README.md), "Web icons", #1236 | files ready for the site |
-
-Folders without a link are not in `main` yet; they come with their pull request.
 
 ## Not decided
 
