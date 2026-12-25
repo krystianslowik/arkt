@@ -339,7 +339,13 @@ final class PermissionWindowTests: XCTestCase {
       for cardFirst in [true, false] {
         let what = "\(name), \(cardFirst ? "the card first" : "the card later")"
         announced = 0
-        if cardFirst { _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation])) }
+        if cardFirst {
+          _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation]))
+          let card = try XCTUnwrap(controller.messageCards.panel(for: tab), what).panel
+          waitUntil("\(what): the card takes clicks") {
+            target(at: NSPoint(x: card.frame.midX, y: card.frame.midY), card: card) == "card"
+          }
+        }
         let view = try XCTUnwrap(open(), what)
         if !cardFirst { _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation])) }
         XCTAssertEqual(announced, 1, what)
@@ -351,14 +357,19 @@ final class PermissionWindowTests: XCTestCase {
         let middle = CGPoint(x: over.midX - card.panel.frame.minX, y: card.panel.frame.maxY - over.midY)
         XCTAssertFalse(try XCTUnwrap(mask.path).contains(middle), "\(what): left out")
         XCTAssertFalse(card.panel.hasShadow, what)
+        let covered = NSPoint(x: over.midX, y: over.midY), frame = card.panel.frame
         waitUntil("\(what): a click there goes to the popover's window") {
-          target(at: NSPoint(x: over.midX, y: over.midY), card: card.panel) == "window"
+          target(at: covered, card: card.panel) == "window"
         }
-        let rest = NSPoint(x: card.panel.frame.maxX - 20, y: card.panel.frame.maxY - 20)
-        if !over.insetBy(dx: -20, dy: -20).contains(rest) {
-          XCTAssertTrue(try XCTUnwrap(mask.path).contains(CGPoint(x: card.panel.frame.width - 20, y: 20)), what)
-        }
+        // The rest of the card is still there and takes its clicks.
+        let rest = try XCTUnwrap([NSPoint(x: frame.maxX - 6, y: frame.midY), NSPoint(x: frame.midX, y: frame.maxY - 6),
+                                  NSPoint(x: frame.midX, y: frame.minY + 6)]
+          .first { !over.insetBy(dx: -4, dy: -4).contains($0) }, "\(what): some of the card shows")
+        XCTAssertEqual(target(at: rest, card: card.panel), "card", "\(what): beside the popover")
         try assertWaitsUnder(what, tab, card) { close() }
+        waitUntil("\(what): the card takes the click there again") {
+          target(at: covered, card: card.panel) == "card"
+        }
         engine.withdrawPermission(in: tab)
       }
     }
