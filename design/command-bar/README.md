@@ -179,7 +179,7 @@ it shows 12 whole rows (`commands-long-*.png`).
 
 Hold Control alone, type the name of a menu command, press Return. The maintainer picked a group in the ordinary bar on
 2026-12-25, from three directions (the others: a list of its own, and holding the key until the command runs). The words
-"Type Travel" are not shown to people; the app says "Search Menus".
+"Type Travel" are not shown to people; the app says "Search Menus...".
 
 ### Two ways to open the bar
 
@@ -258,7 +258,7 @@ After the key was let go once, the table under Keyboard holds: Ctrl-N and Ctrl-P
 
 Settings > Shortcuts, `settings-shortcuts` in [`design/look-2027`](../look-2027/README.md): a first group **Hold a key** with "Open the command bar
 when I hold Command ⌘" and "Search menus when I hold Control ⌃" ("Finds any menu command by its name."). Below it: "Hold the key alone
-for a moment. Pressing another key or clicking cancels it." The menu item is a normal row in the File section, **Search Menus**, with
+for a moment. Pressing another key or clicking cancels it." The menu item is a normal row in the File section, **Search Menus...**, with
 Set Shortcut. The search field finds all three.
 
 ## Keyboard

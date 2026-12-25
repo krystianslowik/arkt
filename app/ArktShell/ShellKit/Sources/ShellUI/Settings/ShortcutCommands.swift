@@ -110,7 +110,7 @@ enum ShortcutCommands {
     ]
     var table: [String: Command] = [:]
     for selector in rebindable { table[selector] = Command(id: ShortcutActionID(String(selector.dropLast()))) }
-    table["searchMenus:"] = Command(id: searchMenus, title: "Search Menus")
+    table["searchMenus:"] = Command(id: searchMenus)
     table["closeTab:"] = Command(id: ShortcutActionID("closeTab"), title: "Archive Tab")
     // A field must never lose these keys (maintainer decision 2026-11-16, #828).
     table["undo:"] = Command(id: ShortcutActionID("undo"), readOnlyReason: textEditing)

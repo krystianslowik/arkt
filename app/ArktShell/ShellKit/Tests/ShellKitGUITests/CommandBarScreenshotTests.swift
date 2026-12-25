@@ -138,7 +138,7 @@ final class CommandBarScreenshotTests: XCTestCase {
     for name in ["search", "empty", "hover", "worst"] { try await render(name, .light, solid: true) }
   }
 
-  /// Settings > Shortcuts with the group "Hold a key" and the row Search Menus (#561).
+  /// Settings > Shortcuts with the group "Hold a key" and the row Search Menus... (#561).
   func testRenderTheHoldSwitchesInSettings() async throws {
     let commands = AppCommands()
     let menu = MainMenu.make(commands: commands).menu
@@ -165,7 +165,13 @@ final class CommandBarScreenshotTests: XCTestCase {
 
   private func render(_ name: String, _ flavor: ThemeFlavor, solid: Bool = false) async throws {
     let data = state(name)
-    let shell = ShellWindowController(engine: InMemoryEngine(), sidebar: StubSidebar.sample())
+    let sidebar = StubSidebar.sample()
+    if flavor == .dark, let first = sidebar.spaceOrder.first {
+      // The sample's first theme is light and stays light in dark mode (ThemeContrast); the design shows a dark one.
+      sidebar.setTheme(first, to: SpaceThemeInfo(baseColors: [.srgb(hex: 0x3A2E1C), .srgb(hex: 0x1E1F1B)],
+                                                 isDark: true))
+    }
+    let shell = ShellWindowController(engine: InMemoryEngine(), sidebar: sidebar)
     self.shell = shell
     let window = try XCTUnwrap(shell.window)
     window.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
@@ -186,8 +192,11 @@ final class CommandBarScreenshotTests: XCTestCase {
     bar.suggestionsProvider = { _ in suggestions }
     let searchesMenus = name.hasPrefix("commands") || name == "small-commands"
     if name.contains("command") {                                  // #561, from the real menu bar
-      let menu = MainMenu.make(commands: AppCommands()).menu
-      bar.commandsProvider = { [weak shell] in MenuCommands.available(in: menu, from: shell?.window) }
+      let commands = AppCommands()                                 // the menu items hold it weakly
+      let menu = MainMenu.make(commands: commands).menu
+      bar.commandsProvider = { [weak shell] in
+        withExtendedLifetime(commands) { MenuCommands.available(in: menu, from: shell?.window) }
+      }
       if name == "commands-long" {
         bar.commandsProvider = {
           [.init(id: .init("a"), title: "Move Every Open Tab of This Space and Its Folders to Another Space",

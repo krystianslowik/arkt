@@ -863,7 +863,7 @@ final class SettingsWindowTests: XCTestCase {
     controller.setShortcutSearch("search menus")
     XCTAssertNil(Self.view("settings.shortcuts.holdCommand", in: root))
     XCTAssertNotNil(Self.view("settings.shortcuts.holdControl", in: root))
-    XCTAssertEqual(controller.visibleShortcutTitles, ["Search Menus"])
+    XCTAssertEqual(controller.visibleShortcutTitles, ["Search Menus..."])
     let recorder = try find("settings.shortcuts.record.searchMenus", in: controller, as: NSButton.self)
     XCTAssertEqual(recorder.title, "Set Shortcut")
     controller.setShortcutSearch("command bar")
