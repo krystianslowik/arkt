@@ -72,14 +72,16 @@ public enum OnboardingCopy {
     case .counting, .ready, .importing:
       mode == .reentry ? "Arkt adds what's new. Spaces already in Arkt stay as they are."
         : "Your other browser stays as it is."
-    case .imported(let skipped): importedNote(skipped: skipped)
+    case .imported(let skipped, let isPartial): importedNote(skipped: skipped, isPartial: isPartial)
     case .failed: "Arkt couldn't read it. Try again, or import later from File > Import Browser Data."
     }
   }
 
   /// "All of it" only when nothing failed (#375), so the note never contradicts itself.
-  public static func importedNote(skipped: Int) -> String {
-    guard skipped > 0 else { return "All of it came over. Your other browser stays as it is." }
+  public static func importedNote(skipped: Int, isPartial: Bool = false) -> String {
+    guard skipped > 0 else {
+      return "\(isPartial ? "Most" : "All") of it came over. Your other browser stays as it is."
+    }
     return "Most of it came over. \(skipped) \(skipped == 1 ? "item" : "items") couldn't be imported."
   }
 

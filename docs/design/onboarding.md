@@ -51,7 +51,7 @@ the system font) were rejected as generic. Three directions were then drawn from
 | 7 | First-launch window size | **At least 1000 x 680 pt**, clamped to the screen's visible frame |
 | 8 | Look and experience | **Hero**: every step is the arkt.dev hero. Window-wide brand field, Avenir Next at the website's scale, the website's pill buttons, one particle field as the stage |
 | 9 | Arc in the product | **The word "Arc" never appears in the product's UI** (onboarding copy, swatch names, alerts, menu items, accessibility labels and announcements), and no visual depicts Arc. The copy speaks of "your browser data" and "your other browser". This spec and engineering text still name Arc as the data source |
-| 10 | Imported note when items were skipped (#375) | **"All of it came over." only when nothing failed**; otherwise "Most of it came over. {n} items couldn't be imported." |
+| 10 | Imported note when items were skipped (#375) | **"All of it came over." only when nothing failed**; otherwise "Most of it came over. {n} items couldn't be imported."; "Most of it came over. Your other browser stays as it is." when a type failed or was stopped, or only its items were refused |
 | 11 | Particle fallback trigger (#375) | **30 of the last 60 frames over 2 ms of GPU time** (a sliding window), not 30 consecutive frames |
 | 12 | Footer during the finish fold (#375) | **The footer fades out at the start of the fold**, with the content, so the ribbon never passes behind it |
 

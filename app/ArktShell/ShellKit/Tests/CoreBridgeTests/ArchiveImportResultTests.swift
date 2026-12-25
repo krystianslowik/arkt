@@ -81,6 +81,47 @@ struct ArchiveImportResultTests {
     #expect(rig.state.subtitle == "Most of it came over.")
   }
 
+  // MARK: The first run's note
+
+  private static let most = "Most of it came over. Your other browser stays as it is."
+
+  /// The note after the result, from what the finished flow reports.
+  private func note(_ archive: SpacesAndTabsResult, _ outcomes: [ImportDataType: ImportTypeOutcome]) async throws -> String {
+    let rig = Rig()
+    rig.spaces.result = archive
+    _ = await rig.reachProgress()
+    rig.importer.finish(BrowserDataImportModelTests.summary(outcomes))
+    #expect(await settle { rig.state.phase == .result })
+    rig.model.finish()
+    let outcome = try #require(rig.outcomes.finished.first)
+    return OnboardingCopy.importedNote(skipped: outcome.skippedSidebarItems, isPartial: outcome.isPartial)
+  }
+
+  private static func sidebar(archiveFailed: Bool = false) -> SpacesAndTabsResult {
+    SpacesAndTabsResult(items: 9, skipped: 0, failed: false, importedSpaces: [], archiveFailed: archiveFailed)
+  }
+
+  private static let everything = Dictionary(uniqueKeysWithValues: ImportDataType.allCases.map {
+    ($0, ImportTypeOutcome.done(ImportItemCounts(written: 1)))
+  })
+
+  @Test func theNoteDoesNotSayAllWhenTheArchiveFailed() async throws {
+    #expect(try await note(Self.sidebar(archiveFailed: true), Self.everything) == Self.most)
+  }
+
+  @Test(arguments: [
+    .failed(reason: "read failed"), .skipped(reason: "cancelled"), .done(ImportItemCounts(written: 1, failed: 2)),
+  ] as [ImportTypeOutcome])
+  func theNoteDoesNotSayAllWhenHistoryIsMissingOrIncomplete(history: ImportTypeOutcome) async throws {
+    var outcomes = Self.everything
+    outcomes[.history] = history
+    #expect(try await note(Self.sidebar(), outcomes) == Self.most)
+  }
+
+  @Test func theNoteSaysAllWhenEverythingCameOver() async throws {
+    #expect(try await note(Self.sidebar(), Self.everything) == "All of it came over. Your other browser stays as it is.")
+  }
+
   /// One change of the state, so VoiceOver hears the row it can find: "Spaces and tabs imported".
   @Test func theArchiveIsNotAnnouncedWhileImporting() async {
     let rig = Rig()

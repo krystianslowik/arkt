@@ -445,14 +445,17 @@ public struct BrowserDataImportOutcome: Equatable, Sendable {
   public var attempted: Bool
   /// Archived ones included: the first run's note speaks of everything that came over (#1020).
   public var skippedSidebarItems: Int
+  /// Something came over, but not everything: a type failed or was stopped, or some of its items were refused.
+  public var isPartial: Bool
   /// The added ones, or without any those of the import that are already in Arkt (#1140).
   public var importedSpaces: [SpaceID]
 
   public init(importedAnything: Bool, attempted: Bool = false, skippedSidebarItems: Int = 0,
-              importedSpaces: [SpaceID] = []) {
+              importedSpaces: [SpaceID] = [], isPartial: Bool = false) {
     self.importedAnything = importedAnything
     self.attempted = attempted || importedAnything
     self.skippedSidebarItems = skippedSidebarItems
     self.importedSpaces = importedSpaces
+    self.isPartial = isPartial
   }
 }
