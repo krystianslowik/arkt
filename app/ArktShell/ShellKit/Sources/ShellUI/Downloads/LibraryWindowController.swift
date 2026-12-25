@@ -342,6 +342,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
       cancelOperation(nil)
       return true
     case #selector(NSResponder.moveDown(_:)):
+      guard empty == .none else { return true }          // no list to go to: typing goes on
       window?.makeFirstResponder(listView)
       if listView.selectedID == nil { listView.moveSelection(by: 1) }
       return true

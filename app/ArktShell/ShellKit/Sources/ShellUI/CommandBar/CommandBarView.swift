@@ -182,6 +182,17 @@ class CommandBarView: NSView {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   nonisolated static let placeholder = "Search or enter address"
+  nonisolated static let menuSearchPlaceholder = "Search menus or enter address"
+
+  /// The bar searches the menus (#561): it says so in the field and to VoiceOver.
+  var searchesMenus = false {
+    didSet {
+      guard searchesMenus != oldValue else { return }
+      setAccessibilityLabel(searchesMenus ? "Command bar, menu commands first" : identity.label)
+      field.setAccessibilityLabelWithCell(searchesMenus ? Self.menuSearchPlaceholder : identity.fieldLabel)
+      refreshPlaceholder()
+    }
+  }
 
   /// Called with the result row under the pointer when it moves over one. Only moves select, so a pointer that
   /// already rests where the bar appears does not change the selection.
@@ -213,14 +224,15 @@ class CommandBarView: NSView {
     refreshMagnifier()
   }
 
-  private var shownPlaceholder: (flavor: ThemeFlavor, increasedContrast: Bool)?
+  private var shownPlaceholder: (text: String, flavor: ThemeFlavor, increasedContrast: Bool)?
 
   private func refreshPlaceholder() {
     // A show repeats the previous placeholder: setting it again would redraw the field in the first frame's commit.
-    if let shown = shownPlaceholder, shown.flavor == flavor, shown.increasedContrast == drawsIncreasedContrast { return }
-    shownPlaceholder = (flavor, drawsIncreasedContrast)
+    let text = searchesMenus ? Self.menuSearchPlaceholder : identity.placeholder
+    if let shown = shownPlaceholder, shown == (text, flavor, drawsIncreasedContrast) { return }
+    shownPlaceholder = (text, flavor, drawsIncreasedContrast)
     let color = drawsIncreasedContrast ? ShellTokens.commandBarSecondaryText : ShellTokens.commandBarTertiaryText
-    field.placeholderAttributedString = NSAttributedString(string: identity.placeholder, attributes: [
+    field.placeholderAttributedString = NSAttributedString(string: text, attributes: [
       .font: ShellType.commandInput.font,
       .foregroundColor: color.resolve(flavor).nsColor(),
     ])

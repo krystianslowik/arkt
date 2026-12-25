@@ -19,6 +19,7 @@ the Archive and toasts already use under Increase Contrast; they point at this t
 | Sidebar row, current | `tabCurrent`, no edge | same fill + 1 pt `increasedContrastEdge` |
 | Sidebar row, hover | `sidebarItemHovered` 10 % | same fill + 1 pt edge |
 | Sidebar row, visible (other split pane) | `tabContentVisible` | same fill + 1 pt edge |
+| Sidebar row, multi-selected | `tabMultiSelected` | same fill + 1 pt edge |
 | Sidebar row, previous | `tabPrevious` | same fill + 1 pt edge |
 | Sidebar row, previous hovered | `tabPreviousHovered` | same fill + 1 pt edge |
 | Sidebar row, pressed | `tabPressed` | same fill + 1 pt edge |

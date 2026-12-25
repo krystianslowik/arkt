@@ -29,6 +29,18 @@ public final class ShellWindowSet {
   /// The connected screens a saved frame is placed on; tests replace it.
   public var screens: @MainActor () -> [ScreenGeometry] = { ScreenGeometry.current() }
   public let commandBarSettings: CommandBarSettings
+  /// Holding Command or Control alone (#561).
+  private(set) lazy var keyHolds = KeyHolds { [weak self] in
+    self?.controllers.first { $0.window === NSApp.keyWindow && !$0.isShowingOnboarding }
+  }
+
+  /// Settings > Shortcuts > Hold a key.
+  public func applyKeyHolds(_ settings: AppSettings) {
+    var keys: Set<KeyHolds.Key> = []
+    if settings.opensCommandBarOnCommandHold { keys.insert(.command) }
+    if settings.searchesMenusOnControlHold { keys.insert(.control) }
+    keyHolds.enabled = keys
+  }
   /// The one-off Copy URL tip's state (BH-196, #404), shared by every window; the app sets its stored one.
   public var copyLinkEducation: CopyLinkEducation = .ephemeral()
   /// The app's hooks on a new window (archive, stamps, favicons, import); runs before the window is shown.

@@ -60,13 +60,15 @@ public enum SidebarMetrics {
 }
 
 public enum TabRowState: Sendable, Equatable {
-  case current, contentVisible, previous, previousHovered, pressed, normal
+  /// `multiSelected` is drawn only (`SidebarOutlineController.displayedState(for:)`); the resolver never returns it.
+  case current, contentVisible, multiSelected, previous, previousHovered, pressed, normal
 
   /// Black-or-white at Arc's token levels over the theme; nil = no fill.
   public func background(_ flavor: ThemeFlavor) -> RGBA? {
     switch self {
     case .current: ShellTokens.tabCurrent.resolve(flavor)
     case .contentVisible: ShellTokens.tabContentVisible.resolve(flavor)
+    case .multiSelected: ShellTokens.tabMultiSelected.resolve(flavor)
     case .previous: ShellTokens.tabPrevious.resolve(flavor)
     case .previousHovered: ShellTokens.tabPreviousHovered.resolve(flavor)
     case .pressed: ShellTokens.tabPressed.resolve(flavor)
@@ -74,11 +76,11 @@ public enum TabRowState: Sendable, Equatable {
     }
   }
 
-  /// The state actually drawn once pointer feedback is folded in. Current and visible rows keep their fill;
+  /// The state actually drawn once pointer feedback is folded in. Current, visible and selected rows keep their fill;
   /// pressing a resting row shows the pressed level; hovering the previous row lifts it.
   public func displayed(hovered: Bool, pressed: Bool) -> TabRowState {
     switch self {
-    case .current, .contentVisible: self
+    case .current, .contentVisible, .multiSelected: self
     case .previous where pressed, .normal where pressed: .pressed
     case .previous where hovered: .previousHovered
     default: self

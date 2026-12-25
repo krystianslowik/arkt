@@ -567,7 +567,7 @@ final class FolderTests: XCTestCase {
           XCTAssertGreaterThanOrEqual(try harness.row(selected), 0, "fixture: \(label)")
           XCTAssertEqual(Set(outline.selection.nodes), [world.today[0], selected], label)
           let row = outline.outlineView.rowView(atRow: try harness.row(selected), makeIfNecessary: true)
-          XCTAssertEqual((row as? SidebarRowView)?.state, .contentVisible, label)
+          XCTAssertEqual((row as? SidebarRowView)?.state, .multiSelected, label)
         }
       }
     }

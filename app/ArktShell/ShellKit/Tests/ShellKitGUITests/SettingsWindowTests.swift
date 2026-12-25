@@ -537,7 +537,8 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertNil(Self.view(identifier, in: root), "clearing removes the row from its old key search")
     controller.setShortcutSearch("Sidebar")
     XCTAssertNotNil(Self.view(identifier, in: root), "an unbound action remains searchable by title")
-    XCTAssertEqual(recorder.title, "None")
+    XCTAssertEqual(recorder.title, "Set Shortcut")
+    XCTAssertEqual(recorder.accessibilityValue() as? String, "None")
 
     controller.setShortcutSearch("Command-S")
     XCTAssertNil(Self.view(identifier, in: root), "a cleared action does not match its default")
@@ -836,7 +837,39 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertEqual(notice.stringValue, "Command W is already used by Archive Tab.")
     try find("settings.shortcuts.conflict.use", in: controller, as: NSButton.self).performClick(nil)
     XCTAssertEqual(item.keyEquivalent, "")
-    XCTAssertEqual(try find("settings.shortcuts.record.closeTab", in: controller, as: NSButton.self).title, "None")
+    XCTAssertEqual(try find("settings.shortcuts.record.closeTab", in: controller, as: NSButton.self).title,
+                   "Set Shortcut")
+  }
+
+  /// Settings > Shortcuts > Hold a key (#561): off by default, applied at once, named without the symbols, and found by
+  /// the search field with Search Menus.
+  func testHoldAKeyAndSearchMenus() throws {
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
+    ShortcutCatalog.bind(model: model, to: menu)
+    defer { ShortcutCatalog.unbind(from: menu) }
+    let controller = make(menu: menu, editor: model)
+    controller.show(pane: .shortcuts)
+    let root = try XCTUnwrap(controller.window?.contentView)
+    let command = try find("settings.shortcuts.holdCommand", in: controller, as: SettingsSwitch.self)
+    let control = try find("settings.shortcuts.holdControl", in: controller, as: SettingsSwitch.self)
+    XCTAssertEqual([command.state, control.state], [.off, .off])
+    XCTAssertEqual(command.accessibilityLabel(), "Open the command bar when I hold Command")
+    XCTAssertEqual(control.accessibilityLabel(), "Search menus when I hold Control")
+    control.performClick(nil)
+    XCTAssertTrue(controller.settings.searchesMenusOnControlHold)
+    XCTAssertFalse(controller.settings.opensCommandBarOnCommandHold)
+
+    controller.setShortcutSearch("search menus")
+    XCTAssertNil(Self.view("settings.shortcuts.holdCommand", in: root))
+    XCTAssertNotNil(Self.view("settings.shortcuts.holdControl", in: root))
+    XCTAssertEqual(controller.visibleShortcutTitles, ["Search Menus..."])
+    let recorder = try find("settings.shortcuts.record.searchMenus", in: controller, as: NSButton.self)
+    XCTAssertEqual(recorder.title, "Set Shortcut")
+    controller.setShortcutSearch("command bar")
+    XCTAssertNotNil(Self.view("settings.shortcuts.holdCommand", in: root))
+    controller.settings.resetToDefaults()
+    XCTAssertEqual(control.state, .off)
   }
 
   /// The system-wide Little Arkt shortcut takes its key before the menu, so nothing else can use it while it is on.
