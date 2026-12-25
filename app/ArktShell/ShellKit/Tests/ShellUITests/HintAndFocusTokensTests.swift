@@ -148,7 +148,7 @@ struct HintAndFocusTokensTests {
     let surfaces: [(String, RGBA)] = [
       ("find bar", brand), ("library", AlertTokens.dialogSurface.resolve(flavor)),
       ("download row", ShellContrastProbe.over(DownloadsTokens.rowFill.resolve(flavor), brand)),
-      ("current rail item", ShellContrastProbe.over(ShellTokens.tabCurrent.resolve(flavor), brand)),
+      ("current rail item", ShellContrastProbe.over(ShellTokens.controlFill1.resolve(flavor), brand)),
       ("import list", ShellContrastProbe.over(ArchiveTokens.listField.resolve(flavor), brand)),
     ]
     for (name, base) in surfaces {

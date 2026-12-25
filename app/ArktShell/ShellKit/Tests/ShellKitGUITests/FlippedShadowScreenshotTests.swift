@@ -32,7 +32,7 @@ final class FlippedShadowScreenshotTests: XCTestCase {
   }
 
   /// #796: the Archive's own table with its second row selected. Writes `archive-selected-row-<light|dark>.png`: the
-  /// `controlFill1` fill, and the lift of the rail's current item.
+  /// flat `controlFill1` fill.
   func testArchiveTableShots() async throws {
     for flavor in [ThemeFlavor.light, .dark] { try await archiveTableShot(flavor) }
   }
@@ -92,10 +92,6 @@ final class FlippedShadowScreenshotTests: XCTestCase {
     sidebarRow.flavor = flavor
     sidebarRow.state = .current
     container.addSubview(sidebarRow)
-    let railItem = LibraryRailItem(section: .archive)
-    railItem.frame = NSRect(x: 300, y: 112, width: 176, height: 32)
-    railItem.isCurrent = true
-    container.addSubview(railItem)
 
     window.orderFront(nil)
     container.layoutSubtreeIfNeeded()

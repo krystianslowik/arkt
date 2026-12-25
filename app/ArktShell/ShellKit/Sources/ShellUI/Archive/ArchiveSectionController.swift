@@ -969,7 +969,8 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
     let footer = NSRect(x: ArchiveMetrics.footerLeading, y: footerTop,
                         width: max(0, width - ArchiveMetrics.footerLeading - ArchiveMetrics.footerTrailing),
                         height: ArchiveMetrics.footerHeight)
-    ButtonGroup(extra: [clearLink]).placeRow(in: footer, at: .leading)
+    // The words start under the headings; the button's hover fill reaches out to the left of them.
+    ButtonGroup(extra: [clearLink]).placeRow(in: footer.offsetBy(dx: -clearLink.textInset, dy: 0), at: .leading)
     ButtonGroup(action: restoreSeveralPill).placeRow(in: footer, at: .trailing)
     let labelHeight = ceil(footerLabel.intrinsicContentSize.height)
     let labelX = clearLink.frame.maxX + 2

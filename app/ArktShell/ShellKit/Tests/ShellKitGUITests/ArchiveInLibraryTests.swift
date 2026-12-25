@@ -308,6 +308,40 @@ final class ArchiveInLibraryTests: XCTestCase {
     XCTAssertEqual(archive.selectedItems, [1])
   }
 
+  // MARK: The look
+
+  /// Every current section has the flat fill of a selected row, which stands out without a shadow, and an edge under
+  /// Increase Contrast.
+  func testTheCurrentSectionLooksLikeASelectedRow() throws {
+    let setting = ControlStyle.increaseContrast
+    defer { ControlStyle.increaseContrast = setting }
+    for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+      for section in [LibrarySection.archive, .downloads, .history] {
+        for increased in [false, true] {
+          ControlStyle.increaseContrast = { increased }
+          let item = LibraryRailItem(section: section)
+          item.appearance = NSAppearance(named: appearance)
+          item.isCurrent = true
+          item.viewDidChangeEffectiveAppearance()
+          XCTAssertEqual(item.plate.backgroundColor, ShellTokens.controlFill1.resolve(item.archiveFlavor).cgColor)
+          XCTAssertEqual(item.plate.shadowOpacity, 0)
+          XCTAssertEqual(item.plate.borderWidth, increased ? 1 : 0)
+          item.isCurrent = false
+          XCTAssertNil(item.plate.backgroundColor)
+          XCTAssertEqual(item.plate.borderWidth, 0)
+        }
+      }
+    }
+  }
+
+  func testClearArchiveStartsUnderTheHeadings() async throws {
+    let archive = try await shown(DayArchiveSource(days: [1]))
+    let day = try XCTUnwrap(archive.tableView.view(atColumn: 0, row: 0, makeIfNecessary: true) as? ArchiveDayCellView)
+    day.layoutSubtreeIfNeeded()
+    let heading = day.convert(day.titleField.frame, to: archive.view).minX + 2   // a label's text starts 2 pt in
+    XCTAssertEqual(archive.clearLink.frame.minX + archive.clearLink.textInset, heading)
+  }
+
   // MARK: Buttons on the rows
 
   func testRestoreStandsOnTheSelectedRowBeforeTheTime() async throws {
