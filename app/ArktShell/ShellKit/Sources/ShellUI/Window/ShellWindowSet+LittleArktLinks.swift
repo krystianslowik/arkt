@@ -100,7 +100,9 @@ extension ShellWindowSet {
   @discardableResult
   public func openLaunchWindow(links: [URL]) -> ShellWindowController {
     let startedByLink = hasLinkWindow || links.contains { opensInLittleArkt(link: $0) }
-    return openWindow(opensFirstTab: true, kind: .regular, behind: startedByLink)
+    let window = openWindow(opensFirstTab: true, kind: .regular, behind: startedByLink)
+    for little in littleArkts { little.refreshTopBar() }             // Open in now has a window and a Space to name
+    return window
   }
 
   /// A Little Arkt window opened for a link from another app.

@@ -589,6 +589,18 @@ final class LittleArktLinksTests: XCTestCase {
     XCTAssertTrue(main.savesSession, "the main window keeps the session")
   }
 
+  func testALinksButtonNamesTheSpaceOfTheLaunchWindowOpenedAfterIt() throws {
+    let rig = try makeRig()
+    rig.engine.openEngineWindow(request(link))
+    let little = try XCTUnwrap(rig.set.littleArkts.first)
+    XCTAssertEqual(little.topBar.openButton.title, "Open in New Window", "no main window yet")
+
+    let main = rig.set.openLaunchWindow(links: [])
+
+    let space = try XCTUnwrap(main.littleArktTargetSpace)
+    XCTAssertEqual(little.topBar.openButton.title, "Open in \(space.title)")
+  }
+
   func testALaunchWithoutALinkOpensTheMainWindowInFront() throws {
     let rig = try makeRig()
     let earlier = rig.set.openWindow(opensFirstTab: false)
