@@ -245,7 +245,7 @@ the pane that asked. Never two questions at once.
 and corners (extension install sheets). Until an engine with 0 reserved is built (not before 2027-01-06), infobars stay
 a strip with the new small buttons. Permission questions become the card at once.
 
-## 5. Settings (`settings-general`, `-spaces`, `-privacy`, `-dialog`)
+## 5. Settings (`settings-general`, `-spaces`, `-shortcuts`, `-privacy`, `-dialog`)
 
 Only rows that work. Under a pane's last group, 18 below, 12 pt `secondaryText`, at most 600 wide, not a control:
 
@@ -263,6 +263,9 @@ adds a fifth.
 
 A row that works but is off for now (Send Crash Report) stays, at 42 %. When a feature arrives, its row appears and its
 words leave the line; an empty line is not drawn. A group with no working row is not drawn. Top tabs and 680 wide stay.
+
+`settings-shortcuts` shows the group "Hold a key" and the row "Search Menus" (#561); the rules are in
+[`design/command-bar`](../command-bar/README.md), Commands. They appear when #561 is built.
 
 ## 6. Pages without a page (`page-welcome`, `-welcome-contrast`, `-crashed`, `-moved`, `-empty`, `-empty-small`, `-private`, `-private-blank`, `-colors`, `-small`, `-fit`, `-engine`, `-warning`)
 
@@ -400,22 +403,22 @@ panel's edge to any text or icon and above a header, **8** below a header.
 |---|---|---|
 | Width | 560, at least 24 free on each side of the window | |
 | List inset left, right and bottom | 6 | the panel padding of group 2 |
-| Row padding; icon to text; title to address; verb to key cap | 10 | the row in a panel |
+| Row padding; icon to text; title to address; verb or shortcut to key cap | 10 | the row in a panel |
 | Text and icons from the panel's edge, left and right | 16 | 6 + 10 |
 | Titles, and the text in the command bar's field, start at | 42 | 16 + icon 16 + 10 |
 | Panel corner, row corner | 16, 10 | 10 + 6 = 16 |
 | Field | 48 high, text 17 regular | the magnifier of 16 has 16 above, below and before it |
 | Row | 34 high | the sidebar's tab row; 9 above and below the icon, 7 above and below the key cap |
 | Row title and address | 13 | |
-| Time and verb | 12 | |
-| Free space before the time or verb | at least 16 | |
+| Time, verb and a command's shortcut | 12 | |
+| Free space before the time, verb or shortcut | at least 16 | |
 | Group header | 32 high, text 11 semibold | 16 above the capitals, capitals 8, 8 below. The first header is the same |
 | Divider | 1 | then 16 to the capitals of a header, or 6 to a row when the list starts with a row |
 | Key cap | 20 high, 22 wide, corner 6 | the symbol `return` in 12, 5 at its sides |
 | Tag "Little Arkt" | 22 high, corner 6, 8 at its sides, text 12 semibold | 13 above and below, 16 before it, 10 to the text |
 
-Heights are sums: typical list (9 rows, 5 headers) 521, recent (7 rows, 2 headers) 363, longest (16 rows, 5 headers) 765, lookup
-with 5 rows 231, with 8 rows 333.
+Heights are sums: typical list (9 rows, 5 headers) 521, recent (7 rows, 2 headers) 363, longest (16 rows, 5 headers) 765, longest with
+menu commands (18 rows, 6 headers, #561) 859, lookup with 5 rows 231, with 8 rows 333.
 
 - **Colors** are the command bar's tokens, light and dark with the system: `commandBarSurface` (solid under Reduce
   Transparency), `commandBarSecondaryText`, `commandBarTertiaryText`. The caret is `accentText`. The tag is mustard with
@@ -453,11 +456,11 @@ system's is wider than the inset and would lie on the rows. It
 shows whenever the list is longer than the bar, not only while scrolling: `commandBarTertiaryText` at 70 %, ends round, at least 24
 long, 6 from the divider and from the bar's end. It only shows the place; it cannot be dragged and takes no clicks.
 
-| Window | Typical list, 9 rows | Longest list, 16 rows |
-|---|---|---|
-| 1280 x 800 | all | 13 |
-| 640 x 420, the smallest | 5 | 6 |
-| All rows fit from a height of | 593 | 1058 |
+| Window | Typical list, 9 rows | Longest list, 16 rows | With commands, 18 rows |
+|---|---|---|---|
+| 1280 x 800 | all | 13 | 12 |
+| 640 x 420, the smallest | 5 | 6 | 6 |
+| All rows fit from a height of | 593 | 1058 | 1246 |
 
 ### Measure the build
 

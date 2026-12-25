@@ -41,7 +41,7 @@ if (H.solid) document.body.classList.add('solid');
 const pageEl = document.querySelector('.page'), narrow = p => p.classList.add('narrow');
 if (!SIZE.side) { document.querySelector('.side').remove(); pageEl.style.left = '8px'; }
 if (SIZE.w < 900) narrow(pageEl);
-if (H.split) {
+if (H.split || H.s === 'commands-long') {   // a command for a split is only offered in one
   const two = pageEl.cloneNode(true), l = SIZE.side ? 242 : 8, pw = (SIZE.w - 16 - l) / 2;
   [pageEl, two].forEach((p, n) => { p.style.left = l + n * (pw + 8) + 'px'; p.style.right = 'auto'; p.style.width = pw + 'px'; narrow(p); });
   pageEl.after(two);

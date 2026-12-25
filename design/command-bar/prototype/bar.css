@@ -19,6 +19,8 @@
 .row .r:empty { display: none; }
 /* Capital letters in the middle of the row, on the 2x pixel grid. */
 .row .t, .row .u, .row .r { position: relative; top: -.5px; } .row .kbd { position: relative; top: .5px; }
+/* A menu command's shortcut, in the place of the time. */
+.key { letter-spacing: .06em; margin-right: -.06em; }
 /* Remove button: click area 20, cross 10. The cross ends on the right line and has 10 to the key cap. */
 .rm { width: 20px; height: 20px; margin: 0 -5px; display: grid; place-items: center; color: var(--ink-3); position: relative; top: .5px; }
 .rm svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
