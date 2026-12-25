@@ -57,6 +57,22 @@ Settings row shows "Cleared just now".
 | `clearing` | clearing in progress |
 | `nothing` | nothing checked; Clear Data disabled |
 
+## Built, not in the prototype
+
+Working choices of the first build (#637), for the maintainer to confirm:
+
+- **Counting**: "Counting..." in the cost lines and a summary without numbers ("Removes history and cached files.") until
+  the engine has counted. The choices and Clear Data work meanwhile.
+- **Nothing to remove**: "No pages", "No sites", "No files", "The list is empty"; the summary says "Nothing to remove in
+  this time range." ("Nothing to remove." for All time) and Clear Data is disabled.
+- **Some of it could not be removed**: the sheet stays. The summary line says, in `destructive`, "Could not remove cookies.
+  The rest was removed." Only what failed stays checked; the buttons are Close and Try Again.
+- **Clearing** cannot be taken back, so Cancel and Escape are off until it ends.
+- **Cookies** follow the range (on for All time, off below it) until the user sets the checkbox; then it stays as set.
+- **Profile** is not named while the engine has one profile.
+- "Cleared just now" gives way to the row's caption after a minute, the next time the pane shows or Arkt becomes active.
+- The spinner is the import sheet's, 16 pt.
+
 ## Answered questions
 
 - Direction: A (compact sheet) plus B's summary line under the list.

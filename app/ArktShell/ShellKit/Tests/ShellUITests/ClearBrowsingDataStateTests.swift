@@ -1,0 +1,201 @@
+import EngineAPI
+import EngineAPITestSupport
+import Foundation
+import Testing
+@testable import ShellUI
+
+/// The Clear browsing data sheet's words and choices (design/clear-browsing-data/README.md), and its model against
+/// made-up data: a late count, a partial failure, a second try.
+@MainActor
+struct ClearBrowsingDataStateTests {
+  private static let hour = ClearableDataEstimate(pages: 86, sites: 14, cacheBytes: 412_000_000, downloads: 3)
+  private static let all = ClearableDataEstimate(pages: 12_486, includesImportedPages: true, sites: 318,
+                                                 cacheBytes: 1_900_000_000, downloads: 40)
+
+  private func state(_ range: ClearingRange = .lastHour, _ estimate: ClearableDataEstimate? = hour)
+    -> ClearBrowsingDataState {
+    var state = ClearBrowsingDataState()
+    state.locale = Locale(identifier: "en_US")
+    state.choose(range)
+    state.estimate = estimate
+    return state
+  }
+
+  // MARK: Words
+
+  @Test func theDesignsLastHour() {
+    let state = state()
+    #expect(state.selection == [.history, .cache])
+    #expect(state.cost(.history).text == "86 pages")
+    #expect(state.cost(.cookies) == .init(text: "From 14 sites. Keeps you signed in elsewhere"))
+    #expect(state.cost(.cache).text == "412 MB")
+    #expect(state.cost(.downloads).text == "The files stay in your folder")
+    #expect(state.summary == .init(text: "Removes 86 pages and 412 MB of cached files."))
+    #expect(state.canClear && state.clearTitle == "Clear Data" && state.cancelTitle == "Cancel")
+  }
+
+  @Test func theDesignsAllTime() {
+    let state = state(.allTime, Self.all)
+    #expect(state.selection == [.history, .cookies, .cache])
+    #expect(state.cost(.history).text == "12,486 pages, including imported history")
+    #expect(state.cost(.cookies) == .init(text: "Signs you out of most sites", isWarning: true))
+    #expect(state.summary.text == "Removes 12,486 pages, cookies from 318 sites and 1.9 GB of cached files.")
+  }
+
+  @Test func nothingChecked() {
+    var state = state()
+    for kind in ClearableData.allCases { state.set(kind, isOn: false) }
+    #expect(state.summary.text == "Nothing selected.")
+    #expect(!state.canClear)
+  }
+
+  @Test func nothingToRemove() {
+    let none = ClearableDataEstimate(pages: 0, sites: 0, cacheBytes: 0, downloads: 0)
+    var state = state(.lastHour, none)
+    #expect(ClearableData.allCases.map { state.cost($0).text } == ["No pages", "No sites", "No files",
+                                                                   "The list is empty"])
+    #expect(state.summary.text == "Nothing to remove in this time range.")
+    #expect(!state.canClear)
+    state = self.state(.allTime, none)
+    #expect(state.summary.text == "Nothing to remove.")
+    #expect(!state.cost(.cookies).isWarning, "no site to be signed out of")
+  }
+
+  @Test func onlyWhatIsThereIsInTheSummary() {
+    var state = state(.lastHour, ClearableDataEstimate(pages: 1, sites: 1, cacheBytes: 0, downloads: 2))
+    state.set(.cookies, isOn: true)
+    state.set(.downloads, isOn: true)
+    #expect(state.cost(.history).text == "1 page")
+    #expect(state.summary.text == "Removes 1 page, cookies from 1 site and the downloads list.")
+  }
+
+  /// The choices work before the count is there, and with an engine that cannot count.
+  @Test func withoutCounts() {
+    let counting = state(.lastHour, nil)
+    #expect(counting.cost(.history).text == "Counting...")
+    #expect(counting.summary.text == "Removes history and cached files.")
+    #expect(counting.canClear)
+    let unknown = state(.lastHour, ClearableDataEstimate())
+    #expect(unknown.cost(.history).text == "The pages you visited")
+    #expect(unknown.summary == counting.summary)
+    #expect(unknown.canClear)
+    #expect(state(.allTime, nil).cost(.cookies).isWarning, "the warning does not wait for the count")
+  }
+
+  // MARK: Choices
+
+  @Test func cookiesFollowTheRangeUntilTheUserSetsThem() {
+    var state = state()
+    state.choose(.allTime)
+    #expect(state.selection.contains(.cookies))
+    state.choose(.sevenDays)
+    #expect(!state.selection.contains(.cookies))
+    state.set(.cookies, isOn: true)
+    state.choose(.today)
+    #expect(state.selection.contains(.cookies))
+    state.set(.cookies, isOn: false)
+    state.choose(.allTime)
+    #expect(!state.selection.contains(.cookies))
+  }
+
+  @Test func rangesStartWhereTheySay() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+    let now = Date(timeIntervalSince1970: 20_000 * 86_400 + 36_000)             // 10:00 UTC
+    let hours = ClearingRange.allCases.map { range in
+      range.start(now: now, calendar: calendar).map { now.timeIntervalSince($0) / 3_600 }
+    }
+    #expect(hours == [1, 10, 7 * 24, 28 * 24, nil])
+  }
+
+  // MARK: Failure
+
+  @Test func whatFailedStaysCheckedAndCanBeTriedAgain() {
+    var state = state(.allTime, Self.all)
+    state.finish(failed: [.cookies])
+    #expect(state.phase == .failed([.cookies]))
+    #expect(state.selection == [.cookies])
+    #expect(state.summary == .init(text: "Could not remove cookies. The rest was removed.", isWarning: true))
+    #expect(state.clearTitle == "Try Again" && state.cancelTitle == "Close" && state.canClear)
+    state.set(.history, isOn: true)
+    #expect(state.phase == .choosing)
+    #expect(state.clearTitle == "Clear Data" && state.cancelTitle == "Close")
+  }
+
+  @Test func whenNothingCouldBeRemovedNothingSaysItWas() {
+    var state = state()
+    state.finish(failed: [.history, .cache])
+    #expect(state.summary.text == "Could not remove history and cached files.")
+    #expect(state.cancelTitle == "Cancel")
+  }
+
+  // MARK: Model
+
+  private static let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+  private func model(_ data: InMemoryDataClearing) -> ClearBrowsingDataModel {
+    ClearBrowsingDataModel(clearing: data, locale: Locale(identifier: "en_US"), now: { Self.now })
+  }
+
+  private func settle(_ condition: () -> Bool) async {
+    for _ in 0..<10_000 where !condition() { await Task.yield() }
+    #expect(condition(), "still waiting after 10,000 turns")
+  }
+
+  @Test func aLateCountNeverShowsUnderAnotherRange() async {
+    let data = InMemoryDataClearing([.init(.history, at: Self.now),
+                                     .init(.history, at: Self.now.addingTimeInterval(-90 * 86_400))])
+    var held: CheckedContinuation<Void, Never>?
+    data.beforeAnswer = { call in
+      if call != .estimate(since: nil) { await withCheckedContinuation { held = $0 } }
+    }
+    let model = model(data)
+    model.start()
+    await settle { held != nil }
+    model.choose(.allTime)
+    await settle { model.state.estimate != nil }
+    #expect(model.state.estimate?.pages == 2)
+    held?.resume()
+    for _ in 0..<100 { await Task.yield() }
+    #expect(model.state.estimate?.pages == 2, "the last hour's one page came too late")
+  }
+
+  @Test func whatWasCountedIsWhatGoes() async {
+    let data = InMemoryDataClearing([.init(.history, at: Self.now), .init(.cookies, at: Self.now)])
+    let model = model(data)
+    var cleared: [Set<ClearableData>] = []
+    model.onCleared = { cleared.append($0) }
+    model.start()
+    await settle { model.state.estimate != nil }
+    model.clear()
+    #expect(model.state.isClearing)
+    model.choose(.allTime)
+    model.set(.cookies, isOn: true)
+    #expect(model.state.range == .lastHour && !model.state.selection.contains(.cookies), "no choice while it clears")
+    await settle { model.state.phase == .done }
+    let hourAgo = Self.now.addingTimeInterval(-3_600)
+    #expect(data.calls == [.estimate(since: hourAgo), .clear([.history, .cache], since: hourAgo)])
+    #expect(cleared == [[.history, .cache]])
+    #expect(data.entries.map(\.kind) == [.cookies])
+  }
+
+  @Test func onlyWhatWentIsReportedAndTheRestIsTriedAgain() async {
+    let data = InMemoryDataClearing([.init(.history, at: Self.now), .init(.cache, at: Self.now, bytes: 5_000)])
+    data.failing = [.cache]
+    let model = model(data)
+    var cleared: [Set<ClearableData>] = []
+    model.onCleared = { cleared.append($0) }
+    model.start()
+    model.clear()
+    await settle { model.state.phase == .failed([.cache]) && model.state.estimate != nil }
+    #expect(cleared == [[.history]])
+    #expect(model.state.cost(.history).text == "No pages", "counted again")
+    model.clear()
+    await settle { !model.state.isClearing }
+    #expect(cleared == [[.history]], "the second try removed nothing")
+    data.failing = []
+    model.clear()
+    await settle { model.state.phase == .done }
+    #expect(cleared == [[.history], [.cache]])
+  }
+}

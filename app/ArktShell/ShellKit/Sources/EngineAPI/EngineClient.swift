@@ -337,6 +337,12 @@ public protocol EngineClient: AnyObject {
   /// panel. Default: nil.
   var siteSettings: (any EngineSiteSettings)? { get }
 
+  // MARK: Clearing browsing data (#637, EngineDataClearing.swift)
+
+  /// Counts and clears browsing data; nil for an engine that cannot, so the shell offers no Clear browsing data.
+  /// Default: nil.
+  var dataClearing: (any EngineDataClearing)? { get }
+
   /// Ordered, main-thread delivery of every event. Delivery is synchronous, except that an
   /// event emitted from inside a handler is queued behind the event being delivered, so it
   /// arrives after the call that caused it returns. During queued delivery `snapshot(of:)`

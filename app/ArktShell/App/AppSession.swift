@@ -539,6 +539,7 @@ final class AppSession {
     services.sendCrashReport = { [weak self] in self?.crashCapture.sendNewest() }
     services.spaces = { [weak self] in self.map { SettingsSpaceSummary.list(from: $0.source) } ?? [] }
     services.archiveRows = archiveSettings.settingsRows                                // #448
+    services.clearBrowsingData = ClearBrowsingDataSheet.action(for: engine.dataClearing)   // #637
     return services
   }
 
