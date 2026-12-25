@@ -1,4 +1,3 @@
-import Archive
 import Foundation
 import GRDB
 import SQLite3
@@ -59,7 +58,7 @@ enum Backups {
 
   static func fileName(for date: Date) -> String { "Arkt-\(stamp(date)).sqlite" }
 
-  private static func date(ofFileName name: String) -> Date? {
+  static func date(ofFileName name: String) -> Date? {
     makeStampFormatter().date(from: String(name.dropFirst("Arkt-".count).dropLast(".sqlite".count)))
   }
 
@@ -96,35 +95,6 @@ enum Backups {
     guard try !isDamaged(copy, ignoresWriteVersion: true) else { return }
     let backups = copy.deletingLastPathComponent().deletingLastPathComponent()
     try lock.withLock { _ in _ = try moveLocked(copy, to: keptDirectory(in: backups)) }
-  }
-
-  /// The copies in `Kept`, newest first: only files with a name `keepIfSound` gives them. A file the user put there is
-  /// none, nor is a folder or a link.
-  static func keptCopies(in directory: URL) throws -> [KeptCopy] {
-    let kept = keptDirectory(in: directory)
-    guard FileManager.default.fileExists(atPath: kept.path) else { return [] }
-    return try FileManager.default.contentsOfDirectory(atPath: kept.path).sorted(by: >).compactMap { name in
-      guard let match = name.wholeMatch(of: /(Arkt-[0-9]{8}T[0-9]{9}Z)(-[0-9]+)?\.sqlite/),
-            let date = date(ofFileName: match.1 + ".sqlite"),
-            try FileManager.default.attributesOfItem(atPath: kept.appendingPathComponent(name).path)[.type]
-              as? FileAttributeType == .typeRegular
-      else { return nil }
-      return KeptCopy(name: name, date: date)
-    }
-  }
-
-  /// Deletes those of `copies` that are in `Kept`. Tries them all, then throws the last failure.
-  static func deleteKeptCopies(_ copies: [KeptCopy], in directory: URL) throws {
-    try lock.withLock { _ in
-      let kept = keptDirectory(in: directory)
-      var failure: (any Error)?
-      for copy in try keptCopies(in: directory) where copies.contains(copy) {
-        let file = kept.appendingPathComponent(copy.name, isDirectory: false)
-        do { try FileManager.default.removeItem(at: file) } catch { failure = error }
-      }
-      syncDirectory(kept)
-      if let failure { throw failure }
-    }
   }
 
   /// Moves `backup` into `unusableDirectory`, keeping its name or adding `-2`, `-3`, ... before the extension; never

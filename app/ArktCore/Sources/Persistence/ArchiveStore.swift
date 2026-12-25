@@ -164,7 +164,11 @@ public struct ArchiveStore: Sendable {
 
   @concurrent
   public func keptCopies() async throws -> [KeptCopy] {
-    try database.location.map { try Backups.keptCopies(in: $0.backupsDirectory) } ?? []
+    guard let location = database.location else { return [] }
+    do { return try Backups.keptCopies(in: location.backupsDirectory) } catch {
+      Backups.logFailure("listing the kept copies", error)
+      throw error
+    }
   }
 
   @concurrent

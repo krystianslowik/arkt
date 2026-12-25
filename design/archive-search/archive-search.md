@@ -154,6 +154,10 @@ stay enabled, also with an empty Archive.
   lost.** (one line: a checkbox title does not wrap).
 - With an empty Archive the sheet asks only about the copy: **Delete the Kept Copy?** (**Delete the 2 Kept Copies?**), the
   paragraph without "also" and with "Tabs that are only in it are lost.", Cancel and **Delete Copy** (**Delete Copies**).
+- When the Archive could not be read or counted, there is no sheet but the toast **The Archive could not be read.** The
+  copy may be the only good data then, so nothing offers to delete it.
+- When the copies could not be listed, the sheet has no checkbox and says: **Arkt could not check whether it kept a copy
+  of your data from before an update.**
 - The copy is deleted after the Archive was cleared, and never when that failed. Toasts: **The Archive has been cleared
   and the copy deleted.**, **The Archive has been cleared, but the copy could not be deleted.**, **The copy has been
   deleted.**, **The copy could not be deleted.**

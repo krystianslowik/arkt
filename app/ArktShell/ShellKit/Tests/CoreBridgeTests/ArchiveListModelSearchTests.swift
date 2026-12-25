@@ -282,31 +282,33 @@ struct ArchiveListModelSearchTests {
     }
   }
 
-  /// A page names the kept copies; deleting takes exactly those, and clearing the archive alone takes none.
-  @Test func keptCopiesAreNamedAndOnlyThoseAreDeleted() async throws {
+  /// A page names the kept copies; deleting takes exactly those it is given, also after a refresh that found another,
+  /// and clearing the archive alone takes none.
+  @Test func keptCopiesAreNamedAndOnlyThoseGivenAreDeleted() async throws {
     let base = try Harness(items: [Self.tab("One", ago: 10)])
     let named = KeptCopy(name: "a", date: Self.now)
-    let later = KeptCopy(name: "b", date: Self.now)
     let kept = FakeKeptCopies([named])
     let model = ArchiveListModel(source: base.source, store: base.store, coordinator: base.coordinator,
                                  keptCopies: kept)
-    #expect(await model.loadPage().keptCopies == [Self.now])
+    let shown = try #require(await model.loadPage().keptCopies)
+    #expect(shown == [ArchiveKeptCopy(id: "a", date: Self.now)])
 
     #expect(await model.clearArchive())
     #expect(await kept.deleted.isEmpty)
-    await kept.add(later)
+    await kept.add(KeptCopy(name: "b", date: Self.now))
+    #expect(await model.refresh().keptCopies?.count == 2)
     await kept.setFails(true)
-    #expect(await model.deleteKeptCopies() == false)
+    #expect(await model.deleteKeptCopies(shown) == false)
+    #expect(await model.refresh().keptCopies == nil, "could not be listed, which is not none")
     await kept.setFails(false)
-    #expect(await model.deleteKeptCopies())
+    #expect(await model.deleteKeptCopies(shown))
     #expect(await kept.deleted == [[named]])
-    #expect(await model.loadPage().keptCopies.count == 1)
+    #expect(await model.loadPage().keptCopies?.map(\.id) == ["b"])
   }
 
-  @Test func withoutKeptCopiesNothingIsNamedOrDeleted() async throws {
+  @Test func withoutAStoreThereAreNoKeptCopies() async throws {
     let harness = try Harness()
-    #expect(await harness.model.loadPage().keptCopies.isEmpty)
-    #expect(await harness.model.deleteKeptCopies() == false)
+    #expect(await harness.model.loadPage().keptCopies == [])
   }
 
   // MARK: - Education banner (BH-089)

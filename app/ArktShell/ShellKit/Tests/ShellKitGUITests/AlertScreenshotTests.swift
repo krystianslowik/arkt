@@ -100,7 +100,7 @@ final class AlertScreenshotTests: XCTestCase {
     for dark in [false, true] {
       for (name, items, copies) in [("one", 12, 1), ("several", 12, 3), ("empty", 0, 1)] {
         let source = ArchiveRowsStub(count: items)
-        source.keptCopies = Array(repeating: date, count: copies)
+        source.keptCopies = (0..<copies).map { ArchiveKeptCopy(id: "\($0)", date: date) }
         let controller = ArchiveWindowController(dataSource: source)
         let window = try XCTUnwrap(controller.window)
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)

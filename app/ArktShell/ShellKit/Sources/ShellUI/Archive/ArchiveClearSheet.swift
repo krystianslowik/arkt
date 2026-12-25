@@ -13,8 +13,10 @@ final class ArchiveClearSheet {
   let sheet: DialogSheet
   /// False when the Archive is empty and the question is only about the kept copies.
   let clearsArchive: Bool
-  /// Whether the kept copies go too; read it in `onFinish`.
-  var deletesCopies: Bool { !clearsArchive || sheet.isCheckboxOn }
+  /// The kept copies the sheet names.
+  private let keptCopies: [ArchiveKeptCopy]
+  /// Those that go: all it names, or none. Read it in `onFinish`.
+  var copiesToDelete: [ArchiveKeptCopy] { !clearsArchive || sheet.isCheckboxOn ? keptCopies : [] }
   /// Called once with the choice: true for Clear Archive or Delete Copy.
   var onFinish: (@MainActor (Bool) -> Void)?
 
@@ -36,9 +38,9 @@ final class ArchiveClearSheet {
   static let note = "This includes items hidden by the current filters."
 
   /// What the kept copies are; the date is only given for one, in English like the text, in the region's order.
-  static func keptNote(_ copies: [Date], also: Bool, locale: Locale = .current) -> String {
+  static func keptNote(_ copies: [ArchiveKeptCopy], also: Bool, locale: Locale = .current) -> String {
     let kept = also ? "Arkt also kept" : "Arkt kept"
-    guard copies.count == 1, let date = copies.first else {
+    guard copies.count == 1, let date = copies.first?.date else {
       return "\(kept) \(copies.count) copies of your data from before updates. They may hold archived items and stay "
         + "on this Mac until you delete them."
     }
@@ -50,6 +52,8 @@ final class ArchiveClearSheet {
     return "\(kept) a copy of your data from before an update, made on \(day). It may hold archived items and stays on "
       + "this Mac until you delete it."
   }
+
+  static let unlistedNote = "Arkt could not check whether it kept a copy of your data from before an update."
 
   /// The toast after the choice, and whether it reports a failure. nil: that was not asked for, or not tried.
   static func result(cleared: Bool?, deleted: Bool?, copies: Int) -> (text: String, isError: Bool) {
@@ -67,7 +71,9 @@ final class ArchiveClearSheet {
     }
   }
 
-  static func content(count: Int?, hiddenByFilters: Bool, keptCopies: [Date] = []) -> DialogContent {
+  /// `keptCopies`: nil when they could not be listed; the sheet says so and deletes none.
+  static func content(count: Int?, hiddenByFilters: Bool, keptCopies copies: [ArchiveKeptCopy]? = []) -> DialogContent {
+    let keptCopies = copies ?? []
     let one = keptCopies.count == 1
     let lost = one ? "Tabs that are only in it are lost." : "Tabs that are only in them are lost."
     if count == 0, !keptCopies.isEmpty {
@@ -79,6 +85,7 @@ final class ArchiveClearSheet {
     var paragraphs = [DialogContent.Paragraph(body(count: count))]
     if hiddenByFilters { paragraphs.append(.init(note, secondary: true)) }
     if !keptCopies.isEmpty { paragraphs.append(.init(keptNote(keptCopies, also: true))) }
+    if copies == nil { paragraphs.append(.init(unlistedNote)) }
     let checkbox = keptCopies.isEmpty ? nil
       : DialogContent.Checkbox("Also delete \(one ? "this copy" : "them"). \(lost)")
     return DialogContent(title: "Clear the Archive?", paragraphs: paragraphs, primaryTitle: "Clear Archive",
@@ -86,8 +93,9 @@ final class ArchiveClearSheet {
                          checkbox: checkbox)
   }
 
-  init(count: Int?, hiddenByFilters: Bool, keptCopies: [Date] = []) {
-    clearsArchive = count != 0 || keptCopies.isEmpty
+  init(count: Int?, hiddenByFilters: Bool, keptCopies: [ArchiveKeptCopy]? = []) {
+    self.keptCopies = keptCopies ?? []
+    clearsArchive = count != 0 || self.keptCopies.isEmpty
     sheet = DialogSheet(content: Self.content(count: count, hiddenByFilters: hiddenByFilters, keptCopies: keptCopies))
     sheet.view.primaryButton.setAccessibilityIdentifierWithCell(AXID.Archive.clearConfirm)
     sheet.onAnswer = { [weak self] answer in

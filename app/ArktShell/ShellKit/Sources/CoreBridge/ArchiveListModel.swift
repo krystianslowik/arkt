@@ -55,7 +55,8 @@ public final class ArchiveListModel: ArchiveListDataSource {
   /// Dismissed in this session; the stored flag may still be on its way.
   private var bannerDismissed = false
   private var limit = 0
-  private var keptCopies: [KeptCopy] = []
+  /// nil: they could not be listed.
+  private var keptCopies: [ArchiveKeptCopy]? = []
   private var items: [UUID: ArchivedItem] = [:]
   /// The store's items from the last read that succeeded; a failed read lists them again with the outbox.
   private var storedItems: [ArchivedItem] = []
@@ -169,11 +170,20 @@ public final class ArchiveListModel: ArchiveListDataSource {
     return true
   }
 
-  public func deleteKeptCopies() async -> Bool {
-    guard let keptCopyStore, !keptCopies.isEmpty else { return false }    // never "deleted" when nothing was
-    do { try await keptCopyStore.deleteKeptCopies(keptCopies) } catch { return false }
-    keptCopies = []
-    return true
+  public func deleteKeptCopies(_ copies: [ArchiveKeptCopy]) async -> Bool {
+    guard let keptCopyStore else { return false }
+    do {
+      try await keptCopyStore.deleteKeptCopies(copies.map { KeptCopy(name: $0.id, date: $0.date) })
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /// nil when they could not be listed; the store logs why.
+  private func listKeptCopies() async -> [ArchiveKeptCopy]? {
+    guard let keptCopyStore else { return [] }
+    return (try? await keptCopyStore.keptCopies())?.map { ArchiveKeptCopy(id: $0.name, date: $0.date) }
   }
 
   /// BH-089: due once an auto-archived item exists, until dismissed. Worded with the Default profile's "Archive tabs
@@ -237,7 +247,7 @@ public final class ArchiveListModel: ArchiveListDataSource {
 
   private var page: ArchiveListPage {
     ArchiveListPage(rows: rows, unreadable: unreadable, mayHaveMore: mayHaveMore, total: total, matching: matching,
-                    keptCopies: keptCopies.map(\.date))
+                    keptCopies: keptCopies)
   }
 
   /// A load that a newer one overtook changes nothing and reports the current state (the newer load's, once it
@@ -245,7 +255,7 @@ public final class ArchiveListModel: ArchiveListDataSource {
   private func load(limit wanted: Int) async -> ArchiveListPage {
     generation += 1
     let current = generation
-    let kept = (try? await keptCopyStore?.keptCopies()) ?? []
+    let kept = await listKeptCopies()
     guard current == generation else { return page }
     keptCopies = kept
     let filter = self.filter

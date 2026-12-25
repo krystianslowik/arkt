@@ -291,12 +291,12 @@ final class ArchiveRowsStub: ArchiveListDataSource {
   var canRestore = true
   var onChange: (@MainActor () -> Void)?
   private let rows: [ArchiveRow]
-  var keptCopies: [Date] = []
+  var keptCopies: [ArchiveKeptCopy]? = []
   init(count: Int = 1) {
     rows = (0..<count).map { ArchiveRow(id: UUID(), title: "Archived \($0)", detail: "a.example - Work", reason: "Closed") }
   }
   func loadPage() async -> ArchiveListPage {
-    ArchiveListPage(rows: rows, unreadable: 0, mayHaveMore: false, keptCopies: keptCopies)
+    ArchiveListPage(rows: rows, unreadable: 0, mayHaveMore: false, total: rows.count, keptCopies: keptCopies)
   }
   func loadMore() async -> ArchiveListPage { await loadPage() }
   func refresh() async -> ArchiveListPage { await loadPage() }

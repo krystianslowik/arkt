@@ -118,7 +118,32 @@ struct KeptCopyTests {
     }
   }
 
-  @Test func aCopyThatCannotBeDeletedIsReportedAndStays() async throws {
+  /// A `Kept` or `BeforeUpdate` folder that is a link leads elsewhere: nothing is listed or deleted, and that is an
+  /// error, not "no copy". So is a folder that cannot be read.
+  @Test(arguments: ["Kept", "BeforeUpdate"])
+  func aLinkedFolderIsNotFollowed(name: String) async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory.appendingPathComponent("data", isDirectory: true))
+      let archive = ArchiveStore(database: try ArktDatabase.open(at: location.databaseURL))
+      defer { try? archive.database.close() }
+      let isKept = name == "Kept"
+      let elsewhere = directory.appendingPathComponent("elsewhere", isDirectory: true)
+      let folder = isKept ? elsewhere : elsewhere.appendingPathComponent("Kept", isDirectory: true)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      let file = folder.appendingPathComponent(Backups.fileName(for: Self.at(1)))
+      try Data().write(to: file)
+      let link = isKept ? location.keptBackupsDirectory : location.preUpdateBackupsDirectory
+      try FileManager.default.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try FileManager.default.createSymbolicLink(at: link, withDestinationURL: elsewhere)
+      await #expect(throws: (any Error).self) { try await archive.keptCopies() }
+      let copy = KeptCopy(name: file.lastPathComponent, date: Self.at(1))
+      await #expect(throws: (any Error).self) { try await archive.deleteKeptCopies([copy]) }
+      #expect(FileManager.default.fileExists(atPath: file.path))
+    }
+  }
+
+  @Test(.enabled(if: getuid() != 0, "root may do everything"))
+  func aCopyThatCannotBeDeletedIsReportedAndStays() async throws {
     try await withTemporaryDirectory { directory in
       let location = DatabaseLocation(directory: directory)
       let archive = ArchiveStore(database: try ArktDatabase.open(at: location.databaseURL))
@@ -132,6 +157,8 @@ struct KeptCopyTests {
       #expect(copies.count == 1)
       await #expect(throws: (any Error).self) { try await archive.deleteKeptCopies(copies) }
       #expect(try await archive.keptCopies() == copies)
+      try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: kept.path)
+      await #expect(throws: (any Error).self) { try await archive.keptCopies() }
     }
   }
 
