@@ -33,6 +33,7 @@ struct ChromiumPageInfoTests {
     facade.siteSettings.certificate = ("fieldguide.example", "Example Trust", validUntil)
     facade.siteSettings.siteData["https://fieldguide.example"] = (cookies: 3, bytes: 4096)
     facade.siteSettings.exceptions["https://fieldguide.example"] = [.popups: .allow, .usbDevices: .block]
+    engine.pageInfoDidOpen(tab: id)
 
     let info = try #require(engine.pageInfo(of: id))
 
@@ -175,6 +176,57 @@ struct ChromiumPageInfoTests {
 
     #expect(!recorder.events.contains { if case .infobarsChanged = $0 { true } else { false } })
     #expect(engine.pageInfo(of: id)?.permissions.first { $0.kind == .location }?.setting == .allow)
+  }
+
+  private func raisedInfobar(_ recorder: EventRecorder) -> Bool {
+    recorder.events.contains { if case .infobarsChanged(_, let list) = $0 { !list.isEmpty } else { false } }
+  }
+
+  /// #781: a reload is a new page too.
+  @Test func aReloadEndsThePanelsChangesSoACloseRaisesNoInfobar() {
+    let (engine, id, tab) = makeEngine()
+    let recorder = EventRecorder(engine)
+    engine.setPermission(.location, to: .allow, forOrigin: "https://fieldguide.example", from: id)
+    engine.reload(id)
+    tab.finishLoad()
+    engine.pageInfoDidClose(tab: id)
+    facade.flush()
+    #expect(!raisedInfobar(recorder))
+  }
+
+  /// The old page is still there until the new one commits, so its change still needs the reload.
+  @Test(arguments: [true, false]) func aLoadThatHasOnlyStartedKeepsThePanelsChanges(reloads: Bool) {
+    let (engine, id, _) = makeEngine()
+    let recorder = EventRecorder(engine)
+    engine.setPermission(.location, to: .allow, forOrigin: "https://fieldguide.example", from: id)
+    if reloads { engine.reload(id) } else { engine.navigate(id, to: URL(string: "https://fieldguide.example/maps")!) }
+    engine.pageInfoDidClose(tab: id)
+    facade.flush()
+    #expect(raisedInfobar(recorder))
+  }
+
+  /// The site data gate (#782): counted while a panel is open, the last count afterwards.
+  @Test func siteDataIsCountedOnlyWhileThePanelIsOpen() {
+    let (engine, id, _) = makeEngine()
+    let site = "https://fieldguide.example"
+    facade.siteSettings.siteData[site] = (cookies: 3, bytes: 4096)
+    #expect(engine.pageInfo(of: id)?.siteData == nil, "no panel was open yet")
+    engine.pageInfoDidOpen(tab: id)
+    #expect(engine.pageInfo(of: id)?.siteData == SiteData(cookies: 3, bytes: 4096))
+    engine.pageInfoDidClose(tab: id)
+    facade.siteSettings.siteData[site] = (cookies: 5, bytes: 8192)
+    #expect(engine.pageInfo(of: id)?.siteData == SiteData(cookies: 3, bytes: 4096), "the last count, however old")
+  }
+
+  /// A tab nobody seeded reports its first connection as a change, as a seeded one does.
+  @Test func aTabWithoutASeedReportsItsConnection() {
+    let (engine, id, tab) = makeEngine()
+    let recorder = EventRecorder(engine)
+    let unseeded = ScriptedSiteSettings()
+    unseeded.securityStateChanged(tab)
+    unseeded.securityStateChanged(tab)
+    facade.flush()
+    #expect(recorder.events == [.pageInfoChanged(id)])
   }
 
   @Test func theConnectionIsSeededWhenTheTabIsBound() throws {
