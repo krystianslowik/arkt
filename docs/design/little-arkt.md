@@ -1,5 +1,9 @@
 # Little Arkt
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../../design/look-2027/README.md): the maintainer picked
+> 7A, the quick lookup in the command bar's look. Replaced here: the "Quick lookup bar" row of the layout table and
+> the `la-lookup` screens. Its behavior stays.
+
 Design for Little Arkt (#28), part of the design-first pass in #304. Little Arkt is a small window for links that come
 from other apps and for the quick lookup hotkey. It has no sidebar and one job: show the page, then either close it or
 move it into a Space with "Open in". Popup windows from pages and extensions use the same window (#123).
@@ -20,9 +24,8 @@ it follows the system appearance. Inside, the page sits in the same card as the 
 `cardBorder` hairline).
 
 The top bar holds the traffic lights, the page's host, a Copy Link button and one primary action: "Open in
-<Space>", a split button in the brand accent with graphite text (`BrandTokens.accent` and `onAccent`). It is the only
-mustard fill on the surface and the only place the brand color carries an action, which is the point: the window's
-one action is the one you can see from across the screen. Its small swatch shows the target Space's gradient, so the
+<Space>", a split button in graphite, ivory in dark (the main button of `design/look-2027`). It is the only main button
+on the surface, which is the point: the window's one action is the one you can see from across the screen. Its small swatch shows the target Space's gradient, so the
 button also says where the page is going.
 
 The memorable moment is the promotion. "Open in Personal" lifts the page out of the small window and flies it, as one
@@ -66,7 +69,7 @@ see Parity notes). Settings > Profiles: "Archive Little Arkts after:" with the s
 | Top bar | 40 pt, traffic lights at x 12, centered vertically | |
 | Host label | from x 80, 13 pt: lock glyph (only when page info says that the connection is secure), then the host in `primaryText` semibold; the full URL in the tooltip | |
 | Copy Link | 26 pt icon button, `sidebarForeground`, hover fill `sidebarItemBackground`; focus ring 3 pt outside it | `ShellTokens.focusRing` (#687) |
-| Open in split button | 26 pt high, radius 8, 8 pt from the right edge; label 12 pt semibold; 10 pt Space swatch; chevron segment after a 1 pt divider (graphite 18 %) | `BrandTokens.accent`, `accentHighlight` (hover), `accentPressed`, `onAccent`; focus ring `ShellTokens.focusRing`, 3 pt inside the focused segment (the split clips it), in the fill's text tone: graphite on mustard in both appearances, the window's tone on the quiet split (#687) |
+| Open in split button | 28 pt high, corner 8, 8 pt from the right edge; label 12 pt semibold; 10 pt Space swatch; chevron segment after a 1 pt divider (its text color at 18 %) | the main button's colors; focus ring `ShellTokens.focusRing`, 3 pt inside the focused segment (the split clips it), in the fill's text tone, the window's tone on the quiet split (#687) |
 | Card | 10 pt continuous corners, hairline | `ShellMetrics.cardCornerRadius`, `ShellTokens.cardBorder`, `cardShadow` |
 | Inactive window | traffic lights gray; nothing else dims | system behavior |
 | Quick lookup bar | its own panel, the command bar's look before #993: 766 pt wide (narrower on small screens), 60 pt input, 50 pt rows, radius 12, at 34 % of the screen height; a "Little Arkt" tag before the input | `LittleArktGeometry`, `ShellTokens.lookup*`; tag uses `accent` and `onAccent` |
@@ -252,8 +255,8 @@ Keyframe screenshots (`la-kf-<transition>-<ms>ms-<theme>.png`, `la-rm-...` for R
 ## Light and dark
 
 The window follows the system appearance (it has no Space). Light: porcelain frame, white page card with `cardShadow`.
-Dark: graphite frame, the brighter `cardBorder` hairline, no card shadow. The Open in button is the same mustard with
-graphite text in both, at about 8.4:1 contrast for the label. In the promoted state, the main window wears its Space theme
+Dark: graphite frame, the brighter `cardBorder` hairline, no card shadow. The Open in button is graphite in
+light and ivory in dark, with its label at 12.0 and 11.7 or more. In the promoted state, the main window wears its Space theme
 as usual (Personal sample theme in light, Dev in dark).
 
 ## Parity notes
@@ -323,7 +326,7 @@ as usual (Personal sample theme in light, Dev in dark).
 ## Decisions (maintainer, 2026-10-25)
 
 1. Frame: the neutral brand surface (`BrandTokens.surfaceBrand`), not a Space theme. Accepted.
-2. The mustard "Open in <Space>" split button stays. Accepted.
+2. The "Open in <Space>" split button stays. Accepted; its color is graphite since 2026-12-25.
 3. Popups (#123): `window.open` with window features and extension popup windows open in a Little Arkt popup window;
    Peek is only for link clicks. Accepted.
 4. Default window 480 x 620 at the top-right, cascading 28 pt, until RT-23 is measured. Accepted.
