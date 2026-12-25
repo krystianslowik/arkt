@@ -1,12 +1,15 @@
 # Boosts design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the rail's order is now Archive,
+> Downloads, History, Spaces, Boosts (pick 8A).
+
 Per-site tweaks: page color, font, hidden elements, custom CSS and JavaScript (#645). The picked direction is A, a
 panel from the address pill; "Code..." opens a code pane inside the card. Prototype: [`prototype.html`](prototype.html),
 states by hash `#<editor|picker|code|small|manage>[&dark][&rm][&shot]`. Screens: `screens/boosts-<state>-<light|dark>.png`
 (2x, 1080 x 720 window). The page and hosts are synthetic.
 
-Everyday chrome: system font, shell tokens (`surface`, `overlayShadow`, `divider`, `fill`). Done is the one mustard
-pill on each surface. The UI says "Hide", never "zap".
+Everyday chrome: system font, shell tokens (`surface`, `overlayShadow`, `divider`, `fill`). Done is the one main
+button on each surface (graphite). The UI says "Hide", never "zap".
 
 Not picked: B (inspector beside the page, kept only as the Code pane) and C (tray along the bottom).
 

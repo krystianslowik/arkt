@@ -49,7 +49,8 @@ From `design/brand/README.md` and the approved designs:
 
 - **System font for everyday chrome**: sidebar, tab rows, toolbar, command bar, menus, settings, alerts.
 - **Hero style only for moment surfaces**: first run and onboarding, About, Welcome, social graphics.
-- **One primary mustard pill per surface.** Secondaries stay quiet.
+- **One main button per surface**, graphite (ivory in dark mode) with continuous corners. Secondaries stay quiet. The action
+  is always the rightmost button, cancel directly left of it (`design/look-2027/README.md`).
 - **Mustard is a fill.** Never a stroke or navigation selection. Text on mustard is graphite; mustard text only on
   graphite, never on porcelain or white.
 - **Contrast is automatic and never shown to users.** No ratios or warnings in the UI

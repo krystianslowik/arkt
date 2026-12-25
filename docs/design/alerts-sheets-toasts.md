@@ -1,5 +1,11 @@
 # Alerts, sheets and toasts design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../../design/look-2027/README.md): the maintainer picked
+> 3B, "soft rectangles, no pills", and 4A, one card over the page. Replaced here: the pill buttons and their hover
+> fill (3.2, 4.2, 5, 6), panel corners of 12 (now 16), toast corners of 18 (now 12), the look of the permission panel
+> (3.3) and the infobar strip (5; the strip stays until an engine that reserves no height for it). Copy, order, keys,
+> hosts and toast behavior stay.
+
 Design issue: #306 (part of #304). Implementation issue: #308.
 Prototype: [`design/alerts-sheets-toasts/prototype.html`](../../design/alerts-sheets-toasts/prototype.html).
 Screenshots: [`design/alerts-sheets-toasts/screens/`](../../design/alerts-sheets-toasts/screens/). Restyled to the
@@ -15,8 +21,8 @@ ways: a window sheet, a panel anchored to the page, or an app-modal alert when n
 and offer one action, never wait: a floating pill over the bottom of the content card, tinted by the Space's theme,
 with a leading glyph, a sentence and one small neutral pill. The rules:
 
-- **One primary per surface, and only when the user started something.** It is a mustard pill with graphite text:
-  Try Again, Add Extension, the shortcut conflict's Use. A dialog that only confirms has no mustard.
+- **One primary per surface, and only when the user started something.** It is graphite, ivory in dark:
+  Try Again, Add Extension, the shortcut conflict's Use. A dialog that only confirms has no main button.
 - **Everything else is quiet.** Cancel and other answers are neutral pills (`sidebarItemHovered`, no edge, no
   bezel); the footer's extra action (Show Data Folder, Open in Web Store) is a text link at the leading edge.
 - **Destructive answers are red, never grey-bordered.** A neutral pill with a `destructiveText` title (Delete Space,
@@ -24,7 +30,8 @@ with a leading glyph, a sentence and one small neutral pill. The rules:
 - **Lists are recessed fields**, as in the Archive, not hairline-ruled blocks.
 - **Space color carries meaning.** Delete Space shows the Space's own theme swatch; toasts take their surface from the
   Space's theme.
-- **One focus ring.** Pills and links draw `ShellTokens.focusRing` (graphite in light, porcelain in dark, at 85 %, 3 pt, #642); text fields keep the system
+- **One focus ring.** Pills and links draw `ShellTokens.focusRing` (graphite in light, porcelain in dark, at 85 %, 3 pt, #642),
+  2 pt away from the control and 1 pt in the 36 pt bars (`design/look-2027`); text fields keep the system
   focus ring. Mustard is a fill only: never text, never a stroke.
 
 Everything an engine draws (extension sheets, permission panel, infobars) uses the same values, copied into the
@@ -84,11 +91,11 @@ enable delay, width (default 420), stacked buttons, neutral primary, Escape dism
 | Sheet corners | bottom corners 14, as the Archive's Clear Archive sheet | |
 | Panel corners | 12 (was 10) | change, see section 6 |
 | Alert corners | 14 | |
-| Focus ring | pills and links: `ShellTokens.focusRing`, 3 pt outside the control (`KeyboardFocusRingView`, #642); text fields: the system focus ring; never mustard | `ShellTokens.focusRing` |
+| Focus ring | pills and links: `ShellTokens.focusRing`, 3 pt wide, 2 pt away from the control, 1 pt in the 36 pt bars (`design/look-2027`) (`KeyboardFocusRingView`, #642); text fields: the system focus ring; never mustard | `ShellTokens.focusRing` |
 | Shadow | `overlayShadow`: 0.5 pt edge black 0.12 (dark white 0.20), 18 / 48 blur black 0.22 (dark 0.55), 3 / 10 black 0.10 | new AlertTokens.overlayShadow |
 
-Button order: trailing edge holds the answer that continues; the cancel answer is to its left; a third answer (Allow
-This Time) goes between. Destructive confirmations keep today's behavior: no Return key on the destructive button,
+Button order: trailing edge holds the answer that continues; the cancel answer is directly to its left; a third answer goes
+left of both (`design/look-2027`, "Order of buttons", 2026-12-25; stacked, it goes between). Destructive confirmations keep today's behavior: no Return key on the destructive button,
 Escape is Cancel, so a stray Return never deletes anything.
 
 ### 3.3 The three hosts
@@ -245,7 +252,7 @@ opaque.
 
 ## 8. Light and dark
 
-Dialogs: porcelain / graphite surface, `primaryText` and `secondaryText`, mustard primary in both, only where a
+Dialogs: porcelain / graphite surface, `primaryText` and `secondaryText`, graphite main button, ivory in dark, only where a
 surface has one. Toasts follow the Space theme (decision 2): its flavor picks the light or dark toast, and its first
 color stop tints the surface, so a toast over the blue Work Space is faintly blue. Increase Contrast: dialog edges and the list field use
 `SettingsTokens.separatorIncreasedContrast` (light black 0.20, dark white 0.20); the toast action pill gains the same 1 pt edge.

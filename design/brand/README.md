@@ -20,21 +20,29 @@ visual overview.
 | `social/logo-lockup-horizontal-{light,dark}.png` | Icon and wordmark side by side (820 x 290) |
 | `social/logo-lockup-stacked-{light,dark}.png` | Icon above wordmark (530 x 640) |
 | `vector/macOS/<finish>.svg` | Vector app icon master per finish, 1024 x 1024 on the macOS grid (about 824 px tile) |
+| `vector/arkt-mark.svg` | The mustard mark alone, without a tile, transparent, on a 456 x 456 canvas. Used on the app's welcome page |
 | `vector/tile/<finish>.svg` | The icon tile cropped tight, transparent corners |
 | `vector/backdrop/<finish>.svg` | The same crop on an opaque background |
-| `vector/wordmarks/arkt-{graphite,ivory,mustard}.svg` | Outlined `arkt` wordmark |
+| `vector/wordmarks/arkt-{graphite,ivory,mustard}.svg` | Outlined `arkt` wordmark, redrawn 2026-12-25 |
 | `vector/dock-preview.png`, `vector/reference-review.jpg` | The four finishes with small sizes; vector against the raster originals |
 
 ## Colors
 
 | Token | Hex | Use |
 |---|---|---|
-| Mustard | `#E9B520` | Accent. Fills, the mark, highlights |
-| Mustard highlight | `#F3CA3D` | Lighter accent, hover and fold highlight |
-| Mustard shade | `#DCA319` | Pressed accent |
+| Mustard | `#E9B520` | The mark and highlights. Not a button |
+| Mustard highlight | `#F3CA3D` | Fold highlight |
+| Mustard shade | `#DCA319` | Fold shade |
 | Fold shadow | `#A96E12` | Belongs to the artwork; decorative only |
-| Porcelain | `#FAF9F5` | Light surface |
-| Graphite | `#202321` | Dark surface and text on mustard |
+| Porcelain | `#FAF9F5` | Light surface; the main button in dark mode, with graphite text |
+| Graphite | `#202321` | Dark surface; text on mustard; the main button in light mode, with porcelain text |
+
+**The main button is graphite, and ivory in dark mode. Mustard is for the logo and highlights.** The maintainer picked this
+on 2026-12-25: "graphite wins". Each surface has one main button. It replaces "one mustard button per surface": as a
+button, mustard reached 1.5 to 1 on a light panel and vanished on a mustard Space. The action is always the last
+button on the right, with cancel directly left of it. Exact states and order:
+[`design/look-2027`](../look-2027/README.md), "Shared values". Highlights are a search match, the "Little Arkt" tag and the
+check marks of the first run. The website and the social graphics are not part of this.
 
 Mustard is a fill color, not a text color: it does not reach readable contrast as text on porcelain or white. Put
 graphite text on mustard, and use mustard text only on graphite.
@@ -59,7 +67,8 @@ type scale for the first run is in [`docs/design/onboarding.md`](../../docs/desi
 - Write the name in lowercase: `arkt`. Use the supplied wordmark for lockups instead of typesetting it.
 - Scale the mark proportionally. Do not redraw, recolor, rotate, outline or add gradients, bevels or shadows to it.
 - Keep clear space of at least a quarter of the icon width around an isolated icon.
-- One focal point per composition, generous empty space, porcelain or graphite as the main field.
+- One focal point per composition, generous empty space, porcelain or graphite as the main field. The app's welcome page
+  is the one exception: the mark stands on its sand color there (`design/look-2027`, group 6).
 - Descriptor copy: "A native macOS browser." Keep feature, performance and release claims out of graphics until they
   are true.
 
@@ -68,7 +77,8 @@ type scale for the first run is in [`docs/design/onboarding.md`](../../docs/desi
 `vector/` holds the vector masters, rebuilt from the raster originals (see `vector/README.md`). Each surface of the
 mark is a named path with its own paint group; there are no embedded rasters. Use them for anything larger than
 456 px. The PNGs in `logos/` and `social/` are the earlier raster artwork (icon 456 x 456 with the plate baked in,
-wordmark 180 x 76) and stay for the existing graphics. A monochrome silhouette is not included yet.
+wordmark 180 x 76) and stay for the existing graphics. The vector wordmark was redrawn from that 180 px original; its
+small corner radii are an interpretation. A monochrome silhouette is not included yet.
 
 ## App icon
 

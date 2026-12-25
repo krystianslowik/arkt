@@ -24,7 +24,7 @@ list** (maintainer, 2026-11-05). Builds on `design/extensions` `surf-restore`. P
 - **List**: a recessed field (`listField`, radius 10, padding 4). Up to 3 rows: 18 pt site tile, title (one line,
   truncates at the end), and the kind under it, 11 pt `textSecondary` ("Little Arkt window" or "Peek"). Beyond 3,
   a line "and <n> more" (12 pt `textSecondary`).
-- **Actions** (14 pt below the list): Dismiss (neutral pill), **Restore <n>** (mustard, the one primary, Return).
+- **Actions** (14 pt below the list): Dismiss (neutral pill), **Restore <n>** (the main button, Return).
   Esc is Dismiss. Restore reopens every listed page, not only the visible three.
 - The panel stays until answered; it does not time out.
 
