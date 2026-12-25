@@ -1,12 +1,13 @@
 import AppKit
 import EngineAPI
 
-/// The page info panel's content (#582): the header (host, connection line), then for a site the Cookies and
-/// site data row, the Permissions section with a pop-up per permission, and the footer (Site Settings..., Reset
-/// Permissions); for a local file the header and one note. Everyday chrome: no primary pill, changes apply at once.
+/// The page info panel's content (#582), the Site Control Center (#651): the header (host, connection line), then for a
+/// site Auto Picture in Picture where the engine has it and the Cookies and site data row, the Permissions section with
+/// a pop-up per permission, and the footer (Site Settings..., Reset site); for a local file the header and one note.
+/// Everyday chrome: no primary pill, changes apply at once.
 ///
 /// The rows sit in a scroll view, so a long list scrolls under a fixed header and footer with a faded bottom edge.
-/// Frames are set directly in `layout()`. #651 adds its rows (Auto Picture in Picture) to the site section.
+/// Frames are set directly in `layout()`. Reset site asks first (`PageInfoResetQuestion`), over everything else here.
 @MainActor
 final class PageInfoPanelView: NSView {
   private(set) var model: PageInfoModel?
@@ -16,20 +17,24 @@ final class PageInfoPanelView: NSView {
   let noteLabel = NSTextField(wrappingLabelWithString: "")
   let scrollView = NSScrollView()
   private let list = FlippedView()
+  let autoPictureInPictureRow = PageInfoSwitchRow(title: "Auto Picture in Picture", symbol: "pip")
   let siteDataRow = PageInfoDataRow()
   private let permissionsTitle = NSTextField(labelWithString: "Permissions")
   let readOnlyLabel = NSTextField(labelWithString: "")
   private(set) var rows: [PageInfoPermissionRow] = []
   private var dividers: [NSView] = []
   private let footerDivider = NSView()
-  let resetButton = ArchivePillButton(style: .neutral, title: "Reset Permissions", metrics: .small)
+  let resetButton = ArchivePillButton(style: .neutral, title: "Reset site", metrics: .small)
   let siteSettingsButton = ArchivePillButton(style: .neutral, title: "Site Settings...", metrics: .small)
   private let fadeMask = CAGradientLayer()
+  /// Reset site's question while it is up.
+  private(set) var resetQuestion: PageInfoResetQuestion?
 
-  /// A pop-up's choice; the site data row; the footer's buttons.
+  /// A pop-up's choice; the switch; the site data row; the footer's buttons, Reset site after its question.
   var onSetPermission: (@MainActor (SitePermissionKind, PermissionSetting) -> Void)?
+  var onSetAutoPictureInPicture: (@MainActor (Bool) -> Void)?
   var onShowSiteData: (@MainActor () -> Void)?
-  var onResetPermissions: (@MainActor () -> Void)?
+  var onResetSite: (@MainActor () -> Void)?
   var onSiteSettings: (@MainActor () -> Void)?
 
   override var isFlipped: Bool { true }
@@ -52,6 +57,9 @@ final class PageInfoPanelView: NSView {
     scrollView.documentView = list
     scrollView.wantsLayer = true
     addSubview(scrollView)
+    autoPictureInPictureRow.toggle.onChange = { [weak self] isOn in self?.onSetAutoPictureInPicture?(isOn) }
+    autoPictureInPictureRow.toggle.setAccessibilityIdentifierWithCell(AXID.PageInfo.autoPictureInPicture)
+    list.addSubview(autoPictureInPictureRow)
     siteDataRow.button.target = self
     siteDataRow.button.action = #selector(showSiteData(_:))
     list.addSubview(siteDataRow)
@@ -63,7 +71,7 @@ final class PageInfoPanelView: NSView {
 
     footerDivider.wantsLayer = true
     addSubview(footerDivider)
-    for (button, action) in [(resetButton, #selector(resetPermissions(_:))),
+    for (button, action) in [(resetButton, #selector(askToReset(_:))),
                              (siteSettingsButton, #selector(openSiteSettings(_:)))] {
       button.target = self
       button.action = action
@@ -94,7 +102,11 @@ final class PageInfoPanelView: NSView {
     for view in [scrollView, footerDivider, resetButton, siteSettingsButton] as [NSView] { view.isHidden = !isSite }
     siteDataRow.summary.stringValue = model.siteDataText
     siteDataRow.button.setAccessibilityValueWithCell(model.siteDataText)
-    resetButton.isEnabled = model.canResetPermissions
+    autoPictureInPictureRow.isHidden = model.autoPictureInPicture == nil
+    autoPictureInPictureRow.show(isOn: model.autoPictureInPicture ?? false, isEnabled: !model.isReadOnly,
+                                 animated: samePage)
+    resetButton.isEnabled = model.canResetSite
+    if !model.canResetSite { endResetQuestion() }               // reset elsewhere: nothing left to ask about
     permissionsTitle.isHidden = model.rows.isEmpty
     readOnlyLabel.stringValue = model.readOnlyNote ?? ""
     readOnlyLabel.isHidden = model.readOnlyNote == nil || model.rows.isEmpty
@@ -127,12 +139,14 @@ final class PageInfoPanelView: NSView {
     }
   }
 
-  /// The pop-ups in order; the first takes the focus when the panel opens.
+  /// The pop-ups in order.
   var popUps: [NSPopUpButton] { rows.map(\.popUp) }
 
   /// The first control, for the focus when the panel opens.
   var firstControl: NSView? {
     guard model?.state == .site else { return nil }
+    let toggle = autoPictureInPictureRow.toggle
+    if !autoPictureInPictureRow.isHidden, toggle.isEnabled { return toggle }
     return popUps.first { $0.isEnabled } ?? siteDataRow.button
   }
 
@@ -157,7 +171,8 @@ final class PageInfoPanelView: NSView {
     let list = rows.reduce(0) { $0 + $1.height }
     let readOnly = readOnlyLabel.isHidden ? 0 : m.readOnlyNoteHeight
     let permissions = rows.isEmpty ? 0 : m.hairlineBlock + m.sectionTitleHeight + readOnly + list
-    return m.hairlineBlock + m.rowHeight + permissions
+    let siteRows: CGFloat = autoPictureInPictureRow.isHidden ? 1 : 2
+    return m.hairlineBlock + siteRows * m.rowHeight + permissions
   }
 
   /// The whole content's height at `width`, before any cap.
@@ -199,6 +214,10 @@ final class PageInfoPanelView: NSView {
       y += m.hairlineBlock
     }
     if let first = dividers.first { line(first) }
+    if !autoPictureInPictureRow.isHidden {
+      autoPictureInPictureRow.frame = NSRect(x: 0, y: y, width: width, height: m.rowHeight)
+      y += m.rowHeight
+    }
     siteDataRow.frame = NSRect(x: 0, y: y, width: width, height: m.rowHeight)
     y += m.rowHeight
     if dividers.count > 1 {
@@ -215,6 +234,7 @@ final class PageInfoPanelView: NSView {
       }
     }
     updateFade()
+    resetQuestion?.frame = bounds
   }
 
   /// Whether the list scrolls: then its bottom 12 pt fade out.
@@ -257,6 +277,7 @@ final class PageInfoPanelView: NSView {
     readOnlyLabel.textColor = secondary
     let divider = ShellTokens.sidebarDivider.resolve(flavor).cgColor
     for view in dividers + [footerDivider] { view.layer?.backgroundColor = divider }
+    autoPictureInPictureRow.restyle(flavor: flavor)
     siteDataRow.restyle(flavor: flavor)
     for row in rows { row.restyle(flavor: flavor) }
   }
@@ -264,8 +285,50 @@ final class PageInfoPanelView: NSView {
   // MARK: Actions
 
   @objc private func showSiteData(_ sender: Any?) { onShowSiteData?() }
-  @objc private func resetPermissions(_ sender: Any?) { onResetPermissions?() }
   @objc private func openSiteSettings(_ sender: Any?) { onSiteSettings?() }
+
+  // MARK: Reset site
+
+  @objc private func askToReset(_ sender: Any?) {
+    guard resetQuestion == nil, let model, model.canResetSite else { return }
+    let question = PageInfoResetQuestion(content: model.resetQuestion)
+    question.onAnswer = { [weak self] answer in
+      guard let self else { return }
+      self.endResetQuestion()
+      guard answer == .primary else { return }
+      self.onResetSite?()
+      if !self.resetButton.isEnabled { self.window?.makeFirstResponder(self.firstControl) }
+    }
+    resetQuestion = question
+    // Tab stays in the question, whose buttons link to each other.
+    window?.autorecalculatesKeyViewLoop = false
+    question.frame = bounds
+    addSubview(question)
+    question.appear()
+    window?.makeFirstResponder(question.sheet.initialFocus)
+  }
+
+  /// Escape: takes the question away without a reset. False without a question.
+  func cancelReset() -> Bool {
+    guard resetQuestion != nil else { return false }
+    endResetQuestion()
+    return true
+  }
+
+  /// The focus goes back to Reset site, or to the first control when there is nothing left to reset.
+  private func endResetQuestion() {
+    guard let question = resetQuestion else { return }
+    resetQuestion = nil
+    question.removeFromSuperview()
+    window?.autorecalculatesKeyViewLoop = true
+    window?.recalculateKeyViewLoop()
+    window?.makeFirstResponder(resetButton.isEnabled ? resetButton : firstControl)
+  }
+
+  /// While the question is up, VoiceOver finds only the question.
+  override func accessibilityChildren() -> [Any]? {
+    resetQuestion.map { [$0] } ?? super.accessibilityChildren()
+  }
 }
 
 /// A row of the panel: the hover fill, 6 in from the panel's edge.
@@ -314,6 +377,58 @@ class PageInfoRow: NSView {
     ArchiveMotion.set {
       hoverFill.backgroundColor = isHovered ? ShellTokens.controlFill0.resolve(archiveFlavor).cgColor : nil
     }
+  }
+}
+
+/// A setting of the site that is on or off: glyph, title and a switch, read by VoiceOver as "Auto Picture in Picture,
+/// on, switch" (#651).
+@MainActor
+final class PageInfoSwitchRow: PageInfoRow {
+  let toggle = SettingsSwitch(frame: .zero)
+  private let glyph = NSImageView()
+  private let title: NSTextField
+
+  init(title: String, symbol: String) {
+    self.title = NSTextField(labelWithString: title)
+    super.init(frame: .zero)
+    glyph.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+    glyph.symbolConfiguration = .init(pointSize: 13, weight: .regular)
+    self.title.font = ShellType.body.font
+    self.title.lineBreakMode = .byTruncatingTail
+    toggle.setAccessibilityLabelWithCell(title)
+    for view in [glyph, self.title] as [NSView] {
+      view.hideFromAccessibility()              // the switch says the title
+      addSubview(view)
+    }
+    addSubview(toggle)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  /// `isOn` as the engine has it: a switch the engine did not follow goes back.
+  func show(isOn: Bool, isEnabled: Bool, animated: Bool) {
+    toggle.setOn(isOn, animated: animated)
+    toggle.isEnabled = isEnabled
+    toggle.alphaValue = isEnabled ? 1 : CGFloat(ControlStyle.offOpacity)
+  }
+
+  override func layout() {
+    super.layout()
+    let m = PageInfoMetrics.self
+    glyph.frame = NSRect(x: m.sideInset, y: (bounds.height - m.glyph) / 2, width: m.glyph, height: m.glyph)
+    let size = toggle.intrinsicContentSize
+    toggle.frame = NSRect(x: bounds.width - PopoverMetrics.lineInset - size.width, y: (bounds.height - size.height) / 2,
+                          width: size.width, height: size.height)
+    let textX = glyph.frame.maxX + m.glyphGap
+    title.frame = NSRect(x: textX, y: (bounds.height - 17) / 2, width: max(0, toggle.frame.minX - 8 - textX),
+                         height: 17)
+  }
+
+  func restyle(flavor: ThemeFlavor) {
+    restyleFill()
+    glyph.contentTintColor = ShellTokens.sidebarForeground.resolve(flavor).nsColor()
+    title.textColor = ShellTokens.primaryText.resolve(flavor).nsColor()
   }
 }
 

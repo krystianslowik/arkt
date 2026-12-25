@@ -320,7 +320,7 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertTrue(engine.sitesWithPermissions().isEmpty)
   }
 
-  func testResetPermissionsPutsEveryPermissionBack() throws {
+  func testResetSitePutsEveryPermissionBack() throws {
     let tab = try open("https://fieldguide.example/")
     engine.setPermission(.location, to: .block, forOrigin: "https://fieldguide.example", from: TabID())
     engine.setPermission(.popups, to: .allow, forOrigin: "https://fieldguide.example", from: TabID())
@@ -330,6 +330,8 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertTrue(reset.isEnabled)
 
     reset.performClick(nil)
+    XCTAssertEqual(view?.rows.count, 5, "it asks first")
+    try XCTUnwrap(view?.resetQuestion).sheet.primaryButton.performClick(nil)
 
     XCTAssertEqual(view?.rows.map(\.kind), [.location, .camera, .microphone, .notifications])
     XCTAssertEqual(view?.resetButton.isEnabled, false)

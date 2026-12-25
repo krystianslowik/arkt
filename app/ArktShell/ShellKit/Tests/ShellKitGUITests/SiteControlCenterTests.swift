@@ -1,0 +1,224 @@
+import AppKit
+import XCTest
+import EngineAPI
+import EngineAPITestSupport
+@testable import ShellUI
+
+/// What the Site Control Center (#651, `design/site-control-center`) adds to the page info panel: the Auto Picture in
+/// Picture switch and Reset site's question. In the shell window on InMemoryEngine; no synthetic input.
+@MainActor
+final class SiteControlCenterTests: XCTestCase {
+  private static let origin = "https://fieldguide.example"
+  private var engine: InMemoryEngine!
+  private var controller: ShellWindowController!
+
+  override func setUp() async throws {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    engine = InMemoryEngine()
+    engine.defaultAutoPictureInPicture = true
+    controller = ShellWindowController(engine: engine, sidebar: StubSidebar.sample(), toolbarSetting: .ephemeral())
+    controller.window?.setFrame(NSRect(x: 100, y: 100, width: 1200, height: 800), display: false)
+    controller.showWindow(nil)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    controller.pageInfo.reduceMotion = { true }
+    controller.pageInfo.deniedInMacOS = { [:] }
+  }
+
+  override func tearDown() async throws {
+    controller.pageInfo.hide(keyboard: true)
+    controller.close()
+    controller = nil
+    engine = nil
+  }
+
+  private var panel: PageInfoPanelController { controller.pageInfo }
+  private var isOn: Bool? { panel.tab.flatMap { engine.pageInfo(of: $0)?.autoPictureInPicture?.isOn } }
+
+  @discardableResult
+  private func openPanel(_ address: String = "https://fieldguide.example/trails") throws -> PageInfoPanelView {
+    let tab = try XCTUnwrap(controller.currentTab)
+    engine.navigate(tab, to: try XCTUnwrap(URL(string: address)))
+    engine.finishLoad(tab, title: "Page")
+    controller.urlBar.onPressSiteGlyph?()
+    return try XCTUnwrap(panel.contentView)
+  }
+
+  /// Opens the panel with the camera blocked and presses Reset site.
+  private func ask() throws -> (view: PageInfoPanelView, question: PageInfoResetQuestion) {
+    let tab = try XCTUnwrap(controller.currentTab)
+    engine.setPermission(.camera, to: .block, forOrigin: Self.origin, from: tab)
+    let view = try openPanel()
+    view.resetButton.performClick(nil)
+    return (view, try XCTUnwrap(view.resetQuestion))
+  }
+
+  private func camera() throws -> PermissionSetting? {
+    engine.pageInfo(of: try XCTUnwrap(controller.currentTab))?.permissions.first { $0.kind == .camera }?.setting
+  }
+
+  // MARK: Auto Picture in Picture
+
+  func testTheSwitchIsTheFirstRowAndTheFirstControl() throws {
+    let view = try openPanel()
+    let row = view.autoPictureInPictureRow
+    XCTAssertFalse(row.isHidden)
+    XCTAssertTrue(row.toggle.isOn)
+    XCTAssertEqual(row.frame.maxY, view.siteDataRow.frame.minY, accuracy: 0.5, "right above Cookies and site data")
+    XCTAssertEqual(row.toggle.frame.maxX, row.bounds.width - PopoverMetrics.lineInset, accuracy: 0.5)
+    XCTAssertTrue(panel.panel?.firstResponder === row.toggle, "focus starts on the first control")
+    XCTAssertEqual(panel.shell?.bodyFrame.height, view.preferredHeight(width: 330))
+    XCTAssertFalse(view.listScrolls)
+    XCTAssertEqual(row.toggle.accessibilityLabel(), "Auto Picture in Picture")
+    XCTAssertEqual(row.toggle.accessibilitySubrole(), .switch)
+  }
+
+  func testTheSwitchAppliesAtOnceAndIsKeptForTheSite() throws {
+    var view = try openPanel()
+    view.autoPictureInPictureRow.toggle.performClick(nil)
+    XCTAssertEqual(isOn, false)
+    XCTAssertTrue(panel.isShown)
+    XCTAssertTrue(view.resetButton.isEnabled, "there is something to reset now")
+    let tab = try XCTUnwrap(controller.currentTab)
+    panel.hide(keyboard: true)
+    XCTAssertTrue(engine.infobars(of: tab).isEmpty, "it needs no reload")
+
+    view = try openPanel("https://other.example/")
+    XCTAssertTrue(view.autoPictureInPictureRow.toggle.isOn, "another site")
+    panel.hide(keyboard: true)
+    view = try openPanel()
+    XCTAssertFalse(view.autoPictureInPictureRow.toggle.isOn)
+    engine.setAutoPictureInPicture(true, forOrigin: Self.origin, from: tab)
+    XCTAssertTrue(view.autoPictureInPictureRow.toggle.isOn, "a change made elsewhere")
+  }
+
+  func testAnEngineWithoutItShowsNoRow() throws {
+    engine.defaultAutoPictureInPicture = nil
+    let view = try openPanel()
+    XCTAssertTrue(view.autoPictureInPictureRow.isHidden)
+    XCTAssertEqual(view.siteDataRow.frame.minY, PageInfoMetrics.hairlineBlock, accuracy: 0.5, "no gap where it was")
+    XCTAssertTrue(panel.panel?.firstResponder === view.popUps.first)
+  }
+
+  func testAPrivateWindowShowsTheSwitchOff() throws {
+    controller.makeIncognito()
+    controller.openPrivately(try XCTUnwrap(URL(string: "https://fieldguide.example/")))
+    engine.finishLoad(try XCTUnwrap(controller.currentTab), title: "Page")
+    controller.urlBar.onPressSiteGlyph?()
+    let toggle = try XCTUnwrap(panel.contentView).autoPictureInPictureRow.toggle
+    XCTAssertFalse(toggle.isEnabled)
+    XCTAssertEqual(toggle.alphaValue, CGFloat(ControlStyle.offOpacity), accuracy: 0.01)
+    toggle.onChange?(false)
+    XCTAssertEqual(isOn, true, "nothing changes in a private window")
+  }
+
+  // MARK: Reset site
+
+  func testResetSiteAsksInThePanelWithFocusOnCancel() throws {
+    let (view, question) = try ask()
+    XCTAssertEqual(view.resetButton.title, "Reset site")
+    XCTAssertEqual(question.sheet.content.title, "Reset settings for fieldguide.example?")
+    XCTAssertEqual(question.accessibilityLabel(), "Reset settings for fieldguide.example?")
+    XCTAssertEqual(question.accessibilitySubrole(), .dialog)
+    XCTAssertEqual(question.frame, view.bounds, "the whole panel is dimmed")
+    XCTAssertTrue(question.bounds.contains(question.card.frame), "the question fits in the panel")
+    XCTAssertTrue(panel.panel?.firstResponder === question.sheet.cancelButton)
+    XCTAssertEqual(question.sheet.primaryButton.keyEquivalent, "", "Return resets nothing")
+    XCTAssertEqual(try camera(), .block, "nothing is reset yet")
+  }
+
+  func testThePanelUnderTheQuestionIsOutOfReach() throws {
+    let (view, question) = try ask()
+    let corner = NSPoint(x: view.resetButton.frame.midX, y: view.resetButton.frame.midY)
+    let hit = try XCTUnwrap(view.hitTest(view.convert(corner, to: view.superview)))
+    XCTAssertTrue(hit.isDescendant(of: question), "a click on the dimmed panel stays in the question")
+    XCTAssertEqual(view.accessibilityChildren()?.count, 1)
+    XCTAssertTrue(view.accessibilityChildren()?.first as AnyObject? === question, "VoiceOver finds only the question")
+
+    panel.panel?.displayIfNeeded()
+    XCTAssertEqual(panel.panel?.autorecalculatesKeyViewLoop, false)
+    var next: NSView? = question.sheet.cancelButton
+    for _ in 0..<4 {
+      next = next?.nextKeyView
+      XCTAssertTrue(next?.isDescendant(of: question) == true, "Tab stays in the question")
+    }
+  }
+
+  func testResetPutsPermissionsAndTheSwitchBackAndKeepsThePanel() throws {
+    engine.setSiteData(SiteData(cookies: 14, bytes: 2_400_000), forOrigin: Self.origin)
+    engine.setAutoPictureInPicture(false, forOrigin: Self.origin, from: TabID())
+    let (view, question) = try ask()
+
+    question.sheet.primaryButton.performClick(nil)
+
+    XCTAssertEqual(try camera(), .ask)
+    XCTAssertEqual(isOn, true)
+    XCTAssertTrue(view.autoPictureInPictureRow.toggle.isOn)
+    XCTAssertEqual(engine.pageInfo(of: try XCTUnwrap(panel.tab))?.siteData?.cookies, 14, "cookies stay")
+    XCTAssertTrue(panel.isShown)
+    XCTAssertNil(view.resetQuestion)
+    XCTAssertNil(question.superview)
+    XCTAssertFalse(view.resetButton.isEnabled)
+    XCTAssertTrue(panel.panel?.firstResponder === view.autoPictureInPictureRow.toggle, "Reset site is off now")
+    XCTAssertEqual(panel.panel?.autorecalculatesKeyViewLoop, true)
+  }
+
+  func testCancelKeepsEverythingAndGivesTheFocusBack() throws {
+    let (view, question) = try ask()
+    try XCTUnwrap(question.sheet.cancelButton).performClick(nil)
+    XCTAssertNil(view.resetQuestion)
+    XCTAssertEqual(try camera(), .block)
+    XCTAssertTrue(panel.panel?.firstResponder === view.resetButton)
+    XCTAssertNotEqual(view.accessibilityChildren()?.count, 1, "VoiceOver finds the panel again")
+  }
+
+  func testEscapeCancelsTheQuestionFirstThenClosesThePanel() throws {
+    let (view, _) = try ask()
+    try XCTUnwrap(panel.panel).cancelOperation(nil)
+    XCTAssertNil(view.resetQuestion)
+    XCTAssertTrue(panel.isShown)
+    XCTAssertEqual(try camera(), .block)
+    try XCTUnwrap(panel.panel).cancelOperation(nil)
+    XCTAssertFalse(panel.isShown)
+  }
+
+  func testClosingThePanelWhileItAsksResetsNothing() throws {
+    let (_, question) = try ask()
+    panel.hide(keyboard: false)
+    question.sheet.primaryButton.performClick(nil)
+    XCTAssertEqual(try camera(), .block)
+    XCTAssertNil(try openPanel().resetQuestion, "the next panel does not ask")
+  }
+
+  func testChangesWhileItAsksKeepTheQuestionUntilNothingIsLeftToReset() throws {
+    let (view, question) = try ask()
+    engine.setPermission(.popups, to: .allow, forOrigin: Self.origin, from: TabID())
+    XCTAssertTrue(view.resetQuestion === question)
+    XCTAssertEqual(question.frame, view.bounds, "it follows the panel's new height")
+    XCTAssertTrue(view.subviews.last === question, "it stays on top")
+    XCTAssertTrue(panel.panel?.firstResponder === question.sheet.cancelButton)
+
+    engine.resetPermissions(forOrigin: Self.origin, from: TabID())
+    XCTAssertNil(view.resetQuestion)
+    XCTAssertTrue(panel.isShown)
+    XCTAssertTrue(panel.panel?.firstResponder === view.autoPictureInPictureRow.toggle)
+  }
+
+  func testTheQuestionOnlyFadesIn() throws {
+    let (_, question) = try ask()
+    let fade = try XCTUnwrap(question.layer?.animation(forKey: PageInfoResetQuestion.fadeKey) as? CABasicAnimation)
+    XCTAssertEqual(fade.keyPath, "opacity")
+    XCTAssertEqual(fade.duration, 0.15)
+    XCTAssertEqual(question.layer?.animationKeys(), [PageInfoResetQuestion.fadeKey], "nothing moves")
+  }
+
+  func testAVeryLongHostStillFits() throws {
+    let host = String(repeating: "trail.", count: 38) + "fieldguide.example"
+    let tab = try XCTUnwrap(controller.currentTab)
+    engine.setPermission(.camera, to: .block, forOrigin: "https://\(host)", from: tab)
+    let view = try openPanel("https://\(host)/")
+    view.resetButton.performClick(nil)
+    let question = try XCTUnwrap(view.resetQuestion)
+    XCTAssertTrue(question.bounds.contains(question.card.frame), "\(question.card.frame) in \(question.bounds)")
+  }
+}

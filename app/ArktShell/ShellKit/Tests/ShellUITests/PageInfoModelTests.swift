@@ -41,7 +41,7 @@ struct PageInfoModelTests {
     #expect(model.rows.map(\.title) == ["Location", "Camera", "Notifications"])
     #expect(model.rows.map(\.setting) == [.ask, .block, .allow])
     #expect(model.siteDataText == "14 cookies, 2.4 MB")
-    #expect(model.canResetPermissions, "two permissions are not at their default")
+    #expect(model.canResetSite, "two permissions are not at their default")
     #expect(model.accessibilityLabel == "Site controls for fieldguide.example")
   }
 
@@ -68,7 +68,7 @@ struct PageInfoModelTests {
   @Test func privateWindowIsReadOnly() throws {
     let model = try #require(PageInfoModel(info(.secure), isReadOnly: true))
     #expect(model.isReadOnly)
-    #expect(!model.canResetPermissions, "nothing can be reset")
+    #expect(!model.canResetSite, "nothing can be reset")
     #expect(model.readOnlyNote == "Site settings can't be changed in this window.")
     #expect(try #require(PageInfoModel(info(.secure))).readOnlyNote == nil)
     #expect(model.contentHeight == (try #require(PageInfoModel(info(.secure)))).contentHeight
@@ -172,7 +172,7 @@ struct PageInfoModelTests {
     #expect(model.siteDescription == nil, "VoiceOver reads the file name alone")
     #expect(PageInfoModel.pill(for: file)?.symbol == "doc")
     #expect(model.rows.isEmpty)
-    #expect(!model.canResetPermissions)
+    #expect(!model.canResetSite)
   }
 
   @Test func internalPageOpensNothing() {
@@ -186,7 +186,54 @@ struct PageInfoModelTests {
     let model = try #require(PageInfoModel(info(.secure, permissions: [
       SitePermission(kind: .location, title: "Location", setting: .ask, isDefault: true),
     ])))
-    #expect(!model.canResetPermissions)
+    #expect(!model.canResetSite)
+  }
+
+  // MARK: Auto Picture in Picture and Reset site (#651)
+
+  private func site(_ autoPictureInPicture: SiteSwitch?, host: String = "fieldguide.example") throws -> PageInfoModel {
+    var page = info(.secure, host: host, permissions: [
+      SitePermission(kind: .location, title: "Location", setting: .ask, isDefault: true),
+    ])
+    page.autoPictureInPicture = autoPictureInPicture
+    return try #require(PageInfoModel(page))
+  }
+
+  @Test func autoPictureInPictureIsARowOnlyWhereTheEngineHasIt() throws {
+    let without = try site(nil)
+    let with = try site(SiteSwitch(isOn: true, isDefault: true))
+    #expect(without.autoPictureInPicture == nil)
+    #expect(with.autoPictureInPicture == true)
+    #expect(try site(SiteSwitch(isOn: false, isDefault: false)).autoPictureInPicture == false)
+    #expect(with.contentHeight == without.contentHeight + PageInfoMetrics.rowHeight)
+  }
+
+  @Test func aChangedSwitchAloneCanBeReset() throws {
+    #expect(try !site(SiteSwitch(isOn: true, isDefault: true)).canResetSite)
+    #expect(try site(SiteSwitch(isOn: false, isDefault: false)).canResetSite)
+  }
+
+  @Test func resetQuestionNamesWhatThePanelShows() throws {
+    let question = try site(SiteSwitch(isOn: true, isDefault: true)).resetQuestion
+    #expect(question.title == "Reset settings for fieldguide.example?")
+    #expect(question.paragraphs.map(\.text) == [
+      "Permissions and Auto Picture in Picture go back to their defaults. Cookies and site data stay.",
+    ])
+    #expect(question.primaryTitle == "Reset")
+    #expect(question.cancelTitle == "Cancel")
+    #expect(question.isDestructive)
+    #expect(question.defaultButton == .none, "Return resets nothing")
+    #expect(try site(nil).resetQuestion.paragraphs.map(\.text) == [
+      "Permissions go back to their defaults. Cookies and site data stay.",
+    ])
+  }
+
+  @Test func resetQuestionShortensAVeryLongHostInTheMiddle() throws {
+    let host = String(repeating: "trail.", count: 38) + "fieldguide.example"
+    let title = try site(nil, host: host).resetQuestion.title
+    #expect(title.hasPrefix("Reset settings for trail.trail."))
+    #expect(title.hasSuffix("fieldguide.example?"), "the end of the host says whose site it is")
+    #expect(title.count < 110)
   }
 
   // MARK: Words

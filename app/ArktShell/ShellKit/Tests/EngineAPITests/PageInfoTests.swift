@@ -253,6 +253,59 @@ struct PageInfoTests {
     #expect(recorder.events(for: id) == [.pageInfoChanged(id)], "the first reset is announced, the second is not")
   }
 
+  // MARK: Auto Picture in Picture (#651)
+
+  @Test func autoPictureInPictureIsNotAvailableUnlessTheEngineHasIt() throws {
+    let engine = InMemoryEngine()
+    let id = try tab(engine, "https://alpha.example/")
+    let recorder = EventRecorder(engine)
+    let site = try settings(engine)
+    #expect(site.pageInfo(of: id)?.autoPictureInPicture == nil)
+
+    site.setAutoPictureInPicture(true, forOrigin: "https://alpha.example", from: id)
+
+    #expect(site.pageInfo(of: id)?.autoPictureInPicture == nil)
+    #expect(recorder.events(for: id).isEmpty)
+  }
+
+  @Test func autoPictureInPictureIsKeptPerSiteAndNeedsNoReload() throws {
+    let engine = InMemoryEngine()
+    engine.defaultAutoPictureInPicture = true
+    let alpha = try tab(engine, "https://alpha.example/")
+    let beta = try tab(engine, "https://beta.example/")
+    let recorder = EventRecorder(engine)
+    let site = try settings(engine)
+    #expect(site.pageInfo(of: alpha)?.autoPictureInPicture == SiteSwitch(isOn: true, isDefault: true))
+
+    site.setAutoPictureInPicture(true, forOrigin: "https://alpha.example", from: alpha)       // what it is already
+    #expect(recorder.events(for: alpha).isEmpty)
+    site.setAutoPictureInPicture(false, forOrigin: "https://alpha.example", from: alpha)
+    site.pageInfoDidClose(tab: alpha)
+
+    #expect(site.pageInfo(of: alpha)?.autoPictureInPicture == SiteSwitch(isOn: false, isDefault: false))
+    #expect(site.pageInfo(of: beta)?.autoPictureInPicture == SiteSwitch(isOn: true, isDefault: true))
+    #expect(recorder.events(for: alpha) == [.pageInfoChanged(alpha)], "announced, and no reload infobar")
+    #expect(recorder.events(for: beta).isEmpty)
+
+    engine.navigate(alpha, to: try #require(URL(string: "https://alpha.example/later")))
+    #expect(site.pageInfo(of: alpha)?.autoPictureInPicture?.isOn == false, "the site keeps it")
+  }
+
+  @Test func resetPutsAutoPictureInPictureBackToo() throws {
+    let engine = InMemoryEngine()
+    engine.defaultAutoPictureInPicture = true
+    let id = try tab(engine, "https://alpha.example/")
+    let site = try settings(engine)
+    site.setAutoPictureInPicture(false, forOrigin: "https://alpha.example", from: id)
+    let recorder = EventRecorder(engine)
+
+    site.resetPermissions(forOrigin: "https://alpha.example", from: id)
+    site.resetPermissions(forOrigin: "https://alpha.example", from: id)
+
+    #expect(site.pageInfo(of: id)?.autoPictureInPicture == SiteSwitch(isOn: true, isDefault: true))
+    #expect(recorder.events(for: id) == [.pageInfoChanged(id)], "the first reset is announced, the second is not")
+  }
+
   @Test func connectionAndSiteDataChangesAreAnnounced() throws {
     let engine = InMemoryEngine()
     let id = try tab(engine, "https://alpha.example/")
