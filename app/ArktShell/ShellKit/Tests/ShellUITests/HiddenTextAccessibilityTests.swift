@@ -77,7 +77,8 @@ struct HiddenTextAccessibilityTests {
     #expect(!texts(in: view).contains("Report abuse"))
     #expect(texts(in: view).contains("Remove?"), "the dialog's own texts stay")
     let boxes = reached(from: view).filter { $0.accessibilityRole() == .checkBox }
-    #expect(boxes.map { $0.accessibilityTitle() } == ["Report abuse"])
+    #expect(boxes.map { $0.accessibilityLabel() } == ["Report abuse"])
+    #expect(spoken(in: view).filter { $0 == "Report abuse" }.count == 1)
   }
 
   // MARK: Downloads
