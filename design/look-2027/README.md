@@ -39,11 +39,14 @@ has the corner of the outer one minus the gap, and the two curves run parallel.
 | Small | 24 | 6 | 12 semibold | 10 | 12 | 4 | 8 | 48 |
 | Normal | 28 | 8 | 13 semibold | 12 | 14 | 6 | 8 | 64 |
 | Large | 32 | 10 | 14 semibold | 14 | 16 | 6 | 8 | 72 |
+| First run | 40 | 14 | 15 semibold | 18 | 18 | 8 | 8 | 96 |
 | Icon only | 24, 28, 32 | 6, 8, 10 | | square | 12, 14, 16 | | 2 | |
 | Row | 32 | 10 | 13 | 10, or 4 beside a control | 16 | 10 | | |
 | Bar | 36 | 12 | 13 | 12, or 4 beside a button of 28 | 14 | 8 | 2 | |
 | Panel | any | 16 | | 6 around rows, 16 in a card or form, 20 in a dialog | | | | |
 
+- **First run**: the maintainer picked 40 high, corner 14 and padding 18 on 2026-12-25, only there, because smaller buttons
+  look lost under its headline. Large (32) is part of the picked set, but no button uses it now; it is built when one does.
 - The side with an icon has 2 less. The arrow side of a picker has 4 less.
 - Other heights follow the rule: the address field and sidebar rows of 34 have 11. Rows in panels always have 10 (16 minus
   6), also at 44. Library rows of 44, Settings groups, recessed lists and Favorites have 12. The toolbar's 32 x 24 has 6.
@@ -163,7 +166,7 @@ shape at rest.
 | Icon, small | 24, corner 6 | same | same | same | same |
 | Text | 28 high, corner 8, padding 12, 13 semibold | step 1 | step 2 | step 3, scale 0.97 | 42 % |
 | Text, small | 24 high, corner 6, padding 10, 12 semibold | step 1 | step 2 | step 3, scale 0.97 | 42 % |
-| Text, large | 32 high, corner 10, padding 14, 14 semibold | step 1 | step 2 | step 3, scale 0.97 | 42 % |
+| Text, first run | 40 high, corner 14, padding 18, 15 semibold | step 1 | step 2 | step 3, scale 0.97 | 42 % |
 | Main | as Text | graphite or ivory | its hover | its pressed, 0.97 | step 1 fill, 42 % |
 | Destructive | as Text, red for fills | step 1 | step 2 | step 3, 0.97 | 42 % |
 | Quiet | as Text, medium | none, `secondaryText` | step 1, `primaryText` | step 2 | 42 % |
@@ -345,7 +348,7 @@ Archive section starts with the focus on its list; the search field works in it.
 
 ## Every place
 
-One set for the whole app. "Large", "normal", "small" and "icon" are the sizes of groups 1 and 3; "panel", "row" and "bar"
+One set for the whole app. "First run", "normal", "small" and "icon" are the sizes of groups 1 and 3; "panel", "row" and "bar"
 are the shared corners. Sizes, corners, paddings, gaps and state colors come from one file, `Theme/ControlStyle.swift`;
 no view sets its own.
 
@@ -371,7 +374,7 @@ no view sets its own.
 | Split drop overlay, drag preview | the corner of what they stand for | B |
 | Settings panes, Welcome, crashed page, moved tab, split placeholder, lookup | groups 5 to 7 | C |
 | Command bar | panel without tail, rows as in the lookup | C |
-| First run and its import: buttons, option pills, light or dark segments, name field, key drawings | large buttons (`first-run`, `first-run-theme`); options and segments as rows, no pills | C |
+| First run and its import: buttons, option pills, light or dark segments, name field, key drawings | buttons of 40 (`first-run`, `first-run-theme`); options and the segmented control with a row's corner, no pills | C |
 | Library and Archive: rail, list, filter chips, first-use banner, footer | group 8 | D |
 
 **Stays round**, because the shape is the meaning: switches, the three Peek buttons, color dots and swatches, unread and
@@ -448,7 +451,7 @@ Not asked; the simplest answer that fits the picks. The maintainer can change an
 7. In Little Arkt, a page that quit has no main button; "Restart" in the sidebar's update banner is not one either.
 8. The Archive can restore several items at once. No other bulk action.
 9. The Library is the only place for the Archive, so its smallest window is larger than both old ones.
-10. The first run takes the large buttons (32) instead of the website's pills (50), and graphite instead of mustard. The Peek's circles stay.
+10. The first run takes buttons of 40 (picked) instead of the website's pills (50), and graphite instead of mustard. The Peek's circles stay.
 11. A click on the sidebar's Archive button opens the Archive; today the button only has a context menu.
 12. The focus ring starts 2 away from every control (decided by the project lead; it covers what #735 asks).
 13. The page info tail points at the address field, 9 beside the lock, which is too near the window's edge.

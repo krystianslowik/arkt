@@ -1,8 +1,8 @@
 # Onboarding design
 
 > **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the maintainer picked
-> "graphite wins" for the main button and asked for no pills. Pills, glass and mustard buttons below become its large
-> buttons; options and the light or dark choice become soft rows; the name's line takes the text color. Layout, copy,
+> "graphite wins" for the main button and asked for no pills. Pills, glass and mustard buttons below become its
+> buttons, 40 high; options and the light or dark choice become soft rows; the name's line takes the text color. Layout, copy,
 > motion, particles and check marks stay.
 
 The first-run experience for issue #303, in the **Hero** direction: every step is the arkt.dev hero, with one

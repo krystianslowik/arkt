@@ -1,8 +1,8 @@
 # Browser data import sheet design
 
 > **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the maintainer picked
-> "graphite wins" for the main button and asked for no pills. Pills, glass and mustard buttons below become its large
-> buttons; options and the light or dark choice become soft rows; the name's line takes the text color. Layout, copy,
+> "graphite wins" for the main button and asked for no pills. Pills, glass and mustard buttons below become its
+> buttons, 40 high; options and the light or dark choice become soft rows; the name's line takes the text color. Layout, copy,
 > motion, particles and check marks stay.
 
 The consent, progress and result sheet for importing data from another browser's profile (#514, part of #131; the
@@ -35,7 +35,7 @@ the Keychain was denied (Done stays quiet).
 |---|---|---|
 | Surface | an everyday sheet on the browser window | the Hero step itself, no sheet: the content replaces the step in place |
 | Type | system font, 13 pt rows, 15 pt title | Avenir Next at the website's scale (56 pt headline, 18 pt rows, 26 pt DemiBold counts) |
-| Buttons | 28 pt pills, one main button | large buttons, one main button |
+| Buttons | 28 pt pills, one main button | buttons of 40, one main button |
 | Chrome around it | the window, sidebar visible behind | the particle field and fold; "1 of 6" and Skip setup stay |
 | Secondary | Cancel | Not now (returns to the step) |
 

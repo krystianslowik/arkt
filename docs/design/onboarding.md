@@ -1,8 +1,8 @@
 # Onboarding: first-run experience
 
 > **Partly replaced on 2026-12-25** by [`design/look-2027`](../../design/look-2027/README.md): the maintainer picked
-> "graphite wins" for the main button and asked for no pills. Pills, glass and mustard buttons below become its large
-> buttons; options and the light or dark choice become soft rows; the name's line takes the text color. Layout, copy,
+> "graphite wins" for the main button and asked for no pills. Pills, glass and mustard buttons below become its
+> buttons, 40 high; options and the light or dark choice become soft rows; the name's line takes the text color. Layout, copy,
 > motion, particles and check marks stay.
 
 Design for issue #303. This document is the spec for the native implementation (#310). The clickable prototype in
@@ -195,7 +195,7 @@ All sizes in points. Reference window 1120 x 720 pt.
 
 | Button | Spec |
 |---|---|
-| Primary | 50 high, min width 132, padding 26, fully round. Now the large main button of `design/look-2027`: 32 high, graphite, ivory in dark |
+| Primary | 50 high, min width 132, padding 26, fully round. Now the main button of `design/look-2027`: 40 high, corner 14, padding 18, graphite, ivory in dark |
 | Secondary | Same size. Glass: `surfaceBrand` at 55 % with a 12 pt background blur and a 1 pt inner `brandHairline`. Hover `surfaceBrand` at 85 %, pressed `brandControlFillPressed` |
 | Back, Skip setup | 34 high, padding 14, fully round, no fill; hover `brandControlFill` and `brandTextPrimary`, pressed `brandControlFillPressed` |
 | Option pill | 46 high, `brandControlFill` with a hairline, a 20 pt round check that fills mustard with a graphite tick |
