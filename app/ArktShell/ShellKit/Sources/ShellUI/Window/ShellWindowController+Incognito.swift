@@ -20,15 +20,19 @@ extension ShellWindowController {
   }
 
   /// Command bar and Paste and Go would add a Today tab on the shared sidebar. These windows load the page in a tab
-  /// of their own instead, one without a row. A tab the engine opens here (`engineDidCreateTab`) is one too (#559).
+  /// of their own instead, one without a row: the shown one, or a new one on top while a Peek covers that, as the page
+  /// under the Peek must not change unseen. A tab the engine opens here (`engineDidCreateTab`) is one too (#559).
   private func keepVisitsOutOfTheSharedSidebar() {
     isPrivateWindow = true
     onBecomingPrivate?()
     commandBar.onOpen = { [weak self] url, target in
       guard let self, target != .currentTab || !self.peek.openFromAddressBar(url) else { return }   // #347
-      self.openPrivately(url, fromAddressBar: true)
+      self.openPrivately(url, inNewPage: self.peek.tabInFront != nil, fromAddressBar: true)
     }
-    sidebarController.onPasteAndGo = { [weak self] url in self?.openPrivately(url) }
+    sidebarController.onPasteAndGo = { [weak self] url in
+      guard let self else { return }
+      self.openPrivately(url, inNewPage: self.peek.tabInFront != nil)
+    }
     let pages = sidebarController.view.privatePages
     pages.onSelect = { [weak self] tab in self?.selectPrivatePage(tab) }
     pages.onClose = { [weak self] tab in self?.closePrivatePageFromRow(tab) }
