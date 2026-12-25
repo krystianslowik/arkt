@@ -75,3 +75,18 @@ dock is a toolbar "Capture". The toast is a status announced once.
 
 1. Where saved captures go: a Captures section in the Library only, or also a folder in Finder (drawn: both)?
 2. Default for the hold-Cmd-Shift-and-drag setting: on or off?
+
+Until they are answered the build saves to `Pictures/Captures`, and Show opens that folder in the Finder; there is no
+Library section. The setting is off.
+
+## Built (#646)
+
+`ShellUI/Capture/`, with `EnginePageCapture` as the engine's part. The menu items, the shortcut, the setting and the
+dock's Full Page show only for an engine that has it; Chromium's does not yet.
+
+- Before a frame is drawn the dock is at the bottom of the page, in the middle.
+- With the dock above the frame, or with no room at the top, the size readout is inside the frame.
+- A frame that covers nearly the whole height has the dock inside, at its bottom.
+- VoiceOver's increment and decrement make the frame 10 pt larger or smaller.
+- The panel's strip is drawn, not the real page.
+- A file is named by its time ("Capture 2026-12-26 at 14.05.09.png"), never by the page, also in a private window.
