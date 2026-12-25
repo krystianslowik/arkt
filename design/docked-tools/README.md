@@ -53,9 +53,10 @@ Arkt adds no button and no menu item for docking (1): the tools' menu has all of
 - Each pane is a card of its own and can have its own tools, on its own side.
 - The gap between the panes stays the way to resize them. The line inside a card is the tools' and moves only them.
 - The focus ring of the pane goes around page and tools together.
-- The tools need at least 250 of width at the side, or 72 of height at the bottom. A pane with tools at the side therefore stops at
-  490 when one drags the gap: 250 for the tools and 240, the smallest pane, for the page. (1) When the split has no room for
-  that, the pane stops at 240 as today.
+- A pane with tools at the side stops at 490 when one drags the gap: room for 250 of tools and 240, the smallest pane, for the
+  page. (1) How the two share it is up to the tools' line: they keep the width the user gave them, and the page shrinks first, down to
+  about 150. When the split has no room for 490, the pane stops at 240 as today.
+- With the tools' second area (Console) beside their panels they want about 530. The user chose that, and Arkt does nothing about it.
 
 ## Too little room
 
@@ -66,8 +67,11 @@ Arkt adds no button and no menu item for docking (1): the tools' menu has all of
 - In the smallest window (640 by 420) the page keeps 140 beside the tools. That is little, but it is still a page.
 - **Arkt never changes the side or undocks by itself**, and the smallest window stays as it is. (1) Hiding the sidebar gives 240
   more.
-- In a pane narrower than 490 the tools keep their 250 and the page gets the rest, in the smallest pane nothing. The tools then fill the card, and
-  their menu, where one can move them, stays in reach.
+- **At the side, Arkt never makes the tools' view narrower than 400**: 150 that the tools always leave for the page, and 250 for
+  themselves. In a narrower card the view stays 400 wide and is cut off on the page's side. So the tools get their 250, the smallest
+  window looks as drawn, and in the smallest pane (240) the tools fill the card with their menu in reach. Without this the tools
+  would leave an empty strip. To be tried in the engine.
+- When the engine asks to hide the page, the tools fill the card.
 
 ## What lies over the page
 
@@ -75,8 +79,9 @@ Arkt adds no button and no menu item for docking (1): the tools' menu has all of
 
 Everything that belongs to the page keeps to the page's part of the card, never over the tools: permission questions, cards and
 sheets (#1235), the find bar, the status line, the link address, toasts, and the
-dim under a sheet. "The page's edge" in those designs means the page's part. If that part is narrower than 200, they use the whole card
-and lie over the tools. (1)
+dim under a sheet. "The page's edge" in those designs means the page's part. If that part is narrower or lower than 240, or hidden, they use the whole card
+and lie over the tools. (1) A sheet's dim then covers page and tools, but the tools' line and menu still take clicks, so that one can make
+room. (1)
 
 - **Page in full screen** (a video): the tools are not shown and come back afterwards. (1)
 - **Window in full screen**: as in a normal window.
@@ -87,7 +92,8 @@ and lie over the tools. (1)
 ## VoiceOver and keyboard
 
 - The tools are a group "Developer Tools", next to the page's group. F6 goes from the page to the tools and on.
-- Keys pressed in the tools go to the tools first. Cmd-W closes the tab, as in the page.
+- Keys pressed in the tools go to the tools first. That also decides Cmd-Shift-D, which is Show Toolbar in Arkt: in the
+  tools it docks and undocks, everywhere else it shows the toolbar. Cmd-W closes the tab, as in the page.
 - Increase Contrast: the card's 1 pt edge goes around both; the line between them stays Chromium's.
 
 ## To check in the engine
@@ -98,5 +104,9 @@ Nothing here was tried. Docking needs one small patch, which is the user's decis
 - the page gets exactly the rectangle the tools leave free, while one drags the line and while the window is resized;
 - at a width of 0 for the page, the tools stay usable;
 - F6 can leave the tools.
+- the tools' view kept at 400 and cut off in a narrow card;
+- Cmd-Shift-D reaches the tools before Arkt's menu when they have the keyboard;
+- docked at the left, the page can stand out of the card for a moment while the window gets smaller: the card must cut it off;
+- under a dim, the tools' line and menu still take clicks.
 
 This takes the place of "Docked DevTools" in the table of [`design/extensions`](../extensions/README.md), which lists it as a known gap.
