@@ -116,12 +116,12 @@ final class SidebarBannerPopoverView: NSView {
 
   override var isFlipped: Bool { true }
 
-  private var textWidth: CGFloat { SidebarBannerMetrics.popoverWidth - 2 * SidebarBannerMetrics.popoverPadding }
+  private var labelWidth: CGFloat { SidebarBannerMetrics.popoverWidth - 2 * PopoverMetrics.labelInset }
 
   private func height(of label: NSTextField) -> CGFloat {
     guard !label.isHidden else { return 0 }
-    label.preferredMaxLayoutWidth = textWidth
-    return ceil(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: textWidth, height: 10_000)).height ?? 0)
+    label.preferredMaxLayoutWidth = labelWidth
+    return ceil(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: labelWidth, height: 10_000)).height ?? 0)
   }
 
   private var buttonsHeight: CGFloat { actionButton?.intrinsicContentSize.height ?? 24 }
@@ -140,17 +140,17 @@ final class SidebarBannerPopoverView: NSView {
     let padding = SidebarBannerMetrics.popoverPadding
     var y = padding
     let titleHeight = height(of: titleLabel)
-    titleLabel.frame = NSRect(x: padding, y: y, width: textWidth, height: titleHeight)
+    titleLabel.frame = NSRect(x: PopoverMetrics.labelInset, y: y, width: labelWidth, height: titleHeight)
     y += titleHeight
     let bodyHeight = height(of: bodyLabel)
     if bodyHeight > 0 {
       y += 4
-      bodyLabel.frame = NSRect(x: padding, y: y, width: textWidth, height: bodyHeight)
+      bodyLabel.frame = NSRect(x: PopoverMetrics.labelInset, y: y, width: labelWidth, height: bodyHeight)
       y += bodyHeight
     }
     y += 12
     let group = ButtonGroup(cancel: dismissButton.superview == nil ? nil : dismissButton, action: actionButton)
-    group.placeRow(in: NSRect(x: padding, y: y, width: textWidth, height: buttonsHeight), at: .trailing)
+    group.placeRow(in: NSRect(x: padding, y: y, width: bounds.width - 2 * padding, height: buttonsHeight), at: .trailing)
   }
 
   @objc private func actionPressed(_ sender: Any?) { onAction?() }

@@ -220,13 +220,13 @@ final class EditPinView: NSView {
   override func layout() {
     super.layout()
     let m = EditPinMetrics.self
-    let inner = bounds.width - 2 * m.padding
+    let inner = bounds.width - 2 * m.padding, labelX = PopoverMetrics.labelInset
     var y = m.padding
-    titleLabel.frame = NSRect(x: m.padding, y: y, width: inner, height: m.titleHeight)
+    titleLabel.frame = NSRect(x: labelX, y: y, width: bounds.width - 2 * labelX, height: m.titleHeight)
     y += m.titleHeight
     for (label, box) in [(nameLabel, nameBox), (urlLabel, urlBox)] {
       y += label === nameLabel ? m.titleGap : m.labelGap
-      label.frame = NSRect(x: m.padding, y: y, width: inner, height: m.labelHeight)
+      label.frame = NSRect(x: labelX, y: y, width: bounds.width - 2 * labelX, height: m.labelHeight)
       y += m.labelHeight + m.labelToField
       box.frame = NSRect(x: m.padding, y: y, width: inner, height: m.fieldHeight)
       y += m.fieldHeight

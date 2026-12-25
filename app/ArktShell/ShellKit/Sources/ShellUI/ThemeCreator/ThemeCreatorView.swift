@@ -94,27 +94,25 @@ final class ThemeCreatorView: NSView {
     let contentWidth = bounds.width - 2 * m.padding
     var y = m.padding
     let titleHeight = titleLabel.intrinsicContentSize.height
-    titleLabel.frame = NSRect(x: m.padding + m.titleInsetX, y: y + (m.headerHeight - titleHeight) / 2,
-                              width: contentWidth - m.titleInsetX - m.buttonSize.width - 8, height: titleHeight)
-    countButton.frame = NSRect(x: bounds.width - m.padding - 2 - m.buttonSize.width,
+    titleLabel.frame = NSRect(x: PopoverMetrics.labelInset, y: y + (m.headerHeight - titleHeight) / 2,
+                              width: contentWidth - m.buttonSize.width - 8, height: titleHeight)
+    countButton.frame = NSRect(x: bounds.width - m.padding - m.buttonSize.width,
                                y: y + (m.headerHeight - m.buttonSize.height) / 2, width: m.buttonSize.width,
                                height: m.buttonSize.height)
     y += m.headerHeight + m.headerGap
     pad.frame = NSRect(x: m.padding, y: y, width: ThemePad.size.width, height: ThemePad.size.height)
     y += ThemePad.size.height
-    let controlX = m.padding + m.controlInsetX
-    let controlWidth = contentWidth - 2 * m.controlInsetX
     for (label, slider, trailing) in [(textureLabel, amountSlider, swatches as NSView?),
                                       (opacityLabel, opacitySlider, nil)] {
       y += m.sectionGap
       let labelHeight = label.intrinsicContentSize.height
-      label.frame = NSRect(x: controlX, y: y + (m.labelRow - labelHeight) / 2, width: 120, height: labelHeight)
+      label.frame = NSRect(x: PopoverMetrics.labelInset, y: y + (m.labelRow - labelHeight) / 2, width: 120, height: labelHeight)
       if let trailing {
         let width = ThemeTextureSwatchesView.width
-        trailing.frame = NSRect(x: controlX + controlWidth - width, y: y - 4, width: width, height: m.labelRow + 8)
+        trailing.frame = NSRect(x: m.padding + contentWidth - width, y: y - 4, width: width, height: m.labelRow + 8)
       }
       y += m.labelRow + m.labelGap
-      slider.frame = NSRect(x: controlX, y: y, width: controlWidth, height: m.sliderHeight)
+      slider.frame = NSRect(x: m.padding, y: y, width: contentWidth, height: m.sliderHeight)
       y += m.sliderHeight
     }
     layoutSurface()

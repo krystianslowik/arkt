@@ -384,6 +384,20 @@ final class ExtensionsPanelTests: XCTestCase {
                             keyCode: code)!
   }
 
+  /// The ring runs through the margin the grip's dots stand in: one of the two shows. The icon stays clear of it.
+  func testTheFocusRingTakesThePlaceOfTheGripsDots() throws {
+    open([action("a", pinned: true)])
+    let row = try row("a"), window = try XCTUnwrap(row.window)
+    window.makeFirstResponder(nil)
+    XCTAssertEqual(row.grip.alphaValue, 1)
+    XCTAssertTrue(window.makeFirstResponder(row.runButton))
+    XCTAssertEqual(row.grip.alphaValue, 0)
+    let icon = PopoverMetrics.textInset - PopoverMetrics.padding
+    XCTAssertLessThan(row.runButton.frame.minX + KeyboardFocusRingView.lineWidth, icon)
+    window.makeFirstResponder(nil)
+    XCTAssertEqual(row.grip.alphaValue, 1)
+  }
+
   // MARK: Drag by the grip
 
   func testDraggingByTheGripShowsTheInsertionLineAndReorders() throws {

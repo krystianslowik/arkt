@@ -399,13 +399,13 @@ final class ExtensionsPanelView: NSView {
     let m = ExtensionsPanelMetrics.self
     let width = bounds.width
     let parts = PopoverLayout(size: bounds.size)
-    let inner = parts.list.width
+    let inner = parts.list.width, headerX = PopoverMetrics.labelInset - PopoverMetrics.padding
     titleLabel.frame = parts.title
     scrollView.frame = parts.list
     listHeight = listHeight(width: inner)
     list.frame = NSRect(x: 0, y: 0, width: inner, height: listHeight)
     var y: CGFloat = 0
-    pinnedHeader.frame = NSRect(x: 10, y: y + 6, width: inner - 20, height: 16)
+    pinnedHeader.frame = NSRect(x: headerX, y: y + 6, width: inner - 2 * headerX, height: 16)
     y += m.headerHeight
     if model.state == .nonePinned {
       hintView.frame = NSRect(x: 4, y: y, width: inner - 8, height: m.hintHeight)
@@ -418,7 +418,7 @@ final class ExtensionsPanelView: NSView {
       y += m.rowHeight
     }
     if !model.unpinned.isEmpty {
-      unpinnedHeader.frame = NSRect(x: 10, y: y + 6, width: inner - 20, height: 16)
+      unpinnedHeader.frame = NSRect(x: headerX, y: y + 6, width: inner - 2 * headerX, height: 16)
       y += m.headerHeight
       for action in model.unpinned {
         rows[action.id]?.frame = NSRect(x: 0, y: y, width: inner, height: m.rowHeight)

@@ -186,6 +186,7 @@ final class DownloadsPopoverController: NSObject {
   /// Above the button, the panel's left edge on the sidebar rows', as far in as they are.
   private func place(_ shell: PopoverPanel, height: CGFloat, at button: LibraryButton) {
     guard let parent = button.window else { return }
+    button.superview?.layoutSubtreeIfNeeded()         // the first download brings the button in
     let control = button.convert(button.bounds, to: nil)
     shell.place(NSSize(width: DownloadsMetrics.popoverWidth, height: height), at: control, in: parent,
                 sides: [.above, .below], lead: control.midX - SidebarMetrics.horizontalPadding)

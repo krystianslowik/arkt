@@ -12,6 +12,8 @@ enum PopoverMetrics {
   static let formPadding: CGFloat = 16
   /// From the panel's edge to its text.
   static let textInset: CGFloat = 16
+  /// From the panel's edge to a label: its text starts a little further in, on `textInset`.
+  static let labelInset = textInset - DialogSheetView.labelTextInset
   /// From the panel's edge to hairlines, pickers and the buttons of rows and footer: one line.
   static let lineInset: CGFloat = 10
   static let rowHeight: CGFloat = 32
@@ -47,7 +49,7 @@ struct PopoverLayout: Equatable {
 
   init(size: CGSize) {
     typealias M = PopoverMetrics
-    title = CGRect(x: M.textInset, y: M.padding + M.titleTop, width: max(0, size.width - 2 * M.textInset),
+    title = CGRect(x: M.labelInset, y: M.padding + M.titleTop, width: max(0, size.width - 2 * M.labelInset),
                    height: M.titleHeight)
     let footerTop = size.height - M.padding - M.footerHeight
     let listTop = M.padding + M.headerHeight
@@ -137,8 +139,10 @@ struct PopoverPlacement: Equatable, Sendable {
 
     /// The panel's start and the tail along the edge.
     func along(_ middle: CGFloat, length: CGFloat, from low: CGFloat, to high: CGFloat) -> (CGFloat, CGFloat) {
-      let start = max(low, min((middle - lead).rounded(.down), high - length))
       let inset = min(PopoverMetrics.tailInset, length / 2)
+      // A lead longer than the panel would leave the tail behind: the panel goes along with the control.
+      let lead = min(lead, length - inset)
+      let start = max(low, min((middle - lead).rounded(.down), high - length))
       return (start, min(max(middle - start, inset), length - inset))
     }
     var body = CGRect(origin: .zero, size: size)

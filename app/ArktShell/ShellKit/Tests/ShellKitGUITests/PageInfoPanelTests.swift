@@ -188,7 +188,7 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertEqual(view.connectionLabel.textColor, ShellTokens.primaryText.resolve(view.archiveFlavor).nsColor(),
                    "never red")
     XCTAssertGreaterThanOrEqual(view.connectionLabel.frame.maxX, view.connectionLabel.frame.minX)
-    XCTAssertLessThanOrEqual(view.connectionLabel.frame.maxX, view.bounds.width - PageInfoMetrics.sideInset + 0.5)
+    XCTAssertLessThanOrEqual(view.connectionLabel.frame.maxX, view.bounds.width - PopoverMetrics.labelInset + 0.5)
   }
 
   func testLongPunycodeHostTruncatesInTheMiddleInsideThePanel() throws {
@@ -199,7 +199,7 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertEqual(view.hostLabel.stringValue, host)
     XCTAssertEqual(view.hostLabel.lineBreakMode, .byTruncatingMiddle)
     XCTAssertEqual(view.hostLabel.toolTip, host)
-    XCTAssertLessThanOrEqual(view.hostLabel.frame.maxX, view.bounds.width - PageInfoMetrics.sideInset + 0.5)
+    XCTAssertLessThanOrEqual(view.hostLabel.frame.maxX, view.bounds.width - PopoverMetrics.labelInset + 0.5)
     XCTAssertEqual(panel.panel?.accessibilityLabel(), "Site controls for \(host)")
   }
 

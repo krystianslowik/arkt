@@ -162,6 +162,11 @@ final class ControlsScreenshotTests: XCTestCase {
       let little = set.openLittleArkt(url: try XCTUnwrap(URL(string: "https://atlas.example/three-days")))
       little.window.appearance = Self.appearance(dark)
       try save(little.window, "little-arkt", dark: dark)
+      little.messageCards.isOnScreen = { true }
+      let tab = try XCTUnwrap(little.shownTab)
+      try whiten(tab, engine)
+      _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.notifications]))
+      try saveWithChildren(little.window, "little-arkt-question", dark: dark)
       little.window.close()
       for controller in set.controllers { controller.close() }
       set.closeAllForTesting()
@@ -177,6 +182,13 @@ final class ControlsScreenshotTests: XCTestCase {
     try capture(shown, name, dark: dark, options: ["-x"])
   }
 
+  /// A white page, the hardest ground for a panel's edge and shadow.
+  private func whiten(_ tab: TabID, _ engine: InMemoryEngine) throws {
+    let page = try XCTUnwrap(engine.contentView(for: tab))
+    page.wantsLayer = true
+    page.layer?.backgroundColor = .white
+  }
+
   /// The popovers in a whole window: page info at the address, extensions and downloads at the bar's buttons.
   func testPopoverShots() async throws {
     let files = FileManager.default.temporaryDirectory.appending(path: "arkt-popover-shots-\(UUID().uuidString)")
@@ -186,6 +198,7 @@ final class ControlsScreenshotTests: XCTestCase {
       let (controller, node) = try makeWindow(dark: dark, engine: engine)
       let window = try XCTUnwrap(controller.window), tab = try XCTUnwrap(controller.engineTab(of: node))
       engine.finishLoad(tab, title: "Field guide to lichens")
+      try whiten(tab, engine)
       controller.pageInfo.deniedInMacOS = { [:] }
       controller.urlBar.onPressSiteGlyph?()
       try saveWithChildren(window, "popover-page-info", dark: dark)
@@ -223,6 +236,7 @@ final class ControlsScreenshotTests: XCTestCase {
       let engine = InMemoryEngine()
       let (controller, node) = try makeWindow(dark: dark, engine: engine)
       let window = try XCTUnwrap(controller.window), tab = try XCTUnwrap(controller.engineTab(of: node))
+      try whiten(tab, engine)
       _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.notifications]))
       try saveWithChildren(window, "question", dark: dark)
       XCTAssertTrue(controller.engineHost.perform(.find, disposition: .currentTab))

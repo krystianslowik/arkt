@@ -141,13 +141,13 @@ final class PageInfoPanelView: NSView {
   /// The header's height at `width`: a not-secure line wraps to two.
   private func headerHeight(width: CGFloat) -> CGFloat {
     let m = PageInfoMetrics.self
-    let textWidth = max(0, width - 2 * m.sideInset)
+    let textWidth = max(0, width - 2 * PopoverMetrics.labelInset)
     let line = connectionLabel.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: textWidth, height: 100)).height ?? 16
     return m.headerTop + PopoverMetrics.titleHeight + max(16, ceil(line)) + m.headerBottom
   }
 
   private func noteHeight(width: CGFloat) -> CGFloat {
-    ceil(noteLabel.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(0, width - 2 * PageInfoMetrics.sideInset),
+    ceil(noteLabel.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(0, width - 2 * PopoverMetrics.labelInset),
                                                     height: 400)).height ?? 32)
   }
 
@@ -176,11 +176,12 @@ final class PageInfoPanelView: NSView {
     let m = PageInfoMetrics.self
     let width = bounds.width
     let header = headerHeight(width: width)
-    let textWidth = max(0, width - 2 * m.sideInset)
-    hostLabel.frame = NSRect(x: m.sideInset, y: m.headerTop, width: textWidth, height: PopoverMetrics.titleHeight)
-    connectionLabel.frame = NSRect(x: m.sideInset, y: hostLabel.frame.maxY, width: textWidth,
+    let labelX = PopoverMetrics.labelInset
+    let textWidth = max(0, width - 2 * PopoverMetrics.labelInset)
+    hostLabel.frame = NSRect(x: labelX, y: m.headerTop, width: textWidth, height: PopoverMetrics.titleHeight)
+    connectionLabel.frame = NSRect(x: labelX, y: hostLabel.frame.maxY, width: textWidth,
                                    height: header - m.headerBottom - hostLabel.frame.maxY)
-    noteLabel.frame = NSRect(x: m.sideInset, y: header, width: textWidth, height: noteHeight(width: width))
+    noteLabel.frame = NSRect(x: labelX, y: header, width: textWidth, height: noteHeight(width: width))
 
     // The one that leads elsewhere at the leading end, the one that does something at the trailing one.
     let parts = PopoverLayout(size: bounds.size)
@@ -202,10 +203,10 @@ final class PageInfoPanelView: NSView {
     y += m.rowHeight
     if dividers.count > 1 {
       line(dividers[1])
-      permissionsTitle.frame = NSRect(x: m.sideInset, y: y + 1, width: textWidth, height: 14)
+      permissionsTitle.frame = NSRect(x: labelX, y: y + 1, width: textWidth, height: 14)
       y += m.sectionTitleHeight
       if !readOnlyLabel.isHidden {
-        readOnlyLabel.frame = NSRect(x: m.sideInset, y: y, width: textWidth, height: 15)
+        readOnlyLabel.frame = NSRect(x: labelX, y: y, width: textWidth, height: 15)
         y += m.readOnlyNoteHeight
       }
       for row in rows {

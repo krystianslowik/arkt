@@ -128,7 +128,7 @@ final class ThemeCreatorTests: XCTestCase {
     XCTAssertEqual(popover.pad.frame.minX, 16)
     XCTAssertEqual(popover.countButton.frame.size, NSSize(width: 32, height: 24))
     XCTAssertEqual(popover.amountSlider.frame.height, 24)
-    XCTAssertEqual(popover.opacitySlider.frame.width, 264)
+    XCTAssertEqual(popover.opacitySlider.frame.width, 272, "as wide as the pad: one edge")
     XCTAssertEqual(ThemeTextureSwatchesView.width, 5 * 18 + 4 * 6)
     XCTAssertEqual(popover.swatches.frame.maxX, popover.opacitySlider.frame.maxX)
     XCTAssertEqual(popover.pad.dots.count, 2)

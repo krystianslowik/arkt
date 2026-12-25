@@ -18,7 +18,7 @@ final class DialogSheetView: NSView {
   static let listMaxHeight: CGFloat = 260
   /// How far a label draws its text inside its frame (its text container's padding); the checkbox title label sits
   /// this much left of the button's title rect so the text lands where the button drew it.
-  static let labelTextInset: CGFloat = 2
+  nonisolated static let labelTextInset: CGFloat = 2
 
   let content: DialogContent
   let iconView: DialogIconView?

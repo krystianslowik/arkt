@@ -17,6 +17,7 @@ enum ExtensionsPanelMotion {
 /// Access), with the ink focus ring on its inside edge: the list clips what lies outside a row.
 @MainActor
 final class ExtensionsRowButton: NSButton {
+  var onFocusChange: (@MainActor (Bool) -> Void)?
   /// Shown while the button has keyboard focus.
   private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(inside: self,
                                                                          radius: ExtensionsPanelMetrics.rowCorner)
@@ -41,14 +42,19 @@ final class ExtensionsRowButton: NSButton {
 
   override func becomeFirstResponder() -> Bool {
     let became = super.becomeFirstResponder()
-    if became { keyboardFocusRing.setFocused(true) }
+    if became { focusChanged(true) }
     return became
   }
 
   override func resignFirstResponder() -> Bool {
     let resigned = super.resignFirstResponder()
-    if resigned { keyboardFocusRing.setFocused(false) }
+    if resigned { focusChanged(false) }
     return resigned
+  }
+
+  private func focusChanged(_ focused: Bool) {
+    keyboardFocusRing.setFocused(focused)
+    onFocusChange?(focused)
   }
 
   /// Right-click on the row's main area: the row's context menu.

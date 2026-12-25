@@ -39,6 +39,11 @@ struct PopoverShellTests {
     #expect(right.body.maxX == 992 && right.tail.offset == 320 - 26)
   }
 
+  @Test func aLeadLongerThanThePanelStillEndsAtTheControl() {
+    let far = place(CGRect(x: 400, y: 100, width: 28, height: 28), lead: 406)
+    #expect(far.tail.offset == 320 - 26 && far.body.minX + far.tail.offset == 414)
+  }
+
   @Test func aFlipKeepsTheTailOnTheControl() {
     let control = CGRect(x: 401, y: 600, width: 31, height: 28)
     let flipped = place(control)

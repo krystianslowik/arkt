@@ -9,7 +9,6 @@ enum ThemeCreatorMetrics {
   static let width = ThemePad.size.width + 2 * padding
   static let headerHeight: CGFloat = 24
   static let headerGap: CGFloat = 10
-  static let titleInsetX: CGFloat = 4
   static let buttonSize = CGSize(width: 32, height: ControlStyle.small.height)
   static let buttonRadius = ControlStyle.small.corner
   static let buttonSwatch: CGFloat = 12
@@ -21,7 +20,6 @@ enum ThemeCreatorMetrics {
   static let sectionGap: CGFloat = 16
   static let labelRow: CGFloat = 18
   static let labelGap: CGFloat = 8
-  static let controlInsetX: CGFloat = 4
   static let sliderHeight: CGFloat = 24
   static let track: CGFloat = 10
   static let knob: CGFloat = 24

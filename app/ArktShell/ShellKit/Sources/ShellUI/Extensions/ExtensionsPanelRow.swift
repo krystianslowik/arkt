@@ -59,6 +59,8 @@ final class ExtensionsPanelRow: ExtensionContextMenuView {
     nameLabel.font = ShellType.body.font
     statusLabel.font = ShellType.caption.font
     runButton.target = self
+    // The ring runs where the grip's dots are; they are for the pointer, and stay under it.
+    runButton.onFocusChange = { [weak self] focused in self?.grip.alphaValue = focused ? 0 : 1 }
     runButton.action = #selector(runPressed(_:))
     pinToggle.target = self
     pinToggle.action = #selector(pinPressed(_:))
@@ -169,8 +171,9 @@ final class ExtensionsPanelRow: ExtensionContextMenuView {
     let button = m.buttonSize
     let moreX = bounds.width - (PopoverMetrics.lineInset - PopoverMetrics.padding) - button
     let pinX = moreX - ControlStyle.iconGap - button
-    let gripX: CGFloat = 4
-    let iconX = gripX + m.gripWidth + 8
+    // The icon stands on the panel's text edge, the grip in the margin before it.
+    let iconX = PopoverMetrics.textInset - PopoverMetrics.padding
+    let gripX = iconX - m.gripWidth - 1
     let iconY = ((height - m.iconSize) / 2).rounded()
     let textX = iconX + m.iconSize + 10
     let textWidth = max(0, pinX - 8 - textX)

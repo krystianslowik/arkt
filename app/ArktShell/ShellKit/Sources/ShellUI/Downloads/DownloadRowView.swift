@@ -187,7 +187,7 @@ final class DownloadRowView: NSView {
     super.layout()
     let inset = DownloadsMetrics.rowInset
     let size = tileSize
-    tile.frame = NSRect(x: inset + (style == .library ? 2 : 0), y: ((bounds.height - size) / 2).rounded(), width: size, height: size)
+    tile.frame = NSRect(x: inset + 2, y: ((bounds.height - size) / 2).rounded(), width: size, height: size)
     // Trailing buttons, right to left.
     var trailing = bounds.width - (style == .library ? inset + 2 : PopoverMetrics.lineInset - PopoverMetrics.padding)
     func place(_ view: NSView, width: CGFloat? = nil) {
@@ -213,7 +213,10 @@ final class DownloadRowView: NSView {
     y += nameHeight + gap
     statusField.frame = NSRect(x: textX, y: y, width: textWidth, height: statusHeight)
     y += statusHeight + 5
-    bar.frame = NSRect(x: textX, y: y, width: textWidth, height: DownloadsMetrics.barHeight)
+    // Under the text, not under the label around it.
+    let textInset = DialogSheetView.labelTextInset
+    bar.frame = NSRect(x: textX + textInset, y: y, width: max(0, textWidth - 2 * textInset),
+                       height: DownloadsMetrics.barHeight)
   }
 
   // MARK: Hover
