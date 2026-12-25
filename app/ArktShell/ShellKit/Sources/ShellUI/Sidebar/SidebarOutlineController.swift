@@ -969,13 +969,13 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     return .normal
   }
 
-  /// The state a row draws: a selected row takes the `contentVisible` fill (design 6, OQ9) unless it is current,
+  /// The state a row draws: a row of a multi-selection takes the `multiSelected` fill unless it is current,
   /// which wins. While Little Arkt's row arrives it draws the selection, so its fill fades in with it (#455); the
   /// outline's accessibility selection (`state(for:)`) is unchanged.
   func displayedState(for id: NodeID) -> TabRowState {
     if id == arrival?.node { return .current }
     let base = state(for: id)
-    return selection.contains(id) && base != .current ? .contentVisible : base
+    return selection.contains(id) && base != .current ? .multiSelected : base
   }
 
   /// Row configurations so far (tests check that state pushes touch only changed rows).
