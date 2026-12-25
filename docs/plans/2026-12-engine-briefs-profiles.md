@@ -136,13 +136,17 @@ the initial profile as the embedder profile. All profile-wide facade calls then 
 - **Fix.** Add `--profile-directory=Default` in `EngineLaunchArguments`. The path at [startup_browser_creator.cc:1635]
   then wins over "last used" (read); that it does so in our launch path is not tried (assumed). Keep a
   `--profile-directory` that a test run passes itself.
-- **Profile id.** The id is the profile's folder name, with `"default"` for the folder `Default`. Return it from the
-  request and from `ArktBrowserHandle.profileId`. An off-the-record window returns its parent profile's id.
+- **Profile id.** The facade speaks only Arkt's profile id, never a folder name. One function maps each way: `"default"`
+  is the folder `Default`; any other id is the folder `Arkt-` plus the id, and back. A folder without that prefix has no
+  id: return nil, log it, and open no Arkt window for it. Return the id from the request and from
+  `ArktBrowserHandle.profileId`. An off-the-record window returns its parent profile's id.
 - **Moves.** `moveToBrowser:` detaches a tab from one strip and inserts it into another. Neither
   [tab_strip_model.cc:360] nor `TabModel::OnAddedToModel` compares profiles, so the page would go on with the old
-  profile's cookies in the wrong window (read). The facade must refuse when the two profiles differ. Compare `Profile*`,
-  so private to normal is refused too. Today both kinds of window have the same profile, so the shell must reopen by
-  address wherever it moves a page in or out of a private window.
+  profile's cookies in the wrong window (read). The facade must refuse when the two profiles differ, and say so:
+  `moveToBrowser:` returns nothing today, so a refused move would be invisible. The shell compares the profiles before
+  it calls, and a new optional result covers the rest. Compare `Profile*`, so private to normal is refused too. Today
+  both kinds of window have the same profile, so the shell must reopen by address wherever it moves a page in or out of
+  a private window.
 - **Test.** Two folders in a throwaway user data folder: make the second one active, quit, start again. The log shows
   that the embedder profile is Default. A move between a normal and an off-the-record window is refused; both stay.
 - **Requests from outside.** Chromium remembers the profile of the window that was last main
@@ -168,10 +172,12 @@ launch path as it is in Chrome's.
   reports it only when done; a crash in between leaves a folder nobody knows (read). `CreateProfileAsync` accepts any
   direct child of the user data folder ([profile_manager.cc:993]). A name derived from the Arkt profile id makes "open"
   safe to repeat, and there is no table to keep in step.
-- **Check the id.** Accept only `[A-Za-z0-9-]`, at most 64 characters, and put a fixed prefix such as `Arkt-` before it.
-  This keeps clear of Chromium's own folders and of two ids that differ only in case. Ids from `Sidebar.addProfile` are
-  UUIDs. The Arc importer builds `profile-<case>-<uuid>`; the merge drops these ids today, but part 3 of #101 would use
-  them, and the middle part comes from Arc's file: check it.
+- **Check the id.** Accept only `[A-Za-z0-9-]`, at most 64 characters, and put the prefix `Arkt-` of section 3.1 before
+  it, which keeps clear of Chromium's own folders. Ids that differ only in case would be one folder on a normal Mac
+  disk, so two profiles would share cookies. `openProfile` and the core therefore refuse an id that equals an existing
+  one when case is ignored. Do not change the case of an id: the way back would no longer give the stored one. Ids from
+  `Sidebar.addProfile` are UUIDs. The Arc importer builds `profile-<case>-<uuid>`; the merge drops these ids today, but
+  part 3 of #101 would use them, and the middle part comes from Arc's file: check it.
 - **Never call `ProfileManager::GetProfile()`** for a profile that is not loaded. It loads synchronously on the main
   thread (read).
 - **The shell's flow is asynchronous**: open the profile, then create the window. `openProfile` answers with an error
@@ -255,8 +261,10 @@ What `ReplaceHost` does not do yet:
    key registry in both cases.
 3. `Show()`, `Activate()` and `ShowInactive()` on a stand-in would show an empty window (read). Ask the host instead:
    the shell brings that Space forward, or marks it.
-4. Dialog hosts are cleared (read). A question that is up on a page of the Space that goes back must survive or be
-   answered. Test this one first; it decides whether the design holds.
+4. **Required work: keep the per-tab dialog hosts across a swap.** `ReplaceHost` clears `tab_modal_dialog_hosts_`, and
+   `~ArktModalDialogHost` sends `OnHostDestroying`, which closes the dialogs (read). So today a swap closes a tab dialog
+   that is up. Keep the hosts of tabs that stay in the browser, and only tell them that their position changed. Do this
+   first, with its test; it decides whether the design holds.
 5. Nothing handles a page in full screen. Leave full screen before the swap.
 
 Order of a swap: old browser to its stand-in, new browser to the real host, then the shell mounts the tab view. All of
@@ -383,7 +391,8 @@ Space, moves a page to another window and back, meets a Stay, and closes. The li
 6. B's profile opens late, and the user has gone back to A: B's page does not come forward. It fails: the notice shows.
 7. Going to B while B has no page: no engine window is in front; B's first page makes one, and it is in front.
 8. Swapping 50 times leaves two engine windows and no extra observation; closed controllers are released.
-9. The close, quit and move cases below, one test per row.
+9. A move to a profile that fails to open: the page stays live, the row stays, a message shows.
+10. The close, quit and move cases below, one test per row.
 
 #### A held close with two engine windows
 
@@ -405,7 +414,9 @@ Stay sends `closeCancelled` and stops the rest.
 
 The fourth row loses typed text on the first profile's pages after the user already answered Leave for them. On the
 engine day this can be avoided: `UnloadController::RunBeforeUnloadForShutdown` ([unload_controller.cc:499]) asks without
-closing, so both could be asked first (assumed).
+closing, so both could be asked first (assumed). A Stay must then call `ResetBeforeUnloadForShutdown`
+([unload_controller.cc:524]) on every browser that was asked, as `BrowserCloseManager::CancelBrowserClose` does, or they
+stay in the confirmed state (read).
 
 #### A quit with two engine windows
 
@@ -433,8 +444,10 @@ A live page cannot change its profile, so **the page opens again from its addres
 - The picked design already asks before every such move and says that the page reloads and typed text is lost. It also
   names the other profile's sign-ins and cookies. It does not name the back and forward history; that sentence needs the
   user's word (section 10).
-- Order: ask; close the old page with `.skipUnloadHandlers`, as the question has been answered; move the row; open the
-  address in the slot of the new profile when the row is shown. A page that is not open only moves its row.
+- Order: ask; open the new profile; when that worked, close the old page with `.skipUnloadHandlers`, as the question has
+  been answered; move the row; open the address when the row is shown. **When the profile does not open, nothing
+  changes**: the live page and the row stay, and a message says why. A page that is not open only moves its row, also
+  after the profile opened. If the page or its row is gone by then, stop.
 - Undo opens the page once more, without a question, as the design says.
 - With #612 the list of addresses could go along. Recommendation: do not. It would carry visits of one profile into the
   other, and that separation is why the user has profiles.
@@ -464,6 +477,11 @@ close either browser; quit from each; hold a close in each.
 **API.** `profile->GetPrimaryOTRProfile(/*create_if_needed=*/true)` ([profile.h:264]), then `CreateBrowserWindow` with
 it. No patch. The self-test has proven that Arkt windows work this way (built).
 
+**Ask first.** `CreateBrowserWindow` ends the process when a window is not allowed
+([create_browser_window_non_android.cc:142], a `CHECK`), for example when a policy turns private windows off (read).
+Call `GetBrowserWindowCreationStatusForProfile` before it and return nil. The shell needs the answer too, to disable New
+Incognito Window.
+
 **One jar per profile, not per window.** Chromium refuses browser windows on other off-the-record profiles
 ([profile.cc:123]; DevTools and media router are exceptions), and [profile.h:92] says such profiles are only for cases
 where extensions must not run (read). So two private windows of one profile share logins until the last one closes. The
@@ -477,7 +495,9 @@ issue says "discarded when it closes", which is true for the last window. This i
   parent holds it (`ProfileImpl::GetOffTheRecordProfile`, [profile_impl.cc:1063]). No check for "already ending" was
   found (read). The new window would get the old cookies and then lose its profile (assumed). Remember the profile in
   `OnProfileWillBeDestroyed`. If it is still there when a private window is requested, call
-  `ProfileDestroyer::DestroyOTRProfileImmediately` first.
+  `ProfileDestroyer::DestroyOTRProfileImmediately` first. That covers only the facade's own call:
+  `chrome.windows.create({incognito: true})` picks the profile inside Chromium. Test that route in the first second as
+  well.
 - **Trap: page copies.** Copies for Reopen Closed Tab (`ParkDuplicate`) are `WebContents` outside every strip. They
   close with their window (`CloseParkedOf`), before the browser is deleted (built). Keep that order. No copy may outlive
   the last private window.
@@ -771,6 +791,7 @@ one function.
 - `AddRestoredTab`: [chrome/browser/ui/browser_tabrestore.cc:268]
 - `BrowserWindow::ConfirmBrowserCloseWithPendingDownloads`: [chrome/browser/ui/browser_window.h:384]
 - `BrowserCollection::FindBrowserWithWindow`: [chrome/browser/ui/browser_window/internal/browser_collection.cc:82]
+- `CreateBrowserWindow`, the check: [chrome/browser/ui/browser_window/internal/create_browser_window_non_android.cc:142]
 - `BrowserWindowInterface::GetProfile`: [chrome/browser/ui/browser_window/public/browser_window_interface.h:95]
 - `CreateBrowserWindow`: [chrome/browser/ui/browser_window/public/create_browser_window.h:246]
 - `GetBrowserWindowCreationStatusForProfile`: [chrome/browser/ui/browser_window/public/create_browser_window.h:273]
@@ -785,6 +806,7 @@ one function.
 - `TabStripModelObserver::CloseAllTabsStopped`: [chrome/browser/ui/tabs/tab_strip_model_observer.h:597]
 - `ToolbarActionsModel::ShouldAddExtension`: [chrome/browser/ui/toolbar/toolbar_actions_model.cc:344]
 - `ToolbarActionsModel::IncognitoPopulate`: [chrome/browser/ui/toolbar/toolbar_actions_model.cc:674]
+- `UnloadController::ResetBeforeUnloadForShutdown`: [chrome/browser/ui/unload_controller.cc:524]
 - `UnloadController::RunBeforeUnloadForShutdown`: [chrome/browser/ui/unload_controller.cc:499]
 - `UnloadController::ProcessPendingTabs`: [chrome/browser/ui/unload_controller.cc:745]
 - `ContentSerializedNavigationBuilder`: [components/sessions/content/content_serialized_navigation_builder.cc:73]
@@ -924,3 +946,7 @@ one function.
 [ui/base/base_window.h:66]: https://github.com/chromium/chromium/blob/156.0.8078.48/ui/base/base_window.h#L66
 [profile.h:92]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile.h#L92
 [profile_impl.cc:1063]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile_impl.cc#L1063
+[chrome/browser/ui/browser_window/internal/create_browser_window_non_android.cc:142]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/browser_window/internal/create_browser_window_non_android.cc#L142
+[create_browser_window_non_android.cc:142]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/browser_window/internal/create_browser_window_non_android.cc#L142
+[chrome/browser/ui/unload_controller.cc:524]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/unload_controller.cc#L524
+[unload_controller.cc:524]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/unload_controller.cc#L524
