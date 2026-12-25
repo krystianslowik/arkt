@@ -202,7 +202,8 @@ titles, close label, icon) and reserves the strip's height at the top of the tab
 on the card, in a split pane, in the Peek and in Little Arkt alike. The shell draws one full-width, non-activating
 child panel over that band (the dialogs' anchoring helper, full width instead of the 12 pt inset), with the page
 card's top corners, and no key focus. A tab keeps its list while it is hidden or moved; the strip follows the page.
-Dialogs and permission prompts anchor below the strip. Buttons, links and the close button go to the engine, whose
+Dialogs and permission prompts anchor below the strip, and so do the find bar, the zoom pill and a split pane's close
+button (#1193). Buttons, links and the close button go to the engine, whose
 delegate decides whether the infobar leaves (a delegate may keep it), so nothing is removed optimistically.
 
 ## 6. Engine restyle (values to copy)

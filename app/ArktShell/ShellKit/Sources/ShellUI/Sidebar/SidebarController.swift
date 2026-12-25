@@ -24,6 +24,9 @@ public final class SidebarController {
 
   /// A tab became current (fires on every activation, including re-activating the current tab).
   public var onActivate: (@MainActor (NodeID) -> Void)?
+  /// A tab to show that this window must not: a blank or incognito window never shows a page of the shared sidebar.
+  /// The window set shows it in a regular window.
+  var onActivateElsewhere: (@MainActor (NodeID) -> Void)?
   /// A different Space has no tab to restore. The window detaches its pages without closing their engine tabs.
   public var onEmptySpace: (@MainActor () -> Void)?
   /// A row's hover close (X) button or VoiceOver close action (GS-043); the window closes the node as Cmd-W does.
@@ -676,6 +679,10 @@ public final class SidebarController {
   public func activate(node: NodeID) {
     if case .folder? = source.node(node) { return }       // folders expand in place, they never activate
     guard let tab = paneToFocus(in: node) ?? source.firstTab(at: node) else { return }
+    guard presentation == .standard else {
+      onActivateElsewhere?(tab)
+      return
+    }
     let space = source.spaceID(containing: tab)
     if let space, space != currentSpace { showSpace(space) }
     if let space { lastActive[space] = tab }

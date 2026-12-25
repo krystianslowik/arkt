@@ -135,7 +135,7 @@ final class InfobarPanel: AnchoredPanel {
     window.becomesKeyOnlyIfNeeded = true
     panel = window
     stack.wantsLayer = true
-    stack.layer?.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]        // the top corners, unflipped
+    stack.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]  // the top corners (flipped)
     stack.layer?.cornerCurve = .continuous
     stack.layer?.masksToBounds = true
     window.contentView = stack
@@ -350,6 +350,15 @@ final class InfobarPanel: AnchoredPanel {
     panel.setFrame(frame(anchoredTo: anchor), display: true)
   }
 
+  /// The radius of the strip's top corners: the page card's where the strip is at the card's top, else 0.
+  func setTopCornerRadius(_ radius: CGFloat) {
+    guard let layer = stack.layer, layer.cornerRadius != radius else { return }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    layer.cornerRadius = radius
+    CATransaction.commit()
+  }
+
   func detach() {
     onAction = nil
   }
@@ -363,11 +372,10 @@ final class InfobarPanel: AnchoredPanel {
     isShown = false
   }
 
-  /// Shows the strip over `parent`, flush with the top of `anchor` (screen coordinates), with the card's corner radius
-  /// on its top corners. With `fadeIn` it fades in over 0.14 s (Reduce Motion: at once); a strip whose infobars were
-  /// already on screen (the tab comes back from another tab, a Space or HTML fullscreen) shows at once.
-  func show(over parent: NSWindow, anchoredTo anchor: NSRect, topCornerRadius: CGFloat, fadeIn: Bool = true) {
-    stack.layer?.cornerRadius = topCornerRadius
+  /// Shows the strip over `parent`, flush with the top of `anchor` (screen coordinates). With `fadeIn` it fades in over
+  /// 0.14 s (Reduce Motion: at once); a strip whose infobars were already on screen (the tab comes back from another
+  /// tab, a Space or HTML fullscreen) shows at once.
+  func show(over parent: NSWindow, anchoredTo anchor: NSRect, fadeIn: Bool = true) {
     panel.setFrame(frame(anchoredTo: anchor), display: false)
     parent.addChildWindow(panel, ordered: .above)
     panel.orderFront(nil)

@@ -85,6 +85,41 @@ extension ShellWindowController {
     }
   }
 
+  /// `tab`, a live tab of this window without a row (a Peek's page, a duplicate), becomes a private page and is shown.
+  /// False past the cap, with the toast: the caller closes the tab.
+  @discardableResult
+  func showAsPrivatePage(_ tab: TabID) -> Bool {
+    guard privatePageOrder.append(tab) else {
+      showPrivatePageCapToast()
+      return false
+    }
+    showPrivatePage(tab)
+    activateEngineTab(tab)
+    return true
+  }
+
+  /// Opens `url` as a private page behind the shown one, which stays (Cmd-click on Back or Forward, #1203).
+  func openPrivatelyInBackground(_ url: URL) {
+    guard !privatePageOrder.isFull else {
+      showPrivatePageCapToast()
+      return
+    }
+    let tab = engine.createTab(url: url, in: ensureEngineWindow())
+    privatePageOrder.append(tab)
+    privateTabs.insert(tab, at: max(privateTabs.count - 1, 0))
+    if let shown = currentTab { activateEngineTab(shown) }
+    refreshPrivatePages()
+  }
+
+  /// Cmd-click on Reload (#1203): a copy of the private page `tab`, with its history, as another private page.
+  func duplicatePrivatePage(_ tab: TabID) {
+    guard !privatePageOrder.isFull else {
+      showPrivatePageCapToast()
+      return
+    }
+    if let copy = engine.duplicateTab(tab) { showAsPrivatePage(copy) }
+  }
+
   /// A tab the engine opened past the cap: it closes without its unload handlers, the shown page stays shown (the
   /// engine's pick of a successor is answered with it), and the cap toast says why.
   private func refuseEngineTab(_ tab: TabID, wasActive: Bool) {

@@ -41,6 +41,18 @@ enum FindBarLayout {
     max(minimumCountWidth, textWidth.rounded(.up))
   }
 
+  /// The baseline that puts capitals and digits `capHeight` high on the middle of a pill (#1193), on a whole pixel of a
+  /// display of `scale`. The texts of one pill share it, whatever their sizes.
+  static func baseline(capHeight: CGFloat, scale: CGFloat) -> CGFloat {
+    ((height - capHeight) / 2 * scale).rounded() / scale
+  }
+
+  /// `slot` moved so that the text in it has its baseline at `baseline`; a field draws its baseline `offset` below its
+  /// top. It keeps the slot's height, the room of a taller script.
+  static func place(_ slot: CGRect, baseline: CGFloat, offset: CGFloat) -> CGRect {
+    CGRect(x: slot.minX, y: baseline + offset - slot.height, width: slot.width, height: slot.height)
+  }
+
   /// The parts of a bar `width` wide: laid out from the trailing edge, the field takes what is left.
   static func parts(width: CGFloat, countWidth: CGFloat) -> Parts {
     let buttonY = (height - buttonSize) / 2

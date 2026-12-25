@@ -23,6 +23,7 @@ extension ShellWindowController {
   /// Performs `request`; false when it was refused (the failure reports through `onError`).
   @discardableResult
   func performSidebarDrop(_ request: SidebarDropRequest) -> Bool {
+    guard !isPrivateWindow else { return false }   // #1203: it shows no rows and writes none
     let nodes = Self.moveTargets(request.nodes, in: sidebar)
     guard !nodes.isEmpty else { return false }
     switch request.target {
@@ -104,6 +105,7 @@ extension ShellWindowController {
 
   /// GS-015: a new tab for dropped text or a link where the indicator stood, shown at once.
   private func openDroppedLink(_ url: URL, title: String, at placement: SidebarDropPlacement) -> Bool {
+    guard !isPrivateWindow else { return false }   // #1203
     do {
       let node = try sidebar.addTab(url: url, title: title, in: placement.location, at: placement.index)
       activate(node: node)

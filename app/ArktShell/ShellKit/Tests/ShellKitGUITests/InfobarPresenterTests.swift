@@ -109,7 +109,8 @@ final class InfobarPresenterTests: XCTestCase {
     engine.raiseInfobar(in: tab, message: "Hello")
     let layer = try XCTUnwrap(try strip().stack.layer)
     XCTAssertEqual(layer.cornerRadius, 14)
-    XCTAssertEqual(layer.maskedCorners, [.layerMinXMaxYCorner, .layerMaxXMaxYCorner], "the top corners of an unflipped layer")
+    XCTAssertTrue(layer.contentsAreFlipped(), "the stack is flipped, so its top edge is minY")
+    XCTAssertEqual(layer.maskedCorners, [.layerMinXMinYCorner, .layerMaxXMinYCorner], "the top corners")
   }
 
   // MARK: Actions
