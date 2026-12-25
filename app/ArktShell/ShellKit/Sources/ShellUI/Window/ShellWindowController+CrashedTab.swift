@@ -82,7 +82,7 @@ extension ShellWindowController {
   }
 
   /// The cards that can show a page in this window: the single card and the split's panes.
-  private var pageCards: [ContentCardView] { [rootView.card] + rootView.split.paneCards }
+  var pageCards: [ContentCardView] { [rootView.card] + rootView.split.paneCards }
 
   /// The open Peek's card and its tab, while its page is on the card (not while it closes or expands into a tab).
   var peekCard: (card: PeekCardView, tab: TabID)? {
