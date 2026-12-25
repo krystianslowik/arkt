@@ -145,6 +145,7 @@ struct AppSettingsTests {
     settings.peekLinks.opensShiftClickedLinks = false
     settings.opensLittleArktWithHotKey = true
     settings.opensLittleArktOnOptionCommandClick = false
+    settings.opensLinksInLittleArkt = false
     settings.warnsBeforeQuitting = true
     settings.sendsCrashReports = true
     settings.playsReorderHaptics = false
@@ -165,6 +166,7 @@ struct AppSettingsTests {
     #expect(settings.peekLinks == PeekLinkSettings())
     #expect(!settings.opensLittleArktWithHotKey)
     #expect(settings.opensLittleArktOnOptionCommandClick)
+    #expect(settings.opensLinksInLittleArkt)
     #expect(!settings.warnsBeforeQuitting)
     #expect(!settings.sendsCrashReports)
     #expect(settings.playsReorderHaptics)

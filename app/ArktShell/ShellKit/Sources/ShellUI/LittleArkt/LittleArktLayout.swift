@@ -68,11 +68,34 @@ public enum LittleArktLayout {
 }
 
 /// Which engine window requests open in Little Arkt (#123, decided 2026-10-25): a page's `window.open` with window
-/// features and an extension's popup window. Links from other apps (`.startupURL`) join once routing exists
-/// (#135, #113).
+/// features and an extension's popup window. A link from another app joins them while the setting is on (#353,
+/// `ShellWindowSet.opensInLittleArkt(link:)`); routes (#113) will decide before the setting.
 public enum LittleArktRouting {
   public static func opensInLittleArkt(_ request: EngineWindowRequest) -> Bool {
     request.kind == .page || request.isPopup
+  }
+
+  /// The web link another app asked the engine to open (BH-129): nil for any other request. A `.startupURL` request
+  /// without a URL is the first Dock reopen of a session on Chromium's startup path (`ChromiumEngine+NewTabPage`).
+  static func linkFromOtherApp(_ request: EngineWindowRequest) -> URL? {
+    guard request.kind == .startupURL, request.openerWindow == nil, !request.isPopup,
+          let url = request.initialURL, isWebLink(url) else { return nil }
+    return url
+  }
+
+  /// Files another app opens are not links: they stay in the main window.
+  static func isWebLink(_ url: URL) -> Bool { ["http", "https"].contains(url.scheme?.lowercased() ?? "") }
+
+  /// The same address, whatever the case of its scheme and host and with or without the slash of an empty path: the
+  /// engine reports `https://example.com/` for a link to `HTTPS://Example.com`.
+  static func isSameLink(_ one: URL, _ other: URL) -> Bool { one == other || canonical(one) == canonical(other) }
+
+  private static func canonical(_ url: URL) -> URL? {
+    guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return nil }
+    parts.scheme = parts.scheme?.lowercased()
+    parts.encodedHost = parts.encodedHost?.lowercased()
+    if parts.percentEncodedPath.isEmpty { parts.percentEncodedPath = "/" }
+    return parts.url
   }
 
   /// A link activated with exactly Option and Command held opens in a new Little Arkt window while Settings > Links
@@ -101,6 +124,8 @@ public enum LittleArktCopy {
   public static let showAll = "Show All Little Arkt Windows"
   public static let closeAll = "Close Little Arkt Windows"
   public static let windowMenuHeading = "Little Arkt"
+  /// Settings > Links (BH-129, BH-156, #353), on by default.
+  public static let linksSetting = "Links from other apps open in Little Arkt"
   /// Settings > Links (BH-132), on by default (docs/design/little-arkt.md, Parity notes).
   public static let optionCommandClickSetting = "Open Little Arkt when clicking on links with \u{2325}\u{2318} held"
 

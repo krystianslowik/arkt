@@ -39,7 +39,8 @@ final class ChromiumShell: ChromiumEmbedderDelegate {
   // MARK: ChromiumEmbedderDelegate
 
   /// The session is built before `embedderReady`; the launch window opens one run-loop turn later, after the engine
-  /// replayed the window requests it queued (a startup URL or an extension window opens instead of it).
+  /// replayed the window requests it queued. An extension window opens instead of it, and so does a link that belongs
+  /// in the main window; behind a link's Little Arkt window (#353) it still opens, at the back.
   func start(engine: ChromiumEngine) async throws {
     shellLog("engineDidStart (embedder class \(ChromiumEmbedding.embedderClassName))")
     #if ARKT_TEST_SWITCHES
@@ -64,6 +65,7 @@ final class ChromiumShell: ChromiumEmbedderDelegate {
         let queued = composition.session?.windows.controllers.count ?? 0
         composition.finishLaunch(opensWindow: queued == 0)
         shellLog("launch finished (\(queued) window(s) from queued requests)")
+        shellLog("link events: \(composition.linkEvents.install() ? "installed" : "no handler to pass on to")")
       }
     }
   }

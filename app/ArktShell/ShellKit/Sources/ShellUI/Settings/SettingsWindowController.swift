@@ -55,6 +55,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   var littleArktHotKeyRow: SettingsRowView?
   /// Opt-Cmd-click into Little Arkt (#356, BH-132).
   var littleArktClickSwitch: SettingsSwitch?
+  var littleArktLinksSwitch: SettingsSwitch?
   var countFavoritesSwitch: SettingsSwitch?
   var ninthTabSwitch: SettingsSwitch?
   /// Settings > Appearance > Haptic feedback when reordering tabs (BH-024).
@@ -505,6 +506,7 @@ extension SettingsWindowController: AppSettingsObserver {
     peekShiftSwitch?.setOn(settings.peekLinks.opensShiftClickedLinks, animated: true)
     warnBeforeQuittingSwitch?.setOn(settings.warnsBeforeQuitting, animated: true)
     applyLittleArktHotKeyState()                    // #354
+    littleArktLinksSwitch?.setOn(settings.opensLinksInLittleArkt, animated: true)               // #353
     littleArktClickSwitch?.setOn(settings.opensLittleArktOnOptionCommandClick, animated: true)   // #356
     countFavoritesSwitch?.setOn(settings.tabNavigation.countsFavorites, animated: true)
     ninthTabSwitch?.setOn(settings.tabNavigation.ninthOpensNinth, animated: true)

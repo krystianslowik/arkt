@@ -143,8 +143,10 @@ final class PrivateWindowTargetTests: XCTestCase {
 
   // MARK: Links and files from other apps
 
+  /// With links in Little Arkt off (#353), as such a link has a window of its own otherwise.
   func testALinkFromAnotherAppGoesToTheRegularWindow() throws {
     let rig = try makeRig()
+    rig.set.opensLinksInLittleArkt = { false }
     let regular = rig.set.openWindow()
     let hidden = try openPrivate(.incognito, in: rig)
 

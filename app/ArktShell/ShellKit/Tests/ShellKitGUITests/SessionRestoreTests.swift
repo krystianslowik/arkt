@@ -267,12 +267,14 @@ final class SessionRestoreTests: XCTestCase {
   }
 
   /// #328 (maintainer decision 2026-11-24): a link from another app at a cold launch (`.startupURL`, no opener, no
-  /// bounds) is built before the shell's launch window and owns the session like a Dock reopen.
+  /// bounds) is built before the shell's launch window and owns the session like a Dock reopen, while links do not open
+  /// in Little Arkt (#353).
   func testALinkWindowBuiltBeforeLaunchTakesTheSession() throws {
     let world = World()
     let store = try store()
     store.save(world.savedState(frame: Self.savedFrame))
     let set = makeSet(world, store: store)
+    set.opensLinksInLittleArkt = { false }
 
     let host = set.host(for: EngineWindowRequest(kind: .startupURL, profile: EngineProfileID("default"),
                                                  initialURL: URL(string: "https://example.com/link")))

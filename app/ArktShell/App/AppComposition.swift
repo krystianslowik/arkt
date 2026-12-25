@@ -137,6 +137,15 @@ final class AppComposition {
     launchLinks.receive(urls) { session?.openFromOtherApp($0) }
   }
 
+  /// Links from other apps that open in Little Arkt (#353); every other get-URL event stays Chromium's.
+  private(set) lazy var linkEvents = LinkEvents(
+    shell: { [weak self] in
+      guard let session = self?.session else { return .notReady }
+      return session.isTerminating ? .quitting : .ready
+    },
+    takes: { [weak self] in self?.session?.windows.opensInLittleArkt(link: $0) ?? false },
+    open: { [weak self] in self?.openFromOtherApp($0) })
+
   /// FakeEngine's Dock reopen (#241).
   func reopenWindow() { session?.reopenWindow() }
 

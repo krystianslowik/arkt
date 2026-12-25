@@ -8,7 +8,8 @@ import XCTest
 
 /// #446: a link or file another app opens with Arkt (`application(_:open:)` forwards the URLs to the session, which
 /// forwards them to `ShellWindowSet.openFromOtherApp`). Web and file URLs each become a new Today tab in the primary
-/// window; every other scheme is ignored. The set is driven directly: no LaunchServices, no app launch.
+/// window while Settings > "Links from other apps open in Little Arkt" is off (on: `LittleArktLinksTests`); every other
+/// scheme is ignored. The set is driven directly: no LaunchServices, no app launch.
 @MainActor
 final class OpenFromOtherAppTests: XCTestCase {
   private var sets: [ShellWindowSet] = []
@@ -27,6 +28,7 @@ final class OpenFromOtherAppTests: XCTestCase {
     let world = try EngineWorld.make()
     let source = ModelSidebarSource(sidebar: world.sidebar, now: { EngineWorld.now })
     let set = ShellWindowSet(engine: InMemoryEngine(), sidebar: source)
+    set.opensLinksInLittleArkt = { false }
     sets.append(set)
     return set
   }

@@ -71,8 +71,19 @@ public final class ShellWindowSet {
   private var extensionInstallToasts: ExtensionInstallToasts?
   /// Little Arkt windows (#314), the frontmost last.
   private var littleArktWindows: [LittleArktWindowController] = []
-  /// The size new Little Arkt windows get: the last one the user set (BH-142), for this session.
-  private var littleArktSize = LittleArktLayout.defaultSize
+  /// Engine windows for links that already have a Little Arkt window, until they are closed (#353).
+  private var duplicateLinks: [DuplicateLinkWindow] = []
+  /// The size new Little Arkt windows get: the last one the user set (BH-142), kept across launches.
+  let littleArktSizeStore: LittleArktSizeStore
+  private var littleArktSize: CGSize
+  /// Whether a web link from another app opens in Little Arkt (BH-129, BH-156, #353): Settings > Links, and not while
+  /// a first run is still to come. The app sets it.
+  public var opensLinksInLittleArkt: @MainActor () -> Bool = { true }
+  /// The visible frame new Little Arkt windows are placed in: the display with the pointer (tests set it).
+  var littleArktVisibleFrame: @MainActor () -> CGRect = {
+    let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
+    return screen?.visibleFrame ?? CGRect(origin: .zero, size: LittleArktLayout.defaultSize)
+  }
   /// Reduce Motion for Little Arkt windows (tests set it).
   public var littleArktReduceMotion: @MainActor () -> Bool = {
     NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -110,6 +121,7 @@ public final class ShellWindowSet {
   public init(engine: any EngineClient, sidebar: any SidebarSource, toolbarSetting: ToolbarSetting = .ephemeral(),
               sidebarStateStore: SidebarWindowStateStore = .ephemeral(),
               sessionStore: WindowSessionStore = .ephemeral(),
+              littleArktSizeStore: LittleArktSizeStore = .ephemeral(),
               commandBarSettings: CommandBarSettings = .ephemeral(), hostLookup: HostLookup? = nil,
               recoveryPageSource: (any RecoveryPageSource)? = nil) {
     self.engine = engine
@@ -117,6 +129,8 @@ public final class ShellWindowSet {
     self.toolbarSetting = toolbarSetting
     self.sidebarStateStore = sidebarStateStore
     self.sessionStore = sessionStore
+    self.littleArktSizeStore = littleArktSizeStore
+    self.littleArktSize = littleArktSizeStore.load() ?? LittleArktLayout.defaultSize
     self.commandBarSettings = commandBarSettings
     self.hostLookup = hostLookup
     self.recoveryPageSource = recoveryPageSource
@@ -312,6 +326,11 @@ public final class ShellWindowSet {
   /// row is shown in two windows. A window without a first tab opens on the Space of the most recently main window.
   @discardableResult
   public func openWindow(opensFirstTab: Bool = true, kind: WindowKind = .regular) -> ShellWindowController {
+    openWindow(opensFirstTab: opensFirstTab, kind: kind, behind: false)
+  }
+
+  /// `behind`: on screen at the back, behind every other window, and not key (a launch by a link, #353).
+  func openWindow(opensFirstTab: Bool, kind: WindowKind, behind: Bool) -> ShellWindowController {
     let opener = primary
     let anchor = opener?.window
     // `adoptedSavedSidebarState` is set by the first window built, whoever asked for it.
@@ -324,7 +343,7 @@ public final class ShellWindowSet {
       controller.sidebarController.showSpace(space)
     }
     place(controller, near: anchor)
-    controller.showWindow(nil)
+    if behind { controller.window?.orderBack(nil) } else { controller.showWindow(nil) }
     return controller
   }
 
@@ -354,12 +373,22 @@ public final class ShellWindowSet {
 
   /// The engine's host provider (`EngineWindowHostProvider`). A Dock reopen, and a link from another app (#328), reuse
   /// an open window that has no engine window yet (no tab was shown, so the engine counts no window); every other
-  /// request gets a new window in the
-  /// opener's Space, else the primary window's, with the requested frame. A request for a page of a blank or
+  /// request gets a new window in the opener's Space, else the primary window's, with the requested frame. A web link
+  /// from another app opens in Little Arkt instead while the setting is on (#353). A request for a page of a blank or
   /// incognito window, or one the engine keeps off the record, gets a private window instead (#669).
   public func host(for request: EngineWindowRequest) -> any EngineWindowHosting {
     if let presentation = privatePresentation(for: request) { return makePrivate(presentation, for: request) }
     if LittleArktRouting.opensInLittleArkt(request) { return makeLittleArkt(for: request).engineHost }
+    if let link = LittleArktRouting.linkFromOtherApp(request), opensInLittleArkt(link: link) {
+      if littleArkts.contains(where: { $0.isWindow(of: link) || $0.awaitsPage(of: link) }) {
+        let duplicate = DuplicateLinkWindow(link: link, size: littleArktSize)
+        duplicateLinks.append(duplicate)
+        return duplicate.engineHost
+      }
+      let little = makeLittleArkt(for: request)
+      little.link = link
+      return little.engineHost
+    }
     if request.opensLikeADockReopen, let reusable = controllers.first(where: { candidate in
       candidate.engineWindow == nil && !awaitingAdoption.contains { $0 === candidate }
     }) {
@@ -437,6 +466,12 @@ public final class ShellWindowSet {
       little.adopt(engineWindow: id)
       return
     }
+    if let host = hostLookup?(id), let index = duplicateLinks.firstIndex(where: { $0.engineHost === host }) {
+      let duplicate = duplicateLinks.remove(at: index)
+      // A turn later: the engine is still putting the link's page into the window.
+      DispatchQueue.main.async { [weak self] in self?.closeDuplicate(duplicate, window: id) }
+      return
+    }
     guard let host = hostLookup?(id),
           let index = awaitingAdoption.firstIndex(where: { $0.engineHost === host }) else { return }
     let controller = awaitingAdoption.remove(at: index)
@@ -479,7 +514,7 @@ public final class ShellWindowSet {
     let screen = NSScreen.main ?? NSScreen.screens.first
     let visible = screen?.visibleFrame ?? CGRect(origin: .zero, size: LittleArktLayout.defaultSize)
     let frame = request.bounds.map { LittleArktLayout.frame(forRequestedPage: $0, in: visible) }
-      ?? LittleArktLayout.placement(size: littleArktSize, frontmost: littleArkts.last?.window.frame, in: visible)
+      ?? nextLittleArktFrame()
     let little = makeLittleArkt(isPopup: request.isPopup || request.kind == .page, frame: frame)
     little.isPrivate = privatePresentation(for: request) != nil      // `host(for:)` sends those elsewhere (#669)
     return little
@@ -510,6 +545,13 @@ public final class ShellWindowSet {
     return little
   }
 
+  /// `little` comes forward with the nudge (BH-134) and is the frontmost again: the next window cascades from it.
+  func bringForwardWithNudge(_ little: LittleArktWindowController) {
+    littleArktWindows.removeAll { $0 === little }
+    littleArktWindows.append(little)
+    little.nudge()
+  }
+
   /// The Today row `node` leaves for Little Arkt: the page moves from whichever window has it, else a new page opens
   /// on `url`. The row then leaves the sidebar without an Archive entry (the page is archived when its Little Arkt
   /// window closes), and every window that was left on the row's handoff placeholder moves on. False when its close
@@ -531,9 +573,8 @@ public final class ShellWindowSet {
 
   /// The remembered size at the top-right, cascaded from the frontmost Little Arkt window.
   private func nextLittleArktFrame() -> CGRect {
-    let screen = NSScreen.main ?? NSScreen.screens.first
-    let visible = screen?.visibleFrame ?? CGRect(origin: .zero, size: LittleArktLayout.defaultSize)
-    return LittleArktLayout.placement(size: littleArktSize, frontmost: littleArkts.last?.window.frame, in: visible)
+    LittleArktLayout.placement(size: littleArktSize, frontmost: littleArkts.last?.window.frame,
+                               in: littleArktVisibleFrame())
   }
 
   /// Places, wires and records a Little Arkt window; shared by the engine's requests and the lookup's result.
@@ -560,7 +601,13 @@ public final class ShellWindowSet {
       return true
     }
     little.flightDestination = { [weak self] in self?.primaryRegular }  // #352: an open main window only
-    little.onResize = { [weak self] size in self?.littleArktSize = size }
+    little.onResize = { [weak self] size in
+      self?.littleArktSize = size
+      self?.littleArktSizeStore.save(size)
+    }
+    little.onPageOfItsOwn = { [weak self] tab in                       // #353: a turn later, outside the engine's event
+      DispatchQueue.main.async { self?.giveOwnWindow(to: tab) }
+    }
     little.onClosed = { [weak self] closed in
       self?.littleArktWindows.removeAll { $0 === closed }
       self?.recoveryEntries[closed.id] = nil

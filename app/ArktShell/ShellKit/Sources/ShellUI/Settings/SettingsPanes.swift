@@ -112,6 +112,7 @@ extension SettingsWindowController {
       section("Links", [
         row(PeekLinkCopy.crossSite, PeekLinkCopy.crossSiteNote, [crossSite]),
         row(PeekLinkCopy.shiftClick, nil, [shift]),
+        littleArktLinksRow(),                      // #353
         littleArktLookupRow(),                     // #354
         littleArktClickRow(),                      // #356
       ]),
@@ -216,8 +217,6 @@ extension SettingsWindowController {
       section("Profiles", profiles + [newProfile],
               note: "Each profile keeps its own Favorites, history, cookies, passwords and extensions."),
       section("Link routing", [
-        row("Links from other apps open in", nil,
-            [popUp(.spaces, "linksFromOtherApps", ["Current Space", "Little Arkt"], "Little Arkt")], planned: true),
         addRoute,
       ]),
     ]

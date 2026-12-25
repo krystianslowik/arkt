@@ -181,6 +181,12 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     load(id, url, title: nil, previous: previous)
   }
 
+  /// Test driver: the page's load ends at another address (a server redirect): no history entry for the first one.
+  public func simulateRedirect(_ id: TabID, to url: URL) {
+    guard let previous = snapshots[id] else { return }
+    load(id, url, title: nil, previous: previous)
+  }
+
   /// Address-bar navigations (#784), in order.
   public private(set) var addressBarNavigations: [(tab: TabID, url: URL)] = []
 
