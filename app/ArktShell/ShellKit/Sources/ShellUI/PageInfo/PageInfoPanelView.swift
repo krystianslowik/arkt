@@ -295,9 +295,7 @@ final class PageInfoPanelView: NSView {
     question.onAnswer = { [weak self] answer in
       guard let self else { return }
       self.endResetQuestion()
-      guard answer == .primary else { return }
-      self.onResetSite?()
-      if !self.resetButton.isEnabled { self.window?.makeFirstResponder(self.firstControl) }
+      if answer == .primary { self.onResetSite?() }          // AppKit moves the focus on when the button goes off
     }
     resetQuestion = question
     // Tab stays in the question, whose buttons link to each other.

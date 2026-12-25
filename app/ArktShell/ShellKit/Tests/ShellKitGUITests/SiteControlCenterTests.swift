@@ -69,6 +69,8 @@ final class SiteControlCenterTests: XCTestCase {
     XCTAssertTrue(panel.panel?.firstResponder === row.toggle, "focus starts on the first control")
     XCTAssertEqual(panel.shell?.bodyFrame.height, view.preferredHeight(width: 330))
     XCTAssertFalse(view.listScrolls)
+    XCTAssertEqual(try XCTUnwrap(view.rows.last).frame.maxY, try XCTUnwrap(view.scrollView.documentView).frame.height,
+                   accuracy: 0.5, "the last row is whole")
     XCTAssertEqual(row.toggle.accessibilityLabel(), "Auto Picture in Picture")
     XCTAssertEqual(row.toggle.accessibilitySubrole(), .switch)
   }
@@ -220,5 +222,9 @@ final class SiteControlCenterTests: XCTestCase {
     view.resetButton.performClick(nil)
     let question = try XCTUnwrap(view.resetQuestion)
     XCTAssertTrue(question.bounds.contains(question.card.frame), "\(question.card.frame) in \(question.bounds)")
+
+    question.frame.size.height = question.card.frame.height + 40             // a panel with few rows
+    question.layoutSubtreeIfNeeded()
+    XCTAssertTrue(question.bounds.contains(question.card.frame), "it moves up to fit in a lower panel")
   }
 }
