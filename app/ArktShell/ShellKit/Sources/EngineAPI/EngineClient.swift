@@ -315,6 +315,9 @@ public protocol EngineClient: AnyObject {
   /// tab and for a tab with no frame to copy (not drawn yet, hidden long enough to be evicted, discarded); the tab is
   /// never shown, woken or reloaded for it. Default: nil, for an engine that cannot copy frames.
   func pageImage(of id: TabID, _ request: PageImageRequest) async -> PageImage?
+  /// Capture (#646, EnginePageCapture.swift); nil for an engine whose pages cannot be captured, so the shell offers no
+  /// Capture. Default: nil.
+  var pageCapture: (any EnginePageCapture)? { get }
   /// The text selected in the tab's main-frame page now (#404, BH-193: Copy URL offers a link to it), whitespace as the
   /// page reports it; nil for no selection, an unknown or closed tab, and after a new document commits. A read only:
   /// never focuses, wakes or reloads the tab. Default: nil, for an engine that does not report selections.

@@ -17,7 +17,8 @@ import EngineAPI
 /// Nothing outside this file may import WebKit, and the import is `internal`, so the compiler
 /// rejects any WebKit type in the public surface (EngineAPI types and NSView only).
 @MainActor
-public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, EngineSiteSettings {
+public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, EngineSiteSettings,
+  EnginePageCapture {
   /// What `importCookies` and `importPasswords` received, deduped as the engine does (#512). No profile is written.
   public private(set) var imports = ImportRecording()
 
@@ -470,6 +471,26 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
     // Pixels per point of the page: the snapshot's pixels over the page's width in points.
     let pageScale = Double(frame.width) / web.bounds.width
     return await PageImageEncoder.encode(frame, scale: pageScale, request)
+  }
+
+  // MARK: - Capture (#646)
+
+  public var pageCapture: (any EnginePageCapture)? { self }
+  public var capturesFullPage: Bool { true }
+
+  /// WebKit writes the whole page into one tall PDF page without scrolling; each part of it is as tall as the view.
+  public func captureFullPage(of id: TabID, progress: @escaping @MainActor (FullPageProgress) -> Void) async
+    -> PageImage? {
+    guard let web = entries[id]?.webView, web.url != nil, let window = web.window, web.bounds.height > 0,
+          let pdf = try? await web.pdf(configuration: WKPDFConfiguration()), !Task.isCancelled,
+          let pages = FullPageRenderer(pdf: pdf, scale: window.backingScaleFactor, partHeight: web.bounds.height)
+    else { return nil }
+    for part in 1...pages.count {
+      progress(FullPageProgress(part: part, count: pages.count))
+      await pages.draw(part: part)
+      guard !Task.isCancelled, entries[id]?.webView === web else { return nil }
+    }
+    return await pages.image()
   }
 
   public func observe(_ handler: @escaping @MainActor (EngineEvent) -> Void) -> EngineObservation { hub.add(handler) }
