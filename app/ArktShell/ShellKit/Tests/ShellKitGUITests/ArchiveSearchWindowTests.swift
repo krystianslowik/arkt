@@ -504,9 +504,9 @@ final class ArchiveSearchWindowTests: XCTestCase {
       XCTAssertEqual(sheet.sheet.view.paragraphFields.last?.stringValue,
                      ArchiveClearSheet.keptNote([Self.copy], also: true))
       XCTAssertNil(sheet.noteField, "no filter hides anything")
-      let box = try XCTUnwrap(sheet.sheet.view.checkboxButton)
-      XCTAssertEqual(box.state, .off)
-      if checks { box.performClick(nil) }
+      let box = try XCTUnwrap(sheet.sheet.view.checkbox)
+      XCTAssertFalse(box.isOn)
+      if checks { _ = box.accessibilityPerformPress() }
       sheet.clearButton.performClick(nil)
       await controller.pendingLoad?.value
       XCTAssertEqual(source.clearCount, 1)
@@ -532,7 +532,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
       XCTAssertEqual(sheet.titleField.stringValue, "Delete the Kept Copy?")
       XCTAssertEqual(sheet.bodyField.stringValue, ArchiveClearSheet.keptNote([Self.copy], also: false)
         + " Tabs that are only in it are lost.")
-      XCTAssertNil(sheet.sheet.view.checkboxButton)
+      XCTAssertNil(sheet.sheet.view.checkbox)
       XCTAssertEqual(sheet.clearButton.title, "Delete Copy")
       sheet.clearButton.performClick(nil)
       await controller.pendingLoad?.value
@@ -553,7 +553,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
     controller.confirmClearArchive()
     let sheet = try XCTUnwrap(controller.clearSheet)
     await controller.reload()
-    try XCTUnwrap(sheet.sheet.view.checkboxButton).performClick(nil)
+    XCTAssertTrue(try XCTUnwrap(sheet.sheet.view.checkbox).accessibilityPerformPress())
     sheet.clearButton.performClick(nil)
     await controller.pendingLoad?.value
     XCTAssertEqual(source.deleted, [[Self.copy]])
@@ -586,7 +586,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
     let sheet = try XCTUnwrap(controller.clearSheet)
     XCTAssertEqual(sheet.sheet.view.paragraphFields.last?.stringValue,
                    "Arkt could not check whether it kept a copy of your data from before an update.")
-    XCTAssertNil(sheet.sheet.view.checkboxButton)
+    XCTAssertNil(sheet.sheet.view.checkbox)
     sheet.clearButton.performClick(nil)
     await controller.pendingLoad?.value
     XCTAssertEqual(source.clearCount, 1)
@@ -620,9 +620,9 @@ final class ArchiveSearchWindowTests: XCTestCase {
       let sheet = ArchiveClearSheet(count: 3, hiddenByFilters: true,
                                     keptCopies: Array(repeating: Self.copy, count: copies))
       XCTAssertEqual(sheet.noteField?.stringValue, ArchiveClearSheet.note)
-      let box = try XCTUnwrap(sheet.sheet.view.checkboxButton)
+      let title = try XCTUnwrap(sheet.sheet.view.checkboxTitleLabel)
       sheet.window?.contentView?.layoutSubtreeIfNeeded()
-      XCTAssertLessThanOrEqual(box.intrinsicContentSize.width, box.frame.width + 1, box.title)
+      XCTAssertLessThanOrEqual(try XCTUnwrap(title.cell).cellSize.width, title.frame.width, title.stringValue)
     }
   }
 

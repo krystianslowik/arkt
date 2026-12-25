@@ -398,7 +398,11 @@ final class AppSession {
     showArchive()
     guard let section = windows.downloads?.library.archive else { return }
     Task { [weak section] in
-      await section?.pendingLoad?.value
+      var load: Task<Void, Never>?
+      repeat {                                                 // a newer load can overtake the one awaited
+        load = section?.pendingLoad
+        await load?.value
+      } while section?.pendingLoad != load
       section?.confirmClearArchive()
     }
   }

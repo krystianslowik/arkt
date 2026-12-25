@@ -239,7 +239,7 @@ final class DialogTests: XCTestCase {
       // Reading order: the subviews in the order VoiceOver walks them.
       let reading: [NSView] = [view.titleField, view.subtitleField, view.bodyScroll].compactMap { $0 }
         + (view.bodyScroll == nil ? view.paragraphFields : [])
-        + [view.checkboxButton, view.footerLinkButton, view.cancelButton, view.secondaryButton,
+        + [view.checkbox, view.footerLinkButton, view.cancelButton, view.secondaryButton,
            view.primaryButton].compactMap { $0 }
       let indices = try reading.map { part in try XCTUnwrap(view.subviews.firstIndex { $0 === part }, name) }
       XCTAssertEqual(indices, indices.sorted(), "\(name): title, then body, then the answers")
