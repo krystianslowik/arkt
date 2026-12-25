@@ -6,7 +6,8 @@ picked direction is B: one row, 34 pt. Prototype: [`prototype.html`](prototype.h
 1080 x 720 window).
 
 Everyday chrome. The banner never covers rows: the row list shrinks and fades over its last 28 pt instead. It never
-takes focus. Update notices carry the one mustard pill (Restart); announcements never use mustard.
+takes focus. Restart is an ordinary small button, because the page beside the sidebar can have
+the window's main button (`design/look-2027`, 2026-12-25).
 
 Not picked: A (a card) and C (the bottom bar carries the notice).
 
@@ -14,7 +15,7 @@ Not picked: A (a card) and C (the bottom bar carries the notice).
 
 - **Shape**: 34 pt tall, radius 9, `fill` background, the width of a tab row, 6 pt above the bottom bar. Padding 9 pt
   leading, 5 pt trailing; gap 8.
-- **Update**: 16 pt update glyph, "Update" (13 semibold), and a small **Restart** pill (22 pt, 12 pt text, primary).
+- **Update**: 16 pt update glyph, "Update" (13 semibold), and a small **Restart** pill (24 pt, 12 pt text, on an opaque plate).
 - **Announcement**: 16 pt spark glyph, the title on one line (truncates), a trailing chevron. Clicking the row opens a
   280 pt popover beside it: the full title (14 semibold), the body (12.5 pt secondary), one neutral action and a quiet
   Dismiss.

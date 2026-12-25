@@ -1,5 +1,9 @@
 # Downloads design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the maintainer picked 2A, "a
+> solid panel with a tail that points at its button", and 3B, "soft rectangles, no pills". Replaced here: the pills
+> and the popover's corner and tail. Progress is graphite, not mustard, as in the app. The Library window gains Archive as its first section (8A).
+
 The native Downloads UI (#132): progress at the bottom of the sidebar (BH-180), the Library window or panel with its
 last section remembered (BH-181, KB-065), the download location (BH-182) and the dangerous-file warning. Three
 directions are drawn for the maintainer to pick from; none is built yet. The prototype is
@@ -7,9 +11,9 @@ directions are drawn for the maintainer to pick from; none is built yet. The pro
 `#<a|b|c>-<progress|multi|finished|danger|library|library-empty>[&dark][&rm][&shot]`, plus `#b-closed`, `#location`
 and `#location-ask`. Chromium's download shelf and bubble stay hidden in Arkt windows.
 
-Everyday chrome: the system font, the shell's tokens, neutral pills. Mustard appears only as a fill: the one primary
-pill of a surface (Delete Download, Open Downloads Folder, Open on the selected Library row) and, in A and C, the
-progress bar fill. Direction B draws progress in graphite. All data is synthetic.
+Everyday chrome: the system font, the shell's tokens, neutral pills. One main button for each
+surface, graphite (Delete Download, Open Downloads Folder, Open on the selected Library row). Mustard is only the progress
+bar fill in A and C. Direction B draws progress in graphite. All data is synthetic.
 
 ## Directions
 

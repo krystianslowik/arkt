@@ -6,7 +6,7 @@ Region capture (KB-061, Cmd-Shift-2), hold Cmd-Shift and drag (with a setting), 
 1080 x 720 window). The page is synthetic.
 
 Everyday chrome: system font, shell tokens. The selection frame is white on a scrim, never mustard. **Capture** is the
-one mustard pill while capturing.
+one main button while capturing (graphite).
 
 Not picked: B (capture bar first, result card) and C (drag and it is done, sidebar card).
 

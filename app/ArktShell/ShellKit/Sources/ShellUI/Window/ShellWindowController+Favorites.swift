@@ -75,15 +75,7 @@ extension ShellWindowController {
 
   /// `node` itself when it is a tab, else every tab below it (a split's panes, a folder's tabs).
   func tabs(in node: NodeID) -> [NodeID] {
-    switch sidebar.node(node) {
-    case .tab?:
-      return [node]
-    case let container?:
-      guard let inner = container.childLocation else { return [] }
-      return sidebar.children(of: inner).flatMap { tabs(in: $0) }
-    case nil:
-      return []
-    }
+    SidebarShare.tabs(in: [node], of: sidebar)
   }
 
   private static func isToday(_ location: SidebarLocation?) -> Bool {
