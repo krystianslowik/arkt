@@ -350,8 +350,8 @@ one-color watermark: "I would take 2, but animated, once we finish the animation
   (16 % of the outline reaches 3) and 5.2:1 in dark. It is a logo and carries no meaning the title does not, so 3:1 is not
   required; its dark folds keep the shape readable. The brand rules name porcelain or graphite as the main field; the
   welcome page's sand is an exception that came with this pick.
-- **Later**: the maintainer wants it animated: the ribbon folds itself into this mark. That design is in progress and gets its
-  own issue when it is picked. So the mark is a view of its own, at exactly this place and size, and the animation can take its
+- **Later**: the maintainer wants it animated: the ribbon folds itself into this mark. The motion is approved
+  ([`design/logo-motion`](../logo-motion/README.md)); when it plays is open ([`design/logo-places`](../logo-places/README.md), point 4). So the mark is a view of its own, at exactly this place and size, and the animation can take its
   place. No animation code now, and nothing moves.
 
 ### Colors, theme and behavior
