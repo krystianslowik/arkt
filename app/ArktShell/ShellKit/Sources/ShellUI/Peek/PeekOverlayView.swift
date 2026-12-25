@@ -89,6 +89,7 @@ public final class PeekOverlayView: NSView {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     scrim.frame = geometry.coverage
+    card.controlsInside = geometry.controlsInside
     if expandTarget == nil { card.setFrameKeepingPage(geometry.card) }
     grabber.frame = geometry.grabber
     let band = PeekLayout.grabberOffset * 2
@@ -264,7 +265,7 @@ public final class PeekScrimView: NSView {
 /// continuous corners with the `cardBorder` hairline. An expand grows `surface`'s mask; the page keeps its size until
 /// it leaves the card. The Toolbar strip sits above the page while the Toolbar is on (#347, BH-151).
 @MainActor
-public final class PeekCardView: NSView {
+public final class PeekCardView: NSView, PageControlsHost {
   let contact = NSView(frame: .zero)
   let surface = NSView(frame: .zero)
   /// Back, Forward, Reload and the address of the Peek's page; wired by `PeekController`.
@@ -334,6 +335,36 @@ public final class PeekCardView: NSView {
     toolbar.frame = split.toolbarFrame
     page?.frame = split.contentFrame
     pageOverlayView?.frame = split.contentFrame
+    layoutFindBar()
+    layoutZoomPill()
+  }
+
+  // MARK: Find and zoom
+
+  /// The three round controls are in the card's corner: the find bar and the zoom pill sit beside them.
+  var controlsInside = false
+  var findBarView: FindBarView? { didSet { hostPageControl(findBarView, instead: oldValue, above: surface) } }
+  var zoomPillView: ZoomPillView? {
+    didSet { hostPageControl(zoomPillView, instead: oldValue, above: findBarView ?? surface) }
+  }
+
+  /// The page's area for the find bar and the zoom pill, y up as their layouts count.
+  private var pageControlsArea: CGRect {
+    var area = split.contentFrame
+    if controlsInside { area.size.width -= PeekLayout.controlSize + PeekLayout.controlOffset }
+    return area
+  }
+
+  func layoutFindBar() {
+    guard let findBarView, !findBarView.isHidden, findBarView.superview === self else { return }
+    findBarView.frame = convert(FindBarLayout.frame(in: pageControlsArea), from: surface)
+  }
+
+  func layoutZoomPill() {
+    guard let zoomPillView, !zoomPillView.isHidden, zoomPillView.superview === self else { return }
+    let bar = findBarView.flatMap { $0.isHidden || $0.superview !== self ? nil : convert($0.frame, to: surface) }
+    zoomPillView.frame = convert(ZoomPillLayout.frame(in: pageControlsArea, resetWidth: zoomPillView.resetWidth,
+                                                      below: bar), from: surface)
   }
 
   /// Mounts the page, filling the card below the Toolbar.

@@ -104,4 +104,24 @@ struct FavoriteSplitStackTests {
     let overlap = Self.pixel(image, at: CGPoint(x: 27, y: 25), scale: 2)
     #expect(overlap.b < 50, "no blue under the translucent front layer: \(overlap)")
   }
+
+  /// The ring is clear over its whole width on 1x and 2x displays. The outer point lies where the continuous corner
+  /// begins, so at 1x its soft edge keeps 4 % of the icon below; a ring half a point too narrow keeps 10 % or more.
+  @Test(arguments: [1, 2])
+  func theRingIsClearOverItsWholeWidth(scale: Int) throws {
+    let icon = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
+      NSColor.systemBlue.setFill()
+      NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).fill()
+      return true
+    }
+    let image = try #require(FavoriteSplitStack.render([icon, icon, icon], scale: CGFloat(scale)))
+    let bitmap = NSBitmapImageRep(cgImage: image)
+    func alpha(_ x: Double, _ y: Double) throws -> CGFloat {
+      try #require(bitmap.colorAt(x: Int(x * Double(scale)), y: Int(y * Double(scale)))).alphaComponent
+    }
+    for (x, y) in [(29, 21.5), (30, 21.5), (42, 30)] as [(Double, Double)] {
+      #expect(try alpha(x, y) < 0.05, "the ring at \(x), \(y)")
+    }
+    #expect(try alpha(36, 25) == 1, "the second icon is drawn")
+  }
 }
