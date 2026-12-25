@@ -72,7 +72,7 @@ see Parity notes). Settings > Profiles: "Archive Little Arkts after:" with the s
 | Open in split button | 28 pt high, corner 8, 8 pt from the right edge; label 12 pt semibold; 10 pt Space swatch; chevron segment after a 1 pt divider (its text color at 18 %) | the main button's colors; focus ring `ShellTokens.focusRing`, 3 pt inside the focused segment (the split clips it), in the fill's text tone, the window's tone on the quiet split (#687) |
 | Card | 10 pt continuous corners, hairline | `ShellMetrics.cardCornerRadius`, `ShellTokens.cardBorder`, `cardShadow` |
 | Inactive window | traffic lights gray; nothing else dims | system behavior |
-| Quick lookup bar | its own panel, the command bar's look before #993: 766 pt wide (narrower on small screens), 60 pt input, 50 pt rows, radius 12, at 34 % of the screen height; a "Little Arkt" tag before the input | `LittleArktGeometry`, `ShellTokens.lookup*`; tag uses `accent` and `onAccent` |
+| Quick lookup bar | its own panel with the command bar's look and measures (560 pt wide, 48 pt input, 34 pt rows); a "Little Arkt" tag before the input ([look 2027](../../design/look-2027/README.md), group 7) | `CommandBarGeometry`; tag uses `accent` and `onAccent` |
 
 New tokens: none. The window shadow is the system's. `surfaceBrand` gains a second use (it was for About and first
 run).
@@ -229,7 +229,7 @@ Keyframe screenshots (`la-kf-<transition>-<ms>ms-<theme>.png`, `la-rm-...` for R
   "Command-Option-O").
 - After Open in: announce "Opened in Personal" and move focus to the page in the main window.
 - Profile sheet: a standard alert, read by the system.
-- Quick lookup bar: the command bar's existing accessibility, with the field labeled "Little Arkt: Search or Enter URL".
+- Quick lookup bar: the command bar's existing accessibility, with the field labeled "Little Arkt: Search or enter address".
 
 ## Copy
 
@@ -242,7 +242,7 @@ Keyframe screenshots (`la-kf-<transition>-<ms>ms-<theme>.png`, `la-rm-...` for R
 | Profile sheet title | Open in <Space>? |
 | Profile sheet message | <Space> uses the <Profile> profile. The page reloads there, with the <Profile> profile's sign-ins and cookies. |
 | Profile sheet | Don't ask again; Cancel; Open in <Space> |
-| Quick lookup tag and placeholder | Little Arkt; Search or Enter URL... |
+| Quick lookup tag and placeholder | Little Arkt; Search or enter address |
 | Dock menu | <page titles>; Hide All Little Arkt Windows / Show All Little Arkt Windows; Close Little Arkt Windows; New Window; New Little Arkt Window |
 | File menu | New Little Arkt Window (⌥⌘N) |
 | Settings > Links | Links from other apps open in Little Arkt; Open Little Arkt when I press ⌥⌘N; Open Little Arkt when clicking on links with ⌥⌘ held |

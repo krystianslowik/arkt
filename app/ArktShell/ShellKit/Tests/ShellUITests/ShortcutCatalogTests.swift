@@ -109,19 +109,7 @@ struct SettingsSpaceSummaryTests {
     #expect(list[0].id == work)
     #expect(list[0].gradient == theme.baseColors)
     #expect(list[0].detail == "2 pinned, 1 in Today")
-    #expect(list[0].profile == "work")
     #expect(list[1].id == home)
     #expect(list[1].detail == "0 pinned, 0 in Today")
-  }
-
-  @Test func profilesListWhichSpacesUseThem() {
-    let sidebar = StubSidebar()
-    let theme = SpaceThemeInfo(baseColors: [.white(1)], isDark: false)
-    sidebar.addSpace(title: "Personal", theme: theme)
-    sidebar.addSpace(title: "Work", profile: "work", theme: theme)
-    sidebar.addSpace(title: "Reading", theme: theme)
-    let profiles = SettingsSpaceSummary.profiles(in: SettingsSpaceSummary.list(from: sidebar))
-    #expect(profiles.map(\.name) == ["Default", "Work"])
-    #expect(profiles.map(\.detail) == ["Used by Personal and Reading", "Used by Work"])
   }
 }

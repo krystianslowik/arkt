@@ -67,6 +67,10 @@ struct WindowLifecycle {
   var keepsWindowWithoutEngine: Bool { side?.keepsWindow ?? false }
   var expectsEngineReactivation: Bool { side?.reactivation != nil }
 
+  /// The current row whose page went with an engine window this window keeps going without (#386): a page opened in
+  /// the closing window, such as the sibling a Cmd-W makes current. It is shown again once that window has closed.
+  var nodeToReshow: NodeID? { if case .engineClosing(_, let reshow, _) = state { reshow } else { nil } }
+
   /// The pages of a closing private window, noted before they closed (#746).
   var closingPrivateWindow: ClosedPrivateWindow? {
     switch state {

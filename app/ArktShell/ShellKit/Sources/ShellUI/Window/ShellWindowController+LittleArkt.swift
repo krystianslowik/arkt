@@ -154,6 +154,7 @@ extension ShellWindowController {
   func dropHandoffPlaceholder() {
     guard let placeholder = handoffPlaceholder, rootView.card.contentView === placeholder else { return }
     rootView.card.setContent(nil)
+    refreshEmptyPage()
     refreshAddress()
   }
 }

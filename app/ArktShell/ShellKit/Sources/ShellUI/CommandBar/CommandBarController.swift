@@ -33,6 +33,8 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
   /// Cmd-L then Return without editing (KB-004).
   public var onReload: (() -> Void)?
   public var openTabsProvider: () -> [CommandBarResults.OpenTab] = { [] }
+  /// Where pages are drawn in the parent window, on screen: the card, or all panes of a split. nil: the window.
+  var pageAreaProvider: () -> CGRect? = { nil }
   /// The tab on screen, left out of Tabs.
   public var currentTabProvider: () -> NodeID? = { nil }
   public var foldersProvider: () -> [CommandBarResults.Folder] = { [] }
@@ -78,7 +80,9 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
   /// The rows on screen.
   private(set) var results: [CommandBarResults.Result] = []
   /// Group headers by row, for the rows on screen.
-  private(set) var groupHeaders: [Int: String] = [:]
+  private(set) var groupHeaders: [Int: String] = [:] {
+    didSet { barView.startsWithHeader = groupHeaders[0] != nil }
+  }
   /// The suggestions that arrived for `suggestionsQuery`.
   private var suggestions: [String] = []
   private var suggestionsQuery = ""
@@ -340,10 +344,10 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     applyCaretColor()
   }
 
-  /// The caret is a 2 pt mustard fill (README, Look): mustard's one use on the bar.
+  /// The caret is 2 pt wide, in the accent that reads on the surface.
   private func applyCaretColor() {
     guard let editor = barView.field.currentEditor() as? NSTextView else { return }
-    editor.insertionPointColor = BrandTokens.accent.resolve(flavor).nsColor()
+    editor.insertionPointColor = BrandTokens.accentText.resolve(flavor).nsColor()
   }
 
   /// The flavor the bar draws in (tests).
@@ -550,9 +554,13 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
   }
 
   private func frame(in parent: NSWindow) -> NSRect {
-    let height = CommandBarGeometry.contentHeight(rowCount: results.count, headerCount: groupHeaders.count,
-                                                  firstRowHasHeader: groupHeaders[0] != nil)
-    return CommandBarGeometry.frame(parentFrame: parent.frame, contentHeight: height)
+    CommandBarGeometry.frame(in: parent.frame, pageArea: pageAreaProvider(), rowCount: results.count,
+                             headers: Set(groupHeaders.keys))
+  }
+
+  /// The window laid its page area out anew: the open bar stays centered on it.
+  func pageAreaDidChange() {
+    if isVisible { relayout(display: false) }
   }
 
   /// The top edge stays; the height follows the rows at once.
@@ -759,7 +767,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     }
     cell.onRemove = result.removalID == nil ? nil : { [weak self] in self?.removeSuggestion(at: row) }
     cell.configure(result, query: cellQuery, position: row + 1, count: results.count, flavor: flavor,
-                   scale: cellScale, groupHeader: groupHeaders[row], isFirstRow: row == 0, favicon: favicon,
+                   scale: cellScale, groupHeader: groupHeaders[row], favicon: favicon,
                    increasedContrast: appliedIncreaseContrast ?? false)
     cell.setHovered(barView.hoveredRow == row)
   }
@@ -780,7 +788,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
         } else if count < oldCount {
           table.removeRows(at: IndexSet(count..<oldCount), withAnimation: [])
         }
-        let changed = Set(oldHeaders.keys).symmetricDifference(groupHeaders.keys).union([0]).filter { $0 < count }
+        let changed = Set(oldHeaders.keys).symmetricDifference(groupHeaders.keys).filter { $0 < count }
         table.noteHeightOfRows(withIndexesChanged: IndexSet(changed))
         table.endUpdates()
       }
@@ -797,13 +805,12 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
 
   private func style(_ rowView: CommandBarRowView, row: Int) {
     rowView.flavor = flavor
-    rowView.headerHeight = CommandBarGeometry.rowHeight(hasHeader: groupHeaders[row] != nil, isFirst: row == 0)
-      - CommandBarGeometry.rowHeight
+    rowView.headerHeight = groupHeaders[row] == nil ? 0 : CommandBarGeometry.groupHeaderHeight
   }
 
   /// A row that starts a group is taller by its header.
   public func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-    CommandBarGeometry.rowHeight(hasHeader: groupHeaders[row] != nil, isFirst: row == 0)
+    CommandBarGeometry.rowHeight(hasHeader: groupHeaders[row] != nil)
   }
 
   public func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {

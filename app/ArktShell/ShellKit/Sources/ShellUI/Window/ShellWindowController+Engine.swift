@@ -73,8 +73,9 @@ extension ShellWindowController {
       case .showAgain(let node):
         // A page opened in the closing window went with it (#386): the row still current shows it again.
         if sidebar.node(node) != nil, sidebarController.current == nil { activate(node: node) }
+        refreshEmptyPage()                                            // #1198: nothing came back
       case .stampShownTabs, nil:
-        break
+        refreshEmptyPage()
       }
     }
   }

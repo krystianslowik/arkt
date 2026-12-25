@@ -1,10 +1,5 @@
 import Foundation
 
-/// A key cap glyph as the bar draws it.
-public enum CommandBarKeyCaps {
-  public static let `return` = "\u{21A9}"
-}
-
 /// What a row shows besides its title (design/command-bar/README.md, "Layout" and "Selected row").
 extension CommandBarResults.Result {
   /// The title as drawn: the Search for row says what it searches for.
