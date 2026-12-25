@@ -535,8 +535,8 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
       context.translateBy(x: reach, y: reach)
       context.saveGState()
       let path = ControlStyle.path(in: CGRect(origin: .zero, size: size), corner: ControlStyle.rowCorner * scale)
-      // A shadow is set in the image's own space, where up is positive.
-      context.setShadow(offset: CGSize(width: 0, height: -shadow.offsetY), blur: shadow.contextBlur,
+      // Down is positive in a flipped image, for the shadow too.
+      context.setShadow(offset: CGSize(width: 0, height: shadow.offsetY), blur: shadow.contextBlur,
                         color: shadow.color.resolve(flavor).cgColor)
       context.addPath(path)
       context.setFillColor(AlertTokens.dialogSurface.resolve(flavor).cgColor)
