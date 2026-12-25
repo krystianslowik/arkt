@@ -310,9 +310,8 @@ final class ArchiveInLibraryTests: XCTestCase {
 
   // MARK: The look
 
-  /// Every current section has the flat fill of a selected row, which stands out without a shadow, and an edge under
-  /// Increase Contrast.
-  func testTheCurrentSectionLooksLikeASelectedRow() throws {
+  /// Every current section has the fill of a current tab, and an edge under Increase Contrast.
+  func testTheCurrentSectionHasAnEdgeUnderIncreaseContrast() throws {
     let setting = ControlStyle.increaseContrast
     defer { ControlStyle.increaseContrast = setting }
     for appearance in [NSAppearance.Name.aqua, .darkAqua] {
@@ -323,8 +322,7 @@ final class ArchiveInLibraryTests: XCTestCase {
           item.appearance = NSAppearance(named: appearance)
           item.isCurrent = true
           item.viewDidChangeEffectiveAppearance()
-          XCTAssertEqual(item.plate.backgroundColor, ShellTokens.controlFill1.resolve(item.archiveFlavor).cgColor)
-          XCTAssertEqual(item.plate.shadowOpacity, 0)
+          XCTAssertEqual(item.plate.backgroundColor, ShellTokens.tabCurrent.resolve(item.archiveFlavor).cgColor)
           XCTAssertEqual(item.plate.borderWidth, increased ? 1 : 0)
           item.isCurrent = false
           XCTAssertNil(item.plate.backgroundColor)

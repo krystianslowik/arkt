@@ -84,6 +84,16 @@ struct LiftShadowTokenTests {
   }
 
   @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+  func theCurrentLibraryRailItem(appearance: NSAppearance.Name) throws {
+    let item = LibraryRailItem(section: .archive)
+    item.frame = NSRect(x: 0, y: 0, width: 176, height: 32)
+    item.appearance = NSAppearance(named: appearance)
+    item.isCurrent = true
+    item.viewDidChangeEffectiveAppearance()
+    expectDraws(ShellTokens.rowLiftShadow, item.archiveFlavor, flipped: true, on: item.plate)
+  }
+
+  @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
   func theContentCard(appearance: NSAppearance.Name) throws {
     let card = ContentCardView()
     card.frame = NSRect(x: 0, y: 0, width: 400, height: 300)

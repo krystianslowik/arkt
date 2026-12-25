@@ -117,6 +117,16 @@ struct ShadowDirectionTests {
     try host.expectCastsDown(row.backgroundLayer, band: 1.5)
   }
 
+  @Test func theCurrentLibraryRailItemCastsDown() throws {
+    let item = LibraryRailItem(section: .archive)
+    item.frame = NSRect(x: 0, y: 0, width: 176, height: 32)
+    item.appearance = NSAppearance(named: .aqua)
+    item.isCurrent = true
+    let host = Host(item, dark: false)
+    item.layout()
+    try host.expectCastsDown(item.plate, band: 1.5)
+  }
+
   // MARK: #794: the shown private page's row and the lifted extensions row
 
   /// The shown page's row carries the current row's lift, light only (`tabCurrentShadow` is clear in dark).

@@ -2,9 +2,9 @@ import AppKit
 import EngineAPI
 
 /// One row of the Library's rail: the section's glyph, its name and, but for History, how many there are. The current
-/// one takes the flat `controlFill1` of a selected row, with an edge under Increase Contrast. A real button, so the
-/// keyboard and VoiceOver reach it. The ink focus ring sits outside it (#687); the items are 2 pt apart, so a focused
-/// one is raised above its neighbors.
+/// one takes the `tabCurrent` fill and the light shadow of a current tab, and an edge under Increase Contrast. A real
+/// button, so the keyboard and VoiceOver reach it. The ink focus ring sits outside it (#687); the items are 2 pt apart,
+/// so a focused one is raised above its neighbors.
 @MainActor
 final class LibraryRailItem: NSButton {
   let section: LibrarySection
@@ -12,7 +12,8 @@ final class LibraryRailItem: NSButton {
   private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self,
                                                                           radius: DownloadsMetrics.rowCorner,
                                                                           raisesHost: true)
-  let plate = CALayer()
+  /// The fill and its shadow. A layer of its own: AppKit resets the shadow of a view's own layer.
+  let plate = ShadowPathLayer()
   let face: LibraryRailFace
   private let countField = NSTextField(labelWithString: "")
   var isCurrent = false { didSet { if isCurrent != oldValue { restyle() } } }
@@ -30,6 +31,8 @@ final class LibraryRailItem: NSButton {
     wantsLayer = true
     layer?.masksToBounds = false
     ControlStyle.round(plate, corner: DownloadsMetrics.rowCorner)
+    plate.shadowRadius = ShellTokens.rowLiftShadow.radius
+    plate.shadowOffset = ShellTokens.rowLiftShadow.flippedOffset
     layer?.addSublayer(plate)
     addSubview(face)
     countField.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
@@ -71,7 +74,10 @@ final class LibraryRailItem: NSButton {
     countField.textColor = ShellTokens.secondaryText.resolve(flavor).nsColor()
     countField.isHidden = (count ?? 0) == 0
     ArchiveMotion.set {
-      plate.backgroundColor = isCurrent ? ShellTokens.controlFill1.resolve(flavor).cgColor : nil
+      plate.backgroundColor = isCurrent ? ShellTokens.tabCurrent.resolve(flavor).cgColor : nil
+      let shadow = ShellTokens.rowLiftShadow.color.resolve(flavor)
+      plate.shadowColor = shadow.cgColor
+      plate.shadowOpacity = isCurrent && shadow.alpha > 0 ? 1 : 0
       IncreasedContrast.setEdge(on: plate, increased: isCurrent && ControlStyle.increaseContrast(), flavor: flavor)
     }
     face.isCurrent = isCurrent

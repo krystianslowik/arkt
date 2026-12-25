@@ -55,8 +55,8 @@ final class ShadowDirectionInWindowTests: XCTestCase {
     try expectCastsDown(try XCTUnwrap(preview.layer), in: image, band: 16)
   }
 
-  /// #773: the Settings switch, segmented control and pane item, and the sidebar row lift, as the Settings
-  /// content views and the outline host them. Light: the plates and rows draw no shadow in
+  /// #773: the Settings switch, segmented control and pane item, and the sidebar and Archive row lifts, as the
+  /// Settings content views and the outline and Archive tables host them. Light: the plates and rows draw no shadow in
   /// dark.
   func testTheSettingsControlsAndTheRowLiftsCastDownInAFlippedHost() throws {
     window.appearance = NSAppearance(named: .aqua)
@@ -72,6 +72,10 @@ final class ShadowDirectionInWindowTests: XCTestCase {
     let sidebarRow = SidebarRowView(frame: NSRect(x: 40, y: 120, width: 220, height: 41))
     sidebarRow.state = .current
     container.addSubview(sidebarRow)
+    let railItem = LibraryRailItem(section: .archive)
+    railItem.frame = NSRect(x: 280, y: 120, width: 176, height: 32)
+    railItem.isCurrent = true
+    container.addSubview(railItem)
     window.orderFront(nil)
     container.layoutSubtreeIfNeeded()
     window.displayIfNeeded()
@@ -83,6 +87,7 @@ final class ShadowDirectionInWindowTests: XCTestCase {
       try expectCastsDown(plate, in: image, band: band)
     }
     try expectCastsDown(sidebarRow.backgroundLayer, in: image, band: 1.5)
+    try expectCastsDown(railItem.plate, in: image, band: 1.5)
   }
 
   /// #794: the shown private page's row and the extensions row lifted during a drag, in light.
