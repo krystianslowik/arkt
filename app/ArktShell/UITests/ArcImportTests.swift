@@ -137,8 +137,8 @@ final class ArcImportTests: ArktUITestCase {
   }
 
   /// The import sheet (#514): waits for its consent, presses Import (the fixture has the sidebar part only, so that is
-  /// the one ticked row), waits for the result, checks the Spaces and tabs row and closes it with Done. A first
-  /// import adds every tab and Favorite, a second adds none; both report the fixture's items that cannot be imported.
+  /// the one ticked row), waits for the result, checks the Spaces and tabs and Archive rows and closes it with Done. A
+  /// first import adds every item, a second adds none; both report the fixture's items that cannot be imported.
   func completeImportSheet(
     in app: XCUIApplication, expectsNothingNew: Bool = false, file: StaticString = #filePath, line: UInt = #line
   ) {
@@ -153,6 +153,11 @@ final class ArcImportTests: ArktUITestCase {
     let added = expectsNothingNew ? 0 : ArcFixture.expected.tabs
     let skipped = ArcFixture.expected.skipped
     XCTAssertEqual(row.label, "Spaces and tabs, \(added), imported, \(skipped) couldn't be imported",
+                   file: file, line: line)
+    let archive = Shell.element(app, AXID.BrowserDataImport.row("archive"))
+    XCTAssertTrue(waitFor(archive, file: file, line: line), file: file, line: line)
+    let archived = expectsNothingNew ? 0 : ArcFixture.expected.archive
+    XCTAssertEqual(archive.label, "Archive, \(archived), imported, \(ArcFixture.expected.archiveSkipped) couldn't be imported",
                    file: file, line: line)
     let done = app.buttons[AXID.BrowserDataImport.primary]
     XCTAssertEqual(done.title, "Done", file: file, line: line)

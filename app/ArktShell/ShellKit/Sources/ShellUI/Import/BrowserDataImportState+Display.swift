@@ -232,7 +232,8 @@ extension BrowserDataImportState {
         symbol: .exclamation,
         text: "\(lead) macOS didn't let Arkt read your other browser's saved logins. Retry asks again.", emphasis: lead)
     }
-    let unreadable = BrowserDataKind.allCases.contains { status($0) == .notImported(.unreadable) }
+    // The Archive says it in its row: Retry does not run it again.
+    let unreadable = BrowserDataKind.allCases.contains { $0 != .archive && status($0) == .notImported(.unreadable) }
     let refused = BrowserDataKind.allCases.contains {
       if case .notImported(.refused) = status($0) { true } else { false }
     }
@@ -294,6 +295,11 @@ extension BrowserDataImportState {
       case .notImported(let reason):
         leading = .notImported; value = "Not imported"; dimmed = true
         label = "\(kind.title), not imported"
+        if kind == .archive {
+          let note = "Couldn't be read or saved"
+          detail = note
+          label += ", " + note.lowercased()
+        }
         if case .refused(let failed, let tooOld) = reason {
           var notes: [String] = []
           if failed > 0 { notes.append("\(BrowserDataNumberFormat.text(failed, locale: locale)) couldn't be imported") }
@@ -414,8 +420,8 @@ public protocol BrowserDataImportSource: AnyObject {
   var state: BrowserDataImportState { get }
   /// Called after every change of `state`; the view sets it.
   var onChange: (@MainActor () -> Void)? { get set }
-  /// Called once when the flow ends with the Spaces it added (the first run lands on the first), and how many Arc
-  /// sidebar items could not be imported.
+  /// Called once when the flow ends with the Spaces it added (the first run lands on the first), and how many
+  /// sidebar and archived items could not be imported.
   var onFinish: (@MainActor (BrowserDataImportOutcome) -> Void)? { get set }
   /// Begins the snapshot and the count; the state moves to consent.
   func start()
@@ -437,6 +443,7 @@ public struct BrowserDataImportOutcome: Equatable, Sendable {
   /// The user chose Import (or nothing could be read): the first run offers Try again, not the untouched step. False
   /// when the user cancelled before anything came over or failed.
   public var attempted: Bool
+  /// Archived ones included: the first run's note speaks of everything that came over (#1020).
   public var skippedSidebarItems: Int
   /// The added ones, or without any those of the import that are already in Arkt (#1140).
   public var importedSpaces: [SpaceID]

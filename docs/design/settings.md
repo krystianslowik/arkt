@@ -77,7 +77,6 @@ engine bridge), **out** (deliberately not offered; see section 9).
 | Privacy | Block cookie banners | toggle | not identified in Arc | off | planned | BH-212 |
 | Privacy | Safe Browsing | popup: Enhanced / Standard / No protection | Chromium `safebrowsing.*` | Standard protection | engine, planned | none (Chromium) |
 | Privacy | Site permissions (Location, Camera, Microphone, Notifications, Pop-ups and redirects) | popup Ask / Allow / Block, disclosure to the site list | Chromium content settings | Ask (Pop-ups: Block) | engine, planned | none (Chromium) |
-| Privacy | Let websites read your Space's theme colors | toggle | `themeToCSSSharingAllowed` | off | planned | section 4 |
 | Privacy | Clear browsing data | button "Clear..." (opens a sheet: time range + kinds) | Chromium browsing data remover | n/a | engine, planned | none |
 | Privacy | Send crash reports | toggle (Crash reports section) | `crashReportsEnabled` | off | built (#129); engine crashes follow in #447 | section 5 of the design plan |
 | Privacy | Send a crash report | pill "Send Crash Report", enabled while the switch is on and a report is kept; opens a prefilled GitHub issue in the browser | local reports in `<data folder>/CrashReports` | n/a | built (#129) | section 5 of the design plan |
@@ -292,8 +291,8 @@ shadow becomes that edge in dark.
   Max, no app icon referrals; Links (Air Traffic Control) moves into Spaces and Profiles, next to the Spaces it routes
   to; Chromium's extension, privacy and permission settings get native panes instead of chrome://settings.
 - Out of scope, not offered: Arc Max toggles (OS-02), Boosts (OS-05), Easels and Notes (OS-04), sync (OS-07), App
-  Icon referrals (BH-205), Twitter and WhatsApp badges (BH-051). Arc's "Allow websites to get your theme data" is kept (Privacy).
-  Native ad blocking (BH-206) is not offered now (decision 3).
+  Icon referrals (BH-205), Twitter and WhatsApp badges (BH-051), theme colors for websites
+  ("Allow websites to get your theme data", #638). Native ad blocking (BH-206) is not offered now (decision 3).
 - Defaults marked unknown in section 4 of the spec are PARITY(NEEDS-RUNTIME-CHECK RT-30); the defaults chosen here
   (warn before quitting off, restore windows on, Peek on) are Arkt's until RT-30 is run.
 - Shortcut priority labels: Arc's three modes (BH-200) are named "Arkt first", "Website first", "Press twice for Arkt".
