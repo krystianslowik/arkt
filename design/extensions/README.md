@@ -182,3 +182,21 @@ Notes:
 
 1. Default button on a shortcut conflict? **Keep Existing** (Return); Use is the secondary. The extension's command
    stays unassigned until the user sets it in Settings, Shortcuts. `shortcuts-conflict` is redrawn that way.
+
+## An extension pinned by a policy (#917)
+
+Prototype: `../look-2027/prototype.html#extensions-policy`, pictures in `screens/extensions-policy*-<light|dark>.png`.
+
+| State | What it shows |
+|---|---|
+| `extensions-policy` | "Staff Sign-In" is pinned by a policy: no grip, the pin button pressed and disabled, with its tooltip |
+| `extensions-policy-drag` | "Quiet Reader" is dragged below it: the insertion line stops above the policy-pinned row |
+
+- **Grip**: hidden, not dimmed. Its room stays, so icons and names keep one line.
+- **Pin button**: pressed and disabled (38 %), tooltip "Pinned by your organization". VoiceOver: "Pin Staff Sign-In, on,
+  dimmed", help "Pinned by your organization".
+- **Moving the others**: a pinned extension moves only up to a policy-pinned row, not past it. The dragged row still follows
+  the pointer; the line shows where it will land. Move Up and Move Down are disabled at that row.
+- **The rest of the row** works as always: a click runs the extension, and the more button opens its menu.
+- **Private window**: no row can change. Every grip is hidden and every pin button is disabled, with the tooltip "Pins
+  can't be changed in a private window". No extra line in the panel.

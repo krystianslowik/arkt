@@ -76,3 +76,36 @@ Reload (`changed`), raised when a change needs a reload.
 2. Keyboard shortcut: the proposed Cmd-Option-I collides with Developer Tools, so the panel ships without a shortcut
    until a free one is picked.
 3. Reset site asks for confirmation: yes, as drawn in `reset`.
+
+## The data sheet: cookies and site data of one site (#651)
+
+Opened by the row "Cookies and site data". It is the small sister of the Clear browsing data sheet
+(`../clear-browsing-data/README.md`): same width (440), padding, note, button row and states, without a time range and
+without checkboxes. Prototype: `../look-2027/prototype.html#site-data`, pictures in
+`screens/site-data*-<light|dark>.png`.
+
+| State | What it shows |
+|---|---|
+| `site-data` | what the site keeps, and what clearing costs |
+| `site-data-clearing` | content at 50 %, spinner and "Clearing...", both buttons off |
+| `site-data-partly` | new counts, "Could not remove all of it." in `destructive`, Close (has the focus) and Try Again |
+| `site-data-long` | a long host wraps and is never cut, because it says whose data goes |
+
+| Part | Value |
+|---|---|
+| Sheet | a sheet on the browser window (`beginSheet`); the page info panel closes first |
+| Title | "Cookies and site data", 15 semibold; the host below it, 13, `secondaryText`, 6 pt gap |
+| Counts | one group, rows 32 high: "Cookies" and "Stored data", values trailing in `secondaryText` with tabular digits. The same numbers as in the panel's row; "None" for zero |
+| Cost | "Clearing signs you out of this site.", 12 pt |
+| Note | "The settings and permissions of this site stay as they are." |
+| Buttons | Cancel (Escape, has the focus) and Clear Data (red title, no Return) |
+
+- **No second question**: the sheet itself is the confirmation.
+- **Done**: the sheet closes; the panel's row says "None" the next time it opens. The open page is not reloaded by itself;
+  the bar "To apply your updated settings to this site, reload this page." appears, as after a permission change.
+- **Long wait** after 10 s: the same text and Close as in `clear-data-long`.
+- **Nothing kept**: the panel's row says "None", has no chevron and opens nothing.
+- **Scope**: exactly what the row counts, in the tab's own profile. In a private window that is the private data.
+- **Engine**: it has no call yet to clear one site's data. Until it has one, the row keeps opening the site's settings.
+- **VoiceOver**: sheet "Cookies and site data for fieldguide.example"; Clear Data has the hint "Removes what this site
+  stored. This cannot be undone."
