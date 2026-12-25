@@ -19,7 +19,7 @@ without content. The points marked with (1) are the designer's choice.
 | | Card | Sheet |
 |---|---|---|
 | For | what the page can go on without: permissions, saving a password, devices, a full disk | what the page waits for: signing in, a certificate, a passkey, paying, opening an app |
-| Where | 12 from the page's top and leading edges, in the pane that asked (look-2027, group 4) | hangs from the page's top edge, 12 from its leading edge, the page dimmed, as the page's own dialogs do today (#693) |
+| Where | 12 from the page's top and leading edges, in the pane that asked (look-2027, group 4) | hangs from the page's top edge, 12 from its leading edge, the page dimmed (except "not responding"), as the page's own dialogs do today (#693) |
 | Size | 320 wide, padding 16 | 420 wide, padding 20, lower corners 16 |
 | In a narrow page | the page's width minus 24 | the same |
 | Several at once | the queue of group 4 | one per tab, above the cards; a second one waits (1) |
@@ -28,7 +28,7 @@ without content. The points marked with (1) are the designer's choice.
   a long name can be read. Arkt writes this line; the page has no influence on it.
 - **A frame of another site** names both: "tiles.example, on a page of fieldguide.example". The site that asks stands first. (1)
 - **Text from the page** (a shop's item names, a sign-in service's name) never stands in the top line or on a button. Arkt's own
-  sentence is around it where there is one. The message of an HTTP sign-in is not shown at all, as in Chromium. (1)
+  sentence is around it where there is one. The message a server sends with an HTTP sign-in is not shown. (1)
 - **It belongs to its tab.** In a tab that is not in front it waits until one goes there. Navigating away or closing the tab
   cancels it. While the page is in full screen, cards wait; a sheet ends full screen first, so that the address is in sight. (1)
 - **Input protection**: every button and every row is off for the first 0.5 s on screen, as in permission questions.
@@ -123,8 +123,8 @@ without content. The points marked with (1) are the designer's choice.
 - What was allowed for good is listed in the page info and can be taken back there. (1)
 - Cancel leaves the page as it was. After Open the sheet goes at once.
 
-**Certificate**: the first row is not chosen beforehand, and Continue is off until one is. (1) Cancel goes on without a
-certificate, as in Chromium. "Show Certificate" opens the system's view of it.
+**Certificate**: the first row is not chosen beforehand, and Continue is off until one is. (1) The picture shows a
+chosen row. Cancel goes on without a certificate. "Show Certificate" opens the system's view of it.
 
 **Passkeys**
 
@@ -149,7 +149,7 @@ sentence.
 - Paying with a passkey (secure payment confirmation): the same sheet without delivery rows; after Pay macOS asks for Touch ID.
 
 **Not responding**: comes when the engine reports it, goes by itself when the page answers again. Reload ends the page and loads
-it again. (1) 
+it again. (1) The page is not dimmed, so that one sees when it comes back. (1)
 
 ![In a split view](screens/sheet-split-light.png)
 
@@ -189,5 +189,6 @@ Nothing here was tried in the engine. To check in a build:
 - whether a password question comes in a private window, and whether it can be refused there;
 - the password question of the pane that is not active reaches the right pane;
 - the empty page behind an HTTP sign-in;
+- Cancel in the certificate sheet goes on without one, instead of stopping the page;
 - for a page that does not respond, ending it and loading it again in one step;
 - the list of apps allowed for good, with taking one back.
