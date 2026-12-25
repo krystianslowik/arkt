@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import ShellUI
 
-/// #111 (design/archive-search): the Archive window's unified bar, search, filters and chips, sidebar rows with
+/// #111 (design/archive-search): the Archive's title bar, search, filters and chips, rows with
 /// opened folders and match highlights, the footer count, Clear Archive, the education banner and the keyboard.
 @MainActor
 final class ArchiveSearchWindowTests: XCTestCase {
@@ -25,8 +25,8 @@ final class ArchiveSearchWindowTests: XCTestCase {
     if let savedReduceMotion { ArchiveMotion.reduceMotion = savedReduceMotion }
   }
 
-  private func makeWindow(_ source: RecordingArchiveSource) -> ArchiveWindowController {
-    let controller = ArchiveWindowController(dataSource: source)
+  private func makeWindow(_ source: RecordingArchiveSource) -> ArchiveSectionController {
+    let controller = openArchive(source)
     controller.searchDebounce = .zero
     if let window = controller.window { windows.append(window) }
     return controller
@@ -34,8 +34,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
 
   private static func row(_ title: String, kind: ArchiveRowKind = .tab(URL(string: "https://a.example")),
                           children: [ArchiveChildRow] = []) -> ArchiveRow {
-    ArchiveRow(id: UUID(), title: title, detail: "a.example - Work - 1 hour ago", reason: "Closed", kind: kind,
-               place: .space(color: nil), time: "1h", matchedChildren: children)
+    .sample(title, kind: kind, children: children)
   }
 
   private static func page(_ rows: [ArchiveRow], total: Int? = nil, matching: Int? = nil,
@@ -44,7 +43,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
                     matching: matching ?? rows.count, keptCopies: kept)
   }
 
-  private func shown(_ source: RecordingArchiveSource) async throws -> ArchiveWindowController {
+  private func shown(_ source: RecordingArchiveSource) async throws -> ArchiveSectionController {
     let controller = makeWindow(source)
     controller.show()
     await controller.pendingLoad?.value
@@ -54,25 +53,28 @@ final class ArchiveSearchWindowTests: XCTestCase {
 
   // MARK: - The bar
 
-  /// Title, search field and filter button share the 52 pt bar (design section 4); the list sits in its field below.
+  /// The title, the filter button and the search field share the 52 pt bar (design/look-2027, group 8); the rail and
+  /// the list start below it.
   func testTitleSearchAndFilterShareOneBar() async throws {
     let source = RecordingArchiveSource()
     source.pages = [Self.page([Self.row("One")])]
     let controller = try await shown(source)
-    let bar = ArchiveMetrics.barHeight
+    let bar = DownloadsMetrics.barHeightWindow
+    let titleLabel = try XCTUnwrap(controller.library?.titleLabel)
 
-    for view in [controller.titleLabel, controller.searchField, controller.filterButton] as [NSView] {
+    for view in [titleLabel, controller.searchField, controller.filterButton] as [NSView] {
       XCTAssertGreaterThanOrEqual(view.frame.minY, 0)
       XCTAssertLessThanOrEqual(view.frame.maxY, bar)
     }
     XCTAssertEqual(controller.searchField.frame.height, 32)
     XCTAssertEqual(controller.filterButton.frame.size, NSSize(width: 32, height: 32))
-    XCTAssertLessThan(controller.titleLabel.frame.maxX, controller.searchField.frame.minX)
-    XCTAssertEqual(controller.searchField.frame.maxX + 8, controller.filterButton.frame.minX)
+    XCTAssertLessThan(titleLabel.frame.maxX, controller.filterButton.frame.minX)
+    XCTAssertEqual(controller.filterButton.frame.maxX + 8, controller.searchField.frame.minX)
     let width = try XCTUnwrap(controller.window?.contentView?.bounds.width)
-    XCTAssertEqual(controller.filterButton.frame.maxX, width - 10)
-    XCTAssertEqual(controller.tableView.enclosingScrollView?.frame.minY ?? 0, bar + 4, accuracy: 0.5)
-    XCTAssertEqual(controller.titleLabel.stringValue, "Archive")
+    XCTAssertEqual(controller.searchField.frame.maxX, width - 16)
+    XCTAssertEqual(controller.view.frame.minY, bar)
+    XCTAssertEqual(controller.tableView.enclosingScrollView?.frame.minY, 0)
+    XCTAssertEqual(titleLabel.stringValue, "Library")
     XCTAssertTrue(controller.window?.firstResponder === controller.tableView, "focus starts on the list")
   }
 
@@ -92,8 +94,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
     XCTAssertEqual(source.queries.last, ArchiveQuery(text: "REPORT"))
     XCTAssertEqual(controller.rows.map(\.title), ["Quarterly report"])
     XCTAssertEqual(controller.footerLabel.stringValue, "1 result")
-    let cell = try XCTUnwrap(controller.tableView.view(atColumn: 0, row: 0, makeIfNecessary: true)
-      as? ArchiveRowCellView)
+    let cell = try XCTUnwrap(controller.cell(ofItem: 0))
     XCTAssertEqual(cell.titleView.highlights.map { String(cell.title[$0]) }, ["report"])
   }
 
@@ -134,7 +135,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
                                      doCommandBy: #selector(NSResponder.moveDown(_:))))
 
     XCTAssertTrue(window.firstResponder === controller.tableView)
-    XCTAssertEqual(controller.tableView.selectedRow, 0)
+    XCTAssertEqual(controller.selectedItems, [0])
   }
 
   /// The store is searched for what the field shows after an undo and after a redo (#1067).
@@ -237,7 +238,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
     XCTAssertTrue(controller.filterButton.isActive)
     XCTAssertEqual(controller.filterButton.accessibilityValue() as? String, "2 filters active")
     XCTAssertEqual(controller.footerLabel.stringValue, "3 of 42 items")
-    XCTAssertEqual(controller.chipStrip.frame.minY, ArchiveMetrics.barHeight)
+    XCTAssertEqual(controller.chipStrip.frame.minY, ArchiveMetrics.stripAbove)
     XCTAssertGreaterThan(controller.tableView.enclosingScrollView?.frame.minY ?? 0, controller.chipStrip.frame.maxY)
 
     controller.chipStrip.chips[0].removeButton.performClick(nil)
@@ -253,7 +254,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
   }
 
   func testCountTextFollowsTheQuery() {
-    typealias C = ArchiveWindowController
+    typealias C = ArchiveSectionController
     XCTAssertEqual(C.countText(query: ArchiveQuery(), shown: 3, total: 42, matching: 42), "42 items")
     XCTAssertEqual(C.countText(query: ArchiveQuery(), shown: 1, total: 1, matching: 1), "1 item")
     XCTAssertEqual(C.countText(query: ArchiveQuery(text: "x"), shown: 3, total: 42, matching: 3), "3 results")
@@ -272,34 +273,33 @@ final class ArchiveSearchWindowTests: XCTestCase {
     let source = RecordingArchiveSource()
     let child = ArchiveChildRow(id: UUID(), title: "Q3 report outline", url: URL(string: "https://docs.example"))
     source.pages = [Self.page([
-      Self.row("Quarterly report"), Self.row("Research", kind: .folder(tabCount: 4), children: [child]),
+      Self.row("Quarterly report"),
+      .sample("Research", origin: "4 tabs, from Work", kind: .folder(tabCount: 4), children: [child]),
       Self.row("Expense report"),
     ])]
     let controller = try await shown(source)
     controller.setSearchText("report")
     await controller.pendingLoad?.value
 
-    XCTAssertEqual(controller.entries, [.item(0), .item(1), .child(item: 1, child: 0), .item(2)])
-    XCTAssertEqual(controller.tableView.numberOfRows, 4)
-    let folder = try XCTUnwrap(controller.tableView.view(atColumn: 0, row: 1, makeIfNecessary: true)
-      as? ArchiveRowCellView)
-    folder.layoutSubtreeIfNeeded()
-    XCTAssertFalse(folder.chevron.isHidden)
-    XCTAssertEqual(folder.countField.stringValue, "4")
-    let tab = try XCTUnwrap(controller.tableView.view(atColumn: 0, row: 2, makeIfNecessary: true)
+    XCTAssertEqual(controller.lines, [.item(0), .item(1), .child(item: 1, child: 0), .item(2)])
+    XCTAssertEqual(controller.shownLines, 4)
+    let folder = try XCTUnwrap(controller.cell(ofItem: 1))
+    XCTAssertEqual(folder.lineField.stringValue, "4 tabs, from Work")
+    let childRow = controller.row(ofItem: 1) + 1
+    let tab = try XCTUnwrap(controller.tableView.view(atColumn: 0, row: childRow, makeIfNecessary: true)
       as? ArchiveRowCellView)
     tab.layoutSubtreeIfNeeded()
-    XCTAssertGreaterThan(tab.icon.frame.minX, folder.icon.frame.minX - 1, "indented")
-    XCTAssertTrue(tab.timeField.isHidden, "no trailing metadata")
+    XCTAssertGreaterThanOrEqual(tab.icon.frame.minX, folder.titleView.frame.minX, "indented")
+    XCTAssertTrue(tab.timeField.isHidden && tab.lineField.isHidden, "one line, no time")
     XCTAssertEqual(tab.accessibilityLabel(), "Q3 report outline, in Research")
 
     let table = try XCTUnwrap(controller.tableView as? ArchiveTableView)
-    table.selectRowIndexes([1], byExtendingSelection: false)
+    controller.select(1)
     table.moveSelection(by: 1)
-    XCTAssertEqual(table.selectedRow, 3, "Down skips the tab under the folder")
+    XCTAssertEqual(controller.selectedItems, [2], "Down skips the tab under the folder")
     table.moveSelection(by: -1)
-    XCTAssertEqual(table.selectedRow, 1)
-    XCTAssertFalse(controller.tableView(controller.tableView, shouldSelectRow: 2))
+    XCTAssertEqual(controller.selectedItems, [1])
+    XCTAssertFalse(controller.tableView(controller.tableView, shouldSelectRow: childRow))
   }
 
   func testRestoringAnOpenedFolderDropsItsTabsToo() async throws {
@@ -308,13 +308,13 @@ final class ArchiveSearchWindowTests: XCTestCase {
     let rows = [Self.row("Research", kind: .folder(tabCount: 2), children: [child]), Self.row("Other")]
     source.pages = [Self.page(rows)]
     let controller = try await shown(source)
-    controller.tableView.selectRowIndexes([0], byExtendingSelection: false)
+    controller.select(0)
 
     controller.restoreSelected(nil)
 
     XCTAssertEqual(source.restored, [rows[0].id])
-    XCTAssertEqual(controller.entries, [.item(0)])
-    XCTAssertEqual(controller.tableView.numberOfRows, 1)
+    XCTAssertEqual(controller.lines, [.item(0)])
+    XCTAssertEqual(controller.shownLines, 1)
   }
 
   func testReturnOnTheListRestoresTheSelectedRow() async throws {
@@ -323,7 +323,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
     source.pages = [Self.page(rows)]
     let controller = try await shown(source)
     let table = try XCTUnwrap(controller.tableView as? ArchiveTableView)
-    table.selectRowIndexes([1], byExtendingSelection: false)
+    controller.select(1)
     let window = try XCTUnwrap(controller.window)
     let event = try XCTUnwrap(NSEvent.keyEvent(
       with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
@@ -348,12 +348,10 @@ final class ArchiveSearchWindowTests: XCTestCase {
     await controller.settleFaviconDecodes()
 
     XCTAssertEqual(source.faviconRequests.first, Set(rows.map(\.id)))
-    let first = try XCTUnwrap(controller.tableView.view(atColumn: 0, row: 0, makeIfNecessary: true)
-      as? ArchiveRowCellView)
+    let first = try XCTUnwrap(controller.cell(ofItem: 0))
     XCTAssertEqual(first.icon.image?.size, NSSize(width: 4, height: 4), "the stored favicon")
-    let second = try XCTUnwrap(controller.tableView.view(atColumn: 0, row: 1, makeIfNecessary: true)
-      as? ArchiveRowCellView)
-    XCTAssertEqual(second.icon.image?.size, NSSize(width: 16, height: 16), "the letter tile")
+    let second = try XCTUnwrap(controller.cell(ofItem: 1))
+    XCTAssertEqual(second.icon.image?.size, NSSize(width: 28, height: 28), "the letter tile")
   }
 
   /// Restore is the one main button; disabled it is not.
@@ -366,11 +364,12 @@ final class ArchiveSearchWindowTests: XCTestCase {
     XCTAssertFalse(controller.restorePill.isEnabled)
     XCTAssertNotEqual(controller.restorePill.displayedFill, ShellTokens.mainButton.resolve(flavor))
 
-    controller.tableView.selectRowIndexes([0], byExtendingSelection: false)
+    controller.select(0)
     XCTAssertTrue(controller.restorePill.isEnabled)
     XCTAssertEqual(controller.restorePill.displayedFill, ShellTokens.mainButton.resolve(flavor))
     XCTAssertEqual(controller.restorePill.displayedTitleColor, ShellTokens.mainButtonText.resolve(flavor))
-    XCTAssertEqual(controller.restorePill.frame.height, 28)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertEqual(controller.restorePill.frame.height, 24)
   }
 
   // MARK: - Empty states
@@ -639,7 +638,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
     XCTAssertEqual(banner.headline.stringValue, "Arkt archives Today tabs.")
     XCTAssertEqual(banner.accessibilityIdentifier(), AXID.Archive.banner)
     XCTAssertTrue(banner.openSettings.isHidden, "no Settings window to open")
-    XCTAssertEqual(banner.frame.minY, ArchiveMetrics.barHeight)
+    XCTAssertEqual(banner.frame.minY, ArchiveMetrics.stripAbove)
     XCTAssertGreaterThan(controller.tableView.enclosingScrollView?.frame.minY ?? 0, banner.frame.maxY)
 
     banner.gotIt.performClick(nil)
@@ -707,12 +706,12 @@ final class ArchiveSearchWindowTests: XCTestCase {
 
     XCTAssertTrue(controller.isLoadingMore)
     XCTAssertEqual(controller.entries.last, .loading)
-    XCTAssertEqual(controller.tableView.numberOfRows, 2)
+    XCTAssertEqual(controller.shownLines, 2)
 
     source.releaseLoadMore()
     await controller.pendingLoad?.value
     XCTAssertFalse(controller.isLoadingMore)
-    XCTAssertEqual(controller.entries, [.item(0), .item(1)])
+    XCTAssertEqual(controller.lines, [.item(0), .item(1)])
   }
 }
 

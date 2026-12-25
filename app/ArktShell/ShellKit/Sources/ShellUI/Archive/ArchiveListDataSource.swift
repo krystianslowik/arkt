@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - Query
 
-/// The Space filter of the Archive window (BH-088): one Space, or Little Arkt. Nil in `ArchiveQuery` is "Everywhere".
+/// The Space filter of the Archive (BH-088): one Space, or Little Arkt. Nil in `ArchiveQuery` is "Everywhere".
 public enum ArchiveSpaceFilter: Hashable, Sendable {
   case space(UUID)
   case littleArkt
@@ -21,7 +21,7 @@ public enum ArchiveCloseType: Hashable, Sendable, CaseIterable {
   }
 }
 
-/// What the Archive window asks for: search text and the two filters, combined (AND). ShellUI's own spelling of the
+/// What the Archive asks for: search text and the two filters, combined (AND). ShellUI's own spelling of the
 /// store's `ArchiveFilter`, which CoreBridge maps it to.
 public struct ArchiveQuery: Hashable, Sendable {
   public var text: String
@@ -64,14 +64,6 @@ public enum ArchiveRowKind: Equatable, Sendable {
   case split
 }
 
-/// Where an item was archived from, as the row's trailing mark: a Space's color dot (nil color: the default theme),
-/// Little Arkt's window glyph, or nothing (Favorites, an unknown Space).
-public enum ArchiveRowPlace: Equatable, Sendable {
-  case none
-  case space(color: RGBA?)
-  case littleArkt
-}
-
 /// A tab inside a folder or split that matched the search while the folder itself did not (design section 4): shown
 /// indented under the opened folder, not selectable on its own.
 public struct ArchiveChildRow: Equatable, Sendable {
@@ -86,35 +78,40 @@ public struct ArchiveChildRow: Equatable, Sendable {
   }
 }
 
-/// One row of the Archive window, already worded for display (ShellUI knows no archive types).
+/// One row of the Archive, already worded for display (ShellUI knows no archive types).
 public struct ArchiveRow: Equatable, Sendable {
   /// The archived root node's id.
   public var id: UUID
   public var title: String
-  /// Host (or "Folder" / "Split View"), Space and relative date: read by VoiceOver and the tooltip, not printed.
+  /// The second line: the site or the number of tabs, and the Space ("fieldguide.example, from Work").
+  public var origin: String
+  /// Host (or "Folder" / "Split View"), Space and relative date: read by VoiceOver, not printed.
   public var detail: String
   /// "Closed" or "Auto archived".
   public var reason: String
+  public var isAutoArchived: Bool
+  public var archivedAt: Date
   public var kind: ArchiveRowKind
-  public var place: ArchiveRowPlace
-  /// The compact relative time printed at the trailing edge ("12m", "3h", "Yesterday", "Mon", "22 Sep").
-  public var time: String
   /// Tabs inside that matched the search when the item itself did not; the row shows open with them under it.
   public var matchedChildren: [ArchiveChildRow]
 
   public init(
-    id: UUID, title: String, detail: String, reason: String, kind: ArchiveRowKind = .tab(nil),
-    place: ArchiveRowPlace = .none, time: String = "", matchedChildren: [ArchiveChildRow] = []
+    id: UUID, title: String, origin: String, detail: String, reason: String, isAutoArchived: Bool = false,
+    archivedAt: Date, kind: ArchiveRowKind = .tab(nil), matchedChildren: [ArchiveChildRow] = []
   ) {
     self.id = id
     self.title = title
+    self.origin = origin
     self.detail = detail
     self.reason = reason
+    self.isAutoArchived = isAutoArchived
+    self.archivedAt = archivedAt
     self.kind = kind
-    self.place = place
-    self.time = time
     self.matchedChildren = matchedChildren
   }
+
+  /// The second line as printed.
+  var line: String { isAutoArchived ? "\(origin), auto archived" : origin }
 }
 
 /// A copy from before an update that was kept (#1087): Clear Archive names it and can delete it.
@@ -128,7 +125,7 @@ public struct ArchiveKeptCopy: Hashable, Sendable {
   }
 }
 
-/// Everything the Archive window shows after a load.
+/// Everything the Archive shows after a load.
 public struct ArchiveListPage: Equatable, Sendable {
   /// Every row loaded so far, newest first.
   public var rows: [ArchiveRow]
@@ -170,7 +167,7 @@ public struct ArchiveBanner: Equatable, Sendable {
 
 // MARK: - Data source
 
-/// What the Archive window reads and restores through. The app's implementation is CoreBridge's `ArchiveListModel`.
+/// What the Archive reads and restores through. The app's implementation is CoreBridge's `ArchiveListModel`.
 /// Loads may overlap; the window drops the pages of a list it has since replaced and applies every other one, so a
 /// load that returns after a newer one started must report the newer state, never its own older rows.
 @MainActor
@@ -188,6 +185,10 @@ public protocol ArchiveListDataSource: AnyObject {
   func refresh() async -> ArchiveListPage
   /// Restores the row's item. True when it was restored and the row is gone from the list.
   func restore(_ id: UUID) -> Bool
+  /// Restores several rows with one confirmation. Returns the ones that were restored; the others stay in the list.
+  func restore(_ ids: [UUID]) -> Set<UUID>
+  /// Every archived item, for the Library's rail while another section shows; nil when unknown.
+  func count() async -> Int?
 
   /// The search text and filters later loads apply (#111); the window follows with `loadPage()`.
   func setQuery(_ query: ArchiveQuery)
@@ -206,6 +207,8 @@ public protocol ArchiveListDataSource: AnyObject {
 }
 
 extension ArchiveListDataSource {
+  public func restore(_ ids: [UUID]) -> Set<UUID> { Set(ids.filter { restore($0) }) }
+  public func count() async -> Int? { nil }
   public func setQuery(_ query: ArchiveQuery) {}
   public var spaceOptions: [ArchiveSpaceOption] { [] }
   public func clearArchive() async -> Bool { false }

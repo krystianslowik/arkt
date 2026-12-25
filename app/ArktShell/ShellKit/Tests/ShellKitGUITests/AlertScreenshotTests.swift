@@ -93,28 +93,6 @@ final class AlertScreenshotTests: XCTestCase {
     }
   }
 
-  /// Clear Archive with a kept copy from before an update (#1087): with items, with several copies, and with an empty
-  /// Archive.
-  func testClearArchiveKeptCopyShots() async throws {
-    let date = Date(timeIntervalSinceReferenceDate: 819_900_000)
-    for dark in [false, true] {
-      for (name, items, copies) in [("one", 12, 1), ("several", 12, 3), ("empty", 0, 1)] {
-        let source = ArchiveRowsStub(count: items)
-        source.keptCopies = (0..<copies).map { ArchiveKeptCopy(id: "\($0)", date: date) }
-        let controller = ArchiveWindowController(dataSource: source)
-        let window = try XCTUnwrap(controller.window)
-        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        controller.show()
-        await controller.pendingLoad?.value
-        controller.confirmClearArchive()
-        settle(1.2)
-        try save(window, "clear-archive-kept-\(name)-\(dark ? "dark" : "light")")
-        if let sheet = window.attachedSheet { window.endSheet(sheet) }
-        window.close()
-      }
-    }
-  }
-
   /// Restart in the update banner while downloads run (#722, design/restart-downloads): one, three, and many downloads.
   func testRestartWithDownloadsShots() throws {
     for dark in [false, true] {

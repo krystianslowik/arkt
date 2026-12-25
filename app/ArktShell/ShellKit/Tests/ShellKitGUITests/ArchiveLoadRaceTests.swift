@@ -30,7 +30,7 @@ final class ArchiveLoadRaceTests: XCTestCase {
   private struct Harness {
     let store: GatedArchiveStore
     let model: ArchiveListModel
-    let controller: ArchiveWindowController
+    let controller: ArchiveSectionController
   }
 
   private func made() throws -> Harness {
@@ -47,7 +47,7 @@ final class ArchiveLoadRaceTests: XCTestCase {
     let model = ArchiveListModel(
       source: source, store: store, coordinator: ArchiveCoordinator(source: source, store: store, now: { now }),
       banner: store, now: { now })
-    let controller = ArchiveWindowController(dataSource: model)
+    let controller = openArchive(model)
     if let window = controller.window { windows.append(window) }
     return Harness(store: store, model: model, controller: controller)
   }
@@ -63,7 +63,7 @@ final class ArchiveLoadRaceTests: XCTestCase {
 
   /// Selects the last item, which starts a load-more, and returns that load.
   private func startLoadMore(_ harness: Harness) throws -> Task<Void, Never> {
-    harness.controller.tableView.selectRowIndexes([harness.controller.rows.count - 1], byExtendingSelection: false)
+    harness.controller.select(harness.controller.rows.count - 1)
     XCTAssertTrue(harness.controller.isLoadingMore)
     return try XCTUnwrap(harness.controller.pendingLoad)
   }
@@ -286,14 +286,15 @@ final class ArchiveLoadRaceTests: XCTestCase {
     // Another change while the first one is read again; the first page is on screen by then.
     var rowsDuringSecondRead: Int?
     harness.store.changesDuringRead = [2: { [store = harness.store, model = harness.model,
-                                            table = harness.controller.tableView] in
-      rowsDuringSecondRead = table.numberOfRows
+                                            archive = harness.controller] in
+      rowsDuringSecondRead = archive.shownLines
       store.addCopyOfLast()
       model.onChange?()
     }]
 
     harness.store.releaseReads()
     await opening.value
+    harness.store.changesDuringRead = [:]   // its closure holds the Archive, which holds the store
     XCTAssertEqual(rowsDuringSecondRead, 200, "the first page shows while the change is read")
     XCTAssertEqual(harness.store.limits, [200, 200, 200], "the second change is read too")
     harness.controller.confirmClearArchive()
@@ -388,7 +389,7 @@ final class ArchiveLoadRaceTests: XCTestCase {
     let harness = try await shown()
     harness.store.failingReads = Set(2...40)
     let clip = try XCTUnwrap(harness.controller.tableView.enclosingScrollView?.contentView)
-    harness.controller.tableView.scrollRowToVisible(199)
+    harness.controller.tableView.scrollRowToVisible(harness.controller.row(ofItem: 199))
     await harness.controller.pendingLoad?.value
     harness.controller.window?.contentView?.layoutSubtreeIfNeeded()
     NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: clip)
@@ -412,10 +413,10 @@ final class ArchiveLoadRaceTests: XCTestCase {
     await (try startLoadMore(harness)).value
     await settleTurns()
     XCTAssertEqual(harness.store.limits, [200, 400], "one try")
-    XCTAssertEqual(harness.controller.tableView.selectedRow, 199)
+    XCTAssertEqual(harness.controller.selectedItems, [199])
 
     harness.store.failingReads = []
-    harness.controller.tableView.selectRowIndexes([198], byExtendingSelection: false)
+    harness.controller.select(198)
     await harness.controller.pendingLoad?.value
     XCTAssertEqual(summary(harness), "253 from Closed 0")
   }
@@ -472,10 +473,10 @@ final class ArchiveLoadRaceTests: XCTestCase {
     let reload = try XCTUnwrap(controller.pendingLoad)
     try await until("the reload's read") { harness.store.heldReads == 2 }
 
-    controller.tableView.selectRowIndexes([0], byExtendingSelection: false)
+    controller.select(0)
     controller.restoreSelected(nil)
     XCTAssertEqual(summary(harness), "199 from Closed 1")
-    XCTAssertEqual(controller.entries.count, 200, "199 items and the loading row")
+    XCTAssertEqual(controller.lines.count, 200, "199 items and the loading row")
     XCTAssertEqual(controller.tableView.numberOfRows, controller.entries.count)
 
     harness.store.releaseReads()

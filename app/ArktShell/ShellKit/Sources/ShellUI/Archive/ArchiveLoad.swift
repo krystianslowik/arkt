@@ -1,4 +1,4 @@
-/// The Archive window's loading state in one value (#886): what is being read, and the generation of the list it is
+/// The Archive's loading state in one value (#886): what is being read, and the generation of the list it is
 /// read for. Every search, filter, reload or reopening starts a new generation, so a load that belongs to an earlier
 /// list is neither started nor shown. One entry point, `send(_:)`; pairs it does not list are no-ops.
 ///
