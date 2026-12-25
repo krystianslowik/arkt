@@ -223,13 +223,17 @@ as is; it must be re-signed after every rebuild before it goes into `/Applicatio
   `product_logo_animation.svg`, `product_logo_name_22*.png` (the name in Chromium's type) and
   `product_logo_22_mono.png` (status tray).
 
-The artwork is `macOS/mustard-on-white` (app) and `tile/mustard-on-white.svg` (logos and the document icon) from the
-approved brand kit (#68). Rebuild the derived files (zsh; `$KIT` is the kit folder):
+Everything comes from files in this repo (#982). The app icon is the shell's own `AppIcon.appiconset`, which is rendered from
+`design/brand/vector/macOS/mustard-on-white.svg` ([`design/brand/README.md`](../design/brand/README.md), "App icon"); the
+logos and the document icon come from `design/brand/vector/tile/mustard-on-white.svg`. Rebuild the derived files (zsh, with
+`rsvg-convert`):
 
     B=$REPO/engine/arkt/branding; X=$B/mac/Assets.xcassets
-    cp $KIT/macOS/mustard-on-white.icns $B/mac/app.icns
-    iconutil -c iconset -o $TMPDIR/arkt.iconset $B/mac/app.icns && cp $TMPDIR/arkt.iconset/*.png $X/AppIcon.appiconset/
-    for n in 16 24 32 64 128 256 512; do rsvg-convert -w $n -h $n $KIT/tile/mustard-on-white.svg -o $TMPDIR/tile_$n.png; done
+    A=$REPO/app/ArktShell/App/Assets.xcassets/AppIcon.appiconset; T=$REPO/design/brand/vector/tile/mustard-on-white.svg
+    cp $A/*.png $X/AppIcon.appiconset/
+    rm -rf $TMPDIR/arkt.iconset && mkdir $TMPDIR/arkt.iconset && cp $A/*.png $TMPDIR/arkt.iconset/
+    iconutil -c icns -o $B/mac/app.icns $TMPDIR/arkt.iconset
+    for n in 16 24 32 64 128 256 512; do rsvg-convert -w $n -h $n $T -o $TMPDIR/tile_$n.png; done
     cp $TMPDIR/tile_256.png $X/Icon.iconset/icon_256x256.png; cp $TMPDIR/tile_512.png $X/Icon.iconset/icon_256x256@2x.png
     cp $TMPDIR/tile_16.png $B/theme/default_100_percent/product_logo_16.png
     cp $TMPDIR/tile_32.png $B/theme/default_100_percent/product_logo_32.png

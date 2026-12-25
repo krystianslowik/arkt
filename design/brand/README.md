@@ -98,6 +98,8 @@ run this from the repository root in zsh, with `rsvg-convert` (librsvg) and `mag
 
 The file names match `Contents.json`, so it needs no edit.
 
+The engine's icon is made from these ten files. After changing them, rebuild it too: `engine/README.md`, "Icons (#74)".
+
 ## License
 
 The MIT license in the repository root covers the source code only. Terms for the Arkt name, mark and wordmark are
