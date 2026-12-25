@@ -276,6 +276,22 @@ final class SpacesBoardTests: XCTestCase {
     XCTAssertEqual(work.column.nodes, [pinned, a, b, folder], "closed again, as before the search")
   }
 
+  /// Left on a held folder in another one goes to that one first.
+  func testLeftOnAHeldFolderGoesToTheFolderAroundIt() throws {
+    let outer = source.addFolder(title: "Outer", in: .today(home))
+    let inner = source.addFolder(title: "Inner", in: .folder(outer))
+    let deep = tab("Zebra", .folder(inner))
+    open()
+    section.setSearchText("zebra")
+    let column = try self.column(home)
+    XCTAssertEqual(column.column.nodes, [outer, inner, deep])
+    window.makeFirstResponder(column.table)
+    column.select([inner])
+    try press(kVK_LeftArrow, in: column.table)
+    XCTAssertEqual(column.selectedNodes, [outer])
+    XCTAssertEqual(column.column.nodes, [outer, inner, deep])
+  }
+
   // MARK: Hover
 
   /// The pointer stands still while rows come or scroll under it.
@@ -295,6 +311,12 @@ final class SpacesBoardTests: XCTestCase {
     pointer.y += 330                                 // ten rows down, with the rows
     clip.scroll(to: NSPoint(x: 0, y: 330))
     XCTAssertEqual(table.hoveredRow, 11)
+    section.beginDrag(of: [a])
+    clip.scroll(to: .zero)
+    XCTAssertEqual(table.hoveredRow, 11, "a drag scrolls without it")
+    pointer.y -= 330
+    section.endDrag()
+    XCTAssertEqual(table.hoveredRow, 1)
     pointer = NSPoint(x: 60, y: -10)
     table.hoverUnderPointer()
     XCTAssertEqual(table.hoveredRow, -1)
@@ -439,11 +461,19 @@ final class SpacesBoardTests: XCTestCase {
   }
 
   func testARefusedUndoSaysSo() throws {
-    open(FailingSpaceSidebar(source, refuses: .today(work)))
+    let sidebar = FailingSpaceSidebar(source, refuses: .today(work))
+    open(sidebar)
+    section.move([c], toSpace: empty)
     section.move([a], toSpace: home)
+    for _ in 0..<2 {
+      section.undo()
+      XCTAssertEqual(source.children(of: .today(home)), [a])
+      XCTAssertEqual(source.children(of: .today(empty)), [c], "no older move instead")
+      XCTAssertEqual(section.toasts.current?.kind, .error)
+    }
+    sidebar.refuses = nil
     section.undo()
-    XCTAssertEqual(source.children(of: .today(home)), [a, c])
-    XCTAssertEqual(section.toasts.current?.kind, .error)
+    XCTAssertEqual(source.children(of: .today(work)), [a, b], "tried again")
     XCTAssertFalse(announced.contains("Undone"))
   }
 

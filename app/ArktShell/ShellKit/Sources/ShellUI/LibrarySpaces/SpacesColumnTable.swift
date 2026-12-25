@@ -127,9 +127,10 @@ final class SpacesColumnTable: NSTableView {
     hover(-1)
   }
 
-  /// The rows moved under a pointer that may stand still.
+  /// The rows moved under a pointer that may stand still. Not during a drag, which scrolls them too and has
+  /// its own marks.
   func hoverUnderPointer() {
-    guard let point = pointer() else { return }
+    guard column?.owner?.drag == nil, let point = pointer() else { return }
     hover(visibleRect.contains(point) ? row(at: point) : -1)
   }
 

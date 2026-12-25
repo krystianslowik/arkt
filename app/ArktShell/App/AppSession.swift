@@ -471,7 +471,7 @@ final class AppSession {
     let bar = LittleArktLookupController()
     bar.onOpen = { [weak self] url in self?.windows.openLittleArkt(url: url) }
     bar.onSwitch = { [weak self] node in self?.windows.showInRegularWindow(node) }
-    // Open tabs as suggestions, from the window the result would switch to.
+    // Open tabs as suggestions, from the window used last. One that another window shows opens there.
     bar.openTabsProvider = { [weak self] in
       guard let self, let window = self.windows.primaryRegular, let space = window.currentSpace else { return [] }
       return CommandBarResults.openTabs(in: window.sidebar, space: space)

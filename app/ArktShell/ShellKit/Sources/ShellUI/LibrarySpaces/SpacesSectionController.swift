@@ -428,7 +428,7 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   func redo() { step(from: \.redoStack, to: \.undoStack, verb: "Moved again") }
 
   /// Takes the newest move back. One whose rows have all moved on since has nothing to take back: with `triesOlder` the
-  /// next older one is tried.
+  /// next older one is tried. One the sidebar refuses stays the newest, so it can be tried again.
   private func step(from: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>,
                     to: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>, verb: String,
                     triesOlder: Bool = true) {
@@ -438,6 +438,8 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
       if let again {
         self[keyPath: to].append(again)
         showMoved(again)
+      } else if wasRefused {
+        self[keyPath: from].append(move)
       }
       if wasRefused { showError(Self.failed) } else if again != nil { announce(verb) }
       if again != nil || wasRefused || !triesOlder { return }
@@ -457,6 +459,7 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     for view in columns {
       view.show(nil)
       view.refreshRows()
+      view.table.hoverUnderPointer()
     }
   }
 

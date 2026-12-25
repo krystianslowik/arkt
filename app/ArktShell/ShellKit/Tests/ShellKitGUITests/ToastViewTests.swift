@@ -275,7 +275,7 @@ final class ToastLayoutTests: XCTestCase {
 @MainActor
 final class FailingSpaceSidebar: SidebarSource {
   private let base: StubSidebar
-  private let refuses: SidebarLocation?
+  var refuses: SidebarLocation?
   init(_ base: StubSidebar = StubSidebar(), refuses: SidebarLocation? = nil) {
     self.base = base
     self.refuses = refuses
