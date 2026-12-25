@@ -55,6 +55,7 @@ extension ShellWindowController {
   /// A tab chosen by a keyboard command becomes current and is revealed in the sidebar (BH-018).
   func activateByKeyboard(_ node: NodeID) {
     activate(node: node)
+    guard !isPrivateWindow else { return }                   // it went to a regular window
     revealInSidebar(currentNode ?? node)
   }
 
