@@ -263,7 +263,7 @@ adds a fifth.
 A row that works but is off for now (Send Crash Report) stays, at 42 %. When a feature arrives, its row appears and its
 words leave the line; an empty line is not drawn. A group with no working row is not drawn. Top tabs and 680 wide stay.
 
-## 6. Pages without a page (`page-welcome`, `-crashed`, `-moved`, `-empty`, `-private`, `-colors`, `-small`, `-fit`, `-engine`)
+## 6. Pages without a page (`page-welcome`, `-crashed`, `-moved`, `-empty`, `-private`, `-colors`, `-small`, `-fit`, `-engine`, `-warning`)
 
 The whole card takes the Space's theme, as the sidebar draws it. Title 24 semibold (line 29, tracking -0.24), at most 440
 wide; one sentence at 13, 6 below; buttons 28, 16 below. Insets 30 sides and 28 bottom, 24 sides when the card is
@@ -316,7 +316,7 @@ card (`directions/symbols.png`; A was a thin outline, B a filled plane). It is d
 
 The prototype has its own drawings after these symbols; the app uses the system's.
 
-### Pages Chromium draws (`page-engine`)
+### Pages Chromium draws (`page-engine`, `page-warning`)
 
 **Needs engine work, not before 2027-01-06, and not part of #1198.** Arkt has no page and no patch for these today; Chromium
 shows its own. Drawn here so that they look like the others when their turn comes. The words are a first proposal.
