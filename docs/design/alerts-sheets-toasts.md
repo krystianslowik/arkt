@@ -30,7 +30,8 @@ with a leading glyph, a sentence and one small neutral pill. The rules:
 - **Lists are recessed fields**, as in the Archive, not hairline-ruled blocks.
 - **Space color carries meaning.** Delete Space shows the Space's own theme swatch; toasts take their surface from the
   Space's theme.
-- **One focus ring.** Pills and links draw `ShellTokens.focusRing` (graphite in light, porcelain in dark, at 85 %, 3 pt, #642); text fields keep the system
+- **One focus ring.** Pills and links draw `ShellTokens.focusRing` (graphite in light, porcelain in dark, at 85 %, 3 pt, #642),
+  2 pt away from the control and 1 pt in the 36 pt bars (`design/look-2027`); text fields keep the system
   focus ring. Mustard is a fill only: never text, never a stroke.
 
 Everything an engine draws (extension sheets, permission panel, infobars) uses the same values, copied into the
@@ -90,7 +91,7 @@ enable delay, width (default 420), stacked buttons, neutral primary, Escape dism
 | Sheet corners | bottom corners 14, as the Archive's Clear Archive sheet | |
 | Panel corners | 12 (was 10) | change, see section 6 |
 | Alert corners | 14 | |
-| Focus ring | pills and links: `ShellTokens.focusRing`, 3 pt outside the control (`KeyboardFocusRingView`, #642); text fields: the system focus ring; never mustard | `ShellTokens.focusRing` |
+| Focus ring | pills and links: `ShellTokens.focusRing`, 3 pt wide, 2 pt away from the control, 1 pt in the 36 pt bars (`design/look-2027`) (`KeyboardFocusRingView`, #642); text fields: the system focus ring; never mustard | `ShellTokens.focusRing` |
 | Shadow | `overlayShadow`: 0.5 pt edge black 0.12 (dark white 0.20), 18 / 48 blur black 0.22 (dark 0.55), 3 / 10 black 0.10 | new AlertTokens.overlayShadow |
 
 Button order: trailing edge holds the answer that continues; the cancel answer is directly to its left; a third answer goes
