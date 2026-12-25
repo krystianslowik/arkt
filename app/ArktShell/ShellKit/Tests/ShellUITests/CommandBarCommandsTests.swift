@@ -2,8 +2,8 @@ import AppKit
 import Testing
 @testable import ShellUI
 
-/// The Commands group (#561, BH-114; design/command-bar/README.md, "Commands"): which commands there are, how they match
-/// and in what order, and that none is selected by itself.
+/// The Commands group (#561, BH-114; design/command-bar/README.md, "Commands"): which commands there are, how they
+/// match and in what order, and that none is selected by itself.
 @MainActor
 struct CommandBarCommandsTests {
   private typealias Results = CommandBarResults

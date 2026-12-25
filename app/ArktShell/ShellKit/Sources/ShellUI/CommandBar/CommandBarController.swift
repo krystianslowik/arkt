@@ -522,7 +522,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
   /// Opt-Return, which opens in a new tab and never reloads.
   private func commit(forcing forced: OpenTarget?) {
     let row = barView.table.selectedRow
-    guard row >= 0 || (results.isEmpty && !searchesMenus) else { NSSound.beep(); return }     // nothing is selected (#561)
+    guard row >= 0 || (results.isEmpty && !searchesMenus) else { NSSound.beep(); return }    // nothing selected (#561)
     commit(row: max(row, 0), forcing: forced)
   }
 

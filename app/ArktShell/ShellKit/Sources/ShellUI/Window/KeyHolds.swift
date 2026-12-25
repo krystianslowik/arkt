@@ -187,8 +187,8 @@ final class KeyHolds {
     return (key, isSettled, window)
   }
 
-  /// A letter, digit, Space or punctuation mark is text, and Return, Esc, Delete and the arrows work as without Control.
-  /// Any other key is a shortcut: the bar closes and the window gets it.
+  /// A letter, digit, Space or punctuation mark is text, and Return, Esc, Delete and the arrows work as without
+  /// Control. Any other key is a shortcut: the bar closes and the window gets it.
   private func slowControl(_ event: NSEvent, _ window: ShellWindowController) -> NSEvent? {
     if Self.significant(event) == .control, Self.isTextOrEditing(event) {
       let flags = event.modifierFlags.subtracting(.control)

@@ -1,7 +1,7 @@
 import AppKit
 
-/// The menu commands the command bar offers (#561, BH-114; design/command-bar/README.md, "Commands"): the ones Settings,
-/// Shortcuts lists one by one, which leaves out hidden second keys, numbered families and what macOS adds.
+/// The menu commands the command bar offers (#561, BH-114; design/command-bar/README.md, "Commands"): the ones that
+/// Settings > Shortcuts lists one by one, which leaves out hidden second keys, numbered families and what macOS adds.
 ///
 /// What can be used is asked for `responder`, the first responder of the window under the bar, never for the bar's own
 /// field: Copy and Select All are the page's.

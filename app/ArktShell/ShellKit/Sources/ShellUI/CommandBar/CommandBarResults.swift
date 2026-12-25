@@ -88,7 +88,8 @@ public enum CommandBarResults {
     /// The key in words: "Control Shift Equals".
     public let spokenShortcut: String
     let matchText: WordStartMatch.Text
-    public init(id: ShortcutActionID, title: String, menus: String, shortcut: String = "", spokenShortcut: String = "") {
+    public init(id: ShortcutActionID, title: String, menus: String, shortcut: String = "",
+                spokenShortcut: String = "") {
       self.id = id; self.title = title; self.menus = menus
       self.shortcut = shortcut; self.spokenShortcut = spokenShortcut
       matchText = WordStartMatch.Text(title)

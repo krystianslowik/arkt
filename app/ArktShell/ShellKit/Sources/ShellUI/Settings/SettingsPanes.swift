@@ -287,7 +287,8 @@ extension SettingsWindowController {
   private func shortcutsBlocks() -> [SettingsBlockView] {
     refreshShortcutCatalog()
     let search = SettingsFixedBlock(shortcutsSearch, height: SettingsMetrics.searchHeight)
-    return [search] + keyHoldBlocks() + shortcutSectionBlocks(ShortcutCatalog.filter(shortcutSections, query: shortcutsSearch.stringValue))
+    return [search] + keyHoldBlocks()
+      + shortcutSectionBlocks(ShortcutCatalog.filter(shortcutSections, query: shortcutsSearch.stringValue))
       + extensionShortcutBlocks() + [shortcutsFooter()]
   }
 

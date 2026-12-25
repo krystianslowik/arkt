@@ -44,7 +44,8 @@ public final class AppSettings {
     @MainActor public static let preferences = [
       excludeFavoritesInSwitchToNthTab, switchToNinthSidebarItemEnabled, globalLittleBrowserHotkeyEnabled,
       optionCommandClickLittleArcEntryPointEnabled, sendsCrashReports, shouldWarnBeforeQuitting,
-      downloadsAskWhereToSave, downloadsFolder, tabReorderingHapticsDisabled, commandHoldOpensCommandBar, controlHoldSearchesMenus,
+      downloadsAskWhereToSave, downloadsFolder, tabReorderingHapticsDisabled,
+      commandHoldOpensCommandBar, controlHoldSearchesMenus,
       PeekLinkSettings.crossSiteKey, PeekLinkSettings.shiftClickKey,
       ToolbarSetting.defaultsKey, ToolbarSetting.showsFullURLDefaultsKey,
     ]

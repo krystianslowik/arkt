@@ -157,7 +157,7 @@ final class CommandBarScreenshotTests: XCTestCase {
     let suggestions = data.suggestions
     bar.suggestionsProvider = { _ in suggestions }
     let searchesMenus = name.hasPrefix("commands")
-    if name.contains("commands") {                                                        // #561, from the real menu bar
+    if name.contains("commands") {                                  // #561, from the real menu bar
       let menu = MainMenu.make(commands: AppCommands()).menu
       bar.commandsProvider = { [weak shell] in MenuCommands.available(in: menu, from: shell?.window) }
       for id in ["duplicateSelectedTabs", "toggleToolbar", "newTab"] { bar.settings.noteCommandUsed(.init(id)) }
