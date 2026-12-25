@@ -1,6 +1,7 @@
 import AppKit
 import CoreBridge
 import EngineAPITestSupport
+import Motion
 import SidebarModel
 import XCTest
 @testable import ShellUI
@@ -119,6 +120,28 @@ final class ThemeCreatorTests: XCTestCase {
     // Focus starts on the first dot.
     XCTAssertTrue(harness.controller.window?.firstResponder === popover.pad.dots.first)
     harness.controller.close()
+  }
+
+  /// While the creator is open, a tone flip cross-fades the sidebar (#410); Reduce Motion flips it at once.
+  func testAToneFlipCrossFadesTheSidebarOnTheEaseOut() throws {
+    for reduced in [false, true] {
+      let harness = try Harness()
+      defer { harness.controller.close() }
+      harness.sidebarController.themeCreatorReducesMotion = { reduced }
+      _ = try harness.open()
+      let sidebar = harness.sidebarController.view, before = sidebar.flavor
+      harness.controller.window?.displayIfNeeded()     // the sidebar has its layer once the window is drawn
+      let layer = try XCTUnwrap(sidebar.layer)
+      layer.removeAnimation(forKey: kCATransition)
+      harness.sidebarController.setChromeFlavor(before == .light ? .dark : .light)
+      XCTAssertNotEqual(sidebar.flavor, before)
+      let fade = layer.animation(forKey: kCATransition) as? CATransition
+      if reduced {
+        XCTAssertNil(fade)
+      } else {
+        XCTAssertEqual(try XCTUnwrap(fade).timingFunction?.points, MotionCurve.strongEaseOut.timingFunction.points)
+      }
+    }
   }
 
   func testLayoutMatchesTheDesign() throws {
