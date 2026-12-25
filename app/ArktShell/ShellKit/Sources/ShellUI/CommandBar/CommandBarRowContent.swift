@@ -1,10 +1,5 @@
 import Foundation
 
-/// A key cap glyph as the bar draws it.
-public enum CommandBarKeyCaps {
-  public static let `return` = "\u{21A9}"
-}
-
 /// What a row shows besides its title (design/command-bar/README.md, "Layout" and "Selected row").
 extension CommandBarResults.Result {
   /// The title as drawn: the Search for row says what it searches for.
@@ -24,19 +19,21 @@ extension CommandBarResults.Result {
     case .open: "globe"
     case .folder: "folder"
     case .extensionAction: "puzzlepiece.extension"
+    case .command: "command"
     }
   }
 
   /// The text after the title: host and path (tabs, history, Paste and Go), "<n> tabs" (folders), the description
-  /// (extensions). Go, Search for and suggestion rows have none.
+  /// (extensions), the menus (commands). Go, Search for and suggestion rows have none.
   public var secondaryText: String {
     switch kind {
-    case .switchTo, .history, .pasteAndGo, .reload, .folder, .extensionAction: subtitle
+    case .switchTo, .history, .pasteAndGo, .reload, .folder, .extensionAction, .command: subtitle
     case .open, .search, .suggestion: ""
     }
   }
 
-  /// The verb the selected row shows next to the Return key cap. The Search for row has none: its title says it.
+  /// The verb the selected row shows next to the Return key cap. The Search for row and a command have none: the
+  /// title says it.
   public var verb: String? {
     switch kind {
     case .switchTo: "Switch to Tab"
@@ -46,14 +43,14 @@ extension CommandBarResults.Result {
     case .open, .pasteAndGo: "Go"
     case .reload: CommandBarResults.reloadTitle
     case .suggestion: "Search"
-    case .search: nil
+    case .search, .command: nil
     }
   }
 
   /// What a screen reader says for a command bar row (design, Accessibility): "<title>, <secondary text>, <kind>,
-  /// <k> of <n>" (k from 1).
+  /// <k> of <n>" (k from 1); a command's key in words after its menus.
   public func commandBarLabel(position: Int, of count: Int) -> String {
-    [displayTitle, secondaryText, accessibilityKind, "\(position) of \(count)"].filter { !$0.isEmpty }
+    [displayTitle, secondaryText, spokenShortcut, accessibilityKind, "\(position) of \(count)"].filter { !$0.isEmpty }
       .joined(separator: ", ")
   }
 
@@ -69,6 +66,7 @@ extension CommandBarResults.Result {
     case .history: (subtitle, "history")
     case .folder: (subtitle, "folder")
     case .extensionAction: (subtitle, "extension")
+    case .command: (subtitle, "menu command")
     }
     return [title, secondary, kindWord, "\(position) of \(count)"].filter { !$0.isEmpty }.joined(separator: ", ")
   }
@@ -79,6 +77,7 @@ extension CommandBarResults.Result {
     case .folder: "folder"
     case .history: "history"
     case .extensionAction: "extension"
+    case .command: "menu command"
     case .suggestion: "search suggestion"
     case .search: "search for what you typed"
     case .open: "go to address"

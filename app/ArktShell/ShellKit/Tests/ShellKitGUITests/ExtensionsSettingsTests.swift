@@ -142,7 +142,6 @@ final class ExtensionsSettingsTests: XCTestCase {
     XCTAssertTrue(texts.contains("Get more extensions"))
     XCTAssertTrue(texts.contains("Developer mode"))
     XCTAssertFalse(texts.contains("No Extensions Yet"))
-    XCTAssertFalse(texts.contains { $0.contains(SettingsRowView.notAvailable) }, "nothing on the pane is planned")
     XCTAssertEqual(controller.primaryActionCount(in: .extensions), 0, "the Web Store pill is neutral with a list")
     let store = try find(id("openWebStore"), in: controller, as: ArchivePillButton.self)
     XCTAssertEqual(store.style, .neutral)
@@ -864,11 +863,10 @@ final class ExtensionsSettingsTests: XCTestCase {
     }
   }
 
-  func testAnEngineWithoutExtensionsShowsTheEmptyStateAndAPlannedDeveloperMode() throws {
+  func testAnEngineWithoutExtensionsShowsTheEmptyStateWithoutDeveloperMode() throws {
     let controller = open(nil)
     XCTAssertTrue(controller.visibleTexts().contains("No Extensions Yet"))
-    let developer = try find(id("developerMode"), in: controller, as: SettingsSwitch.self)
-    XCTAssertFalse(developer.isEnabled)
+    XCTAssertFalse(controller.visibleTexts().contains("Developer mode"))
   }
 
   // MARK: Screenshots

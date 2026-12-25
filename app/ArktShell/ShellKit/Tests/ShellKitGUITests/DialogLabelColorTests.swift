@@ -1,4 +1,6 @@
 import AppKit
+import EngineAPI
+import EngineAPITestSupport
 import XCTest
 @testable import ShellUI
 
@@ -126,7 +128,8 @@ final class DialogLabelColorTests: XCTestCase {
     }
   }
 
-  /// No pane, and not the window's title, draws text through AppKit's own text layer.
+  /// No pane, and not the window's title, draws text through AppKit's own text layer. The Spaces,
+  /// Archive and extension rows are only drawn with something in them, so the test gives them something.
   func testEverySettingsPaneUsesLabelsThatDrawTheirTokens() throws {
     let suiteName = "dev.arkt.tests.settingsLabels.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -134,6 +137,13 @@ final class DialogLabelColorTests: XCTestCase {
     var services = SettingsServices()
     let shortcuts = MainMenu.make(commands: AppCommands()).menu
     services.shortcutsMenu = { shortcuts }
+    services.spaces = { SettingsSpaceSummary.list(from: StubSidebar.sample()) }
+    services.archiveRows = SettingsArchiveRows(tabsAfter: { "12 hours" }, setTabsAfter: { _ in },
+                                               littleArktAfter: { "6 hours" }, setLittleArktAfter: { _ in })
+    let engine = InMemoryEngine()
+    engine.setInstalledExtensions([InstalledExtensionInfo(id: "json", name: "JSON Formatter", version: "0.9",
+                                                          description: "Formats JSON.")])
+    services.extensions = engine
     let controller = SettingsWindowController(settings: AppSettings(defaults: defaults), services: services)
     let window = try XCTUnwrap(controller.window)
     windows.append(window)
@@ -146,7 +156,19 @@ final class DialogLabelColorTests: XCTestCase {
     for pane in SettingsPane.allCases {
       controller.show(pane: pane)
       let found = labels(in: try XCTUnwrap(window.contentView))
-      XCTAssertGreaterThan(found.count, 3, "\(pane)")
+      // The labels were found: the window's title, a row's text and the last line.
+      let texts = found.map(\.stringValue)
+      let row = switch pane {
+      case .general: "Warn before quitting"
+      case .spaces: "Archive Little Arkt windows after"
+      case .appearance: "Haptic feedback when reordering tabs"
+      case .shortcuts: "New Tab"
+      case .extensions: "JSON Formatter"
+      case .privacy: "Send crash reports"
+      case .advanced: "Reset all settings"
+      }
+      let last = SettingsWindowController.comingLater(in: pane).map { "\(SettingsComingLaterView.lead) \($0)" }
+      for text in [pane.title, row, last].compactMap(\.self) { XCTAssertTrue(texts.contains(text), "\(pane): \(text)") }
       let plain = found.filter { !($0 is TokenLabel) && !($0 is ShortcutRangeLabel) }.map(\.stringValue)
       XCTAssertEqual(plain, [], "\(pane)")
     }

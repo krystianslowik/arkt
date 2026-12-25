@@ -206,9 +206,9 @@ design, 4.1). The traffic lights are the system's and keep their look.
 
 - Cmd-click toggles one row in the selection; Shift-click extends a contiguous range from the anchor row
   (BH-028, GS-031). Clicking a row plainly selects it alone.
-- Selected rows get the `tabContentVisible` fill (light: white 0.70; dark: P3 #FAFBFF 0.15); the current tab
+- Selected rows get the `tabMultiSelected` fill (light: white 0.70; dark: P3 #FAFBFF 0.15); the current tab
   keeps `tabCurrent`, and a row that is both current and selected keeps `tabCurrent` (current wins). This
-  visual is a proposal (OQ9): the spec confirms the gestures, not the look.
+  look is settled (OQ9, #625).
 - Cmd-W with 2 or more rows selected archives all of them at once (BH-072) and shows the "Archived N tabs"
   undo toast (alerts design, decision 3); a single selection closes with no toast, as today.
 - The selection survives scrolling and collapses only on a plain click or a Space switch. A selected row leaves it
@@ -289,7 +289,7 @@ Reduce Transparency reaches the menus through AppKit, not through us.
 6. Settled: Share (#362, 3.9) and Change Icon are built, so neither is shown as an unbuilt row.
 7. Destructive items (folder Delete): plain title, or red text?
 8. Non-key dimming: accept 60 % content opacity + 12 % theme wash, and the instant transition?
-9. Multi-selection fill: accept `tabContentVisible`, current tab keeps `tabCurrent`?
+9. Settled (#625): the multi-selection keeps its fill, now as `tabMultiSelected`; the current tab keeps `tabCurrent`.
 10. Right-clicking an unselected row: replace the selection (standard macOS) or keep it?
 11. Empty-area menu contents (New Tab, New Folder, Paste URL as New Tab, Clear Today Tabs) are partly [I]:
     which items does Arc really show there, and is this the right separator grouping everywhere?

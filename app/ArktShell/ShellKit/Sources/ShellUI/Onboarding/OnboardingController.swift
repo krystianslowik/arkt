@@ -83,8 +83,10 @@ public final class OnboardingController {
   public private(set) var importedSpaces: [SpaceID] = []
   /// Called once the flow ended and the overlay is gone.
   public var onFinish: (@MainActor () -> Void)?
-  /// Test seam: runs instead of the `NSAlert` sheet; answer true to confirm Skip setup.
+  /// Test seam: runs instead of the dialog; answer true to confirm Skip setup.
   public var confirmSkip: (@MainActor (@escaping @MainActor (Bool) -> Void) -> Void)?
+  /// The "Skip setup?" question while it is up.
+  private(set) var skipSheet: DialogSheet?
   /// Runs `work` after `delay` seconds; the import hero's removal after its fade, and the finish's reveal and browser
   /// handoff, wait on it. Tests run it by hand.
   var schedule: @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Void = { delay, work in
@@ -131,6 +133,7 @@ public final class OnboardingController {
     self.options = options
     let resolved = appearance ?? OnboardingAppearance.current(
       for: window.window?.effectiveAppearance ?? NSAppearance.currentDrawing())
+    systemAppearance = resolved
     view = OnboardingView(stage: stage, appearance: resolved)
     view.onKey = { [weak self] key in self?.handle(key) }
     view.onBack = { [weak self] in self?.back() }
@@ -154,6 +157,9 @@ public final class OnboardingController {
   private func systemAppearanceChanged() {
     appearanceChanged(OnboardingAppearance.current(for: view.effectiveAppearance))
   }
+
+  /// The window's own look. Make it yours draws in the Space's instead.
+  private var systemAppearance: OnboardingAppearance
 
   // MARK: - Start
 
@@ -227,6 +233,7 @@ public final class OnboardingController {
     let signpost = ShellSignposts.signposter.beginInterval("onboarding.step")
     let compact = view.bounds.height < 700
     if flow.step == .theme { prepareTheme() }
+    view.appearanceModel = stepAppearance
     let stepView = OnboardingStepView(content: content(for: flow.step), appearance: view.appearanceModel,
                                       compact: compact)
     configure(stepView)
@@ -238,7 +245,7 @@ public final class OnboardingController {
       stepView.showAtRest()
     }
     view.stage.show(formation(for: stepView), appearance: view.appearanceModel, animated: animated || firstReveal)
-    view.setWash(flow.step == .theme ? theme?.resolvedTheme : nil, animated: animated)
+    view.setWash(flow.step == .theme ? theme.map(drawn) : nil, animated: animated)
     if flow.step == .importData { startCountingIfNeeded() }
     // Welcome too: a link can make the profile's first Space under it, and without saved progress the first run would
     // not come back after a quit (#1098).
@@ -649,7 +656,24 @@ public final class OnboardingController {
 
   // MARK: - Make it yours
 
-  private var systemFlavor: ThemeFlavor { view.appearanceModel.flavor }
+  private var systemFlavor: ThemeFlavor { systemAppearance.flavor }
+
+  /// The chosen theme as a window draws it, so that text shows on every color.
+  private func drawn(_ theme: OnboardingTheme) -> SpaceThemeInfo {
+    ThemeContrast.drawn(theme.resolvedTheme, in: ThemeContext(appearance: systemAppearance.flavor,
+                                                              increaseContrast: systemAppearance.increaseContrast))
+  }
+
+  /// The look of the current step: the window's, or on Make it yours the one that belongs to the Space's color.
+  private var stepAppearance: OnboardingAppearance {
+    guard flow.step == .theme, let theme else { return systemAppearance }
+    let drawn = drawn(theme)
+    var appearance = systemAppearance
+    appearance.flavor = drawn.isDark ? .dark : .light
+    appearance.spaceColor = ThemeGradient.composite(base: [ThemeGradient.sample(drawn.baseColors, at: 0.5)],
+                                                    overlay: drawn.overlayColors).first?.color
+    return appearance
+  }
 
   private func prepareTheme() {
     guard let window else { return }
@@ -710,13 +734,19 @@ public final class OnboardingController {
   /// M6: the preview crossfades, the swatch ring and the segmented thumb move, the wash changes and the stage
   /// re-tints from the pressed control (P6).
   private func themeChanged(origin: CGPoint?) {
-    guard let theme, let stepView = view.stepView else { return }
+    guard let theme else { return }
+    let appearance = stepAppearance
+    let flips = appearance.flavor != view.appearanceModel.flavor
+    view.appearanceModel = appearance
+    if flips { showStepContentInPlace() }              // the text changes its tone with the color behind it
+    guard let stepView = view.stepView else { return }
+    stepView.segment?.appearanceModel = appearance
     stepView.swatches?.configure(theme)
     stepView.segment?.setValue(theme.appearance, animated: true)
     stepView.segment?.isEnabled = theme.isAppearanceEnabled
     stepView.themeName?.text = theme.selectedTitle
     stepView.preview?.configure(theme: theme.resolvedTheme, name: theme.resolvedName, animated: true)
-    view.setWash(theme.resolvedTheme, animated: true)
+    view.setWash(drawn(theme), animated: true)
     let preview = stepView.preview.map { stepView.convert($0.frame, to: view) } ?? .zero
     view.stage.show(.theme(preview: preview, theme: theme.resolvedTheme, origin: origin),
                     appearance: view.appearanceModel, animated: true)
@@ -835,16 +865,15 @@ public final class OnboardingController {
       answer(false)
       return
     }
-    let alert = NSAlert()
-    alert.alertStyle = .informational
-    alert.messageText = OnboardingCopy.skipTitle
-    alert.informativeText = OnboardingCopy.skipMessage
-    alert.addButton(withTitle: OnboardingCopy.skipConfirm)
-    let cancel = alert.addButton(withTitle: OnboardingCopy.cancel)
-    cancel.keyEquivalent = "\u{1b}"
-    alert.beginSheetModal(for: sheetWindow) { response in
-      MainActor.assumeIsolated { answer(response == .alertFirstButtonReturn) }
+    let sheet = DialogSheet(content: DialogContent(
+      title: OnboardingCopy.skipTitle, paragraphs: [.init(OnboardingCopy.skipMessage)],
+      primaryTitle: OnboardingCopy.skipConfirm, cancelTitle: OnboardingCopy.cancel, defaultButton: .primary))
+    sheet.onAnswer = { [weak self] response in
+      self?.skipSheet = nil
+      answer(response == .primary)
     }
+    skipSheet = sheet
+    sheet.begin(on: sheetWindow)
   }
 
   /// Cancelled: the focus is where it was before the question. A step drawn again meanwhile replaced that control and
@@ -864,6 +893,7 @@ public final class OnboardingController {
   private func skipConfirmed() {
     if flow.step == .theme, let opened = themeOpened { theme = opened }
     view.setWash(nil, animated: true)
+    view.appearanceModel = systemAppearance
     if lock.skipsWhenImportEnds {
       refreshFooter(animated: true)                 // Skip setup has nothing left to do
       endImportForSkip()
@@ -1005,12 +1035,14 @@ public final class OnboardingController {
 
   /// The window's appearance or an accessibility display option changed: the current step is drawn again at rest.
   func appearanceChanged(_ appearance: OnboardingAppearance) {
-    guard !isFinished, appearance != view.appearanceModel else { return }
+    guard !isFinished, appearance != systemAppearance else { return }
+    systemAppearance = appearance
+    let appearance = stepAppearance
     view.appearanceModel = appearance
     showStepContentInPlace()
     importHero?.restyle(appearance)
     view.stage.show(view.stepView.map(formation(for:)) ?? .none, appearance: appearance, animated: false)
-    view.setWash(flow.step == .theme ? theme?.resolvedTheme : nil, animated: false)
+    view.setWash(flow.step == .theme ? theme.map(drawn) : nil, animated: false)
     refreshFooter(animated: false)
   }
 

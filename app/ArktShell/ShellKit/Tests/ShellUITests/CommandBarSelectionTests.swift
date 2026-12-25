@@ -21,6 +21,11 @@ struct CommandBarSelectionTests {
     #expect(CommandBarSelection.step(from: -1, by: -1, count: 3) == 2)
   }
 
+  @Test func tabFromNoSelectionPicksTheFirstRowAndShiftTabNothing() {                  // #561
+    #expect(CommandBarSelection.groupJump(from: -1, forward: true, groups: [1, 1, 2] as [Int?]) == 0)
+    #expect(CommandBarSelection.groupJump(from: -1, forward: false, groups: [1, 1, 2] as [Int?]) == nil)
+  }
+
   @Test func singleRowStaysPut() {
     #expect(CommandBarSelection.step(from: 0, by: 1, count: 1) == 0)
     #expect(CommandBarSelection.step(from: 0, by: -1, count: 1) == 0)

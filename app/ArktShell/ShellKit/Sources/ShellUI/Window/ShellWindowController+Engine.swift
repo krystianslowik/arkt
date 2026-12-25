@@ -79,6 +79,7 @@ extension ShellWindowController {
       }
       // A page opened in the closing window went with it (#386): the row still current shows it again.
       if let reshow, sidebar.node(reshow) != nil, sidebarController.current == nil { activate(node: reshow) }
+      refreshEmptyPage()                                              // #1198: nothing came back
     }
   }
 

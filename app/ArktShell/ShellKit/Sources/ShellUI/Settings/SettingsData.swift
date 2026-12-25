@@ -41,7 +41,7 @@ public struct SettingsServices {
     ?? FileManager.default.temporaryDirectory
   /// The same action as Window > Show Library; the row is disabled while nil (#132).
   public var openLibrary: (@MainActor () -> Void)?
-  /// Settings > Spaces and Profiles > Archive (#448); both rows stay planned while nil.
+  /// Settings > Spaces and Profiles > Archive (#448); no Archive group while nil.
   public var archiveRows: SettingsArchiveRows?
 
   public init() {}
@@ -72,11 +72,10 @@ public struct SettingsArchiveRows {
   }
 }
 
-/// One Space as Settings > Spaces and Profiles lists it: its theme swatch, name, counts and profile.
+/// One Space as Settings > Spaces and Profiles lists it: its theme swatch, name and counts.
 public struct SettingsSpaceSummary: Equatable, Sendable {
   public var id: SpaceID
   public var title: String
-  public var profile: String
   /// The theme's gradient stops; the swatch draws them.
   public var gradient: [RGBA]
   public var icon: SpaceIconInfo?
@@ -86,43 +85,14 @@ public struct SettingsSpaceSummary: Equatable, Sendable {
   /// "6 pinned, 4 in Today".
   public var detail: String { "\(pinned) pinned, \(today) in Today" }
 
-  /// The profile as the user reads it: "default" is "Default".
-  public var profileName: String { Self.displayName(profile: profile) }
-
   @MainActor
   public static func list(from source: any SidebarSource) -> [SettingsSpaceSummary] {
     source.spaceOrder.compactMap { id in
       guard let space = source.space(id) else { return nil }
-      return SettingsSpaceSummary(id: id, title: space.title, profile: space.profile,
+      return SettingsSpaceSummary(id: id, title: space.title,
                                   gradient: space.theme.baseColors, icon: space.icon,
                                   pinned: source.children(of: .pinned(id)).count,
                                   today: source.children(of: .today(id)).count)
     }
-  }
-
-  /// A profile and the Spaces that use it, in first-use order.
-  public struct Profile: Equatable, Sendable {
-    public var name: String
-    public var spaces: [String]
-    /// "Used by Personal and Reading".
-    public var detail: String {
-      let names = spaces.count > 1
-        ? spaces.dropLast().joined(separator: ", ") + " and " + (spaces.last ?? "") : spaces.joined()
-      return "Used by \(names)"
-    }
-  }
-
-  public static func profiles(in spaces: [SettingsSpaceSummary]) -> [Profile] {
-    var order: [String] = []
-    var users: [String: [String]] = [:]
-    for space in spaces {
-      if users[space.profile] == nil { order.append(space.profile) }
-      users[space.profile, default: []].append(space.title)
-    }
-    return order.map { Profile(name: displayName(profile: $0), spaces: users[$0] ?? []) }
-  }
-
-  static func displayName(profile: String) -> String {
-    profile.isEmpty || profile == "default" ? "Default" : profile.prefix(1).uppercased() + profile.dropFirst()
   }
 }

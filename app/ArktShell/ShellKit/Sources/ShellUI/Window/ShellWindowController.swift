@@ -21,23 +21,25 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   public let sidebar: any SidebarSource
   public let sidebarController: SidebarController
   public let commandBar: CommandBarController
+  /// The menu bar whose commands the command bar offers (#561); tests replace it.
+  var menuProvider: @MainActor () -> NSMenu? = { NSApp.mainMenu }
   /// Non-blocking notices over the bottom of the content card.
   public let toasts: ToastPresenter
   /// Shown in the content card while this window's profile has no Space (decision 3). Made on first use, as nearly
   /// every window has a Space and its buttons take time at the first window of a launch (#1100).
-  var emptyState: EmptyStateView {
+  var emptyState: PageNoticeView {
     if let madeEmptyState { return madeEmptyState }
-    let view = EmptyStateView(frame: .zero)
-    view.onNewSpace = { [weak self] in self?.onNewSpace?() }
-    view.onImport = { [weak self] in self?.onImportFromArc?() }
-    view.showsImport = isArcImportAvailable
+    let view = PageNoticeView(.welcome(canImport: isArcImportAvailable), theme: defaultNoticeTheme)
+    wireNotice(view)
     madeEmptyState = view
     return view
   }
-  private(set) var madeEmptyState: EmptyStateView?
-  /// Arc's sidebar file exists (existence check only); shows "Import from Arc" in the empty state.
-  public var isArcImportAvailable = false { didSet { madeEmptyState?.showsImport = isArcImportAvailable } }
-  /// "Import from Arc" in the empty state.
+  private(set) var madeEmptyState: PageNoticeView?
+  /// Another browser's data was found (existence check only); shows Import in the empty state.
+  public var isArcImportAvailable = false {
+    didSet { madeEmptyState?.kind = .welcome(canImport: isArcImportAvailable) }
+  }
+  /// Import in the empty state.
   public var onImportFromArc: (@MainActor () -> Void)?
   /// "New Space" in the empty state. Default: `newSpace(_:)` ("Space N" after the current Space, title open).
   public var onNewSpace: (@MainActor () -> Void)?
@@ -135,7 +137,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// window on its own, which always loads the page.
   var onTakeOverLiveTab: (@MainActor (NodeID) -> LiveTabHandoff)?
   /// The placeholder shown where a page moved to another window (#300); made on the first handoff.
-  var handoffPlaceholder: HandoffPlaceholderView?
+  var handoffPlaceholder: PageNoticeView?
   /// This window let go of its last page: it moved to another window (#300), or it closed (#386; Chromium closes a
   /// `Browser` with its last tab). The engine may close the emptied engine window; when it reports that close as
   /// `.lastTabClosed`, this window stays open without one, and the next page it shows makes a new one (#401).
@@ -302,6 +304,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     self.sessionStore = sessionStore
     self.engineHost = ShellEngineHost(window: window, cardView: root.card)
     super.init(window: window)
+    beginPageChange()                  // #1198: until the first tab shows or none comes, no page of an empty Space
     root.onSidebarStateChange = { [weak self] in
       self?.saveSidebarState()
       self?.extensionsPanel?.sidebarDidChange(isVisible: self?.isSidebarVisible ?? false)   // #595
@@ -311,7 +314,9 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       self?.javaScriptDialogs.layoutDidFinish()                                      // #400
       self?.permissionPrompts.layoutDidFinish()
       self?.infobarStrips.layoutDidFinish()
+      self?.commandBar.pageAreaDidChange()
     }
+    commandBar.pageAreaProvider = { [weak root] in root?.pageAreaOnScreen }
     engineHost.controller = self
     window.commandHost = engineHost
     // Tab out of a page reaches its infobar strip (#930); set with the window, as Little Arkt does, not in the
@@ -361,6 +366,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     commandBar.extensionsProvider = { [weak self] in self?.commandBarExtensions() ?? [] }
     // #993: "Include search engine suggestions", Paste and Go (BH-108, GS-035) and the Space-switch refresh (BH-111).
     commandBar.settings = commandBarSettings
+    wireMenuCommands()                                                                              // BH-114
     commandBar.clipboardURLProvider = { CommandBarController.pasteboardURL(NSPasteboard.general) }
     sidebarController.onCurrentSpaceChanged = { [weak self] _ in self?.commandBar.refreshSuggestions() }
     sidebarController.clipboardURLProvider = { CommandBarController.pasteboardURL(NSPasteboard.general) }
@@ -378,6 +384,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       case .structure, .spaceRemoved:
         self?.closeEngineTabsOfRemovedNodes()
         self?.dropPlaceholderOfRemovedRow()
+        self?.refreshNoticeThemes()                 // #1198: a row went to another Space
         self?.tabSwitcher.sourceDidChange()
       case .node, .spaceAdded, .spaceMoved, .spaceChanged: break
       }
@@ -402,6 +409,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
        let first = restored ?? sidebarController.currentSpace.flatMap({ sidebarController.tabToRestore(in: $0) }) {
       sidebarController.activate(node: first)
     }
+    endPageChange()
     self.savesSession = savesSession        // after the opening tab: the set applies the saved frame next
     reapplyTrafficLights()
     _ = peek                                          // its click monitor records where links are clicked
@@ -439,6 +447,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     // Crossfade only when the current Space's theme changed; a reorder snaps (the pager already jumped).
     let crossfade = sidebarController.consumeThemeCrossfade()
     rootView.themeBackground.replaceThemes(drawnThemes(), crossfade: crossfade)
+    refreshNoticeThemes(crossfade: crossfade)
     refreshToastFlavor()
   }
 
@@ -489,6 +498,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 
   func updateEmptyState() {
     rootView.card.setEmptyState(isShowingEmptyState ? emptyState : nil)
+    refreshEmptyPage()
   }
 
   /// Cmd-Opt-Right (KB-033).
@@ -898,6 +908,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 
   /// Changes of the pages on screen under way, one inside another (`beginPageChange()`, #1046).
   var pageChangeDepth = 0
+  /// How often this window made the page of an empty Space or private window (tests).
+  var emptyPagesMade = 0
 
   /// The engine tab already open for `node`, if any.
   func engineTab(of node: NodeID) -> TabID? { tabsByNode[node] }
@@ -940,6 +952,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 
   /// Events of this window's tabs (`observe(window:)`).
   func handle(_ event: EngineEvent) {
+    defer { refreshEmptyPage() }                                    // #1198: once a successor is shown
     pageLoading.handle(event)                                       // #649: before the map, as a private page has no row
     switch event {
     case .dialogRequested, .dialogEnded:
@@ -965,8 +978,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     case .targetURLChanged:
       statusPill.handle(event)                                      // #114: a Peek's page has no row, so before the map
       return
-    case .tabCrashed(let tab, _):
-      refreshCrashedTabs(crashed: tab)                              // #578: before the map, as a private page has no row
+    case .tabCrashed:
+      refreshCrashedTabs()                                          // #578: before the map: a private page has no row
       return
     case .tabRecovered:
       refreshCrashedTabs()

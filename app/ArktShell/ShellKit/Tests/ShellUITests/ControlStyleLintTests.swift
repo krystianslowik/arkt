@@ -22,8 +22,7 @@ struct ControlStyleLintTests {
   static let circular = Rule(
     name: "circular corner", pattern: #"(NSBezierPath|CGPath)\(roundedRect|addRoundedRect|xRadius:"#,
     stays: ["Theme/ShadowPathLayer.swift": 1],                   // the shadow of a layer that is itself circular
-    waits: ["Peek/PeekOverlayView.swift": 1, "Onboarding/OnboardingButtons.swift": 1,
-            "Onboarding/OnboardingControls.swift": 2, "Onboarding/OnboardingStage.swift": 1])
+    waits: ["Peek/PeekOverlayView.swift": 1])
 
   /// A stock button.
   static let bezel = Rule(
@@ -43,7 +42,7 @@ struct ControlStyleLintTests {
             "Onboarding/Particles/ParticleFormationBuilder.swift": 1],
     waits: ["Sidebar/FolderPreviewView.swift": 1, "PageInfo/PageInfoModel.swift": 1,
             "ThemeCreator/ThemeCreatorControls.swift": 2, "SidebarBanner/SidebarBannerMotion.swift": 1,
-            "CommandBar/CommandBarGeometry.swift": 2, "Import/ImportViewParts.swift": 1,
+            "Import/ImportViewParts.swift": 1,
             "Downloads/DownloadsTokens.swift": 1])
 
   /// A button's height with a value of its own.
@@ -68,8 +67,9 @@ struct ControlStyleLintTests {
             "Import/ImportViewParts.swift": 2, "Downloads/DownloadProgressViews.swift": 3,
             "Downloads/LibraryButton.swift": 1, "Peek/PeekOverlayView.swift": 2,
             "TabSwitcher/TabSwitcherView.swift": 1, "Onboarding/OnboardingStage.swift": 2,
-            "Onboarding/OnboardingStepView.swift": 1],
-    waits: ["Onboarding/OnboardingButtons.swift": 2, "Onboarding/OnboardingControls.swift": 8])
+            "Onboarding/OnboardingStepView.swift": 1,
+            "CommandBar/CommandBarScrollerView.swift": 1,         // the scroller, as the system draws it
+            "Onboarding/OnboardingControls.swift": 5])            // swatches and the check mark's disc
 
   static let rules = [circular, bezel, corner, height, capsule]
 
@@ -167,7 +167,7 @@ struct ControlStyleLintTests {
     "ThemeCreator/ThemeCreatorControls.swift": 1,                 // the ring around a round swatch
     "Extensions/ExtensionsPanelRow.swift": 1, "Extensions/ExtensionsPanelView.swift": 1,
     "Peek/PeekOverlayView.swift": 1,
-    "Onboarding/OnboardingStage.swift": 7, "Onboarding/OnboardingThemeViews.swift": 6,
+    "Onboarding/OnboardingStage.swift": 6, "Onboarding/OnboardingThemeViews.swift": 6,
   ]
 
   @Test func layersUseTheContinuousCurve() throws {
