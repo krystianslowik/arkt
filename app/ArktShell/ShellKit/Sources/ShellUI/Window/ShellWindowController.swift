@@ -250,6 +250,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   private(set) lazy var statusPill = makeStatusPillPresenter()
   /// The crashed tab view over a page whose process went away (#578).
   private(set) lazy var crashedTabs = makeCrashedTabPresenter()
+  /// The loading line on the cards (#649); see `+PageLoading`.
+  private(set) lazy var pageLoading = makePageLoadingPresenter()
   /// The page info panel below the address pill (#582); see `+PageInfo`.
   public private(set) lazy var pageInfo = makePageInfoPanel()
   /// The Ctrl-Tab switcher and this window's recent-tab list (#103).
@@ -911,6 +913,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     refreshZoomPill()
     statusPill.refresh()
     refreshCrashedTabs()                                            // #578
+    pageLoading.refresh()                                           // #649
   }
 
   func replay(_ snapshot: TabSnapshot, into node: NodeID) {
@@ -931,6 +934,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 
   /// Events of this window's tabs (`observe(window:)`).
   func handle(_ event: EngineEvent) {
+    pageLoading.handle(event)                                       // #649: before the map, as a private page has no row
     switch event {
     case .dialogRequested, .dialogEnded:
       javaScriptDialogs.handle(event)                               // #400
@@ -1130,6 +1134,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     permissionPrompts.closeAll()
     infobarStrips.closeAll()
     statusPill.closeAll()
+    pageLoading.closeAll()
     peek.invalidate()
     commandBar.invalidate()
     commandBarExtensionsObservation = nil

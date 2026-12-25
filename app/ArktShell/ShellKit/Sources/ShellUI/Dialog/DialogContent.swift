@@ -210,6 +210,21 @@ extension DialogContent {
     defaultButton: .cancel, isDestructive: true, escapeAnswersCancel: true)
 }
 
+// MARK: - Restart while downloads run (#722, design/restart-downloads)
+
+extension DialogContent {
+  /// The update banner's Restart while `count` downloads run or are paused. Restart stops them, so Return and Escape
+  /// both cancel.
+  public static func restart(stoppingDownloads count: Int) -> DialogContent {
+    DialogContent(title: "Stop \(count) \(count == 1 ? "download" : "downloads") and restart?",
+                  icon: .symbol(SidebarBannerView.updateSymbol),
+                  paragraphs: [.init("Arkt restarts to install the update. "
+                    + "Downloads that haven't finished will stop.")],
+                  primaryTitle: "Restart", cancelTitle: "Cancel", defaultButton: .cancel, isDestructive: true,
+                  primaryHelp: "Stops the downloads and restarts Arkt")
+  }
+}
+
 // MARK: - Motion (section 7)
 
 /// Dialog motion as data. AppKit animates the window sheet; the app-modal alert grows from its center on `firmFast`,

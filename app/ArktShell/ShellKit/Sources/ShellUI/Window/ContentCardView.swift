@@ -58,6 +58,8 @@ public final class ContentCardView: NSView {
   }
   /// The link status pill (#114), above the page at a bottom corner; created on first use.
   private(set) var statusPillView: StatusPillView?
+  /// The loading line on the card's top edge (#649); created on first use.
+  private(set) var loadingEdge: LoadingEdgeView?
   /// The pointer moved over the card, in the card's coordinates; set with the pill, which it keeps out of the way.
   var onPointerMoved: (@MainActor (CGPoint) -> Void)?
   /// Multiplies the hairline border's opacity. A split draws its focused pane at 1 and the others at 0.5 [I]
@@ -227,6 +229,7 @@ public final class ContentCardView: NSView {
     layoutZoomPill()
     layoutStatusPill()
     layoutToast()
+    loadingEdge?.place(in: clipView.bounds)
     let ring = ShellTokens.splitPaneFocusRingWidth
     paneFocusRing.frame = bounds.insetBy(dx: -ring, dy: -ring)
     // An explicit shadow path avoids an offscreen pass to derive the shadow shape from content alpha.
@@ -246,6 +249,7 @@ public final class ContentCardView: NSView {
     border.alpha *= Double(borderEmphasis)
     clip.borderColor = border.cgColor
     applyBorderWidth()
+    applyLoadingEdgeColor()
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     paneFocusRing.borderColor = ShellTokens.splitPaneFocusRing.resolve(flavor).cgColor
@@ -359,6 +363,36 @@ public final class ContentCardView: NSView {
     let width = pill.preferredWidth(maxWidth: StatusPillGeometry.maxWidth(cardWidth: bounds.width))
     let frame = StatusPillGeometry.frame(corner: pill.corner, width: width, in: bounds)
     if pill.frame != frame { pill.frame = frame }
+  }
+
+  // MARK: Loading line (#649)
+
+  /// What VoiceOver says when the line appears, and the card's value while it shows.
+  static let loadingLabel = "Loading"
+
+  /// Shows the line on the top edge, inside the card's corners, above the page and the Toolbar.
+  func showLoadingEdge(reduceMotion: Bool) {
+    let edge = loadingEdge ?? LoadingEdgeView()
+    if loadingEdge == nil {
+      clipView.addSubview(edge, positioned: .above, relativeTo: nil)
+      loadingEdge = edge
+      applyLoadingEdgeColor()
+    }
+    edge.place(in: clipView.bounds)
+    edge.show(reduceMotion: reduceMotion)
+  }
+
+  /// Takes the line off at once.
+  func removeLoadingEdge() { loadingEdge?.takeDown() }
+
+  private func applyLoadingEdgeColor() {
+    guard let loadingEdge else { return }
+    let token = increaseContrast() ? ShellTokens.loadingEdgeIncreasedContrast : ShellTokens.loadingEdge
+    loadingEdge.setColor(token.resolve(ThemeFlavor(appearance: effectiveAppearance)).cgColor)
+  }
+
+  public override func accessibilityValue() -> Any? {
+    loadingEdge?.isShown == true ? Self.loadingLabel : super.accessibilityValue()
   }
 
   public override func mouseMoved(with event: NSEvent) {
