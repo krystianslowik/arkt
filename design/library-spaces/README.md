@@ -1,12 +1,15 @@
 # Library Spaces design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the rail's order is now Archive,
+> Downloads, History, Spaces, Boosts (pick 8A).
+
 The Spaces section of the Library window: an overview of every Space and a way to move tabs between them, including
 to an empty Space (#635, BH-044). Picked direction: **A, a board of Spaces** (maintainer, 2026-11-05). The Library
 keeps a Spaces section, next to Downloads and History. Prototype: [`prototype.html`](prototype.html), states by hash
 `#<default|drag|worst|done|small>[&dark][&shot]`. Screens: `screens/library-spaces-<state>-<light|dark>.png` (2x). Synthetic
 data only.
 
-Everyday chrome: system font, shell tokens, no mustard (the board has no primary action).
+Everyday chrome: system font, shell tokens, no main button (the board has no primary action).
 
 ## Layout
 

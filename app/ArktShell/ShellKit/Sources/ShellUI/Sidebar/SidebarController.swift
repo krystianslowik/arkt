@@ -66,6 +66,8 @@ public final class SidebarController {
   public var onPinnedFaviconClick: (@MainActor (NodeID, NSEvent.ModifierFlags) -> Void)?
   /// Whether a pinned tab sits away from its pinned URL (the window knows the live page's URL).
   public var pinnedNavigatedProvider: (@MainActor (NodeID) -> Bool)?
+  /// The address a tab's open page shows, nil without one; the menus' Share goes by it (#362).
+  var pageURLProvider: (@MainActor (NodeID) -> URL?)?
   /// A loaded Favorite past the recency limit should unload (BH-049); the window closes its page like the X does.
   public var onFavoriteUnload: (@MainActor (NodeID) -> Void)?
   /// A context menu action of any Space page that has no callback of its own (#105); the window runs it.
@@ -132,6 +134,7 @@ public final class SidebarController {
     didSet { if visible != oldValue { applyRowStates() } }
   }
   private var observation: SidebarObservation?
+  private var archivingObservation: SidebarObservation?
   private let buttonTarget = ButtonTarget()
 
   /// The appearance and Increase Contrast setting the Space themes are drawn for (#410). The window keeps it current;
@@ -167,6 +170,7 @@ public final class SidebarController {
     view.favorites.onClose = { [weak self] id in self?.onClose?(id) }
     view.favorites.onMenuAction = { [weak self] action in self?.onMenuAction?(action) }
     view.favorites.pageLoadedProvider = { [weak self] id in self?.loadedNodes.contains(id) ?? false }
+    view.favorites.pageURLProvider = { [weak self] id in self?.pageURLProvider?(id) }
     view.favorites.onNodeDragBegan = { [weak self] id in self?.nodeDragBegan(id) }
     view.favorites.onNodeDragEnded = { [weak self] in self?.nodeDragEnded() }
     view.spaceDots.onSelect = { [weak self] index in self?.goToSpace(at: index) }
@@ -177,6 +181,9 @@ public final class SidebarController {
     view.newTabButton.target = buttonTarget
     view.newTabButton.action = #selector(ButtonTarget.newTab(_:))
     observation = source.observe { [weak self] change in self?.apply(change) }
+    archivingObservation = source.observeArchiving { [weak self] nodes in
+      for page in self?.pages.values.map(\.self) ?? [] { page.outlineController.commitRename(within: nodes) }
+    }
     if let first = spaces.first { showSpace(first) }
   }
 
@@ -536,6 +543,7 @@ public final class SidebarController {
     page.outlineController.closingProvider = { [weak self] node in self?.closingNodes.contains(node) ?? false }
     page.outlineController.audioProvider = { [weak self] node in self?.audio[node] ?? .silent }
     page.outlineController.loadedProvider = { [weak self] node in self?.loadedNodes.contains(node) ?? false }
+    page.outlineController.pageURLProvider = { [weak self] node in self?.pageURLProvider?(node) }
     page.outlineController.onFolderHover = { [weak self, weak page] folder, hovered in
       guard let self, page === self.currentPage else { return }
       self.folderPreview.folderHoverChanged(folder, hovered: hovered)
@@ -558,6 +566,9 @@ public final class SidebarController {
   public func beginRename(node: NodeID) -> Bool {
     currentPage?.outlineController.beginRename(node) ?? false
   }
+
+  /// The rows whose name field is open, on any page.
+  public var renamingNodes: Set<NodeID> { Set(pages.values.compactMap(\.outlineController.renamingNode)) }
 
   // MARK: Edit Pin (#363)
 

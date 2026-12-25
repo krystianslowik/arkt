@@ -1,5 +1,9 @@
 # Space theme creator
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the maintainer picked 2A, "a
+> solid panel with a tail that points at its button", and 3B, "soft rectangles, no pills". Replaced here: the popover
+> corner of 18 (now 16) and its arrow (now the shared tail). The pad and the controls inside it stay.
+
 Design for the Space theme creator (#382): a small popover where the user picks a Space's colours, texture and
 opacity while the window behind it re-tints live. It extends the preset theme picker from #279 and uses the textures
 from #120. The build is tracked in the issue that references this design.

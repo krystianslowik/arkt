@@ -306,6 +306,39 @@ final class FolderTests: XCTestCase {
     XCTAssertEqual(try harness.rowLayer(world.pinnedTab).transform.m42, 0)
   }
 
+  /// A folder that moves from Today to Pinned while it closes finishes the close at its new place, and a tab that comes
+  /// into it afterwards peeks (#1149).
+  func testAFolderMovedWhileItClosesFinishesAtItsNewPlace() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    defer { harness.controller.close() }
+    let source = harness.source
+    let folder = try source.addFolder(title: "Moved", in: .today(world.work), at: 0)
+    let tabs = try (0..<2).map {
+      try source.addTab(url: Self.url("m\($0)"), title: "M\($0)", in: .folder(folder), at: nil)
+    }
+    try harness.show(current: world.today[0])
+    let outline = try harness.outline()
+    let row = try harness.row(folder)
+    XCTAssertEqual(try tabs.map(harness.row), [row + 1, row + 2], "fixture: open in Today")
+
+    try harness.click(folder)
+    try harness.advance(by: 0.06)
+    try source.moveNode(folder, to: .pinned(world.work), at: 0)
+    XCTAssertFalse(outline.isFolderOpen(folder))
+    XCTAssertEqual(try harness.shownNodes().prefix(4), [folder] + tabs + [world.folder], "still closing, once")
+    XCTAssertEqual(try harness.shownNodes().filter { $0 == folder }.count, 1)
+
+    try harness.advance(by: 2)
+    XCTAssertEqual(try tabs.map(harness.row), [-1, -1], "the rows leave when the spring settles")
+    let shown = try harness.shownNodes()
+    XCTAssertEqual(shown.prefix(2), [folder, world.folder])
+    for node in shown { XCTAssertEqual(try harness.style(node), .rest) }
+
+    try source.moveNode(world.today[1], to: .folder(folder), at: 0)
+    XCTAssertEqual(try harness.row(world.today[1]), try harness.row(folder) + 1, "it peeks")
+  }
+
   // MARK: Peeking rows (BH-092, BH-105)
 
   /// A tab moved into a folder nested in a closed folder shows with the path to it.
@@ -487,31 +520,88 @@ final class FolderTests: XCTestCase {
     }
   }
 
-  /// A selected tab stays selected when its folder moves and still shows it, and leaves the selection when the
-  /// folder goes into a closed one (#1149).
-  func testTheSelectionFollowsAMovedFolderUntilItsRowsAreHidden() throws {
-    let world = try Self.makeWorld()
+  private enum Selected: CaseIterable { case tabInFolder, split, tab }
+
+  /// A window with one more folder with a tab, split or tab at `start`, and its tab or split selected.
+  private func select(_ kind: Selected, at start: (World) -> SidebarModel.Location) throws
+    -> (world: World, harness: Harness, moved: UUID, selected: UUID) {
+    var world = try Self.makeWorld()
+    let moved: UUID, selected: UUID
+    switch kind {
+    case .tabInFolder:
+      moved = try world.sidebar.addFolder(title: "Moved", in: start(world))
+      selected = try world.sidebar.addTab(url: Self.url("m0"), title: "M0", in: .folder(moved))
+    case .split:
+      moved = try world.sidebar.addSplit(orientation: .horizontal, widthFactors: [0.5, 0.5], in: start(world))
+      for name in ["s0", "s1"] { try world.sidebar.addTab(url: Self.url(name), title: name, in: .split(moved)) }
+      selected = moved
+    case .tab:
+      moved = try world.sidebar.addTab(url: Self.url("m0"), title: "M0", in: start(world))
+      selected = moved
+    }
     let harness = Harness(world.sidebar)
-    defer { harness.controller.close() }
-    let moved = try harness.source.addFolder(title: "Moved", in: .today(world.work), at: nil)
-    let tab = try harness.source.addTab(url: Self.url("m0"), title: "M0", in: .folder(moved), at: nil)
     try harness.show(current: world.today[0])
     let outline = try harness.outline()
-    outline.handleClick(row: try harness.row(tab), modifiers: .command)
-    XCTAssertTrue(outline.selection.contains(tab), "fixture: selected")
+    outline.handleClick(row: try harness.row(selected), modifiers: .command)
+    XCTAssertEqual(Set(outline.selection.nodes), [world.today[0], selected], "fixture: \(kind)")
+    return (world, harness, moved, selected)
+  }
 
-    try harness.source.moveNode(moved, to: .pinned(world.work), at: 0)
-    XCTAssertTrue(outline.selection.contains(tab))
+  /// A selected row stays selected and drawn so when it, or the folder it is in, moves to any place that shows it
+  /// (#1150).
+  func testTheSelectionFollowsAMoveToAnyPlaceThatShowsTheRow() throws {
+    let places: [(World) -> SidebarModel.Location] = [
+      { .pinned($0.work) }, { .today($0.work) }, { .folder($0.folder) }, { .folder($0.inner) },
+    ]
+    let destinations: [(World) -> SidebarLocation] = [
+      { .pinned($0.work) }, { .today($0.work) }, { .folder($0.folder) }, { .folder($0.inner) },
+    ]
+    for kind in Selected.allCases {
+      for start in 0..<4 {
+        for end in 0..<4 where end != start {
+          let (world, harness, moved, selected) = try select(kind, at: places[start])
+          defer { harness.controller.close() }
+          try harness.source.moveNode(moved, to: destinations[end](world), at: 0)
+          let outline = try harness.outline()
+          let label = "\(kind) from place \(start) to \(end)"
+          XCTAssertGreaterThanOrEqual(try harness.row(selected), 0, "fixture: \(label)")
+          XCTAssertEqual(Set(outline.selection.nodes), [world.today[0], selected], label)
+          let row = outline.outlineView.rowView(atRow: try harness.row(selected), makeIfNecessary: true)
+          XCTAssertEqual((row as? SidebarRowView)?.state, .contentVisible, label)
+        }
+      }
+    }
+  }
 
-    // Out of Pinned the old place is reported first, so the row is gone for a moment and the selection with it.
-    try harness.source.moveNode(moved, to: .folder(world.inner), at: 0)
-    outline.handleClick(row: try harness.row(tab), modifiers: .command)
-    XCTAssertTrue(outline.selection.contains(tab), "fixture: selected again")
-    let closed = try harness.source.addFolder(title: "Closed", in: .pinned(world.work), at: nil)
-    outline.toggleFolder(closed, animated: false)
-    try harness.source.moveNode(moved, to: .folder(closed), at: 0)
-    XCTAssertEqual(try harness.row(tab), -1)
-    XCTAssertFalse(outline.selection.contains(tab))
+  /// The selection ends for a row that is hidden or gone after the change: its folder went into a closed folder, into
+  /// the collapsed Pinned section or to another Space, or was archived (#1149, #1150).
+  func testTheSelectionEndsWhenTheRowIsHiddenOrGone() throws {
+    let starts: [(World) -> SidebarModel.Location] = [{ .pinned($0.work) }, { .today($0.work) }, { .folder($0.inner) }]
+    for (number, start) in starts.enumerated() {
+      for ending in ["closed folder", "collapsed Pinned", "other Space", "archived"] {
+        if ending == "collapsed Pinned", number != 1 { continue }      // the row is hidden before the move
+        let (world, harness, moved, selected) = try select(.tabInFolder, at: start)
+        defer { harness.controller.close() }
+        let outline = try harness.outline(), source = harness.source
+        switch ending {
+        case "closed folder":
+          let closed = try source.addFolder(title: "Closed", in: .today(world.work), at: nil)
+          outline.toggleFolder(closed, animated: false)
+          try source.moveNode(moved, to: .folder(closed), at: 0)
+        case "collapsed Pinned":
+          outline.isPinnedCollapsed = true
+          try source.moveNode(moved, to: .pinned(world.work), at: 0)
+        case "other Space":
+          let other = try source.addSpace(title: "Other")
+          try source.moveNode(moved, to: .today(other), at: 0)
+        default:
+          _ = source.archive([moved], reason: .manual, at: Self.now)
+        }
+        let label = "\(ending) from place \(number)"
+        XCTAssertEqual(try harness.row(selected), -1, "fixture: \(label)")
+        XCTAssertEqual(outline.selection.nodes, [world.today[0]], label)
+      }
+    }
   }
 
   /// The Clear control goes off when the last Today row, a folder, moves to Pinned (#1149).

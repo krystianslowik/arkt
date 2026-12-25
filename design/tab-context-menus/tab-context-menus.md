@@ -49,6 +49,7 @@ PARITY(NEEDS-RUNTIME-CHECK) (OQ4). Separator placement is ours; Arc's exact grou
 | Pin Tab | Cmd-D | always | BH-055, KB-012 | title PARITY (OQ1); toast "Pinned Tab to <Space>" (BH-055) |
 | Move To > | | always | BH-047 (Favorites), BH-042 (Spaces) | submenu: Favorites, separator, every Space in order; current Space disabled. Contents PARITY (OQ3) |
 | Copy Link | Cmd-Shift-C | always | KB-013 | tracker-stripped, as the menu-bar item |
+| Share | | the tab has a web link | KB-043, #362 | the system share sheet with the page link (3.9); the place after Copy Link is ours |
 | Archive Below | | at least one Today tab below this one in the Space | BH-077 | CONFIRMED title |
 | Archive | Cmd-W | always | KB-008, BH-071 | title PARITY (OQ1): "Archive" vs "Archive Tab" |
 
@@ -68,6 +69,7 @@ one is PARITY (OQ5).
 | Edit Pinned URL | | always | BH-060 | command bar action; menu presence PARITY |
 | Move To > | | always | BH-047 | as 3.1 |
 | Copy Link | Cmd-Shift-C | always | KB-013 | |
+| Share | | the tab has a web link | KB-043, #362 | the system share sheet with the page link (3.9); the place after Copy Link is ours |
 | Close and Keep Pinned | Cmd-W | always | BH-067 | [S] hover string; as a menu title PARITY (OQ1). The tab closes but stays pinned; it is not archived |
 
 ### 3.3 Favorite
@@ -79,6 +81,7 @@ one is PARITY (OQ5).
 | Back to Pinned URL | | Favorite has navigated away from its pinned URL | BH-048, BH-057 | PARITY for Favorites (shown disabled in the screenshots) |
 | Edit Pinned URL | | always | BH-048 | PARITY |
 | Copy Link | Cmd-Shift-C | always | KB-013 | |
+| Share | | the tab has a web link | KB-043, #362 | the system share sheet with the page link (3.9); the place after Copy Link is ours |
 | Remove from Favorites | | always | BH-047 (the inverse action) | title [I] PARITY (OQ1) |
 | Close and Keep Favorite | Cmd-W | always | BH-053 (closing stops playback) | title [I] PARITY (OQ12) |
 
@@ -91,7 +94,7 @@ Item set and order are BH-095 (CONFIRMED); separators are ours.
 | Rename | | always | BH-095 | CONFIRMED |
 | Change Icon | | always | BH-095 | CONFIRMED |
 | Duplicate | | always | BH-095 | CONFIRMED |
-| Share | | disabled until share support exists | BH-095 | CONFIRMED item; shown disabled per the unbuilt-rows precedent (OQ6) |
+| Share | | the folder holds a web link | BH-095 | CONFIRMED item; the system share sheet with the links of its tabs, nested folders included (#362, 3.9) |
 | Copy All Links | | always | BH-095 | CONFIRMED; includes nested folders |
 | Paste URL as New Tab | Cmd-Opt-V | clipboard holds a URL | BH-095, KB-016 | CONFIRMED; pastes into the folder |
 | Move To > | | always | BH-095 ("Move") | Space list, as 3.1 |
@@ -113,7 +116,7 @@ pinned, favorited, renamed, shared and moved).
 | Convert to Vertical Split View | | always | BH-120 | CONFIRMED, already shipped; retitled for the current orientation (Horizontal when vertical) |
 | Pin Tab | Cmd-D | always | BH-115, KB-012 | title PARITY (OQ1) |
 | Move To > | | always | BH-115, BH-047 | includes Favorites (a split can be a Favorite, BH-115) |
-| Share Split View | | disabled until share support exists | BH-126 | [S] title; disabled per the unbuilt-rows precedent (OQ6) |
+| Share Split View | | a pane has a web link | BH-126 | [S] title; the system share sheet with the links of all panes (#362, 3.9) |
 
 Whether the menu also offers Archive on a Split Tab, and what it would archive, is open (OQ2).
 
@@ -127,7 +130,7 @@ already shipped (BH-121, BH-123).
 | Mute | | the pane's page is open | BH-126 | title PARITY (OQ1: "Mute" vs "Mute Site"); toggles to Unmute while the pane is muted (#364) |
 | Duplicate Split View | | always | BH-126 | [I] title, already shipped |
 | Archive Below | | a pane sits below this one in the split | BH-126 | CONFIRMED title |
-| Share | | disabled until share support exists | BH-126 | (OQ6) |
+| Share | | the pane has a web link | BH-126 | the system share sheet with this pane's link (#362, 3.9) |
 | Remove Tab from Split View | | always | BH-121 | [S] title, already shipped; the pane leaves as its own tab |
 | Archive | Cmd-W | always | BH-123 | the pane's tab is archived, the rest expand |
 
@@ -143,6 +146,7 @@ Right-click any selected row with 2 or more rows selected (BH-028, GS-031 for th
 | Pin Tabs | Cmd-D | always | KB-012 ("current (or selected) tab") | title PARITY (OQ1) |
 | Move To > | | always | BH-042 | moves every selected tab; multi move [I] PARITY |
 | Copy Links | Cmd-Shift-C | always | KB-013 (all selected tabs) | title PARITY (plural form unverified) |
+| Share | | a selected tab has a web link | KB-043, #362 | the system share sheet with the links of every selected tab (3.9); the place after Copy Links is ours |
 | Archive | Cmd-W | always | BH-072 | all selected tabs close at once; the "Archived N tabs" undo toast follows (alerts design, decision 3) |
 
 ### 3.8 Empty sidebar area
@@ -153,6 +157,15 @@ Right-click any selected row with 2 or more rows selected (BH-028, GS-031 for th
 | New Folder | | always | KB-040 | no key equivalent: the menu bar owns Cmd-Shift-N for New Incognito Window (CF-02); menu presence PARITY (OQ11) |
 | Paste URL as New Tab | Cmd-Opt-V | clipboard holds a URL | KB-016 | menu presence PARITY (OQ11) |
 | Clear Today Tabs | Cmd-Shift-K | the Space has Today tabs | BH-033 [S], KB-019, BH-075 | [S] title |
+
+### 3.9 What Share shares (#362)
+
+Share opens the system share sheet at the row or Favorite tile the menu belongs to (for a selection, at its first row
+on screen), with the page links; nothing is uploaded and there
+is no hosted page. It shares the http and https links of its tabs, in sidebar order: the address the open page
+shows, or the saved one while the tab has no page, as Copy Link does. Other links (a local file, an internal page) are
+left out. With no link left, an empty folder for example, the item is disabled. On a Favorite that is a split the item
+is Share Split View (`design/favorite-split-tile`).
 
 ## 4. Double-click behaviors
 
@@ -198,8 +211,9 @@ design, 4.1). The traffic lights are the system's and keep their look.
   visual is a proposal (OQ9): the spec confirms the gestures, not the look.
 - Cmd-W with 2 or more rows selected archives all of them at once (BH-072) and shows the "Archived N tabs"
   undo toast (alerts design, decision 3); a single selection closes with no toast, as today.
-- The selection survives scrolling and collapses only on a plain click, a Space switch, or when a selected row
-  leaves the sidebar (archived, moved, pinned out).
+- The selection survives scrolling and collapses only on a plain click or a Space switch. A selected row leaves it
+  when the row leaves the sidebar (archived, hidden in a closed folder, moved to another Space or to Favorites) or
+  becomes a pane. A row that moves to a place where it still shows stays selected (#1150).
 
 ## 7. Menu look and layout
 
@@ -272,8 +286,7 @@ Reduce Transparency reaches the menus through AppKit, not through us.
    order? Is there a New Space item at the bottom?
 4. Do Arc's context menus print key equivalents? Arkt's native menus will show the menu-bar ones.
 5. Copy Link's Option-alternates on tab rows: Copy Link as Markdown only, or also Copy Link as Quote (KB-015)?
-6. Settings precedent shows unbuilt rows disabled: keep Share (folder, split) and Change Icon visible but
-   disabled until built, or omit them?
+6. Settled: Share (#362, 3.9) and Change Icon are built, so neither is shown as an unbuilt row.
 7. Destructive items (folder Delete): plain title, or red text?
 8. Non-key dimming: accept 60 % content opacity + 12 % theme wash, and the instant transition?
 9. Multi-selection fill: accept `tabContentVisible`, current tab keeps `tabCurrent`?
