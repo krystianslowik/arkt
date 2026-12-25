@@ -571,7 +571,8 @@ final class AppSession {
       self?.browserDataImport = nil
       Self.log.notice("browser data import finished imported \(outcome.importedAnything, privacy: .public)")
     }
-    if shownWindow().presentBrowserDataImport(source: model) == nil { browserDataImport = nil }
+    let window = windows.primaryRegular ?? windows.openWindow()
+    if window.presentBrowserDataImport(source: model) == nil { browserDataImport = nil }
   }
 
   /// The import behind the sheet and the first run's Import step: the sidebar part (Spaces, tabs, Favorites) through

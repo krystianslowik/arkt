@@ -12,7 +12,9 @@ import XCTest
 @MainActor
 final class PrivateWindowTargetTests: XCTestCase {
   private var sets: [ShellWindowSet] = []
+  private var suites: [String] = []
   private let page = URL(string: "https://example.com/story")!
+  private let privatePage = URL(string: "https://example.org/secret")!
 
   override func setUp() async throws {
     _ = NSApplication.shared
@@ -27,17 +29,24 @@ final class PrivateWindowTargetTests: XCTestCase {
       set.closeAllForTesting()
     }
     sets = []
+    for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    suites = []
   }
 
   private struct Rig {
     let set: ShellWindowSet
     let engine: InMemoryEngine
+    let source: ModelSidebarSource
+    let archived: Archived
+    let defaults: UserDefaults
 
     @MainActor func pages(in window: ShellWindowController) -> Int {
       guard let id = window.engineWindow else { return 0 }
       return engine.tabIDs.filter { engine.snapshot(of: $0)?.window == id }.count
     }
   }
+
+  private final class Archived { var nodes: [NodeID] = [] }
 
   private func makeRig() throws -> Rig {
     let engine = InMemoryEngine()
@@ -47,12 +56,18 @@ final class PrivateWindowTargetTests: XCTestCase {
       _ = try sidebar.addTab(url: EngineWorld.url(name), title: name, in: .today(space))
     }
     let source = ModelSidebarSource(sidebar: sidebar, now: { EngineWorld.now })
-    let set = ShellWindowSet(engine: engine, sidebar: source, hostLookup: { [engine] in engine.host(of: $0) })
+    let suite = "PrivateWindowTargetTests.\(UUID().uuidString)"
+    suites.append(suite)
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    let set = ShellWindowSet(engine: engine, sidebar: source, sessionStore: WindowSessionStore(defaults: defaults),
+                             hostLookup: { [engine] in engine.host(of: $0) })
     set.littleArktReduceMotion = { false }
     set.littleArktConfigure = { $0.drivesDisplayLink = false }
+    let archived = Archived()
+    set.configure = { window in window.onArchive = { archived.nodes += $0 } }
     engine.windowHostProvider = { [unowned set] in set.host(for: $0) }
     sets.append(set)
-    return Rig(set: set, engine: engine)
+    return Rig(set: set, engine: engine, source: source, archived: archived, defaults: defaults)
   }
 
   /// A private window with one page, the most recent main window.
@@ -197,6 +212,274 @@ final class PrivateWindowTargetTests: XCTestCase {
     hidden.commandBar.onSwitch?(node)
 
     XCTAssertEqual(rig.set.primaryRegular?.currentNode, node)
+    XCTAssertEqual(rig.pages(in: hidden), 1)
+  }
+
+  // MARK: The other way: a private page never leaves its window
+
+  /// Everything that outlives a private window or shows elsewhere: the sidebar's rows and Spaces, the Archive, the
+  /// regular windows' closed tabs and pages.
+  private struct Shared: Equatable {
+    var spaces: [SpaceID]
+    var rows: [[NodeID]]
+    var archived: [NodeID]
+    var closed: Int
+    var regularPages: Int
+  }
+
+  private func shared(_ rig: Rig) -> Shared {
+    let regular = rig.set.controllers.filter { !$0.isPrivateWindow }
+    let sidebar = rig.set.sidebar
+    return Shared(spaces: sidebar.spaceOrder,
+                  rows: sidebar.spaceOrder.flatMap {
+                    [sidebar.children(of: .today($0)), sidebar.children(of: .pinned($0))]
+                  } + [sidebar.children(of: .favorites(profile: "default"))],
+                  archived: rig.archived.nodes, closed: regular.reduce(0) { $0 + $1.reopenStack.items.count },
+                  regularPages: regular.reduce(0) { $0 + rig.pages(in: $1) })
+  }
+
+  /// No address of a private page (all on example.org) is in the sidebar or the saved session.
+  private func assertNoPrivateAddress(_ rig: Rig, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+    for controller in rig.set.controllers { controller.saveSession() }
+    let session = rig.defaults.data(forKey: WindowSessionStore.defaultsKey).map { String(decoding: $0, as: UTF8.self) }
+    let written = "\(rig.source.sidebar) \(session ?? "")"
+    XCTAssertFalse(written.contains("example.org"), "\(what): a private address was written", file: file, line: line)
+  }
+
+  private func openPeek(_ url: URL, in window: ShellWindowController, _ rig: Rig) throws -> TabID {
+    window.peek.reduceMotion = { false }
+    window.peek.animator.drivesDisplayLink = false
+    let source = try XCTUnwrap(window.currentTab)
+    XCTAssertEqual(rig.engine.simulateLinkActivation(in: source, url: url, modifiers: .shift), .cancel)
+    waitUntil("the Peek opens") { window.peek.session != nil }
+    window.peek.animator.settleNow()
+    return try XCTUnwrap(window.peek.session?.tab)
+  }
+
+  func testOpenAsTabFromAPeekKeepsThePrivatePageInItsWindow() throws {
+    for kind in [ShellWindowSet.WindowKind.incognito, .blank] {
+      let rig = try makeRig()
+      _ = rig.set.openWindow()
+      let hidden = try openPrivate(kind, in: rig)
+      let before = shared(rig)
+      let tab = try openPeek(privatePage, in: hidden, rig)
+
+      hidden.peek.openAsTab()
+      hidden.peek.animator.settleNow()
+
+      XCTAssertEqual(shared(rig), before, "\(kind): nothing is written to the shared sidebar")
+      XCTAssertEqual(rig.engine.snapshot(of: tab)?.window, hidden.engineWindow, "\(kind): the page stays")
+      assertNoPrivateAddress(rig, "\(kind)")
+      XCTAssertNil(hidden.peek.session, "\(kind)")
+      XCTAssertEqual(hidden.currentTab, tab, "\(kind): it is the shown page")
+      XCTAssertEqual(hidden.privatePageOrder.pages.last, tab, "\(kind): with a row in the Pages list")
+    }
+  }
+
+  func testOpenAsTabPastTheCapKeepsThePeek() throws {
+    let rig = try makeRig()
+    let hidden = try openPrivate(.incognito, in: rig)
+    let before = shared(rig)
+    while !hidden.privatePageOrder.isFull { hidden.openPrivately(page, inNewPage: true) }
+    let tab = try openPeek(privatePage, in: hidden, rig)
+
+    hidden.peek.openAsTab()
+    hidden.peek.animator.settleNow()
+
+    XCTAssertEqual(hidden.peek.session?.tab, tab)
+    XCTAssertEqual(hidden.privatePageOrder.pages.count, PrivatePageOrder.cap)
+    XCTAssertNotNil(hidden.toasts.current)
+    XCTAssertEqual(shared(rig), before)
+  }
+
+  /// Shift-click inside the Peek asks for a new tab (BH-146).
+  func testALinkFromAPeekOpensAsAPrivatePage() throws {
+    let rig = try makeRig()
+    let hidden = try openPrivate(.incognito, in: rig)
+    let before = shared(rig)
+    let peek = try openPeek(privatePage, in: hidden, rig)
+    let next = URL(string: "https://example.org/next")!
+
+    XCTAssertEqual(rig.engine.simulateLinkActivation(in: peek, url: next, modifiers: .shift), .cancel)
+    waitUntil("the link opens") { hidden.peek.session == nil }
+
+    XCTAssertEqual(hidden.currentTab.flatMap { rig.engine.snapshot(of: $0)?.url }, next)
+    XCTAssertEqual(hidden.privatePageOrder.pages.count, 2)
+    XCTAssertEqual(shared(rig), before)
+  }
+
+  func testTheToolbarsNewTabsStayPrivate() throws {
+    let ways: [(String, Bool, @MainActor (ContentToolbarView) -> Void)] = [
+      ("duplicate", true, { $0.onDuplicateTab?() }),
+      ("back", false, { $0.onBackInNewTab?() }),
+      ("forward", false, { $0.onForwardInNewTab?() }),
+    ]
+    for (name, isShown, press) in ways {
+      let rig = try makeRig()
+      _ = rig.set.openWindow()
+      let hidden = try openPrivate(.incognito, in: rig)
+      let shown = try XCTUnwrap(hidden.currentTab)
+      for step in ["a", "b"] { rig.engine.navigate(shown, to: URL(string: "https://example.org/\(step)")!) }
+      rig.engine.goBack(shown)
+      let before = shared(rig)
+
+      press(hidden.rootView.card.toolbar)
+
+      XCTAssertEqual(shared(rig), before, "\(name): nothing is written to the shared sidebar")
+      assertNoPrivateAddress(rig, name)
+      XCTAssertEqual(rig.pages(in: hidden), 2, "\(name): another private page")
+      XCTAssertEqual(hidden.privatePageOrder.pages.count, 2, "\(name): with its row")
+      XCTAssertEqual(hidden.currentTab == shown, !isShown, name)
+      let expected = ["duplicate": "a", "back": "private", "forward": "b"][name]
+      XCTAssertEqual(rig.engine.snapshot(of: hidden.privatePageOrder.pages[1])?.url?.lastPathComponent, expected, name)
+    }
+  }
+
+  func testTheToolbarOpensNothingPastTheCap() throws {
+    let rig = try makeRig()
+    let hidden = try openPrivate(.incognito, in: rig)
+    while !hidden.privatePageOrder.isFull { hidden.openPrivately(page, inNewPage: true) }
+    let before = shared(rig)
+    hidden.rootView.card.toolbar.onDuplicateTab?()
+    XCTAssertEqual(rig.pages(in: hidden), PrivatePageOrder.cap)
+    XCTAssertEqual(shared(rig), before)
+  }
+
+  // MARK: Every action of a private window
+
+  /// The menu actions of the window, read from the class itself so that a new one is walked too.
+  private static func menuActions() -> [Selector] {
+    var count: UInt32 = 0
+    guard let list = class_copyMethodList(ShellWindowController.self, &count) else { return [] }
+    defer { free(list) }
+    // Delegate calls, setters and event handlers, which take something else than a menu item.
+    let notActions = ["window", "set", "init", "show", "validate", "synchronize", "otherMouse", "mouse", "swipe", "key"]
+    return (0..<Int(count)).map { method_getName(list[$0]) }.filter { selector in
+      let name = NSStringFromSelector(selector)
+      return name.hasSuffix(":") && name.filter { $0 == ":" }.count == 1 && !name.hasPrefix("_")
+        && !notActions.contains { name.hasPrefix($0) }
+    }
+  }
+
+  /// Walks them one by one, each in a private window of its own, with a page that has a history: nothing may reach the
+  /// shared sidebar, the saved session, the Archive or a regular window's closed tabs.
+  func testNoMenuActionOfAPrivateWindowWritesAnything() throws {
+    let actions = Self.menuActions().map(NSStringFromSelector).sorted()
+    for known in ["pinCurrentTab:", "newFolder:", "newSpace:", "duplicateSelectedTabs:", "addSplitRight:",
+                  "closeTab:"] {
+      XCTAssertTrue(actions.contains(known), "the list finds \(known)")
+    }
+    XCTAssertGreaterThanOrEqual(actions.count, 45)
+    for action in actions { try walk(action) { _ = $0.perform(Selector(action), with: Self.firstItem) } }
+  }
+
+  /// The ways that are no menu action: drops, Open in, splits, the command bar, extensions and Open as Tab's sibling.
+  func testNoOtherWayOutOfAPrivateWindowWritesAnything() throws {
+    let link = privatePage
+    let ways: [(String, @MainActor (ShellWindowController, Rig) throws -> Void)] = [
+      ("command bar, new tab", { window, _ in window.commandBar.onOpen?(link, .newTab) }),
+      ("command bar, split pane", { window, _ in window.openInNewSplitPane(link) }),
+      ("paste and go", { window, _ in window.sidebarController.onPasteAndGo?(link) }),
+      ("a dropped link", { window, rig in
+        let space = try XCTUnwrap(rig.set.sidebar.spaceOrder.first)
+        let placement = SidebarDropPlacement(location: .today(space), index: 0)
+        XCTAssertEqual(window.sidebarController.onSidebarTextDrop?(link, "Secret", placement), false)
+      }),
+      ("a moved page", { window, rig in
+        let space = try XCTUnwrap(rig.set.sidebar.spaceOrder.first)
+        XCTAssertNil(window.beginReceiving(try XCTUnwrap(window.currentTab), in: space))
+      }),
+      ("an extension's tab", { window, rig in
+        rig.engine.engineCreateTab(url: link, in: try XCTUnwrap(window.engineWindow))
+      }),
+      ("a page's own new tab", { window, rig in
+        rig.engine.engineCreateTab(url: link, in: try XCTUnwrap(window.engineWindow), opener: window.currentTab)
+      }),
+      ("Add to Split View from a Peek", { window, rig in
+        _ = try self.openPeek(link, in: window, rig)
+        window.peek.addToSplitView()
+        window.peek.animator.settleNow()
+      }),
+      ("a closed Peek, then the window", { window, rig in
+        _ = try self.openPeek(link, in: window, rig)
+        window.peek.close(.keyboard)
+        window.peek.animator.settleNow()
+        window.close()
+      }),
+    ]
+    for (name, way) in ways {
+      try walk(name) { [self] window in
+        do { try way(window, try XCTUnwrap(rigOfWalk)) } catch { XCTFail("\(name): \(error)") }
+      }
+    }
+  }
+
+  private var rigOfWalk: Rig?
+  private static let firstItem: NSMenuItem = {
+    let item = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    item.tag = 1
+    return item
+  }()
+
+  private func walk(_ name: String, _ act: (ShellWindowController) -> Void) throws {
+    let rig = try makeRig()
+    rigOfWalk = rig
+    defer { rigOfWalk = nil }
+    _ = rig.set.openWindow()
+    let hidden = try openPrivate(.incognito, in: rig)
+    rig.engine.navigate(try XCTUnwrap(hidden.currentTab), to: URL(string: "https://example.org/second")!)
+    let before = shared(rig)
+    XCTAssertTrue("\(rig.source.sidebar)".contains(EngineWorld.url("one").absoluteString), "addresses can be seen")
+
+    act(hidden)
+    let turn = expectation(description: "what the action put off has run")
+    DispatchQueue.main.async { DispatchQueue.main.async { turn.fulfill() } }
+    wait(for: [turn], timeout: 10)
+
+    XCTAssertEqual(shared(rig), before, name)
+    assertNoPrivateAddress(rig, name)
+  }
+
+  // MARK: Edges
+
+  /// What such a window cannot do is off in the menus.
+  func testNewSpaceAndNewFolderAreOffInAPrivateWindow() throws {
+    let rig = try makeRig()
+    let regular = rig.set.openWindow()
+    let hidden = try openPrivate(.incognito, in: rig)
+    for action in [#selector(ShellWindowController.newSpace(_:)), #selector(ShellWindowController.newFolder(_:))] {
+      let item = NSMenuItem(title: "", action: action, keyEquivalent: "")
+      XCTAssertFalse(hidden.validateMenuItem(item))
+      XCTAssertTrue(regular.validateMenuItem(item))
+    }
+  }
+
+  func testARowThatIsGoneOpensNoWindow() throws {
+    let rig = try makeRig()
+    _ = try openPrivate(.incognito, in: rig)
+    rig.set.showInRegularWindow(UUID())
+    XCTAssertEqual(rig.set.controllers.count, 1)
+  }
+
+  func testANewWindowOpensOnTheRegularWindowsSpace() throws {
+    let rig = try makeRig()
+    let regular = rig.set.openWindow()
+    let second = try XCTUnwrap(rig.set.sidebar.spaceOrder.last)
+    regular.sidebarController.showSpace(second)
+    _ = try openPrivate(.incognito, in: rig)
+    XCTAssertEqual(rig.set.openWindow(opensFirstTab: false).currentSpace, second)
+  }
+
+  /// A file, as a web link can open in Little Arkt.
+  func testAFileFromAnotherAppGoesToTheRegularWindow() throws {
+    let rig = try makeRig()
+    let regular = rig.set.openWindow()
+    let hidden = try openPrivate(.incognito, in: rig)
+    let file = URL(fileURLWithPath: "/tmp/page.html")
+
+    rig.set.openFromOtherApp([file])
+
+    XCTAssertEqual(todayURLs(regular).first, file)
     XCTAssertEqual(rig.pages(in: hidden), 1)
   }
 }

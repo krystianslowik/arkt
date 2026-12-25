@@ -161,8 +161,11 @@ public final class ShellWindowSet {
     return open.first
   }
 
-  /// Shows the tab `node` in the most recent regular window, or in a new one when none is open.
+  /// Shows the tab `node` in the most recent regular window, or in a new one when none is open. Nothing for a row that
+  /// is gone, or one whose page is live in a private window: a private page never moves out.
   public func showInRegularWindow(_ node: NodeID) {
+    guard sidebar.node(node) != nil,
+          !controllers.contains(where: { $0.isPrivateWindow && $0.tabsByNode[node] != nil }) else { return }
     let window = primaryRegular ?? openWindow(opensFirstTab: false)
     window.showWindow(nil)
     window.activate(node: node)
@@ -315,7 +318,9 @@ public final class ShellWindowSet {
     if mayShowHomepage { homepageWindow = controller }
     // New Window opens on the Space the window it was pressed in shows (BH-170); a launch window opens a tab of the
     // first Space instead.
-    if !opensFirstTab, let space = opener?.currentSpace { controller.sidebarController.showSpace(space) }
+    if !opensFirstTab, let space = opener?.currentSpace ?? primaryRegular?.currentSpace {
+      controller.sidebarController.showSpace(space)
+    }
     place(controller, near: anchor)
     controller.showWindow(nil)
     return controller
@@ -421,7 +426,7 @@ public final class ShellWindowSet {
     if let opener = request.openerWindow, let source = open.first(where: { $0.engineWindow == opener }) {
       return source.currentSpace
     }
-    return primary?.currentSpace
+    return primaryRegular?.currentSpace
   }
 
   private func windowOpened(_ id: EngineWindowID) {
