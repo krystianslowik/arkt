@@ -133,8 +133,9 @@ not move: the Space shows those of its new profile (BH-045).
 
 **The last Space of a profile.** Without a Space nothing shows the profile's Favorites, so their open pages close. When
 one is open, the question is asked even for an empty Space, and its text ends with "Open pages of the Default profile's
-Favorites close." (the old profile's name). Deleting the last Space of a profile closes them too, and the question
-before deleting a Space gets the same sentence. The Favorites themselves stay with the profile.
+Favorites close, and text you typed in them is lost." (the old profile's name). Deleting the last Space of a profile
+closes them too, and the question before deleting a Space gets the same sentence. The Favorites themselves stay with the
+profile.
 
 ### Archive time (`archive`, BH-083)
 
@@ -164,7 +165,7 @@ Default again.
 | Move, several | **Move 12 tabs to Personal?** Personal uses the Default profile. The pages reload there, with that profile's sign-ins and cookies. Text you typed in them is lost. Cancel, **Move** |
 | Space | **Use the Work profile in Reading?** Its pages reload with the Work profile's sign-ins and cookies. Text you typed in them is lost. Reading then shows the Work profile's Favorites. Cancel, **Use Profile** |
 | Same, no page open | Its tabs open with the Work profile's sign-ins and cookies. Reading then shows the Work profile's Favorites. |
-| Added, last Space of a profile with an open Favorite | Open pages of the Default profile's Favorites close. |
+| Added, last Space of a profile with an open Favorite | Open pages of the Default profile's Favorites close, and text you typed in them is lost. |
 | Move, no page open | **Move this tab to Personal?** Personal uses the Default profile. The page opens there with the Default profile's sign-ins and cookies. (Several: "The pages open there with that profile's ...") Cancel, **Move** |
 | Archive time | **Use 24 hours for every profile?** You changed it for Work. All Profiles changes the other 2 as well. All Profiles, Cancel, **Only This Profile** |
 | Same, with Never | **Turn off archiving for every profile?** |
