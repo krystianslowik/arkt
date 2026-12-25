@@ -343,6 +343,10 @@ final class ThemeColourCountButton: ThemeFocusableView {
   private let plus = CATextLayer()
   private(set) var colourCount = 1
   private var shownColors: [RGBA] = []
+  private var flavor = ThemeFlavor.light
+  private(set) var isHovering = false
+  private(set) var isPressing = false
+  private var hoverArea: NSTrackingArea?
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -377,7 +381,8 @@ final class ThemeColourCountButton: ThemeFocusableView {
   func update(colors: [RGBA], flavor: ThemeFlavor, surface: RGBA, animated: Bool) {
     colourCount = colors.count
     shownColors = colors
-    layer?.backgroundColor = ShellTokens.controlFill1.resolve(flavor).cgColor
+    self.flavor = flavor
+    showFill()
     plus.foregroundColor = ShellTokens.secondaryText.resolve(flavor).cgColor
     plus.contentsScale = window?.backingScaleFactor ?? 2
     for swatch in [first, second] { swatch.borderColor = surface.cgColor }
@@ -404,30 +409,64 @@ final class ThemeColourCountButton: ThemeFocusableView {
     CATransaction.commit()
   }
 
-  override func mouseDown(with event: NSEvent) {
-    pressFeedback(true)
+  // MARK: Pointer
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    guard hoverArea == nil else { return }       // `.inVisibleRect` follows the frame; added once
+    let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeAlways],
+                              owner: self)
+    addTrackingArea(area)
+    hoverArea = area
   }
+
+  override func mouseEntered(with event: NSEvent) { setHovering(true) }
+  override func mouseExited(with event: NSEvent) { setHovering(false) }
+  override func mouseDown(with event: NSEvent) { setPressed(true) }
+  override func mouseDragged(with event: NSEvent) { setPressed(isInside(event)) }
 
   override func mouseUp(with event: NSEvent) {
-    pressFeedback(false)
-    if bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?() }
+    setPressed(false)
+    if isInside(event) { onPress?() }
   }
 
-  /// A press scales the button to 0.96 and back (feedback, 0.12 s).
-  private func pressFeedback(_ down: Bool) {
+  private func isInside(_ event: NSEvent) -> Bool { bounds.contains(convert(event.locationInWindow, from: nil)) }
+
+  func setHovering(_ hovering: Bool) {
+    guard hovering != isHovering else { return }
+    isHovering = hovering
+    showFill(fading: true)
+  }
+
+  /// The pressed step at once and the text buttons' scale (Reduce Motion: the step only).
+  func setPressed(_ pressed: Bool) {
+    guard pressed != isPressing else { return }
+    isPressing = pressed
+    showFill()
     guard let layer else { return }
-    let center = CGPoint(x: bounds.midX, y: bounds.midY)
-    var transform = CATransform3DIdentity
-    if down {
-      transform = CATransform3DTranslate(transform, center.x, center.y, 0)
-      transform = CATransform3DScale(transform, 0.96, 0.96, 1)
-      transform = CATransform3DTranslate(transform, -center.x, -center.y, 0)
+    let scale = pressed && !ArchiveMotion.reduceMotion() ? ControlStyle.pressScale : 1
+    guard layer.transform.m11 != scale else { return }
+    // A view's layer scales about its corner: move the middle back.
+    var transform = CATransform3DMakeTranslation(bounds.midX, bounds.midY, 0)
+    transform = CATransform3DScale(transform, scale, scale, 1)
+    transform = CATransform3DTranslate(transform, -bounds.midX, -bounds.midY, 0)
+    ArchiveMotion.animate(layer, "transform", to: NSValue(caTransform3D: transform),
+                          duration: ArchiveMotion.pressDuration)
+  }
+
+  /// The fill drawn now, for tests.
+  var displayedFill: RGBA? {
+    ControlStyle.fill(.neutral, hovering: isHovering, pressing: isPressing, enabled: true)?.resolve(flavor)
+  }
+
+  private func showFill(fading: Bool = false) {
+    guard let layer, let color = displayedFill?.cgColor else { return }
+    if fading, window != nil {
+      ArchiveMotion.animate(layer, "backgroundColor", to: color, duration: ControlStyle.hoverDuration)
+    } else {
+      layer.removeAnimation(forKey: "backgroundColor")
+      ArchiveMotion.set { layer.backgroundColor = color }
     }
-    CATransaction.begin()
-    CATransaction.setAnimationDuration(0.12)
-    CATransaction.setAnimationTimingFunction(ThemeCreatorMotion.easeOut)
-    layer.transform = transform
-    CATransaction.commit()
   }
 
   override func handleKey(_ event: NSEvent) -> Bool {

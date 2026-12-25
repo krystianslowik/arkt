@@ -42,6 +42,24 @@ struct LittleArktTopBarTintTests {
     #expect(sRGB(bar.chooserButton.contentTintColor) == sRGB(bar.openButton.contentTintColor))
   }
 
+  /// The segments do not reach under the divider: without the button's fill there the window shows through it.
+  @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+  func `the divider is a line on the button's own fill`(appearance: NSAppearance.Name) {
+    let flavor = ThemeFlavor(appearance: NSAppearance(named: appearance)!)
+    for (accent, fill, text, alpha) in [
+      (true, ShellTokens.mainButton, ShellTokens.mainButtonText, 0.24),
+      (false, ShellTokens.controlFill1, ShellTokens.primaryText, 0.10),
+    ] {
+      let bar = bar(accent: accent, appearance: appearance)
+      bar.layoutSubtreeIfNeeded()
+      var line = text.resolve(flavor)
+      line.alpha = alpha
+      #expect(bar.divider.backgroundColor == fill.resolve(flavor).cgColor)
+      #expect(bar.dividerLine.backgroundColor == line.cgColor)
+      #expect(bar.dividerLine.frame == bar.divider.bounds && bar.divider.bounds.width == 1)
+    }
+  }
+
   @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
   func `each segment takes the button's steps`(appearance: NSAppearance.Name) {
     let flavor = ThemeFlavor(appearance: NSAppearance(named: appearance)!)

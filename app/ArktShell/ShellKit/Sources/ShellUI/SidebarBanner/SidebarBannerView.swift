@@ -511,8 +511,6 @@ final class SidebarBannerCloseButton: ShellIconButton {
     let shadow = ShellTokens.overlayShadow
     ArchiveMotion.set {
       lift.backgroundColor = BrandTokens.surfaceBrand.resolve(drawnFlavor).cgColor
-      lift.borderColor = ShellTokens.overlayEdge.resolve(drawnFlavor).cgColor
-      lift.borderWidth = 0.5
       lift.shadowColor = shadow.contactColor.resolve(drawnFlavor).cgColor
       lift.shadowOpacity = 1
       lift.shadowRadius = shadow.contactRadius

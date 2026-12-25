@@ -6,7 +6,7 @@ import Motion
 ///
 /// Never `isHidden` while its pane has a page, so VoiceOver and Full Keyboard Access always reach it; while not shown
 /// it is transparent and takes no clicks (`hitTest` passes them to the page). It floats over the page, so the steps
-/// lie on `toastSurface`. PARITY(NEEDS-RUNTIME-CHECK RT-37): Arc's exact chrome is
+/// lie on `toastSurface` with the `cardBorder` hairline. PARITY(NEEDS-RUNTIME-CHECK RT-37): Arc's exact chrome is
 /// unmeasured.
 @MainActor
 public final class SplitPaneCloseButton: ShellIconButton {
@@ -28,6 +28,7 @@ public final class SplitPaneCloseButton: ShellIconButton {
   public override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
     surface = ShellTokens.toastSurface
+    surfaceEdge = ShellTokens.cardBorder
     symbolName = "xmark"
     ringRaisesHost = false                       // it lies under the find bar and the zoom bar
     alphaValue = 0

@@ -86,6 +86,7 @@ final class ShellPopUpButton: NSPopUpButton {
   let size: ControlStyle.Size
   private let face = PickerFace()
   private var hovering = false
+  private var pressing = false
   private var tracking: NSTrackingArea?
   private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self, radius: size.corner)
 
@@ -93,6 +94,7 @@ final class ShellPopUpButton: NSPopUpButton {
     self.size = size
     super.init(frame: .zero, pullsDown: false)
     let cell = ShellPopUpCell(textCell: "", pullsDown: false)
+    cell.onHighlight = { [weak self] in self?.setPressed($0) }
     self.cell = cell
     isBordered = false
     focusRingType = .none
@@ -116,11 +118,11 @@ final class ShellPopUpButton: NSPopUpButton {
 
   /// The fill drawn now, for tests.
   var displayedFill: RGBA {
-    PickerFace.fill(hovering: hovering, pressing: isHighlighted, enabled: isEnabled).resolve(archiveFlavor)
+    PickerFace.fill(hovering: hovering, pressing: pressing, enabled: isEnabled).resolve(archiveFlavor)
   }
 
   func restyle(fading: Bool = false) {
-    face.show(titleOfSelectedItem ?? "", size: size, in: bounds, hovering: hovering, pressing: isHighlighted,
+    face.show(titleOfSelectedItem ?? "", size: size, in: bounds, hovering: hovering, pressing: pressing,
               enabled: isEnabled, fading: fading && window != nil, flavor: archiveFlavor, scale: shellBackingScale)
     ArchiveMotion.set { layer?.opacity = isEnabled ? 1 : ControlStyle.offOpacity }
   }
@@ -157,6 +159,14 @@ final class ShellPopUpButton: NSPopUpButton {
     restyle(fading: true)
   }
 
+  /// Follows the cell's highlight, so it stays while the menu is open.
+  private func setPressed(_ now: Bool) {
+    guard now != pressing else { return }
+    pressing = now
+    restyle()
+    face.setPressed(now)
+  }
+
   override func becomeFirstResponder() -> Bool {
     let became = super.becomeFirstResponder()
     if became { keyboardFocusRing.setFocused(true) }
@@ -170,9 +180,21 @@ final class ShellPopUpButton: NSPopUpButton {
   }
 }
 
-/// Draws nothing: `PickerFace` is the button.
+/// Draws nothing, `PickerFace` is the button, and reports the highlight.
 @MainActor
 final class ShellPopUpCell: NSPopUpButtonCell {
+  var onHighlight: (@MainActor (Bool) -> Void)?
+
+  override var isHighlighted: Bool {
+    didSet { onHighlight?(isHighlighted) }
+  }
+
+  /// AppKit's own tracking and `NSButton.highlight(_:)` go past the property.
+  override func highlight(_ flag: Bool, withFrame cellFrame: NSRect, in controlView: NSView) {
+    super.highlight(flag, withFrame: cellFrame, in: controlView)
+    onHighlight?(flag)
+  }
+
   override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {}
   override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {}
 }

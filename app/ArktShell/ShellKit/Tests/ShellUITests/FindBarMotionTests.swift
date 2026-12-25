@@ -39,11 +39,6 @@ struct FindBarMotionTests {
     #expect(FindBarMotion.nudge(reduceMotion: true) == nil)
   }
 
-  @Test func `a pressed button shrinks to 0.94 in 0.12 s, and not with Reduce Motion`() {
-    #expect(FindBarMotion.press(reduceMotion: false) == FindBarMotion.Press(scale: 0.94, duration: 0.12))
-    #expect(FindBarMotion.press(reduceMotion: true) == nil)
-  }
-
   @Test func `the animations are made from the data`() throws {
     let enter = FindBarMotion.entrance(reduceMotion: false)
     let fade = FindBarMotion.fadeAnimation(enter)

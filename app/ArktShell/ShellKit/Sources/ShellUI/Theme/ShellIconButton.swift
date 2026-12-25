@@ -22,6 +22,8 @@ public class ShellIconButton: NSButton {
   var restColor = ShellTokens.controlIcon { didSet { restyle() } }
   /// An opaque surface under the steps, for a button that floats over a page; nil: none.
   var surface: TokenPair? { didSet { restyle() } }
+  /// The surface's hairline, which keeps it apart from a page of its own color.
+  var surfaceEdge = ShellTokens.overlayEdge { didSet { restyle() } }
   /// Toggled on, or its popover is open: the first step stays.
   var isLit = false { didSet { if isLit != oldValue { restyle() } } }
   /// The host's flavor, for one that recolors before its appearance changes; nil follows the appearance.
@@ -61,6 +63,7 @@ public class ShellIconButton: NSButton {
     plate.cornerCurve = .continuous
     layer?.addSublayer(plate)
     layer?.addSublayer(glyph)
+    IncreasedContrast.observe(self, selector: #selector(displayOptionsChanged(_:)))
   }
 
   convenience init(symbol: String, label: String, size: ControlStyle.Size) {
@@ -118,8 +121,8 @@ public class ShellIconButton: NSButton {
   func restyle(fading: Bool = false) {
     if symbolName != nil { image = glyphImage(displayedGlyphColor) }
     let fill = displayedFill
-    let edge = fill != nil && ControlStyle.increaseContrast()
-      ? AlertTokens.increasedContrastEdge.resolve(drawnFlavor).cgColor : nil
+    let increased = fill != nil && ControlStyle.increaseContrast()
+    let hairline = surface == nil ? nil : surfaceEdge.resolve(drawnFlavor)
     let color = (fill ?? .black(0)).cgColor
     if fading, window != nil {
       ArchiveMotion.animate(plate, "backgroundColor", to: color, duration: ControlStyle.hoverDuration)
@@ -128,8 +131,8 @@ public class ShellIconButton: NSButton {
     }
     ArchiveMotion.set {
       plate.backgroundColor = color
-      plate.borderColor = edge
-      plate.borderWidth = edge == nil ? 0 : 1
+      IncreasedContrast.setEdge(on: plate, increased: increased, flavor: drawnFlavor, otherwiseWidth: 0.5,
+                                color: hairline)
       glyph.opacity = isEnabled ? 1 : ControlStyle.iconOffOpacity
     }
   }
@@ -177,6 +180,9 @@ public class ShellIconButton: NSButton {
     super.viewDidChangeEffectiveAppearance()
     if iconFlavor == nil { restyle() }
   }
+
+  /// Increase Contrast went on or off: a button with its host's flavor hears of it only here.
+  @objc private func displayOptionsChanged(_ note: Notification) { restyle() }
 
   public override func viewDidChangeBackingProperties() {
     super.viewDidChangeBackingProperties()

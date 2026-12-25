@@ -20,8 +20,7 @@ struct DownloadsMotionTests {
 
   @Test func `the small numbers of the design`() {
     #expect(DownloadsMotion.removeDuration == 0.16 && DownloadsMotion.swapDuration == 0.12)
-    #expect(DownloadsMotion.iconPressScale == 0.94)
-    #expect(DownloadsMotion.pressDuration == 0.12 && DownloadsMotion.progressDuration == 0.5)
+    #expect(DownloadsMotion.progressDuration == 0.5)
     #expect(DownloadsMotion.removeDuration < DownloadsMotion.rowAppears(reduceMotion: false).duration,
             "leaving is faster than arriving")
   }

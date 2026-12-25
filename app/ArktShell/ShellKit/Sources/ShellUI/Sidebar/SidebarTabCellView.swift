@@ -290,10 +290,6 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
     return super.accessibilityParent()
   }
 
-  public override func viewDidChangeBackingProperties() {
-    super.viewDidChangeBackingProperties()
-  }
-
   public override func layout() {
     super.layout()
     let size = SidebarMetrics.faviconSize
@@ -468,9 +464,19 @@ final class SidebarRenameField: NSTextField {
       if fill.superlayer !== host { host.insertSublayer(fill, below: own) }
       fill.frame = convert(plate, to: superview)
       ControlStyle.round(fill, corner: ControlStyle.fieldCorner(height: plate.height))
-      effectiveAppearance.performAsCurrentDrawingAppearance {
-        fill.backgroundColor = NSColor.textBackgroundColor.cgColor
-      }
+    }
+    colorPlate()
+  }
+
+  /// The window can turn dark while a name is being edited, without a layout.
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    colorPlate()
+  }
+
+  private func colorPlate() {
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      ArchiveMotion.set { fill.backgroundColor = NSColor.textBackgroundColor.cgColor }
     }
   }
 

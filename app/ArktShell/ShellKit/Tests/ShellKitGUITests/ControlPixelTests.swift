@@ -12,11 +12,13 @@ final class ControlPixelTests: XCTestCase {
   }
 
   private var windows: [NSWindow] = []
+  private let reduceMotion = ArchiveMotion.reduceMotion
 
   override func tearDown() async throws {
     windows.forEach { $0.close() }
     windows = []
     ControlStyle.increaseContrast = { false }
+    ArchiveMotion.reduceMotion = reduceMotion
   }
 
   private func host(_ view: NSView, size: CGSize, scale: CGFloat = 2) -> NSWindow {
@@ -144,6 +146,87 @@ final class ControlPixelTests: XCTestCase {
     let text = ArchivePillButton(style: .neutral, title: "Open")
     _ = host(text, size: text.intrinsicContentSize)
     XCTAssertEqual(text.layer?.sublayers?.first?.borderWidth, 1)
+  }
+
+  /// A host that sets the flavor keeps the button from following its appearance; the setting still reaches it.
+  func testIncreaseContrastReachesAButtonWithItsHostsFlavor() throws {
+    let icon = ShellIconButton(symbol: "plus", label: "Add", size: .normal)
+    icon.iconFlavor = .dark
+    icon.isLit = true
+    _ = host(icon, size: CGSize(width: 28, height: 28))
+    let plate = try XCTUnwrap(icon.layer?.sublayers?.first)
+    XCTAssertEqual(plate.borderWidth, 0)
+    ControlStyle.increaseContrast = { true }
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+                                               object: nil)
+    XCTAssertEqual(plate.borderWidth, 1)
+    XCTAssertEqual(plate.borderColor, AlertTokens.increasedContrastEdge.resolve(.dark).cgColor)
+  }
+
+  /// White on a white page: the hairline is all that shows the button's shape.
+  func testAButtonOverAPageHasAnEdge() throws {
+    let split = SplitPaneCloseButton(frame: NSRect(x: 0, y: 0, width: 24, height: 24))
+    let banner = SidebarBannerCloseButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+    for (button, edge) in [(split, ShellTokens.cardBorder), (banner, ShellTokens.overlayEdge)]
+      as [(ShellIconButton, TokenPair)] {
+      _ = host(button, size: button.frame.size)
+      let fill = try XCTUnwrap(button.displayedFill).cgColor
+      let plate = try XCTUnwrap(button.layer?.sublayers?.last { $0.backgroundColor == fill })
+      XCTAssertEqual(plate.borderWidth, 0.5)
+      XCTAssertEqual(plate.borderColor, edge.resolve(.light).cgColor)
+    }
+  }
+
+  func testAPickerShowsThatItIsPressed() throws {
+    for reduced in [true, false] {
+      ArchiveMotion.reduceMotion = { reduced }
+      let picker = ShellPopUpButton(size: .normal)
+      picker.addItem(withTitle: "Ask")
+      _ = host(picker, size: picker.intrinsicContentSize)
+      let face = try XCTUnwrap(picker.layer?.sublayers?.first { $0 is PickerFace })
+      XCTAssertEqual(picker.displayedFill, ShellTokens.controlFill1.resolve(.light))
+      picker.highlight(true)
+      XCTAssertEqual(picker.displayedFill, ShellTokens.controlFill3.resolve(.light))
+      XCTAssertEqual(face.backgroundColor, ShellTokens.controlFill3.resolve(.light).cgColor)
+      XCTAssertEqual(face.transform.m11, reduced ? 1 : ControlStyle.pressScale, accuracy: 0.001)
+      picker.highlight(false)
+      XCTAssertEqual(picker.displayedFill, ShellTokens.controlFill1.resolve(.light))
+      XCTAssertEqual(face.transform.m11, 1, accuracy: 0.001)
+    }
+  }
+
+  func testTheColourCountButtonHasTheSharedSteps() throws {
+    for reduced in [true, false] {
+      ArchiveMotion.reduceMotion = { reduced }
+      let button = ThemeColourCountButton(frame: NSRect(x: 0, y: 0, width: 36, height: 24))
+      _ = host(button, size: button.frame.size)
+      button.update(colors: [.srgb(hex: 0x3366CC)], flavor: .dark, surface: .black(1), animated: false)
+      let layer = try XCTUnwrap(button.layer)
+      XCTAssertEqual(layer.backgroundColor, ShellTokens.controlFill1.resolve(.dark).cgColor)
+      button.setHovering(true)
+      XCTAssertEqual(layer.backgroundColor, ShellTokens.controlFill2.resolve(.dark).cgColor)
+      button.setPressed(true)
+      XCTAssertEqual(layer.backgroundColor, ShellTokens.controlFill3.resolve(.dark).cgColor)
+      XCTAssertEqual(layer.transform.m11, reduced ? 1 : ControlStyle.pressScale, accuracy: 0.001)
+      button.setPressed(false)
+      button.setHovering(false)
+      XCTAssertEqual(layer.backgroundColor, ShellTokens.controlFill1.resolve(.dark).cgColor)
+      XCTAssertEqual(layer.transform.m11, 1, accuracy: 0.001)
+    }
+  }
+
+  func testTheRenameFieldsPlateFollowsTheAppearance() throws {
+    let field = SidebarRenameField(frame: NSRect(x: 8, y: 8, width: 120, height: 17))
+    let holder = NSView(frame: NSRect(x: 0, y: 0, width: 140, height: 34))
+    holder.wantsLayer = true
+    holder.addSubview(field)
+    _ = host(holder, size: holder.frame.size)
+    field.needsLayout = true
+    holder.layoutSubtreeIfNeeded()
+    let plate = try XCTUnwrap(holder.layer?.sublayers?.first { $0 !== field.layer && $0.backgroundColor != nil })
+    let light = plate.backgroundColor
+    field.appearance = NSAppearance(named: .darkAqua)
+    XCTAssertNotEqual(plate.backgroundColor, light, "without a layout")
   }
 
   func testReduceMotionKeepsTheGlyphsSize() throws {

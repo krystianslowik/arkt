@@ -12,7 +12,8 @@ final class LittleArktTopBar: WindowDragView {
   let openButton = LittleArktSegmentButton()
   let chooserButton = LittleArktSegmentButton()
   private let split = NSView()
-  private let divider = CALayer()
+  let divider = CALayer()
+  let dividerLine = CALayer()
 
   /// The main button's fill ("Open in <Space>"), or the quiet style for a popup's "Open as Tab".
   private(set) var usesAccent = true
@@ -51,6 +52,7 @@ final class LittleArktTopBar: WindowDragView {
     split.layer?.cornerRadius = LittleArktSegmentButton.cornerRadius
     split.layer?.cornerCurve = .continuous
     split.layer?.masksToBounds = true
+    divider.addSublayer(dividerLine)
     split.layer?.addSublayer(divider)
     split.addSubview(openButton)
     split.addSubview(chooserButton)
@@ -96,6 +98,7 @@ final class LittleArktTopBar: WindowDragView {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     divider.frame = CGRect(x: openWidth, y: 0, width: 1, height: Self.controlHeight)
+    dividerLine.frame = divider.bounds
     CATransaction.commit()
     copyButton.frame = CGRect(x: splitX - Self.gap - Self.controlHeight, y: y, width: Self.controlHeight,
                               height: Self.controlHeight)
@@ -118,10 +121,12 @@ final class LittleArktTopBar: WindowDragView {
     let edge = ControlStyle.increaseContrast()
     split.layer?.borderWidth = edge ? 1 : 0
     split.layer?.borderColor = AlertTokens.increasedContrastEdge.resolve(flavor).cgColor
-    // The segments bring their own fill, so a hovered step never lies on another one.
+    // The segments bring their own fill, so a hovered step never lies on another one; the divider between them has the
+    // fill at rest under its line, or the window would show through.
     var line = text
     line.alpha = usesAccent ? 0.24 : 0.10
-    divider.backgroundColor = line.cgColor
+    divider.backgroundColor = fill().cgColor
+    dividerLine.backgroundColor = line.cgColor
     CATransaction.commit()
     for button in [openButton, chooserButton] {
       // The ring sits on the segment's fill: on the main button it takes the text's tone, the other flavor's ink; on
