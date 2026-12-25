@@ -38,7 +38,8 @@ visual overview.
 
 **The main button is graphite, and ivory in dark mode. Mustard is for the logo and highlights.** The maintainer picked this
 on 2026-12-25: "graphite wins". Each surface has one main button. It replaces "one mustard button per surface": as a
-button, mustard reached 1.5 to 1 on a light panel and vanished on a mustard Space. Exact states:
+button, mustard reached 1.5 to 1 on a light panel and vanished on a mustard Space. The action is always the last
+button on the right, with cancel directly left of it. Exact states and order:
 [`design/look-2027`](../look-2027/README.md), "Shared values". Highlights are a search match, the "Little Arkt" tag and the
 check marks of the first run. The website and the social graphics are not part of this.
 

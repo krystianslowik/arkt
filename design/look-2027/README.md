@@ -70,7 +70,7 @@ shortens the curve there. The prototype draws the same path.
 | Panel | light `#FAF9F5`, dark `#262927`, `overlayShadow` with its 0.5 edge |
 | 36 bar | the same panel, `toastShadow`. A toast keeps its Space tint (`AlertTokens.toastSurface`) |
 | Red | text on a bare surface: `destructiveText` (`#B3261E`, `#FFAAA2`). On a button's fill: `#A3211A`, dark `#FFC9C4` |
-| Focus ring | `ShellTokens.focusRing`, 3 wide, directly outside, following the corner. **On the main button it starts 2 away**, with the surface showing in the gap, because the ring has the button's color. Other light controls in dark mode are #735. Text fields keep the system ring |
+| Focus ring | `ShellTokens.focusRing`, 3 wide, starts 2 away from the control with the surface showing in the gap; the same on every control, light and dark. A row in a scrolling list and a segment of a split button have no room outside: there it lies on the inside edge. Text fields keep the system ring |
 | Increase Contrast | fills stay; each filled control, chip, key cap, bar and panel gets the 1 pt `increasedContrastEdge` |
 
 **Main button.** The fill follows the text tone of the surface it lies on, not the system setting:
@@ -92,6 +92,59 @@ It must stay the only heavy thing (`dialogs`, `window-indigo`):
   destroys something has no main button.
 - On a page without a page: the second button is a plate of the surface's own tone.
 - In a window whose page can have a main button, the sidebar has none. "Restart" in the update banner is a small plate.
+
+### Order of buttons
+
+The maintainer picked this on 2026-12-25: "the action button always on one side and cancel always on the same side, so it is
+consistent and not random."
+
+**The action is always the last button of its group, on the right. Cancel stands directly left of it. Anything else stands
+left of both.** It holds for every group: at the right edge, centered, or at the left edge as on a page without a page.
+
+- **Action**: what the question or the surface is about, also when it is red (Cancel, Delete). Only the action can be the main
+  button. **Cancel**: whatever leaves things as they are: Cancel, Not Now, Skip, Dismiss, Close, Stay, Block, Keep. **Extra**: a second
+  way on, or a link.
+- **Stacked**, when the buttons do not fit side by side: action on top, then extra, cancel at the bottom, as macOS does.
+- **Keys**: Return is the action. A destructive action has no Return; there cancel may have it, as today. Escape is cancel. Tab
+  follows what one sees: left to right, and top to bottom in a stack. Permission questions keep having no Return.
+- **Not in a group**: the round or square close mark (x) of a card, bar, toast or chip keeps its corner, always the trailing
+  one, except on the sidebar banner. A popover's footer has one button at each end: the one that leads elsewhere at the
+  left, the one that does something at the right.
+- **Right to left**: the group is mirrored. The app has no such language today; the infobar and the dialog's checkbox already
+  mirror. A system alert keeps the system's order.
+- **In code** each button has a role (`action`, `cancel`, `extra`) and one shared group places them. The order in which a caller
+  writes them does not matter.
+
+| Place | Left to right | Today |
+|---|---|---|
+| Sheets and alerts with two answers: Clear Archive, Reset Settings, Reset All, turn off or remove an extension, Review Permissions, delete a Space, quit, quit unsaved, restart (#1192), page `confirm` and `prompt` | Cancel, action | right |
+| Data could not be opened | Show Data Folder, Quit, Try Again | right |
+| Blocked download | Keep Anyway, Show in Finder, Delete Download | right. Return stays on Delete Download, the safe answer |
+| Crash report question | Always Send, Don't Send, **Send** | changes: Don't Send, Always Send, Send |
+| Leave this page? | Stay, Leave | changes: Leave, Stay with Stay as the main button. Leave loses what was typed, so it is red and has no Return; Stay keeps Return and Escape |
+| Permission question, two answers | Block, Allow | right; new as a row, today always stacked |
+| Permission question, three answers, stacked | Allow while visiting, Allow this time, Never allow | right; Tab changes, today it starts at the bottom |
+| Message card, status line | link, the engine's Cancel, the engine's OK, then the close mark | changes: OK, Cancel, and the link on either side. Tab sharing: Share this tab instead, Stop sharing |
+| Shortcut conflict, app and extensions | Keep Existing, Use | right. Changes: neither is the main button. Return stays on Keep Existing (#590), because Use takes the shortcut from another command |
+| No Space yet | New Space, **Import** | changes |
+| Page quit, also in Little Arkt and Peek | Close Tab, **Reload** | changes |
+| Tab elsewhere | **Move Here** | one button |
+| First run | Not now, Skip, Start fresh or Skip tour; then the action | right. Back and Skip setup are links at the window's edges |
+| "Skip setup?" in the first run | Cancel, Skip setup | right |
+| Import sheet | Cancel, **Import**; at the end Done, **Retry**, or only Done | right |
+| Restore pages | Dismiss, **Restore 12** | right |
+| Edit Pin | Use Current, Cancel, **Save** | right |
+| Space Emoji | Cancel, Set Icon | right |
+| Page info footer | Site Settings, Reset Permissions | changes: the other way round |
+| Downloads popover footer | Show Library, Clear | right |
+| Download row: unsafe, done, failed | Review, Keep, Delete; Show in Finder, Open; Retry | right |
+| Banner popover in the sidebar | Dismiss, action | changes: action, Dismiss |
+| Update banner, toasts | one button | right |
+| Little Arkt top bar | copy, **Open in** | right |
+| Archive first-use banner | Got It, Open Settings | right |
+| Library footer | Clear Archive, count, **Restore 3 Items** | right |
+| Settings rows | one button; "Save files to" has its picker, then Choose | right |
+| Engine's install sheets | Cancel, action; three answers as above | changes for three, with the engine build |
 
 **No pills.** A button, picker, chip, tag, key cap or 36 bar is never a capsule. Round shapes stay only where the shape is
 the control's meaning or the thing is a mark: switches, color dots, swatches, progress, traffic lights, and the Peek's
@@ -117,6 +170,7 @@ shape at rest.
 | Quiet, destructive | as Quiet | none, `destructiveText` | step 1, red for fills | step 2, red for fills | 42 % |
 | Picker | 28 or 24, padding 12 / 8 or 10 / 6, 13 or 12 regular, up-down glyph 12 | step 1 | step 2 | step 3 | 42 % |
 
+- **Order**: see "Order of buttons".
 - An icon button that is **on** (a pinned extension) or whose popover is **open** keeps step 1.
 - `icon` is black 60 %, white 66 %. Over a Space the sidebar keeps `sidebarForeground`.
 - Hover fades in 0.12 s. Pressed is at once. Reduce Motion: no scale, fills only.
@@ -158,8 +212,8 @@ the pane that asked. Never two questions at once.
   button, no Return, the 0.5 s input protection and Escape stay as they are. Two answers that fit stand side by side,
   Allow at the trailing end as in today's dialogs; otherwise they stack in today's order, Allow first.
 - **Message** (today's infobar): the engine's icon, or today's icon for its kind, at 20 before the text; the text at 13
-  with its links inside; below it the engine's buttons and its separate link as a quiet button, before or after them as the
-  engine says. The close button is at the top trailing corner. The engine still decides when it goes.
+  with its links inside; below it the engine's buttons and its separate link as a quiet button, in the order of
+  "Order of buttons". The close button is at the top trailing corner. The engine still decides when it goes.
 - **Several waiting**: "1 of 3" and the edge of a second card (7 below). Order: permission questions, then messages,
   each in the order they came. A question answers something just done on the page, so it takes the place of an open
   message; the message waits and comes back after it. An open question is never replaced, and a message never replaces
@@ -167,7 +221,7 @@ the pane that asked. Never two questions at once.
   the old card reaches the new one. The engine can still end the one on screen. The count stands on the card's last line, leading, 12 in `secondaryText`, away from the close button;
   VoiceOver reads it ("1 of 3").
 - **Status line**: a 36 bar with normal buttons above the card, for what must stay in sight: debugging, automation, and every infobar the
-  engine does not let one close (tab sharing). It never waits in the queue. Order: icon, text, the engine's buttons
+  engine does not let one close (tab sharing). It never waits in the queue. From the left: icon, text, the engine's buttons
   (tab sharing can have two), then the close button when there is one. It is as wide as it needs, at most 560 or the
   page's width minus 24. When less than 160 would be left for the text, the buttons go to a second line. Two status lines stack, 8 apart. A longer text
   truncates, with the whole text in the tooltip and for VoiceOver.
@@ -212,8 +266,8 @@ narrower than 480. No icon and no decoration. A long title or host wraps; it nev
 
 | Page | Title | Sentence | Buttons |
 |---|---|---|---|
-| No Space yet | Welcome to Arkt | Bring your Spaces, pinned tabs and Archive over, or start fresh. | **Import**, New Space (only New Space, as the main one, when there is nothing to import) |
-| Page quit | This page quit unexpectedly | Something went wrong while showing <host>. ("this page" without a host) | **Reload**, Close Tab |
+| No Space yet | Welcome to Arkt | Bring your Spaces, pinned tabs and Archive over, or start fresh. | New Space, **Import** (only New Space, as the main one, when there is nothing to import) |
+| Page quit | This page quit unexpectedly | Something went wrong while showing <host>. ("this page" without a host) | Close Tab, **Reload** |
 | Tab elsewhere | This tab is open in another window | Move it here to keep reading. | **Move Here** |
 
 **Contrast rule.** The card draws `ThemeContrast.drawn(theme)`: the same colors and text tone as the sidebar.
@@ -374,6 +428,7 @@ ivory already. Spaces that look mustard use the person's own color, not this one
 | A separate Archive window | `design/archive-search` 2 and 9 | a Library section |
 | Downloads popover with rows of 52 and a footer of 40 | `design/downloads` | rows of 44, footer with small buttons |
 | Mustard main button, "one mustard pill per surface" | `design/brand` and every design that quotes it | "one main button per surface", graphite or ivory |
+| Any other order of buttons, in text or pictures | every older design | "Order of buttons" |
 | Circular corners in borders, rings and shadows | everywhere | the continuous curve |
 | Rail order Downloads, History, Spaces, Boosts | `design/library-history`, `design/library-spaces`, `design/boosts` | Archive first |
 | Crashed page with a tile, centered | `design/extensions` `surf-crashed` | group 6 |
@@ -395,8 +450,9 @@ Not asked; the simplest answer that fits the picks. The maintainer can change an
 9. The Library is the only place for the Archive, so its smallest window is larger than both old ones.
 10. The first run takes the large buttons (32) instead of the website's pills (50), and graphite instead of mustard. The Peek's circles stay.
 11. A click on the sidebar's Archive button opens the Archive; today the button only has a context menu.
-12. The focus ring starts 2 away from the main button, because both have one color.
+12. The focus ring starts 2 away from every control (decided by the project lead; it covers what #735 asks).
 13. The page info tail points at the address field, 9 beside the lock, which is too near the window's edge.
+14. In "Leave this page?" Leave is treated as destructive, and a shortcut conflict has no main button.
 
 ## Building it
 

@@ -93,8 +93,8 @@ enable delay, width (default 420), stacked buttons, neutral primary, Escape dism
 | Focus ring | pills and links: `ShellTokens.focusRing`, 3 pt outside the control (`KeyboardFocusRingView`, #642); text fields: the system focus ring; never mustard | `ShellTokens.focusRing` |
 | Shadow | `overlayShadow`: 0.5 pt edge black 0.12 (dark white 0.20), 18 / 48 blur black 0.22 (dark 0.55), 3 / 10 black 0.10 | new AlertTokens.overlayShadow |
 
-Button order: trailing edge holds the answer that continues; the cancel answer is to its left; a third answer (Allow
-This Time) goes between. Destructive confirmations keep today's behavior: no Return key on the destructive button,
+Button order: trailing edge holds the answer that continues; the cancel answer is directly to its left; a third answer goes
+left of both (`design/look-2027`, "Order of buttons", 2026-12-25; stacked, it goes between). Destructive confirmations keep today's behavior: no Return key on the destructive button,
 Escape is Cancel, so a stray Return never deletes anything.
 
 ### 3.3 The three hosts
