@@ -266,7 +266,7 @@ struct AutoArchiveTimerTests {
     let harness = Harness()
     await harness.state.setStarted(Self.start.addingTimeInterval(-100 * Self.hour))
     var settings = ArchiveSettings()
-    settings.setTabThreshold(.oneHour, forProfile: "default", scope: .thisProfile)
+    settings.setTabThreshold(.oneHour, forProfile: "default", scope: .thisProfile, knownProfiles: [])
     await harness.state.setSettings(settings)
     let tab = try harness.addTodayTab(idleHours: 2)
 
@@ -285,7 +285,8 @@ struct AutoArchiveTimerTests {
     #expect(harness.reports.isEmpty)
 
     var settings = ArchiveSettings()
-    settings.setTabThreshold(.oneHour, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile)
+    settings.setTabThreshold(
+      .oneHour, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile, knownProfiles: [])
     harness.timer.apply(settings)
 
     #expect(harness.timer.settings == settings)
@@ -304,7 +305,8 @@ struct AutoArchiveTimerTests {
     await eventually { await harness.state.heldLoadCount == 1 }
 
     var settings = ArchiveSettings()
-    settings.setTabThreshold(.oneHour, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile)
+    settings.setTabThreshold(
+      .oneHour, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile, knownProfiles: [])
     harness.timer.apply(settings)
     await harness.state.releaseLoads()
     try await starting.value

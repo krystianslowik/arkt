@@ -53,6 +53,9 @@ struct SidebarV3LaunchTests {
       #expect(json["version"] as? Int == SidebarStorageFormat.currentVersion)
       var expected = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
       expected["version"] = SidebarStorageFormat.currentVersion
+      expected["profiles"] = [
+        ["id": "default", "name": "Default", "color": 0], ["id": "work", "name": "work", "color": 1],
+      ]
       #expect((json as NSDictionary) == (expected as NSDictionary))
       try state.database.close()
       let reopened = try await ArktLaunch.openAndLoad(location, now: Date(timeIntervalSinceReferenceDate: 800_000_002))
