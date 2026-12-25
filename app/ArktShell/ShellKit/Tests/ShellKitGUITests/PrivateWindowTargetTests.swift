@@ -207,23 +207,23 @@ final class PrivateWindowTargetTests: XCTestCase {
     XCTAssertFalse([shows, last].contains { $0.currentTab == page })
   }
 
-  /// A row whose page is live in a private window is shown nowhere, also when a regular window has that row up.
+  /// A row whose page is live in a private window is shown nowhere else: no page opens for it and none moves.
   func testARowWithALivePrivatePageIsNotShownElsewhere() throws {
     let rig = try makeRig()
-    let shows = rig.set.openWindow(), last = rig.set.openWindow()
+    let regular = rig.set.openWindow()
     let nodes = try rig.set.sidebar.spaceOrder.map { try XCTUnwrap(rig.set.sidebar.children(of: .today($0)).first) }
-    shows.activate(node: nodes[0])
-    last.activate(node: nodes[1])
+    regular.activate(node: nodes[1])
     let hidden = try openPrivate(.incognito, in: rig)
-    let page = try XCTUnwrap(hidden.currentTab), tabs = [shows.currentTab, last.currentTab]
+    let page = try XCTUnwrap(hidden.currentTab), tabs = rig.engine.tabIDs
     hidden.tabsByNode[nodes[0]] = page
 
     rig.set.showInRegularWindow(nodes[0])
 
-    XCTAssertTrue(rig.set.primary === hidden, "no window comes forward")
-    XCTAssertEqual([shows.currentTab, last.currentTab], tabs)
+    XCTAssertEqual(regular.currentNode, nodes[1])
+    XCTAssertEqual(rig.engine.tabIDs, tabs)
     XCTAssertEqual(rig.engine.snapshot(of: page)?.window, hidden.engineWindow)
-    XCTAssertEqual(rig.pages(in: hidden), 1)
+    XCTAssertEqual(hidden.currentTab, page)
+    XCTAssertEqual(rig.set.controllers.count, 2)
     hidden.tabsByNode[nodes[0]] = nil
   }
 

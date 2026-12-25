@@ -312,9 +312,9 @@ final class SpacesBoardTests: XCTestCase {
     clip.scroll(to: NSPoint(x: 0, y: 330))
     XCTAssertEqual(table.hoveredRow, 11)
     section.beginDrag(of: [a])
+    pointer.y -= 330                                 // still in the window, so over another row
     clip.scroll(to: .zero)
     XCTAssertEqual(table.hoveredRow, 11, "a drag scrolls without it")
-    pointer.y -= 330
     section.endDrag()
     XCTAssertEqual(table.hoveredRow, 1)
     pointer = NSPoint(x: 60, y: -10)
