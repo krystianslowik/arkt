@@ -15,8 +15,8 @@ enum MenuCommands {
     items(in: menu).compactMap { entry in
       guard let target = target(of: entry.item, from: responder), isEnabled(entry.item, target) else { return nil }
       let keys = ShortcutCatalog.entry(for: entry.item)
-      return CommandBarResults.Command(id: entry.id, title: entry.item.title,      // after the check, which may retitle it
-                                       menus: entry.menus.joined(separator: " > "),
+      // The title is read after the check, which may change it ("Hide Toolbar").
+      return CommandBarResults.Command(id: entry.id, title: entry.item.title, menus: entry.menus.joined(separator: " > "),
                                        shortcut: keys?.keys.joined() ?? "", spokenShortcut: keys?.spoken ?? "")
     }
   }
