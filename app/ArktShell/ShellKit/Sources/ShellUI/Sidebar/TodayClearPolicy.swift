@@ -15,7 +15,7 @@ public enum TodayClearPolicy {
   /// so does a row shown in a window (#429: the tab this window shows, both panes of a Split View, and whatever another
   /// window shows); under `.unselected` a row holding a selected row stays too. `isSelected`, `playsMedia` and
   /// `isShown` answer for the row and everything inside it (a folder's tabs, a split's panes). Stops after `limit`
-  /// rows: whether there is anything to clear needs only the first.
+  /// rows (at least 1): whether there is anything to clear needs only the first.
   public static func rows(_ rows: [NodeID], scope: Scope, limit: Int = .max,
                           isSelected: (NodeID) -> Bool, playsMedia: (NodeID) -> Bool,
                           isShown: (NodeID) -> Bool = { _ in false }) -> [NodeID] {

@@ -94,7 +94,7 @@ extension ShellWindowController {
   func validateCopyLinkMenuItem(_ item: NSMenuItem) -> Bool? {
     switch item.action {
     case #selector(copyCurrentURL(_:)), #selector(copyCurrentURLAsMarkdown(_:)), #selector(copyCurrentURLAsQuote(_:)):
-      return !copyTargets().isEmpty
+      return !copyTargets(limit: 1).isEmpty
     case #selector(pasteURLAsNewTab(_:)):
       return true
     default:
@@ -104,8 +104,9 @@ extension ShellWindowController {
 
   /// What the copy actions take: an open Peek's page first (KB-013 works "in Peek"), else the selected tab rows
   /// (BH-191's multi-selection), else the current tab. Folder and split rows are skipped: their panes are not rows of
-  /// their own in the selection. A name and password in an address are left out (#1172).
-  private func copyTargets() -> [(url: URL, title: String, tab: TabID?)] {
+  /// their own in the selection. A name and password in an address are left out (#1172). Whether there is one at all needs
+  /// only the first (`limit`): each Cmd-T asks (#561).
+  private func copyTargets(limit: Int = .max) -> [(url: URL, title: String, tab: TabID?)] {
     if peek.isOpen, let session = peek.session {
       let snapshot = engine.snapshot(of: session.tab)
       let title = (snapshot?.title).flatMap { $0.isEmpty ? nil : $0 } ?? (HostDisplay.host(of: session.url) ?? "")
@@ -113,14 +114,14 @@ extension ShellWindowController {
     }
     let selected = sidebarController.selectedNodes
     let nodes = selected.isEmpty ? (currentNode.map { [$0] } ?? []) : selected
-    return nodes.compactMap { node in
+    return Array(nodes.lazy.compactMap { [self] node -> (url: URL, title: String, tab: TabID?)? in
       guard case .tab(_, let nodeURL, let nodeTitle)? = sidebar.node(node) else { return nil }
       let tab = tabsByNode[node]
       let snapshot = tab.flatMap { engine.snapshot(of: $0) }
       let url = (snapshot?.url ?? nodeURL).withoutLogin
       let title = (snapshot?.title).flatMap { $0.isEmpty ? nil : $0 } ?? HostDisplay.title(nodeTitle, for: nodeURL)
       return (url, title, tab)
-    }
+    }.prefix(limit))
   }
 
   private func write(_ text: String) {

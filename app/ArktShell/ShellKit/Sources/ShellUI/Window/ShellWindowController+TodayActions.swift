@@ -115,7 +115,7 @@ extension ShellWindowController {
   /// The row holding the current tab always reads as selected (as `SidebarSelection` seeds it), so Clear unselected
   /// never archives the shown page, nor tears its Split View apart, even after a Cmd-click deselected it.
   func todayRows(of space: SpaceID, scope: TodayClearPolicy.Scope, limit: Int = .max) -> [NodeID] {
-    let selected = Set(sidebarController.selectedNodes)
+    let selected = scope == .all ? [] : Set(sidebarController.selectedNodes)
     let current = currentNode
     let shown = visibleNodes.union(current.map { [$0] } ?? []).union(otherWindowsVisibleNodes?() ?? [])
     return TodayClearPolicy.rows(

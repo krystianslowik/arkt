@@ -1817,8 +1817,14 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
   /// The rows selected with Cmd-click and Shift-click in this outline.
   public private(set) var selection = SidebarSelection()
 
-  /// The selected nodes in display order. Looks up only their rows: each Cmd-T asks several times (#561).
+  /// The selected nodes in display order. Each Cmd-T asks several times (#561): a few are looked up by their rows, many
+  /// are picked out of the displayed rows in one walk, which needs no sorting.
   public var selectedNodes: [NodeID] {
+    if selection.count > 16 {
+      let selected = Set(selection.nodes)
+      let shown = displayedNodes.filter(selected.contains)
+      if shown.count == selected.count { return shown }
+    }
     let rows = IndexSet(selection.nodes.map(row(for:)).filter { $0 >= 0 })
     return selection.ordered(by: rows.compactMap(nodeID(atRow:)))
   }
