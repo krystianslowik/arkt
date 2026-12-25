@@ -265,17 +265,17 @@ const cbr=(i,t,u,x,sel)=>`<div class="row" style="height:34px;margin:0 6px;paddi
 const cbh=t=>`<div style="height:32px;padding:16px 16px 0;font:600 11px/8px var(--sys);color:var(--ink2)">${t}</div>`;
 const cbar=(W,H,pg,text,list)=>{const area=W-pg-10,w=Math.min(560,W-48),x=area<608?(W-w)/2:Math.round(pg+(area-w)/2),y=Math.max(48,Math.min(H/3,Math.round((H-520)/2)));
  return abs(`inset:0;background:${A=='L'?'rgba(32,35,33,.10)':'rgba(10,11,10,.28)'}`,'')+`<div class="abs panel" style="left:${x}px;top:${y}px;width:${w}px;max-height:${H-y-24}px;border-radius:16px;overflow:hidden;padding:0"><div class="row" style="height:48px;padding:0 16px;gap:10px;font-size:17px"><span style="color:var(--ink2)">${I('find')}</span><span class="gr">${text||''}<i style="display:inline-block;width:2px;height:20px;border-radius:1px;background:${A=='L'?'#8A5A0E':'#E9B520'};vertical-align:-4px;margin:0 1px"></i>${text?'':'<span style="color:var(--ink2)">Search or enter address</span>'}</span></div>${list?`<div style="height:1px;background:var(--line)"></div>${list}<div style="height:6px"></div>`:''}</div>`};
-const fw=(card,o={})=>{const W=o.w||1280,H=o.h||800,sw=o.sw||240,th=THEME[o.t||'dune'];let h=win(W,H,{theme:th,empty:1,title:'Home',host:'Search or enter address',rows:o.rows||`<div class="sr" style="color:var(--ink2);font-weight:400">${I('plus')}New Tab</div>`,card:spaceCard(th[A],card),over:o.closed?'':cbar(W,H,sw,o.text,o.list)});
+const fw=(card,o={})=>{const W=o.w||1280,H=o.h||800,sw=o.sw||240,th=THEME[o.t||'dune'];let h=win(W,H,{theme:th,empty:1,title:o.name||'Home',host:'Search or enter address',rows:o.rows||`<div class="sr" style="color:var(--ink2);font-weight:400">${I('plus')}New Tab</div>`,card:spaceCard(th[A],card),over:o.closed?'':cbar(W,H,sw,o.text,o.list)});
  if(sw!=240)h=h.replace('width:216px',`width:${sw-24}px`).replace(/width:220px/g,`width:${sw-20}px`).replace('width:224px',`width:${sw-16}px`).replace('left:240px',`left:${sw}px`);if(sw<200)h=h.replace(ib('back','tb')+ib('fwd','tb d'),'');return[W,H,h]};
-const F3=['ia','ba','ea'];
+const F3=['ia','ba','ea'],IR=()=>sr('F','Field guide to lichens')+sr('R','Release checklist')+`<div class="hr" style="margin:8px 9px 12px"></div><div class="sr" style="color:var(--ink2);font-weight:400">${I('plus')}New Tab</div>`+sr('A','Atlas of mosses');
 Object.assign(S,{
 'first-page':()=>fw(fcard(F3)),
 'first-page-closed':()=>fw(fcard(F3),{closed:1}),
 'first-page-indigo':()=>fw(fcard(F3),{closed:1,t:'indigo'}),
 'first-page-one':()=>fw(fcard(['ba'])),
 'first-page-waiting':()=>fw(fcard(['ia','bw','ea']),{closed:1}),
-'first-page-done':()=>fw(fcard(['id','ba','ea']),{closed:1,rows:sr('F','Field guide to lichens')+sr('R','Release checklist')+`<div class="hr" style="margin:8px 9px 12px"></div><div class="sr" style="color:var(--ink2);font-weight:400">${I('plus')}New Tab</div>`+sr('A','Atlas of mosses')}),
-'first-page-all-done':()=>fw(fcard(['id','bd']),{closed:1}),
+'first-page-done':()=>fw(fcard(['id','ba','ea']),{closed:1,t:'mist',name:'Reading',rows:IR()}),
+'first-page-all-done':()=>fw(fcard(['id','bd']),{closed:1,t:'mist',name:'Reading',rows:IR()}),
 'first-page-none':()=>fw(sym('empty')+plain('Nothing open in Home','Open a page and it shows up here.',bt('New Tab','pr'))),
 'first-page-typing':()=>fw(fcard(F3),{text:'moss',list:cbh('Tabs')+cbr('A','Atlas of mosses','mosses.example','Switch to Tab',1)+cbr('M','Moss garden, year two','garden.example')+cbr('B','Bryophytes and mosses','bryo.example')+cbh('History')+cbr('clock','Moss on north walls','walls.example','12 min')+cbr('clock','Mosses of the high moor','moor.example','3 h')+cbr('clock','Moss or lichen?','lichens.example','Yesterday')+cbh('Search')+cbr('find','Search for "moss"')+cbr('find','moss identification')+cbr('find','moss garden')}),
 'first-page-small':()=>fw(fcard(F3),{w:640,h:420,sw:150}),
