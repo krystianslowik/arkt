@@ -35,6 +35,8 @@ public final class URLBarView: NSView {
   public var onPress: (@MainActor () -> Void)?
   /// The context menu's Show / Hide Toolbar item.
   public var onToggleToolbar: (@MainActor () -> Void)?
+  /// The context menu's Boost This Site item (#645); nil, and no item, where no Boost runs.
+  var onBoost: (@MainActor () -> Void)?
   /// The page's site glyph at the text's leading edge (#582): a lock, a warning or a file, as the page info panel's
   /// connection line shows it. Nil hides it: no page, a page of the browser itself (the pill stays inert), or an engine
   /// without page info.
@@ -248,18 +250,26 @@ public final class URLBarView: NSView {
 
   public override func menu(for event: NSEvent) -> NSMenu? { contextMenu() }
 
-  /// Show / Hide Toolbar, titled for the current state. Built fresh for each request.
+  /// Boost This Site where it can be, and Show / Hide Toolbar, titled for the current state. Built fresh for each
+  /// request.
   public func contextMenu() -> NSMenu {
     applyPendingSidebarAppearance()
     let menu = NSMenu()
     let item = NSMenuItem(title: ToolbarSetting.menuTitle(isVisible: isToolbarVisible),
                           action: #selector(toggleToolbarFromMenu(_:)), keyEquivalent: "")
     item.target = self
+    if onBoost != nil {
+      let boost = NSMenuItem(title: "Boost This Site", action: #selector(boostFromMenu(_:)), keyEquivalent: "")
+      boost.target = self
+      menu.addItem(boost)
+      menu.addItem(.separator())
+    }
     menu.addItem(item)
     return menu
   }
 
   @objc private func toggleToolbarFromMenu(_ sender: Any?) { onToggleToolbar?() }
+  @objc private func boostFromMenu(_ sender: Any?) { onBoost?() }
 
   public override func updateTrackingAreas() {
     super.updateTrackingAreas()

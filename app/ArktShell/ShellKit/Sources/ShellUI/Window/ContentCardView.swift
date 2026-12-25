@@ -46,6 +46,11 @@ public final class ContentCardView: NSView, PageControlsHost {
   var zoomPillView: ZoomPillView? {
     didSet { hostPageControl(zoomPillView, instead: oldValue, above: findBarView ?? closeButton ?? clipView) }
   }
+  /// A pane beside the page, inside the card's corners, that takes its width from the page area: the Boost code pane
+  /// (#645). Below the Toolbar, at the trailing edge.
+  var sidePaneView: NSView? { didSet { hostInClip(sidePaneView, instead: oldValue) } }
+  /// Covers the page area while the user works on the page itself: the Boost picker (#645).
+  var pageToolView: NSView? { didSet { hostInClip(pageToolView, instead: oldValue) } }
   /// The link status pill (#114), above the page at a bottom corner; created on first use.
   private(set) var statusPillView: StatusPillView?
   /// The loading line on the card's top edge (#649); created on first use.
@@ -122,8 +127,31 @@ public final class ContentCardView: NSView, PageControlsHost {
   private var contentFrame: CGRect { split.contentFrame }
 
   private var split: CardToolbarLayout {
-    CardToolbarLayout.compute(bounds: clipView.bounds, toolbarVisible: showsToolbar,
-                              toolbarHeight: ContentToolbarView.height)
+    var split = CardToolbarLayout.compute(bounds: clipView.bounds, toolbarVisible: showsToolbar,
+                                          toolbarHeight: ContentToolbarView.height)
+    if sidePaneView != nil {
+      let width = BoostCodePane.width(in: split.contentFrame.width)
+      split.contentFrame.size.width -= width
+      if userInterfaceLayoutDirection == .rightToLeft { split.contentFrame.origin.x += width }
+    }
+    return split
+  }
+
+  /// The side pane's place: what the page left of the area below the Toolbar.
+  private var sidePaneFrame: CGRect {
+    let page = split.contentFrame
+    return CGRect(x: page.minX > 0 ? 0 : page.maxX, y: page.minY, width: clipView.bounds.width - page.width,
+                  height: page.height)
+  }
+
+  private func hostInClip(_ view: NSView?, instead old: NSView?) {
+    guard view !== old else { return }
+    old?.removeFromSuperview()
+    if let view {
+      view.autoresizingMask = []
+      clipView.addSubview(view, positioned: .below, relativeTo: toolbar)
+    }
+    needsLayout = true
   }
 
   @available(*, unavailable)
@@ -214,6 +242,8 @@ public final class ContentCardView: NSView, PageControlsHost {
     toolbar.frame = split.toolbarFrame
     contentView?.frame = split.contentFrame
     pageOverlayView?.frame = split.contentFrame
+    pageToolView?.frame = split.contentFrame
+    if let sidePaneView { sidePaneView.frame = sidePaneFrame }
     emptyStateView?.frame = clipView.bounds
     layoutFindBar()
     layoutZoomPill()

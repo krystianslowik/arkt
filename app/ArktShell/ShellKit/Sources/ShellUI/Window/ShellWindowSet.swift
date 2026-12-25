@@ -38,6 +38,8 @@ public final class ShellWindowSet {
   public var downloads: DownloadsCenter? {
     didSet { downloads?.primaryWindow = { [weak self] in self?.primary } }
   }
+  /// The user's Boosts (#645); nil while the engine applies none, and then no window offers them.
+  public var boosts: BoostsCenter?
   /// The sidebar banner (#648): every window this set builds shows its notice. Nil: no banner.
   public var sidebarBanner: SidebarBannerCenter? {
     didSet { sidebarBanner?.activeDownloadCount = { [weak self] in self?.downloads?.model.activeItems.count ?? 0 } }
@@ -802,6 +804,7 @@ public final class ShellWindowSet {
     didPresentPendingRecoveryForTesting?(controller)
     downloads?.attach(to: controller)
     sidebarBanner?.attach(to: controller)
+    if let boosts { controller.boosts = WindowBoosts(center: boosts, owner: controller) }
     // #331: the session's first window is the one a relaunch restores; it opens on the saved sidebar state. Later
     // windows (New Window, a Dock reopen) keep the defaults.
     if !adoptedSavedSidebarState {

@@ -24,6 +24,14 @@ struct BoostModelTests {
 
   // MARK: Style
 
+  @Test func aSiteIsShownByTheRuleForHosts() {
+    #expect(SiteBoost.shown("fieldguide.example") == "fieldguide.example")
+    #expect(SiteBoost.shown("localhost:3000") == "localhost:3000")
+    #expect(SiteBoost.shown("xn--mnchen-3ya.example:8080") == "m\u{FC}nchen.example:8080")
+    #expect(SiteBoost.shown("xn--80ak6aa92e.com") == "xn--80ak6aa92e.com", "a look-alike stays encoded")
+    #expect(SiteBoost.shown("[::1]:80") == "[::1]:80")
+  }
+
   @Test func aPageColorHasALightAndADarkValue() {
     let css = BoostStyle.css(of: boost { $0.pageColor = .paper })
     #expect(css.contains("background: rgb(244 236 218 / 1.0) !important"))

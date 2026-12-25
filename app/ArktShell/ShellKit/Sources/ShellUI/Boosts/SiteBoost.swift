@@ -27,6 +27,16 @@ public struct SiteBoost: Equatable, Sendable {
 
   public init(site: String) { self.site = site }
 
+  /// The site as the user reads it, by the shell's one rule for hosts; the port of a site that has one stays.
+  var shownSite: String { Self.shown(site) }
+
+  static func shown(_ site: String) -> String {
+    guard let colon = site.lastIndex(of: ":"), site[site.index(after: colon)...].allSatisfy(\.isNumber) else {
+      return HostDisplay.text(forHost: site)
+    }
+    return HostDisplay.text(forHost: String(site[..<colon])) + site[colon...]
+  }
+
   var pageColor: BoostPageColor? {
     get { pageColorName.flatMap(BoostPageColor.init) }
     set { pageColorName = newValue?.rawValue }

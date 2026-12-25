@@ -1,0 +1,487 @@
+import AppKit
+import EngineAPI
+import EngineAPITestSupport
+import XCTest
+@testable import ShellUI
+
+/// Boosts (#645) in a shell window, on InMemoryEngine's Boosts: where the way in shows, the panel, the picker and the
+/// code pane, what each does to the engine, what closes them, VoiceOver and Reduce Motion. No synthetic input: presses
+/// go through the views' own actions.
+@MainActor
+final class BoostsWindowTests: XCTestCase {
+  private var engine: InMemoryEngine!
+  private var center: BoostsCenter!
+  private var controller: ShellWindowController!
+  private var tab: TabID!
+  private var said: [String] = []
+
+  private let banner = BoostElement(selector: "#banner", name: "Newsletter banner",
+                                    frame: CGRect(x: 120, y: 200, width: 300, height: 80))
+  private let footer = BoostElement(selector: "footer.site", name: "Footer",
+                                    frame: CGRect(x: 0, y: 500, width: 900, height: 160))
+
+  override func setUp() async throws {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    said = []
+    engine = InMemoryEngine()
+    engine.offersBoosts = true
+    center = try XCTUnwrap(BoostsCenter(engine: engine, boosts: []))
+    try makeWindow()
+  }
+
+  override func tearDown() async throws {
+    closeWindow()
+    center = nil
+    engine = nil
+  }
+
+  private func closeWindow() {
+    controller?.boosts?.closeAll()
+    controller?.close()
+    controller = nil
+  }
+
+  private func makeWindow(width: CGFloat = 1200, height: CGFloat = 800, offers: Bool = true) throws {
+    closeWindow()
+    controller = ShellWindowController(engine: engine, sidebar: StubSidebar.sample(), toolbarSetting: .ephemeral())
+    if offers { controller.boosts = WindowBoosts(center: center, owner: controller) }
+    controller.boosts?.reduceMotion = { true }
+    controller.boosts?.announce = { [weak self] in self?.said.append($0) }
+    controller.window?.setFrame(NSRect(x: 100, y: 100, width: width, height: height), display: false)
+    controller.showWindow(nil)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    tab = try XCTUnwrap(controller.currentTab)
+    try open("https://fieldguide.example/trails")
+  }
+
+  private func open(_ address: String) throws {
+    engine.navigate(tab, to: try XCTUnwrap(URL(string: address)))
+    engine.finishLoad(tab, title: "Page")
+  }
+
+  private var boosts: WindowBoosts { controller.boosts! }
+  private var css: String { engine.inMemoryBoosts.applied.first?.css ?? "" }
+  private var stored: SiteBoost? { center.boost(of: "fieldguide.example") }
+
+  private func openPanel() throws -> BoostPanelView {
+    controller.toggleBoostPanel()
+    let view = try XCTUnwrap(boosts.panel.view)
+    view.layoutSubtreeIfNeeded()
+    return view
+  }
+
+  private func menuTitles() -> [String] { controller.urlBar.contextMenu().items.map(\.title) }
+
+  // MARK: The way in
+
+  func testTheMenuOffersABoostOnlyWhereOneRuns() throws {
+    XCTAssertTrue(controller.canBoost)
+    XCTAssertEqual(menuTitles().first, "Boost This Site")
+    try open("chrome://settings/")
+    XCTAssertFalse(controller.canBoost)
+    XCTAssertFalse(menuTitles().contains("Boost This Site"))
+    try open("file:///tmp/notes.html")
+    XCTAssertFalse(controller.canBoost)
+    try open("https://fieldguide.example/")
+    engine.inMemoryBoosts.privateTabs = [tab]
+    controller.refreshBoosts()
+    XCTAssertFalse(controller.canBoost)
+    controller.toggleBoostPanel()
+    XCTAssertFalse(boosts.panel.isShown)
+  }
+
+  func testAWindowWithoutACenterOffersNone() throws {
+    try makeWindow(offers: false)
+    XCTAssertFalse(controller.canBoost)
+    XCTAssertFalse(menuTitles().contains("Boost This Site"))
+    controller.toggleBoostPanel()
+    XCTAssertNil(controller.boosts)
+  }
+
+  func testAnEngineWithoutBoostsGetsNoCenter() {
+    XCTAssertNil(BoostsCenter(engine: InMemoryEngine(), boosts: []))
+  }
+
+  func testTheMenuItemOpensThePanel() throws {
+    let item = try XCTUnwrap(controller.urlBar.contextMenu().items.first)
+    XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
+    XCTAssertTrue(boosts.panel.isShown)
+  }
+
+  // MARK: The panel
+
+  func testOpeningThePanelMakesNoBoost() throws {
+    let view = try openPanel()
+    XCTAssertNil(stored)
+    XCTAssertFalse(view.deleteButton.isEnabled)
+    XCTAssertFalse(view.onSwitch.isEnabled)
+    XCTAssertEqual(view.siteLabel.stringValue, "fieldguide.example")
+    XCTAssertEqual(boosts.panel.shell?.panel.accessibilityLabel(), "Boost for fieldguide.example")
+    XCTAssertTrue(boosts.panel.shell?.panel.firstResponder === view.colors.choices[0])
+  }
+
+  func testColorAndFontReachThePageAtOnceAndGoAgain() throws {
+    let view = try openPanel()
+    view.colors.choices[1].performClick(nil)
+    XCTAssertEqual(stored?.pageColor, .paper)
+    XCTAssertFalse(css.isEmpty)
+    XCTAssertEqual(view.colors.chosen, 1)
+    XCTAssertTrue(view.deleteButton.isEnabled)
+    view.fonts.choices[2].performClick(nil)
+    XCTAssertEqual(stored?.font, .serif)
+    view.colors.choices[0].performClick(nil)
+    view.fonts.choices[0].performClick(nil)
+    XCTAssertNil(stored, "nothing is left of it")
+    XCTAssertEqual(engine.inMemoryBoosts.applied, [])
+  }
+
+  func testTurningOffKeepsTheBoostAndAsksNothing() throws {
+    let view = try openPanel()
+    view.colors.choices[3].performClick(nil)
+    view.onSwitched?(false)
+    XCTAssertEqual(stored?.pageColor, .sky)
+    XCTAssertEqual(stored?.isOn, false)
+    XCTAssertEqual(engine.inMemoryBoosts.applied, [])
+    XCTAssertNil(boosts.deleteSheet)
+    view.onSwitched?(true)
+    XCTAssertFalse(css.isEmpty)
+  }
+
+  func testTheArrowKeysMoveTheChoiceAndTabStopsOnceInAGroup() throws {
+    let view = try openPanel()
+    XCTAssertEqual(view.colors.choices.filter(\.acceptsFirstResponder).count, 1)
+    view.colors.choices[0].onStep?(-1)
+    XCTAssertEqual(view.colors.chosen, view.colors.choices.count - 1, "around the end")
+    XCTAssertEqual(stored?.pageColor, .night)
+    XCTAssertTrue(boosts.panel.shell?.panel.firstResponder === view.colors.choices.last)
+    XCTAssertEqual(view.colors.choices.filter(\.acceptsFirstResponder).count, 1)
+  }
+
+  func testVoiceOverReadsTheGroupsAsRadioGroups() throws {
+    let view = try openPanel()
+    XCTAssertEqual(view.colors.accessibilityRole(), .radioGroup)
+    XCTAssertEqual(view.colors.accessibilityLabel(), "Page color")
+    let swatch = view.colors.choices[1]
+    XCTAssertEqual(swatch.cell?.accessibilityRole(), .radioButton)
+    XCTAssertEqual(swatch.cell?.accessibilityLabel(), "Paper")
+    XCTAssertEqual(swatch.cell?.accessibilityValue() as? NSNumber, 0)
+    swatch.performClick(nil)
+    XCTAssertEqual(swatch.cell?.accessibilityValue() as? NSNumber, 1)
+  }
+
+  func testShowBringsAHiddenElementBackAndKeepsTheKeyboard() throws {
+    center.hide(banner, on: "fieldguide.example")
+    center.hide(footer, on: "fieldguide.example")
+    let view = try openPanel()
+    XCTAssertEqual(view.rows.map(\.label.stringValue), ["Newsletter banner", "Footer"])
+    boosts.panel.shell?.panel.makeFirstResponder(view.rows[0].showButton)
+    view.rows[0].showButton.performClick(nil)
+    XCTAssertEqual(stored?.hidden.map(\.selector), ["footer.site"])
+    XCTAssertTrue(boosts.panel.shell?.panel.firstResponder === view.rows[0].showButton)
+    view.rows[0].showButton.performClick(nil)
+    XCTAssertNil(stored)
+    XCTAssertTrue(boosts.panel.shell?.panel.firstResponder === view.hideButton)
+  }
+
+  func testEveryControlLiesInsideThePanelAlsoWithManyRowsInALowWindow() throws {
+    for index in 0..<30 {
+      center.hide(BoostElement(selector: "#e\(index)", name: String(repeating: "A long name ", count: 8), frame: .zero),
+                  on: "fieldguide.example")
+    }
+    try makeWindow(width: 760, height: 480)
+    let view = try openPanel()
+    let screen = try XCTUnwrap(controller.window?.screen?.visibleFrame)
+    XCTAssertTrue(screen.contains(try XCTUnwrap(boosts.panel.shell).body.window!.frame.intersection(screen)))
+    for button in [view.doneButton, view.deleteButton] {
+      XCTAssertTrue(view.bounds.contains(button.frame.intersection(view.bounds)))
+      XCTAssertGreaterThanOrEqual(button.frame.minY, view.scrollView.frame.maxY)
+      XCTAssertLessThanOrEqual(button.frame.maxY, view.bounds.maxY)
+    }
+    XCTAssertGreaterThan(view.scrollView.documentView!.frame.height, view.scrollView.frame.height)
+    XCTAssertNotNil(view.scrollView.layer?.mask, "more below fades out")
+    for row in view.rows {
+      row.layoutSubtreeIfNeeded()
+      XCTAssertLessThanOrEqual(row.label.frame.maxX, row.showButton.frame.minX)
+    }
+  }
+
+  func testAnotherSiteOrTabClosesThePanelAndThePagesOwnMoveDoesNot() throws {
+    _ = try openPanel()
+    try open("https://fieldguide.example/other")
+    XCTAssertTrue(boosts.panel.isShown)
+    try open("https://elsewhere.example/")
+    XCTAssertFalse(boosts.panel.isShown)
+  }
+
+  func testDeleteAsksFirst() throws {
+    center.change("fieldguide.example") { $0.css = "a { color: red }" }
+    let view = try openPanel()
+    view.deleteButton.performClick(nil)
+    let sheet = try XCTUnwrap(boosts.deleteSheet)
+    XCTAssertFalse(boosts.panel.isShown)
+    XCTAssertTrue(WindowBoosts.deleteQuestion(stored!).paragraphs[0].text.contains("The code you wrote"))
+    XCTAssertNotNil(stored)
+    sheet.onAnswer?(.cancel)
+    XCTAssertNotNil(stored)
+    controller.window?.endSheet(try XCTUnwrap(sheet.window))
+    let again = try openPanel()
+    again.deleteButton.performClick(nil)
+    let second = try XCTUnwrap(boosts.deleteSheet)
+    second.onAnswer?(.primary)
+    XCTAssertNil(stored)
+    XCTAssertEqual(engine.inMemoryBoosts.applied, [])
+    controller.window?.endSheet(try XCTUnwrap(second.window))
+  }
+
+  // MARK: Picking
+
+  private func startPicking() throws -> BoostPickerView {
+    try openPanel().hideButton.performClick(nil)
+    let picker = try XCTUnwrap(boosts.picker)
+    picker.isPointerOnLabel = { false }
+    picker.layoutSubtreeIfNeeded()
+    return picker
+  }
+
+  func testHideAnElementPicksOnThePageAndGivesThePanelBack() throws {
+    let picker = try startPicking()
+    let fake = engine.inMemoryBoosts
+    XCTAssertFalse(boosts.panel.isShown)
+    XCTAssertTrue(fake.isPicking(in: tab))
+    XCTAssertEqual(said, ["Picking. Click an element to hide it"])
+    XCTAssertTrue(controller.window?.firstResponder === picker.doneButton)
+
+    fake.hover(banner, in: tab)
+    XCTAssertFalse(picker.label.isHidden)
+    XCTAssertEqual(picker.nameLabel.stringValue, "Newsletter banner")
+    XCTAssertEqual(picker.outline.path?.boundingBox, banner.frame.insetBy(dx: -3, dy: -3))
+    XCTAssertEqual(picker.label.frame.maxY, banner.frame.minY, "the pointer gets there without leaving the element")
+
+    fake.click(banner, in: tab)
+    XCTAssertEqual(stored?.hidden, [.init(selector: "#banner", name: "Newsletter banner")])
+    XCTAssertTrue(css.contains("#banner"))
+    XCTAssertEqual(picker.countLabel.stringValue, "1 hidden")
+    XCTAssertTrue(picker.label.isHidden)
+    XCTAssertTrue(controller.window?.firstResponder === picker.doneButton)
+
+    picker.doneButton.performClick(nil)
+    XCTAssertNil(boosts.picker)
+    XCTAssertNil(picker.superview)
+    XCTAssertFalse(fake.isPicking(in: tab))
+    XCTAssertTrue(boosts.panel.isShown)
+  }
+
+  func testUndoShowsTheLastHiddenElement() throws {
+    let picker = try startPicking()
+    XCTAssertFalse(picker.undoButton.isEnabled)
+    engine.inMemoryBoosts.click(banner, in: tab)
+    engine.inMemoryBoosts.click(footer, in: tab)
+    picker.undoButton.performClick(nil)
+    XCTAssertEqual(stored?.hidden.map(\.name), ["Newsletter banner"])
+    XCTAssertEqual(said.last, "Footer shown")
+    picker.undoButton.performClick(nil)
+    XCTAssertNil(stored)
+    XCTAssertFalse(picker.undoButton.isEnabled)
+    XCTAssertTrue(controller.window?.firstResponder === picker.doneButton)
+  }
+
+  func testUndoLeavesWhatWasHiddenBefore() throws {
+    center.hide(banner, on: "fieldguide.example")
+    let picker = try startPicking()
+    engine.inMemoryBoosts.click(banner, in: tab)
+    XCTAssertFalse(picker.undoButton.isEnabled)
+    XCTAssertEqual(stored?.hidden.count, 1)
+  }
+
+  func testOnlyTheBarAndTheLabelTakeThePointer() throws {
+    let picker = try startPicking()
+    engine.inMemoryBoosts.hover(banner, in: tab)
+    let host = try XCTUnwrap(picker.superview)
+    func hit(_ point: NSPoint) -> NSView? { picker.hitTest(picker.convert(point, to: host)) }
+    XCTAssertNil(hit(NSPoint(x: 140, y: 230)))
+    XCTAssertNotNil(hit(NSPoint(x: picker.bar.frame.midX, y: picker.bar.frame.midY)))
+    XCTAssertNotNil(hit(NSPoint(x: picker.label.frame.midX, y: picker.label.frame.midY)))
+  }
+
+  func testUnderThePointerOnTheLabelTheElementStays() throws {
+    let picker = try startPicking()
+    engine.inMemoryBoosts.hover(banner, in: tab)
+    picker.isPointerOnLabel = { true }
+    engine.inMemoryBoosts.hover(footer, in: tab)
+    XCTAssertEqual(picker.element, banner)
+    picker.hideButton.performClick(nil)
+    XCTAssertEqual(stored?.hidden.map(\.selector), ["#banner"])
+  }
+
+  func testWhateverIsNoSelectorIsNotHidden() throws {
+    _ = try startPicking()
+    engine.inMemoryBoosts.click(BoostElement(selector: "a{} body", name: "Trick", frame: .zero), in: tab)
+    XCTAssertNil(stored)
+    XCTAssertEqual(said.last, "Trick cannot be hidden")
+  }
+
+  func testPickingEndsWithThePageAndWithEscape() throws {
+    var picker = try startPicking()
+    engine.navigate(tab, to: URL(string: "https://fieldguide.example/next")!)
+    XCTAssertNil(boosts.picker)
+    XCTAssertFalse(boosts.panel.isShown)
+    engine.finishLoad(tab, title: "Next")
+    picker = try startPicking()
+    picker.cancelOperation(nil)
+    XCTAssertNil(boosts.picker)
+    XCTAssertFalse(engine.inMemoryBoosts.isPicking(in: tab))
+  }
+
+  func testTheBarFitsASmallWindow() throws {
+    try makeWindow(width: 520, height: 400)
+    let picker = try startPicking()
+    picker.showCount(12)
+    picker.layoutSubtreeIfNeeded()
+    XCTAssertGreaterThanOrEqual(picker.bar.frame.minX, 0)
+    XCTAssertLessThanOrEqual(picker.bar.frame.maxX, picker.bounds.maxX)
+    XCTAssertLessThanOrEqual(picker.promptLabel.frame.maxX, picker.countLabel.frame.minX)
+    XCTAssertLessThanOrEqual(picker.countLabel.frame.maxX, picker.undoButton.frame.minX)
+    XCTAssertLessThanOrEqual(picker.undoButton.frame.maxX, picker.doneButton.frame.minX)
+  }
+
+  // MARK: Code
+
+  private func openCode() throws -> BoostCodePane {
+    try openPanel().codeButton.performClick(nil)
+    let pane = try XCTUnwrap(boosts.codePane)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    pane.layoutSubtreeIfNeeded()
+    return pane
+  }
+
+  private func type(_ text: String, in pane: BoostCodePane) {
+    let editor = pane.editor
+    editor.insertText(text, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+  }
+
+  func testTheCodePaneStandsBesideThePage() throws {
+    let page = try XCTUnwrap(engine.contentView(for: tab))
+    let before = page.frame
+    let pane = try openCode()
+    XCTAssertEqual(pane.frame.width, BoostCodePane.width)
+    XCTAssertEqual(pane.frame.height, before.height)
+    XCTAssertEqual(page.frame.width, before.width - BoostCodePane.width)
+    XCTAssertTrue(controller.window?.firstResponder === pane.editor)
+    pane.doneButton.performClick(nil)
+    XCTAssertNil(pane.superview)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertEqual(page.frame, before)
+  }
+
+  func testCSSAppliesWhileTyping() throws {
+    let pane = try openCode()
+    XCTAssertEqual(pane.status, "")
+    type("h1 { color: teal }", in: pane)
+    XCTAssertTrue(css.contains("h1 { color: teal }"))
+    XCTAssertEqual(pane.status, "Applied")
+    center.setOn(false, for: "fieldguide.example")
+    XCTAssertEqual(pane.statusLabel.stringValue, "Boost is off")
+  }
+
+  func testAScriptRunsOnlyAfterRunAndReload() throws {
+    let pane = try openCode()
+    pane.show(.script)
+    type("document.title = 'x'", in: pane)
+    XCTAssertEqual(engine.inMemoryBoosts.applied, [])
+    XCTAssertEqual(stored?.script, "")
+    XCTAssertEqual(pane.status, "Not run yet")
+    XCTAssertTrue(pane.runButton.isEnabled)
+    pane.runButton.performClick(nil)
+    XCTAssertEqual(engine.inMemoryBoosts.applied.first?.script, "document.title = 'x'")
+    XCTAssertEqual(engine.snapshot(of: tab)?.isLoading, true, "it reloads")
+    XCTAssertEqual(pane.status, "Applied")
+    XCTAssertFalse(pane.runButton.isEnabled)
+    XCTAssertTrue(boosts.codePane === pane, "a reload of the same site keeps the pane")
+  }
+
+  func testDoneKeepsWhatWasTypedWithoutRunningIt() throws {
+    let pane = try openCode()
+    pane.show(.script)
+    type("later()", in: pane)
+    pane.doneButton.performClick(nil)
+    XCTAssertEqual(stored?.scriptDraft, "later()")
+    XCTAssertEqual(engine.inMemoryBoosts.applied, [])
+    let again = try openCode()
+    again.show(.script)
+    XCTAssertEqual(again.editor.string, "later()")
+  }
+
+  func testAnEngineWithoutScriptsShowsCSSAlone() throws {
+    engine.inMemoryBoosts.runsScripts = false
+    let pane = try openCode()
+    XCTAssertNil(pane.languagePicker)
+    XCTAssertTrue(pane.runButton.isHidden)
+  }
+
+  func testTheEditorCorrectsNothingAndEscapeCloses() throws {
+    let editor = try openCode().editor
+    XCTAssertFalse(editor.isAutomaticQuoteSubstitutionEnabled)
+    XCTAssertFalse(editor.isAutomaticDashSubstitutionEnabled)
+    XCTAssertFalse(editor.isAutomaticTextReplacementEnabled)
+    XCTAssertFalse(editor.isAutomaticSpellingCorrectionEnabled)
+    XCTAssertFalse(editor.isRichText)
+    XCTAssertEqual(editor.accessibilityLabel(), "CSS for fieldguide.example")
+    editor.cancelOperation(nil)
+    XCTAssertNil(boosts.codePane)
+  }
+
+  func testUndoStaysInItsOwnLanguage() throws {
+    let pane = try openCode()
+    type("a {}", in: pane)
+    pane.show(.script)
+    XCTAssertEqual(pane.editor.undoManager?.canUndo, false)
+    pane.show(.css)
+    XCTAssertEqual(pane.editor.undoManager?.canUndo, true)
+  }
+
+  func testTheGutterNumbersTheLinesInView() throws {
+    let pane = try openCode()
+    XCTAssertEqual(pane.gutter.visibleLines().numbers, 1..<2)
+    type((1...400).map { "/* \($0) */" }.joined(separator: "\n"), in: pane)
+    pane.scrollView.contentView.scroll(to: NSPoint(x: 0, y: BoostEditor.inset.height + 100 * pane.editor.lineHeight))
+    let lines = pane.gutter.visibleLines()
+    XCTAssertEqual(lines.numbers.lowerBound, 101)
+    XCTAssertEqual(lines.top, 0, accuracy: 0.5)
+    XCTAssertLessThan(lines.numbers.count, 80)
+  }
+
+  func testAnotherSiteClosesTheCode() throws {
+    let pane = try openCode()
+    try open("https://elsewhere.example/")
+    XCTAssertNil(boosts.codePane)
+    XCTAssertNil(pane.superview)
+  }
+
+  func testThePanelOffersAReloadForAnotherScript() throws {
+    center.change("fieldguide.example") { $0.script = "a()" }
+    let view = try openPanel()
+    XCTAssertFalse(view.reloadButton.isHidden)
+    view.reloadButton.performClick(nil)
+    XCTAssertTrue(view.reloadButton.isHidden)
+    XCTAssertEqual(engine.snapshot(of: tab)?.isLoading, true)
+  }
+
+  func testMotionMovesFromTheEdgeAndFadesUnderReduceMotion() throws {
+    let pane = BoostCodePane(site: "a.example", center: center)
+    pane.animateIn(reduceMotion: false)
+    XCTAssertEqual(Set(pane.layer?.animationKeys() ?? []), ["opacity", "transform.translation.x"])
+    let still = BoostCodePane(site: "a.example", center: center)
+    still.animateIn(reduceMotion: true)
+    XCTAssertEqual(still.layer?.animationKeys(), ["opacity"])
+    XCTAssertEqual(still.layer?.animation(forKey: "opacity")?.duration, BoostCodePane.reducedDuration)
+  }
+
+  func testClosingTheWindowEndsPickingAndLetsGo() throws {
+    _ = try startPicking()
+    weak let gone = controller.boosts
+    closeWindow()
+    XCTAssertFalse(engine.inMemoryBoosts.isPicking(in: tab))
+    XCTAssertNil(gone)
+  }
+}
