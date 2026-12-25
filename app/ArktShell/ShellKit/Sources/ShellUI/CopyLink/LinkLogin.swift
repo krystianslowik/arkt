@@ -11,6 +11,7 @@ extension URL {
           text[..<slashes.lowerBound].allSatisfy({ $0.isLetter || $0.isNumber || "+-.:".contains($0) }) else { return self }
     let authority = text[slashes.upperBound...].prefix { !"/?#".contains($0) }
     guard let at = authority.lastIndex(of: "@") else { return self }
+    // No address is known whose shortened text is not a URL.
     return URL(string: "\(text[..<slashes.upperBound])\(text[text.index(after: at)...])") ?? self
   }
 }
