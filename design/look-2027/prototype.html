@@ -104,7 +104,7 @@ const cut=d=>`<mask id="cut" maskUnits="userSpaceOnUse" x="-20" y="-20" width="1
 const M={
  spaces:[[6,6],[55,6],[6,55],[55,55]].map(([x,y])=>`<rect x="${x}" y="${y}" width="39" height="39" rx="9"/>`).join(''),
  quit:'<g transform="rotate(-45 50 50)"><rect x="-9" y="28" width="118" height="44" rx="22"/><rect x="28" y="28" width="44" height="44" rx="7"/></g>'+dots([[50,40,3.6],[50,60,3.6],[40,50,3.6],[60,50,3.6]]),
- moved:cut('<rect x="17" y="20" width="86" height="72" rx="16" fill="#000" stroke="none"/>')+'<rect x="4" y="4" width="72" height="58" rx="11" mask="url(#cut)"/><rect x="23" y="26" width="74" height="60" rx="11"/>'+dots([[34,37,2.8],[43,37,2.8],[52,37,2.8]]),
+ moved:cut('<rect x="14" y="17" width="92" height="78" rx="19" fill="#000" stroke="none"/>')+'<rect x="4" y="4" width="72" height="58" rx="11" mask="url(#cut)"/><rect x="23" y="26" width="74" height="60" rx="11"/>'+dots([[34,37,2.8],[43,37,2.8],[52,37,2.8]]),
  empty:'<path d="M7 28V23A16 16 0 0 1 23 7H28M72 7H77A16 16 0 0 1 93 23V28M93 72V77A16 16 0 0 1 77 93H72M28 93H23A16 16 0 0 1 7 77V72M36 7H64M93 36V64M64 93H36M7 64V36" stroke-linecap="butt"/>',
  hidden:'<circle cx="26" cy="50" r="18.500"/><circle cx="74" cy="50" r="18.500"/><path d="M44 47C47 44.500 53 44.500 56 47M7 47H3M93 47H97"/>',
  offline:slash+'<g mask="url(#cut)"><circle cx="50" cy="50" r="46"/><ellipse cx="50" cy="50" rx="21" ry="46"/><path d="M4 50H96M11 26C32 36 68 36 89 26M11 74C32 64 68 64 89 74"/></g>',
@@ -114,7 +114,7 @@ const M={
  blocked:'<circle cx="50" cy="50" r="46"/><path d="M17.500 17.500 82.500 82.500"/>',
  file:'<rect x="15" y="2" width="70" height="96" rx="11"/><path d="M38 28C38 12 62 12 62 27C62 37 50 37 50 47M31 73H69M31 86H50"/>'+dots([[50,58,3.6]])};
 /* Placed after layout by mark(): it needs the height of the text. k: strength, 1 or .5. */
-const sym=(n,k=1)=>`<div class="mark abs" data-k="${k}" aria-hidden="true"><svg viewBox="0 0 100 100" width="100%" height="100%" overflow="visible" stroke-width="6">${M[n].replace(/"cut"/g,`"cut-${++mid}"`).replace(/#cut/g,`#cut-${mid}`)}</svg></div>`;
+const sym=(n,k=1)=>`<div class="mark abs" data-k="${k}" aria-hidden="true"><svg viewBox="-3 -3 106 106" width="100%" height="100%" style="stroke-width:6.4">${M[n].replace(/"cut"/g,`"cut-${++mid}"`).replace(/#cut/g,`#cut-${mid}`)}</svg></div>`;
 let mid=0;
 function mark(root){for(const e of root.querySelectorAll('.mark')){const c=e.parentElement,t=c.querySelector('.txt'),W=c.offsetWidth,room=t.offsetTop-24,b=Math.floor(Math.min(540,.65*W,room/.78));
  if(b<200||e.closest('.hc')){e.remove();continue}

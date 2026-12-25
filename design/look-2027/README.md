@@ -314,7 +314,8 @@ card (`directions/symbols.png`; A was a thin outline, B a filled plane). It is d
   the card. A bar or message card over the page simply lies on top of it.
 - **Right to left**: the box mirrors to the top left with the text; the symbol itself does not flip, except `signpost.left`.
 
-The prototype has its own drawings after these symbols; the app uses the system's.
+The prototype has its own drawings after these symbols; the app uses the system's. The comparison picture still has
+a plus on the empty Space; it was dropped, because it looks like a button.
 
 ### Pages Chromium draws (`page-engine`, `page-warning`)
 
