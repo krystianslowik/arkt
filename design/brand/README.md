@@ -22,7 +22,7 @@ visual overview.
 | `vector/macOS/<finish>.svg` | Vector app icon master per finish, 1024 x 1024 on the macOS grid (about 824 px tile) |
 | `vector/tile/<finish>.svg` | The icon tile cropped tight, transparent corners |
 | `vector/backdrop/<finish>.svg` | The same crop on an opaque background |
-| `vector/wordmarks/arkt-{graphite,ivory,mustard}.svg` | Outlined `arkt` wordmark |
+| `vector/wordmarks/arkt-{graphite,ivory,mustard}.svg` | Outlined `arkt` wordmark, redrawn 2026-12-25 |
 | `vector/dock-preview.png`, `vector/reference-review.jpg` | The four finishes with small sizes; vector against the raster originals |
 
 ## Colors
@@ -75,7 +75,8 @@ type scale for the first run is in [`docs/design/onboarding.md`](../../docs/desi
 `vector/` holds the vector masters, rebuilt from the raster originals (see `vector/README.md`). Each surface of the
 mark is a named path with its own paint group; there are no embedded rasters. Use them for anything larger than
 456 px. The PNGs in `logos/` and `social/` are the earlier raster artwork (icon 456 x 456 with the plate baked in,
-wordmark 180 x 76) and stay for the existing graphics. A monochrome silhouette is not included yet.
+wordmark 180 x 76) and stay for the existing graphics. The vector wordmark was redrawn from that 180 px original; its
+small corner radii are an interpretation. A monochrome silhouette is not included yet.
 
 ## App icon
 
