@@ -62,6 +62,15 @@ final class PageNoticeWindowTests: XCTestCase {
     XCTAssertEqual(notice?.titleLabel.stringValue, "Nothing open in Reading", "and it is back after the last page")
   }
 
+  func testTheLastSpaceTakesItsEmptyPageWithIt() throws {
+    let space = source.addSpace(title: "Work")
+    makeController()
+    XCTAssertNotNil(notice)
+    source.removeSpace(space)
+    XCTAssertTrue(controller.isShowingEmptyState)
+    XCTAssertNil(notice, "nothing stays below the No Space page")
+  }
+
   func testNewTabOpensTheCommandBar() throws {
     _ = source.addSpace(title: "Work")
     makeController()

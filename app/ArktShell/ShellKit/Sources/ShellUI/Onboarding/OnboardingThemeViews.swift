@@ -280,7 +280,7 @@ final class SpacePreviewView: NSView {
       layer.shadowOpacity = bounds.isEmpty ? 0 : 1
       layer.shadowRadius = token.radius * s
       layer.shadowOffset = CGSize(width: 0, height: token.flippedOffset.height * s)
-      layer.shadowPath = ControlStyle.path(in: bounds, corner: 14 * s)
+      layer.shadowPath = ControlStyle.path(in: bounds, corner: gradient.cornerRadius)
     }
   }
 
