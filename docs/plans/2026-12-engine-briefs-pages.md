@@ -71,6 +71,19 @@ estimates.
   page title over `engine/tools/cdp.mjs`. Launch with a throwaway `--user-data-dir` and `--use-mock-keychain`. Real
   key presses matter for #613 and #114: use the runner's key senders, not script events.
 
+### Names on Chromium 160
+
+Links and names are at our pin, 156.0.8078.48. The engine moves to 160.0.8195.45, and these names differ there. (read in source)
+
+| Section | At our pin | On 160 |
+|---|---|---|
+| 4.2 | `chrome/browser/safe_browsing/chrome_sb_protocol_config_provider.cc` | `chrome/browser/safe_browsing/db/chrome_sb_protocol_config_provider.cc` |
+| 6.2 | `WindowOpenDisposition::NEW_SPLIT_VIEW` | `WindowOpenDisposition::kNewSplitView`, defined in `ui/base/mojom/window_open_disposition.mojom` |
+| 7.1 | the observer class is inside `MediaStreamCaptureIndicator` | it moved to the base class `webrtc::MediaCaptureIndicator`; keep writing `MediaStreamCaptureIndicator::Observer`, which works on both |
+| 7.2 | `chrome/browser/ui/tab_helpers.cc` creates `AutoPictureInPictureTabHelper` | `chrome/browser/ui/tabs/tab_features.cc` creates it |
+
+The other linked names still exist on 160. That they behave the same was not checked.
+
 <details><summary>Files</summary>
 
 - `InstalledExtensionsChanged = 33`: `engine/arkt/api/arkt_engine.h`
@@ -307,18 +320,30 @@ were not checked for a key.
    both presses, then post the exit. (read in source)
 3. **Focus outside the page.** No page key event arrives when the sidebar or a shell field has focus. (assumption) The shell handles
    hold and double Esc there, and calls the same exit.
-4. **New windows.** The shell enters full screen for a window created from a full screen one (BH-171).
+4. **"Keep holding".** The hint event cannot carry it: the update 0.5 s into a hold has the same kind as the one on entry, and
+   letting go early in window full screen
+   [reports nothing](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/fullscreen_controller.cc#487). (read in source) Send `EscapeHoldChanged`
+   from `ArktBrowserWindow::PreHandleKeyboardEvent`: "held" on the first key-down without a modifier, "let go" on the key-up. The
+   shell shows the text after 0.5 s.
+5. **New windows.** The shell enters full screen for a window created from a full screen one (BH-171).
 
 **Facade:** event `ExclusiveAccessChanged` with the kind (none, window full screen, page full screen, pointer lock,
-keyboard lock) and the origin; `exitFullScreen()` on the browser, through `ExclusiveAccessManager::ExitExclusiveAccess`.
+keyboard lock, extension full screen, page full screen with pointer lock) and the origin; event `EscapeHoldChanged` (held,
+let go); `exitFullScreen()` on the browser, through `ExclusiveAccessManager::ExitExclusiveAccess`.
 That call also leaves window full screen, so never follow it with `toggleFullScreen:`, which could turn full screen on
 again. (read in source)
 
 **Traps**
 
 - **Do not add a second hold timer for page focus.** Chromium's would run as well. (read in source)
-- **The hold timer stops only on a key-up that reaches `HandleUserKeyEvent`.** If a tap of Esc moves the focus off the
-  page before the key-up, full screen could exit 1.5 s later. (timer read in source; the lost key-up is an assumption) Test every Esc owner: Peek, find bar, command bar.
+- **Holding an Esc that closed something else also leaves full screen.** With the focus in the page, Chromium's timer starts at the
+  key-down, also when that press closed Peek or the find bar, and runs out while the key is held. (read in source) The same can
+  happen after a tap if the key-up is lost because the focus moved. (assumption)
+  Possible way out, not tried: `ArktExclusiveAccessContext` answers "no" in
+  [`CanUserExitFullscreen`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/exclusive_access_context.h#65) while another owner has the press.
+  [`HandleUserHeldEscape`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/fullscreen_controller.cc#474) asks it before it exits. (read in source)
+  Answer "yes" again on the key-up, and at the latest on the next key-down or when the window becomes key, or full screen could no
+  longer be left by the user.
 - Ignore key-downs with auto-repeat when counting a double Esc, or a hold counts as a double. (assumption)
 - Always run the hint's hide callback, once. The stub answers `kNotShown` now; keep that for a window without a host. (built before)
 - `HandleUserKeyEvent` can destroy the manager while it runs. Post the exit; never call it from the key path. (read in source)
@@ -327,7 +352,8 @@ again. (read in source)
 
 **Smoke:** with real key events on a page that logs `keydown`: one Esc (page logs it, still full screen), hold 2 s
 (exits), two quick presses (exits, page logs both), the same on a page that calls `preventDefault()`, one Esc in video
-full screen (exits the video only), and one tap for each Esc owner followed by 2 s of waiting (still full screen).
+full screen (exits the video only), one tap for each Esc owner followed by 2 s of waiting (still full screen), and Esc held for 2 s while Peek or the find bar is
+open (closes only that, still full screen; the next hold exits).
 
 **Shell:** the hint as a toast with a Reduce Motion variant, Fn-F, the owner order above, and new windows.
 
@@ -341,8 +367,9 @@ answers it)
 - `ArktBrowserWindow::PreHandleKeyboardEvent`: `engine/arkt/browser/arkt_browser_window.mm`
 - `NOT_HANDLED`: [content/public/browser/keyboard_event_processing_result.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/keyboard_event_processing_result.h#21)
 - `ExclusiveAccessManager::ExitExclusiveAccess`: [chrome/browser/ui/exclusive_access/exclusive_access_manager.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/exclusive_access_manager.h#99)
-- `HandleUserKeyEvent`: [chrome/browser/ui/exclusive_access/exclusive_access_manager.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/exclusive_access_manager.h#93)
+- `ArktExclusiveAccessContext`: `engine/arkt/browser/arkt_browser_window_parts.mm`
 - `kNotShown`: [chrome/browser/ui/exclusive_access/exclusive_access_bubble_hide_callback.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/exclusive_access_bubble_hide_callback.h#17)
+- `HandleUserKeyEvent`: [chrome/browser/ui/exclusive_access/exclusive_access_manager.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/exclusive_access_manager.h#93)
 - `ShellWindowController.escapeStopsLoading`: `app/ArktShell/ShellKit/Sources/ShellUI/Window/ShellWindowController+EscapeStop.swift`
 
 </details>
@@ -364,7 +391,7 @@ nothing about. (read in source) Later Cmd-Opt-clicks in that tab then
 [navigate the other half](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc#555) before
 our hook runs. (read in source)
 
-- Add `NEW_SPLIT_VIEW` to the switch in `ShouldDropLinkOpenedFromTab`, to `ModifierFlagsForDisposition` in the facade
+- Add `NEW_SPLIT_VIEW` (`kNewSplitView` on 160) to the switch in `ShouldDropLinkOpenedFromTab`, to `ModifierFlagsForDisposition` in the facade
   (Command and Option), and to `EngineDisposition` in Swift.
 - The shell opens the link in its own Split View and always answers "cancel". An answer of "navigate" would make
   Chromium's split again (read in source), so the facade should treat it as "open a background tab" for this value.
@@ -421,7 +448,7 @@ The hard case is a page control that uses dragging itself, such as a slider at t
 
 ### 7.1 Camera and microphone state (BH-189)
 
-**Result:** no patch, and independent of Picture in Picture.
+**Result:** no patch, and independent of Picture in Picture. Screen sharing comes from the same place.
 
 - Observe
   [`MediaStreamCaptureIndicator::Observer`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/media/webrtc/media_stream_capture_indicator.h#54), reached
@@ -432,14 +459,22 @@ The hard case is a page control that uses dragging itself, such as a slider at t
   [`StopMediaCapturing`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/media/webrtc/media_stream_capture_indicator.h#117) is there for a later Stop
   button. (read in source)
 
-**Facade:** event `CaptureStateChanged` and `isUsingCamera`, `isUsingMicrophone` on the tab.
+- **Screen sharing:** the same observer reports when a tab shares another tab, a window or a whole display
+  ([`OnIsCapturingWindowChanged`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/media/webrtc/media_stream_capture_indicator.h#64) and its two neighbors), and
+  `IsCapturingTab`, `IsCapturingWindow` and `IsCapturingDisplay` give the state. "Window" also stands for shared desktop sound.
+  `StopMediaCapturing` with `kDisplayMedia` ends only the sharing. (read in source)
+- `IsBeingMirrored` is the other direction: this tab is what is being shared. (read in source)
+
+**Facade:** event `CaptureStateChanged`, and `isUsingCamera`, `isUsingMicrophone` and `sharedSurface` (none, tab, window, display) on
+the tab.
 
 **Traps:** the observer list checks at shutdown that it is empty, so remove ours before that. (read in source) Callbacks may name a
 `WebContents` without a tab handle, such as a DevTools window or a page inside another: ignore it or map it to its tab.
 (assumption)
 
 **Smoke:** `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`, a page that starts and stops each
-device, and closing the tab while both are on.
+device, and closing the tab while both are on. Share a tab, a window and a display once each, stop from the page and by closing the
+tab. The first share needs a person, because macOS asks for screen recording.
 
 ### 7.2 Auto Picture in Picture (BH-183, BH-185 to BH-188)
 
@@ -503,6 +538,11 @@ Two more assumptions: that the feature works on our windows at all, and that a m
 
 - `IsCapturingVideo`: [chrome/browser/media/webrtc/media_stream_capture_indicator.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/media/webrtc/media_stream_capture_indicator.h#97)
 - `IsCapturingAudio`: [chrome/browser/media/webrtc/media_stream_capture_indicator.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/media/webrtc/media_stream_capture_indicator.h#100)
+- `IsCapturingTab`: [chrome/browser/media/webrtc/media_stream_capture_indicator.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/media/webrtc/media_stream_capture_indicator.h#107)
+- `IsCapturingWindow`: [chrome/browser/media/webrtc/media_stream_capture_indicator.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/media/webrtc/media_stream_capture_indicator.h#110)
+- `IsCapturingDisplay`: [chrome/browser/media/webrtc/media_stream_capture_indicator.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/media/webrtc/media_stream_capture_indicator.h#113)
+- `kDisplayMedia`: [chrome/browser/media/webrtc/media_stream_capture_indicator.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/media/webrtc/media_stream_capture_indicator.h#47)
+- `IsBeingMirrored`: [chrome/browser/media/webrtc/media_stream_capture_indicator.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/media/webrtc/media_stream_capture_indicator.h#104)
 - `WebContents`: [content/public/browser/web_contents.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/web_contents.h#179)
 - `enterpictureinpicture`: [chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.h#48)
 - `AUTO_PICTURE_IN_PICTURE`: [components/content_settings/core/common/content_settings_types.mojom](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/common/content_settings_types.mojom#346)
@@ -627,13 +667,13 @@ built-in extension needs no patch but has more traps. Neither was tried.
 
 | | A. Our own engine code | B. Built-in extension |
 |---|---|---|
-| Patch | 1 patch file, 2 upstream files, 1 code hunk | none, or 1 line if its first check fails |
+| Patch | 1 patch file, 2 upstream files, 1 code hunk; 2 hunks with scripts | none, or 1 line if its first check fails |
 | Which pages | the browser sends a Boost only to a frame of its host | the extension may run everywhere; we must limit it |
-| CSS strength | can win over the page's `!important` | page rules can win |
+| CSS strength | generated CSS can win over the page's `!important` | page rules can win |
 | First page after launch | rules go out with each navigation, no waiting | the shell must wait for a load |
 | Our own code | more: a class, an interface, a browser part | less, but on a loader meant for developers |
 
-Route A takes the budget to 18 patch files, 24 upstream files and 9 seam files, before E3a and E3b. E3 is planned to end
+Route A takes the budget to 18 patch files, 25 upstream files and 9 seam files, before E3a and E3b. E3 is planned to end
 near the cap of 12 seam files, so this needs the maintainer's yes (decision 3).
 
 ### 10.1 Route A: our own engine code
@@ -644,7 +684,7 @@ near the cap of 12 seam files, so this needs the maintainer's yes (decision 3).
 2. The patch: create it in
    [`ChromeContentRendererClient::RenderFrameCreated`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/renderer/chrome_content_renderer_client.cc), where Chrome
    creates about twenty classes of the same kind, and add the dependency to `chrome/renderer/BUILD.gn`. (the place is
-   read in source)
+   read in source) CSS alone needs only this hunk.
 3. In the browser, an observer per tab sends the matching rules in
    [`ReadyToCommitNavigation`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/web_contents_observer.h#356) through
    [`RenderFrameHost::GetRemoteAssociatedInterfaces`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/render_frame_host.h#689). Chromium's ad
@@ -652,11 +692,20 @@ near the cap of 12 seam files, so this needs the maintainer's yes (decision 3).
    same](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/subresource_filter/content/browser/content_subresource_filter_throttle_manager.cc#189) for the page about to load. (read in source) That the rules arrive before the new page starts follows from
    this, but is an assumption for ours.
 4. In [`DidCreateDocumentElement`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/renderer/render_frame_observer.h#129), add the CSS with
-   [`WebDocument::InsertStyleSheet`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/third_party/blink/public/web/web_document.h#152) at
-   [`WebCssOrigin::kUser`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/third_party/blink/public/web/web_css_origin.h). Rules at that level with `!important` win over
-   the page's. (calls read in source; the timing before first paint is an assumption)
-5. Scripts run at the same moment with `ExecuteScriptInIsolatedWorld`, in world 1 (see section 9.1). (read in source, as
-   [`JsCommunication`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/js_injection/renderer/js_communication.cc) uses it)
+   [`WebDocument::InsertStyleSheet`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/third_party/blink/public/web/web_document.h#152), as two sheets of different
+   [`WebCssOrigin`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/third_party/blink/public/web/web_css_origin.h):
+   - **CSS we generate** (colors, fonts, hidden elements) at `kUser`, every rule with `!important`. It then wins over the page.
+   - **The user's own CSS** from the code pane at `kAuthor`. At `kUser`, a rule without `!important` loses to every rule of the
+     page, so ordinary CSS would often do nothing.
+
+   (calls read in source; the timing before first paint is an assumption)
+5. **Scripts do not run there.** Chromium calls `DidCreateDocumentElement` in a
+   [plain loop over its observers](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/renderer/render_frame_impl.cc#4262), and a script can delete the frame. Use
+   [`ChromeContentRendererClient::RunScriptsAtDocumentStart`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/renderer/chrome_content_renderer_client.cc#1488), a second hunk
+   in the same file. (read in source) Run them with `ExecuteScriptInIsolatedWorld`, in world 1 (see section 9.1).
+   [`JsCommunication`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/js_injection/renderer/js_communication.cc) does the same. (read in source)
+   The extensions' call already there can delete the frame too. Take a weak pointer to our agent before it, run ours after it, and
+   check the pointer before our first script and after each one.
 6. Live preview uses the same interface: remove the old sheet, add the new one. (assumption)
 
 **Also looked at**
@@ -715,6 +764,8 @@ stored as a CSS rule.
 
 **Traps**
 
+- **Private windows (decision 4).** While Boosts are off there, our browser part sends nothing to a tab whose profile is off the
+  record. Check it in the one place that sends, so preview and picker follow it as well. (proposal)
 - Accept http(s) hosts only, and refuse the Web Store, in one place in the overlay. (proposal)
 - Decide what happens to frames from other hosts inside a page. Proposed: a Boost applies to the page's own host only.
 - A page can move to another host, or a frame can be reused, between sending and loading. Clear old rules on every
@@ -724,8 +775,8 @@ stored as a CSS rule.
 - Pages restored from the back-forward cache keep the CSS they had. Update them when shown, or keep them out of the
   cache after a Boost changes. (assumption)
 
-**Smoke:** CSS visible at first paint, another host untouched, off and on without a restart, a script that throws, a page
-with a strict content policy, a page with `!important` rules, a private window, the Web Store and `chrome://version`
+**Smoke:** CSS visible at first paint, another host untouched, off and on without a restart, a script that throws, a script that removes its own frame, a page
+with a strict content policy, the user's CSS without `!important` on a plain page, a page with `!important` rules, a private window, the Web Store and `chrome://version`
 untouched, back and forward, and the first page after a restart.
 
 **Shell:** the panel and code pane of `design/boosts/README.md`, and the model in ArktCore.
@@ -733,6 +784,9 @@ untouched, back and forward, and the first page after a restart.
 <details><summary>Files</summary>
 
 - `chrome/renderer/BUILD.gn`: [chrome/renderer/BUILD.gn](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/renderer/BUILD.gn#1)
+- `kUser`: [third_party/blink/public/web/web_css_origin.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/third_party/blink/public/web/web_css_origin.h#10)
+- `kAuthor`: [third_party/blink/public/web/web_css_origin.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/third_party/blink/public/web/web_css_origin.h#10)
+- `DidCreateDocumentElement`: [content/public/renderer/render_frame_observer.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/renderer/render_frame_observer.h#129)
 - `ExecuteScriptInIsolatedWorld`: [third_party/blink/public/web/web_local_frame.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/third_party/blink/public/web/web_local_frame.h#404)
 - `js_injection`: [components/js_injection/renderer/js_communication.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/js_injection/renderer/js_communication.h#13)
 - `ExecuteJavaScriptInIsolatedWorld`: [content/public/browser/render_frame_host.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/render_frame_host.h#624)
