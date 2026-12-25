@@ -449,7 +449,7 @@ final class OnboardingTests: XCTestCase {
     XCTAssertEqual(hero.content.groupViews.map { $0.heading.text }, ["Ready to import", "Needs your Mac password"])
     XCTAssertEqual(hero.primaryButton.title, "Import")
     XCTAssertEqual(hero.secondaryButton.title, "Not now")
-    XCTAssertEqual(hero.primaryButton.frame.height, 50, "the website's pills")
+    XCTAssertEqual(hero.primaryButton.frame.height, 40)
     // 52 pt rows, 44 pt in a window under 700 pt (the runner's screen decides): the layout's own constant.
     XCTAssertEqual(hero.content.rowViews[.history]?.preferredHeight, hero.content.style.rowHeight)
     XCTAssertTrue([44, 52].contains(hero.content.style.rowHeight))
@@ -710,6 +710,37 @@ final class OnboardingTests: XCTestCase {
   }
 
   // MARK: - Skip setup
+
+  /// The question is Arkt's own dialog (#1198): Cancel, then Skip setup, which Return presses. Cancel gives the
+  /// focus back.
+  func testSkipSetupAsksInTheSharedDialog() throws {
+    let window = makeWindow()
+    window.showWindow(nil)
+    let nsWindow = try XCTUnwrap(window.window)
+    let onboarding = presentTourAfterABack(window)
+    let step = onboarding.flow.step
+    let button = try XCTUnwrap(stepView(onboarding).primaryButton)
+    XCTAssertTrue(nsWindow.makeFirstResponder(button))
+    onboarding.view.onSkipSetup?()
+    let dialog = try XCTUnwrap(onboarding.skipSheet)
+    XCTAssertTrue(nsWindow.attachedSheet === dialog.window)
+    XCTAssertEqual(dialog.content.title, "Skip setup?")
+    XCTAssertEqual(dialog.view.primaryButton.title, "Skip setup")
+    XCTAssertEqual(dialog.view.primaryButton.keyEquivalent, "\r")
+    let cancel = try XCTUnwrap(dialog.view.cancelButton)
+    XCTAssertLessThan(cancel.frame.maxX, dialog.view.primaryButton.frame.minX)
+    cancel.performClick(nil)
+    XCTAssertNil(onboarding.skipSheet)
+    XCTAssertNil(nsWindow.attachedSheet)
+    XCTAssertEqual(onboarding.flow.step, step)
+    XCTAssertTrue(nsWindow.firstResponder === button)
+
+    onboarding.view.onSkipSetup?()
+    try XCTUnwrap(onboarding.skipSheet).view.primaryButton.performClick(nil)
+    XCTAssertNotEqual(onboarding.flow.step, step, "Skip setup ends the first run")
+    handOff(window)
+    window.close()
+  }
 
   func testSkipSetupCancelKeepsTheStepAndConfirmMakesSpace1InDune() throws {
     let stub = StubSidebar()

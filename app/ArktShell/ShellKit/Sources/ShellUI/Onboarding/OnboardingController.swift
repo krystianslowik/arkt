@@ -83,8 +83,10 @@ public final class OnboardingController {
   public private(set) var importedSpaces: [SpaceID] = []
   /// Called once the flow ended and the overlay is gone.
   public var onFinish: (@MainActor () -> Void)?
-  /// Test seam: runs instead of the `NSAlert` sheet; answer true to confirm Skip setup.
+  /// Test seam: runs instead of the dialog; answer true to confirm Skip setup.
   public var confirmSkip: (@MainActor (@escaping @MainActor (Bool) -> Void) -> Void)?
+  /// The "Skip setup?" question while it is up.
+  private(set) var skipSheet: DialogSheet?
   /// Runs `work` after `delay` seconds; the import hero's removal after its fade, and the finish's reveal and browser
   /// handoff, wait on it. Tests run it by hand.
   var schedule: @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Void = { delay, work in
@@ -835,16 +837,15 @@ public final class OnboardingController {
       answer(false)
       return
     }
-    let alert = NSAlert()
-    alert.alertStyle = .informational
-    alert.messageText = OnboardingCopy.skipTitle
-    alert.informativeText = OnboardingCopy.skipMessage
-    alert.addButton(withTitle: OnboardingCopy.skipConfirm)
-    let cancel = alert.addButton(withTitle: OnboardingCopy.cancel)
-    cancel.keyEquivalent = "\u{1b}"
-    alert.beginSheetModal(for: sheetWindow) { response in
-      MainActor.assumeIsolated { answer(response == .alertFirstButtonReturn) }
+    let sheet = DialogSheet(content: DialogContent(
+      title: OnboardingCopy.skipTitle, paragraphs: [.init(OnboardingCopy.skipMessage)],
+      primaryTitle: OnboardingCopy.skipConfirm, cancelTitle: OnboardingCopy.cancel, defaultButton: .primary))
+    sheet.onAnswer = { [weak self] response in
+      self?.skipSheet = nil
+      answer(response == .primary)
     }
+    skipSheet = sheet
+    sheet.begin(on: sheetWindow)
   }
 
   /// Cancelled: the focus is where it was before the question. A step drawn again meanwhile replaced that control and

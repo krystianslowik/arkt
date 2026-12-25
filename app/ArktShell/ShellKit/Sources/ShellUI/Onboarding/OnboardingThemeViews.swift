@@ -3,9 +3,9 @@ import AppKit
 // MARK: - Name field
 
 /// The Space name as the headline (section 6.3): a text field at display size with the placeholder "Space 1" (or
-/// the imported Space's name), 40 characters at most. A 120 pt hairline under it widens to 180 and turns mustard
-/// while it is focused (M7, 300 ms ease-out, a scale of the underline layer). Escape ends editing and restores the
-/// value it had on focus; Return moves on like Continue (the default button's key equivalent).
+/// the imported Space's name), 40 characters at most. A 120 pt hairline under it widens to 180 and takes the
+/// text's color while it is focused (M7, 300 ms ease-out, a scale of the underline layer). Escape ends editing and
+/// restores the value it had on focus; Return moves on like Continue (the default button's key equivalent).
 @MainActor
 final class SpaceNameField: NSView, NSTextFieldDelegate {
   var appearanceModel: OnboardingAppearance { didSet { restyle() } }
@@ -104,7 +104,7 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
     field.needsDisplay = true
     applyTypingAttributes()
     OnboardingMotion.set {
-      underline.backgroundColor = (isEditing ? appearanceModel.accent : appearanceModel.hairline).cgColor
+      underline.backgroundColor = (isEditing ? appearanceModel.textPrimary : appearanceModel.hairline).cgColor
     }
   }
 
@@ -129,7 +129,7 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
     }
   }
 
-  /// The field's own focus: the underline widens and turns mustard.
+  /// The field's own focus: the underline widens and takes the text's color.
   fileprivate func editingChanged(_ editing: Bool) {
     isEditing = editing
     if editing { valueOnFocus = field.stringValue }

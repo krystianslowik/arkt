@@ -173,13 +173,14 @@ final class OnboardingView: NSView {
       laidOutSize = bounds.size
       if !first { onResize?() }
     }
-    let y = bounds.height - 16 - PillButton.quietHeight
+    let y = bounds.height - 16 - ControlStyle.Size.firstRunFooter.height
     let back = backButton.intrinsicContentSize, skip = skipButton.intrinsicContentSize
-    backButton.frame = NSRect(x: 26 - 14, y: y, width: back.width, height: back.height)
-    skipButton.frame = NSRect(x: bounds.width - 26 + 14 - skip.width, y: y, width: skip.width, height: skip.height)
+    backButton.frame = NSRect(x: 26 - backButton.textInset, y: y, width: back.width, height: back.height)
+    skipButton.frame = NSRect(x: bounds.width - 26 + skipButton.textInset - skip.width, y: y, width: skip.width,
+                              height: skip.height)
     let progress = progressLabel.textSize
     progressLabel.frame = NSRect(x: (bounds.midX - progress.width / 2).rounded(),
-                                 y: (y + (PillButton.quietHeight - progress.height) / 2).rounded(),
+                                 y: (y + (ControlStyle.Size.firstRunFooter.height - progress.height) / 2).rounded(),
                                  width: ceil(progress.width), height: ceil(progress.height))
   }
 

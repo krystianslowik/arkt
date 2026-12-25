@@ -365,13 +365,13 @@ ended, a blank "New Tab" takes the homepage's place.
 
 ![Skip setup](../../design/onboarding/screens/18-skip-confirm-light.png)
 
-An `NSAlert` run as a sheet on the onboarding window, informational style, with the app icon.
+Arkt's own dialog as a sheet on the onboarding window (#1198; the picture shows the first build's system alert).
 
 | | |
 |---|---|
 | Message | Skip setup? |
 | Informative text | You can set things up later with Help > Welcome to Arkt. You can import your browser data later from the File menu. |
-| Buttons | **Skip setup** (default, Return), Cancel (Escape) |
+| Buttons | Cancel (Escape), **Skip setup** (default, Return) |
 
 Cancel returns to the same step with focus where it was. Step-level secondary actions never ask.
 
@@ -537,7 +537,7 @@ Reading order: eyebrow, title, lede, controls, secondary, primary, then Back, pr
 | Web Store option | checkbox | "Open the Chrome Web Store when setup ends" |
 | Tip 1, 2 stage | image | "Command T, Command L", "Command W" |
 | Tips 3 to 5 stage | hidden | (the lede says it) |
-| Sheet | alert (system) | "Skip setup?", the informative text, "Skip setup", "Cancel" |
+| Sheet | dialog | "Skip setup?", the informative text, "Skip setup", "Cancel" |
 
 Announcements: when counts arrive ("Found 4 Spaces, 37 pinned tabs, 12 Favorites and 9 folders."), when the import
 starts ("Importing your browser data."), when it ends ("Import finished." or the failure title), and at the end ("Setup

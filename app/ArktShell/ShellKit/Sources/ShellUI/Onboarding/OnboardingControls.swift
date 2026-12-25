@@ -249,16 +249,18 @@ final class SwatchView: NSView {
 
 // MARK: - Appearance
 
-/// The segmented pill "Light" / "Dark" beside the swatches: track `brandControlFill`, thumb `surfaceBrand` with a
-/// hairline. The thumb's base position (bounds and position, set in `layout()`) is the first segment; its travel is
-/// a transform translation driven by one interruptible spring on position only (`firm`), so a layout pass never
-/// moves it. Reduce Motion jumps without travel. Disabled at 40 % while an own gradient is selected.
+/// The segmented control "Light" / "Dark" beside the swatches, 36 high with a soft corner; the chosen segment is a
+/// raised plate in the surface's own tone (design/look-2027/README.md, "The main button"). The plate's base position
+/// (bounds and position, set in `layout()`) is the first segment; its travel is a transform translation driven by one
+/// interruptible spring on position only (`firm`), so a layout pass never moves it. Reduce Motion jumps without
+/// travel. Disabled at 40 % while an own gradient is selected.
 @MainActor
 final class AppearanceSegmentView: NSView {
   private enum Motion: Hashable, Sendable { case thumb }
 
-  static let segmentWidth: CGFloat = 70
-  static let segmentHeight: CGFloat = 36
+  static let segmentWidth: CGFloat = 64
+  static let segmentHeight: CGFloat = 28
+  static let corner = ControlStyle.groupCorner
   static let inset: CGFloat = 4
 
   var appearanceModel: OnboardingAppearance { didSet { restyle() } }
@@ -374,6 +376,11 @@ final class AppearanceSegmentView: NSView {
     link = nil
   }
 
+  /// The chosen segment's plate: opaque, so its shadow stays outside it.
+  static func plate(_ flavor: ThemeFlavor) -> RGBA {
+    flavor == .dark ? BrandTokens.composite(.white(0.18), over: BrandTokens.surfaceBrand.dark) : .white(1)
+  }
+
   private func choose(_ flavor: ThemeFlavor) {
     guard isEnabled else { return }
     onChange?(flavor)
@@ -381,18 +388,20 @@ final class AppearanceSegmentView: NSView {
 
   private func restyle() {
     OnboardingMotion.set {
-      layer?.backgroundColor = appearanceModel.controlFill.cgColor
-      layer?.borderColor = appearanceModel.hairline.cgColor
-      layer?.borderWidth = 1
-      thumb.backgroundColor = appearanceModel.surface.cgColor
-      thumb.borderColor = appearanceModel.hairline.cgColor
-      thumb.borderWidth = 1
+      let flavor = appearanceModel.flavor
+      let edge = ShellTokens.increasedContrastEdge.resolve(flavor).cgColor
+      layer?.backgroundColor = ShellTokens.controlFill1.resolve(flavor).cgColor
+      thumb.backgroundColor = Self.plate(flavor).cgColor
+      for layer in [layer, thumb] as [CALayer?] {
+        layer?.borderColor = edge
+        layer?.borderWidth = appearanceModel.increaseContrast ? 1 : 0
+      }
       thumb.shadowColor = appearanceModel.color(BrandTokens.appearanceThumbShadow.color).cgColor
       thumb.shadowOpacity = 1
       thumb.shadowRadius = BrandTokens.appearanceThumbShadow.radius
       thumb.shadowOffset = BrandTokens.appearanceThumbShadow.flippedOffset   // a sublayer of this flipped view
-      focus.strokeColor = appearanceModel.focusRing.cgColor
-      focus.lineWidth = appearanceModel.focusRingWidth
+      focus.strokeColor = ShellTokens.focusRing.resolve(flavor).cgColor
+      focus.lineWidth = ControlStyle.ringWidth
     }
     for segment in segments { segment.setChecked(segment.flavor == value, appearance: appearanceModel) }
   }
@@ -400,15 +409,13 @@ final class AppearanceSegmentView: NSView {
   override func layout() {
     super.layout()
     OnboardingMotion.set {
-      layer?.cornerRadius = bounds.height / 2
+      ControlStyle.round(layer, corner: Self.corner)
       // Bounds and position, never `frame`: a frame set while the travel transform is on would be read through it.
       thumb.anchorPoint = .zero
       thumb.bounds = CGRect(x: 0, y: 0, width: Self.segmentWidth, height: Self.segmentHeight)
       thumb.position = CGPoint(x: Self.inset, y: Self.inset)
-      thumb.cornerRadius = Self.segmentHeight / 2
-      let ringRect = bounds.insetBy(dx: -3 - appearanceModel.focusRingWidth / 2, dy: -3 - appearanceModel.focusRingWidth / 2)
-      focus.path = CGPath(roundedRect: ringRect, cornerWidth: ringRect.height / 2, cornerHeight: ringRect.height / 2,
-                          transform: nil)
+      ControlStyle.round(thumb, corner: Self.corner - Self.inset)
+      focus.path = onboardingRing(around: bounds, corner: Self.corner)
     }
     for (index, segment) in segments.enumerated() {
       segment.frame = NSRect(x: Self.inset + CGFloat(index) * Self.segmentWidth, y: Self.inset,
@@ -482,10 +489,9 @@ final class AppearanceSegment: NSView {
 
   func setChecked(_ checked: Bool, appearance: OnboardingAppearance) {
     setAccessibilityValue(checked ? 1 : 0)
-    let style = BrandType.Style(weight: .demiBold, size: 14, leading: nil, trackingEm: 0, uppercase: false,
-                                tabular: false)
-    let text = NSAttributedString(string: title, attributes: BrandType.attributes(
-      style, color: checked ? appearance.textPrimary : appearance.textSecondary))
+    let text = NSAttributedString(string: title, attributes: [
+      .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: appearance.textPrimary,
+    ])
     let size = BrandTextRenderer.measure(text, maxWidth: 1000)
     glyphSize = size
     let image = BrandTextRenderer.image(text, size: size, halo: [])
@@ -513,12 +519,20 @@ final class AppearanceSegment: NSView {
   }
 }
 
-// MARK: - Option pill
+/// The focus ring around a control of the first run that is not a button.
+@MainActor
+private func onboardingRing(around rect: CGRect, corner: CGFloat) -> CGPath {
+  let outset = ControlStyle.ringGap + ControlStyle.ringWidth / 2
+  return ControlStyle.path(in: rect.insetBy(dx: -outset, dy: -outset), corner: corner + outset)
+}
 
-/// The Extensions step's option (section 6.5): a 46 pt pill in `brandControlFill` with a hairline and a 20 pt round
+// MARK: - Option
+
+/// The Extensions step's option (section 6.5): 46 pt high with the corner of a row, and a 20 pt round
 /// check that fills mustard with a graphite tick. A checkbox for VoiceOver; Space and a click toggle it.
 @MainActor
 final class OptionPillView: NSView {
+  static let corner = ControlStyle.groupCorner
   static let height: CGFloat = 46
 
   var appearanceModel: OnboardingAppearance { didSet { restyle() } }
@@ -582,15 +596,15 @@ final class OptionPillView: NSView {
     let size = titleSize
     let image = BrandTextRenderer.image(text, size: size, halo: [])
     OnboardingMotion.set {
-      body.backgroundColor = appearanceModel.controlFill.cgColor
-      body.borderColor = appearanceModel.hairline.cgColor
-      body.borderWidth = 1
+      body.backgroundColor = ShellTokens.controlFill1.resolve(appearanceModel.flavor).cgColor
+      body.borderColor = ShellTokens.increasedContrastEdge.resolve(appearanceModel.flavor).cgColor
+      body.borderWidth = appearanceModel.increaseContrast ? 1 : 0
       check.backgroundColor = isOn ? appearanceModel.accent.cgColor : NSColor.clear.cgColor
       check.borderColor = appearanceModel.textSecondary.cgColor
       check.borderWidth = isOn ? 0 : 1.5
       tick.strokeColor = BrandTokens.Palette.graphite.cgColor
-      focus.strokeColor = appearanceModel.focusRing.cgColor
-      focus.lineWidth = appearanceModel.focusRingWidth
+      focus.strokeColor = ShellTokens.focusRing.resolve(appearanceModel.flavor).cgColor
+      focus.lineWidth = ControlStyle.ringWidth
       BrandTextRenderer.apply(image, to: label, glyphSize: size, halo: false, scale: window?.backingScaleFactor ?? 2)
     }
     OnboardingMotion.animate(tick, "opacity", to: Float(isOn ? 1 : 0), duration: 0.15)
@@ -602,7 +616,7 @@ final class OptionPillView: NSView {
     OnboardingMotion.set {
       body.bounds = bounds
       body.position = CGPoint(x: bounds.midX, y: bounds.midY)
-      body.cornerRadius = bounds.height / 2
+      ControlStyle.round(body, corner: Self.corner)
       check.frame = CGRect(x: 14, y: (bounds.height - 20) / 2, width: 20, height: 20)
       check.cornerRadius = ShellRadius.pill(height: check.bounds.height)
       let path = CGMutablePath()
@@ -612,9 +626,7 @@ final class OptionPillView: NSView {
       tick.path = path
       tick.frame = check.bounds
       label.position = CGPoint(x: 46, y: ((bounds.height - titleSize.height) / 2).rounded())
-      let ringRect = bounds.insetBy(dx: -3 - appearanceModel.focusRingWidth / 2, dy: -3 - appearanceModel.focusRingWidth / 2)
-      focus.path = CGPath(roundedRect: ringRect, cornerWidth: ringRect.height / 2, cornerHeight: ringRect.height / 2,
-                          transform: nil)
+      focus.path = onboardingRing(around: bounds, corner: Self.corner)
     }
   }
 
