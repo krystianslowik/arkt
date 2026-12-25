@@ -4,8 +4,8 @@ import AppKit
 
 /// The Space name as the headline (section 6.3): a text field at display size with the placeholder "Space 1" (or
 /// the imported Space's name), 40 characters at most. A line in the text's color, as wide as the name, runs under it
-/// (design/look-2027). Escape ends editing and restores the value it had on focus; Return moves on like Continue (the
-/// default button's key equivalent).
+/// (design/look-2027) and widens by 60 while it is focused (M7, 300 ms ease-out). Escape ends editing and restores the
+/// value it had on focus; Return moves on like Continue (the default button's key equivalent).
 @MainActor
 final class SpaceNameField: NSView, NSTextFieldDelegate {
   var appearanceModel: OnboardingAppearance { didSet { restyle() } }
@@ -107,18 +107,24 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
     placeUnderline()
   }
 
-  /// The line under the name, 6 past it on both sides.
-  private func placeUnderline() {
+  /// The line under the name, 6 past it on both sides, and 30 more while the field is focused.
+  private func placeUnderline(duration: CFTimeInterval = 0) {
     let text = field.stringValue.isEmpty ? placeholder : field.stringValue
-    let width = ceil((text as NSString).size(withAttributes: fieldAttributes(color: .black)).width) + 12
+    let measured = (text as NSString).size(withAttributes: fieldAttributes(color: .black)).width
+    let width = ceil(measured) + (isEditing ? 72 : 12)
     let shown = min(width, bounds.width)
     OnboardingMotion.set {
-      underline.frame = CGRect(x: ((bounds.width - shown) / 2).rounded(), y: lineHeight + 4, width: shown, height: 2)
+      underline.position = CGPoint(x: ((bounds.width - shown) / 2).rounded() + shown / 2, y: lineHeight + 5)
     }
+    let size = CGRect(x: 0, y: 0, width: shown, height: 2)
+    // What else places the line while it moves (the text's color, a layout) leaves the motion alone.
+    guard duration > 0 || underline.bounds != size else { return }
+    OnboardingMotion.animate(underline, "bounds", to: size, duration: duration)
   }
 
-  /// The line's frame (tests).
+  /// The line's frame and the time its motion takes, 0 at rest (tests).
   var underlineFrame: CGRect { underline.frame }
+  var underlineMotion: CFTimeInterval { underline.animation(forKey: "bounds")?.duration ?? 0 }
 
   private func applyTypingAttributes() {
     guard let editor = field.currentEditor() as? NSTextView else { return }
@@ -141,6 +147,7 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
   fileprivate func editingChanged(_ editing: Bool) {
     isEditing = editing
     if editing { valueOnFocus = field.stringValue }
+    placeUnderline(duration: appearanceModel.reduceMotion ? 0 : 0.3)
     restyle()
     if !editing {
       NotificationCenter.default.removeObserver(self)

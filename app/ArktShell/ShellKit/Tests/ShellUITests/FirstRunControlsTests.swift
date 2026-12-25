@@ -78,12 +78,19 @@ struct FirstRunControlsTests {
     for family in SpaceThemeCatalog.families {
       let theme = ThemeContrast.drawn(family.theme(chosen), in: ThemeContext(appearance: system)), tone = theme.flavor
       #expect(tone == chosen, "\(family.title) keeps its own tone")
+      // The chosen segment's plate is opaque, one color made from the middle of the gradient, as the step sets it.
+      var appearance = Self.appearance(tone)
+      appearance.spaceColor = ThemeGradient.sample(theme.baseColors, at: 0.5)
+      let plate = AppearanceSegmentView.plate(appearance)
+      let onPlate = Contrast.ratio(BrandTokens.brandTextPrimary.resolve(tone), plate)
+      #expect(plate.alpha == 1 && onPlate >= 4.5, "\(family.title) chosen segment \(onPlate)")
       for step in 0...10 {
         let color = ThemeGradient.sample(theme.baseColors, at: Double(step) / 10)
         let fill = BrandTokens.composite(ShellTokens.controlFill1.resolve(tone), over: color)
         let label = BrandTokens.composite(ShellTokens.primaryText.resolve(tone), over: fill)
         #expect(Contrast.ratio(BrandTokens.brandTextPrimary.resolve(tone), color) >= 4.5, "\(family.title) text")
         #expect(Contrast.ratio(label, fill) >= 4.5, "\(family.title) Skip")
+        #expect(Contrast.ratio(BrandTokens.brandTextPrimary.resolve(tone), fill) >= 4.5, "\(family.title) other")
       }
     }
   }

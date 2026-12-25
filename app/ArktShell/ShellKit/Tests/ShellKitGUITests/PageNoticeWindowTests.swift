@@ -71,6 +71,43 @@ final class PageNoticeWindowTests: XCTestCase {
     XCTAssertNil(notice, "nothing stays below the No Space page")
   }
 
+  /// The page is not made and thrown away on the way to the first tab.
+  func testAWindowThatOpensWithATabMakesNoEmptyPage() throws {
+    source = StubSidebar.sample()
+    makeController()
+    XCTAssertNotNil(controller.currentTab, "fixture: the window opened with a tab")
+    XCTAssertEqual(controller.emptyPagesMade, 0)
+    controller.close()
+
+    source = StubSidebar()
+    _ = source.addSpace(title: "Work")
+    makeController()
+    XCTAssertEqual(controller.emptyPagesMade, 1, "once, though several things ask for it while the window is set up")
+  }
+
+  // MARK: The symbol's drawing
+
+  func testTheSymbolIsDrawnOnceAndOnlyWhenItShows() async throws {
+    _ = source.addSpace(title: "Work")
+    makeController()
+    let symbol = try XCTUnwrap(notice).symbolView
+    XCTAssertFalse(symbol.isHidden)
+    await symbol.pendingDrawing?.value
+    XCTAssertTrue(symbol.hasPicture)
+
+    let again = PageNoticeView(.emptySpace(name: "Work"), theme: try XCTUnwrap(notice?.theme))
+    again.increaseContrast = { true }
+    again.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
+    controller.rootView.addSubview(again)
+    again.layoutSubtreeIfNeeded()
+    XCTAssertNil(again.symbolView.drawing, "hidden: nothing to draw")
+    again.increaseContrast = { false }
+    again.layoutSubtreeIfNeeded()
+    XCTAssertEqual(again.symbolView.drawing, symbol.drawing)
+    XCTAssertNil(again.symbolView.pendingDrawing, "the drawing made before is used")
+    XCTAssertTrue(again.symbolView.hasPicture)
+  }
+
   func testNewTabOpensTheCommandBar() throws {
     _ = source.addSpace(title: "Work")
     makeController()

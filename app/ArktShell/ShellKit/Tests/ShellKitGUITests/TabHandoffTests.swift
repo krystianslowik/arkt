@@ -85,6 +85,23 @@ final class TabHandoffTests: XCTestCase {
     XCTAssertFalse(second.handoffPlaceholder?.isDescendant(of: second.rootView.card) ?? false)
   }
 
+  func testThePlaceholderTakesTheColorOfTheSpaceItsRowMovesTo() throws {
+    let (set, _, source, world) = try makeSet()
+    let other = try source.addSpace(title: "Other", after: nil)
+    source.setTheme(other, to: SpaceThemeCatalog.families[1].light)
+    let (first, second) = twoWindows(set)
+    first.activate(node: world.today[0])
+    second.activate(node: world.today[0])
+    let placeholder = try XCTUnwrap(first.handoffPlaceholder)
+    let before = placeholder.theme
+
+    try source.moveNode(world.today[0], to: .today(other), at: 0)
+
+    XCTAssertTrue(placeholder.isDescendant(of: first.rootView.card), "fixture: it still shows")
+    XCTAssertEqual(placeholder.theme, first.sidebarController.drawnSpace(other)?.theme)
+    XCTAssertNotEqual(placeholder.theme, before)
+  }
+
   /// Selecting the row again in the first window moves the page back; no window ever holds a second copy.
   func testSelectingTheRowAgainMovesThePageBack() throws {
     let (set, engine, _, world) = try makeSet()

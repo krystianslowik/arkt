@@ -49,6 +49,7 @@ extension ShellWindowController {
       shown.show(theme: theme)
     } else {
       let view = PageNoticeView(kind, theme: theme)
+      emptyPagesMade += 1
       wireNotice(view)
       card.setPageOverlay(view)
     }

@@ -46,6 +46,22 @@ final class LittleArktLookupBarTests: XCTestCase {
     return bar
   }
 
+  /// The table keeps no row of the last show when the look changed and the new list is empty.
+  func testAChangeOfLookWithAnEmptyListLeavesNoRows() throws {
+    let bar = makeBar()
+    bar.appearance = { NSAppearance(named: .aqua)! }
+    bar.openTabsProvider = { [.init(node: NodeID(), title: "Notes", url: URL(string: "https://notes.example")!)] }
+    bar.show(on: nil)
+    XCTAssertEqual(bar.barView.table.numberOfRows, 1)
+    bar.hide()
+    bar.openTabsProvider = { [] }
+    bar.appearance = { NSAppearance(named: .darkAqua)! }
+    bar.show(on: nil)
+    XCTAssertTrue(bar.results.isEmpty)
+    XCTAssertEqual(bar.barView.table.numberOfRows, 0)
+    XCTAssertNil(bar.tableView(bar.barView.table, viewFor: nil, row: 0))
+  }
+
   // MARK: Menu
 
   /// File > New Little Arkt Window on Cmd-Opt-N (KB-044), in the File menu after New Window. Incognito and Blank

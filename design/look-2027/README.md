@@ -364,6 +364,10 @@ one-color watermark: "I would take 2, but animated, once we finish the animation
   steps 1 and 2 over the plate. A see-through fill is not allowed here: its label falls to 3.53.
 - The main button takes graphite or ivory by the card's text tone, so it shows on every Space color. No edge, no shadow.
 
+**Texture.** `ThemeContrast` measures the colors without the Space's texture, which darkens them. Where dark text would
+fall below the target with it, this page draws the texture weaker, as strong as the text allows. The sidebar keeps its
+texture and the shared rule.
+
 Checked with a model of the rule over 4,096 single colors in light and dark: title and sentence at least 4.50 (7.00 with
 Increase Contrast), focus ring at least 3.40. The model has no gradient, overlay or texture; the build needs a test over
 the shipped themes with them.
