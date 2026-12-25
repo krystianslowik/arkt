@@ -359,14 +359,16 @@ final class PermissionWindowTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(mask.path).contains(middle), "\(what): left out")
         XCTAssertFalse(card.panel.hasShadow, what)
         let covered = NSPoint(x: over.midX, y: over.midY), frame = card.panel.frame
-        waitUntil("\(what): a click there goes to the popover's window") {
-          target(at: covered, card: card.panel) == "window"
-        }
-        // The rest of the card is still there and takes its clicks.
+        // The rest of the card is there and takes its clicks; a card that just came does so once it has faded in.
         let rest = try XCTUnwrap([NSPoint(x: frame.maxX - 6, y: frame.midY), NSPoint(x: frame.midX, y: frame.maxY - 6),
                                   NSPoint(x: frame.midX, y: frame.minY + 6)]
           .first { !over.insetBy(dx: -4, dy: -4).contains($0) }, "\(what): some of the card shows")
-        XCTAssertEqual(target(at: rest, card: card.panel), "card", "\(what): beside the popover")
+        waitUntil("\(what): a click beside the popover goes to the card") {
+          target(at: rest, card: card.panel) == "card"
+        }
+        waitUntil("\(what): a click there goes to the popover's window") {
+          target(at: covered, card: card.panel) == "window"
+        }
         try assertWaitsUnder(what, tab, card) { close() }
         waitUntil("\(what): the card takes the click there again") {
           target(at: covered, card: card.panel) == "card"
