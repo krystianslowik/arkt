@@ -67,7 +67,7 @@ final class InfobarWindowTests: XCTestCase {
     let strip = try XCTUnwrap(controller.infobarStrips.strip(for: tab))
 
     window.selectNextKeyView(page)
-    XCTAssertEqual(strip.keyboardFocusedControl?.accessibilityLabel(), "OK", "the strip's first control")
+    XCTAssertEqual(strip.keyboardFocusedControl?.accessibilityLabel(), "Cancel", "the strip's first control")
     strip.endKeyboard(returningToPage: true, at: .first)
     window.selectPreviousKeyView(page)
     XCTAssertEqual(strip.keyboardFocusedControl?.accessibilityLabel(), "Close", "the strip's last control")
@@ -110,7 +110,7 @@ final class InfobarWindowTests: XCTestCase {
 
     try XCTUnwrap(split2.window).selectNextKeyView(pageB)
 
-    XCTAssertEqual(stripB.keyboardFocusedControl?.accessibilityLabel(), "OK")
+    XCTAssertEqual(stripB.keyboardFocusedControl?.accessibilityLabel(), "Cancel")
     XCTAssertNil(stripA.keyboardFocus)
   }
 

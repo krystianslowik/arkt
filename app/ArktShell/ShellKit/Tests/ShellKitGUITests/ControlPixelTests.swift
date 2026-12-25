@@ -1,0 +1,160 @@
+import AppKit
+import XCTest
+@testable import ShellUI
+
+/// The shared controls as a display draws them (#1196): the text on the middle at 1x and 2x, the ring parallel to the
+/// shape, nothing clipped, and Increase Contrast.
+@MainActor
+final class ControlPixelTests: XCTestCase {
+  private final class ScaledWindow: NSWindow {
+    var scale: CGFloat = 2
+    override var backingScaleFactor: CGFloat { scale }
+  }
+
+  private var windows: [NSWindow] = []
+
+  override func tearDown() async throws {
+    windows.forEach { $0.close() }
+    windows = []
+    ControlStyle.increaseContrast = { false }
+  }
+
+  private func host(_ view: NSView, size: CGSize, scale: CGFloat = 2) -> NSWindow {
+    let window = ScaledWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.appearance = NSAppearance(named: .aqua)
+    window.scale = scale
+    window.contentView?.addSubview(view)
+    view.frame = CGRect(origin: CGPoint(x: 20, y: 20), size: size)
+    view.viewDidChangeBackingProperties()
+    view.needsLayout = true
+    view.layoutSubtreeIfNeeded()
+    windows.append(window)
+    return window
+  }
+
+  /// The middle of the dark ink in the first `width` points of `layer`, from its top. Dark text only: the fill is pale.
+  private func inkMiddle(_ layer: CALayer, first width: CGFloat, scale: CGFloat, flipped: Bool) throws -> CGFloat {
+    let size = layer.bounds.size
+    let pixels = (wide: Int(size.width * scale), high: Int(size.height * scale))
+    let context = try XCTUnwrap(CGContext(data: nil, width: pixels.wide, height: pixels.high, bitsPerComponent: 8,
+                                          bytesPerRow: pixels.wide * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(.white)
+    context.fill(CGRect(x: 0, y: 0, width: pixels.wide, height: pixels.high))
+    if flipped {
+      context.translateBy(x: 0, y: CGFloat(pixels.high))
+      context.scaleBy(x: scale, y: -scale)
+    } else {
+      context.scaleBy(x: scale, y: scale)
+    }
+    layer.render(in: context)
+    let data = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+    let rows = (0..<pixels.high).filter { y in
+      (0..<min(pixels.wide, Int(width * scale))).contains { data[(y * pixels.wide + $0) * 4] < 128 }
+    }
+    let first = try XCTUnwrap(rows.first, "no ink"), last = try XCTUnwrap(rows.last)
+    return CGFloat(first + last + 1) / 2 / scale
+  }
+
+  func testTheTextOfEveryControlIsOnItsMiddle() throws {
+    for scale in [1, 2] as [CGFloat] {
+      for size in [ControlStyle.small, ControlStyle.normal] {
+        for style in [ArchivePillButton.Style.neutral, .quiet, .plate] {
+          let button = ArchivePillButton(style: style, title: "H", metrics: size)
+          _ = host(button, size: button.intrinsicContentSize, scale: scale)
+          let middle = try inkMiddle(XCTUnwrap(button.layer), first: 200, scale: scale, flipped: button.isFlipped)
+          XCTAssertEqual(middle, size.height / 2, accuracy: 0.5 / scale, "\(style), \(size.height) at \(scale)x")
+        }
+        let picker = ShellPopUpButton(size: size)
+        picker.addItem(withTitle: "H")
+        _ = host(picker, size: picker.intrinsicContentSize, scale: scale)
+        let middle = try inkMiddle(XCTUnwrap(picker.layer), first: size.padding + 9, scale: scale,
+                                   flipped: picker.isFlipped)
+        XCTAssertEqual(middle, size.height / 2, accuracy: 0.5 / scale, "picker, \(size.height) at \(scale)x")
+      }
+      let cap = KeyCapLayer()
+      cap.show("H", at: .zero, fill: ShellTokens.controlFill1.resolve(.light),
+               text: ShellTokens.primaryText.resolve(.light), edge: nil, scale: scale)
+      let middle = try inkMiddle(cap, first: 100, scale: scale, flipped: true)
+      XCTAssertEqual(middle, ControlStyle.keyCapHeight / 2, accuracy: 0.5 / scale, "key cap at \(scale)x")
+    }
+  }
+
+  /// How far `path` reaches from the middle of `rect` toward its corner.
+  private func reach(_ path: CGPath, in rect: CGRect, towards corner: CGPoint) -> CGFloat {
+    let middle = CGPoint(x: corner.x - 20, y: corner.y - 20)
+    var inside: CGFloat = 0, outside: CGFloat = 60
+    for _ in 0..<40 {
+      let half = (inside + outside) / 2
+      if path.contains(CGPoint(x: middle.x + half, y: middle.y + half)) { inside = half } else { outside = half }
+    }
+    return inside * 2.0.squareRoot()
+  }
+
+  /// On the diagonal of a corner the ring is as far from the shape as on a straight side, within a pixel at 2x: with a
+  /// circle around a continuous corner, or with the wrong radius, it is not.
+  func testTheRingRunsParallelToTheShape() throws {
+    for size in [ControlStyle.small, ControlStyle.normal, ControlStyle.large] {
+      for gap in [ControlStyle.ringGap, ControlStyle.barRingGap] {
+        let button = ShellIconButton(symbol: "xmark", label: "Close", size: size)
+        button.ringGap = gap
+        let frame = CGRect(x: 0, y: 0, width: 60, height: size.height)
+        _ = host(button, size: frame.size)
+        button.focusChanged(true)
+        let ring = button.keyboardFocusRing
+        ring.updateLayer()                               // the ring hides in a window that is not key
+        XCTAssertEqual(ring.ring.lineWidth, 3)
+        let line = try XCTUnwrap(ring.ring.path)
+        var shift = CGAffineTransform(translationX: ring.frame.minX, y: ring.frame.minY)
+        let around = try XCTUnwrap(line.copy(using: &shift))
+        let corner = CGPoint(x: frame.maxX, y: frame.maxY)
+        let shape = ControlStyle.path(in: frame, corner: size.corner)
+        let distance = reach(around, in: frame, towards: corner) - reach(shape, in: frame, towards: corner)
+        XCTAssertEqual(distance, gap + ControlStyle.ringWidth / 2, accuracy: 0.5, "\(size.height), gap \(gap)")
+        XCTAssertEqual(around.boundingBox.maxX - frame.maxX, gap + ControlStyle.ringWidth / 2, accuracy: 0.01)
+      }
+    }
+  }
+
+  func testNothingClipsTheRing() {
+    let button = ShellIconButton(symbol: "plus", label: "Add", size: .normal)
+    _ = host(button, size: CGSize(width: 28, height: 28))
+    let text = ArchivePillButton(style: .neutral, title: "Open")
+    _ = host(text, size: text.intrinsicContentSize)
+    for (view, ring) in [(button, button.keyboardFocusRing), (text, text.keyboardFocusRing)]
+      as [(NSView, KeyboardFocusRingView)] {
+      XCTAssertEqual(ring.frame, view.bounds.insetBy(dx: -5, dy: -5))
+      XCTAssertFalse(view.clipsToBounds)
+      XCTAssertEqual(view.layer?.masksToBounds, false)
+    }
+  }
+
+  func testIncreaseContrastDrawsAnEdgeOnlyAroundAFill() throws {
+    ControlStyle.increaseContrast = { true }
+    let icon = ShellIconButton(symbol: "plus", label: "Add", size: .normal)
+    _ = host(icon, size: CGSize(width: 28, height: 28))
+    icon.restyle()
+    let plate = try XCTUnwrap(icon.layer?.sublayers?.first)
+    XCTAssertEqual(plate.borderWidth, 0, "no fill at rest, no edge")
+    icon.isLit = true
+    XCTAssertEqual(plate.borderWidth, 1)
+    XCTAssertEqual(plate.borderColor, AlertTokens.increasedContrastEdge.resolve(.light).cgColor)
+    let text = ArchivePillButton(style: .neutral, title: "Open")
+    _ = host(text, size: text.intrinsicContentSize)
+    XCTAssertEqual(text.layer?.sublayers?.first?.borderWidth, 1)
+  }
+
+  func testReduceMotionKeepsTheGlyphsSize() throws {
+    for reduced in [true, false] {
+      let icon = ShellIconButton(symbol: "plus", label: "Add", size: .normal)
+      icon.pressReducesMotion = { reduced }
+      _ = host(icon, size: CGSize(width: 28, height: 28))
+      icon.isHighlighted = true
+      XCTAssertEqual(icon.displayedFill, ShellTokens.controlFill2.resolve(.light), "pressed shows at once")
+      let glyph = try XCTUnwrap(icon.layer?.sublayers?.dropFirst().first)
+      XCTAssertEqual(glyph.transform.m11, reduced ? 1 : ControlStyle.iconPressScale, accuracy: 0.001)
+    }
+  }
+}

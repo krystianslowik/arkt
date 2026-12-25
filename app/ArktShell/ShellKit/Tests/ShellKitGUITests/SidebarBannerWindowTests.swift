@@ -97,8 +97,8 @@ final class SidebarBannerWindowTests: XCTestCase {
     XCTAssertFalse(harness.banner.label.isHidden)
     XCTAssertFalse(harness.banner.restartButton.isHidden)
     XCTAssertTrue(harness.banner.chevron.isHidden)
-    XCTAssertEqual(harness.banner.restartButton.frame.height, 22)
-    XCTAssertEqual(harness.banner.restartButton.style, .primary, "the one mustard pill")
+    XCTAssertEqual(harness.banner.restartButton.frame.height, 24)
+    XCTAssertEqual(harness.banner.restartButton.style, .plate, "never the main button: it sits on a Space")
     XCTAssertGreaterThanOrEqual(harness.banner.restartButton.frame.minX, harness.banner.label.frame.maxX + 8)
   }
 

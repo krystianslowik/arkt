@@ -92,7 +92,7 @@ final class InkFocusRingScreenshotTests: XCTestCase {
     let little = tile("Little Arkt", BrandTokens.surfaceBrand.resolve(flavor), flavor: flavor, [bar])
 
     // Find bar, Library and import.
-    let find = FindBarButton(symbol: "chevron.down", pointSize: 11, label: "Next", identifier: "shot.find")
+    let find = FindBarButton(symbol: "chevron.down", label: "Next", identifier: "shot.find")
     find.frame = NSRect(x: 0, y: 0, width: FindBarLayout.buttonSize, height: FindBarLayout.buttonSize)
     let rail = LibraryRailItem(section: .downloads)
     rail.frame = NSRect(x: 0, y: 0, width: 140, height: DownloadsMetrics.railRow)

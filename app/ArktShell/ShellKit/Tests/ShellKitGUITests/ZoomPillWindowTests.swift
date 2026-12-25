@@ -130,7 +130,7 @@ final class ZoomPillWindowTests: XCTestCase {
     XCTAssertEqual(rig.pill.frame.maxX, card.bounds.maxX - 12, accuracy: 0.01)
     XCTAssertEqual(rig.pill.frame.maxY, card.bounds.maxY - 12, accuracy: 0.01)
     XCTAssertEqual(rig.pill.frame.width, ZoomPillLayout.width(resetWidth: rig.pill.resetWidth), accuracy: 0.01)
-    XCTAssertEqual(rig.pill.surfaceLayer.cornerRadius, 18)
+    XCTAssertEqual(rig.pill.surfaceLayer.cornerRadius, 12)
   }
 
   func testAZoomTheEngineMadeOnItsOwnShowsNothing() throws {

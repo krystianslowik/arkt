@@ -69,7 +69,7 @@ final class DownloadsWindowTests: XCTestCase {
     let sidebar = controller.sidebarController.view
     let button = try XCTUnwrap(sidebar.libraryButton)
     XCTAssertTrue(button.superview === sidebar.bottomBar)
-    XCTAssertEqual(button.frame.minX, sidebar.archiveButton.frame.maxX)
+    XCTAssertEqual(button.frame.minX, sidebar.archiveButton.frame.maxX + 2)
     XCTAssertEqual(button.frame.size, sidebar.archiveButton.frame.size)
     XCTAssertGreaterThanOrEqual(sidebar.spaceDots.frame.minX, button.frame.maxX)
     XCTAssertEqual(button.accessibilityLabel(), "Library")
@@ -498,7 +498,7 @@ final class DownloadsWindowTests: XCTestCase {
     XCTAssertEqual(sheet.sheet.content.primaryTitle, "Delete Download")
     XCTAssertEqual(sheet.sheet.content.secondaryTitle, "Show in Finder")
     XCTAssertEqual(sheet.keepLink?.title, "Keep Anyway")
-    XCTAssertEqual(sheet.keepLink?.style, .destructive)
+    XCTAssertEqual(sheet.keepLink?.style, .quietDestructive)
     XCTAssertEqual(sheet.deleteButton.keyEquivalent, "\r")
     XCTAssertEqual(sheet.deleteButton.style, .primary)
     XCTAssertNotEqual(sheet.finderButton?.style, .primary)

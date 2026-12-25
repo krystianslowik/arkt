@@ -81,7 +81,7 @@ final class LeaveSiteDialogWindowTests: XCTestCase {
 
   // MARK: Little Arkt (Cmd-W)
 
-  func testTheLeaveSitePanelHangsFromThePagesTopEdgeWithStayAsThePrimary() throws {
+  func testTheLeaveSitePanelHangsFromThePagesTopEdgeWithStayAsTheDefault() throws {
     let (set, engine, _) = try makeSet()
     let (little, _, tab) = try openPopup(engine, set)
     engine.holdClose(tab)
@@ -90,9 +90,11 @@ final class LeaveSiteDialogWindowTests: XCTestCase {
     let panel = try XCTUnwrap(little.javaScriptDialogs.panel(for: tab), "the prompt is up in the small window")
     XCTAssertEqual(little.javaScriptDialogs.pending[tab]?.kind, .beforeUnload)
     XCTAssertEqual(panel.attachment, .topEdge)
-    XCTAssertEqual(panel.view.primaryButton.title, "Stay")
-    XCTAssertEqual(panel.view.secondaryButton?.title, "Leave")
-    XCTAssertNil(panel.view.cancelButton)
+    XCTAssertEqual(panel.view.primaryButton.title, "Leave")
+    XCTAssertEqual(panel.view.primaryButton.keyEquivalent, "", "a destructive action never takes Return")
+    XCTAssertEqual(panel.view.cancelButton?.title, "Stay")
+    XCTAssertEqual(panel.view.cancelButton?.keyEquivalent, "\r")
+    XCTAssertNil(panel.view.secondaryButton)
     let page = try XCTUnwrap(engine.contentView(for: tab))
     let anchor = try XCTUnwrap(page.window).convertToScreen(page.convert(page.bounds, to: nil))
     XCTAssertEqual(panel.panel.frame.maxY, anchor.maxY, accuracy: 0.5, "on the page's top edge")
@@ -109,7 +111,7 @@ final class LeaveSiteDialogWindowTests: XCTestCase {
     little.closeTab(nil)
 
     pastProtection()
-    try XCTUnwrap(little.javaScriptDialogs.panel(for: tab)).view.primaryButton.performClick(nil)
+    try XCTUnwrap(little.javaScriptDialogs.panel(for: tab)?.view.cancelButton).performClick(nil)
     little.finishMotion()
 
     XCTAssertEqual(engine.dialogAnswers.map(\.accepted), [false])
@@ -128,12 +130,12 @@ final class LeaveSiteDialogWindowTests: XCTestCase {
     let panel = try XCTUnwrap(little.javaScriptDialogs.panel(for: tab))
 
     now += DialogContent.leaveSiteInputProtection - 0.01                  // a click already on its way
-    try XCTUnwrap(panel.view.secondaryButton).performClick(nil)
+    panel.view.primaryButton.performClick(nil)
     XCTAssertTrue(engine.dialogAnswers.isEmpty, "Leave is held right after the prompt appears")
     XCTAssertTrue(engine.windowIDs.contains(id))
 
     now += 0.02
-    try XCTUnwrap(panel.view.secondaryButton).performClick(nil)
+    panel.view.primaryButton.performClick(nil)
     XCTAssertEqual(engine.dialogAnswers.map(\.accepted), [true], "a deliberate Leave after it counts")
   }
 
@@ -156,7 +158,7 @@ final class LeaveSiteDialogWindowTests: XCTestCase {
     little.closeTab(nil)
 
     pastProtection()
-    try XCTUnwrap(little.javaScriptDialogs.panel(for: tab)?.view.secondaryButton).performClick(nil)
+    try XCTUnwrap(little.javaScriptDialogs.panel(for: tab)?.view.primaryButton).performClick(nil)
     little.finishMotion()
 
     XCTAssertEqual(engine.dialogAnswers.map(\.accepted), [true])
@@ -177,7 +179,7 @@ final class LeaveSiteDialogWindowTests: XCTestCase {
     let panel = try XCTUnwrap(main.javaScriptDialogs.panel(for: tab), "the prompt is up over the page")
     XCTAssertEqual(panel.attachment, .topEdge)
     pastProtection()
-    panel.view.primaryButton.performClick(nil)
+    try XCTUnwrap(panel.view.cancelButton).performClick(nil)
 
     XCTAssertFalse(main.isWindowCloseRequested, "staying cancels the window close")
     XCTAssertTrue(engine.windowIDs.contains(window))
@@ -193,7 +195,7 @@ final class LeaveSiteDialogWindowTests: XCTestCase {
     engine.engineCloseWindow(window, reason: .appQuit)
 
     pastProtection()
-    try XCTUnwrap(main.javaScriptDialogs.panel(for: tab)).view.primaryButton.performClick(nil)
+    try XCTUnwrap(main.javaScriptDialogs.panel(for: tab)?.view.cancelButton).performClick(nil)
 
     XCTAssertEqual(recorder.events(for: tab).last, .closeCancelled(tab))
     XCTAssertTrue(engine.windowIDs.contains(window))
@@ -208,7 +210,7 @@ final class LeaveSiteDialogWindowTests: XCTestCase {
     main.window?.performClose(nil)
 
     pastProtection()
-    try XCTUnwrap(main.javaScriptDialogs.panel(for: tab)?.view.secondaryButton).performClick(nil)
+    try XCTUnwrap(main.javaScriptDialogs.panel(for: tab)?.view.primaryButton).performClick(nil)
 
     XCTAssertFalse(engine.windowIDs.contains(window))
     XCTAssertFalse(set.controllers.contains { $0 === main })

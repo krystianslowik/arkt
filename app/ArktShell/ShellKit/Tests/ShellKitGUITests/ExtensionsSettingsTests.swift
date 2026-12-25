@@ -462,7 +462,8 @@ final class ExtensionsSettingsTests: XCTestCase {
     var remove = try find(id("remove.onepassword"), in: controller)
     let options = try find(id("options.onepassword"), in: controller)
     var source = try label("From the Chrome Web Store", in: details)
-    XCTAssertEqual(remove.frame.maxX, details.bounds.maxX - 10, accuracy: 0.5)
+    XCTAssertEqual(remove.frame.maxX - ControlStyle.small.padding, details.bounds.maxX - 10, accuracy: 0.5,
+                   "its text ends where the controls above do")
     XCTAssertEqual(options.frame.minX, source.frame.minX + 2, accuracy: 0.5, "at the text, inside its field")
     XCTAssertEqual(remove.frame.midY, options.frame.midY, accuracy: 1)
     XCTAssertGreaterThan(options.frame.minY, source.frame.maxY)
@@ -472,7 +473,8 @@ final class ExtensionsSettingsTests: XCTestCase {
     details = try self.details("bare", in: controller)
     remove = try find(id("remove.bare"), in: controller)
     source = try label("From the Chrome Web Store", in: details)
-    XCTAssertEqual(remove.frame.maxX, details.bounds.maxX - 10, accuracy: 0.5)
+    XCTAssertEqual(remove.frame.maxX - ControlStyle.small.padding, details.bounds.maxX - 10, accuracy: 0.5,
+                   "its text ends where the controls above do")
     XCTAssertEqual(remove.frame.midY, source.frame.midY, accuracy: 1, "one line")
     XCTAssertLessThanOrEqual(source.frame.maxX, remove.frame.minX)
 
@@ -491,10 +493,10 @@ final class ExtensionsSettingsTests: XCTestCase {
     let controller = open(engine)
     let pinned = try pin("onepassword", in: controller)
     XCTAssertTrue(pinned.isOn)
-    XCTAssertNil(pinned.layer?.sublayers?.first?.backgroundColor)
+    XCTAssertNil(pinned.displayedFill)
     let panel = ExtensionsPinToggle()
     panel.isOn = true
-    XCTAssertNotNil(panel.layer?.sublayers?.first?.backgroundColor, "the panel's pin keeps its circle")
+    XCTAssertNotNil(panel.displayedFill, "the panel's pin keeps its circle")
   }
 
   func testTheNameOfAnExtensionThatIsOffIsSecondary() throws {

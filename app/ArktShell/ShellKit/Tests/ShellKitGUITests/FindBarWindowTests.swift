@@ -179,7 +179,7 @@ final class FindBarWindowTests: XCTestCase {
     XCTAssertTrue(editor.delegate === rig.bar.field, "the field has the keyboard")
   }
 
-  func testTheBarIsA372By36PillAtTheTopTrailingCorner() throws {
+  func testTheBarIs372By36AtTheTopTrailingCorner() throws {
     let rig = try makeRig()
     open(rig)
     rig.window.contentView?.layoutSubtreeIfNeeded()
@@ -187,7 +187,7 @@ final class FindBarWindowTests: XCTestCase {
     XCTAssertEqual(rig.bar.frame.size, CGSize(width: 372, height: 36))
     XCTAssertEqual(rig.bar.frame.maxX, card.bounds.maxX - 12, accuracy: 0.01)
     XCTAssertEqual(rig.bar.frame.maxY, card.bounds.maxY - 12, accuracy: 0.01)
-    XCTAssertEqual(rig.bar.surfaceLayer.cornerRadius, 18)
+    XCTAssertEqual(rig.bar.surfaceLayer.cornerRadius, 12)
   }
 
   func testWithTheToolbarOnTheBarSitsBelowIt() throws {
@@ -247,7 +247,7 @@ final class FindBarWindowTests: XCTestCase {
     XCTAssertEqual(rig.bar.countLabel.textColor, ShellTokens.primaryText.resolve(.light).nsColor(), "not red, not an error")
     for button in [rig.bar.previousButton, rig.bar.nextButton] {
       XCTAssertFalse(button.isEnabled)
-      XCTAssertEqual(button.alphaValue, 0.35, accuracy: 0.001)
+      XCTAssertEqual(button.layer?.sublayers?.map(\.opacity).min() ?? 1, ControlStyle.iconOffOpacity, accuracy: 0.001)
     }
     XCTAssertTrue(rig.bar.closeButton.isEnabled)
   }

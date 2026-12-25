@@ -25,8 +25,7 @@ struct CommandBarGeometryTests {
     #expect(G.listBottomPadding == 8)
     #expect(G.groupHeaderHeight == 26)
     #expect(G.firstGroupHeaderHeight == 20)
-    #expect(G.keyCapHeight == 20)
-    #expect(G.keyCapRadius == 5)
+    #expect(ControlStyle.keyCapHeight == 20)
     #expect(G.minimumURLWidth == 48)
   }
 

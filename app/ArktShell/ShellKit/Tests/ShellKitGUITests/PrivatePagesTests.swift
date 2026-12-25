@@ -226,7 +226,7 @@ final class PrivatePagesTests: XCTestCase {
     container.layoutSubtreeIfNeeded()
     XCTAssertTrue(button.isDescendant(of: container.bottomBar))
     XCTAssertEqual(button.alphaValue, 1, "the bottom bar carries the dimming, not the button twice")
-    XCTAssertEqual(button.frame.maxX, container.newTabButton.frame.minX)
+    XCTAssertEqual(button.frame.maxX, container.newTabButton.frame.minX - 2)
   }
 
   /// The welcome card ("New Space") is for a profile without Spaces. A blank or incognito window draws no Spaces, but

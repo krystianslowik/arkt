@@ -65,7 +65,7 @@ final class InkFocusRingTests: XCTestCase {
     let peek = PeekControlButton(symbol: "xmark", label: "Close", help: "", toolTip: "Close", identifier: "test.peek")
     peek.frame = NSRect(x: 0, y: 0, width: PeekLayout.controlSize, height: PeekLayout.controlSize)
     let bar = LittleArktTopBar(frame: NSRect(x: 0, y: 0, width: 480, height: 40))
-    let find = FindBarButton(symbol: "chevron.down", pointSize: 11, label: "Next", identifier: "test.find")
+    let find = FindBarButton(symbol: "chevron.down", label: "Next", identifier: "test.find")
     find.frame = NSRect(x: 0, y: 0, width: FindBarLayout.buttonSize, height: FindBarLayout.buttonSize)
     let rail = LibraryRailItem(section: .downloads)
     rail.frame = NSRect(x: 0, y: 0, width: 160, height: DownloadsMetrics.railRow)
@@ -73,12 +73,12 @@ final class InkFocusRingTests: XCTestCase {
     let checkbox = ImportCheckbox(style: ImportViewStyle.sheet(for: window.contentView!, reduceMotion: true))
     checkbox.frame = NSRect(x: 0, y: 0, width: 18, height: 18)
     let cases: [(String, NSView, KeyboardFocusRingView, CGFloat)] = [
-      ("peek", peek, peek.keyboardFocusRing, PeekLayout.controlSize / 2 + 3),
-      ("copy link", bar.copyButton, bar.copyButton.keyboardFocusRing, 7 + 3),
-      ("find", find, find.keyboardFocusRing, FindBarLayout.buttonSize / 2 + 3),
-      ("rail", rail, rail.keyboardFocusRing, DownloadsMetrics.rowCorner + 3),
-      ("download", download, download.keyboardFocusRing, DownloadsMetrics.iconButton / 2 + 3),
-      ("checkbox", checkbox, checkbox.keyboardFocusRing, 4.5 + 3),
+      ("peek", peek, peek.keyboardFocusRing, PeekLayout.controlSize / 2 + 5),
+      ("copy link", bar.copyButton, bar.copyButton.keyboardFocusRing, 8 + 5),
+      ("find", find, find.keyboardFocusRing, 8 + 4),
+      ("rail", rail, rail.keyboardFocusRing, DownloadsMetrics.rowCorner + 5),
+      ("download", download, download.keyboardFocusRing, ControlStyle.small.corner + 5),
+      ("checkbox", checkbox, checkbox.keyboardFocusRing, 4.5 + 5),
     ]
     var x: CGFloat = 20
     for (name, control, ring, radius) in cases {
@@ -99,7 +99,8 @@ final class InkFocusRingTests: XCTestCase {
       let throughWindow = focus(control, in: window, name)
       XCTAssertFalse(ring.isHidden, "\(name): shown with keyboard focus")
       XCTAssertTrue(ring.superview === control, name)
-      XCTAssertEqual(ring.frame, control.bounds.insetBy(dx: -3, dy: -3), "\(name): outside the control")
+      let reach: CGFloat = name == "find" ? 4 : 5                       // a ring in a bar stands 1 away, not 2
+      XCTAssertEqual(ring.frame, control.bounds.insetBy(dx: -reach, dy: -reach), "\(name): outside the control")
       XCTAssertEqual(ring.cornerRadius, radius, "\(name): follows the control's shape")
       XCTAssertFalse(control.clipsToBounds, "\(name): the control does not cut the ring off")
       unfocus(control, in: window, throughWindow: throughWindow, name)
@@ -251,8 +252,7 @@ final class InkFocusRingTests: XCTestCase {
     }
   }
 
-  /// On the mustard fill the ring takes the fill's text tone (graphite, `onAccent`) in both appearances, as the
-  /// sidebar's ring takes the Space's text tone; the quiet "Open as Tab" style follows the window.
+  /// On the main button's fill (graphite, ivory in dark) the ring takes the other flavor's ink, as its text does; the quiet "Open as Tab" style follows the window.
   func testTheSegmentRingTakesTheToneOfItsFill() {
     for flavor in [ThemeFlavor.light, .dark] {
       let window = makeWindow()
@@ -263,7 +263,7 @@ final class InkFocusRingTests: XCTestCase {
         bar.configure(host: "example.com", fullURL: "https://example.com/", secure: true, openLabel: "Open",
                       openHelp: "", accent: accent, swatch: [])
         bar.updateLayer()
-        let expected = ShellTokens.focusRing.resolve(accent ? .light : flavor).cgColor
+        let expected = ShellTokens.focusRing.resolve(accent ? (flavor == .light ? .dark : .light) : flavor).cgColor
         for segment in [bar.openButton, bar.chooserButton] {
           segment.keyboardFocusRing.updateLayer()
           XCTAssertEqual(segment.keyboardFocusRing.ring.strokeColor, expected, "\(flavor), accent \(accent)")
@@ -329,9 +329,9 @@ final class InkFocusRingTests: XCTestCase {
       XCTAssertEqual(control.focusRingType, .none, "\(name): not the system ring after a key")
       XCTAssertFalse(control.keyboardFocusRing.isHidden, "\(name): the token ring after a key")
       XCTAssertTrue(control.keyboardFocusRing.superview === control, name)
-      XCTAssertEqual(control.keyboardFocusRing.frame, control.focusRingRect.insetBy(dx: -3, dy: -3),
+      XCTAssertEqual(control.keyboardFocusRing.frame, control.focusRingRect.insetBy(dx: -5, dy: -5),
                      "\(name): outside its focus shape")
-      XCTAssertEqual(control.keyboardFocusRing.cornerRadius, control.focusRingRadius + 3, name)
+      XCTAssertEqual(control.keyboardFocusRing.cornerRadius, control.focusRingRadius + 5, name)
       XCTAssertFalse(control.clipsToBounds, "\(name): the control does not cut the ring off")
       XCTAssertTrue(window.makeFirstResponder(nil), name)
       XCTAssertTrue(control.keyboardFocusRing.isHidden, "\(name): hidden without focus")
@@ -348,14 +348,14 @@ final class InkFocusRingTests: XCTestCase {
       swatches.update(selected: texture, flavor: .light)
       let gap = ThemeCreatorMetrics.swatchRingGap
       XCTAssertEqual(swatches.focusRingRect, swatches.swatchFrame(index).insetBy(dx: -gap, dy: -gap))
-      XCTAssertEqual(swatches.keyboardFocusRing.frame, swatches.focusRingRect.insetBy(dx: -3, dy: -3), "\(index)")
+      XCTAssertEqual(swatches.keyboardFocusRing.frame, swatches.focusRingRect.insetBy(dx: -5, dy: -5), "\(index)")
     }
     let slider = ThemeSliderView(label: "Opacity", identifier: "test.slider")
     slider.frame = NSRect(x: 0, y: 0, width: 200, height: ThemeCreatorMetrics.sliderHeight)
     for value in [0.0, 0.5, 1.0] {
       slider.setValue(value)
       slider.layoutSubtreeIfNeeded()
-      XCTAssertEqual(slider.keyboardFocusRing.frame, slider.focusRingRect.insetBy(dx: -3, dy: -3), "\(value)")
+      XCTAssertEqual(slider.keyboardFocusRing.frame, slider.focusRingRect.insetBy(dx: -5, dy: -5), "\(value)")
       XCTAssertEqual(slider.focusRingRect.midX, 200 * value, accuracy: 0.001)
     }
   }

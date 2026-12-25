@@ -225,10 +225,10 @@ final class SidebarViewTests: XCTestCase {
     let page = try XCTUnwrap(controller.currentPage)
     XCTAssertEqual(page.titleLabel.stringValue, "Personal")
     // Personal has pinned tabs: the Collapse Pinned caret (BH-065) takes the measured leading and the title
-    // starts right of it (16 + 20 + 2).
+    // starts right of it (16 + 24 + 2).
     XCTAssertFalse(page.collapsePinnedButton.isHidden)
     XCTAssertEqual(page.collapsePinnedButton.frame.minX, 16)
-    XCTAssertEqual(page.titleLabel.frame.minX, 16 + 20 + 2)
+    XCTAssertEqual(page.titleLabel.frame.minX, 16 + 24 + 2)
     XCTAssertEqual(page.titleLabel.font?.pointSize, 12)
     XCTAssertEqual(page.scrollView.frame.minX, 8)
     XCTAssertGreaterThan(view.pagesHost.frame.minY, view.favorites.frame.maxY)

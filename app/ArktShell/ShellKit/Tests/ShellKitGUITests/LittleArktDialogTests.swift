@@ -163,7 +163,7 @@ final class LittleArktDialogTests: XCTestCase {
     XCTAssertEqual(strip.keyboardFocusedControl?.accessibilityLabel(), "Close", "the strip's last control")
     strip.endKeyboard(returningToPage: true, at: .last)
     window.selectNextKeyView(page)
-    XCTAssertEqual(strip.keyboardFocusedControl?.accessibilityLabel(), "OK", "the strip's first control")
+    XCTAssertEqual(strip.keyboardFocusedControl?.accessibilityLabel(), "Cancel", "the strip's first control")
   }
 
   func testThePanelWidthFollowsTheLittleArktWindow() throws {

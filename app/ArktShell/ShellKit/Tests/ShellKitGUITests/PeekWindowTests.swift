@@ -816,8 +816,8 @@ final class PeekWindowTests: XCTestCase {
     let window = try XCTUnwrap(harness.controller.window)
     for control in overlay.controls {
       XCTAssertEqual(control.focusRingType, .none, "not the system focus ring")
-      XCTAssertEqual(control.keyboardFocusRing.frame, control.bounds.insetBy(dx: -3, dy: -3), "outside the circle")
-      XCTAssertEqual(control.keyboardFocusRing.cornerRadius, PeekLayout.controlSize / 2 + 3, "follows the circle")
+      XCTAssertEqual(control.keyboardFocusRing.frame, control.bounds.insetBy(dx: -5, dy: -5), "outside the circle")
+      XCTAssertEqual(control.keyboardFocusRing.cornerRadius, PeekLayout.controlSize / 2 + 5, "follows the circle")
       XCTAssertTrue(control.keyboardFocusRing.isHidden, "no ring without keyboard focus")
       XCTAssertTrue(control.acceptsFirstResponder)
     }

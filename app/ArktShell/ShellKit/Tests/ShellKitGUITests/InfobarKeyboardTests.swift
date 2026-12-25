@@ -126,8 +126,8 @@ final class InfobarKeyboardTests: XCTestCase {
   func testF6PutsTheKeyboardOnTheFirstControlAndOnlyThereIsARing() throws {
     engine.raiseInfobar(in: tab, message: "One")
     XCTAssertTrue(presenter.focusStrip(of: tab, holding: nil))
-    XCTAssertEqual(try focused(), "OK")
-    XCTAssertEqual(try rings(), ["OK"])
+    XCTAssertEqual(try focused(), "Cancel")
+    XCTAssertEqual(try rings(), ["Cancel"])
     XCTAssertTrue(try strip().panel.firstResponder === (try strip().stack), "keys go to the strip's controller")
   }
 
@@ -154,7 +154,7 @@ final class InfobarKeyboardTests: XCTestCase {
     XCTAssertFalse(presenter.focusStrip(of: nil, holding: window), "the keyboard is not in a page: nothing")
     XCTAssertNil(try strip().keyboardFocus)
     XCTAssertTrue(presenter.focusStrip(of: nil, holding: field), "a field inside the page counts as the page")
-    XCTAssertEqual(try focused(), "OK")
+    XCTAssertEqual(try focused(), "Cancel")
   }
 
   func testATabWithoutAStripOrWithNothingToReachKeepsTheKeyboard() throws {
@@ -175,7 +175,7 @@ final class InfobarKeyboardTests: XCTestCase {
       try press(Key.tab, "\t")
       order.append(try focused())
     }
-    XCTAssertEqual(order, ["OK", "Cancel", "Close", "OK", "Close"], "row one, then row two")
+    XCTAssertEqual(order, ["Cancel", "OK", "Close", "OK", "Close"], "row one, then row two")
     XCTAssertEqual(try strip().keyboardFocus?.id, try strip().rows[1].infobar.id)
     try press(Key.tab, "\t", shift: true)
     XCTAssertEqual(try focused(), "OK")
@@ -191,9 +191,9 @@ final class InfobarKeyboardTests: XCTestCase {
     engine.raiseInfobar(in: tab, message: "One")
     engine.raiseInfobar(in: tab, message: "Two", cancelTitle: nil)
     XCTAssertTrue(presenter.focusStrip(leaving: field, reverse: false))
-    XCTAssertEqual(try focused(), "OK")
+    XCTAssertEqual(try focused(), "Cancel")
     XCTAssertEqual(try strip().keyboardFocus?.id, try strip().rows[0].infobar.id)
-    XCTAssertEqual(try rings(), ["OK"])
+    XCTAssertEqual(try rings(), ["Cancel"])
     XCTAssertTrue(try strip().panel.firstResponder === (try strip().stack), "keys go to the strip's controller")
   }
 
@@ -239,7 +239,7 @@ final class InfobarKeyboardTests: XCTestCase {
   func testShiftTabBeforeTheStripsFirstControlEntersThePageAtItsLastElement() throws {
     engine.raiseInfobar(in: tab, message: "One")
     presenter.focusStrip(of: tab, holding: nil)
-    XCTAssertEqual(try focused(), "OK")
+    XCTAssertEqual(try focused(), "Cancel")
     try press(Key.tab, "\t", shift: true)
     XCTAssertNil(try strip().keyboardFocus)
     XCTAssertEqual(pageEdges.map(\.1), [.last])
@@ -277,9 +277,9 @@ final class InfobarKeyboardTests: XCTestCase {
     engine.raiseInfobar(in: tab, message: "One")
     let posted = try recordFocusChanges()
     presenter.focusStrip(of: tab, holding: nil)
-    XCTAssertEqual(posted(), ["OK"])
-    XCTAssertEqual(try accessibilityFocus(), "OK", "the stack reports the control, not itself")
-    XCTAssertEqual(try windowAccessibilityFocus(), "OK", "and the strip's window resolves to it")
+    XCTAssertEqual(posted(), ["Cancel"])
+    XCTAssertEqual(try accessibilityFocus(), "Cancel", "the stack reports the control, not itself")
+    XCTAssertEqual(try windowAccessibilityFocus(), "Cancel", "and the strip's window resolves to it")
   }
 
   /// A new list that leaves the keyboard on the same control (another infobar arrives, a row's values refresh) tells
@@ -288,15 +288,15 @@ final class InfobarKeyboardTests: XCTestCase {
     let first = try XCTUnwrap(engine.raiseInfobar(in: tab, message: "One"))
     let posted = try recordFocusChanges()
     presenter.focusStrip(of: tab, holding: nil)
-    XCTAssertEqual(posted(), ["OK"])
+    XCTAssertEqual(posted(), ["Cancel"])
     engine.raiseInfobar(in: tab, message: "Two")
     XCTAssertEqual(try strip().rows.count, 2)
     let refreshed = Infobar(id: first, tab: tab, message: "One, refreshed", ok: InfobarButton(title: "OK"),
                             cancel: InfobarButton(title: "Cancel"), closeLabel: "Close")
     presenter.handle(.infobarsChanged(tab, [refreshed] + Array(try strip().infobars.dropFirst())))
     XCTAssertEqual(try strip().rows.first?.infobar.message, "One, refreshed")
-    XCTAssertEqual(try focused(), "OK")
-    XCTAssertEqual(posted(), ["OK"], "the same control: no second announcement")
+    XCTAssertEqual(try focused(), "Cancel")
+    XCTAssertEqual(posted(), ["Cancel"], "the same control: no second announcement")
   }
 
   /// A refresh of the focused row's own infobar that gives the focused control another label is a different control to
@@ -305,12 +305,12 @@ final class InfobarKeyboardTests: XCTestCase {
     let first = try XCTUnwrap(engine.raiseInfobar(in: tab, message: "One"))
     let posted = try recordFocusChanges()
     presenter.focusStrip(of: tab, holding: nil)
-    XCTAssertEqual(posted(), ["OK"])
-    let refreshed = Infobar(id: first, tab: tab, message: "One", ok: InfobarButton(title: "Allow"),
-                            cancel: InfobarButton(title: "Cancel"), closeLabel: "Close")
+    XCTAssertEqual(posted(), ["Cancel"])
+    let refreshed = Infobar(id: first, tab: tab, message: "One", ok: InfobarButton(title: "OK"),
+                            cancel: InfobarButton(title: "Deny"), closeLabel: "Close")
     presenter.handle(.infobarsChanged(tab, [refreshed]))
-    XCTAssertEqual(try focused(), "Allow")
-    XCTAssertEqual(posted(), ["OK", "Allow"])
+    XCTAssertEqual(try focused(), "Deny")
+    XCTAssertEqual(posted(), ["Cancel", "Deny"])
   }
 
   /// A refresh that changes only titles, tooltips or enabled states keeps the row's buttons (#944): the control the
@@ -387,7 +387,7 @@ final class InfobarKeyboardTests: XCTestCase {
     try press(Key.right)
     try press(Key.down)
     try press(Key.down)
-    XCTAssertEqual(posted(), ["OK", "Cancel", "Close", "Close"], "Down past the last row moves nothing: no repeat")
+    XCTAssertEqual(posted(), ["Cancel", "OK", "Close", "Close"], "Down past the last row moves nothing: no repeat")
     try press(Key.escape, "\u{1b}")
     XCTAssertEqual(posted().count, 4, "leaving for the page tells nothing more")
     XCTAssertNil(try accessibilityFocus(), "the stack no longer points at a control")
@@ -401,8 +401,8 @@ final class InfobarKeyboardTests: XCTestCase {
     XCTAssertEqual(posted(), ["Close"])
     engine.removeInfobar(second)
     XCTAssertEqual(try strip().keyboardFocus?.index, 0, "the row that is left, at its first control")
-    XCTAssertEqual(posted(), ["Close", "OK"])
-    XCTAssertEqual(try accessibilityFocus(), "OK")
+    XCTAssertEqual(posted(), ["Close", "Cancel"])
+    XCTAssertEqual(try accessibilityFocus(), "Cancel")
   }
 
   func testAShellWindowHandsTabOutOfThePageToItsHandlerFirst() throws {
@@ -453,10 +453,10 @@ final class InfobarKeyboardTests: XCTestCase {
     engine.raiseInfobar(in: tab, message: "Two")
     presenter.focusStrip(of: tab, holding: nil)
     try press(Key.right)
-    XCTAssertEqual(try focused(), "Cancel")
+    XCTAssertEqual(try focused(), "OK")
     try press(Key.down)
     XCTAssertEqual(try strip().keyboardFocus?.id, try strip().rows[1].infobar.id)
-    XCTAssertEqual(try focused(), "Cancel", "the same place in the next row")
+    XCTAssertEqual(try focused(), "OK", "the same place in the next row")
     try press(Key.down)
     XCTAssertEqual(try strip().keyboardFocus?.id, try strip().rows[1].infobar.id, "the last row stays")
     try press(Key.left)
@@ -472,9 +472,9 @@ final class InfobarKeyboardTests: XCTestCase {
     try strip().stack.userInterfaceLayoutDirection = .rightToLeft
     presenter.focusStrip(of: tab, holding: nil)
     try press(Key.left)
-    XCTAssertEqual(try focused(), "Cancel", "Left moves on, as reading goes right to left")
+    XCTAssertEqual(try focused(), "OK", "Left moves on, as reading goes right to left")
     try press(Key.right)
-    XCTAssertEqual(try focused(), "OK")
+    XCTAssertEqual(try focused(), "Cancel")
   }
 
   func testADisabledControlIsSkipped() throws {
@@ -504,7 +504,7 @@ final class InfobarKeyboardTests: XCTestCase {
       try press(Key.tab, "\t")
       order.append(try focused())
     }
-    XCTAssertEqual(order, ["OK", "Learn more", "Close", "Details", "Allow"])
+    XCTAssertEqual(order, ["Learn more", "OK", "Close", "Details", "Allow"])
   }
 
   func testOtherKeysAndShortcutsAreNotTheStrips() throws {
@@ -519,17 +519,17 @@ final class InfobarKeyboardTests: XCTestCase {
       with: .keyDown, location: .zero, modifierFlags: [.command], timestamp: 0, windowNumber: strip.panel.windowNumber,
       context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: Key.tab))
     XCTAssertEqual(strip.stack.keyHandler?(commandTab), false, "a shortcut with Command goes on to the menu")
-    XCTAssertEqual(try focused(), "OK")
+    XCTAssertEqual(try focused(), "Cancel")
   }
 
   // MARK: Pressing
 
   func testReturnEnterAndSpacePressTheControl() throws {
-    for (key, characters, expected) in [(Key.returnKey, "\r", InfobarAction.ok), (Key.enter, "\u{3}", .cancel),
+    for (key, characters, expected) in [(Key.returnKey, "\r", InfobarAction.cancel), (Key.enter, "\u{3}", .ok),
                                         (Key.space, " ", .close)] {
       let id = try XCTUnwrap(engine.raiseInfobar(in: tab, message: "Row"))
       presenter.focusStrip(of: tab, holding: nil)
-      if expected == .cancel { try press(Key.right) }
+      if expected == .ok { try press(Key.right) }
       if expected == .close { try press(Key.left) }
       try press(key, characters)
       XCTAssertEqual(engine.infobarActions.last?.id, id)
@@ -544,11 +544,11 @@ final class InfobarKeyboardTests: XCTestCase {
     engine.raiseInfobar(in: tab, message: "One")
     let second = try XCTUnwrap(engine.raiseInfobar(in: tab, message: "Two"))
     presenter.focusStrip(of: tab, holding: nil)
-    try press(Key.returnKey, "\r")                               // OK on row one: the engine removes it
+    try press(Key.returnKey, "\r")                               // Cancel on row one: the engine removes it
     XCTAssertEqual(try strip().rows.map(\.infobar.message), ["Two"])
     XCTAssertEqual(try strip().keyboardFocus?.id, second)
-    XCTAssertEqual(try focused(), "OK")
-    XCTAssertEqual(try rings(), ["OK"])
+    XCTAssertEqual(try focused(), "Cancel")
+    XCTAssertEqual(try rings(), ["Cancel"])
     XCTAssertEqual(pageFocused, [], "the strip still holds the keyboard")
   }
 

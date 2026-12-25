@@ -78,10 +78,10 @@ final class DragHintFocusRingTests: XCTestCase {
     let control = NSView(frame: NSRect(x: 10, y: 10, width: 40, height: 20))
     let ring = KeyboardFocusRingView.attach(outside: control, radius: 10)
     XCTAssertTrue(ring.superview === control)
-    XCTAssertEqual(ring.frame, control.bounds.insetBy(dx: -3, dy: -3))
-    XCTAssertEqual(ring.cornerRadius, 13)
+    XCTAssertEqual(ring.frame, control.bounds.insetBy(dx: -5, dy: -5))
+    XCTAssertEqual(ring.cornerRadius, 15)
     control.setFrameSize(NSSize(width: 80, height: 26))
-    XCTAssertEqual(ring.frame, control.bounds.insetBy(dx: -3, dy: -3))
+    XCTAssertEqual(ring.frame, control.bounds.insetBy(dx: -5, dy: -5))
     XCTAssertTrue(ring.isHidden)
     XCTAssertNil(ring.hitTest(NSPoint(x: 1, y: 1)))
   }
@@ -211,7 +211,7 @@ final class DragHintFocusRingTests: XCTestCase {
       XCTAssertFalse(ring.isHidden, "\(name): shown with keyboard focus")
       XCTAssertFalse(control.clipsToBounds, "\(name): the control does not cut the ring off")
       XCTAssertTrue(ring.superview === control, name)
-      XCTAssertEqual(ring.frame, control.bounds.insetBy(dx: -3, dy: -3), "\(name): outside the control")
+      XCTAssertEqual(ring.frame, control.bounds.insetBy(dx: -5, dy: -5), "\(name): outside the control")
       XCTAssertTrue(throughWindow ? window.makeFirstResponder(nil) : control.resignFirstResponder(), name)
       XCTAssertTrue(ring.isHidden, "\(name): hidden without it")
     }

@@ -690,7 +690,7 @@ final class ExtensionsControlTests: XCTestCase {
     let view = harness.controller.sidebarController.view
     view.layoutSubtreeIfNeeded()
     let button = try XCTUnwrap(harness.controller.extensionsButton)
-    XCTAssertEqual(button.frame.maxX, view.newTabButton.frame.minX)
+    XCTAssertEqual(button.frame.maxX, view.newTabButton.frame.minX - 2)
     XCTAssertLessThanOrEqual(view.spaceDots.frame.maxX, button.frame.minX)
   }
 

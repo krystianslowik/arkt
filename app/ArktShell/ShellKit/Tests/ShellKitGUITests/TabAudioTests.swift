@@ -322,7 +322,9 @@ extension TabAudioTests {
     XCTAssertEqual(cell.closeButton.accessibilityLabel(), RowCloseAction.closeKeepPinned.tooltip)
     let darkX = SidebarGlyphs.close(flavor: .dark, scale: cell.shellBackingScale)
     XCTAssertFalse(lightX === darkX, "fixture: the flavors have their own glyphs")
-    XCTAssertTrue(cell.closeButton.image === darkX)
+    cell.setCloseButtonShown(true, animated: false)
+    XCTAssertTrue(cell.closeButton.image === darkX, "it takes the flavor when it shows")
+    cell.setCloseButtonShown(false, animated: false)
 
     cell.setAudio(.muted, animated: false)
     let symbol = try XCTUnwrap(TabAudio.muted.symbolName)

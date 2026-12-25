@@ -356,20 +356,20 @@ final class ArchiveSearchWindowTests: XCTestCase {
     XCTAssertEqual(second.icon.image?.size, NSSize(width: 16, height: 16), "the letter tile")
   }
 
-  /// Restore is the one primary: a mustard pill with graphite text; disabled it is not mustard.
-  func testRestoreIsAMustardPillOnlyWhileEnabled() async throws {
+  /// Restore is the one main button; disabled it is not.
+  func testRestoreIsTheMainButtonOnlyWhileEnabled() async throws {
     let source = RecordingArchiveSource()
     source.pages = [Self.page([Self.row("One")])]
     let controller = try await shown(source)
     let flavor = controller.restorePill.archiveFlavor
 
     XCTAssertFalse(controller.restorePill.isEnabled)
-    XCTAssertNotEqual(controller.restorePill.displayedFill, BrandTokens.accent.resolve(flavor))
+    XCTAssertNotEqual(controller.restorePill.displayedFill, ShellTokens.mainButton.resolve(flavor))
 
     controller.tableView.selectRowIndexes([0], byExtendingSelection: false)
     XCTAssertTrue(controller.restorePill.isEnabled)
-    XCTAssertEqual(controller.restorePill.displayedFill, BrandTokens.accent.resolve(flavor))
-    XCTAssertEqual(controller.restorePill.displayedTitleColor, BrandTokens.onAccent.resolve(flavor))
+    XCTAssertEqual(controller.restorePill.displayedFill, ShellTokens.mainButton.resolve(flavor))
+    XCTAssertEqual(controller.restorePill.displayedTitleColor, ShellTokens.mainButtonText.resolve(flavor))
     XCTAssertEqual(controller.restorePill.frame.height, 28)
   }
 
@@ -419,7 +419,8 @@ final class ArchiveSearchWindowTests: XCTestCase {
     XCTAssertEqual(sheet.cancelButton?.keyEquivalent, "")
     XCTAssertTrue(sheet.window?.firstResponder === sheet.cancelButton, "focus starts on Cancel")
     XCTAssertEqual(sheet.clearButton.displayedTitleColor,
-                   ArchiveTokens.destructiveText.resolve(sheet.clearButton.archiveFlavor))
+                   ControlStyle.text(.destructive, hovering: false, pressing: false, enabled: true)
+                     .resolve(sheet.clearButton.archiveFlavor))
 
     sheet.clearButton.performClick(nil)
     await controller.pendingLoad?.value
@@ -545,7 +546,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
     ArchiveMotion.reduceMotion = { true }
     cell.isHighlighted = true
     XCTAssertEqual(body.transform.m11, 1, accuracy: 0.001, "Reduce Motion: fill only")
-    XCTAssertEqual(pill.displayedFill, BrandTokens.accentPressed.resolve(pill.archiveFlavor))
+    XCTAssertEqual(pill.displayedFill, ShellTokens.mainButtonPressed.resolve(pill.archiveFlavor))
   }
 
   // MARK: - Auto-load
