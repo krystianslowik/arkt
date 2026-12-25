@@ -139,6 +139,22 @@ final class LeaveSiteDialogWindowTests: XCTestCase {
     XCTAssertEqual(engine.dialogAnswers.map(\.accepted), [true], "a deliberate Leave after it counts")
   }
 
+  /// Return is Stay's (#1196): an answer typed without looking keeps the page.
+  func testReturnStays() throws {
+    let (set, engine, _) = try makeSet()
+    let (little, id, tab) = try openPopup(engine, set)
+    engine.holdClose(tab)
+    little.closeTab(nil)
+    pastProtection()
+    let panel = try XCTUnwrap(little.javaScriptDialogs.panel(for: tab)).panel
+    let event = try XCTUnwrap(NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+      characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+    XCTAssertTrue(panel.performKeyEquivalent(with: event))
+    XCTAssertEqual(engine.dialogAnswers.map(\.accepted), [false])
+    XCTAssertTrue(engine.windowIDs.contains(id))
+  }
+
   func testEscapeStaysToo() throws {
     let (set, engine, _) = try makeSet()
     let (little, id, tab) = try openPopup(engine, set)

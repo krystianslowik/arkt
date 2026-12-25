@@ -72,6 +72,34 @@ final class DialogTests: XCTestCase {
     XCTAssertEqual(view.accessibilityLabel(), "Arkt couldn't open its data")
   }
 
+  /// Labels that do not fit side by side stack whole, the action on top and Cancel at the bottom, and Tab follows what
+  /// one sees (#1196).
+  func testLongLabelsStackAndNeverTruncate() throws {
+    let content = DialogContent(title: "Move them?", paragraphs: [.init("Text")],
+                                primaryTitle: "Move Every Open Tab There", secondaryTitle: "Copy Them",
+                                cancelTitle: "Keep Every Open Tab Where It Is", width: 320)
+    let view = DialogSheetView(content: content, insets: .sheet)
+    view.frame = NSRect(x: 0, y: 0, width: 320, height: view.layoutContent(width: 320))
+    let action = view.primaryButton
+    let extra = try XCTUnwrap(view.secondaryButton), cancel = try XCTUnwrap(view.cancelButton)
+    XCTAssertEqual([action, extra, cancel].map(\.frame.width), [280, 280, 280])
+    XCTAssertEqual(extra.frame.minY, action.frame.maxY + 8)
+    XCTAssertEqual(cancel.frame.minY, extra.frame.maxY + 8)
+    for button in [action, extra, cancel] {
+      XCTAssertLessThanOrEqual(button.intrinsicContentSize.width, button.frame.width, "\(button.title) is whole")
+    }
+    XCTAssertTrue(action.nextKeyView === extra && extra.nextKeyView === cancel && cancel.nextKeyView === action)
+  }
+
+  func testTabFollowsTheRow() throws {
+    let view = DialogSheetView(content: .crashReportAsk, insets: .sheet)
+    _ = view.layoutContent(width: 420)
+    let row = [try XCTUnwrap(view.secondaryButton), try XCTUnwrap(view.cancelButton), view.primaryButton]
+    XCTAssertEqual(row.map(\.frame.minX), row.map(\.frame.minX).sorted())
+    XCTAssertTrue(row[0].nextKeyView === row[1] && row[1].nextKeyView === row[2])
+    XCTAssertEqual(row.map(\.style), [.neutral, .neutral, .primary], "one main button, the action")
+  }
+
   /// The crash report ask (#129) in its sheet: Send is the main button and the Return default on the trailing edge,
   /// Don't Send directly left of it and Always Send before that, all inside the 420 pt width, nothing clipped.
   func testTheCrashReportAskLaysOutThreeAnswers() throws {

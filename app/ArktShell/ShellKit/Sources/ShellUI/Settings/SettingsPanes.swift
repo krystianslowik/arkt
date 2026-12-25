@@ -377,8 +377,8 @@ extension SettingsWindowController {
     holder.addSubview(reset)
     return SettingsFixedBlock(holder, height: 34) { view, rect in
       view.frame = rect
-      let resetSize = reset.intrinsicContentSize
-      reset.frame = NSRect(x: rect.width - 10 - resetSize.width, y: ((rect.height - resetSize.height) / 2).rounded(),
+      let resetSize = reset.intrinsicContentSize                     // ends where the controls in the groups do
+      reset.frame = NSRect(x: rect.width - 12 - resetSize.width, y: ((rect.height - resetSize.height) / 2).rounded(),
                            width: resetSize.width, height: resetSize.height)
       let width = max(40, reset.frame.minX - 16 - 10)
       let height = settingsTextHeight(note, width: width)

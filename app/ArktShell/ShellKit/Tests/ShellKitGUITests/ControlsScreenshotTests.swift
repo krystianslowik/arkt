@@ -135,6 +135,35 @@ final class ControlsScreenshotTests: XCTestCase {
     }
   }
 
+  /// The window without a Space, and a page's small window with its Open button.
+  func testEmptyWindowAndLittleArktShots() throws {
+    for dark in [false, true] {
+      let empty = ShellWindowController(engine: InMemoryEngine(), sidebar: StubSidebar())
+      let window = try XCTUnwrap(empty.window)
+      window.appearance = Self.appearance(dark)
+      window.setFrame(NSRect(x: 80, y: 80, width: 1080, height: 720), display: true)
+      empty.showWindow(nil)
+      try save(window, "no-space", dark: dark)
+      empty.close()
+
+      let engine = InMemoryEngine()
+      let source = ModelSidebarSource(sidebar: try EngineWorld.make().sidebar, now: { EngineWorld.now })
+      let set = ShellWindowSet(engine: engine, sidebar: source, hostLookup: { [engine] in engine.host(of: $0) })
+      set.littleArktReduceMotion = { true }
+      engine.windowHostProvider = { [weak set] request in
+        guard let set else { preconditionFailure("the set outlives the test") }
+        return set.host(for: request)
+      }
+      _ = set.openWindow(opensFirstTab: false)
+      let little = set.openLittleArkt(url: try XCTUnwrap(URL(string: "https://atlas.example/three-days")))
+      little.window.appearance = Self.appearance(dark)
+      try save(little.window, "little-arkt", dark: dark)
+      little.window.close()
+      for controller in set.controllers { controller.close() }
+      set.closeAllForTesting()
+    }
+  }
+
   func testDialogShots() throws {
     let contents: [(String, DialogContent)] = [
       ("dialog-main", DialogContent(title: "Review permissions?", paragraphs: [.init("It asks for more access.")],

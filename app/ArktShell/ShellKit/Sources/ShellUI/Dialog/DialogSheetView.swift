@@ -176,16 +176,20 @@ final class DialogSheetView: NSView {
     cancelButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.cancel)
     secondaryButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.secondary)
     footerLinkButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.footerLink)
-    // Tab follows what one sees.
-    let loop: [NSView] = [inputView?.field, checkboxButton].compactMap { $0 }
-      + (content.stackedButtons ? stackedGroup.stack : [footerLinkButton].compactMap { $0 } + buttonGroup.row)
-    for (index, view) in loop.enumerated() { view.nextKeyView = loop[(index + 1) % loop.count] }
+    linkKeyViews(stacked: content.stackedButtons)
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     setAccessibilityLabel(content.title)
     setAccessibilityHelp(content.accessibilityDescription)
     setAccessibilityIdentifier(AXID.Dialog.root)
     restyle()
+  }
+
+  /// Tab follows what one sees.
+  private func linkKeyViews(stacked: Bool) {
+    let loop: [NSView] = [inputView?.field, checkboxButton].compactMap { $0 }
+      + (stacked ? stackedGroup.stack : [footerLinkButton].compactMap { $0 } + buttonGroup.row)
+    for (index, view) in loop.enumerated() { view.nextKeyView = loop[(index + 1) % loop.count] }
   }
 
   /// Where focus starts: the prompt's field when there is one, else the default button, otherwise Cancel (section 9).
@@ -278,7 +282,9 @@ final class DialogSheetView: NSView {
     }
     if besideIcon, let iconView { y = max(y, iconView.frame.maxY) }
     let room = max(0, width - 2 * side)
-    if stacksButtons(in: room) {
+    let stacked = stacksButtons(in: room)
+    linkKeyViews(stacked: stacked)
+    if stacked {
       y += Self.stackedGap
       let group = stackedGroup
       group.placeStack(in: NSRect(x: side, y: y, width: room, height: group.stackHeight))

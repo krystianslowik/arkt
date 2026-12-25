@@ -77,7 +77,7 @@ final class LittleArktTopBar: WindowDragView {
     openButton.toolTip = openHelp
     usesAccent = accent
     swatchColors = swatch
-    openButton.image = accent && !swatch.isEmpty ? Self.swatchImage(swatch, leadingInset: Self.swatchLeadingInset) : nil
+    openButton.image = accent && !swatch.isEmpty ? Self.swatchImage(swatch) : nil
     needsDisplay = true
     needsLayout = true
   }
@@ -86,7 +86,7 @@ final class LittleArktTopBar: WindowDragView {
     super.layout()
     let height = bounds.height
     let y = ((height - Self.controlHeight) / 2).rounded()
-    let openWidth = ceil(openButton.intrinsicContentSize.width) + 2 * ControlStyle.normal.padding
+    let openWidth = openButton.contentWidth + 2 * ControlStyle.normal.padding
     let chooserWidth = Self.controlHeight
     let splitWidth = openWidth + 1 + chooserWidth
     let splitX = bounds.maxX - Self.rightInset - splitWidth
@@ -139,17 +139,9 @@ final class LittleArktTopBar: WindowDragView {
     needsDisplay = true
   }
 
-  /// Clear space before the "Open in" segment's swatch: the cell draws a leading image flush with the segment's edge,
-  /// where the focus ring (3 pt, inside the segment) would cover it (#687). The chooser menu's swatches have none.
-  static let swatchLeadingInset: CGFloat = 5
-
-  /// The target Space's theme as a 10 pt swatch with 3 pt corners and a hairline (the prototype's `.sw`), after
-  /// `leadingInset` of clear space.
-  static func swatchImage(_ colors: [RGBA], leadingInset: CGFloat = 0) -> NSImage {
-    let inset = leadingInset
-    let size = NSSize(width: inset + 10, height: 10)
-    return NSImage(size: size, flipped: false) { _ in
-      let swatch = NSRect(x: inset, y: 0, width: 10, height: 10)
+  /// The target Space's theme as a 10 pt swatch with 3 pt corners and a hairline (the prototype's `.sw`).
+  static func swatchImage(_ colors: [RGBA]) -> NSImage {
+    NSImage(size: NSSize(width: 10, height: 10), flipped: false) { swatch in
       let path = ControlStyle.bezier(in: swatch.insetBy(dx: 0.25, dy: 0.25), corner: 3)
       let stops = colors.count == 1 ? [colors[0], colors[0]] : colors
       NSGradient(colors: stops.map { NSColor(cgColor: $0.cgColor) ?? .clear })?.draw(in: path, angle: -45)
@@ -179,6 +171,17 @@ final class LittleArktSegmentButton: NSButton {
   private(set) var pressedFill: RGBA?
   private var hovering = false { didSet { refreshFill() } }
   private var tracking: NSTrackingArea?
+
+  override class var cellClass: AnyClass? {
+    get { LittleArktSegmentCell.self }
+    set { super.cellClass = newValue }
+  }
+
+  /// The swatch, the gap and the label, without the padding at both ends.
+  var contentWidth: CGFloat {
+    let label = ceil(attributedTitle.size().width)
+    return image.map { $0.size.width + LittleArktSegmentCell.gap + label } ?? label
+  }
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -271,6 +274,30 @@ final class LittleArktSegmentButton: NSButton {
     pressedFill = pressed
     refreshFill()
   }
+}
+
+/// Puts a swatch at the button's padding and the label right after it: AppKit draws the image at the segment's edge,
+/// under the focus ring (#687), and centers the label in what is left.
+@MainActor
+final class LittleArktSegmentCell: NSButtonCell {
+  static let gap: CGFloat = 6
+
+  override func imageRect(forBounds rect: NSRect) -> NSRect {
+    guard !title.isEmpty, let size = image?.size else { return super.imageRect(forBounds: rect) }
+    let x = isRightToLeft ? rect.maxX - ControlStyle.normal.padding - size.width : rect.minX + ControlStyle.normal.padding
+    return NSRect(x: x, y: rect.midY - size.height / 2, width: size.width, height: size.height)
+  }
+
+  override func titleRect(forBounds rect: NSRect) -> NSRect {
+    var title = super.titleRect(forBounds: rect)
+    guard !self.title.isEmpty, image != nil else { return title }
+    let swatch = imageRect(forBounds: rect)
+    title.size.width = ceil(attributedTitle.size().width)
+    title.origin.x = isRightToLeft ? swatch.minX - Self.gap - title.width : swatch.maxX + Self.gap
+    return title
+  }
+
+  private var isRightToLeft: Bool { controlView?.userInterfaceLayoutDirection == .rightToLeft }
 }
 
 /// The bar's icon button (Copy Link).

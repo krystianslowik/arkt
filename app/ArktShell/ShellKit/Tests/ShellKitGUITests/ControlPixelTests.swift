@@ -157,4 +157,28 @@ final class ControlPixelTests: XCTestCase {
       XCTAssertEqual(glyph.transform.m11, reduced ? 1 : ControlStyle.iconPressScale, accuracy: 0.001)
     }
   }
+
+  /// The space before the swatch and after the label is the same, and the label is whole.
+  func testLittleArktsOpenButtonHasEvenSides() throws {
+    let bar = LittleArktTopBar(frame: NSRect(x: 0, y: 0, width: 480, height: 40))
+    _ = host(bar, size: CGSize(width: 480, height: 40))
+    bar.configure(host: "example.com", fullURL: "https://example.com/", secure: true, openLabel: "Open in H",
+                  openHelp: "", accent: true, swatch: [.srgb(hex: 0xFF0000)])
+    bar.layoutSubtreeIfNeeded()
+    bar.updateLayer()
+    let button = bar.openButton
+    let rep = try XCTUnwrap(NSBitmapImageRep(
+      bitmapDataPlanes: nil, pixelsWide: Int(button.bounds.width * 2), pixelsHigh: 56, bitsPerSample: 8,
+      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+    rep.size = button.bounds.size
+    // The text and swatch alone: the fill is the layer's.
+    button.layer?.backgroundColor = nil
+    button.cacheDisplay(in: button.bounds, to: rep)
+    let columns = (0..<rep.pixelsWide).filter { x in
+      (0..<56).contains { (rep.colorAt(x: x, y: $0)?.alphaComponent ?? 0) > 0.5 }
+    }
+    let first = CGFloat(try XCTUnwrap(columns.first)) / 2, last = CGFloat(try XCTUnwrap(columns.last) + 1) / 2
+    XCTAssertEqual(first, ControlStyle.normal.padding, accuracy: 0.5)
+    XCTAssertEqual(button.bounds.width - last, ControlStyle.normal.padding, accuracy: 1.5, "H keeps its side bearing")
+  }
 }
