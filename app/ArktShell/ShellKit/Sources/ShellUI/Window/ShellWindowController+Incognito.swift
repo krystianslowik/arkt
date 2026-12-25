@@ -60,7 +60,7 @@ extension ShellWindowController {
       return
     }
     let tab = engine.createTab(url: url, in: ensureEngineWindow())
-    keepsWindowWithoutEngine = false
+    lifecycle.send(.pageOpened)
     privatePageOrder.insert(tab, at: row ?? privatePageOrder.pages.count)
     privateTabs.append(tab)
     showPrivatePage(tab)
@@ -132,7 +132,9 @@ extension ShellWindowController {
     if wasActive, let shown = frontPage, let engineWindow, engine.latestActiveTab(in: engineWindow) != shown {
       activateEngineTab(shown)
     }
-    if let engineWindow, engine.latestActiveTab(in: engineWindow) == frontPage { expectsEngineReactivation = false }
+    if let engineWindow, engine.latestActiveTab(in: engineWindow) == frontPage {
+      lifecycle.send(.reactivationEnded(generation: nil))
+    }
     showPrivatePageCapToast()
   }
 
@@ -241,11 +243,7 @@ extension ShellWindowController {
     case .tabClosed(_, let reason):
       privateTabClosed(tab, reason: reason)
     case .closeCancelled:
-      // The user stayed on the page: the window close is off, as for a row (`closeWasCancelled`), and so is the
-      // page's or the window's place on the reopen stack (#746).
-      isWindowCloseRequested = false
-      stampsShownTabsOnWindowClose = false
-      closingPrivateWindow = nil
+      // The user stayed on the page: its place on the reopen stack is off too (#746).
       forgetPrivateClose(of: tab)
     default:
       return false
@@ -254,7 +252,7 @@ extension ShellWindowController {
   }
 
   private func privateTabClosed(_ tab: TabID, reason: CloseReason) {
-    if reason == .windowClosing { holdClosingPrivateWindow() }   // #746: also the engine's own Close Window
+    if reason == .windowClosing { pageClosedWithWindow() }       // #746: also the engine's own Close Window
     privateTabs.removeAll { $0 == tab }
     privatePageOrder.remove(tab)
     if tab == engineActiveTab { engineActiveTab = nil }
