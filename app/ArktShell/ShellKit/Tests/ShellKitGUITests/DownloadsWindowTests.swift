@@ -384,10 +384,10 @@ final class DownloadsWindowTests: XCTestCase {
     let window = try XCTUnwrap(library.window)
     try window.typeSteps(["zzz"])
     XCTAssertEqual(library.empty, .noMatches)
-    window.sendEdit("moveDown:")
+    try window.editingText().doCommand(by: #selector(NSResponder.moveDown(_:)))
     XCTAssertNotNil(library.searchField.currentEditor(), "\(String(describing: window.firstResponder))")
     library.setSearchText("alp")
-    window.sendEdit("moveDown:")
+    try window.editingText().doCommand(by: #selector(NSResponder.moveDown(_:)))
     XCTAssertTrue(window.firstResponder === library.listView, "\(String(describing: window.firstResponder))")
     XCTAssertNotNil(library.listView.selectedID)
   }

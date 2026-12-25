@@ -446,11 +446,11 @@ final class ArchiveInLibraryTests: XCTestCase {
     await archive.pendingLoad?.value
     XCTAssertTrue(archive.rows.isEmpty)
     window.makeFirstResponder(archive.searchField)
-    window.sendEdit("moveDown:")
+    try window.editingText().doCommand(by: #selector(NSResponder.moveDown(_:)))
     XCTAssertNotNil(archive.searchField.currentEditor(), "\(String(describing: window.firstResponder))")
     archive.setSearchText("Item 1")
     await archive.pendingLoad?.value
-    window.sendEdit("moveDown:")
+    try window.editingText().doCommand(by: #selector(NSResponder.moveDown(_:)))
     XCTAssertTrue(window.firstResponder === archive.tableView, "\(String(describing: window.firstResponder))")
     XCTAssertEqual(archive.selectedItems.count, 1)
   }
