@@ -29,7 +29,7 @@ final class SplitPageInfoTests: XCTestCase {
       controller.window?.setFrame(NSRect(x: 100, y: 100, width: width, height: 800), display: false)
       controller.rootView.split.reduceMotion = { true }
       controller.rootView.reduceMotion = { true }
-      controller.pageInfo.reduceMotion = { true }         // a hide takes the panel down at once
+      controller.pageInfo.reduceMotion = { true }
       controller.pageInfo.deniedInMacOS = { [:] }        // never the host's real location state (#856)
       controller.onArchive = { ids in _ = source.archive(ids, reason: .manual, at: SplitPageInfoTests.now) }
       controller.toolbarSetting.isVisible = true
@@ -50,6 +50,10 @@ final class SplitPageInfoTests: XCTestCase {
 
     func close() {
       panel.hide(keyboard: true)
+      // A panel another click closed is still fading, and its window lives until that has ended (#805).
+      waitUntil("the panels faded out") {
+        !(controller.window?.childWindows ?? []).contains { $0 is DialogWindow }
+      }
       controller.close()
     }
   }

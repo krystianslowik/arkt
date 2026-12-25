@@ -39,7 +39,6 @@ struct ControlStyleLintTests {
             "LittleArkt/LittleArktTopBar.swift": 1,               // the color swatch of 10
             "Archive/ArchiveList.swift": 1,                       // the tint behind matching letters
             "Extensions/ExtensionsPanelModel.swift": 2,           // the dot and the insertion line
-            "Window/SidebarRevealMotion.swift": 1,                // a shadow's blur
             "Peek/PeekLayout.swift": 1,                           // the grabber
             "Onboarding/Particles/ParticleFormationBuilder.swift": 1],
     waits: ["CommandBar/CommandBarGeometry.swift": 2])
@@ -77,8 +76,6 @@ struct ControlStyleLintTests {
     "Settings/SettingsPanes+Extensions.swift": "one button to a row",
     "Archive/ArchiveWindowController.swift": "footer, one at each end (D)",
     "Downloads/LibraryWindowController.swift": "footer, one at each end (D)",
-    "Downloads/DownloadsPopoverView.swift": "popover footer, one at each end",
-    "Extensions/ExtensionsPanelView.swift": "popover footer, and the empty state's one button",
     "Import/BrowserDataImportSheet.swift": "makes the buttons that ImportContentView groups",
   ]
 

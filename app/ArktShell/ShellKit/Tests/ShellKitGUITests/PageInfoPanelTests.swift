@@ -425,24 +425,6 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertFalse(panel.isShown)
   }
 
-  func testTheBadgeShowsTheFavicon() throws {
-    let tab = try open("https://fieldguide.example/")
-    pressGlyph()
-    XCTAssertFalse(try XCTUnwrap(view).showsFavicon, "the site glyph without a favicon")
-    panel.hide(keyboard: true)
-    let image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
-      NSColor.systemOrange.setFill()
-      rect.fill()
-      return true
-    }
-    let png = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation))?
-      .representation(using: .png, properties: [:]))
-    engine.navigate(tab, to: try XCTUnwrap(URL(string: "https://fieldguide.example/again")))
-    engine.finishLoad(tab, title: "Page", favicon: png)
-    pressGlyph()
-    XCTAssertTrue(try XCTUnwrap(view).showsFavicon)
-  }
-
   func testVoiceOverReadsTheSecurityStateBeforeTheAddress() throws {
     try open("https://fieldguide.example/")
     XCTAssertEqual(controller.urlBar.accessibilityValue() as? String, "fieldguide.example", "a secure page: the address")

@@ -210,7 +210,7 @@ final class SidebarBannerWindowTests: XCTestCase {
       context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
     row.keyDown(with: space)
     XCTAssertEqual(harness.attachment?.popover.isShown, true)
-    harness.attachment?.popover.hide()
+    harness.attachment?.popover.hide(keyboard: true)
   }
 
   /// Focuses the close button through the window when Full Keyboard Access lets it take focus; otherwise (CI) the
@@ -401,7 +401,8 @@ final class SidebarBannerWindowTests: XCTestCase {
       harness.banner.row.convert(harness.banner.row.bounds, to: nil))
     XCTAssertEqual(placement.body.minX, row.maxX + PopoverMetrics.distance, accuracy: 0.5)
     XCTAssertEqual(placement.tail.edge, .leading)
-    XCTAssertEqual(placement.body.maxY - placement.tail.offset, row.midY, accuracy: 0.5, "at the row's middle")
+    // The panel's own frame: the window may have moved above the Dock as it came up, and the panel went with it.
+    XCTAssertEqual(panel.frame.maxY - placement.tail.offset, row.midY, accuracy: 0.5, "at the row's middle")
     let content = try XCTUnwrap(attachment.popover.contentView)
     XCTAssertEqual(content.titleLabel.stringValue, Self.announcement.title)
     XCTAssertEqual(content.bodyLabel.stringValue, Self.announcement.body)
@@ -420,7 +421,7 @@ final class SidebarBannerWindowTests: XCTestCase {
     let popover = SidebarBannerPopover()
     popover.reduceMotion = { true }
     popover.show(Self.announcement, beside: harness.banner.row, flavor: .dark, takesKey: false)
-    defer { popover.hide() }
+    defer { popover.hide(keyboard: true) }
     let pill = try XCTUnwrap(popover.contentView?.actionButton)
     let dark = ShellTokens.primaryText.resolve(.dark)
     XCTAssertEqual(pill.displayedTitleColor, dark)

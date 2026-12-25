@@ -13,7 +13,7 @@ enum ThemeCreatorMetrics {
   static let buttonSize = CGSize(width: 32, height: ControlStyle.small.height)
   static let buttonRadius = ControlStyle.small.corner
   static let buttonSwatch: CGFloat = 12
-  static let padRadius: CGFloat = 16
+  static let padRadius = ShellRadius.popover
   static let dot: CGFloat = 26
   static let dotDragged: CGFloat = 34
   static let dotRing: CGFloat = 3

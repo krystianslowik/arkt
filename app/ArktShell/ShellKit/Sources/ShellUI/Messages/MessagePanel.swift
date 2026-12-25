@@ -59,7 +59,7 @@ final class MessagePanel: AnchoredPanel {
     root.wantsLayer = true
     cardHost.wantsLayer = true
     window.contentView = root
-    behind.setAccessibilityElement(false)
+    behind.hideFromAccessibility()
     root.addSubview(behind)
     root.addSubview(cardHost)
     apply(queue)
@@ -221,6 +221,7 @@ final class MessagePanel: AnchoredPanel {
 
   func reposition(anchoredTo anchor: NSRect) {
     anchorIsUsable = !anchor.isEmpty
+    panel.appearance = panel.parent?.appearance
     if anchorIsUsable { panel.setFrame(frame(anchoredTo: anchor), display: true) }
     updateVisibility()
   }
@@ -258,8 +259,14 @@ final class MessagePanel: AnchoredPanel {
   func show(over parent: NSWindow, anchoredTo anchor: NSRect, below above: NSWindow? = nil) {
     anchorIsUsable = !anchor.isEmpty
     panel.setFrame(frame(anchoredTo: anchor), display: false)
+    panel.appearance = parent.appearance                 // a child window does not inherit it
     parent.addChildWindow(panel, ordered: .above)
-    if let above { panel.order(.below, relativeTo: above.windowNumber) } else { panel.orderFront(nil) }
+    panel.orderFront(nil)
+    // The last child added lies on top; ordering a child below another does not hold.
+    if let above, above.parent === parent {
+      parent.removeChildWindow(above)
+      parent.addChildWindow(above, ordered: .above)
+    }
     isShown = true
     let reduced = reduceMotion()
     entranceEnds = clock() + (reduced ? 0 : MessageMetrics.openDuration)

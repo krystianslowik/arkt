@@ -137,7 +137,7 @@ struct PopoverPlacement: Equatable, Sendable {
 
     /// The panel's start and the tail along the edge.
     func along(_ middle: CGFloat, length: CGFloat, from low: CGFloat, to high: CGFloat) -> (CGFloat, CGFloat) {
-      let start = max(low, min((middle - lead).rounded(), high - length))
+      let start = max(low, min((middle - lead).rounded(.down), high - length))
       let inset = min(PopoverMetrics.tailInset, length / 2)
       return (start, min(max(middle - start, inset), length - inset))
     }
@@ -408,8 +408,9 @@ final class PopoverPanel {
 
   /// Takes the window away: with a fade, or at once when a key closed it.
   func leave(atOnce: Bool) {
-    let window = panel
+    let window = panel, body = body
     let remove = { @MainActor in
+      body.removeFromSuperview()                          // a closed panel keeps no rows
       window.parent?.removeChildWindow(window)
       window.orderOut(nil)
     }

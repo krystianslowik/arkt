@@ -7,8 +7,8 @@ import Testing
 struct PopoverShellTests {
   let window = CGRect(x: 0, y: 0, width: 1000, height: 700)
 
-  func place(_ size: CGSize = CGSize(width: 320, height: 200), _ control: CGRect,
-             _ sides: [PopoverPlacement.Side] = [.below, .above], lead: CGFloat = 26,
+  func place(_ control: CGRect, _ sides: [PopoverPlacement.Side] = [.below, .above],
+             size: CGSize = CGSize(width: 320, height: 200), lead: CGFloat = 26,
              flipped: Bool = true) -> PopoverPlacement {
     PopoverPlacement.place(size, at: control, in: window, sides: sides, lead: lead, flipped: flipped)
   }
@@ -53,17 +53,17 @@ struct PopoverShellTests {
 
   @Test func aPanelWithoutRoomTakesTheLargerSideAndScrolls() {
     let control = CGRect(x: 400, y: 300, width: 28, height: 28)
-    let long = place(CGSize(width: 320, height: 900), control)
+    let long = place(control, size: CGSize(width: 320, height: 900))
     #expect(long.side == .below)
     #expect(long.body.minY == 338 && long.body.maxY == 692, "8 from the window's edge")
-    let beside = place(CGSize(width: 320, height: 900), control, [.trailing])
+    let beside = place(control, [.trailing], size: CGSize(width: 320, height: 900))
     #expect(beside.body.minY == 8 && beside.body.maxY == 692)
     #expect(beside.body.minY + beside.tail.offset == control.midY)
   }
 
   @Test func bothCoordinateSystemsGiveTheSamePicture() {
     for control in [CGRect(x: 60, y: 100, width: 30, height: 28), CGRect(x: 900, y: 640, width: 30, height: 28)] {
-      for sides in [[PopoverPlacement.Side.below, .above], [.trailing, .leading]] {
+      for sides: [PopoverPlacement.Side] in [[.below, .above], [.trailing, .leading]] {
         func mirrored(_ rect: CGRect) -> CGRect {
           CGRect(x: rect.minX, y: 700 - rect.maxY, width: rect.width, height: rect.height)
         }
@@ -71,8 +71,9 @@ struct PopoverShellTests {
         let up = place(mirrored(control), sides, flipped: false)
         #expect(up.side == down.side && up.tail == down.tail)
         #expect(up.body == mirrored(down.body))
-        #expect(up.tail.frame(around: up.body, flipped: false)
-                == mirrored(down.tail.frame(around: down.body, flipped: true)))
+        let upTail = up.tail.frame(around: up.body, flipped: false)
+        let downTail = mirrored(down.tail.frame(around: down.body, flipped: true))
+        #expect(upTail == downTail)
       }
     }
   }

@@ -2,8 +2,7 @@ import AppKit
 @testable import CoreBridge
 import EngineAPI
 import EngineAPITestSupport
-@preconcurrency import ScreenCaptureKit
-import SidebarModel
+@preconcurrency import SidebarModel
 import XCTest
 @testable import ShellUI
 
@@ -41,13 +40,17 @@ final class ControlsScreenshotTests: XCTestCase {
     window.contentView?.layoutSubtreeIfNeeded()
     window.displayIfNeeded()
     settle()
+    try capture(window, name, dark: dark, options: ["-x", "-o"])
+  }
+
+  private func capture(_ window: NSWindow, _ name: String, dark: Bool, options: [String]) throws {
     let file = try XCTUnwrap(folder).appendingPathComponent("\(name)-\(dark ? "dark" : "light").png")
-    let capture = Process()
-    capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-    capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), file.path]
-    try capture.run()
-    capture.waitUntilExit()
-    XCTAssertEqual(capture.terminationStatus, 0)
+    let tool = Process()
+    tool.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    tool.arguments = options + ["-l", String(window.windowNumber), file.path]
+    try tool.run()
+    tool.waitUntilExit()
+    XCTAssertEqual(tool.terminationStatus, 0)
   }
 
   func testSettingsShots() throws {
@@ -165,24 +168,53 @@ final class ControlsScreenshotTests: XCTestCase {
     }
   }
 
-  /// `window` with its child windows and their shadows, as they lie on screen; nothing of another app.
-  private func saveWithChildren(_ window: NSWindow, _ name: String, dark: Bool) async throws {
+  /// `window` with its child windows and every shadow, as they lie on screen: `screencapture` takes a child window
+  /// together with its parent. (ScreenCaptureKit leaves the shadows out.)
+  private func saveWithChildren(_ window: NSWindow, _ name: String, dark: Bool) throws {
     window.displayIfNeeded()
     settle()
-    let numbers = Set(([window] + (window.childWindows ?? [])).map { CGWindowID($0.windowNumber) })
-    let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
-    let windows = content.windows.filter { numbers.contains($0.windowID) }
-    let main = try XCTUnwrap(windows.first { $0.windowID == CGWindowID(window.windowNumber) })
-    let display = try XCTUnwrap(content.displays.first { $0.frame.intersects(main.frame) })
-    let configuration = SCStreamConfiguration()
-    configuration.sourceRect = main.frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
-    configuration.width = Int(main.frame.width * 2)
-    configuration.height = Int(main.frame.height * 2)
-    configuration.showsCursor = false
-    let image = try await SCScreenshotManager.captureImage(
-      contentFilter: SCContentFilter(display: display, including: windows), configuration: configuration)
-    let file = try XCTUnwrap(folder).appendingPathComponent("\(name)-\(dark ? "dark" : "light").png")
-    try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])).write(to: file)
+    let shown = window.childWindows?.last { $0.isVisible } ?? window
+    try capture(shown, name, dark: dark, options: ["-x"])
+  }
+
+  /// The popovers in a whole window: page info at the address, extensions and downloads at the bar's buttons.
+  func testPopoverShots() async throws {
+    let files = FileManager.default.temporaryDirectory.appending(path: "arkt-popover-shots-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: files) }
+    for dark in [false, true] {
+      let engine = InMemoryEngine(downloadFolder: files)
+      let (controller, node) = try makeWindow(dark: dark, engine: engine)
+      let window = try XCTUnwrap(controller.window), tab = try XCTUnwrap(controller.engineTab(of: node))
+      engine.finishLoad(tab, title: "Field guide to lichens")
+      controller.pageInfo.deniedInMacOS = { [:] }
+      controller.urlBar.onPressSiteGlyph?()
+      try saveWithChildren(window, "popover-page-info", dark: dark)
+      controller.pageInfo.hide(keyboard: true)
+
+      engine.setExtensionActions(["Dictionary", "Reading Ruler", "Tab Notes"].map {
+        ExtensionAction(id: $0, name: $0, iconPNG: nil, isPinned: $0 == "Dictionary", siteAccess: .onThisSite)
+      }, in: try XCTUnwrap(controller.engineWindow))
+      controller.extensionsButton?.performClick(nil)
+      try saveWithChildren(window, "popover-extensions", dark: dark)
+      controller.extensionsPanel?.hide(keyboard: true)
+
+      let center = try XCTUnwrap(DownloadsCenter(engine: engine, settings: AppSettings.ephemeral()))
+      center.announce = { _ in }
+      center.primaryWindow = { controller }
+      center.attach(to: controller)
+      for name in ["Field guide to lichens, second edition.pdf", "moss-survey.csv", "north-ridge.jpg"] {
+        let id = engine.beginDownload(url: URL(string: "https://files.example/a")!, filename: name,
+                                      totalBytes: 48_000_000)
+        engine.deliverDownloadBytes(id, Int64(name.count) * 900_000, bytesPerSecond: 2_400_000)
+      }
+      controller.rootView.layoutSubtreeIfNeeded()                 // places the button the popover points at
+      let popover = try XCTUnwrap(center.popover(of: controller))
+      popover.show(takesKey: false)
+      try saveWithChildren(window, "popover-downloads", dark: dark)
+      popover.hide(keyboard: true)
+      center.library.window?.close()
+      controller.close()
+    }
   }
 
   /// The permission questions over a page: two answers, and three with a long host and the find bar beside.
@@ -192,14 +224,14 @@ final class ControlsScreenshotTests: XCTestCase {
       let (controller, node) = try makeWindow(dark: dark, engine: engine)
       let window = try XCTUnwrap(controller.window), tab = try XCTUnwrap(controller.engineTab(of: node))
       _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.notifications]))
-      try await saveWithChildren(window, "question", dark: dark)
+      try saveWithChildren(window, "question", dark: dark)
       XCTAssertTrue(controller.engineHost.perform(.find, disposition: .currentTab))
       controller.messageCards.handle(.permissionRequested(PermissionRequest(
         id: PermissionRequestID(), tab: tab, origin: "library.example", kinds: [.camera, .microphone],
         title: "library.lichens-and-mosses-of-the-north.example wants to",
         items: ["Use your camera", "Use your microphone"], allowTitle: "Allow while visiting the site",
         allowThisTimeTitle: "Allow this time", blockTitle: "Never allow")))
-      try await saveWithChildren(window, "question-three-answers", dark: dark)
+      try saveWithChildren(window, "question-three-answers", dark: dark)
       controller.close()
     }
   }

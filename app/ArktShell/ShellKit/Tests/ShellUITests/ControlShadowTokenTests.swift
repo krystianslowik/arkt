@@ -120,7 +120,7 @@ struct ControlShadowTokenTests {
                 offset: CGSize(width: 0, height: 18), on: layer)
     #expect(SidebarRevealMotion.shadowRadius == ShellTokens.overlayShadow.radius, "the conceal clears the shadow too")
     overlay.isDocked = true
-    #expect(overlay.panel.shadows.allSatisfy(\.isHidden))
+    #expect(overlay.panel.shadows.allSatisfy { $0.isHidden })
   }
 
   // MARK: Helpers

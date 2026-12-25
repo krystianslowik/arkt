@@ -497,9 +497,8 @@ final class EditPinTests: XCTestCase {
 
   // MARK: Wide sidebar, hover-revealed sidebar
 
-  /// A 400 pt sidebar in a 640 pt window leaves no room beside the row: the popover opens below the row against the
-  /// window's trailing margin, covering none of the row and as little of the sidebar as it can, its top tail
-  /// pointing into the row.
+  /// A 400 pt sidebar in a 640 pt window leaves no room beside the row: the popover opens below the row, covering none
+  /// of it, its top tail at the row's middle.
   func testAWideSidebarInASmallWindowOpensBelowTheRow() throws {
     let world = try Self.makeWorld()
     let harness = Harness(world.sidebar, size: NSSize(width: 640, height: 600))
@@ -512,12 +511,10 @@ final class EditPinTests: XCTestCase {
 
     XCTAssertEqual(popover.frame.width, EditPinMetrics.width)
     XCTAssertTrue(harness.root.bounds.contains(popover.frame), "inside the window")
-    XCTAssertEqual(popover.frame.maxX, harness.root.bounds.maxX - PopoverMetrics.windowMargin, accuracy: 0.5,
-                   "against the trailing margin: as little of the sidebar as it can")
     XCTAssertFalse(popover.frame.intersects(row), "the row stays visible")
     XCTAssertEqual(popover.tail.edge, .top)
     let tipX = popover.frame.minX + popover.tail.offset
-    XCTAssertTrue((row.minX...row.maxX).contains(tipX), "the tail points into the row")
+    XCTAssertEqual(tipX, row.midX, accuracy: 1, "the tail points at the row's middle")
     let gap = harness.root.isFlipped ? popover.frame.minY - row.maxY : row.minY - popover.frame.maxY
     XCTAssertEqual(gap, PopoverMetrics.distance, accuracy: 0.5)
     harness.controller.close()

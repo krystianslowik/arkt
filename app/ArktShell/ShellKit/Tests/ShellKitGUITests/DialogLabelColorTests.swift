@@ -39,7 +39,7 @@ final class DialogLabelColorTests: XCTestCase {
     popover.reduceMotion = { true }
     let row = try anchorRow(flavor)
     popover.show(Self.announcement, beside: row, flavor: flavor, takesKey: false)
-    defer { popover.hide() }
+    defer { popover.hide(keyboard: true) }            // at once: nothing waits for a fade here
     let panel = try XCTUnwrap(popover.panel)
     let container = try XCTUnwrap(panel.contentView)
     let content = try XCTUnwrap(popover.contentView)

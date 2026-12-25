@@ -141,7 +141,9 @@ final class PermissionWindowTests: XCTestCase {
     func assertDialogAbove(_ message: String) throws {
       let card = try XCTUnwrap(controller.messageCards.panel(for: tab)).panel
       let dialog = try XCTUnwrap(controller.javaScriptDialogs.panel(for: tab)).panel
-      let order = NSApp.orderedWindows.compactMap { $0 === card ? "card" : $0 === dialog ? "dialog" : nil }
+      let order = (NSWindow.windowNumbers(options: []) ?? []).compactMap { number in
+        number.intValue == card.windowNumber ? "card" : number.intValue == dialog.windowNumber ? "dialog" : nil
+      }
       XCTAssertEqual(order, ["dialog", "card"], message)
     }
     _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.camera]))

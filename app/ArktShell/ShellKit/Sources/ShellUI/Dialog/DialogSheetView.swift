@@ -233,10 +233,11 @@ final class DialogSheetView: NSView {
       // Fields stack inside the scroll view's document; the view shows at most `maxHeight` of them.
       var inner: CGFloat = 0
       for (index, field) in paragraphFields.enumerated() {
-        inner = place(field, x: 0, y: inner + (index == 0 ? 0 : Self.paragraphGap), width: textWidth)
+        inner = place(field, x: Self.labelTextInset, y: inner + (index == 0 ? 0 : Self.paragraphGap), width: textWidth)
       }
-      bodyContainer.frame = NSRect(x: 0, y: 0, width: textWidth, height: inner)
-      bodyScroll.frame = NSRect(x: textX, y: y + 10, width: textWidth, height: min(inner, maxHeight))
+      let labels = textWidth + 2 * Self.labelTextInset
+      bodyContainer.frame = NSRect(x: 0, y: 0, width: labels, height: inner)
+      bodyScroll.frame = NSRect(x: textX - Self.labelTextInset, y: y + 10, width: labels, height: min(inner, maxHeight))
       y = bodyScroll.frame.maxY
     } else {
       for (index, field) in paragraphFields.enumerated() {
@@ -315,7 +316,9 @@ final class DialogSheetView: NSView {
                                       height: ceil(size.height))
   }
 
+  /// The text, not the label around it, fills `x` to `x + width`.
   private func place(_ field: NSTextField, x: CGFloat, y: CGFloat, width: CGFloat, maxLines: Int = 0) -> CGFloat {
+    let x = x - Self.labelTextInset, width = width + 2 * Self.labelTextInset
     var height = ceil(field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 1000)).height ?? 18)
     if maxLines > 0 { height = min(height, Self.cellHeight(lines: maxLines, font: field.font)) }
     field.frame = NSRect(x: x, y: y, width: width, height: height)

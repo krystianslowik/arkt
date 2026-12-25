@@ -51,7 +51,7 @@ final class DialogTests: XCTestCase {
     let icon = try XCTUnwrap(view.iconView)
     XCTAssertEqual(icon.frame, NSRect(x: 20, y: 20, width: 56, height: 56))
     XCTAssertGreaterThan(view.titleField.frame.minY, icon.frame.maxY, "the title stacks under the icon")
-    XCTAssertEqual(view.titleField.frame.minX, 20)
+    XCTAssertEqual(view.titleField.frame.minX, 18, "a label starts its text 2 in, so the text is at 20")
     XCTAssertEqual(view.paragraphFields.map(\.stringValue),
                    ["Nothing was changed. Try again, or show the data folder.", "Error: SQLiteError 11"])
     let tryAgain = view.primaryButton
@@ -117,7 +117,7 @@ final class DialogTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(always.frame.minX, 20, "the row fits the sheet")
     XCTAssertEqual(view.paragraphFields.count, 2)
     for field in view.paragraphFields {
-      XCTAssertLessThanOrEqual(field.frame.maxX, 400)
+      XCTAssertLessThanOrEqual(field.frame.maxX, 402)
       XCTAssertLessThanOrEqual(field.frame.maxY, send.frame.minY)
     }
     XCTAssertEqual(view.titleField.stringValue, "Arkt quit unexpectedly. Send a report?")
@@ -145,9 +145,9 @@ final class DialogTests: XCTestCase {
     _ = view.layoutContent(width: 420)
     let icon = try XCTUnwrap(view.iconView)
     XCTAssertEqual(icon.frame, NSRect(x: 20, y: 20, width: 32, height: 32))
-    XCTAssertEqual(view.titleField.frame.minX, 64)
+    XCTAssertEqual(view.titleField.frame.minX, 62)
     XCTAssertEqual(view.titleField.frame.minY, 25)
-    for field in view.paragraphFields { XCTAssertEqual(field.frame.minX, 64) }
+    for field in view.paragraphFields { XCTAssertEqual(field.frame.minX, 62) }
     XCTAssertNil(view.footerLinkButton)
     XCTAssertTrue(view.initialFocus === view.cancelButton, "no default: focus starts on Cancel")
   }

@@ -201,8 +201,10 @@ final class QuestionCardView: NSView, MessageCardContent {
     let pad = MessageMetrics.padding, room = max(0, width - 2 * pad)
     var y = pad
     func place(_ field: NSTextField) {
-      let height = ceil(field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: room, height: 10_000)).height ?? 0)
-      field.frame = NSRect(x: pad, y: y, width: room, height: height)
+      // The text, not the label around it, starts at the padding.
+      let inset = DialogSheetView.labelTextInset, width = room + 2 * inset
+      let height = ceil(field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 10_000)).height ?? 0)
+      field.frame = NSRect(x: pad - inset, y: y, width: width, height: height)
       y += height
     }
     let line = ceil(titleField.font?.boundingRectForFont.height ?? 16)
