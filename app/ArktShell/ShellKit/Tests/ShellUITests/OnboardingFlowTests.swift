@@ -257,14 +257,14 @@ struct OnboardingFlowTests {
   @Test func snapshotRoundTripsThroughJSON() throws {
     var flow = Self.flow()
     flow.advance()
-    flow.setImportPhase(.imported(skipped: 3))
+    flow.setImportPhase(.imported(skipped: 3, isPartial: true))
     flow.advance()
     flow.advance()
     let data = try JSONEncoder().encode(flow.snapshot)
     let snapshot = try JSONDecoder().decode(OnboardingFlow.Snapshot.self, from: data)
     let resumed = OnboardingFlow(resuming: snapshot, conditions: flow.conditions)
     #expect(resumed.step == .defaultBrowser)
-    #expect(resumed.importPhase == .imported(skipped: 3))
+    #expect(resumed.importPhase == .imported(skipped: 3, isPartial: true))
   }
 
   @Test func aFinishedImportStaysImported() {

@@ -101,6 +101,7 @@ outcome, "Imported" and "Not imported", so the denied state is a natural second 
 | Progress | rows move in a fixed order: Spaces and tabs, History, Extensions, Cookies, Passwords. Working row shows "x of y"; waiting rows "Waiting"; unchecked rows "Skipped". While macOS holds the Keychain prompt the row says "Waiting for macOS" |
 | Cancel | stops after the current record batch. What already came over stays; the result lists the rest as Skipped, and says "Nothing came over." when that is every row |
 | Result | counts only: no Space names, titles, URLs or paths |
+| Archive | comes with Spaces and tabs, so it has no checkbox and no progress row. The result shows it as its own row under Spaces and tabs, "Archive", with what came over and what couldn't be imported; no row when both are 0. An archive that can't be read or saved is under Not imported with "Couldn't be read or saved", without Retry (#1020). As built: `screens/built-result-archive-sheet.png` and `screens/built-result-archive-hero.png` |
 | Denied | rows for Cookies and Passwords read "Not imported". Message: "Passwords and cookies weren't imported", reason: "macOS didn't let Arkt read your other browser's saved logins. Retry asks again." Retry runs only the two denied types and shows the pre-prompt line again. If one of the two types was unchecked, only the other is named |
 | Retry that is denied again | the same state, no escalation, no counter |
 

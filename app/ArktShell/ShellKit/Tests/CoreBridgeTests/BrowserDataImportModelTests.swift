@@ -587,7 +587,8 @@ struct BrowserDataImportModelTests {
     rig.importer.finish(Self.summary([.history: history, .cookies: .skipped(reason: "cancelled")], cancelled: true))
     #expect(await settle { rig.state.phase == .result })
     rig.model.finish()
-    #expect(rig.outcomes.finished == [BrowserDataImportOutcome(importedAnything: imported, attempted: true)])
+    #expect(rig.outcomes.finished == [BrowserDataImportOutcome(
+      importedAnything: imported, attempted: true, isPartial: imported)])
   }
 
   /// The cancel is the last word: the first run's failure is not kept, so there is no Retry and the step is untouched.
