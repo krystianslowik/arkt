@@ -233,10 +233,31 @@ final class PageTopControlsTests: XCTestCase {
 
   // MARK: Text on the middle of the pill
 
-  /// The middle of the ink in the first `width` points of `control`, in points above the bottom of `pill`.
-  private func inkCentre(of control: NSView, first width: CGFloat? = nil, in pill: NSView) throws -> CGFloat {
-    pill.layoutSubtreeIfNeeded()
-    let scale: CGFloat = 4
+  /// A window on a display of a given scale, whatever the display of the machine that runs the test.
+  private final class ScaledWindow: NSWindow {
+    var scale: CGFloat = 2
+    override var backingScaleFactor: CGFloat { scale }
+  }
+
+  /// `view` at `size` in a window on a display of `scale`, laid out.
+  private func host(_ view: NSView, size: CGSize, scale: CGFloat) -> NSWindow {
+    let window = ScaledWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.scale = scale
+    window.contentView = NSView(frame: CGRect(origin: .zero, size: size))
+    window.contentView?.addSubview(view)
+    view.frame = CGRect(origin: .zero, size: size)
+    view.isHidden = false
+    view.needsLayout = true
+    view.layoutSubtreeIfNeeded()
+    return window
+  }
+
+  /// The bottom and top of the ink in the first `width` points of `control`, in points above the bottom of the pill, as
+  /// a display of the control's window draws it: on that display's whole pixels.
+  private func ink(of control: NSView, first width: CGFloat? = nil) throws -> (bottom: CGFloat, top: CGFloat) {
+    let scale = try XCTUnwrap(control.window).backingScaleFactor
     let size = control.bounds.size
     let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale),
                                              pixelsHigh: Int(size.height * scale), bitsPerSample: 8,
@@ -248,40 +269,52 @@ final class PageTopControlsTests: XCTestCase {
     let rows = (0..<rep.pixelsHigh).filter { y in
       (0..<columns).contains { x in (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.4 }
     }
-    let first = try XCTUnwrap(rows.first, "no ink"), last = try XCTUnwrap(rows.last)
-    let middle = size.height - CGFloat(first + last + 1) / 2 / scale              // rows count from the top
-    return control.frame.minY + middle
+    let first = try XCTUnwrap(rows.first, "no ink"), last = try XCTUnwrap(rows.last)     // counted from the top
+    let top = control.frame.minY + size.height
+    return (top - CGFloat(last + 1) / scale, top - CGFloat(first) / scale)
   }
 
-  /// Digits and capitals: their middle is the middle of the pill, within 0.6 pt.
-  private func expectCentred(_ centre: CGFloat, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
-    XCTAssertEqual(centre, 18, accuracy: 0.6, what, file: file, line: line)
+  /// Digits and capitals: their middle is the middle of the pill, within half a pixel of the display. No position is
+  /// nearer for a glyph an odd number of pixels high in a pill an even number high, as the count at 1x.
+  private func expectCentred(_ control: NSView, first width: CGFloat? = nil, _ what: String,
+                             file: StaticString = #filePath, line: UInt = #line) throws {
+    let ink = try self.ink(of: control, first: width)
+    let halfPixel = try 0.5 / XCTUnwrap(control.window).backingScaleFactor
+    XCTAssertEqual((ink.bottom + ink.top) / 2, 18, accuracy: halfPixel, what, file: file, line: line)
   }
 
   func testTheTextOfTheFindBarIsOnTheMiddleOfThePill() throws {
-    let rig = try makeRig()
-    openFind(rig)
-    let bar = try XCTUnwrap(rig.card.findBarView)
-    let window = try XCTUnwrap(rig.controller.window)
-    window.makeFirstResponder(nil)
-    expectCentred(try inkCentre(of: bar.field, first: 8, in: bar), "placeholder")
-    bar.field.stringValue = "H"
-    expectCentred(try inkCentre(of: bar.field, first: 8, in: bar), "typed text")
-    XCTAssertTrue(window.makeFirstResponder(bar.field))
-    let editor = try XCTUnwrap(bar.field.currentEditor())
-    editor.selectedRange = NSRange(location: 1, length: 0)
-    expectCentred(try inkCentre(of: bar.field, first: 8, in: bar), "text being edited")
-    bar.countLabel.stringValue = "888"
-    bar.refreshLayout()
-    expectCentred(try inkCentre(of: bar.countLabel, in: bar), "count")
+    for scale in [1, 2] as [CGFloat] {
+      let presenter = FindBarPresenter(engine: InMemoryEngine())
+      let bar = FindBarView(presenter: presenter)
+      let size = CGSize(width: FindBarLayout.preferredWidth, height: FindBarLayout.height)
+      let window = host(bar, size: size, scale: scale)
+      defer { window.close() }
+      try expectCentred(bar.field, first: 8, "placeholder at \(scale)x")
+      bar.field.stringValue = "H"
+      try expectCentred(bar.field, first: 8, "typed text at \(scale)x")
+      XCTAssertTrue(window.makeFirstResponder(bar.field))
+      try XCTUnwrap(bar.field.currentEditor()).selectedRange = NSRange(location: 1, length: 0)
+      try expectCentred(bar.field, first: 8, "text being edited at \(scale)x")
+      window.makeFirstResponder(nil)
+      bar.countLabel.stringValue = "888"
+      bar.refreshLayout()
+      try expectCentred(bar.countLabel, "count at \(scale)x")
+      XCTAssertEqual(try ink(of: bar.countLabel).bottom, try ink(of: bar.field, first: 8).bottom, accuracy: 0.5,
+                     "the count and the query on one baseline at \(scale)x")
+    }
   }
 
   func testTheTextOfTheZoomPillIsOnTheMiddleOfThePill() throws {
-    let rig = try makeRig()
-    rig.engine.zoomIn(try rig.tab(0))
-    let pill = try XCTUnwrap(rig.card.zoomPillView)
-    expectCentred(try inkCentre(of: pill.percentLabel, in: pill), "percent")
-    XCTAssertFalse(pill.resetButton.isHidden)
+    for scale in [1, 2] as [CGFloat] {
+      let presenter = ZoomPillPresenter(engine: InMemoryEngine())
+      let pill = ZoomPillView(presenter: presenter)
+      let size = CGSize(width: ZoomPillLayout.width(resetWidth: pill.resetWidth), height: ZoomPillLayout.height)
+      pill.percentLabel.stringValue = "110%"
+      let window = host(pill, size: size, scale: scale)
+      defer { window.close() }
+      try expectCentred(pill.percentLabel, "percent at \(scale)x")
+    }
   }
 
   // MARK: Pictures
