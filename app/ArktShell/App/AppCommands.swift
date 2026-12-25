@@ -45,7 +45,7 @@ final class AppCommands: NSObject {
   /// Window > Show Library (Cmd-Shift-L, KB-065, #132): the Library on the section used last.
   @objc func showLibrary(_ sender: Any?) { session?.showLibrary() }
 
-  /// Window > Clear Archive... (BH-087, unbound, KB-043): fronts the Archive window and asks there.
+  /// Window > Clear Archive... (BH-087, unbound, KB-043): shows the Archive and asks there.
   @objc func clearArchive(_ sender: Any?) { session?.clearArchive() }
 
   /// Help > Welcome to Arkt (onboarding spec, section 12): the first run again over the frontmost window.
@@ -82,9 +82,11 @@ extension AppCommands: NSMenuItemValidation {
       return true
     case #selector(showWelcome(_:)):
       return session.canShowWelcome
+    case #selector(showLibrary(_:)), #selector(showArchive(_:)):
+      return session.hasLibrary
     case #selector(clearArchive(_:)):
       session.refreshArchiveHasItems()                 // off main; applies from the next validation
-      return session.archiveHasItems
+      return session.hasLibrary && session.archiveHasItems
     default:
       return true
     }

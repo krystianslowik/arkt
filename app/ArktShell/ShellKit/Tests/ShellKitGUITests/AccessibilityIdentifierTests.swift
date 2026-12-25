@@ -408,7 +408,7 @@ final class AccessibilityIdentifierTests: XCTestCase {
     controller.close()
   }
 
-  // MARK: Archive window (U4c)
+  // MARK: Archive (U4c)
 
   func testArchiveWindowTableRowsButtonsAndFooterHaveIdentifiers() async throws {
 
@@ -419,8 +419,8 @@ final class AccessibilityIdentifierTests: XCTestCase {
       func loadPage() async -> ArchiveListPage {
         ArchiveListPage(
           rows: [
-            ArchiveRow(id: UUID(), title: "First Archived", detail: "a.example - Work", reason: "Closed"),
-            ArchiveRow(id: UUID(), title: "Second Archived", detail: "b.example - Work", reason: "Auto-archived"),
+            .sample("First Archived", detail: "a.example - Work"),
+            .sample("Second Archived", detail: "b.example - Work", reason: "Auto archived", auto: true),
           ],
           unreadable: 2,
           mayHaveMore: true)
@@ -431,13 +431,13 @@ final class AccessibilityIdentifierTests: XCTestCase {
     }
 
     let source = FixedArchiveDataSource()
-    let archive = ArchiveWindowController(dataSource: source)
+    let archive = openArchive(source)
     await archive.reload()
     let window = try XCTUnwrap(archive.window)
     window.contentView?.layoutSubtreeIfNeeded()
     archive.tableView.layoutSubtreeIfNeeded()
 
-    XCTAssertEqual(window.accessibilityIdentifier(), AXID.Archive.window)
+    XCTAssertEqual(window.accessibilityIdentifier(), AXID.Downloads.libraryWindow)
     let all = descendants(of: window).compactMap { $0 as? NSAccessibilityProtocol }
     func inArchive(_ id: String) -> [NSAccessibilityProtocol] {
       all.filter { identifier(of: $0) == id }
@@ -450,10 +450,16 @@ final class AccessibilityIdentifierTests: XCTestCase {
     XCTAssertEqual(rows.map { $0.accessibilityLabel() }, ["First Archived", "Second Archived"])
     XCTAssertEqual(rows.map { $0.isAccessibilitySelected() }, [false, false])
 
-    archive.tableView.selectRowIndexes([1], byExtendingSelection: false)
+    let heading = try XCTUnwrap(inArchive(AXID.Archive.day).first)
+    XCTAssertEqual(heading.accessibilityRole()?.rawValue, "AXHeading")
+    XCTAssertEqual(heading.accessibilityLabel(), "Today, July 9")
+
+    archive.select(1)
+    window.contentView?.layoutSubtreeIfNeeded()
     XCTAssertEqual(inArchive(AXID.Archive.row).map { $0.isAccessibilitySelected() }, [false, true])
 
-    let restore = try XCTUnwrap(inArchive(AXID.Archive.restore).first)
+    let restore = try XCTUnwrap(descendants(of: window).compactMap { $0 as? NSAccessibilityProtocol }
+      .first { identifier(of: $0) == AXID.Archive.restore }, "on the selected row")
     XCTAssertEqual(restore.accessibilityRole(), .button)
     XCTAssertTrue(restore.isAccessibilityEnabled())
 

@@ -245,7 +245,7 @@ enum MainMenu {
     return SpacesMenu(leading: leading, trailing: trailing)
   }
 
-  /// AppKit lists the open windows (the Archive window among them) below these (`NSApp.windowsMenu`).
+  /// AppKit lists the open windows (the Library among them) below these (`NSApp.windowsMenu`).
   private static func windowItems(commands: AppCommands) -> [NSMenuItem] {
     [
       item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),                   // KB-069
@@ -258,7 +258,7 @@ enum MainMenu {
       page("Downloads", .downloads, "j", [.command, .shift]),                              // KB-065
       // KB-043: Show Archive is unbound by default; Cmd-Shift-L is the Library's (KB-065).
       item("Show Archive", #selector(AppCommands.showArchive(_:)), "", [], target: commands),
-      // BH-087, KB-043: unbound; opens the Archive window and asks there (#111).
+      // BH-087, KB-043: unbound; shows the Archive and asks there (#111).
       item("Clear Archive...", #selector(AppCommands.clearArchive(_:)), "", [], target: commands),
       .separator(),
       item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:)), "", [], target: NSApp),

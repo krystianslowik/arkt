@@ -190,13 +190,14 @@ final class ArcImportTests: ArktUITestCase {
     XCTAssertTrue(Waits.until("Window menu shows Show Archive", file: file, line: line) { item.isHittable },
                   file: file, line: line)
     item.click()
-    XCTAssertTrue(waitFor(app.windows[AXID.Archive.window], file: file, line: line), file: file, line: line)
+    XCTAssertTrue(waitFor(app.windows[AXID.Downloads.libraryWindow], file: file, line: line), file: file, line: line)
   }
 
   /// The Archive's rows (`archive.row`), scoped to its table. The table publishes one proxy row per loaded item
   /// from the page it applied, so the count is the number of items listed; titles are never read.
   func archiveRows(_ app: XCUIApplication) -> XCUIElementQuery {
-    app.windows[AXID.Archive.window].tables[AXID.Archive.table].tableRows.matching(identifier: AXID.Archive.row)
+    app.windows[AXID.Downloads.libraryWindow].tables[AXID.Archive.table].tableRows
+      .matching(identifier: AXID.Archive.row)
   }
 
   /// Waits until the Archive lists `count` rows. Returns whether it did; a timeout fails the test.
