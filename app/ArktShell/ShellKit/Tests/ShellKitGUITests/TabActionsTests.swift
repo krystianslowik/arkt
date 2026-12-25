@@ -811,8 +811,8 @@ final class TabActionsTests: XCTestCase {
     try harness.click(world.today[1], .command)
 
     XCTAssertEqual(try harness.titles(world.today[1]),
-                   ["Open in Split View", "New Folder", "", "Duplicate", "Pin Tabs", "Move To", "", "Copy Links", "",
-                    "Archive"])
+                   ["Open in Split View", "New Folder", "", "Duplicate", "Pin Tabs", "Move To", "", "Copy Links",
+                    "Share", "", "Archive"])
     XCTAssertEqual(try harness.titles(world.today[3]).first, "Rename", "an unselected row gets its own menu")
     XCTAssertEqual(try harness.outline().selectedNodes, [], "and the selection ends (OQ10)")
     harness.controller.close()
@@ -847,6 +847,22 @@ final class TabActionsTests: XCTestCase {
     XCTAssertEqual(harness.children(.folder(folder)), [world.today[0], world.today[1]])
     XCTAssertEqual(try harness.outline().renamingNode, folder, "the new folder opens for naming [I]")
     harness.controller.close()
+  }
+
+  /// #1150: tabs that become panes leave the selection, as a pane cannot be selected.
+  func testTabsThatBecomePanesLeaveTheSelection() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    defer { harness.controller.close() }
+    harness.controller.activate(node: world.today[0])
+    try harness.click(world.today[1], .command)
+    try harness.click(world.today[2], .command)
+    try harness.click(world.today[3], .command)
+
+    harness.controller.openInSplitView(Array(world.today.prefix(3)))
+    let split = try XCTUnwrap(harness.children(.today(world.work)).first)
+    XCTAssertEqual(harness.children(.split(split)), Array(world.today.prefix(3)), "fixture")
+    XCTAssertEqual(try harness.outline().selection.nodes, [world.today[3]])
   }
 
   /// BH-117: Open in Split View joins 2 to 4 selected tabs into one split at the first one's place.
@@ -1204,7 +1220,7 @@ final class TabActionsTests: XCTestCase {
     let menu = try XCTUnwrap(grid.collectionView.menu(for: event), "the tile has a menu")
     XCTAssertEqual(menu.items.filter { !$0.isAlternate }.map(\.title),
                    ["Rename\u{2026}", "Change Icon", "Reset Icon", "", "Back to Pinned URL", "Edit Pinned URL\u{2026}", "",
-                    "Copy Link", "", "Remove from Favorites", "Close and Keep Favorite"])
+                    "Copy Link", "Share", "", "Remove from Favorites", "Close and Keep Favorite"])
 
     menu.performActionForItem(at: menu.indexOfItem(withTitle: "Remove from Favorites"))
 

@@ -273,6 +273,9 @@ public protocol SidebarSource: AnyObject {
   /// Ordered, synchronous delivery of every change to every live observer.
   /// Delivery stops on `cancel()` or when the returned handle is released.
   func observe(_ handler: @escaping @MainActor (SidebarChange) -> Void) -> SidebarObservation
+  /// Called right before nodes go to the Archive, with their subtrees, while they are still in place: an open name
+  /// field saves what was typed, so the entry has it (#1153). A source without an Archive never calls it.
+  func observeArchiving(_ handler: @escaping @MainActor ([NodeID]) -> Void) -> SidebarObservation
 }
 
 /// What changed: a location's child list (insert / remove / reorder), one node's own fields (title, url), or one
@@ -299,15 +302,17 @@ public final class SidebarObservation {
   isolated deinit { onCancel?() }
 }
 
+public typealias SidebarChangeHub = SidebarHub<SidebarChange>
+
 /// Observer fan-out for `SidebarSource` implementations (StubSidebar now, the Track B adapter later).
 @MainActor
-public final class SidebarChangeHub {
-  private var handlers: [UUID: @MainActor (SidebarChange) -> Void] = [:]
+public final class SidebarHub<Event> {
+  private var handlers: [UUID: @MainActor (Event) -> Void] = [:]
   private var order: [UUID] = []
 
   public init() {}
 
-  public func observe(_ handler: @escaping @MainActor (SidebarChange) -> Void) -> SidebarObservation {
+  public func observe(_ handler: @escaping @MainActor (Event) -> Void) -> SidebarObservation {
     let key = UUID()
     handlers[key] = handler
     order.append(key)
@@ -317,8 +322,8 @@ public final class SidebarChangeHub {
     }
   }
 
-  public func emit(_ change: SidebarChange) {
-    for key in order { handlers[key]?(change) }      // a handler cancelled mid-delivery is skipped
+  public func emit(_ event: Event) {
+    for key in order { handlers[key]?(event) }      // a handler cancelled mid-delivery is skipped
   }
 }
 
@@ -326,6 +331,10 @@ extension SidebarSource {
   /// Compatibility for sources that do not support node icons.
   public func nodeIcon(_ id: NodeID) -> SpaceIconInfo? { nil }
   public func setNodeIcon(_ id: NodeID, to icon: SpaceIconInfo?) {}
+
+  public func observeArchiving(_ handler: @escaping @MainActor ([NodeID]) -> Void) -> SidebarObservation {
+    SidebarObservation {}
+  }
 
   public func moveNodes(_ ids: [NodeID], to location: SidebarLocation, at index: Int) throws {
     var target = index

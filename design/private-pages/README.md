@@ -100,7 +100,7 @@ With 20 pages open, a 21st does not open. The window shows the shared toast (sec
 - Padding 12 pt leading, 6 pt trailing. A 16 pt glyph box with the 14 pt `rectangle.stack` symbol at `toastText` 64 %
   (light) or 72 % (dark), 8 pt to the text.
 - Text, 13 pt medium `toastText`: "This window has 20 pages open, the most it keeps."
-- Action, 8 pt after the text: **Close Oldest**, the shared 24 pt neutral pill, not mustard (radius 12, padding 12, 12 pt semibold
+- Action, 8 pt after the text: **Close Oldest**, the shared 24 pt neutral pill, not a main button (radius 12, padding 12, 12 pt semibold
   `toastText`, fill `sidebarItemHovered`, hover `sidebarItemBackground`).
 - Surface `toastSurface` (these windows have no Space theme), shadow `toastShadow` and `toastEdge`.
 

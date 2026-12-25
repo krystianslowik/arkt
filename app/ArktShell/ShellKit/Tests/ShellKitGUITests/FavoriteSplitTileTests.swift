@@ -269,7 +269,7 @@ final class FavoriteSplitTileTests: XCTestCase {
     let (split, _) = try harness.addSplit(on: world.favorite, url: Self.url("new"))
 
     XCTAssertEqual(harness.menuTitles(split), ["Separate All Tabs", "Convert to Vertical Split View", "",
-                                               "Copy Links", "Copy Links as Markdown", "",
+                                               "Copy Links", "Copy Links as Markdown", "Share Split View", "",
                                                "Remove from Favorites", "Close and Keep Favorite"])
   }
 

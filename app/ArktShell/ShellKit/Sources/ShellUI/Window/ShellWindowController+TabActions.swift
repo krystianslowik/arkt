@@ -12,6 +12,7 @@ import AppKit
 extension ShellWindowController {
   func wireTabActions() {
     sidebarController.onMenuAction = { [weak self] action in self?.perform(action) }
+    sidebarController.pageURLProvider = { [weak self] node in self?.pageURL(of: node) }
     sidebarController.onEmptyAreaDoubleClick = { [weak self] in self?.newTab(nil) }
     wireTodayBarMenu()                                    // BH-033: the bottom bar's Clear menu (#110)
   }
@@ -43,6 +44,7 @@ extension ShellWindowController {
       for id in Self.moveTargets(ids, in: sidebar) { move(id, to: .favorites(profile: sidebarController.profile)) }
     case .moveToSpace(let ids, let space): move(ids, toSpace: space)
     case .copyLinks(let ids, let markdown): copyLinks(ids, markdown: markdown)
+    case .share(let ids): share(ids)
     case .archiveBelow(let id): archiveBelow(id)
     case .archive(let ids): closeAll(ids)
     case .resetPinned(let id): resetPinned(node: id)
@@ -376,8 +378,7 @@ extension ShellWindowController {
   func copyLinks(_ ids: [NodeID], markdown: Bool) {
     let links = ids.flatMap { tabs(in: $0) }.compactMap { node -> SidebarLink? in
       guard case .tab(_, let stored, let title)? = sidebar.node(node) else { return nil }
-      let live = tabsByNode[node].flatMap { engine.snapshot(of: $0)?.url }
-      return SidebarLink(title: title, url: live ?? stored)
+      return SidebarLink(title: title, url: pageURL(of: node) ?? stored)
     }
     guard !links.isEmpty else { return }
     linkPasteboard.clearContents()

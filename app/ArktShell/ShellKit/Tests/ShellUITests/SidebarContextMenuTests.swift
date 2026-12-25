@@ -39,8 +39,8 @@ struct SidebarContextMenuTests {
   @Test func todayTabMenuMatchesTheDesign() throws {
     let tab = sidebar.addTab(url: url, title: "T", in: .today(work))
     let menu = entries(.rows([tab]))
-    #expect(titles(menu) == ["Rename", "Duplicate", "Pin Tab", "Move To", "", "Copy Link", "", "Archive Below",
-                             "Archive"])
+    #expect(titles(menu) == ["Rename", "Duplicate", "Pin Tab", "Move To", "", "Copy Link", "Share", "",
+                             "Archive Below", "Archive"])
     #expect(try entry("Pin Tab", in: menu).command == ShortcutCommands.pinCurrentTab)
     #expect(try entry("Archive", in: menu).command == ShortcutCommands.closeTab)
     #expect(try entry("Rename", in: menu).action == .rename(tab))
@@ -88,7 +88,7 @@ struct SidebarContextMenuTests {
     let menu = entries(.rows([tab]))
     #expect(titles(menu) == ["Rename", "Duplicate", "Unpin Tab", "", "Back to Pinned URL",
                              "Replace Pin with Current Page", "Separate From Pinned Tab", "Edit Pinned URL\u{2026}",
-                             "", "Move To", "", "Copy Link", "", "Close and Keep Pinned"])
+                             "", "Move To", "", "Copy Link", "Share", "", "Close and Keep Pinned"])
     #expect(try entry("Close and Keep Pinned", in: menu).action == .archive([tab]))
     #expect(try entry("Close and Keep Pinned", in: menu).command == ShortcutCommands.closeTab)
     #expect(try entry("Edit Pinned URL\u{2026}", in: menu).isEnabled, "the Edit Pin popover (#363)")
@@ -124,8 +124,8 @@ struct SidebarContextMenuTests {
     sidebar.addTab(url: url, title: "L", in: .split(split))
     sidebar.addTab(url: url, title: "R", in: .split(split))
     let menu = entries(.favorite(split))
-    #expect(titles(menu) == ["Separate All Tabs", "Convert to Vertical Split View", "", "Copy Links", "",
-                             "Remove from Favorites", "Close and Keep Favorite"])
+    #expect(titles(menu) == ["Separate All Tabs", "Convert to Vertical Split View", "", "Copy Links",
+                             "Share Split View", "", "Remove from Favorites", "Close and Keep Favorite"])
     #expect(try entry("Separate All Tabs", in: menu).action == .separateSplit(split))
     #expect(try entry("Convert to Vertical Split View", in: menu).action == .convertSplit(split))
     #expect(try entry("Copy Links as Markdown", in: menu).isAlternate)
@@ -143,7 +143,7 @@ struct SidebarContextMenuTests {
     let favorite = sidebar.addTab(url: url, title: "F", in: .favorites(profile: "default"))
     let menu = entries(.favorite(favorite))
     #expect(titles(menu) == ["Rename\u{2026}", "Change Icon", "Reset Icon", "", "Back to Pinned URL", "Edit Pinned URL\u{2026}", "",
-                             "Copy Link", "", "Remove from Favorites", "Close and Keep Favorite"])
+                             "Copy Link", "Share", "", "Remove from Favorites", "Close and Keep Favorite"])
     #expect(try entry("Remove from Favorites", in: menu).action == .removeFromFavorites(favorite))
     #expect(try entry("Close and Keep Favorite", in: menu).action == .archive([favorite]))
     #expect(try !entry("Back to Pinned URL", in: menu).isEnabled)
@@ -163,7 +163,7 @@ struct SidebarContextMenuTests {
     let menu = entries(.rows([folder]))
     #expect(titles(menu) == ["Rename", "Change Icon", "Reset Icon", "", "Duplicate", "Share", "", "Copy All Links",
                              "Paste URL as New Tab", "", "Move To", "Delete"])
-    #expect(try !entry("Share", in: menu).isEnabled)
+    #expect(try !entry("Share", in: menu).isEnabled, "an empty folder has no link (#362)")
     #expect(try entry("Change Icon", in: menu).isEnabled)
     #expect(try !entry("Reset Icon", in: menu).isEnabled)
     #expect(try entry("Delete", in: menu).action == .deleteFolder(folder))
@@ -252,7 +252,7 @@ struct SidebarContextMenuTests {
 
     playing.audio = [tab: .playing]
     #expect(titles(entries(.rows([tab]), playing)) == ["Rename", "Duplicate", "Pin Tab", "Move To", "", "Mute", "",
-                                                       "Copy Link", "", "Archive Below", "Archive"])
+                                                       "Copy Link", "Share", "", "Archive Below", "Archive"])
     #expect(try entry("Mute", in: entries(.rows([tab]), playing)).action == .toggleMute(tab))
 
     playing.audio = [tab: .muted]
@@ -299,7 +299,7 @@ struct SidebarContextMenuTests {
     let ids = (0..<3).map { sidebar.addTab(url: url, title: "T\($0)", in: .today(work)) }
     let menu = entries(.rows(ids))
     #expect(titles(menu) == ["Open in Split View", "New Folder", "", "Duplicate", "Pin Tabs", "Move To", "",
-                             "Copy Links", "", "Archive"])
+                             "Copy Links", "Share", "", "Archive"])
     #expect(try entry("Open in Split View", in: menu).action == .openInSplitView(ids))
     #expect(try entry("New Folder", in: menu).action == .newFolder(ids))
     #expect(try entry("Archive", in: menu).action == .archive(ids))
