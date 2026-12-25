@@ -460,8 +460,12 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 
   /// Creates a Space named "Space N" right after the current one, without showing it (`newSpace(_:)` is the user's
   /// New Space); the first Space becomes current through `.spaceAdded`. Reports a failure via `onError`.
+  ///
+  /// Nil in a blank or incognito window (#1203). Such a window has no current Space and no rows, so every way to put a
+  /// page on the shared sidebar asks for a Space here first: this is the one place that keeps private pages off it.
   @discardableResult
   func createSpace() -> SpaceID? {
+    guard !isPrivateWindow else { return nil }
     do { return try sidebar.addSpace(title: nextSpaceTitle(), after: currentSpace) } catch {
       onError?(.addSpace, error)
       return nil
@@ -565,6 +569,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// GS-025, BH-165: Cmd-click or middle-click on Back / Forward opens that history entry in a new background Today
   /// tab in the current Space without changing the active tab (#81).
   private func openHistoryEntryInBackgroundTab(_ entry: HistoryEntry) {
+    if isPrivateWindow { return openPrivatelyInBackground(entry.url) }      // #1203: never a row on the shared sidebar
     guard let space = sidebarController.currentSpace ?? createSpace() else { return }
     let title = entry.title.isEmpty ? HostDisplay.savedTitle(for: entry.url) : entry.title
     do {
@@ -578,6 +583,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// GS-026, BH-027: Cmd-click Reload duplicates `tab` into a new Today tab including its back/forward history and
   /// activates the duplicate (#81).
   private func duplicateTabWithHistory(_ tab: TabID) {
+    if isPrivateWindow { return duplicatePrivatePage(tab) }                 // #1203
     guard let snapshot = engine.snapshot(of: tab),
           let url = snapshot.url ?? nodeByTab[tab].flatMap({ sidebar.node($0) }).flatMap({
             if case .tab(_, let u, _) = $0 { return u }; return nil
@@ -1128,6 +1134,8 @@ extension ShellWindowController: NSMenuItemValidation {
   /// Space (#206). Every other item stays enabled, as it was before this controller validated menu items.
   public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
     if onboarding != nil { return false }               // the first run covers the browser
+    if isPrivateWindow, let action = menuItem.action,
+       [#selector(newSpace(_:)), #selector(newFolder(_:))].contains(action) { return false }          // #1203
     if let enabled = validateCopyLinkMenuItem(menuItem) { return enabled }
     if let enabled = validateSplitMenuItem(menuItem) { return enabled }
     if let enabled = validateSpaceMenuItem(menuItem) { return enabled }
