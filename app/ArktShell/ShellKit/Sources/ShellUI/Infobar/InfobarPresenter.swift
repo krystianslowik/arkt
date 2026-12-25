@@ -168,14 +168,15 @@ public final class InfobarPresenter {
         }
       }
       return panel
-    } show: { [weak self] panel, window, page, frame in
-      let radius = self?.cornerRadius(page) ?? 0
+    } show: { panel, window, _, frame in
       // A strip of new infobars fades in as one; one that brings back rows already seen shows at once and fades in only
       // the rows that are new.
       let allNew = fresh.count == list.count
-      panel.show(over: window, anchoredTo: frame, topCornerRadius: radius, fadeIn: allNew)
+      panel.show(over: window, anchoredTo: frame, fadeIn: allNew)
       if !allNew { panel.fadeIn(fresh) }
     }
+    // On every placement: the Toolbar going on or off moves the page away from the card's rounded top, or back (#1193).
+    if let strip = strip(for: tab), let page = anchor(tab) { strip.setTopCornerRadius(cornerRadius(page)) }
     // Announced once, when the strip first shows the infobar.
     guard let strip = strip(for: tab), !fresh.isEmpty else { return }
     let shown = Set(strip.infobars.map(\.id))
@@ -186,10 +187,15 @@ public final class InfobarPresenter {
   }
 
   /// The corner radius the page card clips its content with: the first rounded, clipping layer from the page view up.
+  /// 0 when the page starts lower than that view (below the Toolbar), where the card's edges are straight.
   static func cardCornerRadius(of view: NSView) -> CGFloat {
     var current: NSView? = view
     while let candidate = current {
-      if let layer = candidate.layer, layer.masksToBounds, layer.cornerRadius > 0 { return layer.cornerRadius }
+      if let layer = candidate.layer, layer.masksToBounds, layer.cornerRadius > 0 {
+        let page = candidate.convert(view.bounds, from: view)
+        let gap = candidate.isFlipped ? page.minY - candidate.bounds.minY : candidate.bounds.maxY - page.maxY
+        return gap < 0.5 ? layer.cornerRadius : 0
+      }
       current = candidate.superview
     }
     return 0
