@@ -22,9 +22,8 @@ Screens: `screens/<state>-<light|dark>.png` (2x). Synthetic data only.
 **The main button is graphite.** The maintainer picked this on 2026-12-25: "graphite wins". Graphite on light, ivory on
 dark; mustard stays for the logo and highlights. Picked over mustard with an edge and a darker mustard.
 
-**Corner sizes: recommended, not yet confirmed by the maintainer.** The maintainer asked for real squircles, measured, the
-same everywhere. The sizes below are the middle one of three sets. They sit in one file, so another set changes numbers
-only.
+**Corners and padding.** The maintainer asked for real squircles, measured, the same everywhere, and picked the middle one
+of three measured sets on 2026-12-25: "B is ok". The sizes sit in one file in the code.
 
 ## Shared values
 
