@@ -12,7 +12,7 @@ synthetic; `long` is a punycode host with 10 permissions and a large data count.
 
 **This extends the page info panel (#582, `design/extensions` `surf-pageinfo`).** Same anchor (below the address
 pill), same 330 pt width, same header and permission pop-ups; it adds Auto Picture in Picture, the data summary,
-Reset site and Site Settings. One panel, not two. Picked over B (tiles and a drill-in) and C (tabs).
+Reset Site and Site Settings. One panel, not two. Picked over B (tiles and a drill-in) and C (tabs).
 
 Everyday chrome. Changes apply at once, so there is no Save or Done and no main button in the panel. Switches are
 graphite when on (porcelain in dark), as in `design/settings`. The only primary is the existing reload infobar's
@@ -29,7 +29,7 @@ Reload (`changed`), raised when a change needs a reload.
 | Rows | 32 pt, padding 0 / 14, 16 pt glyph in `sidebarForeground`, label, trailing control |
 | Site section | Auto Picture in Picture (switch, 32 x 20); Cookies and site data (count and size, chevron, opens the data sheet) |
 | Permissions | every permission with a 22 pt pop-up (Allow, Ask, Block), radius 6, `sidebarItemHovered` |
-| Footer | 1 pt divider above; quiet buttons "Reset site" (leading) and "Site Settings..." (trailing) |
+| Footer | 1 pt divider above; buttons "Site Settings..." (leading) and "Reset Site" (trailing), in the order of `look-2027`. The pictures still show the older order and "Reset site" |
 
 ## States
 
@@ -39,7 +39,7 @@ Reload (`changed`), raised when a change needs a reload.
 | `insecure` | "Not secure: this site has no encrypted connection" in primary text with a warning glyph (never red) |
 | `long` | a long punycode host truncated; 10 permissions; the list scrolls past 552 pt with the bottom fade |
 | `file` | a local file: "Local files have no site settings." and nothing else; internal pages open nothing (the pill is inert) |
-| `reset` | Reset site asks once: "Reset settings for fieldguide.example?" |
+| `reset` | Reset Site asks once: "Reset settings for fieldguide.example?" |
 | `changed` | after a change that needs a reload: the reload infobar on the card, Reload as the one primary pill |
 
 ## Behavior
@@ -48,10 +48,12 @@ Reload (`changed`), raised when a change needs a reload.
 - Keyboard shortcut: none yet. The proposed Cmd-Option-I is already Developer Tools (`MainMenu.swift`), so it is not
   used; the panel opens from the address pill and through VoiceOver until a free shortcut is chosen.
 - Every change persists per host at once.
-- Reset site asks for confirmation: an alert over the panel, title "Reset settings for fieldguide.example?", body
+- Reset Site asks for confirmation: an alert over the panel, title "Reset settings for fieldguide.example?", body
   "Permissions and Auto Picture in Picture go back to their defaults. Cookies and site data stay.", buttons Cancel and
   Reset. Reset is a neutral pill with a red title and has no Return key (as Clear Archive and Delete Space); Esc
   cancels.
+  While the engine does not report Auto Picture in Picture, its row is hidden and the body is "Permissions go back to their
+  defaults. Cookies and site data stay."
 - Site Settings opens Settings > Sites filtered to the host.
 
 ## Motion
@@ -75,4 +77,4 @@ Reload (`changed`), raised when a change needs a reload.
 1. Direction: A, page info grown.
 2. Keyboard shortcut: the proposed Cmd-Option-I collides with Developer Tools, so the panel ships without a shortcut
    until a free one is picked.
-3. Reset site asks for confirmation: yes, as drawn in `reset`.
+3. Reset Site asks for confirmation: yes, as drawn in `reset`.
