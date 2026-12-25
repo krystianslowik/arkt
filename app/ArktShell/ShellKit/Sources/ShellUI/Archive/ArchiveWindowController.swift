@@ -589,6 +589,10 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
       toasts.show(Toast(text: "The Archive could not be read.", kind: .error))
       return
     }
+    if total == 0, keptCopies == nil {                       // nothing to clear, and no copy to ask about
+      toasts.show(Toast(text: ArchiveClearSheet.unlistedNote, kind: .error))
+      return
+    }
     let sheet = ArchiveClearSheet(count: total ?? rows.count, hiddenByFilters: query.hasText || query.hasFilters,
                                   keptCopies: keptCopies)
     sheet.onFinish = { [weak self, weak sheet] confirmed in

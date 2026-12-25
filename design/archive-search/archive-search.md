@@ -157,7 +157,7 @@ stay enabled, also with an empty Archive.
 - When the Archive could not be read or counted, there is no sheet but the toast **The Archive could not be read.** The
   copy may be the only good data then, so nothing offers to delete it.
 - When the copies could not be listed, the sheet has no checkbox and says: **Arkt could not check whether it kept a copy
-  of your data from before an update.**
+  of your data from before an update.** With an empty Archive there is no sheet, and a toast says it.
 - The copy is deleted after the Archive was cleared, and never when that failed. Toasts: **The Archive has been cleared
   and the copy deleted.**, **The Archive has been cleared, but the copy could not be deleted.**, **The copy has been
   deleted.**, **The copy could not be deleted.**

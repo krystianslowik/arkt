@@ -592,6 +592,14 @@ final class ArchiveSearchWindowTests: XCTestCase {
     await controller.pendingLoad?.value
     XCTAssertEqual(source.clearCount, 1)
     XCTAssertEqual(source.deleted, [])
+
+    let empty = RecordingArchiveSource()
+    empty.pages = [Self.page([], kept: nil)]
+    let other = try await shown(empty)
+    XCTAssertFalse(other.clearLink.isEnabled)
+    other.confirmClearArchive()                              // from the menu, whose state can be old
+    XCTAssertNil(other.clearSheet)
+    XCTAssertEqual(other.toasts.current?.text, ArchiveClearSheet.unlistedNote)
   }
 
   func testTheKeptCopyTexts() throws {

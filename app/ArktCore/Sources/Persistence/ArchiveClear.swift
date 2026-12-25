@@ -25,10 +25,10 @@ extension Backups {
   private static let log = Logger(subsystem: "dev.arkt.core", category: "backups")
 
   /// Domain and code only: a message can hold a path.
-  static func logFailure(_ place: String, _ error: any Error) {
+  static func logFailure(_ step: String, _ error: any Error) {
     let reason = error as NSError
     log.error("""
-      clear failed at \(place, privacy: .public): \
+      failed: \(step, privacy: .public): \
       \(reason.domain, privacy: .public) \(reason.code, privacy: .public)
       """)
   }
@@ -66,7 +66,7 @@ extension Backups {
         try step(.beforeLive)
         try clearLive()
       } catch {
-        logFailure(place, error)
+        logFailure("the clear, at \(place)", error)
         throw error
       }
       do {
@@ -201,7 +201,7 @@ extension Backups {
       do {
         guard try fileType(kept.appendingPathComponent(name, isDirectory: false)) == .typeRegular else { return nil }
       } catch {
-        logFailure("a kept copy", error)
+        logFailure("reading a kept copy", error)
         return nil
       }
       return KeptCopy(name: name, date: date)
