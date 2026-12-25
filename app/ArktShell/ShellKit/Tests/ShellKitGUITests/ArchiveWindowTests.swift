@@ -99,7 +99,9 @@ final class ArchiveWindowTests: XCTestCase {
 
     XCTAssertEqual(source.calls, [.loadPage])
     XCTAssertEqual(controller.shownLines, 3)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
     let first = try cell(controller, row: 0)
+    first.layoutSubtreeIfNeeded()
     XCTAssertEqual(first.title, "Item 0")
     XCTAssertEqual(first.lineField.stringValue, "a.example, from Work")
     XCTAssertEqual(first.timeField.stringValue, "3:00\u{202F}PM")

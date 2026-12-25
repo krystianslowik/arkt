@@ -72,7 +72,8 @@ final class ArchiveInLibraryTests: XCTestCase {
   }
 
   func testTheSidebarsArchiveButtonShowsTheArchive() throws {
-    let controller = ShellWindowController(engine: engine, sidebar: StubSidebar.sample())
+    // An engine of its own: the engine keeps the window alive, and XCTest keeps this object until the run ends.
+    let controller = ShellWindowController(engine: InMemoryEngine(), sidebar: StubSidebar.sample())
     defer { controller.close() }
     var asked: [LibrarySection] = []
     controller.onShowLibrary = { asked.append($0) }
@@ -181,7 +182,7 @@ final class ArchiveInLibraryTests: XCTestCase {
       cell.show(ArchiveDay(title: title, date: ""), flavor: .light)
       cell.layoutSubtreeIfNeeded()
       let shown = try ink(of: cell.titleField, in: cell)
-      cell.titleField.setFrameSize(NSSize(width: cell.titleField.frame.width + 20, height: cell.titleField.frame.height))
+      cell.titleField.frame.size.width += 20
       XCTAssertEqual(shown, try ink(of: cell.titleField, in: cell), accuracy: 0.001, title)
     }
   }

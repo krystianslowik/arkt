@@ -14,7 +14,7 @@ final class LibraryRailItem: NSButton {
                                                                           raisesHost: true)
   /// The fill and its shadow. A layer of its own: AppKit resets the shadow of a view's own layer.
   let plate = ShadowPathLayer()
-  private let face: LibraryRailFace
+  let face: LibraryRailFace
   private let countField = NSTextField(labelWithString: "")
   var isCurrent = false { didSet { if isCurrent != oldValue { restyle() } } }
   var count: Int? { didSet { if count != oldValue { restyle() } } }
@@ -98,7 +98,7 @@ final class LibraryRailItem: NSButton {
 /// The glyph and name of a rail item, above its plate. Drawn in `draw(_:)`, so it must not opt into `updateLayer()`:
 /// AppKit then never calls `draw(_:)` and the rail shows a blank fill (#997).
 @MainActor
-private final class LibraryRailFace: NSView {
+final class LibraryRailFace: NSView {
   private let section: LibrarySection
   var isCurrent = false
 

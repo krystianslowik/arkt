@@ -294,6 +294,7 @@ final class ArchiveLoadRaceTests: XCTestCase {
 
     harness.store.releaseReads()
     await opening.value
+    harness.store.changesDuringRead = [:]   // its closure holds the Archive, which holds the store
     XCTAssertEqual(rowsDuringSecondRead, 200, "the first page shows while the change is read")
     XCTAssertEqual(harness.store.limits, [200, 200, 200], "the second change is read too")
     harness.controller.confirmClearArchive()

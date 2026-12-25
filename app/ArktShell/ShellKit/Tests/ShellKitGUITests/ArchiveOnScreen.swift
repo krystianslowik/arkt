@@ -16,7 +16,12 @@ extension XCTestCase {
     archive.calendar = { .sample }
     let library = LibraryWindowController(model: DownloadsModel(engine: engine, settings: settings), settings: settings,
                                           archive: archive)
-    addTeardownBlock { @MainActor in library.window?.close() }
+    addTeardownBlock { @MainActor in
+      guard let window = library.window else { return }
+      // A window closed with its sheet still attached stays alive, and so does the sheet.
+      for sheet in window.sheets { window.endSheet(sheet) }
+      window.close()
+    }
     return archive
   }
 }
