@@ -35,6 +35,15 @@ enum MainMenu {
     static let bookmarksMenu = 57333                       // IDC_BOOKMARKS_MENU
   }
 
+  /// Capture (#646) is not in the Engine build's menu: its engine has no `pageCapture` yet.
+  static let offersCapture: Bool = {
+    #if ARKT_CHROMIUM_ENGINE
+    false
+    #else
+    true
+    #endif
+  }()
+
   /// Sets the main menu and points `servicesMenu`, `windowsMenu` and `helpMenu` into it. Chromium's values point into
   /// its own menu after the swap, so all three are set on every install. AppKit keeps the first Services menu it was
   /// given (a later `servicesMenu` assignment is ignored), so a Services menu that exists already is moved into
@@ -103,7 +112,11 @@ enum MainMenu {
   /// Target nil for the window items: with the bar key, AppKit still walks the main window's chain to
   /// `ShellWindowController` and `ShellWindow`.
   private static func fileItems(commands: AppCommands) -> [NSMenuItem] {
-    [
+    let capture = [
+      item("Capture...", #selector(ShellWindowController.capturePage(_:)), "2", [.command, .shift]),   // KB-061 (#646)
+      item("Capture Full Page", #selector(ShellWindowController.captureFullPage(_:)), ""),             // KB-043
+    ]
+    return [
       item("New Tab", #selector(ShellWindowController.newTab(_:)), "t"),                  // KB-001
       item("New Window", #selector(AppCommands.newWindow(_:)), "n", target: commands),   // KB-005
       item("New Incognito Window", #selector(AppCommands.newIncognitoWindow(_:)), "n",
@@ -130,6 +143,7 @@ enum MainMenu {
       .separator(),
       page("Save Page As...", .savePage, "s", [.command, .shift]),                         // KB-060 (Arc's key)
       page("Print...", .print, "p"),                                                       // KB-060
+    ] + (offersCapture ? capture : []) + [
       .separator(),
       item("Import Browser Data...", #selector(AppCommands.importFromArc(_:)), "", [], target: commands),   // E4c
     ]

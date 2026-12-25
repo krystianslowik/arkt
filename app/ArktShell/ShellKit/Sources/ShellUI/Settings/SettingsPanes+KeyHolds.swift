@@ -1,16 +1,21 @@
 import AppKit
 
-/// Settings > Shortcuts > Hold a key (#561, BH-114; design/look-2027, `settings-shortcuts`): the two holds, both off by
+/// Settings > Shortcuts > Hold a key (#561, BH-114; design/look-2027, `settings-shortcuts`): the holds, all off by
 /// default. The search field finds them like the shortcuts below.
 extension SettingsWindowController {
   func keyHoldBlocks() -> [SettingsBlockView] {
     let query = shortcutsSearch.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-    let holds = [
+    var holds = [
       (label: "Open the command bar when I hold Command", symbol: "\u{2318}", caption: String?.none,
        control: keyHoldSwitch(\.commandHoldSwitch, "holdCommand", \.opensCommandBarOnCommandHold)),
       (label: "Search menus when I hold Control", symbol: "\u{2303}", caption: "Finds any menu command by its name.",
        control: keyHoldSwitch(\.controlHoldSwitch, "holdControl", \.searchesMenusOnControlHold)),
     ]
+    if services.offersCapture {                                                     // #646
+      holds.append((label: "Capture when I hold Command and Shift and drag", symbol: "\u{21E7}\u{2318}",
+                    caption: "Drag on a page. The area is copied and saved when you let go.",
+                    control: keyHoldSwitch(\.heldDragSwitch, "heldDrag", \.capturesOnHeldDrag)))
+    }
     let rows = holds.filter { query.isEmpty || $0.label.localizedCaseInsensitiveContains(query) }.map { hold in
       let row = SettingsRowView(label: "\(hold.label) \(hold.symbol)", caption: hold.caption, trailing: [hold.control])
       hold.control.setAccessibilityLabelWithCell(hold.label)          // after the row, which names it with the symbol

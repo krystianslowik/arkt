@@ -70,6 +70,9 @@ final class CaptureController {
 
   var isCapturing: Bool { state != .idle }
 
+  /// The page view of `tab` while it is on screen.
+  func page(of tab: TabID) -> NSView? { host.page(tab) }
+
   private func canCapture(_ tab: TabID) -> Bool {
     engine.pageCapture != nil && host.page(tab) != nil && !host.isBlocked(tab)
   }
@@ -97,7 +100,7 @@ final class CaptureController {
     guard present(tab, .fullPage) != nil else { return end() }
     state = .fullPage(tab)
     announce("Capturing the full page")
-    take(tab, area: nil, pageSize: .zero) { [weak self] in
+    take(area: nil, pageSize: .zero) { [weak self] in
       await capture.captureFullPage(of: tab) { progress in
         guard let self, self.state == .fullPage(tab) else { return }
         self.overlay?.panel?.show(progress)
@@ -138,10 +141,10 @@ final class CaptureController {
     state = .taking(tab)
     overlay.isAdjustable = false
     let engine = engine
-    take(tab, area: overlay.areaOnPage, pageSize: page.bounds.size) { await engine.pageImage(of: tab, .fullFrame) }
+    take(area: overlay.areaOnPage, pageSize: page.bounds.size) { await engine.pageImage(of: tab, .fullFrame) }
   }
 
-  private func take(_ tab: TabID, area: CGRect?, pageSize: CGSize, _ image: @escaping @MainActor () async -> PageImage?) {
+  private func take(area: CGRect?, pageSize: CGSize, _ image: @escaping @MainActor () async -> PageImage?) {
     work?.cancel()
     work = Task { [weak self] in
       let page = await image()
@@ -174,12 +177,12 @@ final class CaptureController {
 
   // MARK: End
 
-  /// Esc, Cancel or Stop: nothing is copied. Also when the page goes away.
-  func cancel() {
+  /// Esc, Cancel or Stop: nothing is copied. Also when the page goes away. `returnsFocus` false: the window closes.
+  func cancel(returnsFocus: Bool = true) {
     guard isCapturing else { return }
     work?.cancel()
     work = nil
-    end()
+    end(returnsFocus: returnsFocus)
   }
 
   /// The pages on screen changed: a capture whose page left ends.
@@ -231,11 +234,11 @@ final class CaptureController {
     }
   }
 
-  private func end() {
+  private func end(returnsFocus: Bool = true) {
     let tab = state.tab
     let hadFocus = removeOverlay()
     state = .idle
-    if hadFocus, let tab, host.page(tab) != nil { host.focusPage(tab) }
+    if hadFocus, returnsFocus, let tab, host.page(tab) != nil { host.focusPage(tab) }
   }
 
   /// True when the keyboard was in it.

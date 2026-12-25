@@ -28,6 +28,18 @@ enum AppEnvironment {
     try? FaviconStore(directory: location.directory.appendingPathComponent("Favicons", isDirectory: true))
   }
 
+  /// Where captures are saved (#646): `Pictures/Captures`; inside the data folder for a run that has its own.
+  static func captureDirectory(in location: DatabaseLocation) -> URL {
+    #if DEBUG || ARKT_SMOKE_BUILD || ARKT_TEST_SWITCHES
+    if ProcessInfo.processInfo.environment["ARKT_DATA_DIR"] != nil {
+      return location.directory.appendingPathComponent("Captures", isDirectory: true)
+    }
+    #endif
+    let pictures = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
+      ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures", isDirectory: true)
+    return pictures.appendingPathComponent("Captures", isDirectory: true)
+  }
+
   /// Arc's data folder; read only after the user asks for an import. Debug and Profile builds may point it at a
   /// fixture copy.
   static var arcDirectory: URL {

@@ -67,7 +67,8 @@ enum CaptureGeometry {
   /// `frame` moved by `offset`, kept whole inside `bounds`.
   static func moved(_ frame: CGRect, by offset: CGSize, in bounds: CGRect) -> CGRect {
     var frame = frame
-    frame.origin.x = min(max(frame.minX + offset.width.rounded(), bounds.minX), max(bounds.minX, bounds.maxX - frame.width))
+    frame.origin.x = min(max(frame.minX + offset.width.rounded(), bounds.minX),
+                         max(bounds.minX, bounds.maxX - frame.width))
     frame.origin.y = min(max(frame.minY + offset.height.rounded(), bounds.minY),
                          max(bounds.minY, bounds.maxY - frame.height))
     return frame

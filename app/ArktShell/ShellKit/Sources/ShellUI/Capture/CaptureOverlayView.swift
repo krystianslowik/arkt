@@ -151,8 +151,8 @@ final class CaptureOverlayView: NSView {
     }
     if let panel {
       let size = FullPagePanelView.size
-      panel.frame = CGRect(x: ((bounds.width - size.width) / 2).rounded(), y: ((bounds.height - size.height) / 2).rounded(),
-                           width: size.width, height: size.height)
+      panel.frame = CGRect(x: ((bounds.width - size.width) / 2).rounded(),
+                           y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
       return
     }
     areaView.show(area, in: bounds)
@@ -195,7 +195,8 @@ final class CaptureOverlayView: NSView {
     for handle in CaptureGeometry.Handle.all {
       let center = handle.center(on: area)
       let rect = CGRect(x: center.x - reach, y: center.y - reach, width: 2 * reach, height: 2 * reach)
-      addCursorRect(rect.intersection(bounds), cursor: .frameResize(position: Self.position(of: handle), directions: .all))
+      addCursorRect(rect.intersection(bounds),
+                    cursor: .frameResize(position: Self.position(of: handle), directions: .all))
     }
   }
 

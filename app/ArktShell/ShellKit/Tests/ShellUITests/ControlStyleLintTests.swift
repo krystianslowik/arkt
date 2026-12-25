@@ -39,6 +39,7 @@ struct ControlStyleLintTests {
             "Extensions/ExtensionsPanelModel.swift": 3,           // dot and insertion line; the panel waits for B
             "Window/SidebarRevealMotion.swift": 1,                // a shadow's blur
             "Peek/PeekLayout.swift": 1,                           // the grabber
+            "Capture/CaptureGeometry.swift": 1,                   // the round handles of a capture's frame
             "Onboarding/Particles/ParticleFormationBuilder.swift": 1],
     waits: ["Sidebar/FolderPreviewView.swift": 1, "PageInfo/PageInfoModel.swift": 1,
             "ThemeCreator/ThemeCreatorControls.swift": 2, "SidebarBanner/SidebarBannerMotion.swift": 1,

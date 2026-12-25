@@ -33,6 +33,7 @@ public final class AppSettings {
     /// Settings > Shortcuts > Hold a key (#561, BH-114).
     public static let commandHoldOpensCommandBar = "commandHoldOpensCommandBar"
     public static let controlHoldSearchesMenus = "controlHoldSearchesMenus"
+    public static let heldDragCaptures = "heldDragCaptures"
     /// Settings > Appearance > Haptic feedback when reordering tabs (BH-024). Stored inverted: absent means on.
     public static let tabReorderingHapticsDisabled = "tabReorderingHapticsDisabled"
 
@@ -45,7 +46,7 @@ public final class AppSettings {
       excludeFavoritesInSwitchToNthTab, switchToNinthSidebarItemEnabled, globalLittleBrowserHotkeyEnabled,
       optionCommandClickLittleArcEntryPointEnabled, sendsCrashReports, shouldWarnBeforeQuitting,
       downloadsAskWhereToSave, downloadsFolder, tabReorderingHapticsDisabled,
-      commandHoldOpensCommandBar, controlHoldSearchesMenus,
+      commandHoldOpensCommandBar, controlHoldSearchesMenus, heldDragCaptures,
       PeekLinkSettings.crossSiteKey, PeekLinkSettings.shiftClickKey,
       ToolbarSetting.defaultsKey, ToolbarSetting.showsFullURLDefaultsKey,
     ]
@@ -155,6 +156,16 @@ public final class AppSettings {
     set {
       guard newValue != searchesMenusOnControlHold else { return }
       set(newValue, Key.controlHoldSearchesMenus)
+      notifyObservers()
+    }
+  }
+
+  /// Settings > Shortcuts > "Capture when I hold Command and Shift and drag" (BH-210, GS-037, #646). Off by default.
+  public var capturesOnHeldDrag: Bool {
+    get { bool(Key.heldDragCaptures, default: false) }
+    set {
+      guard newValue != capturesOnHeldDrag else { return }
+      set(newValue, Key.heldDragCaptures)
       notifyObservers()
     }
   }

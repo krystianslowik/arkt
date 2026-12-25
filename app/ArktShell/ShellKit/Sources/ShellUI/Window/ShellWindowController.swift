@@ -249,6 +249,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   private(set) lazy var findBar = makeFindBar()
   /// The zoom pill's state and its view over the card (#579); see `+Zoom`.
   private(set) lazy var zoomPill = makeZoomPill()
+  /// Capture (#646); see `+Capture`.
+  private(set) lazy var capture = makeCapture()
   private(set) lazy var statusPill = makeStatusPillPresenter()
   /// The crashed tab view over a page whose process went away (#578).
   private(set) lazy var crashedTabs = makeCrashedTabPresenter()
@@ -314,6 +316,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       self?.javaScriptDialogs.layoutDidFinish()                                      // #400
       self?.permissionPrompts.layoutDidFinish()
       self?.infobarStrips.layoutDidFinish()
+      self?.capture.layoutDidFinish()                                                // #646
       self?.commandBar.pageAreaDidChange()
     }
     commandBar.pageAreaProvider = { [weak root] in root?.pageAreaOnScreen }
@@ -929,6 +932,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     infobarStrips.refresh()
     refreshInfobarHeights()                                         // #1193: before what sits below the strip
     refreshPageControls()
+    capture.refresh()                                               // #646
     statusPill.refresh()
     refreshCrashedTabs()                                            // #578
     pageLoading.refresh()                                           // #649
@@ -954,6 +958,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   func handle(_ event: EngineEvent) {
     defer { refreshEmptyPage() }                                    // #1198: once a successor is shown
     pageLoading.handle(event)                                       // #649: before the map, as a private page has no row
+    capture.handle(event)                                           // #646
     switch event {
     case .dialogRequested, .dialogEnded:
       javaScriptDialogs.handle(event)                               // #400
@@ -1154,6 +1159,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     for node in shownNodes { onTabHidden?(node) }
     removePaneMouseMonitor()
     extensionsPanel?.stopCycleRouting()               // #599: a Cmd-E hold and its monitor die with the window
+    capture.cancel(returnsFocus: false)              // #646
     javaScriptDialogs.closeAll()
     permissionPrompts.closeAll()
     infobarStrips.closeAll()
@@ -1181,6 +1187,7 @@ extension ShellWindowController: NSMenuItemValidation {
     if let enabled = validateSpaceMenuItem(menuItem) { return enabled }
     if let enabled = validateSidebarMenuItem(menuItem) { return enabled }
     if let enabled = validatePinnedMenuItem(menuItem) { return enabled }
+    if let enabled = validateCaptureMenuItem(menuItem) { return enabled }              // #646
     if menuItem.action == #selector(reopenClosedTab(_:)) { return canReopenClosedTab }
     if menuItem.action == #selector(cyclePinnedExtensions(_:)) {                       // KB-047 (#599)
       return extensionsPanel?.canCyclePinnedExtensions ?? false

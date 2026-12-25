@@ -34,12 +34,25 @@ public final class ShellWindowSet {
     self?.controllers.first { $0.window === NSApp.keyWindow && !$0.isShowingOnboarding }
   }
 
+  /// Holding Command and Shift and dragging on a page (#646).
+  private(set) lazy var captureDrag = CaptureDrag { [weak self] event in
+    guard let self, let window = event.window else { return nil }
+    if let shell = self.controllers.first(where: { $0.window === window }) {
+      return shell.captureTab(at: event.locationInWindow).map { (shell.capture, $0) }
+    }
+    guard let little = self.littleArkts.first(where: { $0.window === window }) else { return nil }
+    return little.captureTab(at: event.locationInWindow).map { (little.capture, $0) }
+  }
+  /// Where every window saves its captures (#646). A temporary folder until the app sets its own.
+  public var captureFolder = CaptureFolder(url: FileManager.default.temporaryDirectory.appending(path: "Captures"))
+
   /// Settings > Shortcuts > Hold a key.
   public func applyKeyHolds(_ settings: AppSettings) {
     var keys: Set<KeyHolds.Key> = []
     if settings.opensCommandBarOnCommandHold { keys.insert(.command) }
     if settings.searchesMenusOnControlHold { keys.insert(.control) }
     keyHolds.enabled = keys
+    captureDrag.isOn = settings.capturesOnHeldDrag && engine.pageCapture != nil
   }
   /// The one-off Copy URL tip's state (BH-196, #404), shared by every window; the app sets its stored one.
   public var copyLinkEducation: CopyLinkEducation = .ephemeral()
@@ -555,6 +568,7 @@ public final class ShellWindowSet {
   /// Places, wires and records a Little Arkt window; shared by the engine's requests and the lookup's result.
   private func makeLittleArkt(isPopup: Bool, frame: CGRect) -> LittleArktWindowController {
     let little = LittleArktWindowController(engine: engine, isPopup: isPopup, frame: frame)
+    little.capture.folder = captureFolder
     little.reduceMotion = { [weak self] in self?.littleArktReduceMotion() ?? false }
     little.targetSpace = { [weak self] in self?.primaryRegular?.littleArktTargetSpace }
     little.spaces = { [weak self] in
@@ -761,6 +775,7 @@ public final class ShellWindowSet {
     case .incognito: controller.makeIncognito()
     }
     controller.copyLinkEducation = copyLinkEducation
+    controller.capture.folder = captureFolder
     if isRestored { sessionWindow = controller }
     if let session, controller.applySavedFrame(session, screens: screens()) { restoredFrameWindow = controller }
     controller.onNewWindow = { [weak self] in self?.openWindow(opensFirstTab: false) }

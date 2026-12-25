@@ -86,7 +86,8 @@ final class FullPagePanelView: NSView {
     ArchiveMotion.set {
       surface.frame = bounds
       contact.frame = bounds
-      page.frame = CGRect(origin: CGPoint(x: Self.padding, y: (bounds.height - Self.strip.height) / 2), size: Self.strip)
+      page.frame = CGRect(x: Self.padding, y: (bounds.height - Self.strip.height) / 2, width: Self.strip.width,
+                          height: Self.strip.height)
     }
     let x = Self.padding + Self.strip.width + Self.gap
     let width = bounds.width - x - Self.padding

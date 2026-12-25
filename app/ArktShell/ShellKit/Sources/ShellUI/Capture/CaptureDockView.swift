@@ -67,7 +67,8 @@ final class CaptureDockView: NSView {
         button.frame = NSRect(x: x, y: Self.padding, width: width, height: ControlStyle.normal.height)
         x += width + ControlStyle.gap
         if button === fullPageButton {
-          divider.frame = CGRect(x: x, y: (bounds.height - Self.dividerHeight) / 2, width: 1, height: Self.dividerHeight)
+          divider.frame = CGRect(x: x, y: (bounds.height - Self.dividerHeight) / 2, width: 1,
+                                 height: Self.dividerHeight)
           x += dividerSpace
         }
       }

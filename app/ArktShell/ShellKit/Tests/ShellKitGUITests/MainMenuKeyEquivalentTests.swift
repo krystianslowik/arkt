@@ -589,6 +589,8 @@ final class MainMenuInventoryTests: XCTestCase {
       ("Reopen Closed Tab", #selector(ShellWindowController.reopenClosedTab(_:)), "t", [.command, .shift]),   // KB-010
       ("Clear Today Tabs", #selector(ShellWindowController.clearTodayTabs(_:)), "k", [.command, .shift]),     // KB-019
       ("Close Window", #selector(NSWindow.performClose(_:)), "w", [.command, .shift]),
+      ("Capture...", #selector(ShellWindowController.capturePage(_:)), "2", [.command, .shift]),              // KB-061
+      ("Capture Full Page", #selector(ShellWindowController.captureFullPage(_:)), "", []),                    // KB-043
       ("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
       ("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m", .command),
       ("Zoom", #selector(NSWindow.performZoom(_:)), "", []),
@@ -622,6 +624,7 @@ final class MainMenuInventoryTests: XCTestCase {
       (kVK_ANSI_D, .maskCommand, "Pin Tab"),                                    // KB-012 (#108)
       (kVK_ANSI_T, [.maskCommand, .maskShift], "Reopen Closed Tab"),            // KB-010 (#346)
       (kVK_ANSI_K, [.maskCommand, .maskShift], "Clear Today Tabs"),             // KB-019 (#110)
+      (kVK_ANSI_2, [.maskCommand, .maskShift], "Capture..."),                   // KB-061 (#646)
     ]
     let source = CGEventSource(stateID: .privateState)
     for (keyCode, flags, title) in cases {

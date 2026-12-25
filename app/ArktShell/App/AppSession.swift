@@ -106,6 +106,7 @@ final class AppSession {
                                  recoveryPageSource: recoveryPages)
     // BH-196: the one-off Copy URL tip remembers what it showed (#404).
     windows.copyLinkEducation = CopyLinkEducation(defaults: AppEnvironment.userDefaults)
+    windows.captureFolder = CaptureFolder(url: AppEnvironment.captureDirectory(in: location))         // #646
     self.windows = windows
     let archiveStore = ArchiveStore(database: state.database)
     let settingsStore = SettingsStore(database: state.database)
@@ -541,6 +542,7 @@ final class AppSession {
     services.extensions = engine as? any EngineExtensions                               // #597
     services.openInBrowser = { [weak self] url in self?.openInBrowserTab(url) }       // #600
     services.openWebStore = { [weak self] in self?.openInBrowserTab(OnboardingController.Options.chromeWebStore) }
+    services.offersCapture = engine.pageCapture != nil                                // #646
     services.openLibrary = { [weak self] in self?.showLibrary() }                     // #132
     services.isDefaultBrowser = { DefaultBrowser.isDefault() }
     services.makeDefaultBrowser = { await DefaultBrowser.makeDefault() }
