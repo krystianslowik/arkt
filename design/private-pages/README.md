@@ -46,7 +46,7 @@ Not picked: A (the Ctrl-Tab switcher lists the pages; keyboard only).
 - **Click a row**: shows that page. The list does not reorder.
 - **Close** (the row's button, or Cmd-W on the shown page): the page closes; if it was shown, the page shown before it
   comes back. Cmd-W on the last page closes the window.
-- **Footer**: the window's kind ("Incognito" or "Blank"), 11 pt semibold `sidebarForeground`, centered in a 40 pt band
+- **Footer**: the window's kind ("Incognito" or "Blank"), 11 pt semibold `secondaryText`, centered in a 40 pt band
   at the bottom of the sidebar.
   The Extensions button sits at the band's trailing end, as in a normal window's bottom bar (same action, label,
   open-panel fill, flavor and non-key dimming), so extensions stay reachable. Archive, New Tab and Library are not in
@@ -132,7 +132,7 @@ Worst-case synthetic titles: an 80-character title, a one-letter title and 20 pa
 | Address pill | `sidebarItemBackground` | #0E0F10 at 0.05 | #FAFBFF at 0.10 |
 | Hovered row, pressed button, toast action | `sidebarItemHovered` | #0E0F10 at 0.10 | #FAFBFF at 0.15 |
 | Current row | `tabCurrent` | white 0.85 | #FAFBFF at 0.20 |
-| Footer label | `sidebarForeground` | black 0.49 | white 0.57 |
+| Footer label | `secondaryText` | black 0.66 | white 0.76 |
 | Card edge | `cardBorder` | black 0.10 | white 0.20 |
 | Toast | `toastSurface`, `toastText`, `toastShadow`, `toastEdge` | as the toast spec | as the toast spec |
 

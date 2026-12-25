@@ -134,6 +134,22 @@ final class PrivateBackdropTests: XCTestCase {
     }
   }
 
+  /// "Incognito" and "Blank" in the footer are text: at least 4.5:1 on every color of the backdrop, light and dark.
+  func testTheKindLabelReadsOnTheBackdrop() throws {
+    let f = makeFixture()
+    for (dark, incognito) in [(false, true), (true, false)] {
+      let controller = try privateWindow(f, on: dark ? f.red : f.blue, dark: dark, incognito: incognito)
+      let color = try XCTUnwrap(controller.sidebarController.view.windowKindLabel.textColor?.usingColorSpace(.sRGB))
+      let text = RGBA(red: Double(color.redComponent), green: Double(color.greenComponent),
+                      blue: Double(color.blueComponent), alpha: Double(color.alphaComponent))
+      for stop in drawnBackdrop(dark: dark).baseColors {
+        let ratio = Contrast.ratio(BrandTokens.composite(text, over: stop), stop)
+        XCTAssertGreaterThanOrEqual(ratio, Contrast.minimumText, "dark \(dark), \(stop)")
+      }
+      controller.close()
+    }
+  }
+
   /// A window with no Spaces at all made private draws the backdrop too.
   func testPrivateWindowWithoutSpacesDrawsTheBackdrop() throws {
     let engine = InMemoryEngine()
