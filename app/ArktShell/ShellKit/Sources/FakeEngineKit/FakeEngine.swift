@@ -148,7 +148,10 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
   var sitePermissions = FakeSitePermissions()
   /// The history (#631, contract rule 28).
   public let pageHistory = MemoryBrowsingHistory()
-  public var browsingHistory: (any EngineBrowsingHistory)? { pageHistory }
+  /// Test hook: true to keep a history and offer it. Off in the app, so the Library never shows one that is gone after
+  /// a restart.
+  public var offersBrowsingHistory = false
+  public var browsingHistory: (any EngineBrowsingHistory)? { offersBrowsingHistory ? pageHistory : nil }
   let hub = EngineEventHub()
   public private(set) var windowIDs: [EngineWindowID] = []
   private var hosts: [EngineWindowID: any EngineWindowHosting] = [:]
@@ -746,7 +749,7 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
 
   /// Not a page of a private window (rule 28).
   private func reachesHistory(_ id: TabID) -> Bool {
-    entries[id]?.snapshot.window.flatMap { hosts[$0] }?.isPrivate != true
+    offersBrowsingHistory && entries[id]?.snapshot.window.flatMap { hosts[$0] }?.isPrivate != true
   }
 
   /// The page's title or icon for its visits. WebKit's title is empty between two documents.

@@ -87,8 +87,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public var offersSiteSettings = true
   /// The history (#631, contract rule 28); a test may seed it and set its clock.
   public let pageHistory = MemoryBrowsingHistory()
-  /// Test hook: false for an engine whose history the shell cannot read.
-  public var offersBrowsingHistory = true
+  /// Test hook: true for an engine whose history the shell can read. Off, as in Chromium until its half exists (#631).
+  public var offersBrowsingHistory = false
   public var browsingHistory: (any EngineBrowsingHistory)? { offersBrowsingHistory ? pageHistory : nil }
   /// Tabs whose page info panel is open, from `pageInfoDidOpen(tab:)` until `pageInfoDidClose(tab:)` (#782).
   public internal(set) var openPageInfoPanels: Set<TabID> = []

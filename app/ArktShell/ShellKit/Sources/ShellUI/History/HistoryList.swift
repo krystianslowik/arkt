@@ -238,14 +238,15 @@ final class HistoryRowCellView: NSTableCellView, LibraryRowCell {
 
   override var isFlipped: Bool { true }
 
-  func show(_ visit: BrowsingVisit, query: String, favicon: NSImage?, clock: ArchiveClock, flavor: ThemeFlavor,
-            scale: CGFloat) {
+  func show(_ visit: BrowsingVisit, query: BrowsingHistoryQuery, favicon: NSImage?, clock: ArchiveClock,
+            flavor: ThemeFlavor, scale: CGFloat) {
     let title = HistoryText.title(of: visit)
     let host = HistoryText.host(of: visit.url)
     let secondary = ShellTokens.secondaryText.resolve(flavor)
-    titleView.show(title, query: query, font: ShellType.rowTitle.font,
+    titleView.show(title, marks: query.matches(in: title), font: ShellType.rowTitle.font,
                    color: ShellTokens.primaryText.resolve(flavor), flavor: flavor)
-    hostView.show(host, query: query, font: ShellType.caption.font, color: secondary, flavor: flavor)
+    hostView.show(host, marks: query.matches(in: host), font: ShellType.caption.font, color: secondary,
+                  flavor: flavor)
     timeWidth = clock.width
     timeField.stringValue = clock.time(visit.visited)
     timeField.textColor = secondary.nsColor()

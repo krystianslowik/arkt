@@ -144,7 +144,11 @@ public struct EngineHarness {
   /// present.
   public static func inMemory() -> EngineHarness {
     EngineHarness(
-      makeEngine: { InMemoryEngine() },
+      makeEngine: {
+        let engine = InMemoryEngine()
+        engine.offersBrowsingHistory = true
+        return engine
+      },
       pageURL: { title in URL(string: "arkt-test://page/\(title)")! },
       settle: { engine, id in
         guard let engine = engine as? InMemoryEngine, let url = engine.snapshot(of: id)?.url else { return }
@@ -311,9 +315,10 @@ public struct EngineHarness {
 ///
 /// 28. Browsing history (#631). A page that loaded is listed by `browsingHistory` with its address and title, newest
 ///     first and once a day; a page of a window whose host is private never is, nor does it change the title or the
-///     icon of a visit. Text matches titles and addresses. Pages of a list neither repeat nor skip a visit and add up to
-///     `count(matching:)`. `delete(_:)` removes the page's visits of that day, `delete(in:)` those of an interval
-///     without its end, and nothing else; observers hear of both. Not applicable to an engine whose `browsingHistory`
+///     icon of a visit. Text matches the starts of words of titles and addresses. Pages of a list neither repeat nor
+///     skip a visit and add up to `count(matching:)`. `delete(_:source:)` removes the page's visits of that day and
+///     source, `delete(matching:)` those the query lists, an interval without its end, and nothing else; observers hear
+///     of both. Not applicable to an engine whose `browsingHistory`
 ///     is nil.
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except

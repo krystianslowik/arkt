@@ -36,9 +36,9 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   /// Opens a page in a browser window; true: in the background, without leaving the Library.
   public var onOpen: (@MainActor (BrowsingVisit, Bool) -> Void)?
   /// Shows the Clear browsing data sheet on the window; the link is hidden while nil.
-  public var onClearBrowsingData: (@MainActor (NSWindow) -> Void)? {
+  public var clearBrowsingData: (@MainActor (NSWindow) -> Void)? {
     didSet {
-      clearLink.isHidden = onClearBrowsingData == nil
+      clearLink.isHidden = clearBrowsingData == nil
       view.needsLayout = true
     }
   }
@@ -114,8 +114,8 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   }
 
   private enum Deletion {
-    case pages(Set<PageID>)
-    case day(DateInterval)
+    case pages(Set<PageID>, BrowsingHistorySource)
+    case matching(BrowsingHistoryQuery)
   }
 
   public init(history: any EngineBrowsingHistory) {
@@ -376,8 +376,10 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     let id = pageID(of: visit)
     return deletions.values.contains {
       switch $0 {
-      case .pages(let pages): pages.contains(id)
-      case .day(let day): visit.visited >= day.start && visit.visited < day.end
+      case .pages(let pages, let source): (source == .all || source == query.source) && pages.contains(id)
+      case .matching(let gone):
+        (gone.source == .all || gone.source == query.source) && (gone.text.isEmpty || gone.text == query.text)
+          && gone.interval.map { visit.visited >= $0.start && visit.visited < $0.end } ?? true
       }
     }
   }
@@ -529,36 +531,41 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     guard let last = gone.last else { return }
     let pages = gone.map { visits[$0] }
     let after = visits.indices.first { $0 > last } ?? visits.indices.last { !gone.contains($0) }
-    delete(.pages(Set(pages.map(pageID(of:)))), rows: gone, selecting: after.map { pageID(of: visits[$0]) }) {
-      try await $0.delete(pages)
+    let source = query.source                        // what the filter hides stays
+    delete(.pages(Set(pages.map(pageID(of:))), source), rows: gone, selecting: after.map { pageID(of: visits[$0]) }) {
+      try await $0.delete(pages, source: source)
     }
     say("\(HistoryText.pages(pages.count)) deleted", from: tableView)
   }
 
-  /// Delete Day...: asks first, with the number of pages the whole day has.
+  /// Delete Day...: asks first, with the number of pages that go: the day's, as far as the search and the filter show
+  /// them.
   func askToDelete(_ day: HistoryDay) {
     guard deleteDaySheet == nil, window != nil else { return }
+    var gone = query
+    gone.interval = day.interval
+    let isFiltered = isFiltered
     pendingCount = Task { [weak self, history] in
-      let count = try? await history.count(matching: BrowsingHistoryQuery(interval: day.interval))
+      let count = try? await history.count(matching: gone)
       guard let self, self.deleteDaySheet == nil, self.isOnScreen, let window = self.window else { return }
       let sheet = HistoryDeleteDaySheet(content: HistoryDeleteDaySheet.content(
         day: day.heading.title, date: HistoryText.fullDate(day, now: self.now(), calendar: self.calendar()),
-        count: count, isFiltered: self.isFiltered))
+        count: count, isFiltered: isFiltered))
       sheet.onFinish = { [weak self] confirmed in
         self?.deleteDaySheet = nil
-        if confirmed { self?.delete(day) }
+        if confirmed { self?.delete(day, matching: gone) }
       }
       self.deleteDaySheet = sheet
       sheet.begin(on: window)
     }
   }
 
-  private func delete(_ day: HistoryDay) {
+  private func delete(_ day: HistoryDay, matching query: BrowsingHistoryQuery) {
     endFade()
     let gone = IndexSet(visits.indices.filter {
       visits[$0].visited >= day.interval.start && visits[$0].visited < day.interval.end
     })
-    delete(.day(day.interval), rows: gone, selecting: nil) { try await $0.delete(in: day.interval) }
+    delete(.matching(query), rows: gone, selecting: nil) { try await $0.delete(matching: query) }
     say("\(day.heading.title) deleted", from: tableView)
   }
 
@@ -665,7 +672,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   }
 
   @objc func clearPressed(_ sender: Any?) {
-    if let window { onClearBrowsingData?(window) }
+    if let window { clearBrowsingData?(window) }
   }
 
   // MARK: Favicons
@@ -730,7 +737,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
       cell.onDelete = { [weak self] in self?.askToDelete(day) }
     case .visit(let index):
       let visit = visits[index]
-      (cell as? HistoryRowCellView)?.show(visit, query: query.text, favicon: favicons[visit.url], clock: clock,
+      (cell as? HistoryRowCellView)?.show(visit, query: query, favicon: favicons[visit.url], clock: clock,
                                           flavor: flavor, scale: window?.backingScaleFactor ?? 2)
     case .loading:
       (cell as? ArchiveLoadingCellView)?.start(flavor: flavor)

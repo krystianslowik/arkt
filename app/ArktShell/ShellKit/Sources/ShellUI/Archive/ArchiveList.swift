@@ -410,12 +410,17 @@ final class ArchiveTitleView: NSView {
   }
 
   func show(_ text: String, query: String, font: NSFont, color: RGBA, flavor: ThemeFlavor) {
+    show(text, marks: Self.matches(of: query, in: text), font: font, color: color, flavor: flavor)
+  }
+
+  /// `marks`: ranges of `text`, for a search with a rule of its own.
+  func show(_ text: String, marks: [Range<String.Index>], font: NSFont, color: RGBA, flavor: ThemeFlavor) {
     self.text = text
     self.font = font
     self.color = color
     highlight = ArchiveTokens.matchHighlight.resolve(flavor)
     underline = BrandTokens.accentText.resolve(flavor)
-    highlights = Self.matches(of: query, in: text)
+    highlights = marks
     needsDisplay = true
   }
 

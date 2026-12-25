@@ -43,7 +43,27 @@ struct MemoryBrowsingHistoryTests {
     #expect(try await list(.init(text: "  ")).count == 2)
   }
 
-  @Test func sourcesAreToldApartAndDeletedTogether() async throws {
+  @Test func aWordMatchesTheStartOfAWordAndAccentsCount() async throws {
+    history.record(try url("https://a.example/caf%C3%A9"), title: "Field guide to lichens")
+    for text in ["lich", "LICHENS", "gui fie", "a.exam", "caf\u{E9}", "cafe\u{301}"] {
+      #expect(try await list(.init(text: text)).count == 1, "\(text)")
+    }
+    for text in ["chen", "cafe", "xample", "lich moss"] {
+      #expect(try await list(.init(text: text)).isEmpty, "\(text)")
+    }
+  }
+
+  @Test func theMarksAreWhereWordsMatch() {
+    func marks(_ query: String, _ text: String) -> [String] {
+      BrowsingHistoryQuery(text: query).matches(in: text).map { String(text[$0]) }
+    }
+    #expect(marks("lich", "Lichens and a cliché of lichen") == ["Lich", "lich"])
+    #expect(marks("l lich", "lichen, light") == ["lich", "l"], "the longest match of a word")
+    #expect(marks("docs.ex", "docs.example") == ["docs", "ex"])
+    #expect(marks(" - ", "a - b").isEmpty && marks("chen", "lichen").isEmpty)
+  }
+
+  @Test func deletingLeavesOtherSources() async throws {
     let page = "https://a.example/"
     history.record(try url(page), at: Self.now)
     history.record([imported(page, at: Self.now.addingTimeInterval(-60)),
@@ -52,8 +72,14 @@ struct MemoryBrowsingHistoryTests {
     #expect(try await history.count(matching: .init(source: .local)) == 1)
     let visits = try await list(.init(source: .imported))
     #expect(visits.count == 2)
-    try await history.delete([visits[0]])
-    #expect(try await list().map(\.url.absoluteString) == ["https://b.example/"], "the visit made here went too")
+    try await history.delete([visits[0]], source: .imported)
+    #expect(try await list(.init(source: .imported)).map(\.url.absoluteString) == ["https://b.example/"])
+    #expect(try await list(.init(source: .local)).map(\.url.absoluteString) == [page], "the visit made here stays")
+    #expect(try await history.count(matching: .init()) == 2)
+    try await history.delete(matching: .init(text: "b.example", source: .local))
+    #expect(try await history.count(matching: .init()) == 2)
+    try await history.delete(matching: .init(text: "b.example"))
+    #expect(try await list().map(\.url.absoluteString) == [page])
   }
 
   @Test func anIntervalLeavesItsEndOut() async throws {
@@ -63,7 +89,7 @@ struct MemoryBrowsingHistoryTests {
     history.record(page, at: midnight.addingTimeInterval(-1))
     let yesterday = DateInterval(start: midnight.addingTimeInterval(-86_400), end: midnight)
     #expect(try await history.count(matching: .init(interval: yesterday)) == 1)
-    try await history.delete(in: yesterday)
+    try await history.delete(matching: .init(interval: yesterday))
     #expect(try await list().map(\.visited) == [midnight])
   }
 
@@ -74,7 +100,7 @@ struct MemoryBrowsingHistoryTests {
     let first = try await history.visits(matching: .init(), after: nil, limit: 4)
     let last = try #require(first.visits.last)
     history.record(try url("https://new.example/"), at: Self.now.addingTimeInterval(60))
-    try await history.delete([last])
+    try await history.delete([last], source: .all)
     let second = try await history.visits(matching: .init(), after: last, limit: 4)
     #expect(second.visits.map(\.url.lastPathComponent) == ["4", "5", "6", "7"])
     #expect(second.hasMore)
@@ -99,7 +125,7 @@ struct MemoryBrowsingHistoryTests {
   @Test func aHistoryThatCannotBeReadThrows() async throws {
     history.isUnavailable = true
     await #expect(throws: BrowsingHistoryError.unavailable) { try await list() }
-    await #expect(throws: BrowsingHistoryError.unavailable) { try await history.delete([]) }
+    await #expect(throws: BrowsingHistoryError.unavailable) { try await history.delete([], source: .all) }
   }
 
   @Test func anObserverHearsChangesUntilItIsCancelled() async throws {
@@ -131,10 +157,11 @@ struct InMemoryBrowsingHistoryTests {
     try await EngineContract.deletingTakesOnlyWhatWasNamed(harness)
   }
 
-  @Test func anEngineMayHaveNoHistory() {
+  @Test func anEngineOffersNoHistoryUnlessATestAsks() {
     let engine = InMemoryEngine()
-    engine.offersBrowsingHistory = false
     #expect(engine.browsingHistory == nil)
+    engine.offersBrowsingHistory = true
+    #expect(engine.browsingHistory != nil)
   }
 
   /// A page seen in both kinds of window keeps the title and the icon of the normal one.

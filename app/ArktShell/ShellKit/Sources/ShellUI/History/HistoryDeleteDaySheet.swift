@@ -8,9 +8,9 @@ final class HistoryDeleteDaySheet {
   /// Called once with the choice: true for Delete Day.
   var onFinish: (@MainActor (Bool) -> Void)?
 
-  static let note = "This includes pages the current search or filter hides."
+  static let note = "Pages that the current search or filter hides stay."
 
-  /// `count` nil: it could not be counted. `isFiltered`: the list may not show every page that goes.
+  /// `count` nil: it could not be counted. `isFiltered`: only the pages of the day that the list shows go.
   static func content(day: String, date: String, count: Int?, isFiltered: Bool) -> DialogContent {
     let pages = switch count {
     case nil: "Every page visited on \(date) is"

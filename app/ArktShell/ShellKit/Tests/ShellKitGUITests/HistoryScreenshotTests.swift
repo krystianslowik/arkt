@@ -85,7 +85,7 @@ final class HistoryScreenshotTests: XCTestCase {
     section.reduceMotion = { true }
     section.toastView.reduceMotion = { true }
     section.announce = { _, _ in }
-    section.onClearBrowsingData = { _ in }
+    section.clearBrowsingData = { _ in }
     let library = LibraryWindowController(
       model: DownloadsModel(engine: InMemoryEngine(), settings: settings), settings: settings,
       archive: ArchiveSectionController(dataSource: ArchiveRowsStub(count: 0)),

@@ -45,6 +45,8 @@ extension EngineContract {
     let host = try requireValue(first.host(), "host of \(first)")
     let found = try await history.visits(matching: BrowsingHistoryQuery(text: host), after: nil, limit: 10)
     try require(found.visits.map(\.url) == [first], "text matches addresses: \(found.visits.map(\.url))")
+    let inside = try await history.count(matching: BrowsingHistoryQuery(text: String(host.dropFirst())))
+    try require(inside == 0, "text matches only the start of a word")
   }
 
   public static func privatePagesNeverReachTheHistory(_ h: EngineHarness) async throws {
@@ -75,17 +77,24 @@ extension EngineContract {
     var changes = 0
     let observation = history.observe { changes += 1 }
     defer { observation.cancel() }
-    try await history.delete([gone])
+    try await history.delete([gone], source: .all)
     try await waitForVisits(1, in: history)
     try require(changes > 0, "a deletion is announced")
-    try await history.delete([gone])
+    try await history.delete([gone], source: .all)
     let left = try requireValue(
       try await history.visits(matching: BrowsingHistoryQuery(), after: nil, limit: 10).visits.first, "the other visit")
     try require(left.url == second, "the other page stays")
 
-    try await history.delete(in: DateInterval(start: left.visited.addingTimeInterval(-60), end: left.visited))
+    try await history.delete([left], source: .imported)
+    try await history.delete(matching: BrowsingHistoryQuery(source: .imported))
+    let before = DateInterval(start: left.visited.addingTimeInterval(-60), end: left.visited)
+    try await history.delete(matching: BrowsingHistoryQuery(interval: before))
     try await waitForVisits(1, in: history)
-    try await history.delete(in: DateInterval(start: left.visited, duration: 60))
+    let since = DateInterval(start: left.visited, duration: 60)
+    let host = try requireValue(second.host(), "host of \(second)")
+    try await history.delete(matching: BrowsingHistoryQuery(text: String(host.dropFirst()), interval: since))
+    try await waitForVisits(1, in: history)
+    try await history.delete(matching: BrowsingHistoryQuery(text: host, interval: since))
     try await waitForVisits(0, in: history)
   }
 }

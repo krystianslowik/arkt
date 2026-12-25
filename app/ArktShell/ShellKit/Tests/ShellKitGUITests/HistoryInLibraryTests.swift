@@ -34,15 +34,15 @@ final class GatedHistory: EngineBrowsingHistory {
     return page
   }
   func count(matching query: BrowsingHistoryQuery) async throws -> Int { try await memory.count(matching: query) }
-  func delete(_ visits: [BrowsingVisit]) async throws {
+  func delete(_ visits: [BrowsingVisit], source: BrowsingHistorySource) async throws {
     if holdsDeletions { await hold() }
     if failsDeletions { throw BrowsingHistoryError.unavailable }
-    try await memory.delete(visits)
+    try await memory.delete(visits, source: source)
   }
-  func delete(in interval: DateInterval) async throws {
+  func delete(matching query: BrowsingHistoryQuery) async throws {
     if holdsDeletions { await hold() }
     if failsDeletions { throw BrowsingHistoryError.unavailable }
-    try await memory.delete(in: interval)
+    try await memory.delete(matching: query)
   }
   func favicons(of pages: [URL]) async -> [URL: Data] { await memory.favicons(of: pages) }
   func observe(_ handler: @escaping @MainActor () -> Void) -> EngineObservation { memory.observe(handler) }
@@ -448,8 +448,8 @@ final class HistoryInLibraryTests: XCTestCase {
     XCTAssertEqual(section.visits.count, 5)
   }
 
-  /// The menu of a heading asks the same, and the day goes with the pages a search hides.
-  func testDeleteDayTakesTheWholeDay() async throws {
+  /// The menu of a heading asks the same. During a search only the pages it shows go (#1231).
+  func testDeleteDayLeavesWhatASearchHides() async throws {
     visitThreeDays()
     await open()
     section.setSearchText("c.example")
@@ -461,12 +461,32 @@ final class HistoryInLibraryTests: XCTestCase {
     menu.performActionForItem(at: 0)
     await section.pendingCount?.value
     let view = try XCTUnwrap(section.deleteDaySheet?.sheet.view)
-    XCTAssertTrue(view.paragraphFields[0].stringValue.hasPrefix("2 pages"))
+    XCTAssertTrue(view.paragraphFields[0].stringValue.hasPrefix("1 page "))
     XCTAssertEqual(view.paragraphFields.last?.stringValue, HistoryDeleteDaySheet.note)
     view.primaryButton.performClick(nil)
     await suspendUntil("the day is deleted") { section.deleteDaySheet == nil && section.isSettled }
     let left = try await memory.visits(matching: .init(), after: nil, limit: 9).visits.map(\.title)
-    XCTAssertEqual(left, ["a", "b", "e"])
+    XCTAssertEqual(left, ["a", "b", "d", "e"])
+  }
+
+  /// One page visited here and imported on the same day: deleted under Imported, the visit made here stays.
+  func testDeleteUnderAFilterLeavesWhatItHides() async throws {
+    visit("both", hoursAgo: 1)
+    memory.record([ImportedVisitRecord(url: url("both").absoluteString, title: "both",
+                                       time: ArchiveRow.sampleNow.addingTimeInterval(-7_200), transition: 0)])
+    await open()
+    section.setSource(.imported)
+    await section.pendingLoad?.value
+    try select("both")
+    section.deleteSelected()
+    await settle()
+    XCTAssertEqual(lines, [])
+    XCTAssertEqual(section.emptyState.titleField.stringValue, "No imported history")
+    for source in [BrowsingHistorySource.local, .all] {
+      section.setSource(source)
+      await section.pendingLoad?.value
+      XCTAssertEqual(lines, ["Today", "both"])
+    }
   }
 
   // MARK: Clear browsing data
@@ -476,7 +496,7 @@ final class HistoryInLibraryTests: XCTestCase {
     await open()
     XCTAssertTrue(section.clearLink.isHidden)
     var asked: NSWindow?
-    section.onClearBrowsingData = { asked = $0 }
+    section.clearBrowsingData = { asked = $0 }
     XCTAssertFalse(section.clearLink.isHidden)
     section.clearLink.performClick(nil)
     XCTAssertTrue(asked === library.window)
@@ -532,7 +552,7 @@ final class HistoryInLibraryTests: XCTestCase {
   func testNothingOverlapsInTheSmallestWindow() async throws {
     visit("a", title: String(repeating: "A long title ", count: 20))
     await open()
-    section.onClearBrowsingData = { _ in }
+    section.clearBrowsingData = { _ in }
     let window = try XCTUnwrap(library.window)
     window.setContentSize(NSSize(width: 640, height: 420))
     section.tableView.selectRowIndexes([1], byExtendingSelection: false)
@@ -572,6 +592,8 @@ final class HistoryRecordingTests: XCTestCase {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
     let engine = FakeEngine()
+    XCTAssertNil(engine.browsingHistory, "the app's engine offers none")
+    engine.offersBrowsingHistory = true
     let privateHost = StubWindowHost()
     privateHost.isPrivate = true
     for (name, host) in [("hidden", privateHost), ("listed", StubWindowHost())] {
