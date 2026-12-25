@@ -463,6 +463,74 @@ final class PeekToolbarTests: XCTestCase {
     }
   }
 
+  // MARK: Private windows
+
+  /// A private window with a Peek over its second page, whose Peek has a history.
+  private func openPrivatePeek(_ harness: Harness) throws -> (first: TabID, source: TabID, peek: TabID) {
+    harness.controller.makeIncognito()
+    harness.controller.openPrivately(Self.mail, inNewPage: true)
+    let first = try XCTUnwrap(harness.controller.currentTab)
+    harness.controller.openPrivately(Self.mail, inNewPage: true)
+    let source = try XCTUnwrap(harness.controller.currentTab)
+    harness.peek.open(Self.atlas, from: source)
+    harness.settle()
+    let tab = try XCTUnwrap(harness.peek.session).tab
+    harness.engine.navigate(tab, to: Self.porto)
+    return (first, source, tab)
+  }
+
+  private func activeTab(_ harness: Harness) throws -> TabID? {
+    harness.engine.activeTab(in: try XCTUnwrap(harness.controller.engineWindow))
+  }
+
+  /// Cmd-click on the strip's Back: the page opens behind, and the Peek's page stays the engine's active tab.
+  func testBackInANewTabKeepsAPrivatePeekActive() throws {
+    let harness = try Harness()
+    defer { harness.controller.close() }
+    let (_, _, tab) = try openPrivatePeek(harness)
+    let pages = harness.controller.privatePageOrder.pages.count
+    try XCTUnwrap(harness.peek.overlay).card.toolbar.onBackInNewTab?()
+    XCTAssertEqual(harness.controller.privatePageOrder.pages.count, pages + 1)
+    XCTAssertEqual(harness.peek.session?.tab, tab)
+    XCTAssertEqual(try activeTab(harness), tab)
+    XCTAssertEqual(harness.sidebar.children(of: .today(harness.space)).count, 0)
+  }
+
+  /// Another private page hides the Peek with its page, as another tab does; both come back, the Peek active.
+  func testAPrivatePeekHidesAndComesBackWithItsPage() throws {
+    let harness = try Harness()
+    defer { harness.controller.close() }
+    let (first, source, tab) = try openPrivatePeek(harness)
+    harness.controller.selectPrivatePage(first)
+    XCTAssertNil(harness.peek.session)
+    XCTAssertEqual(harness.peek.hiddenPeeks[source]?.tab, tab)
+    XCTAssertEqual(try activeTab(harness), first)
+    harness.controller.selectPrivatePage(source)
+    harness.settle()
+    XCTAssertEqual(harness.peek.session?.tab, tab)
+    XCTAssertEqual(try activeTab(harness), tab)
+    XCTAssertEqual(harness.url(tab), Self.porto)
+  }
+
+  /// A private page that closes takes its open Peek with it, and the page shown next brings its own Peek back.
+  func testAClosedPrivatePageTakesItsPeekWithIt() throws {
+    let harness = try Harness()
+    defer { harness.controller.close() }
+    let (first, source, tab) = try openPrivatePeek(harness)
+    harness.controller.selectPrivatePage(first)
+    harness.peek.open(Self.atlas, from: first)
+    harness.settle()
+    let other = try XCTUnwrap(harness.peek.session).tab
+    XCTAssertTrue(harness.controller.closePrivatePage(first))
+    harness.settle()
+    XCTAssertNil(harness.url(other), "closed with its page")
+    XCTAssertEqual(harness.controller.currentTab, source)
+    XCTAssertEqual(harness.peek.session?.tab, tab)
+    XCTAssertEqual(try activeTab(harness), tab)
+  }
+
+  // MARK: After the Peek
+
   /// After the Peek is closed, Cmd-L is the source's again.
   func testCommandLAfterTheCloseIsTheSources() throws {
     let harness = try Harness()

@@ -107,7 +107,7 @@ extension ShellWindowController {
     let tab = engine.createTab(url: url, in: ensureEngineWindow())
     privatePageOrder.append(tab)
     privateTabs.insert(tab, at: max(privateTabs.count - 1, 0))
-    if let shown = currentTab { activateEngineTab(shown) }
+    if let frontPage { activateEngineTab(frontPage) }
     refreshPrivatePages()
   }
 
@@ -125,10 +125,10 @@ extension ShellWindowController {
   private func refuseEngineTab(_ tab: TabID, wasActive: Bool) {
     if wasActive, currentTab != nil { expectEngineReactivation() }
     engine.closeTab(tab, mode: .skipUnloadHandlers)
-    if wasActive, let shown = currentTab, let engineWindow, engine.latestActiveTab(in: engineWindow) != shown {
+    if wasActive, let shown = frontPage, let engineWindow, engine.latestActiveTab(in: engineWindow) != shown {
       activateEngineTab(shown)
     }
-    if let engineWindow, engine.latestActiveTab(in: engineWindow) == currentTab { expectsEngineReactivation = false }
+    if let engineWindow, engine.latestActiveTab(in: engineWindow) == frontPage { expectsEngineReactivation = false }
     showPrivatePageCapToast()
   }
 
@@ -148,7 +148,7 @@ extension ShellWindowController {
   func selectPrivatePage(_ tab: TabID) {
     guard privateTabs.contains(tab), tab != currentTab else { return }
     showPrivatePage(tab)
-    activateEngineTab(tab)
+    activateEngineTab(frontPage ?? tab)             // its Peek came back with it (#347)
   }
 
   /// Cmd-W on a private page (#668): the page closes (its leave-site prompt first) and the page shown before it comes
@@ -263,7 +263,7 @@ extension ShellWindowController {
       // The engine picks a successor of its own; the shell's choice is the page before this one.
       expectEngineReactivation()
       showPrivatePage(next)
-      activateEngineTab(next)
+      activateEngineTab(frontPage ?? next)
       return
     }
     beginPageChange()

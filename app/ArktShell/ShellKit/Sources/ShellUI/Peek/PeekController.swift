@@ -630,10 +630,11 @@ public final class PeekController {
 
   /// What the content area shows changed. A Peek whose source is no longer shown (another tab, Space or an empty
   /// Space) is hidden with its live page; a hidden Peek whose source is shown again comes back. A source that lost its
-  /// row mapping (its close, or Tab Handoff to another window) takes its Peek with it, onto the reopen stack.
+  /// row mapping (its close, or Tab Handoff to another window), or a private page that closed, takes its Peek with it,
+  /// onto the reopen stack.
   func shownTabsDidChange() {
     if let session, session.phase != .expanding, !shownTabs.contains(session.source) {
-      let sourceLeft = shell.nodeByTab[session.source] == nil
+      let sourceLeft = shell.nodeByTab[session.source] == nil && !shell.privateTabs.contains(session.source)
       if sourceLeft || session.phase == .closing {
         // The source's own close shows its successor before the Peek hears of the close: then both reopen together.
         // A close the user started finishes now rather than over the next tab.
