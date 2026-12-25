@@ -19,15 +19,17 @@ In points, from the window's own edges.
 
 | Part | Value |
 |---|---|
-| Window | 480 x 300, corner 16 with the continuous curve, no visible title bar, only the close button in its usual place |
+| Window | 480 x 300, a normal titled window with a transparent title bar and no visible title, as Settings and the Library; only the close button, in its usual place |
+| Corner | the system's own window corner, never one of ours. The pictures draw it as 16; it can differ between macOS versions |
 | Mark | [`arkt-mark.svg`](../brand/vector/arkt-mark.svg) without its tile. The drawn part is 176 wide and 167 high, 44 from the top and 44 from the right |
 | Text column | 28 from the left, 28 from the bottom, at most 216 wide, so it ends 16 before the mark |
-| Wordmark | [`wordmarks/`](../brand/vector/wordmarks), letters 34 high (95 wide), top at 136. Never typeset |
+| Wordmark | [`wordmarks/`](../brand/vector/wordmarks), letters 34 high (95 wide), top at 136 (155 without the Chromium line). Never typeset |
 | Version lines | system font 13 regular, line height 19, tabular figures; 18 below the wordmark |
 | Buttons | the shared text button: 28 high, corner 8, padding 12, 13 semibold; 8 apart; 18 below the version lines |
 
 The window has a fixed size. If a translation or a version string needs more than 216, the line wraps and the column grows
-upward from its bottom edge. Right to left, the mark moves to the left and the column to the right; the mark and the
+upward from its bottom edge. Without the Chromium line the bottom edge holds too: the buttons stay, and the first version line and the
+wordmark move down by 19. Right to left, the mark moves to the left and the column to the right; the mark and the
 wordmark do not flip.
 
 ## Texts
@@ -36,9 +38,9 @@ wordmark do not flip.
 |---|---|---|
 | Window title, not visible | About Arkt | |
 | Line 1 | Version 0.1.0 (2) | `CFBundleShortVersionString`, `CFBundleVersion` |
-| Line 2 | Chromium 142.0.7444.0 | `ArktEngineFrameworkVersion`. A build without that key has no second line |
+| Line 2 | Chromium 142.0.7444.0 | `ArktEngineFrameworkVersion`. A build without that key has no second line; see Measures |
 | Quiet button | Licenses | see below |
-| Main button | arkt.dev | |
+| Main button | arkt.dev | opens `https://arkt.dev` |
 
 Nothing else: no claims, no slogan, no personal name. Both version lines can be selected and copied, for bug reports.
 
@@ -61,10 +63,12 @@ the buttons get the shared 1 pt edge.
 
 ## Behavior
 
+The four points marked with (1) are the designer's choice, to be confirmed with the pictures of the built window.
+
 - One window. About Arkt opens it in the middle of the screen; if it is already open, it comes to the front.
 - It is not opened again at the next launch.
-- arkt.dev opens in a new tab of the most recent regular window, or of a new window when there is none. About stays open.
-- Return presses arkt.dev. Escape and Command-W close the window; Command-W must not archive a tab while About is in front.
+- arkt.dev opens in a new tab of the most recent regular window, or of a new window when there is none. About stays open (1).
+- Return presses arkt.dev. Escape and Command-W close the window (1). Command-W must not archive a tab while About is in front.
 - With keyboard navigation the order is Licenses, arkt.dev. Nothing has the focus ring when the window opens.
 
 ## Motion
@@ -75,13 +79,13 @@ Both come from [`design/logo-motion`](../logo-motion/README.md), which holds all
 |---|---|---|
 | The window opens | **Close**, 0.5 s, once. Not when an open window comes to the front | the mark fades in, 0.25 s |
 | A click on the mark | **Press**, 0.6 s. Another click may come at any time | the mark dims by 22 % and comes back, 0.35 s |
-| A click while Close plays | Close ends first, then Press plays once | the same with the two fades |
+| A click while Close plays (1) | Close ends first, then Press plays once | the same with the two fades |
 | The pointer over the mark | nothing | nothing |
 | The window closes | the motion stops | the same |
 
 The motions reach past the mark: Close by 0.21 of its width (37) at the top, Press by 0.07 (12) at the right. Both stay
 inside the 44 around it, so their view needs that room and must not clip. Without Metal, or until the motions are built, the still
-mark is shown; the window can ship that way first.
+mark is shown; the window can ship that way first (1).
 
 ## Accessibility
 
