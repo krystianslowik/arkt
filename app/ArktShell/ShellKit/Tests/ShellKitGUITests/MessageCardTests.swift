@@ -106,6 +106,29 @@ final class MessageCardTests: XCTestCase {
     XCTAssertEqual(engine.permissionAnswers.map(\.id), [ask])
   }
 
+  /// Two answers that just fit side by side stand one above the other once the count needs its room.
+  func testACountThatStacksTheAnswersProtectsThemAgain() throws {
+    let room = MessageMetrics.cardWidth - 2 * MessageMetrics.padding
+    var title = "Allow"
+    func width(_ title: String) -> CGFloat {
+      let buttons = [title, "Block"].map { ArchivePillButton(style: .neutral, title: $0, metrics: .normal) }
+      return ButtonGroup(cancel: buttons[1], action: buttons[0]).rowWidth
+    }
+    while width(title + "i") <= room { title += "i" }
+    presenter.handle(.permissionRequested(PermissionRequest(
+      id: PermissionRequestID(), tab: tab, origin: "a.example", kinds: [.notifications], title: "a.example wants to",
+      items: ["Show notifications"], allowTitle: title, allowThisTimeTitle: nil, blockTitle: "Block")))
+    let panel = try panel(), card = try XCTUnwrap(panel.question)
+    XCTAssertEqual(card.allowButton.frame.minY, card.blockButton.frame.minY)
+    now += 1
+    XCTAssertFalse(panel.isProtected)
+    engine.raiseInfobar(in: tab, message: "Later")
+    XCTAssertNotEqual(card.allowButton.frame.minY, card.blockButton.frame.minY)
+    XCTAssertTrue(panel.isProtected, "another answer may be under the pointer")
+    now += 0.51
+    XCTAssertFalse(panel.isProtected)
+  }
+
   func testTheNextCardsEdgeShowsSevenBelow() throws {
     engine.raiseInfobar(in: tab, message: "One")
     let alone = try panel().panel.frame.height

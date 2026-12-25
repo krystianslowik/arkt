@@ -133,6 +133,69 @@ final class PermissionWindowTests: XCTestCase {
     XCTAssertEqual(card.panel.frame, before)
   }
 
+  /// `move` puts the open question's answers elsewhere in the window: for half a second neither a click nor a key
+  /// answers, so what was meant for one answer does not land on another.
+  private func assertProtectedAgain(_ what: String, _ tab: TabID, _ card: MessagePanel, after move: () throws -> Void)
+    throws {
+    let question = try XCTUnwrap(card.question, what), before = card.panel.frame
+    now += 1
+    XCTAssertFalse(card.isProtected, "\(what): answerable before")
+    try move()
+    XCTAssertTrue(controller.messageCards.panel(for: tab) === card && card.question === question, "\(what): still up")
+    XCTAssertNotEqual(card.panel.frame, before, "\(what): it moved")
+    let answered = engine.permissionAnswers.count
+    now += 0.49
+    question.allowButton.performClick(nil)
+    XCTAssertTrue(card.focusKeyboard(), what)
+    card.root.keyDown(with: try key(KeyCode.returnKey))
+    card.endKeyboard(returningToPage: false)
+    XCTAssertEqual(engine.permissionAnswers.count, answered, "\(what): too soon")
+    now += 0.02
+    XCTAssertFalse(card.isProtected, "\(what): answerable again")
+  }
+
+  func testAStripThatMovesAnOpenQuestionProtectsItAgain() throws {
+    controller.activate(node: first)
+    controller.infobarStrips.reduceMotion = { true }
+    let tab = try XCTUnwrap(controller.currentTab)
+    let id = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation]))
+    let card = try XCTUnwrap(controller.messageCards.panel(for: tab))
+    var strip: InfobarID?
+    try assertProtectedAgain("a strip comes", tab, card) {
+      strip = try XCTUnwrap(engine.raiseInfobar(in: tab, message: "One", okTitle: "OK", cancelTitle: nil))
+    }
+    try assertProtectedAgain("and goes", tab, card) { engine.removeInfobar(try XCTUnwrap(strip)) }
+    card.question?.blockButton.performClick(nil)
+    XCTAssertEqual(engine.permissionAnswers.map(\.id), [id])
+  }
+
+  func testTheFindBarThatMovesAnOpenQuestionProtectsItAgain() throws {
+    controller.activate(node: first)
+    let tab = try XCTUnwrap(controller.currentTab)
+    _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation]))
+    let card = try XCTUnwrap(controller.messageCards.panel(for: tab))
+    let window = try XCTUnwrap(controller.window), page = try XCTUnwrap(engine.contentView(for: tab))
+    window.setContentSize(NSSize(width: window.frame.width - page.bounds.width + 660, height: 700))
+    window.contentView?.layoutSubtreeIfNeeded()
+    try assertProtectedAgain("the find bar comes", tab, card) {
+      XCTAssertTrue(controller.engineHost.perform(.find, disposition: .currentTab))
+      window.contentView?.layoutSubtreeIfNeeded()
+    }
+    try assertProtectedAgain("and goes", tab, card) { controller.findBar.close() }
+  }
+
+  /// A window that moves takes the answers along, and a refresh that changes nothing costs no click.
+  func testAMovedWindowDoesNotProtectAnOpenQuestionAgain() throws {
+    controller.activate(node: first)
+    let tab = try XCTUnwrap(controller.currentTab)
+    _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation]))
+    let card = try XCTUnwrap(controller.messageCards.panel(for: tab)), window = try XCTUnwrap(controller.window)
+    now += 1
+    window.setFrameOrigin(NSPoint(x: window.frame.minX + 40, y: window.frame.minY - 30))
+    controller.messageCards.refresh()
+    XCTAssertFalse(card.isProtected)
+  }
+
   /// The card looks like its window, and its text starts where its stacked buttons do.
   func testTheCardFollowsItsWindowAndItsTextLinesUpWithTheButtons() throws {
     controller.window?.appearance = NSAppearance(named: .darkAqua)

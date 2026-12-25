@@ -11,7 +11,7 @@ final class MessageRootView: MessageKeyView {
 /// The messages over one page (#1197, design/look-2027/README.md, group 4) in a clear child window at the page's top
 /// leading corner: the status lines, and below them one card with the edge of the next behind it. It takes no focus
 /// from the page unless F6 or Tab put the keyboard in it. A card's buttons are off for half a second whenever it takes
-/// the place of another or comes into sight, so that no click meant for something else answers it.
+/// the place of another, comes into sight or moves them, so that no click meant for something else answers it.
 @MainActor
 final class MessagePanel: AnchoredPanel {
   /// Chrome's input protection: a key or click meant for the page must not grant a permission.
@@ -205,6 +205,7 @@ final class MessagePanel: AnchoredPanel {
     let top = panel.frame.maxY
     panel.setFrame(NSRect(x: panel.frame.minX, y: top - y, width: widest, height: y), display: isShown)
     panel.invalidateShadow()
+    followAnswers()
   }
 
   /// The panel's frame for `anchor` (screen coordinates), the page without what covers its top.
@@ -224,6 +225,7 @@ final class MessagePanel: AnchoredPanel {
     panel.appearance = panel.parent?.appearance
     if anchorIsUsable { panel.setFrame(frame(anchoredTo: anchor), display: true) }
     updateVisibility()
+    followAnswers()
   }
 
   // MARK: Input protection
@@ -253,6 +255,25 @@ final class MessagePanel: AnchoredPanel {
     restartProtection()
   }
 
+  /// Where the answers stood in the parent window, from its top left corner, when the protection last started for it.
+  private var answersPlace: [NSRect] = []
+
+  /// Answers that moved in the window (a strip or the find bar came or went, the count made them stack) are protected
+  /// again: the pointer may now be on another one. A window that moves takes them along.
+  private func followAnswers() {
+    guard let parent = panel.parent, let card else { return }
+    let place = card.keyboardControls.map { control in
+      panel.convertToScreen(control.convert(control.bounds, to: nil))
+        .offsetBy(dx: -parent.frame.minX, dy: -parent.frame.maxY)
+    }
+    let stayed = place.count == answersPlace.count && zip(place, answersPlace).allSatisfy {
+      abs($0.minX - $1.minX) < 0.5 && abs($0.minY - $1.minY) < 0.5 && abs($0.width - $1.width) < 0.5
+    }
+    guard !stayed else { return }
+    answersPlace = place
+    restartProtection()
+  }
+
   // MARK: Showing
 
   /// Shows the panel over `parent`, below `above` when a page's dialog is up. It takes no focus.
@@ -271,6 +292,7 @@ final class MessagePanel: AnchoredPanel {
     let reduced = reduceMotion()
     entranceEnds = clock() + (reduced ? 0 : MessageMetrics.openDuration)
     updateVisibility()
+    followAnswers()
     PopoverMotion.open(root, from: CGPoint(x: isMirrored ? root.bounds.maxX : 0, y: 0), reduceMotion: reduced,
                        duration: MessageMetrics.openDuration)
   }
