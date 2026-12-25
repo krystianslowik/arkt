@@ -1,7 +1,6 @@
 /* Renders the Arkt window behind the bar and applies the theme from the URL hash:
-   index.html#s=empty|search|url|worst|none|small&theme=dark|light */
+   index.html#s=<state>&theme=dark|light[&w=&h=][&side=off][&split=1][&solid=1]. States: ../README.md */
 const H = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
-if (H.s === 'small') document.documentElement.classList.add('small');
 if (H.theme === 'light') document.body.classList.add('light');
 document.getElementById('win').innerHTML = `
 <aside class="side">
@@ -34,3 +33,20 @@ document.getElementById('win').innerHTML = `
     </article>
   </div>
 </main>`;
+const small = /^small/.test(H.s), desk = /^lookup/.test(H.s);
+const SIZE = { w: +H.w || (small ? 640 : desk ? 1440 : 1280), h: +H.h || (small ? 420 : desk ? 900 : 800), side: H.side !== 'off', desk };
+document.title = SIZE.w + 'x' + SIZE.h;
+for (const e of [document.documentElement, document.body]) { e.style.width = SIZE.w + 'px'; e.style.height = SIZE.h + 'px'; }
+if (H.solid) document.body.classList.add('solid');
+const pageEl = document.querySelector('.page'), narrow = p => p.classList.add('narrow');
+if (!SIZE.side) { document.querySelector('.side').remove(); pageEl.style.left = '8px'; }
+if (SIZE.w < 900) narrow(pageEl);
+if (H.split) {
+  const two = pageEl.cloneNode(true), l = SIZE.side ? 242 : 8, pw = (SIZE.w - 16 - l) / 2;
+  [pageEl, two].forEach((p, n) => { p.style.left = l + n * (pw + 8) + 'px'; p.style.right = 'auto'; p.style.width = pw + 'px'; narrow(p); });
+  pageEl.after(two);
+}
+if (desk) {
+  document.body.classList.add('desk');
+  document.getElementById('win').innerHTML = `<div class="menubar"></div><div class="app"><div class="lights"><i></i><i></i><i></i></div><div>${'<p></p>'.repeat(14)}</div></div><div class="dock">${'<i></i>'.repeat(9)}</div>`;
+}
