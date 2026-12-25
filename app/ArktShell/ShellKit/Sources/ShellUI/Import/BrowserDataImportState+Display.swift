@@ -114,8 +114,6 @@ extension BrowserDataImportState {
     }
   }
 
-  private var isPartial: Bool { !notImportedKinds.isEmpty }
-
   /// A type failed or was stopped, or some of its items were refused: nothing may say that all of it came over.
   public var isIncomplete: Bool {
     rows.values.contains {
@@ -174,7 +172,7 @@ extension BrowserDataImportState {
     case .result, .dismissed:
       if result.couldNotRead || stoppedUntouched { "Nothing came over." }
       else if result.cancelled { "What came over stays." }
-      else if isPartial { importedKinds.isEmpty ? "None of it came over." : "Most of it came over." }
+      else if isIncomplete { importedKinds.isEmpty ? "None of it came over." : "Most of it came over." }
       else { "Your setup is here." }
     }
   }

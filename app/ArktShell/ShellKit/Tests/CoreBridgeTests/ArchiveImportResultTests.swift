@@ -85,7 +85,7 @@ struct ArchiveImportResultTests {
 
   private static let most = "Most of it came over. Your other browser stays as it is."
 
-  /// The note after the result, from what the finished flow reports.
+  /// The title and note after the result, from what the finished flow reports.
   private func note(_ archive: SpacesAndTabsResult, _ outcomes: [ImportDataType: ImportTypeOutcome]) async throws -> String {
     let rig = Rig()
     rig.spaces.result = archive
@@ -94,7 +94,8 @@ struct ArchiveImportResultTests {
     #expect(await settle { rig.state.phase == .result })
     rig.model.finish()
     let outcome = try #require(rig.outcomes.finished.first)
-    return OnboardingCopy.importedNote(skipped: outcome.skippedSidebarItems, isPartial: outcome.isPartial)
+    let phase = OnboardingImportPhase.imported(skipped: outcome.skippedSidebarItems, isPartial: outcome.isPartial)
+    return OnboardingCopy.importTitle(phase) + " " + OnboardingCopy.importNote(phase, mode: .firstRun)
   }
 
   private static func sidebar(archiveFailed: Bool = false) -> SpacesAndTabsResult {
@@ -119,7 +120,7 @@ struct ArchiveImportResultTests {
   }
 
   @Test func theNoteSaysAllWhenEverythingCameOver() async throws {
-    #expect(try await note(Self.sidebar(), Self.everything) == "All of it came over. Your other browser stays as it is.")
+    #expect(try await note(Self.sidebar(), Self.everything) == "Your setup is here. All of it came over. Your other browser stays as it is.")
   }
 
   /// One change of the state, so VoiceOver hears the row it can find: "Spaces and tabs imported".

@@ -303,7 +303,7 @@ struct BrowserDataImportStateTests {
     #expect(row.detail == "7 couldn't be imported")
     #expect(row.accessibilityLabel.contains("7 couldn't be imported"))
     #expect(state.subtitle == "Most of it came over.", "not everything")
-    #expect(state.heroTitle == "Your setup is here.", "the first run's headline makes no claim about all of it")
+    #expect(state.heroTitle == "Most of it came over.", "the first run says the same as the sheet")
   }
 
   @Test func aRunThatCouldNotReadAnythingHasNoRowsAndOnlyDone() {

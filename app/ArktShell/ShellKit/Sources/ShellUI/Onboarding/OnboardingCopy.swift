@@ -61,7 +61,8 @@ public enum OnboardingCopy {
     switch phase {
     case .counting, .ready: "Bring your stuff over."
     case .importing: "Bringing it over."
-    case .imported: "Your setup is here."
+    case .imported(let skipped, let isPartial):
+      skipped > 0 || isPartial ? "Most of it came over." : "Your setup is here."
     case .failed: "Couldn't import your data."
     }
   }
@@ -77,12 +78,13 @@ public enum OnboardingCopy {
     }
   }
 
-  /// "All of it" only when nothing failed (#375), so the note never contradicts itself.
+  /// "All of it" only when nothing failed (#375); otherwise the title says "Most of it came over." and the note adds
+  /// to it.
   public static func importedNote(skipped: Int, isPartial: Bool = false) -> String {
     guard skipped > 0 else {
-      return "\(isPartial ? "Most" : "All") of it came over. Your other browser stays as it is."
+      return isPartial ? "Your other browser stays as it is." : "All of it came over. Your other browser stays as it is."
     }
-    return "Most of it came over. \(skipped) \(skipped == 1 ? "item" : "items") couldn't be imported."
+    return "\(skipped) \(skipped == 1 ? "item" : "items") couldn't be imported."
   }
 
   public static let importButton = "Import"
