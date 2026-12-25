@@ -83,7 +83,9 @@ final class CommandBarScreenshotTests: XCTestCase {
                    suggestions: ["git rebase onto", "git stash pop"])
     case "commands-empty":
       return State(tabs: [lin, gh, road], history: [mail, hmaps, hbook])
-    case "commands", "newtab-commands":
+    case "newtab-only-command":
+      return State(query: "toolbar")
+    case "commands", "newtab-commands", "small-commands", "small-newtab-commands", "commands-long":
       return State(query: "tab", tabs: [tab("Tab groups in practice", "docs.example.com/tabs", 12), gh],
                    history: [visit("Tables and tab stops", "typography.example.com/tabs", 5)])
     case "url":
@@ -123,7 +125,8 @@ final class CommandBarScreenshotTests: XCTestCase {
   func testRenderEveryStateInLightAndDark() async throws {
     for flavor in [ThemeFlavor.light, .dark] {
       for name in ["empty", "search", "url", "worst", "no-results", "small-window", "commands-empty", "commands",
-                   "newtab-commands"] {
+                   "newtab-commands", "newtab-only-command", "commands-long", "small-commands",
+                   "small-newtab-commands"] {
         try await render(name, flavor)
       }
     }
@@ -135,13 +138,38 @@ final class CommandBarScreenshotTests: XCTestCase {
     for name in ["search", "empty", "hover", "worst"] { try await render(name, .light, solid: true) }
   }
 
+  /// Settings > Shortcuts with the group "Hold a key" and the row Search Menus (#561).
+  func testRenderTheHoldSwitchesInSettings() async throws {
+    let commands = AppCommands()
+    let menu = MainMenu.make(commands: commands).menu
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: "arkt.tests.hold-shots"))
+    defer { defaults.removePersistentDomain(forName: "arkt.tests.hold-shots") }
+    for (name, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+      var services = SettingsServices()
+      services.shortcutsMenu = { menu }
+      services.shortcutEditor = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu),
+                                                    defaults: defaults)
+      let settings = AppSettings.ephemeral()
+      settings.searchesMenusOnControlHold = true
+      let controller = SettingsWindowController(settings: settings, services: services)
+      let window = try XCTUnwrap(controller.window)
+      window.appearance = NSAppearance(named: look)
+      controller.show(pane: .shortcuts)
+      try await Task.sleep(for: .milliseconds(500))    // a picture, not an assertion: let the window server draw
+      let file = try XCTUnwrap(folder).appendingPathComponent("settings-shortcuts-\(name).png")
+      let bitmap = try capture(window, to: file).tiffRepresentation.flatMap { NSBitmapImageRep(data: $0) }
+      try XCTUnwrap(bitmap?.representation(using: .png, properties: [:])).write(to: file)
+      window.close()
+    }
+  }
+
   private func render(_ name: String, _ flavor: ThemeFlavor, solid: Bool = false) async throws {
     let data = state(name)
     let shell = ShellWindowController(engine: InMemoryEngine(), sidebar: StubSidebar.sample())
     self.shell = shell
     let window = try XCTUnwrap(shell.window)
     window.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
-    let size = name == "small-window" ? NSSize(width: 640, height: 420) : NSSize(width: 1280, height: 800)
+    let size = name.hasPrefix("small-") ? NSSize(width: 640, height: 420) : NSSize(width: 1280, height: 800)
     window.setFrame(NSRect(origin: NSPoint(x: 80, y: 80), size: size), display: true)
     shell.showWindow(nil)
     window.makeKeyAndOrderFront(nil)
@@ -156,10 +184,19 @@ final class CommandBarScreenshotTests: XCTestCase {
     bar.clipboardURLProvider = { data.clipboard }
     let suggestions = data.suggestions
     bar.suggestionsProvider = { _ in suggestions }
-    let searchesMenus = name.hasPrefix("commands")
-    if name.contains("commands") {                                  // #561, from the real menu bar
+    let searchesMenus = name.hasPrefix("commands") || name == "small-commands"
+    if name.contains("command") {                                  // #561, from the real menu bar
       let menu = MainMenu.make(commands: AppCommands()).menu
       bar.commandsProvider = { [weak shell] in MenuCommands.available(in: menu, from: shell?.window) }
+      if name == "commands-long" {
+        bar.commandsProvider = {
+          [.init(id: .init("a"), title: "Move Every Open Tab of This Space and Its Folders to Another Space",
+                 menus: "Tabs > Move To > Spaces", shortcut: "\u{2303}\u{2325}\u{21E7}\u{2318}M"),
+           .init(id: .init("b"), title: "Tab \u{30EC}\u{30A4}\u{30A2}\u{30A6}\u{30C8} " + Self.longTitle, menus: "View",
+                 shortcut: "\u{21E7}\u{2318}K"),
+           .init(id: .init("c"), title: "Archive Tab", menus: "File > " + Self.longTitle, shortcut: "\u{2318}W")]
+        }
+      }
       for id in ["duplicateSelectedTabs", "toggleToolbar", "newTab"] { bar.settings.noteCommandUsed(.init(id)) }
     }
     bar.prewarm()

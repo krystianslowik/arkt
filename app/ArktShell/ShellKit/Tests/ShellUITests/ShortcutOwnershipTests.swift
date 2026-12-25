@@ -142,7 +142,9 @@ struct ShortcutOwnershipTests {
         hidden.append(item.title)
       } else if let command = ShortcutCommands.command(for: item) {
         if command.readOnlyReason == nil { rebindable.append(command.id.rawValue) } else { readOnly.append(item.title) }
-        if let title = command.title { #expect(title == item.title) }
+        if let title = command.title {                            // Search Menus stands without its dots (#561)
+          #expect(title == item.title || title + "..." == item.title)
+        }
       } else if let family = ShortcutCommands.family(for: item) {
         families[family, default: 0] += 1
       } else {
@@ -150,7 +152,7 @@ struct ShortcutOwnershipTests {
       }
     }
     #expect(Set(rebindable).count == rebindable.count, "one id per command")
-    #expect(rebindable.count == 84)
+    #expect(rebindable.count == 85)
     #expect(readOnly == ["Undo", "Redo", "Cut", "Copy", "Paste", "Select All"])
     #expect(families == [.sidebarItem: 8, .lastSidebarItem: 1, .splitPane: 4])
     #expect(hidden.sorted() == ["Back", SettingsWindowController.cycleTitle, "Developer Tools", "Forward",

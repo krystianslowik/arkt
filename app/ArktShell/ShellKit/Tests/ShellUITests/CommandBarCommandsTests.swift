@@ -138,8 +138,9 @@ struct CommandBarCommandsTests {
 
   @Test func aCommandNobodyAnswersIsLeftOut() {
     _ = NSApplication.shared
-    let menu = MainMenu.make(commands: AppCommands()).menu
-    let names = MenuCommands.available(in: menu, from: nil).map(\.title)
+    let commands = AppCommands()                    // the menu items hold it weakly
+    let menu = MainMenu.make(commands: commands).menu
+    let names = withExtendedLifetime(commands) { MenuCommands.available(in: menu, from: nil).map(\.title) }
     #expect(!names.contains("Copy") && !names.contains("New Tab"))
     #expect(names.contains("New Window"), "it has a target of its own")
   }
