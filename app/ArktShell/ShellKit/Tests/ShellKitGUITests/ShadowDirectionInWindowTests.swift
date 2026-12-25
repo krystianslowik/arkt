@@ -87,7 +87,7 @@ final class ShadowDirectionInWindowTests: XCTestCase {
       try expectCastsDown(plate, in: image, band: band)
     }
     try expectCastsDown(sidebarRow.backgroundLayer, in: image, band: 1.5)
-    try expectCastsDown(try XCTUnwrap(railItem.layer), in: image, band: 1.5)
+    try expectCastsDown(railItem.plate, in: image, band: 1.5)
   }
 
   /// #794: the shown private page's row and the extensions row lifted during a drag, in light.

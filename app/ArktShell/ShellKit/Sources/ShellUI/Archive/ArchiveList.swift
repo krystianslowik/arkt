@@ -446,8 +446,10 @@ final class ArchiveDayCellView: NSTableCellView {
     let height = ceil(titleField.intrinsicContentSize.height)
     let y = bounds.height - ArchiveMetrics.dayToRow - height
     let width = ceil(titleField.intrinsicContentSize.width)
-    titleField.frame = NSRect(x: ArchiveMetrics.rowPadding - 2, y: y, width: width, height: height)
-    let dateX = titleField.frame.maxX + ArchiveMetrics.dayToDate - 4
+    let titleX = ArchiveMetrics.rowPadding - 2
+    // 4 pt more than it asks for: the field's layer cuts the last letter off otherwise.
+    titleField.frame = NSRect(x: titleX, y: y, width: width + 4, height: height)
+    let dateX = titleX + width + ArchiveMetrics.dayToDate - 4
     dateField.frame = NSRect(x: dateX, y: y, width: max(0, bounds.width - ArchiveMetrics.rowPadding - dateX),
                              height: height)
   }

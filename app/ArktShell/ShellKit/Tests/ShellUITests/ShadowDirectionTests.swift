@@ -124,7 +124,7 @@ struct ShadowDirectionTests {
     item.isCurrent = true
     let host = Host(item, dark: false)
     item.layout()
-    try host.expectCastsDown(try #require(item.layer), band: 1.5)
+    try host.expectCastsDown(item.plate, band: 1.5)
   }
 
   // MARK: #794: the shown private page's row and the lifted extensions row

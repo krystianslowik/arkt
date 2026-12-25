@@ -90,7 +90,7 @@ struct LiftShadowTokenTests {
     item.appearance = NSAppearance(named: appearance)
     item.isCurrent = true
     item.viewDidChangeEffectiveAppearance()
-    expectDraws(ShellTokens.rowLiftShadow, item.archiveFlavor, flipped: true, on: try #require(item.layer))
+    expectDraws(ShellTokens.rowLiftShadow, item.archiveFlavor, flipped: true, on: item.plate)
   }
 
   @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])

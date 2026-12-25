@@ -173,6 +173,31 @@ final class ArchiveInLibraryTests: XCTestCase {
   }
 
   /// Midnight passes while the window is open: "Today" becomes "Yesterday", and the selection stays.
+  /// The day is as wide as its ink: the last letter is not cut off.
+  func testTheDayIsNotCutOff() throws {
+    for title in ["Today", "Yesterday", "Saturday"] {
+      let cell = ArchiveDayCellView()
+      cell.wantsLayer = true   // as in the window: a layer cuts off what is outside the field
+      cell.show(ArchiveDay(title: title, date: ""), flavor: .light)
+      cell.layoutSubtreeIfNeeded()
+      let shown = try ink(of: cell.titleField, in: cell)
+      cell.titleField.setFrameSize(NSSize(width: cell.titleField.frame.width + 20, height: cell.titleField.frame.height))
+      XCTAssertEqual(shown, try ink(of: cell.titleField, in: cell), accuracy: 0.001, title)
+    }
+  }
+
+  /// The alpha of everything `field` draws into `cell`, summed.
+  private func ink(of field: NSTextField, in cell: NSView) throws -> CGFloat {
+    let rep = try XCTUnwrap(cell.bitmapImageRepForCachingDisplay(in: cell.bounds))
+    field.needsDisplay = true
+    cell.cacheDisplay(in: cell.bounds, to: rep)
+    var sum: CGFloat = 0
+    for x in 0..<min(rep.pixelsWide, 300) {
+      for y in 0..<rep.pixelsHigh { sum += rep.colorAt(x: x, y: y)?.alphaComponent ?? 0 }
+    }
+    return sum
+  }
+
   func testTheHeadingsFollowTheDay() async throws {
     let archive = try await shown(DayArchiveSource(days: [1, 1]))
     archive.select(1)

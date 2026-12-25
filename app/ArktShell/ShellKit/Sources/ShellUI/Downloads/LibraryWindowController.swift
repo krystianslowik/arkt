@@ -12,12 +12,16 @@ final class LibraryRailItem: NSButton {
   private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self,
                                                                           radius: DownloadsMetrics.rowCorner,
                                                                           raisesHost: true)
+  /// The fill and its shadow. A layer of its own: AppKit resets the shadow of a view's own layer.
+  let plate = ShadowPathLayer()
+  private let face: LibraryRailFace
   private let countField = NSTextField(labelWithString: "")
-  var isCurrent = false { didSet { if isCurrent != oldValue { restyle(); needsDisplay = true } } }
-  var count: Int? { didSet { if count != oldValue { restyle(); needsDisplay = true } } }
+  var isCurrent = false { didSet { if isCurrent != oldValue { restyle() } } }
+  var count: Int? { didSet { if count != oldValue { restyle() } } }
 
   init(section: LibrarySection) {
     self.section = section
+    face = LibraryRailFace(section: section)
     super.init(frame: .zero)
     title = ""
     isBordered = false
@@ -25,10 +29,12 @@ final class LibraryRailItem: NSButton {
     setButtonType(.momentaryChange)
     focusRingType = .none
     wantsLayer = true
-    layer?.cornerRadius = DownloadsMetrics.rowCorner
-    layer?.cornerCurve = .continuous
-    layer?.shadowRadius = ShellTokens.rowLiftShadow.radius
-    layer?.shadowOffset = ShellTokens.rowLiftShadow.flippedOffset
+    layer?.masksToBounds = false
+    ControlStyle.round(plate, corner: DownloadsMetrics.rowCorner)
+    plate.shadowRadius = ShellTokens.rowLiftShadow.radius
+    plate.shadowOffset = ShellTokens.rowLiftShadow.flippedOffset
+    layer?.addSublayer(plate)
+    addSubview(face)
     countField.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
     countField.alignment = .right
     countField.hideFromAccessibility()
@@ -42,12 +48,9 @@ final class LibraryRailItem: NSButton {
 
   override var isFlipped: Bool { true }
   override var mouseDownCanMoveWindow: Bool { false }
-  // The glyph and name are drawn in `draw(_:)`, so the item must not opt into `updateLayer()`: AppKit then never calls
-  // `draw(_:)` and the rail shows a blank fill (#997). The fill is a layer property set in `restyle()`.
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
     restyle()
-    needsDisplay = true
   }
 
   override func becomeFirstResponder() -> Bool {
@@ -68,11 +71,13 @@ final class LibraryRailItem: NSButton {
     countField.textColor = ShellTokens.secondaryText.resolve(flavor).nsColor()
     countField.isHidden = (count ?? 0) == 0
     ArchiveMotion.set {
-      layer?.backgroundColor = isCurrent ? ShellTokens.tabCurrent.resolve(flavor).cgColor : nil
+      plate.backgroundColor = isCurrent ? ShellTokens.tabCurrent.resolve(flavor).cgColor : nil
       let shadow = ShellTokens.rowLiftShadow.color.resolve(flavor)
-      layer?.shadowColor = shadow.cgColor
-      layer?.shadowOpacity = isCurrent && shadow.alpha > 0 ? 1 : 0
+      plate.shadowColor = shadow.cgColor
+      plate.shadowOpacity = isCurrent && shadow.alpha > 0 ? 1 : 0
     }
+    face.isCurrent = isCurrent
+    face.needsDisplay = true
     let label = count.map { $0 > 0 ? "\(section.title), \($0.formatted())" : section.title } ?? section.title
     setAccessibilityLabelWithCell(label)
     setAccessibilityValueWithCell(isCurrent ? "selected" : nil)
@@ -80,12 +85,34 @@ final class LibraryRailItem: NSButton {
 
   override func layout() {
     super.layout()
-    layer?.shadowPath = ControlStyle.path(in: bounds, corner: DownloadsMetrics.rowCorner)
+    ArchiveMotion.set { plate.frame = bounds }
+    face.frame = bounds
     countField.sizeToFit()
     countField.frame = NSRect(x: bounds.width - 10 - max(24, countField.frame.width),
                               y: ((bounds.height - countField.frame.height) / 2).rounded(),
                               width: max(24, countField.frame.width), height: countField.frame.height)
   }
+
+}
+
+/// The glyph and name of a rail item, above its plate. Drawn in `draw(_:)`, so it must not opt into `updateLayer()`:
+/// AppKit then never calls `draw(_:)` and the rail shows a blank fill (#997).
+@MainActor
+private final class LibraryRailFace: NSView {
+  private let section: LibrarySection
+  var isCurrent = false
+
+  init(section: LibrarySection) {
+    self.section = section
+    super.init(frame: .zero)
+    wantsLayer = true
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  override var isFlipped: Bool { true }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
   override func draw(_ dirtyRect: NSRect) {
     let flavor = archiveFlavor
