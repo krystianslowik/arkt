@@ -395,4 +395,4 @@ Not asked; the simplest answer that fits the picks. The maintainer can change an
 ## Building it
 
 Four issues, A first. A: buttons and pickers (1, 3). B: popovers and messages (2, 4). C: Settings, pages without a page,
-lookup (5, 6, 7). D: Archive (8). The issue numbers are in the pull request that added this folder.
+lookup (5, 6, 7). D: Archive (8). A is #1196, B #1197, C #1198, D #1199.
