@@ -53,7 +53,6 @@ struct ShellRadiusTests {
 
   @Test func recessedFieldsFollowTheFieldToken() {
     #expect(SettingsMetrics.groupRadius == ShellRadius.field)
-    #expect(ArchiveMetrics.listRadius == ShellRadius.field)
     #expect(ArchiveMetrics.bannerRadius == ShellRadius.field)
   }
 

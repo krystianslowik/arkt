@@ -385,7 +385,7 @@ final class BulkArchiveRunTests: XCTestCase {
       try world.sidebar.addTab(url: World.url(name), title: name, in: .folder(folder))
     }
     let harness = makeHarness(world)
-    let scene = ArchiveScene(harness)
+    let scene = ArchiveScene(harness) { openArchive($0) }
     if let window = scene.archive.window { archiveWindows.append(window) }
     harness.open([world.today[3], world.today[5], world.today[0]])
     return scene
@@ -396,14 +396,14 @@ final class BulkArchiveRunTests: XCTestCase {
     let harness: Harness
     let store = SortedArchiveStore()
     let coordinator: ArchiveCoordinator
-    let archive: ArchiveWindowController
+    let archive: ArchiveSectionController
 
-    init(_ harness: Harness) {
+    init(_ harness: Harness, open: (any ArchiveListDataSource) -> ArchiveSectionController) {
       self.harness = harness
       let clock = StepClock(BulkArchiveRunTests.now)
       let coordinator = ArchiveCoordinator(source: harness.source, store: store, now: { clock.next() })
       self.coordinator = coordinator
-      archive = ArchiveWindowController(dataSource: ArchiveListModel(
+      archive = open(ArchiveListModel(
         source: harness.source, store: store, coordinator: coordinator, now: { clock.now }))
       harness.controller.onArchive = { [unowned harness] ids in
         harness.calls.append(ids)

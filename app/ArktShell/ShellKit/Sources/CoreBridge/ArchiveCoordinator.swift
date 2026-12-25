@@ -23,7 +23,7 @@ import Synchronization
 /// Restoring an entry whose add was never sent (queued behind a write in flight or a retrying remove) only drops it
 /// from the outbox: no store call can have written it. When an add holding the id was sent (in flight, failed or
 /// written) or a remove of the id failed, the entry may be in the store and is removed as usual.
-/// `onPendingItemsChange` reports every change of `pendingItems` and every restore, so the Archive window lists what
+/// `onPendingItemsChange` reports every change of `pendingItems` and every restore, so the Archive lists what
 /// is archived now (#88, #1071).
 ///
 /// `flush()` is for termination: it stops a retry wait, waits for a write in flight, then sends the outbox in order
@@ -74,7 +74,7 @@ public final class ArchiveCoordinator {
   public var holdsBackSidebar: Bool { pendingItems.contains { !littleArktIDs.contains($0.id) } }
 
   /// Called on the main actor after what the Archive lists or counts changed: an archive, an entry restored or taken
-  /// back, a write that landed, or the removal of a restored entry that landed. One observer: the Archive window's list
+  /// back, a write that landed, or the removal of a restored entry that landed. One observer: the Archive's list
   /// model sets it.
   public var onPendingItemsChange: (@MainActor () -> Void)?
 
@@ -225,7 +225,7 @@ public final class ArchiveCoordinator {
   }
 
   /// True when `id` was restored and not archived again since: the store holds it until the sidebar is saved and the
-  /// remove lands (#1071), so the Archive window leaves it out.
+  /// remove lands (#1071), so the Archive leaves it out.
   public func isRestored(_ id: NodeID) -> Bool { restoredIDs.contains(id) }
 
   /// The restored entries the store still counts.
@@ -244,6 +244,31 @@ public final class ArchiveCoordinator {
     let restored = try source.restore(item, fallbackSpace: fallback)
     withdraw([item.id], restored: [item.id: item])
     return restored
+  }
+
+  /// Restores `items` in one sidebar change, each to the list the restore above puts it in; the ones that share a list
+  /// stand there in the order given. Rare: an item whose id the sidebar has again gets a fresh id in a change of its
+  /// own, after the others, so in Today it stands above them. `gone`: the ids that left the archive, the ones restored
+  /// before included; the others were refused.
+  public func restore(_ items: [ArchivedItem], fallbackSpace: UUID?) -> (gone: Set<NodeID>, restored: [RestoredItem]) {
+    var gone = Set(items.map(\.id)).intersection(restoredIDs)
+    let wanted = items.filter { !gone.contains($0.id) }
+    guard !wanted.isEmpty, let fallback = existingSpace(fallbackSpace) else { return (gone, []) }
+    let byID = Dictionary(wanted.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    // One that goes on top comes after the ones that stand below it.
+    let sidebar = source.sidebar
+    let onTop = Set(wanted.filter {
+      Archiver.destination(of: $0, in: sidebar, fallbackSpace: fallback).index == 0
+    }.map(\.id))
+    let order = wanted.filter { !onTop.contains($0.id) } + wanted.filter { onTop.contains($0.id) }.reversed()
+    var back = source.restore(order.map { ReturningRow(node: $0.id) }, from: byID, fallbackSpace: fallback)
+    // Left out there: an id the sidebar has again, which a restore of its own gives a fresh one.
+    for item in order where back[item.id] == nil { back[item.id] = try? source.restore(item, fallbackSpace: fallback) }
+    let restored = wanted.filter { back[$0.id] != nil }
+    guard !restored.isEmpty else { return (gone, []) }
+    withdraw(restored.map(\.id), restored: byID)
+    gone.formUnion(restored.map(\.id))
+    return (gone, restored.compactMap { back[$0.id] })
   }
 
   /// `space` when the sidebar has it, else the first Space.

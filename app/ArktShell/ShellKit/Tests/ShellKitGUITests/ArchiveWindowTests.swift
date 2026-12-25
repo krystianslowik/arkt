@@ -5,8 +5,8 @@ import SidebarModel
 import XCTest
 @testable import ShellUI
 
-/// The Archive window (E5c) over a stub data source, plus the outline cache pruning it depends on: a restore can put
-/// a node back under the id the outline last saw.
+/// The Archive (E5c) in the Library window (#1199) over a stub data source, plus the outline cache pruning it needs:
+/// a restore can put a node back under the id the outline last saw.
 @MainActor
 final class ArchiveWindowTests: XCTestCase {
   private var windows: [NSWindow] = []
@@ -21,22 +21,20 @@ final class ArchiveWindowTests: XCTestCase {
     windows = []
   }
 
-  private func makeWindow(_ source: StubArchiveSource) -> ArchiveWindowController {
-    let controller = ArchiveWindowController(dataSource: source)
+  private func makeWindow(_ source: StubArchiveSource) -> ArchiveSectionController {
+    let controller = openArchive(source)
     if let window = controller.window { windows.append(window) }
     return controller
   }
 
   private static func rows(_ count: Int, from start: Int = 0) -> [ArchiveRow] {
     (start..<start + count).map {
-      ArchiveRow(id: UUID(), title: "Item \($0)", detail: "a.example - Work - 1 hour ago", reason: "Closed",
-                 kind: .tab(URL(string: "https://a.example")), place: .space(color: nil), time: "1h")
+      .sample("Item \($0)")
     }
   }
 
-  private func cell(_ controller: ArchiveWindowController, row: Int) throws -> ArchiveRowCellView {
-    let view = controller.tableView.view(atColumn: 0, row: row, makeIfNecessary: true)
-    return try XCTUnwrap(view as? ArchiveRowCellView)
+  private func cell(_ controller: ArchiveSectionController, row: Int) throws -> ArchiveRowCellView {
+    try XCTUnwrap(controller.cell(ofItem: row))
   }
 
   // MARK: - Window
@@ -44,11 +42,12 @@ final class ArchiveWindowTests: XCTestCase {
   func testWindowShapeAndTitle() throws {
     let controller = makeWindow(StubArchiveSource())
     let window = try XCTUnwrap(controller.window)
-    XCTAssertEqual(window.title, "Archive")
+    XCTAssertEqual(window.title, "Library")
     let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
-    XCTAssertEqual(window.frame.size,
-                   NSWindow.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 600, height: 480), styleMask: style).size,
-                   "600 x 480 below the title bar, as before the unified bar")
+    for (size, width, height) in [(window.frame.size, 800.0, 540.0), (window.minSize, 640, 420)] {
+      let content = NSRect(x: 0, y: 0, width: width, height: height)
+      XCTAssertEqual(size, NSWindow.frameRect(forContentRect: content, styleMask: style).size)
+    }
     XCTAssertTrue(window.styleMask.contains(.titled))
     XCTAssertTrue(window.styleMask.contains(.fullSizeContentView), "one unified bar")
     XCTAssertTrue(window.titlebarAppearsTransparent)
@@ -61,19 +60,20 @@ final class ArchiveWindowTests: XCTestCase {
   func testWindowTopRimSpansTheWindow() throws {
     for appearance in [NSAppearance.Name.aqua, .darkAqua] {
       let controller = makeWindow(StubArchiveSource())
-      let window = try XCTUnwrap(controller.window as? ArchiveWindow)
+      let window = try XCTUnwrap(controller.window as? LibraryWindow)
       window.appearance = NSAppearance(named: appearance)
       window.setFrame(NSRect(origin: window.frame.origin, size: window.minSize), display: false)
-      controller.showWindow(nil)
+      controller.show()
       window.contentView?.layoutSubtreeIfNeeded()
       window.layoutTrafficLights()
       let close = try XCTUnwrap(window.standardWindowButton(.closeButton))
-      let hostWidth = ArchiveMetrics.trafficLightX * 2 + ArchiveMetrics.trafficLightSpacing * 2 + close.frame.width
+      let hostWidth = DownloadsMetrics.trafficLightX * 2 + DownloadsMetrics.trafficLightSpacing * 2 + close.frame.width
       try assertTopRimSpansTheWindow(window, buttonHostWidth: hostWidth,
                                      clicks: [(centerInWindow(controller.searchField), controller.searchField),
                                               (centerInWindow(controller.filterButton), controller.filterButton)],
                                      appearance.rawValue)
-      XCTAssertEqual(close.convert(close.bounds, to: nil).minX, ArchiveMetrics.trafficLightX, "\(appearance.rawValue)")
+      XCTAssertEqual(close.convert(close.bounds, to: nil).minX, DownloadsMetrics.trafficLightX,
+                     "\(appearance.rawValue)")
     }
   }
 
@@ -98,14 +98,15 @@ final class ArchiveWindowTests: XCTestCase {
     await controller.reload()
 
     XCTAssertEqual(source.calls, [.loadPage])
-    XCTAssertEqual(controller.tableView.numberOfRows, 3)
+    XCTAssertEqual(controller.shownLines, 3)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
     let first = try cell(controller, row: 0)
-    XCTAssertEqual(first.title, "Item 0")
-    XCTAssertEqual(first.timeField.stringValue, "1h")
-    first.frame.size.width = 560
     first.layoutSubtreeIfNeeded()
-    XCTAssertLessThan(first.titleView.frame.maxX, first.placeView.frame.minX, "one line: title, then the dot")
-    XCTAssertLessThan(first.placeView.frame.maxX, first.timeField.frame.minX, "then the time")
+    XCTAssertEqual(first.title, "Item 0")
+    XCTAssertEqual(first.lineField.stringValue, "a.example, from Work")
+    XCTAssertEqual(first.timeField.stringValue, "3:00\u{202F}PM")
+    XCTAssertLessThanOrEqual(first.titleView.frame.maxY, first.lineField.frame.minY + 2, "the title over the place")
+    XCTAssertLessThan(first.titleView.frame.maxX, first.timeField.frame.minX, "then the time")
     XCTAssertFalse(controller.footerLabel.isHidden)
     XCTAssertEqual(controller.footerLabel.stringValue, "3 items, 3 items could not be read")
     XCTAssertTrue(controller.mayHaveMore)
@@ -124,7 +125,7 @@ final class ArchiveWindowTests: XCTestCase {
     XCTAssertTrue(row.isAccessibilityElement())
     XCTAssertEqual(row.accessibilityLabel(), "Item 0, a.example - Work - 1 hour ago, Closed")
     let children = NSAccessibility.unignoredChildren(from: row.accessibilityChildren() ?? [])
-    for field in [row.countField, row.timeField] {
+    for field in [row.lineField, row.timeField] {
       XCTAssertFalse(children.contains { ($0 as AnyObject) === field || ($0 as AnyObject) === field.cell })
     }
     XCTAssertFalse(children.contains { ($0 as AnyObject) === row.titleView })
@@ -141,7 +142,7 @@ final class ArchiveWindowTests: XCTestCase {
     await controller.reload()
     let table = try XCTUnwrap(controller.tableView as? ArchiveTableView)
     let element = table.axProxyRows.element
-    let content = try XCTUnwrap(controller.window?.contentView)
+    let content = controller.view
 
     let listed = content.accessibilityChildren() ?? []
     XCTAssertTrue(listed.contains { ($0 as AnyObject) === element }, "the content lists the proxy table")
@@ -150,19 +151,19 @@ final class ArchiveWindowTests: XCTestCase {
     XCTAssertEqual(element.accessibilityRole(), .table)
 
     let rows = try XCTUnwrap(element.accessibilityRows())
-    XCTAssertEqual(rows.count, 250)
+    XCTAssertEqual(rows.count, 251, "the day, then its items")
     let last = try XCTUnwrap(rows.last as? AXProxyRow)
     XCTAssertEqual(last.accessibilityIdentifier(), AXID.Archive.row)
     XCTAssertEqual(last.accessibilityLabel(), "Item 249")
     XCTAssertEqual(last.accessibilityValue() as? String, "a.example - Work - 1 hour ago, Closed")
-    XCTAssertNil(table.rowView(atRow: 249, makeIfNecessary: false), "no row view is built for accessibility")
+    XCTAssertNil(table.rowView(atRow: 250, makeIfNecessary: false), "no row view is built for accessibility")
     XCTAssertNil(element.accessibilityValue(), "the table value is not a test-only count string")
 
     source.pages = [ArchiveListPage(rows: Self.rows(3, from: 10), unreadable: 0, mayHaveMore: false)]
     await controller.reload()
     let reloaded = try XCTUnwrap(element.accessibilityRows())
     XCTAssertEqual(reloaded.compactMap { ($0 as? AXProxyRow)?.accessibilityLabel() },
-                   ["Item 10", "Item 11", "Item 12"])
+                   ["Today, July 9", "Item 10", "Item 11", "Item 12"])
   }
 
   /// The footer counts the archive; an empty archive shows no count.
@@ -216,7 +217,7 @@ final class ArchiveWindowTests: XCTestCase {
     await controller.loadMore()
 
     XCTAssertEqual(source.calls, [.loadPage, .loadMore])
-    XCTAssertEqual(controller.tableView.numberOfRows, 3)
+    XCTAssertEqual(controller.shownLines, 3)
     XCTAssertFalse(controller.mayHaveMore)
   }
 
@@ -234,7 +235,7 @@ final class ArchiveWindowTests: XCTestCase {
     await controller.pendingLoad?.value
 
     XCTAssertEqual(source.calls, [.loadPage, .loadMore])
-    XCTAssertEqual(controller.tableView.numberOfRows, 2)
+    XCTAssertEqual(controller.shownLines, 2)
     XCTAssertFalse(controller.isLoadingMore)
   }
 
@@ -248,13 +249,13 @@ final class ArchiveWindowTests: XCTestCase {
 
     controller.show()
     await controller.pendingLoad?.value
-    XCTAssertEqual(controller.tableView.numberOfRows, 1)
+    XCTAssertEqual(controller.shownLines, 1)
     controller.close()
     controller.show()
     await controller.pendingLoad?.value
 
     XCTAssertEqual(source.calls, [.loadPage, .loadPage])
-    XCTAssertEqual(controller.tableView.numberOfRows, 2)
+    XCTAssertEqual(controller.shownLines, 2)
   }
 
   // MARK: - Data source changes (#88)
@@ -274,7 +275,7 @@ final class ArchiveWindowTests: XCTestCase {
     await controller.pendingLoad?.value
 
     XCTAssertEqual(source.calls, [.loadPage, .refresh])
-    XCTAssertEqual(controller.tableView.numberOfRows, 2)
+    XCTAssertEqual(controller.shownLines, 2)
   }
 
   /// An undo of many rows reports each one: the window reads once for them, and again for a change after that.
@@ -292,12 +293,12 @@ final class ArchiveWindowTests: XCTestCase {
     for _ in 0..<100 { source.onChange?() }
     await controller.pendingLoad?.value
     XCTAssertEqual(source.calls, [.loadPage, .refresh])
-    XCTAssertEqual(controller.tableView.numberOfRows, 1)
+    XCTAssertEqual(controller.shownLines, 1)
 
     source.onChange?()
     await controller.pendingLoad?.value
     XCTAssertEqual(source.calls, [.loadPage, .refresh, .refresh])
-    XCTAssertEqual(controller.tableView.numberOfRows, 2)
+    XCTAssertEqual(controller.shownLines, 2)
   }
 
   /// A hidden window does not read; showing it loads anyway.
@@ -326,12 +327,12 @@ final class ArchiveWindowTests: XCTestCase {
     let controller = makeWindow(source)
     controller.show()
     await controller.pendingLoad?.value
-    controller.tableView.selectRowIndexes([1], byExtendingSelection: false)
+    controller.select(1)
 
     source.onChange?()
     await controller.pendingLoad?.value
 
-    XCTAssertEqual(controller.tableView.selectedRow, 2)
+    XCTAssertEqual(controller.selectedItems, [2])
     XCTAssertTrue(controller.restoreButton.isEnabled)
   }
 
@@ -344,11 +345,11 @@ final class ArchiveWindowTests: XCTestCase {
     await controller.reload()
     XCTAssertFalse(controller.restoreButton.isEnabled, "no selection")
 
-    controller.tableView.selectRowIndexes([1], byExtendingSelection: false)
+    controller.select(1)
     XCTAssertTrue(controller.restoreButton.isEnabled)
 
     source.canRestore = false
-    controller.tableView.selectRowIndexes([0], byExtendingSelection: false)
+    controller.select(0)
     XCTAssertFalse(controller.restoreButton.isEnabled, "no Space to restore into")
   }
 
@@ -362,17 +363,17 @@ final class ArchiveWindowTests: XCTestCase {
     let store = FixedArchiveStore(items: [item])
     let model = ArchiveListModel(
       source: source, store: store, coordinator: ArchiveCoordinator(source: source, store: store))
-    let controller = ArchiveWindowController(dataSource: model)
+    let controller = openArchive(model)
     if let window = controller.window { windows.append(window) }
     controller.show()
     await controller.pendingLoad?.value
-    controller.tableView.selectRowIndexes([0], byExtendingSelection: false)
+    controller.select(0)
     XCTAssertFalse(controller.restoreButton.isEnabled, "no Space to restore into")
 
     try source.addSpace(title: "Work")
     await controller.pendingLoad?.value
 
-    XCTAssertEqual(controller.tableView.selectedRow, 0)
+    XCTAssertEqual(controller.selectedItems, [0])
     XCTAssertTrue(controller.restoreButton.isEnabled)
   }
 
@@ -382,13 +383,13 @@ final class ArchiveWindowTests: XCTestCase {
     source.pages = [ArchiveListPage(rows: rows, unreadable: 0, mayHaveMore: false)]
     let controller = makeWindow(source)
     await controller.reload()
-    controller.tableView.selectRowIndexes([1], byExtendingSelection: false)
+    controller.select(1)
 
     controller.restoreButton.performClick(nil)
 
     XCTAssertEqual(source.calls.last, .restore(rows[1].id))
     XCTAssertEqual(controller.rows.map(\.id), [rows[0].id, rows[2].id])
-    XCTAssertEqual(controller.tableView.numberOfRows, 2)
+    XCTAssertEqual(controller.shownLines, 2)
   }
 
   func testDoubleClickRestoresTheRow() async throws {
@@ -398,7 +399,7 @@ final class ArchiveWindowTests: XCTestCase {
     let controller = makeWindow(source)
     await controller.reload()
     let table = controller.tableView
-    table.selectRowIndexes([0], byExtendingSelection: false)
+    controller.select(0)
 
     let action = try XCTUnwrap(table.doubleAction)
     XCTAssertTrue(NSApp.sendAction(action, to: table.target, from: table))
@@ -414,12 +415,12 @@ final class ArchiveWindowTests: XCTestCase {
     source.pages = [ArchiveListPage(rows: rows, unreadable: 0, mayHaveMore: false)]
     let controller = makeWindow(source)
     await controller.reload()
-    controller.tableView.selectRowIndexes([0], byExtendingSelection: false)
+    controller.select(0)
 
     controller.restoreSelected(nil)
 
     XCTAssertEqual(source.calls.last, .restore(rows[0].id))
-    XCTAssertEqual(controller.tableView.numberOfRows, 1)
+    XCTAssertEqual(controller.shownLines, 1)
   }
 
   // MARK: - Outline cache pruning (E2b), through ModelSidebarSource

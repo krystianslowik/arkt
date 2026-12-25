@@ -39,11 +39,11 @@ final class ArchiveTests: ArktUITestCase {
     XCTAssertTrue(Waits.until("Show Archive is hittable") { item.isHittable })
     try foreground(app)
     item.click()
-    XCTAssertTrue(waitFor(app.windows[AXID.Archive.window]))
+    XCTAssertTrue(waitFor(app.windows[AXID.Downloads.libraryWindow]))
   }
 
   private func archiveRow(_ app: XCUIApplication, page: String) -> XCUIElement {
-    app.windows[AXID.Archive.window].tables[AXID.Archive.table].tableRows
+    app.windows[AXID.Downloads.libraryWindow].tables[AXID.Archive.table].tableRows
       .matching(identifier: AXID.Archive.row)
       .element(matching: NSPredicate(format: "label == %@", FixtureServer.title(ofPage: page)))
   }
@@ -110,7 +110,7 @@ final class ArchiveTests: ArktUITestCase {
       app.typeKey(.downArrow, modifierFlags: [])
     }
     XCTAssertTrue(Waits.until("archive row selected") { row.isSelected })
-    let restore = app.windows[AXID.Archive.window].buttons[AXID.Archive.restore]
+    let restore = app.windows[AXID.Downloads.libraryWindow].buttons[AXID.Archive.restore]
     XCTAssertTrue(Waits.until("Restore is enabled and hittable") { restore.isEnabled && restore.isHittable })
     try foreground(app)
     restore.click()
