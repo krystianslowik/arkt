@@ -243,10 +243,37 @@ final class InfobarRowView: NSView {
 
   private var buttonGroup: ButtonGroup { ButtonGroup(extra: [linkButton], cancel: cancelButton, action: okButton) }
 
-  /// The controls F6 reaches (#478), in reading order: the link, Cancel, OK, the close button. Disabled ones are
-  /// skipped.
+  /// The controls the keyboard reaches (#478), in reading order: the link, Cancel, OK, the close button. Disabled ones
+  /// are skipped.
   var keyboardControls: [NSButton] {
     (buttonGroup.row + [closeButton].compactMap { $0 }).filter(\.isEnabled)
+  }
+
+  /// Where F6 starts: OK, though Cancel stands before it. Cancel is not always the way out: in the tab sharing bar it
+  /// is "Share this tab instead" and OK is "Stop", and the engine does not say which bar this is. A link the engine
+  /// puts before the buttons still comes first.
+  var keyboardStart: Int {
+    let order = [infobar.linkBeforeButtons ? linkButton : nil, okButton, cancelButton, linkButton] as [NSButton?]
+    let controls = keyboardControls
+    return order.lazy.compactMap { button in controls.firstIndex { $0 === button } }.first ?? 0
+  }
+
+  /// What the control at `index` of `keyboardControls` does. It names the control across a refresh, where its place can
+  /// change and the button can be made again.
+  func keyboardAction(at index: Int) -> InfobarAction? {
+    let controls = keyboardControls
+    guard controls.indices.contains(index) else { return nil }
+    return keyboardActions.first { $0.button === controls[index] }?.action
+  }
+
+  /// The place of the control that does `action`; where F6 starts when the row has none.
+  func keyboardIndex(of action: InfobarAction?) -> Int {
+    guard let button = keyboardActions.first(where: { $0.action == action })?.button else { return keyboardStart }
+    return keyboardControls.firstIndex { $0 === button } ?? keyboardStart
+  }
+
+  private var keyboardActions: [(button: NSButton?, action: InfobarAction)] {
+    [(linkButton, .link), (okButton, .ok), (cancelButton, .cancel), (closeButton, .close)]
   }
 
   /// Draws the keyboard focus ring on `control` (one of `keyboardControls`) and on no other control of the row; nil
