@@ -109,12 +109,13 @@ extension SpaceIcon: Codable {
 public struct Space: Hashable, Sendable, Codable, Identifiable {
   public var id: SpaceID
   public var title: String
-  public var profile: String
+  /// The id of the Space's profile (`Profile.id`), not its name.
+  public var profile: ProfileID
   public var theme: SpaceTheme?
   public var icon: SpaceIcon?
 
   public init(
-    id: SpaceID = SpaceID(), title: String, profile: String = "default", theme: SpaceTheme? = nil,
+    id: SpaceID = SpaceID(), title: String, profile: ProfileID = Profile.defaultID, theme: SpaceTheme? = nil,
     icon: SpaceIcon? = nil
   ) {
     self.id = id
@@ -172,7 +173,7 @@ public enum NodeKind: Hashable, Sendable {
 
 /// Where a node lives: a top-level section of the sidebar or inside a container node.
 public enum Location: Hashable, Sendable {
-  case favorites(profile: String)
+  case favorites(profile: ProfileID)
   case pinned(SpaceID)
   case today(SpaceID)
   case folder(NodeID)
@@ -241,6 +242,9 @@ public struct Sidebar: Hashable, Sendable {
   /// enforce it; snapshot `insert(_:in:at:)` does not, so stored and imported trees with more items still load.
   public static let maximumFavorites = 12
 
+  /// The Default profile, then the others in the order they were added. Every profile a Space or a Favorite names has
+  /// an entry, and no two have the same name. Changed in `Sidebar+Profiles.swift`.
+  public internal(set) var profiles: [Profile] = [.default]
   public private(set) var spaces: [SpaceID: Space] = [:]
   public private(set) var spaceOrder: [SpaceID] = []
   public private(set) var nodes: [NodeID: Node] = [:]
@@ -249,8 +253,11 @@ public struct Sidebar: Hashable, Sendable {
   public init() {}
 
   @discardableResult
-  public mutating func addSpace(title: String, profile: String = "default", theme: SpaceTheme? = nil) -> SpaceID {
+  public mutating func addSpace(
+    title: String, profile: ProfileID = Profile.defaultID, theme: SpaceTheme? = nil
+  ) -> SpaceID {
     let space = Space(title: title, profile: profile, theme: theme)
+    addProfile(id: profile, name: profile)
     spaces[space.id] = space
     spaceOrder.append(space.id)
     return space.id
@@ -259,6 +266,7 @@ public struct Sidebar: Hashable, Sendable {
   /// Adds `space` keeping its id, for decoding and restore. Throws `.duplicateID` if the id is taken.
   public mutating func addSpace(_ space: Space) throws {
     guard spaces[space.id] == nil else { throw SidebarError.duplicateID(space.id) }
+    addProfile(id: space.profile, name: space.profile)
     spaces[space.id] = space
     spaceOrder.append(space.id)
   }
@@ -287,6 +295,14 @@ public struct Sidebar: Hashable, Sendable {
     guard var space = spaces[id], space.theme != theme else { return }
     space.theme = theme
     spaces[id] = space
+  }
+
+  /// Puts Space `id` into another profile (BH-038). Its tabs go with it; the Favorites stay with the old profile, which
+  /// owns them (BH-034). An unknown `id` changes nothing; an unknown profile throws.
+  public mutating func setProfile(_ id: SpaceID, to profile: ProfileID) throws {
+    guard hasProfile(profile) else { throw ProfileError.unknownProfile(profile) }
+    guard spaces[id] != nil else { return }
+    spaces[id]?.profile = profile
   }
 
   /// Moves Space `id` so that it lands at `index`, measured before it is removed (the `move(_:to:at:)` convention),
@@ -375,6 +391,7 @@ public struct Sidebar: Hashable, Sendable {
     if node.parent == location, let oldIndex = childOrder[location]?.firstIndex(of: id), oldIndex < index {
       target -= 1
     }
+    if case .favorites(let profile) = location { addProfile(id: profile, name: profile) }
     detach(id, from: node.parent)
     var siblings = childOrder[location] ?? []
     siblings.insert(id, at: min(max(target, 0), siblings.count))
@@ -512,6 +529,7 @@ public struct Sidebar: Hashable, Sendable {
       remove(snapshot.id)
       throw error
     }
+    if case .favorites(let profile) = location { addProfile(id: profile, name: profile) }
     if let index, var siblings = childOrder[location] {
       siblings.removeLast()
       siblings.insert(snapshot.id, at: min(max(index, 0), siblings.count))
@@ -555,6 +573,7 @@ public struct Sidebar: Hashable, Sendable {
     }
     let node = Node(kind: kind, parent: location, createdAt: createdAt)
     guard depth(ofChildIn: location) <= Self.maximumNestingDepth else { throw SidebarError.nestingTooDeep(node.id) }
+    if case .favorites(let profile) = location { addProfile(id: profile, name: profile) }
     nodes[node.id] = node
     var siblings = childOrder[location, default: []]
     if let index {

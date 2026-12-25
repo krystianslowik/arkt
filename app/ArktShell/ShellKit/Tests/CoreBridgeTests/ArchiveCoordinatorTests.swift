@@ -1258,7 +1258,7 @@ struct ArchiveCoordinatorTests {
         createdAt: now.addingTimeInterval(-2 * 3600))
     }
     var settings = ArchiveSettings()
-    settings.setTabThreshold(.oneHour, forProfile: "work", scope: .thisProfile)
+    settings.setTabThreshold(.oneHour, forProfile: "work", scope: .thisProfile, knownProfiles: [])
     let coordinator = ArchiveCoordinator(source: source, store: FakeArchiveStore(), now: { now })
 
     let archived = coordinator.runAutoArchive(startedAt: .distantPast, settings: settings, exempt: [])
@@ -1271,7 +1271,7 @@ struct ArchiveCoordinatorTests {
     let now = Self.now
     let (source, _) = try Self.sidebarWithTodayTabs(idleHours: [400], now: now)
     var settings = ArchiveSettings()
-    settings.setTabThreshold(.never, forProfile: "default", scope: .thisProfile)
+    settings.setTabThreshold(.never, forProfile: "default", scope: .thisProfile, knownProfiles: [])
     let coordinator = ArchiveCoordinator(source: source, store: FakeArchiveStore(), now: { now })
 
     #expect(coordinator.runAutoArchive(startedAt: .distantPast, settings: settings, exempt: []).isEmpty)

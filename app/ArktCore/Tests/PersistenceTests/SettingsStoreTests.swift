@@ -18,7 +18,7 @@ struct SettingsStoreTests {
   @Test func saveThenLoad() async throws {
     let store = SettingsStore(database: try ArktDatabase.inMemory())
     var settings = ArchiveSettings()
-    settings.setTabThreshold(.sevenDays, forProfile: "default", scope: .thisProfile)
+    settings.setTabThreshold(.sevenDays, forProfile: "default", scope: .thisProfile, knownProfiles: [])
     try await store.save(settings, at: Self.date)
     #expect(try await store.load(ArchiveSettings.self) == settings)
     settings.littleArcThreshold = .never
@@ -151,7 +151,7 @@ struct SettingsStoreTests {
     let store = SettingsStore(database: try ArktDatabase.inMemory())
     #expect(try await store.loadArchiveSettings() == ArchiveSettings())
     var settings = ArchiveSettings()
-    settings.setTabThreshold(.sevenDays, forProfile: "default", scope: .thisProfile)
+    settings.setTabThreshold(.sevenDays, forProfile: "default", scope: .thisProfile, knownProfiles: [])
     try await store.save(settings, at: Self.date)
     #expect(try await store.loadArchiveSettings() == settings)
   }
@@ -164,7 +164,8 @@ struct SettingsStoreTests {
     try await store.save(stored, at: Self.date)
 
     let updated = try await store.updateArchiveSettings(at: Self.date.addingTimeInterval(1)) {
-      $0.setTabThreshold(.thirtyDays, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile)
+      $0.setTabThreshold(
+        .thirtyDays, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile, knownProfiles: [])
     }
 
     #expect(updated.tabThreshold(forProfile: ArchiveSettings.defaultProfile) == .thirtyDays)

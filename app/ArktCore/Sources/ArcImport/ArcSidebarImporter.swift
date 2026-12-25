@@ -40,7 +40,7 @@ public struct SkippedItem: Hashable, Sendable {
 
 /// Things that were imported, but not exactly as stored in Arc.
 public enum ImportWarning: Hashable, Sendable {
-  /// A profile other than `{"default": true}`; its spaces and favorites use this generated name.
+  /// A profile other than `{"default": true}`; its spaces and favorites use this generated id.
   case unrecognizedProfile(String)
   /// The space's theme has a shape the importer does not know; the space was imported without a theme.
   case unsupportedTheme(spaceID: String)
@@ -114,7 +114,6 @@ private struct Builder {
   var spaceIDsByArcID: [String: SpaceID] = [:]
   /// Ids already placed or reported, so a repeated reference cannot import an item twice or loop.
   var visited: Set<String> = []
-  var reportedProfiles: Set<String> = []
 
   init(container: ArcContainer, fallbackCreatedAt: Date) {
     self.container = container
@@ -133,7 +132,7 @@ private struct Builder {
       importSpace(space)
     }
     for pair in container.topAppsContainerIDs.pairs {
-      importRoot(pair.value, into: .favorites(profile: profileName(pair.key)))
+      importRoot(pair.value, into: .favorites(profile: profileID(pair.key)))
     }
     for id in container.items.pairs.map(\.key) where !visited.contains(id) {
       skip(id, .unreachable)
@@ -152,7 +151,7 @@ private struct Builder {
     // Stable ids (Track E decision 6c): a re-import maps Arc spaces and archive entry sources to the same Spaces.
     let spaceID = StableID.uuid(forArcID: space.id)
     do {
-      try sidebar.addSpace(Space(id: spaceID, title: space.title, profile: profileName(space.profile), theme: theme))
+      try sidebar.addSpace(Space(id: spaceID, title: space.title, profile: profileID(space.profile), theme: theme))
     } catch SidebarError.duplicateID {
       // Two spaces with one id cannot occur in a valid file; the second one's items are reported as unreachable.
       return skip(space.id, .decodeFailed("second space with this id"))
@@ -178,18 +177,29 @@ private struct Builder {
     return (pinned ?? space.containerIDs?["pinned"], unpinned ?? space.containerIDs?["unpinned"])
   }
 
-  mutating func profileName(_ profile: JSONValue) -> String {
-    if profile == .object(["default": .bool(true)]) { return "default" }
+  /// The id for `profile`, the same on every import and different for every profile; the sidebar gets an entry for it.
+  mutating func profileID(_ profile: JSONValue) -> ProfileID {
+    if profile == .object(["default": .bool(true)]) { return Profile.defaultID }
     let caseName: String
     if case .object(let fields) = profile, fields.count == 1, let key = fields.keys.first {
       caseName = key
     } else {
       caseName = "unknown"
     }
-    let name = "profile-\(caseName)"
-    if reportedProfiles.insert(name).inserted {
-      report.warnings.append(.unrecognizedProfile(name))
+    let content = (try? SidebarStorageFormat.makeEncoder().encode(profile)) ?? Data()
+    let id = "profile-\(caseName)-\(StableID.uuid(forArcID: String(decoding: content, as: UTF8.self)))"
+    if !sidebar.hasProfile(id) {
+      sidebar.addProfile(id: id, name: Self.folderName(of: profile) ?? "")
+      report.warnings.append(.unrecognizedProfile(id))
     }
+    return id
+  }
+
+  /// The profile's folder, such as "Profile 1": its own name is not in this file.
+  static func folderName(of profile: JSONValue) -> String? {
+    guard case .object(let fields) = profile, case .object(let payload)? = fields.values.first,
+      case .object(let values)? = payload["_0"], case .string(let name)? = values["directoryBasename"], !name.isEmpty
+    else { return nil }
     return name
   }
 

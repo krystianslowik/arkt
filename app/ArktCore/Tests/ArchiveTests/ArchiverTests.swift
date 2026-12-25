@@ -204,6 +204,61 @@ struct ArchiverTests {
     #expect(world.sidebar.children(of: .favorites(profile: "default")) == [other, world.favorite])
   }
 
+  /// Deleting a profile archives its Favorites; restored, they are Favorites of the Default profile, also when a caller
+  /// remembers their old place (#611).
+  @Test(arguments: [false, true])
+  func favoritesOfADeletedProfileComeBackInTheDefaultProfile(atItsPlace: Bool) throws {
+    var world = try Self.makeWorld()
+    let gone = try world.sidebar.addProfile(name: "Gone")
+    let folder = try world.sidebar.addFolder(title: "F", in: .favorites(profile: gone))
+    let nested = try world.sidebar.addTab(url: Self.url("n"), title: "N", in: .folder(folder))
+    let tab = try world.sidebar.addTab(url: Self.url("g"), title: "G", in: .favorites(profile: gone))
+    let items = try Archiver.removeProfile(gone, from: &world.sidebar, at: Self.now)
+    #expect(items.map(\.id) == [folder, tab])
+    #expect(items.allSatisfy { $0.section == .favorites(profile: gone) && $0.reason == .manual })
+    #expect(items[0].archivedAt < items[1].archivedAt)
+    #expect(world.sidebar.profiles == [.default])
+    #expect(world.sidebar.nodes[nested] == nil)
+    for item in items {
+      let restored = try Archiver.restore(
+        item, into: &world.sidebar, fallbackSpace: world.work,
+        at: atItsPlace ? (location: .favorites(profile: gone), index: 0) : nil)
+      #expect(restored.location == .favorites(profile: Profile.defaultID))
+    }
+    #expect(world.sidebar.children(of: .favorites(profile: Profile.defaultID)) == [world.favorite, folder, tab])
+    #expect(world.sidebar.profiles == [.default])
+  }
+
+  /// As for any other restored Favorite, the limit of 12 does not refuse it.
+  @Test func aFavoriteOfADeletedProfileComesBackIntoFullFavorites() throws {
+    var world = try Self.makeWorld()
+    let home = Location.favorites(profile: Profile.defaultID)
+    while world.sidebar.children(of: home).count < Sidebar.maximumFavorites {
+      try world.sidebar.addTab(url: Self.url("x"), title: "X", in: home)
+    }
+    let gone = try world.sidebar.addProfile(name: "Gone")
+    let tab = try world.sidebar.addTab(url: Self.url("g"), title: "G", in: .favorites(profile: gone))
+    let items = try Archiver.removeProfile(gone, from: &world.sidebar, at: Self.now)
+    _ = try Archiver.restore(items[0], into: &world.sidebar, fallbackSpace: world.work)
+    #expect(world.sidebar.children(of: home).last == tab)
+    #expect(world.sidebar.children(of: home).count == Sidebar.maximumFavorites + 1)
+  }
+
+  @Test func aProfileInUseIsNotDeleted() throws {
+    var world = try Self.makeWorld()
+    let work = try world.sidebar.addProfile(name: "Work")
+    try world.sidebar.setProfile(world.work, to: work)
+    try world.sidebar.addTab(url: Self.url("g"), title: "G", in: .favorites(profile: work))
+    let before = world.sidebar
+    #expect(throws: ProfileError.usedBySpaces([world.work])) {
+      try Archiver.removeProfile(work, from: &world.sidebar, at: Self.now)
+    }
+    #expect(throws: ProfileError.isDefault) {
+      try Archiver.removeProfile(Profile.defaultID, from: &world.sidebar, at: Self.now)
+    }
+    #expect(world.sidebar == before)
+  }
+
   /// A split in Today archives as one unit (both panes in one entry) and restores to the top of Today [I].
   @Test func splitInTodayArchivesAndRestoresAsOneUnit() throws {
     var world = try Self.makeWorld()
