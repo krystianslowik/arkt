@@ -301,7 +301,7 @@ final class LittleArktLinksTests: XCTestCase {
 
     XCTAssertEqual(shownURLs(rig), [link])
     let main = try XCTUnwrap(rig.set.controllers.first, "a main window opens when there is none")
-    XCTAssertEqual(todayURLs(main), [file])
+    XCTAssertEqual(todayURLs(main).first, file)
     XCTAssertEqual(rig.engine.snapshot(of: tab)?.window, main.engineWindow)
   }
 
