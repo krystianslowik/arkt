@@ -35,6 +35,20 @@ Everyday chrome: system font, shell tokens, no main button (the board has no pri
 - After the drop: a toast "Moved to <Space>" with **Undo**.
 - Keyboard: Move to Space... in the row's context menu does the same.
 
+### Rules decided while building (2026-12-25)
+
+- **Look**: where this page and [`design/look-2027`](../look-2027/README.md) differ, the newer one counts: rows of 32 with
+  corner 10, columns with corner 16, and its selection and hover fills.
+- **Folders** are one row, closed at first, and open in place; the board does not change them in the sidebar. The count in
+  the header includes their tabs. The middle half of a folder row takes the drop, at the end of the folder.
+- **Split Views** are one row and always move whole.
+- **Where a drop lands** shows before the drop: a line between rows, a filled folder row, or, on a column header, a line in
+  each section the rows go to. On a header or an empty Space every row keeps its section; the well then reads "Drop to
+  move here", or "Drop to pin here" when all the rows are pinned.
+- **Another profile**: such a Space takes no drop and is not offered in the menu, until that move can be asked (#611).
+- **Undo** is on the toast and in the Edit menu, with Redo. A move inside one Space has no toast.
+- **Not on the board**: Favorites, and drags between the Library and a sidebar.
+
 ## Motion
 
 | Moment | Motion | Reduce Motion |
