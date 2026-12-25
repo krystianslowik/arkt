@@ -1,0 +1,51 @@
+import EngineAPI
+import Foundation
+
+// MARK: - Rule 28 (#645): Boosts
+
+extension EngineContract {
+  private static func boosts(_ engine: any EngineClient) throws -> any EngineBoosts {
+    guard let boosts = engine.boosts else { throw ContractNotApplicable(driver: "boosts") }
+    return boosts
+  }
+
+  public static func boostsNameTheSiteOfAPage(_ h: EngineHarness) async throws {
+    let engine = h.makeEngine()
+    let boosts = try boosts(engine)
+    let (first, second) = try h.pagesOnTwoHosts()
+    let window = engine.createWindow(host: h.makeWindowHost())
+    let tabs = [first, first, second].map { engine.createTab(url: $0, in: window) }
+    for tab in tabs { try await h.settle(engine, tab) }
+
+    let sites = try tabs.map { try requireValue(boosts.site(of: $0), "the site of \($0)") }
+    try require(sites[0] == sites[1], "two tabs on one host have one site")
+    try require(sites[0] != sites[2], "two hosts are two sites")
+    try require(boosts.site(of: TabID()) == nil, "an unknown tab has no site")
+    engine.closeTab(tabs[0])
+    try await wait("the close of \(tabs[0])") { !engine.tabIDs.contains(tabs[0]) }
+    try require(boosts.site(of: tabs[0]) == nil, "a closed tab has no site")
+  }
+
+  public static func pickingEndsOnceWithItsPage(_ h: EngineHarness) async throws {
+    let engine = h.makeEngine()
+    let boosts = try boosts(engine)
+    let (first, second) = try h.pagesOnTwoHosts()
+    let tab = engine.createTab(url: first, in: engine.createWindow(host: h.makeWindowHost()))
+    try await h.settle(engine, tab)
+    var ends = 0
+    let count: @MainActor (BoostPickingEvent) -> Void = { if $0 == .ended { ends += 1 } }
+
+    try require(!boosts.startPicking(in: TabID(), onEvent: count), "nothing to pick in an unknown tab")
+    try require(boosts.startPicking(in: tab, onEvent: count), "picking starts on a site's page")
+    engine.navigate(tab, to: second)
+    try await wait("the end of picking") { ends > 0 }
+    try await h.settle(engine, tab)
+    try require(ends == 1, "picking ends once with its page, ended \(ends) times")
+
+    try require(boosts.startPicking(in: tab, onEvent: count), "picking starts again on the next page")
+    boosts.stopPicking(in: tab)
+    engine.navigate(tab, to: first)
+    try await h.settle(engine, tab)
+    try require(ends == 1, "stopped picking reports no end")
+  }
+}

@@ -337,6 +337,11 @@ public protocol EngineClient: AnyObject {
   /// panel. Default: nil.
   var siteSettings: (any EngineSiteSettings)? { get }
 
+  // MARK: Boosts (#645, EngineBoosts.swift)
+
+  /// The user's changes to sites; nil for an engine that cannot apply them, so the shell offers none. Default: nil.
+  var boosts: (any EngineBoosts)? { get }
+
   /// Ordered, main-thread delivery of every event. Delivery is synchronous, except that an
   /// event emitted from inside a handler is queued behind the event being delivered, so it
   /// arrives after the call that caused it returns. During queued delivery `snapshot(of:)`

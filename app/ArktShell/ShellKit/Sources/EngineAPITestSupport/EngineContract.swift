@@ -309,6 +309,10 @@ public struct EngineHarness {
 ///     opens no tab. An id the engine does not have changes nothing. Not applicable to an engine without
 ///     `EngineExtensions` or without the `removableExtension` driver.
 ///
+/// 28. Boosts (#645). Every settled page on a host has that host's one site name, another host another; an unknown or
+///     closed tab has none. Picking starts only on a site's page, and `.ended` comes once when that page leaves, never
+///     after `stopPicking(in:)`. Not applicable to an engine whose `boosts` is nil.
+///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.
 @MainActor
