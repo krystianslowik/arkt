@@ -631,6 +631,42 @@ final class ExtensionsPanelTests: XCTestCase {
     XCTAssertNil(view.dragGap)
   }
 
+  /// Pictures of the panel with a policy pin, during a drag towards it, and in an incognito window. Skipped unless
+  /// `ARKT_EXTENSIONS_SHOTS_DIR` names a folder. Synthetic data only.
+  func testLockedPinPictures() throws {
+    guard let path = ProcessInfo.processInfo.environment["ARKT_EXTENSIONS_SHOTS_DIR"], !path.isEmpty else {
+      throw XCTSkip("set ARKT_EXTENSIONS_SHOTS_DIR to write the pictures")
+    }
+    let actions = [action("q", name: "Quiet Reader", pinned: true), action("n", name: "Tab Notes", pinned: true),
+                   action("s", name: "Staff Sign-In", pinned: true, canChangePin: false),
+                   action("c", name: "Color Picker", pinned: true),
+                   action("p", name: "Page Ruler with a name that is much too long")]
+    func save(_ name: String) throws {
+      let window = try XCTUnwrap(panel.panel)
+      window.displayIfNeeded()
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+      let capture = Process()
+      capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+      capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), "\(path)/\(name).png"]
+      try capture.run()
+      capture.waitUntilExit()
+      XCTAssertEqual(capture.terminationStatus, 0)
+    }
+    for (look, name) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+      button.window?.appearance = NSAppearance(named: name)
+      open(actions)
+      try save("policy-\(look)")
+      let quiet = try row("q")
+      view.beginDrag(quiet, at: NSPoint(x: 8, y: quiet.frame.midY))
+      view.continueDrag(to: NSPoint(x: 8, y: try row("c").frame.midY))
+      try save("policy-drag-\(look)")
+      panel.hide(keyboard: true)
+    }
+    harness.controller.makeIncognito()
+    open(actions)
+    try save("incognito")
+  }
+
   /// A blank window's pages are the profile's, so its pins change as everywhere.
   func testInABlankWindowPinsChange() throws {
     harness.controller.makeBlank()
