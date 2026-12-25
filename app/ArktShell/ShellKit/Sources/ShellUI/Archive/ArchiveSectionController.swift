@@ -137,7 +137,7 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
   }
 
   /// Another section shows now: a search that waits for the end of the typing does not start any more.
-  func close() { searchTask?.cancel() }
+  func leave() { searchTask?.cancel() }
 
   /// Says `text`, unless another section shows.
   private func say(_ text: String, from element: NSView) {

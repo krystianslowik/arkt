@@ -254,7 +254,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
   private func switchTo(_ next: LibrarySection) {
     guard next != .archive || archive != nil else { return }
     let hadFocus = window?.firstResponder as? NSView
-    if section == .archive, next != .archive { archive?.close() }
+    if section == .archive, next != .archive { archive?.leave() }
     section = next
     settings.libraryLastSection = next
     searchField.stringValue = ""
