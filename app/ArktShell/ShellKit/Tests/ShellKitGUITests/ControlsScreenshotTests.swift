@@ -171,6 +171,11 @@ final class ControlsScreenshotTests: XCTestCase {
       ("dialog-red", DialogContent(title: "Clear the Archive?", paragraphs: [.init("38 items will be deleted.")],
                                    primaryTitle: "Clear Archive", cancelTitle: "Cancel", defaultButton: .none,
                                    isDestructive: true)),
+      ("dialog-space", DialogContent(title: "Delete Work?",
+                                     icon: .spaceSwatch(colors: [.srgb(hex: 0xC9D8F5)], isDark: false,
+                                                        mark: .symbol("lightbulb.fill")),
+                                     paragraphs: [.init("Its tabs move to the Archive.")],
+                                     primaryTitle: "Delete Space", cancelTitle: "Cancel", isDestructive: true)),
     ]
     for dark in [false, true] {
       for (name, content) in contents {

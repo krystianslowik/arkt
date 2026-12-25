@@ -351,6 +351,9 @@ that would not fit its stage shrinks as a whole.
 
 ### 6.8 Landing in the browser
 
+> **Replaced by [`design/first-page`](../../design/first-page/README.md)**, picked on 2026-12-25 (#1050): a page of the app
+> itself with the skipped steps, under the same open command bar. Until it is built, arkt.dev opens as described here.
+
 ![Browser](../../design/onboarding/screens/19-browser-light.png)
 
 The picture shows the landing on a blank tab; with the homepage, arkt.dev is under the same open command bar.
@@ -574,7 +577,8 @@ Closing the window without either changes nothing: a first run that was not fini
 - `onboardingCompletedVersion` is written on Start browsing and on a confirmed Skip setup, in Help > Welcome to Arkt
   too.
 - Only one window runs the flow.
-- A launch that does not show the flow opens the default homepage only when it has nothing else to show: no saved
+- Until [`design/first-page`](../../design/first-page/README.md) is built (#1050), which has no homepage any more:
+  a launch that does not show the flow opens the default homepage only when it has nothing else to show: no saved
   window session, no link or extension window, and no pinned, Favorite or Today tab. It opens once, as an ordinary Today
   tab. Every quit saves a session, so in practice the homepage is the first run's page; quitting with no tabs left
   gives an empty window at the next launch. New Window and private windows never open it.

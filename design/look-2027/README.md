@@ -211,6 +211,8 @@ Lowest contrast on the panel, all steps: normal text 9.77 light, 5.55 dark; red 
 Today's content, order and keys. Corner 16 for sheets, anchored panels and alerts, padding 20; soft rectangles; the
 destructive button has red text and never has Return.
 
+The questions before Arkt quits: [`design/quitting`](../quitting/README.md) (#928, #975), states `quit-*`.
+
 ## 4. Messages over the page (`messages`, `-three-answers`, `-reload`, `-split`)
 
 **The card**: 320 wide (or the page's width minus 24), corner 16, padding 16, 12 from the page's top and leading edges, in
@@ -245,9 +247,15 @@ the pane that asked. Never two questions at once.
 - In: opacity and scale 0.97 to 1 from the top leading corner, 0.16 s. Next card: a 0.12 s crossfade. Reduce Motion:
   opacity only.
 
+Saving a password, choosing a device and the sheets a page waits for (sign-in, passkeys, paying, opening another app) are in
+[`design/page-prompts`](../page-prompts/README.md).
+
 **Engine step.** The engine reserves 40 for each infobar (`ArktInfobarRowHeight`) and draws its own copy of dialog buttons
 and corners (extension install sheets). Until an engine with 0 reserved is built (not before 2027-01-06), infobars stay
 a strip with the new small buttons. Permission questions become the card at once.
+
+The hint in full screen is a bar of the same kind at the top of the screen: [`design/full-screen`](../full-screen/README.md)
+(#613), states `fullscreen-*`.
 
 ## 5. Settings (`settings-general`, `-spaces`, `-shortcuts`, `-privacy`, `-dialog`)
 
@@ -285,6 +293,8 @@ narrower than 480. One large symbol at the top right, see below. A long title or
 | Tab elsewhere | This tab is open in another window | Move it here to keep reading. | **Move Here** |
 | Empty Space | Nothing open in <Space name> | Open a page and it shows up here. | **New Tab** |
 | Private window without a page | Nothing open in this window | Open a page and it shows up here. | **New Tab** |
+
+The first page after setup is built on these rules too: [`design/first-page`](../first-page/README.md) (#1050), states `first-page*`.
 
 The maintainer confirmed the last two on 2026-12-25. Today both are a blank card. They follow every rule below: contrast,
 wrapping, symbol, Increase Contrast. New Tab opens the command bar, as Cmd-T does. The private window's card has the window's own
