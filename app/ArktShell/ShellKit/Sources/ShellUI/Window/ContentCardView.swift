@@ -4,7 +4,7 @@ import AppKit
 /// page to the continuous-corner radius and draws the hairline border. A CALayer border is composited
 /// above sublayers, so page content never covers the hairline.
 @MainActor
-public final class ContentCardView: NSView {
+public final class ContentCardView: NSView, PageControlsHost {
   public let clipView = NSView()
   public private(set) var contentView: NSView?
   /// Covers the page inside `clipView` (rounded corners, hairline above it) while set; the first-run empty state.
@@ -39,27 +39,12 @@ public final class ContentCardView: NSView {
   /// The find bar (#134), above the page at the top trailing corner of the page area. One bar for the window: the
   /// single card hosts it, or the focused pane's card while a split shows (#493). A pane's close button stays under it.
   var findBarView: FindBarView? {
-    didSet {
-      guard findBarView !== oldValue else { return }
-      // A transfer moves the view to the next card first, so the one it left must not pull it back out.
-      if oldValue?.superview === self { oldValue?.removeFromSuperview() }
-      if let findBarView, findBarView.superview !== self {
-        addSubview(findBarView, positioned: .above, relativeTo: closeButton ?? clipView)
-      }
-      needsLayout = true
-    }
+    didSet { hostPageControl(findBarView, instead: oldValue, above: closeButton ?? clipView) }
   }
   /// The zoom pill (#579), above the page at the top trailing corner, below the find bar while that shows. Hosted like
   /// the find bar: the single card, or the focused pane's card while a split shows.
   var zoomPillView: ZoomPillView? {
-    didSet {
-      guard zoomPillView !== oldValue else { return }
-      if oldValue?.superview === self { oldValue?.removeFromSuperview() }
-      if let zoomPillView, zoomPillView.superview !== self {
-        addSubview(zoomPillView, positioned: .above, relativeTo: findBarView ?? closeButton ?? clipView)
-      }
-      needsLayout = true
-    }
+    didSet { hostPageControl(zoomPillView, instead: oldValue, above: findBarView ?? closeButton ?? clipView) }
   }
   /// The link status pill (#114), above the page at a bottom corner; created on first use.
   private(set) var statusPillView: StatusPillView?

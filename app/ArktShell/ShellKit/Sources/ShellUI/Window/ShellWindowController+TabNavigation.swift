@@ -221,10 +221,10 @@ extension ShellWindowController {
     return ["Sidebar", title].compactMap { $0 }.joined(separator: ", ")
   }
 
-  /// Return or Esc in the sidebar: the current page takes keyboard focus again.
+  /// Return or Esc in the sidebar, Esc in the find bar: the page in front, an open Peek's first, takes the keyboard.
   func returnFocusToPage() {
     guard let window else { return }
-    if let tab = currentTab, let page = engine.contentView(for: tab) {
+    if let tab = peek.tabInFront ?? currentTab, let page = engine.contentView(for: tab) {
       window.makeFirstResponder(page)
     } else {
       window.makeFirstResponder(nil)
