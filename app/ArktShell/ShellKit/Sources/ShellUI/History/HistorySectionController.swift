@@ -403,11 +403,10 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     fade.type = .fade
     fade.duration = duration
     fade.timingFunction = ArchiveMotion.easeOut
-    scrollView.layer?.add(fade, forKey: Self.swapKey)
+    scrollView.layer?.add(fade, forKey: kCATransition)      // the key Core Animation gives every transition
   }
-  static let swapKey = "historySwap"
   /// Tests: whether the list is being replaced with a fade.
-  var isCrossfading: Bool { scrollView.layer?.animation(forKey: Self.swapKey) != nil }
+  var isCrossfading: Bool { scrollView.layer?.animation(forKey: kCATransition) != nil }
 
   /// The empty state, the counts and the footer.
   private func updateState() {

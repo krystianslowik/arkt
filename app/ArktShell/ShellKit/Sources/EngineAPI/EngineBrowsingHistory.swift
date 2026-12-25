@@ -115,8 +115,13 @@ public final class MemoryBrowsingHistory: EngineBrowsingHistory {
 
   /// The addresses a history keeps, as Chromium's does: no internal pages, no `data:`.
   public static func keeps(_ url: URL) -> Bool {
-    ["http", "https", "ftp", "file"].contains(url.scheme?.lowercased() ?? "")
+    guard let scheme = url.scheme?.lowercased() else { return false }
+    return !refusedSchemes.contains(scheme)
   }
+  private static let refusedSchemes: Set<String> = [
+    "about", "arkt", "blob", "chrome", "chrome-extension", "chrome-untrusted", "data", "devtools", "javascript",
+    "view-source",
+  ]
 
   // MARK: Writing
 

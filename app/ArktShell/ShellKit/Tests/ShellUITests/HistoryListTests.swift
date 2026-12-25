@@ -72,7 +72,7 @@ struct HistoryListTests {
     let content = HistoryDeleteDaySheet.content(day: "Today", date: "Monday, July 9", count: 1_204, isFiltered: false)
     #expect(content.title == "Delete Today\u{2019}s history?")
     #expect(content.paragraphs.map(\.text) == [
-      "1,204 pages visited on Monday, July 9 are removed from History. Your Spaces, sidebar tabs and Archive stay as "
+      "\(1_204.formatted()) pages visited on Monday, July 9 are removed from History. Your Spaces, sidebar tabs and Archive stay as "
         + "they are.",
     ])
     #expect(content.defaultButton == .cancel && content.isDestructive && content.primaryTitle == "Delete Day")

@@ -162,13 +162,12 @@ final class HistoryDayCellView: NSTableCellView {
   func show(_ day: HistoryDay, hint: String, flavor: ThemeFlavor) {
     heading.show(day.heading, flavor: flavor)
     deleteLink.setAccessibilityLabelWithCell("Delete \(day.heading.title)")
-    deleteLink.setAccessibilityHelp(hint)
-    deleteLink.cell?.setAccessibilityHelp(hint)
+    deleteLink.setAccessibilityHelpWithCell(hint)
     restyle()
   }
 
   private func restyle() {
-    deleteLink.alphaValue = isHovered ? 1 : 0
+    deleteLink.enabledOpacity = isHovered ? 1 : 0
     ArchiveMotion.set {
       fill.backgroundColor = isHovered ? ShellTokens.controlFill0.resolve(archiveFlavor).cgColor : nil
     }
