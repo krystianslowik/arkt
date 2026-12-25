@@ -7,6 +7,9 @@ public struct OnboardingAppearance: Equatable, Sendable {
   public var reduceMotion: Bool
   public var reduceTransparency: Bool
   public var increaseContrast: Bool
+  /// The middle of the Space's gradient while it fills the window (Make it yours); nil: the brand surface. All text is
+  /// then the primary one and has no halo: secondary text falls to 3.6 on a Space's color, and a halo would show.
+  public var spaceColor: RGBA?
 
   public init(flavor: ThemeFlavor, reduceMotion: Bool = false, reduceTransparency: Bool = false,
               increaseContrast: Bool = false) {
@@ -31,7 +34,8 @@ public struct OnboardingAppearance: Equatable, Sendable {
   public var surface: NSColor { color(BrandTokens.surfaceBrand) }
   public var textPrimary: NSColor { color(BrandTokens.brandTextPrimary) }
   public var textSecondary: NSColor {
-    color(increaseContrast ? BrandTokens.brandTextSecondaryContrast : BrandTokens.brandTextSecondary)
+    if spaceColor != nil { return textPrimary }
+    return color(increaseContrast ? BrandTokens.brandTextSecondaryContrast : BrandTokens.brandTextSecondary)
   }
   public var hairline: NSColor {
     color(increaseContrast ? BrandTokens.brandHairlineContrast : BrandTokens.brandHairline)
@@ -43,12 +47,10 @@ public struct OnboardingAppearance: Equatable, Sendable {
   public var focusRing: NSColor { color(BrandTokens.focusRing) }
   public var focusRingWidth: CGFloat { increaseContrast ? 3 : 2 }
 
-  /// The theme wash over the surface on Make it yours: 22 % light, 16 % dark, 12 % under Reduce Transparency.
-  public var washOpacity: Float { reduceTransparency ? 0.12 : (flavor == .light ? 0.22 : 0.16) }
-
   /// The text halo (section 3): three shadows in the surface colour, 32, 12 and 2 pt blur at 95, 80 and 60 %.
   public var halo: [NSShadow] {
-    [(32.0, 0.95), (12.0, 0.80), (2.0, 0.60)].map { blur, alpha in
+    guard spaceColor == nil else { return [] }
+    return [(32.0, 0.95), (12.0, 0.80), (2.0, 0.60)].map { blur, alpha in
       let shadow = NSShadow()
       shadow.shadowBlurRadius = blur
       shadow.shadowOffset = .zero

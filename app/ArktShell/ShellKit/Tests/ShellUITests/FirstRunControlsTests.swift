@@ -66,10 +66,51 @@ struct FirstRunControlsTests {
 
   @Test(arguments: [ThemeFlavor.light, .dark])
   func theChosenSegmentIsAPlateInTheSurfacesToneWithReadableText(flavor: ThemeFlavor) {
-    let plate = AppearanceSegmentView.plate(flavor)
+    let plate = AppearanceSegmentView.plate(Self.appearance(flavor))
     #expect(plate.alpha == 1)
     #expect(plate != ShellTokens.mainButton.resolve(flavor))
     #expect(Contrast.ratio(BrandTokens.brandTextPrimary.resolve(flavor), plate) >= 4.5)
+  }
+
+  /// The step's text and buttons stand on the Space's own gradient, for every family and appearance.
+  @Test(arguments: [ThemeFlavor.light, .dark], [ThemeFlavor.light, .dark])
+  func textShowsOnEverySpaceColor(system: ThemeFlavor, chosen: ThemeFlavor) {
+    for family in SpaceThemeCatalog.families {
+      let theme = ThemeContrast.drawn(family.theme(chosen), in: ThemeContext(appearance: system)), tone = theme.flavor
+      #expect(tone == chosen, "\(family.title) keeps its own tone")
+      for step in 0...10 {
+        let color = ThemeGradient.sample(theme.baseColors, at: Double(step) / 10)
+        let fill = BrandTokens.composite(ShellTokens.controlFill1.resolve(tone), over: color)
+        let label = BrandTokens.composite(ShellTokens.primaryText.resolve(tone), over: fill)
+        #expect(Contrast.ratio(BrandTokens.brandTextPrimary.resolve(tone), color) >= 4.5, "\(family.title) text")
+        #expect(Contrast.ratio(label, fill) >= 4.5, "\(family.title) Skip")
+      }
+    }
+  }
+
+  @Test func onASpaceColorAllTextIsPrimaryAndHasNoHalo() {
+    var appearance = Self.appearance(.dark)
+    let skip = PillButton(style: .quiet, title: "Skip setup", appearance: appearance)
+    #expect(skip.displayedTitleColor == ShellTokens.secondaryText.dark)
+    appearance.spaceColor = .srgb(hex: 0x3D3420)
+    #expect(appearance.textSecondary == appearance.textPrimary)
+    #expect(appearance.halo.isEmpty)
+    skip.appearanceModel = appearance
+    #expect(skip.displayedTitleColor == ShellTokens.primaryText.dark)
+    #expect(skip.drawnTitleColor == ShellTokens.primaryText.dark.nsColor())
+  }
+
+  @Test func theLineIsAsWideAsTheName() {
+    let field = SpaceNameField(appearance: Self.appearance(.light))
+    field.frame = NSRect(x: 0, y: 0, width: 640, height: 80)
+    field.configure(name: "", placeholder: "Space 1")
+    field.layout()
+    let short = field.underlineFrame
+    #expect(short.height == 2 && abs(short.midX - 320) <= 0.5)
+    field.configure(name: "Reading list", placeholder: "Space 1")
+    #expect(field.underlineFrame.width > short.width + 40)
+    field.configure(name: String(repeating: "W", count: 40), placeholder: "Space 1")
+    #expect(field.underlineFrame.width == 640)
   }
 
   @Test func increaseContrastDrawsAnEdge() {

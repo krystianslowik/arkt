@@ -3,9 +3,9 @@ import AppKit
 // MARK: - Name field
 
 /// The Space name as the headline (section 6.3): a text field at display size with the placeholder "Space 1" (or
-/// the imported Space's name), 40 characters at most. A 120 pt hairline under it widens to 180 and takes the
-/// text's color while it is focused (M7, 300 ms ease-out, a scale of the underline layer). Escape ends editing and
-/// restores the value it had on focus; Return moves on like Continue (the default button's key equivalent).
+/// the imported Space's name), 40 characters at most. A line in the text's color, as wide as the name, runs under it
+/// (design/look-2027). Escape ends editing and restores the value it had on focus; Return moves on like Continue (the
+/// default button's key equivalent).
 @MainActor
 final class SpaceNameField: NSView, NSTextFieldDelegate {
   var appearanceModel: OnboardingAppearance { didSet { restyle() } }
@@ -103,10 +103,22 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
     (field.cell as? NameFieldCell)?.placeholder = NSAttributedString(string: placeholder, attributes: attributes)
     field.needsDisplay = true
     applyTypingAttributes()
+    OnboardingMotion.set { underline.backgroundColor = appearanceModel.textPrimary.cgColor }
+    placeUnderline()
+  }
+
+  /// The line under the name, 6 past it on both sides.
+  private func placeUnderline() {
+    let text = field.stringValue.isEmpty ? placeholder : field.stringValue
+    let width = ceil((text as NSString).size(withAttributes: fieldAttributes(color: .black)).width) + 12
+    let shown = min(width, bounds.width)
     OnboardingMotion.set {
-      underline.backgroundColor = (isEditing ? appearanceModel.textPrimary : appearanceModel.hairline).cgColor
+      underline.frame = CGRect(x: ((bounds.width - shown) / 2).rounded(), y: lineHeight + 4, width: shown, height: 2)
     }
   }
+
+  /// The line's frame (tests).
+  var underlineFrame: CGRect { underline.frame }
 
   private func applyTypingAttributes() {
     guard let editor = field.currentEditor() as? NSTextView else { return }
@@ -122,21 +134,14 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
     let natural = ceil(font.ascender - font.descender + font.leading)
     let shift = BrandType.cssShift(font: font, lineHeight: lineHeight)
     field.frame = NSRect(x: 0, y: -shift - 1, width: bounds.width, height: natural + 4)
-    OnboardingMotion.set {
-      underline.bounds = CGRect(x: 0, y: 0, width: 180, height: 2)
-      underline.position = CGPoint(x: bounds.midX, y: lineHeight + 5)
-      if !isEditing { underline.transform = CATransform3DMakeScale(120.0 / 180.0, 1, 1) }
-    }
+    placeUnderline()
   }
 
-  /// The field's own focus: the underline widens and takes the text's color.
+  /// The field got the focus or lost it.
   fileprivate func editingChanged(_ editing: Bool) {
     isEditing = editing
     if editing { valueOnFocus = field.stringValue }
     restyle()
-    let scale = editing ? 1 : 120.0 / 180.0
-    OnboardingMotion.animate(underline, "transform", to: NSValue(caTransform3D: CATransform3DMakeScale(scale, 1, 1)),
-                             duration: appearanceModel.reduceMotion ? 0 : 0.3)
     if !editing {
       NotificationCenter.default.removeObserver(self)
       onEditorChange?()
@@ -171,6 +176,7 @@ final class SpaceNameField: NSView, NSTextFieldDelegate {
     if field.stringValue.count > OnboardingTheme.maximumNameLength {
       field.stringValue = String(field.stringValue.prefix(OnboardingTheme.maximumNameLength))
     }
+    placeUnderline()
     onChange?(field.stringValue)
     onEditorChange?()
   }

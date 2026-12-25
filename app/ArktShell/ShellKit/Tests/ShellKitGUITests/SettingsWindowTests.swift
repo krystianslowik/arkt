@@ -349,8 +349,7 @@ final class SettingsWindowTests: XCTestCase {
       (.spaces, "profiles, and choosing where links open."),
       (.appearance, "light or dark websites, and sound effects."),
       (.shortcuts, nil), (.extensions, nil),
-      (.privacy, "tracking protection, Safe Browsing, default site permissions, clearing browsing data and Space "
-        + "colors for websites."),
+      (.privacy, "tracking protection, Safe Browsing, default site permissions and clearing browsing data."),
       (.advanced, "Picture in Picture for videos, and dragging the window from a page."),
     ]
     XCTAssertEqual(lines.map(\.0), SettingsPane.allCases)

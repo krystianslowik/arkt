@@ -11,7 +11,13 @@ extension ControlStyle.Size {
 /// other text buttons it takes the keyboard focus also without Full Keyboard Access, so Tab walks a step.
 @MainActor
 final class PillButton: ArchivePillButton {
-  var appearanceModel: OnboardingAppearance { didSet { flavor = appearanceModel.flavor } }
+  var appearanceModel: OnboardingAppearance {
+    didSet {
+      guard appearanceModel != oldValue else { return }
+      flavor = appearanceModel.flavor
+      super.updateLayer()
+    }
+  }
   var onPress: (@MainActor () -> Void)?
 
   /// The text starts this far inside the frame.
@@ -34,6 +40,11 @@ final class PillButton: ArchivePillButton {
   /// The footer's links have the typeface of the text beside them.
   override var titleFont: NSFont {
     style == .quiet ? BrandType.font(for: BrandType.Role.quiet.style(compact: false)) : super.titleFont
+  }
+  /// A footer link on a Space's color: secondary text is too weak there.
+  override var displayedTitleColor: RGBA {
+    style == .quiet && appearanceModel.spaceColor != nil ? ShellTokens.primaryText.resolve(appearanceModel.flavor)
+      : super.displayedTitleColor
   }
   /// Every change of state restyles at once. A pass of the display would undo a fade of the whole button.
   override func updateLayer() {}

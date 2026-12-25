@@ -6,9 +6,9 @@ public enum LittleArktLookup {
   /// The tag before the input.
   public static let tag = "Little Arkt"
   /// The field's visible placeholder: the command bar's, unchanged.
-  public static let placeholder = "Search or Enter URL..."
+  public static let placeholder = CommandBarView.placeholder
   /// The field's accessibility label, as the design's VoiceOver note words it.
-  public static let fieldLabel = "Little Arkt: Search or Enter URL"
+  public static let fieldLabel = "Little Arkt: \(placeholder)"
   /// File > New Little Arkt Window (KB-044).
   public static let menuTitle = "New Little Arkt Window"
   /// The Settings > Links row (BH-131); off by default (decision 2026-10-25).

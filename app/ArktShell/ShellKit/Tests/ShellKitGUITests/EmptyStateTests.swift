@@ -26,12 +26,13 @@ final class EmptyStateTests: XCTestCase {
     XCTAssertTrue(view.superview === controller.rootView.card.clipView)
     XCTAssertFalse(view.isHidden)
     XCTAssertEqual(view.titleLabel.stringValue, "Welcome to Arkt")
-    XCTAssertEqual(view.sentenceLabel.stringValue,
-                   "Bring your Spaces, pinned tabs and Archive over, or start fresh.")
+    XCTAssertEqual(view.sentenceLabel.stringValue, "Make a Space to start browsing.")
     XCTAssertTrue(view.secondButton.isHidden)
     XCTAssertEqual(view.mainButton.title, "New Space", "the only button is the main one")
 
     controller.isArcImportAvailable = true
+    XCTAssertEqual(view.sentenceLabel.stringValue,
+                   "Bring your Spaces, pinned tabs and Archive over, or start fresh.")
     XCTAssertFalse(view.secondButton.isHidden)
     XCTAssertEqual(view.mainButton.title, "Import")
     XCTAssertEqual(view.secondButton.title, "New Space")

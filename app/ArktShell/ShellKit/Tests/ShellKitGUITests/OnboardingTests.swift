@@ -1139,6 +1139,31 @@ final class OnboardingTests: XCTestCase {
     }
   }
 
+  /// Make it yours stands on the chosen Space's own gradient (#1198), so its text takes the tone of that color, not of
+  /// the window. The next step has the window's look again.
+  func testMakeItYoursTakesTheToneOfTheChosenSpaceColor() throws {
+    let window = makeWindow()
+    let onboarding = present(window, FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false))
+    onboarding.appearanceChanged(OnboardingAppearance(flavor: .light, reduceMotion: true))
+    onboarding.performPrimary()
+    XCTAssertEqual(onboarding.flow.step, .theme)
+    XCTAssertNotNil(onboarding.view.appearanceModel.spaceColor)
+    XCTAssertEqual(onboarding.view.wash.opacity, 1)
+    for flavor in [ThemeFlavor.dark, .light, .dark] {
+      try XCTUnwrap(stepView(onboarding).segment).onChange?(flavor)
+      let step = try stepView(onboarding)
+      XCTAssertEqual(onboarding.theme?.appearance, flavor)
+      XCTAssertEqual(step.appearanceModel.flavor, flavor)
+      XCTAssertEqual(step.primaryButton?.displayedFill, ShellTokens.mainButton.resolve(flavor))
+      XCTAssertEqual(onboarding.view.skipButton.flavor, flavor)
+      XCTAssertEqual(step.segment?.appearanceModel, onboarding.view.appearanceModel)
+    }
+    onboarding.performPrimary()
+    XCTAssertEqual(onboarding.view.appearanceModel, OnboardingAppearance(flavor: .light, reduceMotion: true))
+    XCTAssertEqual(onboarding.view.wash.opacity, 0)
+    window.close()
+  }
+
   /// Focus the user moved while composing is not taken back by the waiting redraw (#1056).
   func testTheWaitingRedrawKeepsTheFocusTheUserMoved() throws {
     let window = makeWindow()

@@ -117,7 +117,8 @@ final class PageNoticeView: NSView {
 
   static func sentence(of kind: Kind) -> String {
     switch kind {
-    case .welcome: "Bring your Spaces, pinned tabs and Archive over, or start fresh."
+    case .welcome(let canImport):
+      canImport ? "Bring your Spaces, pinned tabs and Archive over, or start fresh." : "Make a Space to start browsing."
     case .crashed(let host):
       "Something went wrong while showing \(host.flatMap { $0.isEmpty ? nil : $0 } ?? "this page")."
     case .movedAway: "Move it here to keep reading."

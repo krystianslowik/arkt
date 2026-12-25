@@ -62,7 +62,8 @@ final class OnboardingStepView: NSView {
     self.content = content
     self.appearanceModel = appearance
     self.compact = compact
-    eyebrowLabel = BrandLabel(text: content.eyebrow ?? "", role: .eyebrow, color: appearance.accentText)
+    eyebrowLabel = BrandLabel(text: content.eyebrow ?? "", role: content.step == .theme ? .spaceEyebrow : .eyebrow,
+                              color: content.step == .theme ? appearance.textPrimary : appearance.accentText)
     title = WordRevealTitle(text: content.title, role: content.titleRole, color: appearance.textPrimary)
     let welcome = content.step == .welcome
     ledeLabel = BrandLabel(text: content.lede ?? "", role: content.ledeRole,

@@ -2,8 +2,10 @@
 
 > **Partly replaced on 2026-12-25** by [`design/look-2027`](../../design/look-2027/README.md): the maintainer picked
 > "graphite wins" for the main button and asked for no pills. Pills, glass and mustard buttons below become its
-> buttons, 40 high; options and the light or dark choice become soft rows; the name's line takes the text color. Layout, copy,
-> motion, particles and check marks stay.
+> buttons, 40 high; options and the light or dark choice become soft rows. Layout, copy, motion, particles and check marks
+> stay. Make it yours is drawn on the Space's own gradient (no faint wash) with text in the tone that belongs to it; its
+> heading is plain text, the swatches show the light colors in both appearances, and the line under the name is as wide
+> as the name, in the text color, without M7.
 
 Design for issue #303. This document is the spec for the native implementation (#310). The clickable prototype in
 [`design/onboarding/prototype/`](../../design/onboarding/prototype/) shows the same layout, copy and motion for
