@@ -24,6 +24,14 @@ document.getElementById('root').innerHTML = `${lookup ? '' : '<div class="scrim"
 <div class="bar"><div class="field">${lookup ? '<span class="tag">Little Arkt</span>' : ICO.search}${fieldText(S.q, S.ph)}</div>${html && `<div class="list${S.top.length ? '' : ' hd'}">${html}</div>`}</div>`;
 const $ = s => document.querySelector(s), box = e => e.getBoundingClientRect(), bar = $('.bar'), list = $('.list'), field = $('.ft');
 
+/* Right to left: the bar mirrors with the interface; a title and an address always read and truncate in their own direction. */
+if (/^rtl/.test(H.s)) {
+  if (H.s !== 'rtl-titles') bar.dir = 'rtl';
+  document.querySelectorAll('.row .t, .row .u, .qt').forEach(e => { e.dir = 'auto'; });
+  /* The caret follows the text: left of Arabic, right of Latin, whatever side the field starts on. */
+  const typed = document.createElement('span'); typed.dir = /[\u0590-\u08ff]/.test(S.q) ? 'rtl' : 'ltr'; typed.style.cssText = 'display:flex;align-items:center'; typed.append(...field.childNodes); field.append(typed);
+}
+
 /* Place. The top depends only on the height, never on the results. The bar is centered on the page area when that is wide enough. */
 const area = lookup ? { y: 25, h: SIZE.h - 25 - 76 } : { y: 0, h: SIZE.h }, full = lookup ? 330 : 520, w = bar.offsetWidth;
 const top_ = Math.round(Math.max(48, Math.min((area.h - full) / 2, area.h / 3)));
