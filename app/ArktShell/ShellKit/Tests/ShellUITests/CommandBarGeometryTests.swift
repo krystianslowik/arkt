@@ -36,7 +36,9 @@ struct CommandBarGeometryTests {
 
   /// The design's sums.
   @Test func `heights`() {
-    func height(_ list: (rows: Int, headers: Set<Int>)) -> CGFloat { G.height(rowCount: list.rows, headers: list.headers) }
+    func height(_ list: (rows: Int, headers: Set<Int>)) -> CGFloat {
+      G.height(rowCount: list.rows, headers: list.headers)
+    }
     #expect(height(Self.typical) == 521)
     #expect(height(Self.recent) == 363)
     #expect(height(Self.longest) == 765)

@@ -165,7 +165,8 @@ final class CommandBarScreenshotTests: XCTestCase {
     try await Task.sleep(for: .milliseconds(500))      // a picture, not an assertion: let the window server draw
     if solid {
       let image = try capture(bar.panel, to: XCTUnwrap(folder).appendingPathComponent("panel.png"))
-      try XCTUnwrap(image.tiffRepresentation.flatMap(NSBitmapImageRep.init)?.representation(using: .png, properties: [:]))
+      let bitmap = image.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0) }
+      try XCTUnwrap(bitmap?.representation(using: .png, properties: [:]))
         .write(to: XCTUnwrap(folder).appendingPathComponent("solid-\(name).png"))
     } else {
       try compose(parent: window, panel: bar.panel, name: "\(name)-\(flavor == .dark ? "dark" : "light")")

@@ -48,9 +48,8 @@ struct ShellTypeTests {
     #expect(ControlStyle.keyCapFontSize == 11)
     #expect(ExtensionsPanelView.emptyTitleFontSize == 14)
     #expect(ExtensionsPanelView.emptyBodyFontSize == 12.5)
-    #expect(EmptyStateView.headingFontSize == 22)
+    #expect(PageNoticeView.titleFont == NSFont.systemFont(ofSize: 24, weight: .semibold))
     #expect(DialogIconView.emojiFontSize == 17)
-    #expect(SettingsMonogram.letterFontSize == 11)
     #expect(SettingsPaneItemView.labelFontSize == 11)
     #expect(DownloadsPopoverView.keycapsFontSize == 11)
   }

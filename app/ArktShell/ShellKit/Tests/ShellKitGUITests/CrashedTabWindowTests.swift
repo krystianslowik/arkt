@@ -43,7 +43,6 @@ final class CrashedTabWindowTests: XCTestCase {
     controller.window?.setFrame(NSRect(x: 100, y: 100, width: 1200, height: 800), display: false)
     controller.showWindow(nil)
     spoken = []
-    controller.crashedTabs.reduceMotion = { true }
     controller.crashedTabs.announce = { [unowned self] text, _ in spoken.append(text) }
   }
 
@@ -56,7 +55,7 @@ final class CrashedTabWindowTests: XCTestCase {
   }
 
   private var card: ContentCardView { controller.rootView.card }
-  private func crashedView(on card: ContentCardView) -> CrashedTabView? { controller.crashedTabs.view(on: card) }
+  private func crashedView(on card: ContentCardView) -> PageNoticeView? { controller.crashedTabs.view(on: card) }
 
   // MARK: Shown for the crashed tab only
 
@@ -74,13 +73,12 @@ final class CrashedTabWindowTests: XCTestCase {
     controller.window?.contentView?.layoutSubtreeIfNeeded()
     XCTAssertEqual(view.frame, card.contentView?.frame, "the page area, below the Toolbar")
     XCTAssertEqual(view.titleLabel.stringValue, "This page quit unexpectedly")
-    XCTAssertEqual(view.bodyLabel.stringValue,
-                   "Something went wrong while showing fieldguide.example. Your other tabs are not affected.")
+    XCTAssertEqual(view.sentenceLabel.stringValue, "Something went wrong while showing fieldguide.example.")
     XCTAssertTrue(view.isDefault, "Return reloads")
-    if view.reloadButton.canBecomeKeyView {                         // Full Keyboard Access on
-      XCTAssertTrue(controller.window?.firstResponder === view.reloadButton, "Reload takes focus")
+    if view.mainButton.canBecomeKeyView {                         // Full Keyboard Access on
+      XCTAssertTrue(controller.window?.firstResponder === view.mainButton, "Reload takes focus")
     }
-    XCTAssertEqual(spoken, ["This page quit unexpectedly. " + view.bodyLabel.stringValue], "one VoiceOver alert")
+    XCTAssertEqual(spoken, ["This page quit unexpectedly. " + view.sentenceLabel.stringValue], "one VoiceOver alert")
     XCTAssertEqual(view.accessibilityIdentifier(), AXID.CrashedTab.root)
   }
 
@@ -115,11 +113,11 @@ final class CrashedTabWindowTests: XCTestCase {
     }
   }
 
-  func testTheViewSurvivesATabSwitchAndComesBackWithoutMotion() throws {
+  func testTheViewSurvivesATabSwitch() throws {
     controller.activate(node: first)
     let tab = try XCTUnwrap(controller.currentTab)
     engine.crash(tab, status: .crashed)
-    XCTAssertNotNil(crashedView(on: card)?.entrance, "the crash on screen plays the entrance")
+    XCTAssertNotNil(crashedView(on: card))
 
     controller.activate(node: second)
     XCTAssertNil(crashedView(on: card), "the healthy tab shows its page")
@@ -128,7 +126,6 @@ final class CrashedTabWindowTests: XCTestCase {
     controller.activate(node: first)
     let view = try XCTUnwrap(crashedView(on: card))
     XCTAssertEqual(view.tab, tab)
-    XCTAssertNil(view.entrance, "a tab switch shows it at once")
     XCTAssertEqual(spoken.count, 2, "announced each time it appears")
   }
 
@@ -172,7 +169,7 @@ final class CrashedTabWindowTests: XCTestCase {
     engine.crash(tab, status: .crashed)
     let view = try XCTUnwrap(crashedView(on: card))
 
-    view.reloadButton.performClick(nil)
+    view.mainButton.performClick(nil)
 
     XCTAssertNil(engine.snapshot(of: tab)?.crash)
     XCTAssertNil(crashedView(on: card))
@@ -248,7 +245,7 @@ final class CrashedTabWindowTests: XCTestCase {
 
     let view = try XCTUnwrap(crashedView(on: card), "the source's card shows the view under the Peek")
     XCTAssertTrue(controller.window?.firstResponder === responder, "the Peek keeps the focus")
-    XCTAssertFalse(controller.window?.firstResponder === view.reloadButton)
+    XCTAssertFalse(controller.window?.firstResponder === view.mainButton)
     let window = try XCTUnwrap(controller.window)
     _ = window.performKeyEquivalent(with: try Self.returnKey(in: window))
     XCTAssertNotNil(engine.snapshot(of: tab)?.crash, "Return was not Reload")
@@ -276,7 +273,7 @@ final class CrashedTabWindowTests: XCTestCase {
     let tab = try XCTUnwrap(controller.currentTab)
     engine.crash(tab, status: .crashed)
 
-    try XCTUnwrap(crashedView(on: card)).closeButton.performClick(nil)
+    try XCTUnwrap(crashedView(on: card)).secondButton.performClick(nil)
 
     XCTAssertNil(engine.snapshot(of: tab), "the page is gone")
     XCTAssertNil(controller.engineTab(of: first))
@@ -295,13 +292,13 @@ final class CrashedTabWindowTests: XCTestCase {
 
     engine.crash(tab, status: .crashed)
     let view = try XCTUnwrap(crashedView(on: card))
-    view.closeButton.performClick(nil)
+    view.secondButton.performClick(nil)
     XCTAssertEqual(engine.snapshot(of: tab)?.isClosing, true, "still the one held close")
 
     XCTAssertTrue(engine.answerDialog(tab, accept: false))
     XCTAssertNotNil(crashedView(on: card), "the user stayed: the tab and its view stay")
 
-    view.closeButton.performClick(nil)
+    view.secondButton.performClick(nil)
     XCTAssertEqual(engine.snapshot(of: tab)?.isClosing, true, "held again")
     XCTAssertTrue(engine.answerDialog(tab, accept: true))
     XCTAssertNil(engine.snapshot(of: tab))
@@ -328,14 +325,14 @@ final class CrashedTabWindowTests: XCTestCase {
     XCTAssertNil(crashedView(on: cards[0]), "the other pane keeps its page")
     let view = try XCTUnwrap(crashedView(on: cards[1]))
     XCTAssertEqual(view.tab, rightTab)
-    XCTAssertFalse(controller.window?.firstResponder === view.reloadButton, "focus stays with the focused pane")
+    XCTAssertFalse(controller.window?.firstResponder === view.mainButton, "focus stays with the focused pane")
     XCTAssertFalse(view.isDefault, "Return belongs to the focused pane")
     let window = try XCTUnwrap(controller.window)
     controller.returnFocusToPage()                                 // the focused (left) pane's page
     XCTAssertFalse(window.performKeyEquivalent(with: try Self.returnKey(in: window)))
     XCTAssertNotNil(engine.snapshot(of: rightTab)?.crash)
 
-    view.closeButton.performClick(nil)
+    view.secondButton.performClick(nil)
 
     XCTAssertNil(engine.snapshot(of: rightTab), "the pane's page closed")
     XCTAssertNotNil(controller.engineTab(of: left), "the other pane stays")
@@ -344,42 +341,21 @@ final class CrashedTabWindowTests: XCTestCase {
     }
   }
 
-  // MARK: Motion
-
-  func testTheEntranceScalesAndFadesAndReduceMotionOnlyFades() throws {
-    controller.activate(node: first)
-    let tab = try XCTUnwrap(controller.currentTab)
-    controller.crashedTabs.reduceMotion = { false }
-    engine.crash(tab, status: .crashed)
-    let full = try XCTUnwrap(crashedView(on: card)?.entrance)
-    XCTAssertEqual(full.scale, 0.97)
-    XCTAssertNotNil(full.spring)
-    XCTAssertNotNil(crashedView(on: card)?.content.layer?.animation(forKey: "crashedTransform"))
-
-    engine.reload(tab)
-    controller.crashedTabs.reduceMotion = { true }
-    engine.crash(tab, status: .crashed)
-    let reduced = try XCTUnwrap(crashedView(on: card)?.entrance)
-    XCTAssertEqual(reduced.scale, 1)
-    XCTAssertNil(reduced.spring)
-    XCTAssertEqual(reduced.fadeDuration, 0.15)
-    XCTAssertNil(crashedView(on: card)?.content.layer?.animation(forKey: "crashedTransform"))
-  }
-
   // MARK: Worst case
 
   func testAPageWithNoHostAndANarrowCardStillFit() throws {
-    let view = CrashedTabView(tab: TabID(), host: nil)
-    XCTAssertEqual(view.bodyLabel.stringValue,
-                   "Something went wrong while showing this page. Your other tabs are not affected.")
-    let long = CrashedTabView(tab: TabID(), host: String(repeating: "verylonghostname", count: 8) + ".example")
+    XCTAssertEqual(PageNoticeView.sentence(of: .crashed(host: nil)), "Something went wrong while showing this page.")
+    XCTAssertEqual(PageNoticeView.sentence(of: .crashed(host: "")), "Something went wrong while showing this page.")
+    let host = String(repeating: "verylonghostname", count: 8) + ".example"
+    let long = PageNoticeView(.crashed(host: host), theme: SpaceThemeCatalog.defaultFamily.light)
     long.frame = NSRect(x: 0, y: 0, width: 300, height: 400)
     long.layoutSubtreeIfNeeded()
-    XCTAssertLessThanOrEqual(long.bodyLabel.frame.width, 300 - 32)
-    XCTAssertTrue(long.bounds.contains(long.content.frame) || long.content.frame.width <= long.bounds.width + 1)
-    XCTAssertGreaterThan(long.reloadButton.frame.width, 0)
-    long.appearance = NSAppearance(named: .darkAqua)
-    XCTAssertEqual(long.bodyLabel.textColor, ShellTokens.secondaryText.dark.nsColor(), "follows the appearance")
+    let sentence = long.sentenceLabel.frame
+    XCTAssertGreaterThan(sentence.height, 40, "it wraps")
+    for view in [long.titleLabel, long.sentenceLabel, long.mainButton, long.secondButton] as [NSView] {
+      XCTAssertTrue(long.bounds.contains(view.frame), "\(view)")
+    }
+    XCTAssertLessThan(sentence.maxY, long.mainButton.frame.minY)
   }
 }
 
@@ -402,7 +378,6 @@ final class FakeEngineCrashedTabWindowTests: XCTestCase {
     defer { controller.close() }
     controller.window?.setFrame(NSRect(x: 100, y: 100, width: 1200, height: 800), display: false)
     controller.showWindow(nil)
-    controller.crashedTabs.reduceMotion = { true }
     controller.crashedTabs.announce = { _, _ in }
     controller.activate(node: node)
     let tab = try XCTUnwrap(controller.currentTab)
@@ -416,7 +391,7 @@ final class FakeEngineCrashedTabWindowTests: XCTestCase {
     waitUntil("the crashed view", timeout: 10) { controller.crashedTabs.view(on: card)?.tab == tab }
     XCTAssertTrue(controller.window?.isVisible == true, "the window stays up")
 
-    try XCTUnwrap(controller.crashedTabs.view(on: card)).reloadButton.performClick(nil)
+    try XCTUnwrap(controller.crashedTabs.view(on: card)).mainButton.performClick(nil)
     waitUntil("the page recovered", timeout: 10) {
       engine.snapshot(of: tab)?.crash == nil && controller.crashedTabs.view(on: card) == nil
     }

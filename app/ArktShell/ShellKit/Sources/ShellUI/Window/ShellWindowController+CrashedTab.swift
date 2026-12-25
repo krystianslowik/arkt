@@ -20,19 +20,18 @@ protocol CrashedTabHost: NSView {
 extension ContentCardView: CrashedTabHost {}
 extension PeekCardView: CrashedTabHost {}
 
-/// Places one `CrashedTabView` on each card that shows a crashed tab and takes it off the others. The controller says
-/// which card shows which crashed tab; this owns the views, their entrance and the spoken alert.
+/// Places one `PageNoticeView` on each card that shows a crashed tab and takes it off the others. The controller says
+/// which card shows which crashed tab; this places the views and speaks the alert.
 @MainActor
 final class CrashedTabPresenter {
-  /// A card that shows a crashed tab, and the page's host for the body line.
+  /// A card that shows a crashed tab, the page's host for the sentence, and its Space's theme (nil: Little Arkt).
   struct Placement {
     let card: any CrashedTabHost
     let tab: TabID
     let host: String?
+    let theme: SpaceThemeInfo?
   }
 
-  /// Reduce Motion, read at each entrance. Tests set it.
-  var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
   /// Speaks the alert when a view appears. Tests replace it to count what was said.
   var announce: @MainActor (String, NSView) -> Void = { text, view in
     NSAccessibility.post(element: view, notification: .announcementRequested, userInfo: [
@@ -43,30 +42,32 @@ final class CrashedTabPresenter {
   var onClose: (@MainActor (TabID) -> Void)?
 
   /// The view on `card`, if it shows one.
-  func view(on card: any CrashedTabHost) -> CrashedTabView? { card.pageOverlayView as? CrashedTabView }
+  func view(on card: any CrashedTabHost) -> PageNoticeView? {
+    (card.pageOverlayView as? PageNoticeView).flatMap { $0.tab == nil ? nil : $0 }
+  }
 
   /// Puts the views in place on `cards`: a card in `placements` keeps its view for the same tab or gets a new one; any
-  /// other card loses its view. A new view for `crashedNow` (the crash happened on screen) plays its entrance; one that
-  /// came with a tab switch shows at once. Every new view is announced. Returns the new views.
+  /// other card loses its view. Every new view is announced. Returns the new views.
   @discardableResult
-  func apply(cards: [any CrashedTabHost], placements: [Placement], crashedNow: TabID? = nil) -> [CrashedTabView] {
-    var made: [CrashedTabView] = []
+  func apply(cards: [any CrashedTabHost], placements: [Placement]) -> [PageNoticeView] {
+    var made: [PageNoticeView] = []
     for card in cards {
       guard let placement = placements.first(where: { $0.card === card }) else {
         if view(on: card) != nil { card.setPageOverlay(nil) }
         continue
       }
       if let existing = view(on: card), existing.tab == placement.tab {
-        existing.update(host: placement.host)
+        existing.kind = .crashed(host: placement.host)
         continue
       }
-      let view = CrashedTabView(tab: placement.tab, host: placement.host)
+      let view = PageNoticeView(.crashed(host: placement.host), theme: placement.theme)
       let tab = placement.tab
-      view.onReload = { [weak self] in self?.onReload?(tab) }
-      view.onClose = { [weak self] in self?.onClose?(tab) }
+      view.tab = tab
+      view.onAction = { [weak self] action in
+        if action == .reload { self?.onReload?(tab) } else { self?.onClose?(tab) }
+      }
       card.setPageOverlay(view)
-      if tab == crashedNow { view.playEntrance(reduceMotion: reduceMotion()) }
-      announce(CrashedTabView.title + ". " + view.bodyLabel.stringValue, view)
+      announce(PageNoticeView.title(of: view.kind) + ". " + PageNoticeView.sentence(of: view.kind), view)
       made.append(view)
     }
     return made
@@ -91,11 +92,11 @@ extension ShellWindowController {
     return (card, session.tab)
   }
 
-  /// Places the crashed tab view on every card whose page is a crashed tab and takes it off the rest. `crashed` is a
-  /// tab whose crash was just reported: its view plays the entrance. A new view takes focus on Reload when the
+  /// Places the crashed tab view on every card whose page is a crashed tab and takes it off the rest. A new
+  /// view takes focus on Reload when the
   /// window's focus was on its card (or nowhere): the current tab's card while no Peek is open, the Peek's card while
   /// one is (#683).
-  func refreshCrashedTabs(crashed: TabID? = nil) {
+  func refreshCrashedTabs() {
     let peekCard = self.peekCard
     let cards: [any CrashedTabHost] = pageCards + (peekCard.map { [$0.card] } ?? [])
     let tabs = Array(tabsByNode.values) + privateTabs
@@ -104,12 +105,14 @@ extension ShellWindowController {
       guard let page = card.contentView,
             let tab = tabs.first(where: { engine.contentView(for: $0) === page }),
             let snapshot = engine.snapshot(of: tab), snapshot.crash != nil else { continue }
-      placements.append(.init(card: card, tab: tab, host: snapshot.url.flatMap(HostDisplay.host(of:))))
+      placements.append(.init(card: card, tab: tab, host: snapshot.url.flatMap(HostDisplay.host(of:)),
+                              theme: noticeTheme(for: nodeByTab[tab])))
     }
     if let (card, tab) = peekCard, let snapshot = engine.snapshot(of: tab), snapshot.crash != nil {
-      placements.append(.init(card: card, tab: tab, host: snapshot.url.flatMap(HostDisplay.host(of:))))
+      placements.append(.init(card: card, tab: tab, host: snapshot.url.flatMap(HostDisplay.host(of:)),
+                              theme: noticeTheme(for: nil)))
     }
-    let made = crashedTabs.apply(cards: cards, placements: placements, crashedNow: crashed)
+    let made = crashedTabs.apply(cards: cards, placements: placements)
     // Return is Reload on the current tab's view only (a split may show two), and never while a Peek is open: then
     // it is the Peek's view's.
     for card in pageCards {
@@ -124,8 +127,8 @@ extension ShellWindowController {
     guard let window else { return }
     let focused = peek.isOpen ? peekCard?.tab : currentTab
     guard let focused, let view = made.first(where: { $0.tab == focused }),
-          let card = view.superview?.superview, CrashedTabView.focusIsOnPage(of: card, in: window) else { return }
-    window.makeFirstResponder(view.reloadButton)              // with Full Keyboard Access; else Return presses it
+          let card = view.superview?.superview, PageNoticeView.focusIsOnPage(of: card, in: window) else { return }
+    window.makeFirstResponder(view.mainButton)                // with Full Keyboard Access; else Return presses it
   }
 
   /// Reload on the view: the engine reloads the page; `.tabRecovered` takes the view down, and the page gets the focus
@@ -133,7 +136,7 @@ extension ShellWindowController {
   private func reloadCrashedTab(_ tab: TabID) {
     let cards: [any CrashedTabHost] = pageCards + (peekCard.map { [$0.card] } ?? [])
     let card = cards.first { crashedTabs.view(on: $0)?.tab == tab }
-    let focusOnPage = card.flatMap { card in window.map { CrashedTabView.focusIsOnPage(of: card, in: $0) } } ?? false
+    let focusOnPage = card.flatMap { card in window.map { PageNoticeView.focusIsOnPage(of: card, in: $0) } } ?? false
     let shown = peek.isOpen ? peekCard?.tab : currentTab
     engine.reload(tab)
     if focusOnPage, tab == shown, let window, let page = engine.contentView(for: tab), page.window === window {

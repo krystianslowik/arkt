@@ -725,7 +725,8 @@ final class CommandBarBehaviourTests: XCTestCase {
     let last = bar.results.count - 1
     let clip = bar.barView.scrollView.frame
     XCTAssertEqual(clip.maxY, bar.barView.bounds.maxY - 6)
-    XCTAssertTrue((0...last).contains { table.rect(ofRow: $0).maxY == table.visibleRect.maxY }, "ends below a whole row")
+    XCTAssertTrue((0...last).contains { table.rect(ofRow: $0).maxY == table.visibleRect.maxY },
+                  "ends below a whole row")
     XCTAssertFalse(table.visibleRect.contains(table.rect(ofRow: last)), "the last row starts out of view")
     let scroller = bar.barView.scroller
     XCTAssertFalse(scroller.isHidden)

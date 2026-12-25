@@ -114,7 +114,7 @@ final class TabHandoffTests: XCTestCase {
     let tab = try XCTUnwrap(first.currentTab)
     second.activate(node: world.today[0])
 
-    try XCTUnwrap(first.handoffPlaceholder).moveHereButton.performClick(nil)
+    try XCTUnwrap(first.handoffPlaceholder).mainButton.performClick(nil)
 
     XCTAssertEqual(first.currentTab, tab)
     XCTAssertNil(second.currentTab)

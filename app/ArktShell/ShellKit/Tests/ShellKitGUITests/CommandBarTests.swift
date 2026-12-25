@@ -128,7 +128,8 @@ final class CommandBarTests: XCTestCase {
     let parent = window.frame
     XCTAssertEqual(panel.frame.width, min(560, parent.width - 48), accuracy: 1)
     XCTAssertEqual(panel.frame.midX, parent.midX, accuracy: 1)
-    XCTAssertEqual(panel.frame.maxY, parent.maxY - CommandBarGeometry.top(in: parent.height, typicalHeight: 520), accuracy: 1)
+    let top = CommandBarGeometry.top(in: parent.height, typicalHeight: 520)
+    XCTAssertEqual(panel.frame.maxY, parent.maxY - top, accuracy: 1)
     XCTAssertEqual(panel.frame.height, CommandBarGeometry.inputHeight)          // empty Cmd-T: input row only
     // The surface follows the window behind it, light or dark (the panel no longer forces dark).
     let expected: NSAppearance.Name = ThemeFlavor(appearance: window.effectiveAppearance) == .dark ? .darkAqua : .aqua

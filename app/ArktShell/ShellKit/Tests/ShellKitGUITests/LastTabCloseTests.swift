@@ -71,6 +71,8 @@ final class LastTabCloseTests: XCTestCase {
     XCTAssertNil(harness.controller.engineWindow)
     XCTAssertNil(harness.controller.currentTab)
     XCTAssertNil(harness.controller.rootView.card.contentView, "the empty card of an empty Space")
+    let notice = try XCTUnwrap(harness.controller.rootView.card.pageOverlayView as? PageNoticeView)
+    XCTAssertTrue(notice.titleLabel.stringValue.hasPrefix("Nothing open in "))
     XCTAssertNil(harness.controller.rootView.card.emptyStateView, "not the first-run panel")
     XCTAssertEqual(harness.rows, harness.pinned, "every row stays")
     XCTAssertEqual(harness.controller.currentSpace, harness.space)

@@ -1,8 +1,8 @@
 import AppKit
 
-/// A table row that draws its own selection: a neutral `commandBarSelectedRow` fill with the panel row's corner over the row's
-/// content (not its group header). No tick, no stroke, no slide. It tells its cell whether it is selected (the trailing
-/// group changes) and speaks for the row to accessibility.
+/// A table row that draws its own selection: a neutral `commandBarSelectedRow` fill with the panel row's corner over
+/// the row's content (not its group header). No tick, no stroke, no slide. It tells its cell whether it is selected
+/// (the trailing group changes) and speaks for the row to accessibility.
 @MainActor
 final class CommandBarRowView: NSTableRowView {
   static let identifier = NSUserInterfaceItemIdentifier("commandBar.row")

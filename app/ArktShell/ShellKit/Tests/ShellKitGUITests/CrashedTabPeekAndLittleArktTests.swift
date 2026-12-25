@@ -40,7 +40,6 @@ final class CrashedPeekTests: XCTestCase {
     controller.peek.announce = { _, _ in }
     scheduledToasts = []
     controller.peek.scheduleClosedToast = { [unowned self] _, show in scheduledToasts.append(show) }
-    controller.crashedTabs.reduceMotion = { true }
     controller.crashedTabs.announce = { [unowned self] text, _ in spoken.append(text) }
   }
 
@@ -54,7 +53,7 @@ final class CrashedPeekTests: XCTestCase {
   private var window: NSWindow { controller.window! }
   private var sourceCard: ContentCardView { controller.rootView.card }
   private func peekCard() throws -> PeekCardView { try XCTUnwrap(controller.peek.overlay).card }
-  private func peekView() throws -> CrashedTabView? { controller.crashedTabs.view(on: try peekCard()) }
+  private func peekView() throws -> PageNoticeView? { controller.crashedTabs.view(on: try peekCard()) }
 
   /// Opens a Peek over the pinned tab and lets its motion settle. Returns (source, peek) tabs.
   private func openPeek() throws -> (source: TabID, peek: TabID) {
@@ -96,7 +95,7 @@ final class CrashedPeekTests: XCTestCase {
     XCTAssertEqual(view.frame, (try peekCard()).surface.bounds)
     XCTAssertTrue(view.isDefault, "the Peek answers the keyboard")
     XCTAssertEqual(spoken, ["This page quit unexpectedly. " +
-                            "Something went wrong while showing atlas.example. Your other tabs are not affected."])
+                            "Something went wrong while showing atlas.example."])
   }
 
   func testReloadRecoversThePeekPage() throws {
@@ -105,7 +104,7 @@ final class CrashedPeekTests: XCTestCase {
     engine.crash(peek, status: .crashed)
     let view = try XCTUnwrap(try peekView())
 
-    view.reloadButton.performClick(nil)
+    view.mainButton.performClick(nil)
 
     XCTAssertNil(engine.snapshot(of: peek)?.crash)
     XCTAssertNil(try peekView())
@@ -118,7 +117,7 @@ final class CrashedPeekTests: XCTestCase {
     let (source, peek) = try openPeek()
     engine.crash(peek, status: .crashed)
 
-    try XCTUnwrap(try peekView()).closeButton.performClick(nil)
+    try XCTUnwrap(try peekView()).secondButton.performClick(nil)
     controller.peek.animator.settleNow()
 
     XCTAssertFalse(controller.peek.isOpen)
@@ -182,7 +181,6 @@ final class CrashedPeekTests: XCTestCase {
     XCTAssertEqual(controller.peek.session?.tab, peek)
     XCTAssertEqual(controller.currentTab, source)
     let view = try XCTUnwrap(try peekView())
-    XCTAssertNil(view.entrance, "the crash was not on screen: no entrance")
     XCTAssertEqual(spoken.count, 1)
   }
 
@@ -223,7 +221,7 @@ final class CrashedPeekTests: XCTestCase {
     let sourceView = try XCTUnwrap(controller.crashedTabs.view(on: sourceCard), "the source shows its view under it")
     XCTAssertTrue(window.firstResponder === engine.contentView(for: peek), "the source never takes the focus")
     engine.crash(peek, status: .crashed)
-    XCTAssertFalse(window.firstResponder === sourceView.reloadButton)
+    XCTAssertFalse(window.firstResponder === sourceView.mainButton)
 
     XCTAssertTrue(window.performKeyEquivalent(with: try Self.key(36, in: window)))
 
@@ -242,7 +240,7 @@ final class CrashedPeekTests: XCTestCase {
     XCTAssertTrue(window.makeFirstResponder(nil))
     engine.crash(source, status: .crashed)
     let sourceView = try XCTUnwrap(controller.crashedTabs.view(on: sourceCard))
-    XCTAssertFalse(window.firstResponder === sourceView.reloadButton)
+    XCTAssertFalse(window.firstResponder === sourceView.mainButton)
 
     XCTAssertFalse(window.performKeyEquivalent(with: try Self.key(36, in: window)))
 
@@ -263,25 +261,6 @@ final class CrashedPeekTests: XCTestCase {
     XCTAssertFalse(controller.peek.isOpen, "Esc closed the Peek")
     XCTAssertNotNil(engine.snapshot(of: source)?.crash, "Esc did not reload the source")
     XCTAssertNotNil(controller.crashedTabs.view(on: sourceCard), "the source keeps its view")
-  }
-
-  // MARK: Motion
-
-  func testThePeekEntranceScalesAndFadesAndReduceMotionOnlyFades() throws {
-    let (_, peek) = try openPeek()
-    controller.crashedTabs.reduceMotion = { false }
-    engine.crash(peek, status: .crashed)
-    let full = try XCTUnwrap(try peekView()?.entrance)
-    XCTAssertEqual(full.scale, 0.97)
-    XCTAssertNotNil(full.spring)
-
-    engine.reload(peek)
-    controller.crashedTabs.reduceMotion = { true }
-    engine.crash(peek, status: .crashed)
-    let reduced = try XCTUnwrap(try peekView()?.entrance)
-    XCTAssertEqual(reduced.scale, 1)
-    XCTAssertNil(reduced.spring)
-    XCTAssertNil(try peekView()?.content.layer?.animation(forKey: "crashedTransform"))
   }
 }
 
@@ -325,7 +304,6 @@ final class CrashedLittleArktTests: XCTestCase {
     let little = try XCTUnwrap(set.littleArkts.first { $0.engineWindow == id })
     little.finishMotion()
     little.drivesDisplayLink = false
-    little.crashedTabs.reduceMotion = { true }
     little.crashedTabs.announce = { [unowned self] text, _ in spoken.append(text) }
     let tab = try XCTUnwrap(engine.activeTab(in: id))
     return (little, id, tab)
@@ -351,7 +329,7 @@ final class CrashedLittleArktTests: XCTestCase {
     XCTAssertTrue(view.isDefault)
     XCTAssertNil(main.crashedTabs.view(on: main.rootView.card), "the main window is unaffected")
     XCTAssertEqual(spoken, ["This page quit unexpectedly. " +
-                            "Something went wrong while showing signin.example. Your other tabs are not affected."])
+                            "Something went wrong while showing signin.example."])
   }
 
   func testReloadRecoversThePageAndGivesItTheFocus() throws {
@@ -362,7 +340,7 @@ final class CrashedLittleArktTests: XCTestCase {
     engine.crash(tab, status: .crashed)
     let view = try XCTUnwrap(little.crashedTabs.view(on: little.card))
 
-    view.reloadButton.performClick(nil)
+    view.mainButton.performClick(nil)
 
     XCTAssertNil(engine.snapshot(of: tab)?.crash)
     XCTAssertNil(little.crashedTabs.view(on: little.card))
@@ -387,7 +365,7 @@ final class CrashedLittleArktTests: XCTestCase {
     let (little, id, tab) = try openPopup()
     engine.crash(tab, status: .crashed)
 
-    try XCTUnwrap(little.crashedTabs.view(on: little.card)).closeButton.performClick(nil)
+    try XCTUnwrap(little.crashedTabs.view(on: little.card)).secondButton.performClick(nil)
     little.finishMotion()
 
     XCTAssertFalse(engine.windowIDs.contains(id), "the window closed, as Cmd-W does there")
@@ -410,22 +388,5 @@ final class CrashedLittleArktTests: XCTestCase {
     let page = try XCTUnwrap(engine.contentView(for: tab))
     XCTAssertTrue(little.card.contentView === page, "the page came back")
     XCTAssertEqual(little.crashedTabs.view(on: little.card)?.tab, tab, "covered, not blank")
-  }
-
-  func testTheEntranceScalesAndFadesAndReduceMotionOnlyFades() throws {
-    _ = set.openWindow()
-    let (little, _, tab) = try openPopup()
-    little.crashedTabs.reduceMotion = { false }
-    engine.crash(tab, status: .crashed)
-    let full = try XCTUnwrap(little.crashedTabs.view(on: little.card)?.entrance)
-    XCTAssertEqual(full.scale, 0.97)
-    XCTAssertNotNil(full.spring)
-
-    engine.reload(tab)
-    little.crashedTabs.reduceMotion = { true }
-    engine.crash(tab, status: .crashed)
-    let reduced = try XCTUnwrap(little.crashedTabs.view(on: little.card)?.entrance)
-    XCTAssertEqual(reduced.scale, 1)
-    XCTAssertNil(reduced.spring)
   }
 }

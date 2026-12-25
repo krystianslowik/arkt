@@ -25,19 +25,19 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   public let toasts: ToastPresenter
   /// Shown in the content card while this window's profile has no Space (decision 3). Made on first use, as nearly
   /// every window has a Space and its buttons take time at the first window of a launch (#1100).
-  var emptyState: EmptyStateView {
+  var emptyState: PageNoticeView {
     if let madeEmptyState { return madeEmptyState }
-    let view = EmptyStateView(frame: .zero)
-    view.onNewSpace = { [weak self] in self?.onNewSpace?() }
-    view.onImport = { [weak self] in self?.onImportFromArc?() }
-    view.showsImport = isArcImportAvailable
+    let view = PageNoticeView(.welcome(canImport: isArcImportAvailable), theme: defaultNoticeTheme)
+    wireNotice(view)
     madeEmptyState = view
     return view
   }
-  private(set) var madeEmptyState: EmptyStateView?
-  /// Arc's sidebar file exists (existence check only); shows "Import from Arc" in the empty state.
-  public var isArcImportAvailable = false { didSet { madeEmptyState?.showsImport = isArcImportAvailable } }
-  /// "Import from Arc" in the empty state.
+  private(set) var madeEmptyState: PageNoticeView?
+  /// Another browser's data was found (existence check only); shows Import in the empty state.
+  public var isArcImportAvailable = false {
+    didSet { madeEmptyState?.kind = .welcome(canImport: isArcImportAvailable) }
+  }
+  /// Import in the empty state.
   public var onImportFromArc: (@MainActor () -> Void)?
   /// "New Space" in the empty state. Default: `newSpace(_:)` ("Space N" after the current Space, title open).
   public var onNewSpace: (@MainActor () -> Void)?
@@ -135,7 +135,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// window on its own, which always loads the page.
   var onTakeOverLiveTab: (@MainActor (NodeID) -> LiveTabHandoff)?
   /// The placeholder shown where a page moved to another window (#300); made on the first handoff.
-  var handoffPlaceholder: HandoffPlaceholderView?
+  var handoffPlaceholder: PageNoticeView?
   /// This window let go of its last page: it moved to another window (#300), or it closed (#386; Chromium closes a
   /// `Browser` with its last tab). The engine may close the emptied engine window; when it reports that close as
   /// `.lastTabClosed`, this window stays open without one, and the next page it shows makes a new one (#401).
@@ -441,6 +441,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     // Crossfade only when the current Space's theme changed; a reorder snaps (the pager already jumped).
     let crossfade = sidebarController.consumeThemeCrossfade()
     rootView.themeBackground.replaceThemes(drawnThemes(), crossfade: crossfade)
+    refreshNoticeThemes(crossfade: crossfade)
     refreshToastFlavor()
   }
 
@@ -491,6 +492,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 
   func updateEmptyState() {
     rootView.card.setEmptyState(isShowingEmptyState ? emptyState : nil)
+    refreshEmptyPage()
   }
 
   /// Cmd-Opt-Right (KB-033).
@@ -943,6 +945,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 
   /// Events of this window's tabs (`observe(window:)`).
   func handle(_ event: EngineEvent) {
+    defer { refreshEmptyPage() }                                    // #1198: once a successor is shown
     pageLoading.handle(event)                                       // #649: before the map, as a private page has no row
     switch event {
     case .dialogRequested, .dialogEnded:
@@ -959,8 +962,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     case .targetURLChanged:
       statusPill.handle(event)                                      // #114: a Peek's page has no row, so before the map
       return
-    case .tabCrashed(let tab, _):
-      refreshCrashedTabs(crashed: tab)                              // #578: before the map, as a private page has no row
+    case .tabCrashed:
+      refreshCrashedTabs()                                          // #578: before the map: a private page has no row
       return
     case .tabRecovered:
       refreshCrashedTabs()

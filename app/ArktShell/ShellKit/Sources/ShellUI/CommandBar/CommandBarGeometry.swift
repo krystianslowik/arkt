@@ -99,10 +99,10 @@ public enum CommandBarGeometry {
   /// coordinates, is where the command bar is centered while it has room for the bar.
   static func frame(in bounds: CGRect, pageArea: CGRect? = nil, typicalHeight: CGFloat = typicalHeight,
                     rowCount: Int, headers: Set<Int>) -> CGRect {
-    let width = min(width, bounds.width - 2 * sideMargin)
+    let width = min(Self.width, bounds.width - 2 * sideMargin)
     let area = pageArea.flatMap { $0.width >= Self.width + 2 * sideMargin ? $0 : nil } ?? bounds
-    let top = top(in: bounds.height, typicalHeight: typicalHeight)
-    let height = height(rowCount: rowCount, headers: headers, limit: bounds.height - top - bottomMargin)
+    let top = Self.top(in: bounds.height, typicalHeight: typicalHeight)
+    let height = Self.height(rowCount: rowCount, headers: headers, limit: bounds.height - top - bottomMargin)
     return CGRect(x: (area.midX - width / 2).rounded(), y: bounds.maxY - top - height, width: width, height: height)
   }
 
