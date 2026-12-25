@@ -35,14 +35,18 @@ final class ArchiveClearSheet {
 
   static let note = "This includes items hidden by the current filters."
 
-  /// What the kept copies are; `date` is only given for one.
+  /// What the kept copies are; the date is only given for one, in English like the text, in the region's order.
   static func keptNote(_ copies: [Date], also: Bool, locale: Locale = .current) -> String {
     let kept = also ? "Arkt also kept" : "Arkt kept"
     guard copies.count == 1, let date = copies.first else {
       return "\(kept) \(copies.count) copies of your data from before updates. They may hold archived items and stay "
         + "on this Mac until you delete them."
     }
-    let day = date.formatted(.dateTime.day().month(.wide).year().locale(locale))
+    // Not the region's English itself: Germany's writes "15. January".
+    let region = Locale(languageCode: .english, languageRegion: locale.region)
+    let dayFirst = DateFormatter.dateFormat(fromTemplate: "dMMMM", options: 0, locale: region)?.hasPrefix("d") == true
+    let english = Locale(identifier: dayFirst ? "en_GB" : "en_US")
+    let day = date.formatted(.dateTime.day().month(.wide).year().locale(english))
     return "\(kept) a copy of your data from before an update, made on \(day). It may hold archived items and stays on "
       + "this Mac until you delete it."
   }

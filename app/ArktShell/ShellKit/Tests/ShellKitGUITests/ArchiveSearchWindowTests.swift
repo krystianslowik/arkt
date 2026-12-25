@@ -483,7 +483,8 @@ final class ArchiveSearchWindowTests: XCTestCase {
 
   // MARK: - Kept copies (#1087)
 
-  private static let madeOn = Date(timeIntervalSinceReferenceDate: 0)
+  /// The middle of 15 January 2001, the same day in nearly every time zone.
+  private static let madeOn = Date(timeIntervalSinceReferenceDate: 14.5 * 86_400)
 
   /// The copy is named and its box is off. It goes only when the box is on and the Archive was cleared.
   func testClearArchiveDeletesTheKeptCopyOnlyWhenAskedAndAfterTheClear() async throws {
@@ -543,11 +544,11 @@ final class ArchiveSearchWindowTests: XCTestCase {
   }
 
   func testTheKeptCopyTexts() throws {
-    let locale = Locale(identifier: "en_US")
-    let day = Self.madeOn.formatted(.dateTime.day().month(.wide).year().locale(locale))
-    XCTAssertEqual(ArchiveClearSheet.keptNote([Self.madeOn], also: true, locale: locale),
-                   "Arkt also kept a copy of your data from before an update, made on \(day). It may hold archived "
-                     + "items and stays on this Mac until you delete it.")
+    for (locale, day) in [("en_US", "January 15, 2001"), ("pl_PL", "15 January 2001"), ("de_DE", "15 January 2001")] {
+      XCTAssertEqual(ArchiveClearSheet.keptNote([Self.madeOn], also: true, locale: Locale(identifier: locale)),
+                     "Arkt also kept a copy of your data from before an update, made on \(day). It may hold archived "
+                       + "items and stays on this Mac until you delete it.", locale)
+    }
     XCTAssertEqual(ArchiveClearSheet.keptNote([Self.madeOn, Self.madeOn], also: false),
                    "Arkt kept 2 copies of your data from before updates. They may hold archived items and stay on this "
                      + "Mac until you delete them.")
