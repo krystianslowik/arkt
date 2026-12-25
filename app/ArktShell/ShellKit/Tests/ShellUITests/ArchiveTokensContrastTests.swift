@@ -32,6 +32,18 @@ struct ArchiveTokensContrastTests {
     #expect(Self.ratio(ShellTokens.primaryText.resolve(flavor), on: selected) >= 4.5)
   }
 
+  /// The letter tile of the Archive's and the History's rows stands out from the window, and its letter reads on it, in a
+  /// plain and in a selected row.
+  @Test(arguments: flavors)
+  func letterTilesShowInTheLibrary(flavor: ThemeFlavor) {
+    let plain = Self.surface(flavor)
+    let tile = ShellTokens.controlFill1.resolve(flavor)
+    #expect(ShellContrastProbe.ratio(ShellContrastProbe.over(tile, plain), ShellContrastProbe.toP3(plain)) >= 1.15)
+    for row in [plain, ShellContrastProbe.over(tile, plain)] {
+      #expect(Self.ratio(SidebarGlyphs.letterInk.resolve(flavor), on: ShellContrastProbe.over(tile, row)) >= 4.5)
+    }
+  }
+
   /// A Space chip is the Space's color at 16 % over the surface; its name stays readable for every shipped theme's
   /// first stop (the color the chip uses).
   @Test(arguments: flavors)

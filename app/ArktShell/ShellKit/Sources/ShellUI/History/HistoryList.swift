@@ -208,7 +208,7 @@ final class HistoryRowCellView: NSTableCellView, LibraryRowCell {
   let icon = NSImageView()
   let titleView = ArchiveTitleView()
   let hostView = ArchiveTitleView()
-  let timeField = NSTextField(labelWithString: "")
+  let timeField = TokenLabel(labelWithString: "")
   private let tile = CALayer()
   private var iconSize = ArchiveMetrics.tile
   private var timeWidth = ArchiveMetrics.timeWidth
@@ -251,11 +251,11 @@ final class HistoryRowCellView: NSTableCellView, LibraryRowCell {
     timeField.stringValue = clock.time(visit.visited)
     timeField.textColor = secondary.nsColor()
     icon.image = favicon ?? SidebarGlyphs.letter(for: title, url: visit.url, flavor: flavor, size: ArchiveMetrics.tile,
-                                                 scale: scale)
+                                                 scale: scale, fill: ShellTokens.controlFill1)
     iconSize = favicon == nil ? ArchiveMetrics.tile : ArchiveMetrics.favicon
     ArchiveMotion.set {
       tile.isHidden = favicon == nil
-      tile.backgroundColor = SidebarGlyphs.letterFill.resolve(flavor).cgColor
+      tile.backgroundColor = ShellTokens.controlFill1.resolve(flavor).cgColor
     }
     setAccessibilityLabel("\(title), \(host), \(clock.time(visit.visited))")
     toolTip = "\(title)\n\(HostDisplay.address(visit.url))"

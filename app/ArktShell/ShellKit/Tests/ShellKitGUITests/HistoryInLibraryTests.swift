@@ -12,6 +12,8 @@ final class GatedHistory: EngineBrowsingHistory {
   let memory: MemoryBrowsingHistory
   var holdsReads = false
   var holdsDeletions = false
+  var holdsCounts = false
+  private(set) var iconRequests: [URL] = []
   var failsDeletions = false
   private(set) var held: [CheckedContinuation<Void, Never>] = []
   private(set) var limits: [Int] = []
@@ -33,7 +35,10 @@ final class GatedHistory: EngineBrowsingHistory {
     if holdsReads { await hold() }                 // what was read is of before anything that happens meanwhile
     return page
   }
-  func count(matching query: BrowsingHistoryQuery) async throws -> Int { try await memory.count(matching: query) }
+  func count(matching query: BrowsingHistoryQuery) async throws -> Int {
+    if holdsCounts { await hold() }
+    return try await memory.count(matching: query)
+  }
   func delete(_ visits: [BrowsingVisit], source: BrowsingHistorySource) async throws {
     if holdsDeletions { await hold() }
     if failsDeletions { throw BrowsingHistoryError.unavailable }
@@ -44,7 +49,10 @@ final class GatedHistory: EngineBrowsingHistory {
     if failsDeletions { throw BrowsingHistoryError.unavailable }
     try await memory.delete(matching: query)
   }
-  func favicons(of pages: [URL]) async -> [URL: Data] { await memory.favicons(of: pages) }
+  func favicons(of pages: [URL]) async -> [URL: Data] {
+    iconRequests += pages
+    return await memory.favicons(of: pages)
+  }
   func observe(_ handler: @escaping @MainActor () -> Void) -> EngineObservation { memory.observe(handler) }
 }
 
@@ -134,10 +142,10 @@ final class HistoryInLibraryTests: XCTestCase {
 
   private var selected: [String] { section.tableView.selectedRowIndexes.map { lines[$0] } }
 
-  private func press(_ code: UInt16, _ flags: NSEvent.ModifierFlags = []) throws {
+  private func press(_ code: UInt16, _ flags: NSEvent.ModifierFlags = [], isRepeat: Bool = false) throws {
     let event = try XCTUnwrap(NSEvent.keyEvent(
       with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
-      characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+      characters: "", charactersIgnoringModifiers: "", isARepeat: isRepeat, keyCode: code))
     section.tableView.keyDown(with: event)
   }
 
@@ -243,7 +251,51 @@ final class HistoryInLibraryTests: XCTestCase {
     XCTAssertEqual(section.visits.count, 5)
   }
 
+  func testTheRowsOfTheLastSearchAreGoneWhenTheSectionOpensAgain() async throws {
+    visitThreeDays()
+    await open()
+    section.setSearchText("d.example")
+    await section.pendingLoad?.value
+    library.select(.downloads)
+    history.holdsReads = true
+    library.select(.history)
+    XCTAssertEqual(lines, [])
+    XCTAssertTrue(section.emptyState.isHidden, "no word before the answer")
+    await suspendUntil("the list is read") { !history.held.isEmpty }
+    history.holdsReads = false
+    history.release()
+    await section.pendingLoad?.value
+    XCTAssertEqual(section.visits.count, 5)
+  }
+
   // MARK: Search and filter
+
+  /// The last list's count is no count of the new results.
+  func testANewSearchShowsNoCountUntilItIsCounted() async throws {
+    visitThreeDays()
+    await open()
+    history.holdsCounts = true
+    section.setSearchText("d.example")
+    await suspendUntil("the results show") { lines == ["Yesterday", "d"] }
+    XCTAssertEqual(section.resultsLabel.stringValue, "")
+    history.holdsCounts = false
+    await suspendUntil("they are counted") { !history.held.isEmpty }
+    history.release()
+    await section.pendingLoad?.value
+    XCTAssertEqual(section.resultsLabel.stringValue, "1 result")
+  }
+
+  func testDownWithoutResultsKeepsTheFocusInTheSearchField() async throws {
+    visitThreeDays()
+    await open()
+    section.setSearchText("nothing")
+    await section.pendingLoad?.value
+    library.window?.makeFirstResponder(section.searchField)
+    let before = library.window?.firstResponder
+    XCTAssertTrue(section.control(section.searchField, textView: NSTextView(),
+                                  doCommandBy: #selector(NSResponder.moveDown(_:))))
+    XCTAssertTrue(library.window?.firstResponder === before)
+  }
 
   func testASearchKeepsTheDaysMarksTheMatchAndCounts() async throws {
     visit("flora", hoursAgo: 1, title: "Field guide")
@@ -407,6 +459,38 @@ final class HistoryInLibraryTests: XCTestCase {
     await settle()
     XCTAssertEqual(lines.prefix(2), ["Today", "a"])
     XCTAssertEqual(section.toasts.current?.text, "History could not be deleted.")
+    XCTAssertFalse(said.contains("1 page deleted"), "nothing was")
+  }
+
+  /// A held key does not clear the history row by row: there is no undo.
+  func testAHeldDeleteKeyDeletesOnce() async throws {
+    visitThreeDays()
+    await open()
+    try select("a")
+    try press(51)
+    for code: UInt16 in [51, 51, 117] { try press(code, isRepeat: true) }
+    await settle()
+    XCTAssertEqual(section.visits.map(\.title), ["b", "c", "d", "e"])
+  }
+
+  /// Everything loaded is deleted and more follows: the list waits for the engine, it does not ask on and on for pages
+  /// that are about to go.
+  func testNothingIsReadOnWhileTheEngineDeletes() async throws {
+    for index in 0..<250 { visit("p\(index)", hoursAgo: Double(index) / 100) }
+    await open()
+    history.holdsDeletions = true
+    section.tableView.selectAll(nil)
+    section.deleteSelected()
+    await suspendUntil("the engine deletes") { history.held.count == 1 && section.tableView.numberOfRows == 0 }
+    let reads = history.limits.count
+    for _ in 0..<500 { await Task.yield() }
+    section.checkAutoLoad()
+    for _ in 0..<500 { await Task.yield() }
+    XCTAssertEqual(history.limits.count, reads)
+    history.holdsDeletions = false
+    history.release()
+    await settle()
+    XCTAssertEqual(section.visits.first?.title, "p100")
   }
 
   func testUnderReduceMotionRowsFadeBeforeTheGapCloses() async throws {
@@ -525,6 +609,35 @@ final class HistoryInLibraryTests: XCTestCase {
     XCTAssertEqual(Array(history.limits.dropFirst(reads)), [450])
   }
 
+  /// A visit comes while the next page is read, and the list, read again at its depth, ends a visit earlier: the page
+  /// behind the old end would leave that visit out.
+  func testAVisitDuringTheNextPageLeavesNoGap() async throws {
+    for index in 0..<150 { visit("p\(index)", hoursAgo: Double(index + 1) / 100) }
+    await open()
+    history.holdsReads = true
+    section.tableView.scrollRowToVisible(section.tableView.numberOfRows - 1)
+    section.checkAutoLoad()
+    await suspendUntil("the next page is read") { history.held.count == 1 }
+    let next = section.pendingLoad
+    history.holdsReads = false
+    visit("new")
+    await suspendUntil("the list is read again") { section.visits.first?.title == "new" }
+    XCTAssertEqual(section.visits.count, 100)
+    history.release()
+    await next?.value
+    XCTAssertEqual(section.visits.map(\.title), ["new"] + (0..<150).map { "p\($0)" })
+  }
+
+  func testAPageWithoutAnIconIsAskedForAgainWhenTheSectionOpens() async throws {
+    visit("a")
+    await open()
+    await suspendUntil("the icon is asked for") { history.iconRequests.count == 1 }
+    library.select(.downloads)
+    library.select(.history)
+    await section.pendingLoad?.value
+    await suspendUntil("it is asked for again") { history.iconRequests.count == 2 }
+  }
+
   // MARK: VoiceOver
 
   func testVoiceOverReadsRowsHeadingsAndTheirButtons() async throws {
@@ -583,6 +696,23 @@ final class HistoryRecordingTests: XCTestCase {
     XCTAssertFalse(regular.engineHost.isPrivate)
     XCTAssertTrue(incognito.engineHost.isPrivate)
     XCTAssertTrue(blank.engineHost.isPrivate)
+  }
+
+  /// Nobody can say whether the window was private: then it was.
+  func testAHostWithoutItsControllerIsPrivate() {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.titled],
+                          backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    XCTAssertTrue(ShellEngineHost(window: window, cardView: NSView()).isPrivate)
+    XCTAssertTrue(LittleArktEngineHost(window: window, cardView: NSView()).isPrivate)
+  }
+
+  func testLittleArktTellsWhetherItsPageIsPrivate() {
+    let little = LittleArktWindowController(engine: InMemoryEngine(), isPopup: false,
+                                            frame: CGRect(x: 0, y: 0, width: 600, height: 400))
+    XCTAssertFalse(little.engineHost.isPrivate)
+    little.isPrivate = true
+    XCTAssertTrue(little.engineHost.isPrivate)
   }
 
   /// WebKit's commits and titles, from files in a folder of the test's own.

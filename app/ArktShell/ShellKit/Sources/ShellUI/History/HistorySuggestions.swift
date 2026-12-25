@@ -2,8 +2,7 @@ import EngineAPI
 import Foundation
 
 /// The pages the command bar's History group searches (#993): the ones visited most often and most recently. The bar
-/// asks for them on every keystroke and cannot wait, so they are kept here and read again, off its path, once the
-/// history changed.
+/// asks for them on every keystroke and cannot wait, so they are kept here and read again when the history changes.
 @MainActor
 public final class HistorySuggestions {
   /// How far back the ranking looks, in visits, and how many pages the bar searches.
@@ -20,25 +19,35 @@ public final class HistorySuggestions {
 
   public init(history: any EngineBrowsingHistory) {
     self.history = history
-    observation = history.observe { [weak self] in self?.isStale = true }
+    observation = history.observe { [weak self] in
+      self?.isStale = true
+      self?.read()                                    // now, not at the next key: a deleted page is not suggested again
+    }
     read()
   }
 
-  /// The pages as last read, best first. After a change it starts the next read, which the next keystroke sees.
+  /// The pages as last read, best first. After a read that failed it asks again.
   public func current() -> [CommandBarResults.HistoryVisit] {
     if isStale { read() }
     return pages
   }
 
+  /// One read at a time; what changed meanwhile is read right after it.
   private func read() {
     guard pendingRead == nil else { return }
-    isStale = false
     pendingRead = Task { [weak self, history] in
-      let page = try? await history.visits(matching: BrowsingHistoryQuery(), after: nil, limit: Self.readVisits)
-      guard let self else { return }
-      self.pendingRead = nil
-      // Unread, the pages kept so far still help; the next change asks again.
-      if let page { self.pages = Self.ranked(page.visits, now: self.now()) }
+      while self?.isStale == true {
+        self?.isStale = false
+        let page = try? await history.visits(matching: BrowsingHistoryQuery(), after: nil, limit: Self.readVisits)
+        guard let self else { return }
+        // Unread, none: the old pages may be deleted ones.
+        self.pages = page.map { Self.ranked($0.visits, now: self.now()) } ?? []
+        if page == nil {
+          self.isStale = true
+          break
+        }
+      }
+      self?.pendingRead = nil
     }
   }
 

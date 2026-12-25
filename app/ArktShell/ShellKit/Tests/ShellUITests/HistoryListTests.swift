@@ -72,8 +72,8 @@ struct HistoryListTests {
     let content = HistoryDeleteDaySheet.content(day: "Today", date: "Monday, July 9", count: 1_204, isFiltered: false)
     #expect(content.title == "Delete Today\u{2019}s history?")
     #expect(content.paragraphs.map(\.text) == [
-      "\(1_204.formatted()) pages visited on Monday, July 9 are removed from History. Your Spaces, sidebar tabs and Archive stay as "
-        + "they are.",
+      "\(1_204.formatted()) pages visited on Monday, July 9 are removed from History. "
+        + "Your Spaces, sidebar tabs and Archive stay as they are.",
     ])
     #expect(content.defaultButton == .cancel && content.isDestructive && content.primaryTitle == "Delete Day")
     let one = HistoryDeleteDaySheet.content(day: "Today", date: "Monday", count: 1, isFiltered: true)
@@ -120,20 +120,34 @@ struct HistorySuggestionsTests {
     #expect(ranked[0].title == "p0.example", "a page without a title is named by its host")
   }
 
-  @Test func aChangeIsReadForTheNextKeystroke() async throws {
+  /// Without a keystroke in between: what the bar searches next is the history after the change.
+  @Test func aChangeIsReadAtOnce() async throws {
     let history = MemoryBrowsingHistory()
     let suggestions = HistorySuggestions(history: history)
     await suggestions.pendingRead?.value
     #expect(suggestions.current().isEmpty)
     #expect(suggestions.pendingRead == nil, "nothing changed, nothing is read")
     history.record(try url("a"), title: "A")
-    #expect(suggestions.current().isEmpty)
+    history.record(try url("b"), title: "B")
     await suggestions.pendingRead?.value
-    #expect(suggestions.current().map(\.title) == ["A"])
+    #expect(Set(suggestions.current().map(\.title)) == ["A", "B"])
+    try await history.delete(matching: .init(text: "a.example"))
+    await suggestions.pendingRead?.value
+    #expect(suggestions.current().map(\.title) == ["B"], "a deleted page is not suggested again")
+  }
+
+  @Test func whatCannotBeReadIsNotSuggested() async throws {
+    let history = MemoryBrowsingHistory()
+    history.record(try url("a"), title: "A")
+    let suggestions = HistorySuggestions(history: history)
+    await suggestions.pendingRead?.value
+    #expect(suggestions.current().count == 1)
     history.isUnavailable = true
     history.record(try url("b"), title: "B")
-    _ = suggestions.current()
     await suggestions.pendingRead?.value
-    #expect(suggestions.current().map(\.title) == ["A"], "what was read stays")
+    history.isUnavailable = false
+    #expect(suggestions.current().isEmpty, "the old pages may be deleted ones")
+    await suggestions.pendingRead?.value
+    #expect(suggestions.current().count == 2, "asking again reads again")
   }
 }

@@ -749,7 +749,7 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
 
   /// Not a page of a private window (rule 28).
   private func reachesHistory(_ id: TabID) -> Bool {
-    offersBrowsingHistory && entries[id]?.snapshot.window.flatMap { hosts[$0] }?.isPrivate != true
+    offersBrowsingHistory && entries[id]?.snapshot.window.flatMap { hosts[$0] }?.isPrivate == false
   }
 
   /// The page's title or icon for its visits. WebKit's title is empty between two documents.

@@ -62,6 +62,4 @@ extension EngineWindowHosting {
   public func decideLinkActivation(_ activation: EngineLinkActivation) -> EngineLinkDecision { .navigate }
   /// Default: the host takes no unhandled key.
   public func handleUnhandledKeyDown(_ event: NSEvent, in tab: TabID?) -> Bool { false }
-  /// Default: a normal window.
-  public var isPrivate: Bool { false }
 }

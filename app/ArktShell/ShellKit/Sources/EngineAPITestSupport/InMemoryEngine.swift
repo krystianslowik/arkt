@@ -794,7 +794,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
 
   /// Not a page of a private window (rule 28).
   private func reachesHistory(_ id: TabID) -> Bool {
-    snapshots[id]?.window.flatMap { hosts[$0] }?.isPrivate != true
+    snapshots[id]?.window.flatMap { hosts[$0] }?.isPrivate == false
   }
 
   /// The page's title or icon for its visits.

@@ -22,10 +22,10 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   private var undoReporter: FieldUndoReporter?
   let sourcePopUp = ShellPopUpButton(size: ControlStyle.normal)
   /// "3 results", beside the pop-up.
-  let resultsLabel = NSTextField(labelWithString: "")
+  let resultsLabel = TokenLabel(labelWithString: "")
   let openPill = ArchivePillButton(style: .primary, title: "Open", metrics: .small)
   let clearLink = ArchiveLinkButton(style: .secondary, title: "Clear browsing data...", fontSize: 13)
-  let footerLabel = NSTextField(labelWithString: "")
+  let footerLabel = TokenLabel(labelWithString: "")
   let emptyState = ArchiveEmptyStateView(frame: .zero)
   let tryAgainPill = ArchivePillButton(style: .neutral, title: "Try Again")
   private(set) var deleteDaySheet: HistoryDeleteDaySheet?
@@ -73,7 +73,8 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   /// The pages on screen, newest first, and the table's lines for them.
   private(set) var visits: [BrowsingVisit] = []
   private(set) var entries: [HistoryListEntry] = []
-  private(set) var query = BrowsingHistoryQuery()
+  /// The count of the last query says nothing about a new one.
+  private(set) var query = BrowsingHistoryQuery() { didSet { if query != oldValue { matching = nil } } }
   private(set) var mayHaveMore = false
   /// What is loading, and the list it is loading for.
   private(set) var load = ArchiveLoad()
@@ -152,11 +153,23 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     if startsOver {
       searchTask?.cancel()
       searchField.stringValue = ""
+      if isFiltered { clearList() }                    // rows of the last search are no answer to an empty field
       query = BrowsingHistoryQuery()
       sourcePopUp.selectItem(at: 0)
       sourceDidChange()
+      requestedFavicons.formIntersection(favicons.keys)       // a page may have got its icon meanwhile
     }
     startOver()
+  }
+
+  /// An empty list, and no word about it, until the next read answers.
+  private func clearList() {
+    endFade()
+    (visits, entries, mayHaveMore, failed) = ([], [], false, false)
+    reloadTable(selecting: [], keyboard: nil)
+    emptyState.isHidden = true
+    tryAgainPill.isHidden = true
+    scrollView.isHidden = false
   }
 
   /// Another section shows now: a search that waits for the end of the typing does not start any more.
@@ -191,8 +204,16 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
 
   private func readNextPage(generation: Int) async {
     guard load.accepts(generation: generation) else { return }
-    let page = await read(after: visits.last, limit: HistoryMetrics.pageSize)
-    guard load.accepts(generation: generation) else { return }
+    var page: BrowsingHistoryPage?
+    var start: BrowsingVisit?
+    // The list may end at another visit when the answer comes: the page behind the old end would leave a gap.
+    repeat {
+      endFade()
+      start = visits.last
+      page = await read(after: start, limit: HistoryMetrics.pageSize)
+      guard load.accepts(generation: generation) else { return }
+      endFade()
+    } while visits.last?.visited != start?.visited || visits.last?.url != start?.url
     load.send(.landed(generation: generation, failed: page == nil))
     let known = Set(visits)
     let next = page?.visits.filter { !known.contains($0) } ?? []
@@ -230,6 +251,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     } else if let page {
       show(page, failed: false)
     } else {
+      endFade()
       show(BrowsingHistoryPage(visits: visits, hasMore: mayHaveMore), failed: true)
     }
     await count()
@@ -299,6 +321,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
       if !clearSearchText() { window?.performClose(nil) }
       return true
     case #selector(NSResponder.moveDown(_:)):
+      guard !visits.isEmpty else { return true }       // the hidden table takes no focus
       window?.makeFirstResponder(tableView)
       if table.selectedRow < 0 { table.moveSelection(by: 1) }
       return true
@@ -395,6 +418,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   /// The day, the time zone or the way times are written changed.
   private func clockDidChange() {
     clock = ArchiveClock(calendar: calendar())
+    endFade()
     show(BrowsingHistoryPage(visits: visits, hasMore: mayHaveMore), failed: failed)
   }
 
@@ -458,9 +482,10 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
 
   // MARK: Auto-load
 
-  /// Reads the next page when the list shows a row within 10 of its end, unless something loads or a read failed.
+  /// Reads the next page when the list shows a row within 10 of its end, unless something loads or a read failed. Not
+  /// while the engine deletes: the page could be full of what goes, and be asked for again and again.
   func checkAutoLoad() {
-    guard mayHaveMore, load.phase == .idle, fading == nil, isOnScreen else { return }
+    guard mayHaveMore, load.phase == .idle, fading == nil, deletions.isEmpty, isOnScreen else { return }
     let visible = tableView.rows(in: tableView.visibleRect)
     let last = max(visible.length > 0 ? visible.location + visible.length - 1 : -1, tableView.selectedRow)
     guard last >= entries.count - 1 - ArchiveMetrics.autoLoadDistance else { return }
@@ -532,10 +557,8 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     let pages = gone.map { visits[$0] }
     let after = visits.indices.first { $0 > last } ?? visits.indices.last { !gone.contains($0) }
     let source = query.source                        // what the filter hides stays
-    delete(.pages(Set(pages.map(pageID(of:))), source), rows: gone, selecting: after.map { pageID(of: visits[$0]) }) {
-      try await $0.delete(pages, source: source)
-    }
-    say("\(HistoryText.pages(pages.count)) deleted", from: tableView)
+    delete(.pages(Set(pages.map(pageID(of:))), source), rows: gone, selecting: after.map { pageID(of: visits[$0]) },
+           saying: "\(HistoryText.pages(pages.count)) deleted") { try await $0.delete(pages, source: source) }
   }
 
   /// Delete Day...: asks first, with the number of pages that go: the day's, as far as the search and the filter show
@@ -565,12 +588,13 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     let gone = IndexSet(visits.indices.filter {
       visits[$0].visited >= day.interval.start && visits[$0].visited < day.interval.end
     })
-    delete(.matching(query), rows: gone, selecting: nil) { try await $0.delete(matching: query) }
-    say("\(day.heading.title) deleted", from: tableView)
+    delete(.matching(query), rows: gone, selecting: nil, saying: "\(day.heading.title) deleted") {
+      try await $0.delete(matching: query)
+    }
   }
 
   /// Takes the rows off the list and has the engine delete them. When it cannot, the list is read again with them.
-  private func delete(_ deletion: Deletion, rows gone: IndexSet, selecting next: PageID?,
+  private func delete(_ deletion: Deletion, rows gone: IndexSet, selecting next: PageID?, saying text: String,
                       _ run: @escaping @MainActor (any EngineBrowsingHistory) async throws -> Void) {
     let key = nextDeletion
     nextDeletion += 1
@@ -582,7 +606,11 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
       guard let self else { return }
       self.deletions[key] = nil
       self.pendingDeletions[key] = nil
-      if !isDone { self.toasts.show(Toast(text: "History could not be deleted.", kind: .error)) }
+      if isDone {
+        self.say(text, from: self.tableView)
+      } else {
+        self.toasts.show(Toast(text: "History could not be deleted.", kind: .error))
+      }
       self.refreshIsDue = true                  // the counts, and the rows again when they are not gone
       self.refreshIfDue()
     }

@@ -133,8 +133,8 @@ final class LibraryRailFace: NSView {
 /// The Library window (design/downloads, direction A; design/look-2027, group 8; Cmd-Shift-L, Cmd-Shift-J on Downloads,
 /// Cmd-Y on History; KB-065): a section rail (Archive, Downloads, History, Spaces) and the section, with its search
 /// field in the title bar and, for Downloads, the place files go and Clear List in the footer. The Archive, History and
-/// Spaces bring their own views (`ArchiveSectionController`, `HistorySectionController`, `SpacesSectionController`). One window per app. It reopens on the
-/// section used last (BH-181). AppKit and Core Animation only: frames are set in `layoutContent()`.
+/// Spaces bring their own views (`ArchiveSectionController`, `HistorySectionController`, `SpacesSectionController`).
+/// One window per app. It reopens on the section used last (BH-181). AppKit and Core Animation only: frames are set in `layoutContent()`.
 @MainActor
 public final class LibraryWindowController: NSWindowController, NSSearchFieldDelegate {
   let model: DownloadsModel
@@ -261,8 +261,9 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     }
   }
 
-  /// What has the focus when the window opens on the section. Nothing on History's placeholder, whose search is off, and on Downloads
-  /// without a list: macOS 26 would give the focus of a hidden list to the search field. Tab goes to the rail then.
+  /// What has the focus when the window opens on the section. Nothing on History's placeholder, whose search is off,
+  /// and on Downloads without a list: macOS 26 would give the focus of a hidden list to the search field. Tab goes to the
+  /// rail then.
   private var firstView: NSView? {
     switch section {
     case .archive: archive?.tableView ?? listView

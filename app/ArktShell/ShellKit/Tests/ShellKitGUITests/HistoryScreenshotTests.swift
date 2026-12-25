@@ -36,6 +36,15 @@ final class HistoryScreenshotTests: XCTestCase {
         $0.tableView.selectRowIndexes([1], byExtendingSelection: false)
       }
       try await shot("delete-day", flavor) { ($0.tableView as? ArchiveTableView)?.hover(0) }
+      try await shot("delete-day-sheet", flavor, extra: { section in
+        guard case .day(let day)? = section.entries.first else { return nil }
+        section.askToDelete(day)
+        await section.pendingCount?.value
+        let sheet = section.window?.attachedSheet
+        sheet?.contentView?.layoutSubtreeIfNeeded()
+        sheet?.displayIfNeeded()
+        return sheet
+      }) { ($0.tableView as? ArchiveTableView)?.hover(0) }
       try await shot("several", flavor) { $0.tableView.selectRowIndexes([1, 2, 3], byExtendingSelection: false) }
       try await shot("empty", flavor, pages: 0)
       try await shot("no-results", flavor) {
@@ -61,6 +70,7 @@ final class HistoryScreenshotTests: XCTestCase {
 
   private func shot(_ name: String, _ flavor: ThemeFlavor, size: NSSize = NSSize(width: 800, height: 540),
                     pages: Int = 14, fails: Bool = false,
+                    extra: ((HistorySectionController) async throws -> NSWindow?)? = nil,
                     _ change: (HistorySectionController) async -> Void = { _ in }) async throws {
     let memory = MemoryBrowsingHistory()
     memory.calendar = .sample
@@ -104,22 +114,49 @@ final class HistoryScreenshotTests: XCTestCase {
     window.displayIfNeeded()
     CATransaction.flush()
 
+    var parts = [(try image(of: window), NSPoint.zero)]
+    if let extra = try await extra?(section) {
+      let origin = extra.frame.origin
+      parts.append((try image(of: extra), NSPoint(x: origin.x - window.frame.minX, y: origin.y - window.frame.minY)))
+    }
+    let drawn = try joined(parts)
+    let png = try XCTUnwrap(NSBitmapImageRep(cgImage: drawn).representation(using: .png, properties: [:]))
+    let suffix = flavor == .dark ? "dark" : "light"
+    try png.write(to: self.folder.appendingPathComponent("library-history-\(name)-\(suffix).png"))
+    if let sheet = window.attachedSheet { window.endSheet(sheet) }
+  }
+
+  /// A window as its layers draw it, at 2x.
+  private func image(of window: NSWindow) throws -> CGImage {
+    let content = try XCTUnwrap(window.contentView)
     let layer = try XCTUnwrap(content.superview?.layer ?? content.layer), scale: CGFloat = 2
-    let colors = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-    let context = try XCTUnwrap(CGContext(
-      data: nil, width: Int(layer.bounds.width * scale), height: Int(layer.bounds.height * scale), bitsPerComponent: 8,
-      bytesPerRow: 0, space: colors,
-      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let context = try self.context(layer.bounds.size)
     context.scaleBy(x: scale, y: scale)
     if layer.contentsAreFlipped() {
       context.translateBy(x: 0, y: layer.bounds.height)
       context.scaleBy(x: 1, y: -1)
     }
     layer.render(in: context)
-    let drawn = try XCTUnwrap(context.makeImage())
-    let png = try XCTUnwrap(NSBitmapImageRep(cgImage: drawn).representation(using: .png, properties: [:]))
-    let suffix = flavor == .dark ? "dark" : "light"
-    try png.write(to: self.folder.appendingPathComponent("library-history-\(name)-\(suffix).png"))
+    return try XCTUnwrap(context.makeImage())
+  }
+
+  private func context(_ size: CGSize) throws -> CGContext {
+    let colors = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+    return try XCTUnwrap(CGContext(
+      data: nil, width: Int(size.width * 2), height: Int(size.height * 2), bitsPerComponent: 8, bytesPerRow: 0,
+      space: colors, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+  }
+
+  /// The first picture with the others on it, each at its place in points from the lower left corner.
+  private func joined(_ parts: [(image: CGImage, origin: NSPoint)]) throws -> CGImage {
+    guard let first = parts.first, parts.count > 1 else { return try XCTUnwrap(parts.first?.image) }
+    let context = try self.context(CGSize(width: first.image.width / 2, height: first.image.height / 2))
+    for part in parts {
+      if part.origin != .zero { context.setShadow(offset: CGSize(width: 0, height: -8), blur: 40) }
+      context.draw(part.image, in: CGRect(x: part.origin.x * 2, y: part.origin.y * 2, width: CGFloat(part.image.width),
+                                          height: CGFloat(part.image.height)))
+    }
+    return try XCTUnwrap(context.makeImage())
   }
 }
 
