@@ -301,10 +301,13 @@ card (`directions/symbols.png`; A was a thin outline, B a filled plane). It is d
 
 - **Outline only**, never a filled variant. The line is about 6 % of the symbol's box on every page. The two wide symbols
   get a heavier weight, because they are scaled down more to fit the box.
-- **Box**: a square with the side `b = min(540, 65 % of the card's width, room / 0.78)`. `room` is the distance from the card's
-  top to the top of the title, minus 24. The symbol is centered in the box, its longer side as long as the box.
-- **Place**: 20 % of the box lies outside the card's right edge and 22 % above its top edge; the card's corner clips it. So the
-  box always ends at least 24 above the title, however long the text is, and no text or button ever lies on it.
+- **Box**: a square with the side `b = min(540, 65 % of the card's width, room / 0.78)`. `room` is the distance from the
+  top of the page's own area to the top of the title, minus 24. That area is the card, without the Toolbar when it shows.
+  The symbol is centered in the box and scaled so that the longer side of the **drawn outline** is as long as the box.
+  Not `NSImage.size`: that has empty space around the drawing, and the symbol would be 10 to 22 % too small.
+- **Place**: 20 % of the box lies outside the area's right edge and 22 % above its top edge. The
+  page's view clips it there, and so does the card's corner. The box always ends at least 24 above the title, however long
+  the text is, so no text or button ever lies on it.
 - **Low or narrow card**: when `b` is under 200 there is no symbol. That is a card narrower than 308, or lower than about 304
   with one line of title and sentence (`page-fit`). The same rule holds for split panes, Peek and Little Arkt.
 - **Color**: `#0E0F10` on a card with dark text, white on a card with light text, at 24 %; 12 % on security warnings, which
@@ -312,27 +315,13 @@ card (`directions/symbols.png`; A was a thin outline, B a filled plane). It is d
   (CSS `linear-gradient(215deg, #000 25%, rgba(0,0,0,.12) 85%)` over the box).
 - **Increase Contrast**: no symbol. **VoiceOver**: not an accessibility element. It takes no clicks. No motion; it appears with
   the card. A bar or message card over the page simply lies on top of it.
-- **Right to left**: the box mirrors to the top left with the text; the symbol itself does not flip, except `signpost.left`.
+- **Right to left**: the box and its fade mirror, so it is strongest at the top left; the text mirrors
+  too. The symbol itself does not flip, except `signpost.left`.
 
 The prototype has its own drawings after these symbols; the app uses the system's. The comparison picture still has
 a plus on the empty Space; it was dropped, because it looks like a button.
 
-### Pages Chromium draws (`page-engine`, `page-warning`)
-
-**Needs engine work, not before 2027-01-06, and not part of #1198.** Arkt has no page and no patch for these today; Chromium
-shows its own. Drawn here so that they look like the others when their turn comes. The words are a first proposal.
-
-| Page | Title | Sentence | Buttons |
-|---|---|---|---|
-| No connection | You're not connected to the internet | Check the network, then load <host> again. | **Reload** |
-| Site not found | This site can't be found | Check that <host> is spelled right. | **Reload** |
-| Certificate | This connection is not private | Someone could read or change what you send to <host>. | Details, **Go Back** |
-| Dangerous site | This site may be dangerous | <host> was reported for tricking people into installing software. (by the kind of report) | Details, **Go Back** |
-| Blocked | This page is blocked | An extension blocked <host>. (or who else did) | **Reload** |
-| File missing | This file can't be found | It may have been moved, renamed or deleted. | **Reload** |
-
-On the two warnings the safe way is the main button. The way on to the site stays behind Details, as in Chromium. "File
-missing" is a local file opened as a page. A downloaded file that is gone has no page; it is a row in Downloads.
+### Colors, theme and behavior
 
 **Contrast rule.** The card draws `ThemeContrast.drawn(theme)`: the same colors and text tone as the sidebar.
 
@@ -353,6 +342,23 @@ Not kept from the old pages: the line "Your other tabs are not affected." and th
 New: "Move it here to keep reading.", and Return on Move Here.
 
 Appears with the card, no entrance. The page's own first load is not part of this.
+
+### Pages Chromium draws (`page-engine`, `page-warning`)
+
+**Needs engine work, not before 2027-01-06, and not part of #1198.** Arkt has no page and no patch for these today; Chromium
+shows its own. Drawn here so that they look like the others when their turn comes. The words are a first proposal.
+
+| Page | Title | Sentence | Buttons |
+|---|---|---|---|
+| No connection | You're not connected to the internet | Check the network, then load <host> again. | **Reload** |
+| Site not found | This site can't be found | Check that <host> is spelled right. | **Reload** |
+| Certificate | This connection is not private | Someone could read or change what you send to <host>. | Details, **Go Back** |
+| Dangerous site | This site may be dangerous | <host> was reported for tricking people into installing software. (by the kind of report) | Details, **Go Back** |
+| Blocked | This page is blocked | An extension blocked <host>. (or who else did) | **Reload** |
+| File missing | This file can't be found | It may have been moved, renamed or deleted. | **Reload** |
+
+On the two warnings the safe way is the main button. The way on to the site stays behind Details, as in Chromium. "File
+missing" is a local file opened as a page. A downloaded file that is gone has no page; it is a row in Downloads.
 
 ## 7. Little Arkt lookup (`lookup`)
 
