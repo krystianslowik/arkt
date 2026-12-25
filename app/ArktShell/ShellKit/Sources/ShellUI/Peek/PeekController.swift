@@ -455,31 +455,33 @@ public final class PeekController {
     return addressOverride
   }
 
-  /// Return on an address after Cmd-L: navigates the open Peek. A Peek that closed since then leaves the address to a
-  /// new tab, so the source keeps its page. False: the current tab takes it.
+  /// Return on an address after Cmd-L: navigates the Peek Cmd-L was pressed for. If that Peek is no longer the open one
+  /// (closed, replaced, or hidden with its source), the address opens in a new tab, so no other page takes it. False:
+  /// Cmd-L was pressed for the current tab, or the Peek has become it.
   func openFromAddressBar(_ url: URL) -> Bool {
-    defer { addressedTab = nil }
-    if addressOverride != nil, let session {
-      shell.engine.navigateFromAddressBar(session.tab, to: url)
-      return true
+    guard let tab = takeAddressedPeek() else { return false }
+    if isOpenPeek(tab) {
+      shell.engine.navigateFromAddressBar(tab, to: url)
+    } else {
+      shell.open(url, inNewTab: true)
     }
-    guard addressedPeekWent else { return false }
-    shell.open(url, inNewTab: true)
     return true
   }
 
-  /// Return on the untouched address (KB-004): reloads the open Peek. False: the current tab reloads.
+  /// Return on the untouched address (KB-004): reloads the Peek Cmd-L was pressed for, or nothing when it is no longer
+  /// open. False: the current tab reloads.
   func reloadFromAddressBar() -> Bool {
-    defer { addressedTab = nil }
-    guard addressOverride != nil, let session else { return addressedPeekWent }
-    shell.engine.reload(session.tab)
+    guard let tab = takeAddressedPeek() else { return false }
+    if isOpenPeek(tab) { shell.engine.reload(tab) }
     return true
   }
 
-  private var addressedPeekWent: Bool {
-    guard let addressedTab else { return false }
-    return shell.engine.snapshot(of: addressedTab) == nil || session?.tab == addressedTab
+  private func takeAddressedPeek() -> TabID? {
+    defer { addressedTab = nil }
+    return addressedTab == shell.currentTab ? nil : addressedTab
   }
+
+  private func isOpenPeek(_ tab: TabID) -> Bool { session?.tab == tab && addressOverride != nil }
 
   // MARK: - Close
 

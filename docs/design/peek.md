@@ -237,7 +237,7 @@ at 120 ms) at 150.
 | Cmd-O | Open as Tab | KB-076 |
 | Cmd-Shift-T, Cmd-Z | Reopen the last closed Peek | KB-010, KB-011, KB-079 |
 | Cmd-Shift-C, Cmd-Shift-Opt-C | Copy the Peek's URL, as Markdown | KB-013, KB-014 |
-| Cmd-L | Open the command bar with the Peek's URL, as a click on the URL bar or the Toolbar's address does; Return navigates the Peek, and reloads it when the URL is untouched. When the Peek closed in the meantime, the address opens in a new tab and the source stays | KB-002, KB-004 (#347) |
+| Cmd-L | Open the command bar with the Peek's URL, as a click on the URL bar or the Toolbar's address does; Return navigates the Peek, and reloads it when the URL is untouched. When that Peek is no longer open (closed, replaced, or hidden with its source), the address opens in a new tab and the other pages stay | KB-002, KB-004 (#347) |
 | Tab, Shift-Tab | Move through the page, then the three controls, then the Toolbar's buttons while it shows, then back to the page; focus never leaves the Peek while it is open | proposed |
 
 Keyboard-initiated closes use the fastest preset and travel nowhere. The controls show the ink focus ring

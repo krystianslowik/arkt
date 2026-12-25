@@ -393,6 +393,76 @@ final class PeekToolbarTests: XCTestCase {
     XCTAssertEqual(harness.sidebar.children(of: .today(harness.space)).count, 1)
   }
 
+  /// Cmd-L on the source, then a Peek opens over it: the address was typed for the source, which takes it.
+  func testAnAddressForTheSourceNeverGoesToAPeekThatOpenedLater() throws {
+    let harness = try Harness()
+    defer { harness.controller.close() }
+    harness.controller.openLocation(nil)
+    harness.bar.setQueryForTesting("atlas.example/porto")
+    let (tab, _, source) = try harness.open()
+    harness.bar.commit()
+    XCTAssertEqual(harness.url(tab), Self.atlas)
+    XCTAssertEqual(harness.url(source), Self.porto)
+  }
+
+  /// Cmd-L on a Peek, then another Peek takes its place, or it hides with its source: the address opens in a new tab;
+  /// neither the other Peek nor the tab shown now takes it.
+  func testAnAddressForAPeekNeverGoesToAnotherPage() throws {
+    for replaced in [true, false] {
+      let harness = try Harness()
+      defer { harness.controller.close() }
+      let (tab, _, source) = try harness.open()
+      harness.controller.openLocation(nil)
+      harness.bar.setQueryForTesting("atlas.example/porto")
+      let shown: TabID
+      if replaced {
+        harness.peek.teardown(closingTab: true)
+        shown = try harness.open().tab
+        XCTAssertNotEqual(shown, tab, "fixture: another Peek")
+      } else {
+        let other = try harness.sidebar.addTab(url: Self.mail, title: "Other", in: .today(harness.space), at: nil)
+        harness.controller.activate(node: other)
+        shown = try XCTUnwrap(harness.controller.engineTab(of: other))
+        XCTAssertNotNil(harness.peek.hiddenPeeks[source], "fixture: hidden")
+      }
+      let before = harness.url(shown)
+      harness.controller.commandBar.onOpen?(Self.porto, .currentTab)
+      XCTAssertEqual(harness.url(shown), before, "replaced \(replaced)")
+      XCTAssertEqual(harness.url(source), Self.mail)
+      XCTAssertEqual(harness.controller.currentTab.flatMap(harness.url), Self.porto)
+      harness.bar.hide()
+    }
+  }
+
+  /// A Blank or Incognito window opens addresses its own way: a Peek there still takes its own address, and one whose
+  /// Peek went makes a new private page. Nothing reaches the shared sidebar.
+  func testCommandLNavigatesThePeekInAPrivateWindow() throws {
+    for incognito in [true, false] {
+      let harness = try Harness()
+      defer { harness.controller.close() }
+      if incognito { harness.controller.makeIncognito() } else { harness.controller.makeBlank() }
+      harness.controller.openPrivately(Self.mail, inNewPage: true)
+      let source = try XCTUnwrap(harness.controller.currentTab)
+      harness.peek.open(Self.atlas, from: source)
+      harness.settle()
+      let tab = try XCTUnwrap(harness.peek.session).tab
+      harness.controller.openLocation(nil)
+      XCTAssertEqual(harness.bar.mode, .currentTab(Self.atlas))
+      harness.bar.setQueryForTesting("atlas.example/porto")
+      harness.bar.commit()
+      XCTAssertEqual(harness.url(tab), Self.porto, "incognito \(incognito)")
+      XCTAssertEqual(harness.url(source), Self.mail)
+
+      harness.controller.openLocation(nil)
+      harness.bar.setQueryForTesting("atlas.example/lisbon")
+      harness.engine.closeTab(tab, mode: .skipUnloadHandlers)
+      harness.bar.commit()
+      XCTAssertEqual(harness.url(source), Self.mail)
+      XCTAssertEqual(harness.controller.currentTab.flatMap(harness.url), Self.atlas)
+      XCTAssertEqual(harness.sidebar.children(of: .today(harness.space)).count, 0)
+    }
+  }
+
   /// After the Peek is closed, Cmd-L is the source's again.
   func testCommandLAfterTheCloseIsTheSources() throws {
     let harness = try Harness()
@@ -429,6 +499,19 @@ final class PeekToolbarTests: XCTestCase {
     XCTAssertEqual(loop(), controls)
     harness.controller.toggleToolbar(nil)
     XCTAssertEqual(loop().count, 7)
+  }
+
+  /// The Toolbar goes while one of its buttons has the focus: the focus stays in the Peek, on a view that shows.
+  func testTheFocusLeavesTheToolbarWithIt() throws {
+    let harness = try Harness()
+    defer { harness.controller.close() }
+    let (_, card, _) = try harness.open()
+    let window = try XCTUnwrap(harness.controller.window)
+    XCTAssertTrue(window.makeFirstResponder(card.toolbar.reloadButton), "fixture")
+    harness.controller.toggleToolbar(nil)
+    let focused = try XCTUnwrap(window.firstResponder as? NSView)
+    XCTAssertFalse(focused.isHiddenOrHasHiddenAncestor)
+    XCTAssertTrue(focused.isDescendant(of: try XCTUnwrap(harness.peek.overlay)), "\(focused)")
   }
 
   /// The strip is a toolbar inside the Peek's dialog group, with the address as its value.

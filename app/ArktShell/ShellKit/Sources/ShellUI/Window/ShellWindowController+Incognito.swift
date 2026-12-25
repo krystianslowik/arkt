@@ -24,7 +24,10 @@ extension ShellWindowController {
   private func keepVisitsOutOfTheSharedSidebar() {
     isPrivateWindow = true
     onBecomingPrivate?()
-    commandBar.onOpen = { [weak self] url, _ in self?.openPrivately(url, fromAddressBar: true) }
+    commandBar.onOpen = { [weak self] url, target in
+      guard let self, target != .currentTab || !self.peek.openFromAddressBar(url) else { return }   // #347
+      self.openPrivately(url, fromAddressBar: true)
+    }
     sidebarController.onPasteAndGo = { [weak self] url in self?.openPrivately(url) }
     let pages = sidebarController.view.privatePages
     pages.onSelect = { [weak self] tab in self?.selectPrivatePage(tab) }
