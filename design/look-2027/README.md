@@ -73,7 +73,7 @@ shortens the curve there. The prototype draws the same path.
 | Panel | light `#FAF9F5`, dark `#262927`, `overlayShadow` with its 0.5 edge |
 | 36 bar | the same panel, `toastShadow`. A toast keeps its Space tint (`AlertTokens.toastSurface`) |
 | Red | text on a bare surface: `destructiveText` (`#B3261E`, `#FFAAA2`). On a button's fill: `#A3211A`, dark `#FFC9C4` |
-| Focus ring | `ShellTokens.focusRing`, 3 wide, starts 2 away from the control with the surface showing in the gap; the same on every control, light and dark. A row in a scrolling list and a segment of a split button have no room outside: there it lies on the inside edge. Text fields keep the system ring |
+| Focus ring | `ShellTokens.focusRing`, 3 wide, starts 2 away from the control with the surface showing in the gap; the same on every control, light and dark. In a 36 bar it starts 1 away, so that it ends at the bar's edge and never crosses it (`messages-reload`). Between icon buttons that stand 2 apart it lies over the neighbor, drawn on top and never clipped. A row in a scrolling list and a segment of a split button have no room outside: there it lies on the inside edge. Text fields keep the system ring |
 | Increase Contrast | fills stay; each filled control, chip, key cap, bar and panel gets the 1 pt `increasedContrastEdge` |
 
 **Main button.** The fill follows the text tone of the surface it lies on, not the system setting:
@@ -145,7 +145,9 @@ left of both.** It holds for every group: at the right edge, centered, or at the
 | Update banner, toasts | one button | right |
 | Little Arkt top bar | copy, **Open in** | right |
 | Archive first-use banner | Got It, Open Settings | right |
-| Library footer | Clear Archive, count, **Restore 3 Items** | right |
+| Library footer, Archive | Clear Archive, count, **Restore 3 Items** | right |
+| Library footer, Downloads | Change beside the path; Clear List at the right | right |
+| Extension details in Settings | Options, Keyboard Shortcuts, Remove | right. Remove is the action, red, no Return |
 | Settings rows | one button; "Save files to" has its picker, then Choose | right |
 | Engine's install sheets | Cancel, action; three answers as above | changes for three, with the engine build |
 
@@ -261,17 +263,75 @@ adds a fifth.
 A row that works but is off for now (Send Crash Report) stays, at 42 %. When a feature arrives, its row appears and its
 words leave the line; an empty line is not drawn. A group with no working row is not drawn. Top tabs and 680 wide stay.
 
-## 6. Pages without a page (`page-welcome`, `-crashed`, `-moved`, `-colors`, `-small`)
+## 6. Pages without a page (`page-welcome`, `-crashed`, `-moved`, `-empty`, `-private`, `-colors`, `-small`, `-fit`, `-engine`)
 
 The whole card takes the Space's theme, as the sidebar draws it. Title 24 semibold (line 29, tracking -0.24), at most 440
 wide; one sentence at 13, 6 below; buttons 28, 16 below. Insets 30 sides and 28 bottom, 24 sides when the card is
-narrower than 480. No icon and no decoration. A long title or host wraps; it never truncates.
+narrower than 480. One large symbol at the top right, see below. A long title or host wraps; it never truncates.
 
 | Page | Title | Sentence | Buttons |
 |---|---|---|---|
 | No Space yet | Welcome to Arkt | Bring your Spaces, pinned tabs and Archive over, or start fresh. | New Space, **Import** (only New Space, as the main one, when there is nothing to import) |
 | Page quit | This page quit unexpectedly | Something went wrong while showing <host>. ("this page" without a host) | Close Tab, **Reload** |
 | Tab elsewhere | This tab is open in another window | Move it here to keep reading. | **Move Here** |
+| Empty Space, *proposed* | Nothing open in <Space> | Open a page and it shows up here. | **New Tab** |
+| Private window without a page, *proposed* | Nothing open in this window | Open a page and it shows up here. | **New Tab** |
+
+**Proposed, not confirmed by the maintainer:** the last two. Today both are a blank card. They are not built before a yes. The
+closed pane of a split stays an empty card whose click reopens the page: no text, no symbol.
+
+### The large symbol
+
+The maintainer asked for "icons as huge watermarks" on 2026-12-25 and picked C of three: a large outline that fades into the
+card (`directions/symbols.png`; A was a thin outline, B a filled plane). It is decoration; the text says everything.
+
+| Page | SF Symbol | Weight | Strength |
+|---|---|---|---|
+| No Space yet | `square.grid.2x2` | light | full |
+| Page quit | `bandage` | light | full |
+| Tab elsewhere | `macwindow.on.rectangle` | regular | full |
+| Empty Space, private window of the kind Blank | `square.dashed` | light | full |
+| Private window of the kind Incognito | `eyeglasses` | medium | full |
+| No connection | `network.slash` | light | full |
+| Site not found | `signpost.left` | light | full |
+| Certificate | `exclamationmark.shield` | light | half |
+| Dangerous site | `exclamationmark.triangle` | light | half |
+| Blocked | `nosign` | light | full |
+| File missing | `doc.questionmark` | light | full |
+
+- **Outline only**, never a filled variant. The line is about 6 % of the symbol's box on every page. The two wide symbols
+  get a heavier weight, because they are scaled down more to fit the box.
+- **Box**: a square with the side `b = min(540, 65 % of the card's width, room / 0.78)`. `room` is the distance from the card's
+  top to the top of the title, minus 24. The symbol is centered in the box, its longer side as long as the box.
+- **Place**: 20 % of the box lies outside the card's right edge and 22 % above its top edge; the card's corner clips it. So the
+  box always ends at least 24 above the title, however long the text is, and no text or button ever lies on it.
+- **Low or narrow card**: when `b` is under 200 there is no symbol. That is a card narrower than 308, or lower than about 304
+  with one line of title and sentence (`page-fit`). The same rule holds for split panes, Peek and Little Arkt.
+- **Color**: `#0E0F10` on a card with dark text, white on a card with light text, at 24 %; 12 % on security warnings, which
+  stay serious. A mask fades it along the diagonal: all of that at the top right, 12 % of it at the bottom left
+  (CSS `linear-gradient(215deg, #000 25%, rgba(0,0,0,.12) 85%)` over the box).
+- **Increase Contrast**: no symbol. **VoiceOver**: not an accessibility element. It takes no clicks. No motion; it appears with
+  the card. A bar or message card over the page simply lies on top of it.
+- **Right to left**: the box mirrors to the top left with the text; the symbol itself does not flip, except `signpost.left`.
+
+The prototype has its own drawings after these symbols; the app uses the system's.
+
+### Pages Chromium draws (`page-engine`)
+
+**Needs engine work, not before 2027-01-06, and not part of #1198.** Arkt has no page and no patch for these today; Chromium
+shows its own. Drawn here so that they look like the others when their turn comes. The words are a first proposal.
+
+| Page | Title | Sentence | Buttons |
+|---|---|---|---|
+| No connection | You're not connected to the internet | Check the network, then load <host> again. | **Reload** |
+| Site not found | This site can't be found | Check that <host> is spelled right. | **Reload** |
+| Certificate | This connection is not private | Someone could read or change what you send to <host>. | Details, **Go Back** |
+| Dangerous site | This site may be dangerous | <host> was reported for tricking people into installing software. (by the kind of report) | Details, **Go Back** |
+| Blocked | This page is blocked | An extension blocked <host>. (or who else did) | **Reload** |
+| File missing | This file can't be found | It may have been moved, renamed or deleted. | **Reload** |
+
+On the two warnings the safe way is the main button. The way on to the site stays behind Details, as in Chromium. "File
+missing" is a local file opened as a page. A downloaded file that is gone has no page; it is a row in Downloads.
 
 **Contrast rule.** The card draws `ThemeContrast.drawn(theme)`: the same colors and text tone as the sidebar.
 
@@ -372,7 +432,8 @@ no view sets its own.
 | Peek card and Little Arkt window | keep the page card's and window's own corner, drawn with the same curve | B |
 | The sidebar shown over the page | panel without tail | B |
 | Split drop overlay, drag preview | the corner of what they stand for | B |
-| Settings panes, Welcome, crashed page, moved tab, split placeholder, lookup | groups 5 to 7 | C |
+| Settings panes, Welcome, crashed page, moved tab, lookup; the empty Space and private window when confirmed | groups 5 to 7 | C |
+| The closed pane of a split | stays an empty card | C |
 | Command bar | panel without tail, rows as in the lookup | C |
 | First run and its import: buttons, option pills, light or dark segments, name field, key drawings | buttons of 40 (`first-run`, `first-run-theme`); options and the segmented control with a row's corner, no pills | C |
 | Library and Archive: rail, list, filter chips, first-use banner, footer | group 8 | D |
@@ -453,9 +514,10 @@ Not asked; the simplest answer that fits the picks. The maintainer can change an
 9. The Library is the only place for the Archive, so its smallest window is larger than both old ones.
 10. The first run takes buttons of 40 (picked) instead of the website's pills (50), and graphite instead of mustard. The Peek's circles stay.
 11. A click on the sidebar's Archive button opens the Archive; today the button only has a context menu.
-12. The focus ring starts 2 away from every control (decided by the project lead; it covers what #735 asks).
+12. The focus ring starts 2 away from every control, 1 in the 36 bars (decided by the project lead; it covers what #735 asks).
 13. The page info tail points at the address field, 9 beside the lock, which is too near the window's edge.
 14. In "Leave this page?" Leave is treated as destructive, and a shortcut conflict has no main button.
+15. Which symbol stands for which page, the size rule, and no symbol at all with Increase Contrast.
 
 ## Building it
 
