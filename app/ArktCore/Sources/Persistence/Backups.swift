@@ -88,9 +88,10 @@ enum Backups {
   }
 
   /// Takes a pre-update copy that did not load out of the reach of expiry and Clear Archive, unchanged (#1087). Not a
-  /// damaged one: that is no good data. Throws when its bytes cannot be read.
+  /// damaged one: that is no good data. A wrong write version alone is put right on opening (#1170). Throws when its
+  /// bytes cannot be read.
   static func keepIfSound(_ copy: URL) throws {
-    guard try !isDamaged(copy) else { return }
+    guard try !isDamaged(copy, ignoresWriteVersion: true) else { return }
     let backups = copy.deletingLastPathComponent().deletingLastPathComponent()
     try lock.withLock { _ in _ = try moveLocked(copy, to: keptDirectory(in: backups)) }
   }
@@ -121,7 +122,7 @@ enum Backups {
   }
 
   /// Serializes everything in the process that writes, moves or removes backup files: `write`, `writePreUpdate`,
-  /// `prunePreUpdate`, `removeExpired`, `removePreUpdateCopy`, `clearArchive`, `setAside`, `keepIfSound` and
+  /// `prunePreUpdate`, `removeExpired`, `clearArchive`, `setAside`, `keepIfSound` and
   /// `removeLeftovers`. So the free-name check and the temp files of one backup can never race another. NOT re-entrant
   /// (`Mutex` deadlocks or traps on a nested lock): none of these may be called while the lock is held, that is from
   /// `copyLocked`, `moveLocked`, `removeLeftoversLocked`, `removeEntriesLocked` or a closure passed to `lock.withLock`.
@@ -202,10 +203,6 @@ enum Backups {
 
   private static func isExpired(_ copy: URL, now: Date) -> Bool {
     copy.lastPathComponent < fileName(for: now - DatabaseLocation.preUpdateBackupLifetime)
-  }
-
-  static func removePreUpdateCopy(_ copy: URL) throws {
-    try lock.withLock { _ in try FileManager.default.removeItem(at: copy) }
   }
 
   /// Copies `source` with SQLite's online backup API into a hidden temp file, checks it and renames it into place.

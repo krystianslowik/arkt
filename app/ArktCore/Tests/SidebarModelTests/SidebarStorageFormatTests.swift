@@ -263,20 +263,15 @@ struct SidebarStorageFormatTests {
   @Test func aVersion7ListIsPutRight() throws {
     let odd: [[String: Any]] = [
       ["id": "a", "name": "Work", "color": 99], ["id": "b", "name": " work ", "color": 3],
-      ["id": "c", "name": "", "color": 3], ["id": "default", "name": "Home", "color": 4],
+      ["id": "c", "name": "", "color": 3], ["id": "a", "name": "Second", "color": 3], ["id": "d"],
+      ["id": "default", "name": "Home", "color": 99],
     ]
     let sidebar = try SidebarStorageFormat.decode(Self.mutatedV7(odd))
-    #expect(sidebar.profiles.prefix(4) == [
-      Profile(id: "default", name: "Home", color: 4), Profile(id: "a", name: "Work", color: 0),
+    #expect(sidebar.profiles.prefix(5) == [
+      Profile(id: "default", name: "Home", color: 0), Profile(id: "a", name: "Work", color: 1),
       Profile(id: "b", name: "work 2", color: 3), Profile(id: "c", name: "Profile", color: 3),
+      Profile(id: "d", name: "d", color: 2),
     ])
-  }
-
-  @Test func rejectsDuplicateProfile() throws {
-    let twice: [[String: Any]] = [["id": "a", "name": "A", "color": 1], ["id": "a", "name": "B", "color": 2]]
-    #expect(throws: SidebarDocumentError.duplicateProfile("a")) {
-      try SidebarStorageFormat.decode(Self.mutatedV7(twice))
-    }
   }
 
   /// Version 6 has no profile list: decoding adds it and changes nothing else, including the four imported theme fields

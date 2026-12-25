@@ -128,7 +128,8 @@ final class AppSession {
     archive.saveSidebar = { [weak autosaver] in await autosaver?.flush() ?? false }
     let autoArchive = AutoArchiveTimer(coordinator: archive, state: settingsStore)
     self.autoArchive = autoArchive
-    let archiveSettings = ArchiveSettingsModel(state: settingsStore)
+    let archiveSettings = ArchiveSettingsModel(
+      state: settingsStore, profiles: { source.sidebar.profiles.map(\.id) })
     archiveSettings.onChange = { [weak autoArchive] in autoArchive?.apply($0) }
     self.archiveSettings = archiveSettings
     self.faviconStore = faviconStore

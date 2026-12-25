@@ -180,10 +180,35 @@ struct KeptCopyTests {
     }
   }
 
-  /// A format 6 document this build cannot read: the untouched file is set aside, and nothing removes it.
-  @Test func aFormat6SidebarThatDoesNotLoadIsSetAsideUnchanged() async throws {
+  /// `Kept` cannot be made: the launch goes on, and the copy stays where it was.
+  @Test func aCopyThatCannotBeMovedDoesNotBlockTheLaunch() async throws {
     try await withTemporaryDirectory { directory in
       let location = DatabaseLocation(directory: directory)
+      try await Self.seed(TestSidebars.make("before"), location)
+      try FileManager.default.createDirectory(at: location.preUpdateBackupsDirectory, withIntermediateDirectories: true)
+      try Data().write(to: location.keptBackupsDirectory)
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(1), migrator: Self.spoiling())
+      defer { try? state.database.close() }
+      guard case .recreatedEmpty = state.outcome else {
+        Issue.record("unexpected outcome \(state.outcome)")
+        return
+      }
+      #expect(try PreUpdateBackupTests.preUpdate(location).map(\.lastPathComponent)
+        == [Backups.fileName(for: Self.at(1))])
+    }
+  }
+
+  /// A format 6 document this build cannot read: the untouched file is set aside, and `Kept` has a copy of it, newer
+  /// than one from an earlier update that does not load either. That one is kept with a wrong write version too, which
+  /// a launch puts right (#1170).
+  @Test(arguments: [false, true])
+  func aFormat6SidebarThatDoesNotLoadIsTheNewestKeptCopy(hasWrongWriteVersion: Bool) async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      let old = location.preUpdateBackupsDirectory.appendingPathComponent(Backups.fileName(for: Self.at(0)))
+      try FileManager.default.createDirectory(at: location.preUpdateBackupsDirectory, withIntermediateDirectories: true)
+      try PreUpdateBackupTests.putUndecodable(at: old)
+      if hasWrongWriteVersion { try corrupt(old, at: 18, with: [9]) }
       let body = Data(#"{"favorites":[],"spaces":[{"bad":1}],"version":6}"#.utf8)
       try Self.store(body, in: location)
       let state = try await ArktLaunch.openAndLoad(location, now: Self.at(1))
@@ -193,6 +218,10 @@ struct KeptCopyTests {
         return
       }
       #expect(try PreUpdateBackupTests.stored(directory.appendingPathComponent(name)) == (6, body))
+      let kept = try Self.kept(location)
+      #expect(kept.map(\.lastPathComponent) == [Self.at(1), Self.at(0)].map(Backups.fileName))
+      #expect(try PreUpdateBackupTests.stored(try #require(kept.first)) == (6, body))
+      #expect(try PreUpdateBackupTests.preUpdate(location).isEmpty)
     }
   }
 

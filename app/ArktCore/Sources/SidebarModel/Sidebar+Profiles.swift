@@ -1,7 +1,7 @@
 import Foundation
 
-/// What Spaces, Favorites, archive entries and archive thresholds store to name a profile. It never changes and is
-/// never used again, so a rename touches none of them.
+/// What Spaces, Favorites, archive entries and archive thresholds store to name a profile. It never changes, so a
+/// rename touches none of them.
 public typealias ProfileID = String
 
 /// A browser profile (BH-034, BH-178, BH-179): one or more Spaces use it, and it owns their Favorites and their archive
@@ -9,7 +9,7 @@ public typealias ProfileID = String
 ///
 /// Nothing in the app may show profiles while the engine has only one: a profile that does not keep cookies apart would
 /// promise what it does not do (#611, #101).
-public struct Profile: Hashable, Sendable, Codable, Identifiable {
+public struct Profile: Hashable, Sendable, Identifiable {
   public static let defaultID: ProfileID = "default"
   public static let `default` = Profile(id: defaultID, name: "Default", color: 0)
   /// How many colors there are. Which ones is the shell's choice.

@@ -40,7 +40,7 @@ public struct ArchiveSettings: Hashable, Sendable, Codable {
   /// `.thisProfile` changes no other profile in `knownProfiles` (all of `Sidebar.profiles`), also when `profile` is
   /// Default and they follow it.
   public mutating func setTabThreshold(
-    _ threshold: AutoArchiveThreshold, forProfile profile: String, scope: Scope, knownProfiles: [String] = []
+    _ threshold: AutoArchiveThreshold, forProfile profile: String, scope: Scope, knownProfiles: [String]
   ) {
     switch scope {
     case .thisProfile:
