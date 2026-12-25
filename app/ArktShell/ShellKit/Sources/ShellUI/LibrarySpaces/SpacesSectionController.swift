@@ -217,8 +217,8 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     keepFocus(from: focused, hadRows: hadRows)
   }
 
-  /// A column without rows hides its table, and a hidden view must not have the focus: macOS 26 would give it to the
-  /// search field. The next column with rows takes it, also when nothing had it because there were none.
+  /// A column that lost its rows gave up the focus: the next one with rows takes it, also when nothing had it because
+  /// there were none.
   private func keepFocus(from focused: NSResponder?, hadRows: Bool) {
     guard let window = board.window else { return }
     let isLost = (focused as? SpacesColumnTable).map { table in

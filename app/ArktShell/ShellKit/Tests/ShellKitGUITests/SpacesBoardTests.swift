@@ -626,6 +626,11 @@ final class SpacesBoardTests: XCTestCase {
     section.flush(animated: false)
     XCTAssertTrue(window.firstResponder === (try column(empty).table))
     XCTAssertEqual(try nodes(empty), [new])
+    // A Space goes with its column, and the focus to the one that is left with rows.
+    source.addTab(url: URL(string: "https://z.example")!, title: "Z", in: .today(home))
+    source.removeSpace(empty)
+    section.flush(animated: false)
+    XCTAssertTrue(window.firstResponder === (try column(home).table))
   }
 
   func testAMoveIntoAClosedFolderSelectsTheFolder() throws {

@@ -46,7 +46,10 @@ final class SpacesBoardView: NSView, NSMenuItemValidation {
   /// Shows `next` from left to right; views that stay keep what they show.
   func setColumns(_ next: [SpacesColumnView]) {
     guard next.map(ObjectIdentifier.init) != columns.map(ObjectIdentifier.init) else { return }
-    for view in columns where !next.contains(where: { $0 === view }) { view.removeFromSuperview() }
+    for view in columns where !next.contains(where: { $0 === view }) {
+      view.giveUpFocus()
+      view.removeFromSuperview()
+    }
     columns = next
     for view in next where view.superview == nil { columnsView.addSubview(view) }
     columnsView.setAccessibilityChildrenInNavigationOrder(next)

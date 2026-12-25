@@ -228,7 +228,14 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
     let isEmpty = column.lines.isEmpty
     well.restingText = owner?.model.isSearching == true ? "No matches" : "No tabs"
     well.isHidden = !isEmpty
+    if isEmpty { giveUpFocus() }
     scrollView.isHidden = isEmpty
+  }
+
+  /// Before the rows go out of sight: macOS 26 would give the focus of a hidden table to a text field. The section
+  /// gives it to the next column with rows.
+  func giveUpFocus() {
+    if let window, window.firstResponder === table { window.makeFirstResponder(nil) }
   }
 
   private func restyle() {
