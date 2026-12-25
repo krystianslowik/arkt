@@ -271,10 +271,15 @@ final class ToastLayoutTests: XCTestCase {
   }
 }
 
-/// A `SidebarSource` whose `addSpace` always fails; everything else forwards to an empty `StubSidebar`.
+/// A `SidebarSource` whose `addSpace` always fails, and moves to `refuses`; everything else forwards to a `StubSidebar`.
 @MainActor
-private final class FailingSpaceSidebar: SidebarSource {
-  private let base = StubSidebar()
+final class FailingSpaceSidebar: SidebarSource {
+  private let base: StubSidebar
+  private let refuses: SidebarLocation?
+  init(_ base: StubSidebar = StubSidebar(), refuses: SidebarLocation? = nil) {
+    self.base = base
+    self.refuses = refuses
+  }
   var spaceOrder: [SpaceID] { base.spaceOrder }
   func space(_ id: SpaceID) -> SidebarSpaceInfo? { base.space(id) }
   func children(of location: SidebarLocation) -> [NodeID] { base.children(of: location) }
@@ -298,6 +303,7 @@ private final class FailingSpaceSidebar: SidebarSource {
     base.addFolder(title: title, in: location, at: index)
   }
   func moveNode(_ id: NodeID, to location: SidebarLocation, at index: Int) throws {
+    if location == refuses { throw SidebarMoveError.invalid }
     base.moveNode(id, to: location, at: index)
   }
   func addToSplit(_ pane: SplitPaneSource, target: NodeID, at index: Int, orientation: SplitOrientation) throws
