@@ -1,7 +1,7 @@
 # Look 2027
 
-One look for the controls, popovers, dialogs, messages, Settings, pages without a page, the Little Arkt lookup and the
-Library. The maintainer picked **1A, 2A, 3B, 4A, 5A, 6B, 7A, 8A on 2026-12-25**, each from two directions. The picks were
+One look for the controls, popovers, dialogs, messages, Settings, pages without a page, the command bar, the Little Arkt lookup
+and the Library. The maintainer picked **1A, 2A, 3B, 4A, 5A, 6B, 7A, 8A on 2026-12-25**, each from two directions. The picks were
 drawn separately; this folder draws them together. Part of #304. It replaces values in older designs (see "What this
 replaces"); where an older design and this one disagree, this one is right.
 
@@ -13,11 +13,12 @@ replaces"); where an older design and this one disagree, this one is right.
 | 4. Messages over the page | A: one card at the top leading corner, the rest wait |
 | 5. Settings that do not work yet | A: not shown as rows; one quiet "Coming later" line |
 | 6. Pages without a page | B: the card in the Space's color, large title at the bottom |
-| 7. Little Arkt lookup | A: the command bar's look |
+| 7. Little Arkt lookup | A: the command bar's look. Both got new measures on the same day |
 | 8. Archive | A: a section of the Library window |
 
 Prototype: [`prototype.html`](prototype.html), states by hash `#<state>[&dark][&contrast]`; with no hash it lists them.
-Screens: `screens/<state>-<light|dark>.png` (2x). Synthetic data only.
+Screens: `screens/<state>-<light|dark>.png`, 2x. Some `page-*` screens are 1x to 1.5x: their gradients need full color,
+and each file stays under 400 KB. Synthetic data only.
 
 **The main button is graphite.** The maintainer picked this on 2026-12-25: "graphite wins". Graphite on light, ivory on
 dark; mustard stays for the logo and highlights. Picked over mustard with an edge and a darker mustard
@@ -49,7 +50,7 @@ has the corner of the outer one minus the gap, and the two curves run parallel.
   look lost under its headline. Large (32) is part of the picked set, but no button uses it now; it is built when one does.
 - The side with an icon has 2 less. The arrow side of a picker has 4 less.
 - Other heights follow the rule: the address field and sidebar rows of 34 have 11. Rows in panels always have 10 (16 minus
-  6), also at 44. Library rows of 44, Settings groups, recessed lists and Favorites have 12. The toolbar's 32 x 24 has 6.
+  6), also at 34 (command bar, lookup) and 44. Library rows of 44, Settings groups, recessed lists and Favorites have 12. The toolbar's 32 x 24 has 6.
   Key caps, chips and tags have 6. The page card keeps 10.
 - **Text** sits with its capitals in the middle: baseline = (height + cap height) / 2, rounded to a device pixel. One
   baseline for a size, whatever the word.
@@ -69,7 +70,7 @@ shortens the curve there. The prototype draws the same path.
 | What | Value |
 |---|---|
 | Fill steps | light graphite `#0E0F10` at 5, 10, 15, 20 %; dark `#FAFBFF` at 7, 13, 18, 23 % (named 0 to 3 below) |
-| Text sizes | 15 semibold title, 13 row (medium) and body, 12 caption and small button, 11 key cap. 24 semibold only in group 6, 22 only in the lookup and command bar field |
+| Text sizes | 15 semibold title, 13 row (medium) and body, 12 caption and small button, 11 key cap. 24 semibold only in group 6, 17 only in the field of the command bar and lookup |
 | Panel | light `#FAF9F5`, dark `#262927`, `overlayShadow` with its 0.5 edge |
 | 36 bar | the same panel, `toastShadow`. A toast keeps its Space tint (`AlertTokens.toastSurface`) |
 | Red | text on a bare surface: `destructiveText` (`#B3261E`, `#FFAAA2`). On a button's fill: `#A3211A`, dark `#FFC9C4` |
@@ -244,7 +245,7 @@ the pane that asked. Never two questions at once.
 and corners (extension install sheets). Until an engine with 0 reserved is built (not before 2027-01-06), infobars stay
 a strip with the new small buttons. Permission questions become the card at once.
 
-## 5. Settings (`settings-general`, `-spaces`, `-privacy`, `-dialog`)
+## 5. Settings (`settings-general`, `-spaces`, `-shortcuts`, `-privacy`, `-dialog`)
 
 Only rows that work. Under a pane's last group, 18 below, 12 pt `secondaryText`, at most 600 wide, not a control:
 
@@ -263,7 +264,10 @@ adds a fifth.
 A row that works but is off for now (Send Crash Report) stays, at 42 %. When a feature arrives, its row appears and its
 words leave the line; an empty line is not drawn. A group with no working row is not drawn. Top tabs and 680 wide stay.
 
-## 6. Pages without a page (`page-welcome`, `-welcome-contrast`, `-crashed`, `-moved`, `-empty`, `-private`, `-colors`, `-small`, `-fit`, `-engine`, `-warning`)
+`settings-shortcuts` shows the group "Hold a key" and the row "Search Menus" (#561); the rules are in
+[`design/command-bar`](../command-bar/README.md), Commands. They appear when #561 is built.
+
+## 6. Pages without a page (`page-welcome`, `-welcome-contrast`, `-crashed`, `-moved`, `-empty`, `-empty-small`, `-private`, `-private-blank`, `-colors`, `-small`, `-fit`, `-engine`, `-warning`)
 
 The whole card takes the Space's theme, as the sidebar draws it. Title 24 semibold (line 29, tracking -0.24), at most 440
 wide; one sentence at 13, 6 below; buttons 28, 16 below. Insets 30 sides and 28 bottom, 24 sides when the card is
@@ -274,11 +278,13 @@ narrower than 480. One large symbol at the top right, see below. A long title or
 | No Space yet | Welcome to Arkt | Bring your Spaces, pinned tabs and Archive over, or start fresh. | New Space, **Import** (only New Space, as the main one, when there is nothing to import) |
 | Page quit | This page quit unexpectedly | Something went wrong while showing <host>. ("this page" without a host) | Close Tab, **Reload** |
 | Tab elsewhere | This tab is open in another window | Move it here to keep reading. | **Move Here** |
-| Empty Space, *proposed* | Nothing open in <Space> | Open a page and it shows up here. | **New Tab** |
-| Private window without a page, *proposed* | Nothing open in this window | Open a page and it shows up here. | **New Tab** |
+| Empty Space | Nothing open in <Space name> | Open a page and it shows up here. | **New Tab** |
+| Private window without a page | Nothing open in this window | Open a page and it shows up here. | **New Tab** |
 
-**Proposed, not confirmed by the maintainer:** the last two. Today both are a blank card. They are not built before a yes. The
-closed pane of a split stays an empty card whose click reopens the page: no text, no symbol.
+The maintainer confirmed the last two on 2026-12-25. Today both are a blank card. They follow every rule below: contrast,
+wrapping, symbol, Increase Contrast. New Tab opens the command bar, as Cmd-T does. The private window's card has the window's own
+backdrop (`PrivateBackdrop`), for both kinds, Incognito and Blank; only the symbol differs (`page-private`, `page-private-blank`). `page-empty-small` shows both on narrow cards, with a long
+Space name. The closed pane of a split stays an empty card whose click reopens the page: no text, no symbol.
 
 ### The large symbol
 
@@ -382,13 +388,87 @@ shows its own. Drawn here so that they look like the others when their turn come
 On the two warnings the safe way is the main button. The way on to the site stays behind Details, as in Chromium. "File
 missing" is a local file opened as a page. A downloaded file that is gone has no page; it is a row in Downloads.
 
-## 7. Little Arkt lookup (`lookup`)
+## 7. Command bar and Little Arkt lookup (`lookup`)
 
-The command bar's tokens; the command bar takes the same corners. Light and dark with the system: glass (`commandBarSurface`, solid under Reduce Transparency),
-corner 16, field row 54 with 22 pt text, rows 36 with corner 10, `commandBarSecondaryText` and `commandBarTertiaryText`. It
-has the command bar's width and first position on the screen. The tag "Little Arkt": 22 high, corner 6, mustard with
-graphite text. Behavior, keys and results do not change; it still has no open or close animation. The `lookup*`
-tokens go away (their secondary text reached only 3.0).
+One panel for both, with one set of measures. The maintainer approved this version on 2026-12-25, after "it should simply be
+even". It replaces every size and position of the bar in `design/command-bar` and of the lookup in `docs/design/little-arkt.md`; behavior, keys, order
+and copy stay there. Pictures of every state: [`design/command-bar/screens`](../command-bar/screens/), with
+`lookup` and `lookup-long`. The measures drawn on the pixels:
+[`measured-bar.png`](../command-bar/measured-bar.png), [`measured-lookup.png`](../command-bar/measured-lookup.png).
+
+Four numbers make all the spaces: **6** around the list, **10** inside a row and between its parts, **16** = 6 + 10 from the
+panel's edge to any text or icon and above a header, **8** below a header.
+
+| What | Value | Where it comes from |
+|---|---|---|
+| Width | 560, at least 24 free on each side of the window | |
+| List inset left, right and bottom | 6 | the panel padding of group 2 |
+| Row padding; icon to text; title to address; verb or shortcut to key cap | 10 | the row in a panel |
+| Text and icons from the panel's edge, left and right | 16 | 6 + 10 |
+| Titles, and the text in the command bar's field, start at | 42 | 16 + icon 16 + 10 |
+| Panel corner, row corner | 16, 10 | 10 + 6 = 16 |
+| Field | 48 high, text 17 regular | the magnifier of 16 has 16 above, below and before it |
+| Row | 34 high | the sidebar's tab row; 9 above and below the icon, 7 above and below the key cap |
+| Row title and address | 13 | |
+| Time, verb and a command's shortcut | 12 | |
+| Free space before the time, verb or shortcut | at least 16 | |
+| Group header | 32 high, text 11 semibold | 16 above the capitals, capitals 8, 8 below. The first header is the same |
+| Divider | 1 | then 16 to the capitals of a header, or 6 to a row when the list starts with a row |
+| Key cap | 20 high, 22 wide, corner 6 | the symbol `return` in 12, 5 at its sides |
+| Tag "Little Arkt" | 22 high, corner 6, 8 at its sides, text 12 semibold | 13 above and below, 16 before it, 10 to the text |
+
+Heights are sums: typical list (9 rows, 5 headers) 521, recent (7 rows, 2 headers) 363, longest (16 rows, 5 headers) 765, longest with
+menu commands (18 rows, 6 headers, #561) 859, lookup with 5 rows 231, with 8 rows 333.
+
+- **Colors** are the command bar's tokens, light and dark with the system: `commandBarSurface` (solid under Reduce
+  Transparency), `commandBarSecondaryText`, `commandBarTertiaryText`. The caret is `accentText`. The tag is mustard with
+  graphite text. The `lookup*` tokens go away (their secondary text reached only 3.0).
+- **Text** has its capitals in the middle of the field or row, on the device pixel grid. The placeholder starts where
+  typed text starts, with the caret just before it: at 42 in the command bar, 10 after the tag in the lookup.
+- **A row without a time or verb** keeps no space for one: a long title or address goes on to 16 from the edge.
+- **Remove button** on a history row: the order is verb, key cap, cross. The cross of 10 ends at 16 from the edge; the key cap
+  moves left and ends 10 before the cross, at 36. The click area of 20 is centered on the cross, so it reaches 5 into both
+  spaces (`hover-*` in the command bar's screens).
+- **The lookup** has no groups and at most 8 rows. An open tab says "Switch to Tab" there also when it is not selected.
+  Behavior, keys and results do not change; it still has no open or close animation.
+
+### Position
+
+- **Command bar, top**: `(H - 520) / 2`, rounded, where H is the window's height; at least 48 and at most H / 3. It depends only
+  on the window, never on the results, so the bar does not jump while you type. 520 is the typical list: that one sits
+  in the middle. In a window of 1280 x 800 it has 140 above and 139 below. In a window higher than 1560 the limit H / 3
+  holds, so the bar sits above the middle and stays near the eyes.
+- **Command bar, sideways**: centered on the page area, which is the card, or both panes of a Split View together. With the sidebar
+  hidden that is the window. A sidebar that slides over the page does not move the bar. When the page area is
+  narrower than 608 (560 and 24 on each side), the bar is centered on the window. The left edge is rounded to a whole point.
+- **Lookup**: the same rule on the screen's visible area, without the menu bar and the Dock, with 330 in place of 520, and
+  centered on the screen. 330 is the longest lookup (333), so all 8 rows sit in the middle and a shorter one a little above.
+  H / 3 holds from a visible height of 990.
+- Resizing the window or showing the sidebar moves the bar at once, without motion.
+
+### A list that does not fit
+
+At least 24 stay free below the bar. When the list is longer, it scrolls, and the bar **ends 6 below a whole row**. The
+height is set once for each list of results, with the list at its top. It does not change while the list scrolls, and
+scrolling does not snap, so a row may be cut then; moving the selection always shows the selected row whole. When that
+scrolls the list down, the row ends 6 from the bar's end. The scroller is 4 wide, with 1 on each side, inside the inset of 6: a small one of our own, because the
+system's is wider than the inset and would lie on the rows. It
+shows whenever the list is longer than the bar, not only while scrolling: `commandBarTertiaryText` at 70 %, ends round, at least 24
+long, 6 from the divider and from the bar's end. It only shows the place; it cannot be dragged and takes no clicks.
+
+| Window | Typical list, 9 rows | Longest list, 16 rows | With commands, 18 rows |
+|---|---|---|---|
+| 1280 x 800 | all | 13 | 12 |
+| 640 x 420, the smallest | 5 | 6 | 6 |
+| All rows fit from a height of | 593 | 1058 | 1246 |
+
+### Measure the build
+
+The numbers above were checked on the prototype's pixels, at 2x on the solid surface: insets of the selected row 6.0,
+headers 16.0 above and 8.0 below (7.5 for the round S of "Search"), capitals in the middle of field and rows, right ends
+at 16.0. SF Symbols and AppKit text have their own empty edges, so **the build must be measured the same way in the app**: a 2x
+picture of the solid panel, distances between drawn pixels, not frames. Allowed difference: 0.5. An icon's outline may
+start later than 16, but its middle is at 24.
 
 ## 8. Archive in the Library (`library`, `-selected`, `-filter`, `-clear`, `-first`, `-empty`, `-small`)
 
@@ -461,9 +541,9 @@ no view sets its own.
 | Peek card and Little Arkt window | keep the page card's and window's own corner, drawn with the same curve | B |
 | The sidebar shown over the page | panel without tail | B |
 | Split drop overlay, drag preview | the corner of what they stand for | B |
-| Settings panes, Welcome, crashed page, moved tab, lookup; the empty Space and private window when confirmed | groups 5 to 7 | C |
+| Settings panes, Welcome, crashed page, moved tab, lookup, empty Space, private window without a page | groups 5 to 7 | C |
 | The closed pane of a split | stays an empty card | C |
-| Command bar | panel without tail, rows as in the lookup | C |
+| Command bar | group 7 | C |
 | First run and its import: buttons, option pills, light or dark segments, name field, key drawings | buttons of 40 (`first-run`, `first-run-theme`); options and the segmented control with a row's corner, no pills | C |
 | Library and Archive: rail, list, filter chips, first-use banner, footer | group 8 | D |
 
@@ -517,7 +597,8 @@ ivory already. Spaces that look mustard use the person's own color, not this one
 | Permission panel at corner 12; the infobar strip | `docs/design/alerts-sheets-toasts.md` 3.3 and 5 | the message card |
 | Unbuilt settings shown disabled (decisions 4 and 6) | `docs/design/settings.md`, `design/settings` | the "Coming later" line |
 | Key caps of 22 / 6 and 20 / 5 | `docs/design/settings.md`, `design/command-bar` | 20 / 6 |
-| The lookup in the old command bar's look | `docs/design/little-arkt.md` | group 7 |
+| Command bar: 600 wide, corner 14, field 54 with text 20 or 22, rows 36 / 8, headers 26 and 20, top at 14 % of the window | `design/command-bar` before 2026-12-25, `CommandBarGeometry` | group 7 |
+| The lookup in the old command bar's look: 766 wide, field 60, rows 50, top at 34 % of the screen | `docs/design/little-arkt.md`, `LittleArktGeometry` | group 7 |
 | A separate Archive window | `design/archive-search` 2 and 9 | a Library section |
 | Downloads popover with rows of 52 and a footer of 40 | `design/downloads` | rows of 44, footer with small buttons |
 | Mustard main button, "one mustard pill per surface" | `design/brand` and every design that quotes it | "one main button per surface", graphite or ivory |
@@ -547,8 +628,9 @@ Not asked; the simplest answer that fits the picks. The maintainer can change an
 13. The page info tail points at the address field, 9 beside the lock, which is too near the window's edge.
 14. In "Leave this page?" Leave is treated as destructive, and a shortcut conflict has no main button.
 15. Which symbol stands for which page, the size rule, and no symbol at all with Increase Contrast. The Arkt mark stays.
+16. In group 7: where the remove button ends, no motion when the window changes, no snapping, and how the scroller looks.
 
 ## Building it
 
 Four issues, A first. A: buttons and pickers (1, 3). B: popovers and messages (2, 4). C: Settings, pages without a page,
-lookup (5, 6, 7). D: Archive (8). A is #1196, B #1197, C #1198, D #1199.
+command bar and lookup (5, 6, 7). D: Archive (8). A is #1196, B #1197, C #1198, D #1199.

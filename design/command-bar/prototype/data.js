@@ -1,11 +1,12 @@
 /* Synthetic data only. No real browsing data. */
 const ICO = {
-  search: '<svg class="ico" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5 14 14"/></svg>',
+  search: '<svg class="ico" viewBox=".2 .2 16 16"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5 14 14"/></svg>',
   clock: '<svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.5"/></svg>',
   go: '<svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M2.4 8h11.2M8 2.2c2 1.7 2.9 3.6 2.9 5.8S10 12.1 8 13.8M8 2.2C6 3.9 5.1 5.8 5.1 8S6 12.1 8 13.8"/></svg>',
   clip: '<svg class="ico" viewBox="0 0 16 16"><rect x="3.5" y="3" width="9" height="10.5" rx="1.8"/><path d="M6 3V2.4h4V3M6 7.5h4M6 10h2.5"/></svg>',
   folder: '<svg class="ico" viewBox="0 0 16 16"><path d="M2 4.6c0-.9.7-1.6 1.6-1.6h2.6l1.4 1.5h4.8c.9 0 1.6.7 1.6 1.6v5.3c0 .9-.7 1.6-1.6 1.6H3.6c-.9 0-1.6-.7-1.6-1.6z"/></svg>',
-  puzzle: '<svg class="ico" viewBox="0 0 16 16"><path d="M6.2 3.4a1.3 1.3 0 0 1 2.6 0V4.5h2.6c.6 0 1.1.5 1.1 1.1v1.7h-1a1.3 1.3 0 0 0 0 2.6h1v1.8c0 .6-.5 1.1-1.1 1.1H9.3v-1a1.3 1.3 0 0 0-2.6 0v1H4.1c-.6 0-1.1-.5-1.1-1.1V5.6c0-.6.5-1.1 1.1-1.1h2.1z"/></svg>',
+  puzzle: '<svg class="ico" viewBox="-.25 -.5 16 16"><path d="M6.2 3.4a1.3 1.3 0 0 1 2.6 0V4.5h2.6c.6 0 1.1.5 1.1 1.1v1.7h-1a1.3 1.3 0 0 0 0 2.6h1v1.8c0 .6-.5 1.1-1.1 1.1H9.3v-1a1.3 1.3 0 0 0-2.6 0v1H4.1c-.6 0-1.1-.5-1.1-1.1V5.6c0-.6.5-1.1 1.1-1.1h2.1z"/></svg>',
+  cmd: '<svg class="ico" viewBox="0 0 16 16"><path d="M6 6h4v4H6zM6 6V4.25A1.75 1.75 0 1 0 4.25 6zM10 6h1.75A1.75 1.75 0 1 0 10 4.25zM10 10v1.75A1.75 1.75 0 1 0 11.75 10zM6 10H4.25A1.75 1.75 0 1 0 6 11.75z"/></svg>',
   ret: '<svg class="ico" viewBox="0 0 16 16" style="width:12px;height:12px"><path d="M12.5 4v4.5h-9M6 6l-2.5 2.5L6 11"/></svg>',
 };
 const fav = (c, ch) => `<span class="fav ${c}">${ch}</span>`;
@@ -37,7 +38,8 @@ const R = {
 const LONG_T = 'A very long page title that keeps going well past the width of any sensible results list: Part 2 of 14, notes on layout, measurement and the cost of reflow in large documents · The Engineering Blog';
 const LONG_U = 'https://www.example-engineering-blog.com/2026/11/24/a-very-long-path/with/many/segments/and-a-query?utm_source=newsletter&utm_medium=email&utm_campaign=autumn-digest&ref=sidebar#section-reflow-cost';
 const W = (k, ic, t, u, w) => ({ k, ic, t, u, w });
-/* Worst case, query "layout": long titles and URLs, short ones, CJK, many rows. */
+/* Worst case: a long typed address, all five groups full, long titles and URLs, short ones, CJK. The rows match "layout". */
+const ADDR = 'https://docs.example.com/library/archive/field-guide/2026/layout-and-typography/chapter-07-measuring-text?view=print&lang=en-GB#section-reflow-cost';
 const WORST = [
   W('tab', fav('f-blog', 'E'), LONG_T, LONG_U, '4 min'),
   W('tab', fav('f-doc', 'D'), 'Layout', 'docs.example.com/layout', '1 h'),
@@ -73,12 +75,38 @@ const STATES = {
   search: { q: 'git', top: [], g: [['Tabs', [R.git, R.gh]], ['Folders', [R.fold]], ['History', [R.hbook, R.cheat]], ['Extensions', [R.ext]],
           ['Search', [LIT('git'), R.s1, R.s2]]] },
   url:    { q: 'git-scm.com/book', top: [GO('git-scm.com/book')], g: [['Tabs', [R.git]], ['History', [R.hbook]], ['Search', [LIT('git-scm.com/book')]]] },
-  worst:  { q: 'layout', top: [], g: [['Tabs', WORST.filter(r => r.k === 'tab')], ['Folders', WORST.filter(r => r.k === 'fold')],
+  worst:  { q: ADDR, hit: 'layout', top: [GO(ADDR)], g: [['Tabs', WORST.filter(r => r.k === 'tab')], ['Folders', WORST.filter(r => r.k === 'fold')],
           ['History', WORST.filter(r => r.k === 'hist')], ['Extensions', WORST.filter(r => r.k === 'ext')],
-          ['Search', [LIT('layout'), ...WORST.filter(r => r.k === 'sugg')]]] },
+          ['Search', [LIT(ADDR), ...WORST.filter(r => r.k === 'sugg')]]] },
   none:   { q: 'zqxv wplk', top: [], g: [['Search', [LIT('zqxv wplk')]]] },
 };
+STATES.field = { q: '', top: [], g: [] };
 STATES.small = STATES.worst;
+STATES['small-search'] = STATES.search;
+STATES.hover = { ...STATES.search, at: 3 };
+/* Menu commands: title, the menus it is in, shortcut. first: the selected row (-1: none). */
+const CMD = (t, u, key = '') => ({ k: 'cmd', ic: ICO.cmd, t, u, key });
+const SPLIT = ['Commands', [CMD('Add Split View', 'View', '\u2303\u21e7='), CMD('Add Right Split', 'View > Split View'), CMD('Add Left Split', 'View > Split View')]];
+const SPLIT_TABS = ['Tabs', [W('tab', fav('f-blog', 'K'), 'Split keyboards compared', 'keys.example.com/split')]];
+const SPLIT_HIST = ['History', [W('hist', ICO.clock, 'Split a commit in two', 'git.example.com/book/split-a-commit', 'Yesterday')]];
+const SPLIT_FIND = ['Search', [LIT('split'), { k: 'sugg', ic: ICO.search, t: 'split screen mac' }, { k: 'sugg', ic: ICO.search, t: 'split string python' }]];
+STATES['commands-empty'] = { q: '', ph: 'Search menus or enter address', first: -1, top: [], g: [['Commands', [CMD('Clear Today Tabs', 'File', '\u21e7\u2318K'), CMD('Copy URL as Markdown', 'Edit', '\u2325\u21e7\u2318C'), CMD('New Incognito Window', 'File', '\u21e7\u2318N')]],
+  ['Tabs', [R.lin, R.gh, R.road]], ['History', [R.mail, R.hmaps, R.hbook]]] };
+STATES.commands = STATES['small-commands'] = { q: 'split', top: [], g: [SPLIT, SPLIT_TABS, SPLIT_HIST, SPLIT_FIND] };
+STATES['newtab-commands'] = STATES['small-newtab-commands'] = { q: 'split', top: [], g: [SPLIT_TABS, SPLIT_HIST, SPLIT, SPLIT_FIND] };
+STATES['newtab-only-command'] = { q: 'print', first: 1, top: [], g: [['Commands', [CMD('Print...', 'File', '\u2318P')]], ['Search', [LIT('print'), { k: 'sugg', ic: ICO.search, t: 'print shop near me' }, { k: 'sugg', ic: ICO.search, t: 'print screen on a mac' }]]] };
+/* All six groups full, 18 rows: the longest list there is with commands. */
+STATES['commands-long'] = { q: 'se', top: [], g: [
+  ['Commands', [CMD('Separate Page from Split View', 'View'), CMD('Settings...', 'Arkt', '\u2318,'), CMD('Select All', 'Edit', '\u2318A')]],
+  ['Tabs', [W('tab', fav('f-doc', 'S'), 'Sea levels, tides and cliffs: forty years of measurements along the northern shore, with maps', 'reports.example.com/sea/2026'), W('tab', fav('f-blog', 'S'), 'Sediment', 'example.org/sediment'), W('tab', fav('f-lin', 'S'), 'Second review of the reading view', 'tasks.example.com/214')]],
+  ['Folders', [W('fold', ICO.folder, 'Seaside walks, tide tables and everything collected for the spring field trip of 2027', '128 tabs'), W('fold', ICO.folder, 'Sewing', '9 tabs'), W('fold', ICO.folder, 'Seminar', '14 tabs')]],
+  ['History', [W('hist', ICO.clock, 'Seabirds of the coast: a guide to 140 species with calls, nests and flight pictures', 'birds.example.com/sea', 'Yesterday'), W('hist', ICO.clock, 'Seed catalogue', 'garden.example.com/seed', 'Monday'), W('hist', ICO.clock, 'Serif or sans', 'type.example.com/serif', 'Sunday')]],
+  ['Extensions', [W('ext', ICO.puzzle, 'Selection Notes', 'Saves the selected text of any page with its address and a note of your own'), W('ext', ICO.puzzle, 'Session Box', 'Keeps sets of tabs'), W('ext', ICO.puzzle, 'SEO Lens', 'Shows titles and headings')]],
+  ['Search', [LIT('se'), { k: 'sugg', ic: ICO.search, t: 'seasonal vegetables' }, { k: 'sugg', ic: ICO.search, t: 'sea temperature today' }]]] };
+/* The lookup: a flat list, at most 8 rows, no groups. */
+const FIND = q => ({ k: 'sugg', ic: ICO.search, t: q, u: 'Search' });
+STATES.lookup = { q: 'git-scm.com/book', top: [GO('git-scm.com/book'), FIND('git-scm.com/book'), R.git, R.hbook, R.cheat], g: [] };
+STATES['lookup-long'] = { q: ADDR, hit: 'layout', top: [GO(ADDR), FIND(ADDR), ...WORST.filter(r => r.k === 'tab').slice(0, 3), ...WORST.filter(r => r.k === 'hist').slice(0, 3)], g: [] };
 
 /* One row. trail(r, selected) returns the right-hand html. */
 function rowHTML(r, q, sel, trail) {
@@ -89,4 +117,4 @@ function rowHTML(r, q, sel, trail) {
 }
 const RET = '<span class="kbd">' + ICO.ret + '</span>';
 const FIELD_PH = 'Search or enter address';
-const fieldText = q => `<span class="ft">` + (q ? `<span class="qt">${esc(q)}</span><span class="caret"></span>` : `<span class="caret"></span><span class="ph">${FIELD_PH}</span>`) + `</span>`;
+const fieldText = (q, ph = FIELD_PH) => `<span class="ft">` + (q ? `<span class="qt">${esc(q)}</span><span class="caret"></span>` : `<span class="caret"></span><span class="ph">${ph}</span>`) + `</span>`;
