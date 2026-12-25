@@ -331,7 +331,8 @@ final class PrivateWindowTargetTests: XCTestCase {
       XCTAssertEqual(hidden.privatePageOrder.pages.count, 2, "\(name): with its row")
       XCTAssertEqual(hidden.currentTab == shown, !isShown, name)
       let expected = ["duplicate": "a", "back": "private", "forward": "b"][name]
-      XCTAssertEqual(rig.engine.snapshot(of: hidden.privatePageOrder.pages[1])?.url?.lastPathComponent, expected, name)
+      let added = hidden.privatePageOrder.pages.last
+      XCTAssertEqual(added.flatMap { rig.engine.snapshot(of: $0)?.url?.lastPathComponent }, expected, name)
     }
   }
 
