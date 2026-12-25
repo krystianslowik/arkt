@@ -80,24 +80,6 @@ mark is a named path with its own paint group; there are no embedded rasters. Us
 wordmark 180 x 76) and stay for the existing graphics. The vector wordmark was redrawn from that 180 px original; its
 small corner radii are an interpretation. A monochrome silhouette is not included yet.
 
-## App icon
-
-The app uses mustard on white. `app/ArktShell/App/Assets.xcassets/AppIcon.appiconset` holds the ten macOS sizes
-(16 to 512 pt, 1x and 2x), rendered from `vector/macOS/mustard-on-white.svg`. The small sizes are Lanczos reductions
-of the 1024 px render; there is no separately drawn small-size variant yet. To regenerate them (or switch the finish),
-run this from the repository root in zsh, with `rsvg-convert` (librsvg) and `magick` (ImageMagick) installed:
-
-    S=design/brand/vector/macOS/mustard-on-white.svg
-    I=app/ArktShell/App/Assets.xcassets/AppIcon.appiconset
-    T=$(mktemp -d) && rsvg-convert -w 1024 -h 1024 $S -o $T/master.png
-    for pt in 16 32 128 256 512; do
-      magick $T/master.png -filter Lanczos -resize ${pt}x${pt} -strip $I/icon_${pt}x${pt}.png
-      magick $T/master.png -filter Lanczos -resize $((pt*2))x$((pt*2)) -strip $I/icon_${pt}x${pt}@2x.png
-    done
-    rm -rf $T
-
-The file names match `Contents.json`, so it needs no edit.
-
 ## Web icons
 
 `web/` holds what the arkt.dev site needs (#75). Nothing is drawn anew; every file comes from the vector masters.
@@ -126,6 +108,24 @@ To make the files again, run this from the repository root in zsh, with `rsvg-co
     for s in 192 512; do magick $T/tile.png -filter Lanczos -resize ${s}x$s -strip $W/icon-$s.png; done
     cp design/brand/social/social-card.png $W/og-image.png
     rm -rf $T
+
+## App icon
+
+The app uses mustard on white. `app/ArktShell/App/Assets.xcassets/AppIcon.appiconset` holds the ten macOS sizes
+(16 to 512 pt, 1x and 2x), rendered from `vector/macOS/mustard-on-white.svg`. The small sizes are Lanczos reductions
+of the 1024 px render; there is no separately drawn small-size variant yet. To regenerate them (or switch the finish),
+run this from the repository root in zsh, with `rsvg-convert` (librsvg) and `magick` (ImageMagick) installed:
+
+    S=design/brand/vector/macOS/mustard-on-white.svg
+    I=app/ArktShell/App/Assets.xcassets/AppIcon.appiconset
+    T=$(mktemp -d) && rsvg-convert -w 1024 -h 1024 $S -o $T/master.png
+    for pt in 16 32 128 256 512; do
+      magick $T/master.png -filter Lanczos -resize ${pt}x${pt} -strip $I/icon_${pt}x${pt}.png
+      magick $T/master.png -filter Lanczos -resize $((pt*2))x$((pt*2)) -strip $I/icon_${pt}x${pt}@2x.png
+    done
+    rm -rf $T
+
+The file names match `Contents.json`, so it needs no edit.
 
 ## License
 
