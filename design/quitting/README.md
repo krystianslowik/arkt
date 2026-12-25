@@ -30,7 +30,7 @@ the restart question. With one download: "Stop 1 download and quit?", "1 downloa
 At the top left 1, at the top right 1 with downloads, below them 3 and the restart question.
 
 - **What counts**: every download in progress or paused, in any window and profile. Not a file that waits for the user's answer
-  because it looks unsafe.
+  because it looks unsafe: quitting drops it, and Arkt does not mention it.
 - The text stays as it was when the question opened. If the downloads finish meanwhile, Quit just quits.
 - Cancel keeps Arkt and the downloads running. Quit does not cancel the downloads itself; the end of the app does, so they are
   not lost when a page keeps Arkt open.
@@ -41,25 +41,31 @@ At the top left 1, at the top right 1 with downloads, below them 3 and the resta
 |---|---|
 | Cmd-Q, Arkt > Quit Arkt, Quit in the Dock menu, a quit from another app or a script | the table above |
 | Restart in the update banner | "Stop 3 downloads and restart?" ([`design/restart-downloads`](../restart-downloads/README.md)), or 1 with "Restart anyway?" and Restart Anyway (1). Never 3, because the click already says it, and never a second question from the quit that follows |
-| Logout, restart or shutdown of the Mac | nothing, and it is never held up. A question that is open then closes with Quit |
+| Logout, restart or shutdown of the Mac | nothing. Arkt's own questions never hold up the Mac; only a page with unsent text can, see below |
 
-A second quit while a question is open shows nothing new.
+**One open question.** The restart question counts as one too, although it is a sheet on the window today and not part of the quit
+check: Cmd-Q while any of these questions is open shows nothing new and brings the open one to the front.
+
+**When the Mac logs out while one is open**, the question goes away and Arkt quits. That holds for the restart question as well: it is not
+answered with Restart, so Arkt does not start again. This part is untried.
 
 ## A page with unsent text
 
 A page can ask "Leave this page?" by itself, also after Quit. **It still does** (decided on 2026-12-25): text that someone typed
-is never lost without a word. This is the page's question, not Arkt asking twice, and it is the only case with two dialogs. Stay
-keeps Arkt and its downloads running. Arkt cannot know before the quit whether a page will ask.
+is never lost without a word. This is the page's question, not Arkt asking twice, and it is the only case with more than one
+dialog: each page with unsent text asks, one after the other. Stay
+keeps Arkt and its downloads running. Arkt does not say beforehand that a page will ask.
 
 ![The page asks](screens/quit-leave-light.png)
 
-At a logout the page's question must not hold up the Mac either; how the engine does that is to be tested.
+**At a logout the page may ask too, and the Mac waits** (decided on 2026-12-25), as with other apps that have unsaved work. Stay stops the
+logout. A page's question that is already open stays open. This is untried in the engine.
 
 ## The dialog
 
 - The shared alert, with the app icon as today; the prototype leaves the icon out. Centered on the screen, and Arkt comes to
   the front first, so that a quit from the Dock never waits behind another app. With no window open, or all of them in the Dock,
-  it looks the same. Question 3 then has no text, because no window is open.
+  it looks the same. Question 3 has no text when no window is open; a window in the Dock is still open.
 - Settings > General > Warn before quitting: the caption becomes "Asks before Arkt quits.", because it is not only Command-Q
   any more.
 - Motion and Reduce Motion as in every alert ([`docs/design/alerts-sheets-toasts.md`](../../docs/design/alerts-sheets-toasts.md)).
