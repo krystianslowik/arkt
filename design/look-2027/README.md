@@ -68,7 +68,7 @@ shortens the curve there. The prototype draws the same path.
 | Panel | light `#FAF9F5`, dark `#262927`, `overlayShadow` with its 0.5 edge |
 | 36 bar | the same panel, `toastShadow`. A toast keeps its Space tint (`AlertTokens.toastSurface`) |
 | Red | text on a bare surface: `destructiveText` (`#B3261E`, `#FFAAA2`). On a button's fill: `#A3211A`, dark `#FFC9C4` |
-| Focus ring | `ShellTokens.focusRing`, 3 outside, following the corner. Text fields keep the system ring |
+| Focus ring | `ShellTokens.focusRing`, 3 wide, directly outside, following the corner. **On the main button it starts 2 away**, with the surface showing in the gap, because the ring has the button's color. Text fields keep the system ring |
 | Increase Contrast | fills stay; each filled control, chip, key cap, bar and panel gets the 1 pt `increasedContrastEdge` |
 
 **Main button.** The fill follows the text tone of the surface it lies on, not the system setting:
@@ -123,10 +123,11 @@ Lowest contrast on the panel, all steps: normal text 9.77 light, 5.55 dark; red 
 
 ## 2. Popovers (`window`, `window-popover`, `-popover-long`, `-extensions`, `-edit-pin`, `-downloads`)
 
-- Panel, corner 16, padding 6 (a form such as Edit Pin: 16). The tail is 7 high and 22 wide at its foot and points at the middle of the
-  control that opened it; its middle keeps 26 from the panel's corner. For a control near the window's edge, such as the lock, the
-  panel moves outward, up to 8 from the window's edge, so that the tail still meets the middle.
-  The panel's edge is 10 from the control.
+- Panel, corner 16, padding 6 (a form such as Edit Pin: 16). The tail is 7 high and 22 wide at its foot and points at the
+  middle of the control that opened it. The panel's edge is 10 from the control.
+- The tail's middle keeps 26 from the panel's corner, and the panel keeps 8 from the window's edge. So the tail cannot come
+  closer than 34 to the window's edge. A control nearer than that gets the tail at 34. Only the lock is: its middle is at
+  about 25, so the tail points at the address field 9 beside it, and the whole field shows as open (step 1).
 - Title 15 semibold, 16 from the panel's edge. Rows 32, or 44 with a second line, corner 10, hover step 0.
 - **One edge.** Hairlines, pickers, row buttons and footer buttons all end 10 from the panel's edge; text starts at 16. The
   footer has small filled buttons, one at each end.
@@ -193,7 +194,8 @@ Only rows that work. Under a pane's last group, 18 below, 12 pt `secondaryText`,
 | Advanced | Picture in Picture for videos, and dragging the window from a page. |
 
 The Spaces pane keeps its Spaces group: each row shows the icon, name and detail, without the profile menu that cannot be
-used and without the sentence about it. General > Links keeps its four rows.
+used and without the sentence about it. General > Links keeps its four working rows, and #353
+adds a fifth.
 
 A row that works but is off for now (Send Crash Report) stays, at 42 %. When a feature arrives, its row appears and its
 words leave the line; an empty line is not drawn. A group with no working row is not drawn. Top tabs and 680 wide stay.
