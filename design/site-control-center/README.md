@@ -96,7 +96,7 @@ without checkboxes. Prototype: `../look-2027/prototype.html#site-data`, pictures
 | Sheet | a sheet on the browser window (`beginSheet`); the page info panel closes first |
 | Title | "Cookies and site data", 15 semibold; the host below it, 13, `secondaryText`, 6 pt gap |
 | Counts | one group, rows 32 high: "Cookies" and "Stored data", values trailing in `secondaryText` with tabular digits. The same numbers as in the panel's row; "None" for zero |
-| Cost | "Clearing signs you out of this site.", 12 pt |
+| Cost | "Clearing can sign you out of this site.", 12 pt |
 | Note | "The settings and permissions of this site stay as they are." |
 | Buttons | Cancel (Escape, has the focus) and Clear Data (red title, no Return) |
 
