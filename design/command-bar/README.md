@@ -153,7 +153,32 @@ it shows 12 whole rows (`commands-long-*.png`).
 - **Go** row: the typed text is the title, tail ellipsis, no URL slot.
 - **Paste and Go** row: the title "Paste and Go" is protected; the clipboard address sits in the URL slot, tail ellipsis, dropped under the same 48 pt rule.
 - The field scrolls horizontally with the caret; it never wraps and never grows.
-- Right-to-left and CJK text align and truncate by their own direction; the layout mirrors.
+- Right-to-left and CJK text align and truncate by their own direction; the layout mirrors. See
+  [Right to left](#right-to-left).
+
+### Right to left
+
+Two separate cases (#1001). One drawing, no versions.
+
+**The interface language is written from right to left: the bar mirrors** (`rtl`, `rtl-hover`, `rtl-commands`).
+
+- Every measure stays; left and right change places. From the right: icon, title, secondary text. At the left end: the key cap,
+  then the verb or the time. The remove button stays outermost, now at the left.
+- Group headers and the text field start at the right; the magnifier stands to the right of the text.
+- Symbols are not flipped: not the magnifier, the clock or the Return key, which looks like the key on the keyboard. A shortcut
+  keeps its order ("Control Shift =").
+- The bar's place in the window does not change.
+
+**Only the text is written from right to left: nothing moves** (`rtl-titles`). Icon, title, secondary text, verb and key cap keep
+their places. The title's box starts next to the icon as always and is as wide as its text.
+
+**In both cases**
+
+- A title reads in the direction of its first letter that has one, and is cut at its own end: an Arabic title at the left, an English one at the
+  right. An address always reads from left to right and stands right next to the title.
+- The caret follows the typed text, not the side the field starts on.
+
+Arkt's own words are English today, so the pictures show English verbs in a mirrored bar. The sidebar behind it is not part of this.
 
 ### States (see `screens/`)
 
@@ -166,6 +191,8 @@ it shows 12 whole rows (`commands-long-*.png`).
 | Worst case | `worst-{light,dark}.png` | a long typed address, very long titles and URLs, CJK, every group but Commands full: 16 rows, 765 tall, so it scrolls in the 800 pt window and ends under row 13. |
 | No results | `no-results-{light,dark}.png` | only the Search header and the Search for row, selected. The panel shrinks to field, header and one row. |
 | Smallest window | `small-window-{light,dark}.png`, `small-window-search-{light,dark}.png` | 640 x 420: 560 wide, top 48, centered on the window. 6 of 16 rows, 5 of 9. |
+| Right to left | `rtl-{light,dark}.png`, `rtl-hover-{light,dark}.png`, `rtl-commands-{light,dark}.png` | the mirrored bar: tabs, folders and history; the pointer on a history row; menu commands and an English query. |
+| Right-to-left titles | `rtl-titles-{light,dark}.png` | the same results in the usual layout. |
 | Menu search, empty | `commands-empty-{light,dark}.png` | opened with Control or Search Menus...: its own placeholder, the 3 commands last used, then Tabs and History. Nothing is selected. |
 | Menu search, typing | `commands-{light,dark}.png` | query "split": Commands first, its first row selected. |
 | Menu search, all groups full, long names | `commands-long-{light,dark}.png` | 18 rows, 859 tall, in a Split View; ends under row 12. Separate Page from Split View is first because it was used last. |
@@ -311,6 +338,16 @@ Reduce Motion: identical, there is nothing to reduce. **Reduce Transparency**: t
 (black 20 % / white 20 %, drawn as a layer border so nothing changes size), and tertiary text (URL, time, group
 headers, placeholder) uses `commandBarSecondaryText`.
 
+## Search engine
+
+Settings > General, group **Search**, right after Default browser: **Search engine**, "Used when you search from the command bar.",
+a pop-up button with Google and DuckDuckGo, in this order (#562). `settings-search-{light,dark}.png`, drawn in
+[`look-2027/prototype.html`](../look-2027/prototype.html).
+
+- A change counts at once, also in a bar that is open. It decides where **Search for "..."** leads. Text that names the engine, on screen or for VoiceOver, names the chosen one.
+- Search suggestions get no switch until Arkt can fetch them. Until then the line at the end of the pane names them under "Coming later:".
+- Reset All Settings puts Google back.
+
 ## What keeps it fast and reliable
 
 - The list is filled synchronously from in-memory indexes (open tabs, folders, history, extensions) on every keystroke: top 3 per group,
@@ -360,7 +397,7 @@ Settled while building, where this document was silent:
 - **Removed with the hybrid.** The search-suggestion privacy notice (BH-113) and its dismissed setting, decided in the
   build for the maintainer to confirm: nothing is sent to a search engine yet. The notice returns with a real
   suggestion fetcher.
-- **Right to left.** The row layout does not mirror yet (#1001); CJK truncates correctly.
+- **Right to left.** The row layout does not mirror yet (#1001, drawn below); CJK truncates correctly.
 - **History times.** "Now", "12 min", "3 h" today, then "Yesterday", the weekday within the last week, then a short date
   (decided in the review of #1000).
 - **Reload row and remove button** (decided in the review of #1000): Cmd-L leads with a Reload row instead of a hidden

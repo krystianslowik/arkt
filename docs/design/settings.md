@@ -52,6 +52,7 @@ engine bridge), **out** (deliberately not offered; see section 9).
 | General | Open a Peek window when clicking on links to other sites (note "Only affects Favorites and pinned tabs") | toggle | `modalEnabled` | on | **exists** (#348) | BH-144, BH-056 |
 | General | Open a Peek window when clicking on links with Shift held | toggle | `disableShiftClickToOpenLinksInModal` (inverted) | on | **exists** (#348) | BH-145 |
 | General | Open Little Arkt when clicking on links with ⌥⌘ held (also a sidebar tab) | toggle | `optionCommandClickLittleArcEntryPointEnabled` | on | **exists** (#356) | BH-132, GS-028 |
+| General | Search engine (note "Used when you search from the command bar."), group Search after Default browser | popup: Google, DuckDuckGo | ours | Google | planned (#562; `settings-search` in `design/command-bar/screens`) | BH-113 |
 | General | Update Arkt automatically | toggle, disabled until the release work (decision 6) | `shouldAutomaticallyUpdate` | off | planned (#128 release) | BH-213 |
 | Spaces | Profile per Space | popup per Space row, with two profiles or more | model (Space -> profile) | Default | planned (#611, hidden until #101; design in `design/profiles`) | BH-034 |
 | Spaces | Space name, icon, theme | not here: edited in the sidebar header | model | n/a | exists (#287) | BH-038 |
@@ -63,6 +64,7 @@ engine bridge), **out** (deliberately not offered; see section 9).
 | Appearance | Websites use | segmented: Light / Dark / Automatic | `appearance` | Automatic | engine, planned | BH-204 |
 | Appearance | Show Toolbar | toggle (also Cmd-Shift-D) | `topBarURLEnabled` | off | **exists** (`ToolbarSetting.isVisible`) | BH-032, KB-018 |
 | Appearance | Show the full URL | toggle, disabled while the Toolbar is off | `toolbarShowFullURLsEnabledPreference` | on | **exists** (`ToolbarSetting.showsFullURL`) | BH-032 |
+| Appearance | Show unread counts on Favorites | toggle | one key for all sites, in place of `twitterBadgeEnabled` and `whatsAppBadgeEnabled` | on | planned (#338; design in `design/favorite-unread`) | BH-051 |
 | Appearance | Count Favorites in Command-1 to Command-8 | toggle | `excludeFavoritesInSwitchToNthTab` (inverted) | on | planned | BH-014 |
 | Appearance | Command-9 opens the ninth tab | toggle | `switchToNinthSidebarItemEnabled` | off | planned | BH-015 |
 | Appearance | Haptic feedback when reordering tabs | toggle | `tabReorderingHapticsDisabled` (inverted) | on | planned | BH-024 |
@@ -293,7 +295,7 @@ shadow becomes that edge in dark.
   Max, no app icon referrals; Links (Air Traffic Control) moves into Spaces and Profiles, next to the Spaces it routes
   to; Chromium's extension, privacy and permission settings get native panes instead of chrome://settings.
 - Out of scope, not offered: Arc Max toggles (OS-02), Boosts (OS-05), Easels and Notes (OS-04), sync (OS-07), App
-  Icon referrals (BH-205), Twitter and WhatsApp badges (BH-051), theme colors for websites
+  Icon referrals (BH-205), theme colors for websites
   ("Allow websites to get your theme data", #638). Native ad blocking (BH-206) is not offered now (decision 3).
 - Defaults marked unknown in section 4 of the spec are PARITY(NEEDS-RUNTIME-CHECK RT-30); the defaults chosen here
   (warn before quitting off, restore windows on, Peek on) are Arkt's until RT-30 is run.
