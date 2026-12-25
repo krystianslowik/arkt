@@ -390,6 +390,8 @@ rules are in section 5, not here.
 | BH-153 | Given Gmail is a Favorite, when the user presses Cmd-Shift-E, then the latest email from the current site opens in Peek. | [O default] description | CONFIRMED |
 | BH-154 | Given a Peek, then its size and position are unpublished. | P gaps list | NEEDS-RUNTIME-CHECK |
 
+> **Deviation from BH-153 and KB-068 (maintainer decision, #634).** Arkt has no Peek Email.
+
 ### 2.11 Air Traffic Control
 
 | ID | Rule | Evidence | Status |
@@ -573,7 +575,7 @@ Values observed in the research user's plist are that user's choices, not defaul
 | `contentWindowDraggingEnabled` | "Allow window dragging from the top of webpages" | [S] | unknown | BH-168 |
 | `topBarURLEnabled` | Toolbar on/off (Cmd-Shift-D) | Bool [O] | unknown | BH-032, KB-018 |
 | `toolbarShowFullURLsEnabledPreference` | "Show full URL when Toolbar is enabled" | [S] | unknown | BH-032 |
-| `themeToCSSSharingAllowed` | "Allow websites to get your theme data" | [S] | unknown | (no behavior rule; settings only) |
+| `themeToCSSSharingAllowed` | "Allow websites to get your theme data" | [S] | unknown | (no behavior rule; settings only). Not offered in Arkt (maintainer decision, #638) |
 | `appearance` | "Websites, Easels, and Notes will use:" Light / Dark / Automatic | String [O] | unknown | BH-204 |
 | `currentAppIconName` | App Icon | String [O] | `original` [I] | BH-205 |
 | `nativeAdBlockEnabled` | "Use Arc's built-in protection against ads, pop-ups, and trackers." | Bool [O] | unknown | BH-206 |

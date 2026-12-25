@@ -104,12 +104,12 @@ extension ShellWindowController {
 
   /// What the copy actions take: an open Peek's page first (KB-013 works "in Peek"), else the selected tab rows
   /// (BH-191's multi-selection), else the current tab. Folder and split rows are skipped: their panes are not rows of
-  /// their own in the selection.
+  /// their own in the selection. A name and password in an address are left out (#1172).
   private func copyTargets() -> [(url: URL, title: String, tab: TabID?)] {
     if peek.isOpen, let session = peek.session {
       let snapshot = engine.snapshot(of: session.tab)
       let title = (snapshot?.title).flatMap { $0.isEmpty ? nil : $0 } ?? (HostDisplay.host(of: session.url) ?? "")
-      return [(snapshot?.url ?? session.url, title, session.tab)]
+      return [((snapshot?.url ?? session.url).withoutLogin, title, session.tab)]
     }
     let selected = sidebarController.selectedNodes
     let nodes = selected.isEmpty ? (currentNode.map { [$0] } ?? []) : selected
@@ -117,7 +117,7 @@ extension ShellWindowController {
       guard case .tab(_, let nodeURL, let nodeTitle)? = sidebar.node(node) else { return nil }
       let tab = tabsByNode[node]
       let snapshot = tab.flatMap { engine.snapshot(of: $0) }
-      let url = snapshot?.url ?? nodeURL
+      let url = (snapshot?.url ?? nodeURL).withoutLogin
       let title = (snapshot?.title).flatMap { $0.isEmpty ? nil : $0 } ?? HostDisplay.title(nodeTitle, for: nodeURL)
       return (url, title, tab)
     }

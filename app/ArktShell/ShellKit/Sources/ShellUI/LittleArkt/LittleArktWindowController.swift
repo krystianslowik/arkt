@@ -172,6 +172,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   var canReopenClosed: @MainActor () -> Bool = { false }
   /// The clock `lastActiveAt` reads (tests set it).
   var now: @MainActor () -> Date = { Date() }
+  /// Where Copy Link writes; tests replace it.
+  var pasteboard: NSPasteboard = .general
   /// The open main window Open in flies to; nil takes today's path (which opens one).
   var flightDestination: @MainActor () -> (any LittleArktFlightDestination)? = { nil }
   /// Whether the main window can take the flight (minimized, another desktop, full screen); Reduce Motion is added.
@@ -855,8 +857,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
 
   @objc func copyLink(_ sender: Any?) {
     guard let tab = shownTab, let url = engine.snapshot(of: tab)?.url else { return }
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(url.absoluteString, forType: .string)
+    pasteboard.clearContents()
+    pasteboard.setString(url.withoutLogin.absoluteString, forType: .string)
   }
 
   private func handleKeyEquivalent(_ event: NSEvent) -> Bool {
