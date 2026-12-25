@@ -49,7 +49,8 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
                     reduceMotion: Bool = false, longWait: ManualSleeper = ManualSleeper(),
                     clearer: BrowsingDataClearer? = nil)
     -> (ClearBrowsingDataSheet, Spoken) {
-    let model = ClearBrowsingDataModel(clearer: clearer ?? BrowsingDataClearer(data), locale: Locale(identifier: "en_US"),
+    let model = ClearBrowsingDataModel(clearer: clearer ?? BrowsingDataClearer(data),
+                                       locale: Locale(identifier: "en_US"),
                                        sleep: longWait.sleep)
     let sheet = ClearBrowsingDataSheet(model: model, profileName: profile, reduceMotion: reduceMotion)
     let spoken = Spoken()
@@ -391,7 +392,8 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
     }
     let back = try draw(window), front = try window.attachedSheet.map(draw), top: CGFloat = 52
     // A sheet may be taller than its window, as on screen.
-    let size = NSSize(width: back.size.width, height: max(back.size.height, front.map { top + $0.size.height + 20 } ?? 0))
+    let needed = front.map { top + $0.size.height + 20 } ?? 0
+    let size = NSSize(width: back.size.width, height: max(back.size.height, needed))
     let result = try XCTUnwrap(NSBitmapImageRep(
       bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8,
       samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
