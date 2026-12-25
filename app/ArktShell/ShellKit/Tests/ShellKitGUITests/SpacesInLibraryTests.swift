@@ -83,6 +83,21 @@ final class SpacesInLibraryTests: XCTestCase {
     XCTAssertTrue((library.window?.firstResponder as? NSTextView)?.delegate === section.searchField)
   }
 
+  /// From a section where nothing has the focus, the first time and later: the rows take it. A rail item keeps it.
+  func testSpacesTakesTheFocusWhenNothingHasIt() throws {
+    let library = make(), section = try XCTUnwrap(library.spaces), window = try XCTUnwrap(library.window)
+    library.show(section: .history)
+    for _ in 0..<2 {
+      XCTAssertTrue(window.firstResponder === window)
+      rail(library)[2].performClick(nil)
+      XCTAssertTrue(window.firstResponder === section.columns[0].table)
+      rail(library)[1].performClick(nil)
+    }
+    window.makeFirstResponder(rail(library)[2])
+    rail(library)[2].performClick(nil)
+    XCTAssertTrue(window.firstResponder === rail(library)[2])
+  }
+
   /// Asked for again while it shows, the board keeps its search; from another section it starts without one.
   func testShowingItAgainKeepsTheSearch() throws {
     let library = make(), section = try XCTUnwrap(library.spaces)

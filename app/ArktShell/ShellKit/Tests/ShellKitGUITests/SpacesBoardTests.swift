@@ -697,7 +697,7 @@ final class SpacesBoardTests: XCTestCase {
     XCTAssertEqual(proxies.performCustomAction?(next, names[3]), true)
     XCTAssertEqual(source.parent(of: b), .today(third))
     let spaces = try XCTUnwrap(section.menu(for: [pinned], in: work)?.items.last?.submenu)
-    XCTAssertEqual(spaces.items.map(\.title), ["Empty", "Home", "Home", "Work"])
+    XCTAssertEqual(spaces.items.map(\.title), ["Empty", "Home", "Home, 4 of 5", "Work, 5 of 5"])
     spaces.performActionForItem(at: 2)
     XCTAssertEqual(source.parent(of: pinned), .pinned(second))
   }

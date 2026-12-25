@@ -346,9 +346,9 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     let count = source.spaceOrder.count
     return source.spaceOrder.enumerated().compactMap { index, id in
       guard let info = source.space(id) else { return nil }
-      var name = info.title
+      var name = info.title                          // a later one with the same name gets its position
       while !names.insert(name).inserted { name += ", \((index + 1).formatted()) of \(count.formatted())" }
-      return id != space && info.profile == profile ? SpacesTarget(id: id, title: info.title, spokenName: name) : nil
+      return id != space && info.profile == profile ? SpacesTarget(id: id, title: name) : nil
     }
   }
 

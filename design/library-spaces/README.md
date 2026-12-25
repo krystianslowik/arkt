@@ -64,7 +64,7 @@ Everyday chrome: system font, shell tokens, no main button (the board has no pri
 
 - Each column is a group: "<Space>, <n> tabs".
 - Rows: "<title>, pinned" or "<title>"; the Move to Space actions are exposed as VoiceOver custom actions. A later
-  Space with the same name has its position: "Move to Work, 2 of 5".
+  Space with the same name has its position, there and in the menu: "Move to Work, 2 of 5".
 - While dragging, the target is announced: "Drop in <Space>".
 
 ## States

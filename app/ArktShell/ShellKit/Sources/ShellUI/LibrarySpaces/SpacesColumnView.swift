@@ -24,12 +24,11 @@ protocol SpacesColumnOwner: AnyObject {
   func scrollBoard(forDragAt windowPoint: NSPoint)
 }
 
-/// A Space rows can move to. `spokenName` tells it from others with the same title: a later one has its position, as in
+/// A Space rows can move to. `title` tells it from others with the same name: a later one has its position, as in
 /// "Work, 2 of 5".
 struct SpacesTarget: Equatable, Sendable {
   let id: SpaceID
   let title: String
-  let spokenName: String
 }
 
 /// One Space on the board: its swatch, name and number of tabs, then its rows in a table that scrolls up and down. The
@@ -454,11 +453,11 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
     }
     proxies.customActionNames = { [weak self] row in
       guard let self, self.node(atRow: row) != nil else { return [] }
-      return self.owner?.moveTargets(from: self.space).map { Self.movePrefix + $0.spokenName } ?? []
+      return self.owner?.moveTargets(from: self.space).map { Self.movePrefix + $0.title } ?? []
     }
     proxies.performCustomAction = { [weak self] row, name in
       guard let self, let owner = self.owner,
-            let target = owner.moveTargets(from: self.space).first(where: { Self.movePrefix + $0.spokenName == name })
+            let target = owner.moveTargets(from: self.space).first(where: { Self.movePrefix + $0.title == name })
       else { return false }
       let nodes = self.menuNodes(forRow: row)
       guard !nodes.isEmpty else { return false }
