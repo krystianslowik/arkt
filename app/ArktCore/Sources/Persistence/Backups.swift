@@ -247,12 +247,60 @@ enum Backups {
   /// SQLite opens a file with an unknown write version (byte 18 of the header) without an error, but only for reading.
   static func hasKnownWriteVersion(_ header: Data) -> Bool { header.count <= 18 || header[18] <= 2 }
 
+  /// Puts a damaged write version right (#1170), or no change would be saved. Arkt's files have only ever held 1 there.
+  /// Everything else must be sound: with 1 in that place, the bytes pass `isDamaged`. Otherwise throws
+  /// `integrityCheckFailed`, and the file is treated as any damaged one.
+  ///
+  /// `file` itself is never written to. A copy gets the byte, is read back and compared, and then takes the name in one
+  /// step, so a stop at any point leaves one whole file under it; launch removes a copy left behind. A file that may
+  /// not be written is not replaced either: a sound one is left alone, and a damaged one throws, as its copy has the
+  /// same permissions. True when the file was replaced. No connection to `file` may be open.
+  /// `beforeCheck` is for tests: it gets the copy before it is read back.
+  @discardableResult
+  static func repairWriteVersion(
+    of file: URL, beforeCheck: (_ copy: URL) throws -> Void = { _ in }
+  ) throws -> Bool {
+    let file = file.resolvingSymlinksInPath()  // the copy of a link would be the link
+    var bytes = try Data(contentsOf: file, options: .uncached)
+    if hasKnownWriteVersion(bytes) { return false }
+    bytes[18] = 1
+    guard bytes.count > 19, bytes[19] == 1, try !isDamaged(bytes) else { throw ArktDatabaseError.integrityCheckFailed }
+    let fileManager = FileManager.default
+    let directory = file.deletingLastPathComponent()
+    let copy = directory.appendingPathComponent(ArktLaunch.stagingName, isDirectory: false)
+    try? fileManager.removeItem(at: copy)
+    do {
+      try fileManager.copyItem(at: file, to: copy)
+      let handle = try FileHandle(forWritingTo: copy)
+      defer { try? handle.close() }
+      try handle.seek(toOffset: 18)
+      try handle.write(contentsOf: [1])
+      if fcntl(handle.fileDescriptor, F_FULLFSYNC) != 0 { try handle.synchronize() }
+      try beforeCheck(copy)
+      guard try Data(contentsOf: copy, options: .uncached) == bytes else { throw CocoaError(.fileWriteUnknown) }
+      guard rename(copy.path, file.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+    } catch {
+      try? fileManager.removeItem(at: copy)
+      throw error
+    }
+    syncDirectory(directory)
+    ArktLaunch.log.notice("damaged write version put right")
+    return true
+  }
+
   /// Whether the bytes of `file` are damaged. SQLite reports a page that the disk could not read as corruption too
   /// (`SQLITE_CORRUPT`, or a finding of `quick_check`), so only its verdict on bytes that were read in full counts.
   /// Throws when they cannot be read. Judges `file` alone, without a journal beside it. Holds the whole file in memory:
   /// call it only for a file that looks damaged.
-  static func isDamaged(_ file: URL) throws -> Bool {
+  /// `ignoresWriteVersion`: a wrong write version alone is no damage.
+  static func isDamaged(_ file: URL, ignoresWriteVersion: Bool = false) throws -> Bool {
     var bytes = try Data(contentsOf: file, options: .uncached)
+    if ignoresWriteVersion, !hasKnownWriteVersion(bytes) { bytes[18] = 1 }
+    return try isDamaged(bytes)
+  }
+
+  private static func isDamaged(_ content: Data) throws -> Bool {
+    var bytes = content
     if !hasKnownWriteVersion(bytes) { return true }
     // Arkt never writes a file in WAL mode. SQLite cannot open one in memory unless its header says otherwise.
     if bytes.count > 19 { for index in 18...19 where bytes[index] == 2 { bytes[index] = 1 } }

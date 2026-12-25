@@ -608,6 +608,22 @@ struct BrowserDataImportModelTests {
     #expect(rig.outcomes.finished == [BrowserDataImportOutcome(importedAnything: false, attempted: false)])
   }
 
+  /// Nothing came over, but macOS had refused the key before the user stopped (#1061): the rows say so, Retry is
+  /// offered, and the first run's step does not go back to its start.
+  @Test func aStopAfterARefusedKeyShowsTheRefusalAndCountsAsAttempted() async {
+    let rig = Rig(withSpaces: false)
+    _ = await rig.reachProgress([.history, .cookies])
+    rig.model.cancel()
+    rig.importer.finish(Self.summary(
+      [.history: .skipped(reason: "cancelled"), .cookies: .failed(reason: "Keychain access denied")], cancelled: true))
+    #expect(await settle { rig.state.phase == .result })
+    #expect(rig.state.rows[.history] == .stopped)
+    #expect(rig.state.deniedKinds == [.cookies])
+    #expect(rig.state.result.canRetry)
+    rig.model.finish()
+    #expect(rig.outcomes.finished == [BrowserDataImportOutcome(importedAnything: false, attempted: true)])
+  }
+
   @Test func aCancelAfterTheSidebarPartFailedCountsAsAttempted() async {
     let rig = Rig()
     rig.spaces.result = SpacesAndTabsResult(items: 0, skipped: 0, failed: true, importedSpaces: [])

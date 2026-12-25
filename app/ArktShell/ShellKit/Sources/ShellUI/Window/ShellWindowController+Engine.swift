@@ -176,6 +176,9 @@ extension ShellWindowController {
   /// How long after its active tab closed an engine activation is taken for the engine's own pick. [I]
   static let reactivationGrace: TimeInterval = 1
 
+  /// The page in front, which the engine's active tab follows: an open Peek's, else the current tab's.
+  var frontPage: TabID? { peek.session?.tab ?? currentTab }
+
   /// Remember the request before calling: events can arrive synchronously. Always forward, even when a cached
   /// selection agrees; the native selection may already differ and activation also carries focus semantics.
   func activateEngineTab(_ tab: TabID) {
@@ -204,7 +207,7 @@ extension ShellWindowController {
     engineActiveTab = tab
     if expectsEngineReactivation {
       expectsEngineReactivation = false
-      if let currentTab { activateEngineTab(currentTab) }
+      if let frontPage { activateEngineTab(frontPage) }
       return
     }
     follow()

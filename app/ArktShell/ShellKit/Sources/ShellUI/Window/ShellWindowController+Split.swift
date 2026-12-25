@@ -219,7 +219,9 @@ extension ShellWindowController {
       toolbar.urlBar.isToolbarVisible = visible
       toolbar.urlBar.style = toolbarSetting.showsFullURL ? .full : .host
       toolbar.urlBar.onPress = { [weak self] in
-        guard let self, self.focusPaneForToolbar(index) != nil else { return }
+        guard let self else { return }
+        self.peek.close(.scrim)                     // VoiceOver's press, as a click on another pane (#347)
+        guard self.focusPaneForToolbar(index) != nil else { return }
         self.openLocation(nil)
       }
       toolbar.urlBar.onToggleToolbar = { [weak self] in self?.toggleToolbar(nil) }
