@@ -37,7 +37,8 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
   let countField = NSTextField(labelWithString: "")
   private let plate = CALayer()
   private let swatch = CAGradientLayer()
-  let dropLine = CALayer()
+  /// Where dragged rows land. Two show when pinned and other rows both keep their sections.
+  let dropLines = [CALayer(), CALayer()]
   /// The drop shown now.
   private(set) var drop: SpacesBoardModel.Drop?
   private var theme: SpaceThemeInfo?
@@ -73,11 +74,12 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
     scrollView.autohidesScrollers = true
     scrollView.horizontalScrollElasticity = .none
     scrollView.documentView = table
-    ControlStyle.round(dropLine, corner: SpacesMetrics.dropLine)
-    dropLine.isHidden = true
-    dropLine.zPosition = 1
     table.wantsLayer = true
-    table.layer?.addSublayer(dropLine)
+    for line in dropLines {
+      line.isHidden = true
+      line.zPosition = 1
+      table.layer?.addSublayer(line)
+    }
     for view in [titleField, countField, scrollView, well] as [NSView] { addSubview(view) }
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
@@ -219,7 +221,7 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
     ArchiveMotion.set {
       plate.backgroundColor = plateFill.resolve(flavor).cgColor
       IncreasedContrast.setEdge(on: plate, increased: ControlStyle.increaseContrast(), flavor: flavor)
-      dropLine.backgroundColor = SpacesTokens.dropLine.resolve(flavor).cgColor
+      for line in dropLines { line.backgroundColor = SpacesTokens.dropLine.resolve(flavor).cgColor }
       swatch.borderWidth = 0.5
       swatch.borderColor = ShellTokens.overlayEdge.resolve(flavor).cgColor
       if let theme {
@@ -269,7 +271,7 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
     well.frame = NSRect(x: inner.minX, y: top + SpacesMetrics.wellTop - 6, width: inner.width,
                         height: SpacesMetrics.wellHeight)
     table.sizeLastColumnToFit()
-    placeDropLine()
+    placeDropLines()
   }
 
   // MARK: Table
@@ -547,26 +549,33 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
     if wasTarget != (next != nil) {
       ArchiveMotion.animate(plate, "backgroundColor", to: plateFill.resolve(archiveFlavor).cgColor,
                             duration: SpacesMotion.highlight)
-      well.setTarget(next != nil)
+      let dragged = owner?.dragged ?? []
+      let pins = !dragged.isEmpty && dragged.allSatisfy { owner?.model.isPinned($0) == true }
+      well.setTarget(next != nil, pins: pins)
     }
-    placeDropLine()
+    placeDropLines()
     table.enumerateAvailableRowViews { view, row in
       (view as? SpacesRowView)?.isDropTarget = next?.mark == .folder(line: row)
     }
   }
 
-  private func placeDropLine() {
+  private func placeDropLines() {
+    let places: [(before: Int, level: Int)] = switch drop?.mark {
+    case .line(let before, let level)?: [(before, level)]
+    case .column(let lines)?: lines.map { ($0, 0) }
+    case .folder?, nil: []
+    }
+    let rows = table.numberOfRows, thickness = SpacesMetrics.dropLine
     ArchiveMotion.set {
-      guard case .line(let before, let level)? = drop?.mark else {
-        dropLine.isHidden = true
-        return
+      for (index, line) in dropLines.enumerated() {
+        line.isHidden = index >= places.count
+        guard let place = places[safe: index] else { continue }
+        let y = place.before < rows ? table.rect(ofRow: place.before).minY
+          : (rows > 0 ? table.rect(ofRow: rows - 1).maxY : 0)
+        let x = SpacesMetrics.rowPadding + CGFloat(place.level) * SpacesMetrics.levelIndent
+        line.frame = CGRect(x: x, y: max(0, y - thickness / 2 - 0.5), width: max(0, table.bounds.width - x - 4),
+                            height: thickness)
       }
-      let rows = table.numberOfRows, thickness = SpacesMetrics.dropLine
-      let y = before < rows ? table.rect(ofRow: before).minY : (rows > 0 ? table.rect(ofRow: rows - 1).maxY : 0)
-      let x = SpacesMetrics.rowPadding + CGFloat(level) * SpacesMetrics.levelIndent
-      dropLine.frame = CGRect(x: x, y: max(0, y - thickness / 2 - 0.5), width: max(0, table.bounds.width - x - 4),
-                              height: thickness)
-      dropLine.isHidden = false
     }
   }
 

@@ -240,13 +240,21 @@ final class SpacesBoardTests: XCTestCase {
     XCTAssertEqual(other.drag(to: try point(c, home, 0.9)), .move)
     XCTAssertNil(target.drop)
     XCTAssertEqual(target.well.field.stringValue, "No tabs")
-    XCTAssertFalse(other.dropLine.isHidden)
+    XCTAssertEqual(other.dropLines.map(\.isHidden), [false, true])
     XCTAssertEqual(announced, ["Drop in Empty", "Drop in Home"])
     section.endDrag()
     XCTAssertNil(other.drop)
-    XCTAssertTrue(other.dropLine.isHidden)
+    XCTAssertEqual(other.dropLines.map(\.isHidden), [true, true])
     XCTAssertEqual(try rowView(a, work).alphaValue, 1)
     XCTAssertEqual(try nodes(work), [pinned, a, b])
+  }
+
+  func testPinnedRowsSayThatTheyStayPinned() throws {
+    open()
+    section.beginDrag(of: [pinned])
+    _ = try column(empty).drag(to: NSPoint(x: 70, y: 90))
+    XCTAssertEqual(try column(empty).well.field.stringValue, "Drop to pin here")
+    section.endDrag()
   }
 
   func testADropOnAnEmptySpace() throws {
@@ -469,6 +477,14 @@ final class SpacesBoardTests: XCTestCase {
     source.addSpace(title: "Other", profile: "other", theme: ToastView.plainTheme(.light))
     open()
     XCTAssertEqual(section.moveTargets(from: work).map(\.title), ["Empty", "Home"])
+    section.beginDrag(of: [a])
+    let other = try XCTUnwrap(section.columns.last)
+    XCTAssertEqual(other.drag(to: NSPoint(x: 70, y: 90)), [])
+    XCTAssertFalse(other.dropDragged(at: NSPoint(x: 70, y: 90)))
+    section.endDrag()
+    section.move([a], toSpace: other.space)
+    XCTAssertEqual(source.children(of: .today(work)), [a, b])
+    XCTAssertEqual(section.toasts.current?.kind, .error)
   }
 
   func testVoiceOverReadsAndMovesRows() throws {

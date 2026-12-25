@@ -302,7 +302,8 @@ final class SpacesHeadingCell: NSTableCellView {
   }
 }
 
-/// What an empty Space shows: "No tabs", and "Drop to move here" under a drag.
+/// What an empty Space shows: "No tabs", and under a drag "Drop to move here", or "Drop to pin here" for pinned rows,
+/// which stay pinned.
 @MainActor
 final class SpacesWellView: NSView {
   private let plate = ShadowPathLayer()
@@ -310,6 +311,7 @@ final class SpacesWellView: NSView {
   /// What it says at rest: "No tabs", or "No matches" with a search.
   var restingText = "No tabs" { didSet { restyle(animated: false) } }
   private(set) var isTarget = false
+  private var pins = false
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
@@ -329,15 +331,16 @@ final class SpacesWellView: NSView {
 
   override var isFlipped: Bool { true }
 
-  func setTarget(_ target: Bool) {
+  func setTarget(_ target: Bool, pins: Bool) {
     guard target != isTarget else { return }
     isTarget = target
+    self.pins = pins
     restyle(animated: true)
   }
 
   private func restyle(animated: Bool) {
     let flavor = archiveFlavor
-    field.stringValue = isTarget ? "Drop to move here" : restingText
+    field.stringValue = isTarget ? (pins ? "Drop to pin here" : "Drop to move here") : restingText
     field.font = isTarget ? ShellType.captionEmphasis.font : ShellType.caption.font
     field.textColor = (isTarget ? ShellTokens.primaryText : ShellTokens.secondaryText).resolve(flavor).nsColor()
     let fill = (isTarget ? SpacesTokens.wellTarget : SpacesTokens.well).resolve(flavor).cgColor

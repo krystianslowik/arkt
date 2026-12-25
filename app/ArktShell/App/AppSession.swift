@@ -147,9 +147,11 @@ final class AppSession {
     windows.onLittleArktTakeBack = { [weak archive] id in archive?.takeBackLittleArkt(id) ?? false }
     // Downloads (#132) and the Archive (#1199): the Library button, popover and window, for an engine that has
     // downloads.
-    windows.downloads = DownloadsCenter(engine: engine, settings: settings) { [weak self] in
+    windows.downloads = DownloadsCenter(engine: engine, settings: settings, archive: { [weak self] in
       self?.makeArchiveSection()
-    }
+    }, spaces: { [weak self] in
+      self?.makeSpacesSection()
+    })
     windows.downloads?.onChangeLocation = { [weak self] in self?.showSettings(pane: .general) }
     // #648: the sidebar banner. The updater (#126) will be its notice source; until then a Debug build shows the
     // sample notice `ARKT_SIDEBAR_NOTICE` names, and an action withdraws it.
@@ -251,7 +253,10 @@ final class AppSession {
     window.onRemoveSpace = { [weak self] id in self?.archive.removeSpace(id) }                 // #206, decision on #86
     window.onManageExtensions = { [weak self] id in self?.showSettings(pane: .extensions, extensionID: id) } // #600
     window.onTabHidden = { [weak self] id in self?.source.markInactive([id], at: .now) }       // decision 10
-    window.onFaviconChanged = { [weak self] id, data in self?.faviconWriter?.record(data, for: id) }
+    window.onFaviconChanged = { [weak self] id, data in
+      self?.faviconWriter?.record(data, for: id)
+      self?.windows.downloads?.faviconChanged(data, of: id)
+    }
     window.isArcImportAvailable = isArcImportAvailable
     // Settings (#307): Cmd-1 ... Cmd-9 counting, and the Peek link switches read from the app's defaults suite.
     window.tabNavigationSettings = settings.tabNavigation
@@ -271,9 +276,10 @@ final class AppSession {
   /// only (Chromium sends a `.reopen` window request instead): fronts the primary window, or builds a new one.
   func reopenWindow() { windows.reopen() }
 
-  /// Every open window shows `batch` (imported or restored favicons).
+  /// Every open window and the Library's board show `batch` (imported or restored favicons).
   private func setFavicons(_ batch: [NodeID: Data]) {
     for window in windows.controllers { window.sidebarController.setFavicons(batch) }
+    windows.downloads?.setFavicons(batch)
   }
 
   /// The browser window for app-level feedback (the import summary, restore and import toasts): the primary one, built
@@ -387,6 +393,14 @@ final class AppSession {
     model.onRestoreFailed = { [weak self] text in self?.shownWindow().toasts.show(Toast(text: text, kind: .error)) }
     let section = ArchiveSectionController(dataSource: model)
     section.onOpenSettings = { [weak self] in self?.showSettings(pane: .spaces) }   // the education banner
+    return section
+  }
+
+  /// The Library's board of Spaces (#635), made with its window.
+  private func makeSpacesSection() -> SpacesSectionController {
+    let section = windows.makeSpacesSection()
+    section.onTabEnteredToday = { [weak self] id in self?.source.markInactive([id], at: .now) }
+    section.storedFavicons = { [weak self] ids in await self?.faviconWriter?.loadStored(ids).value ?? [:] }
     return section
   }
 

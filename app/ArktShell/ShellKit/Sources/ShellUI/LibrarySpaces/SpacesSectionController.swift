@@ -18,6 +18,10 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
 
   /// Shows a tab in a browser window.
   public var onShowTab: (@MainActor (NodeID) -> Void)?
+  /// A moved tab arrived in Today: its idle clock restarts.
+  public var onTabEnteredToday: (@MainActor (NodeID) -> Void)? {
+    didSet { mover.restartIdleClock = onTabEnteredToday }
+  }
   /// The favicon an open window has for a tab.
   public var openFavicon: (@MainActor (NodeID) -> NSImage?)?
   /// The stored favicons of tabs no window has one for.
@@ -267,7 +271,8 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     setFavicons([node: data])
   }
 
-  private func setFavicons(_ batch: [NodeID: Data]) {
+  /// Favicons that came with an import or a restore, or from the store.
+  public func setFavicons(_ batch: [NodeID: Data]) {
     guard !batch.isEmpty else { return }
     faviconLoader.load(batch) { [weak self] images in
       guard let self else { return }

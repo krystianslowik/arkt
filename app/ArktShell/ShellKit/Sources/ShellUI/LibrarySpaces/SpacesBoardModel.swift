@@ -133,7 +133,7 @@ struct SpacesBoardModel {
     case .split?: parts.append("Split View")
     case .tab?, nil: break
     }
-    if case .pinned? = source.section(containing: id) { parts.append("pinned") }
+    if isPinned(id) { parts.append("pinned") }
     return parts.joined(separator: ", ")
   }
 
@@ -142,8 +142,8 @@ struct SpacesBoardModel {
   /// Where a drop lands, and how the column shows it.
   struct Drop: Equatable, Sendable {
     enum Mark: Equatable, Sendable {
-      /// The whole column is the target.
-      case column
+      /// The whole column is the target; a line before each of these lines shows where the rows go in it.
+      case column(lines: [Int])
       /// A line before this line (the number of lines: after the last), indented to `level`.
       case line(before: Int, level: Int)
       /// The folder on this line takes the rows.
@@ -154,14 +154,21 @@ struct SpacesBoardModel {
   }
 
   /// The drop of `dragged` over `line` (nil: the header, the well or below the last line) at `fraction` of its height,
-  /// 0 at its top. Nil where nothing may land: inside a dragged folder.
+  /// 0 at its top. Nil where nothing may land: inside a dragged folder, or in a Space with another profile.
   func drop(of dragged: [NodeID], in column: SpacesColumn, over line: Int?, below: Bool, fraction: CGFloat) -> Drop? {
-    let whole = Drop(place: .space(column.id), mark: .column)
+    let homes = dragged.compactMap(source.spaceID(containing:))
+    // A move to another profile has to be asked first (#611); until it can be, there is nothing to drop on.
+    guard let profile = source.space(column.id)?.profile,
+          homes.allSatisfy({ source.space($0)?.profile == profile }) else { return nil }
     guard let line, column.lines.indices.contains(line) else {
-      // Below the rows of Today is the end of Today; anywhere else the rows keep their sections.
-      guard below, column.lines.contains(.heading(.today)) else { return whole }
-      let end = source.children(of: .today(column.id)).count
-      return Drop(place: .at(.today(column.id), index: end), mark: .line(before: column.lines.count, level: 0))
+      // Below the rows of Today is the end of Today, also in the rows' own Space when it has no Today group yet;
+      // anywhere else rows from another Space keep their sections.
+      let isHome = homes.allSatisfy { $0 == column.id }
+      if below, !column.lines.isEmpty, isHome || column.lines.contains(.heading(.today)) {
+        let end = source.children(of: .today(column.id)).count
+        return Drop(place: .at(.today(column.id), index: end), mark: .line(before: column.lines.count, level: 0))
+      }
+      return isHome ? nil : Drop(place: .space(column.id), mark: .column(lines: landing(of: dragged, in: column)))
     }
     let upper = fraction < 0.5
     switch column.lines[line] {
@@ -192,6 +199,23 @@ struct SpacesBoardModel {
       while end < column.lines.count, depth(column.lines[end]) > level { end += 1 }
       return Drop(place: .at(location, index: index + 1), mark: .line(before: end, level: level))
     }
+  }
+
+  /// The lines that rows keeping their sections land before: pinned ones after Pinned, the others on top of Today. None
+  /// in an empty column.
+  private func landing(of dragged: [NodeID], in column: SpacesColumn) -> [Int] {
+    guard !column.lines.isEmpty else { return [] }
+    let today = column.lines.firstIndex(of: .heading(.today))
+    var lines: Set<Int> = []
+    for id in dragged {
+      let line = isPinned(id) ? today : today.map { $0 + 1 }
+      lines.insert(line ?? column.lines.count)
+    }
+    return lines.sorted()
+  }
+
+  func isPinned(_ id: NodeID) -> Bool {
+    if case .pinned? = source.section(containing: id) { true } else { false }
   }
 
   private func depth(_ line: SpacesLine) -> Int {

@@ -119,11 +119,11 @@ struct SpacesBoardModelTests {
 
   @Test func onAnEmptySpaceOrAHeaderRowsKeepTheirSection() throws {
     let a = tab("a", .pinned(work))
-    let whole = SpacesBoardModel.Drop(place: .space(empty), mark: .column)
+    let whole = SpacesBoardModel.Drop(place: .space(empty), mark: .column(lines: []))
     #expect(try drop([a], empty, line: nil, below: true) == whole)
     #expect(try drop([a], empty, line: nil) == whole)
     _ = tab("b", .pinned(home))
-    #expect(try drop([a], home, line: nil, below: true) == .init(place: .space(home), mark: .column),
+    #expect(try drop([a], home, line: nil, below: true) == .init(place: .space(home), mark: .column(lines: [2])),
             "below a column with only Pinned")
   }
 
@@ -174,5 +174,30 @@ struct SpacesBoardModelTests {
     _ = tab("Lisbon", .folder(folder))
     #expect(try drop([folder], home, line: 2, 0.5, open: [folder]) == nil)
     #expect(try drop([folder], home, line: 1, 0.5)?.mark == .line(before: 2, level: 0), "beside itself: no change")
+  }
+
+  /// Rows that keep their sections: a line in each section they go to.
+  @Test func onAHeaderItShowsWhereEachSectionLands() throws {
+    let pinned = tab("a", .pinned(work)), today = tab("b", .today(work))
+    _ = tab("p", .pinned(home)); _ = tab("t", .today(home))
+    // Lines: Pinned, p, Today, t.
+    #expect(try drop([pinned], home, line: nil) == .init(place: .space(home), mark: .column(lines: [2])))
+    #expect(try drop([today], home, line: nil) == .init(place: .space(home), mark: .column(lines: [3])))
+    #expect(try drop([pinned, today], home, line: nil) == .init(place: .space(home), mark: .column(lines: [2, 3])))
+  }
+
+  @Test func inItsOwnSpaceTheHeaderIsNoTargetAndTheRoomBelowIsToday() throws {
+    let a = tab("a", .pinned(work))
+    #expect(try drop([a], work, line: nil) == nil)
+    #expect(try drop([a], work, line: nil, below: true)
+      == .init(place: .at(.today(work), index: 0), mark: .line(before: 2, level: 0)))
+  }
+
+  @Test func aSpaceWithAnotherProfileIsNoTarget() throws {
+    let a = tab("a", .today(work))
+    let other = source.addSpace(title: "Other", profile: "other", theme: StubSidebar.defaultTheme)
+    _ = tab("o", .today(other))
+    #expect(try drop([a], other, line: nil) == nil)
+    #expect(try drop([a], other, line: 1) == nil)
   }
 }
