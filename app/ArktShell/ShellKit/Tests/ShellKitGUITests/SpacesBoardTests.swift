@@ -1,0 +1,499 @@
+import AppKit
+import Carbon.HIToolbox
+import XCTest
+@testable import ShellUI
+
+/// The board of Spaces in the Library (#635, design/library-spaces): what it shows, moving by drag, menu and VoiceOver,
+/// Undo, the keyboard, and how little it does when the sidebar changes.
+@MainActor
+final class SpacesBoardTests: XCTestCase {
+  private var source: StubSidebar!
+  private var section: SpacesSectionController!
+  private var window: NSWindow!
+  private var work = SpaceID(), home = SpaceID(), empty = SpaceID()
+  private var pinned = NodeID(), a = NodeID(), b = NodeID(), c = NodeID()
+  private var announced: [String] = []
+  private var shownTabs: [NodeID] = []
+
+  override func setUp() async throws {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    source = StubSidebar()
+    work = source.addSpace(title: "Work")
+    empty = source.addSpace(title: "Empty")
+    home = source.addSpace(title: "Home")
+    pinned = tab("Pinned", .pinned(work))
+    a = tab("A", .today(work))
+    b = tab("B", .today(work))
+    c = tab("C", .today(home))
+  }
+
+  override func tearDown() async throws {
+    section?.toasts.dismiss()
+    window?.close()
+    window = nil
+    section = nil
+    source = nil
+  }
+
+  @discardableResult
+  private func tab(_ title: String, _ location: SidebarLocation) -> NodeID {
+    source.addTab(url: URL(string: "https://\(title.lowercased()).example")!, title: title, in: location)
+  }
+
+  private func open(_ sidebar: (any SidebarSource)? = nil, reduceMotion: Bool = false) {
+    let sidebar = sidebar ?? source!
+    section = SpacesSectionController(source: sidebar, mover: SpacesMover(source: sidebar) { [] },
+                                      toastSleep: { _ in try await Task.sleep(for: .seconds(3600)) })
+    section.announce = { [unowned self] in announced.append($0) }
+    section.onShowTab = { [unowned self] in shownTabs.append($0) }
+    section.reduceMotion = { reduceMotion }
+    window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 620, height: 480), styleMask: [.titled, .closable],
+                      backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    window.contentView = section.view
+    window.orderFront(nil)
+    section.open(startsOver: true)
+    layOut()
+  }
+
+  private func layOut() { section.view.layoutSubtreeIfNeeded() }
+
+  private func column(_ space: SpaceID) throws -> SpacesColumnView { try XCTUnwrap(section.column(of: space)) }
+  private func nodes(_ space: SpaceID) throws -> [NodeID] { try column(space).column.nodes }
+
+  private func rowView(_ node: NodeID, _ space: SpaceID) throws -> SpacesRowView {
+    let column = try column(space), row = try XCTUnwrap(column.row(of: node))
+    return try XCTUnwrap(column.table.rowView(atRow: row, makeIfNecessary: true) as? SpacesRowView)
+  }
+
+  /// A point of `node`'s row in its column, at `fraction` of its height.
+  private func point(_ node: NodeID, _ space: SpaceID, _ fraction: CGFloat) throws -> NSPoint {
+    let column = try column(space), rect = column.table.rect(ofRow: try XCTUnwrap(column.row(of: node)))
+    return column.convert(NSPoint(x: rect.midX, y: rect.minY + rect.height * fraction), from: column.table)
+  }
+
+  private func press(_ key: Int, in table: NSTableView) throws {
+    let event = try XCTUnwrap(NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+      characters: Self.characters[key] ?? "", charactersIgnoringModifiers: Self.characters[key] ?? "",
+      isARepeat: false, keyCode: UInt16(key)))
+    table.keyDown(with: event)
+  }
+  private static let characters = [
+    kVK_DownArrow: "\u{F701}", kVK_UpArrow: "\u{F700}", kVK_LeftArrow: "\u{F702}", kVK_RightArrow: "\u{F703}",
+    kVK_Return: "\r",
+  ]
+
+  // MARK: What it shows
+
+  func testAColumnForEachSpace() throws {
+    open()
+    XCTAssertEqual(section.columns.map(\.titleField.stringValue), ["Work", "Empty", "Home"])
+    XCTAssertEqual(section.columns.map(\.countField.stringValue), ["3", "0", "1"])
+    XCTAssertEqual(section.columns.map { $0.accessibilityLabel() }, ["Work, 3 tabs", "Empty, 0 tabs", "Home, 1 tab"])
+    XCTAssertEqual(try column(empty).well.isHidden, false)
+    XCTAssertEqual(try column(empty).well.field.stringValue, "No tabs")
+    XCTAssertEqual(try column(work).well.isHidden, true)
+    let frames = section.columns.map(\.frame)
+    XCTAssertEqual(frames.map(\.width), [146, 146, 146])
+    XCTAssertEqual(frames[1].minX - frames[0].maxX, 8)
+  }
+
+  func testRowsShowTitleAndIcon() throws {
+    let icon = NSImage(size: NSSize(width: 16, height: 16))
+    open()
+    section.openFavicon = { [a] in $0 == a ? icon : nil }
+    try column(work).refreshRows()
+    let cell = try XCTUnwrap(rowView(a, work).view(atColumn: 0) as? SpacesRowCell)
+    XCTAssertEqual(cell.title, "A")
+    XCTAssertTrue(cell.icon.image === icon)
+    XCTAssertNotNil(try XCTUnwrap(rowView(b, work).view(atColumn: 0) as? SpacesRowCell).icon.image, "a letter tile")
+  }
+
+  /// Rows without an icon in any window ask for the stored ones once, all in one read.
+  func testStoredFaviconsAreReadOnce() async throws {
+    let png = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 16, pixelsHigh: 16, bitsPerSample: 8,
+                                             samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)?
+      .representation(using: .png, properties: [:]))
+    var reads: [Set<NodeID>] = []
+    open()
+    section.storedFavicons = { [a] ids in reads.append(ids); return ids.contains(a) ? [a: png] : [:] }
+    for view in section.columns { view.refreshRows() }
+    let cell = try XCTUnwrap(rowView(a, work).view(atColumn: 0) as? SpacesRowCell)
+    let letter = cell.icon.image
+    await section.settleFavicons()
+    XCTAssertFalse(cell.icon.image === letter)
+    for view in section.columns { view.refreshRows() }
+    await section.settleFavicons()
+    XCTAssertEqual(reads, [[pinned, a, b, c]])
+  }
+
+  func testManySpacesScrollSideways() throws {
+    for index in 0..<4 { tab("T\(index)", .today(source.addSpace(title: "Space \(index)"))) }
+    open()
+    let clip = section.board.scrollView.contentView
+    XCTAssertGreaterThan(section.board.columnsView.frame.width, clip.bounds.width)
+    XCTAssertFalse(section.board.fade.isHidden)
+    section.board.reveal(try XCTUnwrap(section.columns.last))
+    XCTAssertGreaterThan(clip.bounds.minX, 0)
+    XCTAssertTrue(section.board.fade.isHidden)
+  }
+
+  /// A sideways gesture over a column scrolls the board, an upright one the column.
+  func testScrollingOverAColumn() throws {
+    for _ in 0..<40 { tab("More", .today(work)) }
+    for index in 0..<4 { tab("T\(index)", .today(source.addSpace(title: "Space \(index)"))) }
+    open()
+    func wheel(x: Int32, y: Int32) throws -> NSEvent {
+      let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: y,
+                                        wheel2: x, wheel3: 0))
+      return try XCTUnwrap(NSEvent(cgEvent: event))
+    }
+    let column = try column(work), board = section.board.scrollView.contentView
+    column.scrollView.scrollWheel(with: try wheel(x: 0, y: -60))
+    XCTAssertGreaterThan(column.scrollView.contentView.bounds.minY, 0)
+    XCTAssertEqual(board.bounds.minX, 0)
+    let top = column.scrollView.contentView.bounds.minY
+    column.scrollView.scrollWheel(with: try wheel(x: -60, y: -4))
+    XCTAssertGreaterThan(board.bounds.minX, 0)
+    XCTAssertEqual(column.scrollView.contentView.bounds.minY, top)
+  }
+
+  // MARK: Changes
+
+  func testChangesAreShownOnceForTheColumnsTheyTouch() async throws {
+    open()
+    let reads = section.columnReads
+    for index in 0..<20 { tab("New \(index)", .today(home)) }
+    source.updateTab(c, url: nil, title: "Renamed")
+    XCTAssertEqual(section.columnReads, reads, "collected")
+    await turns { try self.nodes(self.home).count == 21 }
+    XCTAssertEqual(section.columnReads, reads + 1)
+    XCTAssertEqual(try XCTUnwrap(rowView(c, home).view(atColumn: 0) as? SpacesRowCell).title, "Renamed")
+  }
+
+  func testNothingIsReadOffScreen() async throws {
+    open()
+    window.orderOut(nil)
+    let reads = section.columnReads
+    tab("New", .today(home))
+    for _ in 0..<20 { await Task.yield() }
+    XCTAssertEqual(section.columnReads, reads)
+    window.orderFront(nil)
+    section.board.onShown?()
+    XCTAssertEqual(try nodes(home).count, 2)
+  }
+
+  func testSpacesComeGoAndMove() async throws {
+    open()
+    let kept = try column(home)
+    source.removeSpace(empty)
+    source.moveSpace(home, to: 0)
+    let new = source.addSpace(title: "New")
+    source.renameSpace(work, to: "Office")
+    await turns { self.section.columns.count == 3 && self.section.columns[1].column.title == "Office" }
+    XCTAssertEqual(section.columns.map(\.space), [home, work, new])
+    XCTAssertTrue(section.columns[0] === kept)
+  }
+
+  func testTheSelectionStaysOnItsRowWhenRowsComeBefore() async throws {
+    open()
+    try column(work).select([b])
+    source.addTab(url: URL(string: "https://n.example")!, title: "N", in: .today(work), at: 0)
+    await turns { try self.nodes(self.work).count == 4 }
+    XCTAssertEqual(try column(work).selectedNodes, [b])
+  }
+
+  private func turns(_ done: @MainActor () throws -> Bool) async rethrows {
+    for _ in 0..<200 where try !done() { await Task.yield() }
+    XCTAssertTrue(try done())
+  }
+
+  // MARK: Search
+
+  func testSearchFiltersEveryColumn() throws {
+    open()
+    section.setSearchText("c")
+    XCTAssertEqual(try nodes(home), [c])
+    XCTAssertEqual(try nodes(work), [])
+    XCTAssertEqual(try column(work).well.field.stringValue, "No matches")
+    XCTAssertEqual(try column(empty).well.field.stringValue, "No matches")
+    XCTAssertTrue(section.clearSearchText())
+    XCTAssertFalse(section.clearSearchText())
+    XCTAssertEqual(try nodes(work), [pinned, a, b])
+  }
+
+  // MARK: Dragging
+
+  func testADragShowsItsTargetAndLeavesNothingBehind() throws {
+    open()
+    section.beginDrag(of: [a])
+    XCTAssertEqual(try rowView(a, work).alphaValue, 0.3, accuracy: 0.001)
+    let target = try column(empty)
+    XCTAssertEqual(target.drag(to: NSPoint(x: 70, y: 90)), .move)
+    XCTAssertEqual(target.drag(to: NSPoint(x: 70, y: 94)), .move)
+    XCTAssertEqual(target.well.field.stringValue, "Drop to move here")
+    XCTAssertEqual(announced, ["Drop in Empty"], "told once")
+    let other = try column(home)
+    XCTAssertEqual(other.drag(to: try point(c, home, 0.9)), .move)
+    XCTAssertNil(target.drop)
+    XCTAssertEqual(target.well.field.stringValue, "No tabs")
+    XCTAssertFalse(other.dropLine.isHidden)
+    XCTAssertEqual(announced, ["Drop in Empty", "Drop in Home"])
+    section.endDrag()
+    XCTAssertNil(other.drop)
+    XCTAssertTrue(other.dropLine.isHidden)
+    XCTAssertEqual(try rowView(a, work).alphaValue, 1)
+    XCTAssertEqual(try nodes(work), [pinned, a, b])
+  }
+
+  func testADropOnAnEmptySpace() throws {
+    open()
+    section.beginDrag(of: [pinned, a])
+    XCTAssertTrue(try column(empty).dropDragged(at: NSPoint(x: 70, y: 90)))
+    XCTAssertEqual(source.children(of: .pinned(empty)), [pinned])
+    XCTAssertEqual(source.children(of: .today(empty)), [a])
+    XCTAssertEqual(try nodes(empty), [pinned, a])
+    XCTAssertEqual(try column(empty).selectedNodes, [pinned, a])
+    XCTAssertEqual(section.toasts.current?.text, "Moved to Empty")
+    XCTAssertEqual(section.toasts.current?.actionTitle, "Undo")
+    XCTAssertEqual(section.dragged, [])
+    section.toasts.performAction()
+    XCTAssertEqual(try nodes(work), [pinned, a, b])
+    XCTAssertEqual(try nodes(empty), [])
+    XCTAssertNil(section.toasts.current)
+  }
+
+  func testADropBetweenRowsPinsAndUnpins() throws {
+    open()
+    section.beginDrag(of: [pinned])
+    XCTAssertTrue(try column(home).dropDragged(at: point(c, home, 0.9)))
+    XCTAssertEqual(source.children(of: .today(home)), [c, pinned])
+    section.beginDrag(of: [pinned])
+    let column = try column(home)
+    // The upper half of "Today": the end of Pinned.
+    XCTAssertTrue(column.dropDragged(at: column.convert(NSPoint(x: 60, y: 3), from: column.table)))
+    XCTAssertEqual(source.children(of: .pinned(home)), [pinned])
+  }
+
+  func testAReorderInOneSpaceHasNoToast() throws {
+    open()
+    section.beginDrag(of: [b])
+    XCTAssertTrue(try column(work).dropDragged(at: point(a, work, 0.1)))
+    XCTAssertEqual(source.children(of: .today(work)), [b, a])
+    XCTAssertNil(section.toasts.current)
+    section.undo()
+    XCTAssertEqual(source.children(of: .today(work)), [a, b])
+  }
+
+  func testARefusedMoveSaysSoAndMovesNothing() throws {
+    open(FailingSpaceSidebar(source, refuses: .today(home)))
+    section.move([a], toSpace: home)
+    XCTAssertEqual(source.children(of: .today(work)), [a, b])
+    XCTAssertEqual(section.toasts.current?.kind, .error)
+    XCTAssertFalse(section.board.validateMenuItem(NSMenuItem(title: "", action: #selector(SpacesBoardView.undo(_:)),
+                                                            keyEquivalent: "")))
+  }
+
+  /// Rows of the board go nowhere else, and rows of a browser window's sidebar do not land on it.
+  func testTheBoardTakesOnlyItsOwnRows() throws {
+    open()
+    XCTAssertEqual(try column(work).registeredDraggedTypes, [.spacesBoardNode])
+    XCTAssertEqual(try column(work).table.registeredDraggedTypes, [])
+    let writer = try column(work).tableView(column(work).table, pasteboardWriterForRow: 1)
+    XCTAssertEqual((writer as? NSPasteboardItem)?.types, [.spacesBoardNode])
+    XCTAssertNil(try column(work).tableView(column(work).table, pasteboardWriterForRow: 0), "a heading")
+  }
+
+  func testADragScrollsTheRowsNearTheEdge() throws {
+    for index in 0..<40 { tab("More \(index)", .today(home)) }
+    open()
+    section.beginDrag(of: [a])
+    let column = try column(home), clip = column.scrollView.contentView
+    let low = NSPoint(x: 70, y: column.scrollView.frame.maxY - 6)
+    _ = column.drag(to: low)
+    _ = column.drag(to: low)
+    XCTAssertEqual(clip.bounds.minY, 16)
+    _ = column.drag(to: NSPoint(x: 70, y: column.scrollView.frame.midY))
+    XCTAssertEqual(clip.bounds.minY, 16)
+    section.endDrag()
+  }
+
+  func testTheLiftedRowIsLargerUnlessMotionIsReduced() throws {
+    open()
+    let reduceMotion = ArchiveMotion.reduceMotion
+    defer { ArchiveMotion.reduceMotion = reduceMotion }
+    ArchiveMotion.reduceMotion = { false }
+    let lifted = try XCTUnwrap(column(work).dragImage(ofRow: 1)).size
+    ArchiveMotion.reduceMotion = { true }
+    let still = try XCTUnwrap(column(work).dragImage(ofRow: 1)).size
+    XCTAssertEqual(lifted.width - still.width, try column(work).table.bounds.width * 0.03, accuracy: 0.01)
+  }
+
+  func testWithReduceMotionAMovedRowFadesIn() throws {
+    open(reduceMotion: true)
+    section.move([a], toSpace: home)
+    let fade = try XCTUnwrap(rowView(a, home).layer?.animation(forKey: "settle") as? CABasicAnimation)
+    XCTAssertEqual(fade.keyPath, "opacity")
+    XCTAssertEqual(fade.duration, 0.15)
+    XCTAssertNil(try rowView(c, home).layer?.animation(forKey: "settle"))
+  }
+
+  // MARK: Undo
+
+  func testUndoAndRedoFromTheEditMenu() throws {
+    open()
+    let board = section.board
+    let undo = NSMenuItem(title: "Undo", action: #selector(SpacesBoardView.undo(_:)), keyEquivalent: "")
+    let redo = NSMenuItem(title: "Redo", action: #selector(SpacesBoardView.redo(_:)), keyEquivalent: "")
+    XCTAssertFalse(board.validateMenuItem(undo))
+    section.move([a], toSpace: home)
+    section.move([b], toSpace: empty)
+    XCTAssertTrue(board.validateMenuItem(undo))
+    XCTAssertFalse(board.validateMenuItem(redo))
+    window.makeFirstResponder(try column(empty).table)
+    XCTAssertEqual(window.firstResponder?.tryToPerform(#selector(SpacesBoardView.undo(_:)), with: nil), true,
+                   "from a column's rows up to the board")
+    XCTAssertEqual(source.children(of: .today(work)), [b])
+    board.undo(nil)
+    XCTAssertEqual(source.children(of: .today(work)), [a, b])
+    XCTAssertFalse(board.validateMenuItem(undo))
+    board.redo(nil)
+    board.redo(nil)
+    XCTAssertEqual(source.children(of: .today(home)), [a, c])
+    XCTAssertEqual(source.children(of: .today(empty)), [b])
+    XCTAssertFalse(board.validateMenuItem(redo))
+  }
+
+  /// The newest move has nothing left to take back: Undo goes on to the one before.
+  func testUndoSkipsAMoveWhoseRowsAreGone() throws {
+    open()
+    section.move([a], toSpace: home)
+    section.move([b], toSpace: empty)
+    source.removeNode(b)
+    section.undo()
+    XCTAssertEqual(source.children(of: .today(work)), [a])
+  }
+
+  // MARK: Keyboard
+
+  func testArrowsMoveInAndBetweenColumns() throws {
+    open()
+    let work = try column(work), home = try column(home)
+    window.makeFirstResponder(work.table)
+    work.table.moveKeyboard(to: 1)
+    XCTAssertEqual(work.selectedNodes, [pinned])
+    try press(kVK_DownArrow, in: work.table)
+    XCTAssertEqual(work.selectedNodes, [a], "over the heading")
+    XCTAssertTrue(try rowView(a, self.work).hasKeyboardRing)
+    try press(kVK_RightArrow, in: work.table)
+    XCTAssertEqual(home.selectedNodes, [c], "past the empty Space")
+    XCTAssertEqual(work.selectedNodes, [])
+    XCTAssertTrue(window.firstResponder === home.table)
+    XCTAssertTrue(section.firstView === home.table)
+    try press(kVK_RightArrow, in: home.table)
+    XCTAssertTrue(window.firstResponder === home.table)
+    try press(kVK_Return, in: home.table)
+    XCTAssertEqual(shownTabs, [c])
+    try press(kVK_LeftArrow, in: home.table)
+    XCTAssertTrue(window.firstResponder === work.table)
+  }
+
+  func testArrowsOpenAndCloseFolders() throws {
+    let folder = source.addFolder(title: "Trips", in: .today(home))
+    let inside = tab("Lisbon", .folder(folder))
+    open()
+    let column = try column(home)
+    window.makeFirstResponder(column.table)
+    column.select([folder])
+    try press(kVK_RightArrow, in: column.table)
+    XCTAssertEqual(column.column.nodes, [c, folder, inside])
+    XCTAssertEqual(column.selectedNodes, [folder])
+    column.select([inside])
+    try press(kVK_LeftArrow, in: column.table)
+    XCTAssertEqual(column.selectedNodes, [folder])
+    try press(kVK_LeftArrow, in: column.table)
+    XCTAssertEqual(column.column.nodes, [c, folder])
+    try press(kVK_Return, in: column.table)
+    XCTAssertEqual(column.column.nodes, [c, folder, inside])
+    XCTAssertEqual(shownTabs, [])
+  }
+
+  func testTheFocusGoesWithTheMovedRow() throws {
+    open()
+    window.makeFirstResponder(try column(home).table)
+    try column(home).select([c])
+    section.move([c], toSpace: empty)
+    XCTAssertTrue(window.firstResponder === (try column(empty).table))
+    XCTAssertEqual(try column(empty).selectedNodes, [c])
+  }
+
+  func testAMoveIntoAClosedFolderSelectsTheFolder() throws {
+    let folder = source.addFolder(title: "Trips", in: .today(home))
+    open()
+    section.beginDrag(of: [a])
+    XCTAssertTrue(try column(home).dropDragged(at: point(folder, home, 0.5)))
+    XCTAssertEqual(source.children(of: .folder(folder)), [a])
+    XCTAssertEqual(try column(home).selectedNodes, [folder])
+  }
+
+  func testReturnOnASplitShowsItsFirstTab() throws {
+    let split = source.addSplit(in: .today(home))
+    let left = tab("Left", .split(split))
+    tab("Right", .split(split))
+    open()
+    section.open(split)
+    XCTAssertEqual(shownTabs, [left])
+  }
+
+  // MARK: Menu and VoiceOver
+
+  func testTheMenuMovesTheSelection() throws {
+    open()
+    try column(work).select([a, b])
+    let row = try XCTUnwrap(column(work).row(of: b))
+    let menu = try XCTUnwrap(column(work).menu(forRow: row))
+    XCTAssertEqual(menu.items.map(\.title), ["Move to Space"])
+    let spaces = try XCTUnwrap(menu.items[0].submenu)
+    XCTAssertEqual(spaces.items.map(\.title), ["Empty", "Home"])
+    spaces.performActionForItem(at: 1)
+    XCTAssertEqual(source.children(of: .today(home)), [a, b, c])
+    let single = try XCTUnwrap(column(home).menu(forRow: XCTUnwrap(column(home).row(of: c))))
+    XCTAssertEqual(single.items.map(\.title), ["Show Tab", "", "Move to Space"], "a row outside the selection")
+    XCTAssertNil(try column(home).menu(forRow: 0), "a heading")
+  }
+
+  func testASpaceWithAnotherProfileIsNoTarget() throws {
+    source.addSpace(title: "Other", profile: "other", theme: ToastView.plainTheme(.light))
+    open()
+    XCTAssertEqual(section.moveTargets(from: work).map(\.title), ["Empty", "Home"])
+  }
+
+  func testVoiceOverReadsAndMovesRows() throws {
+    open()
+    let column = try column(work)
+    let table = try XCTUnwrap(column.accessibilityChildren()?.first as? NSAccessibilityElement)
+    let rows = try XCTUnwrap(table.accessibilityRows() as? [NSAccessibilityElement])
+    let labels = (table.accessibilityChildren() as? [NSAccessibilityElement])?.compactMap { $0.accessibilityLabel() }
+    XCTAssertEqual(labels, ["Pinned", "Pinned, pinned", "Today", "A", "B"])
+    let rowA = try XCTUnwrap(rows.first { $0.accessibilityLabel() == "A" })
+    XCTAssertEqual(rowA.accessibilityIdentifier(), AXID.LibrarySpaces.row)
+    let actions = try XCTUnwrap(rowA.accessibilityCustomActions())
+    XCTAssertEqual(actions.map(\.name), ["Move to Empty", "Move to Home"])
+    XCTAssertEqual(actions[1].handler?(), true)
+    XCTAssertEqual(source.children(of: .today(home)), [a, c])
+    XCTAssertEqual(try self.column(empty).accessibilityChildren()?.count, 0)
+  }
+
+  func testVoiceOversMenuOpensInAViewClientsReach() throws {
+    open()
+    let column = try column(work)
+    var shown: NSMenu?
+    column.presentMenu = { menu, _ in shown = menu }
+    let row = try XCTUnwrap(column.row(of: a))
+    XCTAssertEqual(column.table.axProxyRows.performShowMenu?(row), true)
+    XCTAssertEqual(shown?.items.first?.title, "Show Tab")
+  }
+}

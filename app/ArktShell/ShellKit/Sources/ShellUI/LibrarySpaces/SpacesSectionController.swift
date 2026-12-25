@@ -1,7 +1,7 @@
 import AppKit
 
-/// The Spaces section of the Library window (#635, design/library-spaces): a board with one column for each Space, to see
-/// everything at once and to move tabs between Spaces, to an empty one too. Moves go through `SpacesMover`, so they
+/// The Spaces section of the Library window (#635, design/library-spaces): a board with one column for each Space, to
+/// see everything at once and to move tabs between Spaces, to an empty one too. Moves go through `SpacesMover`, so they
 /// follow the sidebar's rules in every open window; Undo is on the toast and in the Edit menu.
 ///
 /// Changes of the sidebar are collected and shown once per turn, only for the columns they touch, and not at all while

@@ -19,8 +19,8 @@ enum SpacesGroup: Hashable, Sendable {
   }
 }
 
-/// One line of a column: a group's heading, or a row of the sidebar. A Split View is one line, as the board always moves
-/// it whole; a folder's rows follow it while it is open.
+/// One line of a column: a group's heading, or a row of the sidebar. A Split View is one line, as the board always
+/// moves it whole; a folder's rows follow it while it is open.
 enum SpacesLine: Hashable, Sendable {
   case heading(SpacesGroup)
   case row(NodeID, level: Int)
@@ -153,8 +153,8 @@ struct SpacesBoardModel {
     var mark: Mark
   }
 
-  /// The drop of `dragged` over `line` (nil: the header, the well or below the last line) at `fraction` of its height, 0
-  /// at its top. Nil where nothing may land: inside a dragged folder.
+  /// The drop of `dragged` over `line` (nil: the header, the well or below the last line) at `fraction` of its height,
+  /// 0 at its top. Nil where nothing may land: inside a dragged folder.
   func drop(of dragged: [NodeID], in column: SpacesColumn, over line: Int?, below: Bool, fraction: CGFloat) -> Drop? {
     let whole = Drop(place: .space(column.id), mark: .column)
     guard let line, column.lines.indices.contains(line) else {

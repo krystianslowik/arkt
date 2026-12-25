@@ -383,8 +383,8 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
   func takeKeyboard(near y: CGFloat) {
     let point = table.convert(NSPoint(x: 0, y: y), from: nil)
     let rows = column.lines.indices.filter { column.lines[$0].node != nil }
-    guard let row = rows.min(by: { abs(table.rect(ofRow: $0).midY - point.y) < abs(table.rect(ofRow: $1).midY - point.y) })
-    else { return }
+    func distance(_ row: Int) -> CGFloat { abs(table.rect(ofRow: row).midY - point.y) }
+    guard let row = rows.min(by: { distance($0) < distance($1) }) else { return }
     window?.makeFirstResponder(table)
     table.moveKeyboard(to: row)
   }
@@ -423,7 +423,8 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
         return AXProxyRowContent(identifier: AXID.LibrarySpaces.heading, label: group.title, role: .heading)
       case .row(let node, let level)?:
         return AXProxyRowContent(identifier: AXID.LibrarySpaces.row, label: owner.model.accessibilityLabel(of: node),
-                                 disclosureLevel: level, isExpanded: self.isFolder(node) ? owner.model.isOpen(node) : nil)
+                                 disclosureLevel: level,
+                                 isExpanded: self.isFolder(node) ? owner.model.isOpen(node) : nil)
       case nil: return nil
       }
     }

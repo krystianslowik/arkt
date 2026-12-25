@@ -62,8 +62,8 @@ public final class SpacesMover {
     self.windows = windows
   }
 
-  /// What `ids` move as, in their order: a pane stands for its split, a row inside another moved one goes with that one,
-  /// and rows without a Space (Favorites, rows that are gone) are left out.
+  /// What `ids` move as, in their order: a pane stands for its split, a row inside another moved one goes with that
+  /// one, and rows without a Space (Favorites, rows that are gone) are left out.
   public func moved(_ ids: [NodeID]) -> [NodeID] {
     var seen: Set<NodeID> = []
     let whole = ids.compactMap { id -> NodeID? in
@@ -114,8 +114,8 @@ public final class SpacesMover {
   }
 
   /// Takes `move` back: each row returns next to its old neighbors, and a tab that was pinned gets its pinned address
-  /// again. A row that was closed or moved on since stays as it is. Returns the move that does it again; nil when no row
-  /// came back.
+  /// again. A row that was closed or moved on since stays as it is. Returns the move that does it again; nil when no
+  /// row came back.
   @discardableResult
   public func undo(_ move: SpacesMove) -> SpacesMove? {
     var runs: [(nodes: [NodeID], location: SidebarLocation, order: [NodeID], last: Int)] = []
@@ -211,7 +211,8 @@ public final class SpacesMover {
       } catch {
         // The first section went, the second did not: nothing has moved then.
         for row in written.reversed() {
-          try? source.moveNodes([row.node], to: row.from, at: returnIndex(of: [row.node], order: row.order, at: row.from))
+          try? source.moveNodes([row.node], to: row.from,
+                                at: returnIndex(of: [row.node], order: row.order, at: row.from))
         }
         throw error
       }

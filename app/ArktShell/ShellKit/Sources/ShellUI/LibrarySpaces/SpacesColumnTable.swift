@@ -5,9 +5,9 @@ extension NSPasteboard.PasteboardType {
   static let spacesBoardNode = NSPasteboard.PasteboardType("dev.arkt.library-spaces-node")
 }
 
-/// The rows of one Space. Up and Down (with Shift: a longer selection) are the table's own; Left and Right open and close
-/// folders and change the column; Return shows the tab. Its rows reach accessibility through `axProxyRows`, as in the
-/// Archive.
+/// The rows of one Space. Up and Down (with Shift: a longer selection) are the table's own; Left and Right open and
+/// close folders and change the column; Return shows the tab. Its rows reach accessibility through `axProxyRows`, as in
+/// the Archive.
 @MainActor
 final class SpacesColumnTable: NSTableView {
   let axProxyRows: AXProxyRows
@@ -162,7 +162,9 @@ final class SpacesRowView: NSTableRowView {
   /// A heading has no fill.
   var isInteractive = true { didSet { if isInteractive != oldValue { needsDisplay = true } } }
   /// The row is being dragged: it stays where it is, faint.
-  var isDragged = false { didSet { if isDragged != oldValue { alphaValue = isDragged ? SpacesMetrics.draggedOpacity : 1 } } }
+  var isDragged = false {
+    didSet { if isDragged != oldValue { alphaValue = isDragged ? SpacesMetrics.draggedOpacity : 1 } }
+  }
   var hasKeyboardRing = false {
     didSet { if hasKeyboardRing != oldValue { ring.setFocused(hasKeyboardRing); needsLayout = true } }
   }

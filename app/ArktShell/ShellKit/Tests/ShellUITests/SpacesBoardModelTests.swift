@@ -40,7 +40,8 @@ struct SpacesBoardModelTests {
   @Test func pinnedComesBeforeTodayAndAnEmptyGroupIsNotDrawn() throws {
     let a = tab("a", .today(work)), b = tab("b", .pinned(work)), c = tab("c", .today(home))
     let model = SpacesBoardModel(source: source)
-    #expect(try column(work, model).lines == [.heading(.pinned), .row(b, level: 0), .heading(.today), .row(a, level: 0)])
+    #expect(try column(work, model).lines
+      == [.heading(.pinned), .row(b, level: 0), .heading(.today), .row(a, level: 0)])
     #expect(try column(home, model).lines == [.heading(.today), .row(c, level: 0)])
     #expect(try column(empty, model).lines.isEmpty)
     #expect(try column(empty, model).accessibilityLabel == "Empty, 0 tabs")
