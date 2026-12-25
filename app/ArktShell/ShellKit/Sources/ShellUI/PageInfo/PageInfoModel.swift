@@ -8,44 +8,24 @@ enum PageInfoMetrics {
   static let width: CGFloat = 330
   static let minWidth: CGFloat = 260
   static let maxHeight: CGFloat = 552
-  static let minHeight: CGFloat = 120
-  static let corner: CGFloat = 12
-  /// From the window's edges, and between the address pill and the panel.
-  static let windowMargin: CGFloat = 8
-  static let gap: CGFloat = 6
-  /// Header: 30 pt badge, padding 12 top / 14 sides / 10 bottom; host 13 semibold, connection line 12.
-  static let badge: CGFloat = 30
-  static let badgeCorner = ControlStyle.corner(height: badge)
-  static let headerTop: CGFloat = 12
-  static let headerBottom: CGFloat = 10
-  static let sideInset: CGFloat = 14
-  static let headerTextGap: CGFloat = 10
-  static let headerHeight: CGFloat = 54
+  /// Header: host 15 semibold, connection line 12, 8 below.
+  static let headerTop = PopoverMetrics.padding + PopoverMetrics.titleTop
+  static let headerBottom: CGFloat = 8
+  static let sideInset = PopoverMetrics.textInset
+  static let headerHeight = headerTop + PopoverMetrics.titleHeight + 16 + headerBottom
   /// Rows: 32 pt, 16 pt glyph, a small picker.
-  static let rowHeight: CGFloat = 32
+  static let rowHeight = PopoverMetrics.rowHeight
   /// A row with a note under its title ("Turned off in macOS", #786): the 17 pt title, 1 pt, the 14 pt note line.
-  static let notedRowHeight: CGFloat = 44
+  static let notedRowHeight = PopoverMetrics.tallRowHeight
   static let glyph: CGFloat = 16
-  static let glyphGap: CGFloat = 12
-  static let sectionPadding: CGFloat = 6
-  static let sectionTitleHeight: CGFloat = 24
-  static let footerHeight: CGFloat = 44
+  static let glyphGap: CGFloat = 10
+  static let hairlineBlock = PopoverMetrics.hairlineBlock
+  static let sectionTitleHeight: CGFloat = 20
+  static let footerHeight = PopoverMetrics.footerHeight + PopoverMetrics.padding
   static let readOnlyNoteHeight: CGFloat = 22
   static let noteBottom: CGFloat = 14
   /// The scrolling list's faded bottom edge.
   static let fade: CGFloat = 12
-}
-
-/// Motion: opacity 0 to 1, scale 0.97 to 1 and 4 pt down into place, 0.22 s on `firmFast`; Reduce Motion: the fade
-/// alone, 0.15 s. Out: a 0.10 s fade, none from the keyboard or under Reduce Motion.
-enum PageInfoMotion {
-  static let appearDuration: CFTimeInterval = 0.22
-  static let reducedAppearDuration: CFTimeInterval = 0.15
-  static let exitDuration: CFTimeInterval = 0.10
-  static let appearScale: CGFloat = 0.97
-  static let appearOffset: CGFloat = -4
-  static var firmFast: CAMediaTimingFunction { CAMediaTimingFunction(controlPoints: 0.2, 1, 0.4, 1) }
-  static var easeOut: CAMediaTimingFunction { MotionCurve.strongEaseOut.timingFunction }
 }
 
 /// What the page info panel shows for one page, as data (#582). Nil for a page of the browser itself: its address
@@ -110,15 +90,13 @@ struct PageInfoModel: Equatable {
   /// A private window (Incognito, Blank): its settings are not the normal profile's and cannot be changed here yet
   /// (#557), so the pop-ups and Reset Permissions are off and `readOnlyNote` says why.
   var isReadOnly: Bool
-  /// The page's favicon (PNG or ICO data) for the header badge; nil shows the site glyph.
-  var favicon: Data?
 
   var accessibilityLabel: String { "Site controls for \(host)" }
   var readOnlyNote: String? { isReadOnly ? "Site settings can't be changed in this window." : nil }
 
   /// `deniedInMacOS`: the permissions macOS keeps from every site, and why (`SystemPermissions.blockedKinds()`); their
   /// rows get the note. Empty by default, so the address pill's reads never ask macOS.
-  init?(_ info: PageInfo, locale: Locale = .current, isReadOnly: Bool = false, favicon: Data? = nil,
+  init?(_ info: PageInfo, locale: Locale = .current, isReadOnly: Bool = false,
         deniedInMacOS: [SitePermissionKind: SystemPermissionBlock] = [:]) {
     tab = info.tab
     origin = info.origin
@@ -130,7 +108,6 @@ struct PageInfoModel: Equatable {
     rows = []
     canResetPermissions = false
     self.isReadOnly = isReadOnly
-    self.favicon = favicon
     connectionSymbol = "exclamationmark.triangle"
     switch info.connection {
     case .internalPage:
@@ -231,29 +208,20 @@ struct PageInfoModel: Equatable {
     min(PageInfoMetrics.width, max(PageInfoMetrics.minWidth, available))
   }
 
-  struct Height: Equatable {
-    var height: CGFloat
-    var scrolls: Bool
-  }
-
-  /// The content's height up to 552 pt and the room the window leaves, never under 120; past either the list scrolls.
-  static func panelHeight(content: CGFloat, available: CGFloat) -> Height {
-    let cap = max(PageInfoMetrics.minHeight, min(PageInfoMetrics.maxHeight, available))
-    return Height(height: min(content, cap), scrolls: content > cap)
-  }
+  /// The content's height up to 552 pt; past it, or past the room the window leaves, the list scrolls.
+  static func panelHeight(content: CGFloat) -> CGFloat { min(content, PageInfoMetrics.maxHeight) }
 
   /// The content's height with a one-line connection; the view adds what a wrapped line takes.
   var contentHeight: CGFloat {
     let m = PageInfoMetrics.self
     switch state {
     case .localFile:
-      return m.headerHeight + m.sectionPadding + 2 * 16 + m.noteBottom
+      return m.headerHeight + 2 * 16 + m.noteBottom
     case .site:
-      let dataSection = 1 + 2 * m.sectionPadding + m.rowHeight
       let list = rows.reduce(0) { $0 + $1.height }
       let readOnly = isReadOnly && !rows.isEmpty ? m.readOnlyNoteHeight : 0
-      let permissions = rows.isEmpty ? 0 : 1 + m.sectionTitleHeight + readOnly + list + m.sectionPadding
-      return m.headerHeight + dataSection + permissions + 1 + m.footerHeight
+      let permissions = rows.isEmpty ? 0 : m.hairlineBlock + m.sectionTitleHeight + readOnly + list
+      return m.headerHeight + m.hairlineBlock + m.rowHeight + permissions + m.hairlineBlock + m.footerHeight
     }
   }
 }

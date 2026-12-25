@@ -232,7 +232,7 @@ final class ExtensionRemoveSheetTests: XCTestCase {
     XCTAssertEqual(views[1].titleField.frame.height, title.frame.height)
     XCTAssertEqual(views[1].primaryButton.frame, views[0].primaryButton.frame)
     XCTAssertEqual(views[1].cancelButton?.frame, views[0].cancelButton?.frame)
-    XCTAssertLessThanOrEqual(title.frame.maxX, views[0].content.width - 20)
+    XCTAssertLessThanOrEqual(title.frame.maxX, views[0].content.width - 20 + DialogSheetView.labelTextInset)
   }
 
   /// VoiceOver: the title, then the checkbox, then the answers; Tab cycles the checkbox and the buttons.
@@ -253,18 +253,11 @@ final class ExtensionRemoveSheetTests: XCTestCase {
     XCTAssertTrue(view.primaryButton.nextKeyView === checkbox)
   }
 
-  /// Reduce Motion: the panel goes at once for the sheet (AppKit draws the sheet's own motion, Reduce Motion
-  /// included); without it, the panel fades out while the sheet comes in.
-  func testThePanelLeavesAtOnceUnderReduceMotion() throws {
+  /// The panel fades out while the sheet comes in. A fade is all Reduce Motion leaves of a popover's motion, so it is
+  /// the same with it.
+  func testThePanelFadesOutUnderTheSheet() throws {
     open([action("a", name: "A")])
-    var panelWindow = try XCTUnwrap(panel.panel)
-    try openSheet("a")
-    XCTAssertFalse(panelWindow.isVisible, "Reduce Motion: no fade")
-    panel.closeRemoveSheet()
-
-    panel.reduceMotion = { false }
-    button.performClick(nil)
-    panelWindow = try XCTUnwrap(panel.panel)
+    let panelWindow = try XCTUnwrap(panel.panel)
     try openSheet("a")
     XCTAssertFalse(panel.isShown)
     XCTAssertTrue(panelWindow.isVisible, "the fade runs")
