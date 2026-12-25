@@ -1,0 +1,569 @@
+# Engine briefs: profiles, private windows, session and quit
+
+Status: research, 2026-12-25. Issues: #610, #101, #557, #558, #705, #612, #790, #791, #928, #975, #977. Lane:
+`lane:engine`. Written while no engine build was possible, so that the work can start from here.
+
+**Nothing in this document was compiled or run.** Chromium was read on the web at our pin, 156.0.8078.48. The Arkt side
+was read at `9b8b7767`. Every brief says what was read and what is only assumed; an assumption is the first thing to
+test. "Not found" means: not found in the files read, not proven absent from Chromium.
+
+- Links such as [profile_manager.cc:835] go to the upstream file at the pin. None of the linked files is changed by
+  patches 0001-0017, so the line numbers also hold in `$CR`.
+- `$CR` and `$REPO` are the variables of `engine/README.md`.
+- Sizes: S is one small pull request; M is one pull request with engine, Swift and smoke work; L is several.
+
+## 1. Summary
+
+**No new Chromium patch is expected for any of the eleven issues.** The budget stays at 17 patch files. All engine work
+is in the overlay and the facade.
+
+What changes our plans:
+
+1. **One window that shows the Spaces of all profiles needs several Chromium browsers.** #611 asks for such a window. A
+   Chromium `Browser` belongs to one profile, so the window needs one `Browser` per profile. No issue says so today.
+   This makes #101 large, and mostly shell work (section 4).
+2. **A profile id comes first.** Chromium starts in the last used profile, not in Default. With a second profile,
+   imports, extensions, downloads and passwords would go to whichever one that was (section 3).
+3. **All private windows of a profile share one cookie jar, as in Chrome.** Extensions run only in the primary
+   off-the-record profile. It ends about when its last window closes (section 5).
+4. **#790 needs no kept pages.** The list of addresses and titles from #612 is enough, and it is more private.
+5. **Quitting needs no patch**, but `applicationShouldTerminate`, the hook named in #975, does not exist in Chromium
+   (section 9).
+
+### Order
+
+| Step | Issue | What | Size | Needs |
+|---|---|---|---|---|
+| 0 | #101, part 1 | Shell: an engine window per profile, against `InMemoryEngine` | L | question 1 (section 10) |
+| 1 | #977 | Release the DevTools keep-alive when the app ends | S | - |
+| 2 | #928, #975 | Facade quit call, Arkt's question, the quit Apple event | M | the alert design for #928 |
+| 3 | #705 | `isOffTheRecord` on the window request | S | - |
+| 4 | #610, part 1 | Start in Default; profile id on requests and windows; refuse moves between profiles | S | - |
+| 5 | #557 | Private windows on the off-the-record profile | M | 3, 4 |
+| 6 | #558 | "Allow in Incognito" per extension | S | 5 |
+| 7 | #612 | Restore a tab with its history | M | shell part: #116 (draft #829) |
+| 8 | #791 | Window close began | S | 5 for the private case |
+| 9 | #790 | Reopened private windows keep their history | S | 7, 8 |
+| 10 | #610, part 2 | Create, open and delete profiles; profile-wide calls per profile | L | 4 |
+| 11 | #101, part 2 | Several browsers in one macOS window | L | 0, 10 |
+
+Steps 1 to 4 are independent of each other apart from the shared facade header. Put 3 and 4 into one build, and 1 and 2
+into another. Step 0 touches the same shell files as #883 (#1223, open), so it starts after that one is merged.
+
+### Facade additions at a glance
+
+All are additive. New embedder and host methods are `@optional`: `RespondsToEmbedderSelectors` rejects an embedder that
+lacks a required one. The next free event kind is 34. A new event kind also needs `FakeEngine`, `InMemoryEngine` and the
+scripted facade in `ChromiumEngineKitTests`.
+
+| Where | Addition | Issue |
+|---|---|---|
+| `ArktWindowRequest` | `isOffTheRecord` | #705 |
+| `ArktBrowserHandle` | `profileId`, `isOffTheRecord` | #610, #557 |
+| `ArktEngine` | `createBrowserWithHost:profileId:offTheRecord:`, nil when that profile is not open | #610, #557 |
+| `ArktEngine` | `openProfile:completion:`, `deleteProfile:completion:`, `profileWithId:` | #610 |
+| new `ArktProfileHandle` | the profile-wide calls of `ArktEngine`, for one profile | #610 |
+| `ArktInstalledExtension` | `canRunInIncognito`, `runsInIncognito`, and a call to set it | #558 |
+| `ArktBrowserHandle` | `createTabWithHistory:currentIndex:active:` | #612 |
+| event 34 `WindowWillClose` | window, `windowCloseReason`, `closingTabs` for private windows | #791, #790 |
+| `ArktEngine` | `runningDownloadCount`, `quit` with a result | #928, #975 |
+| `ArktBrowserHandle`, `ArktWindowHost` | `replaceHost:`; optional `activationRequested` | #101 |
+
+### Smoke runs
+
+Launch flags, throwaway data folder and mock keychain: `engine/README.md`, "Launch flags". Engine-only runs use
+`--no-startup-window --arkt-facade-selftest --arkt-engine-test-api`; a page title `arkt-selftest <command>` runs a
+command. All servers are on loopback.
+
+| Issue | Commands that exist | Commands to add |
+|---|---|---|
+| #705 | `incognito`, `private-window` | none; log `offTheRecord` with the request |
+| #610 | `new-window`, `ext-list` | `open-profile <id>`, `new-window-in <id> <url>`, `delete-profile <id>`, `move` |
+| #101 | `new-window`, `close-window` | `swap-host <window>` |
+| #557 | `incognito-download`, `incognito-close`, `incognito-state`, `duplicate` | `new-private-window <url>` |
+| #558 | `ext-list`, `private-window` | `ext-incognito <id> on\|off` |
+| #612 | `history`, `goto-history`, `quit` | `restore-tab <index> <url>...` |
+| #791 | `private-window`, `history` | none; the self-test logs every event |
+| #928, #975, #977 | `quit` | `facade-quit`, `running-downloads`; Dock and `osascript` need the Engine app |
+
+The existing `quit` command calls `AllowBrowserToClose()` itself, so it cannot show the bug of #977.
+
+## 2. #705: tell the shell that a window is off the record
+
+**Size S. Public API, no patch.**
+
+- **Engine.** `Embedder::AskHost` (`engine/arkt/api/arkt_embedder.mm`) has the `browser` in hand. Set
+  `request.isOffTheRecord = browser->GetProfile()->IsOffTheRecord()`. The same function hard-codes
+  `profileId = @"default"`; section 3 replaces that.
+- **Swift.** `ChromiumEngine.engineRequest(from:)` passes it on. `EngineWindowRequest.isOffTheRecord` and
+  `ShellWindowSet.host(for:)` already handle it.
+- **Sources covered.** The native window factory already takes off-the-record browsers. The self-test opens one this way
+  (`arkt_stub_probe.mm`). `chrome.windows.create({incognito: true})` picks the profile in [tabs_api.cc:1033], before the
+  window exists.
+- **Trap: logs.** The window request log lines print the address. An off-the-record request must not log it. Check every
+  `url=` log line in the embedder and the facade, also for tabs of private windows.
+- **Trap: held windows.** Requests queued before the shell is ready go through `Replay()`. Set the value there too.
+- **Test.** Scripted facade test for the mapping. Smoke: the self-test's `incognito` command, then
+  `chrome.windows.create({incognito: true})` from the probe extension; the host log shows `offTheRecord=yes`, no
+  address.
+- **Not covered.** The request still has no `opener`. The factory call does not carry one; it was not traced further.
+
+**Read:** the embedder, the adapter, the self-test and the profile choice in `tabs_api.cc`. **Assumed:** page popups and
+Chromium's "open in incognito" commands reach the same factory call.
+
+## 3. #610: more than one profile
+
+### 3.1 Part 1: identity (size S)
+
+**Why first.** [startup_browser_creator.cc:1606] picks the profile at start. With `--no-startup-window` the picker is
+skipped ([startup_browser_creator.cc:997]) and the last used profile is loaded. Chromium updates "last used" whenever a
+browser of another profile becomes active. `ArktBrowserMainExtraParts::PostProfileInit` stores only the initial profile
+as the embedder profile. All profile-wide facade calls then use that one.
+
+- **Fix.** Add `--profile-directory=Default` in `EngineLaunchArguments`. The path at [startup_browser_creator.cc:1635]
+  then wins over "last used". Keep a `--profile-directory` that a test run passes itself.
+- **Profile id.** The id is the profile's folder name, with `"default"` for the folder `Default`. Return it from the
+  request and from `ArktBrowserHandle.profileId`. An off-the-record window returns its parent profile's id.
+- **Moves.** `moveToBrowser:` detaches a tab from one strip and inserts it into another. Neither
+  [tab_strip_model.cc:360] nor `TabModel::OnAddedToModel` compares profiles, so the page would go on with the old
+  profile's cookies in the wrong window. The facade must refuse when the two profiles differ. Compare `Profile*`, so
+  private to normal is refused too. Today both kinds of window have the same profile, so the shell must reopen by
+  address wherever it moves a page in or out of a private window.
+- **Test.** Two folders in a throwaway user data folder: make the second one active, quit, start again. The log shows
+  that the embedder profile is Default. A move between a normal and an off-the-record window is refused; both stay.
+- **Requests from outside.** Chromium remembers the profile of the window that was last main
+  ([app_controller_mac.mm:1127] and the lines after it). Dock reopen, New Window from Chromium and links from other apps
+  use that profile. The shell must read the profile id of the request, never take Default for granted.
+
+**Read:** the start-up choice, the move, the app controller. **Assumed:** the command line switch is honoured in our
+launch path as it is in Chrome's.
+
+### 3.2 Part 2: open, create and delete (size L)
+
+**Which functions**
+
+| Need | Function | Notes |
+|---|---|---|
+| Open or create | `ProfileManager::CreateProfileAsync` [profile_manager.cc:835] | asynchronous |
+| Already open? | `ProfileManager::GetProfileByPath` [profile_manager.cc:1007] | synchronous, null when not loaded |
+| Window | `CreateBrowserWindow` [create_browser_window.h:246] | needs a loaded profile |
+| Window allowed? | `GetBrowserWindowCreationStatusForProfile` [create_browser_window.h:273] | ask first |
+| Delete | `MaybeScheduleProfileForDeletion` [delete_profile_helper.cc:109] | on `GetDeleteProfileHelper()` |
+
+- **Use our own folder name, not `CreateMultiProfileAsync`** ([profile_manager.cc:1037]). That one picks "Profile N" and
+  reports it only when done; a crash in between leaves a folder nobody knows. `CreateProfileAsync` accepts any direct
+  child of the user data folder ([profile_manager.cc:993]). A name derived from the Arkt profile id makes "open" safe to
+  repeat, and there is no table to keep in step.
+- **Check the id.** Accept only `[A-Za-z0-9-]`, at most 64 characters, and put a fixed prefix such as `Arkt-` before it.
+  This keeps clear of Chromium's own folders and of two ids that differ only in case. Ids from `Sidebar.addProfile` are
+  UUIDs. The Arc importer builds `profile-<case>-<uuid>`, where the middle part comes from Arc's file: check it.
+- **Never call `ProfileManager::GetProfile()`** for a profile that is not loaded. It loads synchronously on the main
+  thread.
+- **The shell's flow is asynchronous**: open the profile, then create the window. `openProfile` answers with an error
+  when the callback brings a null profile.
+
+**Profile-wide calls.** About 30 places in `arkt_engine_facade.mm` use `EmbedderProfile()`: import, installed
+extensions, pins, commands, developer mode, download settings, site permissions and the crash marker. The functions
+below them mostly take a `Profile*` already.
+
+- Add `ArktProfileHandle` with these calls. The existing `ArktEngine` methods stay and mean Default.
+- `DownloadWatcher`, `ExtensionInstallWatcher`, `ExtensionCommandsWatcher` and `InstalledExtensionsWatcher` become one
+  set per profile. Create it in `PostProfileInit`, which runs for every regular profile, and also for profiles loaded
+  before the facade exists.
+- Events that are profile-wide need the profile id: downloads, installed extensions, commands, install results.
+
+**Lifetime**
+
+- `DestroyProfileOnBrowserClose` is off in `EngineLaunchArguments`, so a regular profile stays loaded until the app
+  quits. Without that switch, the raw `Profile*` in the embedder would need a `ScopedProfileKeepAlive`. Such a
+  keep-alive is not allowed on an off-the-record profile.
+- Watchers go in `ProfileObserver::OnProfileWillBeDestroyed`, not later.
+
+**Deleting**
+
+- `MaybeScheduleProfileForDeletion` cancels downloads and closes the profile's windows. A "Stay" on a leave-site
+  question cancels the deletion, and **our callback never runs**. The facade therefore refuses while any browser of the
+  profile exists, private ones included. #611 already keeps Delete off in that case.
+- Browsing data is wiped at once. The folder itself goes at the next start
+  ([delete_profile_helper.cc:247]). Until then the same folder cannot be created again, which our UUIDs avoid.
+- Deleting the only profile makes Chromium create another one. Refuse Default in the facade as well as in the core.
+
+**Tests.** Contract checks in `EngineContract+Windows.swift`, so `InMemoryEngine` and `FakeEngine` follow the same
+rules: open twice gives the same profile; create fails for a profile that is not open; delete is refused while a window
+is open. Smoke with two profiles and a loopback page: a cookie set in one is absent in the other; an extension
+installed in one is not listed in the other; delete, restart, the folder is gone; Default is untouched.
+
+**Read:** the functions above, `EngineLaunchArguments`, the embedder and the facade. **Assumed:** no Chromium code needs
+the "Profile N" form of the folder name; opening a second profile shows no Chromium window of its own.
+
+## 4. #101: Spaces open in their profile
+
+**Size L. No patch expected. Split it: the shell part needs no engine build.**
+
+### 4.1 The problem
+
+`ShellWindowController` has one `engineWindow`, used in 62 places across 11 files. A `Browser` has one profile for its
+whole life. A window that shows Spaces of two profiles therefore needs two browsers, and only one of them is visible at
+a time: a Split View and a Peek stay in one Space, so in one profile.
+
+Chromium expects one macOS window per browser. `BrowserCollection::FindBrowserWithWindow` ([browser_collection.cc:82])
+returns the first match, and the app controller uses it when a window becomes main ([app_controller_mac.mm:1127]).
+`ArktBrowserWindow` also treats the window as its own. If two shared it:
+
+- both would become active with the window, so "last active browser" would depend on the order of notifications;
+- closing one would hide the window (`Close()` and `UnbindHost()` order it out);
+- both would answer extension shortcuts through their key monitors;
+- the hidden one would overwrite the window title;
+- extensions of both profiles would see their window as focused.
+
+### 4.2 Recommendation: only the front browser holds the real window
+
+`ArktBrowserWindow::ReplaceHost` already moves a browser from one host to another; windows held at start use it. The
+Swift `WindowHostAdapter.detach()` already has a stand-in window that is never shown. Combine them: the browser of the
+Space in front has the real host, every other browser of that shell window has a stand-in host with a hidden window of
+the same frame. One macOS window then always belongs to one browser, and Chromium's lookups stay right.
+
+Facade: `-[ArktBrowserHandle replaceHost:]`, and an optional `activationRequested` block or method on `ArktWindowHost`.
+
+What `ReplaceHost` does not do yet:
+
+1. `UnbindHost()` orders the old host's window out. In a swap, that is the visible window. Move the `orderOut` to the
+   destructor and to the replacement of a placeholder.
+2. The key observers are removed without a "resigned key" message. Call `DidBecomeInactive()` for the browser that goes
+   back. Call `DidBecomeActive()` for the one that comes forward when the window is key. Tell the extension key registry
+   in both cases.
+3. `Show()`, `Activate()` and `ShowInactive()` on a stand-in would show an empty window. Ask the host instead: the shell
+   brings that Space forward, or marks it.
+4. Dialog hosts are cleared. A question that is up on a page of the Space that goes back must survive or be answered.
+   Test this one first; it decides whether the design holds.
+5. A page in full screen leaves full screen before the swap.
+
+Order of a swap: old browser to its stand-in, new browser to the real host, then the shell mounts the tab view. All of
+it happens in one main-thread turn, outside a notification (`CheckNotInNotification`).
+
+**Data that is already there.** The Arc importer gives Spaces their own profile ids today, but the import wrote all
+cookies, passwords and history into Default. Once these Spaces open in their own profile, that profile is empty. Nothing
+is deleted, but the user looks signed out everywhere. So a profile that exists before this change must go on using
+Default's engine profile until the user separates it, for example with a new import for that profile. That needs one
+stored flag per profile. See question 7.
+
+### 4.3 The alternative
+
+One profile per window: switching to a Space of another profile opens or brings forward another window. This needs no
+swap and little shell work. It contradicts #611 and the picked design in `design/profiles`. It is the fallback if point
+4 above fails.
+
+### 4.4 What the shell needs
+
+- An engine window per profile in `ShellWindowController`, made when the first page of that profile opens. The Space in
+  front chooses which one is used for commands, new tabs, extensions and the address bar.
+- Tab and window events from all engine windows of the shell window, not only the one in front.
+- `.lastTabClosed` for one of them does not close the shell window.
+- Closing the shell window closes the browsers one after the other, the one in front first. A "Stay" stops the rest.
+  Pages of browsers already closed are gone, but their rows stay in the sidebar.
+- Moving a tab to a Space of another profile asks first (#611), then opens the address in the new profile and closes the
+  old page. History can come along as addresses and titles (section 6). Cookies, form text and scroll position cannot.
+- Favorites, archive and downloads per profile; the import writes each Arc profile into its own profile.
+
+**Test.** Swift: two profiles in `InMemoryEngine`, with the cases above. Smoke: swap 50 times between two browsers in
+one window with a page dialog, a permission question and an extension popup open; close either browser; quit from each.
+
+**Read:** `ArktBrowserWindow`, the adapter, the shell's window code, Chromium's lookup and activation code. **Assumed:**
+nothing else in Chromium keeps the macOS window of a browser across the swap. Search for `GetNativeWindow()` callers
+that store the result before building.
+
+## 5. Private windows
+
+### 5.1 #557: own cookies, storage and cache (size M)
+
+**API.** `profile->GetPrimaryOTRProfile(/*create_if_needed=*/true)` ([profile.h:264]), then `CreateBrowserWindow` with
+it. No patch. The self-test has proven that Arkt windows work this way.
+
+**One jar per profile, not per window.** Chromium refuses browser windows on other off-the-record profiles
+([profile.cc:123]; DevTools and media router are exceptions), and `profile.h` says such profiles are only for cases
+where extensions must not run. So two private windows of one profile share logins until the last one closes. The issue
+says "discarded when it closes", which is true for the last window. This is Chrome's behaviour.
+
+**Lifetime.** When the last browser of the off-the-record profile is deleted, `BrowserManagerService` starts its end
+([browser_manager_service.cc:161]). The destroyer waits for the renderer processes, at most one second
+([profile_destroyer.cc:37]), and then deletes the profile in any case ([profile_destroyer.cc:445]).
+
+- **Trap: a new private window during that second.** `GetPrimaryOTRProfile` returns the existing object as long as the
+  parent holds it ([profile_impl.cc], `GetOffTheRecordProfile`). No check for "already ending" was found. The new window
+  would get the old cookies and then lose its profile. Remember the profile in `OnProfileWillBeDestroyed`. If it is
+  still there when a private window is requested, call `ProfileDestroyer::DestroyOTRProfileImmediately` first.
+- **Trap: page copies.** Copies for Reopen Closed Tab (`ParkDuplicate`) are `WebContents` outside every strip. They
+  close with their window (`CloseParkedOf`), before the browser is deleted. Keep that order. No copy may outlive the
+  last private window.
+- **Trap: watchers.** `PostProfileInit` does not run for off-the-record profiles ([profile_manager_observer.h:21]).
+  Observe each regular profile and use `ProfileObserver::OnOffTheRecordProfileCreated` ([profile_observer.h:20]).
+  Without this, downloads in private windows stay invisible to the facade. `DownloadWatcher` holds a raw download
+  manager, so it must go in `OnProfileWillBeDestroyed`.
+- **Trap: which window asks.** `IsExtensionApiCallInFlight` looks at the browser's own profile. An extension in
+  "spanning" mode runs in the regular profile, so its `chrome.windows.remove` on a private window would read as a user's
+  close. Ask for `GetOriginalProfile()` as well.
+
+**On disk.** The profile itself is in memory. Check these separately: addresses in Arkt's logs; the shell's session,
+archive, page pictures and download list; crash reports. Downloaded files stay, as in Chrome. The regular profile's
+closed-tab service is not made for off-the-record profiles ([tab_restore_service_factory.cc:22]).
+
+**Downloads.** Closing the last private window cancels its downloads. `ConfirmBrowserCloseWithPendingDownloads` answers
+"go on" without asking (#589). That was a corner case; now it is normal use. Recommendation: ask, with the dialog of
+#928. Also look at the Save panel that came up in the #589 runs although the prompt setting was off.
+
+**Shell.** `ensureEngineWindow()` creates the private engine window with `offTheRecord: true`. A Blank window stays on
+the normal profile. Any path that moves a live page between a private and a normal window must reopen by address.
+
+**Smoke.** Loopback page that sets a cookie, local storage and a cached response. Log in privately: not visible in a
+normal window, visible in a second private window, gone after both closed and a new one opened, at once and after three
+seconds. Close with three tabs, a running download and a kept copy: no crash. Then search the profile folder for the
+loopback address; nothing may be found.
+
+**Read:** profile creation and destruction, the browser service, the close and download code on both sides. **Assumed:**
+the trap of the first second can really be hit, and ending the old profile at once is safe from a facade call; test this
+first. The Save panel was not traced.
+
+### 5.2 #558: extensions only when allowed (size S)
+
+**Chromium does the gating once #557 is in.** The content scripts, events and actions follow
+`extensions::util::IsIncognitoEnabled` ([extension_util.cc:115] in `extensions/browser`). `ToolbarActionsModel` lists
+only allowed extensions for a private window and treats pins as read-only there.
+
+- **Facade.** `runsInIncognito` and `canRunInIncognito` (from `CanBeIncognitoEnabled`, [extension_util.cc:109]) on
+  `ArktInstalledExtension`. A setter calls `SetIsIncognitoEnabled` ([extension_util.cc:187] in `chrome/browser`) with
+  the regular profile. `InstalledExtensionsChanged` follows.
+- **Trap.** The setter reloads the extension. Its popups and pages close, and any pointer to the extension is invalid
+  afterwards. Run it through `RunOrDefer` and look the extension up again by id.
+- **Trap.** Pinning from a private window must go to the regular profile; Chromium has a debug check against the other.
+- **Extension shortcuts.** The key registry is made per window. Test that a shortcut of a forbidden extension does
+  nothing in a private window.
+- **Shell.** An "Allow in Incognito" switch in Settings > Extensions, off by default. Text: an extension that may run
+  there can record what is visited there.
+- **Smoke.** The tabs probe extension: not running and not listed in a private window; allow it; it runs there; forbid
+  it with the window open; it stops.
+
+**Read:** both `extension_util.cc` files and the toolbar model. **Assumed:** content scripts follow the same check.
+
+## 6. #612: back and forward history after a restart
+
+**Size M. Public API, no patch. The reading half exists already**: `backEntries` and `forwardEntries` give address and
+title, nearest first, and the current index follows from their counts.
+
+**Restore.** `-[ArktBrowserHandle createTabWithHistory:currentIndex:active:]`:
+
+1. Build one `sessions::SerializedNavigationEntry` per entry: index, virtual address, title.
+2. Pass them to `chrome::AddRestoredTab` ([browser_tabrestore.cc:268]) with `from_session_restore = true`. It converts
+   them ([content_serialized_navigation_builder.cc:73]), calls `NavigationController::Restore`
+   ([navigation_controller.h:473]) and inserts the tab.
+3. Do it inside the same binding that `createTab` uses, so the tab gets its handle and origin `client`.
+
+Only a visible tab loads ([browser_tabrestore.cc:113]). A background tab keeps its list and loads when it is shown,
+which also makes a restart cheap.
+
+**Leave the page state out.** `PageState` ([page_state.h:30]) holds form values and scroll positions. Chromium removes
+password data only for entries with post data. Saved in our database, it would be a new kind of private data on disk,
+and in backups too. Without it, Chromium builds the state from the address: Back works, pages open at the top, and an
+entry that was a form post loads as a plain address.
+
+**Traps**
+
+- An index out of range makes `Restore` return without doing anything. Check it and the count in the facade.
+- The addresses come from our database, not from Chromium. Apply the same filter as `navigateToURL:` and drop the rest,
+  correcting the index.
+- With `from_session_restore = false` and an active tab, the function activates the window.
+- `GetURL()` and the virtual address can differ, for example on a new tab page. Save what the menus show today.
+- Chromium limits a tab's list to 50 entries (`kMaxSessionHistoryEntries`). Limit it on our side as well, around the
+  current entry.
+
+**Shell.** Save the list with the tab's session record, off the main thread, with the existing delayed save. A restored
+row that was never shown keeps its saved list; do not overwrite it with an empty one. Never save lists of private or
+Blank windows. Clear history must clear the saved lists too, or the menus show deleted addresses.
+
+**Test.** Contract check for both fakes: create with five entries at index 2; back has two, forward has two. Smoke:
+visit four loopback pages, go back one, quit, start; both menus are right; Back loads the page; the server log shows no
+request for a tab that was not shown.
+
+**Read:** the restore path from `AddRestoredTab` to `NavigationController::Restore`, and the entry format. **Assumed:**
+a hidden restored tab loads when the shell shows it, as in Chrome; our tab container must not break that.
+
+**Dependency.** #116 is open; draft #829 holds its work. The engine half does not need it.
+
+## 7. #791: a window close began
+
+**Size S. No patch.** The facade already observes every tab strip. Add `TabStripModelObserver::WillCloseAllTabs`
+([tab_strip_model_observer.h:596]); it runs before the first tab goes ([tab_strip_model.cc:4017]). Events are delivered
+in order, so event 34 `WindowWillClose` arrives before every `TabClosed` of the window.
+
+- **Take the pages inside the notification.** Events reach the shell from a posted task, when the pages are already
+  gone. The event therefore carries `closingTabs` with address, title, history and "was active" for each tab. Fill it
+  for private windows only.
+- **Why not `ArktBrowserWindow::Close()`.** After a leave-site question, `UnloadController::ProcessPendingTabs` closes
+  the window without going through it.
+- **Trap: closing the last tab also calls it**, not only a window close. Send the reason, using `closing_all()` and
+  `IsClosedByExtension()`, and let the shell decide.
+- **Trap: "canceled" does not mean the user stayed.** `CloseAllTabsStopped` reports it whenever a tab's unload handler
+  delays the close. Do not send an event for it; the existing `CloseCancelled` covers a real Stay. A second
+  `WindowWillClose` for the same window is possible, and the later one wins.
+- **Trap: who closed it.** See "which window asks" in 5.1.
+- **Shell.** `holdClosingPrivateWindow()` takes the pages from the event instead of from tabs that may be gone.
+- **Smoke.** Probe extension: `chrome.windows.remove` on a private window with three tabs, one with an unload handler.
+  The log shows 34, three times `TabClosed`, `WindowClosed`. `chrome.tabs.remove` on one of three tabs sends no 34.
+
+**Read:** the observer, the close code of the strip and the facade's close reasons. **Assumed:** the history can be read
+safely inside this notification. `UnloadController` closes tabs through the same function on every route that was read.
+
+## 8. #790: reopened private windows keep their history
+
+**Size S once #612 and #791 are in. No engine work of its own.**
+
+The issue asks to keep page copies in the same off-the-record profile. That works only while another private window is
+open. After the last one closes, Chromium deletes the profile, and a `WebContents` that still points to it is a
+use-after-free. Keeping the profile alive instead would keep the logins too, against #557.
+
+**Recommendation: keep addresses and titles, in memory, in the shell.**
+
+- `ClosedPrivateWindow.pages` holds a history per page instead of an address. The source is `engine.history(of:)` when
+  the user closes the window, and event 34 when an extension does.
+- Reopening calls the restore of #612 in an off-the-record window.
+- Extensions cannot see it, as there is no page. Nothing reaches the disk. The limit of 20 windows stays.
+- What is lost against page copies: scroll position, form text and session storage.
+
+**Privacy.** Today the list lives as long as the app. #557 says that nothing survives closing. Recommendation: drop the
+list when the last private window closes, together with the cookies. That changes what #746 does today, so it is a
+decision for the maintainer.
+
+**Test.** Swift tests with `InMemoryEngine`; a check that `ClosedPrivateWindow` cannot be encoded.
+
+## 9. Quitting
+
+### 9.1 How Chromium quits on the Mac
+
+`BrowserCrApplication` overrides `terminate:`. Its comment says that `applicationShouldTerminate:` is not supported
+([chrome_browser_application_mac.mm:310]). It calls `tryToTerminateApplication` ([app_controller_mac.mm:937]), which:
+
+1. asks "hold to quit", which Arkt has switched off;
+2. returns when a quit is already under way;
+3. shows Chromium's downloads alert ([app_controller_mac.mm:1421]);
+4. calls `chrome::OnClosingAllBrowsers(true)` and `chrome::CloseAllBrowsersAndQuit()`.
+
+All of this happens inside the call. This answers the question left open in #1145: when `quit()` returns,
+`isTerminating` is set if a quit began.
+
+### 9.2 #928: Arkt's own question about downloads (size M with #975)
+
+**Facade.** `runningDownloadCount` from `DownloadCoreService::BlockingShutdownCountAllProfiles()`
+([download_core_service.h:99]). `quit` makes the two calls of step 4 itself ([application_lifetime_desktop.h:41],
+[application_lifetime_desktop.h:64]) and returns `started`, `alreadyQuitting` or `deferred` (called in a nested loop).
+Chromium's alert is then never reached.
+
+- **Do not cancel the downloads first.** A Stay on a leave-site question would keep the app open with its downloads
+  lost. The quit cancels them at the end by itself.
+- **Do not drop `OnClosingAllBrowsers(true)`**, or the shell never hears that a quit began.
+- **Restart in the update banner** must use the same call. `chrome::AttemptRestart` goes through `terminate:` and would
+  ask a second time. This answers the check noted in #928: yes, as built today the user would be asked twice.
+- **One question.** `QuitWarningGate` gets a downloads question. Suggested order: unsaved changes, downloads, "Warn
+  before quitting". One quit shows the first that applies.
+- **What counts.** Every download in progress, which includes paused ones. Not counted: one that waits for the user's
+  answer because it looks dangerous or insecure. Such a file is lost in a quit without a question, as in Chrome.
+- **Blocked by design.** The alert has to be drawn in `design/alerts-sheets-toasts` and picked first.
+
+**Read:** the app controller, the two calls and the download count. **Assumed:** the other steps of
+`tryToTerminateApplication` (first run, Chrome apps) do not matter for Arkt.
+
+### 9.3 #975: Dock, Apple events, logout
+
+The shell can take these itself; no Chromium hook is needed. After launch, install a handler for
+`kCoreEventClass`/`kAEQuitApplication` on `NSAppleEventManager`:
+
+- `SystemQuit.isCurrent` (the event has a quit reason): save, then the facade's `quit`, never a question. Do not use
+  `terminate:` here: Chromium's downloads alert could hold up the logout.
+- Otherwise: `requestQuit()`, the path of Cmd-Q. It covers the unsaved changes of #1069 as well.
+
+**Assumed, test first:** that the Dock and `osascript` arrive as this event; that a handler installed after launch
+replaces AppKit's; and that logout continues when the handler returns before the app has ended. If logout needs a
+delayed reply, use `suspendCurrentAppleEvent` and resume it when the quit is certain. `SIGTERM` does not come this way
+and never asks.
+
+**Smoke.** Loopback download running, "Warn before quitting" on. Quit from the Dock, by `osascript` and by Cmd-Q: one
+Arkt alert each time, never Chromium's. Cancel keeps the download. Quit ends the process once. A real logout is a manual
+check.
+
+### 9.4 #977: the process stays with a debugging port (size S)
+
+With `--no-startup-window` and a remote debugging port, Chromium takes a keep-alive
+([chrome_devtools_manager_delegate.cc:205]) that only DevTools releases. The public
+`ChromeDevToolsManagerDelegate::AllowBrowserToClose()` ([chrome_devtools_manager_delegate.h:59]) drops it; the self-test
+already uses it.
+
+- **Fix.** Call it in `Embedder::OnAppTerminating`. Not in `quit`: a Stay can still cancel the quit there, and a test
+  run would lose its keep-alive.
+- **Effect without the flag:** none; there is nothing to release.
+- **Smoke.** The Engine app with `--remote-debugging-port=0`, Cmd-Q: the process ends. Before the fix it stays; record
+  both. Repeat with no window open.
+
+**Read:** the keep-alive, and that deleting the last browser during a quit announces the end while this keep-alive is
+held. **Assumed:** the same with no window open. The bug itself was inferred in #977 and has not been reproduced.
+
+## 10. For the maintainer
+
+| # | Question | Recommendation |
+|---|---|---|
+| 1 | One window with Spaces of all profiles, or one profile per window? | As #611 says. It costs section 4. |
+| 2 | Private windows of one profile share logins until the last closes? | Yes, as Chrome; else no extensions. |
+| 3 | Which profile does a new private window belong to? | The profile of the Space in front. |
+| 4 | Forget closed private windows when the last private window closes? | Yes (section 8). |
+| 5 | Ask before closing the last private window cancels a download? | Yes, with the dialog of #928. |
+| 6 | Restore only addresses and titles, without scroll position and form text? | Yes (section 6). |
+| 7 | What do imported Spaces with their own profile open when #101 arrives? | Default's data, until separated (4.2). |
+| 8 | Does a Blank window stay on the normal profile? | Yes, as today. |
+
+## 11. Changes to the issues
+
+- #101: split into the shell part and the engine part, and name the several browsers per window.
+- #975: `applicationShouldTerminate` is not available; replace it with the Apple event handler.
+- #790: page copies in the off-the-record profile are not safe after its last window closes; build on #612 and #791.
+- #610: add "start in Default" and "refuse moves between profiles".
+- #557: "discarded when the last private window of the profile closes".
+
+[browser_tabrestore.cc:113]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/browser_tabrestore.cc#L113
+[profile_manager_observer.h:21]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile_manager_observer.h#L21
+[app_controller_mac.mm:1127]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/app_controller_mac.mm#L1127
+[app_controller_mac.mm:1421]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/app_controller_mac.mm#L1421
+[app_controller_mac.mm:937]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/app_controller_mac.mm#L937
+[application_lifetime_desktop.h:41]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/lifetime/application_lifetime_desktop.h#L41
+[application_lifetime_desktop.h:64]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/lifetime/application_lifetime_desktop.h#L64
+[browser_collection.cc:82]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/browser_window/internal/browser_collection.cc#L82
+[browser_manager_service.cc:161]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/browser_manager_service.cc#L161
+[browser_tabrestore.cc:268]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/browser_tabrestore.cc#L268
+[chrome_browser_application_mac.mm:310]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/chrome_browser_application_mac.mm#L310
+[chrome_devtools_manager_delegate.cc:205]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/devtools/chrome_devtools_manager_delegate.cc#L205
+[chrome_devtools_manager_delegate.h:59]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/devtools/chrome_devtools_manager_delegate.h#L59
+[content_serialized_navigation_builder.cc:73]: https://github.com/chromium/chromium/blob/156.0.8078.48/components/sessions/content/content_serialized_navigation_builder.cc#L73
+[create_browser_window.h:246]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/browser_window/public/create_browser_window.h#L246
+[create_browser_window.h:273]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/browser_window/public/create_browser_window.h#L273
+[delete_profile_helper.cc:109]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/delete_profile_helper.cc#L109
+[delete_profile_helper.cc:247]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/delete_profile_helper.cc#L247
+[download_core_service.h:99]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/download/download_core_service.h#L99
+[extension_util.cc:109]: https://github.com/chromium/chromium/blob/156.0.8078.48/extensions/browser/extension_util.cc#L109
+[extension_util.cc:115]: https://github.com/chromium/chromium/blob/156.0.8078.48/extensions/browser/extension_util.cc#L115
+[extension_util.cc:187]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/extensions/extension_util.cc#L187
+[navigation_controller.h:473]: https://github.com/chromium/chromium/blob/156.0.8078.48/content/public/browser/navigation_controller.h#L473
+[page_state.h:30]: https://github.com/chromium/chromium/blob/156.0.8078.48/third_party/blink/public/common/page_state/page_state.h#L30
+[profile.cc:123]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile.cc#L123
+[profile.h:264]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile.h#L264
+[profile_destroyer.cc:37]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile_destroyer.cc#L37
+[profile_destroyer.cc:445]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile_destroyer.cc#L445
+[profile_impl.cc]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile_impl.cc
+[profile_manager.cc:1007]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile_manager.cc#L1007
+[profile_manager.cc:1037]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile_manager.cc#L1037
+[profile_manager.cc:835]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile_manager.cc#L835
+[profile_manager.cc:993]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile_manager.cc#L993
+[profile_observer.h:20]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/profiles/profile_observer.h#L20
+[startup_browser_creator.cc:1606]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/startup/startup_browser_creator.cc#L1606
+[startup_browser_creator.cc:1635]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/startup/startup_browser_creator.cc#L1635
+[startup_browser_creator.cc:997]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/startup/startup_browser_creator.cc#L997
+[tab_restore_service_factory.cc:22]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/sessions/tab_restore_service_factory.cc#L22
+[tab_strip_model.cc:360]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/tabs/tab_strip_model.cc#L360
+[tab_strip_model.cc:4017]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/tabs/tab_strip_model.cc#L4017
+[tab_strip_model_observer.h:596]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/ui/tabs/tab_strip_model_observer.h#L596
+[tabs_api.cc:1033]: https://github.com/chromium/chromium/blob/156.0.8078.48/chrome/browser/extensions/api/tabs/tabs_api.cc#L1033
