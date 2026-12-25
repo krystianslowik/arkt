@@ -55,6 +55,7 @@ enum ShortcutCommands {
   // The commands whose key a text names (#1021) or a sidebar menu takes (#1053).
   static let newTab = ShortcutActionID("newTab")
   static let openLocation = ShortcutActionID("openLocation")
+  static let searchMenus = ShortcutActionID("searchMenus")
   static let closeTab = ShortcutActionID("closeTab")
   static let pinCurrentTab = ShortcutActionID("pinCurrentTab")
   static let clearTodayTabs = ShortcutActionID("clearTodayTabs")
@@ -109,6 +110,7 @@ enum ShortcutCommands {
     ]
     var table: [String: Command] = [:]
     for selector in rebindable { table[selector] = Command(id: ShortcutActionID(String(selector.dropLast()))) }
+    table["searchMenus:"] = Command(id: searchMenus, title: "Search Menus")
     table["closeTab:"] = Command(id: ShortcutActionID("closeTab"), title: "Archive Tab")
     // A field must never lose these keys (maintainer decision 2026-11-16, #828).
     table["undo:"] = Command(id: ShortcutActionID("undo"), readOnlyReason: textEditing)

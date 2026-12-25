@@ -81,6 +81,11 @@ final class CommandBarScreenshotTests: XCTestCase {
                    history: [hbook, cheat],
                    extensions: [.init(id: "pilot", name: "Git Pilot", description: "Pull request shortcuts in your toolbar")],
                    suggestions: ["git rebase onto", "git stash pop"])
+    case "commands-empty":
+      return State(tabs: [lin, gh, road], history: [mail, hmaps, hbook])
+    case "commands", "newtab-commands":
+      return State(query: "tab", tabs: [tab("Tab groups in practice", "docs.example.com/tabs", 12), gh],
+                   history: [visit("Tables and tab stops", "typography.example.com/tabs", 5)])
     case "url":
       return State(query: "git-scm.com/book", tabs: [git], history: [hbook])
     case "worst", "small-window":
@@ -117,7 +122,8 @@ final class CommandBarScreenshotTests: XCTestCase {
 
   func testRenderEveryStateInLightAndDark() async throws {
     for flavor in [ThemeFlavor.light, .dark] {
-      for name in ["empty", "search", "url", "worst", "no-results", "small-window"] {
+      for name in ["empty", "search", "url", "worst", "no-results", "small-window", "commands-empty", "commands",
+                   "newtab-commands"] {
         try await render(name, flavor)
       }
     }
@@ -150,8 +156,14 @@ final class CommandBarScreenshotTests: XCTestCase {
     bar.clipboardURLProvider = { data.clipboard }
     let suggestions = data.suggestions
     bar.suggestionsProvider = { _ in suggestions }
+    let searchesMenus = name.hasPrefix("commands")
+    if name.contains("commands") {                                                        // #561, from the real menu bar
+      let menu = MainMenu.make(commands: AppCommands()).menu
+      bar.commandsProvider = { [weak shell] in MenuCommands.available(in: menu, from: shell?.window) }
+      for id in ["duplicateSelectedTabs", "toggleToolbar", "newTab"] { bar.settings.noteCommandUsed(.init(id)) }
+    }
     bar.prewarm()
-    bar.toggle(.newTab)
+    searchesMenus ? bar.toggleMenuSearch() : bar.toggle(.newTab)
     if !data.query.isEmpty { bar.setQueryForTesting(data.query) }
     for _ in 0..<200 where !suggestions.isEmpty && !bar.results.contains(where: { $0.kind.name == "suggestion" }) {
       await Task.yield()

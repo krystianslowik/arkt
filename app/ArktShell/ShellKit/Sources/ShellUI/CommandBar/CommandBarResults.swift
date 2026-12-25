@@ -4,8 +4,9 @@ import Synchronization
 import Foundation
 
 /// The command bar's rows (design/command-bar/README.md, "Row order and what each group searches"): an optional
-/// literal row (Paste and Go, or Go to a typed address), then up to five groups in a fixed order, Tabs, Folders,
-/// History, Extensions and Search, at most three rows each. Filled synchronously from in-memory lists on every
+/// literal row (Paste and Go, or Go to a typed address), then up to six groups in a fixed order, Tabs, Folders,
+/// History, Extensions, Commands and Search, at most three rows each; opened to search the menus, Commands comes first
+/// (#561). Filled synchronously from in-memory lists on every
 /// keystroke; search suggestions are the only part that arrives later, and they go at the bottom.
 ///
 /// Little Arkt's quick lookup reuses the row type with its own plain list (`make(query:openTabs:)`).
@@ -76,6 +77,24 @@ public enum CommandBarResults {
     }
   }
 
+  /// A menu command that can be used now, for the Commands group (#561). `id` is its id in Settings, Shortcuts.
+  public struct Command: Sendable, Equatable {
+    public let id: ShortcutActionID
+    public let title: String
+    /// The menus it is in: "View > Split View".
+    public let menus: String
+    /// Its key as the menu bar draws it, empty for none.
+    public let shortcut: String
+    /// The key in words: "Control Shift Equals".
+    public let spokenShortcut: String
+    let matchText: WordStartMatch.Text
+    public init(id: ShortcutActionID, title: String, menus: String, shortcut: String = "", spokenShortcut: String = "") {
+      self.id = id; self.title = title; self.menus = menus
+      self.shortcut = shortcut; self.spokenShortcut = spokenShortcut
+      matchText = WordStartMatch.Text(title)
+    }
+  }
+
   /// A page the history provider remembers, in the provider's (frecency) order. There is no history store yet: the
   /// app passes none, and tests pass synthetic visits. `openTab` is set when that page is already an open tab, which
   /// keeps it out of the History group.
@@ -93,7 +112,7 @@ public enum CommandBarResults {
 
   /// The groups, in the order the list shows them. Each row of a group carries it; the literal row carries none.
   public enum Group: Sendable, Equatable, CaseIterable {
-    case tabs, folders, history, extensions, search
+    case tabs, folders, history, extensions, commands, search
 
     public var title: String {
       switch self {
@@ -101,6 +120,7 @@ public enum CommandBarResults {
       case .folders: "Folders"
       case .history: "History"
       case .extensions: "Extensions"
+      case .commands: "Commands"
       case .search: "Search"
       }
     }
@@ -114,6 +134,12 @@ public enum CommandBarResults {
     public var folders: [Folder] = []
     public var history: [HistoryVisit] = []
     public var extensions: [Extension] = []
+    /// The menu commands that can be used now, in the menu bar's order (#561).
+    public var commands: [Command] = []
+    /// The commands last run from the bar, the newest first.
+    public var recentCommands: [ShortcutActionID] = []
+    /// The bar was opened to search the menus: Commands comes first, and the empty field lists the last ones used.
+    public var searchesMenus = false
     /// The search engine's suggestions for the query, as they arrived (`CommandBarController`).
     public var suggestions: [String] = []
     /// "Include search engine suggestions" (#562): off shows no suggestions. The Search for row stays.
@@ -147,6 +173,8 @@ public enum CommandBarResults {
     case folder(NodeID)
     /// BH-104: open this extension action's popup, as a toolbar click would.
     case extensionAction(String)
+    /// #561, BH-114: run this menu command.
+    case command(ShortcutActionID)
 
     public var name: String {
       switch self {
@@ -159,6 +187,7 @@ public enum CommandBarResults {
       case .history: "history"
       case .folder: "folder"
       case .extensionAction: "extension"
+      case .command: "command"
       }
     }
   }
@@ -178,6 +207,11 @@ public enum CommandBarResults {
     public var timeText: String?
     /// An extension's own icon, PNG.
     public var iconPNG: Data?
+    /// A menu command's key, as drawn and in words; empty for none.
+    public var shortcut = ""
+    public var spokenShortcut = ""
+
+    var isCommand: Bool { group == .commands }
 
     public init(kind: Kind, title: String, subtitle: String, trailingHint: String?, removalID: String?) {
       self.kind = kind; self.title = title; self.subtitle = subtitle; self.trailingHint = trailingHint
@@ -195,6 +229,7 @@ public enum CommandBarResults {
       case .history: "Open"
       case .folder: "Show Folder"
       case .extensionAction: "Open Extension"
+      case .command: "Run"
       }
     }
   }
@@ -233,8 +268,53 @@ public enum CommandBarResults {
     return query.isEmpty ? emptyField(input) : typed(query: query, input: input)
   }
 
+  /// Nothing is selected when the bar opens to search the menus (nil), so Return cannot run the command used last.
+  /// After Cmd-T and Cmd-L, a command is never the selected row by itself (#561).
+  static func initialSelection(of results: [Result], isEmptyField: Bool, searchesMenus: Bool) -> Int? {
+    if searchesMenus { return isEmptyField || results.isEmpty ? nil : 0 }
+    return results.firstIndex { !$0.isCommand }
+  }
+
+  /// The selection after a change behind the user's back (suggestions, another Space, a removed row): the same place in
+  /// the list, but never on a command that was not selected before (#561). -1 stands for no selection.
+  static func keptSelection(_ previous: Int, of old: [Result], in fresh: [Result], initial: Int?) -> Int? {
+    guard previous >= 0, !fresh.isEmpty else { return initial }
+    if old.indices.contains(previous), old[previous].isCommand,
+       let same = fresh.firstIndex(where: { $0.kind == old[previous].kind }) { return same }
+    let place = min(previous, fresh.count - 1)
+    return fresh[place].isCommand ? fresh[..<place].lastIndex { !$0.isCommand } ?? initial : place
+  }
+
+  /// After Cmd-T and Cmd-L, commands are listed from this many typed characters on.
+  static let commandQueryLength = 2
+
+  private static func commandRow(_ command: Command) -> Result {
+    var row = Result(kind: .command(command.id), title: command.title, subtitle: command.menus, trailingHint: nil,
+                     removalID: nil)
+    row.group = .commands
+    row.shortcut = command.shortcut
+    row.spokenShortcut = command.spokenShortcut
+    return row
+  }
+
+  /// Names that begin with the text, then those used last, then the menu bar's order.
+  private static func commandRows(_ match: WordStartMatch, _ input: Input) -> [Result] {
+    let found = input.commands.enumerated().compactMap { index, command in
+      match.command(command.matchText).map { begins in
+        (begins: begins, used: input.recentCommands.firstIndex(of: command.id) ?? .max, index: index, command: command)
+      }
+    }
+    return topThree(found) { a, b in
+      a.begins != b.begins ? a.begins : (a.used, a.index) < (b.used, b.index)
+    }.map { commandRow($0.command) }
+  }
+
   private static func emptyField(_ input: Input) -> [Result] {
     var rows: [Result] = []
+    if input.searchesMenus {
+      let used = input.recentCommands.lazy.compactMap { id in input.commands.first { $0.id == id } }
+      rows += used.prefix(maxRowsPerGroup).map(commandRow)
+    }
     if let url = input.reloadURL {
       rows.append(Result(kind: .reload(url), title: reloadTitle, subtitle: HostDisplay.hostOrAddress(url),
                          trailingHint: nil, removalID: nil))
@@ -265,6 +345,8 @@ public enum CommandBarResults {
       rows.append(Result(kind: .open(url), title: query, subtitle: "", trailingHint: nil, removalID: nil))
     }
     let match = WordStartMatch(query)
+    let commands = input.searchesMenus || query.count >= commandQueryLength ? commandRows(match, input) : []
+    if input.searchesMenus { rows += commands }
 
     // Tabs: match quality, then most recently viewed. Only the best three are kept, by index, and rows are built for
     // those alone (#606, #839).
@@ -323,6 +405,8 @@ public enum CommandBarResults {
       row.iconPNG = entry.item.iconPNG
       rows.append(row)
     }
+
+    if !input.searchesMenus { rows += commands }
 
     // Search: the exact text, then up to two suggestions below it.
     var search = Result(kind: .search(URLInputParser.searchURL(for: query)), title: query,
@@ -495,6 +579,12 @@ struct WordStartMatch {
   /// A tab or a history visit.
   func quality(_ text: CommandBarResults.MatchText) -> Int? {
     quality(title: text.title, detail: text.address, shownHost: text.shownHost)
+  }
+
+  /// A menu command: whether its name begins with the whole text; nil when a word starts no word of it.
+  func command(_ title: Text) -> Bool? {
+    guard !words.isEmpty, words.allSatisfy({ Self.startsWord($0, in: title.bytes) }) else { return nil }
+    return title.bytes.starts(with: words.joined(separator: Array(" ".utf8)))
   }
 
   private func quality(title: Text, detail: Text?, shownHost: Text?) -> Int? {

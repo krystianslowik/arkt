@@ -114,6 +114,7 @@ enum MainMenu {
       item("New Little Arkt Window", #selector(AppCommands.newLittleArktWindow(_:)), "n",
            [.command, .option], target: commands),
       item("Open Command Bar", #selector(ShellWindowController.openLocation(_:)), "l"),    // KB-002
+      item("Search Menus...", #selector(ShellWindowController.searchMenus(_:)), ""),       // BH-114 (#561), no default key
       .separator(),
       item("Archive Tab", #selector(ShellWindowController.closeTab(_:)), "w"),             // KB-008
       // KB-010, BH-074 (#346): also reopens a closed Peek. PARITY(NEEDS-RUNTIME-CHECK): Arc's title and place.
