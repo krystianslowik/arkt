@@ -91,7 +91,9 @@ final class SpacesScreenshotTests: XCTestCase {
     section.reduceMotion = { true }
     section.board.toastView.reduceMotion = { true }
     let library = LibraryWindowController(model: DownloadsModel(engine: InMemoryEngine(), settings: settings),
-                                          settings: settings, spaces: section)
+                                          settings: settings,
+                                          archive: ArchiveSectionController(dataSource: ArchiveRowsStub(count: 0)),
+                                          spaces: section)
     self.library?.window?.close()
     self.library = library
     let window = try XCTUnwrap(library.window), content = try XCTUnwrap(window.contentView)
@@ -105,9 +107,10 @@ final class SpacesScreenshotTests: XCTestCase {
     CATransaction.flush()
 
     let layer = try XCTUnwrap(content.superview?.layer ?? content.layer), scale: CGFloat = 2
+    let colors = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
     let context = try XCTUnwrap(CGContext(
       data: nil, width: Int(layer.bounds.width * scale), height: Int(layer.bounds.height * scale), bitsPerComponent: 8,
-      bytesPerRow: 0, space: XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)),
+      bytesPerRow: 0, space: colors,
       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.scaleBy(x: scale, y: scale)
     if layer.contentsAreFlipped() {
@@ -115,8 +118,9 @@ final class SpacesScreenshotTests: XCTestCase {
       context.scaleBy(x: 1, y: -1)
     }
     layer.render(in: context)
-    let image = NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage()))
-    try XCTUnwrap(image.representation(using: .png, properties: [:]))
-      .write(to: folder.appendingPathComponent("library-spaces-\(name)-\(flavor == .dark ? "dark" : "light").png"))
+    let drawn = try XCTUnwrap(context.makeImage())
+    let png = try XCTUnwrap(NSBitmapImageRep(cgImage: drawn).representation(using: .png, properties: [:]))
+    let suffix = flavor == .dark ? "dark" : "light"
+    try png.write(to: self.folder.appendingPathComponent("library-spaces-\(name)-\(suffix).png"))
   }
 }

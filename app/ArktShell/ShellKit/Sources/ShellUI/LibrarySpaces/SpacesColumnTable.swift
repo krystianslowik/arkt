@@ -26,7 +26,7 @@ final class SpacesColumnTable: NSTableView {
     headerView = nil
     style = .plain
     backgroundColor = .clear
-    selectionHighlightStyle = .regular
+    selectionHighlightStyle = .none                  // the rows draw their own
     intercellSpacing = .zero
     focusRingType = .none
     allowsMultipleSelection = true

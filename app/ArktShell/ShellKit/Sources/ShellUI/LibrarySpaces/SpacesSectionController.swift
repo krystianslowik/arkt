@@ -228,7 +228,7 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     case .folder?:
       source.nodeIcon(node).map {
         SidebarGlyphs.customIcon($0, flavor: flavor, size: SpacesMetrics.icon, scale: scale)
-      } ?? SidebarGlyphs.symbol(model.isOpen(node) ? "folder.fill" : "folder", flavor: flavor, scale: scale)
+      } ?? SidebarGlyphs.symbol(model.showsRows(of: node) ? "folder.fill" : "folder", flavor: flavor, scale: scale)
     case .split?: SidebarGlyphs.symbol("rectangle.split.2x1", flavor: flavor, scale: scale)
     case .tab(_, let url, let title)?:
       favicon(of: node)

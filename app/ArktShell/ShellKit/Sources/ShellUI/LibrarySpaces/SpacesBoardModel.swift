@@ -81,7 +81,7 @@ struct SpacesBoardModel {
         let inside = rows(at: .folder(id), level: level + 1, matchAll: matchAll || named)
         guard !isSearching || matchAll || named || !inside.lines.isEmpty else { continue }
         lines.append(.row(id, level: level))
-        if isOpen(id) || (isSearching && !named && !matchAll) { lines += inside.lines }
+        if isOpen(id) || (isSearching && !named && !matchAll) { lines += inside.lines }   // as `showsRows`
         count += inside.count
       case .split?:
         let panes = source.children(of: .split(id))
@@ -99,6 +99,9 @@ struct SpacesBoardModel {
   }
 
   func isOpen(_ folder: NodeID) -> Bool { openFolders.contains(folder) }
+
+  /// Whether the folder's rows show now: it is open, or the search found something in it.
+  func showsRows(of folder: NodeID) -> Bool { isOpen(folder) || (isSearching && !matches(title(of: folder))) }
 
   /// A tab is found by its title or its site.
   private func matches(_ id: NodeID) -> Bool {

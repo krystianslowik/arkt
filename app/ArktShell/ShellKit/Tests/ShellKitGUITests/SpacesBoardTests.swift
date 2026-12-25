@@ -38,7 +38,7 @@ final class SpacesBoardTests: XCTestCase {
 
   @discardableResult
   private func tab(_ title: String, _ location: SidebarLocation) -> NodeID {
-    source.addTab(url: URL(string: "https://\(title.lowercased()).example")!, title: title, in: location)
+    source.addTab(url: URL(string: "https://\(title.lowercased().replacing(" ", with: "-")).example")!, title: title, in: location)
   }
 
   private func open(_ sidebar: (any SidebarSource)? = nil, reduceMotion: Bool = false) {
@@ -111,6 +111,15 @@ final class SpacesBoardTests: XCTestCase {
     XCTAssertNotNil(try XCTUnwrap(rowView(b, work).view(atColumn: 0) as? SpacesRowCell).icon.image, "a letter tile")
   }
 
+  /// The selected row has our rounded fill, not the system's square one.
+  func testTheSelectionIsTheRowsOwnFill() throws {
+    open()
+    try column(work).select([a])
+    XCTAssertEqual(try column(work).table.selectionHighlightStyle, .none)
+    XCTAssertEqual(try rowView(a, work).displayedFill, SpacesTokens.selectedRow.resolve(section.board.archiveFlavor))
+    XCTAssertNil(try rowView(b, work).displayedFill)
+  }
+
   /// Rows without an icon in any window ask for the stored ones once, all in one read.
   func testStoredFaviconsAreReadOnce() async throws {
     let png = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 16, pixelsHigh: 16, bitsPerSample: 8,
@@ -141,24 +150,25 @@ final class SpacesBoardTests: XCTestCase {
     XCTAssertTrue(section.board.fade.isHidden)
   }
 
-  /// A sideways gesture over a column scrolls the board, an upright one the column.
+  /// A sideways gesture over a column goes to the board, an upright one stays with the column.
   func testScrollingOverAColumn() throws {
-    for _ in 0..<40 { tab("More", .today(work)) }
-    for index in 0..<4 { tab("T\(index)", .today(source.addSpace(title: "Space \(index)"))) }
+    final class Recorder: NSScrollView {
+      var events = 0
+      override func scrollWheel(with event: NSEvent) { events += 1 }
+    }
     open()
+    let scrollView = try column(work).scrollView, board = Recorder()
+    XCTAssertTrue(scrollView.board === section.board.scrollView)
+    scrollView.board = board
     func wheel(x: Int32, y: Int32) throws -> NSEvent {
       let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: y,
                                         wheel2: x, wheel3: 0))
       return try XCTUnwrap(NSEvent(cgEvent: event))
     }
-    let column = try column(work), board = section.board.scrollView.contentView
-    column.scrollView.scrollWheel(with: try wheel(x: 0, y: -60))
-    XCTAssertGreaterThan(column.scrollView.contentView.bounds.minY, 0)
-    XCTAssertEqual(board.bounds.minX, 0)
-    let top = column.scrollView.contentView.bounds.minY
-    column.scrollView.scrollWheel(with: try wheel(x: -60, y: -4))
-    XCTAssertGreaterThan(board.bounds.minX, 0)
-    XCTAssertEqual(column.scrollView.contentView.bounds.minY, top)
+    scrollView.scrollWheel(with: try wheel(x: -4, y: -60))
+    XCTAssertEqual(board.events, 0)
+    scrollView.scrollWheel(with: try wheel(x: -60, y: -4))
+    XCTAssertEqual(board.events, 1)
   }
 
   // MARK: Changes
@@ -169,7 +179,7 @@ final class SpacesBoardTests: XCTestCase {
     for index in 0..<20 { tab("New \(index)", .today(home)) }
     source.updateTab(c, url: nil, title: "Renamed")
     XCTAssertEqual(section.columnReads, reads, "collected")
-    await turns { try self.nodes(self.home).count == 21 }
+    try await turns { try self.nodes(self.home).count == 21 }
     XCTAssertEqual(section.columnReads, reads + 1)
     XCTAssertEqual(try XCTUnwrap(rowView(c, home).view(atColumn: 0) as? SpacesRowCell).title, "Renamed")
   }
@@ -202,7 +212,7 @@ final class SpacesBoardTests: XCTestCase {
     open()
     try column(work).select([b])
     source.addTab(url: URL(string: "https://n.example")!, title: "N", in: .today(work), at: 0)
-    await turns { try self.nodes(self.work).count == 4 }
+    try await turns { try self.nodes(self.work).count == 4 }
     XCTAssertEqual(try column(work).selectedNodes, [b])
   }
 
@@ -498,7 +508,7 @@ final class SpacesBoardTests: XCTestCase {
     XCTAssertEqual(rowA.accessibilityIdentifier(), AXID.LibrarySpaces.row)
     let actions = try XCTUnwrap(rowA.accessibilityCustomActions())
     XCTAssertEqual(actions.map(\.name), ["Move to Empty", "Move to Home"])
-    XCTAssertEqual(actions[1].handler?(), true)
+    XCTAssertTrue(actions[1].performForTesting())
     XCTAssertEqual(source.children(of: .today(home)), [a, c])
     XCTAssertEqual(try self.column(empty).accessibilityChildren()?.count, 0)
   }

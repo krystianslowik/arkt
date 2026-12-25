@@ -101,6 +101,8 @@ struct SpacesBoardModelTests {
     let byName = try column(work, SpacesBoardModel(source: source, query: "trips"))
     #expect(byName.lines == [.heading(.today), .row(folder, level: 0)])
     #expect(byName.tabCount == 2)
+    #expect(SpacesBoardModel(source: source, query: "lis").showsRows(of: folder))
+    #expect(!SpacesBoardModel(source: source, query: "trips").showsRows(of: folder))
   }
 
   @Test func aSplitIsFoundByOneOfItsTabs() throws {

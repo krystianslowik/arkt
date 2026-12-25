@@ -426,7 +426,7 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
       case .row(let node, let level)?:
         return AXProxyRowContent(identifier: AXID.LibrarySpaces.row, label: owner.model.accessibilityLabel(of: node),
                                  disclosureLevel: level,
-                                 isExpanded: self.isFolder(node) ? owner.model.isOpen(node) : nil)
+                                 isExpanded: self.isFolder(node) ? owner.model.showsRows(of: node) : nil)
       case nil: return nil
       }
     }
