@@ -511,6 +511,9 @@ final class ClearTodayControlTests: XCTestCase {
 
     sidebar.view.setPointerInside(false)
     XCTAssertFalse(new.outlineController.isSidebarHovered)
+    sidebar.view.setPointerInside(true)
+    XCTAssertTrue(new.outlineController.isSidebarHovered)
+    XCTAssertFalse(old.outlineController.isSidebarHovered, "the hidden page stays out of it")
   }
 
   /// The first Space's page is never hidden before it shows, so nothing but `setPages` tells it.
