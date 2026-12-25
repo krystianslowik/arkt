@@ -68,7 +68,7 @@ shortens the curve there. The prototype draws the same path.
 | Panel | light `#FAF9F5`, dark `#262927`, `overlayShadow` with its 0.5 edge |
 | 36 bar | the same panel, `toastShadow`. A toast keeps its Space tint (`AlertTokens.toastSurface`) |
 | Red | text on a bare surface: `destructiveText` (`#B3261E`, `#FFAAA2`). On a button's fill: `#A3211A`, dark `#FFC9C4` |
-| Focus ring | `ShellTokens.focusRing`, 3 wide, directly outside, following the corner. **On the main button it starts 2 away**, with the surface showing in the gap, because the ring has the button's color. Text fields keep the system ring |
+| Focus ring | `ShellTokens.focusRing`, 3 wide, directly outside, following the corner. **On the main button it starts 2 away**, with the surface showing in the gap, because the ring has the button's color. Other light controls in dark mode are #735. Text fields keep the system ring |
 | Increase Contrast | fills stay; each filled control, chip, key cap, bar and panel gets the 1 pt `increasedContrastEdge` |
 
 **Main button.** The fill follows the text tone of the surface it lies on, not the system setting:
