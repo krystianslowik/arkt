@@ -19,8 +19,8 @@ enum SpacesMetrics {
   static let headerHeight: CGFloat = 25
   static let swatch: CGFloat = 14
   static let swatchCorner = ControlStyle.smallestCorner
-  static let headerPadding: CGFloat = 6
-  static let headerGap: CGFloat = 7
+  static let headerPadding: CGFloat = 8                // one left edge with headings and icons
+  static let headerGap: CGFloat = 8
 
   static let headingHeight: CGFloat = 25
   static let headingToRow: CGFloat = 3
@@ -44,6 +44,8 @@ enum SpacesMetrics {
 
   static let liftScale: CGFloat = 1.03
   static let draggedOpacity: CGFloat = 0.3
+  /// The rows of a drag that get a picture; the others are under these in the pile.
+  static let mostLiftedRows = 5
   static let toastBottom: CGFloat = 16
 
   /// The board's width with `count` columns.
@@ -56,7 +58,6 @@ enum SpacesMetrics {
 /// The board's motion (design/library-spaces, "Motion").
 enum SpacesMotion {
   static let firm = MotionCurve(0.25, 1, 0.5, 1)
-  static let lift: CFTimeInterval = 0.18
   static let highlight: CFTimeInterval = 0.12
   static let settle: CFTimeInterval = 0.24
   static let reducedSettle: CFTimeInterval = 0.15

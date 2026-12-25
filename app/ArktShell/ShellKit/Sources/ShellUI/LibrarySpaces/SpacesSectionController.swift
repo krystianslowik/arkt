@@ -14,7 +14,8 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   let searchField = ArchiveSearchField(frame: .zero)
   let toasts: ToastPresenter
   private(set) var model: SpacesBoardModel
-  private(set) var dragged: [NodeID] = []
+  private(set) var drag: SpacesDrag?
+  var dragged: [NodeID] { drag?.nodes ?? [] }
 
   /// Shows a tab in a browser window.
   public var onShowTab: (@MainActor (NodeID) -> Void)?
@@ -159,7 +160,7 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     switch change {
     case .structure(let location):
       if case .favorites = location { return }
-      if let space = space(of: location) { staleSpaces.insert(space) } else { isBoardStale = true }
+      if let space = self.space(of: location) { staleSpaces.insert(space) } else { isBoardStale = true }
     case .node(let id):
       guard let space = source.spaceID(containing: id) else { return }
       staleSpaces.insert(space)
@@ -223,12 +224,12 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
 
   // MARK: Icons
 
-  func icon(of node: NodeID, flavor: ThemeFlavor, scale: CGFloat) -> NSImage? {
+  func icon(of node: NodeID, showsRows: Bool, flavor: ThemeFlavor, scale: CGFloat) -> NSImage? {
     switch source.node(node) {
     case .folder?:
       source.nodeIcon(node).map {
         SidebarGlyphs.customIcon($0, flavor: flavor, size: SpacesMetrics.icon, scale: scale)
-      } ?? SidebarGlyphs.symbol(model.showsRows(of: node) ? "folder.fill" : "folder", flavor: flavor, scale: scale)
+      } ?? SidebarGlyphs.symbol(showsRows ? "folder.fill" : "folder", flavor: flavor, scale: scale)
     case .split?: SidebarGlyphs.symbol("rectangle.split.2x1", flavor: flavor, scale: scale)
     case .tab(_, let url, let title)?:
       favicon(of: node)
@@ -339,11 +340,15 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
 
   /// The other Spaces rows of `space` can go to, in sidebar order. One with another profile is left out: that move has
   /// to be asked first (#611).
-  func moveTargets(from space: SpaceID) -> [(id: SpaceID, title: String)] {
+  func moveTargets(from space: SpaceID) -> [SpacesTarget] {
     let profile = source.space(space)?.profile
-    return source.spaceOrder.compactMap { id in
-      guard id != space, let info = source.space(id), info.profile == profile else { return nil }
-      return (id, info.title)
+    var names: Set<String> = []
+    let count = source.spaceOrder.count
+    return source.spaceOrder.enumerated().compactMap { index, id in
+      guard let info = source.space(id) else { return nil }
+      var name = info.title
+      while !names.insert(name).inserted { name += ", \((index + 1).formatted()) of \(count.formatted())" }
+      return id != space && info.profile == profile ? SpacesTarget(id: id, title: info.title, spokenName: name) : nil
     }
   }
 
@@ -381,21 +386,30 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
       if undoStack.count > Self.undoLimit { undoStack.removeFirst() }
       redoStack = []
       showMoved(move)
-      if move.changedSpace { showToast(for: move) }
+      // Without a toast of its own, it takes down the one of the move before: that is not the newest any more.
+      if move.changedSpace { showToast(for: move) } else { toasts.dismiss { $0.kind == .undo } }
       return true
     } catch {
-      let text = error as? SpacesMoveError == .otherProfile
-        ? "Tabs can\u{2019}t move to a Space with another profile yet" : "The move didn\u{2019}t work"
-      toasts.show(Toast(text: text, kind: .error))
-      board.needsLayout = true
+      showError(error as? SpacesMoveError == .otherProfile
+        ? "Tabs can\u{2019}t move to a Space with another profile yet" : Self.failed)
       return false
     }
   }
 
+  private static let failed = "The move didn\u{2019}t work"
+
+  private func showError(_ text: String) {
+    toasts.show(Toast(text: text, kind: .error))
+    board.needsLayout = true
+  }
+
+  /// Its Undo takes back this move only, never an older one.
   private func showToast(for move: SpacesMove) {
     guard let title = source.space(move.space)?.title else { return }
     toasts.show(Toast(text: "Moved to \(title)", kind: .undo, glyph: "arrow.right", actionTitle: "Undo")) {
-      [weak self] in self?.undo()
+      [weak self] in
+      guard let self, undoStack.last == move else { return }
+      step(from: \.undoStack, to: \.redoStack, verb: "Undone", triesOlder: false)
     }
     board.needsLayout = true
   }
@@ -404,7 +418,7 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   private func showMoved(_ move: SpacesMove) {
     let hadFocus = board.window?.firstResponder is SpacesColumnTable
     flush(animated: true)
-    guard let column = column(of: move.space) else { return }
+    guard let column = self.column(of: move.space) else { return }
     column.select(move.nodes)
     guard hadFocus, !column.column.nodes.isEmpty else { return }
     board.window?.makeFirstResponder(column.table)
@@ -413,29 +427,32 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   func undo() { step(from: \.undoStack, to: \.redoStack, verb: "Undone") }
   func redo() { step(from: \.redoStack, to: \.undoStack, verb: "Moved again") }
 
-  /// Takes the newest move back. One whose rows have all moved on since has nothing to take back: the next older one is
-  /// tried.
+  /// Takes the newest move back. One whose rows have all moved on since has nothing to take back: with `triesOlder` the
+  /// next older one is tried.
   private func step(from: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>,
-                    to: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>, verb: String) {
+                    to: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>, verb: String,
+                    triesOlder: Bool = true) {
     toasts.dismiss { $0.kind == .undo }
     while let move = self[keyPath: from].popLast() {
-      guard let inverse = mover.undo(move) else { continue }
-      self[keyPath: to].append(inverse)
-      showMoved(inverse)
-      announce(verb)
-      return
+      let (again, wasRefused) = mover.undo(move)
+      if let again {
+        self[keyPath: to].append(again)
+        showMoved(again)
+      }
+      if wasRefused { showError(Self.failed) } else if again != nil { announce(verb) }
+      if again != nil || wasRefused || !triesOlder { return }
     }
   }
 
   // MARK: Dragging
 
   func beginDrag(of nodes: [NodeID]) {
-    dragged = mover.moved(nodes)
+    drag = model.drag(of: mover.moved(nodes))
     for view in columns { view.refreshRows() }
   }
 
   func endDrag() {
-    dragged = []
+    drag = nil
     targetColumn = nil
     for view in columns {
       view.show(nil)

@@ -134,4 +134,27 @@ final class SpacesInLibraryTests: XCTestCase {
     section.open(world.today[1])
     XCTAssertEqual(window.currentNode, world.today[1])
   }
+
+  /// "Show Tab" for a tab a window shows already: that window comes forward and the page stays in it. Another tab goes
+  /// to the window used last.
+  func testATabOnScreenIsShownInItsWindow() throws {
+    let world = try EngineWorld.make()
+    let set = ShellWindowSet(engine: engine, sidebar: ModelSidebarSource(sidebar: world.sidebar, now: { .now }),
+                             hostLookup: { [engine] in engine!.host(of: $0) })
+    defer { set.closeAllForTesting() }
+    let shows = set.openWindow(opensFirstTab: false), last = set.openWindow(opensFirstTab: false)
+    shows.activate(node: world.panes[0])
+    last.activate(node: world.today[0])
+    NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: last.window)
+    XCTAssertTrue(set.primaryRegular === last)
+    let tabs = engine.tabIDs, section = set.makeSpacesSection()
+    section.open(world.split)
+    XCTAssertEqual(shows.visibleNodes, Set(world.panes))
+    XCTAssertEqual(last.currentNode, world.today[0])
+    XCTAssertEqual(engine.tabIDs, tabs, "no page opened or closed")
+    NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: last.window)
+    section.open(world.today[1])
+    XCTAssertEqual(last.currentNode, world.today[1])
+    XCTAssertEqual(shows.visibleNodes, Set(world.panes))
+  }
 }

@@ -114,16 +114,17 @@ public final class SpacesMover {
   }
 
   /// Takes `move` back: each row returns next to its old neighbors, and a tab that was pinned gets its pinned address
-  /// again. A row that was closed or moved on since stays as it is. Returns the move that does it again; nil when no
-  /// row came back.
+  /// again. A row that was closed or moved on since stays as it is, and so does one whose old place has another
+  /// profile by now. Returns the move that does it again (nil when no row came back), and whether the sidebar refused a
+  /// row that had a place to go to.
   @discardableResult
-  public func undo(_ move: SpacesMove) -> SpacesMove? {
+  public func undo(_ move: SpacesMove) -> (again: SpacesMove?, wasRefused: Bool) {
     var runs: [(nodes: [NodeID], location: SidebarLocation, order: [NodeID], last: Int)] = []
     let rows = move.rows.compactMap { row -> (node: NodeID, location: SidebarLocation, order: [NodeID], at: Int)? in
       guard source.node(row.node) != nil, source.parent(of: row.node) == row.to else { return nil }
-      let isFromThere = exists(row.from)
+      let isFromThere = canReturn(from: row.to, to: row.from)
       let location = isFromThere ? row.from : row.section
-      guard exists(location) else { return nil }
+      guard isFromThere || canReturn(from: row.to, to: location) else { return nil }
       return (row.node, location, isFromThere ? row.order : [], row.order.firstIndex(of: row.node) ?? 0)
     }
     // Rows that stood together go back together, in one write.
@@ -136,12 +137,24 @@ public final class SpacesMover {
         runs.append((nodes: [row.node], location: row.location, order: row.order, last: row.at))
       }
     }
-    guard let space = rows.first.flatMap({ spaceID(of: $0.location) }) else { return nil }
+    guard let space = rows.first.flatMap({ spaceID(of: $0.location) }) else { return (nil, false) }
+    // Every run records the orders from before the first one, or the move that does it again would miss the rows that
+    // went with an earlier run.
+    let locations = Set(move.rows.map(\.to)).union(runs.map(\.location))
+    let orders = Dictionary(uniqueKeysWithValues: locations.map { ($0, source.children(of: $0)) })
     var undone: SpacesMove?
+    var wasRefused = false
     for run in runs {
       let write = (nodes: run.nodes, location: run.location, index: returnIndex(of: run.nodes, order: run.order,
                                                                                 at: run.location))
-      guard let part = try? perform([write], to: space, changedSpace: move.changedSpace) else { continue }
+      let made: SpacesMove?
+      do {
+        made = try perform([write], to: space, changedSpace: move.changedSpace, recording: orders)
+      } catch {
+        wasRefused = true
+        continue
+      }
+      guard let part = made else { continue }
       undone = undone.map { sum in
         SpacesMove(rows: sum.rows + part.rows, pinnedURLs: sum.pinnedURLs.merging(part.pinnedURLs) { $1 },
                    space: space, changedSpace: move.changedSpace)
@@ -152,7 +165,7 @@ public final class SpacesMover {
         source.updateTab(tab, url: url, title: nil)
       }
     }
-    return undone
+    return (undone, wasRefused)
   }
 
   /// The index, measured before the rows leave, that puts `nodes` next to their neighbors in `order`.
@@ -169,8 +182,10 @@ public final class SpacesMover {
 
   // MARK: Writing
 
+  /// `recorded`: the orders the rows' old places are written down with, where they are not the ones of now.
   private func perform(_ writes: [(nodes: [NodeID], location: SidebarLocation, index: Int)], to space: SpaceID,
-                       changedSpace: Bool) throws -> SpacesMove? {
+                       changedSpace: Bool, recording recorded: [SidebarLocation: [NodeID]] = [:]) throws
+    -> SpacesMove? {
     let nodes = writes.flatMap(\.nodes)
     var orders: [SidebarLocation: [NodeID]] = [:]
     func order(_ location: SidebarLocation) -> [NodeID] {
@@ -186,7 +201,9 @@ public final class SpacesMover {
         guard let from = source.parent(of: node), let section = source.section(containing: node) else {
           throw SpacesMoveError.invalid
         }
-        rows.append(SpacesMove.Row(node: node, from: from, order: order(from), section: section, to: write.location))
+        let now = order(from)
+        rows.append(SpacesMove.Row(node: node, from: from, order: recorded[from] ?? now, section: section,
+                                   to: write.location))
       }
     }
     var pinnedURLs: [NodeID: URL] = [:]
@@ -220,6 +237,7 @@ public final class SpacesMover {
     }
     guard orders.contains(where: { source.children(of: $0.key) != $0.value }) else { return nil }
 
+    // As `ShellWindowController.didEnterToday` does for its own window: a change there belongs here too.
     for tab in arriving {
       if let live = regular.lazy.compactMap({ $0.liveURL(of: tab) }).first, live != pinnedURLs[tab] {
         source.updateTab(tab, url: live, title: nil)
@@ -246,6 +264,12 @@ public final class SpacesMover {
     case .folder(let node), .split(let node): source.spaceID(containing: node)
     case .favorites: nil
     }
+  }
+
+  /// Whether a row at `place` can go to `location`: it is still there, in a Space with the same profile.
+  private func canReturn(from place: SidebarLocation, to location: SidebarLocation) -> Bool {
+    func profile(_ location: SidebarLocation) -> String? { spaceID(of: location).flatMap { source.space($0)?.profile } }
+    return exists(location) && profile(location) == profile(place)
   }
 
   private func exists(_ location: SidebarLocation) -> Bool {

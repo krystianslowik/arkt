@@ -46,14 +46,16 @@ Everyday chrome: system font, shell tokens, no main button (the board has no pri
   each section the rows go to. On a header or an empty Space every row keeps its section; the well then reads "Drop to
   move here", or "Drop to pin here" when all the rows are pinned.
 - **Another profile**: such a Space takes no drop and is not offered in the menu, until that move can be asked (#611).
-- **Undo** is on the toast and in the Edit menu, with Redo. A move inside one Space has no toast.
+- **Undo** is on the toast and in the Edit menu, with Redo. A move inside one Space has no toast. The toast's Undo takes
+  back its own move only and goes when a newer move is made.
+- **Show Tab** brings the window forward that shows the tab already; else it opens in the browser window used last.
 - **Not on the board**: Favorites, and drags between the Library and a sidebar.
 
 ## Motion
 
 | Moment | Motion | Reduce Motion |
 |---|---|---|
-| Lift | scale 1 to 1.03, shadow in, 0.18 s on `firm` | shadow only, no scale |
+| Lift | at once: the row's picture under the pointer, at 1.03 with a shadow | shadow only, no scale |
 | Target column highlights | fill crossfade, 0.12 s | same |
 | Drop | the row settles into its new slot, 0.24 s on `firm`; rows below make room with the same spring | opacity only, 0.15 s |
 | Toast | the shared toast motion | the shared toast's Reduce Motion variant |
@@ -61,7 +63,8 @@ Everyday chrome: system font, shell tokens, no main button (the board has no pri
 ## Accessibility
 
 - Each column is a group: "<Space>, <n> tabs".
-- Rows: "<title>, pinned" or "<title>"; the Move to Space actions are exposed as VoiceOver custom actions.
+- Rows: "<title>, pinned" or "<title>"; the Move to Space actions are exposed as VoiceOver custom actions. A later
+  Space with the same name has its position: "Move to Work, 2 of 5".
 - While dragging, the target is announced: "Drop in <Space>".
 
 ## States

@@ -15,6 +15,11 @@ final class SpacesColumnTable: NSTableView {
   /// The row the keyboard moved to last, which has the focus ring; -1 when the pointer chose.
   private(set) var keyboardRow = -1 { didSet { if keyboardRow != oldValue { updateKeyboardRing() } } }
   private(set) var hoveredRow = -1
+  /// Where the pointer is in the table; nil while the window is not key, when hovering does nothing. Tests set it.
+  lazy var pointer: @MainActor () -> NSPoint? = { [weak self] in
+    guard let self, let window, window.isKeyWindow else { return nil }
+    return convert(window.mouseLocationOutsideOfEventStream, from: nil)
+  }
   private var hasFocus = false { didSet { if hasFocus != oldValue { updateKeyboardRing() } } }
   private var hoverArea: NSTrackingArea?
 
@@ -120,6 +125,12 @@ final class SpacesColumnTable: NSTableView {
   override func mouseExited(with event: NSEvent) {
     super.mouseExited(with: event)
     hover(-1)
+  }
+
+  /// The rows moved under a pointer that may stand still.
+  func hoverUnderPointer() {
+    guard let point = pointer() else { return }
+    hover(visibleRect.contains(point) ? row(at: point) : -1)
   }
 
   func hover(_ row: Int) {

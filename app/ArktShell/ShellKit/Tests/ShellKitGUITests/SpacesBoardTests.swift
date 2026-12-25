@@ -38,7 +38,8 @@ final class SpacesBoardTests: XCTestCase {
 
   @discardableResult
   private func tab(_ title: String, _ location: SidebarLocation) -> NodeID {
-    source.addTab(url: URL(string: "https://\(title.lowercased().replacing(" ", with: "-")).example")!, title: title, in: location)
+    let host = title.lowercased().replacing(" ", with: "-")
+    return source.addTab(url: URL(string: "https://\(host).example")!, title: title, in: location)
   }
 
   private func open(_ sidebar: (any SidebarSource)? = nil, reduceMotion: Bool = false) {
@@ -63,13 +64,13 @@ final class SpacesBoardTests: XCTestCase {
   private func nodes(_ space: SpaceID) throws -> [NodeID] { try column(space).column.nodes }
 
   private func rowView(_ node: NodeID, _ space: SpaceID) throws -> SpacesRowView {
-    let column = try column(space), row = try XCTUnwrap(column.row(of: node))
+    let column = try self.column(space), row = try XCTUnwrap(column.row(of: node))
     return try XCTUnwrap(column.table.rowView(atRow: row, makeIfNecessary: true) as? SpacesRowView)
   }
 
   /// A point of `node`'s row in its column, at `fraction` of its height.
   private func point(_ node: NodeID, _ space: SpaceID, _ fraction: CGFloat) throws -> NSPoint {
-    let column = try column(space), rect = column.table.rect(ofRow: try XCTUnwrap(column.row(of: node)))
+    let column = try self.column(space), rect = column.table.rect(ofRow: try XCTUnwrap(column.row(of: node)))
     return column.convert(NSPoint(x: rect.midX, y: rect.minY + rect.height * fraction), from: column.table)
   }
 
@@ -109,6 +110,21 @@ final class SpacesBoardTests: XCTestCase {
     XCTAssertEqual(cell.title, "A")
     XCTAssertTrue(cell.icon.image === icon)
     XCTAssertNotNil(try XCTUnwrap(rowView(b, work).view(atColumn: 0) as? SpacesRowCell).icon.image, "a letter tile")
+  }
+
+  /// The Space's color, the headings and the icons start on one line.
+  func testAColumnHasOneLeftEdge() throws {
+    open()
+    let column = try self.column(work)
+    let cell = try XCTUnwrap(rowView(a, work).view(atColumn: 0) as? SpacesRowCell)
+    cell.layoutSubtreeIfNeeded()
+    let icon = column.convert(cell.icon.bounds, from: cell.icon)
+    XCTAssertEqual(column.swatchFrame.minX, icon.minX)
+    let row = try XCTUnwrap(column.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? SpacesHeadingCell)
+    row.layoutSubtreeIfNeeded()
+    // A label's text starts 2 pt inside its frame.
+    XCTAssertEqual(column.convert(row.field.bounds, from: row.field).minX + 2, icon.minX)
+    XCTAssertEqual(column.titleField.frame.minX + 2, column.convert(cell.titleView.bounds, from: cell.titleView).minX)
   }
 
   /// The selected row has our rounded fill, not the system's square one.
@@ -235,7 +251,88 @@ final class SpacesBoardTests: XCTestCase {
     XCTAssertEqual(try nodes(work), [pinned, a, b])
   }
 
+  /// A folder the search holds open for what it found does not close; Left and Right go on to the next column.
+  func testAFolderHeldOpenByTheSearchStaysOpen() throws {
+    let folder = source.addFolder(title: "Trips", in: .today(work))
+    let inside = tab("Cairo", .folder(folder))
+    open()
+    section.setSearchText("c")
+    let work = try column(self.work), home = try column(self.home)
+    XCTAssertEqual(work.column.nodes, [folder, inside])
+    let row = try XCTUnwrap(work.row(of: folder))
+    work.click(row: row)
+    work.open(row: row)
+    XCTAssertEqual(work.table.axProxyRows.performPress?(row), true)
+    XCTAssertEqual(section.model.openFolders, [])
+    window.makeFirstResponder(work.table)
+    work.select([folder])
+    try press(kVK_RightArrow, in: work.table)
+    XCTAssertTrue(window.firstResponder === home.table)
+    try press(kVK_LeftArrow, in: home.table)
+    work.select([folder])
+    try press(kVK_LeftArrow, in: work.table)
+    XCTAssertEqual(section.model.openFolders, [])
+    section.setSearchText("")
+    XCTAssertEqual(work.column.nodes, [pinned, a, b, folder], "closed again, as before the search")
+  }
+
+  // MARK: Hover
+
+  /// The pointer stands still while rows come or scroll under it.
+  func testTheHoverIsOnTheRowUnderThePointer() async throws {
+    for index in 0..<40 { tab("More \(index)", .today(home)) }
+    open()
+    let column = try self.column(home), table = column.table
+    var pointer = NSPoint(x: 60, y: table.rect(ofRow: 1).midY)
+    table.pointer = { pointer }
+    table.hoverUnderPointer()
+    XCTAssertEqual(table.hoveredRow, 1)
+    XCTAssertTrue(try rowView(c, home).isHovered)
+    source.addTab(url: URL(string: "https://n.example")!, title: "N", in: .today(home), at: 0)
+    await turns { column.column.lines.count == 43 }
+    XCTAssertFalse(try rowView(c, home).isHovered)
+    let clip = column.scrollView.contentView
+    pointer.y += 330                                 // ten rows down, with the rows
+    clip.scroll(to: NSPoint(x: 0, y: 330))
+    XCTAssertEqual(table.hoveredRow, 11)
+    pointer = NSPoint(x: 60, y: -10)
+    table.hoverUnderPointer()
+    XCTAssertEqual(table.hoveredRow, -1)
+  }
+
   // MARK: Dragging
+
+  /// The strips of the column beside its rows count as the rows.
+  func testADragBesideTheRowsLandsAsOnThem() throws {
+    for index in 0..<40 { tab("More \(index)", .today(home)) }
+    open()
+    section.beginDrag(of: [a])
+    let column = try self.column(home), clip = column.scrollView.contentView
+    let y = try point(c, home, 0.9).y
+    let middle = try XCTUnwrap(column.drop(at: NSPoint(x: 70, y: y)))
+    XCTAssertEqual(middle.place, .at(.today(home), index: 1))
+    for x in [2, column.bounds.width - 2] {
+      XCTAssertEqual(column.drop(at: NSPoint(x: x, y: y)), middle)
+      let before = clip.bounds.minY
+      _ = column.drag(to: NSPoint(x: x, y: column.scrollView.frame.maxY - 6))
+      XCTAssertEqual(clip.bounds.minY, before + 8)
+      clip.scroll(to: .zero)
+    }
+    section.endDrag()
+  }
+
+  /// Between two columns nothing lands, but the board goes on scrolling there.
+  func testADragOverAGapScrollsTheBoard() throws {
+    for index in 0..<4 { source.addSpace(title: "Space \(index)") }
+    open()
+    let columns = section.board.columnsView, clip = section.board.scrollView.contentView
+    XCTAssertEqual(columns.registeredDraggedTypes, [.spacesBoardNode])
+    let edge = section.board.convert(NSPoint(x: section.board.bounds.width - 4, y: 100), to: nil)
+    XCTAssertEqual(columns.drag(at: edge), [])
+    XCTAssertEqual(clip.bounds.minX, 8)
+    XCTAssertEqual(columns.drag(at: section.board.convert(NSPoint(x: 300, y: 100), to: nil)), [])
+    XCTAssertEqual(clip.bounds.minX, 8)
+  }
 
   func testADragShowsItsTargetAndLeavesNothingBehind() throws {
     open()
@@ -290,7 +387,7 @@ final class SpacesBoardTests: XCTestCase {
     XCTAssertTrue(try column(home).dropDragged(at: point(c, home, 0.9)))
     XCTAssertEqual(source.children(of: .today(home)), [c, pinned])
     section.beginDrag(of: [pinned])
-    let column = try column(home)
+    let column = try self.column(home)
     // The upper half of "Today": the end of Pinned.
     XCTAssertTrue(column.dropDragged(at: column.convert(NSPoint(x: 60, y: 3), from: column.table)))
     XCTAssertEqual(source.children(of: .pinned(home)), [pinned])
@@ -315,6 +412,41 @@ final class SpacesBoardTests: XCTestCase {
                                                             keyEquivalent: "")))
   }
 
+  /// The toast's Undo is for the move it names. A newer move without a toast takes it down.
+  func testTheToastGoesWithItsMove() throws {
+    open()
+    section.move([a], toSpace: home)
+    XCTAssertEqual(section.toasts.current?.text, "Moved to Home")
+    section.beginDrag(of: [c])
+    XCTAssertTrue(try column(home).dropDragged(at: point(a, home, 0.1)))
+    XCTAssertEqual(source.children(of: .today(home)), [c, a])
+    XCTAssertNil(section.toasts.current)
+    section.undo()
+    section.undo()
+    XCTAssertEqual(source.children(of: .today(work)), [a, b], "Command-Z takes both back")
+  }
+
+  /// The rows of the toast's move are gone: its Undo leaves the older move alone.
+  func testTheToastsUndoTakesNoOlderMoveBack() throws {
+    open()
+    section.move([a], toSpace: home)
+    section.move([b], toSpace: empty)
+    source.removeNode(b)
+    section.toasts.performAction()
+    XCTAssertEqual(source.children(of: .today(home)), [a, c])
+    section.undo()
+    XCTAssertEqual(source.children(of: .today(work)), [a])
+  }
+
+  func testARefusedUndoSaysSo() throws {
+    open(FailingSpaceSidebar(source, refuses: .today(work)))
+    section.move([a], toSpace: home)
+    section.undo()
+    XCTAssertEqual(source.children(of: .today(home)), [a, c])
+    XCTAssertEqual(section.toasts.current?.kind, .error)
+    XCTAssertFalse(announced.contains("Undone"))
+  }
+
   /// Rows of the board go nowhere else, and rows of a browser window's sidebar do not land on it.
   func testTheBoardTakesOnlyItsOwnRows() throws {
     open()
@@ -329,7 +461,7 @@ final class SpacesBoardTests: XCTestCase {
     for index in 0..<40 { tab("More \(index)", .today(home)) }
     open()
     section.beginDrag(of: [a])
-    let column = try column(home), clip = column.scrollView.contentView
+    let column = try self.column(home), clip = column.scrollView.contentView
     let low = NSPoint(x: 70, y: column.scrollView.frame.maxY - 6)
     _ = column.drag(to: low)
     _ = column.drag(to: low)
@@ -399,7 +531,7 @@ final class SpacesBoardTests: XCTestCase {
 
   func testArrowsMoveInAndBetweenColumns() throws {
     open()
-    let work = try column(work), home = try column(home)
+    let work = try column(self.work), home = try column(self.home)
     window.makeFirstResponder(work.table)
     work.table.moveKeyboard(to: 1)
     XCTAssertEqual(work.selectedNodes, [pinned])
@@ -423,7 +555,7 @@ final class SpacesBoardTests: XCTestCase {
     let folder = source.addFolder(title: "Trips", in: .today(home))
     let inside = tab("Lisbon", .folder(folder))
     open()
-    let column = try column(home)
+    let column = try self.column(home)
     window.makeFirstResponder(column.table)
     column.select([folder])
     try press(kVK_RightArrow, in: column.table)
@@ -455,6 +587,15 @@ final class SpacesBoardTests: XCTestCase {
     XCTAssertTrue(try column(home).dropDragged(at: point(folder, home, 0.5)))
     XCTAssertEqual(source.children(of: .folder(folder)), [a])
     XCTAssertEqual(try column(home).selectedNodes, [folder])
+  }
+
+  func testAMoveIntoAFolderInAClosedOneSelectsTheOuterOne() throws {
+    let outer = source.addFolder(title: "Outer", in: .today(home))
+    let inner = source.addFolder(title: "Inner", in: .folder(outer))
+    let deep = tab("Deep", .folder(inner))
+    open()
+    try column(home).select([deep])
+    XCTAssertEqual(try column(home).selectedNodes, [outer])
   }
 
   func testReturnOnASplitShowsItsFirstTab() throws {
@@ -499,7 +640,7 @@ final class SpacesBoardTests: XCTestCase {
 
   func testVoiceOverReadsAndMovesRows() throws {
     open()
-    let column = try column(work)
+    let column = try self.column(work)
     let table = try XCTUnwrap(column.accessibilityChildren()?.first as? NSAccessibilityElement)
     let rows = try XCTUnwrap(table.accessibilityRows() as? [NSAccessibilityElement])
     let labels = (table.accessibilityChildren() as? [NSAccessibilityElement])?.compactMap { $0.accessibilityLabel() }
@@ -513,9 +654,27 @@ final class SpacesBoardTests: XCTestCase {
     XCTAssertEqual(try self.column(empty).accessibilityChildren()?.count, 0)
   }
 
+  /// Two Spaces with one name: the later one is told apart by its position, and each action goes to its own Space.
+  func testSpacesWithOneNameAreToldApart() throws {
+    let second = source.addSpace(title: "Home"), third = source.addSpace(title: "Work")
+    open()
+    let proxies = try column(work).table.axProxyRows, row = try XCTUnwrap(column(work).row(of: a))
+    let names = try XCTUnwrap(proxies.customActionNames?(row))
+    XCTAssertEqual(names, ["Move to Empty", "Move to Home", "Move to Home, 4 of 5", "Move to Work, 5 of 5"])
+    XCTAssertEqual(proxies.performCustomAction?(row, names[2]), true)
+    XCTAssertEqual(source.parent(of: a), .today(second))
+    let next = try XCTUnwrap(column(work).row(of: b))
+    XCTAssertEqual(proxies.performCustomAction?(next, names[3]), true)
+    XCTAssertEqual(source.parent(of: b), .today(third))
+    let spaces = try XCTUnwrap(section.menu(for: [pinned], in: work)?.items.last?.submenu)
+    XCTAssertEqual(spaces.items.map(\.title), ["Empty", "Home", "Home", "Work"])
+    spaces.performActionForItem(at: 2)
+    XCTAssertEqual(source.parent(of: pinned), .pinned(second))
+  }
+
   func testVoiceOversMenuOpensInAViewClientsReach() throws {
     open()
-    let column = try column(work)
+    let column = try self.column(work)
     var shown: NSMenu?
     column.presentMenu = { menu, _ in shown = menu }
     let row = try XCTUnwrap(column.row(of: a))

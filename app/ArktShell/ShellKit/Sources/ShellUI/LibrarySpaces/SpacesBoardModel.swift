@@ -37,10 +37,27 @@ struct SpacesColumn: Equatable, Sendable {
   var lines: [SpacesLine]
   /// The tabs in it, those in folders and Split Views included; with a search, the ones found.
   var tabCount: Int
+  /// The folders that show their rows, open or held open.
+  var shownFolders: Set<NodeID> = []
+  /// The ones among them that the search holds open for what it found inside: they do not close.
+  var heldFolders: Set<NodeID> = []
 
   var nodes: [NodeID] { lines.compactMap(\.node) }
 
   var accessibilityLabel: String { "\(title), \(tabCount.formatted()) \(tabCount == 1 ? "tab" : "tabs")" }
+}
+
+/// The rows of one drag, with what every step of it asks about them.
+struct SpacesDrag: Equatable, Sendable {
+  let nodes: [NodeID]
+  let ids: Set<NodeID>
+  /// The Spaces they are in, and the profiles of those.
+  let homes: Set<SpaceID>
+  let profiles: Set<String>
+  let hasPinned: Bool
+  let hasUnpinned: Bool
+
+  var isAllPinned: Bool { hasPinned && !hasUnpinned }
 }
 
 /// What the board reads from the sidebar. Pure: no views, no windows.
@@ -61,16 +78,18 @@ struct SpacesBoardModel {
     guard let info = source.space(space) else { return nil }
     var lines: [SpacesLine] = []
     var count = 0
+    var shown: Set<NodeID> = [], held: Set<NodeID> = []
     for group in [SpacesGroup.pinned, .today] {
-      let found = rows(at: group.location(in: space), level: 0)
+      let found = rows(at: group.location(in: space), level: 0, shown: &shown, held: &held)
       count += found.count
       if !found.lines.isEmpty { lines += [.heading(group)] + found.lines }
     }
-    return SpacesColumn(id: space, title: info.title, lines: lines, tabCount: count)
+    return SpacesColumn(id: space, title: info.title, lines: lines, tabCount: count, shownFolders: shown,
+                        heldFolders: held)
   }
 
-  private func rows(at location: SidebarLocation, level: Int, matchAll: Bool = false)
-    -> (lines: [SpacesLine], count: Int) {
+  private func rows(at location: SidebarLocation, level: Int, matchAll: Bool = false, shown: inout Set<NodeID>,
+                    held: inout Set<NodeID>) -> (lines: [SpacesLine], count: Int) {
     var lines: [SpacesLine] = []
     var count = 0
     for id in source.children(of: location) {
@@ -78,10 +97,15 @@ struct SpacesBoardModel {
       case .folder?:
         // A folder found by its name counts with all its rows, one found through its tabs with those.
         let named = !matchAll && isSearching && matches(title(of: id))
-        let inside = rows(at: .folder(id), level: level + 1, matchAll: matchAll || named)
+        let inside = rows(at: .folder(id), level: level + 1, matchAll: matchAll || named, shown: &shown, held: &held)
         guard !isSearching || matchAll || named || !inside.lines.isEmpty else { continue }
         lines.append(.row(id, level: level))
-        if isOpen(id) || (isSearching && !named && !matchAll) { lines += inside.lines }   // as `showsRows`
+        let isHeld = isSearching && !named && !matchAll
+        if isHeld { held.insert(id) }
+        if isHeld || isOpen(id) {
+          shown.insert(id)
+          lines += inside.lines
+        }
         count += inside.count
       case .split?:
         let panes = source.children(of: .split(id))
@@ -99,9 +123,6 @@ struct SpacesBoardModel {
   }
 
   func isOpen(_ folder: NodeID) -> Bool { openFolders.contains(folder) }
-
-  /// Whether the folder's rows show now: it is open, or the search found something in it.
-  func showsRows(of folder: NodeID) -> Bool { isOpen(folder) || (isSearching && !matches(title(of: folder))) }
 
   /// A tab is found by its title or its site.
   private func matches(_ id: NodeID) -> Bool {
@@ -156,17 +177,24 @@ struct SpacesBoardModel {
     var mark: Mark
   }
 
+  /// What a drag of `nodes` is, worked out once when it starts.
+  func drag(of nodes: [NodeID]) -> SpacesDrag {
+    let homes = Set(nodes.compactMap(source.spaceID(containing:)))
+    return SpacesDrag(nodes: nodes, ids: Set(nodes), homes: homes,
+                      profiles: Set(homes.compactMap { source.space($0)?.profile }),
+                      hasPinned: nodes.contains(where: isPinned), hasUnpinned: !nodes.allSatisfy(isPinned))
+  }
+
   /// The drop of `dragged` over `line` (nil: the header, the well or below the last line) at `fraction` of its height,
   /// 0 at its top. Nil where nothing may land: inside a dragged folder, or in a Space with another profile.
-  func drop(of dragged: [NodeID], in column: SpacesColumn, over line: Int?, below: Bool, fraction: CGFloat) -> Drop? {
-    let homes = dragged.compactMap(source.spaceID(containing:))
+  func drop(of dragged: SpacesDrag, in column: SpacesColumn, over line: Int?, below: Bool, fraction: CGFloat) -> Drop? {
     // A move to another profile has to be asked first (#611); until it can be, there is nothing to drop on.
     guard let profile = source.space(column.id)?.profile,
-          homes.allSatisfy({ source.space($0)?.profile == profile }) else { return nil }
+          dragged.profiles.allSatisfy({ $0 == profile }) else { return nil }
     guard let line, column.lines.indices.contains(line) else {
       // Below the rows of Today is the end of Today, also in the rows' own Space when it has no Today group yet;
       // anywhere else rows from another Space keep their sections.
-      let isHome = homes.allSatisfy { $0 == column.id }
+      let isHome = dragged.homes.allSatisfy { $0 == column.id }
       if below, !column.lines.isEmpty, isHome || column.lines.contains(.heading(.today)) {
         let end = source.children(of: .today(column.id)).count
         return Drop(place: .at(.today(column.id), index: end), mark: .line(before: column.lines.count, level: 0))
@@ -185,8 +213,8 @@ struct SpacesBoardModel {
     case .row(let node, let level):
       guard let location = source.parent(of: node),
             let index = source.children(of: location).firstIndex(of: node),
-            !isInside(node, dragged) else { return nil }
-      if case .folder? = source.node(node), !dragged.contains(node) {
+            !isInside(node, dragged.ids) else { return nil }
+      if case .folder? = source.node(node), !dragged.ids.contains(node) {
         let showsRows = line + 1 < column.lines.count && depth(column.lines[line + 1]) > level
         if fraction > 0.75, showsRows {
           return Drop(place: .at(.folder(node), index: 0), mark: .line(before: line + 1, level: level + 1))
@@ -206,14 +234,13 @@ struct SpacesBoardModel {
 
   /// The lines that rows keeping their sections land before: pinned ones after Pinned, the others on top of Today. None
   /// in an empty column.
-  private func landing(of dragged: [NodeID], in column: SpacesColumn) -> [Int] {
+  private func landing(of dragged: SpacesDrag, in column: SpacesColumn) -> [Int] {
     guard !column.lines.isEmpty else { return [] }
     let today = column.lines.firstIndex(of: .heading(.today))
+    let end = column.lines.count
     var lines: Set<Int> = []
-    for id in dragged {
-      let line = isPinned(id) ? today : today.map { $0 + 1 }
-      lines.insert(line ?? column.lines.count)
-    }
+    if dragged.hasPinned { lines.insert(today ?? end) }
+    if dragged.hasUnpinned { lines.insert(today.map { $0 + 1 } ?? end) }
     return lines.sorted()
   }
 
@@ -226,7 +253,7 @@ struct SpacesBoardModel {
   }
 
   /// Whether `node` is in one of `containers`.
-  private func isInside(_ node: NodeID, _ containers: [NodeID]) -> Bool {
+  private func isInside(_ node: NodeID, _ containers: Set<NodeID>) -> Bool {
     var location = source.parent(of: node)
     while let container = location?.containerNode {
       if containers.contains(container) { return true }

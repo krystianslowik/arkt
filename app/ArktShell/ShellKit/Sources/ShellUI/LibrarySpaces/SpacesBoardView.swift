@@ -27,6 +27,7 @@ final class SpacesBoardView: NSView, NSMenuItemValidation {
     scrollView.autohidesScrollers = true
     scrollView.verticalScrollElasticity = .none
     scrollView.documentView = columnsView
+    columnsView.onDrag = { [weak self] point in self?.autoscroll(forDragAt: point) }
     scrollView.contentView.postsBoundsChangedNotifications = true
     NotificationCenter.default.addObserver(self, selector: #selector(boardScrolled(_:)),
                                            name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
@@ -72,7 +73,10 @@ final class SpacesBoardView: NSView, NSMenuItemValidation {
     updateFade()
   }
 
-  @objc private func boardScrolled(_ note: Notification) { updateFade() }
+  @objc private func boardScrolled(_ note: Notification) {
+    updateFade()
+    for column in columns { column.table.hoverUnderPointer() }
+  }
 
   private func updateFade() {
     fade.isHidden = scrollView.contentView.bounds.maxX >= SpacesMetrics.boardWidth(columns.count)
@@ -134,10 +138,40 @@ final class SpacesBoardView: NSView, NSMenuItemValidation {
   }
 }
 
-/// The columns' container.
+/// The columns' container. Between and beside the columns nothing lands, but a drag still scrolls the board there.
 @MainActor
 final class SpacesColumnsView: NSView {
+  /// A drag rests at this point of the window, over no column.
+  var onDrag: (@MainActor (NSPoint) -> Void)?
+
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    registerForDraggedTypes([.spacesBoardNode])
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
   override var isFlipped: Bool { true }
+
+  override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
+
+  override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+    isBoardDrag(sender) ? drag(at: sender.draggingLocation) : []
+  }
+
+  func drag(at windowPoint: NSPoint) -> NSDragOperation {
+    onDrag?(windowPoint)
+    return []
+  }
+}
+
+extension NSView {
+  /// Whether the drag started on the board of this window.
+  func isBoardDrag(_ info: any NSDraggingInfo) -> Bool {
+    guard let source = info.draggingSource as? SpacesColumnTable else { return false }
+    return source.window === window
+  }
 }
 
 /// The window's own color coming in over the trailing edge. A gradient on top, not a mask: a mask would make the whole

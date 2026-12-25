@@ -4,16 +4,17 @@ import AppKit
 @MainActor
 protocol SpacesColumnOwner: AnyObject {
   var model: SpacesBoardModel { get }
-  /// The rows being dragged on the board now; empty without a drag.
-  var dragged: [NodeID] { get }
-  func icon(of node: NodeID, flavor: ThemeFlavor, scale: CGFloat) -> NSImage?
+  /// The drag on the board now.
+  var drag: SpacesDrag? { get }
+  /// `showsRows`: for a folder, whether its rows show.
+  func icon(of node: NodeID, showsRows: Bool, flavor: ThemeFlavor, scale: CGFloat) -> NSImage?
   func selectionChanged(in column: SpacesColumnView)
   func focusChanged(to column: SpacesColumnView)
   func open(_ node: NodeID)
   func setFolder(_ node: NodeID, open: Bool)
   func moveFocus(from column: SpacesColumnView, by step: Int)
   func menu(for nodes: [NodeID], in space: SpaceID) -> NSMenu?
-  func moveTargets(from space: SpaceID) -> [(id: SpaceID, title: String)]
+  func moveTargets(from space: SpaceID) -> [SpacesTarget]
   func move(_ nodes: [NodeID], toSpace space: SpaceID)
   func beginDrag(of nodes: [NodeID])
   func endDrag()
@@ -21,6 +22,14 @@ protocol SpacesColumnOwner: AnyObject {
   func dragLeft(_ column: SpacesColumnView)
   func performDrop(_ drop: SpacesBoardModel.Drop) -> Bool
   func scrollBoard(forDragAt windowPoint: NSPoint)
+}
+
+/// A Space rows can move to. `spokenName` tells it from others with the same title: a later one has its position, as in
+/// "Work, 2 of 5".
+struct SpacesTarget: Equatable, Sendable {
+  let id: SpaceID
+  let title: String
+  let spokenName: String
 }
 
 /// One Space on the board: its swatch, name and number of tabs, then its rows in a table that scrolls up and down. The
@@ -41,6 +50,7 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
   let dropLines = [CALayer(), CALayer()]
   /// The drop shown now.
   private(set) var drop: SpacesBoardModel.Drop?
+  var swatchFrame: CGRect { swatch.frame }
   private var theme: SpaceThemeInfo?
   private var isApplying = false
 
@@ -74,6 +84,9 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
     scrollView.autohidesScrollers = true
     scrollView.horizontalScrollElasticity = .none
     scrollView.documentView = table
+    scrollView.contentView.postsBoundsChangedNotifications = true
+    NotificationCenter.default.addObserver(self, selector: #selector(rowsScrolled(_:)),
+                                           name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
     table.wantsLayer = true
     for line in dropLines {
       line.isHidden = true
@@ -102,12 +115,16 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
   func node(atRow row: Int) -> NodeID? { column.lines.indices.contains(row) ? column.lines[row].node : nil }
   func row(of node: NodeID) -> Int? { column.lines.firstIndex { $0.node == node } }
 
-  /// Selects `nodes`, or the closed folder that holds them, and scrolls there. The board's selection moves here.
+  @objc private func rowsScrolled(_ note: Notification) { table.hoverUnderPointer() }
+
+  /// Selects `nodes`, or the nearest folder around them that has a row, and scrolls there. The board's selection
+  /// moves here.
   func select(_ nodes: [NodeID]) {
     var rows = IndexSet(nodes.compactMap(row(of:)))
-    if rows.isEmpty, let folder = nodes.first.flatMap({ owner?.model.source.parent(of: $0)?.containerNode }),
-       let row = row(of: folder) {
-      rows = [row]
+    var around = nodes.first
+    while rows.isEmpty, let node = around {
+      around = owner?.model.source.parent(of: node)?.containerNode
+      if let row = around.flatMap(row(of:)) { rows = [row] }
     }
     table.selectRowIndexes(rows, byExtendingSelection: false)
     if let first = rows.first { table.scrollRowToVisible(first) }
@@ -150,12 +167,13 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
       table.axProxyRows.invalidate()
       let rows = IndexSet(selected.compactMap(row(of:)))
       if table.selectedRowIndexes != rows { table.selectRowIndexes(rows, byExtendingSelection: false) }
-      if let keyboardNode, let row = row(of: keyboardNode), rows.contains(row) {
+      if let keyboardNode, let row = self.row(of: keyboardNode), rows.contains(row) {
         table.keepKeyboard(at: row)
       } else {
         table.forgetKeyboard()
       }
       isApplying = false
+      table.hoverUnderPointer()
     }
     refreshRows()
     showHeader()
@@ -308,10 +326,10 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
   }
 
   private func configure(_ view: SpacesRowView, row: Int) {
-    let node = node(atRow: row)
+    let node = self.node(atRow: row)
     view.isInteractive = node != nil
     view.isHovered = row == table.hoveredRow
-    view.isDragged = node.map { owner?.dragged.contains($0) == true } ?? false
+    view.isDragged = node.map { owner?.drag?.ids.contains($0) == true } ?? false
     view.isDropTarget = drop?.mark == .folder(line: row)
     view.hasKeyboardRing = table.hasKeyboardRing(row)
   }
@@ -319,8 +337,12 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
   private func configure(_ cell: SpacesRowCell, row: Int) {
     guard let owner, case .row(let node, let level)? = column.lines[safe: row] else { return }
     let flavor = archiveFlavor
-    cell.show(title: owner.model.title(of: node), icon: owner.icon(of: node, flavor: flavor, scale: shellBackingScale),
-              level: level, query: owner.model.query, flavor: flavor)
+    cell.show(title: owner.model.title(of: node), icon: icon(of: node, owner), level: level,
+              query: owner.model.query, flavor: flavor)
+  }
+
+  private func icon(of node: NodeID, _ owner: any SpacesColumnOwner) -> NSImage? {
+    owner.icon(of: node, showsRows: column.shownFolders.contains(node), flavor: archiveFlavor, scale: shellBackingScale)
   }
 
   func tableViewSelectionDidChange(_ notification: Notification) {
@@ -331,7 +353,7 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
 
   // MARK: Clicks and keys
 
-  /// A plain click on a folder opens or closes it, as in the sidebar.
+  /// A plain click on a folder opens or closes it, as in the sidebar; not one the search holds open.
   @objc private func clicked(_ sender: Any?) {
     let flags = NSApp.currentEvent?.modifierFlags ?? []
     guard flags.isDisjoint(with: [.command, .shift]), (NSApp.currentEvent?.clickCount ?? 1) == 1 else { return }
@@ -339,23 +361,23 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
   }
 
   func click(row: Int) {
-    guard let node = node(atRow: row), isFolder(node) else { return }
+    guard let node = self.node(atRow: row), isFolder(node), !column.heldFolders.contains(node) else { return }
     owner?.setFolder(node, open: owner?.model.isOpen(node) == false)
   }
 
   @objc private func doubleClicked(_ sender: Any?) {
-    guard let node = node(atRow: table.clickedRow), !isFolder(node) else { return }
+    guard let node = self.node(atRow: table.clickedRow), !isFolder(node) else { return }
     owner?.open(node)
   }
 
   /// Return: shows the tab, or opens or closes the folder.
   func open(row: Int) {
-    guard let node = node(atRow: row) else { return }
+    guard let node = self.node(atRow: row) else { return }
     if isFolder(node) { click(row: row) } else { owner?.open(node) }
   }
 
   func moveRight() {
-    if let node = node(atRow: table.selectedRow), isFolder(node), owner?.model.isOpen(node) == false {
+    if let node = self.node(atRow: table.selectedRow), isFolder(node), !column.shownFolders.contains(node) {
       owner?.setFolder(node, open: true)
     } else {
       owner?.moveFocus(from: self, by: 1)
@@ -364,12 +386,12 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
 
   /// Closes an open folder; from a row inside one goes to the folder; else to the column on the left.
   func moveLeft() {
-    if let node = node(atRow: table.selectedRow) {
-      if isFolder(node), owner?.model.isOpen(node) == true {
+    if let node = self.node(atRow: table.selectedRow) {
+      if column.shownFolders.contains(node), !column.heldFolders.contains(node) {
         owner?.setFolder(node, open: false)
         return
       }
-      if let folder = owner?.model.source.parent(of: node)?.containerNode, let row = row(of: folder) {
+      if let folder = owner?.model.source.parent(of: node)?.containerNode, let row = self.row(of: folder) {
         table.moveKeyboard(to: row)
         return
       }
@@ -395,7 +417,7 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
 
   /// The rows a menu on `row` acts on: the selection when the row is in it, else that row.
   func menuNodes(forRow row: Int) -> [NodeID] {
-    guard let node = node(atRow: row) else { return [] }
+    guard let node = self.node(atRow: row) else { return [] }
     let selected = selectedNodes
     return selected.contains(node) ? selected : [node]
   }
@@ -426,19 +448,18 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
       case .row(let node, let level)?:
         return AXProxyRowContent(identifier: AXID.LibrarySpaces.row, label: owner.model.accessibilityLabel(of: node),
                                  disclosureLevel: level,
-                                 isExpanded: self.isFolder(node) ? owner.model.showsRows(of: node) : nil)
+                                 isExpanded: self.isFolder(node) ? self.column.shownFolders.contains(node) : nil)
       case nil: return nil
       }
     }
     proxies.customActionNames = { [weak self] row in
       guard let self, self.node(atRow: row) != nil else { return [] }
-      return self.owner?.moveTargets(from: self.space).map { Self.movePrefix + $0.title } ?? []
+      return self.owner?.moveTargets(from: self.space).map { Self.movePrefix + $0.spokenName } ?? []
     }
     proxies.performCustomAction = { [weak self] row, name in
       guard let self, let owner = self.owner,
-            let target = owner.moveTargets(from: self.space).first(where: { Self.movePrefix + $0.title == name }) else {
-        return false
-      }
+            let target = owner.moveTargets(from: self.space).first(where: { Self.movePrefix + $0.spokenName == name })
+      else { return false }
       let nodes = self.menuNodes(forRow: row)
       guard !nodes.isEmpty else { return false }
       owner.move(nodes, toSpace: target.id)
@@ -463,7 +484,7 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
   // MARK: Drag source
 
   func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
-    guard let node = node(atRow: row) else { return nil }
+    guard let node = self.node(atRow: row) else { return nil }
     let item = NSPasteboardItem()
     item.setString(node.uuidString, forType: .spacesBoardNode)
     return item
@@ -472,11 +493,16 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
   func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint,
                  forRowIndexes rowIndexes: IndexSet) {
     session.draggingFormation = .pile
-    session.animatesToStartingPositionsOnCancelOrFail = owner.map { _ in !ArchiveMotion.reduceMotion() } ?? true
-    let images = rowIndexes.compactMap { row in dragImage(ofRow: row).map { (row, $0) } }
+    session.animatesToStartingPositionsOnCancelOrFail = !ArchiveMotion.reduceMotion()
+    let images = rowIndexes.prefix(SpacesMetrics.mostLiftedRows).compactMap { row in
+      dragImage(ofRow: row).map { (row, $0) }
+    }
     var next = images.makeIterator()
     session.enumerateDraggingItems(options: [], for: table, classes: [NSPasteboardItem.self]) { item, _, _ in
-      guard let (row, image) = next.next() else { return }
+      guard let (row, image) = next.next() else {
+        item.imageComponentsProvider = nil
+        return
+      }
       let frame = self.table.rect(ofRow: row)
       item.setDraggingFrame(NSRect(x: frame.midX - image.size.width / 2,
                                    y: frame.minY + SpacesMetrics.rowHeight / 2 - image.size.height / 2,
@@ -496,7 +522,7 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
     let flavor = archiveFlavor, scale = ArchiveMotion.reduceMotion() ? 1 : SpacesMetrics.liftScale
     let shadow = ShellTokens.overlayShadow, reach = shadow.radius + abs(shadow.flippedOffset.height)
     let size = NSSize(width: table.bounds.width * scale, height: SpacesMetrics.rowHeight * scale)
-    let title = owner.model.title(of: node), icon = owner.icon(of: node, flavor: flavor, scale: shellBackingScale)
+    let title = owner.model.title(of: node), icon = self.icon(of: node, owner)
     return NSImage(size: NSSize(width: size.width + 2 * reach, height: size.height + 2 * reach), flipped: true) { _ in
       guard let context = NSGraphicsContext.current?.cgContext else { return false }
       context.translateBy(x: reach, y: reach)
@@ -531,13 +557,14 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
 
   /// The drop at `point` of this view.
   func drop(at point: NSPoint) -> SpacesBoardModel.Drop? {
-    guard let owner, !owner.dragged.isEmpty else { return nil }
+    guard let owner, let drag = owner.drag, !drag.nodes.isEmpty else { return nil }
     let inTable = table.convert(point, from: self)
-    let isOverRows = !scrollView.isHidden && scrollView.frame.contains(point)
+    // The strips beside the rows count as the rows next to them.
+    let isOverRows = !scrollView.isHidden && (scrollView.frame.minY..<scrollView.frame.maxY).contains(point.y)
     let row = isOverRows ? table.row(at: NSPoint(x: table.bounds.midX, y: inTable.y)) : -1
     let rect = row >= 0 ? table.rect(ofRow: row) : .zero
     let fraction = rect.height > 0 ? (inTable.y - rect.minY) / rect.height : 0
-    return owner.model.drop(of: owner.dragged, in: column, over: row >= 0 ? row : nil,
+    return owner.model.drop(of: drag, in: column, over: row >= 0 ? row : nil,
                             below: point.y > scrollView.frame.minY, fraction: fraction)
   }
 
@@ -549,9 +576,7 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
     if wasTarget != (next != nil) {
       ArchiveMotion.animate(plate, "backgroundColor", to: plateFill.resolve(archiveFlavor).cgColor,
                             duration: SpacesMotion.highlight)
-      let dragged = owner?.dragged ?? []
-      let pins = !dragged.isEmpty && dragged.allSatisfy { owner?.model.isPinned($0) == true }
-      well.setTarget(next != nil, pins: pins)
+      well.setTarget(next != nil, pins: owner?.drag?.isAllPinned == true)
     }
     placeDropLines()
     table.enumerateAvailableRowViews { view, row in
@@ -579,22 +604,17 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
     }
   }
 
-  private func isFromBoard(_ info: any NSDraggingInfo) -> Bool {
-    guard let source = info.draggingSource as? SpacesColumnTable else { return false }
-    return source.window === window
-  }
-
   override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
 
   override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-    guard isFromBoard(sender) else { return [] }
+    guard isBoardDrag(sender) else { return [] }
     return drag(to: convert(sender.draggingLocation, from: nil))
   }
 
   override func draggingExited(_ sender: (any NSDraggingInfo)?) { owner?.dragLeft(self) }
 
   override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-    guard isFromBoard(sender) else { return false }
+    guard isBoardDrag(sender) else { return false }
     sender.animatesToDestination = false
     return dropDragged(at: convert(sender.draggingLocation, from: nil))
   }
@@ -602,20 +622,20 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
   func drag(to point: NSPoint) -> NSDragOperation {
     autoscroll(at: point)
     owner?.scrollBoard(forDragAt: convert(point, to: nil))
-    let drop = drop(at: point)
+    let drop = self.drop(at: point)
     owner?.dragMoved(to: drop, in: self)
     return drop == nil ? [] : .move
   }
 
   func dropDragged(at point: NSPoint) -> Bool {
-    guard let drop = drop(at: point) else { return false }
+    guard let drop = self.drop(at: point) else { return false }
     return owner?.performDrop(drop) ?? false
   }
 
   /// Scrolls the rows while the pointer rests near their top or bottom, a few points at each update.
   private func autoscroll(at point: NSPoint) {
     let frame = scrollView.frame, clip = scrollView.contentView
-    guard !scrollView.isHidden, frame.contains(point) else { return }
+    guard !scrollView.isHidden, (frame.minY..<frame.maxY).contains(point.y) else { return }
     let step: CGFloat = point.y < frame.minY + SpacesMetrics.scrollBand ? -SpacesMetrics.scrollStep
       : (point.y > frame.maxY - SpacesMetrics.scrollBand ? SpacesMetrics.scrollStep : 0)
     let y = min(max(clip.bounds.minY + step, 0), max(0, table.frame.height - clip.bounds.height))

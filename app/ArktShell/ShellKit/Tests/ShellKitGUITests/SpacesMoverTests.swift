@@ -153,6 +153,23 @@ final class SpacesMoverTests: XCTestCase {
     XCTAssertEqual(other.currentSpace, w.work.space, "a window that shows another tab stays where it is")
   }
 
+  /// A private window shows no rows of the sidebar: a move leaves it and its page alone.
+  func testAPrivateWindowStaysAsItIs() throws {
+    let w = try makeWorld()
+    let regular = w.set.openWindow(opensFirstTab: false)
+    regular.activate(node: w.work.today[0])
+    let hidden = w.set.openWindow(opensFirstTab: false, kind: .incognito)
+    hidden.openPrivately(EngineWorld.url("private"))
+    let tab = try XCTUnwrap(hidden.currentTab), nodes = hidden.visibleNodes
+    let move = try XCTUnwrap(w.mover.move([w.work.today[0], w.work.pinned], to: .at(.today(w.home), index: 0)))
+    XCTAssertEqual(regular.currentSpace, w.home)
+    XCTAssertEqual(hidden.currentTab, tab)
+    XCTAssertEqual(hidden.visibleNodes, nodes)
+    XCTAssertEqual(w.engine.snapshot(of: tab)?.url, EngineWorld.url("private"))
+    w.mover.undo(move)
+    XCTAssertEqual(hidden.currentTab, tab)
+  }
+
   func testAShownSplitKeepsItsPagesToo() throws {
     let w = try makeWorld()
     let window = w.set.openWindow(opensFirstTab: false)
@@ -189,7 +206,7 @@ final class SpacesMoverTests: XCTestCase {
     XCTAssertEqual(w.url(w.work.pinned), page)
     XCTAssertEqual(w.restarted.tabs, [w.work.pinned])
 
-    let undone = try XCTUnwrap(w.mover.undo(move))
+    let undone = try XCTUnwrap(w.mover.undo(move).again)
     XCTAssertEqual(w.source.parent(of: w.work.pinned), .pinned(w.work.space))
     XCTAssertEqual(w.url(w.work.pinned), pinned)
     XCTAssertEqual(has.currentSpace, w.work.space, "the window follows it back")
@@ -217,11 +234,60 @@ final class SpacesMoverTests: XCTestCase {
     let ids = [w.work.today[0], w.work.today[1], w.work.pinned, w.work.split]
     let move = try XCTUnwrap(w.mover.move(ids, to: .space(w.home)))
     writes = 0
-    let undone = try XCTUnwrap(w.mover.undo(move))
+    let undone = try XCTUnwrap(w.mover.undo(move).again)
     XCTAssertEqual(w.source.sidebar, before)
     XCTAssertEqual(writes, 2, "neighbors go back in one write")
     w.mover.undo(undone)
-    XCTAssertEqual(Set(w.children(.today(w.home))), [w.work.today[0], w.work.today[1], w.work.split, w.homeToday])
+    XCTAssertEqual(w.children(.today(w.home)), [w.work.today[0], w.work.today[1], w.work.split, w.homeToday])
+    XCTAssertEqual(w.children(.pinned(w.home)), [w.homePinned, w.work.pinned])
+  }
+
+  /// Rows that did not stand together go back one by one; done again they are in the order of the first time.
+  func testAMoveOfRowsApartIsDoneAgainInTheSameOrder() throws {
+    let source = StubSidebar()
+    let work = source.addSpace(title: "Work"), home = source.addSpace(title: "Home")
+    let p = ["p0", "p1", "p2"].map { source.addTab(url: EngineWorld.url($0), title: $0, in: .pinned(work)) }
+    let hp = source.addTab(url: EngineWorld.url("hp"), title: "HP", in: .pinned(home))
+    let mover = SpacesMover(source: source) { [] }
+    var move = try XCTUnwrap(mover.move([p[0], p[2]], to: .space(home)))
+    for _ in 0..<3 {
+      XCTAssertEqual(source.children(of: .pinned(home)), [hp, p[0], p[2]])
+      move = try XCTUnwrap(mover.undo(move).again)
+      XCTAssertEqual(source.children(of: .pinned(work)), p)
+      XCTAssertEqual(source.children(of: .pinned(home)), [hp])
+      move = try XCTUnwrap(mover.undo(move).again)
+    }
+  }
+
+  /// The folder went to a Space with another profile: the row returns to the section it was in instead.
+  func testUndoNeverTakesARowToAnotherProfile() throws {
+    let source = StubSidebar()
+    let old = source.addSpace(title: "Old"), new = source.addSpace(title: "New")
+    let other = source.addSpace(title: "Other", profile: "other", theme: ToastView.plainTheme(.light))
+    let folder = source.addFolder(title: "Trips", in: .today(old))
+    let tab = source.addTab(url: EngineWorld.url("a"), title: "A", in: .folder(folder))
+    let mover = SpacesMover(source: source) { [] }
+    let move = try XCTUnwrap(mover.move([tab], to: .space(new)))
+    source.moveNode(folder, to: .today(other), at: 0)
+    XCTAssertNotNil(mover.undo(move).again)
+    XCTAssertEqual(source.parent(of: tab), .today(old))
+
+    let again = try XCTUnwrap(mover.move([tab], to: .space(new)))
+    source.removeSpace(old)
+    let undone = mover.undo(again)
+    XCTAssertNil(undone.again)
+    XCTAssertFalse(undone.wasRefused, "no place to go to is no refusal")
+    XCTAssertEqual(source.parent(of: tab), .today(new))
+  }
+
+  func testUndoSaysWhenTheSidebarRefuses() throws {
+    let source = StubSidebar()
+    let old = source.addSpace(title: "Old"), new = source.addSpace(title: "New")
+    let tab = source.addTab(url: EngineWorld.url("a"), title: "A", in: .today(old))
+    let mover = SpacesMover(source: FailingSpaceSidebar(source, refuses: .today(old))) { [] }
+    let undone = mover.undo(try XCTUnwrap(mover.move([tab], to: .space(new))))
+    XCTAssertNil(undone.again)
+    XCTAssertTrue(undone.wasRefused)
   }
 
   func testUndoOfAReorderInOneSpace() throws {
@@ -265,7 +331,7 @@ final class SpacesMoverTests: XCTestCase {
     let mover = SpacesMover(source: source) { [] }
     let move = try XCTUnwrap(mover.move([tab], to: .space(new)))
     source.removeSpace(old)
-    XCTAssertNil(mover.undo(move))
+    XCTAssertNil(mover.undo(move).again)
     XCTAssertEqual(source.parent(of: tab), .today(new))
   }
 }

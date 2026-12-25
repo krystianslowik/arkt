@@ -101,8 +101,20 @@ struct SpacesBoardModelTests {
     let byName = try column(work, SpacesBoardModel(source: source, query: "trips"))
     #expect(byName.lines == [.heading(.today), .row(folder, level: 0)])
     #expect(byName.tabCount == 2)
-    #expect(SpacesBoardModel(source: source, query: "lis").showsRows(of: folder))
-    #expect(!SpacesBoardModel(source: source, query: "trips").showsRows(of: folder))
+    #expect(try column(work, SpacesBoardModel(source: source, query: "lis")).heldFolders == [folder])
+    #expect(byName.shownFolders.isEmpty)
+  }
+
+  /// A folder in one that is found by its name shows as closed: its rows are not there.
+  @Test func aFolderInAFoundFolderIsClosed() throws {
+    let outer = source.addFolder(title: "Trips", in: .today(work))
+    let inner = source.addFolder(title: "Lisbon", in: .folder(outer))
+    _ = tab("Hotel", .folder(inner))
+    let model = SpacesBoardModel(source: source, query: "trips", openFolders: [outer])
+    let found = try column(work, model)
+    #expect(found.lines == [.heading(.today), .row(outer, level: 0), .row(inner, level: 1)])
+    #expect(found.shownFolders == [outer])
+    #expect(found.heldFolders.isEmpty)
   }
 
   @Test func aSplitIsFoundByOneOfItsTabs() throws {
@@ -116,7 +128,8 @@ struct SpacesBoardModelTests {
   private func drop(_ dragged: [NodeID], _ space: SpaceID, line: Int?, below: Bool = false, _ fraction: CGFloat = 0.5,
                     open: Set<NodeID> = []) throws -> SpacesBoardModel.Drop? {
     let model = SpacesBoardModel(source: source, openFolders: open)
-    return model.drop(of: dragged, in: try column(space, model), over: line, below: below, fraction: fraction)
+    return model.drop(of: model.drag(of: dragged), in: try column(space, model), over: line, below: below,
+                      fraction: fraction)
   }
 
   @Test func onAnEmptySpaceOrAHeaderRowsKeepTheirSection() throws {

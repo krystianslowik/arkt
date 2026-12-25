@@ -1,4 +1,6 @@
 import AppKit
+import CoreBridge
+import SidebarModel
 import XCTest
 @testable import ShellUI
 
@@ -7,6 +9,29 @@ import XCTest
 /// only when asked: `ARKT_SPACES_SCALE=1`.
 @MainActor
 final class SpacesScaleTests: XCTestCase {
+  /// 500 rows apart in a Space of 10,000 go to another one and come back, one write each.
+  func testUndoOfManyRowsApart() throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["ARKT_SPACES_SCALE"] != nil, "set ARKT_SPACES_SCALE=1")
+    var sidebar = SidebarModel.Sidebar()
+    let work = sidebar.addSpace(title: "Work"), home = sidebar.addSpace(title: "Home")
+    let tabs = try (0..<10_000).map { try sidebar.addTab(url: EngineWorld.url("\($0)"), title: "T", in: .today(work)) }
+    let source = ModelSidebarSource(sidebar: sidebar, now: { EngineWorld.now })
+    let mover = SpacesMover(source: source) { [] }
+    let clock = ContinuousClock()
+    var move: SpacesMove?
+    let moved = try clock.measure {
+      move = try mover.move(stride(from: 0, to: 10_000, by: 20).map { tabs[$0] }, to: .space(home))
+    }
+    let first = try XCTUnwrap(move)
+    var again: SpacesMove?
+    let undone = clock.measure { again = mover.undo(first).again }
+    XCTAssertEqual(source.children(of: .today(work)), tabs)
+    let last = try XCTUnwrap(again)
+    let redone = clock.measure { mover.undo(last) }
+    XCTAssertEqual(source.children(of: .today(home)), first.nodes)
+    print("SPACES-SCALE 500 of 10,000 rows: move \(moved), undo \(undone), again \(redone)")
+  }
+
   func testAThousandTabs() throws {
     try XCTSkipUnless(ProcessInfo.processInfo.environment["ARKT_SPACES_SCALE"] != nil, "set ARKT_SPACES_SCALE=1")
     _ = NSApplication.shared
@@ -58,6 +83,19 @@ final class SpacesScaleTests: XCTestCase {
       section.beginDrag(of: [tabs[450]])
       measure("drag over a column, a step", steps: 200) { step in
         _ = column.drag(to: NSPoint(x: 70, y: 60 + CGFloat(step)))
+      }
+      section.endDrag()
+      column.table.selectAll(nil)
+      let all = column.selectedNodes
+      measure("start a drag of \(all.count) rows") { _ in
+        for row in column.table.selectedRowIndexes.prefix(SpacesMetrics.mostLiftedRows) {
+          _ = column.dragImage(ofRow: row)
+        }
+        section.beginDrag(of: all)
+      }
+      let other = try XCTUnwrap(section.column(of: spaces[1]))
+      measure("drag \(all.count) rows, a step", steps: 100) { step in
+        _ = other.drag(to: NSPoint(x: 70, y: 60 + CGFloat(step)))
       }
       section.endDrag()
       measure("a changed title") { _ in
