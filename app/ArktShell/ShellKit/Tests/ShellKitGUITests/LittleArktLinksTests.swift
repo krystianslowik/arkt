@@ -63,6 +63,15 @@ final class LittleArktLinksTests: XCTestCase {
     return Rig(set: set, engine: engine, source: source, recovery: recovery)
   }
 
+  /// A remembered size of which three windows, cascaded, fit into `screen`.
+  private func cascadingSizes() throws -> LittleArktSizeStore {
+    let suite = "arkt.links.\(UUID().uuidString)"
+    suites.append(suite)
+    let sizes = LittleArktSizeStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+    sizes.save(CGSize(width: 400, height: 420))
+    return sizes
+  }
+
   private func request(_ url: URL?) -> EngineWindowRequest {
     EngineWindowRequest(kind: .startupURL, profile: EngineProfileID("default"), initialURL: url)
   }
@@ -213,11 +222,7 @@ final class LittleArktLinksTests: XCTestCase {
   // MARK: Every link its own window (BH-133)
 
   func testEveryLinkGetsItsOwnCascadedWindow() throws {
-    let suite = "arkt.links.\(UUID().uuidString)"
-    suites.append(suite)
-    let sizes = LittleArktSizeStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
-    sizes.save(CGSize(width: 400, height: 420))       // three of them, cascaded, fit into `screen`
-    let rig = try makeRig(sizes: sizes)
+    let rig = try makeRig(sizes: try cascadingSizes())
     let third = try XCTUnwrap(URL(string: "https://example.org/third"))
 
     rig.set.openFromOtherApp([link, other])
@@ -234,7 +239,7 @@ final class LittleArktLinksTests: XCTestCase {
 
   /// Two links in one open reach the shell as one engine window with two tabs (#328, smoke w7).
   func testLinksTheEngineOpensInOneWindowAreGivenAWindowEach() throws {
-    let rig = try makeRig()
+    let rig = try makeRig(sizes: try cascadingSizes())
     let id = try XCTUnwrap(rig.engine.openEngineWindow(request(link)))
     rig.engine.engineCreateTab(url: other, in: id)
     finishTurn()
@@ -390,7 +395,7 @@ final class LittleArktLinksTests: XCTestCase {
   }
 
   func testTheNextWindowCascadesFromTheOneBroughtForward() throws {
-    let rig = try makeRig()
+    let rig = try makeRig(sizes: try cascadingSizes())
     rig.set.openFromOtherApp([link, other, link])
     let first = try XCTUnwrap(rig.set.littleArkts.first { shownURL($0, rig.engine) == link })
 
