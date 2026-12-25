@@ -21,8 +21,8 @@ struct LittleArktLookupTests {
   /// The design's copy table: the tag, the placeholder, the field's label and the settings row.
   @Test func copyMatchesTheDesign() {
     #expect(LittleArktLookup.tag == "Little Arkt")
-    #expect(LittleArktLookup.placeholder == "Search or Enter URL...")
-    #expect(LittleArktLookup.fieldLabel == "Little Arkt: Search or Enter URL")
+    #expect(LittleArktLookup.placeholder == "Search or enter address")
+    #expect(LittleArktLookup.fieldLabel == "Little Arkt: Search or enter address")
     #expect(LittleArktLookup.menuTitle == "New Little Arkt Window")
     #expect(LittleArktLookup.settingLabel == "Open Little Arkt when I press \u{2325}\u{2318}N")
   }

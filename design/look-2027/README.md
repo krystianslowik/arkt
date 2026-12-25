@@ -94,7 +94,8 @@ It must stay the only heavy thing (`dialogs`, `window-indigo`):
   text, never graphite or ivory.
 - With a destructive button: that one keeps the light fill with red text, never a red or graphite fill. A dialog that
   destroys something has no main button.
-- On a page without a page: the second button is a plate of the surface's own tone.
+- On a page without a page: the second button is a plate, porcelain in light and in dark the grey of every other second
+  button.
 - In a window whose page can have a main button, the sidebar has none. "Restart" in the update banner is a small plate.
 
 ### Order of buttons
@@ -254,11 +255,12 @@ Only rows that work. Under a pane's last group, 18 below, 12 pt `secondaryText`,
 | General | choosing what opens at launch, and automatic updates. |
 | Spaces | profiles, and choosing where links open. |
 | Appearance | light or dark websites, and sound effects. |
-| Privacy | tracking protection, Safe Browsing, default site permissions, clearing browsing data and Space colors for websites. |
+| Privacy | tracking protection, Safe Browsing, default site permissions and clearing browsing data. |
 | Advanced | Picture in Picture for videos, and dragging the window from a page. |
 
 The Spaces pane keeps its Spaces group: each row shows the icon, name and detail, without the profile menu that cannot be
-used and without the sentence about it. General > Links keeps its four working rows, and #353
+used and without the sentence about it. Profiles, once each Space really has its own (#101), are drawn in
+[`design/profiles`](../profiles/README.md), states `profiles-*`. General > Links keeps its four working rows, and #353
 adds a fifth.
 
 A row that works but is off for now (Send Crash Report) stays, at 42 %. When a feature arrives, its row appears and its
@@ -275,7 +277,7 @@ narrower than 480. One large symbol at the top right, see below. A long title or
 
 | Page | Title | Sentence | Buttons |
 |---|---|---|---|
-| No Space yet | Welcome to Arkt | Bring your Spaces, pinned tabs and Archive over, or start fresh. | New Space, **Import** (only New Space, as the main one, when there is nothing to import) |
+| No Space yet | Welcome to Arkt | Bring your Spaces, pinned tabs and Archive over, or start fresh. | New Space, **Import** (when there is nothing to import: "Make a Space to start browsing." and only New Space, as the main one) |
 | Page quit | This page quit unexpectedly | Something went wrong while showing <host>. ("this page" without a host) | Close Tab, **Reload** |
 | Tab elsewhere | This tab is open in another window | Move it here to keep reading. | **Move Here** |
 | Empty Space | Nothing open in <Space name> | Open a page and it shows up here. | **New Tab** |
@@ -354,7 +356,8 @@ one-color watermark: "I would take 2, but animated, once we finish the animation
 **Contrast rule.** The card draws `ThemeContrast.drawn(theme)`: the same colors and text tone as the sidebar.
 
 - Title and sentence both use `primaryText` of that tone. `secondaryText` is not allowed here: it falls to 3.62.
-- The second button is an opaque plate (`#FAF9F5` or `#262927` by the tone) with a small shadow; hover and pressed lay
+- The second button is an opaque plate (`#FAF9F5` or `#3E3F3D` by the tone; `#262927` nearly disappeared on Dune, and
+  `#3E3F3D` is what Cancel and Skip show in dark) with a small shadow; hover and pressed lay
   steps 1 and 2 over the plate. A see-through fill is not allowed here: its label falls to 3.53.
 - The main button takes graphite or ivory by the card's text tone, so it shows on every Space color. No edge, no shadow.
 

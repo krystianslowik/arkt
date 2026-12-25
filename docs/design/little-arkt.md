@@ -229,7 +229,7 @@ Keyframe screenshots (`la-kf-<transition>-<ms>ms-<theme>.png`, `la-rm-...` for R
   "Command-Option-O").
 - After Open in: announce "Opened in Personal" and move focus to the page in the main window.
 - Profile sheet: a standard alert, read by the system.
-- Quick lookup bar: the command bar's existing accessibility, with the field labeled "Little Arkt: Search or Enter URL".
+- Quick lookup bar: the command bar's existing accessibility, with the field labeled "Little Arkt: Search or enter address".
 
 ## Copy
 
@@ -242,7 +242,7 @@ Keyframe screenshots (`la-kf-<transition>-<ms>ms-<theme>.png`, `la-rm-...` for R
 | Profile sheet title | Open in <Space>? |
 | Profile sheet message | <Space> uses the <Profile> profile. The page reloads there, with the <Profile> profile's sign-ins and cookies. |
 | Profile sheet | Don't ask again; Cancel; Open in <Space> |
-| Quick lookup tag and placeholder | Little Arkt; Search or Enter URL... |
+| Quick lookup tag and placeholder | Little Arkt; Search or enter address |
 | Dock menu | <page titles>; Hide All Little Arkt Windows / Show All Little Arkt Windows; Close Little Arkt Windows; New Window; New Little Arkt Window |
 | File menu | New Little Arkt Window (⌥⌘N) |
 | Settings > Links | Links from other apps open in Little Arkt; Open Little Arkt when I press ⌥⌘N; Open Little Arkt when clicking on links with ⌥⌘ held |

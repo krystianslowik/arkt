@@ -877,7 +877,8 @@ final class OnboardingTests: XCTestCase {
     XCTAssertTrue(onboarding.isFinished, "Yes finishes the run with no Continue")
     XCTAssertEqual(hero.source.state.phase, .dismissed, "the result closed as Continue closes it")
     XCTAssertNil(onboarding.view.importHero)
-    XCTAssertEqual(onboarding.flow.importPhase, .imported(skipped: 0), "the result is applied as Continue applies it")
+    XCTAssertEqual(onboarding.flow.importPhase, .imported(skipped: 0, isPartial: true),
+                   "the result is applied as Continue applies it; the types that did not run are missing")
     XCTAssertEqual(services.saved.last?.imported, true)
     XCTAssertEqual(services.completed, 1)
     #if DEBUG
@@ -1136,6 +1137,31 @@ final class OnboardingTests: XCTestCase {
       XCTAssertNotNil(field.field.currentEditor(), "accepts \(accepts): the editing goes on")
       window.close()
     }
+  }
+
+  /// Make it yours stands on the chosen Space's own gradient (#1198), so its text takes the tone of that color, not of
+  /// the window. The next step has the window's look again.
+  func testMakeItYoursTakesTheToneOfTheChosenSpaceColor() throws {
+    let window = makeWindow()
+    let onboarding = present(window, FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false))
+    onboarding.appearanceChanged(OnboardingAppearance(flavor: .light, reduceMotion: true))
+    onboarding.performPrimary()
+    XCTAssertEqual(onboarding.flow.step, .theme)
+    XCTAssertNotNil(onboarding.view.appearanceModel.spaceColor)
+    XCTAssertEqual(onboarding.view.wash.opacity, 1)
+    for flavor in [ThemeFlavor.dark, .light, .dark] {
+      try XCTUnwrap(stepView(onboarding).segment).onChange?(flavor)
+      let step = try stepView(onboarding)
+      XCTAssertEqual(onboarding.theme?.appearance, flavor)
+      XCTAssertEqual(step.appearanceModel.flavor, flavor)
+      XCTAssertEqual(step.primaryButton?.displayedFill, ShellTokens.mainButton.resolve(flavor))
+      XCTAssertEqual(onboarding.view.skipButton.flavor, flavor)
+      XCTAssertEqual(step.segment?.appearanceModel, onboarding.view.appearanceModel)
+    }
+    onboarding.performPrimary()
+    XCTAssertEqual(onboarding.view.appearanceModel, OnboardingAppearance(flavor: .light, reduceMotion: true))
+    XCTAssertEqual(onboarding.view.wash.opacity, 0)
+    window.close()
   }
 
   /// Focus the user moved while composing is not taken back by the waiting redraw (#1056).
@@ -1879,7 +1905,7 @@ final class OnboardingTests: XCTestCase {
   /// Decision of #375: the Imported note says "All of it" only when nothing failed.
   func testImportedNoteSaysAllOrMostByWhatFailed() throws {
     for (skipped, note) in [(0, "All of it came over. Your other browser stays as it is."),
-                            (3, "Most of it came over. 3 items couldn't be imported.")] {
+                            (3, "3 items couldn't be imported.")] {
       let stub = StubSidebar()
       let window = makeWindow(stub)
       let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
@@ -1892,6 +1918,8 @@ final class OnboardingTests: XCTestCase {
       services.finishImport()
       XCTAssertTrue(spin { onboarding.flow.importPhase == .imported(skipped: skipped) })
       XCTAssertEqual(try stepView(onboarding).ledeLabel.text, note)
+      XCTAssertEqual(try stepView(onboarding).content.title,
+                     skipped == 0 ? "Your setup is here." : "Most of it came over.")
       window.close()
     }
   }

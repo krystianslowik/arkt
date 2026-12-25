@@ -108,6 +108,8 @@ public final class PeekController {
                                         announcement: "Peek closed. Press Command-Z to reopen.", isPolite: true)
 
   public var isOpen: Bool { session != nil }
+  /// The tab of a Peek that covers its source: nil without one, and from the moment it starts to close.
+  var tabInFront: TabID? { isClosing ? nil : session?.tab }
   /// A close is running: Reopen turns it around (`reverseClose()`).
   public var isClosing: Bool { session?.phase == .closing }
 
@@ -267,6 +269,7 @@ public final class PeekController {
     refreshCoveredAddresses()
     refreshSplitControl()
     refreshToolbar()
+    shell.refreshPageControls()                                 // Find and zoom act on the Peek's page
     observe()
     let reduce = reduceMotion()
     let transition: PeekTransition
@@ -485,7 +488,7 @@ public final class PeekController {
     return addressedTab == shell.currentTab ? nil : addressedTab
   }
 
-  private func isOpenPeek(_ tab: TabID) -> Bool { session?.tab == tab && addressOverride != nil }
+  private func isOpenPeek(_ tab: TabID) -> Bool { tabInFront == tab }
 
   // MARK: - Close
 
@@ -506,6 +509,7 @@ public final class PeekController {
     }
     // The source is back in the accessibility tree before VoiceOver focus moves to its page.
     showSourceInAccessibility()
+    shell.refreshPageControls()
     restoreSourceFocus()
     animator.run(PeekMotion.targets(for: transition, reduceMotion: reduceMotion()), label: "close", in: overlay) {
       [weak self] done in
@@ -544,6 +548,7 @@ public final class PeekController {
     shell.engine.focusPage(of: session.tab)
     if let page = shell.engine.contentView(for: session.tab) { moveAccessibilityFocus(page) }
     hideSourceFromAccessibility()
+    shell.refreshPageControls()
     shell.refreshAddress()
     shell.refreshCrashedTabs()                                  // #683: a crash or a recovery during the close
     return true
@@ -606,14 +611,16 @@ public final class PeekController {
     sourceNode = nil
     dropObservationIfIdle()
     removeOverlay()
-    if closingTab { shell.engine.closeTab(session.tab, mode: .skipUnloadHandlers) }
+    // First, or the engine picks a neighbour of the closed active tab, and the window follows it there.
     if let current = shell.currentTab { shell.activateEngineTab(current) }
+    if closingTab { shell.engine.closeTab(session.tab, mode: .skipUnloadHandlers) }
     shell.refreshAddress()
     onRecoveryPagesChanged?()
   }
 
   /// The overlay goes and the source stands back up; the page leaves the card but its tab is untouched.
   private func removeOverlay() {
+    shell.refreshPageControls()                                 // the find bar and the zoom pill leave the card first
     animator.jump(to: .rest)
     for view in receded { setScale(view, 1) }
     receded = []
@@ -987,8 +994,8 @@ public final class PeekController {
 
   /// The sidebar's URL bar shows the Peek's URL while it is open (KB-013, KB-014 and Cmd-L act on it).
   var addressOverride: URL? {
-    guard let session, session.phase != .closing else { return nil }
-    return shell.engine.snapshot(of: session.tab)?.url ?? session.url
+    guard let session, let tab = tabInFront else { return nil }
+    return shell.engine.snapshot(of: tab)?.url ?? session.url
   }
 
   private func refreshAccessibility() {

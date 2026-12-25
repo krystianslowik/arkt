@@ -3,7 +3,8 @@ import EngineAPI
 
 // Find in page in the shell window (#134, design/find-in-page direction A). One bar per tab, drawn over the top trailing
 // corner of the page while that tab is current. In a Split View the bar belongs to the focused pane (#493): it anchors
-// to that pane, and an open query stays and is searched there when focus moves. The commands are the shell's
+// to that pane, and an open query stays and is searched there when focus moves. Over an open Peek it belongs to the
+// Peek's page and sits on the Peek's card. The commands are the shell's
 // (`claim`), so Chromium's own find bar, which `CreateFindBar` must never show in an Arkt window, is never asked for.
 //
 // Cut from this change: Jump to Selection.
@@ -22,9 +23,10 @@ extension ShellWindowController {
     return presenter
   }
 
-  /// The tab Find acts on: the focused pane's page while a split shows, otherwise the current page. Nil when a split
-  /// has no focused pane, or that pane has no page. The zoom pill follows the same tab (#579).
+  /// The tab Find acts on: an open Peek's page, the focused pane's page while a split shows, otherwise the current
+  /// page. Nil when a split has no focused pane, or that pane has no page. The zoom pill follows the same tab (#579).
   var findTarget: TabID? {
+    if let tab = peek.tabInFront { return tab }
     if splitState.split != nil {
       guard let focus = splitState.focus else { return nil }
       return engineTab(of: focus)
@@ -41,8 +43,10 @@ extension ShellWindowController {
     return splitState.panes.contains(node)
   }
 
-  /// The card the bar is drawn on: the focused pane, or the single card when no split is showing. The zoom pill's too.
-  var findAnchorCard: ContentCardView {
+  /// The card the bar is drawn on: an open Peek's, the focused pane, or the single card when no split is showing. The
+  /// zoom pill's too.
+  private var pageControlsHost: any PageControlsHost {
+    if peek.tabInFront != nil, let card = peek.overlay?.card { return card }
     if splitState.split != nil, let focus = splitState.focus, let index = splitState.panes.firstIndex(of: focus),
        rootView.split.paneCards.indices.contains(index) {
       return rootView.split.paneCards[index]
@@ -50,25 +54,38 @@ extension ShellWindowController {
     return rootView.card
   }
 
-  /// The one find bar, whether the single card or a pane card is hosting it.
-  private var installedFindBar: FindBarView? {
-    if let bar = rootView.card.findBarView { return bar }
-    for view in rootView.split.subviews {
-      if let card = view as? ContentCardView, let bar = card.findBarView { return bar }
-    }
-    return nil
+  /// Every card that can host the one find bar and the one zoom pill.
+  private var pageControlsHosts: [any PageControlsHost] {
+    let panes = rootView.split.subviews.compactMap { $0 as? ContentCardView }
+    return [rootView.card] + panes + [peek.overlay?.card].compactMap { $0 }
   }
 
   /// Hosts the bar on `card`. Moving it inside the window does not replay the entrance; the card lays it out.
-  private func anchorFindBar(to card: ContentCardView) {
-    guard let bar = installedFindBar else { return }
-    if bar.superview !== card {
-      let host = bar.superview as? ContentCardView
-      card.addSubview(bar, positioned: .above, relativeTo: card.closeButton ?? card.clipView)
-      if host?.findBarView === bar { host?.findBarView = nil }
-      if card.findBarView !== bar { card.findBarView = bar }
+  private func anchorFindBar(to card: any PageControlsHost) {
+    guard let host = pageControlsHosts.first(where: { $0.findBarView != nil }) else { return }
+    if host !== card {
+      card.findBarView = host.findBarView           // moves the view first, so the old card does not pull it out
+      host.findBarView = nil
     }
     card.layoutSubtreeIfNeeded()
+    card.layoutFindBar()                            // a Peek's card that is laid out already does not do it again
+  }
+
+  /// Hosts the zoom pill on `card`, like the bar.
+  private func anchorZoomPill(to card: any PageControlsHost) {
+    guard let host = pageControlsHosts.first(where: { $0.zoomPillView != nil }) else { return }
+    if host !== card {
+      card.zoomPillView = host.zoomPillView
+      host.zoomPillView = nil
+    }
+    card.layoutZoomPill()
+  }
+
+  /// The page in front changed: the bar and the pill follow it to its card. The pill closes when another tab shows.
+  func refreshPageControls() {
+    refreshFindBar()
+    zoomPill.shownTabChanged(findTarget)
+    anchorZoomPill(to: pageControlsHost)
   }
 
   func claimFind(_ command: EngineCommand) -> CommandClaim {
@@ -90,15 +107,16 @@ extension ShellWindowController {
   }
 
   /// The content area changed. The bar follows the current tab, or the focused pane while a split shows. Moving
-  /// between panes of that split keeps an open query and searches it in the pane that gained focus.
+  /// between panes of that split keeps an open query and searches it in the pane that gained focus, unless that pane
+  /// has an open search of its own (a Peek that became a pane).
   func refreshFindBar() {
     let target = findTarget
     if splitState.split != nil, let target, let previous = findBar.visibleTab, previous != target,
-       isShownPane(previous), isShownPane(target) {
+       isShownPane(previous), isShownPane(target), !findBar.isOpen(target) {
       findBar.moveOpenSearch(to: target)
     } else {
       findBar.shownTabChanged(target)
     }
-    anchorFindBar(to: findAnchorCard)
+    anchorFindBar(to: pageControlsHost)
   }
 }

@@ -80,8 +80,8 @@ final class LittleArktLookupBarTests: XCTestCase {
     XCTAssertEqual(bar.panel.frame.midX, expected.midX, accuracy: 0.5)
     XCTAssertEqual(bar.panel.frame.maxY, expected.maxY, accuracy: 1)
     XCTAssertEqual(bar.barView.tagView.text, "Little Arkt")
-    XCTAssertEqual(bar.barView.field.placeholderAttributedString?.string, "Search or Enter URL...")
-    XCTAssertEqual(bar.barView.field.accessibilityLabel(), "Little Arkt: Search or Enter URL")
+    XCTAssertEqual(bar.barView.field.placeholderAttributedString?.string, "Search or enter address")
+    XCTAssertEqual(bar.barView.field.accessibilityLabel(), "Little Arkt: Search or enter address")
     XCTAssertEqual(bar.barView.tagView.accessibilityLabel(), "Little Arkt")
     XCTAssertFalse(bar.barView.tagView.isHidden, "the tag is part of the lookup bar, not the Cmd-T bar")
   }

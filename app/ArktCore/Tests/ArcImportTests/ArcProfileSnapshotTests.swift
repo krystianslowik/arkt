@@ -13,6 +13,8 @@ struct ArcProfileSnapshotTests {
     let root: URL
     let scratch: URL
     let profile: URL
+
+    func remove() { try? FileManager.default.removeItem(at: base) }
   }
 
   private func makeWorkspace(profiles: [String] = ["Default"]) throws -> Workspace {
@@ -57,6 +59,7 @@ struct ArcProfileSnapshotTests {
 
   @Test func locatesProfileDirectoriesSortedAndIgnoresOthers() throws {
     let workspace = try makeWorkspace(profiles: ["Profile 2", "Default"])
+    defer { workspace.remove() }
     try FileManager.default.createDirectory(
       at: workspace.root.appendingPathComponent("Crashpad"), withIntermediateDirectories: true)
     try write("x", to: workspace.root.appendingPathComponent("Local State"))
@@ -68,6 +71,7 @@ struct ArcProfileSnapshotTests {
 
   @Test func copiesProfileFilesAndSkipsMissingOnesWithAReason() throws {
     let workspace = try makeWorkspace()
+    defer { workspace.remove() }
     try write("wal", to: workspace.profile.appendingPathComponent("History-wal"))
     try write("shm", to: workspace.profile.appendingPathComponent("History-shm"))
     let snapshot = try ArcProfileSnapshot.make(root: workspace.root, scratchParent: workspace.scratch)
@@ -90,6 +94,7 @@ struct ArcProfileSnapshotTests {
 
   @Test func legacyCookiesLocationIsUsedWhenNetworkCookiesIsMissing() throws {
     let workspace = try makeWorkspace()
+    defer { workspace.remove() }
     let network = workspace.profile.appendingPathComponent("Network/Cookies")
     try FileManager.default.moveItem(at: network, to: workspace.profile.appendingPathComponent("Cookies"))
     let snapshot = try ArcProfileSnapshot.make(root: workspace.root, scratchParent: workspace.scratch)
@@ -101,6 +106,7 @@ struct ArcProfileSnapshotTests {
 
   @Test func aProfileWithOnlyPreferencesSkipsEverythingElseWithoutFailing() throws {
     let workspace = try makeWorkspace()
+    defer { workspace.remove() }
     let only = workspace.root.appendingPathComponent("Profile 1", isDirectory: true)
     try FileManager.default.createDirectory(at: only, withIntermediateDirectories: true)
     try write("{}", to: only.appendingPathComponent("Preferences"))
@@ -114,6 +120,7 @@ struct ArcProfileSnapshotTests {
 
   @Test func missingRootThrowsAndLeavesNoScratch() throws {
     let workspace = try makeWorkspace()
+    defer { workspace.remove() }
     let missing = workspace.base.appendingPathComponent("nope")
     #expect(throws: ArcProfileSnapshot.RootNotFound.self) {
       try ArcProfileSnapshot.make(root: missing, scratchParent: workspace.scratch)
@@ -125,6 +132,7 @@ struct ArcProfileSnapshotTests {
 
   @Test func sourceFilesAreByteIdenticalAndNoFileIsAddedToTheSource() throws {
     let workspace = try makeWorkspace(profiles: ["Default", "Profile 1"])
+    defer { workspace.remove() }
     try write("wal", to: workspace.profile.appendingPathComponent("History-wal"))
     let before = try hashes(of: workspace.root)
     let snapshot = try ArcProfileSnapshot.make(root: workspace.root, scratchParent: workspace.scratch)
@@ -135,6 +143,7 @@ struct ArcProfileSnapshotTests {
 
   @Test func scratchDirectoriesAre0700AndCopiesAre0600() throws {
     let workspace = try makeWorkspace()
+    defer { workspace.remove() }
     let snapshot = try ArcProfileSnapshot.make(root: workspace.root, scratchParent: workspace.scratch)
     defer { snapshot.remove() }
     let profile = try #require(snapshot.profiles.first)
@@ -148,6 +157,7 @@ struct ArcProfileSnapshotTests {
 
   @Test func sourcePermissionsAreNotChanged() throws {
     let workspace = try makeWorkspace()
+    defer { workspace.remove() }
     let history = workspace.profile.appendingPathComponent("History")
     try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: history.path)
     let snapshot = try ArcProfileSnapshot.make(root: workspace.root, scratchParent: workspace.scratch)
@@ -159,6 +169,7 @@ struct ArcProfileSnapshotTests {
 
   @Test func removeDeletesTheScratchDirectory() throws {
     let workspace = try makeWorkspace()
+    defer { workspace.remove() }
     let snapshot = try ArcProfileSnapshot.make(root: workspace.root, scratchParent: workspace.scratch)
     #expect(FileManager.default.fileExists(atPath: snapshot.directory.path))
     snapshot.remove()
@@ -167,6 +178,7 @@ struct ArcProfileSnapshotTests {
 
   @Test func withSnapshotCleansUpOnSuccess() async throws {
     let workspace = try makeWorkspace()
+    defer { workspace.remove() }
     let count = try await ArcProfileSnapshot.withSnapshot(root: workspace.root, scratchParent: workspace.scratch) {
       #expect(FileManager.default.fileExists(atPath: $0.directory.path))
       return $0.profiles.count
@@ -177,6 +189,7 @@ struct ArcProfileSnapshotTests {
 
   @Test func withSnapshotCleansUpWhenTheBodyThrows() async throws {
     let workspace = try makeWorkspace()
+    defer { workspace.remove() }
     await #expect(throws: Boom.self) {
       try await ArcProfileSnapshot.withSnapshot(root: workspace.root, scratchParent: workspace.scratch) { _ in
         throw Boom()
@@ -187,6 +200,7 @@ struct ArcProfileSnapshotTests {
 
   @Test func staleSweepRemovesOnlyLeftoverSnapshotDirectories() throws {
     let workspace = try makeWorkspace()
+    defer { workspace.remove() }
     let stale = workspace.scratch.appendingPathComponent("\(ArcProfileSnapshot.directoryPrefix)\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: stale, withIntermediateDirectories: true)
     try write("x", to: stale.appendingPathComponent("History"))
@@ -202,6 +216,7 @@ struct ArcProfileSnapshotTests {
 
   @Test func aCopyThatFailsOnceIsRetriedOnce() throws {
     let workspace = try makeWorkspace()
+    defer { workspace.remove() }
     let calls = Mutex(0)
     let operations = ArcProfileSnapshot.Operations(copy: { source, destination in
       let isHistory = source.lastPathComponent == "History"
@@ -218,6 +233,7 @@ struct ArcProfileSnapshotTests {
 
   @Test func aCopyThatFailsTwiceIsSkippedWithAReasonAndLeavesNoPartialFile() throws {
     let workspace = try makeWorkspace()
+    defer { workspace.remove() }
     let calls = Mutex(0)
     let operations = ArcProfileSnapshot.Operations(copy: { source, destination in
       if source.lastPathComponent == "History" {
@@ -239,6 +255,7 @@ struct ArcProfileSnapshotTests {
 
   @Test func aFileChangingDuringTheCopyIsRetriedOnce() throws {
     let workspace = try makeWorkspace()
+    defer { workspace.remove() }
     let calls = Mutex(0)
     let operations = ArcProfileSnapshot.Operations(copy: { source, destination in
       if source.lastPathComponent == "History", calls.withLock({ $0 += 1; return $0 }) == 1 {
@@ -261,6 +278,7 @@ struct ArcProfileSnapshotTests {
 
   @Test func aFileThatKeepsChangingIsSkippedAfterOneRetry() throws {
     let workspace = try makeWorkspace()
+    defer { workspace.remove() }
     let calls = Mutex(0)
     let operations = ArcProfileSnapshot.Operations(copy: { source, destination in
       if source.lastPathComponent == "History" {

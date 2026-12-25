@@ -164,7 +164,7 @@ public enum ShellTokens {
   public static let mainButtonPressed = TokenPair(light: .srgb(hex: 0x000000), dark: .srgb(hex: 0xDEDDD8))
   public static let mainButtonText = TokenPair(light: BrandTokens.Palette.porcelain, dark: BrandTokens.Palette.graphite)
   /// The small opaque plate of a button that lies on a Space color.
-  public static let controlPlate = TokenPair(light: BrandTokens.Palette.porcelain, dark: .srgb(hex: 0x262927))
+  public static let controlPlate = TokenPair(light: BrandTokens.Palette.porcelain, dark: .srgb(hex: 0x3E3F3D))
   // Increase Contrast (#640, design/increase-contrast/README.md): fills stay as they are; each filled state of the
   // main window's chrome gets a 1 pt edge, drawn as a layer border so nothing changes size.
   /// The 1 pt edge under Increase Contrast. The one value for the whole shell: Settings, the Archive, the dialogs and

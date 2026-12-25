@@ -26,10 +26,11 @@ struct ArchiveSettingsModelTests {
   @Test func defaultsUntilLoadedThenTheStoredValues() async {
     let state = FakeArchiveState()
     var stored = ArchiveSettings()
-    stored.setTabThreshold(.sevenDays, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile)
+    stored.setTabThreshold(
+      .sevenDays, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile, knownProfiles: [])
     stored.littleArcThreshold = .oneHour
     await state.setSettings(stored)
-    let model = ArchiveSettingsModel(state: state, now: { Self.date })
+    let model = ArchiveSettingsModel(state: state, profiles: { [] }, now: { Self.date })
     #expect(model.tabThreshold == .tabsDefault)
     #expect(model.littleArktThreshold == .littleArcDefault)
 
@@ -42,7 +43,7 @@ struct ArchiveSettingsModelTests {
 
   @Test func changingTheTabThresholdTellsTheListenerAtOnceAndStoresIt() async {
     let state = FakeArchiveState()
-    let model = ArchiveSettingsModel(state: state, now: { Self.date })
+    let model = ArchiveSettingsModel(state: state, profiles: { [] }, now: { Self.date })
     await model.load()
     var heard: [ArchiveSettings] = []
     model.onChange = { heard.append($0) }
@@ -60,9 +61,10 @@ struct ArchiveSettingsModelTests {
   @Test func changingTheLittleArktThresholdKeepsTheTabThreshold() async {
     let state = FakeArchiveState()
     var stored = ArchiveSettings()
-    stored.setTabThreshold(.twentyFourHours, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile)
+    stored.setTabThreshold(
+      .twentyFourHours, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile, knownProfiles: [])
     await state.setSettings(stored)
-    let model = ArchiveSettingsModel(state: state, now: { Self.date })
+    let model = ArchiveSettingsModel(state: state, profiles: { [] }, now: { Self.date })
     await model.load()
 
     model.setLittleArktThreshold(.never)
@@ -77,7 +79,7 @@ struct ArchiveSettingsModelTests {
 
   @Test func settingTheSameValueAgainDoesNothing() async {
     let state = FakeArchiveState()
-    let model = ArchiveSettingsModel(state: state, now: { Self.date })
+    let model = ArchiveSettingsModel(state: state, profiles: { [] }, now: { Self.date })
     await model.load()
     var heard = 0
     model.onChange = { _ in heard += 1 }
@@ -95,7 +97,7 @@ struct ArchiveSettingsModelTests {
     var stored = ArchiveSettings()
     stored.littleArcThreshold = .thirtyDays
     await state.setSettings(stored)
-    let model = ArchiveSettingsModel(state: state, now: { Self.date })
+    let model = ArchiveSettingsModel(state: state, profiles: { [] }, now: { Self.date })
 
     var heard: [ArchiveSettings] = []
     model.onChange = { heard.append($0) }
@@ -120,7 +122,7 @@ struct ArchiveSettingsModelTests {
     var stored = ArchiveSettings()
     stored.littleArcThreshold = .thirtyDays
     await state.setSettings(stored)
-    let model = ArchiveSettingsModel(state: state, now: { Self.date })
+    let model = ArchiveSettingsModel(state: state, profiles: { [] }, now: { Self.date })
     var heard: [ArchiveSettings] = []
     model.onChange = { heard.append($0) }
     await state.holdUpdates()
@@ -154,7 +156,7 @@ struct ArchiveSettingsModelTests {
     stored.littleArcThreshold = .thirtyDays
     await state.setSettings(stored)
     await state.setFailsUpdates(true)
-    let model = ArchiveSettingsModel(state: state, now: { Self.date })
+    let model = ArchiveSettingsModel(state: state, profiles: { [] }, now: { Self.date })
     var heard: [ArchiveSettings] = []
     model.onChange = { heard.append($0) }
 
@@ -172,7 +174,8 @@ struct ArchiveSettingsModelTests {
   @Test(arguments: [1, 3]) func aFailedWriteIsRetriedAndOnlyRepeatedFailureIsReported(failures: Int) async {
     let state = FakeArchiveState()
     let sleeper = ManualSleeper()
-    let model = ArchiveSettingsModel(state: state, retryDelays: [.seconds(1), .seconds(5)], sleep: sleeper.sleep,
+    let model = ArchiveSettingsModel(state: state, profiles: { [] }, retryDelays: [.seconds(1), .seconds(5)],
+                                     sleep: sleeper.sleep,
                                      now: { Self.date })
     var reports: [Bool] = []
     model.onFailingChange = { reports.append($0) }
@@ -198,7 +201,7 @@ struct ArchiveSettingsModelTests {
   @Test func flushTriesAtOnceAndAnswersAfterOneAttempt() async {
     let state = FakeArchiveState()
     let sleeper = ManualSleeper()
-    let model = ArchiveSettingsModel(state: state, sleep: sleeper.sleep, now: { Self.date })
+    let model = ArchiveSettingsModel(state: state, profiles: { [] }, sleep: sleeper.sleep, now: { Self.date })
     await state.setFailsUpdates(true)
     model.setTabThreshold(.oneHour)
     #expect(await model.flush() == false)
@@ -216,7 +219,7 @@ struct ArchiveSettingsModelTests {
   @Test func aNewChangeRetriesTheOlderOneAtOnce() async {
     let state = FakeArchiveState()
     let sleeper = ManualSleeper()
-    let model = ArchiveSettingsModel(state: state, sleep: sleeper.sleep, now: { Self.date })
+    let model = ArchiveSettingsModel(state: state, profiles: { [] }, sleep: sleeper.sleep, now: { Self.date })
     await state.setFailsUpdates(true)
     model.setTabThreshold(.oneHour)
     await eventually { sleeper.parkedCount == 1 }
@@ -233,7 +236,7 @@ struct ArchiveSettingsModelTests {
 
   @Test func flushStoresEveryQueuedChange() async {
     let state = FakeArchiveState()
-    let model = ArchiveSettingsModel(state: state, now: { Self.date })
+    let model = ArchiveSettingsModel(state: state, profiles: { [] }, now: { Self.date })
     await state.holdUpdates()
     model.setTabThreshold(.oneHour)
     await eventually { await state.heldUpdateCount == 1 }
@@ -252,7 +255,7 @@ struct ArchiveSettingsModelTests {
   @Test func flushDuringAnAttemptAnswersWithItsResult() async {
     let state = FakeArchiveState()
     let sleeper = ManualSleeper()
-    let model = ArchiveSettingsModel(state: state, sleep: sleeper.sleep, now: { Self.date })
+    let model = ArchiveSettingsModel(state: state, profiles: { [] }, sleep: sleeper.sleep, now: { Self.date })
     await state.setFailsUpdates(true)
     await state.holdUpdates()
     model.setTabThreshold(.oneHour)
@@ -271,7 +274,7 @@ struct ArchiveSettingsModelTests {
   /// SIGTERM: the main actor never runs again, so the changes are written while it waits.
   @Test func flushBlockingStoresEveryChangeWhileTheMainActorWaits() async {
     let state = FakeArchiveState()
-    let model = ArchiveSettingsModel(state: state, now: { Self.date })
+    let model = ArchiveSettingsModel(state: state, profiles: { [] }, now: { Self.date })
     #expect(model.flushBlocking(atMost: .seconds(1)), "nothing to store")
     model.setTabThreshold(.oneHour)
     model.setLittleArktThreshold(.never)
@@ -289,7 +292,7 @@ struct ArchiveSettingsModelTests {
   @Test func changesThatWaitTogetherAreStoredTogether() async {
     let state = FakeArchiveState()
     let sleeper = ManualSleeper()
-    let model = ArchiveSettingsModel(state: state, sleep: sleeper.sleep, now: { Self.date })
+    let model = ArchiveSettingsModel(state: state, profiles: { [] }, sleep: sleeper.sleep, now: { Self.date })
     await state.setFailsUpdates(true)
     model.setTabThreshold(.oneHour)
     model.setTabThreshold(.never)
@@ -303,7 +306,7 @@ struct ArchiveSettingsModelTests {
   @Test func aFailedLoadKeepsTheDefaults() async {
     let state = FakeArchiveState()
     await state.setFailsLoads(true)
-    let model = ArchiveSettingsModel(state: state, now: { Self.date })
+    let model = ArchiveSettingsModel(state: state, profiles: { [] }, now: { Self.date })
     await model.load()
     #expect(model.settings == ArchiveSettings())
   }
@@ -312,7 +315,7 @@ struct ArchiveSettingsModelTests {
 
   @Test func theRowsReadAndWriteTitles() async {
     let state = FakeArchiveState()
-    let model = ArchiveSettingsModel(state: state, now: { Self.date })
+    let model = ArchiveSettingsModel(state: state, profiles: { [] }, now: { Self.date })
     await model.load()
     let rows = model.settingsRows
 
@@ -328,16 +331,38 @@ struct ArchiveSettingsModelTests {
     #expect(rows.littleArktAfter() == "Never")
   }
 
+  /// Settings changes Default only: another profile keeps the time it follows (#611), also after a reset.
+  @Test func aChangeToDefaultLeavesTheOtherProfilesAlone() async {
+    let state = FakeArchiveState()
+    var stored = ArchiveSettings()
+    stored.setTabThreshold(
+      .sevenDays, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile, knownProfiles: [])
+    await state.setSettings(stored)
+    var ids = [ArchiveSettings.defaultProfile, "work"]
+    let model = ArchiveSettingsModel(state: state, profiles: { ids }, now: { Self.date })
+    await model.load()
+
+    model.setTabThreshold(.oneHour)
+    ids.append("home")                                 // made after the change: follows Default until the next one
+    model.settingsRows.reset()
+    await model.flush()
+
+    let saved = await state.storedSettings
+    #expect(saved.tabThresholdsByProfile
+      == [ArchiveSettings.defaultProfile: .tabsDefault, "work": .sevenDays, "home": .oneHour])
+    #expect(model.settings == saved)
+  }
+
   /// Reset all settings (#617): the two rows Settings edits go back to 12 hours and 6 hours, in one change that is
   /// stored; another profile's own threshold is not a row here and stays.
   @Test func resetReturnsTheTwoRowsToTheirDefaultsAndKeepsOtherProfiles() async {
     let state = FakeArchiveState()
     var stored = ArchiveSettings()
-    stored.setTabThreshold(.oneHour, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile)
-    stored.setTabThreshold(.thirtyDays, forProfile: "work", scope: .thisProfile)
+    stored.setTabThreshold(.oneHour, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile, knownProfiles: [])
+    stored.setTabThreshold(.thirtyDays, forProfile: "work", scope: .thisProfile, knownProfiles: [])
     stored.littleArcThreshold = .never
     await state.setSettings(stored)
-    let model = ArchiveSettingsModel(state: state, now: { Self.date })
+    let model = ArchiveSettingsModel(state: state, profiles: { [] }, now: { Self.date })
     await model.load()
     var heard: [ArchiveSettings] = []
     model.onChange = { heard.append($0) }

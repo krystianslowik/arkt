@@ -136,10 +136,16 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public internal(set) var performedExtensionContextCommands: [(command: EngineMenuCommand, actionID: String,
                                                                 window: EngineWindowID)] = []
 
-  /// `downloadFolder`: where downloads go by default; a new temporary folder when nil.
+  /// Holds the temporary download folders of every engine in this process. The first download makes it; the end of the
+  /// process removes it, also after a failed test or for an engine a test still holds.
+  private nonisolated static let temporaryDownloads: URL = {
+    atexit { try? FileManager.default.removeItem(at: InMemoryEngine.temporaryDownloads) }
+    return FileManager.default.temporaryDirectory.appending(path: "arkt-in-memory-downloads-\(UUID().uuidString)")
+  }()
+
+  /// `downloadFolder`: where downloads go by default; when nil, a folder of its own under the temporary directory.
   public init(downloadFolder: URL? = nil) {
-    downloadDefaultFolder = downloadFolder
-      ?? FileManager.default.temporaryDirectory.appending(path: "arkt-in-memory-downloads-\(UUID().uuidString)")
+    downloadDefaultFolder = downloadFolder ?? Self.temporaryDownloads.appending(path: UUID().uuidString)
     downloadSavePreference = .folder(downloadDefaultFolder)
   }
 

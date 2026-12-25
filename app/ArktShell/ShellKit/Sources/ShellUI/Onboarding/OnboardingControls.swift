@@ -47,7 +47,7 @@ final class SwatchRowView: NSView {
       needsLayout = true
     }
     for (index, swatch) in theme.swatches.enumerated() {
-      swatchViews[index].configure(swatch, flavor: theme.appearance)
+      swatchViews[index].configure(swatch)
     }
     select(theme.selected, animated: true)
   }
@@ -161,13 +161,19 @@ final class SwatchView: NSView {
   override var isFlipped: Bool { true }
   override var mouseDownCanMoveWindow: Bool { false }
 
-  func configure(_ swatch: OnboardingTheme.Swatch, flavor: ThemeFlavor) {
+  /// A family shows the stronger of its light colors, flat, in both appearances: its gradient would vanish on the same
+  /// gradient behind it, and the dark colors are hard to tell apart. The imported Space keeps its own gradient.
+  func configure(_ swatch: OnboardingTheme.Swatch) {
     title = swatch.title
     setAccessibilityLabel(swatch.title)
-    let colors = swatch.theme(flavor).baseColors.map(\.cgColor)
+    let theme = swatch.theme(.light).baseColors
+    let colors = (swatch.isOwn ? theme : theme.suffix(1)).map(\.cgColor)
     OnboardingMotion.animate(gradient, "colors", to: colors.count > 1 ? colors : colors + colors, duration: 0.28)
     badge.isHidden = !swatch.isOwn
   }
+
+  /// The colors drawn now (tests).
+  var drawnColors: [CGColor] { gradient.colors as? [CGColor] ?? [] }
 
   func setSelected(_ selected: Bool, animated: Bool) {
     isSelected = selected
@@ -378,9 +384,10 @@ final class AppearanceSegmentView: NSView {
 
   /// The chosen segment's plate, in dark as far above the track as in Settings: opaque, so its shadow stays outside
   /// it.
-  static func plate(_ flavor: ThemeFlavor) -> RGBA {
-    guard flavor == .dark else { return .white(1) }
-    let track = BrandTokens.composite(ShellTokens.controlFill1.dark, over: BrandTokens.surfaceBrand.dark)
+  static func plate(_ appearance: OnboardingAppearance) -> RGBA {
+    guard appearance.flavor == .dark else { return .white(1) }
+    let surface = appearance.spaceColor ?? BrandTokens.surfaceBrand.dark
+    let track = BrandTokens.composite(ShellTokens.controlFill1.dark, over: surface)
     return BrandTokens.composite(.white(0.18), over: track)
   }
 
@@ -394,7 +401,7 @@ final class AppearanceSegmentView: NSView {
       let flavor = appearanceModel.flavor
       let edge = ShellTokens.increasedContrastEdge.resolve(flavor).cgColor
       layer?.backgroundColor = ShellTokens.controlFill1.resolve(flavor).cgColor
-      thumb.backgroundColor = Self.plate(flavor).cgColor
+      thumb.backgroundColor = Self.plate(appearanceModel).cgColor
       for layer in [layer, thumb] as [CALayer?] {
         layer?.borderColor = edge
         layer?.borderWidth = appearanceModel.increaseContrast ? 1 : 0

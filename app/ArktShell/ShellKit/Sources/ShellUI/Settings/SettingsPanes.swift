@@ -15,8 +15,7 @@ extension SettingsWindowController {
     case .spaces: "profiles, and choosing where links open."
     case .appearance: "light or dark websites, and sound effects."
     case .privacy:
-      "tracking protection, Safe Browsing, default site permissions, clearing browsing data and Space colors for "
-        + "websites."
+      "tracking protection, Safe Browsing, default site permissions and clearing browsing data."
     case .advanced: "Picture in Picture for videos, and dragging the window from a page."
     case .shortcuts, .extensions: nil
     }

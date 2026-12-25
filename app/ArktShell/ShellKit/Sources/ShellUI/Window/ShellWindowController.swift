@@ -923,8 +923,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     permissionPrompts.refresh()
     infobarStrips.refresh()
     refreshInfobarHeights()                                         // #1193: before what sits below the strip
-    refreshFindBar()
-    refreshZoomPill()
+    refreshPageControls()
     statusPill.refresh()
     refreshCrashedTabs()                                            // #578
     pageLoading.refresh()                                           // #649
@@ -962,6 +961,15 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       javaScriptDialogs.refresh()                                   // the panels follow the rows' height
       permissionPrompts.refresh()
       return
+    case .findResult:
+      findBar.handle(event)                                         // #134: before the map, as a Peek has no row
+      return
+    case .zoomChanged:
+      zoomPill.handle(event)                                        // #579: the same
+      return
+    case .tabClosed(let tab, _):
+      findBar.forget(tab)
+      zoomPill.forget(tab)
     case .targetURLChanged:
       statusPill.handle(event)                                      // #114: a Peek's page has no row, so before the map
       return
@@ -1015,14 +1023,12 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     case .tabCreated, .titleChanged, .loadingChanged, .dialogRequested, .dialogEnded, .permissionRequested,
          .permissionEnded, .infobarsChanged:
       break                                                         // dialogs, prompts, infobars: routed above
-    case .findResult:
-      findBar.handle(event)                                         // #134
+    case .findResult, .zoomChanged:
+      break                                                         // routed above, before the row lookup
     case .targetURLChanged:
       break                                                         // routed above, before the row lookup (#114)
     case .tabCrashed, .tabRecovered, .pageInfoChanged:
       break                                                         // routed above, before the row lookup (#578, #582)
-    case .zoomChanged:
-      zoomPill.handle(event)                                        // #579
     case .tabFullscreenChanged:
       break                                                         // routed above, before the row lookup (#581)
     }
@@ -1037,8 +1043,6 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// - `.page`, `.extension`: the page or an extension closed it; a Today row is archived, a Pinned or Favorite row
   ///   stays unloaded as after Cmd-W.
   private func tabDidClose(_ tab: TabID, node: NodeID, reason: CloseReason) {
-    findBar.forget(tab)                                     // #134
-    zoomPill.forget(tab)                                    // #579
     tabsByNode[node] = nil
     nodeByTab[tab] = nil
     let wasCurrent = currentTab == tab
