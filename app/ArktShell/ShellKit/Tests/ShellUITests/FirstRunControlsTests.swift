@@ -100,6 +100,17 @@ struct FirstRunControlsTests {
     #expect(skip.drawnTitleColor == ShellTokens.primaryText.dark.nsColor())
   }
 
+  @Test(arguments: [ThemeFlavor.light, .dark])
+  func swatchesShowOneLightColorEachInBothAppearances(flavor: ThemeFlavor) {
+    let row = SwatchRowView(appearance: Self.appearance(flavor))
+    let imported = SpaceThemeInfo(baseColors: [.srgb(hex: 0x102030), .srgb(hex: 0x405060)], isDark: true)
+    row.configure(OnboardingTheme.imported(theme: imported, name: "Home", appearance: flavor))
+    #expect(row.swatchViews.first?.drawnColors == imported.baseColors.map(\.cgColor), "its own gradient")
+    for (view, family) in zip(row.swatchViews.dropFirst(), SpaceThemeCatalog.families) {
+      #expect(Set(view.drawnColors) == Set(family.light.baseColors.suffix(1).map(\.cgColor)), "\(family.title)")
+    }
+  }
+
   @Test func theLineIsAsWideAsTheName() {
     let field = SpaceNameField(appearance: Self.appearance(.light))
     field.frame = NSRect(x: 0, y: 0, width: 640, height: 80)

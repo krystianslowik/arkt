@@ -161,14 +161,19 @@ final class SwatchView: NSView {
   override var isFlipped: Bool { true }
   override var mouseDownCanMoveWindow: Bool { false }
 
-  /// A family shows its light colors in both appearances: the dark ones are hard to tell apart.
+  /// A family shows the stronger of its light colors, flat, in both appearances: its gradient would vanish on the same
+  /// gradient behind it, and the dark colors are hard to tell apart. The imported Space keeps its own gradient.
   func configure(_ swatch: OnboardingTheme.Swatch) {
     title = swatch.title
     setAccessibilityLabel(swatch.title)
-    let colors = swatch.theme(.light).baseColors.map(\.cgColor)
+    let theme = swatch.theme(.light).baseColors
+    let colors = (swatch.isOwn ? theme : theme.suffix(1)).map(\.cgColor)
     OnboardingMotion.animate(gradient, "colors", to: colors.count > 1 ? colors : colors + colors, duration: 0.28)
     badge.isHidden = !swatch.isOwn
   }
+
+  /// The colors drawn now (tests).
+  var drawnColors: [CGColor] { gradient.colors as? [CGColor] ?? [] }
 
   func setSelected(_ selected: Bool, animated: Bool) {
     isSelected = selected
