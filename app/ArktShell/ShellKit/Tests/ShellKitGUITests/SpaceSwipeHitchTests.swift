@@ -447,32 +447,36 @@ final class SpaceSwipeHitchTests: XCTestCase {
   }
 
   /// #1198: the first visit to an empty Space makes its page, with the large symbol's drawing off the main thread.
-  /// Every pass of the switch and of what follows it stays under one 120 Hz frame of main-thread CPU.
-  func testTheFirstVisitToAnEmptySpaceStaysUnderOneFrameOfMainThreadCPU() async throws {
+  /// The page is made in the pass in which the swipe comes to rest, so nothing moves then. In Debug that pass takes
+  /// 7 to 9 ms, 4 to 5 of them without the page: about one 120 Hz frame, so the limit is two. The symbol drawn on the
+  /// main thread takes 39.
+  func testTheFirstVisitToAnEmptySpaceStaysUnderTwoFramesOfMainThreadCPU() async throws {
     try PacingEnvironment.skipIfScreenBelow120Hz(fps: controller.window?.screen?.maximumFramesPerSecond ?? 0)
     _ = sidebar.addSpace(title: "Empty", after: sidebar.spaceOrder[0])
     await finishPendingPasses()
     XCTAssertEqual(controller.emptyPagesMade, 0, "fixture: the window shows a tab")
-    var visits: [[Pass]] = []
+    var worst: [Double] = []
     for _ in 0..<2 {
-      visits.append(await swipe(delta: -9))
-      let notice = try XCTUnwrap(controller.rootView.card.pageOverlayView as? PageNoticeView, "the empty Space's page")
-      let probe = MainThreadBusyProbe(capacity: 64)
+      // One probe over the whole visit: the page is made and laid out in the passes around the settle, where
+      // `swipe(delta:)` stops its own.
+      let probe = MainThreadBusyProbe(capacity: 4096)
       probe.start()
-      controller.rootView.layoutSubtreeIfNeeded()
+      _ = await swipe(delta: -9)
+      await finishPendingPasses()
+      let notice = try XCTUnwrap(controller.rootView.card.pageOverlayView as? PageNoticeView, "the empty Space's page")
+      XCTAssertNotNil(notice.symbolView.drawing, "the window laid the page out by itself")
       await notice.symbolView.pendingDrawing?.value
       XCTAssertTrue(notice.symbolView.hasPicture)
       await finishPendingPasses()
       probe.stop()
-      visits[visits.count - 1] += probe.spans.map { Pass(cpu: $0.cpu, wall: $0.wall, frame: nil) }
+      worst.append(probe.spans.map(\.cpu).max() ?? 0)
       _ = await swipe(delta: 9)
     }
-    let worst = visits.map { $0.map(\.cpu).max() ?? 0 }
     print(String(format: "emptyspace.cost firstVisitMaxMs=%.2f secondVisitMaxMs=%.2f",
                  worst[0] * 1000, worst[1] * 1000))
     PacingEnvironment.checkCPUGate("emptyspace", [
-      .init(label: "first-visit", seconds: worst[0], budget: FrameStats().designBudget,
-            failure: "the first visit to an empty Space took a whole 120 Hz frame of main-thread CPU"),
+      .init(label: "first-visit", seconds: worst[0], budget: 2 * FrameStats().designBudget,
+            failure: "the first visit to an empty Space took two whole 120 Hz frames of main-thread CPU"),
     ], gate: Self.self, in: self)
   }
 
