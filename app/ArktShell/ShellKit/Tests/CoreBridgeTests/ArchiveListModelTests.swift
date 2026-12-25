@@ -615,8 +615,9 @@ struct ArchiveListModelTests {
 
     #expect(harness.model.restore([refused.id] + fine.map(\.id)) == Set(fine.map(\.id)))
 
-    #expect(failures == ["2 items restored, but 1 couldn't be."])
+    #expect(failures == ["Restored 2 items. 1 couldn't be restored."])
     #expect(harness.model.rows.map(\.id) == [refused.id])
+    #expect(ToastText.restoreFailed(count: 2, restored: 1) == "Restored 1 item. 2 couldn't be restored.")
     #expect(harness.model.restore([refused.id]).isEmpty)
     #expect(failures.last == "Couldn't restore from the Archive.")
   }

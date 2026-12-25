@@ -62,6 +62,6 @@ public enum ToastText {
   /// Shown when `count` of several items could not be restored; `restored` of them were (#1199).
   public static func restoreFailed(count: Int, restored: Int) -> String {
     guard restored > 0 else { return restoreFailed }
-    return "\(Self.restored(count: restored)), but \(count) couldn't be."
+    return "Restored \(restored) \(restored == 1 ? "item" : "items"). \(count) couldn't be restored."
   }
 }

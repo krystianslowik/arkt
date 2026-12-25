@@ -493,7 +493,10 @@ final class AppSession {
 
   // MARK: - Library window (#132)
 
-  /// Window > Show Library (Cmd-Shift-L): the Library on the section used last. Nothing for an engine with no downloads.
+  /// An engine without downloads has no Library, and its menu items are disabled.
+  var hasLibrary: Bool { windows.downloads != nil }
+
+  /// Window > Show Library (Cmd-Shift-L): the Library on the section used last.
   func showLibrary() { windows.downloads?.showLibrary() }
 
   // MARK: - Settings window (#307)
