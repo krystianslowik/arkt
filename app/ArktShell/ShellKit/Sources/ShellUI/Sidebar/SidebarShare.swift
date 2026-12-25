@@ -25,14 +25,15 @@ enum SidebarShare {
   }
 
   /// The links of `ids`. `page` is the address a tab's open page shows, nil without one: then the saved link counts,
-  /// as for Copy Link. A tab counts once, also when its folder is chosen with it.
+  /// as for Copy Link. A tab counts once, also when its folder is chosen with it. A name and
+  /// password in a link are left out (#1172).
   @MainActor
   static func links(of ids: [NodeID], in source: any SidebarSource, page: (NodeID) -> URL?) -> [URL] {
     var seen: Set<NodeID> = []
     return tabs(in: ids, of: source).compactMap { id in
       guard seen.insert(id).inserted, case .tab(_, let saved, _)? = source.node(id) else { return nil }
       let link = page(id) ?? saved
-      return isShareable(link) ? link : nil
+      return isShareable(link) ? link.withoutLogin : nil
     }
   }
 }

@@ -78,7 +78,8 @@ public enum OnboardingStep: Hashable, Sendable {
 public enum OnboardingImportPhase: Hashable, Sendable {
   case counting, ready, importing
   /// `skipped`: items that could not be imported (the note mentions them only when there are some).
-  case imported(skipped: Int)
+  /// `isPartial`: a type failed or was stopped, or some of its items were refused, also with nothing in `skipped`.
+  case imported(skipped: Int, isPartial: Bool = false)
   case failed
 }
 
@@ -278,6 +279,8 @@ public struct OnboardingFlow: Equatable, Sendable {
     public var step: String
     public var imported: Bool
     public var importSkipped: Int
+    /// Nil in progress from an older version, which does not tell.
+    public var importIsPartial: Bool?
     /// The Space Make it yours edits: the one it made, or the first one of a finished import. The controller fills it
     /// in. Nil before there is one, and in progress saved before this was kept (#1103).
     public var space: SpaceID?
@@ -291,8 +294,10 @@ public struct OnboardingFlow: Equatable, Sendable {
   }
 
   public var snapshot: Snapshot {
-    if case .imported(let skipped) = importPhase {
-      return Snapshot(step: step.identifier, imported: true, importSkipped: skipped)
+    if case .imported(let skipped, let isPartial) = importPhase {
+      var snapshot = Snapshot(step: step.identifier, imported: true, importSkipped: skipped)
+      snapshot.importIsPartial = isPartial
+      return snapshot
     }
     return Snapshot(step: step.identifier, imported: false, importSkipped: 0)
   }
@@ -301,7 +306,9 @@ public struct OnboardingFlow: Equatable, Sendable {
   /// reveal. An import that did not finish counts again.
   public init(resuming snapshot: Snapshot, conditions: Conditions) {
     self.conditions = conditions
-    if snapshot.imported { importPhase = .imported(skipped: snapshot.importSkipped) }
+    if snapshot.imported {
+      importPhase = .imported(skipped: snapshot.importSkipped, isPartial: snapshot.importIsPartial ?? false)
+    }
     guard let saved = OnboardingStep(identifier: snapshot.step), saved != .welcome else { return }
     if kinds.contains(saved.kind) {
       step = saved

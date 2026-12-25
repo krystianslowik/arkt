@@ -6,9 +6,9 @@ import SidebarModel
 import XCTest
 @testable import ShellUI
 
-/// Light and dark window pictures of the Toolbar strip in the Peek card (#347), to compare with `peek-toolbar` in
-/// design/peek/screens. Skipped unless `ARKT_PEEK_SHOTS_DIR` names a folder; writes
-/// `peek-toolbar-<state>-<light|dark>.png` there. Synthetic pages only.
+/// Light and dark window pictures of the Toolbar strip, the find bar and the zoom pill in the Peek card (#347), the
+/// strip to compare with `peek-toolbar` in design/peek/screens. Skipped unless `ARKT_PEEK_SHOTS_DIR` names a folder;
+/// writes `peek-toolbar-<state>-<light|dark>.png` there. Synthetic pages only.
 @MainActor
 final class PeekToolbarScreenshotTests: XCTestCase {
   private var folder: URL?
@@ -30,10 +30,15 @@ final class PeekToolbarScreenshotTests: XCTestCase {
       try shot("card", dark: dark, width: 1280, address: "https://atlas.example/guides/lisbon/three-days")
       try shot("pane", dark: dark, width: 1520, address: long, split: true)
       try shot("narrow", dark: dark, width: 760, address: long)
+      let words = InMemoryEngine.findPageURL(occurrences: 5, link: try XCTUnwrap(URL(string: "https://atlas.example/")))
+      try shot("find-zoom", dark: dark, width: 1280, address: words.absoluteString, finding: true)
+      try shot("find-zoom-pane", dark: dark, width: 1520, address: words.absoluteString, split: true, finding: true)
+      try shot("find-zoom-narrow", dark: dark, width: 760, address: words.absoluteString, finding: true)
     }
   }
 
-  private func shot(_ state: String, dark: Bool, width: CGFloat, address: String, split: Bool = false) throws {
+  private func shot(_ state: String, dark: Bool, width: CGFloat, address: String, split: Bool = false,
+                    finding: Bool = false) throws {
     var model = SidebarModel.Sidebar()
     let space = model.addSpace(title: "Personal")
     let page = NSColor(white: dark ? 0.16 : 0.97, alpha: 1).cgColor
@@ -74,6 +79,12 @@ final class PeekToolbarScreenshotTests: XCTestCase {
       let view = engine.contentView(for: tab)
       view?.wantsLayer = true
       view?.layer?.backgroundColor = page
+    }
+    if finding {
+      controller.findBar.open()
+      controller.findBar.setText("needle")
+      controller.findBar.step(forward: true)
+      engine.zoomIn(tab)
     }
     let view = try XCTUnwrap(window.contentView)
     view.layoutSubtreeIfNeeded()

@@ -846,7 +846,8 @@ final class OnboardingTests: XCTestCase {
     XCTAssertTrue(onboarding.isFinished, "Yes finishes the run with no Continue")
     XCTAssertEqual(hero.source.state.phase, .dismissed, "the result closed as Continue closes it")
     XCTAssertNil(onboarding.view.importHero)
-    XCTAssertEqual(onboarding.flow.importPhase, .imported(skipped: 0), "the result is applied as Continue applies it")
+    XCTAssertEqual(onboarding.flow.importPhase, .imported(skipped: 0, isPartial: true),
+                   "the result is applied as Continue applies it; the types that did not run are missing")
     XCTAssertEqual(services.saved.last?.imported, true)
     XCTAssertEqual(services.completed, 1)
     #if DEBUG
@@ -1848,7 +1849,7 @@ final class OnboardingTests: XCTestCase {
   /// Decision of #375: the Imported note says "All of it" only when nothing failed.
   func testImportedNoteSaysAllOrMostByWhatFailed() throws {
     for (skipped, note) in [(0, "All of it came over. Your other browser stays as it is."),
-                            (3, "Most of it came over. 3 items couldn't be imported.")] {
+                            (3, "3 items couldn't be imported.")] {
       let stub = StubSidebar()
       let window = makeWindow(stub)
       let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
@@ -1861,6 +1862,8 @@ final class OnboardingTests: XCTestCase {
       services.finishImport()
       XCTAssertTrue(spin { onboarding.flow.importPhase == .imported(skipped: skipped) })
       XCTAssertEqual(try stepView(onboarding).ledeLabel.text, note)
+      XCTAssertEqual(try stepView(onboarding).content.title,
+                     skipped == 0 ? "Your setup is here." : "Most of it came over.")
       window.close()
     }
   }
