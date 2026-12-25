@@ -424,6 +424,31 @@ final class SidebarBannerWindowTests: XCTestCase {
     XCTAssertNil(harness.model.current)
   }
 
+  /// The tail stays at the row's middle when the window changes its size under the open popover, also when a window too
+  /// high for the screen is made lower as it comes up.
+  func testThePopoverFollowsItsRowThroughAResize() throws {
+    let harness = makeHarness([Self.announcement], reduceMotion: true)
+    let window = try XCTUnwrap(harness.controller.window)
+    window.setFrame(NSRect(x: 0, y: 0, width: 1080, height: 3000), display: false)
+    XCTAssertTrue(harness.banner.row.accessibilityPerformPress())
+    let popover = try XCTUnwrap(harness.attachment?.popover)
+    func assertAtTheRow(_ what: String) throws {
+      let shell = try XCTUnwrap(popover.shell, what), placement = try XCTUnwrap(shell.placement, what)
+      let row = window.convertToScreen(harness.banner.row.convert(harness.banner.row.bounds, to: nil))
+      XCTAssertEqual(shell.panel.frame.maxY - placement.tail.offset, row.midY, accuracy: 0.5, what)
+      XCTAssertEqual(placement.body.minX, row.maxX + PopoverMetrics.distance, accuracy: 0.5, what)
+    }
+    XCTAssertLessThan(window.frame.height, 3000)
+    try assertAtTheRow("made lower as it came up")
+    let frame = window.frame
+    for (name, next) in [("lower", NSRect(x: frame.minX, y: frame.maxY - 500, width: 1000, height: 500)),
+                         ("moved and higher", NSRect(x: frame.minX + 40, y: frame.minY, width: 1080, height: 640))] {
+      window.setFrame(next, display: true)
+      try assertAtTheRow(name)
+    }
+    popover.hide(keyboard: true)
+  }
+
   /// The pill is styled for the popover's flavor from its first frame, not light first and dark on the next pass.
   func testTheDarkPopoversPillIsDarkFromTheStart() throws {
     let harness = makeHarness([Self.announcement], reduceMotion: true)

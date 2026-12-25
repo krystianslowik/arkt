@@ -107,6 +107,28 @@ final class PopoverGeometryTests: XCTestCase {
     }
   }
 
+  /// Each popover keeps its tail on its control when the window changes its size under it.
+  func testEveryTailStaysOnItsControlThroughAResize() throws {
+    try open(sidebarWidth: ShellMetrics.standard.sidebarDefaultWidth, rightToLeft: false)
+    let window = try XCTUnwrap(controller.window), frame = window.frame
+    try forEachPopover { name, shell, _, control in
+      let before = shell.bodyFrame
+      let gap = CGPoint(x: control.midX, y: name == "page info" ? frame.height - control.minY : control.maxY)
+      for size in [NSSize(width: 900, height: 560), frame.size] {
+        window.setFrame(NSRect(origin: NSPoint(x: frame.minX, y: frame.maxY - size.height), size: size), display: true)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let placement = try XCTUnwrap(shell.placement, name)
+        XCTAssertEqual(shell.panel.frame, placement.tail.frame(around: placement.body, flipped: false), name)
+        let middle = max(gap.x, PopoverMetrics.windowMargin + PopoverMetrics.tailInset)
+        XCTAssertEqual(placement.body.minX + placement.tail.offset, window.frame.minX + middle, accuracy: 0.5, name)
+        let edge = name == "page info" ? window.frame.maxY - gap.y - placement.body.maxY
+          : placement.body.minY - window.frame.minY - gap.y
+        XCTAssertEqual(edge, PopoverMetrics.distance, accuracy: 0.5, "\(name) at \(size)")
+      }
+      XCTAssertEqual(shell.bodyFrame, before, "\(name): back where it was")
+    }
+  }
+
   private func assertOneLeftEdge(_ name: String, _ content: NSView) {
     var found = 0
     func walk(_ view: NSView) {

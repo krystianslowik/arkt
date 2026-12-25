@@ -160,6 +160,11 @@ final class DownloadsPopoverController: NSObject {
     shell.panel.onEscape = { [weak self] in self?.hide(keyboard: true); return true }
     OpenPopover.willOpen(self, in: parent) { [weak self] in self?.hide(keyboard: false) }
     place(shell, height: view.preferredHeight, at: button)
+    shell.follow(parent) { [weak self] in
+      guard let self, let session, let button = self.button else { return }
+      button.window?.contentView?.layoutSubtreeIfNeeded()
+      place(session.shell, height: session.view.preferredHeight, at: button)
+    }
     shell.show(over: parent, takesKey: takesKey, reduceMotion: reduceMotion())
     OpenPopover.didOpen(self, view: shell.body)
     button.isOpen = true

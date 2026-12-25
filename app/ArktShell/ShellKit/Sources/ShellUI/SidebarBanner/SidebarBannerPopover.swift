@@ -38,7 +38,14 @@ final class SidebarBannerPopover: NSObject {
     shell.panel.onEscape = { [weak self] in self?.hide(keyboard: true); return true }
     OpenPopover.willOpen(self, in: parent) { [weak self] in self?.hide() }
     self.shell = shell
-    shell.place(view.frame.size, at: row.convert(row.bounds, to: nil), in: parent, sides: [.trailing, .above])
+    let size = view.frame.size
+    let place: @MainActor () -> Void = { [weak shell, weak row] in
+      guard let shell, let row, let parent = row.window else { return }
+      parent.contentView?.layoutSubtreeIfNeeded()
+      shell.place(size, at: row.convert(row.bounds, to: nil), in: parent, sides: [.trailing, .above])
+    }
+    place()
+    shell.follow(parent, place: place)
     shell.show(over: parent, takesKey: takesKey, reduceMotion: reduceMotion())
     OpenPopover.didOpen(self, view: shell.body)
     if takesKey { shell.panel.makeFirstResponder(nil) }        // no button shows a ring until Tab moves to it

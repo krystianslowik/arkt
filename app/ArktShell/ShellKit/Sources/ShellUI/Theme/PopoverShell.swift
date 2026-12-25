@@ -413,6 +413,7 @@ final class PopoverPanel {
   let body: PopoverBodyView
   private let root: NSView
   private(set) var placement: PopoverPlacement?
+  private var resizeObserver: (any NSObjectProtocol)?
 
   init(content: NSView, label: String, identifier: String? = nil) {
     self.content = content
@@ -431,6 +432,18 @@ final class PopoverPanel {
     panel.setAccessibilityLabel(label)
     if let identifier { panel.setAccessibilityIdentifier(identifier) }
     panel.contentView = root
+  }
+
+  isolated deinit {
+    if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
+  }
+
+  /// Calls `place` whenever `parent` changes its size: a child window moves along with its parent, but the control
+  /// moves within it.
+  func follow(_ parent: NSWindow, place: @escaping @MainActor () -> Void) {
+    resizeObserver = NotificationCenter.default.addObserver(
+      forName: NSWindow.didResizeNotification, object: parent, queue: nil
+    ) { _ in MainActor.assumeIsolated { place() } }
   }
 
   /// The panel without its tail, on screen.
@@ -454,7 +467,10 @@ final class PopoverPanel {
              lead: CGFloat = PopoverMetrics.tailInset) {
     let next = PopoverPlacement.place(size, at: parent.convertToScreen(control), in: parent.frame, sides: sides,
                                       lead: lead, flipped: false)
-    if next != placement { place(next, display: panel.isVisible) }
+    // The parent may have taken the panel along since.
+    if next != placement || panel.frame != next.tail.frame(around: next.body, flipped: false) {
+      place(next, display: panel.isVisible)
+    }
   }
 
   func show(over parent: NSWindow, takesKey: Bool, reduceMotion: Bool) {

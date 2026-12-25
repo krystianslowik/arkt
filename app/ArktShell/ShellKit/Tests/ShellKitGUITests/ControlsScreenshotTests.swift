@@ -230,6 +230,36 @@ final class ControlsScreenshotTests: XCTestCase {
     }
   }
 
+  /// Edit Pin in a wide sidebar of a small window, and over a question of the page beside a narrow one.
+  func testEditPinShots() async throws {
+    for dark in [false, true] {
+      let engine = InMemoryEngine()
+      let (controller, node) = try makeWindow(dark: dark, engine: engine)
+      let window = try XCTUnwrap(controller.window), sidebar = controller.sidebarController
+      let stub = try XCTUnwrap(sidebar.source as? StubSidebar), space = try XCTUnwrap(sidebar.currentSpace)
+      let pins = try ["Tide tables", "Moss survey", "North ridge", "Lichen atlas"].map { title in
+        stub.addTab(url: try XCTUnwrap(URL(string: "https://example.com/pin/\(title.count)")), title: title,
+                    in: .pinned(space), at: nil)
+      }
+      try whiten(try XCTUnwrap(controller.engineTab(of: node)), engine)
+      window.setFrame(NSRect(x: 80, y: 80, width: 640, height: 620), display: true)
+      controller.rootView.sidebarWidth = 400
+      controller.rootView.layoutSubtreeIfNeeded()
+      XCTAssertTrue(sidebar.openEditPin(node: pins[1], focus: .name, currentPage: nil))
+      try saveWithChildren(window, "edit-pin-wide-sidebar", dark: dark)
+      sidebar.editPin?.close(animated: false)
+
+      window.setFrame(NSRect(x: 80, y: 80, width: 1080, height: 720), display: true)
+      controller.rootView.sidebarWidth = ShellMetrics.standard.sidebarDefaultWidth
+      controller.rootView.layoutSubtreeIfNeeded()
+      XCTAssertTrue(sidebar.openEditPin(node: pins[2], focus: .name, currentPage: nil))
+      _ = try XCTUnwrap(engine.askPermission(in: try XCTUnwrap(controller.engineTab(of: node)), kinds: [.geolocation]))
+      try saveWithChildren(window, "edit-pin-over-question", dark: dark)
+      sidebar.editPin?.close(animated: false)
+      controller.close()
+    }
+  }
+
   /// The permission questions over a page: two answers, and three with a long host and the find bar beside.
   func testQuestionShots() async throws {
     for dark in [false, true] {
