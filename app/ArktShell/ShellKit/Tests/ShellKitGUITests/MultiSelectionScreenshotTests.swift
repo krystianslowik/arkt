@@ -5,9 +5,9 @@ import SidebarModel
 import XCTest
 @testable import ShellUI
 
-/// 2x shots of the whole window with a multi-selection and the Clear control (#625, #689), in light and dark, on two
-/// Space themes. Skipped unless `ARKT_SIDEBAR_STATES_SHOTS_DIR` names a folder; writes
-/// `multi-selection-<theme>-<light|dark>.png` there. Synthetic pages, no engine and no network.
+/// 2x shots of the whole window with a multi-selection (#625) and with the pointer over the sidebar (#689), in light
+/// and dark, on two Space themes. Skipped unless `ARKT_SIDEBAR_STATES_SHOTS_DIR` names a folder; writes
+/// `<multi-selection|hover>-<theme>-<light|dark>.png` there. Synthetic pages, no engine and no network.
 @MainActor
 final class MultiSelectionScreenshotTests: XCTestCase {
   private var folder: URL!
@@ -35,6 +35,7 @@ final class MultiSelectionScreenshotTests: XCTestCase {
     func add(_ title: String, _ location: SidebarModel.Location) throws -> UUID {
       try sidebar.addTab(url: URL(string: "https://example.com/\(title.count)")!, title: title, in: location)
     }
+    for title in ["Mail", "Calendar", "Maps"] { _ = try add(title, .favorites(profile: "default")) }
     _ = try add("Release tracker", .pinned(space))
     let recipes = try sidebar.addFolder(title: "Recipes", in: .pinned(space))
     let child = try add("Weekend bread", .folder(recipes))
@@ -55,16 +56,21 @@ final class MultiSelectionScreenshotTests: XCTestCase {
     controller.rootView.layoutSubtreeIfNeeded()
     let outline = try XCTUnwrap(controller.sidebarController.currentPage?.outlineController)
     outline.folderMotion.settleNow()
+    func save(_ shot: String) throws {
+      window.displayIfNeeded()
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6))
+      try render(controller.rootView).write(
+        to: folder.appendingPathComponent("\(shot)-\(name)-\(flavor == .dark ? "dark" : "light").png"))
+    }
+    let container = controller.sidebarController.view
+    container.setPointerInside(true)
+    try save("hover")
+    container.setPointerInside(false)
     for node in [child] + selected {
       outline.handleClick(row: outline.row(for: node), modifiers: .command)
     }
     XCTAssertEqual(Set(outline.selectedNodes), Set([current, child] + selected))
-    controller.sidebarController.view.setPointerInside(true)
-    window.displayIfNeeded()
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6))
-    controller.sidebarController.view.setPointerInside(true)       // the real pointer may have moved
-    try render(controller.rootView).write(
-      to: folder.appendingPathComponent("multi-selection-\(name)-\(flavor == .dark ? "dark" : "light").png"))
+    try save("multi-selection")
   }
 
   /// `content`'s layer tree drawn by Core Animation at 2x.

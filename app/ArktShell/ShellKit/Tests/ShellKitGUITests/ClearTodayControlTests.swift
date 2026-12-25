@@ -513,6 +513,17 @@ final class ClearTodayControlTests: XCTestCase {
     XCTAssertFalse(new.outlineController.isSidebarHovered)
   }
 
+  /// The first Space's page is never hidden before it shows, so nothing but `setPages` tells it.
+  func testAPageThatStartsOnScreenTakesTheHover() throws {
+    let harness = try Harness()
+    defer { harness.controller.close() }
+    let sidebar = SidebarContainerView(source: harness.source)
+    sidebar.setPointerInside(true)
+    let page = SpacePageView(source: harness.source, spaceID: harness.space)
+    sidebar.setPages([page], index: 0)
+    XCTAssertTrue(page.outlineController.isSidebarHovered)
+  }
+
   /// A hidden sidebar gets no exit event; one that comes back reads the pointer.
   func testAHiddenSidebarForgetsTheHoverAndReadsThePointerWhenItComesBack() throws {
     let harness = try Harness()
