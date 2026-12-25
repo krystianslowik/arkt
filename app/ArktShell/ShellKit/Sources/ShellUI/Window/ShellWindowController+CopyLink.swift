@@ -104,8 +104,8 @@ extension ShellWindowController {
 
   /// What the copy actions take: an open Peek's page first (KB-013 works "in Peek"), else the selected tab rows
   /// (BH-191's multi-selection), else the current tab. Folder and split rows are skipped: their panes are not rows of
-  /// their own in the selection. A name and password in an address are left out (#1172). Whether there is one at all needs
-  /// only the first (`limit`): each Cmd-T asks (#561).
+  /// their own in the selection. A name and password in an address are left out (#1172). Whether there is one at all
+  /// needs only the first (`limit`): each Cmd-T asks (#561).
   private func copyTargets(limit: Int = .max) -> [(url: URL, title: String, tab: TabID?)] {
     if peek.isOpen, let session = peek.session {
       let snapshot = engine.snapshot(of: session.tab)
