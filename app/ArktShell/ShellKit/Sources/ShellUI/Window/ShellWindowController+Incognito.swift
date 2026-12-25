@@ -260,7 +260,7 @@ extension ShellWindowController {
       refreshPrivatePages()
       return
     }
-    let windowIsClosing = isWindowCloseRequested || reason == .windowClosing || reason == .appTerminating
+    let windowIsClosing = isWindowCloseRequested || isClosed || reason == .windowClosing || reason == .appTerminating
     if !windowIsClosing, let next = privateTab {
       // The engine picks a successor of its own; the shell's choice is the page before this one.
       expectEngineReactivation()

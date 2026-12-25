@@ -81,6 +81,13 @@ struct WindowLifecycleStateTests {
     #expect(byEngine.closingPrivateWindow == note)
   }
 
+  /// A Stay after a page already went with the window: the note is not kept for the next close.
+  @Test func aCancelDuringTheEnginesCloseDropsTheNote() {
+    let life = lifecycle(.pageClosedWithWindow(note: note), .closeCancelled)
+    #expect(life.phase == .open)
+    #expect(life.closingPrivateWindow == nil)
+  }
+
   @Test func aCloseRequestEndsTheReactivationExpectation() {
     var life = lifecycle(.reactivationExpected)
     #expect(life.expectsEngineReactivation)
@@ -104,7 +111,7 @@ struct WindowLifecycleStateTests {
     #expect(life.phase == .closed)
     #expect(life.closingPrivateWindow == nil)
     #expect(!life.expectsEngineReactivation)
-    #expect(life.send(.engineWindowClosed(.lastTabClosed)) == .closeWindow)
+    #expect(life.send(.engineWindowClosed(.userClose)) == nil, "closed once")
     #expect(life.phase == .closed)
   }
 

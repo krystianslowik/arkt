@@ -89,7 +89,7 @@ extension ShellWindowController {
     guard let snapshot = engine.snapshot(of: tab), snapshot.origin == .engine,
           snapshot.window != nil, snapshot.window == engineWindow else { return }
     lifecycle.send(.reactivationEnded(generation: nil))
-    guard !isWindowCloseRequested else {                  // the window is going away: no row that would outlive it
+    guard !isWindowCloseRequested, !isClosed else {       // the window is going away: no row that would outlive it
       engine.closeTab(tab, mode: .skipUnloadHandlers)
       return
     }
@@ -111,7 +111,7 @@ extension ShellWindowController {
   private func placeOpenedTab(_ tab: TabID) {
     guard nodeByTab[tab] == nil, peek.session?.tab != tab, let snapshot = engine.snapshot(of: tab),
           snapshot.window != nil, snapshot.window == engineWindow else { return }
-    guard !isWindowCloseRequested else {
+    guard !isWindowCloseRequested, !isClosed else {
       engine.closeTab(tab, mode: .skipUnloadHandlers)
       return
     }

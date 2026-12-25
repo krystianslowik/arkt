@@ -100,8 +100,6 @@ struct WindowLifecycle {
     defer { record(from: before) }
     #endif
     switch (state, event) {
-    case (.closed, .engineWindowClosed):
-      return .closeWindow
     case (.closed, _):
       return nil
     case (_, .windowClosed):
@@ -110,7 +108,7 @@ struct WindowLifecycle {
       // The engine shows each page it prompts: that is not the pick an earlier Cmd-W still waits for.
       state = .closeRequested(EngineSide(keepsWindow: keepsWindowWithoutEngine), stamps: true,
                               note: closingPrivateWindow ?? note)
-    case (.closeRequested(let side, _, _), .closeCancelled):
+    case (.closeRequested(let side, _, _), .closeCancelled), (.engineClosing(let side, _, _), .closeCancelled):
       state = .open(side)
     case (.closeRequested(let side, let stamps, let held), .pageClosedWithWindow(let note)):
       state = .closeRequested(side, stamps: false, note: held ?? note)
@@ -180,7 +178,8 @@ extension ShellWindowController {
   /// A page went with the engine window. The shown tabs are stamped before the first one leaves, not when the close
   /// was asked for: a close the user cancels at a leave-site prompt stamps nothing (decision 10; PR #274 review).
   func pageClosedWithWindow() {
-    guard lifecycle.send(.pageClosedWithWindow(note: closedPrivateWindowRecord)) == .stampShownTabs else { return }
+    let note = lifecycle.closingPrivateWindow == nil ? closedPrivateWindowRecord : nil
+    guard lifecycle.send(.pageClosedWithWindow(note: note)) == .stampShownTabs else { return }
     for shown in shownNodes { onTabHidden?(shown) }
   }
 }

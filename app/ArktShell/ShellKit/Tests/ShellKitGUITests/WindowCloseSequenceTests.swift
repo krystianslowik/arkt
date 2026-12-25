@@ -188,4 +188,24 @@ final class WindowCloseSequenceTests: XCTestCase {
     XCTAssertEqual(f.window.currentTab, tabs[0], "the page with the prompt is shown")
     XCTAssertEqual(f.engine.activeTab(in: try XCTUnwrap(f.window.engineWindow)), tabs[0])
   }
+
+  // MARK: A window closed directly
+
+  /// The window went without the engine's word, with its close still waiting or never asked for: a page the engine
+  /// opens in the engine window left behind gets no row.
+  func testAPageOpenedInAClosedWindowGetsNoRow() throws {
+    for waits in [true, false] {
+      let f = try makeFixture()
+      let tab = try f.load([f.world.today[0]])[0]
+      f.engine.holdClose(tab)
+      if waits { f.window.window?.performClose(nil) }
+      f.window.close()
+      XCTAssertTrue(f.window.isClosed)
+      let rows = f.source.children(of: .today(f.world.space))
+
+      XCTAssertFalse(try f.adoptsAnEnginePage())
+
+      XCTAssertEqual(f.source.children(of: .today(f.world.space)), rows)
+    }
+  }
 }
