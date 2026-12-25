@@ -98,6 +98,35 @@ run this from the repository root in zsh, with `rsvg-convert` (librsvg) and `mag
 
 The file names match `Contents.json`, so it needs no edit.
 
+## Web icons
+
+`web/` holds what the arkt.dev site needs (#75). Nothing is drawn anew; every file comes from the vector masters.
+
+| File | Size | What |
+|---|---|---|
+| `favicon.svg` | any | the mark alone, cut close. Without the tile it stays readable at 16 px, on light and dark tab bars |
+| `favicon.ico` | 16, 32, 48 | the same, for browsers without SVG icons |
+| `apple-touch-icon.png` | 180 | the mark on porcelain, a full square without transparency; the system rounds the corners |
+| `icon-192.png`, `icon-512.png` | 192, 512 | the app's tile, mustard on white, with clear corners. For a web manifest, purpose "any" |
+| `og-image.png` | 1200 x 630 | a copy of `social/social-card.png` |
+
+In the page: `<link rel="icon" href="/favicon.ico" sizes="32x32">`, `<link rel="icon" href="/favicon.svg" type="image/svg+xml">`,
+`<link rel="apple-touch-icon" href="/apple-touch-icon.png">`. The rest of the hand-over is next to this folder: wordmarks in
+`vector/wordmarks/`, colors in `tokens/brand-tokens.json`, the rules above.
+
+To make the files again, run this from the repository root in zsh, with `rsvg-convert` and `magick` installed:
+
+    V=design/brand/vector W=design/brand/web T=$(mktemp -d)
+    sed 's/viewBox="0 0 456 456"/viewBox="54 68 341 341"/' $V/arkt-mark.svg > $W/favicon.svg
+    rsvg-convert -w 1024 -h 1024 $W/favicon.svg -o $T/mark.png
+    rsvg-convert -w 1024 -h 1024 $V/tile/mustard-on-white.svg -o $T/tile.png
+    for s in 16 32 48; do magick $T/mark.png -filter Lanczos -resize ${s}x$s -strip $T/$s.png; done
+    magick $T/16.png $T/32.png $T/48.png $W/favicon.ico
+    magick $T/mark.png -filter Lanczos -resize 124x124 -background '#FAF9F5' -gravity center -extent 180x180 -alpha remove -alpha off -strip $W/apple-touch-icon.png
+    for s in 192 512; do magick $T/tile.png -filter Lanczos -resize ${s}x$s -strip $W/icon-$s.png; done
+    cp design/brand/social/social-card.png $W/og-image.png
+    rm -rf $T
+
 ## License
 
 The MIT license in the repository root covers the source code only. Terms for the Arkt name, mark and wordmark are
