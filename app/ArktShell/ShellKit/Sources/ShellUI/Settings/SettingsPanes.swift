@@ -1,10 +1,27 @@
 import AppKit
 
-/// The panes' rows (docs/design/settings.md, section 2; copy from design/settings/prototype.html). Rows whose feature
-/// exists are wired to it; every other designed row is built `planned` (decision 4). There is no ad and tracker
-/// blocking row (decision 3), and no user-facing "Arc".
+/// The panes' rows (docs/design/settings.md, section 2; copy from design/settings/prototype.html). Only rows that
+/// work are drawn; what a pane does not have yet is one quiet line under its last group (design/look-2027/README.md,
+/// group 5). There is no ad and tracker blocking row (decision 3), and no user-facing "Arc".
 extension SettingsWindowController {
   func blocks(for pane: SettingsPane) -> [SettingsBlockView] {
+    groups(for: pane) + (Self.comingLater(in: pane).map { [SettingsComingLaterView($0)] } ?? [])
+  }
+
+  /// What `pane` does not have yet. When a feature arrives, its row appears and its words leave the line; nil: no line.
+  static func comingLater(in pane: SettingsPane) -> String? {
+    switch pane {
+    case .general: "choosing what opens at launch, and automatic updates."
+    case .spaces: "profiles, and choosing where links open."
+    case .appearance: "light or dark websites, and sound effects."
+    case .privacy:
+      "tracking protection, Safe Browsing, default site permissions and clearing browsing data."
+    case .advanced: "Picture in Picture for videos, and dragging the window from a page."
+    case .shortcuts, .extensions: nil
+    }
+  }
+
+  private func groups(for pane: SettingsPane) -> [SettingsBlockView] {
     switch pane {
     case .general: generalBlocks()
     case .spaces: spacesBlocks()
@@ -72,9 +89,8 @@ extension SettingsWindowController {
     return button
   }
 
-  func row(_ label: String, _ caption: String? = nil, _ controls: [NSView] = [], planned: Bool = false)
-    -> SettingsRowView {
-    SettingsRowView(label: label, caption: caption, trailing: controls, planned: planned)
+  func row(_ label: String, _ caption: String? = nil, _ controls: [NSView] = []) -> SettingsRowView {
+    SettingsRowView(label: label, caption: caption, trailing: controls)
   }
 
   // MARK: General
@@ -102,9 +118,6 @@ extension SettingsWindowController {
     return [
       section("Default browser", [browser]),
       section("Opening and quitting", [
-        row("When Arkt opens", "Your Spaces, pinned tabs and Favorites are always kept.",
-            [popUp(.general, "whenArktOpens", ["Restore last windows", "Open a new window"], "Restore last windows")],
-            planned: true),
         row("Warn before quitting", quitWarningCaption, [warnBeforeQuitting]),
       ]),
       section("Links", [
@@ -114,11 +127,6 @@ extension SettingsWindowController {
         littleArktClickRow(),                      // #356
       ]),
       section("Downloads", downloadRows(), note: Self.downloadsNote),        // #132
-      section("Updates", [
-        // Decision 6: shown disabled and off until the release work (#128).
-        row("Update Arkt automatically", "Arkt checks for updates once a day and installs them when you quit.",
-            [toggle(.general, "updateAutomatically", on: false)], planned: true),
-      ]),
     ]
   }
 
@@ -181,44 +189,20 @@ extension SettingsWindowController {
   private func spacesBlocks() -> [SettingsBlockView] {
     let spaces = services.spaces()
     let spaceRows: [SettingsBlockView] = spaces.map { space in
-      let profile = popUp(.spaces, "profile", [space.profileName], space.profileName)
-      profile.setAccessibilityLabelWithCell("Profile for \(space.title)")
       let row = SettingsRowView(label: space.title, caption: space.detail,
-                                leading: SettingsSpaceSwatch(colors: space.gradient, icon: space.icon),
-                                trailing: [profile])
-      profile.isEnabled = false                   // a profile per Space is not built yet (decision 4)
-      profile.alphaValue = SettingsTokens.disabledControlAlpha
-      profile.setAccessibilityHelpWithCell("Choosing a profile per Space: \(SettingsRowView.notAvailable)")
+                                leading: SettingsSpaceSwatch(colors: space.gradient, icon: space.icon))
       row.setAccessibilityElement(true)
       row.setAccessibilityRole(.group)
-      row.setAccessibilityLabel("\(space.title), \(space.detail), profile \(space.profileName)")
+      row.setAccessibilityLabel("\(space.title), \(space.detail)")
       row.setAccessibilityIdentifier(AXID.Settings.spaceRow(space.id.uuidString))
       return row
     }
-    let profiles: [SettingsBlockView] = SettingsSpaceSummary.profiles(in: spaces).map { profile in
-      SettingsRowView(label: profile.name, caption: profile.detail, leading: SettingsMonogram(name: profile.name),
-                      trailing: [SettingsChevron(frame: .zero)], planned: true)
-    }
-    let newProfile = SettingsAddRowView(title: "New Profile...", planned: true)
-    identify(newProfile.button, .spaces, "newProfile")
-    let addRoute = SettingsAddRowView(title: "Add Route...", planned: true)
-    identify(addRoute.button, .spaces, "addRoute")
     var blocks: [SettingsBlockView] = []
     if !spaceRows.isEmpty {
       blocks.append(section("Spaces", spaceRows,
-                            note: "Change a Space\u{2019}s name, icon and theme from its header in the sidebar. "
-                              + "Choosing a profile for each Space is not available yet."))
+                            note: "Change a Space\u{2019}s name, icon and theme from its header in the sidebar."))
     }
-    blocks += [
-      section("Archive", archiveRows()),
-      section("Profiles", profiles + [newProfile],
-              note: "Each profile keeps its own Favorites, history, cookies, passwords and extensions."),
-      section("Link routing", [
-        row("Links from other apps open in", nil,
-            [popUp(.spaces, "linksFromOtherApps", ["Current Space", "Little Arkt"], "Little Arkt")], planned: true),
-        addRoute,
-      ]),
-    ]
+    if let rows = services.archiveRows { blocks.append(section("Archive", archiveRows(rows))) }
     return blocks
   }
 
@@ -226,20 +210,17 @@ extension SettingsWindowController {
   public static let archiveAfterTitles = ["1 hour", "6 hours", "12 hours", "24 hours", "7 days", "30 days", "Never"]
 
   /// "Archive Today tabs after" (the Default profile, BH-080, BH-081) and "Archive Little Arkt windows after"
-  /// (BH-137). Each choice applies at once; planned at the defaults when the app gives no `archiveRows`.
-  private func archiveRows() -> [SettingsBlockView] {
-    let rows = services.archiveRows
-    let tabs = popUp(.spaces, "archiveTodayAfter", Self.archiveAfterTitles, rows?.tabsAfter() ?? "12 hours")
-    tabs.onChange = { title in rows?.setTabsAfter(title) }
-    let littleArkt = popUp(.spaces, "archiveLittleArktAfter", Self.archiveAfterTitles,
-                           rows?.littleArktAfter() ?? "6 hours")
-    littleArkt.onChange = { title in rows?.setLittleArktAfter(title) }
+  /// (BH-137). Each choice applies at once.
+  private func archiveRows(_ rows: SettingsArchiveRows) -> [SettingsBlockView] {
+    let tabs = popUp(.spaces, "archiveTodayAfter", Self.archiveAfterTitles, rows.tabsAfter())
+    tabs.onChange = { title in rows.setTabsAfter(title) }
+    let littleArkt = popUp(.spaces, "archiveLittleArktAfter", Self.archiveAfterTitles, rows.littleArktAfter())
+    littleArkt.onChange = { title in rows.setLittleArktAfter(title) }
     archiveTabsPopUp = tabs
     archiveLittleArktPopUp = littleArkt
     return [
-      row("Archive Today tabs after", "Tabs you haven\u{2019}t looked at for this long move to the Archive.", [tabs],
-          planned: rows == nil),
-      row("Archive Little Arkt windows after", nil, [littleArkt], planned: rows == nil),
+      row("Archive Today tabs after", "Tabs you haven\u{2019}t looked at for this long move to the Archive.", [tabs]),
+      row("Archive Little Arkt windows after", nil, [littleArkt]),
     ]
   }
 
@@ -276,20 +257,14 @@ extension SettingsWindowController {
       self?.settings.playsReorderHaptics = on
     }
     reorderHapticsSwitch = reorderHaptics
-    let websites = SettingsSegmentedControl(segments: ["Light", "Dark", "Automatic"], selected: 2)
-    identify(websites, .appearance, "websitesUse")
     applyToolbarSetting(animated: false)
     return [
       SettingsSectionView(title: nil, body: SettingsGroupView([preview])),
-      section("Websites", [
-        row("Websites use", "Sites that offer a dark design switch with it.", [websites], planned: true),
-      ]),
       section("Toolbar", [toolbarRow, fullURLRow]),
       section("Sidebar", [
         row("Count Favorites in Command-1 to Command-8", nil, [favorites]),
         row("Command-9 opens the ninth tab", "When off, Command-9 opens the last tab.", [ninth]),
         row("Haptic feedback when reordering tabs", nil, [reorderHaptics]),
-        row("Play sound effects", nil, [toggle(.appearance, "soundEffects", on: true)], planned: true),
       ]),
     ]
   }
@@ -417,36 +392,7 @@ extension SettingsWindowController {
 
   // MARK: Privacy and Security
 
-  private func privacyBlocks() -> [SettingsBlockView] {
-    let permission: (String, String, String) -> SettingsRowView = { label, setting, value in
-      self.row(label, nil, [self.popUp(.privacy, setting, ["Ask", "Allow", "Block"], value), SettingsChevron(frame: .zero)],
-               planned: true)
-    }
-    let clear = destructive(.privacy, "clearBrowsingData", "Clear...")
-    return [
-      section("Tracking", [
-        row("Block third-party cookies", "Some sign-ins and embedded content may stop working.",
-            [toggle(.privacy, "blockThirdPartyCookies", on: true)], planned: true),
-        row("Block cookie banners", "Some pages may load incorrectly.",
-            [toggle(.privacy, "blockCookieBanners", on: false)], planned: true),
-        row("Safe Browsing", "Warns you about dangerous sites and downloads.",
-            [popUp(.privacy, "safeBrowsing", ["Enhanced protection", "Standard protection", "No protection"],
-                   "Standard protection")], planned: true),
-      ]),
-      section("Site permissions", [
-        permission("Location", "location", "Ask"),
-        permission("Camera", "camera", "Ask"),
-        permission("Microphone", "microphone", "Ask"),
-        permission("Notifications", "notifications", "Ask"),
-        permission("Pop-ups and redirects", "popups", "Block"),
-      ], note: "The arrow lists the sites you allowed or blocked. Change one site from the page with the site "
-        + "controls in the URL bar."),
-      section("Data", [
-        row("Clear browsing data", "History, cookies and cached files, for a time range.", [clear], planned: true),
-      ]),
-      crashReportsSection(),
-    ]
-  }
+  private func privacyBlocks() -> [SettingsBlockView] { [crashReportsSection()] }
 
   // MARK: Advanced
 
@@ -464,12 +410,6 @@ extension SettingsWindowController {
     let folderRow = row("Arkt\u{2019}s data folder", "The sidebar, the Archive and their backups.", [reveal])
     reveal.isEnabled = services.showDataFolder != nil
     return [
-      section("Pages", [
-        row("Open Picture in Picture when you leave a video tab", nil,
-            [toggle(.advanced, "autoPictureInPicture", on: true)], planned: true),
-        row("Drag the window from the top of web pages", "Hold Command to select text there instead.",
-            [toggle(.advanced, "dragWindowFromPage", on: true)], planned: true),
-      ]),
       section("Data", [importRow, folderRow]),
       section("Reset", [
         row("Reset all settings", "Your Spaces, tabs and the Archive stay as they are.",

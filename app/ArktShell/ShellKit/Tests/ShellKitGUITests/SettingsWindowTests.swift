@@ -341,25 +341,56 @@ final class SettingsWindowTests: XCTestCase {
                   "the note under the row is the design copy")
   }
 
-  /// Decision 4: an unbuilt row is shown, disabled: secondary label, control at 42 % and not enabled, caption ending
-  /// "Not available yet.".
-  func testUnbuiltRowsAreShownDisabled() throws {
+  /// Look 2027, group 5: only working rows, and one quiet line under the last group for what a pane does not have.
+  func testAPaneSaysWhatIsComingInOneLineUnderItsLastGroup() throws {
     let controller = make()
-    controller.show()
-    for name in ["updateAutomatically"] {
-      let control = try find(AXID.Settings.control("general", name), in: controller, as: SettingsSwitch.self)
-      XCTAssertFalse(control.isEnabled, name)
-      XCTAssertEqual(control.alphaValue, 0.42, accuracy: 0.001, name)
-      XCTAssertTrue(control.accessibilityHelp()?.hasSuffix("Not available yet.") == true, name)
-      let row = try XCTUnwrap(control.enclosingSettingsRow)
-      XCTAssertTrue(row.isPlanned)
-      XCTAssertTrue(row.captionText.hasSuffix("Not available yet."))
-      XCTAssertEqual(row.labelColor, ShellTokens.secondaryText.resolve(row.archiveFlavor))
+    let lines: [(SettingsPane, String?)] = [
+      (.general, "choosing what opens at launch, and automatic updates."),
+      (.spaces, "profiles, and choosing where links open."),
+      (.appearance, "light or dark websites, and sound effects."),
+      (.shortcuts, nil), (.extensions, nil),
+      (.privacy, "tracking protection, Safe Browsing, default site permissions and clearing browsing data."),
+      (.advanced, "Picture in Picture for videos, and dragging the window from a page."),
+    ]
+    XCTAssertEqual(lines.map(\.0), SettingsPane.allCases)
+    for (pane, text) in lines {
+      controller.show(pane: pane)
+      let view = try XCTUnwrap(shownPane(of: controller))
+      view.layoutSubtreeIfNeeded()
+      let found = view.blocks.compactMap { $0 as? SettingsComingLaterView }
+      XCTAssertEqual(found.map(\.label.stringValue), text.map { ["Coming later: \($0)"] } ?? [], "\(pane)")
+      guard let line = found.first else { continue }
+      XCTAssertTrue(view.blocks.last === line)
+      XCTAssertLessThanOrEqual(line.label.frame.width, 600)
+      XCTAssertEqual(line.label.cell?.accessibilityRole(), .staticText)
+      if view.blocks.count > 1 {
+        XCTAssertEqual(line.frame.minY - view.blocks[view.blocks.count - 2].frame.maxY, 18, "\(pane)")
+      }
     }
-    let restore = try find(AXID.Settings.control("general", "whenArktOpens"), in: controller,
-                           as: SettingsPopUpButton.self)
-    XCTAssertFalse(restore.isEnabled)
-    XCTAssertEqual(restore.selectedTitle, "Restore last windows")
+  }
+
+  func testNoPaneDrawsARowThatDoesNotWork() throws {
+    let controller = make()
+    for pane in SettingsPane.allCases {
+      controller.show(pane: pane)
+      let view = try XCTUnwrap(shownPane(of: controller))
+      for case let section as SettingsSectionView in view.blocks {
+        XCTAssertFalse((section.body as? SettingsGroupView)?.blocks.isEmpty == true, "\(pane): a group without a row")
+      }
+      XCTAssertFalse(controller.visibleTexts().contains { $0.contains("not available yet") }, "\(pane)")
+      XCTAssertFalse(controller.visibleTexts().contains { $0.contains("Not available yet") }, "\(pane)")
+    }
+    for (pane, name) in [(SettingsPane.general, "whenArktOpens"), (.general, "updateAutomatically"),
+                         (.spaces, "linksFromOtherApps"), (.spaces, "profile"), (.appearance, "websitesUse"),
+                         (.privacy, "safeBrowsing"), (.advanced, "autoPictureInPicture")] {
+      controller.show(pane: pane)
+      let identifier = AXID.Settings.control(pane.rawValue, name)
+      XCTAssertNil(shownPane(of: controller).flatMap { Self.view(identifier, in: $0) }, name)
+    }
+  }
+
+  private func shownPane(of controller: SettingsWindowController) -> SettingsPaneView? {
+    controller.paneContainer.subviews.first as? SettingsPaneView
   }
 
   /// BH-177: the row is a real switch, off until the user turns it on, and a later change follows the setting.
@@ -373,9 +404,7 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertFalse(control.isOn)
     XCTAssertEqual(control.alphaValue, 1, accuracy: 0.001)
     let row = try XCTUnwrap(control.enclosingSettingsRow)
-    XCTAssertFalse(row.isPlanned)
     XCTAssertEqual(row.captionText, "Command-Q asks before Arkt quits.")
-    XCTAssertFalse(row.captionText.contains("Not available yet."))
 
     control.performClick(nil)
     XCTAssertTrue(settings.warnsBeforeQuitting)
@@ -1191,16 +1220,12 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertEqual(controller.primaryActionCount(in: .spaces), 0)
   }
 
-  /// Without the archive rows' services the two thresholds stay planned at their defaults.
-  func testArchiveRowsArePlannedWithoutTheirServices() throws {
+  /// Without the archive rows' services there is no Archive group.
+  func testNoArchiveGroupWithoutItsServices() throws {
     let controller = make()
     controller.show(pane: .spaces)
-    for (name, title) in [("archiveTodayAfter", "12 hours"), ("archiveLittleArktAfter", "6 hours")] {
-      let popUp = try find(AXID.Settings.control("spaces", name), in: controller, as: SettingsPopUpButton.self)
-      XCTAssertFalse(popUp.isEnabled, name)
-      XCTAssertEqual(popUp.selectedTitle, title, name)
-      XCTAssertTrue(try XCTUnwrap(popUp.enclosingSettingsRow).isPlanned, name)
-    }
+    let pane = try XCTUnwrap(shownPane(of: controller))
+    XCTAssertNil(Self.view(AXID.Settings.control("spaces", "archiveTodayAfter"), in: pane))
   }
 
   /// #448: "Archive Today tabs after" and "Archive Little Arkt windows after" are real pop-ups with all seven
@@ -1228,13 +1253,11 @@ final class SettingsWindowTests: XCTestCase {
       XCTAssertTrue(popUp.isEnabled)
       XCTAssertEqual(popUp.items, options)
       XCTAssertEqual(popUp.alphaValue, 1, accuracy: 0.001)
-      XCTAssertFalse(try XCTUnwrap(popUp.enclosingSettingsRow).isPlanned)
     }
     XCTAssertEqual(today.selectedTitle, "24 hours")
     XCTAssertEqual(little.selectedTitle, "6 hours")
     XCTAssertEqual(today.accessibilityLabel(), "Archive Today tabs after")
     XCTAssertEqual(little.accessibilityLabel(), "Archive Little Arkt windows after")
-    XCTAssertFalse(try XCTUnwrap(today.enclosingSettingsRow).captionText.contains("Not available yet."))
 
     today.select("7 days")
     little.select("Never")

@@ -1,39 +1,47 @@
 import AppKit
 
-/// The Return key cap on the selected row: the shared one (`KeyCapLayer`) in the command bar's flavor. Decorative: the
-/// row's verb says what it does.
+/// The Return key cap on the selected row (design/look-2027/README.md, group 7): the look of the shared cap
+/// (`KeyCapLayer`) with the symbol instead of a letter, 22 wide. Decorative: the row's verb says what it does.
 @MainActor
 final class CommandBarKeyCapView: NSView {
-  private(set) var text = ""
   private var flavor: ThemeFlavor = .dark
-  private let cap = KeyCapLayer()
+  private let glyph = CALayer()
+  private var increasedContrast = false
 
   override var isFlipped: Bool { true }
 
   override init(frame: NSRect) {
     super.init(frame: frame)
     wantsLayer = true
-    layer?.addSublayer(cap)
+    ControlStyle.round(layer, corner: ControlStyle.smallCorner)
+    layer?.addSublayer(glyph)
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  func configure(_ text: String, flavor: ThemeFlavor) {
-    guard text != self.text || flavor != self.flavor else { return }
-    self.text = text
+  func configure(flavor: ThemeFlavor) {
+    let increased = ControlStyle.increaseContrast()
+    guard flavor != self.flavor || increased != increasedContrast || glyph.contents == nil else { return }
     self.flavor = flavor
+    increasedContrast = increased
     draw()
-    invalidateIntrinsicContentSize()
   }
 
   override func isAccessibilityElement() -> Bool { false }
 
   private func draw() {
-    cap.show(text, at: .zero, fill: ShellTokens.controlFill1.resolve(flavor),
-             text: ShellTokens.primaryText.resolve(flavor),
-             edge: ControlStyle.increaseContrast() ? AlertTokens.increasedContrastEdge.resolve(flavor) : nil,
-             scale: shellBackingScale)
+    let size = CommandBarGeometry.returnKeyCap
+    let box = CommandBarGeometry.returnGlyphSize
+    let image = SymbolImageCache.shared.symbol("return", box: box, weight: .medium,
+                                               color: ShellTokens.primaryText.resolve(flavor), scale: shellBackingScale)
+    ArchiveMotion.set {
+      layer?.backgroundColor = ShellTokens.controlFill1.resolve(flavor).cgColor
+      layer?.borderColor = AlertTokens.increasedContrastEdge.resolve(flavor).cgColor
+      layer?.borderWidth = increasedContrast ? 1 : 0
+      glyph.contents = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+      glyph.frame = CGRect(x: (size.width - box) / 2, y: (size.height - box) / 2, width: box, height: box)
+    }
   }
 
   override func viewDidChangeBackingProperties() {
@@ -41,7 +49,5 @@ final class CommandBarKeyCapView: NSView {
     draw()
   }
 
-  override var intrinsicContentSize: NSSize { size }
-  /// Square for one glyph; wider for a word.
-  var size: NSSize { KeyCapLayer.size(of: text) }
+  override var intrinsicContentSize: NSSize { CommandBarGeometry.returnKeyCap }
 }

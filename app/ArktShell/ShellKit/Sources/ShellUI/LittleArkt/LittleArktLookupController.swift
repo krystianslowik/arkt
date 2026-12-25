@@ -5,8 +5,8 @@ import AppKit
 /// closes the bar with nothing opened. It is keyboard-initiated, so it has no open or close animation.
 ///
 /// Screen-anchored rather than tied to a browser window: the system-wide hotkey (BH-130) reaches it while another app,
-/// a full-screen one included, is frontmost. It reuses the command bar's geometry, results and row views without
-/// editing them.
+/// a full-screen one included, is frontmost. It is the command bar's panel, rows and measures, light or dark with the
+/// system.
 @MainActor
 public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   NSTableViewDelegate, NSWindowDelegate {
@@ -22,7 +22,7 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
   var announce: AXAnnouncement.Poster = AXAnnouncement.post
 
   let panel = LittleArktLookupPanel()
-  let barView = LittleArktLookupView()
+  let barView = LittleArktLookupView(frame: .zero)
   private var undoReporter: FieldUndoReporter?
   /// Test seam: stands in for the screen's backing scale.
   var backingScaleOverride: CGFloat?
@@ -30,6 +30,11 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
   /// This show activated the app (the hotkey fired while another app was frontmost), so hiding hands activation back.
   private var activatedApp = false
   private var cellScale: CGFloat = 0
+  /// The rows are drawn again at the next reload, whatever they are.
+  private var needsReload = false
+  private var cellContrast = false
+  /// The system's appearance, which the bar follows on each show; tests replace it.
+  var appearance: @MainActor () -> NSAppearance = { NSApp.effectiveAppearance }
 
   private var backingScale: CGFloat { backingScaleOverride ?? screen?.backingScaleFactor ?? 2 }
 
@@ -49,7 +54,11 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
       return AXProxyRowContent(identifier: AXID.LittleArktLookup.row, label: results[row].title,
                                value: results[row].accessibilityCaption)
     }
-    barView.onHoverRow = { [weak self] row in self?.select(row, byKeyboard: false) }
+    barView.onHoverRow = { [weak self] row in
+      self?.select(row, byKeyboard: false)
+      return row
+    }
+    barView.table.onMouseDownRow = { [weak self] row in self?.select(row, byKeyboard: false) }
     NotificationCenter.default.addObserver(self, selector: #selector(appDidResignActive(_:)),
                                            name: NSApplication.didResignActiveNotification, object: nil)
   }
@@ -67,6 +76,7 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
     activatedApp = !NSApp.isActive
     if activatedApp { NSApp.activate() }
     barView.field.stringValue = ""
+    applyAppearance()
     reloadResults(display: false)
     panel.isPresented = true
     panel.orderFrontRegardless()
@@ -74,8 +84,21 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
     panel.makeKey()
     if barView.field.currentEditor() == nil { panel.makeFirstResponder(barView.field) }
     undoReporter?.forgetHistory()
+    (barView.field.currentEditor() as? NSTextView)?.insertionPointColor = BrandTokens.accentText
+      .resolve(barView.flavor).nsColor()
     barView.field.currentEditor()?.selectAll(nil)
     panel.contentView?.layoutSubtreeIfNeeded()
+  }
+
+  /// Light or dark, solid under Reduce Transparency, edged under Increase Contrast, as the command bar.
+  private func applyAppearance() {
+    let flavor = ThemeFlavor(appearance: appearance())
+    let contrast = barView.increaseContrast()
+    let cellsChanged = flavor != barView.flavor || contrast != cellContrast
+    cellContrast = contrast
+    panel.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
+    barView.apply(flavor: flavor)
+    if cellsChanged { needsReload = true }         // the reload that follows draws every row again
   }
 
   /// Esc, Return and losing key status. `returnActivation` hands the app back to the one that was frontmost before a
@@ -126,7 +149,7 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
   }
 
   private func commit(row: Int) {
-    guard row < results.count else { hide(); return }
+    guard results.indices.contains(row) else { hide(); return }
     switch results[row].kind {
     case .open(let url), .search(let url), .suggestion(let url), .pasteAndGo(let url):
       hide(returningActivation: false)
@@ -159,9 +182,11 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
   private func reloadResults(display: Bool) {
     let fresh = CommandBarResults.make(query: barView.field.stringValue, openTabs: openTabsProvider())
     let scale = backingScale
-    if fresh != results || scale != cellScale {
+    if fresh != results || scale != cellScale || needsReload {
+      needsReload = false
       results = fresh
       cellScale = scale
+      barView.setHoveredRow(nil)
       barView.table.reloadData()
     }
     if !results.isEmpty, barView.table.selectedRow != 0 {
@@ -210,16 +235,19 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
   public func numberOfRows(in tableView: NSTableView) -> Int { results.count }
 
   public func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-    let cell = tableView.makeView(withIdentifier: LittleArktLookupCellView.identifier, owner: nil) as? LittleArktLookupCellView
-      ?? LittleArktLookupCellView(frame: .zero)
-    cell.configure(results[row], scale: cellScale)
+    guard results.indices.contains(row) else { return nil }
+    let cell = tableView.makeView(withIdentifier: CommandBarCellView.identifier, owner: nil) as? CommandBarCellView
+      ?? CommandBarCellView(frame: .zero)
+    cell.configure(results[row], query: "", position: row + 1, count: results.count, flavor: barView.flavor,
+                   scale: cellScale, groupHeader: nil, favicon: nil, increasedContrast: cellContrast, wording: .lookup)
     return cell
   }
 
   public func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-    let rowView = tableView.makeView(withIdentifier: LittleArktLookupRowView.identifier, owner: nil) as? LittleArktLookupRowView
-      ?? LittleArktLookupRowView(frame: .zero)
-    rowView.identifier = LittleArktLookupRowView.identifier
+    let rowView = tableView.makeView(withIdentifier: CommandBarRowView.identifier, owner: nil) as? CommandBarRowView
+      ?? CommandBarRowView(frame: .zero)
+    rowView.identifier = CommandBarRowView.identifier
+    rowView.flavor = barView.flavor
     rowView.setAccessibilityIdentifier(AXID.LittleArktLookup.row)
     if results.indices.contains(row) {
       rowView.setAccessibilityLabel(results[row].title)
@@ -237,8 +265,8 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
 @MainActor
 final class LittleArktLookupPanel: NSPanel {
   init() {
-    super.init(contentRect: NSRect(x: 0, y: 0, width: LittleArktGeometry.preferredWidth,
-                                   height: LittleArktGeometry.inputHeight),
+    super.init(contentRect: NSRect(x: 0, y: 0, width: CommandBarGeometry.width,
+                                   height: CommandBarGeometry.inputHeight),
                styleMask: [.borderless, .fullSizeContentView], backing: .buffered, defer: false)
     level = .statusBar                              // over another app's full-screen window (needs a check on screen)
     hidesOnDeactivate = true
@@ -247,7 +275,6 @@ final class LittleArktLookupPanel: NSPanel {
     backgroundColor = .clear
     hasShadow = true
     animationBehavior = .none
-    appearance = NSAppearance(named: .darkAqua)     // the command bar's dark surface, on every Space
     collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
     alphaValue = 0
     ignoresMouseEvents = true
@@ -262,6 +289,17 @@ final class LittleArktLookupPanel: NSPanel {
     }
   }
 
+  /// The command bar's 2 pt caret.
+  private lazy var lookupFieldEditor: CommandBarFieldEditor = {
+    let editor = CommandBarFieldEditor(frame: .zero)
+    editor.isFieldEditor = true
+    return editor
+  }()
+
+  override func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? {
+    object is NSTextField ? lookupFieldEditor : super.fieldEditor(createFlag, for: object)
+  }
+
   override var canBecomeKey: Bool { isPresented }
   override var canBecomeMain: Bool { false }
 
@@ -271,120 +309,32 @@ final class LittleArktLookupPanel: NSPanel {
 
 // MARK: - View
 
-/// The lookup bar: the "Little Arkt" tag, the input, the divider and the results table. Frames are set in `layout()`,
-/// like the command bar's.
+/// The command bar's panel with the "Little Arkt" tag in the magnifier's place.
 @MainActor
-final class LittleArktLookupView: NSView {
-  /// The lookup field and its placeholder.
-  static let fieldFontSize: CGFloat = 18
+final class LittleArktLookupView: CommandBarView {
   let tagView = LittleArktLookupTagView()
-  let field = NSTextField()
-  let divider = NSView()
-  let scrollView = NSScrollView()
-  let table = LittleArktLookupTableView(frame: .zero)
 
-  /// Space between the tag and the field.
-  static let tagGap: CGFloat = 10
-
-  override var isFlipped: Bool { true }
-
-  override init(frame: NSRect) {
-    super.init(frame: frame)
-    wantsLayer = true
-    setAccessibilityElement(true)
-    setAccessibilityRole(.group)
-    setAccessibilityIdentifier(AXID.LittleArktLookup.root)
-    layer?.cornerRadius = LittleArktGeometry.cornerRadius
-    layer?.cornerCurve = .continuous
-    layer?.masksToBounds = true
-    layer?.backgroundColor = ShellTokens.lookupSurface.cgColor
-    layer?.borderWidth = 1
-    layer?.borderColor = ShellTokens.lookupBorder.cgColor
-
-    field.isBordered = false
-    field.isBezeled = false
-    field.drawsBackground = false
-    field.focusRingType = .none
-    field.font = .systemFont(ofSize: Self.fieldFontSize)
-    field.textColor = ShellTokens.lookupText.nsColor()
-    field.cell?.isScrollable = true
-    field.cell?.wraps = false
-    field.cell?.usesSingleLineMode = true
-    field.placeholderAttributedString = NSAttributedString(string: LittleArktLookup.placeholder, attributes: [
-      .font: NSFont.systemFont(ofSize: Self.fieldFontSize),
-      .foregroundColor: ShellTokens.lookupSecondaryText.nsColor(),
-    ])
-    field.setAccessibilityIdentifierWithCell(AXID.LittleArktLookup.field)
-    field.setAccessibilityLabelWithCell(LittleArktLookup.fieldLabel)
-    addSubview(tagView)
-    addSubview(field)
-
-    divider.wantsLayer = true
-    divider.layer?.backgroundColor = ShellTokens.lookupDivider.cgColor
-    addSubview(divider)
-
-    let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("result"))
-    table.addTableColumn(column)
-    table.headerView = nil
-    table.style = .plain
-    table.rowHeight = LittleArktGeometry.rowHeight
-    table.intercellSpacing = .zero
-    table.selectionHighlightStyle = .none
-    table.backgroundColor = .clear
-    table.refusesFirstResponder = true            // the field keeps focus; arrows are routed by the controller
-    table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
-    table.axProxyRows.setParent(self)             // the results reach accessibility as `littleArkt.lookup.results`
-    table.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect],
-                                         owner: self, userInfo: nil))
-    scrollView.documentView = table
-    scrollView.drawsBackground = false
-    scrollView.borderType = .noBorder
-    scrollView.hasVerticalScroller = true
-    scrollView.autohidesScrollers = true
-    scrollView.automaticallyAdjustsContentInsets = false
-    addSubview(scrollView)
+  init(frame: NSRect) {
+    super.init(frame: frame, identity: Identity(
+      root: AXID.LittleArktLookup.root, label: nil, field: AXID.LittleArktLookup.field,
+      fieldLabel: LittleArktLookup.fieldLabel, placeholder: LittleArktLookup.placeholder,
+      results: AXID.LittleArktLookup.results))
+    magnifier.isHidden = true
+    addSubview(tagView, positioned: .below, relativeTo: field)
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  /// Called with the result row under the pointer when it moves over one.
-  var onHoverRow: ((Int) -> Void)?
-
-  /// The input, the tag and, while results show, the proxy results table in place of the scroll view (`AXProxyRows`).
-  override func accessibilityChildren() -> [Any]? {
-    let children = (super.accessibilityChildren() ?? []).filter { child in
-      let view = (child as? NSView) ?? (child as? NSCell)?.controlView
-      return !(view?.isDescendant(of: scrollView) ?? false)
-    }
-    return scrollView.isHidden ? children : children + [table.axProxyRows.element]
-  }
-
-  override func mouseMoved(with event: NSEvent) {
-    let point = table.convert(event.locationInWindow, from: nil)
-    guard table.visibleRect.contains(point) else { return }
-    let row = table.row(at: point)
-    if row >= 0 { onHoverRow?(row) }
+  override var fieldTextStart: CGFloat {
+    CommandBarGeometry.edgeInset + tagView.intrinsicSize.width + CommandBarGeometry.partGap
   }
 
   override func layout() {
     super.layout()
-    let g = LittleArktGeometry.self
-    let tagSize = tagView.intrinsicSize
-    tagView.frame = NSRect(x: g.inputLeading, y: ((g.inputHeight - tagSize.height) / 2).rounded(),
-                       width: tagSize.width, height: tagSize.height)
-    let fieldHeight = ceil(field.intrinsicContentSize.height)
-    let fieldX = tagView.frame.maxX + Self.tagGap
-    field.frame = NSRect(x: fieldX, y: (g.inputHeight - fieldHeight) / 2,
-                         width: max(0, bounds.width - fieldX - g.inputLeading), height: fieldHeight)
-    let hasResults = bounds.height > g.inputHeight
-    divider.isHidden = !hasResults
-    scrollView.isHidden = !hasResults
-    divider.frame = NSRect(x: 0, y: g.inputHeight, width: bounds.width, height: 1)
-    let listTop = g.inputHeight + 1 + g.listPadding
-    scrollView.frame = NSRect(x: 0, y: listTop, width: bounds.width,
-                              height: max(0, bounds.height - listTop - g.listPadding))
-    table.tableColumns.first?.width = scrollView.contentSize.width
+    let size = tagView.intrinsicSize
+    tagView.frame = NSRect(x: CommandBarGeometry.edgeInset, y: (CommandBarGeometry.inputHeight - size.height) / 2,
+                           width: size.width, height: size.height)
   }
 }
 
@@ -421,37 +371,19 @@ final class LittleArktLookupTagView: NSView {
 
   /// The fill and the text with the padding; the tag never truncates in the app's copy.
   var intrinsicSize: NSSize {
-    NSSize(width: ceil(label.fittingSize.width) + 2 * Self.horizontalPadding, height: Self.height)
+    NSSize(width: ceil(label.fittingSize.width) + 2 * (Self.horizontalPadding - CommandBarGeometry.labelInset),
+           height: Self.height)
   }
 
+  override var isFlipped: Bool { true }
+
+  /// Capitals in the middle; the label's text starts `labelInset` inside its frame.
   override func layout() {
     super.layout()
-    let height = ceil(label.intrinsicContentSize.height)
-    label.frame = NSRect(x: Self.horizontalPadding, y: (bounds.height - height) / 2,
-                         width: max(0, bounds.width - 2 * Self.horizontalPadding), height: height)
-  }
-}
-
-/// The results table with its own accessibility proxy identifier, so the lookup rows are distinct from Cmd-T's.
-@MainActor
-final class LittleArktLookupTableView: NSTableView {
-  let axProxyRows = AXProxyRows(identifier: AXID.LittleArktLookup.results)
-
-  override init(frame frameRect: NSRect) {
-    super.init(frame: frameRect)
-    axProxyRows.attach(to: self)
-  }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-  override func reloadData() {
-    super.reloadData()
-    axProxyRows.invalidate()
-  }
-
-  override func selectRowIndexes(_ indexes: IndexSet, byExtendingSelection extend: Bool) {
-    super.selectRowIndexes(indexes, byExtendingSelection: extend)
-    axProxyRows.selectionDidChange()
+    let x = Self.horizontalPadding - CommandBarGeometry.labelInset
+    let baseline = ControlStyle.baseline(height: bounds.height, capHeight: ShellType.captionEmphasis.font.capHeight,
+                                         scale: shellBackingScale)
+    label.frame = NSRect(x: x, y: baseline - label.firstBaselineOffsetFromTop, width: max(0, bounds.width - 2 * x),
+                         height: ceil(label.intrinsicContentSize.height))
   }
 }

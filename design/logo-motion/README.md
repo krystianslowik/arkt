@@ -80,8 +80,9 @@ and Fold also on the Dune and Indigo Space colors. Other grounds are not checked
 4. **120 Hz.** Not seen on a 120 Hz screen, and not measured in the app. A frame has 8.3 ms there. Look first at the fast moments
    of Line: 0.7, 1.0, 3.1 and 3.27 s.
 5. **Press on hover.** The prototype plays it on a click and when the pointer enters. In the app hover could play it very often, so
-   whether it does is to be decided.
-6. **Places for Close, Press and Line.** About is the standard macOS panel today, and no design has a mark in it. No design shows
+   whether it does is to be decided. Decided for the About window: on a click only ([`design/about`](../about/README.md)).
+6. **Places for Close, Press and Line.** Close and Press have theirs in the About window, designed in
+   [`design/about`](../about/README.md); the app still opens the standard macOS panel. No design shows
    the mark at app start. An empty Space shows a dashed square and New Tab opens the command bar
    ([`design/look-2027`](../look-2027/README.md), group 6), so there is no mark to click or to unfold.
 7. **Fold again.** Whether it plays again when the welcome page comes back is not decided.

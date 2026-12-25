@@ -19,6 +19,7 @@ struct TourKeys: Equatable, Sendable {
 /// is scaled down as a whole.
 struct TourCapLayout: Equatable, Sendable {
   static let capSize: CGFloat = 72
+  static let corner = capSize * 2 / 9
 
   struct Cap: Equatable, Sendable {
     var glyph: String

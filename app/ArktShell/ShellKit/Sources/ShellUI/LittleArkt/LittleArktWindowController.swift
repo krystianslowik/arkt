@@ -384,7 +384,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       javaScriptDialogs.refresh()                             // the panels follow the rows' height
       messageCards.refresh()
     case .tabCrashed(let tab, _) where tab == shownTab:
-      refreshCrashedTab(crashed: tab)                         // #683
+      refreshCrashedTab()                                     // #683
     case .tabRecovered(let tab) where tab == shownTab:
       refreshCrashedTab()
     case .tabClosed(let tab, _) where tab == shownTab:
