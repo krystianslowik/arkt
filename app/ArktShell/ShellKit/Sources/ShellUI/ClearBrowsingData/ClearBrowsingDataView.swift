@@ -12,7 +12,6 @@ final class ClearBrowsingDataView: NSView {
   static let checkboxGap: CGFloat = 10
   static let summaryGap: CGFloat = 12
   static let keepGap: CGFloat = 16
-  static let keepRadius: CGFloat = 9
   static let actionsGap: CGFloat = 18
   static let dimmed: CGFloat = 0.5
   static let summaryFade: CFTimeInterval = 0.12
@@ -72,7 +71,7 @@ final class ClearBrowsingDataView: NSView {
   override var isFlipped: Bool { true }
 
   private func build() {
-    keepField.cornerRadius = Self.keepRadius
+    keepField.cornerRadius = ShellRadius.field
     keepField.cornerCurve = .continuous
     layer?.addSublayer(keepField)
     titleLabel.font = ShellType.dialogTitle.font

@@ -46,9 +46,10 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
   @MainActor private final class Spoken { var texts: [String] = [] }
 
   private func open(_ data: InMemoryDataClearing, on window: NSWindow? = nil, profile: String? = nil,
-                    reduceMotion: Bool = false, longWait: ManualSleeper = ManualSleeper())
+                    reduceMotion: Bool = false, longWait: ManualSleeper = ManualSleeper(),
+                    clearer: BrowsingDataClearer? = nil)
     -> (ClearBrowsingDataSheet, Spoken) {
-    let model = ClearBrowsingDataModel(clearer: BrowsingDataClearer(data), locale: Locale(identifier: "en_US"),
+    let model = ClearBrowsingDataModel(clearer: clearer ?? BrowsingDataClearer(data), locale: Locale(identifier: "en_US"),
                                        sleep: longWait.sleep)
     let sheet = ClearBrowsingDataSheet(model: model, profileName: profile, reduceMotion: reduceMotion)
     let spoken = Spoken()
@@ -377,6 +378,38 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
 
   // MARK: - Pictures
 
+  /// The Settings window as it shows, with its sheet when it has one.
+  private func picture(of window: NSWindow) throws -> Data {
+    func draw(_ window: NSWindow) throws -> NSImage {
+      let view = try XCTUnwrap(window.contentView?.superview)
+      view.layoutSubtreeIfNeeded()
+      let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+      view.cacheDisplay(in: view.bounds, to: bitmap)
+      let image = NSImage(size: view.bounds.size)
+      image.addRepresentation(bitmap)
+      return image
+    }
+    let back = try draw(window), front = try window.attachedSheet.map(draw), top: CGFloat = 52
+    // A sheet may be taller than its window, as on screen.
+    let size = NSSize(width: back.size.width, height: max(back.size.height, front.map { top + $0.size.height + 20 } ?? 0))
+    let result = try XCTUnwrap(NSBitmapImageRep(
+      bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8,
+      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+    result.size = size
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: result)
+    let behind = NSRect(origin: NSPoint(x: 0, y: size.height - back.size.height), size: back.size)
+    back.draw(in: behind)
+    if let front {
+      NSColor.black.withAlphaComponent(0.2).setFill()
+      behind.fill(using: .sourceAtop)
+      let x = ((size.width - front.size.width) / 2).rounded()
+      front.draw(in: NSRect(origin: NSPoint(x: x, y: size.height - top - front.size.height), size: front.size))
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    return try XCTUnwrap(result.representation(using: .png, properties: [:]))
+  }
+
   /// Writes `clear-browsing-data-<state>-<light|dark>.png` to the folder `ARKT_CLEAR_SHOTS_DIR` names; skipped without.
   func testPictures() async throws {
     guard let path = ProcessInfo.processInfo.environment["ARKT_CLEAR_SHOTS_DIR"], !path.isEmpty else {
@@ -390,9 +423,11 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
         if name == "failed" { data.failing = [.cookies] }
         let hold = ["clearing", "long"].contains(name) ? Hold(data) : nil
         let longWait = ManualSleeper()
-        let window = parent()
+        let clearer = BrowsingDataClearer(data)
+        let controller = try settings(FakeEngine(), clearer: clearer)     // the row follows while this lives
+        let window = try XCTUnwrap(controller.window)
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        let (sheet, _) = open(data, on: window, longWait: longWait)
+        let (sheet, _) = open(data, on: window, longWait: longWait, clearer: clearer)
         sheet.window?.appearance = window.appearance
         if ["alltime", "clearing", "long", "failed"].contains(name) { sheet.content.rangePopUp.select("All time") }
         await counted(sheet)
@@ -412,12 +447,20 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
           longWait.resumeNext()
           await browserDataImportUntil(name) { sheet.model.state.isLongWait }
         }
-        let view = try XCTUnwrap(sheet.window?.contentView)
-        view.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        let file = folder.appending(path: "clear-browsing-data-\(name)-\(dark ? "dark" : "light").png")
-        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: file)
+        let look = dark ? "dark" : "light"
+        try picture(of: window).write(to: folder.appending(path: "clear-browsing-data-\(name)-\(look).png"))
+        // What the row says when the sheet is closed.
+        if let row = ["long": "clearing", "failed": "failed", "alltime": "cleared"][name] {
+          if name == "alltime" {
+            sheet.content.clearButton.performClick(nil)
+            await browserDataImportUntil(name) { window.attachedSheet == nil }
+          }
+          if let open = window.attachedSheet { open.cancelOperation(nil) }
+          XCTAssertNotEqual(captions(in: try XCTUnwrap(window.contentView)), [
+            SettingsWindowController.clearBrowsingDataCaption], row)
+          withExtendedLifetime(controller) {}
+          try picture(of: window).write(to: folder.appending(path: "settings-row-\(row)-\(look).png"))
+        }
         hold?.release()
       }
     }

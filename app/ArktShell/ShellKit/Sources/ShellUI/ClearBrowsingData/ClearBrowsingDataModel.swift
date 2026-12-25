@@ -24,10 +24,10 @@ final class ClearBrowsingDataModel {
   private var clearNumber = 0
 
   init(clearer: BrowsingDataClearer, locale: Locale = .current, calendar: Calendar = .current,
-       sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+       sleep: (@Sendable (Duration) async throws -> Void)? = nil) {
     self.clearer = clearer
     self.calendar = calendar
-    self.sleep = sleep
+    self.sleep = sleep ?? { try await Task.sleep(for: $0) }
     state = ClearBrowsingDataState()
     state.locale = locale
   }
