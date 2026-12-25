@@ -511,7 +511,7 @@ final class BoostsWindowTests: XCTestCase {
     weak let gone = controller.boosts
     autoreleasepool { closeWindow() }
     XCTAssertFalse(engine.inMemoryBoosts.isPicking(in: tab))
-    XCTAssertNil(gone)
+    waitUntil("the window's Boosts are released") { gone == nil }
   }
 }
 

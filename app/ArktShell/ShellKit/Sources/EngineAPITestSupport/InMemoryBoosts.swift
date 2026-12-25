@@ -29,7 +29,7 @@ public final class InMemoryBoosts: EngineBoosts {
 
   public func site(of tab: TabID) -> String? {
     guard !privateTabs.contains(tab), let url = engine.snapshot(of: tab)?.url,
-          let scheme = url.scheme?.lowercased(), scheme != "file", !InMemoryEngine.internalSchemes.contains(scheme),
+          let scheme = url.scheme?.lowercased(), ["http", "https", "arkt-test"].contains(scheme),
           let host = url.host()?.lowercased(), !host.isEmpty else { return nil }
     return url.port.map { "\(host):\($0)" } ?? host
   }

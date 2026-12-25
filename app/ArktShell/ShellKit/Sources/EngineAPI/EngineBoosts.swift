@@ -6,7 +6,8 @@ import CoreGraphics
 // What a Boost may reach is the engine's to keep, whatever the shell asks for. Style and script of a Boost
 // - run on pages of exactly its own site, in the main frame, and never in another site's frame inside it;
 // - never run on a page of the browser itself, an extension's page, the Chrome Web Store, a local file or a page of an
-//   off-the-record profile: `site(of:)` is nil there;
+//   off-the-record profile, only on http and https: `site(of:)` is nil elsewhere, and a site the engine refuses is
+//   left out of the set;
 // - run in a world of their own (Chromium: an isolated world made for Boosts): the page's scripts cannot see the
 //   script, and it cannot see theirs. It has no extension API, no browser API and no permission the page does not have.
 
@@ -61,6 +62,7 @@ public protocol EngineBoosts: AnyObject {
   func site(of tab: TabID) -> String?
   /// The Boosts in effect from now on, in place of all earlier ones; at most one for a site. Styles reach open pages at
   /// once. A script reaches a page when it loads next, and what one did to an open page stays until then.
+  /// Returns at once, also while a page hangs: turning a Boost off must not wait for it.
   func setBoosts(_ boosts: [BoostContent])
   /// Lets the user pick elements of the tab's page with the pointer; `onEvent` hears each step until `stopPicking(in:)`
   /// or `.ended`. False when the tab has no site; nothing starts then. Picking that is on already goes on with the new
