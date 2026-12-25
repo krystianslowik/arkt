@@ -263,7 +263,7 @@ adds a fifth.
 A row that works but is off for now (Send Crash Report) stays, at 42 %. When a feature arrives, its row appears and its
 words leave the line; an empty line is not drawn. A group with no working row is not drawn. Top tabs and 680 wide stay.
 
-## 6. Pages without a page (`page-welcome`, `-crashed`, `-moved`, `-empty`, `-private`, `-colors`, `-small`, `-fit`, `-engine`, `-warning`)
+## 6. Pages without a page (`page-welcome`, `-welcome-contrast`, `-crashed`, `-moved`, `-empty`, `-private`, `-colors`, `-small`, `-fit`, `-engine`, `-warning`)
 
 The whole card takes the Space's theme, as the sidebar draws it. Title 24 semibold (line 29, tracking -0.24), at most 440
 wide; one sentence at 13, 6 below; buttons 28, 16 below. Insets 30 sides and 28 bottom, 24 sides when the card is
@@ -287,7 +287,7 @@ card (`directions/symbols.png`; A was a thin outline, B a filled plane). It is d
 
 | Page | SF Symbol | Weight | Strength |
 |---|---|---|---|
-| No Space yet | `square.grid.2x2` | light | full |
+| No Space yet | none: the Arkt mark, see below | | |
 | Page quit | `bandage` | light | full |
 | Tab elsewhere | `macwindow.on.rectangle` | regular | full |
 | Empty Space, private window of the kind Blank | `square.dashed` | light | full |
@@ -320,6 +320,28 @@ card (`directions/symbols.png`; A was a thin outline, B a filled plane). It is d
 
 The prototype has its own drawings after these symbols; the app uses the system's. The comparison picture still has
 a plus on the empty Space; it was dropped, because it looks like a button.
+
+### The Arkt mark on the welcome page
+
+The maintainer wants the logo on "Welcome to Arkt" and picked the real mustard mark on 2026-12-25, over the mark as a
+one-color watermark: "I would take 2, but animated, once we finish the animations. For now simply 2."
+
+- **File**: `design/brand/vector/arkt-mark.svg`, in its own colors, the same in light and dark. Full strength, no fade, no crop,
+  no shadow. Its drawn part is 327 x 310, at 61, 83 of the 456 canvas; all sizes here mean the drawn part, not the canvas.
+- **Size and place**: width `w = min(320, 50 % of the card's width, room / 1.2)`, with the same `room` as above. It stands
+  `w / 4` from the top and from the right edge of the page's area, which is the clear space of the brand rules. So it ends at least
+  24 above the title. Under 200 wide there is no mark: a card narrower than 400, or lower than about 390 with one line of
+  title and sentence.
+- **Increase Contrast**: it stays (`page-welcome-contrast`). It is the brand at full strength, not a faded decoration.
+- **VoiceOver**: not an accessibility element; the title already says "Welcome to Arkt". It takes no clicks.
+- **Right to left**: it moves to the top left; the mark itself never flips.
+- **On the card's sand color**: measured along the outline, the mark has a median of 2.1:1 against the card in light
+  (16 % of the outline reaches 3) and 5.2:1 in dark. It is a logo and carries no meaning the title does not, so 3:1 is not
+  required; its dark folds keep the shape readable. The brand rules name porcelain or graphite as the main field; the
+  welcome page's sand is an exception that came with this pick.
+- **Later**: the maintainer wants it animated: the ribbon folds itself into this mark. That design is in progress and gets its
+  own issue when it is picked. So the mark is a view of its own, at exactly this place and size, and the animation can take its
+  place. No animation code now, and nothing moves.
 
 ### Colors, theme and behavior
 
@@ -524,7 +546,7 @@ Not asked; the simplest answer that fits the picks. The maintainer can change an
 12. The focus ring starts 2 away from every control, 1 in the 36 bars (decided by the project lead; it covers what #735 asks).
 13. The page info tail points at the address field, 9 beside the lock, which is too near the window's edge.
 14. In "Leave this page?" Leave is treated as destructive, and a shortcut conflict has no main button.
-15. Which symbol stands for which page, the size rule, and no symbol at all with Increase Contrast.
+15. Which symbol stands for which page, the size rule, and no symbol at all with Increase Contrast. The Arkt mark stays.
 
 ## Building it
 
