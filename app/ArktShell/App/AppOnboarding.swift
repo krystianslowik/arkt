@@ -143,7 +143,7 @@ extension AppSession {
   /// Help > Welcome to Arkt: the same flow over the frontmost browser window (section 12).
   func showWelcome() {
     guard canShowWelcome else { return }
-    let window = windows.primary ?? windows.openWindow()
+    let window = windows.primaryRegular ?? windows.openWindow()
     window.showWindow(nil)
     presentOnboarding(on: window, mode: .reentry, resume: nil)
   }

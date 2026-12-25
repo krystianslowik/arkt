@@ -30,7 +30,8 @@ with a leading glyph, a sentence and one small neutral pill. The rules:
 - **Lists are recessed fields**, as in the Archive, not hairline-ruled blocks.
 - **Space color carries meaning.** Delete Space shows the Space's own theme swatch; toasts take their surface from the
   Space's theme.
-- **One focus ring.** Pills and links draw `ShellTokens.focusRing` (graphite in light, porcelain in dark, at 85 %, 3 pt, #642); text fields keep the system
+- **One focus ring.** Pills and links draw `ShellTokens.focusRing` (graphite in light, porcelain in dark, at 85 %, 3 pt, #642),
+  2 pt away from the control and 1 pt in the 36 pt bars (`design/look-2027`); text fields keep the system
   focus ring. Mustard is a fill only: never text, never a stroke.
 
 Everything an engine draws (extension sheets, permission panel, infobars) uses the same values, copied into the
@@ -90,7 +91,7 @@ enable delay, width (default 420), stacked buttons, neutral primary, Escape dism
 | Sheet corners | bottom corners 14, as the Archive's Clear Archive sheet | |
 | Panel corners | 12 (was 10) | change, see section 6 |
 | Alert corners | 14 | |
-| Focus ring | pills and links: `ShellTokens.focusRing`, 3 pt outside the control (`KeyboardFocusRingView`, #642); text fields: the system focus ring; never mustard | `ShellTokens.focusRing` |
+| Focus ring | pills and links: `ShellTokens.focusRing`, 3 pt wide, 2 pt away from the control, 1 pt in the 36 pt bars (`design/look-2027`) (`KeyboardFocusRingView`, #642); text fields: the system focus ring; never mustard | `ShellTokens.focusRing` |
 | Shadow | `overlayShadow`: 0.5 pt edge black 0.12 (dark white 0.20), 18 / 48 blur black 0.22 (dark 0.55), 3 / 10 black 0.10 | new AlertTokens.overlayShadow |
 
 Button order: trailing edge holds the answer that continues; the cancel answer is directly to its left; a third answer goes
@@ -129,6 +130,7 @@ The gain is the Space's own theme swatch and icon as the sheet's icon, so the us
 | Launch failure | Arkt couldn't open its data | Nothing was changed. Try again, or show the data folder. / Error: <type> <code> (secondary) | Show Data Folder (text link, leading), Quit, **Try Again** (primary, Return) |
 | Newer schema | This data was saved by a newer version of Arkt | Update Arkt to open it. Nothing was changed. | **Quit** (primary, Return) |
 | Quit with changes that cannot be saved (#1069; in place of "Quit Arkt?") | Your latest changes aren't saved. Quit anyway? | (none) | **Cancel** (Return, Escape), Quit Anyway (destructive) |
+| Restart in the update banner while downloads run (#722, [`design/restart-downloads`](../../design/restart-downloads/README.md)) | Stop 3 downloads and restart? (one: Stop 1 download and restart?) | Arkt restarts to install the update. Downloads that haven't finished will stop. | **Cancel** (Return, Escape), Restart (destructive) |
 | Crash report (next launch after a crash, switch off, asked once) | Arkt quit unexpectedly. Send a report? | The report has no web addresses, page titles, file paths or names. Nothing is sent until you review it in your browser. / You can change this in Settings, under Privacy. (secondary) | Don't Send (Escape), Always Send, **Send** (primary, Return); a window sheet on the browser window (#129) |
 | Extension install | Add "<name>"? (Chromium string) | subtitle: rating and users; list "It can:" + permissions in a recessed field | Open in Web Store (text link), Cancel, **Add Extension** |
 | Extension uninstall | Remove "<name>"? (Chromium string) | checkbox Report abuse (Chromium string) | Cancel, **Remove** (destructive) |
@@ -200,7 +202,8 @@ titles, close label, icon) and reserves the strip's height at the top of the tab
 on the card, in a split pane, in the Peek and in Little Arkt alike. The shell draws one full-width, non-activating
 child panel over that band (the dialogs' anchoring helper, full width instead of the 12 pt inset), with the page
 card's top corners, and no key focus. A tab keeps its list while it is hidden or moved; the strip follows the page.
-Dialogs and permission prompts anchor below the strip. Buttons, links and the close button go to the engine, whose
+Dialogs and permission prompts anchor below the strip, and so do the find bar, the zoom pill and a split pane's close
+button (#1193). Buttons, links and the close button go to the engine, whose
 delegate decides whether the infobar leaves (a delegate may keep it), so nothing is removed optimistically.
 
 ## 6. Engine restyle (values to copy)

@@ -5,8 +5,8 @@ extension ShellWindowSet {
   /// Chromium engine opens them itself). A web link opens in Little Arkt while the setting is on (#353), and no main
   /// window comes forward or opens for it.
   ///
-  /// Every other web (`http`, `https`) or file URL becomes a new Today tab in the primary window, which comes forward,
-  /// or in a new one when every window closed; also when no URL qualifies. Any other scheme is ignored.
+  /// Every other web (`http`, `https`) or file URL becomes a new Today tab in the most recent regular window,
+  /// which comes forward, or in a new one when there is none; also when no URL qualifies. Any other scheme is ignored.
   public func openFromOtherApp(_ urls: [URL]) {
     let links = urls.filter { opensInLittleArkt(link: $0) }
     let rest = urls.filter { Self.opensFromOtherApp($0) && !links.contains($0) }
@@ -15,7 +15,7 @@ extension ShellWindowSet {
   }
 
   private func openInMainWindow(_ urls: [URL]) {
-    let window = primary ?? openWindow()
+    let window = primaryRegular ?? openWindow()
     window.showWindow(nil)
     for url in urls { window.openFromOtherApp(url) }
   }

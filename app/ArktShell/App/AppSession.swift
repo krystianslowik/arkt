@@ -306,8 +306,8 @@ final class AppSession {
     // One undo unit on the primary window: Cmd-Z or the toast's Undo restores the pass; the toast shows only for two
     // or more tabs (alerts design, decision 3).
     autoArchive.onArchived = { [weak self] archived in
-      self?.windows.primary?.rememberAutoArchived(archived.map(\.id),
-                                                  toast: ToastText.autoArchiveToast(count: archived.count))
+      self?.windows.primaryRegular?.rememberAutoArchived(archived.map(\.id),
+                                                         toast: ToastText.autoArchiveToast(count: archived.count))
     }
     importer.onAutoArchiveClockReset = { [weak self] date in self?.autoArchive.clockDidReset(to: date) }
     // #355, BH-137: idle Little Arkt windows close and archive after "Archive Little Arkts after:" (the archive
@@ -395,7 +395,7 @@ final class AppSession {
     // Archived ids keep their stored favicons (`FaviconRetention`), so the rows show them.
     model.faviconLoader = { [weak self] ids in await self?.faviconWriter?.loadStored(ids).value ?? [:] }
     // The source Space wins; when it is gone the item lands in the Space on screen (BH-157 routing comes later).
-    model.currentSpaceProvider = { [weak self] in self?.windows.primary?.currentSpace }
+    model.currentSpaceProvider = { [weak self] in self?.windows.primaryRegular?.currentSpace }
     model.onRestored = { [weak self] restored, text in self?.didRestore(restored, toast: text) }
     model.onRestoreFailed = { [weak self] text in self?.shownWindow().toasts.show(Toast(text: text, kind: .error)) }
     let controller = ArchiveWindowController(dataSource: model)
@@ -433,10 +433,8 @@ final class AppSession {
   /// keep the newer one (#91).
   private func didRestore(_ restored: RestoredItem, toast text: String) {
     let window = shownWindow()
-    window.toasts.show(Toast(text: text, glyph: ToastText.restoredGlyph, actionTitle: "View")) { [weak window] in
-      guard let window, !window.isClosed else { return }
-      window.showWindow(nil)
-      window.activate(node: restored.nodeID)
+    window.toasts.show(Toast(text: text, glyph: ToastText.restoredGlyph, actionTitle: "View")) { [weak self] in
+      self?.windows.showInRegularWindow(restored.nodeID)
     }
     loadFavicons(of: [restored.nodeID])
   }
@@ -471,14 +469,10 @@ final class AppSession {
   private func makeLittleArktLookup() -> LittleArktLookupController {
     let bar = LittleArktLookupController()
     bar.onOpen = { [weak self] url in self?.windows.openLittleArkt(url: url) }
-    bar.onSwitch = { [weak self] node in
-      guard let window = self?.windows.primary else { return }
-      window.showWindow(nil)
-      window.activate(node: node)
-    }
+    bar.onSwitch = { [weak self] node in self?.windows.showInRegularWindow(node) }
     // Open tabs as suggestions, from the window the result would switch to.
     bar.openTabsProvider = { [weak self] in
-      guard let self, let window = self.windows.primary, let space = window.currentSpace else { return [] }
+      guard let self, let window = self.windows.primaryRegular, let space = window.currentSpace else { return [] }
       return CommandBarResults.openTabs(in: window.sidebar, space: space)
     }
     return bar
@@ -594,7 +588,8 @@ final class AppSession {
       self?.browserDataImport = nil
       Self.log.notice("browser data import finished imported \(outcome.importedAnything, privacy: .public)")
     }
-    if shownWindow().presentBrowserDataImport(source: model) == nil { browserDataImport = nil }
+    let window = windows.primaryRegular ?? windows.openWindow()
+    if window.presentBrowserDataImport(source: model) == nil { browserDataImport = nil }
   }
 
   /// The import behind the sheet and the first run's Import step: the sidebar part (Spaces, tabs, Favorites) through

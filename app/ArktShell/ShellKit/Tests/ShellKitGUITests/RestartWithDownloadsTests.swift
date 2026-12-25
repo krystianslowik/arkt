@@ -1,0 +1,244 @@
+import AppKit
+import Carbon.HIToolbox
+import EngineAPI
+import EngineAPITestSupport
+import XCTest
+@testable import ShellUI
+
+/// Restart in the sidebar banner while downloads run (#722, design/restart-downloads): one question for the whole app,
+/// on the window whose banner was clicked. The windows, the downloads and the banner are wired as in the app. No waits:
+/// every step is a synchronous call on the main actor.
+@MainActor
+final class RestartWithDownloadsTests: XCTestCase {
+  private static let update = SidebarNotice.update(version: "1.4.2")
+
+  private var folder: URL!
+  private var engine: InMemoryEngine!
+  private var source: ManualSidebarNoticeSource!
+  private var model: SidebarBannerModel!
+  private var center: SidebarBannerCenter!
+  private var set: ShellWindowSet!
+
+  override func setUp() async throws {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    folder = FileManager.default.temporaryDirectory.appending(path: "arkt-restart-\(UUID().uuidString)")
+    engine = InMemoryEngine(downloadFolder: folder)
+    source = ManualSidebarNoticeSource(notices: [Self.update])
+    model = SidebarBannerModel(source: source, dismissals: .ephemeral()) { _, _ in }
+    model.reduceMotion = { true }
+    center = SidebarBannerCenter(model: model)
+    set = ShellWindowSet(engine: engine, sidebar: StubSidebar.sample())
+    set.downloads = DownloadsCenter(engine: engine, settings: AppSettings.ephemeral())
+    set.downloads?.announce = { _ in }
+    set.sidebarBanner = center
+  }
+
+  override func tearDown() async throws {
+    center.closeRestartSheet()
+    for controller in set.controllers { controller.close() }
+    for id in engine.windowIDs { engine.closeWindow(id) }
+    try? FileManager.default.removeItem(at: folder)
+    set = nil
+    center = nil
+    model = nil
+    source = nil
+    engine = nil
+  }
+
+  private func openWindow() -> ShellWindowController { set.openWindow() }
+
+  private func pressRestart(in controller: ShellWindowController) {
+    controller.sidebarController.view.banner.restartButton.performClick(nil)
+  }
+
+  @discardableResult
+  private func start(_ name: String) -> DownloadID {
+    engine.beginDownload(url: URL(string: "https://files.example/\(name)")!, filename: name, totalBytes: 1_000)
+  }
+
+  private func question() throws -> DialogSheet { try XCTUnwrap(center.restartSheet) }
+
+  // MARK: When it asks
+
+  func testWithoutADownloadRestartAsksNothing() {
+    let window = openWindow()
+    pressRestart(in: window)
+    XCTAssertNil(center.restartSheet)
+    XCTAssertEqual(source.performed, [Self.update])
+  }
+
+  func testFinishedAndFailedDownloadsAskNothing() {
+    let window = openWindow()
+    engine.deliverDownloadBytes(start("done.pdf"), 1_000)
+    engine.interruptDownload(start("failed.pdf"), reason: .networkFailed)
+    pressRestart(in: window)
+    XCTAssertNil(center.restartSheet)
+    XCTAssertEqual(source.performed, [Self.update])
+  }
+
+  func testOneDownloadAsksOnTheWindowAndRestartsNothingYet() throws {
+    let window = openWindow()
+    start("one.pdf")
+    pressRestart(in: window)
+    let sheet = try question()
+    XCTAssertEqual(sheet.content, .restart(stoppingDownloads: 1))
+    XCTAssertTrue(sheet.window?.sheetParent === window.window)
+    XCTAssertTrue(source.performed.isEmpty)
+  }
+
+  func testSeveralDownloadsAreCountedWithThePausedOnes() throws {
+    let window = openWindow()
+    start("one.pdf")
+    engine.perform(.pause, on: start("two.pdf"))
+    start("three.pdf")
+    engine.deliverDownloadBytes(start("done.pdf"), 1_000)
+    pressRestart(in: window)
+    XCTAssertEqual(try question().content.title, "Stop 3 downloads and restart?")
+  }
+
+  // MARK: Answers
+
+  func testRestartInTheQuestionRestartsOnce() throws {
+    let window = openWindow()
+    start("one.pdf")
+    pressRestart(in: window)
+    let sheet = try question()
+    sheet.view.primaryButton.performClick(nil)
+    sheet.view.primaryButton.performClick(nil)
+    XCTAssertEqual(source.performed, [Self.update])
+    XCTAssertNil(center.restartSheet)
+    XCTAssertNil(window.window?.attachedSheet)
+  }
+
+  func testCancelReturnAndEscapeRestartNothingAndKeepTheBanner() throws {
+    let window = openWindow()
+    let id = start("one.pdf")
+    let answers: [(String, (DialogSheet) throws -> Void)] = [
+      ("Cancel", { $0.view.cancelButton?.performClick(nil) }),
+      ("Return", { sheet in
+        let window = try XCTUnwrap(sheet.window)
+        window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+          context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false,
+          keyCode: UInt16(kVK_Return))))
+      }),
+      ("Escape", { $0.window?.cancelOperation(nil) }),
+    ]
+    for (name, answer) in answers {
+      pressRestart(in: window)
+      try answer(try question())
+      XCTAssertNil(center.restartSheet, name)
+      XCTAssertNil(window.window?.attachedSheet, name)
+      XCTAssertTrue(source.performed.isEmpty, name)
+      XCTAssertEqual(window.sidebarController.view.banner.notice, Self.update, name)
+    }
+    XCTAssertEqual(engine.download(id)?.state, .inProgress)
+  }
+
+  // MARK: Changes while it is open
+
+  func testDownloadsThatFinishMeanwhileNeitherCloseTheQuestionNorRestart() throws {
+    let window = openWindow()
+    let ids = [start("one.pdf"), start("two.pdf")]
+    pressRestart(in: window)
+    let sheet = try question()
+    for id in ids { engine.deliverDownloadBytes(id, 1_000) }
+    XCTAssertTrue(center.restartSheet === sheet)
+    XCTAssertTrue(source.performed.isEmpty)
+    sheet.view.primaryButton.performClick(nil)
+    XCTAssertEqual(source.performed, [Self.update])
+  }
+
+  /// The update is withdrawn, dismissed in another window, replaced, or hidden by "Changes not saved": there is no
+  /// Restart to answer for any more.
+  func testTheQuestionGoesWithItsNotice() throws {
+    let window = openWindow()
+    start("one.pdf")
+    let changes: [(String, () -> Void, () -> Void)] = [
+      ("withdrawn", { self.source.notices = [] }, { self.source.notices = [Self.update] }),
+      ("a newer version", { self.source.notices = [.update(version: "1.4.3")] },
+       { self.source.notices = [Self.update] }),
+      ("not saved", { self.model.isSaveFailing = true }, { self.model.isSaveFailing = false }),
+      ("dismissed", { self.model.dismiss() }, {}),
+    ]
+    for (name, change, undo) in changes {
+      pressRestart(in: window)
+      let sheet = try question()
+      change()
+      XCTAssertNil(center.restartSheet, name)
+      XCTAssertNil(sheet.window?.sheetParent, name)
+      undo()
+    }
+    XCTAssertTrue(source.performed.isEmpty)
+  }
+
+  // MARK: Two windows, asked twice
+
+  func testASecondRestartInEitherWindowKeepsTheOneQuestion() throws {
+    let first = openWindow()
+    let second = openWindow()
+    start("one.pdf")
+    pressRestart(in: first)
+    let sheet = try question()
+    pressRestart(in: first)
+    pressRestart(in: second)
+    XCTAssertTrue(center.restartSheet === sheet)
+    XCTAssertNil(second.window?.attachedSheet)
+    XCTAssertTrue(source.performed.isEmpty)
+    let order = NSApp.orderedWindows
+    let place = { (window: NSWindow?) in order.firstIndex { $0 === window } ?? .max }
+    XCTAssertLessThan(place(first.window), place(second.window), "the window with the question comes forward")
+    sheet.view.primaryButton.performClick(nil)
+    XCTAssertEqual(source.performed, [Self.update])
+  }
+
+  /// The downloads belong to the app, not to a window: the window clicked asks about all of them.
+  func testTheSecondWindowAsksOnItself() throws {
+    _ = openWindow()
+    let second = openWindow()
+    start("one.pdf")
+    pressRestart(in: second)
+    XCTAssertTrue(try question().window?.sheetParent === second.window)
+  }
+
+  func testClosingTheAskingWindowTakesTheQuestionAlongAndTheOtherWindowCanAsk() throws {
+    let first = openWindow()
+    let second = openWindow()
+    start("one.pdf")
+    pressRestart(in: first)
+    first.close()
+    XCTAssertNil(center.restartSheet)
+    XCTAssertTrue(source.performed.isEmpty)
+    pressRestart(in: second)
+    XCTAssertTrue(try question().window?.sheetParent === second.window)
+  }
+
+  func testAnotherSheetOnTheWindowIsNotCovered() throws {
+    let window = openWindow()
+    start("one.pdf")
+    let other = DialogSheet(content: .quitWarning)
+    other.begin(on: try XCTUnwrap(window.window))
+    pressRestart(in: window)
+    XCTAssertNil(center.restartSheet)
+    XCTAssertTrue(source.performed.isEmpty)
+    other.dismiss()
+  }
+
+  // MARK: VoiceOver
+
+  func testVoiceOverReadsTheQuestionAndWhatRestartDoes() throws {
+    let window = openWindow()
+    for name in ["one.pdf", "two.pdf", "three.pdf"] { start(name) }
+    pressRestart(in: window)
+    let sheet = try question()
+    XCTAssertEqual(sheet.window?.accessibilityLabel(), "Stop 3 downloads and restart?")
+    XCTAssertEqual(sheet.window?.accessibilitySubrole(), .dialog)
+    XCTAssertEqual(sheet.view.accessibilityHelp(),
+                   "Arkt restarts to install the update. Downloads that haven't finished will stop.")
+    XCTAssertEqual(sheet.view.primaryButton.accessibilityLabel(), "Restart")
+    XCTAssertEqual(sheet.view.primaryButton.accessibilityHelp(), "Stops the downloads and restarts Arkt")
+    XCTAssertEqual(sheet.view.cancelButton?.accessibilityLabel(), "Cancel")
+    XCTAssertTrue(sheet.view.initialFocus === sheet.view.cancelButton, "focus starts on Cancel")
+  }
+}

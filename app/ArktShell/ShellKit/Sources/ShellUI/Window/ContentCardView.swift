@@ -22,6 +22,11 @@ public final class ContentCardView: NSView {
       needsLayout = true
     }
   }
+  /// The height of the infobar strip over the top of this card's page (#1193); the window keeps it current. What the
+  /// card draws at the top of the page starts below it.
+  var infobarHeight: CGFloat = 0 {
+    didSet { if infobarHeight != oldValue { needsLayout = true } }
+  }
   /// Drawn above the page (a sibling of `clipView`, added after it), centered near the bottom edge.
   var toastView: ToastView? {
     didSet {
@@ -58,6 +63,8 @@ public final class ContentCardView: NSView {
   }
   /// The link status pill (#114), above the page at a bottom corner; created on first use.
   private(set) var statusPillView: StatusPillView?
+  /// The loading line on the card's top edge (#649); created on first use.
+  private(set) var loadingEdge: LoadingEdgeView?
   /// The pointer moved over the card, in the card's coordinates; set with the pill, which it keeps out of the way.
   var onPointerMoved: (@MainActor (CGPoint) -> Void)?
   /// Multiplies the hairline border's opacity. A split draws its focused pane at 1 and the others at 0.5 [I]
@@ -227,6 +234,7 @@ public final class ContentCardView: NSView {
     layoutZoomPill()
     layoutStatusPill()
     layoutToast()
+    loadingEdge?.place(in: clipView.bounds)
     let ring = ShellTokens.splitPaneFocusRingWidth
     paneFocusRing.frame = bounds.insetBy(dx: -ring, dy: -ring)
     // An explicit shadow path avoids an offscreen pass to derive the shadow shape from content alpha.
@@ -246,6 +254,7 @@ public final class ContentCardView: NSView {
     border.alpha *= Double(borderEmphasis)
     clip.borderColor = border.cgColor
     applyBorderWidth()
+    applyLoadingEdgeColor()
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     paneFocusRing.borderColor = ShellTokens.splitPaneFocusRing.resolve(flavor).cgColor
@@ -307,21 +316,30 @@ public final class ContentCardView: NSView {
     closeButton?.setRevealed(allowsClose && (isHovered || closeHasFocus), animated: animated)
   }
 
-  /// Top trailing: centered in the Toolbar strip at the Toolbar's padding when it shows, else inset from the corner.
+  /// Top trailing: centered in the Toolbar strip at the Toolbar's padding when it shows, else inset from the corner of
+  /// the page, below its infobar strip.
   private func layoutCloseButton() {
     guard let closeButton else { return }
     let size = SplitPaneCloseButton.size
-    let top = showsToolbar ? ((ContentToolbarView.stripHeight - size) / 2).rounded() : SplitPaneCloseButton.inset
+    let top = showsToolbar ? ((ContentToolbarView.stripHeight - size) / 2).rounded()
+      : infobarHeight + SplitPaneCloseButton.inset
     let trailing = showsToolbar ? ContentToolbarView.horizontalPadding : SplitPaneCloseButton.inset
     let frame = CGRect(x: bounds.maxX - trailing - size, y: bounds.maxY - top - size, width: size, height: size)
     if closeButton.frame != frame { closeButton.frame = frame }
   }
 
-  /// 12 points from the top and trailing edges of this card's page area, below the Toolbar when it shows. On a split
+  /// The page area without the infobar strip over its top.
+  private var openContentFrame: CGRect {
+    var frame = split.contentFrame
+    frame.size.height = max(0, frame.height - infobarHeight)
+    return frame
+  }
+
+  /// 12 points from the top and trailing edges of this card's page area, below the Toolbar and the infobars. On a split
   /// pane that page area is the pane, so the bar anchors there rather than to the whole content card.
   func layoutFindBar() {
     guard let findBarView, !findBarView.isHidden, findBarView.superview === self else { return }
-    let frame = FindBarLayout.frame(in: split.contentFrame)
+    let frame = FindBarLayout.frame(in: openContentFrame)
     if findBarView.frame != frame { findBarView.frame = frame }
   }
 
@@ -330,7 +348,7 @@ public final class ContentCardView: NSView {
   func layoutZoomPill() {
     guard let zoomPillView, !zoomPillView.isHidden, zoomPillView.superview === self else { return }
     let findBar = findBarView.flatMap { $0.isHidden || $0.superview !== self ? nil : $0.frame }
-    let frame = ZoomPillLayout.frame(in: split.contentFrame, resetWidth: zoomPillView.resetWidth, below: findBar)
+    let frame = ZoomPillLayout.frame(in: openContentFrame, resetWidth: zoomPillView.resetWidth, below: findBar)
     if zoomPillView.frame != frame { zoomPillView.frame = frame }
   }
 
@@ -359,6 +377,36 @@ public final class ContentCardView: NSView {
     let width = pill.preferredWidth(maxWidth: StatusPillGeometry.maxWidth(cardWidth: bounds.width))
     let frame = StatusPillGeometry.frame(corner: pill.corner, width: width, in: bounds)
     if pill.frame != frame { pill.frame = frame }
+  }
+
+  // MARK: Loading line (#649)
+
+  /// What VoiceOver says when the line appears, and the card's value while it shows.
+  static let loadingLabel = "Loading"
+
+  /// Shows the line on the top edge, inside the card's corners, above the page and the Toolbar.
+  func showLoadingEdge(reduceMotion: Bool) {
+    let edge = loadingEdge ?? LoadingEdgeView()
+    if loadingEdge == nil {
+      clipView.addSubview(edge, positioned: .above, relativeTo: nil)
+      loadingEdge = edge
+      applyLoadingEdgeColor()
+    }
+    edge.place(in: clipView.bounds)
+    edge.show(reduceMotion: reduceMotion)
+  }
+
+  /// Takes the line off at once.
+  func removeLoadingEdge() { loadingEdge?.takeDown() }
+
+  private func applyLoadingEdgeColor() {
+    guard let loadingEdge else { return }
+    let token = increaseContrast() ? ShellTokens.loadingEdgeIncreasedContrast : ShellTokens.loadingEdge
+    loadingEdge.setColor(token.resolve(ThemeFlavor(appearance: effectiveAppearance)).cgColor)
+  }
+
+  public override func accessibilityValue() -> Any? {
+    loadingEdge?.isShown == true ? Self.loadingLabel : super.accessibilityValue()
   }
 
   public override func mouseMoved(with event: NSEvent) {
