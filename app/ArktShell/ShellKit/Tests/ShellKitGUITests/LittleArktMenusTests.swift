@@ -147,7 +147,7 @@ final class LittleArktMenusTests: XCTestCase {
     let second = set.openWindow(opensFirstTab: false)
     second.activate(node: node)                            // Tab Handoff: the page moves to the second window
     waitUntil("the page is in the second window") { second.currentTab == tab }
-    XCTAssertTrue(first.rootView.card.contentView is HandoffPlaceholderView)
+    XCTAssertTrue(first.rootView.card.contentView is PageNoticeView)
 
     let outline = try XCTUnwrap(first.sidebarController.outline(containing: node))
     outline.handleClick(row: outline.row(for: node), modifiers: [.command, .option])
@@ -157,9 +157,9 @@ final class LittleArktMenusTests: XCTestCase {
     XCTAssertNil(source.node(node))
     XCTAssertTrue(archived.isEmpty)
     XCTAssertEqual(first.currentNode, sibling, "the clicking window moves on to the next tab")
-    XCTAssertFalse(second.rootView.card.contentView is HandoffPlaceholderView, "no placeholder for a gone row")
+    XCTAssertFalse(second.rootView.card.contentView is PageNoticeView, "no placeholder for a gone row")
     XCTAssertNil(second.currentTab)
-    XCTAssertFalse(first.rootView.card.contentView is HandoffPlaceholderView)
+    XCTAssertFalse(first.rootView.card.contentView is PageNoticeView)
   }
 
   /// A window on the placeholder of a row that leaves some other way (Delete, auto-archive) drops the placeholder.
@@ -172,11 +172,11 @@ final class LittleArktMenusTests: XCTestCase {
     let second = set.openWindow(opensFirstTab: false)
     second.activate(node: node)
     waitUntil("the page is in the second window") { second.currentTab == tab }
-    XCTAssertTrue(first.rootView.card.contentView is HandoffPlaceholderView)
+    XCTAssertTrue(first.rootView.card.contentView is PageNoticeView)
 
     source.removeNode(node)
 
-    XCTAssertFalse(first.rootView.card.contentView is HandoffPlaceholderView)
+    XCTAssertFalse(first.rootView.card.contentView is PageNoticeView)
   }
 
   // MARK: Opt-Cmd-click a pinned tab or a Favorite (design: the row stays)

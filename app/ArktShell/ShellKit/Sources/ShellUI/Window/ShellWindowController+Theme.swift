@@ -12,6 +12,7 @@ extension ShellWindowController {
     sidebarController.themeContext = observer.context
     sidebarController.onThemePreview = { [weak self] index, theme in
       self?.rootView.themeBackground.previewTheme(theme, at: index)
+      self?.refreshNoticeThemes()
     }
     sidebarController.onThemeCreatorChange = { [weak self] open in
       self?.rootView.themeBackground.crossfadeSpring = open ? SpringPreset.firm.parameters : nil

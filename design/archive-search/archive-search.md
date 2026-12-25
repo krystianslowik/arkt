@@ -125,15 +125,15 @@ remembers nothing between openings: every open starts unfiltered with an empty s
 **Entry points.** Two, one flow:
 
 1. Window > Clear Archive… (the unbound menu item, KB-043; rebindable as `clearArchive`). Enabled whenever the
-   archive is not empty. If the Archive window is not open, it opens and comes forward first — one consistent
+   archive is not empty or a copy was kept. The Library opens on its Archive section first — one consistent
    place for the confirmation and the result (see open question 3 for the alternative).
-2. A quiet "Clear Archive…" text link at the leading edge of the Archive window's footer, as far from Restore
+2. A quiet "Clear Archive…" text link at the leading edge of the Archive section's footer, as far from Restore
    (trailing edge) as the window allows: 12 pt `destructiveText`, no fill and no bezel, underlined on hover.
-   Disabled (40 %) when the archive is empty. It is deliberately not a button: a destructive action that empties
+   Disabled (40 %) when the archive is empty and no copy was kept. It is deliberately not a button: a destructive action that empties
    the whole archive should never look like a peer of Restore.
 
 **The confirmation.** The shared dialog sheet from `docs/design/alerts-sheets-toasts.md` (its content model
-already names Clear Archive BH-087 as a consumer), hosted as a window sheet on the Archive window:
+already names Clear Archive BH-087 as a consumer), hosted as a window sheet on the Library window:
 
 - Title: **Clear the Archive?**
 - Body: **All 42 archived items are removed from Arkt. This cannot be undone. Backups on this Mac may keep them for
@@ -143,6 +143,24 @@ already names Clear Archive BH-087 as a consumer), hosted as a window sheet on t
   filters.** — Clear Archive always empties the whole archive (`removeAll`), never just what is on screen.
 - Buttons: Cancel and **Clear Archive**, both neutral pills (28 high, fully round, `sidebarItemHovered`), Clear
   Archive with a `destructiveText` title. Neither is mustard and neither has the Return key; Escape is Cancel.
+
+**A kept copy from before an update** (#1087, `Backups/BeforeUpdate/Kept`). While one exists, the menu item and the link
+stay enabled, also with an empty Archive.
+
+- With items, a last paragraph: **Arkt also kept a copy of your data from before an update, made on 25 December 2026. It
+  may hold archived items and stays on this Mac until you delete it.** Below it a checkbox, off: **Also delete this copy.
+  Tabs that are only in it are lost.** Several: **Arkt also kept 2 copies of your data from before updates. They may hold
+  archived items and stay on this Mac until you delete them.** and **Also delete them. Tabs that are only in them are
+  lost.** (one line: a checkbox title does not wrap).
+- With an empty Archive the sheet asks only about the copy: **Delete the Kept Copy?** (**Delete the 2 Kept Copies?**), the
+  paragraph without "also" and with "Tabs that are only in it are lost.", Cancel and **Delete Copy** (**Delete Copies**).
+- When the Archive could not be read or counted, there is no sheet but the toast **The Archive could not be read.** The
+  copy may be the only good data then, so nothing offers to delete it.
+- When the copies could not be listed, the sheet has no checkbox and says: **Arkt could not check whether it kept a copy
+  of your data from before an update.** With an empty Archive there is no sheet, and a toast says it.
+- The copy is deleted after the Archive was cleared, and never when that failed. Toasts: **The Archive has been cleared
+  and the copy deleted.**, **The Archive has been cleared, but the copy could not be deleted.**, **The copy has been
+  deleted.**, **The copy could not be deleted.**
 
 **After.** The store is emptied, the list shows the empty state ("No Archived Tabs" — final copy for the empty
 Archive belongs to the empty-states surface in #304; this is a placeholder), and a toast in the Archive window,

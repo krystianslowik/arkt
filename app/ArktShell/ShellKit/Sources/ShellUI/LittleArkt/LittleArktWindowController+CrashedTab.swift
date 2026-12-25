@@ -13,26 +13,25 @@ extension LittleArktWindowController {
     return presenter
   }
 
-  /// Puts the view on the card while the shown tab is crashed and takes it off otherwise. `crashed`: the crash was
-  /// just reported, so the view plays its entrance. A new view takes the focus on Reload when the window's focus was
-  /// on the page (or nowhere).
-  func refreshCrashedTab(crashed: TabID? = nil) {
+  /// Puts the view on the card while the shown tab is crashed and takes it off otherwise. A new view takes the
+  /// focus on Reload when the window's focus was on the page (or nowhere). This window has no Space: no theme.
+  func refreshCrashedTab() {
     var placements: [CrashedTabPresenter.Placement] = []
     if let tab = shownTab, card.contentView != nil, card.contentView === engine.contentView(for: tab),
        let snapshot = engine.snapshot(of: tab), snapshot.crash != nil {
-      placements.append(.init(card: card, tab: tab, host: snapshot.url.flatMap(HostDisplay.host(of:))))
+      placements.append(.init(card: card, tab: tab, host: snapshot.url.flatMap(HostDisplay.host(of:)), theme: nil))
     }
-    let made = crashedTabs.apply(cards: [card], placements: placements, crashedNow: crashed)
+    let made = crashedTabs.apply(cards: [card], placements: placements)
     guard let view = crashedTabs.view(on: card) else { return }
     view.isDefault = true                                     // one page per window: Return is its Reload
-    guard made.contains(where: { $0 === view }), CrashedTabView.focusIsOnPage(of: card, in: window) else { return }
-    window.makeFirstResponder(view.reloadButton)              // with Full Keyboard Access; else Return presses it
+    guard made.contains(where: { $0 === view }), PageNoticeView.focusIsOnPage(of: card, in: window) else { return }
+    window.makeFirstResponder(view.mainButton)                // with Full Keyboard Access; else Return presses it
   }
 
   /// Reload on the view: the engine reloads the page; `.tabRecovered` takes the view down, and the page gets the focus
   /// when it was on the card.
   private func reloadCrashedTab(_ tab: TabID) {
-    let focusOnPage = CrashedTabView.focusIsOnPage(of: card, in: window)
+    let focusOnPage = PageNoticeView.focusIsOnPage(of: card, in: window)
     engine.reload(tab)
     if focusOnPage, tab == shownTab, let page = engine.contentView(for: tab), page.window === window {
       window.makeFirstResponder(page)

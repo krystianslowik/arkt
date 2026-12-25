@@ -1,6 +1,6 @@
 import AppKit
 
-/// The command bar field's editor: its caret is 2 pt wide (README, Look), drawn in the mustard the controller sets.
+/// The command bar field's editor: its caret is 2 pt wide (README, Look), drawn in the color the controller sets.
 @MainActor
 final class CommandBarFieldEditor: NSTextView {
   static let caretWidth: CGFloat = 2
@@ -23,7 +23,7 @@ final class CommandBarFieldEditor: NSTextView {
 @MainActor
 final class CommandBarPanel: NSPanel {
   init() {
-    super.init(contentRect: NSRect(x: 0, y: 0, width: CommandBarGeometry.maxWidth,
+    super.init(contentRect: NSRect(x: 0, y: 0, width: CommandBarGeometry.width,
                                    height: CommandBarGeometry.inputHeight),
                styleMask: [.borderless, .fullSizeContentView], backing: .buffered, defer: false)
     isFloatingPanel = true

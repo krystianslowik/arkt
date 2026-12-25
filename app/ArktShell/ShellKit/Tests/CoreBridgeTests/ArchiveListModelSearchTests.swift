@@ -241,6 +241,96 @@ struct ArchiveListModelSearchTests {
     #expect(cleared == 0)
   }
 
+  // MARK: - Kept copies (#1087)
+
+  private actor FakeKeptCopies: KeptCopyStoring {
+    var copies: [KeptCopy]
+    var fails = false
+    private(set) var deleted: [[KeptCopy]] = []
+
+    init(_ copies: [KeptCopy]) { self.copies = copies }
+
+    func setFails(_ fails: Bool) { self.fails = fails }
+    func add(_ copy: KeptCopy) { copies.append(copy) }
+    func keptCopies() throws -> [KeptCopy] {
+      if fails { throw CancellationError() }
+      return copies
+    }
+    func deleteKeptCopies(_ copies: [KeptCopy]) throws {
+      if fails { throw CancellationError() }
+      deleted.append(copies)
+      self.copies.removeAll(where: copies.contains)
+    }
+  }
+
+  /// A page names the kept copies; deleting takes exactly those it is given, also after a refresh that found another,
+  /// and clearing the archive alone takes none.
+  @Test func keptCopiesAreNamedAndOnlyThoseGivenAreDeleted() async throws {
+    let base = try Harness(items: [Self.tab("One", ago: 10)])
+    let named = KeptCopy(name: "a", date: Self.now)
+    let kept = FakeKeptCopies([named])
+    let model = ArchiveListModel(source: base.source, store: base.store, coordinator: base.coordinator,
+                                 keptCopies: kept)
+    let shown = try #require(await model.loadPage().keptCopies)
+    #expect(shown == [ArchiveKeptCopy(id: "a", date: Self.now)])
+
+    #expect(await model.clearArchive())
+    #expect(await kept.deleted.isEmpty)
+    await kept.add(KeptCopy(name: "b", date: Self.now))
+    #expect(await model.refresh().keptCopies?.count == 2)
+    await kept.setFails(true)
+    #expect(await model.deleteKeptCopies(shown) == false)
+    #expect(await model.refresh().keptCopies == nil, "could not be listed, which is not none")
+    await kept.setFails(false)
+    #expect(await model.deleteKeptCopies(shown))
+    #expect(await kept.deleted == [[named]])
+    #expect(await model.loadPage().keptCopies?.map(\.id) == ["b"])
+  }
+
+  /// Lists only when told to.
+  private actor HeldKeptCopies: KeptCopyStoring {
+    private var held: [CheckedContinuation<Void, Never>] = []
+    /// One element for each call that waits.
+    let calls: AsyncStream<Void>
+    private let called: AsyncStream<Void>.Continuation
+
+    init() { (calls, called) = AsyncStream.makeStream() }
+
+    func keptCopies() async -> [KeptCopy] {
+      await withCheckedContinuation {
+        held.append($0)
+        called.yield()
+      }
+      return [KeptCopy(name: "a", date: Date(timeIntervalSinceReferenceDate: 0))]
+    }
+    func deleteKeptCopies(_ copies: [KeptCopy]) {}
+    func releaseFirst() { if !held.isEmpty { held.removeFirst().resume() } }
+  }
+
+  /// A first load that a second one overtakes knows nothing about the copies yet, which is not that there are none.
+  @Test(.timeLimit(.minutes(1))) func anOvertakenFirstLoadDoesNotSayThereAreNoCopies() async throws {
+    let base = try Harness(items: [Self.tab("One", ago: 10)])
+    let kept = HeldKeptCopies()
+    let model = ArchiveListModel(source: base.source, store: base.store, coordinator: base.coordinator,
+                                 keptCopies: kept)
+    var calls = kept.calls.makeAsyncIterator()
+    let first = Task { await model.loadPage() }
+    await calls.next()
+    let second = Task { await model.refresh() }
+    await calls.next()
+    await kept.releaseFirst()
+    let overtaken = await first.value
+    #expect(overtaken.keptCopies == nil)
+    #expect(overtaken.total == nil)
+    await kept.releaseFirst()
+    #expect(await second.value.keptCopies?.count == 1)
+  }
+
+  @Test func withoutAStoreThereAreNoKeptCopies() async throws {
+    let harness = try Harness()
+    #expect(await harness.model.loadPage().keptCopies == [])
+  }
+
   // MARK: - Education banner (BH-089)
 
   @Test func bannerWaitsForAnAutoArchivedItem() async throws {

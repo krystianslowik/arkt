@@ -95,8 +95,8 @@ extension AppCommands: NSMenuItemValidation {
     case #selector(showLibrary(_:)), #selector(showArchive(_:)):
       return session.hasLibrary
     case #selector(clearArchive(_:)):
-      session.refreshArchiveHasItems()                 // off main; applies from the next validation
-      return session.hasLibrary && session.archiveHasItems
+      session.refreshCanClearArchive()                 // off main; applies from the next validation
+      return session.hasLibrary && session.canClearArchive
     default:
       return true
     }

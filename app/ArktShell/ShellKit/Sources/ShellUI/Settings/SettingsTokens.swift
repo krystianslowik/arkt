@@ -68,6 +68,7 @@ public enum SettingsMetrics {
   static let addRowLeading: CGFloat = 14
   static let noteBelow: CGFloat = 8
   static let noteMaxWidth: CGFloat = 560
+  static let comingLaterMaxWidth: CGFloat = 600
   static let switchSize = NSSize(width: 32, height: 20)
   static let knob: CGFloat = 16
   /// The segmented control: a track of 28 with plates of 24, 2 inside it.

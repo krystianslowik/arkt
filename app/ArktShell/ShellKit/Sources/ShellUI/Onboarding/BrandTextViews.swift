@@ -42,18 +42,18 @@ enum OnboardingMotion {
   }
 
   /// Incoming element: opacity 0 to 1 and a rise of `rise` points, 700 ms ease-out, after `delay` (M1, M2). Under
-  /// Reduce Motion a 200 ms crossfade with no rise.
-  static func reveal(_ layer: CALayer, rise: CGFloat, delay: CFTimeInterval, reduceMotion: Bool) {
+  /// Reduce Motion a 200 ms crossfade with no rise. `opacity` is where it ends: less than 1 for a button that is off.
+  static func reveal(_ layer: CALayer, rise: CGFloat, delay: CFTimeInterval, reduceMotion: Bool, opacity: Float = 1) {
     if reduceMotion {
       set { layer.opacity = 0; layer.transform = CATransform3DIdentity }
-      animate(layer, "opacity", to: Float(1), duration: 0.2)
+      animate(layer, "opacity", to: opacity, duration: 0.2)
       return
     }
     set {
       layer.opacity = 0
       layer.transform = CATransform3DMakeTranslation(0, rise, 0)
     }
-    animate(layer, "opacity", to: Float(1), duration: 0.7, delay: delay)
+    animate(layer, "opacity", to: opacity, duration: 0.7, delay: delay)
     animate(layer, "transform", to: NSValue(caTransform3D: CATransform3DIdentity), duration: 0.7, delay: delay)
   }
 

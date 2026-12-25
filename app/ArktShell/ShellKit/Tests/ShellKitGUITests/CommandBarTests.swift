@@ -66,6 +66,8 @@ final class CommandBarTests: XCTestCase {
   ///   Under load the numbers are printed and attached, and only that assertion is skipped.
   /// The absolute numbers are always printed.
   func testAppearsUnder16ms() async throws {
+    let menu = MainMenu.make(commands: AppCommands()).menu           // each show asks what can be used now (#561)
+    bar.commandsProvider = { [unowned self] in MenuCommands.available(in: menu, from: shell.window) }
     var samples: [Double] = []
     var cpu: [Double] = []
     var wall: [Double] = []
@@ -116,6 +118,42 @@ final class CommandBarTests: XCTestCase {
     }
   }
 
+  /// What asking for the usable menu commands adds to a show, with 1,000 Today tabs (#561): main-thread CPU time of
+  /// show(), median of 20 without them, with them, and with them while every Today tab is selected, printed. The
+  /// second is asserted like the show's own budget; the selection is an extreme that sits close to it.
+  func testMenuCommandsKeepTheShowInBudgetWithABigSidebar() throws {
+    let space = try XCTUnwrap(shell.sidebar.spaceOrder.first)
+    for index in 0..<1000 {
+      _ = try shell.sidebar.addTab(url: XCTUnwrap(URL(string: "https://example.com/\(index)")), title: "Page \(index)",
+                                   in: .today(space))
+    }
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    func median(_ commands: @escaping () -> [CommandBarResults.Command]) -> Double {
+      bar.commandsProvider = commands
+      let times = (0..<20).map { _ in
+        bar.show(.newTab)
+        bar.hide()
+        return bar.lastShowCPUTime
+      }
+      return times.sorted()[10]
+    }
+    let without = median { [] }
+    let with = median { [unowned self] in MenuCommands.available(in: menu, from: shell.window) }
+    XCTAssertFalse(MenuCommands.available(in: menu, from: shell.window).isEmpty)
+    let outline = try XCTUnwrap(shell.sidebarController.currentPage?.outlineController)
+    let today = shell.sidebar.children(of: .today(space))
+    for (id, flag) in [(today.first, NSEvent.ModifierFlags.command), (today.last, .shift)] {
+      outline.handleClick(row: outline.row(for: try XCTUnwrap(id)), modifiers: flag)
+    }
+    XCTAssertEqual(outline.selectedNodes, today, "many selected rows, in display order")
+    let selected = median { [unowned self] in MenuCommands.available(in: menu, from: shell.window) }
+    print(String(format: "commandbar.menucommands.ms without=%.3f with=%.3f selected=%.3f", without * 1000,
+                 with * 1000, selected * 1000))
+    _ = PacingEnvironment.checkCPUGate("commandbar.menucommands", [
+      .init(label: "show-median", seconds: with, budget: 0.004, failure: "show() with menu commands over budget"),
+    ], gate: Self.self, in: self)
+  }
+
   func testGeometryAndFollowsTheWindowAppearance() async throws {
     let window = try XCTUnwrap(shell.window)
     window.setFrame(NSRect(x: 100, y: 100, width: 1800, height: 1072), display: true)
@@ -126,9 +164,10 @@ final class CommandBarTests: XCTestCase {
     // The window server may clamp the 1800 x 1072 request to the screen, so expect from the actual frame.
     // Tolerance 1 pt: panel origins snap to backing pixels.
     let parent = window.frame
-    XCTAssertEqual(panel.frame.width, min(600, parent.width - 48), accuracy: 1)
+    XCTAssertEqual(panel.frame.width, min(560, parent.width - 48), accuracy: 1)
     XCTAssertEqual(panel.frame.midX, parent.midX, accuracy: 1)
-    XCTAssertEqual(panel.frame.maxY, parent.maxY - CommandBarGeometry.top(windowHeight: parent.height), accuracy: 1)
+    let top = CommandBarGeometry.top(in: parent.height, typicalHeight: 520)
+    XCTAssertEqual(panel.frame.maxY, parent.maxY - top, accuracy: 1)
     XCTAssertEqual(panel.frame.height, CommandBarGeometry.inputHeight)          // empty Cmd-T: input row only
     // The surface follows the window behind it, light or dark (the panel no longer forces dark).
     let expected: NSAppearance.Name = ThemeFlavor(appearance: window.effectiveAppearance) == .dark ? .darkAqua : .aqua
@@ -143,7 +182,7 @@ final class CommandBarTests: XCTestCase {
     bar.setQueryForTesting("example.com")
     XCTAssertEqual(bar.results.map(\.kind.name), ["open", "search"])
     XCTAssertEqual(bar.panel.frame.height,
-                   CommandBarGeometry.contentHeight(rowCount: 2, headerCount: 1, firstRowHasHeader: false))
+                   CommandBarGeometry.height(rowCount: 2, headers: [1]))
     XCTAssertEqual(bar.panel.frame.maxY, top, accuracy: 0.5)
     XCTAssertEqual(bar.barView.table.selectedRow, 0)
   }
@@ -789,10 +828,7 @@ final class CommandBarTests: XCTestCase {
   /// Where the bar belongs over the parent's actual frame (the window server may clamp a requested one).
   func expectedFrame() throws -> NSRect {
     let window = try XCTUnwrap(shell.window)
-    return CommandBarGeometry.frame(parentFrame: window.frame,
-                                    contentHeight: CommandBarGeometry.contentHeight(
-                                      rowCount: bar.results.count, headerCount: bar.groupHeaders.count,
-                                      firstRowHasHeader: bar.groupHeaders[0] != nil))
+    return CommandBarGeometry.frame(in: window.frame, rowCount: bar.results.count, headers: Set(bar.groupHeaders.keys))
   }
 
   /// Within 1 pt: panel origins snap to backing pixels.
@@ -823,7 +859,7 @@ final class CommandBarTests: XCTestCase {
     bar.toggle(.newTab)
     window.setFrame(NSRect(x: 160, y: 120, width: 700, height: 600), display: true)
     waitUntil("the bar over the resized parent") { barIsOverTheParent() }
-    XCTAssertEqual(bar.panel.frame.width, min(600, window.frame.width - 48), accuracy: 1)
+    XCTAssertEqual(bar.panel.frame.width, 560, accuracy: 1)
     bar.toggle(.newTab)
   }
 
@@ -1215,7 +1251,7 @@ final class CommandBarTests: XCTestCase {
     let last = bar.results.count - 1
     // Shorten the panel to make the list scroll.
     var frame = bar.panel.frame
-    frame.size.height = CommandBarGeometry.contentHeight(rowCount: 2, headerCount: 1, firstRowHasHeader: true)
+    frame.size.height = CommandBarGeometry.height(rowCount: 2, headers: [0])
     bar.panel.setFrame(frame, display: true)
     bar.panel.layoutIfNeeded()
     table.selectRowIndexes([last], byExtendingSelection: false)
