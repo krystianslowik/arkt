@@ -224,7 +224,8 @@ the pane that asked. Never two questions at once.
   each in the order they came. A question answers something just done on the page, so it takes the place of an open
   message; the message waits and comes back after it. An open question is never replaced, and a message never replaces
   another. Whenever a card takes the place of another, its buttons are off for the same 0.5 s, so that no click meant for
-  the old card reaches the new one. The engine can still end the one on screen. The count stands on the card's last line, leading, 12 in `secondaryText`, away from the close button;
+  the old card reaches the new one. The same 0.5 s starts when the answers of an open question move (a strip or the find
+  bar comes or goes). The engine can still end the one on screen. The count stands on the card's last line, leading, 12 in `secondaryText`, away from the close button;
   VoiceOver reads it ("1 of 3").
 - **Status line**: a 36 bar with normal buttons above the card, for what must stay in sight: debugging, automation, and every infobar the
   engine does not let one close (tab sharing). It never waits in the queue. From the left: icon, text, the engine's buttons
@@ -239,6 +240,8 @@ the pane that asked. Never two questions at once.
 - Kept from today: Tab past either end returns to the page, nothing shows
   while the page is in HTML fullscreen, each pane has its own, a hidden tab keeps its list. A page's JavaScript dialog keeps
   its place and dim, and lies above the cards.
+- A popover the user opened (Edit Pin, the theme creator, page info) lies above the cards, also above one that comes later.
+  VoiceOver says a card as it comes; answers under the popover are off until 0.5 s after it closes.
 - In: opacity and scale 0.97 to 1 from the top leading corner, 0.16 s. Next card: a 0.12 s crossfade. Reduce Motion:
   opacity only.
 

@@ -93,7 +93,7 @@ enum ExtensionsPanelMetrics {
   static let hintHeight: CGFloat = 56
   static let iconSize: CGFloat = 28
   static let iconCorner = ShellRadius.control
-  static let gripWidth: CGFloat = 10
+  static let gripWidth: CGFloat = 9
   static let buttonSize = ControlStyle.small.height
   static let insertionHeight: CGFloat = 2
   static let fadeHeight: CGFloat = 36

@@ -87,7 +87,7 @@ enable delay, width (default 420), stacked buttons, neutral primary, Escape dism
 | Primary | `accent` fill, `onAccent` text, hover `accentHighlight`, pressed `accentPressed` | BrandTokens |
 | Neutral | `sidebarItemHovered` fill, no edge; hover `sidebarItemBackground` | ShellTokens |
 | Destructive | neutral pill with a `destructiveText` title; pressed keeps the hover fill (no pressed fill), scale 0.97. Light #B3261E: 5.59:1 on the fill, 5.02:1 hovered; dark #FFAAA2: 6.44:1, 5.45:1 hovered | AlertTokens.destructiveText |
-| Stacked buttons | full-width neutral pills, 8 apart, 16 above (permission prompts; deliberately no primary) | engine stackedButtons |
+| Stacked buttons | full-width neutral pills, 8 apart, 14 above (permission questions; deliberately no primary) | engine stackedButtons |
 | Sheet corners | bottom corners 14, as the Archive's Clear Archive sheet | |
 | Panel corners | 12 (was 10) | change, see section 6 |
 | Alert corners | 14 | |
@@ -103,8 +103,9 @@ Escape is Cancel, so a stray Return never deletes anything.
 1. **Window sheet** (`NSWindow.beginSheet`): Delete Space, extension install / post-install / uninstall, Settings'
    Clear browsing data and Reset. AppKit owns the slide; Arkt draws the content view. Centered on the browser window
    (the Arkt window has no title bar, so the sheet hangs from the window's top edge).
-2. **Anchored panel** (child `NSPanel`, non-activating): permission prompts. Top-leading corner 12 pt inside the
-   content card (or the focused split pane), so the prompt points at the page that asked. Never steals focus from a
+2. **Anchored panel** (child `NSPanel`, non-activating): permission questions, as cards (`design/look-2027`,
+   group 4). Top-leading corner 12 pt inside the content card (or the split pane that asked), so the card stands on the
+   page that asked. Never steals focus from a
    text field on the page unless the user clicks it; Escape dismisses it without choosing (the
    engine's own panel does the same), and only while the panel is key. A page's JavaScript dialogs (alert, confirm,
    prompt, leave site) use the same panel hung from the card's top edge, below any infobar rows, with the page dimmed

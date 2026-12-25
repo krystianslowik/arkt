@@ -17,6 +17,7 @@ public final class MessagePresenter {
   private let anchor: @MainActor (TabID) -> NSView?
   private let showsInfobars: Bool
   private var retryScheduled = false
+  private var popoverObserver: (any NSObjectProtocol)?
   private(set) var queues: [TabID: MessageQueue] = [:]
   /// What was announced; a panel made again for the same things says nothing.
   private var seen: [TabID: Set<MessageQueue.Card.ID>] = [:]
@@ -56,6 +57,17 @@ public final class MessagePresenter {
       let width = self.anchor(tab)?.bounds.width ?? 0
       return stripHeight(tab) + (findBarShows(tab) ? MessageMetrics.findBarInset(pageWidth: width) : 0)
     }
+    popoverObserver = NotificationCenter.default.addObserver(forName: OpenPopover.didChange, object: nil, queue: nil) {
+      [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        for tab in queues.keys { panel(for: tab)?.updateVisibility() }
+      }
+    }
+  }
+
+  isolated deinit {
+    if let popoverObserver { NotificationCenter.default.removeObserver(popoverObserver) }
   }
 
   func panel(for tab: TabID) -> MessagePanel? { host.anyPanel(for: tab) as? MessagePanel }

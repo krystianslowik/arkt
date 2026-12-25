@@ -207,6 +207,11 @@ final class EditPinView: NSView {
     restyle()
   }
 
+  override func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    needsLayout = true
+  }
+
   /// Shows or hides the invalid address line and the field's ring; the line is the field's help while it shows.
   func setErrorShown(_ shown: Bool) {
     urlBox.showsError = shown

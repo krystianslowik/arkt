@@ -161,6 +161,7 @@ final class DownloadsPopoverController: NSObject {
     OpenPopover.willOpen(self, in: parent) { [weak self] in self?.hide(keyboard: false) }
     place(shell, height: view.preferredHeight, at: button)
     shell.show(over: parent, takesKey: takesKey, reduceMotion: reduceMotion())
+    OpenPopover.didOpen(self, view: shell.body)
     button.isOpen = true
     phase = .open(Session(shell: shell, view: view, monitor: installMonitor(),
                           observation: model.addObserver { [weak self] _ in self?.modelChanged() }))

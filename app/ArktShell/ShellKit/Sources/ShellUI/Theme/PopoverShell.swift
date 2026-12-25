@@ -193,6 +193,9 @@ final class PopoverSurface {
   /// Empty for a popover with a window of its own: the system draws that shadow from the window's shape.
   let shadows: [CAShapeLayer]
   private let corner: CGFloat
+  /// Draws what was drawn last again: Increase Contrast can change while the popover is open.
+  private var redraw: (() -> Void)?
+  private var contrastObserver: (any NSObjectProtocol)?
 
   init(in host: CALayer?, castsShadow: Bool, corner: CGFloat = PopoverMetrics.corner) {
     self.corner = corner
@@ -200,6 +203,13 @@ final class PopoverSurface {
     edge.fillColor = nil
     edge.mask = edgeMask
     for (index, layer) in (shadows + [fill, edge]).enumerated() { host?.insertSublayer(layer, at: UInt32(index)) }
+    contrastObserver = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
+    ) { [weak self] _ in MainActor.assumeIsolated { self?.redraw?() } }
+  }
+
+  isolated deinit {
+    if let contrastObserver { NSWorkspace.shared.notificationCenter.removeObserver(contrastObserver) }
   }
 
   var isHidden = false {
@@ -236,6 +246,7 @@ final class PopoverSurface {
   }
 
   func update(size: CGSize, tail: PopoverTail?, flavor: ThemeFlavor, scale: CGFloat) {
+    redraw = { [weak self] in self?.update(size: size, tail: tail, flavor: flavor, scale: scale) }
     let path = Self.path(size: size, tail: tail, corner: corner)
     let contrast = ControlStyle.increaseContrast()
     CATransaction.begin()
@@ -315,25 +326,75 @@ enum PopoverMotion {
 
 // MARK: - One at a time
 
-/// One popover in a window at a time: a popover about to open closes the one that is.
+/// One popover in a window at a time: a popover about to open closes the one that is. The open one lies above the
+/// questions and messages of the pages, which ask where it is.
 @MainActor
 enum OpenPopover {
-  private struct Entry {
-    weak var owner: AnyObject?
-    let close: @MainActor () -> Void
+  /// The panel without its tail, and the tail. The view is in the window, or in a child window of its own.
+  struct Shape {
+    let view: NSView
+    let tail: PopoverTail?
   }
+
+  private final class Entry {
+    weak var owner: AnyObject?
+    weak var window: NSWindow?
+    let close: @MainActor () -> Void
+    weak var view: NSView?
+    var tail: @MainActor () -> PopoverTail? = { nil }
+    var observers: [any NSObjectProtocol] = []
+
+    init(owner: AnyObject, window: NSWindow, close: @escaping @MainActor () -> Void) {
+      self.owner = owner
+      self.window = window
+      self.close = close
+    }
+
+    isolated deinit {
+      for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    }
+  }
+
+  /// A popover opened, moved, changed its size or closed. The object is its window.
+  static let didChange = Notification.Name("OpenPopover.didChange")
 
   private static var entries: [ObjectIdentifier: Entry] = [:]
 
   /// Call before the popover takes the keyboard, so that what the old one gives back is what the new one notes.
   static func willOpen(_ owner: AnyObject, in window: NSWindow, close: @escaping @MainActor () -> Void) {
     let previous = entries[ObjectIdentifier(window)]
-    entries[ObjectIdentifier(window)] = Entry(owner: owner, close: close)
+    entries[ObjectIdentifier(window)] = Entry(owner: owner, window: window, close: close)
     if let old = previous?.owner, old !== owner { previous?.close() }
   }
 
+  /// Call when the popover is in place: `view` is its panel.
+  static func didOpen(_ owner: AnyObject, view: NSView, tail: @escaping @MainActor () -> PopoverTail? = { nil }) {
+    guard let entry = entries.values.first(where: { $0.owner === owner }), let window = entry.window else { return }
+    entry.view = view
+    entry.tail = tail
+    let changed: @Sendable (Notification) -> Void = { [weak window] _ in
+      MainActor.assumeIsolated { NotificationCenter.default.post(name: didChange, object: window) }
+    }
+    var watched: [(Notification.Name, AnyObject)] = [(NSView.frameDidChangeNotification, view)]
+    if let own = view.window, own !== window {
+      watched += [(NSWindow.didMoveNotification, own), (NSWindow.didResizeNotification, own)]
+    }
+    entry.observers = watched.map {
+      NotificationCenter.default.addObserver(forName: $0.0, object: $0.1, queue: nil, using: changed)
+    }
+    NotificationCenter.default.post(name: didChange, object: window)
+  }
+
   static func didClose(_ owner: AnyObject) {
+    let closed = entries.values.filter { $0.owner === owner }
     entries = entries.filter { $0.value.owner != nil && $0.value.owner !== owner }
+    for entry in closed { NotificationCenter.default.post(name: didChange, object: entry.window) }
+  }
+
+  /// Where the open popover of `window` is, once it is in place.
+  static func shape(in window: NSWindow) -> Shape? {
+    guard let entry = entries[ObjectIdentifier(window)], entry.owner != nil, let view = entry.view else { return nil }
+    return Shape(view: view, tail: entry.tail())
   }
 
   /// Whether a popover is open in `window`.
@@ -438,22 +499,14 @@ final class PopoverPanel {
 @MainActor
 class PanelView: NSView {
   private lazy var surface = PopoverSurface(in: layer, castsShadow: true)
-  private var contrastObserver: (any NSObjectProtocol)?
 
   override init(frame: NSRect) {
     super.init(frame: frame)
     wantsLayer = true
-    contrastObserver = NSWorkspace.shared.notificationCenter.addObserver(
-      forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
-    ) { [weak self] _ in MainActor.assumeIsolated { self?.needsLayout = true } }
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-  isolated deinit {
-    if let contrastObserver { NSWorkspace.shared.notificationCenter.removeObserver(contrastObserver) }
-  }
 
   override var isFlipped: Bool { true }
 
@@ -471,6 +524,11 @@ class PanelView: NSView {
     super.viewDidChangeEffectiveAppearance()
     needsLayout = true
   }
+
+  override func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    needsLayout = true
+  }
 }
 
 /// The panel itself: the surface under a clip with the content. Dialogs without a tail use it too.
@@ -483,7 +541,6 @@ final class PopoverBodyView: NSView {
   var overhang: CGFloat = 0 { didSet { needsLayout = true } }
   private let corner: CGFloat
   private(set) lazy var surface = PopoverSurface(in: layer, castsShadow: false, corner: corner)
-  private var contrastObserver: (any NSObjectProtocol)?
 
   init(content: NSView, corner: CGFloat = PopoverMetrics.corner) {
     self.content = content
@@ -497,17 +554,10 @@ final class PopoverBodyView: NSView {
     content.frame = clip.bounds
     clip.addSubview(content)
     addSubview(clip)
-    contrastObserver = NSWorkspace.shared.notificationCenter.addObserver(
-      forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
-    ) { [weak self] _ in MainActor.assumeIsolated { self?.needsLayout = true } }
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-  isolated deinit {
-    if let contrastObserver { NSWorkspace.shared.notificationCenter.removeObserver(contrastObserver) }
-  }
 
   override var isFlipped: Bool { true }
 

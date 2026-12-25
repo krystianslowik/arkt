@@ -411,6 +411,9 @@ final class SidebarBannerWindowTests: XCTestCase {
     let content = try XCTUnwrap(attachment.popover.contentView)
     XCTAssertEqual(content.titleLabel.stringValue, Self.announcement.title)
     XCTAssertEqual(content.bodyLabel.stringValue, Self.announcement.body)
+    for label in [content.titleLabel, content.bodyLabel] {
+      XCTAssertEqual(label.frame.minX + DialogSheetView.labelTextInset, PopoverMetrics.textInset, "one left edge")
+    }
     XCTAssertEqual(content.actionButton?.title, "Open Archive")
     XCTAssertEqual(content.actionButton?.style, .neutral, "announcements never use mustard")
     XCTAssertLessThanOrEqual(content.dismissButton.frame.maxY, panel.frame.height)

@@ -89,6 +89,7 @@ public final class PageInfoPanelController: NSObject {
     view.reload(model)
     place(shell, view: view, in: parent, anchoredTo: anchor)
     shell.show(over: parent, takesKey: true, reduceMotion: reduceMotion())
+    OpenPopover.didOpen(self, view: shell.body)
     anchor.isOpen = true
     if let first = view.firstControl { window.makeFirstResponder(first) }   // focus starts on the first control
     installMonitor()

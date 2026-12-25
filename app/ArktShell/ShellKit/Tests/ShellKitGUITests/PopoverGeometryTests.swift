@@ -107,29 +107,50 @@ final class PopoverGeometryTests: XCTestCase {
     }
   }
 
+  private func assertOneLeftEdge(_ name: String, _ content: NSView) {
+    var found = 0
+    func walk(_ view: NSView) {
+      guard !view.isHidden else { return }
+      var start: CGFloat?
+      if let label = view as? NSTextField, !label.stringValue.isEmpty, !label.isEditable {
+        start = label.convert(label.bounds, to: content).minX + DialogSheetView.labelTextInset
+      } else if view is NSImageView || view is DownloadTileView {
+        start = view.convert(view.bounds, to: content).minX
+      }
+      if let start, start < 40 {
+        found += 1
+        let what = "\(name): \((view as? NSTextField)?.stringValue ?? "\(type(of: view))")"
+        XCTAssertEqual(start, PopoverMetrics.textInset, what)
+      }
+      view.subviews.forEach(walk)
+    }
+    walk(content)
+    XCTAssertGreaterThan(found, 1, name)
+  }
+
+  /// The two popovers inside the window keep the same edge.
+  func testEditPinAndTheThemeCreatorShareTheLeftEdge() throws {
+    try open(sidebarWidth: ShellMetrics.standard.sidebarDefaultWidth, rightToLeft: false)
+    let sidebar = controller.sidebarController, space = try XCTUnwrap(sidebar.currentSpace)
+    let pin = try XCTUnwrap(sidebar.source.children(of: .pinned(space)).first)
+    XCTAssertTrue(sidebar.openEditPin(node: pin, focus: .name, currentPage: nil))
+    let edit = try XCTUnwrap(sidebar.editPin?.view)
+    edit.layoutSubtreeIfNeeded()
+    assertOneLeftEdge("Edit Pin", edit)
+    sidebar.editPin?.close(animated: false)
+    sidebar.openThemeCreator(for: space)
+    let theme = try XCTUnwrap(sidebar.themeCreator?.view)
+    theme.layoutSubtreeIfNeeded()
+    assertOneLeftEdge("the theme creator", theme)
+    sidebar.closeThemeCreator(animated: false)
+  }
+
   /// What starts near the panel's left edge starts exactly on the text edge, a label by its text.
   func testHeadingsIconsAndSectionTitlesShareOneLeftEdge() throws {
     try open(sidebarWidth: ShellMetrics.standard.sidebarDefaultWidth, rightToLeft: false)
     try forEachPopover { name, shell, content, _ in
       shell.panel.contentView?.layoutSubtreeIfNeeded()
-      var found = 0
-      func walk(_ view: NSView) {
-        guard !view.isHidden else { return }
-        var start: CGFloat?
-        if let label = view as? NSTextField, !label.stringValue.isEmpty {
-          start = label.convert(label.bounds, to: content).minX + DialogSheetView.labelTextInset
-        } else if view is NSImageView || view is DownloadTileView {
-          start = view.convert(view.bounds, to: content).minX
-        }
-        if let start, start < 40 {
-          found += 1
-          let what = "\(name): \((view as? NSTextField)?.stringValue ?? "\(type(of: view))")"
-          XCTAssertEqual(start, PopoverMetrics.textInset, what)
-        }
-        view.subviews.forEach(walk)
-      }
-      walk(content)
-      XCTAssertGreaterThan(found, 1, name)
+      assertOneLeftEdge(name, content)
       for row in (content as? ExtensionsPanelView)?.model.pinned.compactMap({ (content as? ExtensionsPanelView)?
         .row(for: $0.id) }) ?? [] {
         let icon = row.nameLabel.convert(row.nameLabel.bounds, to: content).minX - 10 - ExtensionsPanelMetrics.iconSize

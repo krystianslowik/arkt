@@ -44,6 +44,13 @@ final class MessageCardTests: XCTestCase {
     observation = engine.observe { [unowned self] in presenter.handle($0) }
   }
 
+  // Synchronous: inside an async tearDown the turns of the run loop never run the fade's completion.
+  override func tearDown() {
+    waitUntil("the closed cards faded out") {
+      !(window?.childWindows ?? []).contains { $0 is InfobarWindow && $0.contentView?.alphaValue == 0 }
+    }
+  }
+
   override func tearDown() async throws {
     observation?.cancel()
     presenter.closeAll()
@@ -127,6 +134,18 @@ final class MessageCardTests: XCTestCase {
     XCTAssertTrue(panel.isProtected, "another answer may be under the pointer")
     now += 0.51
     XCTAssertFalse(panel.isProtected)
+  }
+
+  /// With Reduce Motion the card still fades out; only a key takes it down at once.
+  func testAClickedAnswerFadesTheCardOutAlsoWithReduceMotion() throws {
+    _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.camera]))
+    let panel = try panel()
+    now += 0.51
+    panel.question?.blockButton.performClick(nil)
+    XCTAssertNotNil(panel.panel.parent, "it fades")
+    XCTAssertNotNil(panel.root.layer?.animation(forKey: PopoverMotion.fadeKey))
+    XCTAssertTrue(panel.isProtected)
+    waitUntil("the card is gone") { panel.panel.parent == nil }
   }
 
   func testTheNextCardsEdgeShowsSevenBelow() throws {

@@ -205,6 +205,7 @@ final class MessagePanel: AnchoredPanel {
     let top = panel.frame.maxY
     panel.setFrame(NSRect(x: panel.frame.minX, y: top - y, width: widest, height: y), display: isShown)
     panel.invalidateShadow()
+    updateVisibility()
     followAnswers()
   }
 
@@ -247,12 +248,56 @@ final class MessagePanel: AnchoredPanel {
     panel.isVisible && panel.occlusionState.contains(.visible) && (panel.parent?.isVisible ?? true)
   }
 
-  /// Every return into sight starts the protection again; out of sight nothing answers.
+  /// Every return into sight starts the protection again; out of sight or under a popover nothing answers.
   func updateVisibility() {
-    let visible = anchorIsUsable && (isOnScreen?() ?? panelIsOnScreen)
+    updateCover()
+    let visible = anchorIsUsable && !isCovered && (isOnScreen?() ?? panelIsOnScreen)
     guard visible != wasOnScreen else { return }
     wasOnScreen = visible
     restartProtection()
+  }
+
+  // MARK: Under a popover
+
+  /// The popover the user opened lies over the card.
+  private(set) var isCovered = false
+
+  /// The popover the user opened lies above the card, whichever came first. One with a window of its own does so by the
+  /// order of the windows (`show`). Edit Pin and the theme creator are views of the window below this panel, so the
+  /// panel leaves out what they cover: clicks there reach them.
+  private func updateCover() {
+    guard isShown, let parent = panel.parent, let popover = OpenPopover.shape(in: parent),
+          let window = popover.view.window else { return cut(nil, covered: false) }
+    let body = window.convertToScreen(popover.view.convert(popover.view.bounds, to: nil))
+    let place = panel.convertToScreen(cardHost.convert(cardHost.bounds, to: nil))
+    var rest: CGPath?
+    if window === parent {
+      var toRoot = CGAffineTransform(translationX: body.minX - panel.frame.minX, y: panel.frame.maxY - body.maxY)
+      let shape = PopoverSurface.path(size: body.size, tail: popover.tail)
+      if let hole = shape.copy(using: &toRoot), hole.boundingBoxOfPath.intersects(root.bounds) {
+        rest = CGPath(rect: root.bounds, transform: nil).subtracting(hole)
+      }
+    }
+    cut(rest, covered: card != nil && body.intersects(place))
+  }
+
+  /// Shows only `rest` of the panel, all of it when nil.
+  private func cut(_ rest: CGPath?, covered: Bool) {
+    isCovered = covered
+    let mask = root.layer?.mask as? CAShapeLayer
+    guard rest != mask?.path else { return }
+    if let rest {
+      let shape = mask ?? CAShapeLayer()
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      shape.path = rest
+      root.layer?.mask = shape
+      CATransaction.commit()
+    } else {
+      root.layer?.mask = nil
+    }
+    panel.hasShadow = rest == nil                        // else the cut edge throws one on the popover
+    panel.invalidateShadow()
   }
 
   /// Where the answers stood in the parent window, from its top left corner, when the protection last started for it.
@@ -276,17 +321,18 @@ final class MessagePanel: AnchoredPanel {
 
   // MARK: Showing
 
-  /// Shows the panel over `parent`, below `above` when a page's dialog is up. It takes no focus.
-  func show(over parent: NSWindow, anchoredTo anchor: NSRect, below above: NSWindow? = nil) {
+  /// Shows the panel over `parent`, below the page's dialog that is up and the open popover. It takes no focus.
+  func show(over parent: NSWindow, anchoredTo anchor: NSRect, below dialog: NSWindow? = nil) {
     anchorIsUsable = !anchor.isEmpty
     panel.setFrame(frame(anchoredTo: anchor), display: false)
     panel.appearance = parent.appearance                 // a child window does not inherit it
     parent.addChildWindow(panel, ordered: .above)
     panel.orderFront(nil)
     // The last child added lies on top; ordering a child below another does not hold.
-    if let above, above.parent === parent {
-      parent.removeChildWindow(above)
-      parent.addChildWindow(above, ordered: .above)
+    let above = [dialog, OpenPopover.shape(in: parent)?.view.window]
+    for child in parent.childWindows ?? [] where above.contains(where: { $0 === child }) {
+      parent.removeChildWindow(child)
+      parent.addChildWindow(child, ordered: .above)
     }
     isShown = true
     let reduced = reduceMotion()
@@ -304,7 +350,7 @@ final class MessagePanel: AnchoredPanel {
     onAction = nil
   }
 
-  /// Takes the panel down: a 0.10 s fade, or at once when `keyboard` (or Reduce Motion). The page gets the keyboard
+  /// Takes the panel down: a 0.10 s fade, or at once when `keyboard`. The page gets the keyboard
   /// back when the panel held it.
   func close(keyboard: Bool) {
     endKeyboard(returningToPage: true)
@@ -317,7 +363,7 @@ final class MessagePanel: AnchoredPanel {
       window.parent?.removeChildWindow(window)
       window.orderOut(nil)
     }
-    if keyboard || reduceMotion() { remove() } else { PopoverMotion.close(root, done: remove) }
+    if keyboard { remove() } else { PopoverMotion.close(root, done: remove) }
   }
 
   // MARK: Keyboard (#478, #930)

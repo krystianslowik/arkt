@@ -86,6 +86,7 @@ final class ThemeCreatorController {
                                     in: host, sides: [.trailing, .below, .above], lead: ThemeCreatorMetrics.tailOffset)
     apply(animated: false)
     host.addSubview(view, positioned: .above, relativeTo: nil)
+    OpenPopover.didOpen(self, view: view) { [weak view] in view?.tail }
     view.layoutSubtreeIfNeeded()
     view.updateKeyViewLoop()
     keyboardReturn = KeyboardReturn(from: host.window)

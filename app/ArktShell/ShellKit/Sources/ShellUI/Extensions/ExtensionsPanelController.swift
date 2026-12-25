@@ -188,6 +188,7 @@ public final class ExtensionsPanelController: NSObject {
     place(shell, view: view, in: parent, anchoredTo: button)
     // Key: Tab enters the rows; no ring until the keyboard is used.
     shell.show(over: parent, takesKey: true, reduceMotion: reduceMotion())
+    OpenPopover.didOpen(self, view: shell.body)
     if fromKeyboard {
       if let first = view.displayedRowIDs.first.flatMap(view.row(for:)) {
         window.makeFirstResponder(first.runButton)

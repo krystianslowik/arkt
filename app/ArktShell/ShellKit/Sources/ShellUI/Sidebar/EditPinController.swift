@@ -66,6 +66,7 @@ final class EditPinController: NSObject, NSTextFieldDelegate {
     if let window = host.window { OpenPopover.willOpen(self, in: window) { [weak self] in self?.cancel() } }
     place(in: host, anchor: anchor)
     host.addSubview(view, positioned: .above, relativeTo: nil)
+    OpenPopover.didOpen(self, view: view) { [weak view] in view?.tail }
     view.layoutSubtreeIfNeeded()
     keyboardReturn = KeyboardReturn(from: host.window)
     let field = focus == .name ? view.nameField : view.urlField
@@ -101,7 +102,7 @@ final class EditPinController: NSObject, NSTextFieldDelegate {
   /// Closes without storing anything.
   func cancel() { close(animated: true) }
 
-  /// Closes the popover (a 0.15 s fade when `animated`) and gives the keyboard back to the responder that had it
+  /// Closes the popover (a fade when `animated`) and gives the keyboard back to the responder that had it
   /// before the popover opened, unless that one is inside `leaving` (the page of the Space the sidebar leaves).
   func close(animated: Bool, leaving: NSView? = nil) {
     guard !isClosed else { return }

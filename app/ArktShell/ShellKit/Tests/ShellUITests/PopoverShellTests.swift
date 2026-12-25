@@ -133,6 +133,11 @@ struct PopoverShellTests {
     #expect(surface.edge.lineWidth == 2)
     #expect(surface.edge.strokeColor == ShellTokens.increasedContrastEdge.dark.cgColor)
     #expect(surface.fill.fillColor == RGBA.srgb(hex: 0x262927).cgColor)
+    ControlStyle.increaseContrast = { false }
+    NSWorkspace.shared.notificationCenter.post(
+      name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+    #expect(surface.edge.lineWidth == 1, "an open popover follows the setting")
+    #expect(surface.edge.strokeColor == ShellTokens.overlayEdge.dark.cgColor)
   }
 
   // MARK: Motion
@@ -160,6 +165,33 @@ struct PopoverShellTests {
   // MARK: One at a time
 
   final class Owner {}
+  @MainActor final class Counter { var count = 0 }
+
+  @Test func theOpenPopoverSaysWhereItIs() {
+    let window = NSWindow()
+    window.isReleasedWhenClosed = false
+    let a = Owner(), b = Owner(), view = NSView(frame: NSRect(x: 0, y: 0, width: 50, height: 50))
+    let tail = PopoverTail(edge: .leading, offset: 20)
+    let changes = Counter()
+    let observer = NotificationCenter.default.addObserver(forName: OpenPopover.didChange, object: window, queue: nil) {
+      _ in MainActor.assumeIsolated { changes.count += 1 }
+    }
+    defer { NotificationCenter.default.removeObserver(observer) }
+    OpenPopover.willOpen(a, in: window) { OpenPopover.didClose(a) }
+    #expect(OpenPopover.shape(in: window) == nil, "not in place yet")
+    OpenPopover.didOpen(a, view: view) { tail }
+    #expect(OpenPopover.shape(in: window)?.view === view && OpenPopover.shape(in: window)?.tail == tail)
+    #expect(changes.count == 1)
+    view.setFrameSize(NSSize(width: 50, height: 70))
+    #expect(changes.count == 2, "it grew")
+    OpenPopover.willOpen(b, in: window) {}
+    #expect(OpenPopover.shape(in: window) == nil)
+    OpenPopover.didOpen(b, view: NSView())
+    OpenPopover.didClose(b)
+    #expect(changes.count == 4 && OpenPopover.shape(in: window) == nil)
+    view.setFrameSize(NSSize(width: 50, height: 90))
+    #expect(changes.count == 4, "a closed one is not followed")
+  }
 
   @Test func aSecondPopoverClosesTheFirstOfItsWindow() {
     let first = NSWindow(), second = NSWindow()

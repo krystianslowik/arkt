@@ -88,6 +88,11 @@ final class ThemeCreatorView: NSView {
 
   // MARK: - Layout
 
+  override func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    needsLayout = true
+  }
+
   override func layout() {
     super.layout()
     let m = ThemeCreatorMetrics.self

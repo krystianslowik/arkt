@@ -238,8 +238,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   public private(set) lazy var peek = PeekController(shell: self)
   /// A page's `alert()`, `confirm()` and `prompt()` as panels over the page (#400); see `+JavaScriptDialogs`.
   private(set) lazy var javaScriptDialogs = makeJavaScriptDialogPresenter()
-  /// A site's camera, microphone, location or notifications request as a panel over the page (#400); see
-  /// `+Permissions`.
+  /// What a page's site or the browser asks and says, as cards over the page (#1197); see `+Messages`.
   private(set) lazy var messageCards = makeMessagePresenter()
   /// A tab's infobars as a strip at the top of its page (#400); see `+Infobars`.
   private(set) lazy var infobarStrips = makeInfobarPresenter()

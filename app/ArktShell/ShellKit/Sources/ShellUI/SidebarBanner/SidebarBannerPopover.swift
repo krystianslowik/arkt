@@ -40,6 +40,7 @@ final class SidebarBannerPopover: NSObject {
     self.shell = shell
     shell.place(view.frame.size, at: row.convert(row.bounds, to: nil), in: parent, sides: [.trailing, .above])
     shell.show(over: parent, takesKey: takesKey, reduceMotion: reduceMotion())
+    OpenPopover.didOpen(self, view: shell.body)
     if takesKey { shell.panel.makeFirstResponder(nil) }        // no button shows a ring until Tab moves to it
     monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
       MainActor.assumeIsolated { self?.mouseDown(in: event.window, at: event.locationInWindow, row: row) }
