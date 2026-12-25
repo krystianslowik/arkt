@@ -163,12 +163,16 @@ public final class ShellWindowSet {
     return open.first
   }
 
-  /// Shows the tab `node` in the most recent regular window, or in a new one when none is open. Nothing for a row that
-  /// is gone, or one whose page is live in a private window: a private page never moves out.
+  /// Shows the tab `node` in the regular window that shows it already, else in the most recent one, or in a new one
+  /// when none is open. Nothing for a row that is gone, or one whose page is live in a private window: a private page
+  /// never moves out.
   public func showInRegularWindow(_ node: NodeID) {
     guard sidebar.node(node) != nil,
           !controllers.contains(where: { $0.isPrivateWindow && $0.tabsByNode[node] != nil }) else { return }
-    let window = primaryRegular ?? openWindow(opensFirstTab: false)
+    let recent = primaryRegular
+    let shows = recent?.visibleNodes.contains(node) == true ? recent
+      : controllers.first { !$0.isPrivateWindow && $0.visibleNodes.contains(node) }
+    let window = shows ?? recent ?? openWindow(opensFirstTab: false)
     window.showWindow(nil)
     window.activate(node: node)
   }

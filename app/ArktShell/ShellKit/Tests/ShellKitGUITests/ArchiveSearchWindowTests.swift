@@ -105,6 +105,30 @@ final class ArchiveSearchWindowTests: XCTestCase {
     XCTAssertTrue(ArchiveTitleView.matches(of: "  ", in: text).isEmpty)
   }
 
+  /// A cut title marks only the letters it shows: a match under the "..." or after it has no mark.
+  func testACutTitleHasNoMarkOnItsDots() throws {
+    let view = ArchiveTitleView(frame: NSRect(x: 0, y: 0, width: 1000, height: 20))
+    let font = ShellType.rowTitle.font, text = "Report on the long year and its last report"
+    func width(_ text: String) -> CGFloat { (text as NSString).size(withAttributes: [.font: font]).width }
+    func show(_ query: String) { view.show(text, query: query, font: font, color: .black(1), flavor: .light) }
+    show("report")
+    XCTAssertEqual(view.marks.count, 2, "the whole title fits")
+    // Room for "Report on the long" and the dots.
+    let shown = width("Report on the long")
+    view.frame.size.width = shown + width("\u{2026}") + 1
+    let first = try XCTUnwrap(view.marks.first)
+    XCTAssertEqual(view.marks.count, 1)
+    XCTAssertEqual(first.width, width("Report"), accuracy: 0.5)
+    show("year")
+    XCTAssertEqual(view.highlights.count, 1)
+    XCTAssertEqual(view.marks, [], "the dots stand there")
+    show("long year")
+    let part = try XCTUnwrap(view.marks.first)
+    XCTAssertEqual(part.maxX, shown, accuracy: 2, "up to the dots")
+    view.frame.size.width = 2
+    XCTAssertEqual(view.marks, [])
+  }
+
   /// Escape clears a non-empty search (the list reloads unfiltered), then closes the window.
   func testEscapeClearsTheSearchThenCloses() async throws {
     let source = RecordingArchiveSource()
