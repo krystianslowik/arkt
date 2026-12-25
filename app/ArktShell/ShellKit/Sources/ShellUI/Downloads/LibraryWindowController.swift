@@ -131,10 +131,10 @@ final class LibraryRailFace: NSView {
 }
 
 /// The Library window (design/downloads, direction A; design/look-2027, group 8; Cmd-Shift-L, Cmd-Shift-J on Downloads,
-/// Cmd-Y on History; KB-065): a section rail (Archive, Downloads, History, Spaces) and the section, with its search field
-/// in the title bar and, for Downloads, the place files go and Clear List in the footer. The Archive and Spaces bring their
-/// own views (`ArchiveSectionController`, `SpacesSectionController`). One window per app. It reopens on the section used last (BH-181). AppKit and Core
-/// Animation only: frames are set in `layoutContent()`.
+/// Cmd-Y on History; KB-065): a section rail (Archive, Downloads, History, Spaces) and the section, with its search
+/// field in the title bar and, for Downloads, the place files go and Clear List in the footer. The Archive and Spaces
+/// bring their own views (`ArchiveSectionController`, `SpacesSectionController`). One window per app. It reopens on the
+/// section used last (BH-181). AppKit and Core Animation only: frames are set in `layoutContent()`.
 @MainActor
 public final class LibraryWindowController: NSWindowController, NSSearchFieldDelegate {
   let model: DownloadsModel
