@@ -47,6 +47,11 @@ Drawn in [#1200](https://github.com/krystianslowik/arkt/pull/1200), all picked o
 | What a page asks for: passwords, devices, signing in, paying ([#122](https://github.com/krystianslowik/arkt/issues/122), [#632](https://github.com/krystianslowik/arkt/issues/632)) | one drawing: a card when the page goes on, a sheet when it waits | `page-prompts`, [#1235](https://github.com/krystianslowik/arkt/pull/1235) | not built |
 | Docked Developer Tools ([#996](https://github.com/krystianslowik/arkt/issues/996)) | one drawing: one card for page and tools | [`docked-tools`](docked-tools/README.md), [#1236](https://github.com/krystianslowik/arkt/pull/1236) | not built |
 | Link cards ([#650](https://github.com/krystianslowik/arkt/issues/650)) | one drawing: only what is already open or known | [`previews`](previews/README.md), #1236 | not built |
+| Unread counts on Favorites ([#338](https://github.com/krystianslowik/arkt/issues/338)) | one drawing | [`favorite-unread`](favorite-unread/README.md), #1236 | not built |
+| Command bar from right to left ([#1001](https://github.com/krystianslowik/arkt/issues/1001)) | one drawing | [`command-bar`](command-bar/README.md), "Right to left", #1236 | not built |
+| Search engine in Settings ([#562](https://github.com/krystianslowik/arkt/issues/562)) | one drawing | [`command-bar`](command-bar/README.md), "Search engine", #1236 | not built |
+| Share in the menu bar ([#1171](https://github.com/krystianslowik/arkt/issues/1171)) | text only | [`tab-context-menus`](tab-context-menus/tab-context-menus.md), 3.9, #1236 | not built |
+| Web icons ([#75](https://github.com/krystianslowik/arkt/issues/75)) | from the existing mark | [`brand`](brand/README.md), "Web icons", #1236 | files ready for the site |
 
 Folders without a link are not in `main` yet; they come with their pull request.
 
