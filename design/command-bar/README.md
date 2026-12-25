@@ -1,8 +1,7 @@
 # Command bar
 
-> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the return key cap's corner goes
-> from 5 to 6 and it loses its edge, one key cap style for the app. The panel's corner goes from 14 to 16, the rows'
-> from 8 to 10, and the caret takes `accentText`, because mustard reached only 1.8 on the light bar.
+> **Sizes, spaces and position are in [`design/look-2027`, group 7](../look-2027/README.md)** since 2026-12-25, for this bar
+> and the Little Arkt lookup together. The prototype and all screens here show them. This document keeps the behavior.
 
 Design for the command bar (#988, replacing the hybrid from #112): the overlay that Cmd-T and Cmd-L open to type an
 address, search, switch to an open tab, show a folder, open a page from history or run an extension. Everyday chrome, so it uses the system font.
@@ -12,9 +11,11 @@ direction was picked from four mocks (Spotlight, Inline, Grouped, Answer first).
 [`directions/hybrid/`](directions/hybrid/) with the reason; the other three mocks live only in the history of the
 #988 pull request.
 
-- Prototype: [`prototype/index.html`](prototype/index.html), 1280 x 800 pt. States by URL hash:
-  `#s=empty|search|url|worst|none|small&theme=light|dark`. `small` is the 640 x 420 pt minimum window.
-- Screens: [`screens/`](screens/), `<state>-<light|dark>.png`, 2x, each under 400 KB. Titles and URLs are synthetic.
+- Prototype: [`prototype/index.html`](prototype/index.html), the bar and the lookup. States by URL hash:
+  `#s=field|empty|search|hover|url|worst|none|small|small-search|lookup|lookup-long&theme=light|dark`. The window is 1280 x 800,
+  640 x 420 (the minimum) for `small*`, a screen of 1440 x 900 for `lookup*`. More: `w=`, `h=`, `side=off` (sidebar
+  hidden), `split=1` (Split View), `sel=last`, `solid=1` (Reduce Transparency, for measuring).
+- Screens: [`screens/`](screens/), `<state>-<light|dark>.png`, 2x (`worst` 1.5x), each under 400 KB, without color reduction. Titles and URLs are synthetic.
 - Render (zsh, from the repo root; headless Chromium from Playwright):
 
       CH=$(print -l ~/Library/Caches/ms-playwright/chromium_headless_shell-*/**/chrome-headless-shell(N) | tail -1)
@@ -37,11 +38,12 @@ back by the maintainer's decision (#562, BH-104): folders and extensions as resu
 ## Look
 
 A centred glass panel over a lightly dimmed window. The panel is a blurred, saturated surface with a 1 pt inner edge,
-a 0.5 pt outer edge and a soft shadow, 14 pt continuous corners. Light and dark are both required; the screens show both.
+a 0.5 pt outer edge and a soft shadow, 16 pt continuous corners. Light and dark are both required; the screens show both.
 
 Typeface: the system font (SF Pro; `-apple-system` in the prototype). Brand rules (`design/brand/README.md`):
 
-- Mustard is a fill only. Here it is used once: the 2 pt caret. It is never text, never a stroke, never the selection.
+- Mustard is a fill only. Here only the lookup's tag has it. The caret is `accentText`, because mustard reached only 1.8 on
+  the light bar. Mustard is never the selection.
 - The selection is a neutral fill, `commandBarSelectedRow` (see the token table below). No tick, no ring.
 - No user-facing "Arc". Say "browser data" if the data source ever has to be named.
 - No contrast ratios or warnings in the UI.
@@ -71,27 +73,20 @@ Removed with the code that used them: `commandBarPillWell`, `commandBarPillOn`, 
 
 ## Layout
 
-All values in points. Window sizes from 640 x 420 (the shell minimum) up.
+Every size, space and the position: [`design/look-2027`, group 7](../look-2027/README.md). In short: 560 wide, corner 16, field 48 with
+text 17, rows 34, headers 32, centered on the page area sideways and on the window up and down. [`measured-bar.png`](measured-bar.png) shows it. What is in
+each part:
 
-| Element | Value |
+| Element | Content |
 |---|---|
-| Panel width | `min(600, window width - 48)`; 600 in any window 648 or wider |
-| Panel position | horizontally centred; top edge `clamp(48, 14 % of window height, 110)`, rounded to a whole point (59 in the 420 pt window), and fixed, so results grow downward only |
-| Panel height | field plus list; at most `window height - top - 24`, then the list scrolls |
-| Panel corners | 14, continuous |
-| Field | 54 high; 20 regular; 20 side inset; magnifier 18, 12 gap to the text; placeholder "Search or enter address" |
-| Caret | 2 wide, mustard fill |
-| Divider | 1 hairline under the field |
-| List padding | 6 on the sides, 6 on top, 8 on the bottom |
-| Group header | 11 semibold, tertiary text, +0.02 em tracking; 26 high including 10 above (20 high, 4 above, for a group that starts the list) |
-| Row | 36 high, 8 corner radius, 10 horizontal padding, 12 gap |
-| Row slot | 18 wide: favicon 16 (4 radius) or a 16 symbol (clock for history, magnifier for search, globe for Go, clipboard for Paste and Go, `arrow.clockwise` for Reload, folder for a folder, the extension's own icon or a puzzle piece for an extension) |
-| Row title | 14 regular, text; the part that matches the query 600 weight |
+| Field | magnifier 16, text 17 regular, placeholder "Search or enter address", caret 2 wide in `accentText` |
+| Group header | 11 semibold, tertiary text |
+| Row slot | 16 wide: favicon 16 (4 radius) or a 16 symbol (clock for history, magnifier for search, globe for Go, clipboard for Paste and Go, `arrow.clockwise` for Reload, folder for a folder, the extension's own icon or a puzzle piece for an extension) |
+| Row title | 13 regular, text; the part that matches the query 600 weight |
 | Row secondary text | 13 regular, tertiary text: host and path without the scheme (tabs, history), "<n> tabs" (folders), the extension's short description (extensions) |
 | Trailing | 12; history rows show the relative time when not selected: "12 min" and "3 h" today, "Yesterday", the weekday ("Monday") within the last week, then a short date ("Oct 20"; with the year in another year); the selected row shows its verb and the Return key cap |
-| Remove button | history rows only, while the pointer is over the row: 20 x 20 hit area at the trailing edge, a 10 pt `xmark` in tertiary text (secondary under Increase Contrast), 8 before the verb; no fill of its own. Label "Remove from History" |
-| Return key cap | 20 high, 5 radius, 11 medium |
-| Scrollbar | system overlay scroller, right edge |
+| Remove button | history rows only, while the pointer is over the row: 20 x 20 hit area, a 10 pt `xmark` in tertiary text (secondary under Increase Contrast); no fill of its own. Label "Remove from History" |
+| Return key cap | the symbol `return` in 12, secondary text, no edge |
 
 ### Row order and what each group searches
 
@@ -133,13 +128,11 @@ Consequences worth stating: there is no "no results" dead end, because the Searc
 that is also a tab shows both the Go row and the tab; the cap is 3 rows per group, so the panel has at most 16 rows and 5
 headers: a Go row, 3 tabs, 3 folders, 3 history rows, 3 extensions, and the Search for row with 2 suggestions.
 
-Height arithmetic, for that worst case: field 54 + divider 1 + list padding 14 + 16 rows x 36 (576) + headers
-5 x 26 (130, the Go row starts the list, so no header is 20) = 775 pt. (`worst-*.png` shows 15 rows, because "layout" is not an address, so there is no Go row;
-that is 733 pt.) The panel may be at most `window height - top - 24` tall, so the worst case
-fits without scrolling only in a window at least 909 pt high (top 110 + 775 + 24). In the 800 pt prototype window the
-worst case scrolls (`worst-*.png` shows the overlay scroller). The `url` screens show no suggestions; the search engine often returns none for an address. Typical queries match two or three groups (about
-300 to 520 pt) and fit in any window of 700 pt or more. When it scrolls, moving the selection scrolls the row into view
-with the least movement, and group headers scroll with their rows. The cap of 3 is what keeps the worst case bounded.
+Height, for that worst case: field 48 + divider 1 + 6 above the Go row + 16 rows x 34 (544) + 5 headers x 32 (160) + 6 below = 765.
+All of it fits in a window at least 1058 high. In a window of 800 it scrolls and shows 13 whole rows (`worst-*.png`).
+A typical list of 9 rows is 521 and fits from 593. When the list scrolls, moving the selection scrolls the row into view
+with the least movement, and headers scroll with their rows. The cap of 3 is what keeps the worst case bounded. The `url`
+screens show no suggestions; the search engine often returns none for an address.
 
 ### Truncation
 
@@ -159,10 +152,12 @@ with the least movement, and group headers scroll with their rows. The cap of 3 
 |---|---|---|
 | Empty | `empty-{light,dark}.png` | Paste and Go (only when the clipboard holds an address), Tabs (3 recent), History (3 recent). No Folders, Extensions or Search group. |
 | Typing a search | `search-{light,dark}.png` | query "git": Tabs, Folders, History, Extensions, Search with the Search for row and 2 suggestions. |
+| Pointer on a history row | `hover-{light,dark}.png` | the row is selected and shows verb, key cap and remove button. |
 | Typing an address | `url-{light,dark}.png` | the Go row on top, the matching tab and history row below, one Search for row. |
-| Worst case | `worst-{light,dark}.png` | very long titles and URLs, CJK, all five groups full: capped at 3 rows each, 15 rows, 733 pt tall, so it scrolls in the 800 pt window. |
+| Worst case | `worst-{light,dark}.png` | a long typed address, very long titles and URLs, CJK, all five groups full: 16 rows, 765 tall, so it scrolls in the 800 pt window and ends under row 13. |
 | No results | `no-results-{light,dark}.png` | only the Search header and the Search for row, selected. The panel shrinks to field, header and one row. |
-| Smallest window | `small-window-{light,dark}.png` | 640 x 420: panel 592 wide, top 59, list scrolls. |
+| Smallest window | `small-window-{light,dark}.png`, `small-window-search-{light,dark}.png` | 640 x 420: 560 wide, top 48, centered on the window. 6 of 16 rows, 5 of 9. |
+| Lookup | `lookup-{light,dark}.png`, `lookup-long-{light,dark}.png` | on a screen of 1440 x 900 with menu bar and Dock: 5 rows, and 8 rows with a long address. |
 
 ## Keyboard
 

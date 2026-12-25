@@ -106,16 +106,23 @@ final class PeekMotionOnScreenTests: XCTestCase {
   func testOpenAndCloseStayInsideTheFrameTimeGate() throws {
     try PacingEnvironment.skipIfNotMeasurable(screen: controller.window?.screen)
     let pacer = controller.peek.animator.pacer
-    _ = try openPeek()
-    waitUntil("the open settles", timeout: 5) { self.controller.peek.session?.phase == .open }
-    let open = try XCTUnwrap(controller.peek.animator.lastPacing)
-    var details = pacer.hitchDetails
-    XCTAssertGreaterThan(open.frameCount, 20, "the open ran on the display")
-    controller.peek.close(.control)
-    waitUntil("the close finishes", timeout: 5) { self.controller.peek.session == nil }
-    let close = try XCTUnwrap(controller.peek.animator.lastPacing)
-    details += pacer.hitchDetails
-    PacingEnvironment.checkFrameGate("peek", results: [("peek-open", open), ("peek-close", close)], details: details,
+    var results: [(String, FrameStats)] = []
+    var details: [HitchDetail] = []
+    for toolbar in [false, true] {                              // with it, the source's address fades too (#347)
+      if controller.isToolbarVisible != toolbar { controller.toggleToolbar(nil) }
+      let suffix = toolbar ? "-toolbar" : ""
+      _ = try openPeek()
+      waitUntil("the open settles", timeout: 5) { self.controller.peek.session?.phase == .open }
+      let open = try XCTUnwrap(controller.peek.animator.lastPacing)
+      details += pacer.hitchDetails
+      XCTAssertGreaterThan(open.frameCount, 20, "the open ran on the display")
+      controller.peek.close(.control)
+      waitUntil("the close finishes", timeout: 5) { self.controller.peek.session == nil }
+      results += [("peek-open" + suffix, open),
+                  ("peek-close" + suffix, try XCTUnwrap(controller.peek.animator.lastPacing))]
+      details += pacer.hitchDetails
+    }
+    PacingEnvironment.checkFrameGate("peek", results: results, details: details,
                                      gate: Self.self, in: self,
                                      fps: controller.window?.screen?.maximumFramesPerSecond ?? 0)
   }

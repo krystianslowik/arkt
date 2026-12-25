@@ -72,8 +72,9 @@ All values in points, on the shell's existing grid (`ShellMetrics.standard`: con
 | Control glyph | 14 pt, `secondaryText`; `primaryText` on hover | |
 | Control order, top to bottom | Close, Open as Tab, Add to Split View | proposed; Arc lists expand, split, close (BH-148), PARITY(NEEDS-RUNTIME-CHECK) |
 | Grabber | 36 x 5, radius 3, 12 above the card's top edge, centered, full opacity at rest; light black 50 % (3.6:1 over a white page under the light scrim, 4.0:1 over plain white), dark white 55 % (6.3:1 over a near-black page under the dark scrim); WCAG 1.4.11 asks 3:1 | proposed `ShellTokens.peekGrabber` |
+| The source's address (when "Show Toolbar" is on) | not drawn while the Peek is open, because the grabber sits on it: it fades out as the grabber fades in and back as it goes, only in the pane or panes under the Peek; its accessibility value stays | #347 |
 | Keyboard focus ring | 3 pt, outside the circle (`KeyboardFocusRingView`, #687) | `ShellTokens.focusRing` in the Peek's tone |
-| Toolbar inside Peek (when "Show Toolbar" is on) | the Toolbar strip (32 pt plus 1 pt hairline) at the top of the Peek card | `ContentToolbarView`, BH-151 |
+| Toolbar inside Peek (when "Show Toolbar" is on) | the Toolbar strip (32 pt plus 1 pt hairline) at the top of the Peek card, the page below it; Back, Forward, Reload and the address are the Peek's | `ContentToolbarView`, BH-151 |
 | "Peek closed" toast | `ToastView`: 36 high, radius 18, 16 above the card bottom | `ShellTokens.toastSurface`, `toastText` |
 
 New tokens this design adds (`ShellTokens`, `TokenPair`, light and dark): `peekScrim`, `peekShadow` (color plus
@@ -106,7 +107,8 @@ gains a case for `peekGrabber`: at least 3:1 against white and against the dark 
 2. The shell creates a tab that is not in the sidebar (BH-152), mounts its `contentView(for:)` in a Peek overlay in
    the same window, above the content card, and starts loading.
 3. The Peek card grows from the link and the source card recedes (motion below). The Peek's page gets keyboard focus.
-4. The sidebar URL bar shows the Peek's URL while it is open; Copy URL (Cmd-Shift-C) and Copy URL as Markdown act on
+4. The sidebar URL bar shows the Peek's URL while it is open. With the Toolbar on, the strip in the Peek card shows it
+   and the source's Toolbar keeps the source's own address (#347). Copy URL (Cmd-Shift-C) and Copy URL as Markdown act on
    the Peek (KB-013, KB-014, BH-151).
 5. Links inside the Peek navigate inside the Peek. Shift-click inside a Peek opens a new Today tab rather than a
    Peek on a Peek; there is only ever one Peek per source tab.
@@ -185,7 +187,7 @@ with the Peek over the whole content area.
 - Closing the source tab closes its Peek with it, and both reopen together with Cmd-Shift-T.
 - The source page navigating on its own (a redirect, a timer) does not close the Peek.
 - Very small windows: below a 600 pt wide content card, the controls move inside the card's top-right corner, on the
-  page, so the card can use the full width less 24 pt each side.
+  page, so the card can use the full width less 24 pt each side. With the Toolbar on they sit 12 pt below its strip.
 - Several quick link clicks: a second Peek request while one is opening replaces the URL in the same Peek; the open
   animation is not restarted.
 
@@ -194,7 +196,8 @@ with the Peek over the whole content area.
 Every transition is a spring from `Motion/SpringPreset` on layer transform and opacity only. Sizes change through
 the card's mask bounds (Core Animation, on the render server), never through the live view's frame: the page's view
 keeps its old size during the motion, anchored at the top center, and is resized once, at rest. Where the card grows,
-the plate behind the page (the page's background color) fills the new space. Springs are retargeted, never restarted:
+the plate behind the page (the page's background color) fills the new space. The Toolbar strip stays with the page and
+has no motion of its own; turning the Toolbar on or off under an open Peek resizes its page at once. Springs are retargeted, never restarted:
 an Esc during the open picks up the card's current position and velocity (prototype: Play > Interrupt).
 
 | Transition | Card | Around it | Preset |
@@ -234,8 +237,8 @@ at 120 ms) at 150.
 | Cmd-O | Open as Tab | KB-076 |
 | Cmd-Shift-T, Cmd-Z | Reopen the last closed Peek | KB-010, KB-011, KB-079 |
 | Cmd-Shift-C, Cmd-Shift-Opt-C | Copy the Peek's URL, as Markdown | KB-013, KB-014 |
-| Cmd-L | Edit the Peek's URL in the sidebar URL bar (or the Toolbar); Return navigates the Peek | proposed |
-| Tab, Shift-Tab | Move through the page, then the three controls, then back to the page; focus never leaves the Peek while it is open | proposed |
+| Cmd-L | Open the command bar with the Peek's URL, as a click on the URL bar or the Toolbar's address does; Return navigates the Peek, and reloads it when the URL is untouched. When that Peek is no longer open (closed, replaced, or hidden with its source), the address opens in a new tab and the other pages stay | KB-002, KB-004 (#347) |
+| Tab, Shift-Tab | Move through the page, then the three controls, then the Toolbar's buttons while it shows, then back to the page; focus never leaves the Peek while it is open | proposed |
 
 Keyboard-initiated closes use the fastest preset and travel nowhere. The controls show the ink focus ring
 (`ShellTokens.focusRing`, #687) only for keyboard focus, never the system ring.
@@ -244,6 +247,9 @@ Keyboard-initiated closes use the fastest preset and travel nowhere. The control
 
 - The Peek is a modal group: role `AXGroup` with subrole dialog, label "Peek, <page title>". Opening it posts an
   announcement "Peek opened, <page title>" and moves VoiceOver focus to the web area.
+- With the Toolbar on, the strip is a toolbar inside the group: "Back", "Forward", "Reload" and "Address" with the
+  Peek's URL as its value.
+- In a Split View, pressing another pane's address closes the Peek, as a click on that pane does.
 - The source card is hidden from accessibility while the Peek is open; the sidebar stays reachable.
 - Controls: "Close Peek" (help "Esc"), "Open as Tab" (help "Command-O"), "Add to Split View" (help "Adds this page
   next to <source title>"). When the split is full: "Add to Split View, dimmed", help "Split View is full".

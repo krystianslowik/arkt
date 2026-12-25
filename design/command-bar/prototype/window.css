@@ -1,11 +1,11 @@
 /* Tokens (the shipped ShellTokens values), the Arkt window behind the bar, favicon tiles and key caps.
-   1280 x 800 pt canvas, rendered at 2x. System font only (everyday chrome). */
+   Rendered at 2x. System font only (everyday chrome). */
 :root {
   --porcelain: #FAF9F5; --graphite: #202321; --mustard: #E9B520;
   --sys: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { width: 1280px; height: 800px; overflow: hidden; }
+html, body { overflow: hidden; }
 body { font-family: var(--sys); -webkit-font-smoothing: antialiased; position: relative; }
 
 /* Theme tokens. dark is the default; body.light overrides. */
@@ -16,6 +16,7 @@ body {
   --bar: rgb(41 44 42 / .84); --bar-edge: rgb(255 255 255 / .09);
   --scrim: rgb(10 11 10 / .28);
   --shadow: 0 0 0 .5px rgb(0 0 0 / .6), 0 24px 64px -12px rgb(0 0 0 / .65), 0 6px 18px rgb(0 0 0 / .25);
+  --caret: #E9B520;
   background: #1b1d1c;
 }
 body.light {
@@ -25,6 +26,7 @@ body.light {
   --bar: rgb(253 252 249 / .86); --bar-edge: rgb(255 255 255 / .70);
   --scrim: rgb(32 35 33 / .10);
   --shadow: 0 0 0 .5px rgb(32 35 33 / .18), 0 22px 56px -14px rgb(32 35 33 / .38), 0 5px 14px rgb(32 35 33 / .1);
+  --caret: #8A5A0E;
   background: #e6e1d3;
 }
 
@@ -78,13 +80,11 @@ body.light .art .figure { background: rgb(32 35 33 / .045); }
 
 /* Shared atoms */
 .ico { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px;
-  font: 500 11px/1 var(--sys); color: var(--ink-2); background: var(--kbd); box-shadow: inset 0 0 0 .5px var(--hair); }
-.caret { width: 2px; height: 1.15em; background: var(--mustard); border-radius: 1px; margin-left: 1px; flex: none; }
+.kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 6px;
+  font: 500 11px/1 var(--sys); color: var(--ink-2); background: var(--kbd); }
+.caret { width: 2px; height: 1.15em; background: var(--caret); border-radius: 1px; margin-left: 1px; flex: none; }
 .slot { width: 18px; height: 18px; display: grid; place-items: center; flex: none; color: var(--ink-2); }
 .sb { position: absolute; right: 3px; width: 5px; border-radius: 3px; background: var(--ink-3); opacity: .7; }
 .ft { display: flex; align-items: center; }
 
-/* Smallest window the shell allows: 640 x 420 pt. */
-html.small, html.small body { width: 640px; height: 420px; }
-html.small .toc { display: none; } html.small .docbody { grid-template-columns: 1fr; padding: 32px 28px; }
+.narrow .toc { display: none; } .narrow .docbody { grid-template-columns: 1fr; padding: 32px 28px; }

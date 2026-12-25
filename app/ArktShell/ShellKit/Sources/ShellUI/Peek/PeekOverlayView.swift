@@ -118,14 +118,25 @@ public final class PeekOverlayView: NSView {
 
   // MARK: Keyboard loop (#348)
 
-  /// Tab and Shift-Tab move through the page, then the three controls, then back to the page; focus never leaves the
-  /// Peek while it is open (docs/design/peek.md, Keyboard). AppKit derives Shift-Tab from the same `nextKeyView`
-  /// chain, and the window's own loop is off for the duration so a relayout cannot rewire it.
+  /// Tab and Shift-Tab move through the page, the three controls and the Toolbar while it shows, then back to the page;
+  /// focus never leaves the Peek while it is open (docs/design/peek.md, Keyboard). AppKit derives Shift-Tab from the
+  /// same `nextKeyView` chain, and the window's own loop is off for the duration so a relayout cannot rewire it.
   func installKeyLoop(page: NSView) {
     guard let window, windowKeyLoopWasAutomatic == nil else { return }
     windowKeyLoopWasAutomatic = window.autorecalculatesKeyViewLoop
     window.autorecalculatesKeyViewLoop = false
+    linkKeyLoop(page: page)
+  }
+
+  /// Links the loop again: the Toolbar came or went (#347). Nothing while the Peek does not own the loop.
+  func refreshKeyLoop() {
+    if windowKeyLoopWasAutomatic != nil, let page = card.page { linkKeyLoop(page: page) }
+  }
+
+  private func linkKeyLoop(page: NSView) {
+    let bar = card.toolbar
     let loop: [NSView] = [page, closeButton, expandButton, splitButton]
+      + (card.showsToolbar ? [bar.backButton, bar.forwardButton, bar.reloadButton] : [])
     for (view, next) in zip(loop, loop.dropFirst() + [loop[0]]) { view.nextKeyView = next }
   }
 
@@ -251,14 +262,24 @@ public final class PeekScrimView: NSView {
 
 /// The lifted card: two shadows, the plate (the page's stand-in background) and the page, clipped to 10 pt
 /// continuous corners with the `cardBorder` hairline. An expand grows `surface`'s mask; the page keeps its size until
-/// it leaves the card.
+/// it leaves the card. The Toolbar strip sits above the page while the Toolbar is on (#347, BH-151).
 @MainActor
 public final class PeekCardView: NSView {
   let contact = NSView(frame: .zero)
   let surface = NSView(frame: .zero)
+  /// Back, Forward, Reload and the address of the Peek's page; wired by `PeekController`.
+  public let toolbar = ContentToolbarView(frame: .zero)
+  public internal(set) var showsToolbar = false {
+    didSet {
+      toolbar.isHidden = !showsToolbar
+      layoutPage()
+    }
+  }
   public private(set) var page: NSView?
   private let mask = CALayer()
   private var expandFrom: CGRect?
+  /// The old card in the grown `surface` while the Peek expands: the Toolbar and the page stay in it.
+  private var expandContent: CGRect?
   var flavor: ThemeFlavor = .light { didSet { refreshColors() } }
   var onEscape: (@MainActor () -> Void)?
   var onCancel: (@MainActor () -> Bool)?
@@ -275,6 +296,10 @@ public final class PeekCardView: NSView {
       view.autoresizingMask = [.width, .height]
       addSubview(view)
     }
+    toolbar.isHidden = true
+    toolbar.autoresizingMask = []
+    toolbar.setAccessibilityIdentifier(AXID.Peek.toolbar)
+    surface.addSubview(toolbar)
     if let layer = surface.layer {
       layer.cornerRadius = radius
       layer.cornerCurve = .continuous
@@ -299,15 +324,27 @@ public final class PeekCardView: NSView {
 
   public override var isFlipped: Bool { true }
 
-  /// Mounts the page, filling the card.
+  private var split: CardToolbarLayout {
+    CardToolbarLayout.compute(bounds: expandContent ?? surface.bounds, toolbarVisible: showsToolbar,
+                              toolbarHeight: ContentToolbarView.height)
+  }
+
+  private func layoutPage() {
+    let split = split
+    toolbar.frame = split.toolbarFrame
+    page?.frame = split.contentFrame
+    pageOverlayView?.frame = split.contentFrame
+  }
+
+  /// Mounts the page, filling the card below the Toolbar.
   func mount(_ view: NSView) {
     if page === view { return }
     page?.removeFromSuperview()
     page = view
     view.translatesAutoresizingMaskIntoConstraints = true
     view.autoresizingMask = [.width, .height]
-    view.frame = surface.bounds
-    surface.addSubview(view)
+    view.frame = split.contentFrame
+    surface.addSubview(view, positioned: .below, relativeTo: toolbar)
   }
 
   /// Covers the page inside `surface` while set: the crashed tab view of the Peek's page (#683).
@@ -321,8 +358,8 @@ public final class PeekCardView: NSView {
     guard let view else { return }
     view.translatesAutoresizingMaskIntoConstraints = true
     view.autoresizingMask = [.width, .height]
-    view.frame = surface.bounds
-    surface.addSubview(view, positioned: .above, relativeTo: nil)
+    view.frame = split.contentFrame
+    surface.addSubview(view, positioned: .below, relativeTo: toolbar)
   }
 
   /// Lets go of the page (it moves into a content card or a pane) and returns it.
@@ -339,20 +376,23 @@ public final class PeekCardView: NSView {
     self.frame = frame
     contact.frame = bounds
     surface.frame = bounds
-    page?.frame = surface.bounds
-    pageOverlayView?.frame = surface.bounds
+    layoutPage()
     updateShadowPaths(CGRect(origin: .zero, size: frame.size))
   }
 
   func beginExpand(from source: CGRect, to target: CGRect) {
     let old = CGRect(x: source.minX - target.minX, y: source.minY - target.minY, width: source.width,
                      height: source.height)
-    // The page keeps its size, anchored where it was; the surface grows under it (the plate fills the rest).
+    // The page and the Toolbar keep their size, anchored where they were; the surface grows under them (the plate fills
+    // the rest).
     page?.autoresizingMask = []
+    pageOverlayView?.autoresizingMask = []
     frame = target
     contact.frame = bounds
     surface.frame = bounds
-    page?.frame = old
+    // `old` counts from the top, as the card does; the surface's own coordinates start at the bottom.
+    expandContent = CGRect(x: old.minX, y: bounds.height - old.maxY, width: old.width, height: old.height)
+    layoutPage()
     expandFrom = old
     surface.layer?.mask = mask
     setExpandProgress(0)
