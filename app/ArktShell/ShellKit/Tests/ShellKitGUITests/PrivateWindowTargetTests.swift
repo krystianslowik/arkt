@@ -346,6 +346,111 @@ final class PrivateWindowTargetTests: XCTestCase {
     XCTAssertEqual(shared(rig), before)
   }
 
+  // MARK: The loading line (#649)
+
+  /// The loading line's clock, moved by hand.
+  @MainActor
+  private final class LineClock {
+    private var time = ProcessInfo.processInfo.systemUptime
+    private var timers: [Int: (due: TimeInterval, fire: @MainActor () -> Void)] = [:]
+    private var lastID = 0
+
+    init(_ presenter: PageLoadingPresenter) {
+      presenter.now = { self.time }
+      presenter.schedule = { delay, fire in
+        self.lastID += 1
+        let id = self.lastID
+        self.timers[id] = (self.time + delay, fire)
+        return { self.timers[id] = nil }
+      }
+      presenter.announce = { _ in }
+    }
+
+    func advance(by seconds: TimeInterval) {
+      let target = time + seconds
+      while let next = timers.filter({ $0.value.due <= target }).min(by: { $0.value.due < $1.value.due }) {
+        timers[next.key] = nil
+        time = max(time, next.value.due)
+        next.value.fire()
+      }
+      time = target
+    }
+  }
+
+  /// An incognito window whose shown page has loaded and has a history, and its loading line on a manual clock.
+  private func openLoadedPrivate(in rig: Rig) throws -> (window: ShellWindowController, clock: LineClock) {
+    let hidden = try openPrivate(.incognito, in: rig)
+    let shown = try XCTUnwrap(hidden.currentTab)
+    for step in ["a", "b"] { rig.engine.navigate(shown, to: URL(string: "https://example.org/\(step)")!) }
+    rig.engine.goBack(shown)
+    rig.engine.finishLoad(shown, title: "Loaded")
+    let clock = LineClock(hidden.pageLoading)
+    clock.advance(by: 5)
+    XCTAssertFalse(lineIsUp(hidden), "nothing loads")
+    return (hidden, clock)
+  }
+
+  private func lineIsUp(_ window: ShellWindowController) -> Bool { window.rootView.card.loadingEdge?.isShown ?? false }
+
+  /// Loads the shown page: the line is up while it loads, and gone after it.
+  private func assertTheShownPageHasItsLine(_ window: ShellWindowController, _ clock: LineClock, _ rig: Rig,
+                                            _ what: String) throws {
+    let tab = try XCTUnwrap(window.currentTab)
+    rig.engine.finishLoad(tab, title: "Loaded")
+    clock.advance(by: 5)
+    XCTAssertFalse(lineIsUp(window), "\(what): it has loaded")
+    rig.engine.navigate(tab, to: URL(string: "https://example.org/next")!)
+    clock.advance(by: 1)
+    XCTAssertTrue(lineIsUp(window), "\(what): its own line")
+    rig.engine.finishLoad(tab, title: "Next")
+    clock.advance(by: 5)
+    XCTAssertFalse(lineIsUp(window), "\(what): the line goes with the load")
+  }
+
+  func testThePagesOpenAsTabAndDuplicateMakeShowTheirOwnLoadingLine() throws {
+    let peeked = try makeRig()
+    let (window, clock) = try openLoadedPrivate(in: peeked)
+    let tab = try openPeek(privatePage, in: window, peeked)
+    window.peek.openAsTab()
+    window.peek.animator.settleNow()
+    XCTAssertEqual(window.currentTab, tab)
+    try assertTheShownPageHasItsLine(window, clock, peeked, "Open as Tab")
+
+    let copied = try makeRig()
+    let (other, otherClock) = try openLoadedPrivate(in: copied)
+    let original = other.currentTab
+    other.rootView.card.toolbar.onDuplicateTab?()
+    XCTAssertNotEqual(other.currentTab, original)
+    try assertTheShownPageHasItsLine(other, otherClock, copied, "duplicate")
+  }
+
+  func testAPrivatePageLoadingInTheBackgroundPutsNoLineOnTheShownCard() throws {
+    let ways: [(String, @MainActor (ContentToolbarView) -> Void)] = [
+      ("back", { $0.onBackInNewTab?() }), ("forward", { $0.onForwardInNewTab?() }),
+    ]
+    for (name, press) in ways {
+      let rig = try makeRig()
+      let (window, clock) = try openLoadedPrivate(in: rig)
+      let shown = window.currentTab
+      press(window.rootView.card.toolbar)
+      let background = try XCTUnwrap(window.privatePageOrder.pages.last)
+      XCTAssertNotEqual(background, shown, name)
+
+      rig.engine.navigate(background, to: URL(string: "https://example.org/slow")!)
+      for _ in 0..<20 {
+        clock.advance(by: 0.1)
+        XCTAssertFalse(lineIsUp(window), "\(name): the shown page does not load")
+      }
+      XCTAssertEqual(window.currentTab, shown, name)
+
+      window.selectPrivatePage(background)
+      clock.advance(by: 1)
+      XCTAssertEqual(window.currentTab, background, name)
+      XCTAssertTrue(lineIsUp(window), "\(name): it still loads, and is shown now")
+      try assertTheShownPageHasItsLine(window, clock, rig, name)
+    }
+  }
+
   // MARK: Every action of a private window
 
   /// The menu actions of the window, read from the class itself so that a new one is walked too.
