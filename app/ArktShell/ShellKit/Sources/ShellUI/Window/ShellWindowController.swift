@@ -21,6 +21,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   public let sidebar: any SidebarSource
   public let sidebarController: SidebarController
   public let commandBar: CommandBarController
+  /// The menu bar whose commands the command bar offers (#561); tests replace it.
+  var menuProvider: @MainActor () -> NSMenu? = { NSApp.mainMenu }
   /// Non-blocking notices over the bottom of the content card.
   public let toasts: ToastPresenter
   /// Shown in the content card while this window's profile has no Space (decision 3). Made on first use, as nearly
@@ -341,6 +343,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     commandBar.extensionsProvider = { [weak self] in self?.commandBarExtensions() ?? [] }
     // #993: "Include search engine suggestions", Paste and Go (BH-108, GS-035) and the Space-switch refresh (BH-111).
     commandBar.settings = commandBarSettings
+    wireMenuCommands()                                                                              // BH-114
     commandBar.clipboardURLProvider = { CommandBarController.pasteboardURL(NSPasteboard.general) }
     sidebarController.onCurrentSpaceChanged = { [weak self] _ in self?.commandBar.refreshSuggestions() }
     sidebarController.clipboardURLProvider = { CommandBarController.pasteboardURL(NSPasteboard.general) }

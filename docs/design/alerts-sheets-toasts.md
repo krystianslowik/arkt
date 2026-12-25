@@ -82,6 +82,7 @@ enable delay, width (default 420), stacked buttons, neutral primary, Escape dism
 | Subtitle | 12 regular, `secondaryText`, 3 below the title | engine subtitle |
 | Body | 13 regular, line height 1.45, `primaryText`; secondary paragraphs `secondaryText`; 12 between paragraphs; indented 44 under an icon | engine paragraphs |
 | List | recessed field: radius 10, padding 10 / 12, `ArchiveTokens.listField`, no edge; heading 12 semibold `secondaryText`; items 13 `primaryText` with a 5 pt `sidebarForeground` dot; max height 260 then scroll | engine kListMaxHeight, ArchiveTokens.listField |
+| Checkbox | the import sheet's box, 16 x 16, radius 4.5: off a 1.5 pt `secondaryText` edge, on filled with ink and an inverted check; title 13 `primaryText`, 8 after it; one line, 12 below the text; a click on box or title toggles it; the system's own box, when off, is about 1.2:1 on this surface | `ImportCheckbox` |
 | Footer | 20 above; footer link leading (13 regular `secondaryText`, no underline, hover `primaryText`); buttons trailing, 8 apart | |
 | Buttons | pills: 28 high, radius 14, min 76, padding 16, 13 semibold; no edge | the Archive window's pills; engine kButton* |
 | Primary | `accent` fill, `onAccent` text, hover `accentHighlight`, pressed `accentPressed` | BrandTokens |

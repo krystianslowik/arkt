@@ -269,8 +269,8 @@ adds a fifth.
 A row that works but is off for now (Send Crash Report) stays, at 42 %. When a feature arrives, its row appears and its
 words leave the line; an empty line is not drawn. A group with no working row is not drawn. Top tabs and 680 wide stay.
 
-`settings-shortcuts` shows the group "Hold a key" and the row "Search Menus" (#561); the rules are in
-[`design/command-bar`](../command-bar/README.md), Commands. They appear when #561 is built.
+`settings-shortcuts` shows the group "Hold a key" and the row "Search Menus..." (#561; the picture leaves out the dots); the rules are in
+[`design/command-bar`](../command-bar/README.md), Commands.
 
 ## 6. Pages without a page (`page-welcome`, `-welcome-contrast`, `-crashed`, `-moved`, `-empty`, `-empty-small`, `-private`, `-private-blank`, `-colors`, `-small`, `-fit`, `-engine`, `-warning`)
 
@@ -512,7 +512,7 @@ Nothing of today's Archive window is lost:
 | Pages load near the end of the list; the "Loading more" row | the same |
 | "38 items", "3 results", "3 of 38 items" | the same |
 | Footer: "The Archive could not be read.", "2 items could not be read"; VoiceOver announces the footer | the same |
-| Error toast "The Archive could not be cleared."; Clear Archive off when empty | the same |
+| Error toast "The Archive could not be cleared."; Clear Archive off when empty | the same; a kept copy from before an update keeps it on (#1087, `design/archive-search/archive-search.md`, section 6) |
 | No Archived Tabs, No Results | the same |
 | Escape clears the search, then closes; Command-W | the same, as the Library does today |
 | Tooltip with host, Space, close type and exact date; VoiceOver labels | the same |

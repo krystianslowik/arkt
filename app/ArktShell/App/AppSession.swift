@@ -49,9 +49,10 @@ final class AppSession {
   /// The archive thresholds Settings edits (#448): each change reaches `autoArchive` at once and is stored. Little
   /// Arkt reads its threshold here (`littleArktThreshold`, 6 hours by default).
   let archiveSettings: ArchiveSettingsModel
-  /// The archive held an item at the last check (Window > Clear Archive... is enabled then); refreshed off the main
-  /// actor each time the menu is validated, like `isArcImportAvailable`.
-  private(set) var archiveHasItems = false
+  /// The archive held an item, or a copy from before an update was kept (#1087), at the last check (Window > Clear
+  /// Archive... is enabled then); refreshed off the main actor each time the menu is validated, like
+  /// `isArcImportAvailable`.
+  private(set) var canClearArchive = false
   private var archiveCountCheck: Task<Void, Never>?
   /// Arc's folder; read only when the user asks for an import.
   let arcFiles = ArcSourceFiles(directory: AppEnvironment.arcDirectory)
@@ -148,9 +149,11 @@ final class AppSession {
     windows.onLittleArktTakeBack = { [weak archive] id in archive?.takeBackLittleArkt(id) ?? false }
     // Downloads (#132) and the Archive (#1199): the Library button, popover and window, for an engine that has
     // downloads.
-    windows.downloads = DownloadsCenter(engine: engine, settings: settings) { [weak self] in
+    windows.downloads = DownloadsCenter(engine: engine, settings: settings, archive: { [weak self] in
       self?.makeArchiveSection()
-    }
+    }, spaces: { [weak self] in
+      self?.makeSpacesSection()
+    })
     windows.downloads?.onChangeLocation = { [weak self] in self?.showSettings(pane: .general) }
     // #648: the sidebar banner. The updater (#126) will be its notice source; until then a Debug build shows the
     // sample notice `ARKT_SIDEBAR_NOTICE` names, and an action withdraws it.
@@ -184,8 +187,9 @@ final class AppSession {
     }
     if !defersWindows { finishLaunch(opensWindow: true, links: links) }
     refreshArcImportAvailability()
-    refreshArchiveHasItems()
+    refreshCanClearArchive()
     syncLittleArktHotKey()                            // #354: off by default, so usually nothing is registered
+    windows.applyKeyHolds(settings)                   // #561: off by default, so usually nothing listens
     switch outcome {
     case .opened, .restoredFromBackup: backUp()
     case .created, .recreatedEmpty: break           // nothing to back up; never seed (decision 3)
@@ -252,7 +256,10 @@ final class AppSession {
     window.onRemoveSpace = { [weak self] id in self?.archive.removeSpace(id) }                 // #206, decision on #86
     window.onManageExtensions = { [weak self] id in self?.showSettings(pane: .extensions, extensionID: id) } // #600
     window.onTabHidden = { [weak self] id in self?.source.markInactive([id], at: .now) }       // decision 10
-    window.onFaviconChanged = { [weak self] id, data in self?.faviconWriter?.record(data, for: id) }
+    window.onFaviconChanged = { [weak self] id, data in
+      self?.faviconWriter?.record(data, for: id)
+      self?.windows.downloads?.faviconChanged(data, of: id)
+    }
     window.isArcImportAvailable = isArcImportAvailable
     // Settings (#307): Cmd-1 ... Cmd-9 counting, and the Peek link switches read from the app's defaults suite.
     window.tabNavigationSettings = settings.tabNavigation
@@ -272,9 +279,10 @@ final class AppSession {
   /// only (Chromium sends a `.reopen` window request instead): fronts the primary window, or builds a new one.
   func reopenWindow() { windows.reopen() }
 
-  /// Every open window shows `batch` (imported or restored favicons).
+  /// Every open window and the Library's board show `batch` (imported or restored favicons).
   private func setFavicons(_ batch: [NodeID: Data]) {
     for window in windows.controllers { window.sidebarController.setFavicons(batch) }
+    windows.downloads?.setFavicons(batch)
   }
 
   /// The browser window for app-level feedback (the import summary, restore and import toasts): the primary one, built
@@ -375,7 +383,7 @@ final class AppSession {
   /// The Library's Archive, made with its window.
   private func makeArchiveSection() -> ArchiveSectionController {
     let model = ArchiveListModel(source: source, store: archiveStore, coordinator: archive, banner: settingsStore,
-                                 archiveState: settingsStore)
+                                 archiveState: settingsStore, keptCopies: archiveStore)
     // Archived ids keep their stored favicons (`FaviconRetention`), so the rows show them.
     model.faviconLoader = { [weak self] ids in await self?.faviconWriter?.loadStored(ids).value ?? [:] }
     // The source Space wins; when it is gone the item lands in the Space on screen (BH-157 routing comes later).
@@ -391,26 +399,39 @@ final class AppSession {
     return section
   }
 
+  /// The Library's board of Spaces (#635), made with its window.
+  private func makeSpacesSection() -> SpacesSectionController {
+    let section = windows.makeSpacesSection()
+    section.onTabEnteredToday = { [weak self] id in self?.source.markInactive([id], at: .now) }
+    section.storedFavicons = { [weak self] ids in await self?.faviconWriter?.loadStored(ids).value ?? [:] }
+    return section
+  }
+
   /// Window > Clear Archive... (BH-087): shows the Archive and asks there once its count is loaded, so the
   /// question, the empty list and the cleared toast are seen in one place (design open question 3).
   func clearArchive() {
     showArchive()
     guard let section = windows.downloads?.library.archive else { return }
     Task { [weak section] in
-      await section?.pendingLoad?.value
+      var load: Task<Void, Never>?
+      repeat {                                                 // a newer load can overtake the one awaited
+        load = section?.pendingLoad
+        await load?.value
+      } while section?.pendingLoad != load
       section?.confirmClearArchive()
     }
   }
 
-  /// Re-checks off the main actor whether the archive holds anything (stored or still in the outbox), unless a check
-  /// is already running. The menu validation that calls it returns the cached answer.
-  func refreshArchiveHasItems() {
+  /// Re-checks off the main actor whether the archive holds anything (stored or still in the outbox) or a copy was
+  /// kept, unless a check is already running. The menu validation that calls it returns the cached answer.
+  func refreshCanClearArchive() {
     guard archiveCountCheck == nil else { return }
     let pending = !archive.pendingItems.isEmpty
     archiveCountCheck = Task { [weak self, archiveStore] in
       let stored = ((try? await archiveStore.count(matching: ArchiveFilter())) ?? 0) > 0
+      let kept = ((try? await archiveStore.keptCopies()) ?? []).isEmpty == false
       guard let self else { return }
-      self.archiveHasItems = pending || stored
+      self.canClearArchive = pending || stored || kept
       self.archiveCountCheck = nil
     }
   }
@@ -457,7 +478,7 @@ final class AppSession {
     let bar = LittleArktLookupController()
     bar.onOpen = { [weak self] url in self?.windows.openLittleArkt(url: url) }
     bar.onSwitch = { [weak self] node in self?.windows.showInRegularWindow(node) }
-    // Open tabs as suggestions, from the window the result would switch to.
+    // Open tabs as suggestions, from the window used last. One that another window shows opens there.
     bar.openTabsProvider = { [weak self] in
       guard let self, let window = self.windows.primaryRegular, let space = window.currentSpace else { return [] }
       return CommandBarResults.openTabs(in: window.sidebar, space: space)
@@ -847,6 +868,7 @@ extension AppSession: AppSettingsObserver {
   /// A Settings change reaches every browser window at once (the Toolbar has its own observer).
   func appSettingsDidChange(_ settings: AppSettings) {
     for window in windows.controllers { window.tabNavigationSettings = settings.tabNavigation }
+    windows.applyKeyHolds(settings)                   // #561: Settings > Shortcuts > Hold a key
     syncLittleArktHotKey()                            // #354: the Links switch turns the system-wide hotkey on
     crashCapture.settingsDidChange()                  // #129: the Privacy switch gates what is kept
   }
