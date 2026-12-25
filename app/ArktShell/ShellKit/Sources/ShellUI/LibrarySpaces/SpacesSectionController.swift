@@ -191,6 +191,7 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   /// Shows what changed since the last time.
   func flush(animated: Bool) {
     guard isOpen else { return }
+    let focused = board.window?.firstResponder, hadRows = firstView != nil
     let reduce = reduceMotion()
     if isBoardStale {
       isBoardStale = false
@@ -213,6 +214,17 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
       }
     }
     onKeyViewsChange?()
+    keepFocus(from: focused, hadRows: hadRows)
+  }
+
+  /// A column without rows hides its table, and a hidden view must not have the focus: macOS 26 would give it to the
+  /// search field. The next column with rows takes it, also when nothing had it because there were none.
+  private func keepFocus(from focused: NSResponder?, hadRows: Bool) {
+    guard let window = board.window else { return }
+    let isLost = (focused as? SpacesColumnTable).map { table in
+      !columns.contains { $0.table === table && !$0.column.nodes.isEmpty }
+    } ?? (focused === window && !hadRows && firstView != nil)
+    if isLost { window.makeFirstResponder(firstView) }
   }
 
   private func show(_ column: SpacesColumn, in view: SpacesColumnView, animated: Bool, reduceMotion: Bool) {

@@ -610,6 +610,24 @@ final class SpacesBoardTests: XCTestCase {
     XCTAssertEqual(try column(empty).selectedNodes, [c])
   }
 
+  /// The rows with the focus are gone: the next column with rows has it, or nothing, never a hidden table.
+  func testTheFocusLeavesAColumnThatBecomesEmpty() throws {
+    open()
+    window.makeFirstResponder(try column(home).table)
+    source.removeNode(c)
+    section.flush(animated: false)
+    XCTAssertTrue(try column(home).scrollView.isHidden)
+    XCTAssertTrue(window.firstResponder === (try column(work).table))
+    for node in [pinned, a, b] { source.removeNode(node) }
+    section.flush(animated: false)
+    XCTAssertNil(section.firstView)
+    XCTAssertTrue(window.firstResponder === window)
+    let new = tab("New", .today(empty))
+    section.flush(animated: false)
+    XCTAssertTrue(window.firstResponder === (try column(empty).table))
+    XCTAssertEqual(try nodes(empty), [new])
+  }
+
   func testAMoveIntoAClosedFolderSelectsTheFolder() throws {
     let folder = source.addFolder(title: "Trips", in: .today(home))
     open()
