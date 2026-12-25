@@ -271,10 +271,12 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     if window?.isVisible == true { enter(isNew: isNew) }
   }
 
-  /// Shows `next` and remembers it for the next opening. The focus leaves a section that goes away.
+  /// Shows `next` and remembers it for the next opening. `next` takes the focus, also when nothing had it, as on
+  /// History; only a rail item keeps it.
   private func switchTo(_ next: LibrarySection) {
     guard railItems.contains(where: { $0.section == next }) else { return }
-    let hadFocus = window?.firstResponder as? NSView
+    let movesFocus = !(window?.firstResponder is LibraryRailItem)
+    if movesFocus { window?.makeFirstResponder(nil) }       // typing ends while its field is still on screen
     if section == .archive, next != .archive { archive?.leave() }
     if section == .spaces, next != .spaces { spaces?.leave() }
     section = next
@@ -283,7 +285,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     filterText = ""
     reload()
     updateKeyViewLoop()
-    if let hadFocus, !(hadFocus is LibraryRailItem) { window?.makeFirstResponder(firstView) }
+    if movesFocus { window?.makeFirstResponder(firstView) }
   }
 
   /// The section came on screen: what it shows is read again, and the rail's count of the Archive beside another one.

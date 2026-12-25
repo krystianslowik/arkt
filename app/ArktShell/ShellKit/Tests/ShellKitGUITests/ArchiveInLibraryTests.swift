@@ -103,13 +103,15 @@ final class ArchiveInLibraryTests: XCTestCase {
     archive.setSearchText("Item")
     await archive.pendingLoad?.value
     archive.focusSearch()
+    let before = String(describing: archive.window?.firstResponder)
 
     try rail(.downloads, archive).performClick(nil)
     XCTAssertEqual(library.section, .downloads)
     XCTAssertTrue(archive.view.isHidden && archive.searchField.isHidden && archive.filterButton.isHidden)
     XCTAssertFalse(library.searchField.isHidden)
     XCTAssertEqual(library.searchField.frame, archive.searchField.frame)
-    XCTAssertTrue(archive.window?.firstResponder === library.listView, "the focus leaves the hidden field")
+    XCTAssertTrue(archive.window?.firstResponder === library.listView, "the focus leaves the hidden field: \(before), "
+                  + "then \(String(describing: archive.window?.firstResponder))")
 
     try rail(.archive, archive).performClick(nil)
     await archive.pendingLoad?.value
@@ -148,6 +150,35 @@ final class ArchiveInLibraryTests: XCTestCase {
     XCTAssertTrue(window.initialFirstResponder === (try rail(.history, archive)))
     try rail(.archive, archive).performClick(nil)
     XCTAssertTrue(window.initialFirstResponder === archive.tableView)
+  }
+
+  /// A section that shows takes the focus, also when nothing had it, as on History, so the arrow keys work in its list
+  /// at once. A rail item keeps the focus. All of it also in a window that is not the key window.
+  func testAnotherSectionTakesTheFocusAlsoWhenNothingHasIt() async throws {
+    let archive = try await shown(DayArchiveSource(days: [1]))
+    let window = try XCTUnwrap(archive.window)
+    let list = try XCTUnwrap(archive.library?.listView)
+    let other = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 80, height: 40), styleMask: [.titled],
+                        backing: .buffered, defer: false)
+    other.isReleasedWhenClosed = false
+    defer { other.close() }
+    for isKey in [true, false] {
+      if !isKey {
+        other.makeKeyAndOrderFront(nil)
+        XCTAssertFalse(window.isKeyWindow)
+      }
+      for (section, view) in [(LibrarySection.downloads, list as NSView), (.archive, archive.tableView)] {
+        try rail(.history, archive).performClick(nil)
+        XCTAssertTrue(window.firstResponder === window, "\(String(describing: window.firstResponder))")
+        try rail(section, archive).performClick(nil)
+        XCTAssertTrue(window.firstResponder === view, "\(section): \(String(describing: window.firstResponder))")
+      }
+      let item = try rail(.downloads, archive)
+      window.makeFirstResponder(item)
+      item.performClick(nil)
+      XCTAssertTrue(window.firstResponder === item, "the keyboard stays in the rail")
+      window.makeFirstResponder(nil)
+    }
   }
 
   /// Show Archive and the rail's item leave an Archive that is on screen as it is.
