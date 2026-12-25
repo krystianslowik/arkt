@@ -30,9 +30,9 @@ final class PermissionWindowTests: XCTestCase {
                                        sidebar: ModelSidebarSource(sidebar: sidebar, now: { .now }))
     controller.window?.setFrame(NSRect(x: 100, y: 100, width: 1200, height: 800), display: false)
     controller.showWindow(nil)
-    controller.permissionPrompts.reduceMotion = { true }
-    controller.permissionPrompts.clock = { [unowned self] in now }
-    controller.permissionPrompts.isOnScreen = { true }          // an unfocused test window reports no occlusion state
+    controller.messageCards.reduceMotion = { true }
+    controller.messageCards.clock = { [unowned self] in now }
+    controller.messageCards.isOnScreen = { true }          // an unfocused test window reports no occlusion state
   }
 
   // XCTest keeps each test case object until the run ends: release the windows too, not only hide them (#805).
@@ -48,41 +48,119 @@ final class PermissionWindowTests: XCTestCase {
 
     let id = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.notifications]))
 
-    let panel = try XCTUnwrap(controller.permissionPrompts.panel(for: tab))
+    let panel = try XCTUnwrap(controller.messageCards.panel(for: tab))
     XCTAssertTrue(controller.window?.childWindows?.contains(panel.panel) == true)
     now += 1
-    panel.view.primaryButton.performClick(nil)
+    panel.question?.allowButton.performClick(nil)
     XCTAssertEqual(engine.permissionAnswers.map(\.id), [id])
     XCTAssertEqual(engine.permissionAnswers.first?.choice, .allow)
-    XCTAssertNil(controller.permissionPrompts.panel(for: tab))
+    XCTAssertNil(controller.messageCards.panel(for: tab))
   }
 
   func testSwitchingTabsEndsThePromptWithoutAnsweringAndShowingTheTabAsksAgain() throws {
     controller.activate(node: first)
     let tab = try XCTUnwrap(controller.currentTab)
     let id = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation]))
-    XCTAssertNotNil(controller.permissionPrompts.panel(for: tab))
+    XCTAssertNotNil(controller.messageCards.panel(for: tab))
 
     controller.activate(node: second)
-    XCTAssertNil(controller.permissionPrompts.panel(for: tab), "the page is off screen: no panel")
-    XCTAssertNil(controller.permissionPrompts.pending[tab], "Chromium deletes the prompt of a hidden tab")
+    XCTAssertNil(controller.messageCards.panel(for: tab), "the page is off screen: no panel")
+    XCTAssertNil(controller.messageCards.pending[tab], "Chromium deletes the prompt of a hidden tab")
     XCTAssertTrue(engine.permissionAnswers.isEmpty)
 
     controller.activate(node: first)
-    let back = try XCTUnwrap(controller.permissionPrompts.pending[tab])
+    let back = try XCTUnwrap(controller.messageCards.pending[tab])
     XCTAssertNotEqual(back.id, id)
-    XCTAssertNotNil(controller.permissionPrompts.panel(for: tab))
+    XCTAssertNotNil(controller.messageCards.panel(for: tab))
+  }
+
+  private func key(_ code: UInt16, shift: Bool = false) throws -> NSEvent {
+    try XCTUnwrap(NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: shift ? [.shift] : [], timestamp: 0, windowNumber: 0,
+      context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+  }
+
+  /// F6 reaches the question; with a strip over the same page Tab goes strip, card, page, and Shift-Tab back (#1197).
+  func testTheKeyboardGoesThroughTheStripAndTheCard() throws {
+    controller.activate(node: first)
+    let tab = try XCTUnwrap(controller.currentTab)
+    let window = try XCTUnwrap(controller.window), page = try XCTUnwrap(engine.contentView(for: tab))
+    controller.infobarStrips.reduceMotion = { true }
+    engine.raiseInfobar(in: tab, message: "One", okTitle: "OK", cancelTitle: nil, isCloseable: false)
+    _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.notifications]))
+    let strip = try XCTUnwrap(controller.infobarStrips.strip(for: tab))
+    let card = try XCTUnwrap(controller.messageCards.panel(for: tab))
+
+    XCTAssertTrue(controller.focusInfobarStrip(try key(KeyCode.f6), in: tab))
+    XCTAssertEqual(card.keyboardFocusedControl?.accessibilityLabel(), "Block", "F6: the question, its first answer")
+    card.root.keyDown(with: try key(KeyCode.f6))
+    XCTAssertNil(card.keyboardFocusedControl)
+
+    window.selectNextKeyView(page)
+    XCTAssertEqual(strip.keyboardFocusedControl?.accessibilityLabel(), "OK")
+    strip.stack.keyDown(with: try key(KeyCode.tab))
+    XCTAssertNil(strip.keyboardFocusedControl)
+    XCTAssertEqual(card.keyboardFocusedControl?.accessibilityLabel(), "Block", "the card stands below the strip")
+    card.root.keyDown(with: try key(KeyCode.tab, shift: true))
+    XCTAssertEqual(strip.keyboardFocusedControl?.accessibilityLabel(), "OK", "and back")
+    strip.stack.keyDown(with: try key(KeyCode.tab))
+    card.root.keyDown(with: try key(KeyCode.tab))
+    card.root.keyDown(with: try key(KeyCode.tab))
+    XCTAssertNil(card.keyboardFocusedControl)
+    XCTAssertTrue(window.firstResponder === page)
+    XCTAssertTrue(engine.permissionAnswers.isEmpty)
+  }
+
+  /// The find bar opened after the card moves it down in a narrow page, and closing it moves it back; the bar stays.
+  func testTheFindBarMovesTheCardInANarrowPage() throws {
+    controller.activate(node: first)
+    let tab = try XCTUnwrap(controller.currentTab)
+    _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.notifications]))
+    let card = try XCTUnwrap(controller.messageCards.panel(for: tab))
+    let window = try XCTUnwrap(controller.window), page = try XCTUnwrap(engine.contentView(for: tab))
+    window.setContentSize(NSSize(width: window.frame.width - page.bounds.width + 660, height: 700))
+    window.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertLessThan(page.bounds.width, 728)
+    let before = card.panel.frame
+
+    XCTAssertTrue(controller.engineHost.perform(.find, disposition: .currentTab))
+    window.contentView?.layoutSubtreeIfNeeded()
+    let bar = try XCTUnwrap(controller.rootView.card.findBarView)
+    let barFrame = window.convertToScreen(bar.convert(bar.bounds, to: nil))
+    XCTAssertEqual(card.panel.frame.maxY, before.maxY - 44)
+    XCTAssertEqual(card.panel.frame.maxY, barFrame.minY - 8, accuracy: 0.5)
+    controller.findBar.close()
+    XCTAssertEqual(card.panel.frame, before)
+  }
+
+  /// A page's dialog lies above the card, whichever came first.
+  func testAPagesDialogLiesAboveTheCard() throws {
+    controller.activate(node: first)
+    let tab = try XCTUnwrap(controller.currentTab)
+    controller.javaScriptDialogs.reduceMotion = { true }
+    func assertDialogAbove(_ message: String) throws {
+      let card = try XCTUnwrap(controller.messageCards.panel(for: tab)).panel
+      let dialog = try XCTUnwrap(controller.javaScriptDialogs.panel(for: tab)).panel
+      let order = NSApp.orderedWindows.compactMap { $0 === card ? "card" : $0 === dialog ? "dialog" : nil }
+      XCTAssertEqual(order, ["dialog", "card"], message)
+    }
+    _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.camera]))
+    engine.raiseDialog(in: tab, kind: .confirm, message: "Sure?")
+    try assertDialogAbove("the card came first")
+    engine.withdrawPermission(in: tab)
+    _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.camera]))
+    try assertDialogAbove("the dialog came first")
   }
 
   func testAClosingWindowTakesItsPanelsDown() throws {
     controller.activate(node: first)
     let tab = try XCTUnwrap(controller.currentTab)
     _ = engine.askPermission(in: tab, kinds: [.camera])
-    let panel = try XCTUnwrap(controller.permissionPrompts.panel(for: tab))
+    let panel = try XCTUnwrap(controller.messageCards.panel(for: tab))
 
     controller.window?.close()
 
     XCTAssertNil(panel.panel.parent)
-    XCTAssertNil(controller.permissionPrompts.panel(for: tab))
+    XCTAssertNil(controller.messageCards.panel(for: tab))
   }
 }

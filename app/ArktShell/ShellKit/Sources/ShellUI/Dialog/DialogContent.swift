@@ -7,8 +7,8 @@ import QuartzCore
 /// engine's prompts. One content model, three hosts (`DialogSheet`, `DialogPanel`, `DialogAlert`).
 ///
 /// The checkbox is for the extension remove sheet's Report abuse (#720). The text field and the
-/// capped, scrolling body are for a page's `prompt()` and long `alert()` messages (#400); stacked buttons, a neutral
-/// primary, Escape dismissing and the input protection are for a site's permission request (#400).
+/// capped, scrolling body are for a page's `prompt()` and long `alert()` messages (#400), the input protection for its
+/// Leave site question.
 public struct DialogContent: Equatable, Sendable {
   public enum Icon: Equatable, Sendable {
     case none
@@ -98,12 +98,6 @@ public struct DialogContent: Equatable, Sendable {
   public var checkbox: Checkbox?
   /// The body (all paragraphs) scrolls inside this height when it needs more; nil: it takes the height it needs.
   public var bodyMaxHeight: CGFloat?
-  /// Full-width pills one above the other, primary first (a permission request: the answers carry equal weight).
-  public var stackedButtons: Bool
-  /// The primary is a neutral pill, not the mustard one: the dialog does not steer toward it.
-  public var neutralPrimary: Bool
-  /// Escape closes the dialog without an answer (`DialogPanel.onDismiss`), not as Cancel.
-  public var escapeDismisses: Bool
   /// Seconds after the dialog appears in which button presses and Return are ignored; 0: none.
   public var inputProtection: TimeInterval
 
@@ -113,8 +107,7 @@ public struct DialogContent: Equatable, Sendable {
               cancelTitle: String? = nil, defaultButton: DefaultButton = .primary, isDestructive: Bool = false,
               escapeAnswersCancel: Bool = true, primaryHelp: String? = nil, width: CGFloat = 420,
               input: Input? = nil, checkbox: Checkbox? = nil, titleMaxLines: Int = 0,
-              bodyMaxHeight: CGFloat? = nil, stackedButtons: Bool = false,
-              neutralPrimary: Bool = false, escapeDismisses: Bool = false, inputProtection: TimeInterval = 0) {
+              bodyMaxHeight: CGFloat? = nil, inputProtection: TimeInterval = 0) {
     self.title = title
     self.titleMaxLines = titleMaxLines
     self.icon = icon
@@ -137,9 +130,6 @@ public struct DialogContent: Equatable, Sendable {
     self.input = input
     self.checkbox = checkbox
     self.bodyMaxHeight = bodyMaxHeight
-    self.stackedButtons = stackedButtons
-    self.neutralPrimary = neutralPrimary
-    self.escapeDismisses = escapeDismisses
     self.inputProtection = inputProtection
   }
 

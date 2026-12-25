@@ -2,6 +2,7 @@ import AppKit
 @testable import CoreBridge
 import EngineAPI
 import EngineAPITestSupport
+@preconcurrency import ScreenCaptureKit
 import SidebarModel
 import XCTest
 @testable import ShellUI
@@ -161,6 +162,45 @@ final class ControlsScreenshotTests: XCTestCase {
       little.window.close()
       for controller in set.controllers { controller.close() }
       set.closeAllForTesting()
+    }
+  }
+
+  /// `window` with its child windows and their shadows, as they lie on screen; nothing of another app.
+  private func saveWithChildren(_ window: NSWindow, _ name: String, dark: Bool) async throws {
+    window.displayIfNeeded()
+    settle()
+    let numbers = Set(([window] + (window.childWindows ?? [])).map { CGWindowID($0.windowNumber) })
+    let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+    let windows = content.windows.filter { numbers.contains($0.windowID) }
+    let main = try XCTUnwrap(windows.first { $0.windowID == CGWindowID(window.windowNumber) })
+    let display = try XCTUnwrap(content.displays.first { $0.frame.intersects(main.frame) })
+    let configuration = SCStreamConfiguration()
+    configuration.sourceRect = main.frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+    configuration.width = Int(main.frame.width * 2)
+    configuration.height = Int(main.frame.height * 2)
+    configuration.showsCursor = false
+    let image = try await SCScreenshotManager.captureImage(
+      contentFilter: SCContentFilter(display: display, including: windows), configuration: configuration)
+    let file = try XCTUnwrap(folder).appendingPathComponent("\(name)-\(dark ? "dark" : "light").png")
+    try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])).write(to: file)
+  }
+
+  /// The permission questions over a page: two answers, and three with a long host and the find bar beside.
+  func testQuestionShots() async throws {
+    for dark in [false, true] {
+      let engine = InMemoryEngine()
+      let (controller, node) = try makeWindow(dark: dark, engine: engine)
+      let window = try XCTUnwrap(controller.window), tab = try XCTUnwrap(controller.engineTab(of: node))
+      _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.notifications]))
+      try await saveWithChildren(window, "question", dark: dark)
+      XCTAssertTrue(controller.engineHost.perform(.find, disposition: .currentTab))
+      controller.messageCards.handle(.permissionRequested(PermissionRequest(
+        id: PermissionRequestID(), tab: tab, origin: "library.example", kinds: [.camera, .microphone],
+        title: "library.lichens-and-mosses-of-the-north.example wants to",
+        items: ["Use your camera", "Use your microphone"], allowTitle: "Allow while visiting the site",
+        allowThisTimeTitle: "Allow this time", blockTitle: "Never allow")))
+      try await saveWithChildren(window, "question-three-answers", dark: dark)
+      controller.close()
     }
   }
 

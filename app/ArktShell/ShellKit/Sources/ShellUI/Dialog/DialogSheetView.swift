@@ -44,8 +44,6 @@ final class DialogSheetView: NSView {
   var onAnswer: (@MainActor (DialogContent.Answer) -> Void)?
   /// Called when the footer link is pressed (the dialog stays).
   var onFooterLink: (@MainActor () -> Void)?
-  /// Called when Escape closes a dialog whose content `escapeDismisses`.
-  var onDismiss: (@MainActor () -> Void)?
   /// The time the input protection reads (seconds); tests inject it.
   var clock: @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
   private var protectedUntil: TimeInterval?
@@ -68,8 +66,7 @@ final class DialogSheetView: NSView {
     footerLinkButton = content.footerLink.map {
       ArchiveLinkButton(style: content.footerLinkIsDestructive ? .destructive : .secondary, title: $0, fontSize: 13)
     }
-    primaryButton = ArchivePillButton(style: content.isDestructive ? .destructive
-                                        : content.neutralPrimary ? .neutral : .primary,
+    primaryButton = ArchivePillButton(style: content.isDestructive ? .destructive : .primary,
                                       title: content.primaryTitle, metrics: .normal)
     secondaryButton = content.secondaryTitle.map { ArchivePillButton(style: .neutral, title: $0, metrics: .normal) }
     cancelButton = content.cancelTitle.map { ArchivePillButton(style: .neutral, title: $0, metrics: .normal) }
@@ -159,7 +156,7 @@ final class DialogSheetView: NSView {
     cancelButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.cancel)
     secondaryButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.secondary)
     footerLinkButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.footerLink)
-    linkKeyViews(stacked: content.stackedButtons)
+    linkKeyViews(stacked: false)
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     setAccessibilityLabel(content.title)
@@ -296,7 +293,7 @@ final class DialogSheetView: NSView {
   /// Buttons that do not fit side by side stack: a label never truncates.
   func stacksButtons(in room: CGFloat) -> Bool {
     let link = footerLinkButton.map { ButtonGroup.width(of: $0) - $0.textInset + ControlStyle.gap } ?? 0
-    return content.stackedButtons || buttonGroup.rowWidth + link > room
+    return buttonGroup.rowWidth + link > room
   }
 
   /// The title label on the button's title rect: the same origin and baseline the cell draws its title at, on the
@@ -375,13 +372,9 @@ final class DialogSheetView: NSView {
   @objc func cancelPressed(_ sender: Any?) { if !isInputProtected { onAnswer?(.cancel) } }
   @objc func footerLinkPressed(_ sender: Any?) { onFooterLink?() }
 
-  /// Escape: closes a dialog that `escapeDismisses` without an answer; else Cancel when the dialog has one and Escape
+  /// Escape: Cancel when the dialog has one and Escape
   /// answers it. True when handled.
   func escape() -> Bool {
-    if content.escapeDismisses {
-      onDismiss?()
-      return true
-    }
     guard content.escapeAnswersCancel else { return false }
     onAnswer?(.cancel)
     return true

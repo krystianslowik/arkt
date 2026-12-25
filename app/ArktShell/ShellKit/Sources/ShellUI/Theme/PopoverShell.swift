@@ -188,8 +188,10 @@ final class PopoverSurface {
   private let edgeMask = CAShapeLayer()
   /// Empty for a popover with a window of its own: the system draws that shadow from the window's shape.
   let shadows: [CAShapeLayer]
+  private let corner: CGFloat
 
-  init(in host: CALayer?, castsShadow: Bool) {
+  init(in host: CALayer?, castsShadow: Bool, corner: CGFloat = PopoverMetrics.corner) {
+    self.corner = corner
     shadows = castsShadow ? [CAShapeLayer(), CAShapeLayer()] : []
     edge.fillColor = nil
     edge.mask = edgeMask
@@ -202,8 +204,8 @@ final class PopoverSurface {
 
   /// The panel with its tail; nil draws the panel alone. The tail reaches one point into the panel, so no seam shows
   /// where the corner has begun to curve away under its foot.
-  static func path(size: CGSize, tail: PopoverTail?) -> CGPath {
-    let panel = ControlStyle.path(in: CGRect(origin: .zero, size: size), corner: PopoverMetrics.corner)
+  static func path(size: CGSize, tail: PopoverTail?, corner: CGFloat = PopoverMetrics.corner) -> CGPath {
+    let panel = ControlStyle.path(in: CGRect(origin: .zero, size: size), corner: corner)
     guard let tail else { return panel }
     return panel.union(tailPath(tail, size: size))
   }
@@ -230,7 +232,7 @@ final class PopoverSurface {
   }
 
   func update(size: CGSize, tail: PopoverTail?, flavor: ThemeFlavor, scale: CGFloat) {
-    let path = Self.path(size: size, tail: tail)
+    let path = Self.path(size: size, tail: tail, corner: corner)
     let contrast = ControlStyle.increaseContrast()
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -270,13 +272,14 @@ enum PopoverMotion {
 
   /// Opacity, and scale from `tip` (in `view`'s coordinates) without Reduce Motion.
   @MainActor
-  static func open(_ view: NSView, from tip: CGPoint, reduceMotion: Bool) {
+  static func open(_ view: NSView, from tip: CGPoint, reduceMotion: Bool,
+                   duration: CFTimeInterval = openDuration) {
     guard let layer = view.layer else { return }
     func animation(_ keyPath: String, from: Any, to: Any) -> CABasicAnimation {
       let animation = CABasicAnimation(keyPath: keyPath)
       animation.fromValue = from
       animation.toValue = to
-      animation.duration = openDuration
+      animation.duration = duration
       animation.timingFunction = curve.timingFunction
       return animation
     }
@@ -473,15 +476,17 @@ final class PopoverBodyView: NSView {
   var tail: PopoverTail? { didSet { if tail != oldValue { needsLayout = true } } }
   /// How far the panel reaches above its content, out of its window: a dialog hung from an edge has no upper corners.
   var overhang: CGFloat = 0 { didSet { needsLayout = true } }
-  private(set) lazy var surface = PopoverSurface(in: layer, castsShadow: false)
+  private let corner: CGFloat
+  private(set) lazy var surface = PopoverSurface(in: layer, castsShadow: false, corner: corner)
   private var contrastObserver: (any NSObjectProtocol)?
 
-  init(content: NSView) {
+  init(content: NSView, corner: CGFloat = PopoverMetrics.corner) {
     self.content = content
+    self.corner = corner
     super.init(frame: NSRect(origin: .zero, size: content.frame.size))
     wantsLayer = true
     clip.wantsLayer = true
-    ControlStyle.round(clip.layer, corner: PopoverMetrics.corner)
+    ControlStyle.round(clip.layer, corner: corner)
     clip.layer?.masksToBounds = true
     clip.frame = bounds
     content.frame = clip.bounds

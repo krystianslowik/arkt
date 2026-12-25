@@ -170,7 +170,7 @@ final class DialogTests: XCTestCase {
   /// A page's dialog hangs from the page's top edge: the panel's upper corners lie above its window, its content fills
   /// the window.
   func testAHungDialogShowsOnlyItsLowerCorners() throws {
-    let panel = DialogPanel(content: DialogContent(title: "example.com says", primaryTitle: "OK"), attachment: .topEdge)
+    let panel = DialogPanel(content: DialogContent(title: "example.com says", primaryTitle: "OK"))
     let frameView = try XCTUnwrap(panel.container as? DialogFrameView)
     let body = frameView.body
     XCTAssertEqual(body.frame.minY, 0)
@@ -260,8 +260,8 @@ final class DialogTests: XCTestCase {
     }
   }
 
-  /// The anchored panel: top-leading corner 12 pt inside the anchor, a non-activating child of the window, 12 pt
-  /// corners, a spring entrance; Escape answers Cancel and leaves at once.
+  /// The anchored panel: on the anchor's top edge, 12 pt from its leading one, a non-activating child of the window, a
+  /// spring entrance; Escape answers Cancel and leaves at once.
   func testTheAnchoredPanel() throws {
     // Both inside the screen: on a CI runner's small screen AppKit moves a parent that does not fit, and its child
     // panel moves with it.
@@ -276,13 +276,13 @@ final class DialogTests: XCTestCase {
     let anchor = NSRect(x: screen.minX + 40, y: screen.minY + 20, width: 600, height: min(600, screen.height - 40))
     panel.show(over: parent, anchoredTo: anchor)
     XCTAssertEqual(panel.panel.frame.minX, anchor.minX + 12)
-    XCTAssertEqual(panel.panel.frame.maxY, anchor.maxY - 12)
+    XCTAssertEqual(panel.panel.frame.maxY, anchor.maxY)
     XCTAssertTrue(panel.panel.styleMask.contains(.nonactivatingPanel))
     XCTAssertTrue(panel.panel.parent === parent)
     let frameView = try XCTUnwrap(panel.container as? DialogFrameView)
     XCTAssertEqual(frameView.body.clip.layer?.cornerRadius, 16)
     panel.resize(width: 280)
-    XCTAssertEqual(frameView.body.frame, frameView.bounds, "the panel follows a new size at once")
+    XCTAssertEqual(frameView.body.frame.width, 280, "the panel follows a new size at once")
     XCTAssertEqual(panel.view.frame.size, frameView.bounds.size)
     panel.resize(width: 320)
     XCTAssertTrue(panel.container.layer?.animation(forKey: "dialogTransform") is CASpringAnimation)

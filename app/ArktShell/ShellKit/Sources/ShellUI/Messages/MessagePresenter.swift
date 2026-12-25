@@ -1,0 +1,192 @@
+import AppKit
+import EngineAPI
+
+/// Shows what each page's site or the browser asks and says (#1197): permission questions, and the infobars once the
+/// engine reserves no height for them (`showsInfobars`). One panel per page, in the pane that asked, while the page is
+/// on screen in this window. The engine ends a question on its own (a navigation, the tab hidden or closing, the site
+/// withdrawing it) and asks again for a tab that comes back; an end answers nothing. Nothing shows while the page is in
+/// HTML fullscreen; it waits.
+@MainActor
+public final class MessagePresenter {
+  /// Until its next build (not before 2027-01-06) the engine reserves a strip's height per infobar; then infobars are
+  /// cards.
+  static let engineReservesNoHeight = InfobarMetrics.rowHeight == 0
+
+  private let engine: any EngineClient
+  let host: AnchoredPanelHost
+  private let anchor: @MainActor (TabID) -> NSView?
+  private let showsInfobars: Bool
+  private var retryScheduled = false
+  private(set) var queues: [TabID: MessageQueue] = [:]
+  /// What was announced; a panel made again for the same things says nothing.
+  private var seen: [TabID: Set<MessageQueue.Card.ID>] = [:]
+
+  /// The height of the infobar strip over a page.
+  var stripHeight: @MainActor (TabID) -> CGFloat = { _ in 0 }
+  /// Whether the find bar is over this page now.
+  var findBarShows: @MainActor (TabID) -> Bool = { _ in false }
+  /// The page's dialog that is up: it lies above the cards.
+  var dialogAbove: @MainActor (TabID) -> NSWindow? = { _ in nil }
+  public var focusPage: (@MainActor (TabID) -> Void)?
+  /// Tab went past an end of the panel.
+  public var focusPageAtEdge: (@MainActor (TabID, PageFocusEdge) -> Void)?
+  /// Handed to each panel. Tests set them.
+  var reduceMotion: (@MainActor () -> Bool)?
+  var clock: (@MainActor () -> TimeInterval)?
+  var isOnScreen: (@MainActor () -> Bool)?
+  var announce: @MainActor (NSPanel, String, NSAccessibilityPriorityLevel) -> Void = { panel, message, priority in
+    NSAccessibility.post(element: panel, notification: .announcementRequested, userInfo: [
+      .announcement: message, .priority: priority.rawValue,
+    ])
+  }
+
+  /// `anchor` returns the view of a tab that is on screen in this window, nil for one that is not.
+  init(engine: any EngineClient, showsInfobars: Bool = MessagePresenter.engineReservesNoHeight,
+       anchor: @escaping @MainActor (TabID) -> NSView?,
+       windowIsVisible: @escaping @MainActor (NSWindow) -> Bool = { $0.isVisible }) {
+    self.engine = engine
+    self.anchor = anchor
+    self.showsInfobars = showsInfobars
+    host = AnchoredPanelHost(anchor: anchor, windowIsVisible: windowIsVisible)
+    host.refresh = { [weak self] in self?.refresh() }
+    host.topInset = { [weak self] tab in
+      guard let self else { return 0 }
+      let width = self.anchor(tab)?.bounds.width ?? 0
+      return stripHeight(tab) + (findBarShows(tab) ? MessageMetrics.findBarInset(pageWidth: width) : 0)
+    }
+  }
+
+  func panel(for tab: TabID) -> MessagePanel? { host.anyPanel(for: tab) as? MessagePanel }
+
+  /// The unanswered question of each tab.
+  public var pending: [TabID: PermissionRequest] { queues.compactMapValues(\.question) }
+
+  public func handle(_ event: EngineEvent) {
+    switch event {
+    case .permissionRequested(let request):
+      change(request.tab) { $0.question = request }
+    case .permissionEnded(let tab, let id):
+      guard queues[tab]?.question?.id == id else { return }
+      change(tab) { $0.question = nil }
+    case .infobarsChanged(let tab, let list) where showsInfobars:
+      change(tab) { $0.setInfobars(list) }
+    case .tabFullscreenChanged(let tab, _):
+      guard queues[tab] != nil else { return }
+      present(tab)
+      scheduleRetryIfNeeded()
+    default:
+      break
+    }
+  }
+
+  private func change(_ tab: TabID, keyboard: Bool = true, _ body: (inout MessageQueue) -> Void) {
+    var queue = queues[tab] ?? MessageQueue()
+    body(&queue)
+    queues[tab] = queue.isEmpty ? nil : queue
+    let there = Set(queue.infobars.map { MessageQueue.Card.ID.message($0.id) }
+      + [queue.question.map { .question($0.id) }].compactMap { $0 })
+    seen[tab] = seen[tab]?.intersection(there)
+    if queue.isEmpty {
+      seen[tab] = nil
+      host.dismiss(tab, keyboard: keyboard)
+    } else {
+      present(tab)
+      scheduleRetryIfNeeded()
+    }
+  }
+
+  /// Shows the panels of pages that came on screen and moves those whose page moved.
+  public func refresh() {
+    host.beginRefresh()
+    for tab in queues.keys { present(tab) }
+  }
+
+  /// The window finished a layout pass: a question that found no page view to point at tries again.
+  public func layoutDidFinish() { host.layoutDidFinish() }
+
+  /// A question that comes before its tab has a page view tries once more on the next turn (a new tab's view is placed
+  /// within the same turn), then falls back to the layout and frame callbacks.
+  private func scheduleRetryIfNeeded() {
+    guard host.retryOnLayout, !retryScheduled else { return }
+    retryScheduled = true
+    DispatchQueue.main.async { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.retryScheduled = false
+        if self.host.retryOnLayout { self.refresh() }
+      }
+    }
+  }
+
+  /// Takes every panel down without answering, as the window goes away.
+  public func closeAll() { host.dismissAll() }
+
+  // MARK: Keyboard
+
+  /// F6 from the page `tab`, or, when the engine did not name it, from the page that holds `responder`.
+  func focusCard(of tab: TabID?, holding responder: NSResponder?) -> Bool {
+    guard let target = tab ?? (responder as? NSView).flatMap(tabOfPage) else { return false }
+    return panel(for: target)?.focusKeyboard() ?? false
+  }
+
+  /// Tab past the last element of the page `view` is in, or Shift-Tab before its first.
+  func focusCard(leaving view: NSView, reverse: Bool) -> Bool {
+    guard let target = tabOfPage(view) else { return false }
+    return focusCard(of: target, at: reverse ? .last : .first)
+  }
+
+  func focusCard(of tab: TabID, at edge: PageFocusEdge) -> Bool { panel(for: tab)?.focusKeyboard(at: edge) ?? false }
+
+  private func tabOfPage(_ view: NSView) -> TabID? {
+    queues.keys.first { tab in anchor(tab).map(view.isDescendant(of:)) ?? false }
+  }
+
+  // MARK: Showing
+
+  private func isFullscreen(_ tab: TabID) -> Bool { engine.snapshot(of: tab)?.isTabFullscreen == true }
+
+  private func present(_ tab: TabID) {
+    guard let queue = queues[tab] else { return }
+    guard !isFullscreen(tab) else { return host.dismiss(tab) }
+    let pageWidth = anchor(tab)?.bounds.width ?? 0
+    let statusWidth = MessageMetrics.statusWidth(pageWidth: pageWidth, findBar: findBarShows(tab))
+    if let panel = panel(for: tab) {
+      if pageWidth > 0 { panel.statusWidth = statusWidth }
+      panel.update(queue)
+    }
+    host.place(tab, maxWidth: MessageMetrics.cardWidth) { width in
+      let panel = MessagePanel(queue: queue, width: width, statusWidth: statusWidth)
+      if let reduceMotion { panel.reduceMotion = reduceMotion }
+      if let clock { panel.clock = clock }
+      if let isOnScreen { panel.isOnScreen = isOnScreen }
+      panel.onChoice = { [weak self] request, choice in self?.answered(tab, request, choice) }
+      panel.onAction = { [weak self] infobar, action in self?.engine.act(on: infobar.id, action: action) }
+      panel.onKeyboardExit = { [weak self] edge in
+        guard let self, anchor(tab) != nil else { return }
+        if let edge, let focusPageAtEdge { focusPageAtEdge(tab, edge) } else { focusPage?(tab) }
+      }
+      return panel
+    } show: { [weak self] panel, window, _, frame in
+      panel.show(over: window, anchoredTo: frame, below: self?.dialogAbove(tab))
+    }
+    announceNew(tab)
+  }
+
+  /// Status lines and the card on screen, each once; a waiting one when its turn comes.
+  private func announceNew(_ tab: TabID) {
+    guard let panel = panel(for: tab) else { return }
+    let up = panel.queue.statusLines.map(MessageQueue.Card.message) + panel.queue.cards.prefix(1)
+    for card in up where seen[tab]?.contains(card.id) != true {
+      seen[tab, default: []].insert(card.id)
+      let priority: NSAccessibilityPriorityLevel = if case .question = card { .high } else { .medium }
+      announce(panel.panel, MessagePanel.spoken(card), priority)
+    }
+  }
+
+  private func answered(_ tab: TabID, _ request: PermissionRequest, _ choice: PermissionChoice) {
+    guard queues[tab]?.question?.id == request.id else { return }
+    let keyboard = choice == .dismiss || NSApp.currentEvent?.type == .keyDown
+    change(tab, keyboard: keyboard) { $0.question = nil }
+    engine.respond(toPermission: request.id, choice: choice)
+  }
+}

@@ -216,8 +216,8 @@ public final class DialogAlert {
 
 // MARK: - Anchored panel
 
-/// A non-activating child panel whose top-leading corner sits 12 pt inside `anchor` (the content card or the focused
-/// pane), or hangs from its top edge, so the prompt points at the page that asked. It never takes focus from the page
+/// A page's dialog (#584, #693): a non-activating child panel hung from the top edge of `anchor` (the page), 12 pt from
+/// its leading edge, only its lower corners rounded. It never takes focus from the page
 /// unless clicked; Escape answers Cancel only while it is key. In: scale 0.97 and 4 pt from above to rest on
 /// `firmFast` from its top-leading corner, opacity over 0.16 s; out: 0.10 s fade, instant when the keyboard answered
 /// (Reduce Motion: fades only). A page's dialog also dims the page under it (`dimmedPage`, #693): the dim fades in
@@ -226,22 +226,10 @@ public final class DialogAlert {
 public final class DialogPanel {
   public static let anchorInset: CGFloat = 12
 
-  /// Where the panel sits on its anchor.
-  public enum Attachment: Equatable, Sendable {
-    /// Its top-leading corner `anchorInset` inside the anchor, all corners rounded.
-    case inset
-    /// Hung from the anchor's top edge, `anchorInset` from its leading edge, only the bottom corners rounded: every
-    /// page dialog (#584, #693, design/extensions `surf-dialog`).
-    case topEdge
-  }
-
   public let panel: NSPanel
-  public let attachment: Attachment
   let view: DialogSheetView
   let container: NSView
   public var onAnswer: (@MainActor (DialogContent.Answer) -> Void)?
-  /// Escape closed a dialog whose content `escapeDismisses`: no answer, the panel leaves at once.
-  public var onDismiss: (@MainActor () -> Void)?
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
   /// The time the input protection reads (seconds); tests inject it.
   var clock: @MainActor () -> TimeInterval {
@@ -257,18 +245,17 @@ public final class DialogPanel {
   private var entranceEnds: TimeInterval = 0
   /// The last answer came from a key (Return, Escape): the panel leaves at once.
   private var keyboardAnswer = false
-  /// The page view the panel dims while it is up (#693); nil dims nothing (a permission prompt). Set before `show`.
+  /// The page view the panel dims while it is up (#693); nil dims nothing. Set before `show`.
   weak var dimmedPage: NSView?
   /// How long the dim takes to leave when the panel goes. Tests set 0 to end it at once.
   var dimExitDuration: CFTimeInterval = PageDimView.exitDuration
   /// The dim over the page while the panel is up (#693).
   private(set) var pageDim: PageDimView?
 
-  public init(content: DialogContent, attachment: Attachment = .inset) {
-    self.attachment = attachment
+  public init(content: DialogContent) {
     view = DialogSheetView(content: content)
     let size = NSSize(width: content.width, height: view.layoutContent(width: content.width))
-    let frameView = DialogFrameView(content: view, size: size, hangs: attachment == .topEdge)
+    let frameView = DialogFrameView(content: view, size: size, hangs: true)
     let window = DialogWindow(panel: frameView, styleMask: [.borderless, .nonactivatingPanel])
     container = frameView
     window.becomesKeyOnlyIfNeeded = true
@@ -280,17 +267,16 @@ public final class DialogPanel {
       return self?.view.escape() ?? false
     }
     view.onAnswer = { [weak self] answer in self?.finish(answer) }
-    view.onDismiss = { [weak self] in self?.finishDismissed() }
   }
 
   public var content: DialogContent { view.content }
 
-  /// The panel's frame for `anchor` (screen coordinates): top-leading corner `anchorInset` inside it, or on its top
-  /// edge for `.topEdge`.
+  /// The panel's frame for `anchor` (screen coordinates): on its top edge, `anchorInset` from its
+  /// leading edge.
   public func frame(anchoredTo anchor: NSRect) -> NSRect {
     let size = panel.frame.size
-    let top = attachment == .topEdge ? anchor.maxY : anchor.maxY - Self.anchorInset
-    return NSRect(x: anchor.minX + Self.anchorInset, y: top - size.height, width: size.width, height: size.height)
+    return NSRect(x: anchor.minX + Self.anchorInset, y: anchor.maxY - size.height, width: size.width,
+                  height: size.height)
   }
 
   /// The text in the prompt's field; nil when the content has none.
@@ -413,17 +399,7 @@ public final class DialogPanel {
     keyboardAnswer = false
     let callback = onAnswer
     onAnswer = nil
-    onDismiss = nil
     close(keyboard: keyboard)
     callback?(answer)
-  }
-
-  private func finishDismissed() {
-    keyboardAnswer = false
-    let callback = onDismiss
-    onAnswer = nil
-    onDismiss = nil
-    close(keyboard: true)
-    callback?()
   }
 }

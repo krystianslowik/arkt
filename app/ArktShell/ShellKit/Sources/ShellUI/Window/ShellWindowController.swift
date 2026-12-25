@@ -240,7 +240,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   private(set) lazy var javaScriptDialogs = makeJavaScriptDialogPresenter()
   /// A site's camera, microphone, location or notifications request as a panel over the page (#400); see
   /// `+Permissions`.
-  private(set) lazy var permissionPrompts = makePermissionPresenter()
+  private(set) lazy var messageCards = makeMessagePresenter()
   /// A tab's infobars as a strip at the top of its page (#400); see `+Infobars`.
   private(set) lazy var infobarStrips = makeInfobarPresenter()
   /// The find bar's state and engine calls, and its view over the card (#134); see `+Find`.
@@ -309,7 +309,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     }
     root.onLayout = { [weak self] in
       self?.javaScriptDialogs.layoutDidFinish()                                      // #400
-      self?.permissionPrompts.layoutDidFinish()
+      self?.messageCards.layoutDidFinish()
       self?.infobarStrips.layoutDidFinish()
     }
     engineHost.controller = self
@@ -317,7 +317,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     // Tab out of a page reaches its infobar strip (#930); set with the window, as Little Arkt does, not in the
     // presenter's lazy factory (#941).
     window.keyViewHandoff = { [weak self] view, reverse in
-      self?.infobarStrips.focusStrip(leaving: view, reverse: reverse) ?? false
+      self?.focusMessages(leaving: view, reverse: reverse) ?? false
     }
     let toastView = ToastView(frame: .zero)
     toastView.presenter = toasts
@@ -913,7 +913,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     for node in hidden { onTabHidden?(node) }
     peek.shownTabsDidChange()
     javaScriptDialogs.refresh()
-    permissionPrompts.refresh()
+    messageCards.refresh()
     infobarStrips.refresh()
     refreshInfobarHeights()                                         // #1193: before what sits below the strip
     refreshFindBar()
@@ -947,12 +947,13 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       javaScriptDialogs.handle(event)                               // #400
       return
     case .permissionRequested, .permissionEnded:
-      permissionPrompts.handle(event)
+      messageCards.handle(event)
       return
     case .infobarsChanged, .tabFullscreenChanged:
       infobarStrips.handle(event)                                   // #581: rows hide in HTML fullscreen
+      messageCards.handle(event)
       javaScriptDialogs.refresh()                                   // the panels follow the rows' height
-      permissionPrompts.refresh()
+      messageCards.refresh()
       return
     case .targetURLChanged:
       statusPill.handle(event)                                      // #114: a Peek's page has no row, so before the map
@@ -1138,7 +1139,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     removePaneMouseMonitor()
     extensionsPanel?.stopCycleRouting()               // #599: a Cmd-E hold and its monitor die with the window
     javaScriptDialogs.closeAll()
-    permissionPrompts.closeAll()
+    messageCards.closeAll()
     infobarStrips.closeAll()
     statusPill.closeAll()
     pageLoading.closeAll()

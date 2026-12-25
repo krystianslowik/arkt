@@ -14,7 +14,14 @@ extension ShellWindowController {
     let presenter = FindBarPresenter(engine: engine)
     let view = FindBarView(presenter: presenter)
     rootView.card.findBarView = view
-    presenter.onChange = { [weak view] in view?.refresh() }
+    var under: TabID?
+    presenter.onChange = { [weak self, weak view] in
+      view?.refresh()
+      // In a narrow page the cards stand below the bar (#1197).
+      guard let self, under != tabUnderFindBar else { return }
+      under = tabUnderFindBar
+      messageCards.refresh()
+    }
     presenter.onFocusRequested = { [weak view] in view?.focusField() }
     presenter.onNoMatches = { [weak view] in view?.nudgeField() }
     presenter.onAnnouncement = { [weak view] in view?.announce($0) }
