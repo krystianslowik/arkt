@@ -110,21 +110,21 @@ struct OnboardingCopyTests {
     #expect(C.foundAnnouncement(one) == "Found 1 Space, 1 pinned tab, 1 Favorite and 1 folder.")
   }
 
-  /// Decision of #375: "All of it came over." only when nothing failed; otherwise "Most of it came over." and the
-  /// count, so the note never contradicts itself.
+  /// Decision of #375: "All of it came over." only when nothing failed; otherwise the title says "Most of it came
+  /// over." and the note gives the count, so the two never contradict each other.
   @Test func importedNoteSaysAllOnlyWhenNothingFailed() {
     #expect(C.importedNote(skipped: 0) == "All of it came over. Your other browser stays as it is.")
     #expect(C.importNote(.imported(skipped: 0), mode: .firstRun)
             == "All of it came over. Your other browser stays as it is.")
   }
 
-  @Test(arguments: [(1, "Most of it came over. 1 item couldn't be imported."),
-                    (4, "Most of it came over. 4 items couldn't be imported.")])
+  @Test(arguments: [(1, "1 item couldn't be imported."),
+                    (4, "4 items couldn't be imported.")])
   func importedNoteSaysMostWhenSomeFailed(skipped: Int, note: String) {
     #expect(C.importedNote(skipped: skipped) == note)
     #expect(C.importNote(.imported(skipped: skipped), mode: .firstRun) == note)
     #expect(C.importNote(.imported(skipped: skipped), mode: .reentry) == note)
-    #expect(!note.contains("All of it"))
+    #expect(C.importTitle(.imported(skipped: skipped)) == "Most of it came over.")
   }
 
   @Test func progressAndTips() {
@@ -142,6 +142,7 @@ struct OnboardingCopyTests {
     #expect(C.importTitle(.ready) == "Bring your stuff over.")
     #expect(C.importTitle(.importing) == "Bringing it over.")
     #expect(C.importTitle(.imported(skipped: 0)) == "Your setup is here.")
+    #expect(C.importTitle(.imported(skipped: 0, isPartial: true)) == "Most of it came over.")
     #expect(C.importTitle(.failed) == "Couldn't import your data.")
     #expect(C.importNote(.ready, mode: .firstRun) == "Your other browser stays as it is.")
     #expect(C.importNote(.ready, mode: .reentry) == "Arkt adds what's new. Spaces already in Arkt stay as they are.")

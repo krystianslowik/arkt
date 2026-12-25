@@ -93,7 +93,7 @@ public final class ZoomPillView: NSView {
     let wasHidden = isHidden
     isHidden = false
     percentLabel.stringValue = display.percentText
-    (superview as? ContentCardView)?.layoutZoomPill()
+    (superview as? any PageControlsHost)?.layoutZoomPill()
     needsLayout = true
     layoutSubtreeIfNeeded()
     if wasHidden { seedHover() }
@@ -123,7 +123,9 @@ public final class ZoomPillView: NSView {
     guard window != nil, let layer else { return }
     let entrance = FindBarMotion.entrance(reduceMotion: reduceMotion())
     layer.add(FindBarMotion.fadeAnimation(entrance), forKey: Self.fadeKey)
-    if let rise = FindBarMotion.riseAnimation(entrance) { layer.add(rise, forKey: Self.riseKey) }
+    if let rise = FindBarMotion.riseAnimation(entrance, flipped: superview?.isFlipped == true) {
+      layer.add(rise, forKey: Self.riseKey)
+    }
   }
 
   // MARK: Layout

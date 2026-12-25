@@ -258,7 +258,8 @@ Only rows that work. Under a pane's last group, 18 below, 12 pt `secondaryText`,
 | Advanced | Picture in Picture for videos, and dragging the window from a page. |
 
 The Spaces pane keeps its Spaces group: each row shows the icon, name and detail, without the profile menu that cannot be
-used and without the sentence about it. General > Links keeps its four working rows, and #353
+used and without the sentence about it. Profiles, once each Space really has its own (#101), are drawn in
+[`design/profiles`](../profiles/README.md), states `profiles-*`. General > Links keeps its four working rows, and #353
 adds a fifth.
 
 A row that works but is off for now (Send Crash Report) stays, at 42 %. When a feature arrives, its row appears and its

@@ -51,11 +51,12 @@ enum FindBarMotion {
     return fade
   }
 
-  /// The rise into place; nil when the entrance does not move.
-  static func riseAnimation(_ entrance: Entrance) -> CABasicAnimation? {
+  /// The rise into place, in a superview that counts down from the top when `flipped` (a Peek's card); nil when the
+  /// entrance does not move.
+  static func riseAnimation(_ entrance: Entrance, flipped: Bool) -> CABasicAnimation? {
     guard entrance.movesInTransform else { return nil }
     let rise = CABasicAnimation(keyPath: "transform.translation.y")
-    rise.fromValue = Double(entrance.startOffset)
+    rise.fromValue = Double(flipped ? -entrance.startOffset : entrance.startOffset)
     rise.toValue = 0.0
     rise.duration = entrance.duration
     rise.timingFunction = entrance.curve.timingFunction

@@ -512,6 +512,83 @@ final class PeekToolbarTests: XCTestCase {
     XCTAssertEqual(harness.url(tab), Self.porto)
   }
 
+  /// Cmd-T, the command bar's split pane and Paste and Go with a Peek open: a new private page on top, as a normal
+  /// window opens a new tab. The page under the Peek stays, and the Peek hides with it.
+  func testANewAddressOverAPrivatePeekOpensANewPage() throws {
+    let link = URL(string: "https://atlas.example/faro")!
+    let ways: [(String, @MainActor (ShellWindowController) throws -> Void)] = [
+      ("Cmd-T", {
+        $0.newTab(nil)
+        $0.commandBar.setQueryForTesting("atlas.example/faro")
+        $0.commandBar.commit()
+      }),
+      ("split pane", { $0.commandBar.onOpen?(link, .newSplitPane) }),
+      ("Paste and Go", { try XCTUnwrap($0.sidebarController.onPasteAndGo)(link) }),
+    ]
+    for (name, open) in ways {
+      let harness = try Harness()
+      defer { harness.controller.close() }
+      let (_, source, tab) = try openPrivatePeek(harness)
+      let pages = harness.controller.privatePageOrder.pages
+      try open(harness.controller)
+      XCTAssertEqual(harness.url(source), Self.mail, "\(name): the page under the Peek stays")
+      XCTAssertEqual(harness.url(tab), Self.porto, name)
+      let shown = try XCTUnwrap(harness.controller.currentTab)
+      XCTAssertEqual(harness.url(shown), link, name)
+      XCTAssertEqual(harness.controller.privatePageOrder.pages, pages + [shown], name)
+      XCTAssertEqual(try activeTab(harness), shown, name)
+      XCTAssertNil(harness.peek.session, name)
+      XCTAssertEqual(harness.peek.hiddenPeeks[source]?.tab, tab, "\(name): the Peek hides with its page")
+      XCTAssertEqual(harness.sidebar.children(of: .today(harness.space)).count, 0, name)
+    }
+  }
+
+  /// Cmd-L for the private page, then its Peek opens before Return: the address does not load unseen under the Peek.
+  func testAPeekThatOpensBeforeReturnDoesNotHideTheNewAddress() throws {
+    let harness = try Harness()
+    defer { harness.controller.close() }
+    harness.controller.makeIncognito()
+    harness.controller.openPrivately(Self.mail, inNewPage: true)
+    let source = try XCTUnwrap(harness.controller.currentTab)
+    harness.controller.openLocation(nil)
+    harness.peek.open(Self.atlas, from: source)
+    harness.settle()
+    harness.bar.setQueryForTesting("atlas.example/porto")
+    harness.bar.commit()
+    XCTAssertEqual(harness.url(source), Self.mail)
+    XCTAssertEqual(harness.controller.currentTab.flatMap(harness.url), Self.porto)
+    XCTAssertNil(harness.peek.session)
+  }
+
+  /// At the cap no page opens, and the toast says why: the Peek and the page under it stay as they are.
+  func testANewAddressOverAPrivatePeekAtTheCapChangesNothing() throws {
+    let harness = try Harness()
+    defer { harness.controller.close() }
+    let (_, source, tab) = try openPrivatePeek(harness)
+    while !harness.controller.privatePageOrder.isFull { harness.controller.openPrivatelyInBackground(Self.mail) }
+    harness.controller.commandBar.onOpen?(Self.atlas, .newTab)
+    XCTAssertEqual(harness.url(source), Self.mail)
+    XCTAssertEqual(harness.url(tab), Self.porto)
+    XCTAssertEqual(harness.peek.session?.tab, tab)
+    XCTAssertNotNil(harness.controller.toasts.current)
+  }
+
+  /// Without a Peek in front, also while one closes, a new address loads in the shown private page, as before.
+  func testANewAddressAfterAPrivatePeekLoadsInTheShownPage() throws {
+    let harness = try Harness()
+    defer { harness.controller.close() }
+    let (_, source, _) = try openPrivatePeek(harness)
+    let pages = harness.controller.privatePageOrder.pages
+    harness.peek.close(.keyboard)
+    XCTAssertTrue(harness.peek.isClosing, "fixture")
+    harness.controller.commandBar.onOpen?(Self.porto, .newTab)
+    XCTAssertEqual(harness.url(source), Self.porto)
+    harness.settle()
+    harness.controller.sidebarController.onPasteAndGo?(Self.atlas)
+    XCTAssertEqual(harness.url(source), Self.atlas)
+    XCTAssertEqual(harness.controller.privatePageOrder.pages, pages)
+  }
+
   /// A private page that closes takes its open Peek with it, and the page shown next brings its own Peek back.
   func testAClosedPrivatePageTakesItsPeekWithIt() throws {
     let harness = try Harness()
@@ -545,6 +622,252 @@ final class PeekToolbarTests: XCTestCase {
     harness.bar.setQueryForTesting("atlas.example/porto")
     harness.bar.commit()
     XCTAssertEqual(harness.url(source), Self.porto)
+  }
+
+  // MARK: Find and zoom
+
+  private static func words(_ count: Int) -> URL { InMemoryEngine.findPageURL(occurrences: count, link: atlas) }
+
+  /// Cmd-F, then "nee" searched at once.
+  private func find(_ harness: Harness) {
+    XCTAssertTrue(harness.controller.engineHost.perform(.find, disposition: .currentTab))
+    harness.controller.findBar.setText("nee")
+    harness.controller.findBar.step(forward: true)
+    harness.layout()
+  }
+
+  /// `view`'s distance from the top and trailing edges of the Peek's page.
+  private func corner(_ view: NSView, in card: PeekCardView) throws -> [CGFloat] {
+    let page = try XCTUnwrap(card.page)
+    let area = card.convert(page.bounds, from: page), frame = card.convert(view.bounds, from: view)
+    return [frame.minY - area.minY, area.maxX - frame.maxX]
+  }
+
+  /// A normal, a Blank and an Incognito window, each with a page of 3 matches under a Peek with 5.
+  private func eachWindowWithAPeek(
+    _ check: @MainActor (Harness, TabID, TabID, PeekCardView, String) throws -> Void
+  ) throws {
+    for kind in ["normal", "blank", "incognito"] {
+      let harness = try Harness()
+      defer { harness.controller.close() }
+      if kind == "blank" { harness.controller.makeBlank() }
+      if kind == "incognito" { harness.controller.makeIncognito() }
+      if kind != "normal" { harness.controller.openPrivately(Self.words(3), inNewPage: true) }
+      let source = try XCTUnwrap(harness.controller.currentTab)
+      if kind == "normal" { harness.engine.navigate(source, to: Self.words(3)) }
+      harness.peek.open(Self.words(5), from: source)
+      harness.settle()
+      harness.layout()
+      let card = try XCTUnwrap(harness.peek.overlay).card
+      try check(harness, source, try XCTUnwrap(harness.peek.session).tab, card, kind)
+    }
+  }
+
+  /// Cmd-F, Find Next, Find Previous and Esc act on the Peek's page, with the bar in its corner.
+  func testFindActsOnThePeeksPage() throws {
+    try eachWindowWithAPeek { harness, source, tab, card, kind in
+      find(harness)
+      let bar = try XCTUnwrap(card.findBarView, kind)
+      XCTAssertNil(harness.controller.rootView.card.findBarView, kind)
+      XCTAssertFalse(bar.isHidden, kind)
+      XCTAssertEqual(bar.countLabel.stringValue, "1 of 5", kind)
+      XCTAssertEqual(try corner(bar, in: card), [12, 12], kind)
+      let host = harness.controller.engineHost
+      XCTAssertTrue(host.perform(.findNext, disposition: .currentTab))
+      XCTAssertEqual(bar.countLabel.stringValue, "2 of 5", kind)
+      XCTAssertTrue(host.perform(.findPrevious, disposition: .currentTab))
+      XCTAssertEqual(bar.countLabel.stringValue, "1 of 5", kind)
+
+      let window = try XCTUnwrap(harness.controller.window)
+      XCTAssertTrue((window.firstResponder as? NSView)?.isDescendant(of: bar) == true, "\(kind): the field")
+      let field = try XCTUnwrap(window.firstResponder as? NSTextView)
+      field.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+      XCTAssertTrue(bar.isHidden, kind)
+      XCTAssertEqual(harness.peek.session?.phase, .open, "\(kind): Esc closes the bar, not the Peek")
+      XCTAssertTrue(window.firstResponder === harness.engine.contentView(for: tab), "\(kind): the keys")
+      XCTAssertEqual(try harness.engine.selectedText(tab), "nee", kind)
+      XCTAssertEqual(try harness.engine.selectedText(source), "", "\(kind): the page under the Peek was not searched")
+    }
+  }
+
+  /// The source's own search hides under the Peek and comes back with its page, as soon as the Peek starts to close.
+  func testEachPageKeepsItsSearchAcrossThePeek() throws {
+    let harness = try Harness()
+    defer { harness.controller.close() }
+    let source = try XCTUnwrap(harness.controller.currentTab)
+    harness.engine.navigate(source, to: Self.words(3))
+    find(harness)
+    let bar = try XCTUnwrap(harness.controller.rootView.card.findBarView)
+    harness.peek.open(Self.words(5), from: source)
+    XCTAssertTrue(bar.isHidden)
+    harness.settle()
+    find(harness)
+    XCTAssertEqual(bar.countLabel.stringValue, "1 of 5")
+    harness.peek.close(.keyboard)
+    XCTAssertTrue(harness.controller.rootView.card.findBarView === bar)
+    XCTAssertFalse(bar.isHidden)
+    XCTAssertEqual(bar.countLabel.stringValue, "1 of 3")
+    XCTAssertTrue(harness.peek.reverseClose())
+    XCTAssertEqual(bar.countLabel.stringValue, "1 of 5")
+    XCTAssertEqual(try corner(bar, in: try XCTUnwrap(harness.peek.overlay).card), [12, 12], "placed at once")
+    harness.peek.close(.keyboard)
+    harness.settle()
+    XCTAssertTrue(bar.superview === harness.controller.rootView.card)
+    XCTAssertEqual(bar.countLabel.stringValue, "1 of 3")
+  }
+
+  /// A Peek that becomes a tab or a pane, or hides and comes back, keeps its open search.
+  func testAPeeksSearchGoesWhereItsPageGoes() throws {
+    for way in ["tab", "pane", "hidden"] {
+      let harness = try Harness()
+      defer { harness.controller.close() }
+      let source = try XCTUnwrap(harness.controller.currentTab)
+      harness.peek.open(Self.words(5), from: source)
+      harness.settle()
+      find(harness)
+      let bar = try XCTUnwrap(harness.peek.overlay?.card.findBarView, way)
+      let root = harness.controller.rootView
+      switch way {
+      case "tab":
+        harness.peek.openAsTab()
+        harness.settle()
+        XCTAssertTrue(root.card.findBarView === bar)
+      case "pane":
+        harness.peek.addToSplitView()
+        harness.settle()
+        XCTAssertTrue(root.split.paneCards.last?.findBarView === bar)
+      default:
+        let other = try harness.sidebar.addTab(url: Self.porto, title: "", in: .today(harness.space), at: 0)
+        harness.controller.activate(node: other)
+        XCTAssertTrue(bar.isHidden)
+        XCTAssertTrue(root.card.findBarView === bar)
+        harness.controller.activate(node: harness.source)
+        harness.settle()
+        XCTAssertTrue(harness.peek.overlay?.card.findBarView === bar)
+      }
+      harness.layout()
+      XCTAssertNil(way == "hidden" ? nil : harness.peek.session, way)
+      XCTAssertFalse(bar.isHidden, way)
+      XCTAssertEqual(bar.field.stringValue, "nee", way)
+      XCTAssertEqual(bar.countLabel.stringValue, "1 of 5", way)
+    }
+  }
+
+  /// Cmd-+, Cmd-- and Cmd-0 go to the engine, which zooms its active tab: that is the Peek's page while a Peek is
+  /// open, also after it was hidden and came back, and the page under it once the Peek has closed.
+  func testTheZoomKeysReachTheEngineWithThePeekActive() throws {
+    try eachWindowWithAPeek { harness, source, tab, _, kind in
+      let window = try XCTUnwrap(harness.controller.window as? ShellWindow)
+      let commands = [EngineCommand.zoomIn, .zoomOut, .zoomReset]
+      @MainActor func press(expecting active: TabID, _ when: String) throws {
+        let before = harness.engine.executedCommands.count
+        for command in commands {
+          let item = NSMenuItem(title: "", action: #selector(ShellWindow.commandDispatch(_:)), keyEquivalent: "")
+          item.tag = command.rawValue
+          window.commandDispatch(item)
+          XCTAssertEqual(try activeTab(harness), active, "\(kind), \(when)")
+        }
+        let sent = harness.engine.executedCommands.dropFirst(before)
+        XCTAssertEqual(sent.map(\.command), commands, "\(kind), \(when)")
+        XCTAssertTrue(sent.allSatisfy { $0.window == harness.controller.engineWindow }, kind)
+      }
+      try press(expecting: tab, "open")
+      if kind == "normal" {
+        let other = try harness.sidebar.addTab(url: Self.porto, title: "", in: .today(harness.space), at: 0)
+        harness.controller.activate(node: other)
+        harness.controller.activate(node: harness.source)
+      } else {
+        harness.controller.openPrivately(Self.porto, inNewPage: true)
+        harness.controller.selectPrivatePage(source)
+      }
+      XCTAssertEqual(harness.peek.session?.tab, tab, "\(kind): came back")
+      try press(expecting: tab, "back")
+      harness.settle()
+      harness.peek.close(.keyboard)
+      harness.settle()
+      XCTAssertEqual(harness.controller.currentTab, source, "\(kind): the window stays on the page under the Peek")
+      try press(expecting: source, "closed")
+    }
+  }
+
+  /// Add to Split View with a search in both pages: the new pane keeps the Peek's, the source's pane its own.
+  func testBothSearchesStayWhenThePeekBecomesAPane() throws {
+    let harness = try Harness()
+    defer { harness.controller.close() }
+    let source = try XCTUnwrap(harness.controller.currentTab)
+    harness.engine.navigate(source, to: Self.words(3))
+    let findBar = harness.controller.findBar
+    XCTAssertTrue(harness.controller.engineHost.perform(.find, disposition: .currentTab))
+    findBar.setText("needle")
+    findBar.step(forward: true)
+    harness.peek.open(Self.words(5), from: source)
+    harness.settle()
+    let tab = try XCTUnwrap(harness.peek.session).tab
+    find(harness)
+    harness.peek.addToSplitView()
+    harness.settle()
+    XCTAssertEqual(findBar.visibleTab, tab, "fixture: the new pane has the focus")
+    XCTAssertEqual(findBar.display, FindBarDisplay(text: "nee", countText: "1 of 5", hasNoMatches: false))
+    XCTAssertTrue(findBar.isOpen(source))
+    let pane = try XCTUnwrap(harness.controller.nodeByTab[source])
+    harness.controller.activate(node: pane)
+    XCTAssertEqual(findBar.visibleTab, source, "fixture: back in the first pane")
+    XCTAssertEqual(findBar.display, FindBarDisplay(text: "needle", countText: "1 of 3", hasNoMatches: false))
+  }
+
+  /// A zoom of the Peek's page shows the pill in the page's corner, below an open find bar; a zoom of the page under
+  /// it shows nothing. The pill goes with the Peek.
+  func testTheZoomPillIsOnThePeek() throws {
+    try eachWindowWithAPeek { harness, source, tab, card, kind in
+      let pill = try XCTUnwrap(card.zoomPillView, kind)
+      pill.pointerInWindow = { _ in nil }
+      harness.engine.zoomIn(source)
+      XCTAssertTrue(pill.isHidden, kind)
+      harness.engine.zoomIn(tab)
+      harness.layout()
+      XCTAssertFalse(pill.isHidden, kind)
+      XCTAssertEqual(pill.percentLabel.stringValue, "110%", kind)
+      XCTAssertEqual(try corner(pill, in: card), [12, 12], kind)
+      pill.zoomInButton.performClick(nil)
+      XCTAssertEqual(harness.engine.snapshot(of: tab)?.zoom.percent, 125, kind)
+      find(harness)
+      XCTAssertEqual(try corner(pill, in: card), [12 + 36 + 8, 12], kind)
+      harness.peek.close(.keyboard)
+      XCTAssertTrue(pill.isHidden, kind)
+      XCTAssertTrue(harness.controller.rootView.card.zoomPillView === pill, kind)
+    }
+  }
+
+  /// Without a Peek a private window has the count and the pill too: its pages have no row to route the events by.
+  func testFindAndZoomWorkInAPrivateWindow() throws {
+    let harness = try Harness()
+    defer { harness.controller.close() }
+    harness.controller.makeIncognito()
+    harness.controller.openPrivately(Self.words(3), inNewPage: true)
+    find(harness)
+    let card = harness.controller.rootView.card
+    XCTAssertEqual(card.findBarView?.countLabel.stringValue, "1 of 3")
+    harness.engine.zoomIn(try XCTUnwrap(harness.controller.currentTab))
+    XCTAssertEqual(card.zoomPillView?.isHidden, false)
+  }
+
+  /// In a narrow window the round controls are in the card's corner: the bar and the pill sit beside them.
+  func testTheFindBarOfANarrowPeekLeavesTheControlsFree() throws {
+    let harness = try Harness(width: 760)
+    defer { harness.controller.close() }
+    let (tab, card, _) = try harness.open()
+    let overlay = try XCTUnwrap(harness.peek.overlay)
+    XCTAssertEqual(overlay.geometry?.controlsInside, true, "fixture")
+    find(harness)
+    harness.engine.zoomIn(tab)
+    harness.layout()
+    let controls = overlay.controlsView.frame
+    for view in [try XCTUnwrap(card.findBarView) as NSView, try XCTUnwrap(card.zoomPillView)] {
+      let frame = overlay.convert(view.bounds, from: view)
+      XCTAssertFalse(view.isHidden)
+      XCTAssertEqual(frame.maxX, controls.minX - 12)
+      XCTAssertGreaterThanOrEqual(frame.minX, card.frame.minX + 12)
+    }
   }
 
   // MARK: Keyboard and VoiceOver

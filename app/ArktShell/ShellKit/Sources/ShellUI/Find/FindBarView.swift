@@ -110,7 +110,7 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
   func refresh() {
     guard let display = presenter?.display else {
       hide()
-      (superview as? ContentCardView)?.layoutZoomPill()         // the zoom pill moves up into the corner (#579)
+      (superview as? any PageControlsHost)?.layoutZoomPill()  // the zoom pill moves up into the corner (#579)
       return
     }
     let wasHidden = isHidden
@@ -121,8 +121,8 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
     previousButton.isEnabled = !noMatches
     nextButton.isEnabled = !noMatches
     applyColors()
-    (superview as? ContentCardView)?.layoutFindBar()
-    (superview as? ContentCardView)?.layoutZoomPill()           // below the bar (#579)
+    (superview as? any PageControlsHost)?.layoutFindBar()
+    (superview as? any PageControlsHost)?.layoutZoomPill()  // below the bar (#579)
     needsLayout = true
     layoutSubtreeIfNeeded()
     if wasHidden, presenter?.isOpening == true { animateEntrance() }
@@ -167,7 +167,9 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
     guard window != nil, let layer else { return }
     let entrance = FindBarMotion.entrance(reduceMotion: reduceMotion())
     layer.add(FindBarMotion.fadeAnimation(entrance), forKey: Self.fadeKey)
-    if let rise = FindBarMotion.riseAnimation(entrance) { layer.add(rise, forKey: Self.riseKey) }
+    if let rise = FindBarMotion.riseAnimation(entrance, flipped: superview?.isFlipped == true) {
+      layer.add(rise, forKey: Self.riseKey)
+    }
   }
 
   /// The field nudges once when a search ends with no match; Reduce Motion lets the text say it.
