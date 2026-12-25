@@ -61,10 +61,11 @@ the same was checked only for deleting visits (3.2), notification delivery (7.1)
 - **No failure result.** The calls that delete history report only that they finished. (read in source)
 - **Always answer.** At shutdown Chromium can drop a history request without calling back. The facade must then answer by
   itself, as `HistoryImport` does. (read in source; built before for the import)
-- **Open tabs.** Every history deletion, except Chromium's own expiry, also runs
+- **Open tabs.** A history deletion, except Chromium's own expiry, also runs
   [`RemoveNavigationEntries`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/browsing_data/navigation_entry_remover.cc#218): matching back and forward entries
   leave every open tab, but never the page shown. It also trims Chromium's list of closed tabs and deletes its last
-  session. (read in source) Arkt's own session, Archive and sidebar are the shell's and stay. The shell must expect back
+  session. (read in source) One exception: a delete through `RemoveVisits` (section 3, step 9) has no time range, so back
+  entries go only when their address has no visits left. (read in source) Arkt's own session, Archive and sidebar are the shell's and stay. The shell must expect back
   and forward to change after a deletion.
 
 <details><summary>Files</summary>
@@ -124,6 +125,8 @@ deletion while one runs. (read in source) The public
      keep those with the right source, and pass them to
      [`HistoryBackend::RemoveVisits`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_backend.h#743) with `DeletionInfo::Reason::kOther`. The
      method is public and also sends the change signal. (read in source; never tried)
+   - Pass all visits of one delete in a single call. Each call sends its own change signal and runs the clean-up again. (read
+     in source) It runs on the history thread, so a large filtered delete holds up other history requests: measure it.
    - `RemoveVisits` also removes the visits that redirected to the ones passed. (read in source) Our import writes visits
      without a referrer, so they have no such link. (read in source)
 10. **Delete a day or everything:** without filter and text,
@@ -292,7 +295,8 @@ two calls. Spec: "Scope" in `design/site-control-center/README.md` (#1230).
    up every entry whose owner is in the scope. Today's `CountSiteData` uses `Matches`, which wants the page's exact origin or host.
    (read in source) Change it there, so the page info row and Settings agree. The build does not need a tab.
 3. **Clear:** [`RemoveWithFilterAndReply`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#240) for all time with `DATA_TYPE_SITE_DATA`
-   and a filter in delete mode with
+   and a filter in delete mode, created with
+   [`OriginMatchingMode::kOriginAndThirdParty`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#63), and
    [`AddRegisterableDomain`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#90). It takes a registrable domain, an internal host
    name or an IP address, the same three cases as the scope. (read in source)
 4. Use the remover and model of the right profile: the tab's own from page info, the normal one from Settings.
@@ -302,14 +306,16 @@ two calls. Spec: "Scope" in `design/site-control-center/README.md` (#1230).
 
 **Traps**
 
-- The count leaves out cookies this site set inside other sites (partitioned ones), but the clear removes them. (read in source) After a
-  clear the count is right either way.
+- The count leaves out cookies this site set inside other sites (partitioned ones), but the clear removes them. (read in source)
+- For storage it is the other way round: the size includes what the site keeps while embedded in other sites, and the filter's default
+  mode leaves exactly that behind, so the size would not be 0 after a clear. The mode in step 3 removes both. (read in source)
 - Reading the model takes time on a large profile. Count once when a row opens, not for the whole list. (assumption)
 - Open tabs are not reloaded, as above.
 
 **Smoke:** two hosts under one test domain and a second domain, each with a cookie and local storage. The count for the first covers both
 hosts. Clear it: both are empty, the second domain keeps its data. The same for localhost, and from a private window: only the private
-data goes.
+data goes. Then embed the first domain in a page of the second, with local storage in both, and clear the first: its size is 0, and the
+second domain's own data is still there.
 
 <details><summary>Files</summary>
 
@@ -396,6 +402,10 @@ returns silently, because an Arkt window has no Chromium toolbar to anchor to. (
   [`ManagePasswordsForPage`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/browser_commands.cc#2334), which acts on the active tab. In Split View, a sign-in
   in the other pane can ask for the active pane. (read in source; the effect is an assumption) Test it, and drop a prompt whose tab
   has no pending state.
+- **Discarded tab, on 160.** When a tab's contents are discarded, `TabFeatures` destroys `ManagePasswordsUIController` first, then our
+  object, and creates both again. (read in source) Our destructor must close the prompt and cope with a delegate that is gone.
+- **Two windows, on 160.** `ShowBubble` drops an automatic prompt while another window holds Chromium's own password bubble. Ours is not
+  that bubble, so two Arkt windows can each show a prompt. (read in source) That is intended: each belongs to its own page.
 - **Nested loop.** The macOS password dialog runs its own loop. Facade calls during it need `RunOrDefer`. (read in source)
 - **Popup windows** take the same path. If the shell has no place for the prompt there, answer "dismissed" at once.
 
@@ -423,7 +433,7 @@ returns silently, because an Arkt window has no Chromium toolbar to anchor to. (
 1. Sign in on a local page. The prompt names the site and the user. Save, reload, and the fields fill.
 2. Sign in with a new password. The prompt says update. Dismiss it, sign in again, and update.
 3. "Never" and sign in again: no prompt. "Not now" and sign in again: the prompt returns.
-4. With the prompt open: switch tabs and back, navigate away, close the tab. No crash, and the next sign-in asks again.
+4. With the prompt open: switch tabs and back, navigate away, discard the tab, close it. No crash, and the next sign-in asks again.
 5. Sign in within the inactive pane of a split, and in a popup window.
 6. Click into a filled-in login field. The list shows at the field, also after moving the window. Record what VoiceOver reads.
 7. Open the password page and reveal a password. macOS asks. Cancel, and it stays hidden.
@@ -496,7 +506,8 @@ guards the write. (read in source) The facade refuses Allow for all four. `docs/
 - Location has a second, newer type, `GEOLOCATION_WITH_OPTIONS`. Whether a default must be written to both is open. (assumption: only
   if its feature is on; check at build time)
 - A profile can already hold Allow for location or notifications, set on Chromium's own settings page. The facade reports it; the shell
-  shows it as Ask until the user picks. (proposal)
+  shows "Allow" as the current choice and offers only Ask and Block to change it. Showing Ask would be wrong: every site gets the
+  permission without asking. (proposal)
 - A default does not change sites that already have their own choice. The per-site list uses the API of #583. (built before)
 
 **Facade** (additive): `defaultPermissionForKind:`, `setDefaultPermission:forKind:` (returns whether it was accepted), and event
