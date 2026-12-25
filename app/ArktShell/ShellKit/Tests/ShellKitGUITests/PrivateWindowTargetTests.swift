@@ -6,8 +6,8 @@ import SidebarModel
 import XCTest
 @testable import ShellUI
 
-/// #1203: a page of the shared sidebar never lands in a blank or incognito window because that window was the last one in
-/// front: Little Arkt's Open in, links and files from other apps, and rows shown again use a regular window.
+/// #1203: a page of the shared sidebar never lands in a blank or incognito window because that window was the last one
+/// in front. Little Arkt's Open in, links and files from other apps, and rows shown again use a regular window.
 /// InMemoryEngine; no wall-clock waits.
 @MainActor
 final class PrivateWindowTargetTests: XCTestCase {
