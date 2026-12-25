@@ -44,7 +44,7 @@ struct ShadowDirectionTests {
     preview.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     preview.displayIfNeeded()
     #expect(preview.layer?.shadowOpacity == 1, "the display pass put the drop back")
-    try host.expectCastsDown(try #require(preview.layer), band: 16)
+    try host.expectCastsDown(try #require(preview.layer), band: 1.5)
   }
 
   @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])

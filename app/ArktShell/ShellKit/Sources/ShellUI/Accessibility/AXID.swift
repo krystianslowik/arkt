@@ -15,7 +15,7 @@ public enum AXID {
     public static let card = "content.card"
   }
 
-  /// First run: the panel in the content card while the profile has no Space (`EmptyStateView`).
+  /// First run: the panel in the content card while the profile has no Space (`PageNoticeView`).
   public enum EmptyState {
     public static let root = "emptyState"
     /// "Import from Arc"; absent from the accessibility tree while hidden (no Arc data).

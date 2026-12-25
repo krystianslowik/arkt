@@ -34,13 +34,9 @@ func settingsLabel(_ text: String, size: CGFloat, weight: NSFont.Weight = .regul
 /// A settings row (section 4): a sidebar row in a group. Min height 36, radius 9, padding 6 / 8 / 6 / 10, a 13
 /// medium label over a 12 `secondaryText` caption, trailing controls 12 after the text, hover `sidebarItemBackground`.
 ///
-/// A planned row (decision 4) shows its label in `secondaryText`, its controls at 42 % and not enabled, and a caption
-/// that ends "Not available yet."; VoiceOver reads its controls as dimmed. Every control carries the row label as its
-/// accessibility label and the caption as its help.
+/// Every control carries the row label as its accessibility label and the caption as its help.
 @MainActor
 final class SettingsRowView: SettingsBlockView {
-  static let notAvailable = "Not available yet."
-
   private let leading: NSView?
   private let leadingSize: NSSize
   private let label: NSTextField
@@ -48,8 +44,7 @@ final class SettingsRowView: SettingsBlockView {
   /// Inline keycaps after the caption text ("Also with" Shift Command D).
   private(set) var captionAccessory: NSView?
   private(set) var trailing: [NSView]
-  let isPlanned: Bool
-  /// Dimmed like a planned row without the caption (Show the full URL while the Toolbar is off).
+  /// The label in `secondaryText`, the controls at 42 % and not enabled (Show the full URL while the Toolbar is off).
   private(set) var isDimmed = false
   private var hovering = false
   private var tracking: NSTrackingArea?
@@ -65,18 +60,16 @@ final class SettingsRowView: SettingsBlockView {
   /// `open`: they wrap, and the icon and controls stay where the closed row has them (#970).
   init(label text: String, caption captionText: String? = nil, captionAccessory: NSView? = nil,
        leading: NSView? = nil, leadingSize: NSSize = NSSize(width: 20, height: 20), trailing: [NSView] = [],
-       planned: Bool = false, hoverable: Bool = true, singleLine: Bool = false,
+       hoverable: Bool = true, singleLine: Bool = false,
        open: Bool = false) {
-    isPlanned = planned
     isOpen = open
     self.leading = leading
     self.leadingSize = leadingSize
     self.captionAccessory = captionAccessory
     self.trailing = trailing
-    self.hoverable = hoverable && !planned && !open
+    self.hoverable = hoverable && !open
     label = settingsLabel(text, size: 13, weight: .medium, wraps: !singleLine)
-    var full = captionText ?? ""
-    if planned { full = full.isEmpty ? Self.notAvailable : "\(full) \(Self.notAvailable)" }
+    let full = captionText ?? ""
     caption = full.isEmpty ? nil : settingsLabel(full, size: 12, wraps: !singleLine)
     super.init(frame: .zero)
     wantsLayer = true
@@ -98,7 +91,7 @@ final class SettingsRowView: SettingsBlockView {
   var labelText: String { label.stringValue }
   var captionText: String { caption?.stringValue ?? "" }
   var labelColor: RGBA {
-    let secondary = isPlanned || isDimmed || isLabelSecondary
+    let secondary = isDimmed || isLabelSecondary
     return (secondary ? ShellTokens.secondaryText : ShellTokens.primaryText).resolve(archiveFlavor)
   }
 
@@ -176,7 +169,7 @@ final class SettingsRowView: SettingsBlockView {
   }
 
   private func applyDimming() {
-    let off = isPlanned || isDimmed
+    let off = isDimmed
     for view in trailing {
       if let control = view as? NSControl { control.isEnabled = !off }
       switch view {
@@ -414,15 +407,10 @@ final class SettingsAddRowButton: NSButton {
 final class SettingsAddRowView: SettingsBlockView {
   let button: SettingsAddRowButton
 
-  init(title: String, planned: Bool) {
+  init(title: String) {
     button = SettingsAddRowButton(title: title)
     super.init(frame: .zero)
     addSubview(button)
-    button.isEnabled = !planned
-    button.alphaValue = planned ? SettingsTokens.disabledControlAlpha : 1
-    if planned {
-      button.setAccessibilityHelpWithCell(SettingsRowView.notAvailable)
-    }
   }
 
   @available(*, unavailable)
@@ -549,6 +537,50 @@ final class SettingsSectionView: SettingsBlockView {
     let color = ShellTokens.secondaryText.resolve(archiveFlavor).nsColor()
     title?.textColor = color
     note?.textColor = color
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    restyle()
+  }
+}
+
+/// "Coming later: ..." under a pane's last group (design/look-2027/README.md, group 5): text, not a control.
+@MainActor
+final class SettingsComingLaterView: SettingsBlockView {
+  static let lead = "Coming later:"
+  let label: NSTextField
+
+  init(_ text: String) {
+    label = settingsLabel("\(Self.lead) \(text)", size: 12)
+    super.init(frame: .zero)
+    addSubview(label)
+    restyle()
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  private func textWidth(_ width: CGFloat) -> CGFloat {
+    min(SettingsMetrics.comingLaterMaxWidth, width - SettingsMetrics.sectionTitleLeading * 2)
+  }
+
+  override func fittingHeight(width: CGFloat) -> CGFloat { settingsTextHeight(label, width: textWidth(width)) }
+
+  override func layout() {
+    super.layout()
+    label.frame = NSRect(x: SettingsMetrics.sectionTitleLeading, y: 0, width: textWidth(bounds.width),
+                         height: bounds.height)
+  }
+
+  private func restyle() {
+    let text = NSMutableAttributedString(string: label.stringValue, attributes: [
+      .font: ShellType.caption.font,
+      .foregroundColor: ShellTokens.secondaryText.resolve(archiveFlavor).nsColor(),
+    ])
+    text.addAttribute(.font, value: ShellType.captionEmphasis.font,
+                      range: NSRange(location: 0, length: Self.lead.count))
+    label.attributedStringValue = text
   }
 
   override func viewDidChangeEffectiveAppearance() {
