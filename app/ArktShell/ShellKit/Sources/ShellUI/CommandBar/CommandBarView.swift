@@ -11,9 +11,9 @@ final class CommandBarTableView: NSTableView {
   /// pointer-down, action on release).
   var onMouseDownRow: ((Int) -> Void)?
 
-  override init(frame frameRect: NSRect) {
-    axProxyRows = AXProxyRows(identifier: AXID.CommandBar.results)
-    super.init(frame: frameRect)
+  init(results: String) {
+    axProxyRows = AXProxyRows(identifier: results)
+    super.init(frame: .zero)
     axProxyRows.attach(to: self)
   }
 
@@ -52,14 +52,33 @@ final class CommandBarTableView: NSTableView {
 }
 
 /// Root view of the command bar (design/command-bar/README.md): the field row (magnifier and field), a hairline and
-/// the padded results list, on a glass surface. Frames are set in `layout()`.
+/// the results list, on a glass surface. Little Arkt's lookup is the same panel with its tag in the magnifier's place
+/// (`LittleArktLookupView`). Sizes are in `CommandBarGeometry`; frames are set in `layout()`.
 @MainActor
-final class CommandBarView: NSView {
+class CommandBarView: NSView {
+  /// What tells the two panels apart in words and for accessibility.
+  struct Identity {
+    var root: String
+    var label: String?
+    var field: String
+    var fieldLabel: String
+    var placeholder: String
+    var results: String
+
+    static let commandBar = Identity(root: AXID.CommandBar.root, label: "Command bar", field: AXID.CommandBar.field,
+                                     fieldLabel: CommandBarView.placeholder, placeholder: CommandBarView.placeholder,
+                                     results: AXID.CommandBar.results)
+  }
+
+  let identity: Identity
   let field = NSTextField()
   let magnifier = NSImageView()
   let divider = NSView()
   let scrollView = NSScrollView()
-  let table = CommandBarTableView(frame: .zero)
+  let table: CommandBarTableView
+  let scroller = CommandBarScrollerView(frame: .zero)
+  /// The list starts with a group header, which brings its own space above.
+  var startsWithHeader = false { didSet { if startsWithHeader != oldValue { needsLayout = true } } }
   /// Layouts so far.
   private(set) var layoutCount = 0
   let effectView = NSVisualEffectView()
@@ -78,14 +97,20 @@ final class CommandBarView: NSView {
 
   override var isFlipped: Bool { true }
 
-  override init(frame: NSRect) {
+  override convenience init(frame: NSRect) { self.init(frame: frame, identity: .commandBar) }
+
+  init(frame: NSRect, identity: Identity) {
+    self.identity = identity
+    table = CommandBarTableView(results: identity.results)
     super.init(frame: frame)
     wantsLayer = true
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
-    setAccessibilitySubrole(.dialog)
-    setAccessibilityLabel("Command bar")
-    setAccessibilityIdentifier(AXID.CommandBar.root)
+    if let label = identity.label {
+      setAccessibilitySubrole(.dialog)
+      setAccessibilityLabel(label)
+    }
+    setAccessibilityIdentifier(identity.root)
     layer?.cornerRadius = CommandBarGeometry.cornerRadius
     layer?.cornerCurve = .continuous
     layer?.masksToBounds = true
@@ -116,8 +141,8 @@ final class CommandBarView: NSView {
     field.cell?.wraps = false
     field.cell?.usesSingleLineMode = true
     field.cell?.lineBreakMode = .byClipping
-    field.setAccessibilityLabelWithCell(Self.placeholder)
-    field.setAccessibilityIdentifierWithCell(AXID.CommandBar.field)
+    field.setAccessibilityLabelWithCell(identity.fieldLabel)
+    field.setAccessibilityIdentifierWithCell(identity.field)
     addSubview(field)
 
     divider.wantsLayer = true
@@ -133,7 +158,7 @@ final class CommandBarView: NSView {
     table.backgroundColor = .clear
     table.refusesFirstResponder = true            // the field keeps focus; arrows are routed by the controller
     table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
-    table.axProxyRows.setParent(self)        // the results reach accessibility as `commandBar.results` (proxy)
+    table.axProxyRows.setParent(self)        // the results reach accessibility through the proxy
 
     // One tracking area for the life of the view (never per show): pointer moves select the row under them.
     table.addTrackingArea(NSTrackingArea(rect: .zero,
@@ -144,18 +169,19 @@ final class CommandBarView: NSView {
     scrollView.documentView = table
     scrollView.drawsBackground = false
     scrollView.borderType = .noBorder
-    scrollView.hasVerticalScroller = true
-    scrollView.autohidesScrollers = true
-    scrollView.scrollerStyle = .overlay
     scrollView.automaticallyAdjustsContentInsets = false
     addSubview(scrollView)
+    addSubview(scroller)
+    scrollView.contentView.postsBoundsChangedNotifications = true
+    NotificationCenter.default.addObserver(self, selector: #selector(listDidScroll(_:)),
+                                           name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
     apply(flavor: .dark)
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  static let placeholder = "Search or enter address"
+  nonisolated static let placeholder = "Search or enter address"
 
   /// Called with the result row under the pointer when it moves over one. Only moves select, so a pointer that
   /// already rests where the bar appears does not change the selection.
@@ -181,6 +207,8 @@ final class CommandBarView: NSView {
     innerEdge.borderColor = ShellTokens.commandBarInnerEdge.resolve(flavor).cgColor
     divider.layer?.backgroundColor = ShellTokens.commandBarDivider.resolve(flavor).cgColor
     field.textColor = ShellTokens.commandBarText.resolve(flavor).nsColor()
+    scroller.apply((drawsIncreasedContrast ? ShellTokens.commandBarSecondaryText : ShellTokens.commandBarTertiaryText)
+      .resolve(flavor))
     refreshPlaceholder()
     refreshMagnifier()
   }
@@ -192,14 +220,14 @@ final class CommandBarView: NSView {
     if let shown = shownPlaceholder, shown.flavor == flavor, shown.increasedContrast == drawsIncreasedContrast { return }
     shownPlaceholder = (flavor, drawsIncreasedContrast)
     let color = drawsIncreasedContrast ? ShellTokens.commandBarSecondaryText : ShellTokens.commandBarTertiaryText
-    field.placeholderAttributedString = NSAttributedString(string: Self.placeholder, attributes: [
+    field.placeholderAttributedString = NSAttributedString(string: identity.placeholder, attributes: [
       .font: ShellType.commandInput.font,
       .foregroundColor: color.resolve(flavor).nsColor(),
     ])
   }
 
   private func refreshMagnifier() {
-    magnifier.image = SymbolImageCache.shared.symbol("magnifyingglass", box: CommandBarGeometry.magnifierSize,
+    magnifier.image = SymbolImageCache.shared.symbol("magnifyingglass", box: CommandBarGeometry.iconSize,
                                                      color: ShellTokens.commandBarSecondaryText.resolve(flavor),
                                                      scale: shellBackingScale)
   }
@@ -256,20 +284,34 @@ final class CommandBarView: NSView {
     innerEdge.frame = bounds
     CATransaction.commit()
 
-    magnifier.frame = NSRect(x: g.inputLeading, y: (g.inputHeight - g.magnifierSize) / 2, width: g.magnifierSize,
-                             height: g.magnifierSize)
-    let fieldX = magnifier.frame.maxX + g.magnifierGap - g.labelInset
-    let fieldHeight = ceil(field.intrinsicContentSize.height)
-    field.frame = NSRect(x: fieldX, y: ((g.inputHeight - fieldHeight) / 2).rounded(),
-                         width: max(0, bounds.width - g.inputLeading - fieldX), height: fieldHeight)
+    magnifier.frame = NSRect(x: g.edgeInset, y: (g.inputHeight - g.iconSize) / 2, width: g.iconSize, height: g.iconSize)
+    let fieldX = fieldTextStart - g.labelInset
+    let baseline = ControlStyle.baseline(height: g.inputHeight, capHeight: ShellType.commandInput.font.capHeight,
+                                         scale: scale)
+    field.frame = NSRect(x: fieldX, y: baseline - field.firstBaselineOffsetFromTop,
+                         width: max(0, bounds.width - g.edgeInset + g.labelInset - fieldX),
+                         height: ceil(field.intrinsicContentSize.height))
 
     let hasResults = bounds.height > g.inputHeight
     divider.isHidden = !hasResults
     scrollView.isHidden = !hasResults
-    divider.frame = NSRect(x: 0, y: g.inputHeight, width: bounds.width, height: 1 / scale)
-    let listTop = g.inputHeight + 1 + g.listTopPadding
-    scrollView.frame = NSRect(x: g.listSidePadding, y: listTop, width: max(0, bounds.width - 2 * g.listSidePadding),
-                              height: max(0, bounds.height - listTop - g.listBottomPadding))
+    divider.frame = NSRect(x: 0, y: g.inputHeight, width: bounds.width, height: g.dividerHeight)
+    let listTop = g.listTop(startsWithHeader: startsWithHeader)
+    scrollView.frame = NSRect(x: g.listInset, y: listTop, width: max(0, bounds.width - 2 * g.listInset),
+                              height: max(0, bounds.height - listTop - g.listInset))
     table.tableColumns.first?.width = scrollView.contentSize.width
+    placeScroller()
+  }
+
+  /// Where the field's text starts from the panel's edge.
+  var fieldTextStart: CGFloat { CommandBarGeometry.textStart }
+
+  @objc private func listDidScroll(_ notification: Notification) { placeScroller() }
+
+  /// Also called when the rows change without a new height for the panel.
+  func placeScroller() {
+    let clip = scrollView.contentView.bounds
+    scroller.place(scrollView.isHidden ? nil : CommandBarGeometry.scroller(
+      panel: bounds.size, contentHeight: table.frame.height, visibleHeight: clip.height, offset: clip.minY))
   }
 }

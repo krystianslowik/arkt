@@ -135,7 +135,7 @@ final class IncreasedContrastChromeTests: XCTestCase {
   /// 1 pt `increasedContrastEdge` drawn as a layer border, so nothing changes size, and the placeholder (tertiary text)
   /// takes the secondary color. The bar reads the setting on every show.
   func testTheCommandBarPanelGainsTheEdgeAndLiftsTertiaryText() throws {
-    let bar = CommandBarView(frame: NSRect(x: 0, y: 0, width: 600, height: CommandBarGeometry.inputHeight))
+    let bar = CommandBarView(frame: NSRect(x: 0, y: 0, width: 560, height: CommandBarGeometry.inputHeight))
     bar.increaseContrast = { [unowned self] in increased }
     host(bar, size: bar.frame.size)
     bar.apply(flavor: .light)
@@ -149,7 +149,7 @@ final class IncreasedContrastChromeTests: XCTestCase {
     increased = true
     bar.apply(flavor: .light)
     assertEdge(layer, .light)
-    XCTAssertEqual(bar.frame.size, NSSize(width: 600, height: CommandBarGeometry.inputHeight), "nothing changes size")
+    XCTAssertEqual(bar.frame.size, NSSize(width: 560, height: CommandBarGeometry.inputHeight), "nothing changes size")
     XCTAssertEqual(placeholderColor(), ShellTokens.commandBarSecondaryText.light.nsColor())
   }
 

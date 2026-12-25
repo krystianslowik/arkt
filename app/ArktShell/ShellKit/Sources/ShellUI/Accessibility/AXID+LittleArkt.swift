@@ -14,7 +14,7 @@ extension AXID {
   public enum LittleArktLookup {
     public static let root = "littleArkt.lookup"
     public static let tag = "littleArkt.lookup.tag"
-    /// Label: "Little Arkt: Search or Enter URL".
+    /// Label: "Little Arkt: Search or enter address".
     public static let field = "littleArkt.lookup.field"
     public static let results = "littleArkt.lookup.results"
     public static let row = "littleArkt.lookup.row"

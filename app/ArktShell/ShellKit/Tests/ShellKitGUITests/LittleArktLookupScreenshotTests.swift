@@ -37,13 +37,25 @@ final class LittleArktLookupScreenshotTests: XCTestCase {
 
   func testLookupBarShots() throws {
     let bar = LittleArktLookupController()
-    bar.show(on: NSScreen.main)
-    settle()
-    try save(bar.panel, "lookup-empty")
-    bar.setQueryForTesting("atlas.example/field-guide")
-    settle()
-    try save(bar.panel, "lookup-results")
-    bar.hide()
+    let hosts = ["git-scm.com/book/en/v2", "github.com/acme/atlas", "docs.example.com/git", "linear.app/acme/git",
+                 "mail.example.com/git", "maps.example.com/git"]
+    bar.openTabsProvider = {
+      hosts.map { .init(node: NodeID(), title: "Notes on \($0)", url: URL(string: "https://\($0)")!) }
+    }
+    for (name, solid) in [("light", false), ("dark", false), ("solid", true)] {
+      bar.appearance = { NSAppearance(named: name == "dark" ? .darkAqua : .aqua)! }
+      bar.barView.reduceTransparency = { solid }
+      bar.show(on: NSScreen.main)
+      settle()
+      try save(bar.panel, "lookup-empty-\(name)")
+      bar.setQueryForTesting("git")
+      settle()
+      try save(bar.panel, "lookup-results-\(name)")
+      bar.setQueryForTesting("git-scm.com/book")
+      settle()
+      try save(bar.panel, "lookup-address-\(name)")
+      bar.hide()
+    }
   }
 
   /// The Settings > Links row, off, with the conflict line another app's combination produces.
