@@ -106,7 +106,8 @@ final class ThemeCreatorView: NSView {
                                       (opacityLabel, opacitySlider, nil)] {
       y += m.sectionGap
       let labelHeight = label.intrinsicContentSize.height
-      label.frame = NSRect(x: PopoverMetrics.labelInset, y: y + (m.labelRow - labelHeight) / 2, width: 120, height: labelHeight)
+      label.frame = NSRect(x: PopoverMetrics.labelInset, y: y + (m.labelRow - labelHeight) / 2, width: 120,
+                           height: labelHeight)
       if let trailing {
         let width = ThemeTextureSwatchesView.width
         trailing.frame = NSRect(x: m.padding + contentWidth - width, y: y - 4, width: width, height: m.labelRow + 8)

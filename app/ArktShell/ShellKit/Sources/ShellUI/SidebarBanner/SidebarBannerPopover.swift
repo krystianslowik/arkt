@@ -150,7 +150,8 @@ final class SidebarBannerPopoverView: NSView {
     }
     y += 12
     let group = ButtonGroup(cancel: dismissButton.superview == nil ? nil : dismissButton, action: actionButton)
-    group.placeRow(in: NSRect(x: padding, y: y, width: bounds.width - 2 * padding, height: buttonsHeight), at: .trailing)
+    group.placeRow(in: NSRect(x: padding, y: y, width: bounds.width - 2 * padding, height: buttonsHeight),
+                   at: .trailing)
   }
 
   @objc private func actionPressed(_ sender: Any?) { onAction?() }
