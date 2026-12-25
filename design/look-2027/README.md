@@ -211,6 +211,8 @@ Lowest contrast on the panel, all steps: normal text 9.77 light, 5.55 dark; red 
 Today's content, order and keys. Corner 16 for sheets, anchored panels and alerts, padding 20; soft rectangles; the
 destructive button has red text and never has Return.
 
+The questions before Arkt quits: [`design/quitting`](../quitting/README.md) (#928, #975), states `quit-*`.
+
 ## 4. Messages over the page (`messages`, `-three-answers`, `-reload`, `-split`)
 
 **The card**: 320 wide (or the page's width minus 24), corner 16, padding 16, 12 from the page's top and leading edges, in

@@ -204,6 +204,14 @@ const S={
 'library-empty':()=>[880,600,lib('Archive',{n:'',list:`<div style="height:100%;display:grid;align-content:center;justify-items:center;text-align:center"><span style="width:44px;height:44px;border-radius:12px;background:var(--f0);display:grid;place-items:center;color:var(--icon)">${I('box',22)}</span><div class="t15" style="margin-top:10px">No Archived Tabs</div><div class="c12">Tabs you close appear here, ready to restore.</div></div>`,foot:bt('Clear Archive...','q red d'),over:toast('The Archive has been cleared.','OK','left:50%;transform:translateX(-50%);bottom:60px').replace(/<span class="bt[^>]*>OK<\/span>/,'').replace('padding:0 4px 0 12px','padding:0 12px')})],
 'library-small':()=>[720,480,lib('Archive',{w:640,h:420,list:base({d:{sel:1,btn:restore}}),n:'1,284',foot:clear+count('1,284 items')})]
 };
+/* Quitting (#928, #975, design/quitting) */
+const Q={d:['Stop 3 downloads and quit?','Downloads that haven\'t finished will stop.','Quit','red'],w:['Quit Arkt?','A window is still open.','Quit','pr'],u:['Your latest changes aren\'t saved. Quit anyway?','','Quit Anyway','red'],ud:['Your latest changes aren\'t saved. Quit anyway?','3 downloads that haven\'t finished will stop too.','Quit Anyway','red'],r:['Stop 3 downloads and restart?','Arkt restarts to install the update. Downloads that haven\'t finished will stop.','Restart','red']};
+const qd=(at,k,w=420)=>dialog(at,Q[k][0],Q[k][1],bt('Cancel',Q[k][3]=='red'?'f':'')+bt(Q[k][2],Q[k][3]),w);
+Object.assign(S,{
+'quit-downloads':()=>[1080,680,win(1080,680,{down:1,over:qd('left:330px;top:230px','d')})],
+'quit-questions':()=>[960,400,abs('inset:0;background:var(--desk)','')+qd('left:30px;top:30px','u',430)+qd('left:500px;top:30px','ud',430)+qd('left:30px;top:205px','w',430)+qd('left:500px;top:205px','r',430)],
+'quit-leave':()=>[1080,680,win(1080,680,{over:dialog('left:445px;top:230px','Leave this page?','Changes you made may not be saved.',bt('Stay','f')+bt('Leave','red'))})]
+});
 /* Profiles (#611, design/profiles): their own names, so in a block. */{
 const SG={personal:['#F7DDB8','#EDB98A'],work:['#CFE0F7','#8FB2E6'],reading:['#3A3A48','#22222C'],clients:['#D6EBDD','#9CCBB0'],side:['#EBDDF5','#C5A5DE'],trips:['#F8D9D6','#EBA8A2']};
 const sp=(c,i,t='')=>`<span class="sp ${t}${c=='reading'?' k':''}" style="background:linear-gradient(145deg,${SG[c].join(',')})">${I(i,t?10:14)}</span>`;
