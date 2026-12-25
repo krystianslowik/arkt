@@ -67,6 +67,9 @@ public struct Infobar: Equatable, Sendable, Identifiable {
   /// The OK (or only) button, and the Cancel button; nil: none.
   public var ok: InfobarButton?
   public var cancel: InfobarButton?
+  /// The button that says the page controls the tab it captures (Captured Surface Control, #931), on the capturing tab's
+  /// tab sharing infobar; nil: none. The shell opens the page info of `tab` for it and sends the engine nothing.
+  public var surfaceControl: InfobarButton?
   /// The close button's accessibility label; nil: the infobar cannot be closed.
   public var closeLabel: String?
   /// The icon as a PNG at 2x of 20 points; nil: none.
@@ -76,10 +79,11 @@ public struct Infobar: Equatable, Sendable, Identifiable {
 
   public init(id: InfobarID, tab: TabID, kind: InfobarKind = .other, message: String, messageLinks: [InfobarLink] = [],
               linkTitle: String? = nil, linkAccessibilityLabel: String? = nil, linkBeforeButtons: Bool = false,
-              ok: InfobarButton? = nil, cancel: InfobarButton? = nil, closeLabel: String? = nil, iconPNG: Data? = nil) {
+              ok: InfobarButton? = nil, cancel: InfobarButton? = nil, closeLabel: String? = nil, iconPNG: Data? = nil,
+              surfaceControl: InfobarButton? = nil) {
     self.id = id; self.tab = tab; self.kind = kind; self.message = message; self.messageLinks = messageLinks
     self.linkTitle = linkTitle; self.linkAccessibilityLabel = linkAccessibilityLabel
     self.linkBeforeButtons = linkBeforeButtons; self.ok = ok; self.cancel = cancel; self.closeLabel = closeLabel
-    self.iconPNG = iconPNG
+    self.iconPNG = iconPNG; self.surfaceControl = surfaceControl
   }
 }

@@ -484,4 +484,28 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertEqual(animations["appear.opacity"]?.duration, 0.18)
     XCTAssertNil(animations["appear.transform"], "no scale or movement")
   }
+
+  // MARK: Managed settings (#781)
+
+  /// A setting of a policy or an extension shows its value with the pop-up off; the focus starts on the first row that
+  /// can be changed, and the row is free again once nothing manages it.
+  func testAManagedSettingIsShownAndLocked() throws {
+    let origin = "https://fieldguide.example"
+    try open(origin + "/")
+    engine.setManagedPermission(.location, to: .block, forOrigin: origin)
+    pressGlyph()
+    let location = try row(.location)
+    XCTAssertEqual(location.popUp.titleOfSelectedItem, "Block")
+    XCTAssertFalse(location.popUp.isEnabled)
+    XCTAssertEqual(location.note.stringValue, "Set by a policy or an extension")
+    XCTAssertFalse(location.note.isHidden)
+    XCTAssertGreaterThanOrEqual(location.note.frame.width, location.note.intrinsicContentSize.width, "the note is whole")
+    XCTAssertTrue(try row(.camera).popUp.isEnabled)
+    XCTAssertEqual(view?.resetButton.isEnabled, false)
+    XCTAssertTrue(view?.firstControl === (try row(.camera).popUp))
+
+    engine.setManagedPermission(.location, to: nil, forOrigin: origin)
+    XCTAssertTrue(try row(.location).popUp.isEnabled, "the open panel follows")
+    XCTAssertTrue(try row(.location).note.isHidden)
+  }
 }

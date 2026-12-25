@@ -72,9 +72,14 @@ extension InMemoryEngine: EngineSiteSettings {
   }
 
   private func permission(_ kind: SitePermissionKind, origin: String) -> SitePermission {
-    let exception = siteExceptions[origin]?[kind]
-    return SitePermission(kind: kind, title: Self.title(kind), setting: exception ?? Self.defaultSetting(kind),
-                          isDefault: exception == nil, options: Self.options(kind))
+    let managed = managedPermissions[origin]?[kind]
+    let set = managed ?? siteExceptions[origin]?[kind]
+    return SitePermission(kind: kind, title: Self.title(kind), setting: set ?? Self.defaultSetting(kind),
+                          isDefault: set == nil, options: Self.options(kind), isManaged: managed != nil)
+  }
+
+  private func hasSetting(_ kind: SitePermissionKind, origin: String) -> Bool {
+    siteExceptions[origin]?[kind] != nil || managedPermissions[origin]?[kind] != nil
   }
 
   public func pageInfo(of tab: TabID) -> PageInfo? {
@@ -88,7 +93,7 @@ extension InMemoryEngine: EngineSiteSettings {
     let override = connectionOverrides[tab]
     let connection = override?.connection ?? (scheme == "https" ? .secure : .notSecure)
     let changed = SitePermissionKind.allCases.filter {
-      !Self.commonPermissions.contains($0) && siteExceptions[origin]?[$0] != nil
+      !Self.commonPermissions.contains($0) && hasSetting($0, origin: origin)
     }
     let siteData: SiteData? = if let entry = siteDataByOrigin[origin] { entry } else { SiteData.none }
     return PageInfo(tab: tab, origin: origin, host: Self.host(ofOrigin: origin), connection: connection,
@@ -97,23 +102,27 @@ extension InMemoryEngine: EngineSiteSettings {
   }
 
   public func sitesWithPermissions() -> [SitePermissions] {
-    siteExceptions.filter { !$0.value.isEmpty }.map { origin, exceptions in
+    Set(siteExceptions.keys).union(managedPermissions.keys).map { origin in
       SitePermissions(origin: origin, host: Self.host(ofOrigin: origin),
-                      permissions: SitePermissionKind.allCases.filter { exceptions[$0] != nil }
+                      permissions: SitePermissionKind.allCases.filter { hasSetting($0, origin: origin) }
                         .map { permission($0, origin: origin) })
     }.sorted { $0.host < $1.host }
   }
 
   public func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String,
                             from tab: TabID) {
-    guard Self.options(kind).contains(setting), permission(kind, origin: origin).setting != setting else { return }
+    let current = permission(kind, origin: origin)
+    guard !current.isManaged, Self.options(kind).contains(setting), current.setting != setting else { return }
     siteExceptions[origin, default: [:]][kind] = setting == Self.defaultSetting(kind) ? nil : setting
     if siteExceptions[origin]?.isEmpty == true { siteExceptions[origin] = nil }
     changed(origin, from: tab)
   }
 
   public func resetPermissions(forOrigin origin: String, from tab: TabID) {
-    guard siteExceptions.removeValue(forKey: origin) != nil else { return }
+    guard let old = siteExceptions[origin] else { return }
+    let kept = old.filter { managedPermissions[origin]?[$0.key] != nil }
+    guard kept.count < old.count else { return }
+    siteExceptions[origin] = kept.isEmpty ? nil : kept
     changed(origin, from: tab)
   }
 
@@ -154,6 +163,14 @@ extension InMemoryEngine: EngineSiteSettings {
   public func setConnection(_ tab: TabID, _ connection: PageConnection, certificate: CertificateSummary? = nil) {
     connectionOverrides[tab] = (connection, certificate)
     if snapshots[tab] != nil { hub.emit(.pageInfoChanged(tab)) }
+  }
+
+  /// Test hook: a policy or an extension decides the site's setting for `kind`; nil gives it back to the user.
+  public func setManagedPermission(_ kind: SitePermissionKind, to setting: PermissionSetting?,
+                                   forOrigin origin: String) {
+    managedPermissions[origin, default: [:]][kind] = setting
+    if managedPermissions[origin]?.isEmpty == true { managedPermissions[origin] = nil }
+    announce(origin)
   }
 
   /// Test hook: what the site keeps on this Mac; nil while the engine is still counting.

@@ -250,4 +250,40 @@ struct PageInfoModelTests {
     })))
     #expect(model.rows.count == 10)
   }
+
+  // MARK: Managed settings (#781)
+
+  private func camera(managed: Bool, isDefault: Bool = false) -> SitePermission {
+    SitePermission(kind: .camera, title: "Camera", setting: .block, isDefault: isDefault, isManaged: managed)
+  }
+
+  @Test func aManagedSettingSaysSoAndKeepsItsValue() throws {
+    let model = try #require(PageInfoModel(info(.secure, permissions: [camera(managed: true)])))
+    let row = try #require(model.rows.first)
+    #expect(row.isManaged)
+    #expect(row.setting == .block)
+    #expect(row.note == "Set by a policy or an extension")
+    #expect(row.accessibilityLabel == "Camera, set by a policy or an extension")
+    #expect(row.height == PageInfoMetrics.notedRowHeight)
+  }
+
+  /// macOS keeps the permission off whatever the setting is, so its note is the one shown; VoiceOver hears both.
+  @Test func theMacOSNoteComesBeforeTheManagedOne() throws {
+    let model = try #require(PageInfoModel(info(.secure, permissions: [camera(managed: true)]),
+                                           deniedInMacOS: [.camera: .appAccess]))
+    #expect(model.rows.first?.note == "Turned off in macOS")
+    #expect(model.rows.first?.accessibilityLabel == "Camera, turned off in macOS, set by a policy or an extension")
+  }
+
+  /// Reset is offered only for a setting the user can put back.
+  @Test func onlyTheUsersOwnSettingsCanBeReset() throws {
+    func canReset(_ permissions: [SitePermission]) throws -> Bool {
+      try #require(PageInfoModel(info(.secure, permissions: permissions))).canResetPermissions
+    }
+    #expect(try !canReset([camera(managed: true)]))
+    #expect(try !canReset([camera(managed: true, isDefault: true)]))
+    #expect(try canReset([camera(managed: false)]))
+    #expect(try canReset([camera(managed: true),
+                          SitePermission(kind: .location, title: "Location", setting: .allow, isDefault: false)]))
+  }
 }

@@ -75,6 +75,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Page info (#582, InMemoryEngine+PageInfo.swift): each origin's permission exceptions, the connections and site
   /// data tests set, and each `openSiteSettings` call.
   var siteExceptions: [String: [SitePermissionKind: PermissionSetting]] = [:]
+  /// Settings a policy or an extension decides, per origin (#781). They win over `siteExceptions`.
+  var managedPermissions: [String: [SitePermissionKind: PermissionSetting]] = [:]
   var connectionOverrides: [TabID: (connection: PageConnection, certificate: CertificateSummary?)] = [:]
   var siteDataByOrigin: [String: SiteData?] = [:]
   /// Tabs whose page info changed a setting since their panel last closed: each gets the reload infobar on close.
@@ -439,11 +441,14 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// button. Reports the tab's new list. Nil for an unknown or closed tab.
   @discardableResult
   public func raiseInfobar(in tab: TabID, message: String, kind: InfobarKind = .other, okTitle: String? = "OK",
-                           cancelTitle: String? = "Cancel", isCloseable: Bool = true) -> InfobarID? {
+                           cancelTitle: String? = "Cancel", isCloseable: Bool = true,
+                           messageLinks: [InfobarLink] = [],
+                           surfaceControl: InfobarButton? = nil) -> InfobarID? {
     guard let current = snapshots[tab], !current.isClosing else { return nil }
     let infobar = Infobar(
-      id: InfobarID(), tab: tab, kind: kind, message: message, ok: okTitle.map { InfobarButton(title: $0) },
-      cancel: cancelTitle.map { InfobarButton(title: $0) }, closeLabel: isCloseable ? "Close" : nil)
+      id: InfobarID(), tab: tab, kind: kind, message: message, messageLinks: messageLinks, ok: okTitle.map { InfobarButton(title: $0) },
+      cancel: cancelTitle.map { InfobarButton(title: $0) }, closeLabel: isCloseable ? "Close" : nil,
+      surfaceControl: surfaceControl)
     infobars[tab, default: []].append(infobar)
     hub.emit(.infobarsChanged(tab, infobars[tab] ?? []))
     return infobar.id

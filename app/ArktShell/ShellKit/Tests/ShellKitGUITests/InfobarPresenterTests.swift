@@ -491,4 +491,77 @@ final class InfobarPresenterTests: XCTestCase {
     XCTAssertTrue(fades(try strip().stack.layer), "a new infobar, a new strip: it fades in")
     XCTAssertEqual(announced, ["One", "Again"])
   }
+
+  // MARK: Tab sharing (#931)
+
+  private static let surfaceControl = InfobarButton(title: "Scrolling and zooming", tooltip: "Can scroll and zoom")
+
+  private func raiseSharing(_ surfaceControl: InfobarButton? = InfobarPresenterTests.surfaceControl,
+                            message: String = "Sharing Trails to Meet") throws -> InfobarID {
+    try XCTUnwrap(engine.raiseInfobar(in: tab, message: message, okTitle: "Stop sharing",
+                                      cancelTitle: "Share this tab instead", isCloseable: false,
+                                      surfaceControl: surfaceControl))
+  }
+
+  /// The button opens the page info of the infobar's tab in the shell; the engine hears nothing and the row stays.
+  func testTheSurfaceControlButtonAsksForThePageInfoAndNotTheEngine() throws {
+    window.setContentSize(NSSize(width: 900, height: 500))
+    var asked: [TabID] = []
+    presenter.showSiteControls = { asked.append($0) }
+    _ = try raiseSharing(nil)
+    XCTAssertNil(try row().surfaceControlButton)
+    _ = try raiseSharing()
+    let row = try row(1)
+    row.layoutSubtreeIfNeeded()
+    let button = try XCTUnwrap(row.surfaceControlButton)
+    XCTAssertEqual(button.title, "Scrolling and zooming")
+    XCTAssertEqual(button.toolTip, "Can scroll and zoom")
+    XCTAssertFalse(button.isHidden)
+    XCTAssertLessThan(button.frame.maxX, try XCTUnwrap(row.cancelButton).frame.minX)
+    XCTAssertGreaterThanOrEqual(button.frame.minX, row.message.frame.maxX)
+
+    button.performClick(nil)
+
+    XCTAssertEqual(asked, [tab])
+    XCTAssertTrue(engine.infobarActions.isEmpty)
+    XCTAssertEqual(try strip().rows.count, 2)
+  }
+
+  /// Where the page is too narrow the answers stay whole and the button goes, also for the keyboard and VoiceOver.
+  func testANarrowPageKeepsTheAnswersAndDropsTheSurfaceControlButton() throws {
+    window.setContentSize(NSSize(width: 420, height: 500))
+    _ = try raiseSharing(message: "Sharing a tab with a very long name that never ends to Meet")
+    let row = try row()
+    row.layoutSubtreeIfNeeded()
+    let button = try XCTUnwrap(row.surfaceControlButton)
+    XCTAssertTrue(button.isHidden)
+    XCTAssertFalse(row.keyboardControls.contains { $0 === button })
+    XCTAssertEqual(row.accessibilityChildren()?.count, 2)
+    XCTAssertGreaterThanOrEqual(try XCTUnwrap(row.cancelButton).frame.minX, 0)
+
+    window.setContentSize(NSSize(width: 900, height: 500))
+    presenter.refresh()
+    row.layoutSubtreeIfNeeded()
+    XCTAssertFalse(button.isHidden)
+    XCTAssertEqual(row.accessibilityChildren()?.count, 3)
+  }
+
+  /// The names of the two tabs are links of the message; a press goes to the engine, which brings the tab forward. No
+  /// link, one, two or one outside the message all show.
+  func testTheTabNamesAreLinksThatReachTheEngine() throws {
+    let message = "Sharing Trails to Meet"
+    let links = [InfobarLink(index: 0, range: 8..<14), InfobarLink(index: 1, range: 18..<22)]
+    for shown in [[], [links[1]], links, [InfobarLink(index: 2, range: 20..<40)]] {
+      let id = try XCTUnwrap(engine.raiseInfobar(in: tab, message: message, messageLinks: shown))
+      let text = try row().message
+      var found: [Int] = []
+      text.textStorage?.enumerateAttribute(.link, in: NSRange(location: 0, length: message.utf16.count)) { value, _, _ in
+        if let index = (value as? NSNumber)?.intValue { found.append(index) }
+      }
+      XCTAssertEqual(found, shown.filter { $0.range.upperBound <= message.utf16.count }.map(\.index))
+      for index in found { XCTAssertTrue(text.textView(text, clickedOnLink: NSNumber(value: index), at: 0)) }
+      XCTAssertEqual(engine.infobarActions.filter { $0.id == id }.map(\.action), found.map { .messageLink($0) })
+      engine.removeInfobar(id)
+    }
+  }
 }

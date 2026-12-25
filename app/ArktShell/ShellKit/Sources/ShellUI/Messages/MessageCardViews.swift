@@ -314,6 +314,7 @@ final class StatusLineView: InfobarRowView {
   func layoutContent(maxWidth: CGFloat) -> NSSize {
     let bar = ControlStyle.barHeight, gap = ControlStyle.gap
     let leading = ControlStyle.barPadding + (hasIcon ? look.iconSize + gap : 0)
+    fitButtons(in: maxWidth - ControlStyle.barPadding - ControlStyle.barButtonPadding)
     let group = buttonGroup
     let close = closeButton.map { $0.size.height } ?? 0
     let buttons = group.row.isEmpty ? 0 : group.rowWidth

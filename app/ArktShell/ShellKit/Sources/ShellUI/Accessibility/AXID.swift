@@ -68,6 +68,7 @@ public enum AXID {
     public static let ok = "infobar.ok"
     public static let cancel = "infobar.cancel"
     public static let link = "infobar.link"
+    public static let surfaceControl = "infobar.surfaceControl"
     public static let close = "infobar.close"
   }
 

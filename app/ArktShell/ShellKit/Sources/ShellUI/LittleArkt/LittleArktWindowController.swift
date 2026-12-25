@@ -422,6 +422,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   private func makeInfobarPresenter() -> InfobarPresenter {
     let presenter = InfobarPresenter(engine: engine) { [weak self] tab in self?.pageAnchor(tab) }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
+    presenter.showSiteControls = { [weak self] tab in self?.engine.openSiteSettings(of: tab) }
     presenter.heightDidChange = { [weak self] in SheetPlacement.placeAgain(on: self?.window) }   // #950
     return presenter
   }
@@ -431,6 +432,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     presenter.stand(below: infobarStrips)
     presenter.dialogAbove = { [weak self] tab in self?.javaScriptDialogs.panel(for: tab)?.panel }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
+    presenter.showSiteControls = { [weak self] tab in self?.engine.openSiteSettings(of: tab) }
     return presenter
   }
 

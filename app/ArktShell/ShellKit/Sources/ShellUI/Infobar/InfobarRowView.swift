@@ -26,6 +26,14 @@ enum InfobarLook {
   var ringGap: CGFloat { self == .statusLine ? ControlStyle.barRingGap : ControlStyle.ringGap }
 }
 
+/// What a control of a row does. It names the control when the row is made again.
+enum InfobarControl: Equatable {
+  /// The engine's.
+  case action(InfobarAction)
+  /// Opens the page info of the infobar's tab (#931).
+  case siteControls
+}
+
 /// The message of an infobar: one line, the end cut off with an ellipsis (whole in a card), inline links in the quiet
 /// link color. A link
 /// click reports the substitution index the engine expects back.
@@ -147,10 +155,13 @@ class InfobarRowView: NSView {
   private(set) var infobar: Infobar
   let look: InfobarLook
   var onAction: ((InfobarAction) -> Void)?
+  /// The Captured Surface Control button was pressed (#931).
+  var onSiteControls: (() -> Void)?
 
   let iconView = NSImageView()
   let message = InfobarMessageView()
   private(set) var linkButton: ArchiveLinkButton?
+  private(set) var surfaceControlButton: ArchivePillButton?
   private(set) var okButton: ArchivePillButton?
   private(set) var cancelButton: ArchivePillButton?
   private(set) var closeButton: InfobarCloseButton?
@@ -190,17 +201,21 @@ class InfobarRowView: NSView {
     let sameControls = (old.linkTitle == nil) == (infobar.linkTitle == nil)
       && (old.ok == nil) == (infobar.ok == nil) && (old.cancel == nil) == (infobar.cancel == nil)
       && (old.closeLabel == nil) == (infobar.closeLabel == nil)
+      && (old.surfaceControl == nil) == (infobar.surfaceControl == nil)
     if sameControls {
       showValues()
       if let title = infobar.linkTitle { configureLink(title) }
+      if let surfaceControlButton, let button = infobar.surfaceControl { configure(surfaceControlButton, with: button) }
       if let okButton, let ok = infobar.ok { configure(okButton, with: ok) }
       if let cancelButton, let cancel = infobar.cancel { configure(cancelButton, with: cancel) }
       if let closeButton, let label = infobar.closeLabel {
         closeButton.setNameAndToolTip(label)
       }
     } else {
-      for view in [linkButton, okButton, cancelButton, closeButton] as [NSView?] { view?.removeFromSuperview() }
-      linkButton = nil; okButton = nil; cancelButton = nil; closeButton = nil
+      for view in [linkButton, surfaceControlButton, okButton, cancelButton, closeButton] as [NSView?] {
+        view?.removeFromSuperview()
+      }
+      linkButton = nil; surfaceControlButton = nil; okButton = nil; cancelButton = nil; closeButton = nil
       build()
     }
     needsLayout = true
@@ -218,6 +233,8 @@ class InfobarRowView: NSView {
       linkButton = link
       configureLink(title)
     }
+    surfaceControlButton = makeButton(infobar.surfaceControl, id: AXID.Infobar.surfaceControl,
+                                      action: #selector(surfaceControlPressed(_:)))
     okButton = makeButton(infobar.ok, id: AXID.Infobar.ok, action: #selector(okPressed(_:)))
     cancelButton = makeButton(infobar.cancel, id: AXID.Infobar.cancel, action: #selector(cancelPressed(_:)))
     if let label = infobar.closeLabel {
@@ -230,8 +247,12 @@ class InfobarRowView: NSView {
       addSubview(close)
       closeButton = close
     }
-    // VoiceOver reads the message (the row's label), then the link, the buttons and the close button, in that order;
-    // the icon is decoration.
+    listControls()
+  }
+
+  /// VoiceOver reads the message (the row's label), then the link, the buttons and the close button, in that order; the
+  /// icon is decoration.
+  private func listControls() {
     let controls = buttonGroup.row + [closeButton].compactMap { $0 }
     setAccessibilityChildren(controls.flatMap(\.listedAccessibilityElements))
   }
@@ -285,9 +306,19 @@ class InfobarRowView: NSView {
     if let label = infobar.linkAccessibilityLabel { linkButton.setAccessibilityLabelWithCell(label) }
   }
 
-  var buttonGroup: ButtonGroup { ButtonGroup(extra: [linkButton], cancel: cancelButton, action: okButton) }
+  var buttonGroup: ButtonGroup { ButtonGroup(extra: [linkButton, surfaceControlButton], cancel: cancelButton, action: okButton) }
 
-  /// The controls the keyboard reaches (#478), in reading order: the link, Cancel, OK, the close button. Disabled ones
+  /// Hides the Captured Surface Control button where `width` has no room for it beside the answers. The page info it
+  /// opens is in the address bar too.
+  func fitButtons(in width: CGFloat) {
+    guard let surfaceControlButton else { return }
+    let wasHidden = surfaceControlButton.isHidden
+    surfaceControlButton.isHidden = false
+    surfaceControlButton.isHidden = buttonGroup.rowWidth > width
+    if surfaceControlButton.isHidden != wasHidden { listControls() }
+  }
+
+  /// The controls the keyboard reaches (#478), in reading order: the link, the Captured Surface Control button, Cancel, OK, the close button. Disabled ones
   /// are skipped.
   var keyboardControls: [NSButton] {
     (buttonGroup.row + [closeButton].compactMap { $0 }).filter(\.isEnabled)
@@ -297,33 +328,35 @@ class InfobarRowView: NSView {
   /// is "Share this tab instead" and OK is "Stop", and the engine does not say which bar this is. A link the engine
   /// puts before the buttons still comes first.
   var keyboardStart: Int {
-    let order = [infobar.linkBeforeButtons ? linkButton : nil, okButton, cancelButton, linkButton] as [NSButton?]
+    let order = [infobar.linkBeforeButtons ? linkButton : nil, okButton, cancelButton, linkButton,
+                 surfaceControlButton] as [NSButton?]
     let controls = keyboardControls
     return order.lazy.compactMap { button in controls.firstIndex { $0 === button } }.first ?? 0
   }
 
   /// What the control at `index` of `keyboardControls` does. It names the control across a refresh, where its place can
   /// change and the button can be made again.
-  func keyboardAction(at index: Int) -> InfobarAction? {
+  func keyboardControl(at index: Int) -> InfobarControl? {
     let controls = keyboardControls
     guard controls.indices.contains(index) else { return nil }
-    return keyboardActions.first { $0.button === controls[index] }?.action
+    return namedControls.first { $0.button === controls[index] }?.name
   }
 
-  /// The place of the control that does `action`; where F6 starts when the row has none.
-  func keyboardIndex(of action: InfobarAction?) -> Int {
-    guard let button = keyboardActions.first(where: { $0.action == action })?.button else { return keyboardStart }
+  /// The place of the control `name`; where F6 starts when the row has none.
+  func keyboardIndex(of name: InfobarControl?) -> Int {
+    guard let button = namedControls.first(where: { $0.name == name })?.button else { return keyboardStart }
     return keyboardControls.firstIndex { $0 === button } ?? keyboardStart
   }
 
-  private var keyboardActions: [(button: NSButton?, action: InfobarAction)] {
-    [(linkButton, .link), (okButton, .ok), (cancelButton, .cancel), (closeButton, .close)]
+  private var namedControls: [(button: NSButton?, name: InfobarControl)] {
+    [(linkButton, .action(.link)), (surfaceControlButton, .siteControls), (okButton, .action(.ok)),
+     (cancelButton, .action(.cancel)), (closeButton, .action(.close))]
   }
 
   /// Draws the keyboard focus ring on `control` (one of `keyboardControls`) and on no other control of the row; nil
   /// clears it.
   func showKeyboardFocus(on control: NSButton?) {
-    for case let button? in [linkButton, okButton, cancelButton, closeButton] as [NSButton?] {
+    for case let button? in namedControls.map(\.button) {
       Self.ring(of: button)?.setFocused(button === control)
     }
   }
@@ -347,6 +380,7 @@ class InfobarRowView: NSView {
     }
   }
 
+  @objc private func surfaceControlPressed(_ sender: Any?) { onSiteControls?() }
   @objc private func okPressed(_ sender: Any?) { onAction?(.ok) }
   @objc private func cancelPressed(_ sender: Any?) { onAction?(.cancel) }
   @objc private func linkPressed(_ sender: Any?) { onAction?(.link) }
@@ -385,6 +419,7 @@ class InfobarRowView: NSView {
       place(view, x: width - trailing - size.width, size: size)
       trailing += size.width + gap
     }
+    fitButtons(in: width - trailing - leading - gap - MessageMetrics.statusMinText)
     let group = buttonGroup
     if !group.row.isEmpty {
       let far = mirrored ? trailing : 0

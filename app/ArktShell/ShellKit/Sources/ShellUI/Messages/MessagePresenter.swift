@@ -31,6 +31,8 @@ public final class MessagePresenter {
   /// The page's dialog that is up: it lies above the cards.
   var dialogAbove: @MainActor (TabID) -> NSWindow? = { _ in nil }
   public var focusPage: (@MainActor (TabID) -> Void)?
+  /// As `InfobarPresenter.showSiteControls`.
+  var showSiteControls: (@MainActor (TabID) -> Void)?
   /// Tab went past an end of the panel.
   public var focusPageAtEdge: (@MainActor (TabID, PageFocusEdge) -> Void)?
   /// Handed to each panel. Tests set them.
@@ -220,6 +222,7 @@ public final class MessagePresenter {
       if let isOnScreen { panel.isOnScreen = isOnScreen }
       panel.onChoice = { [weak self] request, choice in self?.answered(tab, request, choice) }
       panel.onAction = { [weak self] infobar, action in self?.engine.act(on: infobar.id, action: action) }
+      panel.onSiteControls = { [weak self] infobar in self?.showSiteControls?(infobar.tab) }
       panel.onKeyboardExit = { [weak self] edge in
         guard let self, anchor(tab) != nil else { return }
         if let edge, let focusPageAtEdge { focusPageAtEdge(tab, edge) } else { focusPage?(tab) }

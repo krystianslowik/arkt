@@ -33,6 +33,8 @@ final class MessagePanel: AnchoredPanel {
 
   var onChoice: (@MainActor (PermissionRequest, PermissionChoice) -> Void)?
   var onAction: (@MainActor (Infobar, InfobarAction) -> Void)?
+  /// A press on an infobar's Captured Surface Control button (#931).
+  var onSiteControls: (@MainActor (Infobar) -> Void)?
   /// The keyboard left: Tab went past an end, or the page gets its own focus back (nil).
   var onKeyboardExit: (@MainActor (PageFocusEdge?) -> Void)?
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
@@ -109,6 +111,10 @@ final class MessagePanel: AnchoredPanel {
         guard let self, let line else { return }
         onAction?(line.infobar, action)
       }
+      line.onSiteControls = { [weak self, weak line] in
+        guard let self, let line else { return }
+        onSiteControls?(line.infobar)
+      }
       let body = PopoverBodyView(content: line, corner: ShellRadius.bar)
       root.addSubview(body)
       bodies.append(body)
@@ -148,6 +154,10 @@ final class MessagePanel: AnchoredPanel {
       view.onAction = { [weak self, weak view] action in
         guard let self, let view, !isProtected else { return }
         onAction?(view.infobar, action)
+      }
+      view.onSiteControls = { [weak self, weak view] in
+        guard let self, let view, !isProtected else { return }
+        onSiteControls?(view.infobar)
       }
       return view
     }
@@ -348,6 +358,7 @@ final class MessagePanel: AnchoredPanel {
   func detach() {
     onChoice = nil
     onAction = nil
+    onSiteControls = nil
   }
 
   /// Takes the panel down: a 0.10 s fade, or at once when `keyboard`. The page gets the keyboard

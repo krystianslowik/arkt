@@ -672,4 +672,33 @@ final class InfobarKeyboardTests: XCTestCase {
     }
     XCTAssertFalse(InfobarPanel.isStripShortcut(try key(Key.escape, [])))
   }
+
+  // MARK: The Captured Surface Control button (#931)
+
+  /// Tab reaches the button before the answers, F6 still starts at OK, and Space presses it. A new list that brings the
+  /// button leaves the keyboard on the control it was on.
+  func testTheKeyboardReachesTheSurfaceControlButton() throws {
+    window.setContentSize(NSSize(width: 900, height: 500))
+    var asked: [TabID] = []
+    presenter.showSiteControls = { asked.append($0) }
+    engine.raiseInfobar(in: tab, message: "Sharing", okTitle: "Stop", cancelTitle: "Share this tab instead",
+                        isCloseable: false, surfaceControl: InfobarButton(title: "Scrolling and zooming"))
+    try strip().stack.layoutSubtreeIfNeeded()
+    XCTAssertTrue(try strip().focusKeyboard())
+    XCTAssertEqual(try focused(), "Stop")
+    XCTAssertTrue(try strip().focusKeyboard(at: .first))
+    XCTAssertEqual(try focused(), "Scrolling and zooming")
+    let button = try XCTUnwrap(try strip().rows[0].surfaceControlButton)
+    XCTAssertEqual(InfobarRowView.ring(of: button)?.isFocused, true)
+    try press(Key.space, " ")
+    XCTAssertEqual(asked, [tab])
+
+    var infobar = try strip().rows[0].infobar
+    infobar.surfaceControl = nil
+    try strip().update([infobar])
+    XCTAssertEqual(try focused(), "Stop", "the button is gone: where the row starts")
+    infobar.surfaceControl = InfobarButton(title: "Scrolling and zooming")
+    try strip().update([infobar])
+    XCTAssertEqual(try focused(), "Stop", "the keyboard stays on its control")
+  }
 }
