@@ -83,8 +83,8 @@ extension AppCommands: NSMenuItemValidation {
     case #selector(showWelcome(_:)):
       return session.canShowWelcome
     case #selector(clearArchive(_:)):
-      session.refreshArchiveHasItems()                 // off main; applies from the next validation
-      return session.archiveHasItems
+      session.refreshCanClearArchive()                 // off main; applies from the next validation
+      return session.canClearArchive
     default:
       return true
     }

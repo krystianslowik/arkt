@@ -260,6 +260,55 @@ struct ArchiveListModelSearchTests {
     #expect(cleared == 0)
   }
 
+  // MARK: - Kept copies (#1087)
+
+  private actor FakeKeptCopies: KeptCopyStoring {
+    var copies: [KeptCopy]
+    var fails = false
+    private(set) var deleted: [[KeptCopy]] = []
+
+    init(_ copies: [KeptCopy]) { self.copies = copies }
+
+    func setFails(_ fails: Bool) { self.fails = fails }
+    func add(_ copy: KeptCopy) { copies.append(copy) }
+    func keptCopies() throws -> [KeptCopy] {
+      if fails { throw CancellationError() }
+      return copies
+    }
+    func deleteKeptCopies(_ copies: [KeptCopy]) throws {
+      if fails { throw CancellationError() }
+      deleted.append(copies)
+      self.copies.removeAll(where: copies.contains)
+    }
+  }
+
+  /// A page names the kept copies; deleting takes exactly those, and clearing the archive alone takes none.
+  @Test func keptCopiesAreNamedAndOnlyThoseAreDeleted() async throws {
+    let base = try Harness(items: [Self.tab("One", ago: 10)])
+    let named = KeptCopy(name: "a", date: Self.now)
+    let later = KeptCopy(name: "b", date: Self.now)
+    let kept = FakeKeptCopies([named])
+    let model = ArchiveListModel(source: base.source, store: base.store, coordinator: base.coordinator,
+                                 keptCopies: kept)
+    #expect(await model.loadPage().keptCopies == [Self.now])
+
+    #expect(await model.clearArchive())
+    #expect(await kept.deleted.isEmpty)
+    await kept.add(later)
+    await kept.setFails(true)
+    #expect(await model.deleteKeptCopies() == false)
+    await kept.setFails(false)
+    #expect(await model.deleteKeptCopies())
+    #expect(await kept.deleted == [[named]])
+    #expect(await model.loadPage().keptCopies.count == 1)
+  }
+
+  @Test func withoutKeptCopiesNothingIsNamedOrDeleted() async throws {
+    let harness = try Harness()
+    #expect(await harness.model.loadPage().keptCopies.isEmpty)
+    #expect(await harness.model.deleteKeptCopies() == false)
+  }
+
   // MARK: - Education banner (BH-089)
 
   @Test func bannerWaitsForAnAutoArchivedItem() async throws {

@@ -10,7 +10,8 @@ import os
 /// the user still sees the entries and can clear again, which goes on where the last clear stopped.
 ///
 /// Not touched: a damaged backup, `Backups/Unusable`, `Backups/BeforeUpdate/Kept` and `Arkt.sqlite.corrupt-*`, which
-/// may be the only copy of some data, and a backup whose schema a newer build migrated.
+/// may be the only copy of some data, and a backup whose schema a newer build migrated. The sheet offers to delete the
+/// copies in `Kept` (`deleteKeptCopies`, #1087).
 extension Backups {
   /// Where a clear is; tests stop it there.
   enum ClearStep: Hashable, CaseIterable { case copied, cleaned, replaced, beforeLive, beforeVacuum }

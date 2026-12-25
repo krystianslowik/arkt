@@ -208,6 +208,8 @@ final class DialogTests: XCTestCase {
     let sheets: [(name: String, sheet: DialogSheet)] = [
       ("Delete Space", DialogSheet(content: space)),
       ("Clear Archive", ArchiveClearSheet(count: 12, hiddenByFilters: true).sheet),
+      ("Clear Archive, a kept copy", ArchiveClearSheet(count: 12, hiddenByFilters: true, keptCopies: [Date()]).sheet),
+      ("Delete the kept copy", ArchiveClearSheet(count: 0, hiddenByFilters: false, keptCopies: [Date()]).sheet),
       ("Dangerous download", DownloadDangerSheet(item: download, folderName: "Downloads").sheet),
       ("Extension remove", ExtensionRemoveSheet(action: ExtensionAction(id: "a", name: "A")).sheet),
       ("Crash report ask", DialogSheet(content: .crashReportAsk)),

@@ -65,6 +65,7 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
   private var total: Int?
   private var matching: Int?
   private var unreadable = 0
+  private var keptCopies: [Date] = []
   private var failed = false
   /// Favicons by id, decoded off the main actor when their bytes arrive (#605); rows show their letter until then.
   private var favicons: [UUID: NSImage] = [:]
@@ -394,6 +395,7 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
     total = page.total
     matching = page.matching
     unreadable = page.unreadable
+    keptCopies = page.keptCopies
     failed = page.failed
     rebuildEntries(showsLoading: isLoadingMore)
     tableView.reloadData()
@@ -437,7 +439,7 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
       }
     }
     footerLabel.isHidden = text.isEmpty
-    clearLink.isEnabled = (total ?? rows.count) > 0
+    clearLink.isEnabled = (total ?? rows.count) > 0 || !keptCopies.isEmpty
     window?.contentView?.needsLayout = true
   }
 
@@ -577,14 +579,19 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
   // MARK: Clear Archive
 
   /// Clear Archive (BH-087): asks first in a sheet; on Clear Archive, empties the archive and confirms with a toast.
+  /// The sheet offers to delete the kept copies too, and asks only about them when the archive is empty (#1087).
   public func confirmClearArchive() {
     guard clearSheet == nil, let window else { return }
-    let sheet = ArchiveClearSheet(count: total ?? rows.count, hiddenByFilters: query.hasText || query.hasFilters)
-    sheet.onFinish = { [weak self] confirmed in
-      guard let self else { return }
+    let sheet = ArchiveClearSheet(count: total ?? rows.count, hiddenByFilters: query.hasText || query.hasFilters,
+                                  keptCopies: keptCopies)
+    sheet.onFinish = { [weak self, weak sheet] confirmed in
+      guard let self, let sheet else { return }
+      let (clears, deletesCopies) = (sheet.clearsArchive, sheet.deletesCopies)
       self.clearSheet = nil
       guard confirmed else { return }
-      self.pendingLoad = Task { [weak self] in await self?.clearArchive() }
+      self.pendingLoad = Task { [weak self] in
+        await self?.clearArchive(clears, deletingCopies: deletesCopies)
+      }
     }
     clearSheet = sheet
     sheet.begin(on: window)
@@ -592,14 +599,19 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
 
   @objc func clearLinkPressed(_ sender: Any?) { confirmClearArchive() }
 
-  private func clearArchive() async {
-    let cleared = await dataSource.clearArchive()
-    favicons = [:]
-    faviconLoader.cancelAll()
-    requestedFavicons = []
+  /// The copies go last, and only when the archive was emptied: they may be the only other place its items are in.
+  private func clearArchive(_ clears: Bool, deletingCopies: Bool) async {
+    let copies = keptCopies.count
+    let cleared = clears ? await dataSource.clearArchive() : true
+    let deleted = cleared && deletingCopies ? await dataSource.deleteKeptCopies() : nil
+    if clears {
+      favicons = [:]
+      faviconLoader.cancelAll()
+      requestedFavicons = []
+    }
     await reload()
-    toasts.show(cleared ? Toast(text: "The Archive has been cleared.")
-                         : Toast(text: "The Archive could not be cleared.", kind: .error))
+    let (text, isError) = ArchiveClearSheet.result(cleared: clears ? cleared : nil, deleted: deleted, copies: copies)
+    toasts.show(isError ? Toast(text: text, kind: .error) : Toast(text: text))
   }
 
   // MARK: Banner

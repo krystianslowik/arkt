@@ -131,15 +131,18 @@ public struct ArchiveListPage: Equatable, Sendable {
   public var total: Int?
   /// The items matching the query, every page included ("3 results", "3 of 42 items"); nil when unknown.
   public var matching: Int?
+  /// When each kept copy from before an update was made, newest first (#1087).
+  public var keptCopies: [Date]
 
   public init(rows: [ArchiveRow], unreadable: Int, mayHaveMore: Bool, failed: Bool = false, total: Int? = nil,
-              matching: Int? = nil) {
+              matching: Int? = nil, keptCopies: [Date] = []) {
     self.rows = rows
     self.unreadable = unreadable
     self.mayHaveMore = mayHaveMore
     self.failed = failed
     self.total = total
     self.matching = matching
+    self.keptCopies = keptCopies
   }
 }
 
@@ -181,6 +184,8 @@ public protocol ArchiveListDataSource: AnyObject {
   var spaceOptions: [ArchiveSpaceOption] { get }
   /// Clear Archive (BH-087): empties the whole archive, filters notwithstanding. True when it was emptied.
   func clearArchive() async -> Bool
+  /// Deletes the kept copies the last page named (#1087). True when they are gone.
+  func deleteKeptCopies() async -> Bool
   /// The education banner when it is due (BH-089): an auto-archived item exists and it was never dismissed.
   func educationBanner() async -> ArchiveBanner?
   /// Got It or Open Settings: the banner is never shown again.
@@ -193,6 +198,7 @@ extension ArchiveListDataSource {
   public func setQuery(_ query: ArchiveQuery) {}
   public var spaceOptions: [ArchiveSpaceOption] { [] }
   public func clearArchive() async -> Bool { false }
+  public func deleteKeptCopies() async -> Bool { false }
   public func educationBanner() async -> ArchiveBanner? { nil }
   public func dismissEducationBanner() {}
   public func favicons(for ids: Set<UUID>) async -> [UUID: Data] { [:] }

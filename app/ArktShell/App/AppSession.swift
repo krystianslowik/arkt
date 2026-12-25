@@ -49,9 +49,10 @@ final class AppSession {
   /// The archive thresholds Settings edits (#448): each change reaches `autoArchive` at once and is stored. Little
   /// Arkt reads its threshold here (`littleArktThreshold`, 6 hours by default).
   let archiveSettings: ArchiveSettingsModel
-  /// The archive held an item at the last check (Window > Clear Archive... is enabled then); refreshed off the main
-  /// actor each time the menu is validated, like `isArcImportAvailable`.
-  private(set) var archiveHasItems = false
+  /// The archive held an item, or a copy from before an update was kept (#1087), at the last check (Window > Clear
+  /// Archive... is enabled then); refreshed off the main actor each time the menu is validated, like
+  /// `isArcImportAvailable`.
+  private(set) var canClearArchive = false
   private var archiveCountCheck: Task<Void, Never>?
   /// Arc's folder; read only when the user asks for an import.
   let arcFiles = ArcSourceFiles(directory: AppEnvironment.arcDirectory)
@@ -181,7 +182,7 @@ final class AppSession {
     }
     if !defersWindows { finishLaunch(opensWindow: true, links: links) }
     refreshArcImportAvailability()
-    refreshArchiveHasItems()
+    refreshCanClearArchive()
     syncLittleArktHotKey()                            // #354: off by default, so usually nothing is registered
     switch outcome {
     case .opened, .restoredFromBackup: backUp()
@@ -375,7 +376,7 @@ final class AppSession {
       return
     }
     let model = ArchiveListModel(source: source, store: archiveStore, coordinator: archive, banner: settingsStore,
-                                 archiveState: settingsStore)
+                                 archiveState: settingsStore, keptCopies: archiveStore)
     // Archived ids keep their stored favicons (`FaviconRetention`), so the rows show them.
     model.faviconLoader = { [weak self] ids in await self?.faviconWriter?.loadStored(ids).value ?? [:] }
     // The source Space wins; when it is gone the item lands in the Space on screen (BH-157 routing comes later).
@@ -399,15 +400,16 @@ final class AppSession {
     }
   }
 
-  /// Re-checks off the main actor whether the archive holds anything (stored or still in the outbox), unless a check
-  /// is already running. The menu validation that calls it returns the cached answer.
-  func refreshArchiveHasItems() {
+  /// Re-checks off the main actor whether the archive holds anything (stored or still in the outbox) or a copy was
+  /// kept, unless a check is already running. The menu validation that calls it returns the cached answer.
+  func refreshCanClearArchive() {
     guard archiveCountCheck == nil else { return }
     let pending = !archive.pendingItems.isEmpty
     archiveCountCheck = Task { [weak self, archiveStore] in
       let stored = ((try? await archiveStore.count(matching: ArchiveFilter())) ?? 0) > 0
+      let kept = ((try? await archiveStore.keptCopies()) ?? []).isEmpty == false
       guard let self else { return }
-      self.archiveHasItems = pending || stored
+      self.canClearArchive = pending || stored || kept
       self.archiveCountCheck = nil
     }
   }
