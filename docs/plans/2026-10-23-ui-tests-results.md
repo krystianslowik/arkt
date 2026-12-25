@@ -1234,6 +1234,24 @@ The menu assertion was checked against a deliberate regression: temporarily assi
 `MainMenu.swift` made the targeted menu test fail (1 test, 1 failure); restoring the original empty key made it pass
 again (1 test, 0 failures). The temporary change was not committed.
 
+### The Archive search (#827)
+
+The skipped scenario is replaced by two, on the synthetic fixture's seven archived items, in the Library (#1199):
+
+- `test_BH087_archiveSearchFiltersRows`: "MANUAL" finds "Manual tab", a text nothing matches shows "No Results", Escape
+  brings all seven items back, and "/odd-reason" finds "Odd reason" by its address.
+- `test_BH087_clearArchiveAsksFirstAndConfirms`: Cancel keeps the seven items; Clear Archive empties the list and shows
+  "The Archive has been cleared."
+
+The Clear Archive dialog is a window sheet, but XCUITest sees a `Dialog` in the Library's window, not a `Sheet`: its
+buttons are found by their identifiers.
+
+The deferred line "BH-087 (search)" is gone. The command bar leaves archived items out on purpose (#993), which the spec
+records as a deviation.
+
+`ArktShellUITests/ArchiveTests` on CI (macOS 26, Xcode 26.6, run 51842956981): 7 tests, 0 skipped, 0 failures, the two
+above in 27.7 and 28.7 seconds. Not run locally.
+
 ## U10: Favorites close and pinned rows (#175)
 
 Added `app/ArktShell/UITests/FavoritesAndPinnedTests.swift` for the four plan cases. Seed is `seedFromArcFixture`.
