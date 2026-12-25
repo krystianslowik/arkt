@@ -304,6 +304,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     self.sessionStore = sessionStore
     self.engineHost = ShellEngineHost(window: window, cardView: root.card)
     super.init(window: window)
+    beginPageChange()                  // #1198: until the first tab shows or none comes, no page of an empty Space
     root.onSidebarStateChange = { [weak self] in
       self?.saveSidebarState()
       self?.extensionsPanel?.sidebarDidChange(isVisible: self?.isSidebarVisible ?? false)   // #595
@@ -383,6 +384,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       case .structure, .spaceRemoved:
         self?.closeEngineTabsOfRemovedNodes()
         self?.dropPlaceholderOfRemovedRow()
+        self?.refreshNoticeThemes()                 // #1198: a row went to another Space
         self?.tabSwitcher.sourceDidChange()
       case .node, .spaceAdded, .spaceMoved, .spaceChanged: break
       }
@@ -407,6 +409,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
        let first = restored ?? sidebarController.currentSpace.flatMap({ sidebarController.tabToRestore(in: $0) }) {
       sidebarController.activate(node: first)
     }
+    endPageChange()
     self.savesSession = savesSession        // after the opening tab: the set applies the saved frame next
     reapplyTrafficLights()
     _ = peek                                          // its click monitor records where links are clicked
@@ -905,6 +908,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 
   /// Changes of the pages on screen under way, one inside another (`beginPageChange()`, #1046).
   var pageChangeDepth = 0
+  /// How often this window made the page of an empty Space or private window (tests).
+  var emptyPagesMade = 0
 
   /// The engine tab already open for `node`, if any.
   func engineTab(of node: NodeID) -> TabID? { tabsByNode[node] }

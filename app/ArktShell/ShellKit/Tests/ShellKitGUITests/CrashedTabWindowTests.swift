@@ -143,6 +143,21 @@ final class CrashedTabWindowTests: XCTestCase {
     XCTAssertEqual(crashedView(on: card)?.tab, tab)
   }
 
+  func testTheViewTakesTheColorOfTheSpaceItsTabMovesTo() throws {
+    let theme = SpaceThemeCatalog.families[1].light
+    source.setTheme(spaces[1], to: theme)
+    controller.activate(node: first)
+    engine.crash(try XCTUnwrap(controller.currentTab), status: .crashed)
+    let view = try XCTUnwrap(crashedView(on: card))
+    XCTAssertEqual(view.theme, controller.sidebarController.drawnSpace(spaces[0])?.theme)
+
+    try source.moveNode(first, to: .today(spaces[1]), at: 0)
+
+    let moved = try XCTUnwrap(crashedView(on: card))
+    XCTAssertEqual(moved.theme, controller.sidebarController.drawnSpace(spaces[1])?.theme)
+    XCTAssertNotEqual(controller.sidebarController.drawnSpace(spaces[0])?.theme, moved.theme, "fixture: two colors")
+  }
+
   func testABackgroundTabCrashShowsNothingUntilTheTabIsShown() throws {
     controller.activate(node: second)
     let background = try XCTUnwrap(controller.engineTab(of: second))

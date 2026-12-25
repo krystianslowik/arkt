@@ -51,7 +51,8 @@ struct PageNoticeLayoutTests {
     #expect(abs(mark.width / mark.height - 327.0 / 310) < 0.001)
   }
 
-  /// However long the text is and whatever the size: nothing lies on a picture, and all of the text is on the card.
+  /// However long the text is and whatever the size: nothing lies on a picture, and all of the text is on
+  /// the card. Only four lines of title need more than the lowest card here.
   @Test(arguments: [PageNoticeLayout.Picture.symbol, .mark])
   func noPictureEverTouchesTheText(picture: PageNoticeLayout.Picture) {
     for width in stride(from: CGFloat(240), through: 1800, by: 13) {
@@ -59,6 +60,7 @@ struct PageNoticeLayoutTests {
         for lines in 1...4 {
           let placed = Self.layout(width, height, picture: picture, titleHeight: CGFloat(29 * lines))
           #expect(placed.title.maxX <= width && placed.title.minX >= 24)
+          #expect(placed.title.minY >= 0 || (lines == 4 && height < 220), "\(width) x \(height), \(lines) lines")
           guard let box = placed.picture else { continue }
           #expect(box.maxY <= placed.title.minY - 24 + 0.001, "\(width) x \(height), \(lines) lines")
           #expect(box.width >= 200)

@@ -58,6 +58,7 @@ final class CrashedTabPresenter {
       }
       if let existing = view(on: card), existing.tab == placement.tab {
         existing.kind = .crashed(host: placement.host)
+        if let theme = placement.theme { existing.show(theme: theme) }
         continue
       }
       let view = PageNoticeView(.crashed(host: placement.host), theme: placement.theme)

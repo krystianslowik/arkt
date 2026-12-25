@@ -30,6 +30,8 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
   /// This show activated the app (the hotkey fired while another app was frontmost), so hiding hands activation back.
   private var activatedApp = false
   private var cellScale: CGFloat = 0
+  /// The rows are drawn again at the next reload, whatever they are.
+  private var needsReload = false
   private var cellContrast = false
   /// The system's appearance, which the bar follows on each show; tests replace it.
   var appearance: @MainActor () -> NSAppearance = { NSApp.effectiveAppearance }
@@ -96,7 +98,7 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
     cellContrast = contrast
     panel.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
     barView.apply(flavor: flavor)
-    if cellsChanged { results = [] }               // the reload that follows draws every row again
+    if cellsChanged { needsReload = true }         // the reload that follows draws every row again
   }
 
   /// Esc, Return and losing key status. `returnActivation` hands the app back to the one that was frontmost before a
@@ -147,7 +149,7 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
   }
 
   private func commit(row: Int) {
-    guard row < results.count else { hide(); return }
+    guard results.indices.contains(row) else { hide(); return }
     switch results[row].kind {
     case .open(let url), .search(let url), .suggestion(let url), .pasteAndGo(let url):
       hide(returningActivation: false)
@@ -180,7 +182,8 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
   private func reloadResults(display: Bool) {
     let fresh = CommandBarResults.make(query: barView.field.stringValue, openTabs: openTabsProvider())
     let scale = backingScale
-    if fresh != results || scale != cellScale {
+    if fresh != results || scale != cellScale || needsReload {
+      needsReload = false
       results = fresh
       cellScale = scale
       barView.setHoveredRow(nil)
@@ -232,6 +235,7 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
   public func numberOfRows(in tableView: NSTableView) -> Int { results.count }
 
   public func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+    guard results.indices.contains(row) else { return nil }
     let cell = tableView.makeView(withIdentifier: CommandBarCellView.identifier, owner: nil) as? CommandBarCellView
       ?? CommandBarCellView(frame: .zero)
     cell.configure(results[row], query: "", position: row + 1, count: results.count, flavor: barView.flavor,

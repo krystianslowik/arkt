@@ -66,7 +66,7 @@ final class PageNoticeView: NSView {
   let mainButton: ArchivePillButton
   let secondButton: ArchivePillButton
   /// Increase Contrast; tests replace it.
-  var increaseContrast: @MainActor () -> Bool = { IncreasedContrast.systemSetting } { didSet { needsLayout = true } }
+  var increaseContrast: @MainActor () -> Bool = { IncreasedContrast.systemSetting } { didSet { contrastChanged() } }
 
   /// Return (or Enter) presses the main button while the window's focus is on this view's card (`focusIsOnPage`). Not
   /// a key equivalent on the button, which would take Return from whatever has the focus.
@@ -197,7 +197,8 @@ final class PageNoticeView: NSView {
 
   private func applyTheme(crossfade: Bool) {
     if let theme {
-      background?.replaceThemes([theme], crossfade: crossfade)
+      let shown = Self.readable(theme, increaseContrast: increaseContrast())
+      if shown != background?.themes.first { background?.replaceThemes([shown], crossfade: crossfade) }
       appearance = NSAppearance(named: theme.flavor == .dark ? .darkAqua : .aqua)
     }
     applyText()
@@ -224,7 +225,53 @@ final class PageNoticeView: NSView {
     applyText()
   }
 
-  @objc private func displayOptionsChanged(_ notification: Notification) { needsLayout = true }
+  @objc private func displayOptionsChanged(_ notification: Notification) { contrastChanged() }
+
+  private func contrastChanged() {
+    applyTheme(crossfade: false)
+    needsLayout = true
+  }
+
+  // MARK: Texture
+
+  /// `theme` with its texture as strong as the text allows. `ThemeContrast` measures the colors without the texture,
+  /// which darkens them; dark text can fall short then. Only this page weakens the texture, in steps of 1 %: its text
+  /// stands on it at 13 points, and the sidebar draws what the user chose.
+  static func readable(_ theme: SpaceThemeInfo, increaseContrast: Bool) -> SpaceThemeInfo {
+    guard theme.textureKind != nil, theme.noiseFactor > 0 else { return theme }
+    func weakened(_ percent: Int) -> SpaceThemeInfo {
+      var shown = theme
+      shown.noiseFactor = theme.noiseFactor * Double(percent) / 100
+      return shown
+    }
+    func holds(_ percent: Int) -> Bool {
+      textContrast(on: weakened(percent)) >= ThemeContrast.target(increaseContrast: increaseContrast)
+    }
+    if holds(100) { return theme }
+    // Too low without a texture too: it stays only where it helps, under light text.
+    guard holds(0) else { return theme.flavor == .dark ? theme : weakened(0) }
+    var low = 0, high = 100
+    while high - low > 1 {
+      let middle = (low + high) / 2
+      if holds(middle) { low = middle } else { high = middle }
+    }
+    return weakened(low)
+  }
+
+  /// The lowest contrast of the text along the gradient, with its overlay and the texture's mean.
+  static func textContrast(on theme: SpaceThemeInfo) -> Double {
+    let factor = theme.meanTextureFactor
+    return (0...20).map { step in
+      let position = Double(step) / 20
+      var color = ThemeGradient.sample(theme.baseColors, at: position)
+      if !theme.overlayColors.isEmpty {
+        color = BrandTokens.composite(ThemeGradient.sample(theme.overlayColors, at: position), over: color)
+      }
+      color = RGBA(red: color.red * factor, green: color.green * factor, blue: color.blue * factor, alpha: 1,
+                   space: color.space)
+      return Contrast.ratio(BrandTokens.composite(ShellTokens.primaryText.resolve(theme.flavor), over: color), color)
+    }.min() ?? .infinity
+  }
 
   override var isFlipped: Bool { true }
   override var mouseDownCanMoveWindow: Bool { false }

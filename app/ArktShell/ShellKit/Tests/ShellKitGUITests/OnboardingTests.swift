@@ -1141,6 +1141,30 @@ final class OnboardingTests: XCTestCase {
 
   /// Make it yours stands on the chosen Space's own gradient (#1198), so its text takes the tone of that color, not of
   /// the window. The next step has the window's look again.
+  /// M7: the line under the name widens by 60 while the name is edited; under Reduce Motion it is wide at once.
+  func testTheNamesLineWidensWhileTheNameIsEdited() throws {
+    for reduceMotion in [false, true] {
+      let window = makeWindow()
+      window.showWindow(nil)
+      let onboarding = present(window, FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false))
+      onboarding.appearanceChanged(OnboardingAppearance(flavor: .light, reduceMotion: reduceMotion))
+      onboarding.performPrimary()
+      let name = try XCTUnwrap(stepView(onboarding).nameField)
+      window.window?.contentView?.layoutSubtreeIfNeeded()
+      let rest = name.underlineFrame
+      XCTAssertEqual(name.underlineMotion, 0)
+      XCTAssertEqual(window.window?.makeFirstResponder(name.field), true)
+      XCTAssertEqual(name.underlineFrame.width, rest.width + 60)
+      XCTAssertEqual(name.underlineFrame.midX, rest.midX)
+      XCTAssertEqual(name.underlineMotion, reduceMotion ? 0 : 0.3)
+      name.layout()
+      XCTAssertEqual(name.underlineMotion, reduceMotion ? 0 : 0.3, "a layout leaves the motion alone")
+      XCTAssertEqual(window.window?.makeFirstResponder(nil), true)
+      XCTAssertEqual(name.underlineFrame, rest)
+      window.close()
+    }
+  }
+
   func testMakeItYoursTakesTheToneOfTheChosenSpaceColor() throws {
     let window = makeWindow()
     let onboarding = present(window, FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false))
