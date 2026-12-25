@@ -80,7 +80,8 @@ public final class ClearBrowsingDataSheet: NSWindowController {
   func begin(on parent: NSWindow) {
     guard let window, parent.attachedSheet == nil else { return }
     keepAlive = self
-    parent.beginSheet(window) { _ in }
+    // However the sheet ends (its window may go away under it), it lets go of itself.
+    parent.beginSheet(window) { [weak self] _ in self?.keepAlive = nil }
     window.makeFirstResponder(content.rangePopUp)
     model.start()
   }
@@ -97,7 +98,6 @@ public final class ClearBrowsingDataSheet: NSWindowController {
     model.onChange = nil
     window.sheetParent?.endSheet(window)
     window.orderOut(sender)
-    keepAlive = nil
   }
 
   private func modelChanged() {

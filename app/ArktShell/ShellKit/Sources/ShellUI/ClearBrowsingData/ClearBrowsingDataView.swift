@@ -131,7 +131,7 @@ final class ClearBrowsingDataView: NSView {
     }
     let summary = state.summary.text
     if summaryLabel.stringValue != summary {
-      if animated, !style.reduceMotion { summaryLabel.layer?.add(Self.crossfade(), forKey: "summary") }
+      if animated, !style.reduceMotion { summaryLabel.layer?.add(Self.crossfade(), forKey: kCATransition) }
       summaryLabel.stringValue = summary
     }
     for button in [cancelButton, clearButton] { button.isEnabled = !busy }

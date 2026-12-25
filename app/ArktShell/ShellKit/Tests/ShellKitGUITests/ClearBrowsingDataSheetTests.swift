@@ -144,6 +144,18 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
     XCTAssertNil(second.window?.sheetParent)
   }
 
+  func testASheetEndedByItsWindowIsLetGo() async throws {
+    weak var gone: ClearBrowsingDataSheet?
+    let window = parent()
+    autoreleasepool {
+      let (sheet, _) = open(Self.sample(), on: window)
+      gone = sheet
+    }
+    XCTAssertNotNil(gone, "it keeps itself while it shows")
+    window.endSheet(try XCTUnwrap(window.attachedSheet))
+    await browserDataImportUntil("the sheet going away") { gone == nil }
+  }
+
   // MARK: - Clearing
 
   /// Holds the answer to `clear` until the test lets it go.
@@ -217,7 +229,7 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
       await counted(sheet)
       sheet.content.summaryLabel.layer?.removeAllAnimations()
       _ = try row(.cookies, sheet).checkbox.accessibilityPerformPress()
-      XCTAssertEqual(sheet.content.summaryLabel.layer?.animation(forKey: "summary") != nil, !reduceMotion)
+      XCTAssertEqual(sheet.content.summaryLabel.layer?.animation(forKey: kCATransition) != nil, !reduceMotion)
     }
   }
 
