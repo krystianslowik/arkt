@@ -342,20 +342,13 @@ public final class BrowserDataImportModel: BrowserDataImportSource {
     state.phase = .dismissed
     let anything = state.rows.values.contains { if case .imported = $0 { true } else { false } }
     let refused = state.rows.values.contains { if case .notImported = $0 { true } else { false } }
-    let incomplete = state.rows.values.contains {
-      switch $0 {
-      case .notImported, .stopped: true
-      case .imported(_, let failed, _): failed > 0
-      default: false
-      }
-    }
     // The user's own cancel with nothing brought over and nothing failed leaves the first run's step untouched, as a
     // declined consent does: "Couldn't import" would be wrong there (#938).
     let stoppedUntouched = state.result.cancelled && !anything && !refused && !state.result.couldNotRead
     onFinish?(BrowserDataImportOutcome(
       importedAnything: anything, attempted: !stoppedUntouched && (!state.rows.isEmpty || state.result.couldNotRead),
       skippedSidebarItems: (spacesResult?.skipped ?? 0) + (spacesResult?.archiveSkipped ?? 0),
-      importedSpaces: spacesResult?.importedSpaces ?? [], isPartial: anything && incomplete))
+      importedSpaces: spacesResult?.importedSpaces ?? [], isPartial: anything && state.isIncomplete))
   }
 
   // MARK: - Mapping

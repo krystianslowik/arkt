@@ -846,7 +846,8 @@ final class OnboardingTests: XCTestCase {
     XCTAssertTrue(onboarding.isFinished, "Yes finishes the run with no Continue")
     XCTAssertEqual(hero.source.state.phase, .dismissed, "the result closed as Continue closes it")
     XCTAssertNil(onboarding.view.importHero)
-    XCTAssertEqual(onboarding.flow.importPhase, .imported(skipped: 0), "the result is applied as Continue applies it")
+    XCTAssertEqual(onboarding.flow.importPhase, .imported(skipped: 0, isPartial: true),
+                   "the result is applied as Continue applies it; the types that did not run are missing")
     XCTAssertEqual(services.saved.last?.imported, true)
     XCTAssertEqual(services.completed, 1)
     #if DEBUG

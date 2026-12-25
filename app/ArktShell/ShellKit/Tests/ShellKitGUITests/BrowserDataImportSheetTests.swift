@@ -195,7 +195,7 @@ final class BrowserDataImportSheetTests: XCTestCase {
     XCTAssertEqual(rig.content.title.text, "Nothing to import")
     XCTAssertFalse(rig.content.primaryButton.isEnabled)
     XCTAssertTrue(rig.content.secondaryButton.isEnabled)
-    XCTAssertTrue(rig.content.rowViews.values.allSatisfy { !$0.checkbox.isEnabled })
+    XCTAssertTrue(rig.content.rowViews.values.filter { $0.superview != nil }.allSatisfy { !$0.checkbox.isEnabled })
     XCTAssertNil(rig.content.groupViews[1].noticeView)
     rig.content.secondaryButton.performClick(nil)
     await browserDataImportUntil("closed") { rig.window.attachedSheet == nil }

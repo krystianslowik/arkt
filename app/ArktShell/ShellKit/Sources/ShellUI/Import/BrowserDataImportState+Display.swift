@@ -116,6 +116,17 @@ extension BrowserDataImportState {
 
   private var isPartial: Bool { !notImportedKinds.isEmpty }
 
+  /// A type failed or was stopped, or some of its items were refused: nothing may say that all of it came over.
+  public var isIncomplete: Bool {
+    rows.values.contains {
+      switch $0 {
+      case .notImported, .stopped: true
+      case .imported(_, let failed, _): failed > 0
+      default: false
+      }
+    }
+  }
+
   /// The user cancelled before anything came over or failed: every row reads Skipped (#938).
   private var stoppedUntouched: Bool {
     result.cancelled && importedKinds.isEmpty && notImportedKinds.allSatisfy { status($0) == .stopped }
@@ -149,7 +160,7 @@ extension BrowserDataImportState {
       else if stoppedUntouched { "Nothing came over." }
       else if result.cancelled { "What already came over stays." }
       else if importedKinds.isEmpty { "None of it came over." }
-      else if isPartial { "Most of it came over." }
+      else if isIncomplete { "Most of it came over." }
       else { "Everything you chose came over." }
     }
   }

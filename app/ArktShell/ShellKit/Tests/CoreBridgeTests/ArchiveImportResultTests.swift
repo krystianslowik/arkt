@@ -68,7 +68,7 @@ struct ArchiveImportResultTests {
     let outcome = try await ArcImportCoordinatorTests.Harness().coordinator.run(arc.files)
     let rig = Rig()
     rig.spaces.result = SpacesAndTabsResult(outcome.summary, importedSpaces: outcome.importedSpaces)
-    _ = await rig.reachProgress()
+    _ = await rig.reachProgress([.spacesAndTabs])
     #expect(await finished(rig))
     #expect(rig.state.rows[.spacesAndTabs] == .imported(count: 9, failed: 1))
     let missed = try #require(rig.state.groups.last)

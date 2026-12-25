@@ -74,7 +74,7 @@ final class LinkLoginCopyTests: XCTestCase {
     XCTAssertEqual(copied?.hasSuffix("](https://example.com/a?mail=x@example.org)"), true, copied ?? "nothing")
 
     XCTAssertEqual(savedAddress(nodes[0]), Self.withPassword, "the saved address keeps the login")
-    XCTAssertEqual(engine.snapshot(of: tab)?.url.absoluteString, Self.withPassword, "and the page was opened with it")
+    XCTAssertEqual(engine.snapshot(of: tab)?.url?.absoluteString, Self.withPassword, "and the page was opened with it")
   }
 
   func testCopyURLOfSeveralTabsLeavesEachLoginOut() throws {
@@ -177,6 +177,6 @@ final class LinkLoginCopyTests: XCTestCase {
 
     XCTAssertEqual(copied, "https://example.com/a?mail=x@example.org")
     let tab = try XCTUnwrap(little.shownTab)
-    XCTAssertEqual(engine.snapshot(of: tab)?.url.absoluteString, Self.withPassword, "the page keeps the login")
+    XCTAssertEqual(engine.snapshot(of: tab)?.url?.absoluteString, Self.withPassword, "the page keeps the login")
   }
 }
