@@ -38,9 +38,19 @@ enum SpacesMetrics {
   /// The trailing edge fades over this share of the board while more columns follow.
   static let fadeShare: CGFloat = 0.08
   static let dropLine: CGFloat = 2
-  /// A drag this close to an edge scrolls, by this much at each update, as in the sidebar.
+  /// A drag this close to an edge scrolls, this many points a second.
   static let scrollBand: CGFloat = 24
-  static let scrollStep: CGFloat = 8
+  static let scrollSpeed: CGFloat = 480
+
+  /// Where a scroll from `offset` goes while a drag rests at `position` of `edges`; nil: nowhere.
+  static func scrolled(_ offset: CGFloat, by step: CGFloat, dragAt position: CGFloat, edges: Range<CGFloat>,
+                       limit: CGFloat) -> CGFloat? {
+    guard edges.contains(position) else { return nil }
+    let change = position < edges.lowerBound + scrollBand ? -step
+      : (position > edges.upperBound - scrollBand ? step : 0)
+    let next = min(max(offset + change, 0), max(0, limit))
+    return change == 0 || next == offset ? nil : next
+  }
 
   static let liftScale: CGFloat = 1.03
   static let draggedOpacity: CGFloat = 0.3

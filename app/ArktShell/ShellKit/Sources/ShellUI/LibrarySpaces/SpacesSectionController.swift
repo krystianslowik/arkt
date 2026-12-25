@@ -51,6 +51,9 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   /// The column the keyboard goes to.
   private weak var focusedColumn: SpacesColumnView?
   private weak var targetColumn: SpacesColumnView?
+  /// Where the drag is in the window, and the view AppKit told last.
+  private var dragPlace: (point: NSPoint, view: ObjectIdentifier)?
+  let dragClock = SpacesDragClock()
 
   // What changed since the board was last read.
   private var staleSpaces: Set<SpaceID> = []
@@ -74,6 +77,8 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     board.toastView.presenter = toasts
     toasts.view = board.toastView
     board.toastView.theme = ToastView.plainTheme(board.archiveFlavor)
+    board.columnsView.owner = self
+    dragClock.onFrame = { [weak self] seconds in self?.scrollForDrag(seconds: seconds) ?? false }
     board.onUndo = { [weak self] in self?.undo() }
     board.onRedo = { [weak self] in self?.redo() }
     board.canUndo = { [weak self] in self?.undoStack.isEmpty == false }
@@ -467,34 +472,74 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
 
   func endDrag() {
     drag = nil
-    targetColumn = nil
+    dragPlace = nil
+    dragClock.stop()
+    showTarget(nil, in: nil)
     for view in columns {
-      view.show(nil)
       view.refreshRows()
       view.table.hoverUnderPointer()
     }
   }
 
-  func dragMoved(to drop: SpacesBoardModel.Drop?, in column: SpacesColumnView) {
-    for other in columns where other !== column { other.show(nil) }
-    column.show(drop)
-    guard drop != nil, targetColumn !== column else { return }
-    targetColumn = column
-    announce("Drop in \(column.column.title)")
+  func dragMoved(to windowPoint: NSPoint, over view: NSView) -> NSDragOperation {
+    guard drag != nil else { return [] }
+    dragPlace = (windowPoint, ObjectIdentifier(view))
+    let (column, drop) = target(at: windowPoint)
+    showTarget(drop, in: column)
+    if board.scrollTarget(forDragAt: windowPoint, step: 1) != nil
+        || column?.scrollTarget(forDragAt: windowPoint, step: 1) != nil {
+      dragClock.start(in: board)
+    } else {
+      dragClock.stop()
+    }
+    return drop == nil ? [] : .move
   }
 
-  func dragLeft(_ column: SpacesColumnView) {
-    column.show(nil)
-    if targetColumn === column { targetColumn = nil }
+  /// The drag left `view`; it may be over another one already.
+  func dragLeft(_ view: NSView) {
+    guard dragPlace?.view == ObjectIdentifier(view) else { return }
+    dragPlace = nil
+    dragClock.stop()
+    showTarget(nil, in: nil)
   }
 
-  func performDrop(_ drop: SpacesBoardModel.Drop) -> Bool {
+  func performDrop(at windowPoint: NSPoint) -> Bool {
+    guard let drop = target(at: windowPoint).drop else { return false }
     let nodes = dragged
     endDrag()
     return perform(nodes, to: drop.place)
   }
 
-  func scrollBoard(forDragAt windowPoint: NSPoint) { board.autoscroll(forDragAt: windowPoint) }
+  /// Scrolls for a frame of `seconds` while the drag rests near an edge, and shows what is under the pointer then.
+  /// False: there is nothing to scroll.
+  @discardableResult
+  func scrollForDrag(seconds: Double) -> Bool {
+    guard drag != nil, let point = dragPlace?.point else { return false }
+    let step = max(1, (SpacesMetrics.scrollSpeed * min(seconds, 0.05)).rounded())
+    let column = target(at: point).column
+    let x = board.scrollTarget(forDragAt: point, step: step), y = column?.scrollTarget(forDragAt: point, step: step)
+    if let x { board.scroll(toX: x) }
+    if let y { column?.scroll(toY: y) }
+    guard x != nil || y != nil else { return false }
+    let next = target(at: point)
+    showTarget(next.drop, in: next.column)
+    return true
+  }
+
+  private func target(at windowPoint: NSPoint) -> (column: SpacesColumnView?, drop: SpacesBoardModel.Drop?) {
+    guard let column = columns.first(where: { $0.bounds.contains($0.convert(windowPoint, from: nil)) })
+    else { return (nil, nil) }
+    return (column, column.drop(at: column.convert(windowPoint, from: nil)))
+  }
+
+  private func showTarget(_ drop: SpacesBoardModel.Drop?, in column: SpacesColumnView?) {
+    for other in columns where other !== column { other.show(nil) }
+    column?.show(drop)
+    if targetColumn !== column { targetColumn = nil }
+    guard let column, drop != nil, targetColumn == nil else { return }
+    targetColumn = column
+    announce("Drop in \(column.column.title)")
+  }
 }
 
 /// A menu item that runs a closure.

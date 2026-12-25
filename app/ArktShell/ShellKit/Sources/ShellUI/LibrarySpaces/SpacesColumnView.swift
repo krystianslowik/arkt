@@ -18,10 +18,11 @@ protocol SpacesColumnOwner: AnyObject {
   func move(_ nodes: [NodeID], toSpace space: SpaceID)
   func beginDrag(of nodes: [NodeID])
   func endDrag()
-  func dragMoved(to drop: SpacesBoardModel.Drop?, in column: SpacesColumnView)
-  func dragLeft(_ column: SpacesColumnView)
-  func performDrop(_ drop: SpacesBoardModel.Drop) -> Bool
-  func scrollBoard(forDragAt windowPoint: NSPoint)
+  /// The drag is at `windowPoint`, and AppKit tells `view`. The board scrolls under a still pointer, so the column that
+  /// takes the drop is the one at the point, which need not be `view`.
+  func dragMoved(to windowPoint: NSPoint, over view: NSView) -> NSDragOperation
+  func dragLeft(_ view: NSView)
+  func performDrop(at windowPoint: NSPoint) -> Bool
 }
 
 /// A Space rows can move to. `title` tells it from others with the same name: a later one has its position, as in
@@ -626,28 +627,22 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
   }
 
   func drag(to point: NSPoint) -> NSDragOperation {
-    autoscroll(at: point)
-    owner?.scrollBoard(forDragAt: convert(point, to: nil))
-    let drop = self.drop(at: point)
-    owner?.dragMoved(to: drop, in: self)
-    return drop == nil ? [] : .move
+    owner?.dragMoved(to: convert(point, to: nil), over: self) ?? []
   }
 
-  func dropDragged(at point: NSPoint) -> Bool {
-    guard let drop = self.drop(at: point) else { return false }
-    return owner?.performDrop(drop) ?? false
+  func dropDragged(at point: NSPoint) -> Bool { owner?.performDrop(at: convert(point, to: nil)) ?? false }
+
+  /// Where the rows scroll to, `step` further, while a drag rests near their top or bottom; nil: nowhere.
+  func scrollTarget(forDragAt windowPoint: NSPoint, step: CGFloat) -> CGFloat? {
+    let frame = scrollView.frame, clip = scrollView.contentView.bounds
+    guard !scrollView.isHidden, frame.height > 0 else { return nil }
+    return SpacesMetrics.scrolled(clip.minY, by: step, dragAt: convert(windowPoint, from: nil).y,
+                                  edges: frame.minY..<frame.maxY, limit: table.frame.height - clip.height)
   }
 
-  /// Scrolls the rows while the pointer rests near their top or bottom, a few points at each update.
-  private func autoscroll(at point: NSPoint) {
-    let frame = scrollView.frame, clip = scrollView.contentView
-    guard !scrollView.isHidden, (frame.minY..<frame.maxY).contains(point.y) else { return }
-    let step: CGFloat = point.y < frame.minY + SpacesMetrics.scrollBand ? -SpacesMetrics.scrollStep
-      : (point.y > frame.maxY - SpacesMetrics.scrollBand ? SpacesMetrics.scrollStep : 0)
-    let y = min(max(clip.bounds.minY + step, 0), max(0, table.frame.height - clip.bounds.height))
-    guard step != 0, y != clip.bounds.minY else { return }
-    clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
-    scrollView.reflectScrolledClipView(clip)
+  func scroll(toY y: CGFloat) {
+    scrollView.contentView.scroll(to: NSPoint(x: scrollView.contentView.bounds.minX, y: y))
+    scrollView.reflectScrolledClipView(scrollView.contentView)
   }
 }
 

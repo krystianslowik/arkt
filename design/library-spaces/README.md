@@ -29,6 +29,8 @@ Everyday chrome: system font, shell tokens, no main button (the board has no pri
 
 - Drag a tab (or a multi-selection) onto another column. A pinned tab dropped in Pinned stays pinned; dropped in
   Today it becomes a Today tab, and the other way round.
+- A drag that rests near an edge scrolls the board or the rows, 480 pt a second, also while the pointer stands
+  still. The column that comes under the pointer is the target.
 - **Drop area on an empty Space**: while dragging, the target column takes `fillHover` and its well lifts
   (`rowCurrent` fill, small shadow) and reads "Drop to move here" (12 pt semibold).
 - The lifted tab follows the pointer at scale 1.03 with `overlayShadow`; its source row stays at 30 % opacity.

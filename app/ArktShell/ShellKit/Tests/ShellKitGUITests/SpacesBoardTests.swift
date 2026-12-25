@@ -48,6 +48,7 @@ final class SpacesBoardTests: XCTestCase {
                                       toastSleep: { _ in try await Task.sleep(for: .seconds(3600)) })
     section.announce = { [unowned self] in announced.append($0) }
     section.onShowTab = { [unowned self] in shownTabs.append($0) }
+    section.dragClock.drivesDisplayLink = false
     section.reduceMotion = { reduceMotion }
     window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 620, height: 480), styleMask: [.titled, .closable],
                       backing: .buffered, defer: true)
@@ -337,6 +338,7 @@ final class SpacesBoardTests: XCTestCase {
       XCTAssertEqual(column.drop(at: NSPoint(x: x, y: y)), middle)
       let before = clip.bounds.minY
       _ = column.drag(to: NSPoint(x: x, y: column.scrollView.frame.maxY - 6))
+      section.scrollForDrag(seconds: 1.0 / 60)
       XCTAssertEqual(clip.bounds.minY, before + 8)
       clip.scroll(to: .zero)
     }
@@ -349,11 +351,62 @@ final class SpacesBoardTests: XCTestCase {
     open()
     let columns = section.board.columnsView, clip = section.board.scrollView.contentView
     XCTAssertEqual(columns.registeredDraggedTypes, [.spacesBoardNode])
-    let edge = section.board.convert(NSPoint(x: section.board.bounds.width - 4, y: 100), to: nil)
+    section.beginDrag(of: [a])
+    // Above the columns, near the trailing edge.
+    let edge = section.board.convert(NSPoint(x: section.board.bounds.width - 4, y: 1), to: nil)
     XCTAssertEqual(columns.drag(at: edge), [])
+    XCTAssertTrue(section.scrollForDrag(seconds: 1.0 / 60))
     XCTAssertEqual(clip.bounds.minX, 8)
-    XCTAssertEqual(columns.drag(at: section.board.convert(NSPoint(x: 300, y: 100), to: nil)), [])
+    XCTAssertEqual(columns.drag(at: section.board.convert(NSPoint(x: 300, y: 1), to: nil)), [])
+    XCTAssertFalse(section.scrollForDrag(seconds: 1.0 / 60))
     XCTAssertEqual(clip.bounds.minX, 8)
+    section.endDrag()
+  }
+
+  /// The pointer rests at the edge and sends nothing more: the board scrolls on to its end, and the column that comes
+  /// under the pointer takes the drop, also when AppKit still asks the one that was there before.
+  func testTheColumnThatScrollsUnderTheDragTakesTheDrop() throws {
+    for index in 0..<4 { source.addSpace(title: "Space \(index)") }
+    open()
+    section.beginDrag(of: [a])
+    let point = section.board.convert(NSPoint(x: section.board.bounds.width - 18, y: 100), to: nil)
+    let first = try XCTUnwrap(section.columns.first { $0.bounds.contains($0.convert(point, from: nil)) })
+    let last = try XCTUnwrap(section.columns.last)
+    XCTAssertEqual(first.drag(to: first.convert(point, from: nil)), .move)
+    XCTAssertNotNil(first.drop)
+    var frames = 0
+    while frames < 1000, section.scrollForDrag(seconds: 1.0 / 60) { frames += 1 }
+    XCTAssertLessThan(frames, 1000)
+    let clip = section.board.scrollView.contentView.bounds
+    XCTAssertEqual(clip.maxX, section.board.columnsView.frame.width)
+    XCTAssertEqual(section.columns.filter { $0.drop != nil }, [last])
+    XCTAssertEqual(announced.last, "Drop in Space 3")
+    XCTAssertTrue(first.dropDragged(at: first.convert(point, from: nil)))
+    XCTAssertEqual(source.children(of: .today(last.space)), [a])
+  }
+
+  func testTheDragsClockRunsOnlyAtAnEdge() throws {
+    for index in 0..<4 { source.addSpace(title: "Space \(index)") }
+    open()
+    let clock = section.dragClock, columns = section.board.columnsView
+    clock.drivesDisplayLink = true
+    let edge = section.board.convert(NSPoint(x: section.board.bounds.width - 4, y: 1), to: nil)
+    let middle = section.board.convert(NSPoint(x: 300, y: 1), to: nil)
+    _ = columns.drag(at: edge)
+    XCTAssertFalse(clock.isRunning, "no drag of the board")
+    section.beginDrag(of: [a])
+    _ = columns.drag(at: edge)
+    XCTAssertTrue(clock.isRunning)
+    _ = columns.drag(at: middle)
+    XCTAssertFalse(clock.isRunning)
+    _ = columns.drag(at: edge)
+    try column(home).draggingExited(nil)
+    XCTAssertTrue(clock.isRunning, "a view the drag left before")
+    columns.draggingExited(nil)
+    XCTAssertFalse(clock.isRunning)
+    _ = columns.drag(at: edge)
+    section.endDrag()
+    XCTAssertFalse(clock.isRunning)
   }
 
   func testADragShowsItsTargetAndLeavesNothingBehind() throws {
@@ -494,9 +547,10 @@ final class SpacesBoardTests: XCTestCase {
     let column = try self.column(home), clip = column.scrollView.contentView
     let low = NSPoint(x: 70, y: column.scrollView.frame.maxY - 6)
     _ = column.drag(to: low)
-    _ = column.drag(to: low)
+    for _ in 0..<2 { section.scrollForDrag(seconds: 1.0 / 60) }
     XCTAssertEqual(clip.bounds.minY, 16)
     _ = column.drag(to: NSPoint(x: 70, y: column.scrollView.frame.midY))
+    XCTAssertFalse(section.scrollForDrag(seconds: 1.0 / 60))
     XCTAssertEqual(clip.bounds.minY, 16)
     section.endDrag()
   }

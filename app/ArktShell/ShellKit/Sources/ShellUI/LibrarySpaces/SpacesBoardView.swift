@@ -27,7 +27,6 @@ final class SpacesBoardView: NSView, NSMenuItemValidation {
     scrollView.autohidesScrollers = true
     scrollView.verticalScrollElasticity = .none
     scrollView.documentView = columnsView
-    columnsView.onDrag = { [weak self] point in self?.autoscroll(forDragAt: point) }
     scrollView.contentView.postsBoundsChangedNotifications = true
     NotificationCenter.default.addObserver(self, selector: #selector(boardScrolled(_:)),
                                            name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
@@ -94,15 +93,16 @@ final class SpacesBoardView: NSView, NSMenuItemValidation {
                                        width: SpacesMetrics.boardLeading + column.frame.width + trailing, height: 1))
   }
 
-  /// Scrolls sideways while a drag rests near the left or right edge.
-  func autoscroll(forDragAt windowPoint: NSPoint) {
-    let x = convert(windowPoint, from: nil).x, clip = scrollView.contentView
-    let step: CGFloat = x < SpacesMetrics.scrollBand ? -SpacesMetrics.scrollStep
-      : (x > bounds.width - SpacesMetrics.scrollBand ? SpacesMetrics.scrollStep : 0)
-    let target = min(max(clip.bounds.minX + step, 0), max(0, columnsView.frame.width - clip.bounds.width))
-    guard step != 0, target != clip.bounds.minX else { return }
-    clip.scroll(to: NSPoint(x: target, y: clip.bounds.minY))
-    scrollView.reflectScrolledClipView(clip)
+  /// Where the board scrolls to, `step` further, while a drag rests near its left or right edge; nil: nowhere.
+  func scrollTarget(forDragAt windowPoint: NSPoint, step: CGFloat) -> CGFloat? {
+    let clip = scrollView.contentView.bounds
+    return SpacesMetrics.scrolled(clip.minX, by: step, dragAt: convert(windowPoint, from: nil).x,
+                                  edges: 0..<max(0, bounds.width), limit: columnsView.frame.width - clip.width)
+  }
+
+  func scroll(toX x: CGFloat) {
+    scrollView.contentView.scroll(to: NSPoint(x: x, y: scrollView.contentView.bounds.minY))
+    scrollView.reflectScrolledClipView(scrollView.contentView)
   }
 
   override func viewDidMoveToWindow() {
@@ -141,11 +141,11 @@ final class SpacesBoardView: NSView, NSMenuItemValidation {
   }
 }
 
-/// The columns' container. Between and beside the columns nothing lands, but a drag still scrolls the board there.
+/// The columns' container, for a drag between and beside the columns. Nothing lands there, but the board scrolls, and
+/// that can bring a column under the pointer.
 @MainActor
 final class SpacesColumnsView: NSView {
-  /// A drag rests at this point of the window, over no column.
-  var onDrag: (@MainActor (NSPoint) -> Void)?
+  weak var owner: (any SpacesColumnOwner)?
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
@@ -163,10 +163,15 @@ final class SpacesColumnsView: NSView {
     isBoardDrag(sender) ? drag(at: sender.draggingLocation) : []
   }
 
-  func drag(at windowPoint: NSPoint) -> NSDragOperation {
-    onDrag?(windowPoint)
-    return []
+  override func draggingExited(_ sender: (any NSDraggingInfo)?) { owner?.dragLeft(self) }
+
+  override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+    guard isBoardDrag(sender) else { return false }
+    sender.animatesToDestination = false
+    return owner?.performDrop(at: sender.draggingLocation) ?? false
   }
+
+  func drag(at windowPoint: NSPoint) -> NSDragOperation { owner?.dragMoved(to: windowPoint, over: self) ?? [] }
 }
 
 extension NSView {
