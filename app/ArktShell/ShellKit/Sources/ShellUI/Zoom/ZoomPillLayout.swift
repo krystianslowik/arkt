@@ -1,17 +1,17 @@
 import CoreGraphics
 
-/// The zoom pill's geometry (design/extensions/prototype.html `.zoom`, surface `surf-zoom`): a 36 pt pill 12 points from
-/// the top and trailing edges of the page, 6 points of padding at each end, 2 points between the parts, the round
-/// 24 pt minus and plus buttons around a 48 pt percent, and the small Reset pill 4 points further on. While the find
+/// The zoom pill's geometry (design/extensions/prototype.html `.zoom`, surface `surf-zoom`): a 36 pt bar 12 points from
+/// the top and trailing edges of the page, 4 points of padding at each end, 2 points between the parts, the minus and
+/// plus buttons of 28 around a 48 pt percent, and Reset 4 points further on. While the find
 /// bar shows, the pill sits 8 points below it. Y points up.
 enum ZoomPillLayout {
-  static let height: CGFloat = 36
-  static let cornerRadius = ShellRadius.pill(height: height)
+  static let height = ControlStyle.barHeight
+  static let cornerRadius = ShellRadius.bar
   /// From the top and trailing edges of the page.
   static let edgeInset: CGFloat = 12
-  static let padding: CGFloat = 6
-  static let gap: CGFloat = 2
-  static let buttonSize: CGFloat = 24
+  static let padding = ControlStyle.barButtonPadding
+  static let gap = ControlStyle.iconGap
+  static let buttonSize = FindBarLayout.buttonSize
   static let percentWidth: CGFloat = 48
   /// Extra space before Reset.
   static let resetMargin: CGFloat = 4

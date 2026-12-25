@@ -16,11 +16,11 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
   private var undoReporter: FieldUndoReporter?
   let countLabel = NSTextField(labelWithString: "")
   let glyphView = NSImageView()
-  let previousButton = FindBarButton(symbol: "chevron.up", pointSize: 11, label: "Previous match",
+  let previousButton = FindBarButton(symbol: "chevron.up", label: "Previous match",
                                      identifier: AXID.Find.previous)
-  let nextButton = FindBarButton(symbol: "chevron.down", pointSize: 11, label: "Next match",
+  let nextButton = FindBarButton(symbol: "chevron.down", label: "Next match",
                                  identifier: AXID.Find.next)
-  let closeButton = FindBarButton(symbol: "xmark", pointSize: 10, label: "Close find bar",
+  let closeButton = FindBarButton(symbol: "xmark", label: "Close find bar",
                                   identifier: AXID.Find.close)
   /// The pill: the surface fill, the 0.5 pt edge and the radius. Two shadow layers sit under it.
   let surfaceLayer = CALayer()
@@ -28,7 +28,7 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
   private var dropLayers: [CALayer] = []
   /// Reduce Motion, read when the bar comes or the field nudges. Tests set it.
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion } {
-    didSet { for button in [previousButton, nextButton, closeButton] { button.reduceMotion = reduceMotion } }
+    didSet { for button in [previousButton, nextButton, closeButton] { button.pressReducesMotion = reduceMotion } }
   }
   /// Speaks a count instead of VoiceOver. Tests set it.
   var postAnnouncement: (@MainActor (String) -> Void)?
@@ -195,8 +195,7 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
     nextButton.frame = parts.next
     closeButton.frame = parts.close
     separator.frame = parts.separator
-    let shape = CGPath(roundedRect: bounds, cornerWidth: FindBarLayout.cornerRadius,
-                       cornerHeight: FindBarLayout.cornerRadius, transform: nil)
+    let shape = ControlStyle.path(in: bounds, corner: FindBarLayout.cornerRadius)
     surfaceLayer.frame = bounds
     for drop in dropLayers {
       drop.frame = bounds
@@ -236,7 +235,6 @@ public final class FindBarView: NSView, NSTextFieldDelegate {
     let noMatches = presenter?.display?.hasNoMatches ?? false
     countLabel.textColor = (noMatches ? ShellTokens.primaryText : ShellTokens.secondaryText).resolve(flavor).nsColor()
     glyphView.contentTintColor = ShellTokens.sidebarForeground.resolve(flavor).nsColor()
-    for button in [previousButton, nextButton, closeButton] { button.refreshColors() }
   }
 
   public override func viewDidChangeEffectiveAppearance() {

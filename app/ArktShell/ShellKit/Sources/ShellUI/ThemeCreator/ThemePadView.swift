@@ -31,7 +31,7 @@ final class ThemePadView: NSView {
     super.init(frame: frame)
     wantsLayer = true
     layer?.masksToBounds = false
-    field.cornerRadius = ThemeCreatorMetrics.padRadius
+    ControlStyle.round(field, corner: ThemeCreatorMetrics.padRadius)
     field.masksToBounds = true
     field.contentsGravity = .resize
     innerShadow.fillRule = .evenOdd
@@ -41,7 +41,7 @@ final class ThemePadView: NSView {
     innerShadow.shadowRadius = ThemeCreatorTokens.padInnerShadow.radius
     innerShadow.shadowOffset = ThemeCreatorTokens.padInnerShadow.flippedOffset
     innerShadow.mask = innerShadowMask
-    edge.cornerRadius = ThemeCreatorMetrics.padRadius
+    ControlStyle.round(edge, corner: ThemeCreatorMetrics.padRadius)
     edge.borderWidth = 0.5
     edge.borderColor = CGColor(gray: 0, alpha: 0.16)
     link.strokeColor = CGColor(gray: 1, alpha: 0.85)
@@ -71,8 +71,7 @@ final class ThemePadView: NSView {
     edge.frame = bounds
     innerShadow.frame = bounds
     innerShadowMask.frame = bounds
-    let rounded = CGPath(roundedRect: bounds, cornerWidth: ThemeCreatorMetrics.padRadius,
-                         cornerHeight: ThemeCreatorMetrics.padRadius, transform: nil)
+    let rounded = ControlStyle.path(in: bounds, corner: ThemeCreatorMetrics.padRadius)
     let outer = CGMutablePath()
     outer.addRect(bounds.insetBy(dx: -40, dy: -40))
     outer.addPath(rounded)

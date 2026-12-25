@@ -2,9 +2,9 @@ import AppKit
 
 /// Draws a `DialogContent` (docs/design/alerts-sheets-toasts.md, section 3.2) on the porcelain (graphite in dark)
 /// surface, following the system appearance: icon, title, subtitle, body paragraphs, a recessed list, a checkbox, then the footer
-/// link at the leading edge and the pills at the trailing edge (cancel, secondary, primary). Frames are set directly;
-/// `fittingHeight` lays it out top down. The hosts (`DialogSheet`, `DialogPanel`, `DialogAlert`) size their window
-/// from it and wire the answers.
+/// link at the leading edge and the buttons at the trailing edge (`ButtonGroup`: secondary, cancel, primary). Frames
+/// are set directly; `fittingHeight` lays it out top down. The hosts (`DialogSheet`, `DialogPanel`, `DialogAlert`) size
+/// their window from it and wire the answers.
 @MainActor
 final class DialogSheetView: NSView {
   /// Insets: 20 (16 in a panel, 24 at the top of an app-modal alert).
@@ -23,7 +23,6 @@ final class DialogSheetView: NSView {
   static let paragraphGap: CGFloat = 12
   static let footerGap: CGFloat = 20
   static let stackedGap: CGFloat = 16
-  static let buttonGap: CGFloat = 8
   static let bodyLineHeight: CGFloat = 19      // 13 pt at 1.45
   static let listMaxHeight: CGFloat = 260
   /// How far a label draws its text inside its frame (its text container's padding); the checkbox title label sits
@@ -82,9 +81,9 @@ final class DialogSheetView: NSView {
     }
     primaryButton = ArchivePillButton(style: content.isDestructive ? .destructive
                                         : content.neutralPrimary ? .neutral : .primary,
-                                      title: content.primaryTitle, metrics: .dialog)
-    secondaryButton = content.secondaryTitle.map { ArchivePillButton(style: .neutral, title: $0, metrics: .dialog) }
-    cancelButton = content.cancelTitle.map { ArchivePillButton(style: .neutral, title: $0, metrics: .dialog) }
+                                      title: content.primaryTitle, metrics: .normal)
+    secondaryButton = content.secondaryTitle.map { ArchivePillButton(style: .neutral, title: $0, metrics: .normal) }
+    cancelButton = content.cancelTitle.map { ArchivePillButton(style: .neutral, title: $0, metrics: .normal) }
     super.init(frame: NSRect(x: 0, y: 0, width: content.width, height: 160))
     wantsLayer = true
     build()
@@ -177,10 +176,9 @@ final class DialogSheetView: NSView {
     cancelButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.cancel)
     secondaryButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.secondary)
     footerLinkButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.footerLink)
-    // Tab cycles footer link, then the buttons in order.
-    let loop: [NSView] = [inputView?.field, checkboxButton, footerLinkButton, cancelButton, secondaryButton,
-                          primaryButton]
-      .compactMap { $0 }
+    // Tab follows what one sees.
+    let loop: [NSView] = [inputView?.field, checkboxButton].compactMap { $0 }
+      + (content.stackedButtons ? stackedGroup.stack : [footerLinkButton].compactMap { $0 } + buttonGroup.row)
     for (index, view) in loop.enumerated() { view.nextKeyView = loop[(index + 1) % loop.count] }
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
@@ -279,31 +277,37 @@ final class DialogSheetView: NSView {
       placeCheckboxTitle(over: checkboxButton)
     }
     if besideIcon, let iconView { y = max(y, iconView.frame.maxY) }
-    let height = DialogMetrics.buttonHeight
-    if content.stackedButtons {
-      // Full-width pills, primary first, 8 apart and 16 above (section 3.2).
+    let room = max(0, width - 2 * side)
+    if stacksButtons(in: room) {
       y += Self.stackedGap
-      for button in [primaryButton, secondaryButton, cancelButton].compactMap({ $0 }) {
-        button.frame = NSRect(x: side, y: y, width: max(0, width - 2 * side), height: height)
-        y += height + Self.buttonGap
-      }
-      y -= Self.buttonGap + height
-    } else {
-      y += Self.footerGap
-      var right = width - side
-      for button in [primaryButton, secondaryButton, cancelButton].compactMap({ $0 }) {
-        let buttonWidth = ceil(button.intrinsicContentSize.width)
-        button.frame = NSRect(x: right - buttonWidth, y: y, width: buttonWidth, height: height)
-        right = button.frame.minX - Self.buttonGap
-      }
+      let group = stackedGroup
+      group.placeStack(in: NSRect(x: side, y: y, width: room, height: group.stackHeight))
+      return y + group.stackHeight + side
     }
+    y += Self.footerGap
+    let line = NSRect(x: side, y: y, width: room, height: DialogMetrics.buttonHeight)
+    buttonGroup.placeRow(in: line, at: .trailing)
     if let footerLinkButton {
-      footerLinkButton.sizeToFit()
-      let size = footerLinkButton.frame.size
-      footerLinkButton.frame = NSRect(x: side, y: y + ((height - size.height) / 2).rounded(), width: size.width,
-                                      height: size.height)
+      // A quiet button: its text stands at the margin, not its edge.
+      ButtonGroup(extra: [footerLinkButton]).placeRow(in: line.insetBy(dx: -footerLinkButton.textInset, dy: 0),
+                                                      at: .leading)
     }
-    return y + height + side
+    return line.maxY + side
+  }
+
+  private var buttonGroup: ButtonGroup {
+    ButtonGroup(extra: [secondaryButton], cancel: cancelButton, action: primaryButton)
+  }
+
+  /// In a stack the footer link is one more way on.
+  private var stackedGroup: ButtonGroup {
+    ButtonGroup(extra: [secondaryButton, footerLinkButton], cancel: cancelButton, action: primaryButton)
+  }
+
+  /// Buttons that do not fit side by side stack: a label never truncates.
+  func stacksButtons(in room: CGFloat) -> Bool {
+    let link = footerLinkButton.map { ButtonGroup.width(of: $0) - $0.textInset + ControlStyle.gap } ?? 0
+    return content.stackedButtons || buttonGroup.rowWidth + link > room
   }
 
   /// The title label on the button's title rect: the same origin and baseline the cell draws its title at, on the
@@ -403,7 +407,7 @@ final class FlippedView: NSView {
 /// The prompt's field: a recessed rounded field (the Archive's `listField`, radius 8) holding a plain text field.
 @MainActor
 final class DialogInputView: NSView {
-  static let height: CGFloat = 28
+  static let height = ControlStyle.normal.height
   let field = NSTextField(string: "")
 
   init(input: DialogContent.Input) {
@@ -449,16 +453,16 @@ final class DialogInputView: NSView {
 }
 
 enum DialogMetrics {
-  static let buttonHeight: CGFloat = 28
+  static let buttonHeight = ControlStyle.normal.height
   static let sheetCornerRadius = ShellRadius.sheet
   static let panelCornerRadius = ShellRadius.popover
   static let alertCornerRadius = ShellRadius.sheet
-  static let inputRadius = ShellRadius.control
+  static let inputRadius = ControlStyle.fieldCorner(height: ControlStyle.normal.height)
 }
 
 // MARK: - Icon
 
-/// The dialog's icon: the plain app icon, or a Space's theme swatch (32 pt, radius 8) with its mark centered.
+/// The dialog's icon: the plain app icon, or a Space's theme swatch (32 pt) with its mark centered.
 @MainActor
 final class DialogIconView: NSView {
   /// An emoji icon.
@@ -488,12 +492,12 @@ final class DialogIconView: NSView {
       NSApp.applicationIconImage?.draw(in: bounds)
     case .image:
       NSGraphicsContext.saveGraphicsState()
-      NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).addClip()
+      ControlStyle.bezier(in: bounds, corner: ControlStyle.corner(height: bounds.height)).addClip()
       image?.draw(in: bounds)
       NSGraphicsContext.restoreGraphicsState()
     case .symbol(let name):
       let flavor = archiveFlavor
-      let path = NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8)
+      let path = ControlStyle.bezier(in: bounds, corner: ControlStyle.corner(height: bounds.height))
       ShellTokens.sidebarItemHovered.resolve(flavor).nsColor().setFill()
       path.fill()
       let side = bounds.width * 0.56
@@ -501,7 +505,7 @@ final class DialogIconView: NSView {
                                      scale: shellBackingScale)
         .draw(in: NSRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side))
     case .spaceSwatch(let colors, let isDark, let mark):
-      let path = NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8)
+      let path = ControlStyle.bezier(in: bounds, corner: ControlStyle.corner(height: bounds.height))
       let stops = colors.isEmpty ? [ShellTokens.sidebarItemHovered.resolve(isDark ? .dark : .light)] : colors
       let gradient = NSGradient(colors: (stops.count == 1 ? stops + stops : stops).map { $0.nsColor() })
       gradient?.draw(in: path, angle: -45)

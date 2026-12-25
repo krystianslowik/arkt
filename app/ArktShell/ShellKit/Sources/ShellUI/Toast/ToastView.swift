@@ -1,6 +1,6 @@
 import AppKit
 
-/// Draws a `Toast` (docs/design/alerts-sheets-toasts.md, section 4.2): a floating pill over the bottom of the content
+/// Draws a `Toast` (docs/design/alerts-sheets-toasts.md, section 4.2): a floating bar over the bottom of the content
 /// card with a leading glyph, one sentence and one small neutral action pill. A persistent toast (recovery) wraps to
 /// three lines in a 300 pt column, with its action and a dismiss button top-aligned. The surface is
 /// `AlertTokens.toastSurface` for the Space theme (decision 2), a plain layer fill with `toastShadow` and `toastEdge`,
@@ -10,19 +10,19 @@ import AppKit
 final class ToastView: NSView {
   static let maxWidth: CGFloat = 480
   static let bottomInset: CGFloat = 16
-  static let height: CGFloat = 36
+  static let height = ControlStyle.barHeight
   /// Persistent toasts: the text column, its lines and their height (13 pt at 1.38).
   static let textColumnWidth: CGFloat = 300
   static let maximumLines = 3
   static let lineHeight: CGFloat = 18
-  static let multiLineRadius = ShellRadius.popover
-  private static let leadingPadding: CGFloat = 12
-  private static let trailingPadding: CGFloat = 14
-  private static let trailingPaddingWithAction: CGFloat = 6
+  static let cornerRadius = ShellRadius.bar
+  private static let leadingPadding = ControlStyle.barPadding
+  private static let trailingPadding = ControlStyle.barPadding
+  private static let trailingPaddingWithAction = ControlStyle.barButtonPadding
   private static let glyphBox: CGFloat = 16
   private static let glyphGap: CGFloat = 8
   private static let actionGap: CGFloat = 8
-  static let dismissSize: CGFloat = 24
+  static let dismissSize = ControlStyle.small.height
   private static let dismissGap: CGFloat = 4
   /// Persistent: padding 10 / 8 / 10 / 12.
   private static let multiLineInsets = NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 8)
@@ -34,7 +34,7 @@ final class ToastView: NSView {
 
   let glyphView = NSImageView()
   let label = NSTextField(wrappingLabelWithString: "")
-  let actionButton = ArchivePillButton(style: .neutral, title: "", metrics: .toastAction)
+  let actionButton = ArchivePillButton(style: .neutral, title: "", metrics: .normal)
   let dismissButton = ToastDismissButton()
   /// The presenter whose action the button runs.
   weak var presenter: ToastPresenter?
@@ -70,7 +70,7 @@ final class ToastView: NSView {
     wantsLayer = true
     isHidden = true
     if let layer {
-      layer.cornerRadius = Self.height / 2
+      layer.cornerRadius = Self.cornerRadius
       layer.cornerCurve = .continuous
       layer.masksToBounds = false
       layer.borderWidth = 0.5
@@ -83,6 +83,8 @@ final class ToastView: NSView {
     label.hideFromAccessibility()
     addSubview(label)
     actionButton.refusesFirstResponder = true
+    actionButton.ringGap = ControlStyle.barRingGap
+    dismissButton.ringGap = ControlStyle.barRingGap
     actionButton.target = self
     actionButton.action = #selector(performAction(_:))
     actionButton.isHidden = true
@@ -155,7 +157,6 @@ final class ToastView: NSView {
     actionButton.isHidden = toast.actionTitle == nil
     actionButton.setAccessibilityLabelWithCell(toast.actionTitle)
     dismissButton.isHidden = !multiLine
-    layer?.cornerRadius = multiLine ? Self.multiLineRadius : Self.height / 2
     applyColors()
     setAccessibilityLabel(toast.text)
     setAccessibilityValue(toast.isPersistent ? AXID.Toast.persistent : AXID.Toast.timed)
@@ -226,8 +227,7 @@ final class ToastView: NSView {
 
   override func layout() {
     super.layout()
-    layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: layer?.cornerRadius ?? 0,
-                               cornerHeight: layer?.cornerRadius ?? 0, transform: nil)
+    layer?.shadowPath = ControlStyle.path(in: bounds, corner: layer?.cornerRadius ?? 0)
     if isMultiLine { layoutMultiLine() } else { layoutSingleLine() }
   }
 
@@ -480,53 +480,18 @@ final class ToastView: NSView {
   }
 }
 
-/// The persistent toast's dismiss button: a 24 x 24 capsule with a 10 pt xmark, a hover fill and no focus (toasts
-/// never take focus). VoiceOver reads it as "Dismiss".
 @MainActor
-final class ToastDismissButton: NSButton {
-  var flavor: ThemeFlavor = .light { didSet { updateFill() } }
-  private var hovering = false
-  private var tracking: NSTrackingArea?
+final class ToastDismissButton: ShellIconButton {
+  var flavor: ThemeFlavor = .light { didSet { iconFlavor = flavor } }
 
   init() {
     super.init(frame: .zero)
-    isBordered = false
-    bezelStyle = .regularSquare
-    imagePosition = .imageOnly
+    symbolName = "xmark"
+    hoverScope = .activeAlways
     refusesFirstResponder = true
-    image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Dismiss")?
-      .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
-    wantsLayer = true
-    layer?.cornerRadius = ShellRadius.pill(height: ToastView.dismissSize)
-    layer?.cornerCurve = .continuous
     setAccessibilityLabelWithCell("Dismiss")
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-  override var mouseDownCanMoveWindow: Bool { false }
-
-  override func updateTrackingAreas() {
-    super.updateTrackingAreas()
-    if let tracking { removeTrackingArea(tracking) }
-    let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-                              owner: self)
-    addTrackingArea(area)
-    tracking = area
-  }
-
-  override func mouseEntered(with event: NSEvent) {
-    hovering = true
-    updateFill()
-  }
-
-  override func mouseExited(with event: NSEvent) {
-    hovering = false
-    updateFill()
-  }
-
-  private func updateFill() {
-    layer?.backgroundColor = hovering ? ShellTokens.sidebarItemHovered.resolve(flavor).cgColor : nil
-  }
 }

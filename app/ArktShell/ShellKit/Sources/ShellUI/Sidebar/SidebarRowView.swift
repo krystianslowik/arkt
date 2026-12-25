@@ -118,8 +118,7 @@ public final class SidebarRowView: NSTableRowView {
   /// Explicit path so Core Animation never derives the shadow from layer contents offscreen.
   private func updateShadowPath() {
     let radius = SidebarMetrics.rowCornerRadius
-    backgroundLayer.shadowPath = CGPath(roundedRect: backgroundLayer.bounds, cornerWidth: radius,
-                                        cornerHeight: radius, transform: nil)
+    backgroundLayer.shadowPath = ControlStyle.path(in: backgroundLayer.bounds, corner: radius)
   }
 
   public override func drawSelection(in dirtyRect: NSRect) {}

@@ -229,8 +229,7 @@ final class LittleArktFlight {
     if shadowPathSize != size {
       shadowPathSize = size
       shadowPathUpdates += 1
-      shadowLayer.shadowPath = CGPath(roundedRect: shadowLayer.bounds, cornerWidth: cornerRadius,
-                                      cornerHeight: cornerRadius, transform: nil)
+      shadowLayer.shadowPath = ControlStyle.path(in: shadowLayer.bounds, corner: cornerRadius)
     }
   }
 

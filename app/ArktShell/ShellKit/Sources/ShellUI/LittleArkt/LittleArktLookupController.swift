@@ -392,7 +392,7 @@ final class LittleArktLookupView: NSView {
 @MainActor
 final class LittleArktLookupTagView: NSView {
   static let height: CGFloat = 22
-  static let cornerRadius: CGFloat = 6
+  static let cornerRadius = ShellRadius.small
   static let horizontalPadding: CGFloat = 8
 
   private let label = NSTextField(labelWithString: LittleArktLookup.tag)

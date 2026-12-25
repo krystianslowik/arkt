@@ -270,9 +270,9 @@ extension CALayer {
 final class SidebarDropCanvas: NSView {
   static let lineInset: CGFloat = 8
   static let lineHeight: CGFloat = 2
-  /// design/drag-hint-focus-ring: the slot in the open gap is 30 pt high with a radius of 9, the row width.
+  /// design/drag-hint-focus-ring: the slot in the open gap is 30 pt high, the row width.
   static let slotHeight: CGFloat = 30
-  static let slotCornerRadius = ShellRadius.row
+  static let slotCornerRadius = ControlStyle.corner(height: slotHeight)
 
   let slot = CALayer()
   let line = CALayer()

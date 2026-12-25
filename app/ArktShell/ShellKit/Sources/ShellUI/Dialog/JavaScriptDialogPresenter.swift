@@ -4,8 +4,8 @@ import EngineAPI
 // A page's `alert()`, `confirm()` and `prompt()` in the shell's dialog system (#400, docs/design/alerts-sheets-toasts.md
 // section 3.3): the engine reports the request with Chromium's own strings, and the shell draws it as a tab-modal
 // panel hung from the top edge of the page that asked, with the page dimmed under it while it is up (#693,
-// design/extensions, `surf-dialog`). A page's leave-site prompt (`beforeunload`, #584) is the same panel with Stay as
-// the primary.
+// design/extensions, `surf-dialog`). A page's leave-site prompt (`beforeunload`, #584) is the same panel; Stay
+// takes Return there.
 
 extension DialogContent {
   /// The dialog for a page's request. The title, message and button titles are the engine's. OK is the Return default;
@@ -38,13 +38,13 @@ extension DialogContent {
   /// not held: it stays, which is always safe.
   public static let leaveSiteInputProtection: TimeInterval = 0.3
 
-  /// The leave-site prompt (#584): Stay is the mustard primary and takes Return, Leave the neutral pill beside it.
-  /// Escape stays too: closing the prompt must never close the page. The titles are the engine's; "Stay" stands in
-  /// only for an engine that sends no decline title.
+  /// The leave-site prompt (#584): Leave is the action, red and without Return, because it loses what was typed
+  /// (#1196); Stay is Cancel and takes Return. Escape stays too: closing the prompt must never close the page. The
+  /// titles are the engine's; "Stay" stands in only for an engine that sends no decline title.
   private static func leaveSite(_ dialog: JavaScriptDialog, width: CGFloat) -> DialogContent {
     DialogContent(title: dialog.title, paragraphs: dialog.message.isEmpty ? [] : [.init(dialog.message)],
-                  primaryTitle: dialog.cancelTitle ?? "Stay", secondaryTitle: dialog.acceptTitle, cancelTitle: nil,
-                  defaultButton: .primary, escapeAnswersCancel: true, width: width, bodyMaxHeight: 240,
+                  primaryTitle: dialog.acceptTitle, cancelTitle: dialog.cancelTitle ?? "Stay", defaultButton: .cancel,
+                  isDestructive: true, escapeAnswersCancel: true, width: width, bodyMaxHeight: 240,
                   inputProtection: leaveSiteInputProtection)
   }
 }
@@ -52,9 +52,9 @@ extension DialogContent {
 extension JavaScriptDialog {
   /// What the page's call returns for `answer`: an alert's one answer is OK (also Escape); a confirm's Cancel is false;
   /// a prompt's text goes with OK only.
-  /// A leave-site prompt leaves only on Leave (the secondary answer); Stay and Escape keep the page.
+  /// A leave-site prompt leaves only on Leave; Stay and Escape keep the page.
   func response(for answer: DialogContent.Answer, input: String?) -> (accepted: Bool, userInput: String?) {
-    if kind == .beforeUnload { return (answer == .secondary, nil) }
+    if kind == .beforeUnload { return (answer == .primary, nil) }
     let accepted = kind == .alert || answer != .cancel
     return (accepted, accepted && kind == .prompt ? input : nil)
   }

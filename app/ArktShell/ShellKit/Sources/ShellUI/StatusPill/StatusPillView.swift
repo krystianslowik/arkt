@@ -55,7 +55,7 @@ final class StatusPillView: NSView {
     wantsLayer = true
     isHidden = true
     if let layer {
-      layer.cornerRadius = StatusPillGeometry.height / 2
+      layer.cornerRadius = StatusPillGeometry.cornerRadius
       layer.cornerCurve = .continuous
       layer.masksToBounds = false
       layer.opacity = 0

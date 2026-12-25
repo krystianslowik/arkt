@@ -48,10 +48,8 @@ extension SettingsWindowController {
   }
 
   func pill(_ pane: SettingsPane, _ setting: String, _ title: String, primary: Bool = false,
-                    small: Bool = false, action: @escaping @MainActor () -> Void) -> ArchivePillButton {
-    let button = ArchivePillButton(style: primary ? .primary : .neutral, title: title,
-                                   metrics: .init(height: small ? 24 : 28, fontSize: small ? 12 : 13,
-                                                  weight: .semibold, padding: 16, minWidth: nil, pressScale: 0.97))
+            action: @escaping @MainActor () -> Void) -> ArchivePillButton {
+    let button = ArchivePillButton(style: primary ? .primary : .neutral, title: title)
     button.setAccessibilityLabelWithCell(title.replacingOccurrences(of: "...", with: ""))
     let target = SettingsActionTarget(action)
     actionTargets.append(target)                 // targets are weak
@@ -61,17 +59,17 @@ extension SettingsWindowController {
     return button
   }
 
-  private func destructiveLink(_ pane: SettingsPane, _ setting: String, _ title: String,
-                               action: (@MainActor () -> Void)? = nil) -> ArchiveLinkButton {
-    let link = ArchiveLinkButton(style: .destructive, title: title, fontSize: 13)
+  private func destructive(_ pane: SettingsPane, _ setting: String, _ title: String,
+                           action: (@MainActor () -> Void)? = nil) -> ArchivePillButton {
+    let button = ArchivePillButton(style: .destructive, title: title)
     if let action {
       let target = SettingsActionTarget(action)
       actionTargets.append(target)               // targets are weak
-      link.target = target
-      link.action = #selector(SettingsActionTarget.fire(_:))
+      button.target = target
+      button.action = #selector(SettingsActionTarget.fire(_:))
     }
-    identify(link, pane, setting)
-    return link
+    identify(button, pane, setting)
+    return button
   }
 
   func row(_ label: String, _ caption: String? = nil, _ controls: [NSView] = [], planned: Bool = false)
@@ -135,7 +133,7 @@ extension SettingsWindowController {
   /// Make Default (the pane's one primary) or, once Arkt is the default, the neutral Default capsule.
   private func defaultBrowserControl(_ isDefault: Bool) -> NSView {
     if isDefault {
-      let seal = SettingsDefaultCapsule(frame: .zero)
+      let seal = SettingsDefaultTag(frame: .zero)
       seal.setAccessibilityIdentifier(AXID.Settings.control("general", "defaultBrowserSeal"))
       return seal
     }
@@ -368,7 +366,7 @@ extension SettingsWindowController {
   private func shortcutsFooter() -> SettingsBlockView {
     let note = settingsLabel("App shortcuts take priority over page shortcuts.", size: 12)
     note.textColor = ShellTokens.secondaryText.resolve(window?.contentView?.archiveFlavor ?? .light).nsColor()
-    let reset = destructiveLink(.shortcuts, "resetAll", "Reset All Shortcuts...") { [weak self] in
+    let reset = destructive(.shortcuts, "resetAll", "Reset All Shortcuts...") { [weak self] in
       self?.askToResetShortcuts()
     }
     reset.isEnabled = !(services.shortcutEditor?.overrides.isEmpty ?? true)
@@ -420,7 +418,7 @@ extension SettingsWindowController {
       self.row(label, nil, [self.popUp(.privacy, setting, ["Ask", "Allow", "Block"], value), SettingsChevron(frame: .zero)],
                planned: true)
     }
-    let clear = destructiveLink(.privacy, "clearBrowsingData", "Clear...")
+    let clear = destructive(.privacy, "clearBrowsingData", "Clear...")
     return [
       section("Tracking", [
         row("Block third-party cookies", "Some sign-ins and embedded content may stop working.",
@@ -452,11 +450,11 @@ extension SettingsWindowController {
 
   private func advancedBlocks() -> [SettingsBlockView] {
     let services = services
-    let importButton = pill(.advanced, "importBrowserData", "Import...", small: true) {
+    let importButton = pill(.advanced, "importBrowserData", "Import...") {
       services.importBrowserData()
     }
     self.importButton = importButton
-    let reveal = pill(.advanced, "showDataFolder", "Show in Finder", small: true) { services.showDataFolder?() }
+    let reveal = pill(.advanced, "showDataFolder", "Show in Finder") { services.showDataFolder?() }
     let importRow = row("Import browser data", "Spaces, pinned tabs, folders and Favorites from another browser.",
                         [importButton])
     // After the row: a row enables the controls it holds.
@@ -473,7 +471,7 @@ extension SettingsWindowController {
       section("Data", [importRow, folderRow]),
       section("Reset", [
         row("Reset all settings", "Your Spaces, tabs and the Archive stay as they are.",
-            [destructiveLink(.advanced, "resetAll", "Reset...") { [weak self] in self?.askToResetSettings() }]),
+            [destructive(.advanced, "resetAll", "Reset...") { [weak self] in self?.askToResetSettings() }]),
       ]),
     ]
   }

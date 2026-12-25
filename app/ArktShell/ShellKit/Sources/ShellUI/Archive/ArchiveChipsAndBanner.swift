@@ -2,8 +2,8 @@ import AppKit
 
 // MARK: - Chips
 
-/// One active filter (design section 5): a 24 pt capsule with a leading mark (a Space's 7 pt dot, Little Arkt's
-/// window glyph, or a close-type glyph), the filter's name and a 16 pt round remove button. A Space chip is tinted
+/// One active filter (design section 5): a 24 pt chip with a leading mark (a Space's 7 pt dot, Little Arkt's
+/// window glyph, or a close-type glyph), the filter's name and a 16 pt remove button. A Space chip is tinted
 /// with the Space's color at 16 % over the window surface; the others sit on `sidebarItemHovered`.
 @MainActor
 final class ArchiveChipView: NSView {
@@ -14,7 +14,7 @@ final class ArchiveChipView: NSView {
 
   let filterName: String
   let mark: Mark
-  let removeButton = NSButton(title: "", target: nil, action: nil)
+  let removeButton = ShellIconButton(frame: .zero)
   var onRemove: (@MainActor () -> Void)?
   private let label = NSTextField(labelWithString: "")
   private let markView = NSImageView()
@@ -26,19 +26,14 @@ final class ArchiveChipView: NSView {
     if case .dot = mark { tinted = true } else { tinted = false }
     super.init(frame: .zero)
     wantsLayer = true
-    layer?.cornerRadius = ArchiveMetrics.chipHeight / 2
-    layer?.cornerCurve = .continuous
+    ControlStyle.round(layer, corner: ArchiveMetrics.chipRadius)
     label.stringValue = name
     label.font = ShellType.chip.font
     label.lineBreakMode = .byTruncatingTail
     label.hideFromAccessibility()
     markView.imageScaling = .scaleNone
     markView.hideFromAccessibility()
-    removeButton.isBordered = false
-    removeButton.bezelStyle = .regularSquare
-    removeButton.imagePosition = .imageOnly
-    removeButton.wantsLayer = true
-    removeButton.layer?.cornerRadius = ArchiveMetrics.chipRemoveRadius
+    removeButton.symbolName = "xmark"
     removeButton.target = self
     removeButton.action = #selector(removePressed(_:))
     removeButton.setAccessibilityLabelWithCell("Remove filter")
@@ -73,7 +68,7 @@ final class ArchiveChipView: NSView {
   var preferredWidth: CGFloat {
     let font = label.font ?? ShellType.chip.font
     let text = ceil((filterName as NSString).size(withAttributes: [.font: font]).width) + 4
-    return 10 + markWidth + 6 + text + 6 + 16 + 5
+    return 10 + markWidth + 6 + text + 6 + ArchiveMetrics.chipRemoveSize + 4
   }
 
   private var markWidth: CGFloat {
@@ -99,9 +94,6 @@ final class ArchiveChipView: NSView {
       markView.image = SymbolImageCache.shared.symbol(name, box: 12, color: ShellTokens.sidebarForeground.resolve(flavor),
                                                       scale: scale)
     }
-    removeButton.image = SymbolImageCache.shared.symbol("xmark", box: 8, weight: .semibold,
-                                                        color: ShellTokens.sidebarForeground.resolve(flavor),
-                                                        scale: scale)
   }
 
   override func viewDidChangeEffectiveAppearance() {
@@ -115,16 +107,17 @@ final class ArchiveChipView: NSView {
     markView.frame = NSRect(x: 10, y: ((h - 12) / 2).rounded(), width: markWidth, height: 12)
     let labelHeight = ceil(label.intrinsicContentSize.height)
     let labelX = markView.frame.maxX + 6
-    let removeX = bounds.width - 5 - 16
+    let remove = ArchiveMetrics.chipRemoveSize
+    let removeX = bounds.width - (h - remove) / 2 - remove       // the same gap at the end as above and below
     label.frame = NSRect(x: labelX, y: ((h - labelHeight) / 2).rounded(), width: max(0, removeX - 6 - labelX),
                          height: labelHeight)
-    removeButton.frame = NSRect(x: removeX, y: ((h - 16) / 2).rounded(), width: 16, height: 16)
+    removeButton.frame = NSRect(x: removeX, y: ((h - remove) / 2).rounded(), width: remove, height: remove)
   }
 
   @objc private func removePressed(_ sender: Any?) { onRemove?() }
 }
 
-/// The strip under the title bar while a filter is on: the chips, then a "Clear Filters" link 12 pt after the last.
+/// The strip under the title bar while a filter is on: the chips, then a quiet "Clear Filters" after the last.
 @MainActor
 final class ArchiveChipStrip: NSView {
   private(set) var chips: [ArchiveChipView] = []
@@ -178,7 +171,7 @@ final class ArchiveChipStrip: NSView {
       x = chip.frame.maxX + ArchiveMetrics.chipSpacing
     }
     clearFilters.sizeToFit()
-    let linkX = chips.isEmpty ? 0 : chips[chips.count - 1].frame.maxX + 12
+    let linkX = chips.isEmpty ? -clearFilters.textInset : chips[chips.count - 1].frame.maxX + 2
     clearFilters.frame = NSRect(x: linkX, y: ((ArchiveMetrics.chipHeight - clearFilters.frame.height) / 2).rounded(),
                                 width: clearFilters.frame.width, height: clearFilters.frame.height)
   }
@@ -187,7 +180,7 @@ final class ArchiveChipStrip: NSView {
 // MARK: - Banner
 
 /// The one-time auto-archive education banner (BH-089, design section 8): a rounded `sidebarItemBackground` card with
-/// an `archivebox` tile, two lines, then Got It (a neutral pill) and an Open Settings link.
+/// an `archivebox` tile, two lines, then Got It and a quiet Open Settings.
 @MainActor
 final class ArchiveBannerView: NSView {
   static let padding: CGFloat = 12
@@ -197,7 +190,7 @@ final class ArchiveBannerView: NSView {
 
   let headline = NSTextField(wrappingLabelWithString: "")
   let detail = NSTextField(wrappingLabelWithString: "")
-  let gotIt = ArchivePillButton(style: .neutral, title: "Got It", height: ArchiveMetrics.smallPillHeight)
+  let gotIt = ArchivePillButton(style: .neutral, title: "Got It", metrics: .small)
   let openSettings = ArchiveLinkButton(style: .secondary, title: "Open Settings")
   private let tileLayer = CALayer()
   private let glyph = NSImageView()
@@ -207,7 +200,7 @@ final class ArchiveBannerView: NSView {
     wantsLayer = true
     layer?.cornerRadius = ArchiveMetrics.bannerRadius
     layer?.cornerCurve = .continuous
-    tileLayer.cornerRadius = ArchiveMetrics.fieldRadius
+    tileLayer.cornerRadius = ArchiveMetrics.bannerTileRadius
     tileLayer.cornerCurve = .continuous
     layer?.addSublayer(tileLayer)
     headline.stringValue = banner.headline
@@ -282,12 +275,8 @@ final class ArchiveBannerView: NSView {
     let detailHeight = textHeight(detail, width)
     detail.frame = NSRect(x: textX, y: headline.frame.maxY + 2, width: width, height: detailHeight)
     let actionsY = detail.frame.maxY + Self.textToActions
-    let gotItWidth = gotIt.intrinsicContentSize.width
-    gotIt.frame = NSRect(x: textX, y: actionsY, width: gotItWidth, height: ArchiveMetrics.smallPillHeight)
-    openSettings.sizeToFit()
-    openSettings.frame = NSRect(
-      x: gotIt.frame.maxX + 14, y: actionsY + ((ArchiveMetrics.smallPillHeight - openSettings.frame.height) / 2).rounded(),
-      width: openSettings.frame.width, height: openSettings.frame.height)
+    ButtonGroup(cancel: gotIt, action: openSettings)
+      .placeRow(in: NSRect(x: textX, y: actionsY, width: width, height: ArchiveMetrics.smallPillHeight), at: .leading)
   }
 }
 

@@ -89,9 +89,6 @@ public enum ShellTokens {
   /// The selected (and hovered) row's fill: `--sel`.
   public static let commandBarSelectedRow = TokenPair(light: .srgb(hex: 0x202321, alpha: 0.07),
                                                       dark: .srgb(hex: 0xFFFFFF, alpha: 0.10))
-  /// Key cap fill: `--kbd`.
-  public static let commandBarKeyCap = TokenPair(light: .srgb(hex: 0x202321, alpha: 0.055),
-                                                 dark: .srgb(hex: 0xFFFFFF, alpha: 0.07))
   /// The scrim over the window behind the bar: black 28 % in dark; graphite 10 % in light, where the light screenshot
   /// shows the page barely dimmed.
   public static let commandBarScrim = TokenPair(light: .srgb(hex: 0x202321, alpha: 0.10),
@@ -152,6 +149,29 @@ public enum ShellTokens {
   public static let focusRing = TokenPair(light: .srgb(hex: 0x202321, alpha: 0.85),
                                           dark: .srgb(hex: 0xFAF9F5, alpha: 0.85))
   public static let focusRingWidth: CGFloat = 3
+  // Controls (#1196, design/look-2027/README.md): graphite over a light surface, near white over a dark one.
+  /// A row under the pointer in a panel, a field.
+  public static let controlFill0 = TokenPair(light: .p3(hex: 0x0E0F10, alpha: 0.05),
+                                             dark: .p3(hex: 0xFAFBFF, alpha: 0.07))
+  /// A text button at rest; an icon button under the pointer, on or open; key caps and chips.
+  public static let controlFill1 = TokenPair(light: .p3(hex: 0x0E0F10, alpha: 0.10),
+                                             dark: .p3(hex: 0xFAFBFF, alpha: 0.13))
+  /// A text button under the pointer, a pressed icon button.
+  public static let controlFill2 = TokenPair(light: .p3(hex: 0x0E0F10, alpha: 0.15),
+                                             dark: .p3(hex: 0xFAFBFF, alpha: 0.18))
+  /// A pressed text button.
+  public static let controlFill3 = TokenPair(light: .p3(hex: 0x0E0F10, alpha: 0.20),
+                                             dark: .p3(hex: 0xFAFBFF, alpha: 0.23))
+  /// An icon button's glyph at rest. Over a Space the sidebar keeps `sidebarForeground`.
+  public static let controlIcon = TokenPair(light: .black(0.60), dark: .white(0.66))
+  /// The main button: graphite where the surface's text is dark, ivory where it is light. It follows the surface's text
+  /// tone, not the system setting.
+  public static let mainButton = TokenPair(light: BrandTokens.Palette.graphite, dark: BrandTokens.Palette.porcelain)
+  public static let mainButtonHovered = TokenPair(light: .srgb(hex: 0x303431), dark: .srgb(hex: 0xFFFFFF))
+  public static let mainButtonPressed = TokenPair(light: .srgb(hex: 0x000000), dark: .srgb(hex: 0xDEDDD8))
+  public static let mainButtonText = TokenPair(light: BrandTokens.Palette.porcelain, dark: BrandTokens.Palette.graphite)
+  /// The small opaque plate of a button that lies on a Space color.
+  public static let controlPlate = TokenPair(light: BrandTokens.Palette.porcelain, dark: .srgb(hex: 0x262927))
   // Increase Contrast (#640, design/increase-contrast/README.md): fills stay as they are; each filled state of the
   // main window's chrome gets a 1 pt edge, drawn as a layer border so nothing changes size.
   /// The 1 pt edge under Increase Contrast. The one value for the whole shell: Settings, the Archive, the dialogs and

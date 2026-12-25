@@ -10,7 +10,7 @@ final class HandoffPlaceholderView: NSView {
   private static let spacing: CGFloat = 16
 
   let messageLabel = NSTextField(labelWithString: HandoffPlaceholderView.message)
-  let moveHereButton = NSButton(title: HandoffPlaceholderView.moveHereTitle, target: nil, action: nil)
+  let moveHereButton = ArchivePillButton(style: .primary, title: HandoffPlaceholderView.moveHereTitle)
 
   /// The row whose page left; the button asks for it again.
   var node: NodeID?
@@ -22,7 +22,6 @@ final class HandoffPlaceholderView: NSView {
     messageLabel.font = ShellType.body.font
     messageLabel.textColor = .secondaryLabelColor
     messageLabel.alignment = .center
-    moveHereButton.bezelStyle = .push
     moveHereButton.target = self
     moveHereButton.action = #selector(moveHerePressed(_:))
     addSubview(messageLabel)

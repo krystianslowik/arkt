@@ -26,8 +26,8 @@ final class ExtensionsPanelView: NSView {
   private let emptyGlyph = CALayer()
   private let emptyTitle = NSTextField(labelWithString: ExtensionsPanelCopy.emptyTitle)
   private let emptyBody = NSTextField(wrappingLabelWithString: ExtensionsPanelCopy.emptyBody)
-  let browseButton = ArchivePillButton(style: .primary, title: ExtensionsPanelCopy.browse, metrics: .dialog)
-  let manageButton = ArchiveLinkButton(style: .secondary, title: ExtensionsPanelCopy.manage, fontSize: 13)
+  let browseButton = ArchivePillButton(style: .primary, title: ExtensionsPanelCopy.browse, metrics: .normal)
+  let manageButton = ArchivePillButton(style: .neutral, title: ExtensionsPanelCopy.manage, metrics: .small)
   let insertionLine = NSView(frame: .zero)
   private let footerDivider = CALayer()
   private let fade = CAGradientLayer()
@@ -445,7 +445,7 @@ final class ExtensionsPanelView: NSView {
     manageButton.title = width < ExtensionsPanelMetrics.width ? ExtensionsPanelCopy.manageShort
       : ExtensionsPanelCopy.manage
     manageButton.sizeToFit()
-    manageButton.frame.origin = NSPoint(x: m.padding + 8,
+    manageButton.frame.origin = NSPoint(x: m.padding + 4,
                                         y: (footerTop + (m.footerHeight - manageButton.frame.height) / 2).rounded())
     ArchiveMotion.set {
       footerDivider.frame = CGRect(x: m.padding + 2, y: footerTop, width: width - 2 * (m.padding + 2), height: 1)

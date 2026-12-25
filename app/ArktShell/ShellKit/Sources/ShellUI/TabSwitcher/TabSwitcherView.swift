@@ -29,7 +29,7 @@ public final class TabSwitcherView: NSView {
   public static let padding: CGFloat = 6
   public static let rowHeight: CGFloat = 40
   static let cornerRadius = ShellRadius.popover
-  static let rowCornerRadius: CGFloat = 8
+  static let rowCornerRadius = ShellRadius.panelRow
   static let fadeDuration: CFTimeInterval = FadeDuration.quick
   static let fadeKey = "tabSwitcher.fade"
   /// Strong ease-out (`--ease-out` of the motion guidelines) for the dismiss fade and the Reduce Motion crossfades.
@@ -330,8 +330,7 @@ public final class TabSwitcherView: NSView {
   }
 
   private func layoutChrome() {
-    let shape = CGPath(roundedRect: bounds, cornerWidth: Self.cornerRadius, cornerHeight: Self.cornerRadius,
-                       transform: nil)
+    let shape = ControlStyle.path(in: bounds, corner: Self.cornerRadius)
     surface.frame = bounds
     for drop in dropLayers {
       drop.frame = bounds

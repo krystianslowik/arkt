@@ -40,8 +40,8 @@ public final class BrowserDataImportSheet: NSWindowController {
   public init(source: any BrowserDataImportSource, reduceMotion: Bool? = nil) {
     self.source = source
     let style = ImportViewStyle.sheet(for: root, reduceMotion: reduceMotion)
-    let primary = ArchivePillButton(style: .primary, title: "Import", metrics: .dialog)
-    let secondary = ArchivePillButton(style: .neutral, title: "Cancel", metrics: .dialog)
+    let primary = ArchivePillButton(style: .primary, title: "Import", metrics: .normal)
+    let secondary = ArchivePillButton(style: .neutral, title: "Cancel", metrics: .normal)
     content = ImportContentView(source: source, style: style, primary: primary, secondary: secondary)
     lastPhase = source.state.phase
     let height = content.layoutContent(width: Self.width)

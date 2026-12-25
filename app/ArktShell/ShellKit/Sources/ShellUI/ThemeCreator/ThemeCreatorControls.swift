@@ -14,8 +14,8 @@ enum ThemeCreatorMetrics {
   static let headerHeight: CGFloat = 24
   static let headerGap: CGFloat = 10
   static let titleInsetX: CGFloat = 4
-  static let buttonSize = CGSize(width: 30, height: 22)
-  static let buttonRadius: CGFloat = 7
+  static let buttonSize = CGSize(width: 32, height: ControlStyle.small.height)
+  static let buttonRadius = ControlStyle.small.corner
   static let buttonSwatch: CGFloat = 12
   static let padRadius: CGFloat = 16
   static let dot: CGFloat = 26
@@ -347,7 +347,7 @@ final class ThemeColourCountButton: ThemeFocusableView {
   override init(frame: NSRect) {
     super.init(frame: frame)
     wantsLayer = true
-    layer?.cornerRadius = ThemeCreatorMetrics.buttonRadius
+    ControlStyle.round(layer, corner: ThemeCreatorMetrics.buttonRadius)
     for swatch in [second, first] {
       swatch.cornerRadius = ThemeCreatorMetrics.buttonSwatch / 2
       swatch.borderWidth = 1.5
@@ -377,7 +377,7 @@ final class ThemeColourCountButton: ThemeFocusableView {
   func update(colors: [RGBA], flavor: ThemeFlavor, surface: RGBA, animated: Bool) {
     colourCount = colors.count
     shownColors = colors
-    layer?.backgroundColor = ShellTokens.sidebarItemHovered.resolve(flavor).cgColor
+    layer?.backgroundColor = ShellTokens.controlFill1.resolve(flavor).cgColor
     plus.foregroundColor = ShellTokens.secondaryText.resolve(flavor).cgColor
     plus.contentsScale = window?.backingScaleFactor ?? 2
     for swatch in [first, second] { swatch.borderColor = surface.cgColor }

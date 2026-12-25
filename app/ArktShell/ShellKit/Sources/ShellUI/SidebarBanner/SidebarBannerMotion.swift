@@ -51,13 +51,14 @@ public enum SidebarBannerMetrics {
   public static let wrappedLabelFontSize: CGFloat = 12
   /// A title that wraps takes the chevron's room when it has less than this.
   public static let wrappedLabelMinWidth: CGFloat = 92
-  public static let pillHeight: CGFloat = 22
+  public static let pillHeight = ControlStyle.small.height
   public static let chevronWidth: CGFloat = 7
   public static let chevronHeight: CGFloat = 12
   /// The chevron's own inset from the trailing padding (design: margin-right 5 with a 4 pt padding).
   public static let chevronTrailing: CGFloat = 5
   /// The hover close button at the row's top leading corner, overhanging it by `closeOverhang`.
   public static let closeSize: CGFloat = 18
+  static let close = ControlStyle.Size(height: closeSize, fontSize: 12, icon: 10, iconToText: 4, minWidth: 0)
   public static let closeOverhang: CGFloat = 6
   /// The row list fades over its last 28 pt while a banner shows.
   public static let rowFade: CGFloat = 28

@@ -33,12 +33,10 @@ final class ExtensionShortcutRecorder: ShortcutRecorderButton {
       addSubview(caps)
       keycaps = caps
       title = ""
-      isBordered = false
     } else {
       title = SettingsWindowController.pressNewShortcut
-      isBordered = true
-      bezelStyle = .rounded
     }
+    isBare = keys != nil
     invalidateIntrinsicContentSize()
     needsLayout = true
   }
@@ -57,17 +55,17 @@ final class ExtensionShortcutRecorder: ShortcutRecorderButton {
 }
 
 /// The conflict notice of the extension recorder, as the row under the command (design/extensions
-/// `shortcuts-conflict`): the alert symbol, "X is already used by "Y".", why, Keep Existing (the one mustard pill, the
-/// default, #590) and a quiet Use.
+/// `shortcuts-conflict`): the alert symbol, "X is already used by "Y".", why, Keep Existing (the default, #590) and
+/// Use. Neither is the main button.
 @MainActor
 final class ExtensionConflictRowView: SettingsBlockView {
   private let icon = NSImageView()
   private let message: NSTextField
   private let detail: NSTextField
   let keep: ArchivePillButton
-  let use: ArchiveLinkButton
+  let use: ArchivePillButton
 
-  init(message text: String, detail detailText: String, keep: ArchivePillButton, use: ArchiveLinkButton) {
+  init(message text: String, detail detailText: String, keep: ArchivePillButton, use: ArchivePillButton) {
     message = settingsLabel(text, size: 13)
     detail = settingsLabel(detailText, size: 12)
     self.keep = keep
@@ -112,11 +110,8 @@ final class ExtensionConflictRowView: SettingsBlockView {
     let detailHeight = settingsTextHeight(detail, width: width)
     detail.frame = NSRect(x: Self.textX, y: y, width: width, height: detailHeight)
     y += detailHeight + 10
-    let keepSize = keep.intrinsicContentSize
-    keep.frame = NSRect(x: Self.textX, y: y, width: keepSize.width, height: keepSize.height)
-    let useSize = use.intrinsicContentSize
-    use.frame = NSRect(x: keep.frame.maxX + 16, y: y + ((keepSize.height - useSize.height) / 2).rounded(),
-                       width: useSize.width, height: useSize.height)
+    ButtonGroup(cancel: keep, action: use)
+      .placeRow(in: NSRect(x: Self.textX, y: y, width: width, height: keep.intrinsicContentSize.height), at: .trailing)
   }
 
   override func viewDidChangeEffectiveAppearance() {
@@ -282,8 +277,7 @@ extension SettingsWindowController {
     let id = command.id
     let key = "\(id.extensionID).\(id.name)"
     let title = ExtensionShortcutsModel.title(of: command)
-    let recorder = ExtensionShortcutRecorder(title: "", target: nil, action: nil)
-    recorder.bezelStyle = .rounded
+    let recorder = ExtensionShortcutRecorder()
     recorder.setAccessibilityIdentifierWithCell("settings.shortcuts.extension.record.\(key)")
     recorder.setAccessibilityLabelWithCell("Shortcut for \(title)")
     let begin = SettingsActionTarget { [weak self] in self?.beginExtensionShortcutRecording(id) }
@@ -330,7 +324,7 @@ extension SettingsWindowController {
     controls.row?.needsLayout = true                   // the recorder's width follows its state
   }
 
-  /// The conflict notice under the command: Keep Existing (primary pill) and a quiet Use, unavailable while a key
+  /// The conflict notice under the command: Keep Existing and Use, unavailable while a key
   /// Arkt keeps owns the shortcut.
   private func extensionConflictRow(shortcut: ExtensionShortcut, owners: [ExtensionShortcutOwner],
                                     model: ExtensionShortcutsModel) -> ExtensionConflictRowView {
@@ -345,12 +339,12 @@ extension SettingsWindowController {
     if model.bindings(for: shortcut).contains(where: services.isSystemShortcut) {
       detail += " \(Self.systemShortcutWarning)"
     }
-    let keep = pill(.shortcuts, "conflict.keep", "Keep Existing", primary: true) { [weak self] in
+    let keep = pill(.shortcuts, "conflict.keep", "Keep Existing") { [weak self] in
       guard let self, let model = self.extensionShortcuts, let id = model.recordingCommand else { return }
       model.keepExisting()
       self.finishExtensionShortcutRecording(id)
     }
-    let use = ArchiveLinkButton(style: .secondary, title: "Use \(keys)", fontSize: 13)
+    let use = ArchivePillButton(style: .neutral, title: "Use \(keys)")
     use.setAccessibilityIdentifierWithCell("settings.shortcuts.conflict.use")
     let useTarget = SettingsActionTarget { [weak self] in
       guard let self, let model = self.extensionShortcuts, let id = model.recordingCommand else { return }
@@ -506,7 +500,7 @@ final class ExtensionLetterTile: NSView {
   init(name: String) {
     super.init(frame: .zero)
     wantsLayer = true
-    layer?.cornerRadius = SettingsMetrics.keycapRadius
+    layer?.cornerRadius = SettingsMetrics.swatchRadius
     layer?.cornerCurve = .continuous
     text.string = name.first.map { String($0).uppercased() } ?? ""
     text.alignmentMode = .center

@@ -68,8 +68,9 @@ public final class SymbolImageCache {
       for name in Self.sidebarSymbols { _ = SidebarGlyphs.symbol(name, flavor: flavor, scale: scale, cache: self) }
       _ = SidebarGlyphs.close(flavor: flavor, scale: scale, cache: self)
       for name in Self.bottomBarSymbols {
-        _ = symbol(name, box: SidebarMetrics.bottomBarIconSize, color: ShellTokens.sidebarForeground.resolve(flavor),
-                   scale: scale)
+        _ = symbol(name, box: ControlStyle.glyphBox(name, icon: ControlStyle.large.icon),
+                   weight: ControlStyle.glyphWeight(ControlStyle.large),
+                   color: ShellTokens.sidebarForeground.resolve(flavor), scale: scale)
       }
     }
     for flavor in [ThemeFlavor.light, .dark] {

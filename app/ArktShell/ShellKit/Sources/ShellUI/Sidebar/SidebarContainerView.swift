@@ -452,8 +452,8 @@ public final class SidebarContainerView: NSView {
   /// The pager (C3 name).
   public var pagesHost: NSView { pager }
   public let bottomBar: NSView = WindowDragView(frame: .zero)
-  public let archiveButton: NSButton = SidebarBarButton(frame: .zero)
-  public let newTabButton: NSButton = SidebarBarButton(frame: .zero)
+  public let archiveButton = SidebarBarButton(frame: .zero)
+  public let newTabButton = SidebarBarButton(frame: .zero)
   public let spaceDots = SpaceDotsView(frame: .zero)
   /// The Extensions control, left of New Tab; nil for an engine without extensions (week-3 Decision 10). In a blank
   /// or incognito window, whose bottom bar is hidden, it sits at the trailing end of the footer band instead (#668).
@@ -491,14 +491,9 @@ public final class SidebarContainerView: NSView {
     self.topBarHeight = topBarHeight
     super.init(frame: NSRect(x: 0, y: 0, width: ShellMetrics.standard.sidebarDefaultWidth, height: 800))
     for (button, symbol, label) in bottomButtons(archiveButton, newTabButton) {
-      button.image = SymbolImageCache.shared.symbol(
-        symbol, box: SidebarMetrics.bottomBarIconSize, color: ShellTokens.sidebarForeground.resolve(flavor),
-        scale: shellBackingScale)
-      button.isBordered = false
-      button.bezelStyle = .regularSquare
-      button.imagePosition = .imageOnly
+      button.iconFlavor = flavor
+      button.symbolName = symbol
       button.setAccessibilityLabelWithCell(label)
-      button.autoresizingMask = []
       bottomBar.addSubview(button)
     }
     spaceDots.autoresizingMask = []
@@ -663,7 +658,8 @@ public final class SidebarContainerView: NSView {
     if !privatePages.isHidden { privatePages.flavor = flavor }
   }
 
-  private func bottomButtons(_ archive: NSButton, _ newTab: NSButton) -> [(NSButton, String, String)] {
+  private func bottomButtons(_ archive: SidebarBarButton, _ newTab: SidebarBarButton)
+    -> [(SidebarBarButton, String, String)] {
     [(archive, "archivebox", "Archive"),
      (newTab, newTabOffersPasteAndGo ? "doc.on.clipboard" : "plus",
       newTabOffersPasteAndGo ? "Paste and Go" : "New Tab")]
@@ -687,22 +683,14 @@ public final class SidebarContainerView: NSView {
   public override func mouseEntered(with event: NSEvent) { onNewTabHover?(true) }
   public override func mouseExited(with event: NSEvent) { onNewTabHover?(false) }
 
-  /// Bottom-bar symbols as cached bitmaps in the chrome flavor's foreground (no template tinting).
+  /// Bottom-bar symbols in the chrome flavor's colors, as cached bitmaps (no template tinting).
   private func applyButtonImages() {
     libraryButton?.flavor = flavor
     extensionsButton?.flavor = flavor
-    let color = ShellTokens.sidebarForeground.resolve(flavor)
     for (button, symbol, _) in bottomButtons(archiveButton, newTabButton) {
-      button.image = SymbolImageCache.shared.symbol(symbol, box: SidebarMetrics.bottomBarIconSize, color: color,
-                                                    scale: shellBackingScale)
+      button.iconFlavor = flavor
+      button.symbolName = symbol
     }
-    extensionsButton?.image = SymbolImageCache.shared.symbol(
-      ExtensionsButton.symbolName, box: SidebarMetrics.bottomBarIconSize, color: color, scale: shellBackingScale)
-  }
-
-  public override func viewDidChangeBackingProperties() {
-    super.viewDidChangeBackingProperties()
-    applyButtonImages()
   }
 
   public override func layout() {
@@ -731,14 +719,15 @@ public final class SidebarContainerView: NSView {
     let buttonY = ((bottomHeight - buttonSize) / 2).rounded()
     archiveButton.frame = NSRect(x: padding, y: buttonY, width: buttonSize, height: buttonSize)
     newTabButton.frame = NSRect(x: width - padding - buttonSize, y: buttonY, width: buttonSize, height: buttonSize)
+    let gap = ControlStyle.iconGap
     var trailing = newTabButton.frame.minX
     if let extensionsButton, !isPrivate {
-      extensionsButton.frame = NSRect(x: trailing - buttonSize, y: buttonY, width: buttonSize, height: buttonSize)
+      extensionsButton.frame = NSRect(x: trailing - gap - buttonSize, y: buttonY, width: buttonSize, height: buttonSize)
       trailing = extensionsButton.frame.minX
     }
     var dotsX = archiveButton.frame.maxX
     if let libraryButton {
-      libraryButton.frame = NSRect(x: dotsX, y: buttonY, width: buttonSize, height: buttonSize)
+      libraryButton.frame = NSRect(x: dotsX + gap, y: buttonY, width: buttonSize, height: buttonSize)
       dotsX = libraryButton.frame.maxX
     }
     spaceDots.frame = NSRect(x: dotsX, y: 0, width: max(0, trailing - dotsX), height: bottomHeight)

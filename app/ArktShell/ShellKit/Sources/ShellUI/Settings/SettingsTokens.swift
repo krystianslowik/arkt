@@ -44,7 +44,7 @@ public enum SettingsMetrics {
   static let paneBarTop: CGFloat = 36
   static let paneItemSize = NSSize(width: 84, height: 44)
   static let paneItemGap: CGFloat = 2
-  static let paneItemRadius = ShellRadius.row
+  static let paneItemRadius = ControlStyle.groupCorner
   static let paneGlyph: CGFloat = 16
   static let paneGlyphToLabel: CGFloat = 3
   static let contentTop: CGFloat = 8
@@ -57,7 +57,7 @@ public enum SettingsMetrics {
   static let groupPadding: CGFloat = 4
   static let rowGap: CGFloat = 2
   static let rowMinHeight: CGFloat = 36
-  static let rowRadius = ShellRadius.row
+  static let rowRadius = ShellRadius.panelRow
   static let rowPaddingTop: CGFloat = 6
   static let rowPaddingTrailing: CGFloat = 8
   static let rowPaddingBottom: CGFloat = 6
@@ -70,16 +70,15 @@ public enum SettingsMetrics {
   static let noteMaxWidth: CGFloat = 560
   static let switchSize = NSSize(width: 32, height: 20)
   static let knob: CGFloat = 16
-  static let popUpHeight: CGFloat = 26
-  static let popUpRadius = ShellRadius.control
-  static let keycapHeight: CGFloat = 22
-  static let keycapRadius: CGFloat = 6
-  static let segmentedRadius: CGFloat = 9
-  static let segmentedPlateRadius: CGFloat = 7
-  /// The Default capsule.
-  static let capsuleHeight: CGFloat = 24
-  /// The leading Space swatch.
-  static let swatchRadius: CGFloat = 6
+  /// The segmented control: a track of 28 with plates of 24, 2 inside it.
+  static let segmentedInset: CGFloat = 2
+  static let segmentedRadius = ControlStyle.normal.corner
+  static let segmentedPlateRadius = ControlStyle.small.corner
+  /// The "Default" tag.
+  static let tagHeight = ControlStyle.small.height
+  static let tagRadius = ShellRadius.small
+  /// The leading Space swatch and the letter tile.
+  static let swatchRadius = ShellRadius.small
   static let searchHeight: CGFloat = 32
   static let searchBelow: CGFloat = 14
 }

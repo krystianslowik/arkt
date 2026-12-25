@@ -382,23 +382,16 @@ final class ImportContentView: NSView {
   }
 
   private func layoutFooter(width: CGFloat, y: inout CGFloat) {
-    let buttons = [secondaryButton, primaryButton].filter { !$0.isHidden }
-    let sizes = buttons.map(\.intrinsicContentSize)
-    let height = sizes.map(\.height).max() ?? 0
-    let gap: CGFloat = 8
+    let group = ButtonGroup(cancel: secondaryButton, action: primaryButton)
+    let height = group.row.map(\.intrinsicContentSize.height).max() ?? 0
     if style.isHero {
       footnote.place(x: 0, y: y, width: min(width, 520).rounded())
       footnote.frame.origin.x = ((width - footnote.frame.width) / 2).rounded()
       if footnote.frame.height > 0 { y += footnote.frame.height }
       return
     } else {
-      var x = width - side
-      for (button, size) in zip(buttons.reversed(), sizes.reversed()) {
-        x -= size.width
-        button.frame = NSRect(x: x, y: y, width: size.width, height: size.height)
-        x -= gap
-      }
-      footnote.place(x: side, y: y, width: max(1, x - side))
+      group.placeRow(in: NSRect(x: side, y: y, width: width - 2 * side, height: height), at: .trailing)
+      footnote.place(x: side, y: y, width: max(1, width - 2 * side - group.rowWidth - ControlStyle.gap))
       footnote.frame.origin.y = (y + (height - footnote.frame.height) / 2).rounded()
     }
     y += height

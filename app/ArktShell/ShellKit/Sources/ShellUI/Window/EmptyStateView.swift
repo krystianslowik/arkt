@@ -12,12 +12,11 @@ final class EmptyStateView: NSView {
   private static let panelWidth: CGFloat = 420
   private static let headingSpacing: CGFloat = 8
   private static let buttonsSpacing: CGFloat = 20
-  private static let buttonGap: CGFloat = 12
 
   let headingLabel = NSTextField(labelWithString: EmptyStateView.heading)
   let bodyLabel = NSTextField(wrappingLabelWithString: EmptyStateView.body)
-  let importButton = NSButton(title: "Import", target: nil, action: nil)
-  let newSpaceButton = NSButton(title: "New Space", target: nil, action: nil)
+  let importButton = ArchivePillButton(style: .primary, title: "Import")
+  let newSpaceButton = ArchivePillButton(style: .neutral, title: "New Space")
 
   var onImport: (@MainActor () -> Void)?
   var onNewSpace: (@MainActor () -> Void)?
@@ -38,10 +37,7 @@ final class EmptyStateView: NSView {
     bodyLabel.font = ShellType.body.font
     bodyLabel.textColor = .secondaryLabelColor
     bodyLabel.alignment = .center
-    for button in [importButton, newSpaceButton] {
-      button.bezelStyle = .push
-      button.target = self
-    }
+    for button in [importButton, newSpaceButton] { button.target = self }
     importButton.action = #selector(importPressed(_:))
     newSpaceButton.action = #selector(newSpacePressed(_:))
     for view in [headingLabel, bodyLabel, importButton, newSpaceButton] { addSubview(view) }
@@ -70,10 +66,7 @@ final class EmptyStateView: NSView {
     let headingHeight = ceil(headingLabel.intrinsicContentSize.height)
     bodyLabel.preferredMaxLayoutWidth = width
     let bodyHeight = ceil(bodyLabel.fittingSize.height)
-    let buttons = [importButton, newSpaceButton].filter { !$0.isHidden }
-    let sizes = buttons.map { $0.intrinsicContentSize }
-    let buttonsWidth = sizes.reduce(0) { $0 + ceil($1.width) } + CGFloat(max(buttons.count - 1, 0)) * Self.buttonGap
-    let buttonHeight = ceil(sizes.map(\.height).max() ?? 0)
+    let buttonHeight = ControlStyle.normal.height
     let total = headingHeight + Self.headingSpacing + bodyHeight + Self.buttonsSpacing + buttonHeight
     let left = ((bounds.width - width) / 2).rounded()
     var y = ((bounds.height - total) / 2).rounded()
@@ -81,16 +74,14 @@ final class EmptyStateView: NSView {
     y += headingHeight + Self.headingSpacing
     bodyLabel.frame = NSRect(x: left, y: y, width: width, height: bodyHeight)
     y += bodyHeight + Self.buttonsSpacing
-    var x = ((bounds.width - buttonsWidth) / 2).rounded()
-    for (button, size) in zip(buttons, sizes) {
-      button.frame = NSRect(x: x, y: y, width: ceil(size.width), height: buttonHeight)
-      x += ceil(size.width) + Self.buttonGap
-    }
+    ButtonGroup(extra: [newSpaceButton], action: importButton)
+      .placeRow(in: NSRect(x: 0, y: y, width: bounds.width, height: buttonHeight), at: .center)
   }
 
   /// The visible primary action is the default button (Return): Import when shown, else New Space.
   private func applyImportVisibility() {
     importButton.isHidden = !showsImport
+    newSpaceButton.style = showsImport ? .neutral : .primary
     importButton.keyEquivalent = showsImport ? "\r" : ""
     newSpaceButton.keyEquivalent = showsImport ? "" : "\r"
     needsLayout = true

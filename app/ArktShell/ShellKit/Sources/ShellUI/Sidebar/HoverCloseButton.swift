@@ -10,11 +10,11 @@ enum HoverCloseFade {
   }
 }
 
-/// The hover close (X) of sidebar rows and Favorite tiles (GS-043, #82): borderless, image only, and hidden (so
+/// The hover close (X) of sidebar rows and Favorite tiles (GS-043, #82): an icon button that is hidden (so
 /// neither hit-tested nor in the accessibility tree) until shown. A fade that interrupts another starts from the
 /// opacity on screen, and only the latest fade hides the button when it ends. Reduce Motion shows and hides it at once.
 @MainActor
-public final class HoverCloseButton: NSButton {
+public final class HoverCloseButton: ShellIconButton {
   /// Length of a full fade (0 to 1 or back).
   var fadeDuration = SidebarMetrics.closeButtonFadeDuration
   /// Read on every show or hide; tests replace it.
@@ -29,18 +29,22 @@ public final class HoverCloseButton: NSButton {
 
   public override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
-    isBordered = false
-    bezelStyle = .regularSquare
-    imagePosition = .imageOnly
-    imageScaling = .scaleNone
-    autoresizingMask = []
-    wantsLayer = true
+    restColor = ShellTokens.sidebarForeground
+    symbolName = "xmark"
     isHidden = true
     alphaValue = 0
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  /// A flavor that came while hidden is drawn when the button shows: most rows never show theirs, and a Space switch
+  /// recolors them all in one frame (#275).
+  private var needsRestyle = false
+
+  override func flavorChanged() {
+    if isHidden { needsRestyle = true } else { super.flavorChanged() }
+  }
 
   /// The opacity on screen: a running fade's current value, else the model value. A set `presentedOpacity` wins, so a
   /// test can name the value an interrupt starts from without waiting on the render server.
@@ -52,6 +56,10 @@ public final class HoverCloseButton: NSButton {
   /// running fade stops.
   func setShown(_ shown: Bool, animated: Bool) {
     generation &+= 1
+    if shown, needsRestyle {
+      needsRestyle = false
+      super.flavorChanged()
+    }
     let target: CGFloat = shown ? 1 : 0
     let settled = !shown && isHidden
     guard animated, window != nil, !settled, !reducesMotion() else {

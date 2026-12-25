@@ -355,7 +355,7 @@ final class InfobarPanel: AnchoredPanel {
     guard let layer = stack.layer, layer.cornerRadius != radius else { return }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    layer.cornerRadius = radius
+    ControlStyle.round(layer, corner: radius)
     CATransaction.commit()
   }
 

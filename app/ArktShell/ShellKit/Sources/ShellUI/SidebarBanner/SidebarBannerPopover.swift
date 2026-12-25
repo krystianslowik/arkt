@@ -125,7 +125,7 @@ final class SidebarBannerPopover: NSObject {
   }
 }
 
-/// The popover's content: title, body, the neutral action and a quiet Dismiss.
+/// The popover's content: title, body, a quiet Dismiss and the action.
 @MainActor
 final class SidebarBannerPopoverView: NSView {
   var onAction: (@MainActor () -> Void)?
@@ -133,12 +133,12 @@ final class SidebarBannerPopoverView: NSView {
   let titleLabel: NSTextField
   let bodyLabel: NSTextField
   let actionButton: ArchivePillButton?
-  let dismissButton = TokenTitleButton(title: "Dismiss", target: nil, action: nil)
+  let dismissButton = ArchiveLinkButton(style: .secondary, title: "Dismiss")
 
   init(notice: SidebarNotice, flavor: ThemeFlavor) {
     titleLabel = TokenLabel(wrappingLabelWithString: notice.title)
     bodyLabel = TokenLabel(wrappingLabelWithString: notice.body)
-    actionButton = notice.actionTitle.map { ArchivePillButton(style: .neutral, title: $0, metrics: .infobar) }
+    actionButton = notice.actionTitle.map { ArchivePillButton(style: .neutral, title: $0, metrics: .small) }
     super.init(frame: .zero)
     // The flavor before any subview joins: the pill restyles for it as it is added, before the panel exists or draws,
     // never once in the app's appearance on screen and again in the panel's.
@@ -158,12 +158,6 @@ final class SidebarBannerPopoverView: NSView {
       actionButton.action = #selector(actionPressed(_:))
       addSubview(actionButton)
     }
-    dismissButton.isBordered = false
-    dismissButton.bezelStyle = .regularSquare
-    dismissButton.attributedTitle = NSAttributedString(string: "Dismiss", attributes: [
-      .font: ShellType.body.font,
-      .foregroundColor: ShellTokens.secondaryText.resolve(flavor).nsColor(),
-    ])
     dismissButton.setAccessibilityLabelWithCell("Dismiss notice")
     dismissButton.setAccessibilityIdentifierWithCell(AXID.SidebarBanner.popoverDismiss)
     dismissButton.target = self
@@ -213,14 +207,8 @@ final class SidebarBannerPopoverView: NSView {
       y += bodyHeight
     }
     y += 12
-    var x = padding
-    if let actionButton {
-      let size = actionButton.intrinsicContentSize
-      actionButton.frame = NSRect(x: x, y: y, width: min(size.width, textWidth), height: size.height)
-      x = actionButton.frame.maxX + 12
-    }
-    let dismissWidth = ceil(dismissButton.attributedTitle.size().width) + 4
-    dismissButton.frame = NSRect(x: x, y: y, width: dismissWidth, height: buttonsHeight)
+    let group = ButtonGroup(cancel: dismissButton.superview == nil ? nil : dismissButton, action: actionButton)
+    group.placeRow(in: NSRect(x: padding, y: y, width: textWidth, height: buttonsHeight), at: .trailing)
   }
 
   @objc private func actionPressed(_ sender: Any?) { onAction?() }

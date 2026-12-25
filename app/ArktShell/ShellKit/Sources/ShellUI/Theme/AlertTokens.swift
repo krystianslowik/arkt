@@ -7,6 +7,8 @@ public enum AlertTokens {
   /// Destructive titles (Delete Space, Remove, Clear Archive): light #B3261E, dark #FFAAA2; at least 4.5:1 on the
   /// neutral pill idle and hovered (`AlertTokensTests`).
   public static let destructiveText = ArchiveTokens.destructiveText
+  /// Destructive titles on a button's fill (#1196): at least 4.5:1 on every step.
+  public static let destructiveOnFill = TokenPair(light: .srgb(hex: 0xA3211A), dark: .srgb(hex: 0xFFC9C4))
   /// Dialog surfaces: porcelain, graphite in dark.
   public static let dialogSurface = BrandTokens.surfaceBrand
   /// Sheets, panels and alerts: 18 / 48 and 3 / 10 drops plus `overlayEdge`.

@@ -39,7 +39,6 @@ enum DownloadsMotion {
   /// The bar and the actions swap with a 0.12 s cross-fade when a download finishes.
   static let swapDuration: CFTimeInterval = 0.12
   /// A pill presses to 0.97, an icon button to 0.94, in 0.12 s.
-  static let pillPressScale: CGFloat = 0.97
   static let iconPressScale: CGFloat = 0.94
   static let pressDuration: CFTimeInterval = 0.12
   /// The popover's exit fade.

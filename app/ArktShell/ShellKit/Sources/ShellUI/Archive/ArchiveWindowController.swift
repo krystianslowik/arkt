@@ -875,14 +875,14 @@ public final class ArchiveWindowController: NSWindowController, NSTableViewDataS
     emptyState.frame = listField.frame
 
     clearLink.sizeToFit()
-    clearLink.frame.origin = NSPoint(x: ArchiveMetrics.footerLeading,
+    clearLink.frame.origin = NSPoint(x: ArchiveMetrics.footerLeading - clearLink.textInset,
                                      y: footerTop + ((ArchiveMetrics.footerHeight - clearLink.frame.height) / 2).rounded())
     let restoreWidth = restorePill.intrinsicContentSize.width
     restorePill.frame = NSRect(x: width - ArchiveMetrics.footerTrailing - restoreWidth,
                                y: footerTop + ((ArchiveMetrics.footerHeight - ArchiveMetrics.pillHeight) / 2).rounded(),
                                width: restoreWidth, height: ArchiveMetrics.pillHeight)
     let labelHeight = ceil(footerLabel.intrinsicContentSize.height)
-    let labelX = clearLink.frame.maxX + 12
+    let labelX = clearLink.frame.maxX + 2
     footerLabel.frame = NSRect(x: labelX, y: footerTop + ((ArchiveMetrics.footerHeight - labelHeight) / 2).rounded(),
                                width: max(0, restorePill.frame.minX - ArchiveMetrics.countToRestore - labelX),
                                height: labelHeight)

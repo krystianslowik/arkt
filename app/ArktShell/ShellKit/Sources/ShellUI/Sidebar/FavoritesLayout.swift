@@ -11,7 +11,7 @@ public enum FavoritesLayout {
   /// Round the approximate gap to 8 pt; horizontal frame edges are rounded to whole points below.
   public static let gap: CGFloat = 8
   public static let tileHeight: CGFloat = 47
-  public static let tileCornerRadius: CGFloat = 10
+  public static let tileCornerRadius = ControlStyle.groupCorner
   /// A Favorite split's stack when focus moves to another pane (#788): the layers cross-fade, ease-out. The same value
   /// as `SettingsMotion.crossFade`; Reduce Motion switches at once.
   public static let focusCrossFadeDuration: Double = 0.15
