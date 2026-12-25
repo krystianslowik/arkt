@@ -5,17 +5,19 @@ import AppKit
 /// group 5). There is no ad and tracker blocking row (decision 3), and no user-facing "Arc".
 extension SettingsWindowController {
   func blocks(for pane: SettingsPane) -> [SettingsBlockView] {
-    groups(for: pane) + (Self.comingLater(in: pane).map { [SettingsComingLaterView($0)] } ?? [])
+    let coming = Self.comingLater(in: pane, canClearBrowsingData: services.clearBrowsingData != nil)
+    return groups(for: pane) + (coming.map { [SettingsComingLaterView($0)] } ?? [])
   }
 
   /// What `pane` does not have yet. When a feature arrives, its row appears and its words leave the line; nil: no line.
-  static func comingLater(in pane: SettingsPane) -> String? {
+  static func comingLater(in pane: SettingsPane, canClearBrowsingData: Bool = false) -> String? {
     switch pane {
     case .general: "choosing what opens at launch, and automatic updates."
     case .spaces: "profiles, and choosing where links open."
     case .appearance: "light or dark websites, and sound effects."
     case .privacy:
-      "tracking protection, Safe Browsing, default site permissions and clearing browsing data."
+      canClearBrowsingData ? "tracking protection, Safe Browsing and default site permissions."
+        : "tracking protection, Safe Browsing, default site permissions and clearing browsing data."
     case .advanced: "Picture in Picture for videos, and dragging the window from a page."
     case .shortcuts, .extensions: nil
     }
@@ -76,7 +78,7 @@ extension SettingsWindowController {
     return button
   }
 
-  private func destructive(_ pane: SettingsPane, _ setting: String, _ title: String,
+  func destructive(_ pane: SettingsPane, _ setting: String, _ title: String,
                            action: (@MainActor () -> Void)? = nil) -> ArchivePillButton {
     let button = ArchivePillButton(style: .destructive, title: title)
     if let action {
@@ -182,6 +184,7 @@ extension SettingsWindowController {
   func refreshLiveRows() {
     refreshDefaultBrowserRow()
     importButton?.isEnabled = services.canImportBrowserData()
+    refreshClearBrowsingDataRow()
   }
 
   // MARK: Spaces and Profiles
@@ -392,7 +395,7 @@ extension SettingsWindowController {
 
   // MARK: Privacy and Security
 
-  private func privacyBlocks() -> [SettingsBlockView] { [crashReportsSection()] }
+  private func privacyBlocks() -> [SettingsBlockView] { clearBrowsingDataBlocks() + [crashReportsSection()] }
 
   // MARK: Advanced
 

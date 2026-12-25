@@ -82,6 +82,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public internal(set) var openedSiteSettings: [(origin: String, tab: TabID)] = []
   /// Test hook: false for an engine without page info, whose `siteSettings` is nil.
   public var offersSiteSettings = true
+  /// Clearing browsing data (#637): nil until a test sets an `InMemoryDataClearing`.
+  public var dataClearing: (any EngineDataClearing)?
   /// Tabs whose page info panel is open, from `pageInfoDidOpen(tab:)` until `pageInfoDidClose(tab:)` (#782).
   public internal(set) var openPageInfoPanels: Set<TabID> = []
 

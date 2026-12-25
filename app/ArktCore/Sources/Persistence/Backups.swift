@@ -43,7 +43,8 @@ public struct DatabaseLocation: Hashable, Sendable {
 /// migrated data did not load may be the only good data left: it moves to `Backups/BeforeUpdate/Kept/`, where nothing
 /// expires (#1087). How to get it back: `docs/restore-after-update.md`.
 ///
-/// Clear Archive takes the entries out of the backups in `Backups` and `BeforeUpdate` (`clearArchive`, #1084).
+/// Clear Archive takes the entries out of the backups in `Backups` and `BeforeUpdate` (`clearArchive`, #1084), and
+/// offers to delete the copies in `Kept` (`deleteKeptCopies`, #1087).
 enum Backups {
   static func stamp(_ date: Date) -> String { makeStampFormatter().string(from: date) }
 
@@ -57,7 +58,7 @@ enum Backups {
 
   static func fileName(for date: Date) -> String { "Arkt-\(stamp(date)).sqlite" }
 
-  private static func date(ofFileName name: String) -> Date? {
+  static func date(ofFileName name: String) -> Date? {
     makeStampFormatter().date(from: String(name.dropFirst("Arkt-".count).dropLast(".sqlite".count)))
   }
 
@@ -122,10 +123,11 @@ enum Backups {
   }
 
   /// Serializes everything in the process that writes, moves or removes backup files: `write`, `writePreUpdate`,
-  /// `prunePreUpdate`, `removeExpired`, `clearArchive`, `setAside`, `keepIfSound` and
-  /// `removeLeftovers`. So the free-name check and the temp files of one backup can never race another. NOT re-entrant
-  /// (`Mutex` deadlocks or traps on a nested lock): none of these may be called while the lock is held, that is from
-  /// `copyLocked`, `moveLocked`, `removeLeftoversLocked`, `removeEntriesLocked` or a closure passed to `lock.withLock`.
+  /// `prunePreUpdate`, `removeExpired`, `clearArchive`, `setAside`, `keepIfSound`,
+  /// `deleteKeptCopies` and `removeLeftovers`. So the free-name check and the temp files of one backup can never race
+  /// another. NOT re-entrant (`Mutex` deadlocks or traps on a nested lock): none of these may be called while the lock
+  /// is held, that is from `copyLocked`, `moveLocked`, `removeLeftoversLocked`, `removeEntriesLocked` or a closure
+  /// passed to `lock.withLock`.
   static let lock = Mutex(())
 
   /// Makes one rolling backup and prunes to the newest `DatabaseLocation.backupsKept`. Returns nil without writing

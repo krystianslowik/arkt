@@ -141,10 +141,14 @@ public struct EngineHarness {
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
-  /// present.
-  public static func inMemory() -> EngineHarness {
+  /// present. `prepare` gives each engine what it has only when a test asks for it.
+  public static func inMemory(prepare: @escaping @MainActor (InMemoryEngine) -> Void = { _ in }) -> EngineHarness {
     EngineHarness(
-      makeEngine: { InMemoryEngine() },
+      makeEngine: {
+        let engine = InMemoryEngine()
+        prepare(engine)
+        return engine
+      },
       pageURL: { title in URL(string: "arkt-test://page/\(title)")! },
       settle: { engine, id in
         guard let engine = engine as? InMemoryEngine, let url = engine.snapshot(of: id)?.url else { return }
@@ -308,6 +312,10 @@ public struct EngineHarness {
 ///     of every window that listed it, announced with `.extensionActionsChanged` on each; with Report abuse off it
 ///     opens no tab. An id the engine does not have changes nothing. Not applicable to an engine without
 ///     `EngineExtensions` or without the `removableExtension` driver.
+///
+/// 28. Clearing browsing data (#637). `clear` removes the kinds it is asked for and no other, and has removed them when
+///     it returns: the next estimate counts none. It names the kinds it could not remove. Open tabs stay. Not
+///     applicable to an engine whose `dataClearing` is nil.
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

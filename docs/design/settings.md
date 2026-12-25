@@ -79,7 +79,7 @@ engine bridge), **out** (deliberately not offered; see section 9).
 | Privacy | Block cookie banners | toggle | not identified in Arc | off | planned | BH-212 |
 | Privacy | Safe Browsing | popup: Enhanced / Standard / No protection | Chromium `safebrowsing.*` | Standard protection | engine, planned | none (Chromium) |
 | Privacy | Site permissions (Location, Camera, Microphone, Notifications, Pop-ups and redirects) | popup Ask / Allow / Block, disclosure to the site list | Chromium content settings | Ask (Pop-ups: Block) | engine, planned | none (Chromium) |
-| Privacy | Clear browsing data | button "Clear..." (opens a sheet: time range + kinds) | Chromium browsing data remover | n/a | engine, planned | none |
+| Privacy | Clear browsing data | button "Clear..." (opens a sheet: time range + kinds) | Chromium browsing data remover | n/a | shell side built (#637), hidden until the engine can clear | none |
 | Privacy | Send crash reports | toggle (Crash reports section) | `crashReportsEnabled` | off | built (#129); engine crashes follow in #447 | section 5 of the design plan |
 | Privacy | Send a crash report | pill "Send Crash Report", enabled while the switch is on and a report is kept; opens a prefilled GitHub issue in the browser | local reports in `<data folder>/CrashReports` | n/a | built (#129) | section 5 of the design plan |
 | Advanced | Save downloads to | popup with folder, Other... | `arc.folder` / Chromium `download.default_directory` | Downloads | engine, planned (#132) | BH-182 |
@@ -138,8 +138,10 @@ Default browser: "Make Default" calls `NSWorkspace.setDefaultApplication(at:toOp
 then shows its own confirmation, which Arkt does not draw. The row updates when the app becomes active again
 (`NSApplication.didBecomeActiveNotification`), not on a timer.
 
-Clear browsing data and Reset all settings open a sheet on the Settings window, built from the shared dialog sheet
-in `docs/design/alerts-sheets-toasts.md` (destructive button: "Clear Data" / "Reset Settings").
+Reset all settings opens the shared dialog sheet of `docs/design/alerts-sheets-toasts.md` on the Settings window
+(destructive button: "Reset Settings"). Clear browsing data opens a sheet of its own
+(`design/clear-browsing-data/README.md`; destructive button: "Clear Data"). Its row, in the group "Data", shows only
+while the engine can clear (`EngineClient.dataClearing`); until then the pane's last line says it is coming.
 
 ## 4. Layout spec (pt)
 
