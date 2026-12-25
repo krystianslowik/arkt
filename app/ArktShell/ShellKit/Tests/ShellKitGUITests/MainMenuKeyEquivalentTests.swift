@@ -501,6 +501,13 @@ final class MainMenuInventoryTests: XCTestCase {
     }
   }
 
+  /// Search Menus... (#561) finds About Arkt, whichever window is under the bar (#71).
+  func testSearchMenusOffersAboutArkt() {
+    let found = MenuCommands.available(in: built.menu, from: nil).filter { $0.title == "About Arkt" }
+    XCTAssertEqual(found.map(\.id.rawValue), ["orderFrontStandardAboutPanel"])
+    XCTAssertEqual(found.map(\.menus), ["Arkt"])
+  }
+
   /// Edit > Undo (Cmd-Z, KB-011) goes to the reopen router, which passes `undo:` on unless it reopens (#346).
   func testUndoTargetsTheReopenRouter() throws {
     let undo = try item("Undo")
