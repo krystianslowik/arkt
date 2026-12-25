@@ -14,13 +14,17 @@ public enum TodayClearPolicy {
   /// `rows` in their own order, without the rows that stay: a row playing media stays in every scope (BH-076), and
   /// so does a row shown in a window (#429: the tab this window shows, both panes of a Split View, and whatever another
   /// window shows); under `.unselected` a row holding a selected row stays too. `isSelected`, `playsMedia` and
-  /// `isShown` answer for the row and everything inside it (a folder's tabs, a split's panes).
-  public static func rows(_ rows: [NodeID], scope: Scope,
+  /// `isShown` answer for the row and everything inside it (a folder's tabs, a split's panes). Stops after `limit`
+  /// rows: whether there is anything to clear needs only the first.
+  public static func rows(_ rows: [NodeID], scope: Scope, limit: Int = .max,
                           isSelected: (NodeID) -> Bool, playsMedia: (NodeID) -> Bool,
                           isShown: (NodeID) -> Bool = { _ in false }) -> [NodeID] {
-    rows.filter { row in
-      guard !playsMedia(row), !isShown(row) else { return false }
-      return scope == .all || !isSelected(row)
+    var taken: [NodeID] = []
+    for row in rows {
+      guard !playsMedia(row), !isShown(row), scope == .all || !isSelected(row) else { continue }
+      taken.append(row)
+      if taken.count == limit { break }
     }
+    return taken
   }
 }
