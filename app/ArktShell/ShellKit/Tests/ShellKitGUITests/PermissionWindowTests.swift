@@ -92,7 +92,7 @@ final class PermissionWindowTests: XCTestCase {
     let card = try XCTUnwrap(controller.messageCards.panel(for: tab))
 
     XCTAssertTrue(controller.focusInfobarStrip(try key(KeyCode.f6), in: tab))
-    XCTAssertEqual(card.keyboardFocusedControl?.accessibilityLabel(), "Block", "F6: the question, the answer that grants nothing")
+    XCTAssertEqual(card.keyboardFocusedControl?.accessibilityLabel(), "Block", "F6: the answer that grants nothing")
     card.root.keyDown(with: try key(KeyCode.f6))
     XCTAssertNil(card.keyboardFocusedControl)
 
