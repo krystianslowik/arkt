@@ -935,7 +935,7 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
   /// the selected row's Restore, Clear Archive and Restore Items. AppKit passes over hidden ones.
   var keyViews: [NSView] {
     var views: [NSView] = []
-    if !chipStrip.isHidden {
+    if query.hasFilters {
       views += chipStrip.chips.map(\.removeButton)
       views.append(chipStrip.clearFilters)
     }
@@ -949,7 +949,8 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
     let listX = ArchiveMetrics.listLeading
     let listWidth = max(0, width - listX - ArchiveMetrics.listTrailing)
     var top: CGFloat = 0
-    if !chipStrip.isHidden {
+    // Not whether the strip is hidden: it still fades out when the list has its place already.
+    if query.hasFilters {
       top += ArchiveMetrics.stripAbove
       let inset = ArchiveMetrics.rowPadding
       chipStrip.frame = NSRect(x: listX + inset, y: top, width: max(0, listWidth - 2 * inset),

@@ -23,7 +23,7 @@ import Synchronization
 /// Restoring an entry whose add was never sent (queued behind a write in flight or a retrying remove) only drops it
 /// from the outbox: no store call can have written it. When an add holding the id was sent (in flight, failed or
 /// written) or a remove of the id failed, the entry may be in the store and is removed as usual.
-/// `onPendingItemsChange` reports every change of `pendingItems` and every restore, so the Archive window lists what
+/// `onPendingItemsChange` reports every change of `pendingItems` and every restore, so the Archive lists what
 /// is archived now (#88, #1071).
 ///
 /// `flush()` is for termination: it stops a retry wait, waits for a write in flight, then sends the outbox in order
@@ -74,7 +74,7 @@ public final class ArchiveCoordinator {
   public var holdsBackSidebar: Bool { pendingItems.contains { !littleArktIDs.contains($0.id) } }
 
   /// Called on the main actor after what the Archive lists or counts changed: an archive, an entry restored or taken
-  /// back, a write that landed, or the removal of a restored entry that landed. One observer: the Archive window's list
+  /// back, a write that landed, or the removal of a restored entry that landed. One observer: the Archive's list
   /// model sets it.
   public var onPendingItemsChange: (@MainActor () -> Void)?
 
@@ -225,7 +225,7 @@ public final class ArchiveCoordinator {
   }
 
   /// True when `id` was restored and not archived again since: the store holds it until the sidebar is saved and the
-  /// remove lands (#1071), so the Archive window leaves it out.
+  /// remove lands (#1071), so the Archive leaves it out.
   public func isRestored(_ id: NodeID) -> Bool { restoredIDs.contains(id) }
 
   /// The restored entries the store still counts.
