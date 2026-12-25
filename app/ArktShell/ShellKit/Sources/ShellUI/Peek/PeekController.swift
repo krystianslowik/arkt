@@ -379,11 +379,15 @@ public final class PeekController {
 
   // MARK: - Frames
 
+  /// One transaction for the whole frame: each part's own would commit the window's layers again.
   private func present(_ scene: PeekScene) {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
     overlay?.apply(scene)
     let scale = CGFloat(scene[.recede])
     for view in receded { setScale(view, scale) }
     fadeCoveredAddresses(scene)
+    CATransaction.commit()
   }
 
   /// Scale about the view's center, whatever the layer's anchor point (AppKit uses the origin).
