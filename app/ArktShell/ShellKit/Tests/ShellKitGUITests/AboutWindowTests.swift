@@ -128,11 +128,25 @@ final class AboutWindowTests: XCTestCase {
     XCTAssertTrue(try XCTUnwrap(about.window).isVisible)
   }
 
-  func testNothingHasTheFocusOnOpeningAndTabReachesTheButton() throws {
+  func testNothingHasTheFocusOnOpening() throws {
     let about = open(), window = try XCTUnwrap(about.window)
     XCTAssertTrue(window.firstResponder === window)
-    XCTAssertTrue(window.makeFirstResponder(about.content.websiteButton))
-    XCTAssertTrue(about.content.websiteButton.canBecomeKeyView)
+    about.close()
+    about.show()
+    XCTAssertTrue(window.firstResponder === window, "opened again")
+  }
+
+  /// The version lines can be selected with the pointer, but are no stops of their own. The button is one only with
+  /// keyboard navigation on (System Settings), as every button.
+  func testTabGoesToTheButtonAndNotToTheVersions() throws {
+    let about = open(), window = try XCTUnwrap(about.window)
+    for step in 1...3 {
+      window.selectNextKeyView(nil)
+      XCTAssertFalse(window.firstResponder is NSText, "Tab \(step) went to a version line")
+      if NSApp.isFullKeyboardAccessEnabled {
+        XCTAssertTrue(window.firstResponder === about.content.websiteButton, "Tab \(step)")
+      }
+    }
   }
 
   func testVoiceOverReadsTheNameTheVersionsAndTheButton() throws {
