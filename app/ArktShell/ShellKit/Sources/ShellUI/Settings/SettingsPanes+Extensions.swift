@@ -194,18 +194,18 @@ extension SettingsWindowController {
     extensionsDeveloperSwitch = developer
     var more: [SettingsBlockView] = []
     if hasList { more.append(row("Get more extensions", nil, [store])) }
-    more.append(row("Developer mode", "Load unpacked extensions from a folder.", [developer], planned: engine == nil))
-    if state.developerMode, engine != nil { more.append(loadUnpackedRow()) }
+    if engine != nil {
+      more.append(row("Developer mode", "Load unpacked extensions from a folder.", [developer]))
+      if state.developerMode { more.append(loadUnpackedRow()) }
+    }
     // After the rows: a row enables the controls it holds.
     store.isEnabled = services.openWebStore != nil
     guard hasList else {
       let empty = SettingsEmptyStateBlock(symbol: "puzzlepiece.extension", title: Self.extensionsEmptyTitle,
                                           detail: Self.extensionsEmptyDetail, action: store)
       empty.setAccessibilityIdentifier(AXID.Settings.control("extensions", "empty"))
-      return [
-        SettingsSectionView(title: nil, body: SettingsGroupView([empty])),
-        SettingsSectionView(title: nil, body: SettingsGroupView(more)),
-      ]
+      return ([[empty], more] as [[SettingsBlockView]]).filter { !$0.isEmpty }
+        .map { SettingsSectionView(title: nil, body: SettingsGroupView($0)) }
     }
     var rows: [SettingsBlockView] = []
     for info in state.list {
@@ -355,7 +355,7 @@ extension SettingsWindowController {
   }
 
   private func loadUnpackedRow() -> SettingsAddRowView {
-    let add = SettingsAddRowView(title: Self.loadUnpackedTitle, planned: false)
+    let add = SettingsAddRowView(title: Self.loadUnpackedTitle)
     add.button.target = target { [weak self] in self?.loadUnpackedExtension() }
     add.button.action = #selector(SettingsActionTarget.fire(_:))
     identify(add.button, .extensions, "loadUnpacked")
