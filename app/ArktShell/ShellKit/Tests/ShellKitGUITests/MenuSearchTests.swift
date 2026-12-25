@@ -253,16 +253,17 @@ final class MenuSearchTests: XCTestCase {
       return holds.handle(try event(.keyDown, characters, flags, code, repeats))
     }
 
-    @MainActor func release(_ code: Int) throws {
+    /// `flags`: the modifiers still down, which a real key-up carries.
+    @MainActor func release(_ code: Int, _ flags: NSEvent.ModifierFlags = []) throws {
       down.remove(UInt16(code))
-      _ = holds.handle(try event(.keyUp, "", [], code))
+      _ = holds.handle(try event(.keyUp, "", flags, code))
     }
 
     @MainActor private func event(_ type: NSEvent.EventType, _ characters: String, _ flags: NSEvent.ModifierFlags,
                                   _ code: Int, _ repeats: Bool = false) throws -> NSEvent {
       try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: Self.press,
-                                     windowNumber: 0, context: nil, characters: characters, charactersIgnoringModifiers: characters,
-                                     isARepeat: repeats, keyCode: UInt16(code)))
+                                     windowNumber: 0, context: nil, characters: characters,
+                                     charactersIgnoringModifiers: characters, isARepeat: repeats, keyCode: UInt16(code)))
     }
   }
 
@@ -441,7 +442,7 @@ final class MenuSearchTests: XCTestCase {
       XCTAssertNil(try keys.press(code, character, .command, repeats: true))
       XCTAssertTrue(bar.isVisible)
       if case .currentTab = bar.mode { XCTAssertEqual(character, "l") } else { XCTAssertEqual(character, "t") }
-      try keys.release(code)
+      try keys.release(code, .command)
       for (code, character, flags) in [
         (kVK_ANSI_V, "v", NSEvent.ModifierFlags.command), (kVK_ANSI_C, "c", .command), (kVK_ANSI_X, "x", .command),
         (kVK_ANSI_A, "a", .command), (kVK_ANSI_Z, "z", .command), (kVK_ANSI_Z, "z", [.command, .shift]),
@@ -449,14 +450,27 @@ final class MenuSearchTests: XCTestCase {
         let event = try XCTUnwrap(try keys.press(code, character, flags))
         XCTAssertEqual(event.windowNumber, 0, "not sent on to the page: the bar has the keyboard")
         XCTAssertTrue(bar.isVisible)
-        try keys.release(code)
+        try keys.release(code, .command)
       }
       XCTAssertNotNil(keys.holds.handle(try click(in: bar.panel, .command)))
       XCTAssertTrue(bar.isVisible, "an ordinary bar now")
       XCTAssertNotNil(try keys.press(code, character, .command), "pressed again, the menu gets it and closes the bar")
-      try keys.release(code)
+      try keys.release(code, .command)
       try keys.modifiers([])
       bar.hide()
     }
+  }
+
+  func testASlowNewTabOnAShiftedKeyIsRecognized() throws {
+    let menu = try XCTUnwrap(shell.menuProvider())
+    let item = try XCTUnwrap(MenuCommands.item(for: ShortcutCommands.newTab, in: menu))
+    item.keyEquivalent = "="
+    item.keyEquivalentModifierMask = [.command, .shift]
+    let keys = keyboard()
+    try keys.modifiers(.command)
+    keys.elapse()
+    try keys.modifiers([.command, .shift])
+    XCTAssertNil(try keys.press(kVK_ANSI_Equal, "+", [.command, .shift]))
+    XCTAssertTrue(bar.isVisible)
   }
 }
