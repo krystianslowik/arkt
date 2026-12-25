@@ -246,8 +246,9 @@ public final class ArchiveCoordinator {
     return restored
   }
 
-  /// Restores `items` in one sidebar change however many they are, each to the list the restore above puts it in; the
-  /// ones that share a list stand there in the order given. `gone`: the ids that left the archive, the ones restored
+  /// Restores `items` in one sidebar change, each to the list the restore above puts it in; the ones that share a list
+  /// stand there in the order given. Rare: an item whose id the sidebar has again gets a fresh id in a change of its
+  /// own, after the others, so in Today it stands above them. `gone`: the ids that left the archive, the ones restored
   /// before included; the others were refused.
   public func restore(_ items: [ArchivedItem], fallbackSpace: UUID?) -> (gone: Set<NodeID>, restored: [RestoredItem]) {
     var gone = Set(items.map(\.id)).intersection(restoredIDs)

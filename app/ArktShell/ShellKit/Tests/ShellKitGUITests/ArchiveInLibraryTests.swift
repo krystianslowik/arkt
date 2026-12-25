@@ -117,6 +117,39 @@ final class ArchiveInLibraryTests: XCTestCase {
     XCTAssertEqual(archive.query, ArchiveQuery(), "it starts unfiltered")
   }
 
+  /// A search typed just before another section shows does not start, and one being read is not announced over it.
+  func testAHiddenArchiveNeitherSearchesNorSpeaks() async throws {
+    let source = DayArchiveSource(days: [3])
+    let archive = try await shown(source)
+    var said: [String] = []
+    archive.announce = { text, _ in said.append(text) }
+    archive.setSearchText("Item 1")
+    await archive.pendingLoad?.value
+    XCTAssertEqual(said, ["1 result"])
+
+    archive.setSearchText("Item")
+    let waiting = archive.pendingLoad
+    let pages = source.pagesRead
+    try rail(.downloads, archive).performClick(nil)
+    await waiting?.value
+    XCTAssertEqual(source.pagesRead, pages, "the search did not start")
+
+    await archive.reload()
+    archive.select(0, 1)
+    XCTAssertEqual(said, ["1 result"], "nothing said over Downloads")
+  }
+
+  /// History's search is off, so it does not take the focus, and Tab starts at the rail.
+  func testHistoryDoesNotFocusItsDisabledSearch() async throws {
+    let archive = try await shown(DayArchiveSource(days: [1]))
+    let window = try XCTUnwrap(archive.window)
+    try rail(.history, archive).performClick(nil)
+    XCTAssertTrue(window.firstResponder === window, "\(String(describing: window.firstResponder))")
+    XCTAssertTrue(window.initialFirstResponder === (try rail(.history, archive)))
+    try rail(.archive, archive).performClick(nil)
+    XCTAssertTrue(window.initialFirstResponder === archive.tableView)
+  }
+
   /// Show Archive and the rail's item leave an Archive that is on screen as it is.
   func testShowingTheArchiveAgainKeepsTheSearch() async throws {
     let archive = try await shown(DayArchiveSource(days: [2]))
@@ -173,7 +206,6 @@ final class ArchiveInLibraryTests: XCTestCase {
                    [AXID.Archive.day, AXID.Archive.row, AXID.Archive.row, AXID.Archive.day, AXID.Archive.row])
   }
 
-  /// Midnight passes while the window is open: "Today" becomes "Yesterday", and the selection stays.
   /// The day is as wide as its ink: the last letter is not cut off.
   func testTheDayIsNotCutOff() throws {
     for title in ["Today", "Yesterday", "Saturday"] {
@@ -199,6 +231,7 @@ final class ArchiveInLibraryTests: XCTestCase {
     return sum
   }
 
+  /// Midnight passes while the window is open: "Today" becomes "Yesterday", and the selection stays.
   func testTheHeadingsFollowTheDay() async throws {
     let archive = try await shown(DayArchiveSource(days: [1, 1]))
     archive.select(1)
@@ -375,6 +408,52 @@ final class ArchiveInLibraryTests: XCTestCase {
     XCTAssertNil(archive.hoverRestoreButton.window, "the selected row has the pill")
     table.hover(0)
     XCTAssertEqual(table.hoveredRow, -1, "a heading")
+  }
+
+  /// A double-click on Restore: the next item moves under the pointer after the first click and stays.
+  func testADoubleClickOnRestoreRestoresOneItem() async throws {
+    let source = DayArchiveSource(days: [4])
+    let archive = try await shown(source)
+    let ids = archive.rows.map(\.id)
+    let table = try XCTUnwrap(archive.tableView as? ArchiveTableView)
+    let first = archive.row(ofItem: 0)
+    // On the selected row's button: the second click hits the list.
+    archive.rowClicked(first)
+    archive.select(0)
+    archive.restorePill.performClick(nil)
+    archive.rowDoubleClicked(at: first)
+    XCTAssertEqual(source.restores, [[ids[0]]])
+    // On the button under the pointer: the second click hits it again.
+    table.hover(first)
+    archive.restoreHovered(clickCount: 1)
+    archive.restoreHovered(clickCount: 2)
+    XCTAssertEqual(source.restores, [[ids[0]], [ids[1]]])
+    // On a row: both clicks hit the same item.
+    archive.rowClicked(first)
+    archive.rowDoubleClicked(at: first + 1)
+    XCTAssertEqual(source.restores.count, 2, "two items, one click each")
+    archive.rowDoubleClicked(at: first)
+    XCTAssertEqual(source.restores.last, [ids[2]])
+  }
+
+  /// The list moves under a still pointer: the button goes to the row that is there now.
+  func testAScrollMovesTheButtonToTheRowUnderThePointer() async throws {
+    let archive = try await shown(DayArchiveSource(days: [40]))
+    let table = try XCTUnwrap(archive.tableView as? ArchiveTableView)
+    let clip = try XCTUnwrap(table.enclosingScrollView?.contentView)
+    let first = archive.row(ofItem: 0)
+    let start = table.rect(ofRow: first)
+    let top = clip.bounds.minY
+    table.pointer = { NSPoint(x: start.midX, y: start.midY + clip.bounds.minY - top) }
+    table.hoverUnderPointer()
+    XCTAssertEqual(table.hoveredRow, first)
+    clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY + table.rect(ofRow: first + 3).minY - start.minY))
+    table.enclosingScrollView?.reflectScrolledClipView(clip)
+    archive.window?.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertEqual(table.hoveredRow, first + 3)
+    table.pointer = { NSPoint(x: -10, y: 0) }
+    table.hoverUnderPointer()
+    XCTAssertEqual(table.hoveredRow, -1)
   }
 
   func testNoRestoreOnRowsWithoutASpace() async throws {

@@ -381,7 +381,7 @@ final class AppSession {
     model.currentSpaceProvider = { [weak self] in self?.windows.primaryRegular?.currentSpace }
     model.onRestored = { [weak self] restored, text in self?.didRestore(restored, toast: text) }
     model.onRestoredSeveral = { [weak self] restored, text in
-      self?.shownWindow().toasts.show(Toast(text: text, glyph: ToastText.restoredGlyph))
+      if let text { self?.shownWindow().toasts.show(Toast(text: text, glyph: ToastText.restoredGlyph)) }
       self?.loadFavicons(of: restored.map(\.nodeID))
     }
     model.onRestoreFailed = { [weak self] text in self?.shownWindow().toasts.show(Toast(text: text, kind: .error)) }

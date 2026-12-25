@@ -232,12 +232,13 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     section == .archive ? archive?.searchField ?? searchField : searchField
   }
 
-  /// What has the focus when the window opens on the section.
-  private var firstView: NSView {
+  /// What has the focus when the window opens on the section. Nothing on History, whose search is off: Tab goes to its
+  /// rail item then.
+  private var firstView: NSView? {
     switch section {
     case .archive: archive?.tableView ?? listView
     case .downloads: listView
-    case .history: searchField
+    case .history: nil
     }
   }
 
@@ -253,6 +254,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
   private func switchTo(_ next: LibrarySection) {
     guard next != .archive || archive != nil else { return }
     let hadFocus = window?.firstResponder as? NSView
+    if section == .archive, next != .archive { archive?.close() }
     section = next
     settings.libraryLastSection = next
     searchField.stringValue = ""
@@ -471,7 +473,6 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     archive?.onKeyViewsChange = { [weak self] in self?.updateKeyViewLoop() }
     window.contentView = content
     window.autorecalculatesKeyViewLoop = false
-    window.initialFirstResponder = firstView
     updateKeyViewLoop()
     appearanceDidChange()
     reload()
@@ -485,6 +486,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
       : [listView, changeLink, clearLink, openFolderPill]
     let loop = bar + railItems + views
     for (index, view) in loop.enumerated() { view.nextKeyView = loop[(index + 1) % loop.count] }
+    window?.initialFirstResponder = firstView ?? railItems.first { $0.section == section }
   }
 
   @objc private func railPressed(_ sender: LibraryRailItem) { select(sender.section) }

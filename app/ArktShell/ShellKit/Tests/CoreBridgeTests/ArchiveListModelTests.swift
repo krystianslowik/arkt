@@ -582,7 +582,7 @@ struct ArchiveListModelTests {
     _ = await harness.model.loadPage()
     var changes = 0
     harness.source.onDidChange = { _ in changes += 1 }
-    var toasts: [(Int, String)] = []
+    var toasts: [(Int, String?)] = []
     harness.model.onRestoredSeveral = { toasts.append(($0.count, $1)) }
     let ids = items.dropLast().map(\.id)
 
@@ -612,8 +612,13 @@ struct ArchiveListModelTests {
     _ = await harness.model.loadPage()
     var failures: [String] = []
     harness.model.onRestoreFailed = { failures.append($0) }
+    var restored: [(Int, String?)] = []
+    harness.model.onRestoredSeveral = { restored.append(($0.count, $1)) }
 
     #expect(harness.model.restore([refused.id] + fine.map(\.id)) == Set(fine.map(\.id)))
+
+    #expect(restored.map(\.0) == [2])
+    #expect(restored.map(\.1) == [nil], "one toast, which says both")
 
     #expect(failures == ["Restored 2 items. 1 couldn't be restored."])
     #expect(harness.model.rows.map(\.id) == [refused.id])

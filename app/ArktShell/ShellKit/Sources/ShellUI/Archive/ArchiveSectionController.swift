@@ -70,6 +70,12 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
   var onCountChange: (@MainActor () -> Void)?
   /// The views Tab reaches changed.
   var onKeyViewsChange: (@MainActor () -> Void)?
+  /// Has VoiceOver say something; tests replace it.
+  var announce: @MainActor (String, NSView) -> Void = { text, element in
+    NSAccessibility.post(element: element, notification: .announcementRequested, userInfo: [
+      .announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+    ])
+  }
   /// The time and the calendar the days and times are read in; tests set them.
   var now: @MainActor () -> Date = { Date() }
   var calendar: @MainActor () -> Calendar = {
@@ -128,6 +134,14 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
       if self.bannerView == nil, let banner = await self.dataSource.educationBanner() { self.installBanner(banner) }
       await self.reload()
     }
+  }
+
+  /// Another section shows now: a search that waits for the end of the typing does not start any more.
+  func close() { searchTask?.cancel() }
+
+  /// Says `text`, unless another section shows.
+  private func say(_ text: String, from element: NSView) {
+    if isOnScreen { announce(text, element) }
   }
 
   /// Counts the archive for the rail while another section shows; changes meanwhile are counted once more.
@@ -469,10 +483,7 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
     }
     if footerLabel.stringValue != text {
       footerLabel.stringValue = text
-      if !text.isEmpty {
-        NSAccessibility.post(element: footerLabel, notification: .announcementRequested,
-                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
-      }
+      if !text.isEmpty { say(text, from: footerLabel) }
     }
     footerLabel.isHidden = text.isEmpty
     clearLink.isEnabled = (total ?? rows.count) > 0
@@ -530,6 +541,7 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
 
   /// The list moved, by the user or because its height changed.
   @objc private func listDidScroll(_ notification: Notification) {
+    archiveTable.hoverUnderPointer()
     checkAutoLoad()
   }
 
@@ -591,17 +603,39 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
     restore(lines: tableView.selectedRowIndexes)
   }
 
+  /// The item the last single click on the list hit; nil once something was restored. The list moves up under a still
+  /// pointer then, so the second half of a double-click on Restore hits the next item.
+  private var clickedItem: UUID?
+
+  /// The first click of what may become a double-click.
+  func rowClicked(_ row: Int) { clickedItem = itemIndex(row).map { rows[$0].id } }
+
+  /// A double-click restores the item both clicks hit.
+  func rowDoubleClicked(at row: Int) {
+    guard let clickedItem, let item = itemIndex(row), rows[item].id == clickedItem else { return }
+    restore(lines: [row])
+  }
+
   /// Double-click: the clicked row; without a mouse event (keyboard, tests), the selected row.
   @objc func rowDoubleClicked(_ sender: Any?) {
     let isMouse = NSApp.currentEvent.map { [.leftMouseDown, .leftMouseUp].contains($0.type) } ?? false
-    let row = tableView.clickedRow >= 0 ? tableView.clickedRow : (isMouse ? -1 : tableView.selectedRow)
-    if row >= 0 { restore(lines: [row]) }
+    if tableView.clickedRow >= 0 {
+      rowDoubleClicked(at: tableView.clickedRow)
+    } else if !isMouse, tableView.selectedRow >= 0 {
+      restore(lines: [tableView.selectedRow])
+    }
   }
 
   /// The button on the row under the pointer, whatever is selected. The next row comes under the pointer.
   @objc func restoreHovered(_ sender: Any?) {
+    let event = NSApp.currentEvent.flatMap { [.leftMouseDown, .leftMouseUp].contains($0.type) ? $0 : nil }
+    restoreHovered(clickCount: event?.clickCount ?? 1)
+  }
+
+  /// The second click of a double-click is not meant for the next row.
+  func restoreHovered(clickCount: Int) {
     let row = archiveTable.hoveredRow
-    guard row >= 0 else { return }
+    guard row >= 0, clickCount < 2 else { return }
     restore(lines: [row])
     archiveTable.hover(row)
   }
@@ -618,6 +652,7 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
     let selected = selectedIDs
     let gone = ids.count > 1 ? dataSource.restore(ids) : dataSource.restore(first) ? [first] : []
     guard !gone.isEmpty else { return }
+    clickedItem = nil
     rows.removeAll { gone.contains($0.id) }
     total = total.map { max(0, $0 - gone.count) }
     matching = matching.map { max(0, $0 - gone.count) }
@@ -695,10 +730,7 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
     self.bannerView = bannerView
     view.needsLayout = true
     onKeyViewsChange?()
-    NSAccessibility.post(element: bannerView, notification: .announcementRequested, userInfo: [
-      .announcement: "\(banner.headline) \(banner.detail)",
-      .priority: NSAccessibilityPriorityLevel.medium.rawValue,
-    ])
+    say("\(banner.headline) \(banner.detail)", from: bannerView)
   }
 
   @objc func bannerGotIt(_ sender: Any?) { dismissBanner() }
@@ -858,6 +890,7 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
       self?.itemIndex(row) != nil
     }
     archiveTable.onHoverChange = { [weak self] in self?.updateRestoreButtons() }
+    archiveTable.onFirstClick = { [weak self] row in self?.rowClicked(row) }
     archiveTable.onNavigationKey = { [weak self] in self?.userDidMove() }
     archiveTable.onReturn = { [weak self] in self?.restoreSelected(nil) }
 

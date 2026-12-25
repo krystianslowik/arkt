@@ -37,6 +37,13 @@ final class ArchiveTableView: NSTableView {
   /// The row under the pointer, for the hover fill and its Restore; -1 when none.
   private(set) var hoveredRow = -1
   var onHoverChange: (@MainActor () -> Void)?
+  /// A click that is not the second of a double-click, with its row (-1: none), before the table acts on it.
+  var onFirstClick: (@MainActor (Int) -> Void)?
+  /// Where the pointer is in the table; nil while the window is not key, when hovering does nothing. Tests set it.
+  lazy var pointer: @MainActor () -> NSPoint? = { [weak self] in
+    guard let self, let window, window.isKeyWindow else { return nil }
+    return convert(window.mouseLocationOutsideOfEventStream, from: nil)
+  }
   /// The row the keyboard moved to last, which has the focus ring; -1 when the pointer chose, or nothing is chosen.
   private(set) var keyboardRow = -1 { didSet { if keyboardRow != oldValue { updateKeyboardRing() } } }
   /// Where a Shift-arrow selection started, and what it selected: another selection since starts a new one.
@@ -124,6 +131,7 @@ final class ArchiveTableView: NSTableView {
 
   override func mouseDown(with event: NSEvent) {
     keyboardRow = -1
+    if event.clickCount < 2 { onFirstClick?(row(at: convert(event.locationInWindow, from: nil))) }
     super.mouseDown(with: event)
   }
 
@@ -174,7 +182,13 @@ final class ArchiveTableView: NSTableView {
   }
 
   /// The pointer is over `row` without having moved: the row under it went away and the next one took its place.
-  func hover(_ row: Int) { setHoveredRow(row < numberOfRows && isSelectableRow(row) ? row : -1) }
+  func hover(_ row: Int) { setHoveredRow(row >= 0 && row < numberOfRows && isSelectableRow(row) ? row : -1) }
+
+  /// The list moved under a pointer that may stand still.
+  func hoverUnderPointer() {
+    guard let point = pointer() else { return }
+    hover(visibleRect.contains(point) ? row(at: point) : -1)
+  }
 
   private func setHoveredRow(_ row: Int) {
     guard row != hoveredRow else { return }
