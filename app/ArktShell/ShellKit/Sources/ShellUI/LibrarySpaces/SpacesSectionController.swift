@@ -455,8 +455,8 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   func redo() { step(from: \.redoStack, to: \.undoStack, verb: "Moved again") }
 
   /// Takes the newest move back. One whose rows have all moved on since has nothing to take back: with `triesOlder` the
-  /// next older one is tried. One the sidebar refuses whole stays the newest, so it can be tried again, and no older one
-  /// goes before it. When only some rows are refused, the others are taken back and the refused ones stay where they are.
+  /// next older one is tried. One the sidebar refuses whole stays the newest, so it can be tried again, and no older
+  /// one goes before it. When only some rows are refused, the others go back and the refused ones stay where they are.
   private func step(from: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>,
                     to: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>, verb: String,
                     triesOlder: Bool = true) {
