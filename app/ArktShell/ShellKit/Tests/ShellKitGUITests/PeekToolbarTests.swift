@@ -277,6 +277,46 @@ final class PeekToolbarTests: XCTestCase {
     XCTAssertEqual(bars.map(\.alphaValue), [1, 1])
   }
 
+  // MARK: The loading line (#649)
+
+  /// The source's line stays on its card, under the Peek's scrim and unannounced. The Peek's own page shows none: the
+  /// design has it on content cards only.
+  func testTheLoadingLineStaysOnTheSourcesCard() throws {
+    let harness = try Harness()
+    defer { harness.controller.close() }
+    let loading = harness.controller.pageLoading
+    var time = 0.0, timers: [@MainActor () -> Void] = [], said: [String] = []
+    loading.now = { time }
+    loading.schedule = { _, fire in
+      timers.append(fire)
+      return {}
+    }
+    loading.announce = { said.append($0) }
+    let source = try XCTUnwrap(harness.controller.engineTab(of: harness.source))
+    harness.engine.finishLoad(source, title: "Mail")
+    time = 5
+    for fire in timers { fire() }
+    timers = []
+    said = []
+    let (tab, card, _) = try harness.open()
+    let sourceCard = harness.controller.rootView.card
+    time = 10
+    for fire in timers { fire() }
+    XCTAssertEqual(harness.engine.snapshot(of: tab)?.isLoading, true, "fixture: the Peek's page loads")
+    XCTAssertNotEqual(sourceCard.loadingEdge?.isShown, true)
+    XCTAssertFalse(card.surface.subviews.contains { $0 is LoadingEdgeView })
+
+    timers = []
+    harness.engine.reload(source)
+    time = 20
+    for fire in timers { fire() }
+    XCTAssertEqual(sourceCard.loadingEdge?.isShown, true)
+    XCTAssertEqual(said, [], "the source is out of VoiceOver's reach")
+    let order = harness.controller.rootView.subviews
+    XCTAssertLessThan(try XCTUnwrap(order.firstIndex(of: sourceCard)),
+                      try XCTUnwrap(order.firstIndex(of: try XCTUnwrap(harness.peek.overlay))))
+  }
+
   // MARK: Split View
 
   /// Over a wide pane the strip belongs to the Peek; both panes keep their own address.
