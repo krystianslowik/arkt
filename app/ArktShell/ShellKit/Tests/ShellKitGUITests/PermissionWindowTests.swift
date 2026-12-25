@@ -133,6 +133,23 @@ final class PermissionWindowTests: XCTestCase {
     XCTAssertEqual(card.panel.frame, before)
   }
 
+  /// The card looks like its window, and its text starts where its stacked buttons do.
+  func testTheCardFollowsItsWindowAndItsTextLinesUpWithTheButtons() throws {
+    controller.window?.appearance = NSAppearance(named: .darkAqua)
+    controller.activate(node: first)
+    let tab = try XCTUnwrap(controller.currentTab)
+    _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.camera, .microphone]))
+    let card = try XCTUnwrap(controller.messageCards.panel(for: tab)), question = try XCTUnwrap(card.question)
+    XCTAssertEqual(card.root.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .darkAqua)
+    question.layoutSubtreeIfNeeded()
+    let texts = question.subviews.compactMap { $0 as? NSTextField }.filter { !$0.isHidden && !$0.stringValue.isEmpty }
+    XCTAssertFalse(texts.isEmpty)
+    for text in texts {
+      XCTAssertEqual(text.frame.minX + DialogSheetView.labelTextInset, MessageMetrics.padding, text.stringValue)
+    }
+    XCTAssertEqual(question.blockButton.convert(question.blockButton.bounds, to: question).minX, MessageMetrics.padding)
+  }
+
   /// A page's dialog lies above the card, whichever came first.
   func testAPagesDialogLiesAboveTheCard() throws {
     controller.activate(node: first)

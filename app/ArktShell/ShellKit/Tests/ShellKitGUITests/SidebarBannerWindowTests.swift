@@ -413,6 +413,8 @@ final class SidebarBannerWindowTests: XCTestCase {
     content.dismissButton.performClick(nil)
     XCTAssertFalse(attachment.popover.isShown)
     XCTAssertNil(harness.model.current)
+    // The click closes it with a fade; its window lives until that has ended (#805).
+    waitUntil("the popover faded out") { panel.parent == nil && !panel.isVisible }
   }
 
   /// The pill is styled for the popover's flavor from its first frame, not light first and dark on the next pass.
