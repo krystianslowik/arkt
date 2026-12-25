@@ -436,6 +436,10 @@ final class PrivateWindowTargetTests: XCTestCase {
       let background = try XCTUnwrap(window.privatePageOrder.pages.last)
       XCTAssertNotEqual(background, shown, name)
 
+      // Its first load began before the window had it; a second one reports its start to a window that has.
+      rig.engine.finishLoad(background, title: "Loaded")
+      clock.advance(by: 5)
+      XCTAssertFalse(lineIsUp(window), name)
       rig.engine.navigate(background, to: URL(string: "https://example.org/slow")!)
       for _ in 0..<20 {
         clock.advance(by: 0.1)
