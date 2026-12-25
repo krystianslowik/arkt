@@ -6,6 +6,8 @@ import Carbon.HIToolbox
 class ShortcutRecorderButton: ArchivePillButton {
   init() { super.init(style: .neutral, title: "") }
 
+  override var showsValue: Bool { true }
+
   override var acceptsFirstResponder: Bool { true }
   /// Focus left the recorder (a click on another control, the search field); the owner stops listening.
   var onResign: (@MainActor () -> Void)?

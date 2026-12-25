@@ -149,7 +149,11 @@ class ArchivePillButton: NSButton {
   override func updateLayer() { restyle() }
 
   private var isQuiet: Bool { style == .quiet || style == .quietDestructive }
-  private var titleFont: NSFont { .systemFont(ofSize: metrics.fontSize, weight: isQuiet ? .medium : .semibold) }
+  /// The title is a value, such as a recorded shortcut, not an action: it has the pickers' regular weight.
+  var showsValue: Bool { false }
+  var titleFont: NSFont {
+    .systemFont(ofSize: metrics.fontSize, weight: showsValue ? .regular : isQuiet ? .medium : .semibold)
+  }
 
   private var displayedTitle: NSAttributedString {
     let color = displayedTitleColor.nsColor()

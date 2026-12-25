@@ -366,9 +366,12 @@ extension SettingsWindowController {
   private func shortcutsFooter() -> SettingsBlockView {
     let note = settingsLabel("App shortcuts take priority over page shortcuts.", size: 12)
     note.textColor = ShellTokens.secondaryText.resolve(window?.contentView?.archiveFlavor ?? .light).nsColor()
-    let reset = destructive(.shortcuts, "resetAll", "Reset All Shortcuts...") { [weak self] in
-      self?.askToResetShortcuts()
-    }
+    let reset = ArchiveLinkButton(style: .destructive, title: "Reset All Shortcuts...", fontSize: 13)
+    let target = SettingsActionTarget { [weak self] in self?.askToResetShortcuts() }
+    actionTargets.append(target)                 // targets are weak
+    reset.target = target
+    reset.action = #selector(SettingsActionTarget.fire(_:))
+    identify(reset, .shortcuts, "resetAll")
     reset.isEnabled = !(services.shortcutEditor?.overrides.isEmpty ?? true)
     reset.disabledOpacity = Float(SettingsTokens.disabledControlAlpha)
     shortcutResetAll = reset
@@ -377,8 +380,9 @@ extension SettingsWindowController {
     holder.addSubview(reset)
     return SettingsFixedBlock(holder, height: 34) { view, rect in
       view.frame = rect
-      let resetSize = reset.intrinsicContentSize                     // ends where the controls in the groups do
-      reset.frame = NSRect(x: rect.width - 12 - resetSize.width, y: ((rect.height - resetSize.height) / 2).rounded(),
+      let resetSize = reset.intrinsicContentSize                     // its text ends where the groups' controls do
+      reset.frame = NSRect(x: rect.width - 12 + reset.textInset - resetSize.width,
+                           y: ((rect.height - resetSize.height) / 2).rounded(),
                            width: resetSize.width, height: resetSize.height)
       let width = max(40, reset.frame.minX - 16 - 10)
       let height = settingsTextHeight(note, width: width)

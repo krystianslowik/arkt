@@ -51,6 +51,13 @@ struct ControlStyleTests {
     }
   }
 
+  /// A shortcut field holds a value, like a picker; Set Shortcut beside it is an action.
+  @Test func aShortcutFieldHasThePickersWeight() {
+    #expect(ShortcutRecorderButton().titleFont == PickerFace.font(.normal))
+    let set = ArchivePillButton(style: .neutral, title: "Set Shortcut")
+    #expect(set.titleFont == .systemFont(ofSize: 13, weight: .semibold))
+  }
+
   @Test func pressedShowsAtOnceAndOffFades() {
     let button = ArchivePillButton(style: .neutral, title: "Open")
     let rest = button.displayedFill
