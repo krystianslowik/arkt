@@ -114,23 +114,23 @@ final class AboutView: NSView {
   init(info: AboutInfo) {
     versionLabel = TokenLabel(wrappingLabelWithString: info.version ?? "")
     chromiumLabel = TokenLabel(wrappingLabelWithString: info.chromium ?? "")
-    websiteButton = ArchivePillButton(style: .primary, title: AboutWindowController.website.host() ?? "arkt.dev")
+    websiteButton = ArchivePillButton(style: .primary, title: HostDisplay.hostOrAddress(AboutWindowController.website))
     super.init(frame: NSRect(origin: .zero, size: AboutMetrics.content))
     wantsLayer = true
     wordmarkView.image = Self.wordmark
     wordmarkView.imageScaling = .scaleAxesIndependently
-    wordmarkView.setAccessibilityLabel("Arkt")
-    wordmarkView.setAccessibilityIdentifier(AXID.About.wordmark)
+    wordmarkView.setAccessibilityLabelWithCell("Arkt")
+    wordmarkView.setAccessibilityIdentifierWithCell(AXID.About.wordmark)
     for (label, id) in [(versionLabel, AXID.About.version), (chromiumLabel, AXID.About.chromium)] {
       label.isSelectable = true                      // to copy it into a report
       label.allowsEditingTextAttributes = true       // or a click takes the style away
       label.isHidden = label.stringValue.isEmpty
-      label.setAccessibilityIdentifier(id)
+      label.setAccessibilityIdentifierWithCell(id)
     }
     websiteButton.target = self
     websiteButton.action = #selector(openWebsite(_:))
-    websiteButton.setAccessibilityIdentifier(AXID.About.website)
-    websiteButton.setAccessibilityHelp("Opens in a new tab")
+    websiteButton.setAccessibilityIdentifierWithCell(AXID.About.website)
+    websiteButton.setAccessibilityHelpWithCell("Opens in a new tab")
     websiteButton.keyEquivalent = "\r"
     for view in [markView, wordmarkView, versionLabel, chromiumLabel, websiteButton] as [NSView] { addSubview(view) }
     restyle()

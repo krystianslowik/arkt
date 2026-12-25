@@ -137,8 +137,12 @@ final class AboutWindowTests: XCTestCase {
 
   func testVoiceOverReadsTheNameTheVersionsAndTheButton() throws {
     let view = open().content
-    XCTAssertEqual(view.wordmarkView.accessibilityLabel(), "Arkt")
-    XCTAssertEqual(view.websiteButton.accessibilityHelp(), "Opens in a new tab")
+    // VoiceOver gets a control's cell.
+    XCTAssertEqual(view.wordmarkView.cell?.accessibilityLabel(), "Arkt")
+    XCTAssertEqual(view.wordmarkView.cell?.accessibilityRole(), .image)
+    XCTAssertEqual(view.versionLabel.cell?.accessibilityValue() as? String, "Version 0.1.0 (2)")
+    XCTAssertEqual(view.websiteButton.cell?.accessibilityHelp(), "Opens in a new tab")
+    XCTAssertEqual(view.websiteButton.cell?.accessibilityIdentifier(), AXID.About.website)
     let shown = NSAccessibility.unignoredChildren(from: view.subviews)
     XCTAssertEqual(shown.count, 4, "the wordmark, two lines and the button; not the mark")
   }
