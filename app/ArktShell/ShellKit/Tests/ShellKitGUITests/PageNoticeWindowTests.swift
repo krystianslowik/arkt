@@ -45,7 +45,7 @@ final class PageNoticeWindowTests: XCTestCase {
     XCTAssertEqual(view.titleLabel.stringValue, "Nothing open in Work")
     XCTAssertEqual(view.sentenceLabel.stringValue, "Open a page and it shows up here.")
     XCTAssertEqual(view.mainButton.title, "New Tab")
-    XCTAssertTrue(view.secondButton.isHidden)
+    XCTAssertEqual(view.subviews.filter { $0 is ArchivePillButton }, [view.mainButton], "no second button")
     XCTAssertEqual(view.accessibilityIdentifier(), AXID.EmptyPage.root)
     XCTAssertEqual(view.theme, controller.sidebarController.drawnSpace(space)?.theme)
 
