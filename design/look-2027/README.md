@@ -286,6 +286,8 @@ narrower than 480. One large symbol at the top right, see below. A long title or
 | Empty Space | Nothing open in <Space name> | Open a page and it shows up here. | **New Tab** |
 | Private window without a page | Nothing open in this window | Open a page and it shows up here. | **New Tab** |
 
+The first page after setup is built on these rules too: [`design/first-page`](../first-page/README.md) (#1050), states `first-page*`.
+
 The maintainer confirmed the last two on 2026-12-25. Today both are a blank card. They follow every rule below: contrast,
 wrapping, symbol, Increase Contrast. New Tab opens the command bar, as Cmd-T does. The private window's card has the window's own
 backdrop (`PrivateBackdrop`), for both kinds, Incognito and Blank; only the symbol differs (`page-private`, `page-private-blank`). `page-empty-small` shows both on narrow cards, with a long
