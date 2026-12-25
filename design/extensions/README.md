@@ -196,8 +196,8 @@ Prototype: `../look-2027/prototype.html#extensions-policy`, pictures in `screens
 - **Grip**: hidden, not dimmed. Its room stays, so icons and names keep one line.
 - **Pin button**: pressed and disabled (38 %), tooltip "Pinned by your organization". VoiceOver: "Pin Staff Sign-In, on,
   dimmed", help "Pinned by your organization".
-- **Moving the others**: a pinned extension moves only up to a policy-pinned row, not past it. The dragged row still follows
-  the pointer; the line shows where it will land. Move Up and Move Down are disabled at that row.
+- **Moving the others**: a pinned extension moves only to a place where another movable one stands; with policy pins at the
+  end, as usual, that means not past them. The dragged row still follows the pointer; the line shows where it will land. Move Up and Move Down are disabled at that row.
 - **The rest of the row** works as always: a click runs the extension, and the more button opens its menu.
 - **Private window**: no row can change. Every grip is hidden and every pin button is disabled, with the tooltip "Pins
   can't be changed in a private window". No extra line in the panel. It is also the tooltip of a policy-pinned

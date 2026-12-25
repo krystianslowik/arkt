@@ -168,8 +168,9 @@ it again. (1) The page is not dimmed, so that one sees when it comes back. (1)
 
 ![Other tabs are affected](screens/sheet-hung-shared-light.png)
 
-Other tabs can run in the same process and end with it. Then a second sentence names them by title, three at most: "This also
-reloads: Release checklist, Weekend recipes, Atlas of mosses and 2 more." They are reloaded too.
+Other tabs can run in the same process and end with it. They are reloaded too. Then the text says "Text you typed on these pages
+would be lost.", and a second sentence names the other tabs by title, three at most: "This also reloads: Release checklist,
+Weekend recipes, Atlas of mosses and 2 more." A tab of a private window is never named there; it is "A private page".
 
 ![In a split view](screens/sheet-split-light.png)
 
