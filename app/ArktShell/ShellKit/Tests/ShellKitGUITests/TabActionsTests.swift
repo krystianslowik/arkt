@@ -590,7 +590,7 @@ final class TabActionsTests: XCTestCase {
 
     XCTAssertEqual(try harness.outline().selectedNodes, [world.today[0], world.today[2]])
     XCTAssertEqual(harness.current, world.today[0], "Cmd-click does not activate")
-    XCTAssertEqual(try harness.rowState(world.today[2]), .contentVisible, "the selected fill")
+    XCTAssertEqual(try harness.rowState(world.today[2]), .multiSelected, "the selected fill")
     XCTAssertEqual(try harness.rowState(world.today[0]), .current, "current wins over selected")
     XCTAssertEqual(try harness.rowState(world.today[1]), .normal)
 
