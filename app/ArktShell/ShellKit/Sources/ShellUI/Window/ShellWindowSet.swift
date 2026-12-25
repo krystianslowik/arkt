@@ -39,7 +39,9 @@ public final class ShellWindowSet {
     didSet { downloads?.primaryWindow = { [weak self] in self?.primary } }
   }
   /// The sidebar banner (#648): every window this set builds shows its notice. Nil: no banner.
-  public var sidebarBanner: SidebarBannerCenter?
+  public var sidebarBanner: SidebarBannerCenter? {
+    didSet { sidebarBanner?.activeDownloadCount = { [weak self] in self?.downloads?.model.activeItems.count ?? 0 } }
+  }
 
   private let hostLookup: HostLookup?
   private let recoveryPageSource: (any RecoveryPageSource)?
