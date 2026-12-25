@@ -106,7 +106,8 @@ struct FavoriteSplitStackTests {
   }
 
   /// The ring is clear over its whole width on 1x and 2x displays. The outer point lies where the continuous corner
-  /// begins, so at 1x its soft edge keeps 4 % of the icon below; a ring half a point too narrow keeps about 10 % at 2x and half at 1x.
+  /// begins, so at 1x its soft edge keeps 4 % of the icon below; a ring half a point too narrow keeps about 10 %
+  /// at 2x and half at 1x.
   @Test(arguments: [1, 2])
   func theRingIsClearOverItsWholeWidth(scale: Int) throws {
     let icon = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
