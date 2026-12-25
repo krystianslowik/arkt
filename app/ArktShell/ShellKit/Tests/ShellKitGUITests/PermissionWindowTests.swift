@@ -163,4 +163,82 @@ final class PermissionWindowTests: XCTestCase {
     XCTAssertNil(panel.panel.parent)
     XCTAssertNil(controller.messageCards.panel(for: tab))
   }
+
+  // MARK: Split View and Peek
+
+  private func ask(_ tab: TabID, _ host: String) -> EngineEvent {
+    .permissionRequested(PermissionRequest(
+      id: PermissionRequestID(), tab: tab, origin: host, kinds: [.notifications], title: "\(host) wants to",
+      items: ["Show notifications"], allowTitle: "Allow", allowThisTimeTitle: nil, blockTitle: "Block"))
+  }
+
+  private func screenFrame(of tab: TabID) throws -> NSRect {
+    let page = try XCTUnwrap(engine.contentView(for: tab))
+    return try XCTUnwrap(page.window).convertToScreen(page.convert(page.bounds, to: nil))
+  }
+
+  /// Each pane's question stands in its own pane, and F6 in a pane goes to that pane's.
+  func testEachSplitPaneHasItsOwnQuestion() throws {
+    var sidebar = SidebarModel.Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    let split = try sidebar.addSplit(orientation: .horizontal, widthFactors: [0.5, 0.5], in: .today(space))
+    let panes = try ["a", "b"].map {
+      try sidebar.addTab(url: URL(string: "https://example.com/\($0)")!, title: $0, in: .split(split))
+    }
+    controller.close()
+    controller = ShellWindowController(engine: engine, sidebar: ModelSidebarSource(sidebar: sidebar, now: { .now }))
+    controller.window?.setFrame(NSRect(x: 100, y: 100, width: 1200, height: 800), display: false)
+    controller.showWindow(nil)
+    controller.messageCards.reduceMotion = { true }
+    controller.activate(node: panes[0])
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    let tabs = try panes.map { try XCTUnwrap(controller.engineTab(of: $0)) }
+    for (tab, host) in zip(tabs, ["a.example", "b.example"]) { controller.messageCards.handle(ask(tab, host)) }
+
+    let cards = try tabs.map { try XCTUnwrap(controller.messageCards.panel(for: $0)) }
+    for (tab, card) in zip(tabs, cards) {
+      XCTAssertTrue(try screenFrame(of: tab).contains(card.panel.frame), "inside its own pane")
+    }
+    XCTAssertTrue(controller.focusInfobarStrip(try key(KeyCode.f6), in: tabs[1]))
+    XCTAssertNotNil(cards[1].keyboardFocusedControl)
+    XCTAssertNil(cards[0].keyboardFocusedControl)
+  }
+
+  /// A Peek covers the page it came from: that page's question waits, the Peek's own shows inside the Peek, and the
+  /// first comes back when the Peek closes.
+  func testThePageUnderAPeekKeepsItsQuestionBack() throws {
+    controller.activate(node: first)
+    let source = try XCTUnwrap(controller.currentTab)
+    controller.peek.reduceMotion = { true }
+    controller.peek.animator.drivesDisplayLink = false
+    controller.peek.open(URL(string: "https://peeked.example/")!, from: source)
+    controller.peek.animator.settleNow()
+    let peeked = try XCTUnwrap(controller.peek.session?.tab)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+
+    controller.messageCards.handle(ask(source, "source.example"))
+    XCTAssertNil(controller.messageCards.panel(for: source), "nothing over the Peek that is not the Peek's")
+    controller.messageCards.handle(ask(peeked, "peeked.example"))
+    let card = try XCTUnwrap(controller.messageCards.panel(for: peeked))
+    XCTAssertTrue(try screenFrame(of: peeked).contains(card.panel.frame), "inside the Peek")
+    XCTAssertTrue(controller.focusInfobarStrip(try key(KeyCode.f6), in: peeked))
+    XCTAssertNotNil(card.keyboardFocusedControl)
+
+    controller.peek.close(.control)
+    XCTAssertNil(controller.messageCards.panel(for: peeked), "gone as the Peek starts to close")
+    controller.peek.animator.settleNow()
+    XCTAssertNil(controller.peek.session)
+    XCTAssertNil(controller.messageCards.panel(for: peeked), "and stays gone")
+    XCTAssertEqual(controller.messageCards.panel(for: source)?.question?.request.origin, "source.example")
+  }
+
+  /// A page that is showing its question when the Peek opens takes it down.
+  func testAPeekTakesTheQuestionUnderItDown() throws {
+    controller.activate(node: first)
+    let source = try XCTUnwrap(controller.currentTab)
+    controller.messageCards.handle(ask(source, "source.example"))
+    XCTAssertNotNil(controller.messageCards.panel(for: source))
+    controller.peek.open(URL(string: "https://peeked.example/")!, from: source)
+    XCTAssertNil(controller.messageCards.panel(for: source))
+  }
 }

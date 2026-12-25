@@ -133,8 +133,12 @@ public final class MessagePresenter {
     }
   }
 
-  /// Takes every panel down without answering, as the window goes away.
-  public func closeAll() { host.dismissAll() }
+  /// Takes every panel down without answering, as the window goes away. Nothing shows here again.
+  public func closeAll() {
+    queues = [:]
+    seen = [:]
+    host.dismissAll()
+  }
 
   // MARK: Keyboard
 

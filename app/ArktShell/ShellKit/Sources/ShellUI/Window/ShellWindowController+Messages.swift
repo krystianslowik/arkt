@@ -3,12 +3,11 @@ import EngineAPI
 
 extension ShellWindowController {
   /// A page's questions and messages stand over its page view while that is on screen: the card's page, a split pane's
-  /// page, or the Peek's.
+  /// page, or the Peek's. The page under a Peek waits: its card would lie over the Peek and look like the Peek's.
   func makeMessagePresenter() -> MessagePresenter {
     let presenter = MessagePresenter(engine: engine) { [weak self] tab in
-      guard let view = self?.engine.contentView(for: tab), view.window != nil, !view.isHiddenOrHasHiddenAncestor else {
-        return nil
-      }
+      guard let self, !peekHidesMessages(of: tab), let view = engine.contentView(for: tab), view.window != nil,
+            !view.isHiddenOrHasHiddenAncestor else { return nil }
       return view
     }
     presenter.stand(below: infobarStrips)
@@ -16,6 +15,11 @@ extension ShellWindowController {
     presenter.dialogAbove = { [weak self] tab in self?.javaScriptDialogs.panel(for: tab)?.panel }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
     return presenter
+  }
+
+  private func peekHidesMessages(of tab: TabID) -> Bool {
+    guard let session = peek.session else { return false }
+    return session.source == tab || session.tab == tab && (session.phase == .closing || session.phase == .expanding)
   }
 
   /// The page the find bar is over.
