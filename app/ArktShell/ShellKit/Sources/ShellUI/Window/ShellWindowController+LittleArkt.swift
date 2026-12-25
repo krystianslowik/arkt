@@ -19,7 +19,7 @@ extension ShellWindowController: LittleArktFlightDestination {
   /// The row at the top of Today in `space`, mapped to `tab` (the page itself is still in the Little Arkt window),
   /// and that Space shown. Nil when the sidebar refuses the row.
   func beginReceiving(_ tab: TabID, in space: SpaceID?) -> NodeID? {
-    guard let snapshot = engine.snapshot(of: tab) else { return nil }
+    guard !isPrivateWindow, let snapshot = engine.snapshot(of: tab) else { return nil }       // #1203
     let url = snapshot.url ?? Self.blankPage
     let title = snapshot.title.isEmpty ? HostDisplay.savedTitle(for: url) : snapshot.title
     guard let target = space ?? currentSpace ?? createSpace() else { return nil }

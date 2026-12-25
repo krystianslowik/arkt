@@ -676,9 +676,11 @@ public final class PeekController {
 
   // MARK: - Open as Tab (Cmd-O, BH-148, KB-076)
 
-  /// The Peek becomes a Today tab at the top of Today in the source's Space, selected, with its history.
+  /// The Peek becomes a Today tab at the top of Today in the source's Space, selected, with its history. In a blank or
+  /// incognito window it becomes a private page instead (#1203); past the cap it stays a Peek, and the toast says why.
   public func openAsTab() {
     guard let session, let overlay, session.phase == .open || session.phase == .opening else { return }
+    if shell.isPrivateWindow, shell.privatePageOrder.isFull { return shell.showPrivatePageCapToast() }
     let target = shell.rootView.card.frame
     expand(into: target, overlay: overlay) { [weak self] in self?.commitAsTab() }
   }
@@ -697,6 +699,14 @@ public final class PeekController {
     guard let session else { return }
     shell.beginPageChange()
     defer { shell.endPageChange() }
+    if shell.isPrivateWindow {
+      let isFull = shell.privatePageOrder.isFull              // a page may have opened during the motion
+      teardown(closingTab: isFull)
+      if isFull { return shell.showPrivatePageCapToast() }
+      shell.showAsPrivatePage(session.tab)
+      fadeInContent()
+      return
+    }
     let (url, title) = pageInfo(session)
     let sourceNode = shell.nodeByTab[session.source]
     guard let space = sourceNode.flatMap({ shell.sidebar.spaceID(containing: $0) }) ?? shell.currentSpace
@@ -810,6 +820,10 @@ public final class PeekController {
   // MARK: - New Today tab (BH-146, Shift-click inside a Peek)
 
   private func openTodayTab(_ url: URL, from source: TabID) {
+    if shell.isPrivateWindow {                                // #1203: a private page; past the cap the Peek stays
+      if session != nil, !shell.privatePageOrder.isFull { teardown(closingTab: true) }
+      return shell.openPrivately(url, inNewPage: true)
+    }
     let node = shell.nodeByTab[source] ?? session.flatMap { shell.nodeByTab[$0.source] }
     guard let space = node.flatMap({ shell.sidebar.spaceID(containing: $0) }) ?? shell.currentSpace else { return }
     shell.beginPageChange()

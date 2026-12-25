@@ -152,14 +152,25 @@ public final class ShellWindowSet {
     return open.first
   }
 
-  /// The most recently main regular window, never a blank or incognito one: where Settings opens a browser link
-  /// (#600). Nil when none is open.
+  /// The most recently main regular window, never a blank or incognito one: where every page of the shared sidebar
+  /// goes (Open in, a link from another app, a tab picked elsewhere) and where Settings opens a browser link (#600).
+  /// Nil when none is open.
   public var primaryRegular: ShellWindowController? {
     let open = controllers.filter { !$0.isPrivateWindow }
     for id in mainOrder.reversed() {
       if let controller = open.first(where: { ObjectIdentifier($0) == id }) { return controller }
     }
     return open.first
+  }
+
+  /// Shows the tab `node` in the most recent regular window, or in a new one when none is open. Nothing for a row that
+  /// is gone, or one whose page is live in a private window: a private page never moves out.
+  public func showInRegularWindow(_ node: NodeID) {
+    guard sidebar.node(node) != nil,
+          !controllers.contains(where: { $0.isPrivateWindow && $0.tabsByNode[node] != nil }) else { return }
+    let window = primaryRegular ?? openWindow(opensFirstTab: false)
+    window.showWindow(nil)
+    window.activate(node: node)
   }
 
   // Test observation after initial recovery routing, before the caller can change the window.
@@ -309,7 +320,9 @@ public final class ShellWindowSet {
     if mayShowHomepage { homepageWindow = controller }
     // New Window opens on the Space the window it was pressed in shows (BH-170); a launch window opens a tab of the
     // first Space instead.
-    if !opensFirstTab, let space = opener?.currentSpace { controller.sidebarController.showSpace(space) }
+    if !opensFirstTab, let space = opener?.currentSpace ?? primaryRegular?.currentSpace {
+      controller.sidebarController.showSpace(space)
+    }
     place(controller, near: anchor)
     controller.showWindow(nil)
     return controller
@@ -415,7 +428,7 @@ public final class ShellWindowSet {
     if let opener = request.openerWindow, let source = open.first(where: { $0.engineWindow == opener }) {
       return source.currentSpace
     }
-    return primary?.currentSpace
+    return primaryRegular?.currentSpace
   }
 
   private func windowOpened(_ id: EngineWindowID) {
@@ -527,14 +540,14 @@ public final class ShellWindowSet {
   private func makeLittleArkt(isPopup: Bool, frame: CGRect) -> LittleArktWindowController {
     let little = LittleArktWindowController(engine: engine, isPopup: isPopup, frame: frame)
     little.reduceMotion = { [weak self] in self?.littleArktReduceMotion() ?? false }
-    little.targetSpace = { [weak self] in self?.primary?.littleArktTargetSpace }
+    little.targetSpace = { [weak self] in self?.primaryRegular?.littleArktTargetSpace }
     little.spaces = { [weak self] in
       guard let self else { return [] }
       return self.sidebar.spaceOrder.compactMap { self.sidebar.space($0) }
     }
     little.onOpenIn = { [weak self] tab, space, dialog in
       guard let self else { return false }
-      let target = self.primary ?? self.openWindow(opensFirstTab: false)
+      let target = self.primaryRegular ?? self.openWindow(opensFirstTab: false)
       return target.receiveMovedTab(tab, in: space, dialog: dialog)
     }
     little.onOpenInNewWindow = { [weak self] tab, dialog in             // the chooser's Open in New Window (#356)
@@ -546,7 +559,7 @@ public final class ShellWindowSet {
       }
       return true
     }
-    little.flightDestination = { [weak self] in self?.primary }        // #352: an open main window only
+    little.flightDestination = { [weak self] in self?.primaryRegular }  // #352: an open main window only
     little.onResize = { [weak self] size in self?.littleArktSize = size }
     little.onClosed = { [weak self] closed in
       self?.littleArktWindows.removeAll { $0 === closed }
@@ -738,6 +751,7 @@ public final class ShellWindowSet {
     controller.onTakeOverLiveTab = { [weak self, weak controller] node in
       self?.releaseLiveTab(of: node, for: controller) ?? .notLive
     }
+    controller.sidebarController.onActivateElsewhere = { [weak self] node in self?.showInRegularWindow(node) }
     controller.onDragOutToNewWindow = { [weak self] node, point in self?.openWindow(showing: node, at: point) }
     controller.onOpenLinkInLittleArkt = { [weak self, weak controller] url, privateKind in                  // #356
       guard let self else { return }
