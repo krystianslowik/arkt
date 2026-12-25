@@ -4,7 +4,7 @@
 > and the Little Arkt lookup together. The prototype and all screens here show them. This document keeps the behavior.
 
 Design for the command bar (#988, replacing the hybrid from #112): the overlay that Cmd-T and Cmd-L open to type an
-address, search, switch to an open tab, show a folder, open a page from history or run an extension. Everyday chrome, so it uses the system font.
+address, search, switch to an open tab, show a folder, open a page from history, run an extension or run a menu command. Everyday chrome, so it uses the system font.
 
 The maintainer's brief: "simple, fast and reliable". One field, one list, no modes, nothing to learn. The grouped
 direction was picked from four mocks (Spotlight, Inline, Grouped, Answer first). The previous hybrid is kept in
@@ -12,10 +12,10 @@ direction was picked from four mocks (Spotlight, Inline, Grouped, Answer first).
 #988 pull request.
 
 - Prototype: [`prototype/index.html`](prototype/index.html), the bar and the lookup. States by URL hash:
-  `#s=field|empty|search|hover|url|worst|none|small|small-search|lookup|lookup-long&theme=light|dark`. The window is 1280 x 800,
+  `#s=field|empty|search|hover|url|worst|none|small|small-search|commands-empty|commands|commands-long|newtab-commands|newtab-only-command|small-commands|small-newtab-commands|lookup|lookup-long&theme=light|dark`. The window is 1280 x 800,
   640 x 420 (the minimum) for `small*`, a screen of 1440 x 900 for `lookup*`. More: `w=`, `h=`, `side=off` (sidebar
   hidden), `split=1` (Split View), `sel=last`, `solid=1` (Reduce Transparency, for measuring).
-- Screens: [`screens/`](screens/), `<state>-<light|dark>.png`, 2x (`worst` 1.5x), each under 400 KB, without color reduction. Titles and URLs are synthetic.
+- Screens: [`screens/`](screens/), `<state>-<light|dark>.png`, 2x (`worst` and `commands-long` 1.5x), each under 400 KB, without color reduction. Titles and URLs are synthetic.
 - Render (zsh, from the repo root; headless Chromium from Playwright):
 
       CH=$(print -l ~/Library/Caches/ms-playwright/chromium_headless_shell-*/**/chrome-headless-shell(N) | tail -1)
@@ -25,15 +25,17 @@ direction was picked from four mocks (Spotlight, Inline, Grouped, Answer first).
 
 ## What it is, and what it is not
 
-One text field and one list. The list has up to five groups, in a fixed order: **Tabs**, **Folders**, **History**,
-**Extensions**, **Search**. Each group shows at most 3 rows and only appears when it has rows. Return runs the selected
+One text field and one list. The list has up to six groups, in a fixed order: **Tabs**, **Folders**, **History**,
+**Extensions**, **Commands**, **Search**. Opened to search the menus, **Commands** comes first. Each group shows at most 3 rows and only appears when it has rows. Return runs the selected
 row. That is the whole surface.
 
 Removed from the hybrid, and not coming back in this design: filter pills and Cmd-1 to Cmd-4, the preview column and
 Split View in the bar, the hint strip, the Esc key cap, the mustard selection tick and the sliding selection, per-row
 kind labels ("Switch to Tab" on every row), the actions group, Space rows, site search with its Tab key, archived results and the
 bar widening. Kept: open tabs, history, search suggestions, typed addresses, and Paste and Go as one row. Added
-back by the maintainer's decision (#562, BH-104): folders and extensions as result groups.
+back by the maintainer's decision (#562, BH-104): folders and extensions as result groups. Also added back, by the
+maintainer's decision of 2026-12-25 (#561, BH-114, KB-038): a group of commands, which #988 had removed as the actions
+group. See [Commands](#commands-type-travel).
 
 ## Look
 
@@ -79,18 +81,18 @@ each part:
 
 | Element | Content |
 |---|---|
-| Field | magnifier 16, text 17 regular, placeholder "Search or enter address", caret 2 wide in `accentText` |
+| Field | magnifier 16, text 17 regular, placeholder "Search or enter address" (menu search: "Search menus or enter address"), caret 2 wide in `accentText` |
 | Group header | 11 semibold, tertiary text |
-| Row slot | 16 wide: favicon 16 (4 radius) or a 16 symbol (clock for history, magnifier for search, globe for Go, clipboard for Paste and Go, `arrow.clockwise` for Reload, folder for a folder, the extension's own icon or a puzzle piece for an extension) |
+| Row slot | 16 wide: favicon 16 (4 radius) or a 16 symbol (clock for history, magnifier for search, globe for Go, clipboard for Paste and Go, `arrow.clockwise` for Reload, folder for a folder, the extension's own icon or a puzzle piece for an extension, `command` for a menu command) |
 | Row title | 13 regular, text; the part that matches the query 600 weight |
-| Row secondary text | 13 regular, tertiary text: host and path without the scheme (tabs, history), "<n> tabs" (folders), the extension's short description (extensions) |
-| Trailing | 12; history rows show the relative time when not selected: "12 min" and "3 h" today, "Yesterday", the weekday ("Monday") within the last week, then a short date ("Oct 20"; with the year in another year); the selected row shows its verb and the Return key cap |
+| Row secondary text | 13 regular, tertiary text: host and path without the scheme (tabs, history), "<n> tabs" (folders), the extension's short description (extensions), the menus a command is in ("View > Split View") |
+| Trailing | 12; history rows show the relative time when not selected: "12 min" and "3 h" today, "Yesterday", the weekday ("Monday") within the last week, then a short date ("Oct 20"; with the year in another year); a command shows its shortcut, selected or not; the selected row shows its verb (a command has none) and the Return key cap |
 | Remove button | history rows only, while the pointer is over the row: 20 x 20 hit area, a 10 pt `xmark` in tertiary text (secondary under Increase Contrast); no fill of its own. Label "Remove from History" |
 | Return key cap | the symbol `return` in 12, secondary text, no edge |
 
 ### Row order and what each group searches
 
-Selection always starts on the first row of the list. Rows keep their position while typing: a late result never
+Selection starts on the first row of the list that is not a command (opened to search the menus: see Commands). Rows keep their position while typing: a late result never
 inserts above the selection.
 
 1. **Literal row, no header, only when it applies** (the Reload, Go and Paste and Go rows only; the Search for row belongs to the Search group). It sits above the groups and is the selected row.
@@ -113,26 +115,31 @@ inserts above the selection.
 5. **Extensions.** Installed, enabled extensions that have a toolbar action, matched on name and short description by
    word starts. Ranked by match quality, then by name. Return opens the extension's popup from the toolbar button, as
    a click would. Not shown for an empty field.
-6. **Search.** Only with text in the field. First row, always present: **Search for "<text>"** with the exact text
+6. **Commands.** Menu commands whose name matches. See [Commands](#commands-type-travel).
+7. **Search.** Only with text in the field. First row, always present: **Search for "<text>"** with the exact text
    (sent as typed, with the user's search engine from Settings). Then up to 2 suggestions from the search engine when
    "Include search engine suggestions" is on (#562). Suggestions arrive asynchronously and fill rows below the
    Search for row; nothing above them moves.
 
 Why this order. Tabs and Folders come first because they are the user's own sidebar: live, nearest, and the usual
-target of Cmd-L/Cmd-T typing. History is the past. Extensions are a rare target, so they sit just above Search, where
-a miss costs one row of scrolling. Search is last on purpose: its suggestions arrive late, and a group at the bottom can
-grow without moving anything above it. Because selection starts on the first row, that is the best match among the
+target of Cmd-L/Cmd-T typing. History is the past. Extensions and commands are rare targets, so they sit just above Search, where
+a miss costs little scrolling. Search is last on purpose: its suggestions arrive late, and a group at the bottom can
+grow without moving anything above it. Because selection starts on the first row that is not a command, that is the best match among the
 user's own things, and Cmd-Return is the one key for "no, search the web".
 
 Consequences worth stating: there is no "no results" dead end, because the Search row is always there; an address
-that is also a tab shows both the Go row and the tab; the cap is 3 rows per group, so the panel has at most 16 rows and 5
-headers: a Go row, 3 tabs, 3 folders, 3 history rows, 3 extensions, and the Search for row with 2 suggestions.
+that is also a tab shows both the Go row and the tab; the cap is 3 rows per group, so for a typed address the panel has at most 16 rows and 5
+headers: a Go row, 3 tabs, 3 folders, 3 history rows, 3 extensions, and the Search for row with 2 suggestions. An address matches no command; a name can fill all six
+groups: 18 rows and 6 headers.
 
-Height, for that worst case: field 48 + divider 1 + 6 above the Go row + 16 rows x 34 (544) + 5 headers x 32 (160) + 6 below = 765.
+Height, for a typed address: field 48 + divider 1 + 6 above the Go row + 16 rows x 34 (544) + 5 headers x 32 (160) + 6 below = 765.
 All of it fits in a window at least 1058 high. In a window of 800 it scrolls and shows 13 whole rows (`worst-*.png`).
 A typical list of 9 rows is 521 and fits from 593. When the list scrolls, moving the selection scrolls the row into view
 with the least movement, and headers scroll with their rows. The cap of 3 is what keeps the worst case bounded. The `url`
 screens show no suggestions; the search engine often returns none for an address.
+
+With all six groups: field 48 + divider 1 + 6 headers x 32 (192) + 18 rows x 34 (612) + 6 = 859. That fits from 1246; at 1280 x 800
+it shows 12 whole rows (`commands-long-*.png`).
 
 ### Truncation
 
@@ -141,6 +148,8 @@ screens show no suggestions; the search engine often returns none for an address
 - A suggestion that is too long truncates with an ellipsis like a title.
 - **Folder** and **Extension** rows: the name is the title and is protected; the secondary text ("<n> tabs", the
   description) truncates first and is dropped under the same 48 pt rule.
+- **Command** rows: the name is protected; the menus after it ("View > Split View") truncate first and are dropped under the
+  same 48 pt rule. The shortcut is never cut. No command name of today is long enough to be cut.
 - **Go** row: the typed text is the title, tail ellipsis, no URL slot.
 - **Paste and Go** row: the title "Paste and Go" is protected; the clipboard address sits in the URL slot, tail ellipsis, dropped under the same 48 pt rule.
 - The field scrolls horizontally with the caret; it never wraps and never grows.
@@ -154,10 +163,101 @@ screens show no suggestions; the search engine often returns none for an address
 | Typing a search | `search-{light,dark}.png` | query "git": Tabs, Folders, History, Extensions, Search with the Search for row and 2 suggestions. |
 | Pointer on a history row | `hover-{light,dark}.png` | the row is selected and shows verb, key cap and remove button. |
 | Typing an address | `url-{light,dark}.png` | the Go row on top, the matching tab and history row below, one Search for row. |
-| Worst case | `worst-{light,dark}.png` | a long typed address, very long titles and URLs, CJK, all five groups full: 16 rows, 765 tall, so it scrolls in the 800 pt window and ends under row 13. |
+| Worst case | `worst-{light,dark}.png` | a long typed address, very long titles and URLs, CJK, every group but Commands full: 16 rows, 765 tall, so it scrolls in the 800 pt window and ends under row 13. |
 | No results | `no-results-{light,dark}.png` | only the Search header and the Search for row, selected. The panel shrinks to field, header and one row. |
 | Smallest window | `small-window-{light,dark}.png`, `small-window-search-{light,dark}.png` | 640 x 420: 560 wide, top 48, centered on the window. 6 of 16 rows, 5 of 9. |
+| Menu search, empty | `commands-empty-{light,dark}.png` | opened with Control or Search Menus...: its own placeholder, the 3 commands last used, then Tabs and History. Nothing is selected. |
+| Menu search, typing | `commands-{light,dark}.png` | query "split": Commands first, its first row selected. |
+| Menu search, all groups full, long names | `commands-long-{light,dark}.png` | 18 rows, 859 tall, in a Split View; ends under row 12. Separate Page from Split View is first because it was used last. |
+| Menu search, no command matches | `no-results-{light,dark}.png` | the Commands group is gone; the rest is as in any other bar. |
+| Cmd-T, a command matches | `newtab-commands-{light,dark}.png` | query "split": Commands just above Search; the tab is selected. |
+| Cmd-T, only a command matches | `newtab-only-command-{light,dark}.png` | query "print": the Search for row is selected, not the command above it. |
+| Smallest window, with commands | `small-commands-{light,dark}.png`, `small-newtab-commands-{light,dark}.png` | 5 of 8 rows, all 3 commands among them in both. |
 | Lookup | `lookup-{light,dark}.png`, `lookup-long-{light,dark}.png` | on a screen of 1440 x 900 with menu bar and Dock: 5 rows, and 8 rows with a long address. |
+
+## Commands (Type Travel)
+
+Hold Control alone, type the name of a menu command, press Return. The maintainer picked a group in the ordinary bar on
+2026-12-25, from three directions (the others: a list of its own, and holding the key until the command runs). The words
+"Type Travel" are not shown to people; the app says "Search Menus".
+
+### Two ways to open the bar
+
+| | To search the menus | Cmd-T and Cmd-L |
+|---|---|---|
+| Opened with | holding Control alone, or File > Search Menus... | their keys, or holding Command alone (as Cmd-T) |
+| Placeholder | "Search menus or enter address", always, also when no command was used yet | "Search or enter address" |
+| Place of Commands | the first group | just above Search |
+| Empty field | the 3 commands last used, then Tabs and History; **nothing is selected** | no commands |
+| Commands show for | any typed text that matches a name | two characters or more that match a name |
+| Selected first | the first row, so the best command | the first row that is **not** a command, so Return does what it does without this group |
+| Everything else | as Cmd-T: a page opens in a new tab (from an open bar: where that bar opens it). No Paste and Go row | unchanged |
+
+- **Nothing selected**, in the menu search with an empty field: Return and Opt-Return do nothing (a beep), never the first row. Down and
+  Tab select the first row, Up the last, Shift-Tab does nothing. Deleting the text brings this state back.
+- **After Cmd-T or Cmd-L, Return never runs a command that the user did not select.** When only commands match, the Search for
+  row is selected although a command is above it: Return still searches, and Up from there goes to the command.
+- A typed address keeps its Go row on top, selected, however the bar was opened.
+- No command in the list: the group is not drawn.
+
+### Which commands
+
+- **The commands that Settings > Shortcuts lists one by one** (`ShortcutCommands.command(for:)`), so both places know the same
+  ones. Each has the title that the menu bar shows now ("Hide Sidebar" or "Show Sidebar").
+- That leaves out hidden items (second keys, Cmd-E's item, the Bookmarks menu), so no name comes twice; the numbered families
+  ("Go to Sidebar Item 1", Spaces by name, "Switch to Split View 1"), which would fill all three rows; and what macOS adds itself, such as Services and the
+  list of windows. Pages in History are not commands; they have their own group. Space rows stay dropped (decision 7).
+- Also left out: Search Menus... and Open Command Bar, which are where you are.
+- Minimize All, an Option item in the Window menu, counts: Settings lists it too. So do the text commands, such as Copy and Undo.
+- **A command that cannot be used now is not shown.** What can be used is asked for the window, page and field that had the focus
+  before the bar opened, not for the bar's own field, so it is read before that field takes the focus. It is asked again just before
+  the command runs: one that cannot be used any more (Stop, when the page has loaded) beeps and does nothing. The bar closes and gives the focus back first; then the command runs,
+  exactly as from the menu, with its own question if it has one.
+- **Matching**: every typed word starts a word of the name, ignoring case and diacritics. The names of menus do not match.
+- **Order**: names that begin with the text, then names last used, then the order in the menu bar.
+- **At most 3 rows.** Further matches are not shown and nothing says so: one more word is faster than a longer list, as in every other group.
+- **Row**: the `command` symbol, the name with the match in 600, the menus it is in as secondary text, and its shortcut in 12
+  where a history row has its time, as the user has set it. The selected row keeps the shortcut and adds the
+  Return key cap, 10 after it. No verb: the name says what happens.
+- **Last used** holds the identifiers of the last 10 commands run from this bar, on this Mac only. It has no page, address or typed text.
+  One that cannot be used now is passed over and the next one takes its place. With none, the group is not drawn.
+  Nothing is kept from private windows.
+
+### Holding a key
+
+- Both are **off by default**, each with its own switch. The hold time is 300 ms.
+- **Only the key alone counts.** Another key, a second modifier, a click or scrolling within the 300 ms cancels, and nothing starts again
+  until all keys are up. So Control-click, Control-Tab and shortcuts pressed at normal speed work as before.
+- No hold starts while a menu is open, while a shortcut is being recorded, while the bar is open, or when the front window is not
+  a browser window.
+- Letting go does nothing; the bar stays.
+
+The shortcut always wins over the hold, and a mistake runs nothing. A shortcut pressed slowly opens the bar first. Until the key that opened it is let go **for the first time**:
+
+| Held | Then | Result |
+|---|---|---|
+| Control | a letter, digit, Space or punctuation mark, no other modifier | text in the field, also N and P. Someone who types while still holding loses nothing |
+| Control | Return, Esc, Delete or an arrow, no other modifier | works as without Control. With nothing selected, Return still runs nothing. A key that macOS takes for itself, such as Control with an arrow for Mission Control, never reaches the bar |
+| Control | Tab, a click, or a key with a further modifier | the bar closes, then the shortcut or click does what it always does |
+| Command | T or L | the bar stays open, as Cmd-T or Cmd-L opens it. It opens once and never closes by itself: repeats of a held T or L are ignored |
+| Command | any other shortcut, or a click | the bar closes, then the shortcut or click does what it always does |
+
+After the key was let go once, the table under Keyboard holds: Ctrl-N and Ctrl-P move the selection, and the field's own Control keys work.
+
+### Search Menus...
+
+- **File menu, right after Open Command Bar.** No shortcut by default. It works with both switches off.
+- With the bar already open, the bar changes to the menu search: Commands moves to the top, and the selection follows the first column
+  of the table above. Typed text stays; Cmd-L's untouched address is cleared. Return still opens a page where that bar would have: in
+  the new tab, the current tab or the new split pane. Chosen again, it closes the bar, as Cmd-T does.
+- It is enabled whenever Open Command Bar is.
+
+### Settings
+
+Settings > Shortcuts, `settings-shortcuts` in [`design/look-2027`](../look-2027/README.md): a first group **Hold a key** with "Open the command bar
+when I hold Command ⌘" and "Search menus when I hold Control ⌃" ("Finds any menu command by its name."). Below it: "Hold the key alone
+for a moment. Pressing another key or clicking cancels it." The menu item is a normal row in the File section, **Search Menus**, with
+Set Shortcut. The search field finds all three.
 
 ## Keyboard
 
@@ -166,11 +266,13 @@ Focus never leaves the field. Typing always edits the text; the list is driven b
 | Key | Action |
 |---|---|
 | Cmd-T | Open on a new tab. Empty field. Return opens the result in that new tab. |
+| Hold Control, or Search Menus... | Open to search the menus. Off by default; the menu item has no shortcut until the user sets one. |
+| Hold Command | As Cmd-T. Off by default. |
 | Cmd-L | Open on the current tab. The field holds the current address, fully selected, and the list shows the empty state; typing replaces it. Return opens the result in the current tab. |
 | Up / Down | Move the selection one row, across groups. Wraps from the last row to the first and back on a fresh press; held-key repeat stops at the ends. Ctrl-P and Ctrl-N do the same. |
 | Tab / Shift-Tab | Jump to the first row of the next or previous group; the literal row counts as a group of its own. Stops at the last and first group (no wrap). Tab does nothing else (site search is gone). |
-| Return | Run the selected row: Reload, Switch to Tab, Show Folder, Open (history), Open Extension, Go, Search, or Paste and Go. On Cmd-L the Reload row is selected first, so an untouched Return reloads the page (KB-004). |
-| Opt-Return | Run the selected row in a new tab (KB-085, unchanged); on the Reload row, open the page again in a new tab. |
+| Return | Run the selected row: Reload, Switch to Tab, Show Folder, Open (history), Open Extension, Go, Search, a menu command, or Paste and Go. On Cmd-L the Reload row is selected first, so an untouched Return reloads the page (KB-004). |
+| Opt-Return | Run the selected row in a new tab (KB-085, unchanged); on the Reload row, open the page again in a new tab. On a command, the same as Return. |
 | Cmd-Return | Search the web for exactly the typed text, whatever is selected, where Return would open it (the new tab, the current tab, the new split pane). Cmd-L's untouched address is not typed text: nothing happens (a beep). The escape hatch when a tab or history row outranks what you meant. |
 | Cmd-Shift-V | Paste and Go from any state (unchanged from #322). |
 | Cmd-Opt-Delete | Remove the selected history row from history (unchanged from #322). Other rows are not removable. |
@@ -187,7 +289,7 @@ A neutral fill over the whole row (no tick, no stroke). The trailing area shows 
 Return key cap: "Reload" (Reload), "Switch to Tab" (tab), "Show Folder" (folder), "Open" (history), "Open Extension" (extension), "Go" (Go and
 Paste and Go), "Search" (a suggestion). The Search for row shows the key cap only, because its title already says it.
 Unselected history rows show their time instead. Only the selected row carries a verb, so there is no per-row label
-column to read. A history row under the pointer also shows its remove button at the trailing edge (Layout, "Remove
+column to read. A menu command has no verb: its name says it, and its shortcut stays beside the key cap. A history row under the pointer also shows its remove button at the trailing edge (Layout, "Remove
 button"); it is the row's only control besides Return.
 
 ## Motion
@@ -216,24 +318,30 @@ headers, placeholder) uses `commandBarSecondaryText`.
 - Favicons come from the existing cache and fall back to a letter tile; a missing one never delays a row.
 - Search suggestions are the only async part. They fill rows below the Search for row, never above, and are dropped if
   the text changed (generation check, see #884).
-- Return always has something to do: the Search row exists whenever there is text, and Paste and Go or Go cover the
-  rest.
-- No state to remember between opens: no filter, no preview target, no scope. Each open starts the same way.
-- Bounded work: at most 16 rows laid out, so layout cost is constant.
+- With text in the field, Return always has something to do: the Search row is there. The one bar where Return does nothing is
+  the menu search with an empty field.
+- No state to remember between opens: no filter, no preview target. Each open starts the same way: Cmd-T, Cmd-L or the menu
+  search, never what the last one was. The one thing kept is the list of commands last used.
+- The names of the commands and what can be used now are read once, when the bar opens, not on every key.
+- Bounded work: at most 18 rows laid out, so layout cost is constant.
 
 ## Accessibility
 
 - The panel is a dialog group labelled "Command bar". The field is the first element, an `AXTextField` labelled
   "Search or enter address", and keeps focus.
 - The list is the results table, `AXTable` `commandBar.results` with `AXRow` rows, as the shell's other lists (the UI test harness
-  reads it as a table). Each row that starts a group holds its header as an `AXGroup` label ("Tabs", "Folders", "History", "Extensions", "Search"). Each row reads
+  reads it as a table). Each row that starts a group holds its header as an `AXGroup` label ("Tabs", "Folders", "History", "Extensions", "Commands", "Search"). Each row reads
   "<title>, <secondary text, if any>, <kind>, <k> of <n>" with kind one of "open tab", "folder", "history", "extension", "search suggestion", "search for
-  what you typed", "go to address", "paste and go", "reload". A hovered history row's remove button is a button inside
+  what you typed", "go to address", "paste and go", "reload", "menu command". A hovered history row's remove button is a button inside
   the row labelled "Remove from History". The selected row is announced on every move.
+- A command reads its menus and its shortcut in words: "Add Split View, View, Control Shift Equals, menu command, 1 of 8".
+  Opened to search the menus, the bar is announced as "Command bar, menu commands first", and its field is labelled "Search menus or enter address". The two switches read "Open the command bar when I hold Command"
+  and "Search menus when I hold Control", without the symbols. The menu item is there for people who cannot hold a key, and for
+  VoiceOver, where Control alone also stops the speech.
 - After typing settles (150 ms), announce the count once: "<n> results". With only the Search row:
   "No matches. Return searches the web."
 - Every action is reachable by keyboard; mouse is optional.
-- Selected state is a fill plus the Return key cap and the verb, never color alone.
+- Selected state is a fill plus the Return key cap (and the verb, except on a command), never color alone.
 - Text on the glass meets 4.5:1 against both appearance fills; check against the opaque Reduce Transparency fill too.
 - Dynamic type is not a macOS concept here; the sizes above are fixed, as for the rest of the chrome.
 
@@ -271,3 +379,12 @@ The maintainer answered the open questions on 2026-11-25:
 7. Space rows are dropped; tabs in other Spaces are still found under Tabs.
 8. Extensions and folders return as result groups (#562, BH-104): Folders after Tabs, Extensions after History, 3 rows
    each, neither shown for an empty field.
+
+On 2026-12-25:
+
+9. Menu commands return as a group (#561): first when the bar is opened to search the menus, else just above Search. Both
+   holds are off by default, 300 ms, and File gets Search Menus... without a shortcut.
+
+Settled while drawing #561, confirmed by the project lead: the Search for row is selected when only commands match, two
+characters after Cmd-T and Cmd-L, no Spaces by name, and what is kept of the commands last used. Open to change: the place in
+the File menu, and the rules for a key that is held longer.
