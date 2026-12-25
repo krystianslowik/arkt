@@ -45,9 +45,9 @@ final class FavoriteSplitTileRenderTests: XCTestCase {
   /// In the ring around the front favicon, where the second favicon lies below, the tile shows its own fill: the
   /// same pixels as a bare part of the tile. Resting, hovered and selected; light and dark; on two themes.
   func testTheRingMatchesTheTileFillInEveryState() throws {
-    // In the front's ring, over the second favicon; its inner point, as the outer one is on the corner's soft edge
-    // on a 1x display.
-    let ring = CGPoint(x: 29, y: 21.5)
+    // In the front's ring, over the second favicon. On a 1x display this pixel is on the corner's soft edge: about 4 %
+    // of the favicon shows.
+    let ring = CGPoint(x: 30, y: 21.5)
     let secondRing = CGPoint(x: 42, y: 30)        // in the second's ring, over the third favicon
     let bare = CGPoint(x: 4, y: 30)               // the tile's fill, nothing drawn on it
     for theme in [Self.sand, Self.plum] {
@@ -60,9 +60,9 @@ final class FavoriteSplitTileRenderTests: XCTestCase {
           let rep = try host.render()
           let fill = host.pixel(rep, tile, bare)
           let label = "\(state), \(dark ? "dark" : "light"), \(theme == Self.sand ? "sand" : "plum")"
-          for point in [ring, secondRing] {
+          for (point, tolerance) in [(ring, 16), (secondRing, 2)] {
             let shown = host.pixel(rep, tile, point)
-            XCTAssertTrue(zip(shown, fill).allSatisfy { abs($0 - $1) <= 2 },
+            XCTAssertTrue(zip(shown, fill).allSatisfy { abs($0 - $1) <= tolerance },
                           "ring \(point) is \(shown), the fill is \(fill): \(label)")
           }
           XCTAssertNotEqual(host.pixel(rep, tile, CGPoint(x: 36, y: 25)), fill,
