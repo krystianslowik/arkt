@@ -182,6 +182,7 @@ final class AppSession {
     refreshArcImportAvailability()
     refreshArchiveHasItems()
     syncLittleArktHotKey()                            // #354: off by default, so usually nothing is registered
+    windows.applyKeyHolds(settings)                   // #561: off by default, so usually nothing listens
     switch outcome {
     case .opened, .restoredFromBackup: backUp()
     case .created, .recreatedEmpty: break           // nothing to back up; never seed (decision 3)
@@ -842,6 +843,7 @@ extension AppSession: AppSettingsObserver {
   /// A Settings change reaches every browser window at once (the Toolbar has its own observer).
   func appSettingsDidChange(_ settings: AppSettings) {
     for window in windows.controllers { window.tabNavigationSettings = settings.tabNavigation }
+    windows.applyKeyHolds(settings)                   // #561: Settings > Shortcuts > Hold a key
     syncLittleArktHotKey()                            // #354: the Links switch turns the system-wide hotkey on
     crashCapture.settingsDidChange()                  // #129: the Privacy switch gates what is kept
   }

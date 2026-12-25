@@ -1,0 +1,409 @@
+import AppKit
+import Carbon.HIToolbox
+import EngineAPITestSupport
+import XCTest
+@_spi(Smoke) @testable import ShellUI
+
+/// Menu commands in the command bar of a real window (#561, BH-114). First the safety points: Return runs nothing that
+/// nobody selected, Copy and Select All are the page's, and a private window keeps nothing.
+@MainActor
+final class MenuSearchTests: XCTestCase {
+  /// Stands for the page: it has the keyboard before the bar opens.
+  final class Page: NSView, NSMenuItemValidation {
+    var ran: [String] = []
+    var usable = true
+    var barWasOpen: (() -> Bool)?
+    override var acceptsFirstResponder: Bool { true }
+    func validateMenuItem(_ item: NSMenuItem) -> Bool { usable }
+    @objc func copy(_ sender: Any?) { note("copy", sender) }
+    override func selectAll(_ sender: Any?) { note("selectAll", sender) }
+    private func note(_ name: String, _ sender: Any?) {
+      XCTAssertTrue(sender is NSMenuItem)
+      XCTAssertEqual(barWasOpen?(), false, "the bar closes first")
+      ran.append(name)
+    }
+  }
+
+  var shell: ShellWindowController!
+  var page: Page!
+  var bar: CommandBarController { shell.commandBar }
+
+  override func setUp() async throws {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    try open(ShellWindowController(engine: InMemoryEngine(), sidebar: StubSidebar.sample()))
+  }
+
+  override func tearDown() async throws {
+    shell.close()
+    shell = nil
+    page = nil
+  }
+
+  private func open(_ controller: ShellWindowController) throws {
+    shell = controller
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    shell.menuProvider = { menu }
+    bar.clipboardURLProvider = { URL(string: "https://clipboard.example") }
+    let window = try XCTUnwrap(shell.window)
+    window.setFrame(NSRect(x: 100, y: 100, width: 1280, height: 800), display: true)
+    shell.showWindow(nil)
+    page = Page(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
+    page.barWasOpen = { [unowned self] in bar.isVisible }
+    window.contentView?.addSubview(page)
+    XCTAssertTrue(window.makeFirstResponder(page))
+  }
+
+  private func press(_ code: Int, _ characters: String, _ flags: NSEvent.ModifierFlags = []) throws {
+    bar.panel.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: bar.panel.windowNumber,
+      context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
+      keyCode: UInt16(code))))
+  }
+
+  private var selected: Int { bar.barView.table.selectedRow }
+
+  // MARK: Safety
+
+  func testReturnRunsNothingInTheEmptyMenuSearch() throws {
+    bar.settings.noteCommandUsed(ShortcutActionID("copy"))
+    var opened = 0
+    bar.onOpen = { _, _ in opened += 1 }
+    bar.onSwitch = { _ in opened += 1 }
+    shell.searchMenus(nil)
+    let copy = try XCTUnwrap(bar.results.first)
+    XCTAssertEqual(copy.title, "Copy")
+    for step in ["just opened", "after the text was deleted", "after a Space change"] {
+      XCTAssertEqual(selected, -1, step)
+      try press(kVK_Return, "\r")
+      try press(kVK_Return, "\r", .option)
+      XCTAssertEqual(page.ran, [], step)
+      XCTAssertEqual(opened, 0, step)
+      XCTAssertTrue(bar.isVisible, step)
+      if step == "just opened" {
+        bar.setQueryForTesting("copy")
+        XCTAssertEqual(selected, 0)
+        bar.setQueryForTesting("")
+      } else {
+        bar.refreshSuggestions()
+      }
+    }
+    XCTAssertFalse(bar.results.contains { $0.kind.name == "pasteAndGo" })
+  }
+
+  func testAfterCmdTReturnSearchesThoughACommandMatches() throws {
+    var opened: [URL] = []
+    bar.onOpen = { url, _ in opened.append(url) }
+    shell.newTab(nil)
+    bar.setQueryForTesting("select all")
+    XCTAssertEqual(bar.results.map(\.kind.name).suffix(2), ["command", "search"])
+    XCTAssertEqual(bar.results[selected].kind.name, "search")
+    try press(kVK_Return, "\r")
+    XCTAssertEqual(opened.count, 1)
+    XCTAssertEqual(page.ran, [])
+    shell.newTab(nil)
+    bar.setQueryForTesting("select all")
+    try press(kVK_UpArrow, "\u{F700}", [.function, .numericPad])
+    try press(kVK_Return, "\r")
+    XCTAssertEqual(page.ran, ["selectAll"], "Up goes to the command")
+  }
+
+  func testCopyAndSelectAllActOnThePage() throws {
+    for (text, name) in [("copy", "copy"), ("select all", "selectAll")] {
+      page.ran = []
+      shell.searchMenus(nil)
+      bar.setQueryForTesting(text)
+      try press(kVK_Return, "\r")
+      XCTAssertEqual(page.ran, [name])
+      XCTAssertFalse(bar.isVisible)
+    }
+    XCTAssertEqual(bar.settings.recentCommands.map(\.rawValue), ["selectAll", "copy"])
+  }
+
+  func testACommandThatCannotBeUsedAnyMoreDoesNothing() throws {
+    shell.searchMenus(nil)
+    bar.setQueryForTesting("copy")
+    XCTAssertEqual(bar.results[selected].title, "Copy")
+    page.usable = false
+    try press(kVK_Return, "\r")
+    XCTAssertEqual(page.ran, [])
+    XCTAssertEqual(bar.settings.recentCommands, [])
+    shell.searchMenus(nil)
+    bar.setQueryForTesting("copy")
+    XCTAssertFalse(bar.results.contains { $0.title == "Copy" }, "one that cannot be used is not shown")
+  }
+
+  func testAPrivateWindowKeepsNothing() throws {
+    let windows = ShellWindowSet(engine: InMemoryEngine(), sidebar: StubSidebar.sample())
+    let privateWindow = windows.openWindow(kind: .incognito)
+    shell.close()
+    try open(privateWindow)
+    XCTAssertTrue(shell.isPrivateWindow)
+    shell.searchMenus(nil)
+    bar.setQueryForTesting("copy")
+    try press(kVK_Return, "\r")
+    XCTAssertEqual(page.ran, ["copy"])
+    XCTAssertEqual(windows.commandBarSettings.recentCommands, [])
+  }
+
+  // MARK: Search Menus...
+
+  func testTheMenuSearchSaysSoAndCmdTKeepsItsWords() {
+    shell.searchMenus(nil)
+    XCTAssertEqual(bar.barView.field.placeholderAttributedString?.string, "Search menus or enter address")
+    XCTAssertEqual(bar.barView.accessibilityLabel(), "Command bar, menu commands first")
+    shell.searchMenus(nil)
+    XCTAssertFalse(bar.isVisible, "chosen again, it closes")
+    shell.newTab(nil)
+    XCTAssertEqual(bar.barView.field.placeholderAttributedString?.string, "Search or enter address")
+    XCTAssertEqual(bar.barView.accessibilityLabel(), "Command bar")
+  }
+
+  func testChosenOnAnOpenBarItKeepsTypedTextAndWhereAPageOpens() throws {
+    bar.show(.currentTab(URL(string: "https://example.com/page")))
+    shell.searchMenus(nil)
+    XCTAssertEqual(bar.barView.field.stringValue, "", "the untouched address goes")
+    XCTAssertEqual(selected, -1)
+    XCTAssertFalse(bar.reloadArmed)
+    bar.hide()
+
+    var targets: [CommandBarController.OpenTarget] = []
+    bar.onOpen = { _, target in targets.append(target) }
+    bar.show(.currentTab(URL(string: "https://example.com/page")))
+    bar.setQueryForTesting("copy")
+    shell.searchMenus(nil)
+    XCTAssertEqual(bar.barView.field.stringValue, "copy")
+    XCTAssertEqual(bar.results[0].title, "Copy")
+    XCTAssertEqual(selected, 0)
+    bar.setQueryForTesting("example.org")
+    try press(kVK_Return, "\r")
+    XCTAssertEqual(targets, [.currentTab])
+  }
+
+  func testArrowsAndTabFromNothingSelected() throws {
+    bar.settings.noteCommandUsed(ShortcutActionID("copy"))
+    for (code, characters, flags, row) in [
+      (kVK_DownArrow, "\u{F701}", NSEvent.ModifierFlags.function, 0), (kVK_UpArrow, "\u{F700}", .function, Int.max),
+      (kVK_Tab, "\t", [], 0), (kVK_Tab, "\u{19}", .shift, -1),
+    ] {
+      shell.searchMenus(nil)
+      try press(code, characters, flags)
+      XCTAssertEqual(selected, min(row, bar.results.count - 1))
+      bar.hide()
+    }
+  }
+
+  func testTheRowShowsItsKeyAlsoWhenSelected() throws {
+    shell.searchMenus(nil)
+    bar.setQueryForTesting("copy")
+    bar.panel.displayIfNeeded()
+    let cell = try XCTUnwrap(bar.barView.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? CommandBarCellView)
+    XCTAssertEqual(cell.subtitle.stringValue, "Edit")
+    XCTAssertEqual(cell.trailingText.stringValue, "\u{2318}C")
+    XCTAssertFalse(cell.returnKey.isHidden)
+    cell.isRowSelected = false
+    XCTAssertEqual(cell.trailingText.stringValue, "\u{2318}C")
+    XCTAssertTrue(cell.returnKey.isHidden)
+  }
+
+  // MARK: Holding a key
+
+  /// A keyboard of its own: the hold's 300 ms pass when `elapse` says so.
+  private final class Keyboard {
+    let holds: KeyHolds
+    var down: Set<UInt16> = []
+    var inputElsewhere = false
+    private var waiting: [@MainActor () -> Void] = []
+
+    @MainActor init(_ shell: ShellWindowController) {
+      holds = KeyHolds { [weak shell] in shell }
+      holds.schedule = { [unowned self] delay, work in
+        XCTAssertEqual(delay, .milliseconds(300))
+        waiting.append(work)
+      }
+      holds.isKeyDown = { [unowned self] in down.contains($0) }
+      holds.isMouseButtonDown = { false }
+      holds.hadInput = { [unowned self] _ in inputElsewhere }
+      holds.enabled = [.command, .control]
+    }
+
+    @MainActor func elapse() {
+      let due = waiting
+      waiting = []
+      due.forEach { $0() }
+    }
+
+    @MainActor func modifiers(_ flags: NSEvent.ModifierFlags) throws {
+      _ = holds.handle(try event(.flagsChanged, "", flags, 55))
+    }
+
+    @MainActor func press(_ code: Int, _ characters: String, _ flags: NSEvent.ModifierFlags, repeats: Bool = false)
+      throws -> NSEvent? {
+      down.insert(UInt16(code))
+      return holds.handle(try event(.keyDown, characters, flags, code, repeats))
+    }
+
+    @MainActor func release(_ code: Int) throws {
+      down.remove(UInt16(code))
+      _ = holds.handle(try event(.keyUp, "", [], code))
+    }
+
+    @MainActor private func event(_ type: NSEvent.EventType, _ characters: String, _ flags: NSEvent.ModifierFlags,
+                                  _ code: Int, _ repeats: Bool = false) throws -> NSEvent {
+      try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                                     context: nil, characters: characters, charactersIgnoringModifiers: characters,
+                                     isARepeat: repeats, keyCode: UInt16(code)))
+    }
+  }
+
+  private func keyboard() -> Keyboard {
+    let keyboard = Keyboard(shell)
+    addTeardownBlock { @MainActor in keyboard.holds.enabled = [] }
+    return keyboard
+  }
+
+  private func click(in window: NSWindow?) throws -> NSEvent {
+    try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 5, y: 5), modifierFlags: [],
+                                     timestamp: 0, windowNumber: try XCTUnwrap(window).windowNumber, context: nil,
+                                     eventNumber: 0, clickCount: 1, pressure: 1))
+  }
+
+  func testNothingListensWhileBothHoldsAreOff() {
+    let windows = ShellWindowSet(engine: InMemoryEngine(), sidebar: StubSidebar.sample())
+    let settings = AppSettings.ephemeral()
+    windows.applyKeyHolds(settings)
+    XCTAssertFalse(windows.keyHolds.isListening)
+    settings.searchesMenusOnControlHold = true
+    windows.applyKeyHolds(settings)
+    XCTAssertEqual(windows.keyHolds.enabled, [.control])
+    XCTAssertTrue(windows.keyHolds.isListening)
+    settings.resetToDefaults()
+    windows.applyKeyHolds(settings)
+    XCTAssertFalse(windows.keyHolds.isListening)
+  }
+
+  func testAKeyHeldAloneOpensItsBarAndLettingGoLeavesItOpen() throws {
+    let keys = keyboard()
+    for (flag, searchesMenus) in [(NSEvent.ModifierFlags.command, false), (.control, true)] {
+      try keys.modifiers(flag)
+      XCTAssertFalse(bar.isVisible)
+      keys.elapse()
+      XCTAssertTrue(bar.isVisible)
+      XCTAssertEqual(bar.searchesMenus, searchesMenus)
+      XCTAssertEqual(bar.mode, .newTab)
+      try keys.modifiers([])
+      XCTAssertTrue(bar.isVisible)
+      try keys.modifiers(flag)
+      keys.elapse()
+      XCTAssertTrue(bar.isVisible, "no hold while the bar is open")
+      try keys.modifiers([])
+      bar.hide()
+    }
+    keys.holds.enabled = [.control]
+    try keys.modifiers(.command)
+    keys.elapse()
+    XCTAssertFalse(bar.isVisible, "Command's switch is off")
+  }
+
+  func testAnythingElseCancelsUntilEveryKeyIsUp() throws {
+    let keys = keyboard()
+    let scroll = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 4, wheel2: 0,
+                                       wheel3: 0).flatMap { NSEvent(cgEvent: $0) })
+    let cases: [(String, () throws -> Void)] = [
+      ("a key", { _ = try keys.press(kVK_ANSI_C, "c", .command) }),
+      ("a second modifier", { try keys.modifiers([.command, .shift]); try keys.modifiers(.command) }),
+      ("a click", { _ = keys.holds.handle(try self.click(in: self.shell.window)) }),
+      ("scrolling", { _ = keys.holds.handle(scroll) }),
+      ("a menu", { NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: NSMenu()) }),
+      ("a key macOS keeps, such as Command-Tab's", { keys.inputElsewhere = true }),
+      ("letting go", { try keys.modifiers([]) }),
+    ]
+    for (name, cancel) in cases {
+      try keys.modifiers(.command)
+      try cancel()
+      keys.elapse()
+      XCTAssertFalse(bar.isVisible, name)
+      NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: NSMenu())
+      keys.inputElsewhere = false
+      try keys.modifiers([])
+      if name == "a key" {
+        try keys.modifiers(.command)
+        keys.elapse()
+        XCTAssertFalse(bar.isVisible, "C is still down")
+        try keys.modifiers([])
+        try keys.release(kVK_ANSI_C)
+      }
+      try keys.modifiers(.command)
+      keys.elapse()
+      XCTAssertTrue(bar.isVisible, "every key was up again after \(name)")
+      try keys.modifiers([])
+      bar.hide()
+    }
+  }
+
+  func testUntilControlIsLetGoTypingIsText() throws {
+    let keys = keyboard()
+    try keys.modifiers(.control)
+    keys.elapse()
+    for (code, character) in [(kVK_ANSI_N, "n"), (kVK_ANSI_P, "p"), (kVK_ANSI_1, "1"), (kVK_Space, " ")] {
+      let event = try XCTUnwrap(try keys.press(code, character, .control))
+      XCTAssertFalse(event.modifierFlags.contains(.control))
+      XCTAssertEqual(event.characters, character)
+      XCTAssertEqual(event.windowNumber, bar.panel.windowNumber)
+    }
+    for code in [kVK_Return, kVK_Escape, kVK_Delete, kVK_DownArrow] {
+      let event = try XCTUnwrap(try keys.press(code, "", .control))
+      XCTAssertFalse(event.modifierFlags.contains(.control))
+    }
+    XCTAssertTrue(bar.isVisible)
+    try keys.modifiers([])
+    try keys.modifiers(.control)
+    let later = try XCTUnwrap(try keys.press(kVK_ANSI_N, "n", .control))
+    XCTAssertTrue(later.modifierFlags.contains(.control), "let go once: Ctrl-N moves the selection")
+  }
+
+  func testASlowShortcutClosesTheBarAndGoesToTheWindow() throws {
+    let keys = keyboard()
+    let window = try XCTUnwrap(shell.window)
+    for (hold, code, characters, flags) in [
+      (NSEvent.ModifierFlags.control, kVK_Tab, "\t", NSEvent.ModifierFlags.control),
+      (.control, kVK_ANSI_Equal, "+", [.control, .shift]), (.command, kVK_ANSI_C, "c", .command),
+    ] {
+      try keys.modifiers(hold)
+      keys.elapse()
+      XCTAssertTrue(bar.isVisible)
+      let event = try XCTUnwrap(try keys.press(code, characters, flags))
+      XCTAssertFalse(bar.isVisible)
+      XCTAssertEqual(event.windowNumber, window.windowNumber)
+      XCTAssertEqual(event.modifierFlags.intersection([.command, .control, .shift]), flags)
+      try keys.release(code)
+      try keys.modifiers([])
+    }
+    try keys.modifiers(.control)
+    keys.elapse()
+    XCTAssertNotNil(keys.holds.handle(try click(in: window)))
+    XCTAssertFalse(bar.isVisible)
+    try keys.modifiers([])
+    try keys.modifiers(.control)
+    keys.elapse()
+    XCTAssertNil(keys.holds.handle(try click(in: bar.panel)), "a click on the bar that just closed runs no row")
+    XCTAssertFalse(bar.isVisible)
+  }
+
+  func testASlowCmdTOrCmdLLeavesTheBarOpenOnce() throws {
+    let keys = keyboard()
+    for (code, character) in [(kVK_ANSI_T, "t"), (kVK_ANSI_L, "l")] {
+      try keys.modifiers(.command)
+      keys.elapse()
+      XCTAssertNil(try keys.press(code, character, .command))
+      XCTAssertNil(try keys.press(code, character, .command, repeats: true))
+      XCTAssertTrue(bar.isVisible)
+      if case .currentTab = bar.mode { XCTAssertEqual(character, "l") } else { XCTAssertEqual(character, "t") }
+      try keys.release(code)
+      XCTAssertNotNil(try keys.press(code, character, .command), "pressed again, the menu gets it and closes the bar")
+      try keys.release(code)
+      try keys.modifiers([])
+      bar.hide()
+    }
+  }
+}
