@@ -1,5 +1,9 @@
 # Alerts, sheets and toasts design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the maintainer picked 3B, "soft
+> rectangles, no pills", and 4A, one card over the page. The pills, the permission prompt and the infobar in the table
+> and the screens below are the old look.
+
 The shared dialog and toast system (#306, built in #308), restyled to the brand direction set in #304. The spec is
 [`docs/design/alerts-sheets-toasts.md`](../../docs/design/alerts-sheets-toasts.md); the prototype is
 [`prototype.html`](prototype.html) (open it in a browser; states by hash, `#<state>[&dark][&rm][&rt]`, Replay plays
@@ -25,7 +29,7 @@ alert has Show Data Folder, and the app icon carries no caution badge.
 | Dialog buttons | 28 pt rounded rectangles, radius 7, 0.5 pt edge | pills: 28 pt radius 14, 13 semibold, no edge | the brand's pill, as the Archive's sheet |
 | Cancel and other answers | grey bordered buttons | neutral pills (`sidebarItemHovered`) | quiet secondaries, no stock bezel |
 | Destructive answers (Delete Space, Remove) | grey bordered button with red text | neutral pill with a red title, no Return key | red, never a grey bordered button; same as Clear Archive |
-| Launch failure, Show Data Folder | a third grey bordered button at the leading edge | a quiet text link at the leading edge; Quit neutral, Try Again the one mustard pill | one primary, the rest quiet |
+| Launch failure, Show Data Folder | a third grey bordered button at the leading edge | a quiet text link at the leading edge; Quit neutral, Try Again the main button | one primary, the rest quiet |
 | Extension install, Open in Web Store | underlined link | quiet text link, no underline | links in chrome are quiet, not web links |
 | Extension install, permission list | hairline-ruled block with indented bullets | the Archive's recessed field, dot bullets | lists are fields, not ruled blocks |
 | Permission prompt | three bordered buttons | three full-width neutral pills, still no primary | no nudge, now in the brand's shape |
