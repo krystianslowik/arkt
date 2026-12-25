@@ -33,8 +33,8 @@ final class TabActionsTests: XCTestCase {
     var archived: [UUID] = []
     var archivedItems: [ArchivedItem] = []
 
-    init(_ sidebar: SidebarModel.Sidebar) {
-      let source = ModelSidebarSource(sidebar: sidebar, now: { TabActionsTests.now })
+    init(_ sidebar: SidebarModel.Sidebar, source shared: ModelSidebarSource? = nil) {
+      let source = shared ?? ModelSidebarSource(sidebar: sidebar, now: { TabActionsTests.now })
       self.source = source
       controller = ShellWindowController(engine: engine, sidebar: source)
       controller.linkPasteboard = pasteboard
@@ -161,6 +161,49 @@ final class TabActionsTests: XCTestCase {
     harness.engine.setDocumentTitle(tab, "Page title")
     XCTAssertEqual(harness.title(world.today[1]), "Reading list", "a page title never replaces it")
     harness.controller.close()
+  }
+
+  /// Opens the rename field on `node` and types `name`, without Return.
+  private func type(_ name: String, renaming node: UUID, in harness: Harness) throws {
+    XCTAssertTrue(try harness.outline().beginRename(node))
+    let field = try XCTUnwrap(try harness.cell(node).renameField)
+    let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+    editor.insertText(name, replacementRange: editor.selectedRange())
+  }
+
+  /// #1152: a row that moves while its name is typed closes the field and keeps the name, and the sidebar that is saved
+  /// has it too: pinned with the shortcut in the same window, or from another window.
+  func testANameTypedWhileTheRowMovesIsSaved() throws {
+    for fromAnotherWindow in [false, true] {
+      let world = try Self.makeWorld()
+      let harness = Harness(world.sidebar)
+      let other = Harness(world.sidebar, source: harness.source)
+      var saved: SidebarModel.Sidebar?
+      harness.source.onDidChange = { saved = $0 }
+      let tab = world.today[1]
+      harness.controller.activate(node: tab)
+      try type("Reading list", renaming: tab, in: harness)
+
+      if fromAnotherWindow {
+        try other.choose("Pin Tab", on: tab)
+      } else {
+        let editor = try XCTUnwrap(harness.controller.window?.firstResponder as? NSTextView, "the field is focused")
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil,
+          characters: "d", charactersIgnoringModifiers: "d", isARepeat: false, keyCode: 2))
+        XCTAssertFalse(try XCTUnwrap(harness.controller.window).performKeyEquivalent(with: event), "left to the menu")
+        XCTAssertTrue(editor.tryToPerform(#selector(ShellWindowController.pinCurrentTab(_:)), with: nil))
+      }
+      harness.controller.window?.contentView?.layoutSubtreeIfNeeded()
+
+      XCTAssertEqual(harness.children(.pinned(world.work)), [tab], "another window: \(fromAnotherWindow)")
+      XCTAssertNil(try harness.cell(tab).renameField)
+      XCTAssertEqual(harness.title(tab), "Reading list")
+      XCTAssertEqual(try harness.cell(tab).titleField.stringValue, "Reading list")
+      XCTAssertEqual(saved, harness.source.sidebar, "the saved sidebar is the one shown")
+      other.controller.close()
+      harness.controller.close()
+    }
   }
 
   func testEscapeKeepsTheOldTitle() throws {
@@ -768,8 +811,8 @@ final class TabActionsTests: XCTestCase {
     try harness.click(world.today[1], .command)
 
     XCTAssertEqual(try harness.titles(world.today[1]),
-                   ["Open in Split View", "New Folder", "", "Duplicate", "Pin Tabs", "Move To", "", "Copy Links", "",
-                    "Archive"])
+                   ["Open in Split View", "New Folder", "", "Duplicate", "Pin Tabs", "Move To", "", "Copy Links",
+                    "Share", "", "Archive"])
     XCTAssertEqual(try harness.titles(world.today[3]).first, "Rename", "an unselected row gets its own menu")
     XCTAssertEqual(try harness.outline().selectedNodes, [], "and the selection ends (OQ10)")
     harness.controller.close()
@@ -804,6 +847,22 @@ final class TabActionsTests: XCTestCase {
     XCTAssertEqual(harness.children(.folder(folder)), [world.today[0], world.today[1]])
     XCTAssertEqual(try harness.outline().renamingNode, folder, "the new folder opens for naming [I]")
     harness.controller.close()
+  }
+
+  /// #1150: tabs that become panes leave the selection, as a pane cannot be selected.
+  func testTabsThatBecomePanesLeaveTheSelection() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    defer { harness.controller.close() }
+    harness.controller.activate(node: world.today[0])
+    try harness.click(world.today[1], .command)
+    try harness.click(world.today[2], .command)
+    try harness.click(world.today[3], .command)
+
+    harness.controller.openInSplitView(Array(world.today.prefix(3)))
+    let split = try XCTUnwrap(harness.children(.today(world.work)).first)
+    XCTAssertEqual(harness.children(.split(split)), Array(world.today.prefix(3)), "fixture")
+    XCTAssertEqual(try harness.outline().selection.nodes, [world.today[3]])
   }
 
   /// BH-117: Open in Split View joins 2 to 4 selected tabs into one split at the first one's place.
@@ -1161,7 +1220,7 @@ final class TabActionsTests: XCTestCase {
     let menu = try XCTUnwrap(grid.collectionView.menu(for: event), "the tile has a menu")
     XCTAssertEqual(menu.items.filter { !$0.isAlternate }.map(\.title),
                    ["Rename\u{2026}", "Change Icon", "Reset Icon", "", "Back to Pinned URL", "Edit Pinned URL\u{2026}", "",
-                    "Copy Link", "", "Remove from Favorites", "Close and Keep Favorite"])
+                    "Copy Link", "Share", "", "Remove from Favorites", "Close and Keep Favorite"])
 
     menu.performActionForItem(at: menu.indexOfItem(withTitle: "Remove from Favorites"))
 

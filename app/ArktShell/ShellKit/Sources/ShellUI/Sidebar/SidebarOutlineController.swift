@@ -462,6 +462,8 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
   public var audioProvider: (@MainActor (NodeID) -> TabAudio)?
   /// True while the row's tab has a page open; the menu's Mute needs one (#364).
   public var loadedProvider: (@MainActor (NodeID) -> Bool)?
+  /// The address a tab's open page shows, nil without one; the menu's Share goes by it (#362).
+  var pageURLProvider: (@MainActor (NodeID) -> URL?)?
 
   private let divider = OutlineItem(.divider)
   private var items: [NodeID: OutlineItem] = [:]
@@ -1176,7 +1178,8 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
   /// A move can be reported at its new place before its old one (sections first, then folders from the top). A folder
   /// or split that arrives leaves its old place here first: with one item in two places the outline view loses its
   /// child rows, and later changes under it no longer show (#1149). The selection is pruned by the caller, once the
-  /// row is back.
+  /// row is back. Only the rows that arrive themselves are looked at: a change that made a new folder and moved an
+  /// existing folder or split into it at once would need the same for the rows inside.
   private func removeOldRows(ofArrivals new: [NodeID], notIn old: [NodeID]) {
     let moved = Set(new).subtracting(old).filter { items[$0] != nil && source.node($0)?.childLocation != nil }
     guard !moved.isEmpty else { return }
@@ -1831,12 +1834,30 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     outlineView.axProxyRows.selectionDidChange()
   }
 
-  /// Selected rows that left the outline (archived, moved, pinned out, collapsed away) leave the selection.
+  /// Selected rows that left the outline (archived, moved away, collapsed away) or became a pane leave the
+  /// selection.
   private func pruneSelection() {
     guard !selection.isEmpty else { return }
     var next = selection
-    next.retain { row(for: $0) >= 0 }
+    next.retain { !isPane($0) && (row(for: $0) >= 0 || isArriving($0)) }
     if next != selection { setSelection(next) }
+  }
+
+  /// A move out of Pinned, for example, is reported at its old place first: `id`, or a folder it is in, is in the
+  /// source at a place whose change is still to come here, which prunes again (#1150).
+  private func isArriving(_ id: NodeID) -> Bool {
+    var node = id
+    for _ in 0..<64 {                                 // depth guard against a malformed source
+      switch source.parent(of: node) {
+      case .pinned(let space)?: return space == spaceID && !pinnedIDs.contains(node)
+      case .today(let space)?: return space == spaceID && !todayIDs.contains(node)
+      case .favorites?, nil: return false
+      case .folder(let container)?, .split(let container)?:
+        if let listed = containerChildren[container], !listed.contains(node) { return true }
+        node = container
+      }
+    }
+    return false
   }
 
   /// Tabs and splits may be selected; a pane stays with its split and a folder only opens and closes, so no bulk
@@ -1865,6 +1886,7 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
 
   /// The node whose rename field is open in this outline.
   public private(set) var renamingNode: NodeID?
+  private weak var renamingCell: SidebarTabCellView?
   private var renameReloadPending = false
   /// The title the row showed when the field opened. Committing it unchanged stores nothing, so an accidental
   /// double-click never freezes the page title as a custom title.
@@ -1909,8 +1931,19 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     let opened = cell.beginRename(flavor: flavor, accessibilityLabel: label) { [weak self] typed in
       self?.finishRename(id, typed: typed)
     }
-    if !opened { renamingNode = nil }
+    if opened { renamingCell = cell } else { renamingNode = nil }
     return opened
+  }
+
+  /// Saves the typed name and closes the field when its row is one of `nodes` or inside one: they are about to be
+  /// archived (#1153). A split whose pane goes is not, so its field stays open.
+  func commitRename(within nodes: [NodeID]) {
+    guard var node = renamingNode else { return }
+    while !nodes.contains(node) {
+      guard let container = source.parent(of: node)?.containerNode else { return }
+      node = container
+    }
+    renamingCell?.endRename(commit: true)
   }
 
   private func finishRename(_ id: NodeID, typed: String?) {
@@ -1983,8 +2016,12 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
       if loadedProvider?(id) == true { loaded.insert(id) }
       sound[id] = audio(of: id)
     }
-    return SidebarMenuContext(spaces: spaces, navigatedPins: navigated, clipboardHasURL: clipboardURL() != nil,
-                              loadedTabs: loaded, audio: sound)
+    var context = SidebarMenuContext(spaces: spaces, navigatedPins: navigated, clipboardHasURL: clipboardURL() != nil,
+                                     loadedTabs: loaded, audio: sound)
+    if case .rows(let ids) = target {
+      for tab in SidebarShare.tabs(in: ids, of: source) { context.pageURLs[tab] = pageURLProvider?(tab) }
+    }
+    return context
   }
 
   @objc private func menuActionChosen(_ sender: NSMenuItem) {

@@ -44,6 +44,23 @@ struct ModelSidebarSourceTests {
     #expect(recorder.source.sidebar == SidebarModel.Sidebar())
   }
 
+  /// #1152: an observer changes the sidebar while a change is delivered, as the outline does when a row being renamed
+  /// moves: the last sidebar handed over has both changes.
+  @Test func aChangeMadeWhileOneIsDeliveredIsHandedOver() throws {
+    let recorder = Recorder()
+    let source = recorder.source
+    let space = try source.addSpace(title: "S")
+    let tab = try source.addTab(url: Self.url, title: "A", in: .today(space))
+    let observation = source.observe { change in
+      if change == .structure(.pinned(space)) { source.renameNode(tab, to: "Reading list") }
+    }
+    try source.moveNode(tab, to: .pinned(space), at: 0)
+    observation.cancel()
+
+    #expect(source.node(tab) == .tab(id: tab, url: Self.url, title: "Reading list"))
+    #expect(recorder.saved.last == source.sidebar)
+  }
+
   @Test func nestingPastTheLimitThrowsAndLeavesTheSidebarUnchanged() throws {
     let recorder = Recorder()
     let space = try recorder.source.addSpace(title: "S")
