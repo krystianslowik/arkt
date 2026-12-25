@@ -466,7 +466,7 @@ the sending tab" needs one small patch. Size M.
    its window and activates the window. (read in source) The shell gets its usual active tab event and must then switch to the tab's
    Space.
 2. **A new tab** arrives through the normal path for tabs opened by the engine. The shell files it as a Today tab. Without a window,
-   it asks for one through the window request it already answers.
+   the engine should ask for one through the window request the shell already answers. (assumption for both; smoke cases 3 and 4)
 3. **Always select the sending tab** (#627 asks for this): add one hunk to
    [`DispatchNonPersistentClickEvent`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/notifications/notification_event_dispatcher_impl.cc#561). The listener there knows
    the exact document, so it can activate its tab. One file outside Chromium's UI code. Service worker notifications do not name a tab
@@ -482,8 +482,8 @@ second one fails a debug check. (read in source)
 
 - A click can arrive when Arkt was just started by it. The profile loads first, then the handler runs. (read in source) The shell must
   have restored its session before a new tab is filed. (assumption)
-- macOS asks for its own permission on top of the page's. Until the user allows it, the page believes its notification was shown.
-  (assumption)
+- The older system has no call to ask macOS for permission. When macOS asks, and what the page is told meanwhile, is part of the delivery
+  check. (assumption)
 - On quit, Chromium closes all notifications it still shows. (read in source)
 
 **Smoke** (Distribution build, throwaway profile)
@@ -509,13 +509,14 @@ second one fails a debug check. (read in source)
 
 1. Set [`NativeTheme::SetPreferredColorSchemeOverride`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/ui/native_theme/native_theme.h#391): light, dark, or nothing for Automatic. It is
    one value for the whole process and wins over macOS. (read in source)
-2. Make `ArktBrowserWindow` observe the theme and call `NotifyColorProviderChanged`. Tabs in an Arkt window take their scheme from the
-   window, and the window never reports a change today. (read in source) So an open page probably does not follow macOS live either.
-   (assumption: smoke it before the change)
+2. Nothing else is needed for open pages. Every tab watches this value and
+   [updates its page](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/web_contents/web_contents_impl.cc#12919) when it changes, and our window works out its
+   colors anew each time it is asked. (read in source) A change of macOS appearance takes the same path, so Automatic should already
+   work live. (assumption: never tested in Arkt)
 3. The shell stores the choice and sets it again at each start, before the first tab opens.
 
 **Why not Chrome's own setting:**
-[`SetBrowserColorScheme`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/themes/theme_service.h#77) belongs to one profile, our window does not read it, and private pages
+[`SetBrowserColorScheme`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/themes/theme_service.h#198) belongs to one profile, our window does not read it, and private pages
 [ignore it](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/chrome_content_browser_client.cc#4058): they follow the process value. (read in source)
 
 **Facade** (additive): `setPageColorScheme:` on the engine. No event.
@@ -534,25 +535,20 @@ white flash on the first page.
 
 **Depends on:** nothing. The preferences bridge of #616 is not needed.
 
-<details><summary>Files</summary>
-
-- `ArktBrowserWindow`: `engine/arkt/browser/arkt_browser_window.h`
-- `NotifyColorProviderChanged`: [ui/color/color_provider_source.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/ui/color/color_provider_source.h#40)
-
-</details>
-
 ## 9. Pointer lock hint (#626)
 
 **Result:** the hint over the pane that locked the pointer. No patch. Size S, after the full screen hint (#613).
 
 - Pointer lock reports through the same call as full screen,
   `ArktExclusiveAccessContext::UpdateExclusiveAccessBubble`. (read in source) Use the `ExclusiveAccessChanged` event of the full screen
-  brief with its "pointer lock" kind, and add the tab. #626 no longer waits for #265, because pointer lock no longer asks.
+  brief with its "pointer lock" kind. The call names only the site, so take the tab from the pointer lock controller's
+  [`exclusive_access_tab`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/exclusive_access_controller_base.h#36) and add it to the event. (read in source) #626 no longer waits for #265, because pointer lock no longer asks.
 - **When to show:** follow
   [`GetExclusiveAccessExitBubbleType`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/exclusive_access_manager.cc#98). It answers "none" for a
   [silent lock](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/pointer_lock_controller.h#38), when a page locks again after releasing by itself.
   (read in source)
-- **Full screen and pointer lock together** is one state with its own kind: one hint, not two. (read in source)
+- **Full screen and pointer lock together** is one state in Chromium, with its own kind. (read in source) Add that kind to the
+  event too, so the shell shows one hint, not two.
 - **Esc** goes to [`HandleUserPressedEscape`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/pointer_lock_controller.cc#102) and frees the pointer.
   (read in source) The shell must not take Esc first. This is the same rule as in the full screen brief.
 
@@ -604,7 +600,7 @@ and record the time per key press.
 - [`GetInTabWebContents`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_window.cc#606) returns the docked tools of a tab and where the hole is.
   [`ApplyDevToolsContentsResizingStrategy`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_contents_resizing_strategy.cc#37) turns this into two
   rectangles. (read in source)
-- Docking is refused if the window has no [`DevtoolsUIController`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_ui_controller.h#44). (read in source)
+- Docking is refused if the window has no [`DevtoolsUIController`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_ui_controller.h#27). (read in source)
   That is why every try stays undocked today. (built before: no crash)
 
 ### 11.2 Why a patch
@@ -632,6 +628,8 @@ the two never meet. (read in source)
 
 **Traps**
 
+- **Switching tabs sends no event.** Chromium's own class notices this through its Views containers. (read in source) The shell must call
+  `dockedDevToolsForTab:` each time it puts a tab into a pane, and give the page its focus back when the tools go.
 - **Little Arkt and popups:** Chromium's class allows docking only in normal windows. (read in source) There the tools open in their own
   window, as today.
 - **Hide the page:** in some modes the layout asks for this. Hide the view, but do not unload it. (read in source for the flag)
