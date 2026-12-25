@@ -18,13 +18,17 @@ designer's choice. The look is [`design/look-2027`](../look-2027/README.md). Pro
 | `fullscreen-window` | the window enters full screen | "Hold esc or press it twice to leave full screen" | hold, or two presses |
 | `fullscreen-hold` | Esc is held for 0.5 s in window full screen | "Keep holding esc to leave full screen"; the key fills until 1.5 s | going on holding |
 | `fullscreen-page` | a page takes the screen, for example a video | "films.example is full screen. Press esc to leave" | one press |
-| `fullscreen-pointer` | a page hides the pointer | "games.example is hiding your pointer. Press esc to show it" | one press |
+| `fullscreen-pointer` | a page in a normal window hides the pointer | "games.example is hiding your pointer. Press esc to show it" | one press |
+| as `fullscreen-page` | a page takes the screen and hides the pointer | the page text | one press ends both |
+| as `fullscreen-window` | an extension puts the window in full screen | the window text | hold, or two presses |
 
-- A page that also takes the keyboard gets the page hint with "Hold esc to leave", because there one press goes to the page.
+- A page that also takes the Esc key gets the page hint with "Hold esc to leave", because there one press goes to the page. A page
+  that takes only other keys still leaves on one press.
 - **The page hints name the site**, so that a page cannot pass for macOS or for another site. The name is never left out. A long
-  host is cut at its start, so its end stays readable.
-- A page that goes full screen inside a full screen window: one Esc ends only the page's full screen, and the window stays. Its
-  own hint does not come again then (1).
+  host is cut at its start, so its end stays readable. A page without a host, such as a local file, says "This page" (1).
+- A page that goes full screen inside a full screen window: one tap of Esc ends only the page's full screen, and the window stays.
+  Holding Esc ends both, also when the page takes the Esc key. The window's hint does not come again then (1); the engine sends it
+  once more at that moment, and the shell drops it. The page's hint always shows.
 - One hint at a time; a new one replaces the old one. When the engine says that a hint should go, it goes at once.
 
 | Holding Esc | A page's own full screen | A hidden pointer |
@@ -37,9 +41,15 @@ designer's choice. The look is [`design/look-2027`](../look-2027/README.md). Pro
 - **Two presses** within 0.4 s (1) leave. The page still gets both. Auto-repeat of a held key does not count as a press.
 - **Hold** for 1.5 s leaves. That is the engine's time, and its own timer does it while the page has the focus. With the focus in the
   sidebar or a field, the shell does the same.
-- **An Esc that closes something first** (Peek, find bar, command bar, a page's dialog, a sheet) closes only that. It does not
-  count as the first of two, and holding it on does not leave full screen.
+- **An Esc that ends something first** ends only that: Peek, find bar, command bar, a page's dialog, a sheet, a page's own full
+  screen, a hidden pointer. It does not count as the first of two, so a quick double Esc on a video ends the video and the window
+  stays. Holding that Esc on does not leave full screen either, and no "Keep holding" shows. The exception is holding Esc in a
+  page's own full screen, as above.
 - An Esc that leaves full screen does not also stop a loading page.
+- **Two of these need an engine part and a trial** (#1228), because the engine starts its 1.5 s at the key-down, before the shell sees
+  the key: keeping full screen when something else took that press, and a signal "Esc is held" and "Esc was let go" for
+  `fullscreen-hold`. The engine's own event looks the same on entry and while holding, and says nothing when the key is let go
+  early.
 - Fn-F and Ctrl-Cmd-F enter and leave. A new window from a full screen window opens full screen too, with its own hint.
 
 ## Measures
@@ -49,7 +59,7 @@ In points.
 | Part | Value |
 |---|---|
 | Bar | the shared bar: 36 high, corner 12, `bar` shadow, at most 560 wide or the screen's width minus 48; padding 12 leading, 14 trailing, gap 8 |
-| Place | centered on the screen, not on the page, 16 below the top. Below the camera housing on a Mac that has one |
+| Place | in full screen centered on the screen, not on the page, 16 below the top, and below the camera housing on a Mac that has one. In a normal window centered on the page, 16 below its top |
 | Text | 13, one line; the site's name semibold |
 | Key | "esc", 22 high, corner 6, 11 medium, fill step 1; the filling part is step 3, from the leading edge |
 | Icon | 16, only in the page hints: `globe`, `cursorarrow` |
