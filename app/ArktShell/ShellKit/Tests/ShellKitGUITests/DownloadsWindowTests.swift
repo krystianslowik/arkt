@@ -465,7 +465,7 @@ final class DownloadsWindowTests: XCTestCase {
       window.display()
       for name in ["downloads", "history"] {
         let item = try XCTUnwrap(find(AXID.Downloads.railItem(name), in: root) as? LibraryRailItem)
-        XCTAssertFalse(item.wantsUpdateLayer, "\(name): draw(_:) must run")
+        XCTAssertFalse(item.face.wantsUpdateLayer, "\(name): draw(_:) must run")
         let rep = try XCTUnwrap(item.bitmapImageRepForCachingDisplay(in: item.bounds))
         item.cacheDisplay(in: item.bounds, to: rep)
         let scale = CGFloat(rep.pixelsWide) / item.bounds.width

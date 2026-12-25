@@ -12,7 +12,7 @@ public final class DownloadsCenter {
   public var primaryWindow: @MainActor () -> ShellWindowController? = { nil }
   /// Settings > General, from the Library footer's Change link.
   public var onChangeLocation: (@MainActor () -> Void)? {
-    didSet { library.onChangeLocation = onChangeLocation }
+    didSet { builtLibrary?.onChangeLocation = onChangeLocation }
   }
   /// What VoiceOver is told; tests replace it. Polite, never every tick.
   public var announce: @MainActor (String) -> Void = { text in
@@ -21,14 +21,19 @@ public final class DownloadsCenter {
     ])
   }
 
-  public private(set) lazy var library: LibraryWindowController = {
-    let controller = LibraryWindowController(model: model, settings: settings)
+  /// Makes the Library's Archive when the window is first needed; nil for a Library without one.
+  private let archive: @MainActor () -> ArchiveSectionController?
+  private var builtLibrary: LibraryWindowController?
+  public var library: LibraryWindowController {
+    if let builtLibrary { return builtLibrary }
+    let controller = LibraryWindowController(model: model, settings: settings, archive: archive())
     // The controller keeps the closure, so it holds the controller weakly; a strong capture kept the Library window,
     // the model and the engine alive after the center was released (#817).
     controller.onReview = { [weak self, weak controller] id in self?.review(id, on: controller?.window) }
     controller.onChangeLocation = onChangeLocation
+    builtLibrary = controller
     return controller
-  }()
+  }
 
   private struct Attachment {
     weak var controller: ShellWindowController?
@@ -40,9 +45,11 @@ public final class DownloadsCenter {
   /// The sheet being shown, so one file has one sheet.
   private(set) var sheet: DownloadDangerSheet?
 
-  public init?(engine: any EngineClient, settings: AppSettings) {
+  public init?(engine: any EngineClient, settings: AppSettings,
+               archive: @escaping @MainActor () -> ArchiveSectionController? = { nil }) {
     guard let downloads = engine as? any EngineDownloads else { return nil }
     self.settings = settings
+    self.archive = archive
     model = DownloadsModel(engine: downloads, settings: settings)
     model.onAnnouncement = { [weak self] text in self?.announce(text) }
     model.onNotice = { [weak self] text in
@@ -102,7 +109,8 @@ public final class DownloadsCenter {
     attachments.first { $0.controller === controller }?.popover
   }
 
-  /// Window > Show Library (Cmd-Shift-L), Downloads (Cmd-Shift-J: `.downloads`) and History (Cmd-Y: `.history`).
+  /// Window > Show Library (Cmd-Shift-L), Downloads (Cmd-Shift-J: `.downloads`), History (Cmd-Y: `.history`), Show
+  /// Archive and the sidebar's Archive button (`.archive`).
   public func showLibrary(section: LibrarySection? = nil) {
     for attachment in attachments { attachment.popover.hide(keyboard: true) }
     library.show(section: section)
