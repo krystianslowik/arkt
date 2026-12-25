@@ -21,7 +21,7 @@ Everyday chrome: system font, shell tokens, one primary pill (Open on the select
   date in `textTertiary`. Padding 12 top, 4 bottom.
 - **Rows**: 44 pt, radius 9: 22 pt site tile, title (one line, truncates at the end), host under it (11.5 pt
   `textSecondary`), time trailing (12 pt `textSecondary`, tabular figures). The selected row takes `fillHover` and shows
-  **Open** (small mustard pill, Return).
+  **Open** (the main button, small, Return).
 - **Footer** (44 pt): "Clear browsing data..." (quiet link, opens the Clear browsing data sheet, `design/clear-browsing-data`)
   and the total visit count trailing.
 
@@ -48,7 +48,7 @@ tinted with a mustard fill at 35 % (`accent` 0.35, radius 3). It is a fill, neve
 - **Delete Day...**: pointing at a day header shows "Delete Day..." at its trailing end (12 pt, `destructive`); the
   header takes `fill`. It is also in the header's context menu. It opens a window sheet: "Delete Today's history?" /
   "<n> pages visited on <date> are removed from History. Your Spaces, sidebar tabs and Archive stay as they are."
-  Cancel (neutral, Return default) and **Delete Day** (neutral pill, red title, never mustard, never the Return
+  Cancel (neutral, Return default) and **Delete Day** (neutral pill, red title, never the main button, never the Return
   default).
 
 ## Motion

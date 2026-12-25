@@ -19,13 +19,51 @@ replaces"); where an older design and this one disagree, this one is right.
 Prototype: [`prototype.html`](prototype.html), states by hash `#<state>[&dark][&contrast]`; with no hash it lists them.
 Screens: `screens/<state>-<light|dark>.png` (2x). Synthetic data only.
 
+**The main button is graphite.** The maintainer picked this on 2026-12-25: "graphite wins". Graphite on light, ivory on
+dark; mustard stays for the logo and highlights. Picked over mustard with an edge and a darker mustard.
+
+**Corner sizes: recommended, not yet confirmed by the maintainer.** The maintainer asked for real squircles, measured, the
+same everywhere. The sizes below are the middle one of three sets. They sit in one file, so another set changes numbers
+only.
+
 ## Shared values
 
-All in points. Everyday chrome: the system font, one mustard main button for each surface, mustard only as a fill.
+All in points. Everyday chrome: the system font, one main button for each surface, mustard only for highlights.
+
+**Corner = half the height minus 6. Side padding = half the height minus 2.** So a control centered in a larger one always
+has the corner of the outer one minus the gap, and the two curves run parallel.
+
+| Size | Height | Corner | Text | Side padding | Icon | Icon to text | Between | Least width |
+|---|---|---|---|---|---|---|---|---|
+| Small | 24 | 6 | 12 semibold | 10 | 12 | 4 | 8 | 48 |
+| Normal | 28 | 8 | 13 semibold | 12 | 14 | 6 | 8 | 64 |
+| Large | 32 | 10 | 14 semibold | 14 | 16 | 6 | 8 | 72 |
+| Icon only | 24, 28, 32 | 6, 8, 10 | | square | 12, 14, 16 | | 2 | |
+| Row | 32 | 10 | 13 | 10, or 4 beside a control | 16 | 10 | | |
+| Bar | 36 | 12 | 13 | 12, or 4 beside a button of 28 | 14 | 8 | 2 | |
+| Panel | any | 16 | | 6 around rows, 16 in a card or form, 20 in a dialog | | | | |
+
+- The side with an icon has 2 less. The arrow side of a picker has 4 less.
+- Other heights follow the rule: the address field and sidebar rows of 34 have 11. Rows in panels always have 10 (16 minus
+  6), also at 44. Library rows of 44, Settings groups, recessed lists and Favorites have 12. The toolbar's 32 x 24 has 6.
+  Key caps, chips and tags have 6. The page card keeps 10.
+- **Text** sits with its capitals in the middle: baseline = (height + cap height) / 2, rounded to a device pixel. One
+  baseline for a size, whatever the word.
+
+**The curve** is the system's continuous corner, never a circular one, for fills, edges, focus rings, shadows, masks and the
+tail's panel:
+
+- a layer: `cornerCurve = .continuous`;
+- a path (edge, ring, `shadowPath`, mask): `Path(roundedRect:cornerRadius:style: .continuous).cgPath`. The rounded
+  rectangles of `NSBezierPath` and `CGPath` are circular and not used. `ShadowPathLayer` uses one today and changes;
+- a ring or edge outside a shape has the shape's corner plus its distance. The tail is part of the panel's one path, so
+  edge and shadow go around both.
+
+The curve needs 1.53 times the corner on each side. All sizes have that except the 36 bar, which is 0.34 short; the system
+shortens the curve there. The prototype draws the same path.
 
 | What | Value |
 |---|---|
-| Corners | 6: controls up to 24 high, key caps, chips. 8: controls of 28 to 32, rows in popovers. 9: rows in the sidebar, Settings and the Library (unchanged). 10: page card, recessed fields. 12: bars of 36 (find, zoom, toast, status). 14: popovers, message cards, dialogs, sheets, the lookup |
 | Fill steps | light graphite `#0E0F10` at 5, 10, 15, 20 %; dark `#FAFBFF` at 7, 13, 18, 23 % (named 0 to 3 below) |
 | Text sizes | 15 semibold title, 13 row (medium) and body, 12 caption and small button, 11 key cap. 24 semibold only in group 6, 22 only in the lookup and command bar field |
 | Panel | light `#FAF9F5`, dark `#262927`, `overlayShadow` with its 0.5 edge |
@@ -33,6 +71,24 @@ All in points. Everyday chrome: the system font, one mustard main button for eac
 | Red | text on a bare surface: `destructiveText` (`#B3261E`, `#FFAAA2`). On a button's fill: `#A3211A`, dark `#FFC9C4` |
 | Focus ring | `ShellTokens.focusRing`, 3 outside, following the corner. Text fields keep the system ring |
 | Increase Contrast | fills stay; each filled control, chip, key cap, bar and panel gets the 1 pt `increasedContrastEdge` |
+
+**Main button.** The fill follows the text tone of the surface it lies on, not the system setting:
+
+| Surface | Rest | Hover | Pressed | Text |
+|---|---|---|---|---|
+| Light: dark text | `#202321` | `#303431` | `#000000` | `#FAF9F5` |
+| Dark: light text | `#FAF9F5` | `#FFFFFF` | `#DEDDD8` | `#202321` |
+
+Lowest contrast over the three states: text 12.0 light, 11.7 dark; the shape on a panel 12.0 light, 10.8 dark; the shape on
+4,096 Space colors 3.94 at rest, 3.14 under the pointer, 4.1 pressed (it needs 3.0).
+
+It must stay the only heavy thing (`dialogs`, `window-indigo`):
+
+- Beside a switch that is on, which has the same color: the button is larger and has a label, the switch is 32 x 20.
+- With a destructive button: that one keeps the light fill with red text, never a red or graphite fill. A dialog that
+  destroys something has no main button.
+- On a page without a page: the second button is a plate of the surface's own tone.
+- In a window whose page can have a main button, the sidebar has none. "Restart" in the update banner is a small plate.
 
 **No pills.** A button, picker, chip, tag, key cap or 36 bar is never a capsule. Round shapes stay only where the shape is
 the control's meaning or the thing is a mark: switches, color dots, swatches, progress, traffic lights, and the Peek's
@@ -46,16 +102,17 @@ shape at rest.
 
 | Kind | Size | Rest | Hover | Pressed | Off |
 |---|---|---|---|---|---|
-| Icon | 32, corner 8 | none, glyph `icon` | step 1, glyph `primaryText` | step 2, glyph at 0.92 | 38 % |
+| Icon | 32, corner 10; 28, corner 8 | none, glyph `icon` | step 1, glyph `primaryText` | step 2, glyph at 0.92 | 38 % |
 | Icon, toolbar | 32 x 24, corner 6 | same | same | same | same |
 | Icon, small | 24, corner 6 | same | same | same | same |
-| Text | 28 high, corner 8, padding 13, 13 semibold | step 1 | step 2 | step 3, scale 0.97 | 42 % |
+| Text | 28 high, corner 8, padding 12, 13 semibold | step 1 | step 2 | step 3, scale 0.97 | 42 % |
 | Text, small | 24 high, corner 6, padding 10, 12 semibold | step 1 | step 2 | step 3, scale 0.97 | 42 % |
-| Main | as Text | `accent` | `accentHighlight` | `accentPressed`, 0.97 | step 1 fill, 42 % |
+| Text, large | 32 high, corner 10, padding 14, 14 semibold | step 1 | step 2 | step 3, scale 0.97 | 42 % |
+| Main | as Text | graphite or ivory | its hover | its pressed, 0.97 | step 1 fill, 42 % |
 | Destructive | as Text, red for fills | step 1 | step 2 | step 3, 0.97 | 42 % |
-| Quiet | as Text, padding 6, medium | none, `secondaryText` | step 1, `primaryText` | step 2 | 42 % |
+| Quiet | as Text, medium | none, `secondaryText` | step 1, `primaryText` | step 2 | 42 % |
 | Quiet, destructive | as Quiet | none, `destructiveText` | step 1, red for fills | step 2, red for fills | 42 % |
-| Picker | 28 or 24, padding 11 / 7 or 9 / 5, 13 or 12 regular, up-down glyph 12 | step 1 | step 2 | step 3 | 42 % |
+| Picker | 28 or 24, padding 12 / 8 or 10 / 6, 13 or 12 regular, up-down glyph 12 | step 1 | step 2 | step 3 | 42 % |
 
 - An icon button that is **on** (a pinned extension) or whose popover is **open** keeps step 1.
 - `icon` is black 60 %, white 66 %. Over a Space the sidebar keeps `sidebarForeground`.
@@ -65,14 +122,15 @@ shape at rest.
 
 Lowest contrast on the panel, all steps: normal text 9.77 light, 5.55 dark; red 4.60 light, 4.83 dark.
 
-## 2. Popovers (`window-popover`, `-popover-long`, `-extensions`, `-edit-pin`, `-downloads`)
+## 2. Popovers (`window`, `window-popover`, `-popover-long`, `-extensions`, `-edit-pin`, `-downloads`)
 
-- Panel, corner 14, padding 6 (a form such as Edit Pin: 16). The tail is about 6 high and points at the middle of the
-  control that opened it; it keeps 14 from the panel's corner. For a control near the window's edge, such as the lock, the
-  panel moves outward, up to 8 from the window's edge, so that the tail still meets the middle. The panel's edge is 10 from the control, so the tail almost
-  touches it.
-- Title 15 semibold, padding 8 / 10. Rows 32, or 44 with a second line, corner 8, hover step 0. Hairlines between groups.
-  Footer 32 with quiet buttons.
+- Panel, corner 16, padding 6 (a form such as Edit Pin: 16). The tail is 7 high and 22 wide at its foot and points at the middle of the
+  control that opened it; its middle keeps 26 from the panel's corner. For a control near the window's edge, such as the lock, the
+  panel moves outward, up to 8 from the window's edge, so that the tail still meets the middle.
+  The panel's edge is 10 from the control.
+- Title 15 semibold, 16 from the panel's edge. Rows 32, or 44 with a second line, corner 10, hover step 0.
+- **One edge.** Hairlines, pickers, row buttons and footer buttons all end 10 from the panel's edge; text starts at 16. The
+  footer has small filled buttons, one at each end.
 - One popover at a time. Escape, a click outside or a second click on its button closes it; focus returns to the button.
 - With no room on its side the panel flips; the tail stays on the control. A long list scrolls between title and footer.
 - Long names truncate at the end, hosts in the middle.
@@ -80,14 +138,14 @@ Lowest contrast on the panel, all steps: normal text 9.77 light, 5.55 dark; red 
   and hover previews, which nobody opened.
 - Opens in 0.18 s: opacity and scale 0.97 to 1 from the tail. Closes with opacity in 0.10 s. Reduce Motion: opacity only.
 
-## 3. Dialogs (`settings-dialog`, `library-clear`)
+## 3. Dialogs (`dialogs`, `settings-dialog`, `library-clear`)
 
-Today's content, order and keys. Corner 14 for sheets, anchored panels and alerts; soft rectangles; the destructive
-button is red and never has Return.
+Today's content, order and keys. Corner 16 for sheets, anchored panels and alerts, padding 20; soft rectangles; the
+destructive button has red text and never has Return.
 
 ## 4. Messages over the page (`messages`, `-three-answers`, `-reload`, `-split`)
 
-**The card**: 320 wide (or the page's width minus 24), corner 14, padding 16, 12 from the page's top and leading edges, in
+**The card**: 320 wide (or the page's width minus 24), corner 16, padding 16, 12 from the page's top and leading edges, in
 the pane that asked. Never two questions at once.
 
 - **Permission question**: the engine's title ("fieldguide.example wants to") at 12 medium in normal text, up to two
@@ -104,7 +162,7 @@ the pane that asked. Never two questions at once.
   another. Whenever a card takes the place of another, its buttons are off for the same 0.5 s, so that no click meant for
   the old card reaches the new one. The engine can still end the one on screen. The count stands on the card's last line, leading, 12 in `secondaryText`, away from the close button;
   VoiceOver reads it ("1 of 3").
-- **Status line**: a 36 bar above the card, for what must stay in sight: debugging, automation, and every infobar the
+- **Status line**: a 36 bar with normal buttons above the card, for what must stay in sight: debugging, automation, and every infobar the
   engine does not let one close (tab sharing). It never waits in the queue. Order: icon, text, the engine's buttons
   (tab sharing can have two), then the close button when there is one. It is as wide as it needs, at most 560 or the
   page's width minus 24. When less than 160 would be left for the text, the buttons go to a second line. Two status lines stack, 8 apart. A longer text
@@ -121,9 +179,9 @@ the pane that asked. Never two questions at once.
 
 **Engine step.** The engine reserves 40 for each infobar (`ArktInfobarRowHeight`) and draws its own copy of dialog buttons
 and corners (extension install sheets). Until an engine with 0 reserved is built (not before 2027-01-06), infobars stay
-a strip with the new 24 buttons. Permission questions become the card at once.
+a strip with the new small buttons. Permission questions become the card at once.
 
-## 5. Settings (`settings-general`, `-privacy`, `-dialog`)
+## 5. Settings (`settings-general`, `-spaces`, `-privacy`, `-dialog`)
 
 Only rows that work. Under a pane's last group, 18 below, 12 pt `secondaryText`, at most 600 wide, not a control:
 
@@ -158,15 +216,15 @@ narrower than 480. No icon and no decoration. A long title or host wraps; it nev
 - Title and sentence both use `primaryText` of that tone. `secondaryText` is not allowed here: it falls to 3.62.
 - The second button is an opaque plate (`#FAF9F5` or `#262927` by the tone) with a small shadow; hover and pressed lay
   steps 1 and 2 over the plate. A see-through fill is not allowed here: its label falls to 3.53.
-- The main button keeps mustard, with a 0.5 edge and the same shadow so that it shows on a mustard Space.
+- The main button takes graphite or ivory by the card's text tone, so it shows on every Space color. No edge, no shadow.
 
 Checked with a model of the rule over 4,096 single colors in light and dark: title and sentence at least 4.50 (7.00 with
 Increase Contrast), focus ring at least 3.40. The model has no gradient, overlay or texture; the build needs a test over
 the shipped themes with them.
 
 Which theme: the Space of the tab. No Space yet: `SpaceThemeCatalog.defaultFamily` (Dune). A Peek: the Space of its
-window. A private window: `PrivateBackdrop`. Little Arkt has no Space: its own frame surface, ordinary buttons, and
-Reload is not mustard, because "Open in" already is.
+window. A private window: `PrivateBackdrop`. Little Arkt has no Space: its own frame surface and
+ordinary buttons, because "Open in" is its main button.
 
 Not kept from the old pages: the line "Your other tabs are not affected." and the entrance of a page that quits on screen.
 New: "Move it here to keep reading.", and Return on Move Here.
@@ -175,8 +233,8 @@ Appears with the card, no entrance. The page's own first load is not part of thi
 
 ## 7. Little Arkt lookup (`lookup`)
 
-The command bar's tokens, light and dark with the system: glass (`commandBarSurface`, solid under Reduce Transparency),
-corner 14, field row 54 with 22 pt text, rows 36 with corner 8, `commandBarSecondaryText` and `commandBarTertiaryText`. It
+The command bar's tokens; the command bar takes the same corners. Light and dark with the system: glass (`commandBarSurface`, solid under Reduce Transparency),
+corner 16, field row 54 with 22 pt text, rows 36 with corner 10, `commandBarSecondaryText` and `commandBarTertiaryText`. It
 has the command bar's width and first position on the screen. The tag "Little Arkt": 22 high, corner 6, mustard with
 graphite text. Behavior, keys and results do not change; it still has no open or close animation. The `lookup*`
 tokens go away (their secondary text reached only 3.0).
@@ -187,7 +245,7 @@ The Library window, 800 x 540. Its smallest size grows from 560 x 320 to 640 x 4
 exist; 176 wide with rows of 32, as today. The Archive shows its count. The filter button is before
 the search field, only on Archive.
 
-- **List** by day of closing: header 12 semibold with the date in `secondaryText`; rows 44, corner 9: tile 28, title 13
+- **List** by day of closing: header 12 semibold with the date in `secondaryText`; rows 44, corner 12: tile 28, title 13
   medium, then "site, from Space" ("4 tabs, from Work" for a folder; ", auto archived" when so; "2 tabs, from Work" for a split,
   which keeps its own icon), the clock time at the end, because the header has the day. The Space is named in words instead
   of a colored dot.
@@ -236,12 +294,12 @@ no view sets its own.
 |---|---|---|
 | Toolbar, sidebar bar, tab row close and audio, split close, toast and infobar close, banner close, private page rows, Extensions pins and rows, Downloads rows | icon | A |
 | Archive, Downloads, Settings and dialog buttons, Extensions "Browse", Edit Pin Save and Cancel, Restore pages, Shortcuts (recorder, Set Shortcut, Keep Existing), Today's Clear, theme creator's color count | normal, or small inside a row or bar | A |
-| Little Arkt top bar: "Open in" split, copy | normal split, icon | A |
+| Little Arkt top bar: "Open in" split, copy | normal split (main), icon | A |
 | Pickers in Settings, page info, Downloads location; Settings segments | picker; the segment plate is one gap smaller than its track | A |
 | Address field, search fields, Edit Pin, rename, dialog input, find field | field: corner by its height | A |
 | Find, zoom, toast, link status, the "more" mark in the sidebar | bar, or small for the "more" mark | A |
 | Key caps, chips, count badges, the "Little Arkt" tag, Today's Clear label | small corner | A |
-| Sidebar rows, Favorites, folder rows, drop slots, Settings and Library rows, sidebar banner | row; a Favorite takes the bar corner | A |
+| Sidebar rows, Favorites, folder rows, drop slots, Settings and Library rows, sidebar banner | row by its height; the banner's Restart is a small plate; a Favorite takes the bar corner | A |
 | Site icons and tiles | small corner; 28 tiles as a normal button | A |
 | Focus ring, Increase Contrast edge, shadows of all of these | follow the same curve | A |
 | Page info, Extensions, Downloads, Edit Pin, theme creator with its presets and pad, banner popover | panel with tail; buttons and swatch frames as in A | B |
@@ -253,7 +311,8 @@ no view sets its own.
 | The sidebar shown over the page | panel without tail | B |
 | Split drop overlay, drag preview | the corner of what they stand for | B |
 | Settings panes, Welcome, crashed page, moved tab, split placeholder, lookup | groups 5 to 7 | C |
-| First run and its import: buttons, option pills, light or dark segments, name field, key drawings | large buttons; options and segments as rows, no pills | C |
+| Command bar | panel without tail, rows as in the lookup | C |
+| First run and its import: buttons, option pills, light or dark segments, name field, key drawings | large buttons (`first-run`, `first-run-theme`); options and segments as rows, no pills | C |
 | Library and Archive: rail, list, filter chips, first-use banner, footer | group 8 | D |
 
 **Stays round**, because the shape is the meaning: switches, the three Peek buttons, color dots and swatches, unread and
@@ -270,15 +329,11 @@ is no crash report window: Arkt asks in a dialog and lists reports in Settings.
 
 ## Where mustard appears
 
-Text needs 4.5. A shape needs 3.0 only where it carries meaning by itself. Lowest value over rest, hover and pressed.
+Mustard is the logo and highlights. The main button had it until "graphite wins" (2026-12-25): its shape reached only 1.5 on
+a light panel and 1.0 on a mustard Space. Text needs 4.5. A shape needs 3.0 only where it carries meaning by itself. Lowest value over rest, hover and pressed.
 
 | Place | Text on it, light / dark | Shape, light / dark | Result |
 |---|---|---|---|
-| Main button on a panel, sheet or Settings | 7.0 / 7.0 | 1.5 / 6.5 | shape fails in light: the pick of the main button |
-| Main button on a Space color: the pages of group 6, "Restart" in the sidebar banner | 7.0 / 7.0 | 1.0 / 1.0 | shape fails: the pick of the main button |
-| Main button in the first run (porcelain, graphite) | 7.0 / 7.0 | 1.5 / 7.0 | shape fails in light: the pick of the main button |
-| "Open in" in Little Arkt | 7.0 / 7.0 | 1.5 / 6.5 | shape fails in light: the pick of the main button |
-| Main button, off | not required | not required | neutral fill, no mustard |
 | Tag "Little Arkt" | 8.4 / 8.4 | 1.8 / 7.8 | passes: the text is the meaning |
 | Typing cursor, command bar and lookup | none | 1.8 / 7.8 | fails in light: `accentText`, 5.6 |
 | Name field in the first run, line while editing | none | 1.8 / 8.4 | fails in light: normal text color, 15.1 |
@@ -289,7 +344,7 @@ Text needs 4.5. A shape needs 3.0 only where it carries meaning by itself. Lowes
 | Find in page, other matches, 34 % | 12.8 / 8.2 | 1.2 / 2.2 against the page | fails: a 1 pt line under the match, `#A96E12` in light (3.4 on the tint), mustard in dark (4.6). With the engine build |
 | Particles and drawings in the first run, the logo | none | decoration | not required |
 
-The import sheet has mustard only in its main button and that eyebrow line; its checkboxes and progress bar are graphite and
+The import sheet has mustard only in that eyebrow line; its checkboxes and progress bar are graphite and
 ivory already. Spaces that look mustard use the person's own color, not this one.
 
 ## Accessibility
@@ -305,14 +360,16 @@ ivory already. Spaces that look mustard use the person's own color, not this one
 |---|---|---|
 | Buttons as pills (28 / 14, 24 / 12), hover lighter than rest | `docs/design/alerts-sheets-toasts.md` 3.2, 4.2, 5 and 6; `design/alerts-sheets-toasts`; `docs/design/settings.md` 4; `design/settings`; `design/archive-search` | groups 1 and 3 |
 | Pictures of pills in every other design | for example `design/edit-pin`, `design/restore-pages`, `design/private-pages`, `design/sidebar-banner`, `design/library-history`, `design/clear-browsing-data` | groups 1 and 3; their layout and copy stay. A 22 button becomes 24 |
-| Popover corners 10, 12 and 18 and no tail | `design/radius-scale`, `design/theme-creator`, `design/edit-pin`, `design/site-control-center`, `design/extensions`, `design/downloads`, `design/previews`, `design/tab-switcher` | 14; tail as in group 2 |
+| Popover corners 10, 12 and 18 and no tail | `design/radius-scale`, `design/theme-creator`, `design/edit-pin`, `design/site-control-center`, `design/extensions`, `design/downloads`, `design/previews`, `design/tab-switcher` | 16; tail as in group 2 |
 | Capsules of 36 for the find bar, zoom and toasts | `design/find-in-page`, `design/extensions`, `docs/design/alerts-sheets-toasts.md` 4.2 | corner 12 |
 | Permission panel at corner 12; the infobar strip | `docs/design/alerts-sheets-toasts.md` 3.3 and 5 | the message card |
 | Unbuilt settings shown disabled (decisions 4 and 6) | `docs/design/settings.md`, `design/settings` | the "Coming later" line |
 | Key caps of 22 / 6 and 20 / 5 | `docs/design/settings.md`, `design/command-bar` | 20 / 6 |
 | The lookup in the old command bar's look | `docs/design/little-arkt.md` | group 7 |
 | A separate Archive window | `design/archive-search` 2 and 9 | a Library section |
-| Downloads popover with rows of 52 and a footer of 40 | `design/downloads` | rows of 44, footer 32 |
+| Downloads popover with rows of 52 and a footer of 40 | `design/downloads` | rows of 44, footer with small buttons |
+| Mustard main button, "one mustard pill per surface" | `design/brand` and every design that quotes it | "one main button per surface", graphite or ivory |
+| Circular corners in borders, rings and shadows | everywhere | the continuous curve |
 | Rail order Downloads, History, Spaces, Boosts | `design/library-history`, `design/library-spaces`, `design/boosts` | Archive first |
 | Crashed page with a tile, centered | `design/extensions` `surf-crashed` | group 6 |
 
@@ -320,7 +377,7 @@ ivory already. Spaces that look mustard use the person's own color, not this one
 
 Not asked; the simplest answer that fits the picks. The maintainer can change any of them.
 
-1. The find bar, zoom, toast and status bars are soft rectangles too (12), so that a soft button does not sit in a pill.
+1. The find bar, zoom, toast and status bars are soft rectangles too (corner 12), so that a soft button does not sit in a pill.
 2. One extra step for pressed text buttons, instead of the dimming in the separate drawing; a deeper red on fills.
 3. Permission questions keep all of the engine's answers and words, so three answers stack. Two side by side have Allow at
    the trailing end.
@@ -328,10 +385,10 @@ Not asked; the simplest answer that fits the picks. The maintainer can change an
    one already on screen, which comes back after it. A question never replaces a question.
 5. The message card moves below the find bar when both do not fit.
 6. In group 6, normal text and opaque buttons only, for contrast. Dune when there is no Space.
-7. In Little Arkt, a page that quit has no mustard Reload.
+7. In Little Arkt, a page that quit has no main button; "Restart" in the sidebar's update banner is not one either.
 8. The Archive can restore several items at once. No other bulk action.
 9. The Library is the only place for the Archive, so its smallest window is larger than both old ones.
-10. The first run takes the large buttons instead of the website's pills. The Peek's circles stay.
+10. The first run takes the large buttons (32) instead of the website's pills (50), and graphite instead of mustard. The Peek's circles stay.
 11. A click on the sidebar's Archive button opens the Archive; today the button only has a context menu.
 
 ## Building it

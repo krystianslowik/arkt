@@ -114,7 +114,7 @@ its top edge centered on the tile, Esc and a click outside cancel), with three d
 - Title "Edit Favorite" (as for a Favorite tab).
 - Only the Name field: no Pinned URL field and no Use Current Page link.
 - Name is prefilled with what the tile's tooltip shows (the split's name, else the pane titles joined with " | "),
-  focused, with the text selected. Cancel and **Save** (the one mustard pill, Return). An empty name on Save clears
+  focused, with the text selected. Cancel and **Save** (the main button, Return). An empty name on Save clears
   the split's name, so the tooltip and label go back to the pane titles.
 
 Left out, and why:

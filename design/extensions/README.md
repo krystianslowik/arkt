@@ -18,8 +18,8 @@ The [prototype](prototype.html) contains the chosen states and historical altern
 `&rm`, or `&shot` for dark, Reduce Motion, or screenshot mode. The [direction comparison](directions/README.md)
 is historical, not a specification.
 
-Everyday chrome: the system font, the shell's tokens, neutral pills. Mustard is a fill and the one primary pill of a
-surface (Add Extension, Reload, OK, Restore, Keep Existing). Extension icons and names are synthetic. Pinned actions
+Everyday chrome: the system font, the shell's tokens, neutral pills. One main button for each
+surface, graphite (Add Extension, Reload, OK, Restore, Keep Existing). Extension icons and names are synthetic. Pinned actions
 carry no mustard: a badge is a graphite capsule with porcelain text, "needs attention" is a graphite dot.
 
 ## Extensions panel

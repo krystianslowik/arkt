@@ -1,7 +1,7 @@
 # Find in page design
 
 > **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the bar's capsule (radius 18) is
-> now a soft rectangle with corner 12, and its round buttons are soft squares of 24 (picks 1A and 3B). Its size, place
+> now a soft rectangle with corner 12, and its round buttons are soft squares of 28 (picks 1A and 3B). Its size, place
 > and behavior stay.
 
 The find bar (#134): Cmd-F, Cmd-G, Shift-Cmd-G, a match count and a "no matches" state. Three directions are drawn
@@ -10,8 +10,8 @@ browser; the page is live, so type in the field and step through the matches). S
 `#<a|b|c>-<default|nomatch|long|empty>[&dark][&rm][&shot]`; Replay plays the entrance again.
 
 Everyday chrome: the system font, the shell's tokens, neutral pills. Mustard appears only as a fill: the current match
-in the page (graphite text on `#E9B520`), the other matches in a 34 % tint of it, and, in direction B only, the one
-primary pill (Done).
+in the page (graphite text on `#E9B520`), the other matches in a 34 % tint of it. In
+direction B only, Done is the main button.
 
 ## Directions
 
@@ -23,11 +23,11 @@ primary pill (Done).
 | Field | 13 regular, bare, glyph 14 | 13 regular in a `sidebarItemBackground` pill (radius 14) | 15 regular, glyph 16 |
 | Count | 12 tabular, secondary, right aligned (min 56) | 12 tabular, secondary (min 70) | 12 tabular in a 24 high neutral capsule |
 | Previous, next | 24 round chevron buttons, hairline before them | neutral 28 pills "Previous" and "Next" | 28 round neutral chevron buttons |
-| Close | 24 round x button | **Done**, the one mustard pill | 28 round x button |
+| Close | 24 round x button | **Done**, the main button | 28 round x button |
 | Surface | `surfaceBrand`, `overlayShadow` | `surfaceBrand`, soft drop shadow below, no hairline | `surfaceBrand`, `overlayShadow` |
 | Covers | a corner of the page's top margin | the page's top 48 | the page's top 88 |
 | Best for | frequent use, least obstruction | clearest controls, no guessing | learning the shortcuts |
-| Cost | icon-only buttons | covers the most; the one mustard pill | tallest; hint strip is permanent |
+| Cost | icon-only buttons | covers the most; a main button | tallest; hint strip is permanent |
 
 ## Behavior
 

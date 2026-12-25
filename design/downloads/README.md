@@ -11,9 +11,9 @@ directions are drawn for the maintainer to pick from; none is built yet. The pro
 `#<a|b|c>-<progress|multi|finished|danger|library|library-empty>[&dark][&rm][&shot]`, plus `#b-closed`, `#location`
 and `#location-ask`. Chromium's download shelf and bubble stay hidden in Arkt windows.
 
-Everyday chrome: the system font, the shell's tokens, neutral pills. Mustard appears only as a fill: the one primary
-pill of a surface (Delete Download, Open Downloads Folder, Open on the selected Library row) and, in A and C, the
-progress bar fill. Direction B draws progress in graphite. All data is synthetic.
+Everyday chrome: the system font, the shell's tokens, neutral pills. One main button for each
+surface, graphite (Delete Download, Open Downloads Folder, Open on the selected Library row). Mustard is only the progress
+bar fill in A and C. Direction B draws progress in graphite. All data is synthetic.
 
 ## Directions
 

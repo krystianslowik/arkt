@@ -5,7 +5,7 @@ compact sheet, with B's summary line** (maintainer, 2026-11-05). Prototype: [`pr
 by hash `#<default|alltime|clearing|nothing>[&dark][&shot]`. Screens:
 `screens/clear-browsing-data-<state>-<light|dark>.png` (2x). Synthetic data only.
 
-Everyday chrome: system font, shell tokens. No mustard: the only action that does something is destructive.
+Everyday chrome: system font, shell tokens. No main button: the only action that does something is destructive.
 
 ## The sheet
 
@@ -25,7 +25,7 @@ Everyday chrome: system font, shell tokens. No mustard: the only action that doe
   cached files." With nothing checked: "Nothing selected."
 - **Keep note**: a recessed line (`listField`, radius 9, Spaces glyph, 12 pt `textSecondary`): "Your Spaces, sidebar tabs
   and Archive stay as they are."
-- **Actions**: Cancel (neutral pill, Esc) and **Clear Data**: a neutral pill with a `destructive` title, never mustard
+- **Actions**: Cancel (neutral pill, Esc) and **Clear Data**: a neutral pill with a `destructive` title, never the main button
   and never the Return default (as Clear Archive). Disabled with nothing checked. No second alert: the costs and the
   summary are the warning.
 

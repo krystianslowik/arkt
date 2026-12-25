@@ -2,7 +2,7 @@
 
 > **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the maintainer picked 2A, "a
 > solid panel with a tail that points at its button", and 3B, "soft rectangles, no pills". Replaced here: the corner
-> of 12 (now 14), the arrow's shape and the pills. The layout, copy and keys stay.
+> of 12 (now 16), the arrow's shape and the pills. The layout, copy and keys stay.
 
 Edit Pinned URL for a pinned tab and Rename for a Favorite (#363). Picked direction: **B, one "Edit Pin" popover**
 (maintainer, 2026-11-05). Prototype: [`prototype.html`](prototype.html), states by hash
@@ -21,7 +21,7 @@ Everyday chrome: system font, shell tokens, one primary pill (Save).
   - Pinned URL: prefilled with the pinned address; a long URL scrolls inside the field, never wraps.
 - **Focus**: Edit Pinned URL focuses Pinned URL with the text selected; Rename focuses Name with the text selected.
 - **Actions** (16 pt below the last field): "Use Current Page" (quiet text link, leading; fills Pinned URL with the
-  tab's current address), Cancel (neutral pill), **Save** (mustard, the one primary, Return). Esc and a click outside
+  tab's current address), Cancel (neutral pill), **Save** (the main button, Return). Esc and a click outside
   cancel.
 - A Favorite has no title on its tile: the name is the tile's hover tooltip and its VoiceOver label.
 

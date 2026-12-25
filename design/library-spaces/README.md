@@ -9,7 +9,7 @@ keeps a Spaces section, next to Downloads and History. Prototype: [`prototype.ht
 `#<default|drag|worst|done|small>[&dark][&shot]`. Screens: `screens/library-spaces-<state>-<light|dark>.png` (2x). Synthetic
 data only.
 
-Everyday chrome: system font, shell tokens, no mustard (the board has no primary action).
+Everyday chrome: system font, shell tokens, no main button (the board has no primary action).
 
 ## Layout
 

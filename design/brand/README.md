@@ -29,12 +29,18 @@ visual overview.
 
 | Token | Hex | Use |
 |---|---|---|
-| Mustard | `#E9B520` | Accent. Fills, the mark, highlights |
-| Mustard highlight | `#F3CA3D` | Lighter accent, hover and fold highlight |
-| Mustard shade | `#DCA319` | Pressed accent |
+| Mustard | `#E9B520` | The mark and highlights. Not a button |
+| Mustard highlight | `#F3CA3D` | Fold highlight |
+| Mustard shade | `#DCA319` | Fold shade |
 | Fold shadow | `#A96E12` | Belongs to the artwork; decorative only |
-| Porcelain | `#FAF9F5` | Light surface |
-| Graphite | `#202321` | Dark surface and text on mustard |
+| Porcelain | `#FAF9F5` | Light surface; the main button in dark mode, with graphite text |
+| Graphite | `#202321` | Dark surface; text on mustard; the main button in light mode, with porcelain text |
+
+**The main button is graphite, and ivory in dark mode. Mustard is for the logo and highlights.** The maintainer picked this
+on 2026-12-25: "graphite wins". Each surface has one main button. It replaces "one mustard button per surface": as a
+button, mustard reached 1.5 to 1 on a light panel and vanished on a mustard Space. Exact states:
+[`design/look-2027`](../look-2027/README.md), "Shared values". Highlights are a search match, the "Little Arkt" tag and the
+check marks of the first run. The website and the social graphics are not part of this.
 
 Mustard is a fill color, not a text color: it does not reach readable contrast as text on porcelain or white. Put
 graphite text on mustard, and use mustard text only on graphite.

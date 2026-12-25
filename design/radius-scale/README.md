@@ -1,7 +1,8 @@
 # Corner radius scale (#620)
 
 > **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the scale gains 6 (`small`) and
-> 12 (`bar`), `popover` goes from 12 to 14, and `pill` is left for switches, marks and the Peek's circles (picks 1A,
+> 12 (`bar`), `popover` goes from 12 to 16, rows and controls follow "half the height minus 6",
+> and `pill` is left for switches, marks and the Peek's circles (picks 1A,
 > 2A and 3B).
 
 `ShellRadius` names the chrome's corner radii by role (row, control, field, tile, card, popover, sheet, pill). The

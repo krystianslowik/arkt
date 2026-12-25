@@ -1,7 +1,8 @@
 # Command bar
 
 > **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the return key cap's corner goes
-> from 5 to 6 and it loses its edge, one key cap style for the app.
+> from 5 to 6 and it loses its edge, one key cap style for the app. The panel's corner goes from 14 to 16, the rows'
+> from 8 to 10, and the caret takes `accentText`, because mustard reached only 1.8 on the light bar.
 
 Design for the command bar (#988, replacing the hybrid from #112): the overlay that Cmd-T and Cmd-L open to type an
 address, search, switch to an open tab, show a folder, open a page from history or run an extension. Everyday chrome, so it uses the system font.

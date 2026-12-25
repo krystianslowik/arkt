@@ -2,7 +2,7 @@
 
 > **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the maintainer picked 2A, "a
 > solid panel with a tail that points at its button", and 3B, "soft rectangles, no pills". Replaced here: the corner
-> of 12 (now 14), the panel without a tail, the 22 pt pop-ups (now 24) and the pills. The reload infobar becomes the
+> of 12 (now 16), the panel without a tail, the 22 pt pop-ups (now 24) and the pills. The reload infobar becomes the
 > message card (4A).
 
 The Site Control Center (#651): one popover per site from the address pill, the page info panel grown into one
@@ -14,7 +14,7 @@ synthetic; `long` is a punycode host with 10 permissions and a large data count.
 pill), same 330 pt width, same header and permission pop-ups; it adds Auto Picture in Picture, the data summary,
 Reset site and Site Settings. One panel, not two. Picked over B (tiles and a drill-in) and C (tabs).
 
-Everyday chrome. Changes apply at once, so there is no Save or Done pill and no mustard in the panel. Switches are
+Everyday chrome. Changes apply at once, so there is no Save or Done and no main button in the panel. Switches are
 graphite when on (porcelain in dark), as in `design/settings`. The only primary is the existing reload infobar's
 Reload (`changed`), raised when a change needs a reload.
 

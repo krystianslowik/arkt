@@ -1,5 +1,10 @@
 # Onboarding: first-run experience
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../../design/look-2027/README.md): the maintainer picked
+> "graphite wins" for the main button and asked for no pills. Pills, glass and mustard buttons below become its large
+> buttons; options and the light or dark choice become soft rows; the name's line takes the text color. Layout, copy,
+> motion, particles and check marks stay.
+
 Design for issue #303. This document is the spec for the native implementation (#310). The clickable prototype in
 [`design/onboarding/prototype/`](../../design/onboarding/prototype/) shows the same layout, copy and motion for
 review. Where the two disagree, this document wins.
@@ -67,7 +72,7 @@ The first minute in Arkt should look like the website people saw before installi
 arkt.dev hero: porcelain (or graphite) from edge to edge, one particle field, and one centred message at the
 website's scale. Every step is that hero again. The shape above the words is the step's subject, made of motes from
 real things: the mark sampled from its artwork, the live counts of the browser data being brought over, your first Space in its theme,
-the keys and gestures being taught. Controls are few and quiet: one mustard pill, one glass pill, and small text
+the keys and gestures being taught. Controls are few and quiet: one main button, one ordinary button, and small text
 links at the window's edge.
 
 The flow ends in the browser. On "Start browsing" the field folds onto the edge of the content card, the browser
@@ -143,7 +148,7 @@ The first run is set in **Avenir Next**, the website's face, at the website's sc
 | Lede | Regular | 18 / 1.5, max 40 characters a line | 0 | `brandTextSecondary` (Welcome: 20, `brandTextPrimary`) |
 | Eyebrow | DemiBold | 12, uppercase | +0.16 em | `accentText` |
 | Count label | DemiBold | 11 (13 under the large count), uppercase | +0.16 em | `brandTextSecondary` |
-| Button | DemiBold | 15 | +0.005 em | `onAccent` on mustard, `brandTextPrimary` on glass |
+| Button | DemiBold | 15 | +0.005 em | the main button's text color, `brandTextPrimary` on the other |
 | Back, Skip setup | Medium | 14 | 0 | `brandTextSecondary` |
 | Progress ("2 of 6") | Regular | 13, tabular | +0.01 em | `brandTextSecondary` |
 | Option pill (extensions) | Medium | 15 | 0 | `brandTextPrimary` |
@@ -190,7 +195,7 @@ All sizes in points. Reference window 1120 x 720 pt.
 
 | Button | Spec |
 |---|---|
-| Primary | 50 high, min width 132, padding 26, fully round. Fill `accent`, hover `accentHighlight`, pressed `accentPressed`, label `onAccent` |
+| Primary | 50 high, min width 132, padding 26, fully round. Now the large main button of `design/look-2027`: 32 high, graphite, ivory in dark |
 | Secondary | Same size. Glass: `surfaceBrand` at 55 % with a 12 pt background blur and a 1 pt inner `brandHairline`. Hover `surfaceBrand` at 85 %, pressed `brandControlFillPressed` |
 | Back, Skip setup | 34 high, padding 14, fully round, no fill; hover `brandControlFill` and `brandTextPrimary`, pressed `brandControlFillPressed` |
 | Option pill | 46 high, `brandControlFill` with a hairline, a 20 pt round check that fills mustard with a graphite tick |
@@ -273,7 +278,7 @@ other UI string name no browser: the existing "Import from Arc" menu item is ren
 |---|---|
 | Eyebrow | Your first Space |
 | Shape | A true-colour preview of the Space (340 x 196, radius 14): the theme gradient, the sidebar with three Favorites, the Space title and rows, a page. Around it, the field outlines the preview and rises in the margins in the theme's colours (formation `theme`). The window takes a faint wash of the gradient (22 % light, 16 % dark, 12 % with Reduce Transparency) |
-| Name | The headline is the Space name: a text field at display size, placeholder "Space 1" (import path: the imported Space's name), 40 characters at most. A 120 pt hairline under it turns mustard and widens to 180 when focused. Typing updates the preview's title live |
+| Name | The headline is the Space name: a text field at display size, placeholder "Space 1" (import path: the imported Space's name), 40 characters at most. A 120 pt hairline under it takes the text color and widens to 180 when focused. Typing updates the preview's title live |
 | Lede | Fresh: "Pick a look. You can change it later." Import: "It keeps the look it came with. Pick another if you like." |
 | Theme | Six round swatches, 40 pt, 12 apart (Dune, Mist, Paper, Sage, Blossom, Indigo); on the import path a seventh, "Imported" (the imported Space's own gradient), comes first with a small badge. Selected: a 2 pt `focusRing` ring 5 pt outside. Radio group, arrow keys move the selection. The theme's name sits under the row |
 | Appearance | Segmented pill "Light" / "Dark" beside the swatches: track `brandControlFill`, thumb `surfaceBrand` with a hairline. Starts at the system appearance. Disabled (40 %) while "Imported" is selected |
@@ -477,7 +482,7 @@ uses ease-in. Every transition retargets from the presented value when interrupt
 | M4 Category lands | Each import category finishes | P5; the label's tick pops in | Tick `springyFast` from scale 0.8 |
 | M5 Imported | Import done | Eyebrow, title and note change; P5 back to ink | Text crossfade 200 ms |
 | M6 Theme preview | Swatch, appearance | Preview gradient crossfade, wash, swatch ring (opacity and scale 0.92 to 1), segmented thumb, P6 | Crossfade 0.28 s; ring 160 ms opacity, 220 ms scale; thumb 300 ms `cubic-bezier(0.32, 0.72, 0, 1)` |
-| M7 Name field | Focus | The underline widens 120 to 180 and turns mustard | 300 ms ease-out |
+| M7 Name field | Focus | The underline widens 120 to 180 and takes the text color | 300 ms ease-out |
 | M8 Finish | Start browsing, confirmed Skip setup | Content and footer out as P9 begins (decision 12: the ribbon never passes behind Back, "N of 6" or Skip setup); P9; the browser fades in at +650 ms; the command bar at +900 ms; the field fades from +900 ms | Content and footer 160 ms ease-out, the footer's text kept while it fades; Reduce Motion: the footer goes at once with the browser's reveal. Browser 240 ms ease-out; command bar opacity 200 ms and scale 0.97 to 1 over 260 ms |
 | M9 Press | Any button or swatch | Scale 0.97 (swatches 0.95) with the pressed fill | 160 ms ease-out |
 | M10 Skip setup sheet | Skip setup, Escape on Welcome | The system sheet animation | System |

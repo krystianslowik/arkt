@@ -35,7 +35,7 @@ view:
   sidebar.
 - **The list sits in a recessed field** (`ArchiveTokens.listField`), so the selected row lifts off it in
   `tabCurrent` exactly as the current tab does in the sidebar.
-- **One primary.** Restore is the only filled button on the window: a mustard pill with graphite text. Everything
+- **One primary.** Restore is the only filled button on the window: the graphite main button (ivory in dark). Everything
   else is quiet: Clear Archive is a destructive text link, Clear Filters and Open Settings are text links, Got It is
   a neutral pill, and further pages load on their own as the list scrolls (no Load More button).
 - **Space color carries meaning.** Filter chips tint with the Space's own theme color and carry its dot; the filter
@@ -183,7 +183,7 @@ list, 12 pt margins: an `archivebox` glyph on a 32 pt `sidebarItemHovered` tile,
   after" value when it differs from 12 hours.)
 - Line 2 (secondary): **Restored tabs return to their Space. Change this in Settings > Spaces.**
 - Actions: **Open Settings** (quiet text link; opens Settings > Spaces, dismisses the banner) and **Got It** (small
-  neutral pill; dismisses). Got It is not mustard: Restore is the window's one primary, and the banner must not
+  neutral pill; dismisses). Got It is an ordinary button: Restore is the window's one primary, and the banner must not
   compete with it.
 
 **Dismissal.** Both actions dismiss and persist the dismissal; the banner is never shown again (BH-089). There is
@@ -219,7 +219,7 @@ one this issue designs. See open question 5.
 | Footer | 52 high, no hairline above, 16 leading / 12 trailing | `ArchiveWindowController.barHeight` (44 to 52) |
 | Clear Archive | text link at the leading edge, 12 regular `destructiveText`, underline on hover, 40 % when disabled | AlertTokens.destructiveText |
 | Footer count | 12 regular `secondaryText`, tabular figures, 14 before Restore: "42 items", "3 results", "3 of 42 items"; empty when there are no results | `ArchiveWindowController.footerLabel` |
-| Restore | the window's one primary: 28 high pill (radius 14), padding 16, 13 semibold; fill `accent`, hover `accentHighlight`, pressed `accentPressed`, title `onAccent`; disabled: `sidebarItemBackground` fill, title and fill at 40 % (a disabled primary is not mustard) | BrandTokens |
+| Restore | the window's one primary: 28 high pill (radius 14), padding 16, 13 semibold; graphite, ivory in dark (`design/look-2027`); disabled: `sidebarItemBackground` fill, title and fill at 40 % | `ControlStyle` |
 | Confirmation dialog | 400 wide window sheet, 20 padding, radius 14 at the bottom corners; title 15 semibold, body 13 `secondaryText`; Cancel and Clear Archive as 28 high neutral pills, trailing | alerts-sheets-toasts 3.2, pill buttons |
 | Cleared toast | 36 high pill, 16 above the footer's top edge, centered | alerts-sheets-toasts 4.2, adapted host |
 

@@ -23,9 +23,9 @@ rows that are sidebar rows. What lifts it above a stock preferences sheet:
   4 pt padding); its rows are radius 9, 2 pt apart, hover `sidebarItemBackground`, with no hairlines between them.
   Section titles are the sidebar's section titles (12 semibold `secondaryText`). Add actions ("New Profile...",
   "Add Route...") are the sidebar's New Tab row: a plus glyph and the label in `sidebarForeground`.
-- **One primary per pane.** The only mustard on a pane is its one primary action, a mustard pill with graphite text
-  (Make Default; Open Chrome Web Store when no extension is installed; Use Command-E in a shortcut conflict). Panes
-  without a primary have no mustard at all. Secondary actions are neutral pills (`sidebarItemHovered`, no edge) or
+- **One primary per pane.** A pane has at most one main button, graphite, ivory in dark
+  (Make Default; Open Chrome Web Store when no extension is installed; Use Command-E in a shortcut conflict). Some
+  panes have none. Secondary actions are neutral pills (`sidebarItemHovered`, no edge) or
   quiet text links. Destructive actions (Reset..., Clear..., Reset All Shortcuts...) are quiet red text links.
 - **Switches are graphite, not mustard.** On is a graphite fill with a white knob (a porcelain fill with a graphite
   knob in dark), so twenty switches never compete with the one primary.
@@ -120,8 +120,8 @@ States designed (each is a prototype hash and a screenshot pair):
 
 | State | What it shows |
 |---|---|
-| `general` | Arkt is not the default browser; "Make Default" is the pane's one primary (mustard pill) |
-| `general-default` | Arkt is the default browser: a neutral "Default" capsule with a check instead of the button; the pane has no mustard |
+| `general` | Arkt is not the default browser; "Make Default" is the pane's one main button |
+| `general-default` | Arkt is the default browser: a neutral "Default" capsule with a check instead of the button; the pane has no main button |
 | `spaces` | three Spaces with their theme swatch and icon, a profile popup each; archive, profiles, link routing |
 | `appearance` | live preview with the Toolbar on; websites segmented control; Toolbar and sidebar toggles |
 | `shortcuts` | search, the Customized section, the Tabs and Spaces section, Reset All Shortcuts |
@@ -198,7 +198,7 @@ Contrast (WCAG 2.x, fills composited over the surface):
 | same, row hovered | 5.21:1 | 6.87:1 |
 | `secondaryText` caption on the group field | 6.42:1 | 10.12:1 |
 | switch on fill against the group field (non-text, 3:1 needed) | 14.01:1 | 15.11:1 |
-| graphite on mustard (primary pill) | 8.4:1 | 8.4:1 |
+| text on the main button, lowest state | 12.0:1 | 11.7:1 |
 
 ## 5. Motion spec
 
@@ -232,8 +232,8 @@ Reduce Transparency: the toolbar material becomes opaque `surfaceBrand`; groups 
 Every color above is a `TokenPair`; the prototype's `#<state>&dark` screenshots show the dark side. The window follows
 the system appearance (it belongs to no Space, like the Archive). In dark the surface is graphite, groups recess into
 black 14 %, the selected pane item lifts in white 20 % (`tabCurrent` dark), switches turn porcelain with a graphite
-knob, and the focus ring turns porcelain. Mustard appears only as the pane's one primary pill, in both
-appearances. Increase Contrast: groups, pop-ups and the search field gain a 1 pt
+knob, and the focus ring turns porcelain. The pane's one main button turns ivory with graphite
+text. Increase Contrast: groups, pop-ups and the search field gain a 1 pt
 `SettingsTokens.separatorIncreasedContrast` edge (light black 0.20, dark white 0.20), and the selected pane item's
 shadow becomes that edge in dark.
 
@@ -248,7 +248,7 @@ shadow becomes that edge in dark.
   the conflict state, focus moves to Keep Existing; Return and Escape keep the existing bindings. Use Shortcut
   explicitly reassigns the binding ([#828 decision](https://github.com/krystianslowik/arkt/pull/828#issuecomment-6721408776)).
 - Extension Shortcuts (#597) use the same recorder and key rules; their conflict notice is the row under the command
-  (design/extensions `shortcuts-conflict`) with Keep Existing as the mustard pill and a quiet Use. An extension command conflicts with
+  (design/extensions `shortcuts-conflict`) with Keep Existing as the main button and a quiet Use. An extension command conflicts with
   Arkt's shortcuts and the other extension commands, and an app shortcut conflicts with an extension command; Use
   takes the shortcut from its owner except from a command Settings cannot change. While a recorder listens, the
   engine's extension shortcuts are suspended (`setExtensionShortcutHandlingSuspended`), and they resume when it stops

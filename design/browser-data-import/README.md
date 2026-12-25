@@ -1,5 +1,10 @@
 # Browser data import sheet design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the maintainer picked
+> "graphite wins" for the main button and asked for no pills. Pills, glass and mustard buttons below become its large
+> buttons; options and the light or dark choice become soft rows; the name's line takes the text color. Layout, copy,
+> motion, particles and check marks stay.
+
 The consent, progress and result sheet for importing data from another browser's profile (#514, part of #131; the
 plan is the comment on #131). Two directions were mocked; the maintainer picked **B (Tiers)** and it is built in #514. A is kept as the record of the other option.
 
@@ -21,7 +26,7 @@ plan is the comment on #131). Two directions were mocked; the maintainer picked 
 3. **Result.** Counts only. When macOS denies the Keychain, the sheet says "Passwords and cookies weren't imported"
    and offers Retry.
 
-One primary mustard pill per state: Import, then (none while importing, Cancel is quiet), then Done, or Retry when
+One main button per state: Import, then (none while importing, Cancel is quiet), then Done, or Retry when
 the Keychain was denied (Done stays quiet).
 
 ## Two entry points
@@ -30,7 +35,7 @@ the Keychain was denied (Done stays quiet).
 |---|---|---|
 | Surface | an everyday sheet on the browser window | the Hero step itself, no sheet: the content replaces the step in place |
 | Type | system font, 13 pt rows, 15 pt title | Avenir Next at the website's scale (56 pt headline, 18 pt rows, 26 pt DemiBold counts) |
-| Buttons | 28 pt pills, mustard primary | 50 pt pills, mustard primary, glass secondary |
+| Buttons | 28 pt pills, one main button | large buttons, one main button |
 | Chrome around it | the window, sidebar visible behind | the particle field and fold; "1 of 6" and Skip setup stay |
 | Secondary | Cancel | Not now (returns to the step) |
 
@@ -75,7 +80,7 @@ outcome, "Imported" and "Not imported", so the denied state is a natural second 
   checkbox or progress fill: it stays on the one primary pill.
 - Status glyphs, 16: done (check in a ring), working (arc), waiting (dashed ring), skipped (dash in a ring), not
   imported (exclamation in a ring, secondary color, not red: nothing is destructive).
-- Buttons: the shared 28 pt pills. Cancel is neutral; the primary is mustard with graphite text.
+- Buttons: the shared 28 pt pills. Cancel is neutral; the main button is graphite, ivory in dark.
 - Row progress bar: 3 tall, graphite, under the name. B's overall bar is 6 tall.
 
 ### Hero (onboarding entry)

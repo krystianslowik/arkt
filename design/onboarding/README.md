@@ -1,5 +1,10 @@
 # Onboarding design
 
+> **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the maintainer picked
+> "graphite wins" for the main button and asked for no pills. Pills, glass and mustard buttons below become its large
+> buttons; options and the light or dark choice become soft rows; the name's line takes the text color. Layout, copy,
+> motion, particles and check marks stay.
+
 The first-run experience for issue #303, in the **Hero** direction: every step is the arkt.dev hero, with one
 centred message over one particle field, Avenir Next at the website's scale and the website's pill buttons.
 
@@ -34,9 +39,9 @@ What makes arkt.dev feel premium, and what the first run now takes from it:
 - **The field is the stage.** One window-wide particle field; every step is a shape made from something real (the
   mark's pixels, the counts set in real type, the Space's own colours, the keys being taught). Text sits on the field
   with a soft halo instead of a card behind it.
-- **Few, confident controls.** A 50 pt mustard pill and a glass pill. Back, progress and Skip setup are small text
+- **Few, confident controls.** One main button and one ordinary button. Back, progress and Skip setup are small text
   at the window's edge, the way the site's footer speaks.
-- **Colour is three things.** Porcelain, graphite, and mustard only as a fill or a spark.
+- **Colour is three things.** Porcelain, graphite, and mustard only as a spark or a check mark.
 - **Short, plain copy.** One idea per screen, no instructions such as "Click", brand lines verbatim.
 - **Choreographed motion.** Words resolve one by one, springs move everything that travels, and the one big moment
   per step is the field changing shape.
