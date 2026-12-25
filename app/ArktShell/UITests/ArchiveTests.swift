@@ -162,7 +162,7 @@ final class ArchiveTests: ArktUITestCase {
     clear.click()
     XCTAssertTrue(waitFor(confirm))
     try foreground(app)
-    library.sheets.buttons["Cancel"].click()
+    library.buttons[AXID.Dialog.cancel].click()
     XCTAssertTrue(waitUntilGone(confirm))
     XCTAssertEqual(rowLabels(library).count, ArcFixture.expected.archive, "Cancel keeps every item")
 
