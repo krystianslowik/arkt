@@ -47,19 +47,18 @@ extension ShellWindowController {
   /// spring before they go to the Archive (Reduce Motion: they fade in place); otherwise they go at once. The model
   /// changes when the motion ends, and only for the rows the Clear rules still take then (a row activated, shown in
   /// another window or playing media meanwhile stays). A Clear while one runs is ignored.
-  func clearTodayRows(of space: SpaceID, scope: TodayClearPolicy.Scope,
-                      announce: ArchiveAnnouncement? = nil) {
+  func clearTodayRows(of space: SpaceID, scope: TodayClearPolicy.Scope) {
     let rows = todayRows(of: space, scope: scope)
     guard !rows.isEmpty else { return }
     guard let outline = sidebarController.outline(containing: rows[0]) else {
-      archiveToday(rows, announce: announce)
+      archiveToday(rows)
       return
     }
     outline.runTodayExit(rows) { [weak self] in
       guard let self else { return }
       let still = Set(self.todayRows(of: space, scope: scope))
       let remaining = rows.filter(still.contains)
-      if !remaining.isEmpty { self.archiveToday(remaining, announce: announce) }
+      if !remaining.isEmpty { self.archiveToday(remaining) }
     }
   }
 
@@ -113,7 +112,8 @@ extension ShellWindowController {
 
   /// The rows a Clear takes, in Today order (BH-075, BH-076, BH-078, #429). A row showing in this window (the current
   /// tab, both panes of a shown Split View) or in another window stays, whatever the scope. A row counts as selected when it or any tab
-  /// inside it is (a selected tab in a folder keeps the folder), and as playing when any of its pages plays media.
+  /// inside it is (a selected tab in a folder keeps the folder), and as playing when any of its pages plays media, in
+  /// any window (#1271).
   /// The row holding the current tab always reads as selected (as `SidebarSelection` seeds it), so Clear unselected
   /// never archives the shown page, nor tears its Split View apart, even after a Cmd-click deselected it.
   func todayRows(of space: SpaceID, scope: TodayClearPolicy.Scope, limit: Int = .max) -> [NodeID] {
@@ -126,7 +126,9 @@ extension ShellWindowController {
         Self.holdsSelection([row], selected, tabs: { self.tabs(in: $0) })
           || current.map(self.tabs(in: row).contains) == true
       },
-      playsMedia: { row in self.tabs(in: row).contains { self.pagePlaysMedia($0) } },
+      playsMedia: { row in self.tabs(in: row).contains {
+        self.pagePlaysMedia($0) || self.otherWindowsPlayMedia?($0) == true
+      } },
       isShown: { row in self.tabs(in: row).contains(where: shown.contains) })
   }
 

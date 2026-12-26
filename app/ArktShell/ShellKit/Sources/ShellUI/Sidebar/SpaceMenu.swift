@@ -36,7 +36,8 @@ public struct SpaceMenuState: Equatable, Sendable {
 
 /// The commands of the menu of a Space, the same at its name, its dot and its column on the board. An item that makes
 /// no sense now is off, not hidden; Profile shows only with more than one profile, and is off until it can be chosen
-/// here (#101). The items name the command whose key they show, and only for the current Space, as the key acts on that.
+/// here (#101). The items name the command whose key they show, and only for the current Space, as the key acts on
+/// that one.
 @MainActor
 public enum SpaceMenu {
   public static func entries(for space: SpaceID, state: SpaceMenuState) -> [SidebarMenuEntry] {

@@ -123,16 +123,15 @@ extension ShellWindowController {
   /// Runs `body`, which archives rows and returns how many tabs went, and makes its closes one reopen batch: Undo on
   /// the toast and Cmd-Z bring them all back together. "Archived N tabs" with Undo shows only when two or more tabs
   /// went (alerts design, decision 3).
-  /// `announce` takes the place of the toast, with the number of tabs and the undo, also for one tab: the Library's
-  /// board shows it where the user clicked (#1271).
-  func archiveAsOneUndo(announce: ArchiveAnnouncement? = nil, _ body: () -> Int) {
+  /// `report` takes the place of the toast, with the batch's id.
+  func archiveAsOneUndo(report: ((UUID) -> Void)? = nil, _ body: () -> Int) {
     let mark = reopenStack.beginBatch()
     let archivedTabs = body()
     let id = UUID()
     let batched = reopenStack.collapse(since: mark, into: id)
     closeParked(reopenStack.endBatch())
-    if let announce {
-      if archivedTabs > 0, batched { announce(archivedTabs) { [weak self] in self?.undo(batch: id) ?? false } }
+    if let report {
+      if batched { report(id) }
       return
     }
     guard archivedTabs >= 2, batched else { return }
@@ -143,8 +142,33 @@ extension ShellWindowController {
   /// The several-tabs archive toast (alerts design 4.3).
   nonisolated static func archivedToastText(count: Int) -> String { "Archived \(count) \(count == 1 ? "tab" : "tabs")" }
 
-  /// Tells how many tabs went to the Archive; `undo` brings them back, false when nothing came.
-  typealias ArchiveAnnouncement = @MainActor (_ tabs: Int, _ undo: @escaping @MainActor () -> Bool) -> Void
+  /// A Clear chosen on the Library's board, which says there what went to the Archive (#1271): `tell` gets the batch,
+  /// for `undo(batch:)`, and the rows that are gone. A row whose page asks before it closes is not gone yet: `tell`
+  /// comes again once the user left the page, and not at all while nothing is gone.
+  struct ReportedClear {
+    typealias Tell = @MainActor (_ batch: UUID, _ gone: [NodeID]) -> Void
+    let batch: UUID
+    /// Without the ones whose page the user stayed on.
+    var rows: [NodeID]
+    let tell: Tell
+    var told = 0
+  }
+
+  /// After a Clear, and each time a row that waited for its page went.
+  func tellReportedClears() {
+    for var clear in reportedClears {
+      let isKept = reopenStack.items.contains { item in
+        if case .batch(let batch) = item { batch.id == clear.batch } else { false }
+      }
+      let gone = clear.rows.filter { sidebar.node($0) == nil }
+      reportedClears.removeAll { $0.batch == clear.batch }
+      guard isKept else { continue }                                 // taken back already, or fell off the stack
+      let isNews = gone.count > clear.told
+      clear.told = gone.count
+      if clear.rows.contains(where: { pendingArchives[$0] != nil }) { reportedClears.append(clear) }
+      if isNews { clear.tell(clear.batch, gone) }
+    }
+  }
 
   /// Archive Below (BH-077): the Today rows below `id` (a pane: the panes below it in its split, each archived
   /// alone, BH-126).
@@ -169,16 +193,30 @@ extension ShellWindowController {
 
   /// Clear Today Tabs (BH-075): the Today rows of the Space, minus the rows whose page plays media (BH-076) and the
   /// rows any window shows (#429); a Today folder goes to the Archive whole. The folders and rows come back together, by Undo or Cmd-Z.
-  func clearToday(_ space: SpaceID, announce: ArchiveAnnouncement? = nil) {
-    clearTodayRows(of: space, scope: .all, announce: announce)
+  func clearToday(_ space: SpaceID) {
+    clearTodayRows(of: space, scope: .all)
+  }
+
+  /// The same from the Library's board. At once: the sidebar may be covered by the Library, and an Undo there must
+  /// find the Clear.
+  func clearToday(_ space: SpaceID, tell: @escaping ReportedClear.Tell) {
+    settlePendingClear()
+    let rows = todayRows(of: space, scope: .all)
+    if !rows.isEmpty { archiveToday(rows, tell: tell) }
   }
 
   /// Archives `rows`, the top-level Today rows a Clear took: the folders go whole in one call, the rest as
   /// `closeEach` does, as one undo unit. Shares Clear Today Tabs' counting and toast.
-  func archiveToday(_ rows: [NodeID], announce: ArchiveAnnouncement? = nil) {
+  func archiveToday(_ rows: [NodeID], tell: ReportedClear.Tell? = nil) {
     let folders = rows.filter { if case .folder? = sidebar.node($0) { true } else { false } }
     let others = rows.filter { !folders.contains($0) }
-    archiveAsOneUndo(announce: announce) {
+    let report = tell.map { tell in
+      { (batch: UUID) in
+        self.reportedClears.append(ReportedClear(batch: batch, rows: rows, tell: tell))
+        self.tellReportedClears()
+      }
+    }
+    archiveAsOneUndo(report: report) {
       var archived = folders.reduce(0) { $0 + tabs(in: $1).count }
       archiveRun(folders)
       if others.count == 1, let only = others.first {

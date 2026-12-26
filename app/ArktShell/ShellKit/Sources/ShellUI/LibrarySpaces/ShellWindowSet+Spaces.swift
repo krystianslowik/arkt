@@ -9,6 +9,7 @@ extension ShellWindowSet {
     section.openFavicon = { [weak self] node in
       self?.controllers.lazy.compactMap { $0.sidebarController.favicons[node] }.first
     }
+    section.browserWindows = { [weak self] in (self?.controllers ?? []).filter { !$0.isPrivateWindow } }
     section.browserWindow = { [weak self] in self?.primaryRegular }
     section.openBrowserWindow = { [weak self] in self?.openWindow(opensFirstTab: false) }
     return section

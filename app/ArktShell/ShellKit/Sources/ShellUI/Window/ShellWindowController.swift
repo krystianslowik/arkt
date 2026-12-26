@@ -87,6 +87,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// Archives waiting for their tabs to close (week-3 Decision 11): the node to archive, the tabs still open, and
   /// whether it held the current tab when Cmd-W was pressed.
   var pendingArchives: [NodeID: PendingArchive] = [:]
+  /// Clears from the Library's board that still have something to tell there (#1271).
+  var reportedClears: [ReportedClear] = []
   /// A tab came from outside this window's own UI: a link from another app, or a page the engine opened on its own.
   /// A first run that ends after one leaves the default homepage out (#809).
   var hasOutsideTab = false
@@ -202,6 +204,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// The tabs the other windows of the set show, so Clear Today Tabs leaves them (#429). Set by the window set; nil
   /// (a lone window) reads as none.
   var otherWindowsVisibleNodes: (@MainActor () -> Set<NodeID>)?
+  /// Whether the tab's page plays media in another window of the set, so a Clear leaves it (#1271).
+  var otherWindowsPlayMedia: (@MainActor (NodeID) -> Bool)?
   /// The tabs this window shows: the current one, every pane with a page of a shown split, or none.
   public var visibleNodes: Set<NodeID> { Set(shownNodes) }
   /// `visibleNodes` in pane order; changed only through `setShown(_:)` and `.tabClosed`.

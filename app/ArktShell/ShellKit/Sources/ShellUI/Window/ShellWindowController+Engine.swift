@@ -235,6 +235,7 @@ extension ShellWindowController {
     if splitState.reflowAfterClose?.pane == node { splitState.reflowAfterClose = nil }   // #892: the pane stayed
     for (target, pending) in pendingArchives where pending.tabs.contains(tab) {
       pendingArchives[target] = nil
+      for index in reportedClears.indices { reportedClears[index].rows.removeAll { $0 == target } }
       for other in pending.tabs { if let node = nodeByTab[other] { sidebarController.setClosing(node, false) } }
     }
     if sidebar.node(node) == nil { engine.closeTab(tab, mode: .skipUnloadHandlers) }
@@ -254,6 +255,7 @@ extension ShellWindowController {
     if sidebar.node(target) != nil {                 // gone: nothing to archive
       archive(target, heldCurrent: pending.heldCurrent && pending.space == currentSpace)
     }
+    tellReportedClears()
     return true
   }
 

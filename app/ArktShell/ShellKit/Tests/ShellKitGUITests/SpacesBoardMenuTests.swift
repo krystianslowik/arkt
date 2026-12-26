@@ -1,6 +1,7 @@
 import AppKit
 import Archive
 @testable import CoreBridge
+import EngineAPI
 import EngineAPITestSupport
 import SidebarModel
 import XCTest
@@ -89,8 +90,8 @@ final class SpacesBoardMenuTests: XCTestCase {
   func testBelowTheHeadIsNotTheMenuOfTheSpace() throws {
     let column = try XCTUnwrap(section.column(of: empty))
     XCTAssertFalse(column.headRect.contains(NSPoint(x: 20, y: column.headRect.maxY + 1)))
-    XCTAssertTrue(column.hitTest(column.convert(NSPoint(x: column.titleField.frame.midX, y: column.titleField.frame.midY),
-                                                to: column.superview)) === column)
+    let title = NSPoint(x: column.titleField.frame.midX, y: column.titleField.frame.midY)
+    XCTAssertTrue(column.hitTest(column.convert(title, to: column.superview)) === column)
   }
 
   // MARK: With a browser window
@@ -135,7 +136,9 @@ final class SpacesBoardMenuTests: XCTestCase {
   /// Archives and brings back as the app does, for the board and for every window opened after this.
   private func keepArchive() {
     var items: [ArchivedItem] = []
-    let archive: @MainActor ([NodeID]) -> Void = { [unowned self] in items += source.archive($0, reason: .manual, at: .now) }
+    let archive: @MainActor ([NodeID]) -> Void = { [unowned self] in
+      items += source.archive($0, reason: .manual, at: .now)
+    }
     let reopen: @MainActor ([ReturningRow]) -> [NodeID: NodeID] = { [unowned self] rows in
       let kept = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
       let back = source.restore(rows, from: kept, fallbackSpace: home)
@@ -165,7 +168,6 @@ final class SpacesBoardMenuTests: XCTestCase {
     keepArchive()
     let window = set.openWindow(opensFirstTab: false)
     try choose("Clear Today Tabs", of: work)
-    window.settlePendingClear()
     XCTAssertTrue(source.children(of: .today(work)).isEmpty)
     XCTAssertEqual(section.toasts.current?.text, "Archived 1 tab")
     XCTAssertNil(window.toasts.current)
@@ -182,6 +184,99 @@ final class SpacesBoardMenuTests: XCTestCase {
     XCTAssertEqual(source.spaceID(containing: pin), empty)
     section.undo()
     XCTAssertEqual(source.spaceID(containing: pin), work)
+  }
+
+  func testUndoStillWorksWhenTheWindowIsClosed() throws {
+    keepArchive()
+    let second = try source.addTab(url: Self.url("second"), title: "Second", in: .today(work), at: nil)
+    let before = source.children(of: .today(work))
+    let window = set.openWindow(opensFirstTab: false)
+    try choose("Clear Today Tabs", of: work)
+    XCTAssertTrue(source.children(of: .today(work)).isEmpty)
+    window.close()
+    XCTAssertTrue(set.controllers.isEmpty)
+    section.toasts.performAction()
+    XCTAssertEqual(source.children(of: .today(work)), before)
+    XCTAssertTrue(before.contains(second))
+  }
+
+  /// Taken back in the window first: the board has nothing to undo there and goes on to the move before it.
+  func testAClearTakenBackInTheWindowIsNotUndoneAgain() throws {
+    keepArchive()
+    let window = set.openWindow(opensFirstTab: false)
+    section.move([pin], toSpace: empty)
+    try choose("Clear Today Tabs", of: work)
+    window.reopenClosedTab(nil)
+    XCTAssertEqual(source.children(of: .today(work)), [today])
+    section.undo()
+    XCTAssertEqual(source.children(of: .today(work)), [today])
+    XCTAssertEqual(source.spaceID(containing: pin), work)
+  }
+
+  /// Move A, Clear, move B. B's tab is gone since, so Undo goes on to the Clear, not to A.
+  func testUndoPassesADeadMoveButNotTheClearBeforeIt() throws {
+    keepArchive()
+    let other = try source.addTab(url: Self.url("other"), title: "Other", in: .pinned(home), at: nil)
+    section.move([pin], toSpace: empty)
+    try choose("Clear Today Tabs", of: work)
+    section.move([other], toSpace: empty)
+    _ = source.archive([other], reason: .manual, at: .now)
+    section.undo()
+    XCTAssertEqual(source.children(of: .today(work)), [today])
+    XCTAssertEqual(source.spaceID(containing: pin), empty)
+  }
+
+  /// A page that asks before it closes: nothing is said until the user left it, and nothing at all when they stay.
+  func testAPageThatAsksIsCountedOnceItIsLeft() throws {
+    keepArchive()
+    let window = set.openWindow(opensFirstTab: false)
+    let page = try openBehind(today, in: window)
+    engine.holdClose(page)
+    try choose("Clear Today Tabs", of: work)
+    XCTAssertNil(section.toasts.current)
+    XCTAssertTrue(engine.answerDialog(page, accept: false))
+    XCTAssertNil(section.toasts.current)
+    XCTAssertEqual(source.children(of: .today(work)), [today])
+
+    try choose("Clear Today Tabs", of: work)
+    XCTAssertTrue(engine.answerDialog(page, accept: true))
+    XCTAssertEqual(section.toasts.current?.text, "Archived 1 tab")
+    section.toasts.performAction()
+    XCTAssertEqual(source.children(of: .today(work)), [today])
+  }
+
+  // MARK: Two windows
+
+  /// Opens `node` in `window` and goes back to the tab of Home. Returns the page behind.
+  private func openBehind(_ node: NodeID, in window: ShellWindowController) throws -> TabID {
+    window.activate(node: node)
+    let page = try XCTUnwrap(window.tabsByNode[node])
+    window.activate(node: try XCTUnwrap(source.children(of: .today(home)).first))
+    XCTAssertFalse(window.visibleNodes.contains(node))
+    return page
+  }
+
+  func testClearLeavesWhatAnotherWindowShowsOrPlays() throws {
+    keepArchive()
+    let first = set.openWindow(opensFirstTab: false), other = set.openWindow(opensFirstTab: false)
+    XCTAssertTrue(set.primaryRegular === first)
+    other.activate(node: today)
+    XCTAssertTrue(try disabled(work).contains("Clear Today Tabs"), "shown in the other window")
+    let page = try openBehind(today, in: other)
+    XCTAssertFalse(try disabled(work).contains("Clear Today Tabs"))
+    engine.setAudible(page, true)
+    XCTAssertTrue(try disabled(work).contains("Clear Today Tabs"), "plays in the other window")
+  }
+
+  func testResetPinnedTabsReachesTheWindowThatHasThePage() throws {
+    let first = set.openWindow(opensFirstTab: false), other = set.openWindow(opensFirstTab: false)
+    XCTAssertTrue(set.primaryRegular === first)
+    let page = try openBehind(pin, in: other)
+    XCTAssertTrue(try disabled(work).contains("Reset Pinned Tabs"))
+    engine.navigate(page, to: Self.url("elsewhere"))
+    engine.finishLoad(page, title: "Elsewhere")
+    try choose("Reset Pinned Tabs", of: work)
+    XCTAssertEqual(engine.snapshot(of: page)?.url, Self.url("pin"))
   }
 
   // MARK: Delete

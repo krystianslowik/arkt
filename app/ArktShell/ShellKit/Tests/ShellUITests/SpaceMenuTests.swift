@@ -27,7 +27,8 @@ struct SpaceMenuTests {
   }
 
   private func disabled(_ state: SpaceMenuState) -> [String] {
-    SpaceMenu.entries(for: space, state: state).filter { !$0.isSeparator && !$0.isAlternate && !$0.isEnabled }.map(\.title)
+    SpaceMenu.entries(for: space, state: state)
+      .filter { !$0.isSeparator && !$0.isAlternate && !$0.isEnabled }.map(\.title)
   }
 
   @Test func itemsAndOrder() {

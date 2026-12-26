@@ -800,6 +800,9 @@ public final class ShellWindowSet {
     controller.otherWindowsVisibleNodes = { [weak self, weak controller] in
       (self?.controllers ?? []).filter { $0 !== controller }.reduce(into: []) { $0.formUnion($1.visibleNodes) }
     }
+    controller.otherWindowsPlayMedia = { [weak self, weak controller] node in
+      (self?.controllers ?? []).contains { $0 !== controller && $0.pagePlaysMedia(node) }
+    }
     windows.append(controller)
     controller.peek.onRecoveryPagesChanged = { [weak self] in self?.recordRecoveryPages() }
     controller.onRecoveryWindowClosed = { [weak self, weak controller] in

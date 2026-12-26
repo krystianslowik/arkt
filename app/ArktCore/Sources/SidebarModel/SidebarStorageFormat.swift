@@ -40,8 +40,8 @@ import Foundation
 /// the same id is skipped, a name that is there twice gets a number, and a missing name or an unknown color is filled
 /// in: none of these is a reason to refuse the sidebar.
 ///
-/// Version 8 adds `Space.keptTheme` (#1271), written only when a Space has one. Versions 1 to 7 have none: decoding them
-/// leaves it nil, and a `keptTheme` key inside one is ignored.
+/// Version 8 adds `Space.keptTheme` (#1271), written only when a Space has one. Versions 1 to 7 have none: decoding
+/// them leaves it nil, and a `keptTheme` key inside one is ignored.
 ///
 /// Equality: two stored documents hold the same sidebar when their decoded values are equal. Byte equality is only a
 /// fast path (the encoding is deterministic for a given build), never the definition.

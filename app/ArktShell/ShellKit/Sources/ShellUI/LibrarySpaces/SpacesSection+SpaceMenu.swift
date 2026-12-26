@@ -6,6 +6,7 @@ import AppKit
 extension SpacesSectionController {
   func menuState(of space: SpaceID) -> SpaceMenuState {
     var state = browserWindow?()?.spaceMenuState(of: space, onBoard: true) ?? stateWithoutWindow(of: space)
+    state.canResetPinned = regularWindows.contains { !$0.resettablePinnedTabs(in: space).isEmpty }
     state.canDelete = onRemoveSpace != nil && board.window?.attachedSheet == nil
     return state
   }
@@ -35,22 +36,37 @@ extension SpacesSectionController {
       window.showWindow(nil)
       window.perform(action, on: space)
     case .clearToday: clearToday(space)
-    case .setPinnedCollapsed, .resetPinnedTabs, .copyAllLinks, .moveLeft, .moveRight:
-      if let window = browserWindow?() { window.perform(action, on: space) } else { performWithoutWindow(action, space) }
+    case .resetPinnedTabs:                                    // whichever window has the page
+      for window in regularWindows { window.resetPinnedTabs(in: space) }
+    case .setPinnedCollapsed, .copyAllLinks, .moveLeft, .moveRight:
+      guard let window = browserWindow?() else { return performWithoutWindow(action, space) }
+      window.perform(action, on: space)
     }
   }
 
-  /// With a window, that one clears: it knows which pages are on screen, play or hold their close.
+  private var regularWindows: [ShellWindowController] { browserWindows?() ?? [] }
+
+  /// With a window, that one clears: it knows which pages are on screen, play or hold their close. It also takes the
+  /// Clear back, with the pages' history, while it is open; after that the Archive does.
   private func clearToday(_ space: SpaceID) {
+    let order = source.children(of: .today(space))
+    let counts = Dictionary(uniqueKeysWithValues: order.map { ($0, SidebarShare.tabs(in: [$0], of: source).count) })
+    let show = { [weak self] (id: UUID, gone: [NodeID], window: ShellWindowController?) in
+      let rows = gone.map { ReturningRow(node: $0, location: .today(space), order: order) }
+      let undo: @MainActor () -> Bool = { [weak self, weak window] in
+        guard let self else { return false }
+        if let window, regularWindows.contains(where: { $0 === window }) { return window.undo(batch: id) }
+        return onReopenArchived?(rows).isEmpty == false
+      }
+      self?.showCleared(id, tabs: gone.reduce(0) { $0 + (counts[$1] ?? 0) }, undo: undo)
+    }
     if let window = browserWindow?() {
-      window.clearToday(space) { [weak self] tabs, undo in self?.showCleared(tabs: tabs, undo: undo) }
+      window.clearToday(space) { [weak window] batch, gone in show(batch, gone, window) }
       return
     }
-    let rows = source.children(of: .today(space)), count = SidebarShare.tabs(in: rows, of: source).count
-    guard !rows.isEmpty, let onArchive else { return }
-    onArchive(rows)
-    let returning = rows.map { ReturningRow(node: $0, location: .today(space), order: rows) }
-    showCleared(tabs: count) { [weak self] in self?.onReopenArchived?(returning).isEmpty == false }
+    guard !order.isEmpty, let onArchive else { return }
+    onArchive(order)
+    show(UUID(), order, nil)
   }
 
   // MARK: No browser window
@@ -110,7 +126,8 @@ extension SpacesSectionController {
     let pinned = source.children(of: .pinned(space)), today = source.children(of: .today(space))
     let prompt = SpaceRemovalPrompt(space: space, title: info.title, hasItems: !(pinned + today).isEmpty)
     let sheet = DialogSheet(content: prompt.dialogContent(
-      pinnedTabs: SidebarShare.tabs(in: pinned, of: source).count, todayTabs: SidebarShare.tabs(in: today, of: source).count,
+      pinnedTabs: SidebarShare.tabs(in: pinned, of: source).count,
+      todayTabs: SidebarShare.tabs(in: today, of: source).count,
       theme: info.theme, icon: info.icon))
     sheet.onAnswer = { [weak self] answer in
       guard let self else { return }

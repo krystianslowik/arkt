@@ -194,8 +194,8 @@ struct SidebarStorageFormatTests {
     #expect(actual == (expected as NSDictionary))
   }
 
-  /// Golden test: decoding and re-encoding the frozen v8 fixture reproduces it (compared as JSON values, not bytes): one
-  /// Space has a kept theme next to its own (#1271), the other has none and gets no key.
+  /// Golden test: decoding and re-encoding the frozen v8 fixture reproduces it (compared as JSON values, not bytes):
+  /// one Space has a kept theme next to its own (#1271), the other has none and gets no key.
   @Test func reencodingVersion8FixtureReproducesIt() throws {
     let fixture = try Self.fixtureData(version: "sidebar-v8")
     let sidebar = try SidebarStorageFormat.decode(fixture)

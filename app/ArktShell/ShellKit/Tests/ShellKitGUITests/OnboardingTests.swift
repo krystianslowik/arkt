@@ -1863,6 +1863,21 @@ final class OnboardingTests: XCTestCase {
     window.close()
   }
 
+  /// #1271: a theme the user made is kept when they pick one of the families here, as in the menu of the Space.
+  func testReentryKeepsTheThemeTheUserMade() throws {
+    let stub = StubSidebar.sample()
+    let window = makeWindow(stub)
+    let space = try XCTUnwrap(window.currentSpace)
+    let own = try XCTUnwrap(stub.space(space)?.theme)
+    XCTAssertNil(stub.space(space)?.keptTheme)
+    let onboarding = present(window, FakeOnboardingServices(sidebar: stub, arcFound: false), mode: .reentry)
+    onboarding.performPrimary()
+    try changeTheSpace(onboarding)
+    XCTAssertNotEqual(stub.space(space)?.theme, own)
+    XCTAssertEqual(stub.space(space)?.keptTheme, own)
+    window.close()
+  }
+
   /// #1103: Skip setup in Help > Welcome to Arkt finishes the first run too; closing the window there does not.
   func testReentrySkippedCountsAsFinishedAndClosedDoesNot() {
     let window = makeWindow(StubSidebar.sample())

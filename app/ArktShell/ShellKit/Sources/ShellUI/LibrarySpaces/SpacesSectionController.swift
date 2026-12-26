@@ -19,6 +19,8 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
 
   /// The browser window used last, never a private one; nil when none is open. The menu of a Space runs there (#1271).
   var browserWindow: (@MainActor () -> ShellWindowController?)?
+  /// Every open browser window but the private ones.
+  var browserWindows: (@MainActor () -> [ShellWindowController])?
   var openBrowserWindow: (@MainActor () -> ShellWindowController?)?
   /// Archives rows while no browser window is open.
   public var onArchive: (@MainActor ([NodeID]) -> Void)?
@@ -59,8 +61,13 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   private var undoStack: [SpacesMove] = []
   private var redoStack: [SpacesMove] = []
   private static let undoLimit = 50
-  /// The Clears of Today, each with how many moves were on the undo stack then, so Undo takes them in order.
-  private var clears: [(moves: Int, undo: @MainActor () -> Bool)] = []
+  /// A Clear of Today, with how many moves were on the undo stack then, so Undo takes them in order.
+  private struct Clear {
+    let id: UUID
+    var moves: Int
+    var undo: @MainActor () -> Bool
+  }
+  private var clears: [Clear] = []
   /// The column the keyboard goes to.
   private weak var focusedColumn: SpacesColumnView?
   private weak var targetColumn: SpacesColumnView?
@@ -488,28 +495,40 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     if place.index != nil, let column, !column.column.nodes.isEmpty { focus(column) } else { keepFocus(from: place) }
   }
 
-  /// The newest first, a move or a Clear. A Clear that a window took back already has nothing to undo.
+  /// The newest first, a move or a Clear. What moved on since, or was taken back in a window, has nothing to undo.
   func undo() {
-    while let clear = clears.last, clear.moves >= undoStack.count {
-      clears.removeLast()
-      if undoClear(clear.undo) { return }
+    while true {
+      if let clear = clears.last, clear.moves >= undoStack.count {
+        clears.removeLast()
+        if undoClear(clear.undo) { return }
+      } else if undoStack.isEmpty || step(from: \.undoStack, to: \.redoStack, verb: "Undone", triesOlder: false) {
+        return
+      }
     }
-    step(from: \.undoStack, to: \.redoStack, verb: "Undone")
   }
 
-  /// Today tabs went to the Archive from the menu of a Space (#1271): the message is where the user clicked.
-  func showCleared(tabs: Int, undo: @escaping @MainActor () -> Bool) {
-    let moves = undoStack.count, place = clears.count
-    clears.append((moves, undo))
-    redoStack = []
-    guard isOpen else { return }
+  /// Today tabs went to the Archive from the menu of a Space (#1271): the message is where the user clicked. The same
+  /// `id` again: more of that Clear's tabs went.
+  func showCleared(_ id: UUID, tabs: Int, undo: @escaping @MainActor () -> Bool) {
+    if let index = clears.firstIndex(where: { $0.id == id }) {
+      clears[index].undo = undo
+    } else {
+      clears.append(Clear(id: id, moves: undoStack.count, undo: undo))
+      if clears.count > Self.undoLimit { clears.removeFirst() }
+      redoStack = []
+    }
+    guard isOpen, isNewest(id) else { return }
     let text = ShellWindowController.archivedToastText(count: tabs)
     toasts.show(Toast(text: text, kind: .undo, actionTitle: "Undo")) { [weak self] in
-      guard let self, clears.count == place + 1, undoStack.count == moves else { return }
+      guard let self, isNewest(id) else { return }
       clears.removeLast()
       undoClear(undo)
     }
     board.needsLayout = true
+  }
+
+  private func isNewest(_ id: UUID) -> Bool {
+    clears.last.map { $0.id == id && $0.moves >= undoStack.count } ?? false
   }
 
   @discardableResult
@@ -525,9 +544,11 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   /// Takes the newest move back. One whose rows have all moved on since has nothing to take back: with `triesOlder` the
   /// next older one is tried. One the sidebar refuses whole stays the newest, so it can be tried again, and no older
   /// one goes before it. When only some rows are refused, the others go back and the refused ones stay where they are.
+  /// False when there was nothing to take back.
+  @discardableResult
   private func step(from: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>,
                     to: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>, verb: String,
-                    triesOlder: Bool = true) {
+                    triesOlder: Bool = true) -> Bool {
     toasts.dismiss { $0.kind == .undo }
     while let move = self[keyPath: from].popLast() {
       let (again, wasRefused) = mover.undo(move)
@@ -538,8 +559,10 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
         self[keyPath: from].append(move)
       }
       if wasRefused { showError(Self.failed) } else if again != nil { announce(verb) }
-      if again != nil || wasRefused || !triesOlder { return }
+      if again != nil || wasRefused { return true }
+      if !triesOlder { return false }
     }
+    return false
   }
 
   // MARK: Dragging
