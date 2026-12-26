@@ -457,6 +457,21 @@ The hard case is a page control that uses dragging itself, such as a slider at t
 
 </details>
 
+### 6.5 What the shell's prompts need from the engine (#122)
+
+The shell has the sheets and cards; the values are in `EnginePagePrompts.swift`, the rules in contract rule 31. Three of
+them are easy to miss:
+
+- **An answer that does not fit ends the prompt as `.dismiss`.** The values can change while the user answers (a device is
+  gone, a new password became an update). The shell has let go of the prompt by then, so one that stayed open would leave
+  its page waiting.
+- **`SignInPrompt.startedByUser`** (HTTP and proxy sign-in): true when the user started the load that asks, by an address, a
+  bookmark or a link. Only then does the sheet take the keyboard at once. False when the page went on by itself, and when
+  the engine cannot tell: the sheet then waits for a pause in typing, so keys meant for one site never land in another's
+  password. Likely source: the navigation's own "started by the browser" and "had a user gesture". (assumption, to be read)
+- **`SignInPrompt.isForPage`**: false for a picture or a frame. True empties the page under the sheet, since what is still
+  loaded can be another site's.
+
 ## 7. Media (#117)
 
 ### 7.1 Camera and microphone state (BH-189)
