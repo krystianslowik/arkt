@@ -161,6 +161,28 @@ final class ClearTodayControlTests: XCTestCase {
     XCTAssertLessThanOrEqual(divider.lineFrame.maxX, chip.minX - 8 + 0.5)
   }
 
+  /// The line makes room for "Clear" and takes it back as it fades; with Reduce Motion its end does not travel.
+  func testUnderReduceMotionTheLinesEndDoesNotTravel() throws {
+    for reduced in [false, true] {
+      let harness = try Harness()
+      defer { harness.controller.close() }
+      try harness.show()
+      let divider = try harness.divider()
+      divider.reducesMotion = { reduced }
+      for shown in [true, false] {
+        harness.controller.window?.displayIfNeeded()
+        CATransaction.flush()                          // a layer animates by itself only once it has been drawn
+        divider.line.removeAllAnimations()
+        let before = divider.lineFrame
+        divider.setClearShown(shown, animated: true)
+        XCTAssertNotEqual(divider.lineFrame, before)
+        let moving = divider.line.animationKeys() ?? []
+        XCTAssertEqual(moving.isEmpty, reduced, "reduced \(reduced), shown \(shown): \(moving)")
+        XCTAssertEqual(divider.clearButton.alphaValue, shown ? 1 : 0)
+      }
+    }
+  }
+
   func testWithoutTodayTabsTheControlIsNotDrawnAndDisabled() throws {
     let harness = try Harness()
     defer { harness.controller.close() }
