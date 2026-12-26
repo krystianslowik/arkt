@@ -48,8 +48,9 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
   private var titleBeforeRename = ""
   private var renameCancelled = false
   private var headerHoverArea: NSTrackingArea?
-  /// The whole page: the pointer over the sidebar's list shows the Clear control above Today (#413).
-  private var pageHoverArea: NSTrackingArea?
+  /// Whether the pointer is over the sidebar, which shows the Clear control above Today (#413). The container tracks
+  /// it for the whole sidebar (#689).
+  var isPointerOverSidebar: @MainActor () -> Bool = { false }
   private var headerToolTip: NSView.ToolTipTag?
   /// The rect `headerToolTip` covers; nil while the title is open, which shows no reorder tip.
   private var headerToolTipRect: NSRect?
@@ -302,23 +303,18 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
     outlineController.setSidebarHovered(false)       // a hidden page gets no exit event
   }
 
-  /// A page coming back on screen reads the pointer, which may have entered while it was hidden.
+  /// A page coming back on screen takes the hover over: the pointer may have entered while it was hidden.
   public override func viewDidUnhide() {
     super.viewDidUnhide()
-    if !isBeingDrawnAhead { resyncSidebarHover() }
+    if !isBeingDrawnAhead { syncSidebarHover() }
   }
 
   /// Unhidden only to be drawn (#1027): it does not come on screen.
   private var isBeingDrawnAhead: Bool { (superview?.superview as? SpacePagerView)?.isDrawingHiddenPage ?? false }
 
-  /// Sets the Clear control's hover state from where the pointer is now.
-  func resyncSidebarHover() {
-    guard let window, !isHiddenOrHasHiddenAncestor else {
-      outlineController.setSidebarHovered(false)
-      return
-    }
-    let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-    outlineController.setSidebarHovered(visibleRect.contains(point))
+  /// Sets the Clear control's hover state; a hidden page has none.
+  func syncSidebarHover() {
+    outlineController.setSidebarHovered(!isHiddenOrHasHiddenAncestor && isPointerOverSidebar())
   }
 
   public override func updateTrackingAreas() {
@@ -327,28 +323,10 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
     let area = NSTrackingArea(rect: headerRect, options: [.mouseEnteredAndExited, .activeAlways], owner: self)
     addTrackingArea(area)
     headerHoverArea = area
-    if let pageHoverArea { removeTrackingArea(pageHoverArea) }
-    let page = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-                              owner: self)
-    addTrackingArea(page)
-    pageHoverArea = page
   }
 
-  public override func mouseEntered(with event: NSEvent) {
-    if event.trackingArea === pageHoverArea {
-      outlineController.setSidebarHovered(true)
-    } else {
-      setHeaderHovered(true)
-    }
-  }
-
-  public override func mouseExited(with event: NSEvent) {
-    if event.trackingArea === pageHoverArea {
-      outlineController.setSidebarHovered(false)
-    } else {
-      setHeaderHovered(false)
-    }
-  }
+  public override func mouseEntered(with event: NSEvent) { setHeaderHovered(true) }
+  public override func mouseExited(with event: NSEvent) { setHeaderHovered(false) }
 
   /// Shows the edit and options buttons while the header is hovered and the title is neither open nor dragged.
   func setHeaderHovered(_ hovered: Bool) {

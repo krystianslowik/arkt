@@ -969,13 +969,13 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     return .normal
   }
 
-  /// The state a row draws: a selected row takes the `contentVisible` fill (design 6, OQ9) unless it is current,
+  /// The state a row draws: a row of a multi-selection takes the `multiSelected` fill unless it is current,
   /// which wins. While Little Arkt's row arrives it draws the selection, so its fill fades in with it (#455); the
   /// outline's accessibility selection (`state(for:)`) is unchanged.
   func displayedState(for id: NodeID) -> TabRowState {
     if id == arrival?.node { return .current }
     let base = state(for: id)
-    return selection.contains(id) && base != .current ? .contentVisible : base
+    return selection.contains(id) && base != .current ? .multiSelected : base
   }
 
   /// Row configurations so far (tests check that state pushes touch only changed rows).
@@ -1271,7 +1271,11 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
   }
 
   /// Whether this Space has a folder anywhere in Pinned or Today.
-  public var hasFolders: Bool { !folders(under: [.pinned(spaceID), .today(spaceID)]).isEmpty }
+  public var hasFolders: Bool {
+    [SidebarLocation.pinned(spaceID), .today(spaceID)].contains { location in
+      source.children(of: location).contains { if case .folder? = source.node($0) { true } else { false } }
+    }
+  }
 
   /// The style `node`'s row draws in the current folder motion frame.
   func rowStyle(for node: NodeID) -> FolderMotionLayout.RowStyle {
@@ -1813,8 +1817,17 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
   /// The rows selected with Cmd-click and Shift-click in this outline.
   public private(set) var selection = SidebarSelection()
 
-  /// The selected nodes in display order.
-  public var selectedNodes: [NodeID] { selection.ordered(by: displayedNodes) }
+  /// The selected nodes in display order. Each Cmd-T asks several times (#561): a few are looked up by their rows, many
+  /// are picked out of the displayed rows in one walk, which needs no sorting.
+  public var selectedNodes: [NodeID] {
+    if selection.count > 16 {
+      let selected = Set(selection.nodes)
+      let shown = displayedNodes.filter(selected.contains)
+      if shown.count == selected.count { return shown }
+    }
+    let rows = IndexSet(selection.nodes.map(row(for:)).filter { $0 >= 0 })
+    return selection.ordered(by: rows.compactMap(nodeID(atRow:)))
+  }
 
   /// Ends the selection (a plain click, a Space switch); only rows that change are redrawn.
   public func clearSelection() {

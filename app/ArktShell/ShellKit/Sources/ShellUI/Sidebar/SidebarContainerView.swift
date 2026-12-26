@@ -505,6 +505,7 @@ public final class SidebarContainerView: NSView {
                                                 options: [.mouseEnteredAndExited, .activeInKeyWindow,
                                                           .inVisibleRect],
                                                 owner: self, userInfo: nil))
+    addTrackingArea(sidebarHoverArea)
     for view in [dragSurface, topBar, urlBar, favorites, pager, bottomBar] {
       view.autoresizingMask = []
       addSubview(view)
@@ -561,10 +562,12 @@ public final class SidebarContainerView: NSView {
         self?.bannerRowsChanged()
         if let page { self?.pager.pageRowsChanged(page) }
       }
+      page.isPointerOverSidebar = { [weak self] in self?.isPointerInside ?? false }
       page.onFlavorChanged = { [weak self] in self?.pager.drawAhead.request() }
       page.setAccessibilitySelected(pageIndex == index)
     }
     pager.setPages(pages, index: index)
+    for page in pages { page.syncSidebarHover() }          // a new Space's page may start under the pointer
   }
 
   /// Marks the committed Space's page (what `currentOutline` reads).
@@ -680,8 +683,42 @@ public final class SidebarContainerView: NSView {
   /// Hover on the + button (the tracking area installed in `init`); the controller decides the GS-035 state.
   public var onNewTabHover: ((Bool) -> Void)?
 
-  public override func mouseEntered(with event: NSEvent) { onNewTabHover?(true) }
-  public override func mouseExited(with event: NSEvent) { onNewTabHover?(false) }
+  public override func mouseEntered(with event: NSEvent) {
+    if event.trackingArea === sidebarHoverArea { setPointerInside(true) } else { onNewTabHover?(true) }
+  }
+
+  public override func mouseExited(with event: NSEvent) {
+    if event.trackingArea === sidebarHoverArea { setPointerInside(false) } else { onNewTabHover?(false) }
+  }
+
+  // MARK: Sidebar hover (#689)
+
+  /// The whole sidebar, Favorites and the bottom bar too: the pointer over it shows the Clear control above Today.
+  private lazy var sidebarHoverArea = NSTrackingArea(
+    rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+  /// The pointer is over the sidebar.
+  private(set) var isPointerInside = false
+  /// Where the pointer is now, for a sidebar that comes back on screen. Tests replace it.
+  lazy var pointerIsInside: @MainActor () -> Bool = { [weak self] in
+    guard let self, let window = self.window else { return false }
+    return self.visibleRect.contains(self.convert(window.mouseLocationOutsideOfEventStream, from: nil))
+  }
+
+  func setPointerInside(_ inside: Bool) {
+    isPointerInside = inside
+    for case let page as SpacePageView in pager.pages { page.syncSidebarHover() }
+  }
+
+  /// A hidden sidebar gets no exit event.
+  public override func viewDidHide() {
+    super.viewDidHide()
+    setPointerInside(false)
+  }
+
+  public override func viewDidUnhide() {
+    super.viewDidUnhide()
+    setPointerInside(pointerIsInside())
+  }
 
   /// Bottom-bar symbols in the chrome flavor's colors, as cached bitmaps (no template tinting).
   private func applyButtonImages() {

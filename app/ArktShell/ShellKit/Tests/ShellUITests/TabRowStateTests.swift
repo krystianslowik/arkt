@@ -35,6 +35,30 @@ struct TabRowStateTests {
     #expect(TabRowState.normal.displayed(hovered: false, pressed: false) == .normal)
   }
 
+  /// The look a multi-selection had before it got its own token (#625).
+  @Test func aMultiSelectedRowKeepsTheVisibleRowsLook() {
+    #expect(ShellTokens.tabMultiSelected == TokenPair(light: .white(0.70), dark: .p3(hex: 0xFAFBFF, alpha: 0.15)))
+    for flavor in [ThemeFlavor.light, .dark] {
+      #expect(TabRowState.multiSelected.background(flavor) == ShellTokens.tabMultiSelected.resolve(flavor))
+      for pointer in [(false, false), (true, false), (true, true)] {
+        #expect(TabRowState.multiSelected.displayed(hovered: pointer.0, pressed: pointer.1) == .multiSelected)
+      }
+    }
+  }
+
+  /// Title and letter tile at 4.5:1, the hover X at 3:1, over every shipped Space theme.
+  @MainActor
+  @Test(arguments: [ThemeFlavor.light, .dark])
+  func aMultiSelectedRowReadsOnEveryShippedTheme(flavor: ThemeFlavor) {
+    let fill: [ShellContrastProbe.Layer?] = [ShellTokens.tabMultiSelected.resolve(flavor)]
+    let title = ShellTokens.primaryText.resolve(flavor)
+    #expect(ShellContrastProbe.worstCase(title, flavor: flavor, layers: fill) >= Contrast.minimumText)
+    #expect(ShellContrastProbe.worstCase(title, onTile: ShellTokens.letterTileFill.resolve(flavor), flavor: flavor,
+                                         layers: fill) >= Contrast.minimumText)
+    #expect(ShellContrastProbe.worstCase(ShellTokens.sidebarForeground.resolve(flavor), flavor: flavor,
+                                         layers: fill) >= Contrast.minimumNonText)
+  }
+
   @Test func rowMetrics() {
     #expect(SidebarMetrics.rowPitch == 41)
     #expect(SidebarMetrics.rowBackgroundHeight == 34)

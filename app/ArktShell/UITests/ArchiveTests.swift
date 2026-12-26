@@ -127,7 +127,79 @@ final class ArchiveTests: ArktUITestCase {
     XCTAssertTrue(waitForOutlineRows("restored alpha selected") { alpha.isSelected })
   }
 
-  func test_BH087_archiveSearchFiltersRows() throws {
-    throw XCTSkip("#111: Archive search scenario deferred by plan U9")
+  /// Titles match whatever the case, addresses match too, and Escape brings every item back.
+  func test_BH087_archiveSearchFiltersRows() async throws {
+    let (app, library) = try await showSeededArchive()
+    let all = rowLabels(library)
+    XCTAssertEqual(all.count, ArcFixture.expected.archive, "\(all)")
+    let search = library.searchFields[AXID.Archive.search]
+    XCTAssertTrue(waitFor(search))
+    try foreground(app)
+    search.click()
+    search.typeText("MANUAL")
+    waitForFooter(library, "1 result")
+    XCTAssertEqual(rowLabels(library), ["Manual tab"])
+
+    search.typeText("zzz")
+    XCTAssertTrue(waitFor(emptyState(library, "No Results")))
+    XCTAssertEqual(rowLabels(library), [])
+
+    try foreground(app)
+    search.typeKey(.escape, modifierFlags: [])
+    waitForFooter(library, "7 items")
+    XCTAssertEqual(rowLabels(library), all)
+
+    search.typeText("/odd-reason")
+    waitForFooter(library, "1 result")
+    XCTAssertEqual(rowLabels(library), ["Odd reason"], "found by its address")
+  }
+
+  func test_BH087_clearArchiveAsksFirstAndConfirms() async throws {
+    let (app, library) = try await showSeededArchive()
+    let clear = library.buttons[AXID.Archive.clear], confirm = library.buttons[AXID.Archive.clearConfirm]
+    XCTAssertTrue(Waits.until("Clear Archive is hittable") { clear.isEnabled && clear.isHittable })
+    try foreground(app)
+    clear.click()
+    XCTAssertTrue(waitFor(confirm))
+    try foreground(app)
+    library.buttons[AXID.Dialog.cancel].click()
+    XCTAssertTrue(waitUntilGone(confirm))
+    XCTAssertEqual(rowLabels(library).count, ArcFixture.expected.archive, "Cancel keeps every item")
+
+    try foreground(app)
+    clear.click()
+    XCTAssertTrue(Waits.until("the sheet's Clear Archive is hittable") { confirm.exists && confirm.isHittable })
+    try foreground(app)
+    confirm.click()
+    let toast = library.descendants(matching: .any)[AXID.Toast.root]
+    XCTAssertTrue(waitFor(toast, label: "The Archive has been cleared."))
+    XCTAssertTrue(waitFor(emptyState(library, "No Archived Tabs")))
+    XCTAssertEqual(rowLabels(library), [])
+  }
+
+  /// The Library on an Archive with the synthetic fixture's seven items.
+  private func showSeededArchive() async throws -> (app: XCUIApplication, library: XCUIElement) {
+    let server = try await fixtureServer()
+    let sandbox = try Sandbox()
+    try sandbox.seedFromArcFixture(server: server)
+    let app = try launch(sandbox)
+    XCTAssertTrue(waitFor(shellWindow(of: app)))
+    try showArchive(app)
+    let library = app.windows[AXID.Downloads.libraryWindow]
+    waitForFooter(library, "7 items")
+    return (app, library)
+  }
+
+  private func waitForFooter(_ library: XCUIElement, _ text: String, line: UInt = #line) {
+    XCTAssertTrue(waitFor(library.staticTexts[AXID.Archive.footer], value: text, line: line), line: line)
+  }
+
+  private func rowLabels(_ library: XCUIElement) -> [String] {
+    library.tables[AXID.Archive.table].tableRows.matching(identifier: AXID.Archive.row)
+      .allElementsBoundByIndex.map(\.label)
+  }
+
+  private func emptyState(_ library: XCUIElement, _ title: String) -> XCUIElement {
+    library.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title + ". ")).firstMatch
   }
 }

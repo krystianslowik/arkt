@@ -162,6 +162,21 @@ public struct ArchiveStore: Sendable {
     try Backups.clearArchive(in: location, step: step, clearLive: clearLive) { try database.writer.vacuum() }
   }
 
+  @concurrent
+  public func keptCopies() async throws -> [KeptCopy] {
+    guard let location = database.location else { return [] }
+    do { return try Backups.keptCopies(in: location.backupsDirectory) } catch {
+      Backups.logFailure("listing the kept copies", error)
+      throw error
+    }
+  }
+
+  @concurrent
+  public func deleteKeptCopies(_ copies: [KeptCopy]) async throws {
+    guard let location = database.location else { return }
+    try Backups.deleteKeptCopies(copies, in: location.backupsDirectory)
+  }
+
   /// Overwrites the freed pages with zeros (`secure_delete`, for this write only): backups copy the file page by page
   /// and would carry the entries along, also when the vacuum after it fails.
   private func clearLive() throws {
@@ -319,4 +334,4 @@ private struct FetchedRow: Sendable {
   }
 }
 
-extension ArchiveStore: ArchiveStoring {}
+extension ArchiveStore: ArchiveStoring, KeptCopyStoring {}
