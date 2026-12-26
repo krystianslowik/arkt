@@ -103,7 +103,7 @@ To make the files again, run this from the repository root in zsh, with `rsvg-co
     rsvg-convert -w 1024 -h 1024 $W/favicon.svg -o $T/mark.png
     rsvg-convert -w 1024 -h 1024 $V/tile/mustard-on-white.svg -o $T/tile.png
     for s in 16 32 48; do magick $T/mark.png -filter Lanczos -resize ${s}x$s -strip $T/$s.png; done
-    magick $T/16.png $T/32.png $T/48.png $W/favicon.ico
+    magick $T/16.png $T/32.png $T/48.png -type TrueColorAlpha -compress None $W/favicon.ico
     magick $T/mark.png -filter Lanczos -resize 124x124 -background '#FAF9F5' -gravity center -extent 180x180 -alpha remove -alpha off -strip $W/apple-touch-icon.png
     for s in 192 512; do magick $T/tile.png -filter Lanczos -resize ${s}x$s -strip $W/icon-$s.png; done
     cp design/brand/social/social-card.png $W/og-image.png
