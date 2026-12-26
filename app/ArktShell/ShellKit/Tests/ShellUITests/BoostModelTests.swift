@@ -64,7 +64,10 @@ struct BoostModelTests {
 
   @Test(arguments: ["", " ", "a { color: red } b", "a} body", "@import url(x)", "a/* b", "a;b", "a\nb", "[x=\"a", "a)",
                     ":not(a", "a\\", "</style>", "a:is(url(x\"b)(c\"d))", "URL(x)", "\\75 rl(x)",
-                    "a:u\\72l(x)", "a(b)"])
+                    "a:u\\72l(x)", "a(b)",
+                    "a{\u{301}", "a}\u{301}", "a;\u{301}", "a/*\u{301}", "a/\u{301}*b/*",
+                    "a:is(\u{301}b", "[x=\"\u{301}a]",
+                    "a\u{2028}b"])
   func whatIsNoSelectorIsNot(_ text: String) throws {
     #expect(!BoostStyle.isSelector(text))
     let (center, _) = try center()
@@ -78,6 +81,11 @@ struct BoostModelTests {
     #expect(!boost.isEmpty)
   }
 
+  @Test func aSelectorsLengthIsCountedInScalars() {
+    #expect(BoostStyle.isSelector(String(repeating: "a", count: 2_000)))
+    #expect(!BoostStyle.isSelector("a" + String(repeating: "\u{301}", count: 2_000)))
+  }
+
   @Test func whatAPageNamesIsCleaned() throws {
     func name(_ text: String) -> String? { BoostElement(selector: "a", name: text, frame: .zero).cleaned?.name }
     #expect(name("Newsletter banner") == "Newsletter banner")
@@ -85,6 +93,8 @@ struct BoostModelTests {
     #expect(name("\u{202E}\n") == "Element")
     let long = try #require(name(String(repeating: "x", count: 5_000)))
     #expect(long.count == 100 && long.hasSuffix("\u{2026}"))
+    let marks = try #require(name("a" + String(repeating: "\u{301}", count: 1_000_000)))
+    #expect(marks.unicodeScalars.count <= 401 && marks.hasSuffix("\u{2026}"))
     #expect(name("\u{1F468}\u{200D}\u{1F469}") == "\u{1F468}\u{200D}\u{1F469}", "a joined character stays whole")
     for bad in [CGFloat.nan, .infinity] {
       for frame in [CGRect(x: bad, y: 0, width: 1, height: 1), CGRect(x: 0, y: 0, width: 1, height: bad)] {

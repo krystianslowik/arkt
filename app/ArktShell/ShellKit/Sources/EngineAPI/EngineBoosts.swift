@@ -83,7 +83,9 @@ public protocol EngineBoosts: AnyObject {
   /// No Boost runs in this window as long as it is open: no style, no script, and `site(of:)` is nil for its tabs. For
   /// the shell's private windows, which may be on a normal profile. The shell calls it as soon as it knows the window,
   /// before it makes a tab there. A window the engine makes for an opener in such a window, or off the record, is
-  /// excluded by the engine from the start, before its first page loads.
+  /// excluded by the engine from the start, before its first page loads. The contract has no driver that opens such a
+  /// window, so this is a smoke case of the engine build: `window.open` from a private window to a site with a stored
+  /// Boost shows neither its style nor its script.
   func exclude(_ window: EngineWindowID)
   /// The Boosts in effect from now on, in place of all earlier ones; at most one for a site. Styles reach open pages at
   /// once. A script reaches a page when it loads next, and what one did to an open page stays until then.

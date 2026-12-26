@@ -56,25 +56,34 @@ enum BoostStyle {
                                   "nth-last-of-type", "lang", "dir"].map { ":\($0)" }
 
   /// Whether `text` can only be a selector: it comes from a page's names, and must not end its rule and begin another.
+  /// Scalar by scalar, as CSS reads it: a combining mark behind a brace makes another `Character` of it, not another
+  /// brace.
   static func isSelector(_ text: String) -> Bool {
-    guard !text.isBlank, text.count <= 2_000, text.last != "\\", !text.contains("/*"),
-          !text.contains(where: { "{};@<".contains($0) || $0.isNewline }) else { return false }
-    var open: [Character] = [], quote: Character?, escaped = false
-    for (index, character) in zip(text.indices, text) {
+    let scalars = text.unicodeScalars
+    guard !text.isBlank, scalars.count <= 2_000, scalars.last != "\\" else { return false }
+    var open: [Unicode.Scalar] = [], quote: Unicode.Scalar?, escaped = false, last: Unicode.Scalar?
+    for (index, scalar) in zip(scalars.indices, scalars) {
+      let before = last
+      last = scalar
+      switch scalar.properties.generalCategory {
+      case .control, .lineSeparator, .paragraphSeparator: return false
+      default: break
+      }
+      if "{};@<".unicodeScalars.contains(scalar) || before == "/" && scalar == "*" { return false }
       if escaped { escaped = false; continue }
-      if character == "\\" { escaped = true; continue }
+      if scalar == "\\" { escaped = true; continue }
       if let current = quote {
-        if character == current { quote = nil }
+        if scalar == current { quote = nil }
         continue
       }
-      switch character {
-      case "\"", "'": quote = character
+      switch scalar {
+      case "\"", "'": quote = scalar
       case "(":
-        let before = text[..<index].lowercased()
-        guard functions.contains(where: before.hasSuffix) else { return false }
+        let name = String(scalars[..<index]).lowercased()
+        guard functions.contains(where: name.hasSuffix) else { return false }
         open.append(")")
       case "[": open.append("]")
-      case ")", "]": if open.popLast() != character { return false }
+      case ")", "]": if open.popLast() != scalar { return false }
       default: break
       }
     }
@@ -84,6 +93,8 @@ enum BoostStyle {
 
 extension BoostElement {
   static let longestName = 100
+  /// One character can hold any number of combining marks.
+  static let mostScalars = 400
 
   /// As the shell takes it from a page, which chose the name and could choose anything: the name is one short line
   /// without control characters or marks that turn the direction of the text around it. Nil when the frame is no
@@ -96,9 +107,10 @@ extension BoostElement {
                               0x2066, 0x2067, 0x2068, 0x2069]
     let scalars = name.unicodeScalars.map { $0.properties.isWhitespace ? " " : $0 }
       .filter { $0.properties.generalCategory != .control && !turns.contains($0.value) }
-    let line = String(String.UnicodeScalarView(scalars)).split(separator: " ").joined(separator: " ")
-    element.name = line.isEmpty ? "Element"
-      : line.count > Self.longestName ? line.prefix(Self.longestName - 1) + "\u{2026}" : line
+    let kept = String(String.UnicodeScalarView(scalars.prefix(Self.mostScalars)))
+    let line = kept.split(separator: " ").joined(separator: " ")
+    let isCut = scalars.count > Self.mostScalars || line.count > Self.longestName
+    element.name = line.isEmpty ? "Element" : isCut ? line.prefix(Self.longestName - 1) + "\u{2026}" : line
     return element
   }
 }
