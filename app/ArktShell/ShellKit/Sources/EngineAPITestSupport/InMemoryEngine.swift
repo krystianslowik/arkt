@@ -80,6 +80,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Tabs whose page info changed a setting since their panel last closed: each gets the reload infobar on close.
   var pendingReloads: Set<TabID> = []
   public internal(set) var openedSiteSettings: [(origin: String, tab: TabID)] = []
+  /// Test hook: an engine that reports its pages' notifications (#627), such as `InMemoryWebNotifications`.
+  public var webNotifications: (any EngineWebNotifications)?
   /// Test hook: false for an engine without page info, whose `siteSettings` is nil.
   public var offersSiteSettings = true
   /// Tabs whose page info panel is open, from `pageInfoDidOpen(tab:)` until `pageInfoDidClose(tab:)` (#782).

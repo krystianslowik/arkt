@@ -590,14 +590,43 @@ the sending tab" needs one small patch. Size M.
 3. **Always select the sending tab** (#627 asks for this): add one hunk to
    [`DispatchNonPersistentClickEvent`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/notifications/notification_event_dispatcher_impl.cc#561). The listener there knows
    the exact document, so it can activate its tab. Do it before the click is sent to the page: a page that opens a new tab on click would
-   otherwise lose it behind the sender. The document can be gone, so handle null. One file outside Chromium's UI code. Service worker notifications do not name a tab
-   and keep the worker's choice.
+   otherwise lose it behind the sender. The document can be gone, so handle null. One file outside Chromium's UI code. Normal service worker
+   notifications do not name a tab and keep the worker's choice.
 
 Do not replace Chromium's click handler through
 [`AddNotificationHandler`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/notifications/notification_display_service_impl.h#73). It accepts one handler per type, and a
 second one fails a debug check. (read in source)
 
-**Facade:** nothing new for 7.1 and 7.2. The existing tab and window events carry it.
+**Changed (2026-12-26): the shell half is built and asks for a small facade.** The tab events alone are not enough: when the sender is
+already its window's active tab, Chromium reports nothing, but the shell may show another Space, an empty Space or a minimized window.
+And only the shell knows the row of a closed page. So the engine tells the shell about a page's notifications
+(`EngineWebNotifications.swift`, contract rule 38):
+
+- **Shown and closed**, each with an id, the tab, the host of the origin that asked, the address to open, the profile, the private mark
+  and whether a page or a service worker shows it. Never the page's title or text. The same tag on one site in one profile keeps the id.
+- **The private mark** is `isPrivate` of the window's host (`EngineWindowHosting`), read when the tab is made and stored with the
+  notification, also in the notification's data on disk. Off the record is not enough: a blank window's page is not off the record today
+  (#705). After a crash the mark is all that is left. Without one the engine says nil, and the shell takes the notification away and opens
+  nothing. Report what still stands at every start.
+- **A click goes to the shell first**, from the hunk in point 3, before the page gets it. It also comes when the document is gone. The shell
+  answers whether it showed something. `DidDispatchClickEvent` must open the site only when the answer is no, so it needs a check too.
+- **A click waits** until the shell is ready. The shell attaches after the launch window is open and the session restored.
+- **`close(id)`** takes one away. The shell calls it for each notification of a private window that closes, blank windows included.
+- **Service workers belong to it too**, with the same origin, profile and mark. If a page asked (`registration.showNotification`), its tab and
+  mark count. A normal worker's click stays the worker's: the shell answers no. A private one's click never reaches the worker, which could
+  open a normal tab. The shell only takes the notification away.
+- **The mark of one a worker shows by itself** is true if the worker served a private page since it last started, or if only private pages
+  ever registered or used it. The first use by a normal page clears that second, stored part. So a site first opened in a blank window
+  does not stay private for good, and a worker that a private page asked shortly before it closed does not count as normal. How to find the
+  pages of a worker, and where to store that part, was not read. (assumption)
+- **When they leave:** a private page's own go with its window. The shell knows no window for one a worker shows by itself, so those go when
+  the last private window closes, and at once when none is open.
+- **The real fix is separate worker storage for private windows** (#705). Until then a blank window shares its workers with normal windows,
+  and a normal push of a site can count as private while that site is, or shortly before was, open in a blank window.
+
+The site's name must be the notification's own line, drawn from the origin. How Chromium draws it was not read. Check in smoke case 1 that a
+page with the title "Arkt" still shows its site, and that a look-alike international name (`аpple.example` with a Cyrillic first letter) shows
+as `xn--`, as in the address field.
 
 **Traps**
 
@@ -614,7 +643,8 @@ second one fails a debug check. (read in source)
 3. Close the tab, then click. The site opens as one Today tab.
 4. Close all windows, then click.
 5. Service worker: one that focuses a tab, one that opens a page, one that does nothing.
-6. Send from a private window, close it, and look for leftovers in Notification Center.
+6. Send from an Incognito, a blank and a private Little Arkt window, from the page and from its service worker. Close the window and look for
+   leftovers in Notification Center. Repeat, but kill Arkt instead of closing the window, and start it again.
 
 **Depends on:** #133 for the page's permission, which is built.
 

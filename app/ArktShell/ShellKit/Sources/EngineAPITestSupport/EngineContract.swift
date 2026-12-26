@@ -99,6 +99,8 @@ public struct EngineHarness {
   public let crashTab: EngineTabAction?
   /// An extension the engine can uninstall, listed in the given windows (rule 27, #721). Nil: not applicable.
   public let removableExtension: RemovableExtension?
+  /// Makes pages show notifications and the user click them (rule 38, #627). Nil: not applicable.
+  public let notifications: NotificationDrivers?
 
   public init(makeEngine: @escaping @MainActor () -> any EngineClient,
               pageURL: @escaping @MainActor (String) throws -> URL,
@@ -123,7 +125,8 @@ public struct EngineHarness {
               leaveLink: EngineTabAction? = nil,
               downloads: DownloadDrivers? = nil,
               crashTab: EngineTabAction? = nil,
-              removableExtension: RemovableExtension? = nil) {
+              removableExtension: RemovableExtension? = nil,
+              notifications: NotificationDrivers? = nil) {
     self.makeEngine = makeEngine; self.pageURL = pageURL; self.settle = settle
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
     self.engineCreateTab = engineCreateTab; self.engineCloseTab = engineCloseTab
@@ -138,13 +141,18 @@ public struct EngineHarness {
     self.downloads = downloads
     self.crashTab = crashTab
     self.removableExtension = removableExtension
+    self.notifications = notifications
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
   /// present.
   public static func inMemory() -> EngineHarness {
     EngineHarness(
-      makeEngine: { InMemoryEngine() },
+      makeEngine: {
+        let engine = InMemoryEngine()
+        engine.webNotifications = InMemoryWebNotifications(of: engine)
+        return engine
+      },
       pageURL: { title in URL(string: "arkt-test://page/\(title)")! },
       settle: { engine, id in
         guard let engine = engine as? InMemoryEngine, let url = engine.snapshot(of: id)?.url else { return }
@@ -194,7 +202,19 @@ public struct EngineHarness {
         let action = ExtensionAction(id: "contract-removable", name: "Contract removable")
         for window in windows { engine.setExtensionActions(engine.extensionActions(in: window) + [action], in: window) }
         return action.extensionID
-      }
+      },
+      notifications: NotificationDrivers(
+        send: { engine, tab, title, tag in
+          guard let id = (try inMemory(engine).webNotifications as? InMemoryWebNotifications)?
+            .send(from: tab, title: title, tag: tag) else {
+            throw ContractViolation(description: "no notification shown by \(tab)")
+          }
+          return id
+        },
+        click: { engine, id in (try inMemory(engine).webNotifications as? InMemoryWebNotifications)?.click(id) },
+        pageClicks: { engine, tab in
+          (engine.webNotifications as? InMemoryWebNotifications)?.clicksInPage.count { $0.tab == tab } ?? 0
+        })
     )
   }
 
@@ -308,6 +328,19 @@ public struct EngineHarness {
 ///     of every window that listed it, announced with `.extensionActionsChanged` on each; with Report abuse off it
 ///     opens no tab. An id the engine does not have changes nothing. Not applicable to an engine without
 ///     `EngineExtensions` or without the `removableExtension` driver.
+///
+/// 38. Web notifications (#627). A page's notification is listed in `shown` and reported to the `shell` with the
+///     tab and the host of the origin that asked, whatever text the page wrote. The same tag on one site replaces, on
+///     another site it does not. `close(_:)` takes one away and reports it once. A click waits until there is a
+///     `shell`, goes to it before the page gets it, and takes the notification away; when the page is gone the engine
+///     opens the site only if the shell answered false. Each carries the profile, which also keeps two profiles with
+///     one tag apart, and the private mark: `isPrivate` of the window's host, taken when the tab is made, stored with
+///     the notification, also on disk, and nil when it is not known. The shell withdraws a private window's
+///     notifications with `close(_:)` when that window closes, and any it cannot prove normal. The same holds for what
+///     service workers show: with the page's tab and mark when a page asked. One the worker shows by itself is private
+///     if the worker served a private page since it last started, or if only private pages ever registered or used it;
+///     the first use by a normal page clears that second, stored part. Needs `notifications`; the mark also needs a
+///     `StubWindowHost`. Workers are not checked here. Not applicable to an engine whose `webNotifications` is nil.
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

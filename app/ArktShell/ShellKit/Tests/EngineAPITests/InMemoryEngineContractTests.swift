@@ -108,6 +108,16 @@ struct InMemoryEngineContractTests {
   @Test func uninstallRemovesTheExtensionFromEveryWindow() async throws {
     try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(harness)
   }
+  // Rule 38 (#627)
+  @Test func notificationNamesItsSiteAndLeavesOnce() async throws {
+    try await EngineContract.notificationNamesItsSiteAndLeavesOnce(harness)
+  }
+  @Test func notificationClickIsTheShellsFirst() async throws {
+    try await EngineContract.notificationClickIsTheShellsFirst(harness)
+  }
+  @Test func notificationKeepsItsPrivateMark() async throws {
+    try await EngineContract.notificationKeepsItsPrivateMark(harness)
+  }
 
   /// A harness without engine drivers reports rules 13, 14, 16 and 17's audible check as not applicable, never as passed.
   @Test func missingDriversAreNotApplicable() async throws {
@@ -116,6 +126,9 @@ struct InMemoryEngineContractTests {
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.engineCreatedTabIsAnnounced(bare) }
     await #expect(throws: ContractNotApplicable.self) {
       try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(bare)
+    }
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.notificationClickIsTheShellsFirst(bare)
     }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.engineCloseIsTerminal(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.heldCloseKeepsTheTabUntilAnswered(bare) }
