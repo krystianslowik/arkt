@@ -27,9 +27,9 @@ patch 0016, which we already carry. Only printing a selection (#906, second step
 Sizes: S is up to a day of engine work, M is two to four days, each with its smoke run. They are estimates.
 
 **Budget.** On `main` at f94b270b: 17 patch files, 8 of them seam and hook patches, with a cap of about 12. Rows 1 to 5 change none of these
-counts. Row 6 adds one patch file and one upstream file. **There is no free place for it:** the patches already planned for the
-160 move, docked Developer Tools (#996), Boosts (#645), prompts and in-tab sheets bring the seam and hook count to 13. Row 6
-would make it 14.
+counts. Row 6 adds one patch file and one upstream file. **There is no free place for it.** Five more seam and hook
+patches are planned already, one file each: the move to 160 (full screen), docked Developer Tools (#996), Boosts (#645),
+prompts, and in-tab sheets. 8 + 5 = 13, and row 6 would make it 14.
 
 ### Decisions needed from the maintainer
 
@@ -125,7 +125,7 @@ Build this together with Cmd-Opt-click (#114), after the move to 160: the value 
 works on both.
 
 **Result:** no new patch file. The menu item is sent through the link question the shell already answers (#313, #345), so
-Chromium never makes a split of its own.
+neither the menu item nor a clicked link makes a split in Chromium. One rare way stays open (Traps).
 
 **What exists**
 
@@ -156,12 +156,12 @@ Chromium never makes a split of its own.
    of the pages brief (#114) changes: make it one change, in whichever of the two is built first.
 3. Tell the shell which of the two it was. The menu passes no modifier keys; an Opt-Cmd-click passes Option and Command.
    `ModifierFlagsForDisposition` returns nothing for this value today, so `LinkActivation` needs one more field for it.
-4. **Never let `NEW_SPLIT_VIEW` go on to Chromium.** This stays in the overlay; patch 0009 does not change. Its hunk can only
+4. **Never let a link with `NEW_SPLIT_VIEW` pass our hook.** This stays in the overlay; patch 0009 does not change. Its hunk can only
    drop a link, so for this value the hook always answers "drop". If the shell did not take the link, or the hook filters
    it out (not http(s), a form, no user gesture), it posts a task that opens a copy of the parameters from the same page with
    `NEW_BACKGROUND_TAB`. Set `started_from_context_menu` on the copy, so that the hook does not ask the shell a second
    time. Hold the page weakly: it may be gone by then.
-5. Enable the menu item only for http(s) links.
+5. Show the menu item only for http(s) links: where patch 0016 removes its hidden items, remove this one for any other link.
 
 **Facade:** no new call and no event. Only the comment on `disposition` in both header copies gains the new value. In Swift, add
 `EngineDisposition.newSplitView` with the value 12.
@@ -170,21 +170,30 @@ Chromium never makes a split of its own.
 
 - **Opt-Cmd-click today.** The page's process maps it to
   [split view](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/third_party/blink/renderer/core/loader/navigation_policy.cc#62), which reaches us as
-  [`NEW_SPLIT_VIEW`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/renderer/render_frame_impl.cc#1303). Our hook does not handle that value, so the shell is not asked. (read in source) Little Arkt
+  [`NEW_SPLIT_VIEW`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/renderer/render_frame_impl.cc#1303). Our hook does not handle that value, so the shell is not asked. (read in source) Chromium then
+  opens a tab, [joins it with the active tab](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/navigator/browser_navigator.cc#1008) and shows it. (read in source) Little Arkt
   should therefore not open for such a click on a link in the Chromium build, although the setting is on. (assumption: we
   found no record of anyone trying it) Step 2 repairs this as well; check it in the same run.
 - In a tab that is already in a Chromium split, `OpenURLFromTab`
-  [navigates the other half](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc#555) before our hook runs. (read in source) With step 4 no link makes such a split. An extension
-  still might. (assumption)
-- The item's title changes to "right view" or "left view" when the tab is in a Chromium split. It never is, so the
-  title stays the normal one. (read in source)
+  [navigates the other half](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc#555) before our hook runs. (read in source) After step 4 a tab gets into such a split only as the next
+  trap says, or perhaps through an extension. (assumption)
+- **Known gap: `window.open` during an Opt-Cmd-click.** Step 4 covers links that go through `OpenURLFromTab`. When a page
+  calls `window.open` while such a click is handled, [the click's keys decide](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/third_party/blink/renderer/core/page/create_window.cc#323) as well, but the new page comes in through
+  [`AddNewContents`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc#667), past our hook, and Chromium makes its split. (read in source) Proposed: accept it at first. If the smoke
+  run shows that it matters, undo that split from `OnSplitTabChanged` in a posted task, as in the second way above.
+- Chromium adds the item [only in normal browser windows](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/renderer_context_menu/render_view_context_menu.cc#2010). (read in source) In a Little Arkt window made from a page's popup it should
+  therefore be missing. (assumption) That is fine.
+- With the feature parameter [`split_view_horizontal_direct_access`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/tabs/features.cc#23), off by default, the item is a submenu that does not pass
+  `ExecuteCommand`. (read in source) Keep it off.
+- The item's title changes to "right view" or "left view" when the tab is in a Chromium split. Apart from
+  the known gap it never is, so the title stays the normal one. (read in source)
 - The shell must not call the engine before it has answered. It opens the split from the next turn, as Peek does.
 - The shell opens the page by its address, so the page gets no referrer. A link opened in a Peek has the same limit.
 
 **Smoke:** the item is in the menu of a link and not in that of a `mailto:` link. Picking it makes one new tab, no Chromium split
 (`chrome.tabs.query` shows no `splitViewId`), and an Arkt split with the page on the left. Repeat in a pane of a split, in a
-full split, in Little Arkt, in a private window and in a Peek. Then a real Opt-Cmd-click, a Cmd-click and Open Link in New Tab, which must
-not change.
+full split, in Little Arkt (where the item may be missing), in a private window and in a Peek. Then a real Opt-Cmd-click on a link, and one on a
+button that calls `window.open` (record what happens). A Cmd-click and Open Link in New Tab must not change.
 
 **Shell now:** all of it, against `InMemoryEngine`: the new disposition, a decision in `ShellEngineHost` before the Little Arkt
 and Peek rules, and the split through `addToSplit` next to the link's own tab, not simply the focused one. FakeEngine cannot
@@ -205,7 +214,7 @@ show the menu item, but its link question can carry the value in tests.
 
 ### 4.1 Print with the macOS panel
 
-**Result:** one default setting in the overlay, and one line out of patch 0016. Chromium can already print without its
+**Result:** one default setting in the overlay, and a few lines in patch 0016. Chromium can already print without its
 preview.
 
 **What exists**
@@ -227,6 +236,8 @@ preview.
   `ArktBrowserMainExtraParts::PostProfileInit`, for every profile, not only the first. We already make the same call on the
   local state (built before); on a profile it is new to us, as in `2026-12-engine-briefs-pages.md`, section 4.1.
 - Take `IDC_PRINT` out of patch 0016's hidden list. Hold the item disabled while a sheet is up, as `IsDisabledWhileModal` does for Cmd-P.
+- In the same class, name the item "Print..." when text is selected too. Chromium may
+  [call it a print of the selection](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/renderer_context_menu/render_view_context_menu.cc#2792), (read in source) but the whole page is printed until 4.2 is built.
 
 **Facade:** nothing. `EngineCommand.print` stays.
 
@@ -249,6 +260,8 @@ launch, a PDF, a page range, Cancel, a second print right after, a private windo
 another window's script while the panel is open. In each case no `chrome://print` target exists.
 
 ### 4.2 Print only the selection
+
+**Not now, see decision 2.**
 
 **Result:** a new patch of one file. On the Mac the panel has no choice for the selection, and Chromium
 [says so in a comment](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/printing/printing_context_mac.mm#446). (read in source) After 4.1, "Print Text Selection" would print the whole page.
