@@ -97,7 +97,11 @@ struct SafariExportTests {
       let header = try #require(data.range(of: Data(name.utf8))).lowerBound - 30
       data[header] = 0
     }
-    #expect(try with(data) { try SafariExport(file: $0).histories } == [])
+    try with(data) { url in
+      let export = try SafariExport(file: url)
+      #expect(export.histories == [])
+      #expect(export.unreadableFiles == 0, "not even opened")
+    }
   }
 
   /// A card file with a translated name is looked into for its kind. Nothing of it, nor of the passwords, may come out:
@@ -212,6 +216,11 @@ struct SafariExportTests {
     try zip.add("Passwords.csv", "secret")
     #expect(try with(zip.finished()) { url in problem { try SafariExport(file: url) } } == .unknownFormat)
     #expect(problem { try SafariExport(file: URL(fileURLWithPath: "/no-such-\(UUID().uuidString)")) } == .couldNotCopy)
+    let forbidden = try with(zip.finished()) { url in
+      try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
+      return problem { try SafariExport(file: url) }
+    }
+    #expect(forbidden == .noPermission)
   }
 
   @Test func whatIsNotThereIsMissing() throws {
@@ -263,6 +272,7 @@ struct SafariExportTests {
     try zip.add("bomb.html", String(repeating: "a", count: 5_000_000), statedSize: 10)
     try zip.add("big.html", String(repeating: "a", count: 2_000))
     try zip.add("wrong.html", "content", checksum: 1)
+    try zip.add("short.html", "content", statedSize: 500)
     try with(zip.finished()) { url in
       let file = try ZipFile(url: url)
       #expect(problem { try file.contents(of: file.entries[0], limit: 1_000) } == .damaged)
@@ -270,6 +280,8 @@ struct SafariExportTests {
       #expect(try file.contents(of: file.entries[1], limit: 2_000).count == 2_000)
       #expect(try file.beginning(of: file.entries[0], count: 100).count == 100)
       #expect(problem { try file.contents(of: file.entries[2], limit: 1_000) } == .damaged)
+      #expect(problem { try file.contents(of: file.entries[3], limit: 1_000) } == .damaged)
+      #expect(problem { try file.beginning(of: file.entries[3], count: 50) } == .damaged)
     }
   }
 
@@ -282,9 +294,9 @@ struct SafariExportTests {
       try with(zip.finished()) { url in
         let file = try ZipFile(url: url)
         #expect(problem { try file.contents(of: file.entries[0], limit: 1 << 20) } == .damaged, "\(length) bytes")
-        // The start may still be readable; what comes is right.
+        // The start may still be readable; then all of it comes.
         if let start = try? file.beginning(of: file.entries[0], count: 50) {
-          #expect(Data(text.utf8).starts(with: start), "\(length) bytes")
+          #expect(start == Data(text.utf8.prefix(50)), "\(length) bytes")
         }
       }
     }

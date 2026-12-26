@@ -12,8 +12,10 @@ public struct ArcProfileSnapshot: Sendable {
   public enum SkipReason: Error, Sendable, Equatable, CustomStringConvertible {
     /// The file does not exist in the profile. Normal for profiles that never used a feature.
     case missing
-    /// The copy failed twice, for example because the file stayed locked.
+    /// The copy failed twice, for example because the disk is full.
     case copyFailed
+    /// The file's own permissions or macOS do not let Arkt read it.
+    case noPermission
     /// The file (or its -wal/-shm) changed during both copy attempts, so a consistent copy was not possible.
     case changedWhileCopying
 
@@ -21,6 +23,7 @@ public struct ArcProfileSnapshot: Sendable {
       switch self {
       case .missing: "missing"
       case .copyFailed: "copy failed"
+      case .noPermission: "no permission"
       case .changedWhileCopying: "changed while copying"
       }
     }
@@ -226,7 +229,7 @@ public struct ArcProfileSnapshot: Sendable {
       let before = fingerprints(names, at: original)
       guard before.values.allSatisfy(\.isFile) else { return .failure(.copyFailed) }
       var done: [String] = []
-      var threw = false
+      var problem: SkipReason?
       for name in names where before[name] != nil {
         let target = destination.appendingPathComponent(name)
         do {
@@ -238,16 +241,29 @@ public struct ArcProfileSnapshot: Sendable {
           try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
           done.append(name)
         } catch {
-          threw = true
+          problem = isRefusal(error) ? .noPermission : .copyFailed
           try? FileManager.default.removeItem(at: target)
           break
         }
       }
-      if !threw, fingerprints(names, at: original) == before { return .success(done) }
-      failure = threw ? .copyFailed : .changedWhileCopying
+      if problem == nil, fingerprints(names, at: original) == before { return .success(done) }
+      failure = problem ?? .changedWhileCopying
       for name in names { try? FileManager.default.removeItem(at: destination.appendingPathComponent(name)) }
     }
     return .failure(failure)
+  }
+
+  /// Whether `error`, or one it is based on, says that Arkt may not read a file. `copyItem` reports a source it may
+  /// not read as a missing permission to write.
+  static func isRefusal(_ error: any Error) -> Bool {
+    let error = error as NSError
+    switch (error.domain, error.code) {
+    case (NSCocoaErrorDomain, NSFileReadNoPermissionError), (NSCocoaErrorDomain, NSFileWriteNoPermissionError),
+      (NSPOSIXErrorDomain, Int(EPERM)), (NSPOSIXErrorDomain, Int(EACCES)):
+      return true
+    default:
+      return (error.userInfo[NSUnderlyingErrorKey] as? any Error).map(isRefusal) ?? false
+    }
   }
 
   private static func exists(_ url: URL) -> Bool {

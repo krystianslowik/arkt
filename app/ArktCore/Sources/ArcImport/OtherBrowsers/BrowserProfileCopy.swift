@@ -25,7 +25,7 @@ public struct BrowserProfileCopy: Sendable {
     (BookmarkPart.local, "Bookmarks", "EncryptedBookmarks2"),
     (.account, "AccountBookmarks", "EncryptedAccountBookmarks2"),
   ]
-  static let maxBookmarksFileSize = 256 << 20
+  static let maxBookmarksFileSize = BookmarksFile.maxSize
 
   /// Throws only when the private folder cannot be made; a file that cannot be copied is reported when it is read.
   public static func make(
@@ -59,12 +59,16 @@ public struct BrowserProfileCopy: Sendable {
   /// Deletes the copy. Safe to call more than once.
   public func remove() { snapshot.remove() }
 
-  /// The copy of `file`; throws `missing` or `couldNotCopy`.
+  /// The copy of `file`; throws `missing`, or why there is no copy.
   private func copied(_ file: String) throws -> URL {
     guard let files = snapshot.profiles.first else { throw BrowserReadProblem.missing }
     if let url = files.copiedFile(file) { return url }
-    throw files.skipped.first { $0.file == file }?.reason == .missing
-      ? BrowserReadProblem.missing : BrowserReadProblem.couldNotCopy
+    switch files.skipped.first(where: { $0.file == file })?.reason {
+    case .missing: throw BrowserReadProblem.missing
+    case .changedWhileCopying: throw BrowserReadProblem.keptChanging
+    case .noPermission: throw BrowserReadProblem.noPermission
+    case .copyFailed, nil: throw BrowserReadProblem.couldNotCopy
+    }
   }
 
   // MARK: Reading

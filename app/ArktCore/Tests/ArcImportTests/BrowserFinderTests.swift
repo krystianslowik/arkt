@@ -70,7 +70,7 @@ struct BrowserFinderTests {
         "[Install1234]", "Default=Profiles/a.default", "Name=No", "", "[Profile1]", "Name=Home", "IsRelative=1",
         "Path=Profiles/a.default", "", "[Profile0]", "Name=Away=1", "IsRelative=0", "Path=\(elsewhere)", "",
         "[Profile2]", "Name=Never opened", "IsRelative=1", "Path=Profiles/gone", "", "[Profile3]", "Name=No path", "",
-        "[General]", "Version=2",
+        "[General]", "Version=2", "Path=Profiles/unlisted",
       ]
       for end in ["\n", "\r\n"] {
         try folder.write(list.joined(separator: end), to: "Firefox/profiles.ini")

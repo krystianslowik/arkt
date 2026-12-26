@@ -31,6 +31,12 @@ struct OtherBrowserFolder {
     try data.write(to: url)
   }
 
+  /// Nobody may read the file at `path` any more. It can still be deleted.
+  func forbid(_ path: String) throws {
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0], ofItemAtPath: root.appendingPathComponent(path).path)
+  }
+
   func database(_ path: String, _ sql: String) throws {
     try write(Data(), to: path)
     try ReaderTestSupport.execute(root.appendingPathComponent(path), sql)

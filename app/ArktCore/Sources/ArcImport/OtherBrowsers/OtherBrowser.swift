@@ -56,7 +56,11 @@ public struct BrowserProfile: Sendable, Equatable {
 public enum BrowserReadProblem: Error, Sendable, Equatable {
   /// The browser never saved any.
   case missing
-  /// The file could not be copied: it is locked, it kept changing, or macOS refused.
+  /// The file kept changing while it was copied: the browser is writing it. Quitting the browser helps.
+  case keptChanging
+  /// The file's own permissions or macOS do not let Arkt read it. Quitting the browser does not help.
+  case noPermission
+  /// The file could not be copied or opened for another reason, such as a full disk.
   case couldNotCopy
   /// The file is not what its name says, or part of it is broken.
   case damaged
@@ -75,6 +79,9 @@ public enum BrowserReadProblem: Error, Sendable, Equatable {
       default: .damaged
       }
   }
+
+  /// Why a file could not be opened.
+  init(opening error: any Error) { self = ArcProfileSnapshot.isRefusal(error) ? .noPermission : .couldNotCopy }
 }
 
 /// Finds the installed browsers' profiles. Reads names only; it opens no history and no bookmarks.
@@ -136,7 +143,7 @@ enum LimitedFile {
     let handle: FileHandle
     do { handle = try FileHandle(forReadingFrom: url) } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
       throw BrowserReadProblem.missing
-    }
+    } catch { throw BrowserReadProblem(opening: error) }
     defer { try? handle.close() }
     let data = try handle.read(upToCount: limit + 1) ?? Data()
     guard data.count <= limit else { throw BrowserReadProblem.tooLarge }

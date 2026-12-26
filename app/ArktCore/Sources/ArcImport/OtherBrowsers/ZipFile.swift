@@ -25,7 +25,7 @@ struct ZipFile: Sendable {
   init(url: URL) throws {
     self.url = url
     let handle: FileHandle
-    do { handle = try FileHandle(forReadingFrom: url) } catch { throw BrowserReadProblem.couldNotCopy }
+    do { handle = try FileHandle(forReadingFrom: url) } catch { throw BrowserReadProblem(opening: error) }
     defer { try? handle.close() }
     let length = Int(clamping: try handle.seekToEnd())
     // The end record is 22 bytes and a comment of at most 65,535. Without a comment nothing else is read here.
@@ -101,7 +101,7 @@ struct ZipFile: Sendable {
   private func unpack(_ entry: Entry, upTo limit: Int) throws -> Data {
     guard entry.method == 0 || entry.method == 8 else { throw BrowserReadProblem.unknownFormat }
     let handle: FileHandle
-    do { handle = try FileHandle(forReadingFrom: url) } catch { throw BrowserReadProblem.couldNotCopy }
+    do { handle = try FileHandle(forReadingFrom: url) } catch { throw BrowserReadProblem(opening: error) }
     defer { try? handle.close() }
     let header = try Self.bytes(handle, at: entry.offset, count: 30)
     guard header.number(at: 0, bytes: 4) == 0x0403_4B50 else { throw BrowserReadProblem.damaged }

@@ -110,6 +110,49 @@ struct BrowserProfileCopyTests {
     }
   }
 
+  @Test(arguments: [
+    (POSIXError(.EPERM), BrowserReadProblem.noPermission), (POSIXError(.EACCES), .noPermission),
+    (CocoaError(.fileReadNoPermission), .noPermission), (CocoaError(.fileWriteNoPermission), .noPermission),
+    (NSError(domain: "Test", code: 1, userInfo: [NSUnderlyingErrorKey: POSIXError(.EPERM)]), .noPermission),
+    (POSIXError(.ENOSPC), .couldNotCopy), (CocoaError(.fileWriteOutOfSpace), .couldNotCopy),
+  ] as [(any Error, BrowserReadProblem)])
+  func aRefusedCopyIsToldFromAnotherFailure(_ error: any Error, _ expected: BrowserReadProblem) async throws {
+    try await OtherBrowserFolder.with { folder in
+      try folder.write(Self.bookmark, to: "P/Bookmarks")
+      let copy = try BrowserProfileCopy.make(
+        of: folder.profile(.chrome, "P"), scratchParent: folder.scratch, operations: .init { _, _ in throw error })
+      #expect(problem { _ = try copy.bookmarks() } == expected)
+    }
+  }
+
+  /// With the errors macOS really gives. The other file still comes over.
+  @Test func aFileWithoutPermissionSaysSo() async throws {
+    try await OtherBrowserFolder.with { folder in
+      try folder.write(Self.bookmark, to: "P/Bookmarks")
+      try folder.write("x", to: "P/History")
+      try folder.forbid("P/History")
+      let copy = try folder.copy(.chrome, "P")
+      #expect(problem { _ = try copy.allHistory() } == .noPermission)
+      #expect(try copy.bookmarks().found.bookmarks.count == 1)
+    }
+  }
+
+  @Test func aFileThatKeepsChangingSaysSo() async throws {
+    try await OtherBrowserFolder.with { folder in
+      try folder.write(Self.bookmark, to: "P/Bookmarks")
+      let copy = try BrowserProfileCopy.make(
+        of: folder.profile(.chrome, "P"), scratchParent: folder.scratch,
+        operations: .init { source, destination in
+          let handle = try FileHandle(forWritingTo: source)
+          try handle.seekToEnd()
+          try handle.write(contentsOf: Data([0x20]))
+          try handle.close()
+          try FileManager.default.copyItem(at: source, to: destination)
+        })
+      #expect(problem { _ = try copy.bookmarks() } == .keptChanging)
+    }
+  }
+
   @Test func damagedFilesAreDamaged() async throws {
     let garbage = String(repeating: "garbage ", count: 1_000)
     try await OtherBrowserFolder.with { folder in
@@ -156,6 +199,53 @@ struct BrowserProfileCopyTests {
       try handle.truncate(atOffset: UInt64(BrowserProfileCopy.maxBookmarksFileSize) + 1)
       try handle.close()
       #expect(problem { _ = try folder.copy(.chrome, "P").bookmarks() } == .tooLarge)
+    }
+  }
+
+  // MARK: A bookmarks file the user chose
+
+  @Test func aBookmarksFileIsReadAndStaysAsItWas() async throws {
+    try await OtherBrowserFolder.with { folder in
+      try folder.write(
+        """
+        <!DOCTYPE NETSCAPE-Bookmark-file-1>
+        <TITLE>Bookmarks</TITLE><H1>Bookmarks</H1>
+        <DL><p>
+          <DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3>
+          <DL><p><DT><A HREF="https://me:secret@a.example/?x=1&amp;y=2" ICON="data:image/png;base64,AA">A</A></DL><p>
+          <DT><A HREF="chrome://settings">Settings</A>
+          <DT><A HREF="https://b.example/">B</A>
+        </DL><p>
+        """, to: "bookmarks.html")
+      let before = try folder.state()
+      let result = try BookmarksFile.read(folder.root.appendingPathComponent("bookmarks.html"))
+      #expect(
+        result.bookmarks.map { "\($0.root)|\($0.folderPath.joined(separator: "/"))|\($0.title)|\($0.url)" } == [
+          "other|Bookmarks bar|A|https://a.example/?x=1&y=2", "other||B|https://b.example/",
+        ])
+      #expect(result.skippedNodes == 1)
+      #expect(try folder.state() == before)
+    }
+  }
+
+  @Test func aBookmarksFileThatCannotBeReadSaysWhy() async throws {
+    try await OtherBrowserFolder.with { folder in
+      func read(_ name: String) -> BrowserReadProblem? {
+        problem { _ = try BookmarksFile.read(folder.root.appendingPathComponent(name)) }
+      }
+      #expect(read("none.html") == .missing)
+      try folder.write("", to: "empty.html")
+      #expect(read("empty.html") == .damaged)
+      try folder.write("<html><a href='https://a.example/'>A page</a></html>", to: "page.html")
+      #expect(read("page.html") == .damaged)
+      try folder.write("<DL></DL>", to: "forbidden.html")
+      try folder.forbid("forbidden.html")
+      #expect(read("forbidden.html") == .noPermission)
+      try folder.write("<DL></DL>", to: "huge.html")
+      let handle = try FileHandle(forWritingTo: folder.root.appendingPathComponent("huge.html"))
+      try handle.truncate(atOffset: UInt64(BookmarksFile.maxSize) + 1)
+      try handle.close()
+      #expect(read("huge.html") == .tooLarge)
     }
   }
 

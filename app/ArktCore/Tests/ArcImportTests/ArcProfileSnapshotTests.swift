@@ -191,11 +191,18 @@ struct ArcProfileSnapshotTests {
     try FileManager.default.removeItem(at: link)
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
     let before = try state(of: folder)
+    let copied = Mutex<[String]>([])
+    let operations = ArcProfileSnapshot.Operations(copy: { source, destination in
+      copied.withLock { $0.append(source.lastPathComponent) }
+      try FileManager.default.copyItem(at: source, to: destination)
+    })
 
-    let snapshot = try ArcProfileSnapshot.make(root: workspace.root, scratchParent: workspace.scratch)
+    let snapshot = try ArcProfileSnapshot.make(
+      root: workspace.root, scratchParent: workspace.scratch, operations: operations)
     defer { snapshot.remove() }
     #expect(try permissions(folder) == 0o755)
     #expect(try state(of: folder) == before)
+    #expect(!copied.withLock { $0.contains("folder") }, "a whole folder is not even copied")
     let profile = try #require(snapshot.profiles.first)
     #expect(profile.skipped.contains(.init(file: "Bookmarks", reason: .copyFailed)))
     #expect(profile.copied.contains("History"))

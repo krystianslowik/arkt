@@ -1,5 +1,20 @@
 import Foundation
 
+/// A bookmarks page the user exported from any browser and chose: also the way out when a browser keeps its bookmarks
+/// encrypted (#654).
+public enum BookmarksFile {
+  static let maxSize = 256 << 20
+
+  /// The bookmarks that are pages, without user names and passwords in their addresses. All are under the root `other`,
+  /// with the page's folders. The file is only read. Throws `BrowserReadProblem`: `damaged` when it is no bookmarks
+  /// page. Reading blocks on disk: call it off the main actor.
+  public static func read(_ file: URL) throws -> BookmarksReader.Result {
+    do { return try BookmarksPage.read(LimitedFile.read(file, limit: maxSize)).cleaned() } catch {
+      throw BrowserReadProblem(error)
+    }
+  }
+}
+
 /// Reads a bookmarks page, the HTML file browsers have exchanged bookmarks in since Netscape: `<DL>` is a folder's
 /// list, `<H3>` its title and `<A HREF>` a bookmark. Closing tags of items are optional, so this follows the tags and
 /// builds no document.
