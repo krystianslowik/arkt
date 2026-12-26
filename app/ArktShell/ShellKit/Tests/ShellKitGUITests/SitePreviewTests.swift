@@ -105,6 +105,9 @@ final class SitePreviewTests: XCTestCase {
     XCTAssertEqual(view.header.accessibilityLabel(), "Open Mail, 12 unread, trail@hut.example")
     XCTAssertEqual(view.accessibilityLabel(), "Mail preview")
     XCTAssertEqual(view.highlightedRow, 0)
+    XCTAssertEqual(view.highlightLayer.frame.minX, PopoverMetrics.padding, "a panel row's fill, not edge to edge")
+    XCTAssertEqual(view.highlightLayer.frame.maxX, view.bounds.width - PopoverMetrics.padding)
+    XCTAssertEqual(view.highlightLayer.cornerRadius, ShellRadius.panelRow)
     let sidebar = h.window.sidebarController.view
     XCTAssertEqual(view.convert(view.bounds, to: nil).minX, sidebar.convert(sidebar.bounds, to: nil).maxX + 8,
                    accuracy: 0.5)

@@ -55,7 +55,7 @@ final class SitePreviewView: NSView {
   let footer = NSTextField(labelWithString: "")
   private let surface = CALayer()
   private let dropLayers = [CALayer(), CALayer()]
-  private let highlightLayer = CALayer()
+  let highlightLayer = CALayer()
   let separator = CALayer()
   private var trackingArea: NSTrackingArea?
 
@@ -68,6 +68,8 @@ final class SitePreviewView: NSView {
     surface.cornerCurve = .continuous
     surface.borderWidth = 0.5
     layer?.addSublayer(surface)
+    highlightLayer.cornerRadius = ShellRadius.panelRow
+    highlightLayer.cornerCurve = .continuous
     layer?.addSublayer(highlightLayer)
     layer?.addSublayer(separator)
     pictureLayer.cornerRadius = ShellRadius.control
@@ -154,7 +156,7 @@ final class SitePreviewView: NSView {
     CATransaction.begin()
     CATransaction.setDisableActions(true)                // a hover or an arrow key: no motion
     highlightLayer.isHidden = index == nil
-    if let index { highlightLayer.frame = rowViews[index].frame }
+    if let index { highlightLayer.frame = rowViews[index].frame.insetBy(dx: PopoverMetrics.padding, dy: 1) }
     CATransaction.commit()
   }
 
