@@ -52,7 +52,15 @@ public final class ShellWindowSet {
   }
   /// The sidebar banner (#648): every window this set builds shows its notice. Nil: no banner.
   public var sidebarBanner: SidebarBannerCenter? {
-    didSet { sidebarBanner?.runningDownloadCount = { [weak self] in self?.runningDownloadCount ?? 0 } }
+    didSet {
+      sidebarBanner?.runningDownloadCount = { [weak self] in self?.runningDownloadCount ?? 0 }
+      sidebarBanner?.withdrawCloseQuestion = { [weak self] in self?.incognitoClose.withdraw() }
+      incognitoClose.restart = sidebarBanner
+    }
+  }
+  /// The question before the last Incognito window stops downloads (#557).
+  public var incognitoClose = IncognitoCloseQuestion() {
+    didSet { connectIncognitoClose() }
   }
 
   private let hostLookup: HostLookup?
@@ -134,6 +142,7 @@ public final class ShellWindowSet {
     self.recoveryPageSource = recoveryPageSource
     self.priorRecoveryPages = recoveryPageSource?.pages ?? []
     self.preservingUnansweredRecovery = engine.sessionRecovery?.lastSessionCrashed == true
+    connectIncognitoClose()
     windowObservation = engine.observeWindows { [weak self] event in
       guard case .windowOpened(let id) = event else { return }
       self?.windowOpened(id)
@@ -145,6 +154,12 @@ public final class ShellWindowSet {
 
   /// The downloads a quit or restart would stop, over all windows (#722, #928).
   public var runningDownloadCount: Int { downloads?.model.runningCount ?? 0 }
+
+  private func connectIncognitoClose() {
+    incognitoClose.runningDownloads = { [weak self] in self?.downloads?.model.runningIncognitoCount ?? 0 }
+    incognitoClose.windows = { [weak self] in self?.controllers ?? [] }
+    incognitoClose.restart = sidebarBanner
+  }
 
   /// A window is open, also one in the Dock (#928): a browser window, Little Arkt, or another of `others` that can be
   /// closed (the Library, Settings).
@@ -775,6 +790,7 @@ public final class ShellWindowSet {
     case .incognito: controller.makeIncognito()
     }
     controller.copyLinkEducation = copyLinkEducation
+    controller.incognitoClose = incognitoClose
     if isRestored { sessionWindow = controller }
     if let session, controller.applySavedFrame(session, screens: screens()) { restoredFrameWindow = controller }
     controller.onNewWindow = { [weak self] in self?.openWindow(opensFirstTab: false) }

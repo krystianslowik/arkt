@@ -265,15 +265,19 @@ public struct DownloadItem: Equatable, Sendable, Identifiable {
   public var bytesPerSecond: Int64
   /// An interrupted download can continue where it stopped (`CanResume()`).
   public var canResume: Bool
+  /// Started in an incognito window (#557). It leaves the list when the last of these windows has closed; the shell
+  /// must not store or log its name and address.
+  public var isOffTheRecord: Bool
 
   public init(id: DownloadID = DownloadID(), url: URL, filename: String, targetPath: URL? = nil,
               totalBytes: Int64? = nil, receivedBytes: Int64 = 0, state: DownloadState = .inProgress,
               dangerType: DownloadDangerType = .notDangerous, mimeType: String = "application/octet-stream",
-              startTime: Date = Date(), endTime: Date? = nil, bytesPerSecond: Int64 = 0, canResume: Bool = false) {
+              startTime: Date = Date(), endTime: Date? = nil, bytesPerSecond: Int64 = 0, canResume: Bool = false,
+              isOffTheRecord: Bool = false) {
     self.id = id; self.url = url; self.filename = filename; self.targetPath = targetPath
     self.totalBytes = totalBytes; self.receivedBytes = receivedBytes; self.state = state
     self.dangerType = dangerType; self.mimeType = mimeType; self.startTime = startTime; self.endTime = endTime
-    self.bytesPerSecond = bytesPerSecond; self.canResume = canResume
+    self.bytesPerSecond = bytesPerSecond; self.canResume = canResume; self.isOffTheRecord = isOffTheRecord
   }
 
   /// 0 to 1, or nil when the total is unknown. Complete is 1 whatever the bytes say.

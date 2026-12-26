@@ -101,6 +101,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   public var onRecoveryWindowClosed: (@MainActor () -> Void)?
   var onRecoveryEligibilityChanged: (@MainActor () -> Void)?
   var onBecomingPrivate: (@MainActor () -> Void)?
+  /// Asks before the last Incognito window stops downloads (#557); one for all windows of the set.
+  var incognitoClose: IncognitoCloseQuestion?
   /// Shown in the sidebar when the engine runs extensions (`EngineExtensions`).
   public internal(set) var extensionsButton: ExtensionsButton?
   /// The Extensions panel the button opens (#595); nil with the button.
@@ -1110,6 +1112,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// cancelled prompt keeps it open. Without one (no tab was ever shown) the window closes as before. The shown tabs
   /// are stamped once the first page closes, not here: a cancelled prompt leaves the stored sidebar as it was.
   public func windowShouldClose(_ sender: NSWindow) -> Bool {
+    guard incognitoClose?.allowsClose(of: self) != false else { return false }      // #557
     settlePendingClear()                             // #413: a Clear mid-exit archives before the session is saved
     guard engineWindow != nil, let request = engineHost.onCloseRequested else { return true }
     let open = Array(tabsByNode.values)
@@ -1123,6 +1126,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// The shown tabs, every pane of a split, stop being visible (decision 10). The command bar's display link retains
   /// its controller; release it with the window.
   public func windowWillClose(_ notification: Notification) {
+    incognitoClose?.windowWillClose(window)          // #557
     settlePendingClear()                             // #413: a window closed without `windowShouldClose`
     handOverClosedPrivateWindow()                    // #746
     lifecycle.send(.windowClosed)

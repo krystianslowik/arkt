@@ -51,6 +51,8 @@ public final class QuitWarningGate {
 
   /// The update banner's restart question: the same one question, although it is a sheet (`SidebarBannerCenter`).
   public weak var restart: (any RestartQuestion)?
+  /// Takes away the question about the last Incognito window (#557): a quit asks its own, or nothing.
+  public var withdrawCloseQuestion: @MainActor () -> Void = {}
   /// Arkt comes to the front before it asks, so a quit from the Dock never waits behind another app. Tests replace it.
   var activate: @MainActor () -> Void = { NSApp.activate() }
   /// A quit that was answered still waits for an open menu to close (`QuitRunner.isWaiting`): nothing is asked again.
@@ -108,6 +110,7 @@ public final class QuitWarningGate {
   /// system's answers it instead: while the save runs, its quit event may come before `willPowerOffNotification`.
   /// While the alert is up AppKit refuses that event, and only the notification closes the alert.
   public func begin(_ facts: Facts) -> Decision {
+    withdrawCloseQuestion()
     if isAsking {
       if facts.isSystem { answerForTheSystem() } else { bringForward() }
       return .wait

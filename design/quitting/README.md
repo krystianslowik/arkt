@@ -50,6 +50,23 @@ While the quit alert itself is open, macOS refuses another quit from the Dock; t
 **When the Mac logs out while one is open**, the question goes away and Arkt quits. That holds for the restart question as well: it is not
 answered with Restart, so Arkt does not start again. This part is untried.
 
+## The last Incognito window
+
+Closing the last Incognito window ends its profile, and the downloads started in Incognito windows with it (#557). If any of them runs or
+is paused, a sheet on that window asks once: "Stop 3 downloads and close?", "This is the last Incognito window. Incognito downloads that
+haven't finished will stop.", **Keep** and Close (red title). Keep, Return and Escape leave the window open.
+
+- An Incognito window without a page does not count as open here, nor does a page that waits at "Leave this page?": it may still go.
+  So closing the last other page asks as well, and Close then closes only that page. Blank windows ask nothing; their downloads go on.
+- A quit or Restart takes the sheet away and asks only its own question. At a logout it goes without an answer.
+- **Known gap in the Engine build:** a quit from the Dock goes to Chromium first. Its own downloads alert can open over this sheet or the
+  restart question, and the sheet is still there when the user chooses to wait. That ends with the engine's quit handling (#975).
+- While a quit is saving, before its question shows, the window's close button does nothing. The quit's question covers these downloads.
+- Not asked when a page or an extension closes the window by itself: then it is closed before Arkt hears of it. The same when one
+  Incognito window waits at a page's "Leave this page?" and the other one is closed that way: Leave then stops the downloads.
+- The text stays as asked. If another Incognito window gets a page meanwhile, or a page there answers Stay, this is no longer the last
+  one: Close then closes the window and the downloads go on.
+
 ## A page with unsent text
 
 A page can ask "Leave this page?" by itself, also after Quit. **It still does** (decided on 2026-12-25): text that someone typed
