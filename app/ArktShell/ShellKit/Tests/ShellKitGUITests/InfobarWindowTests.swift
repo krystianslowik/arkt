@@ -306,5 +306,9 @@ final class InfobarWindowTests: XCTestCase {
     XCTAssertFalse(controller.pageInfo.isShown)
     XCTAssertEqual(engine.openedSiteSettings.map(\.origin), ["https://example.com"])
     XCTAssertEqual(engine.openedSiteSettings.map(\.tab), [tab])
+    // The button closed the panel with a fade, and its window lives until that has ended (#805).
+    waitUntil("the panel faded out") {
+      !(controller.window?.childWindows ?? []).contains { $0 is DialogWindow }
+    }
   }
 }
