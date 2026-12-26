@@ -16,6 +16,7 @@ extension LittleArktWindowController {
         sheetAttached: !window.sheets.isEmpty, menuOpen: isChooserOpen, windowFullScreen: false)
         || FullScreenPresenter.isEditing(window.firstResponder)
     }
+    presenter.hintChanged = { [weak self] in self?.messageCards.refresh() }
     window.keepsFullScreenOnEscape = { [weak presenter] in presenter?.ownsEscape ?? false }
     return presenter
   }

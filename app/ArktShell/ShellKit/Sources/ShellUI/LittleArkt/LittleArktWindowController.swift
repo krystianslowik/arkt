@@ -436,6 +436,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   private func makeMessagePresenter() -> MessagePresenter {
     let presenter = MessagePresenter(engine: engine) { [weak self] tab in self?.pageAnchor(tab) }
     presenter.stand(below: infobarStrips)
+    presenter.isSiteHintUp = { [weak self] in self?.fullScreen.namesSite ?? false }
     presenter.dialogAbove = { [weak self] tab in self?.javaScriptDialogs.panel(for: tab)?.panel }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
     return presenter
@@ -533,8 +534,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     flight?.abort(.smallWindowClosing)                        // the page lands in the main window first
     javaScriptDialogs.closeAll()                              // the engine ends the dialog; nothing answers it
     infobarStrips.closeAll()
-    fullScreen.close()
     messageCards.closeAll()
+    fullScreen.close()                                        // after the cards: its end would bring a waiting one
     send(.windowWillClose)
   }
 

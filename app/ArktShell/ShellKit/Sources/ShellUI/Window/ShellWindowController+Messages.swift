@@ -11,6 +11,7 @@ extension ShellWindowController {
       return view
     }
     presenter.stand(below: infobarStrips)
+    presenter.isSiteHintUp = { [weak self] in self?.fullScreen.namesSite ?? false }
     presenter.findBarShows = { [weak self] tab in self?.tabUnderFindBar == tab }
     presenter.dialogAbove = { [weak self] tab in self?.javaScriptDialogs.panel(for: tab)?.panel }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }

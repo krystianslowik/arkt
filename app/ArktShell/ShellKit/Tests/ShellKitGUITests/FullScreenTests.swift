@@ -191,6 +191,71 @@ final class FullScreenTests: XCTestCase {
     XCTAssertNil(fixture.presenter.view)
   }
 
+  /// The page picks the moment: a question right before or during the hint must not cover the site's name.
+  func testAQuestionWaitsWhileTheHintNamesTheSite() throws {
+    let fixture = try make(), tab = try fixture.tab, id = try fixture.id
+    let cards = fixture.controller.messageCards
+    cards.reduceMotion = { true }
+    cards.isOnScreen = { true }
+    try fixture.window.orderFront(nil)
+    let kinds = [ExclusiveAccess(.pointer, tab: tab, host: "games.example"),
+                 ExclusiveAccess(.page, tab: tab, host: "films.example")]
+    for (turn, access) in kinds.enumerated() {
+      let start = Double(turn) * 20
+      fixture.bench.run(to: start)
+      if turn == 1 { enter(try fixture.window) }
+      _ = try XCTUnwrap(fixture.engine.askPermission(in: tab, kinds: [.camera]))
+      XCTAssertNotNil(cards.panel(for: tab), "\(access.kind): fixture, the card is up first")
+      fixture.engine.setExclusiveAccess(access, in: id)
+      XCTAssertNotNil(fixture.presenter.view)
+      XCTAssertNil(cards.panel(for: tab), "\(access.kind): asked before")
+      _ = try XCTUnwrap(fixture.engine.askPermission(in: tab, kinds: [.microphone]))
+      cards.refresh()
+      XCTAssertNil(cards.panel(for: tab), "\(access.kind): asked while it shows")
+      XCTAssertEqual(cards.pending[tab]?.kinds, [.microphone], "\(access.kind): kept")
+      fixture.bench.run(to: start + FullScreenModel.hintDuration + 0.1)
+      XCTAssertNil(fixture.presenter.view)
+      XCTAssertNotNil(cards.panel(for: tab), "\(access.kind): the hint is gone")
+      XCTAssertTrue(fixture.engine.permissionAnswers.isEmpty, "\(access.kind): waiting answers nothing")
+      fixture.engine.setExclusiveAccess(nil, in: id)
+      fixture.engine.withdrawPermission(in: tab)
+    }
+  }
+
+  /// The window's own hint names no site, so nothing has to wait for it.
+  func testAQuestionDoesNotWaitForTheWindowsHint() throws {
+    let fixture = try make(), tab = try fixture.tab, cards = fixture.controller.messageCards
+    cards.isOnScreen = { true }
+    try fixture.window.orderFront(nil)
+    enter(try fixture.window)
+    _ = try XCTUnwrap(fixture.engine.askPermission(in: tab, kinds: [.camera]))
+    XCTAssertNotNil(fixture.presenter.view)
+    XCTAssertNotNil(cards.panel(for: tab))
+  }
+
+  /// The engine tells the same access again while Esc is held, and its end before AppKit has left (#613).
+  func testRepeatedAndEarlyReportsChangeNothingElse() throws {
+    let fixture = try make(), id = try fixture.id
+    let page = ExclusiveAccess(.page, tab: try fixture.tab, host: "films.example")
+    enter(try fixture.window)
+    fixture.engine.setExclusiveAccess(page, in: id)
+    let view = try XCTUnwrap(fixture.presenter.view)
+    fixture.bench.run(to: 2)
+    fixture.engine.setExclusiveAccess(page, in: id)
+    XCTAssertTrue(fixture.presenter.view === view, "the hint does not start over")
+    fixture.bench.run(to: 4.1)
+    XCTAssertNil(fixture.presenter.view, "nor stay longer")
+    fixture.engine.setExclusiveAccess(nil, in: id)
+    XCTAssertTrue(fixture.presenter.model.isFullScreen, "only the window says that it left")
+    XCTAssertTrue(fixture.presenter.ownsEscape)
+    // A page inside a window that was full screen already: page, window, nothing.
+    fixture.engine.setExclusiveAccess(page, in: id)
+    fixture.engine.setExclusiveAccess(ExclusiveAccess(.window), in: id)
+    fixture.engine.setExclusiveAccess(nil, in: id)
+    XCTAssertNil(fixture.presenter.view)
+    XCTAssertTrue(fixture.presenter.model.isFullScreen)
+  }
+
   func testALongHostStaysInsideTheBar() throws {
     let hint = FullScreenHintView(hint: .page(host: String(repeating: "long.", count: 40) + "example",
                                               takesEscape: false))

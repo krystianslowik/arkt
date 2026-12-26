@@ -29,6 +29,8 @@ designer's choice. The look is [`design/look-2027`](../look-2027/README.md). Pro
 - A page that goes full screen inside a full screen window: one tap of Esc ends only the page's full screen, and the window stays.
   Holding Esc ends both, also when the page takes the Esc key. The window's hint does not come again then (1); the engine sends it
   once more at that moment, and the shell drops it. The page's hint always shows.
+- **While a hint names a site, every question card of the window waits** and comes when the hint is gone. The page picks the moment
+  it asks, and its card could cover the name.
 - One hint at a time; a new one replaces the old one. When the engine says that a hint should go, it goes at once.
 
 | Holding Esc | A page's own full screen | A hidden pointer |

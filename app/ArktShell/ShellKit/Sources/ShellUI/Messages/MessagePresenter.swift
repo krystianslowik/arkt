@@ -5,7 +5,7 @@ import EngineAPI
 /// engine reserves no height for them (`showsInfobars`). One panel per page, in the pane that asked, while the page is
 /// on screen in this window. The engine ends a question on its own (a navigation, the tab hidden or closing, the site
 /// withdrawing it) and asks again for a tab that comes back; an end answers nothing. Nothing shows while the page is in
-/// HTML fullscreen; it waits.
+/// HTML fullscreen, or while a full screen hint names a site; it waits.
 @MainActor
 public final class MessagePresenter {
   /// Until its next build (not before 2027-01-06) the engine reserves a strip's height per infobar; then infobars are
@@ -30,6 +30,9 @@ public final class MessagePresenter {
   var findBarShows: @MainActor (TabID) -> Bool = { _ in false }
   /// The page's dialog that is up: it lies above the cards.
   var dialogAbove: @MainActor (TabID) -> NSWindow? = { _ in nil }
+  /// A hint names the site that took the screen or the pointer (#613). A card could lie over that name, and the page
+  /// picks the moment it asks: every card of the window waits, and `refresh()` brings it once the hint is gone.
+  var isSiteHintUp: @MainActor () -> Bool = { false }
   public var focusPage: (@MainActor (TabID) -> Void)?
   /// Tab went past an end of the panel.
   public var focusPageAtEdge: (@MainActor (TabID, PageFocusEdge) -> Void)?
@@ -206,7 +209,7 @@ public final class MessagePresenter {
 
   private func present(_ tab: TabID) {
     guard let queue = queues[tab] else { return }
-    guard !isFullscreen(tab) else { return host.dismiss(tab) }
+    guard !isFullscreen(tab), !isSiteHintUp() else { return host.dismiss(tab) }
     let pageWidth = anchor(tab)?.bounds.width ?? 0
     let statusWidth = MessageMetrics.statusWidth(pageWidth: pageWidth, findBar: findBarShows(tab))
     if let panel = panel(for: tab) {

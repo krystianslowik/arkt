@@ -12,6 +12,7 @@ extension ShellWindowController {
       return page
     }
     presenter.isEscapeTaken = { [weak self] in self?.isEscapeTaken ?? false }
+    presenter.hintChanged = { [weak self] in self?.messageCards.refresh() }
     (window as? ShellWindow)?.keepsFullScreenOnEscape = { [weak presenter] in presenter?.ownsEscape ?? false }
     return presenter
   }

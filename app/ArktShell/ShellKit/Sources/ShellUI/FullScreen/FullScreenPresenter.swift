@@ -57,6 +57,9 @@ final class FullScreenPresenter {
     ])
   }
 
+  /// A hint came, went or changed: the page's cards ask `namesSite` again.
+  var hintChanged: @MainActor () -> Void = {}
+
   private(set) var model = FullScreenModel()
   private(set) var view: FullScreenHintView?
   private var cancelTimer: (@MainActor () -> Void)?
@@ -232,7 +235,17 @@ final class FullScreenPresenter {
 
   // MARK: The hint
 
+  /// The hint on screen says which site took the screen or the pointer. Nothing may cover that.
+  var namesSite: Bool {
+    guard let view else { return false }
+    return switch view.hint {
+    case .page, .pointer: true
+    case .window, .keepHolding: false
+    }
+  }
+
   private func showHint() {
+    defer { hintChanged() }
     if let old = view {
       view = nil
       old.animateOut { [weak old] in old?.removeFromSuperview() }
