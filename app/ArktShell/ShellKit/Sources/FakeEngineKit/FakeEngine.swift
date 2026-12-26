@@ -13,7 +13,8 @@ import EngineAPI
 /// that posts `mouseover` and `mouseout` of links. Tab state (#576): a web content process exit is a crash and the zoom
 /// is `pageZoom`; HTML fullscreen is never reported (WebKit's element fullscreen stays off) and the app sets
 /// `sessionRecovery` in UI tests only. Page info (#582): camera and microphone per site, applied to WebKit's media
-/// capture requests (`FakeSitePermissions`); no site data counts, no reload infobar (no infobars at all) and no site settings page.
+/// capture requests (`FakeSitePermissions`); no site data counts, no reload infobar (no infobars at all) and no site
+/// settings page.
 /// Nothing outside this file may import WebKit, and the import is `internal`, so the compiler
 /// rejects any WebKit type in the public surface (EngineAPI types and NSView only).
 @MainActor
