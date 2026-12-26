@@ -23,7 +23,10 @@ struct BrowserFinderTests {
       for (_, path) in folders { try folder.write("{}", to: "\(path)/Default/Preferences") }
       let found = BrowserFinder.profiles(in: folder.root, scratchParent: folder.scratch)
       #expect(found.map(\.browser) == folders.map(\.0))
-      #expect(found.map(\.directory.path) == folders.map { folder.root.appendingPathComponent("\($0.1)/Default").path })
+      // macOS lists the temporary folder's files under /private.
+      #expect(
+        found.map { $0.directory.resolvingSymlinksInPath().path }
+          == folders.map { folder.root.appendingPathComponent("\($0.1)/Default").resolvingSymlinksInPath().path })
     }
   }
 

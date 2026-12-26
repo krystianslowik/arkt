@@ -275,7 +275,7 @@ struct SafariExportTests {
 
   /// The archive is whole, but a file in it stops early.
   @Test func aFileCutInTheMiddleIsDamaged() throws {
-    let text = (0..<2_000).map { "line \($0 * 7919 % 10_007)" }.joined(separator: "\n")
+    let text = (0..<5_000).map { "line \($0 * 7919 % 10_007)" }.joined(separator: "\n")
     for length in [0, 1, 2, 10, 100, 1_000, 5_000] {
       var zip = ZipWriter()
       try zip.add("cut.html", text, cutTo: length)

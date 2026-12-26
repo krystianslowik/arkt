@@ -108,12 +108,16 @@ struct ZipWriter {
 
   init() {}
 
+  /// A cut that would leave the whole file tests nothing.
+  struct NothingToCut: Error {}
+
   mutating func add(
     _ name: String, _ text: String, flags: Int = 0, mode: Int = 0o100644, statedSize: Int? = nil,
     checksum: UInt32? = nil, cutTo length: Int? = nil
   ) throws {
     let content = Data(text.utf8)
     let all = isPacked && !content.isEmpty ? try (content as NSData).compressed(using: .zlib) as Data : content
+    if let length, length >= all.count { throw NothingToCut() }
     let packed = Data(all.prefix(length ?? all.count))
     let isDeflated = isPacked && !content.isEmpty
     var fields = Data()
