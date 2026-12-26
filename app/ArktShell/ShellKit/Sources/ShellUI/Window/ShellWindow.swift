@@ -1,6 +1,12 @@
 import AppKit
 import EngineAPI
 
+extension NSWindow {
+  /// A child window (the notification's object) left one of Arkt's windows. Ordering a child out does so too, and
+  /// AppKit tells nobody else.
+  static let childWindowLeft = Notification.Name("NSWindow.childWindowLeft")
+}
+
 /// Visually borderless shell window. A real `.borderless` window would lose the traffic lights, key-window
 /// behavior and resizing, so this is a titled, full-size-content window with a hidden, transparent titlebar
 /// whose standard buttons are moved into the sidebar.
@@ -20,6 +26,11 @@ public final class ShellWindow: NSWindow {
     minSize = NSSize(width: 640, height: 420)
     collectionBehavior.insert(.fullScreenPrimary)
     setAccessibilityIdentifier(AXID.Shell.window)
+  }
+
+  public override func removeChildWindow(_ child: NSWindow) {
+    super.removeChildWindow(child)
+    NotificationCenter.default.post(name: NSWindow.childWindowLeft, object: child)
   }
 
   /// Where the traffic lights sit (#102): in the docked sidebar's top strip, in the hover-revealed overlay's, or nowhere

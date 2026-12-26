@@ -11,7 +11,8 @@ final class MessageRootView: MessageKeyView {
 /// The messages over one page (#1197, design/look-2027/README.md, group 4) in a clear child window at the page's top
 /// leading corner: the status lines, and below them one card with the edge of the next behind it. It takes no focus
 /// from the page unless F6 or Tab put the keyboard in it. A card's buttons are off for half a second whenever it takes
-/// the place of another, comes into sight or moves them, so that no click meant for something else answers it.
+/// the place of another, comes into sight, moves them or was covered, so that no click meant for something else answers
+/// it.
 @MainActor
 final class MessagePanel: AnchoredPanel {
   /// Chrome's input protection: a key or click meant for the page must not grant a permission.
@@ -317,7 +318,42 @@ final class MessagePanel: AnchoredPanel {
     restartProtection()
   }
 
-  // MARK: Under a popover
+  // MARK: Under another window
+
+  private var coverObservers: [any NSObjectProtocol] = []
+
+  isolated deinit { stopFollowingCovers() }
+
+  /// Whatever lay over the card and goes away starts the protection again: the second click of a double click in it
+  /// would land on an answer. A menu has no window to ask, so every menu that ends counts.
+  private func followCovers() {
+    stopFollowingCovers()
+    for name in [NSWindow.willCloseNotification, NSWindow.childWindowLeft] {
+      coverObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) {
+        [weak self] note in
+        guard let window = note.object as? NSWindow else { return }
+        MainActor.assumeIsolated { self?.windowLeft(window) }
+      })
+    }
+    coverObservers.append(NotificationCenter.default.addObserver(
+      forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { [weak self] _ in
+        MainActor.assumeIsolated { self?.restartProtection() }
+      })
+  }
+
+  private func stopFollowingCovers() {
+    coverObservers.forEach(NotificationCenter.default.removeObserver)
+    coverObservers = []
+  }
+
+  /// A window that takes no clicks (a tooltip, a drag image) had none to pass on.
+  private func windowLeft(_ window: NSWindow) {
+    guard window !== panel, !window.ignoresMouseEvents, card != nil, window.frame.intersects(cardPlace) else { return }
+    restartProtection()
+  }
+
+  /// The card on the screen.
+  private var cardPlace: NSRect { panel.convertToScreen(cardHost.convert(cardHost.bounds, to: nil)) }
 
   /// The popover the user opened lies over the card.
   private(set) var isCovered = false
@@ -329,7 +365,6 @@ final class MessagePanel: AnchoredPanel {
     guard isShown, let parent = panel.parent, let popover = OpenPopover.shape(in: parent),
           let window = popover.view.window else { return cut(nil, covered: false) }
     let body = window.convertToScreen(popover.view.convert(popover.view.bounds, to: nil))
-    let place = panel.convertToScreen(cardHost.convert(cardHost.bounds, to: nil))
     var rest: CGPath?
     if window === parent {
       var toRoot = CGAffineTransform(translationX: body.minX - panel.frame.minX, y: panel.frame.maxY - body.maxY)
@@ -338,7 +373,7 @@ final class MessagePanel: AnchoredPanel {
         rest = CGPath(rect: root.bounds, transform: nil).subtracting(hole)
       }
     }
-    cut(rest, covered: card != nil && body.intersects(place))
+    cut(rest, covered: card != nil && body.intersects(cardPlace))
   }
 
   /// Shows only `rest` of the panel, all of it when nil.
@@ -395,6 +430,7 @@ final class MessagePanel: AnchoredPanel {
       parent.addChildWindow(child, ordered: .above)
     }
     isShown = true
+    followCovers()
     let reduced = reduceMotion()
     entranceEnds = clock() + (reduced ? 0 : MessageMetrics.openDuration)
     updateVisibility()
@@ -425,6 +461,7 @@ final class MessagePanel: AnchoredPanel {
     endKeyboard(returningToPage: true)
     onKeyboardExit = nil
     isShown = false
+    stopFollowingCovers()
     protectedUntil = .infinity
     // The window, not `self`: the owner lets go of this object, and the fade must still take the window down.
     let window = panel
