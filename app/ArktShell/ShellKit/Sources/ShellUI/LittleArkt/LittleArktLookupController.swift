@@ -30,8 +30,9 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
   private var screen: NSScreen?
   /// Another app was active when the bar was shown.
   private var isOverAnotherApp = false { didSet { panel.keepsMenuKeysOut = isOverAnotherApp } }
-  /// Whether Arkt is the active app, and what makes it that; tests replace both.
-  var isAppActive: @MainActor () -> Bool = { NSApp.isActive }
+  /// Whether Arkt is the active app, and what makes it that; tests replace both. `NSApp.isActive` is also true while
+  /// the bar has the keyboard over another app, so a second press of the shortcut would take Arkt for active.
+  var isAppActive: @MainActor () -> Bool = { NSRunningApplication.current.isActive }
   var activateApp: @MainActor () -> Void = { NSApp.activate() }
   /// Whether an app-modal question of Arkt is open (a save panel, the quit question); tests replace it.
   var hasModalQuestion: @MainActor () -> Bool = { NSApp.modalWindow != nil }
@@ -329,24 +330,33 @@ final class LittleArktLookupPanel: NSPanel {
       return super.performKeyEquivalent(with: event)
     }
     if super.performKeyEquivalent(with: event) { return true }
-    if menu(of: Self.quitActions, action: #selector(quitKeyPressed(_:)), target: self)
-      .performKeyEquivalent(with: event) { return true }
-    if menu(of: Self.editActions).performKeyEquivalent(with: event) { return true }
+    if menu(of: Self.quitActions, action: #selector(quitKeyPressed(_:))).performKeyEquivalent(with: event) {
+      return true
+    }
+    if menu(of: Self.editActions, action: #selector(editKeyPressed(_:))).performKeyEquivalent(with: event) {
+      return true
+    }
     (firstResponder as? NSTextView)?.keyDown(with: event)      // Command-Left and the like; not on to the main menu
     return true
   }
 
   @objc private func quitKeyPressed(_ sender: Any?) { onQuitKey?() }
 
-  /// The main menu's items with one of `names`, with the keys the user gave them, and nothing else. Without `action`
-  /// each sends its own to the field.
-  private func menu(of names: [String], action: Selector? = nil, target: AnyObject? = nil) -> NSMenu {
+  /// Straight to the field: a nil target would look through Arkt's other windows.
+  @objc private func editKeyPressed(_ item: NSMenuItem) {
+    guard let command = item.representedObject as? String else { return }
+    firstResponder?.tryToPerform(NSSelectorFromString(command), with: item)
+  }
+
+  /// The main menu's items with one of `names`, with the keys the user gave them; each sends `action` here.
+  private func menu(of names: [String], action: Selector) -> NSMenu {
     let menu = NSMenu()
     for item in (NSApp.mainMenu?.items ?? []).flatMap({ $0.submenu?.items ?? [] }) {
-      guard let own = item.action, names.contains(NSStringFromSelector(own)) else { continue }
-      let copy = NSMenuItem(title: item.title, action: action ?? own, keyEquivalent: item.keyEquivalent)
+      guard let name = item.action.map(NSStringFromSelector), names.contains(name) else { continue }
+      let copy = NSMenuItem(title: item.title, action: action, keyEquivalent: item.keyEquivalent)
       copy.keyEquivalentModifierMask = item.keyEquivalentModifierMask
-      copy.target = target
+      copy.representedObject = name
+      copy.target = self
       menu.addItem(copy)
     }
     return menu

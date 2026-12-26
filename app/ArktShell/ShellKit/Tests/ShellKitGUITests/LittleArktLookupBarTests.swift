@@ -300,10 +300,15 @@ final class LittleArktLookupBarTests: XCTestCase {
     XCTAssertTrue(NSApp.isHidden)
     let bar = makeBarOverAnotherApp { XCTFail("Arkt stays hidden") }
     bar.show(on: nil)
-    let onScreen = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-    let numbers = onScreen.compactMap { $0[kCGWindowNumber as String] as? Int }
+    var numbers: [Int] = []
+    for _ in 0..<200 where !numbers.contains(bar.panel.windowNumber) {      // the window server shows it a turn later
+      RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02))
+      let onScreen = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+      numbers = onScreen.compactMap { $0[kCGWindowNumber as String] as? Int }
+    }
     XCTAssertTrue(numbers.contains(bar.panel.windowNumber), "the bar is on screen")
     XCTAssertFalse(numbers.contains(window.windowNumber), "Arkt's window is not")
+    XCTAssertFalse(makeBar().isAppActive(), "the keyboard in the bar does not make Arkt the active app")
     XCTAssertTrue(NSApp.isHidden)
   }
 
