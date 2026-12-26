@@ -331,13 +331,26 @@ final class WebNotificationTests: XCTestCase {
       let space = sidebar.addSpace(title: "Second", profile: "second")
       second = (space, try sidebar.addTab(url: EngineWorld.url("p"), title: "P", in: .today(space)))
     }
-    let (space, row) = try XCTUnwrap(second)
+    let row = try XCTUnwrap(second).row
     fixture.clickFromBefore(EngineWorld.url("p"), profile: EngineProfileID("second"))
     XCTAssertEqual(window.currentNode, row)
-    fixture.clickFromBefore(EngineWorld.url("new"), profile: EngineProfileID("second"))
-    XCTAssertEqual(window.currentSpace, space)
     fixture.clickFromBefore(EngineWorld.url("p"), profile: EngineProfileID("default"))
     XCTAssertEqual(window.currentNode, fixture.pinned)
+  }
+
+  /// A window shows the Spaces of one profile until #101: the shell must not open a site in the other one.
+  func testASiteNeverOpensInAnotherProfile() throws {
+    let (fixture, _) = try make { sidebar, _ in _ = sidebar.addSpace(title: "Second", profile: "second") }
+    let router = try XCTUnwrap(fixture.set.webNotifications), rows = fixture.source.sidebar.nodes.count
+    func click(_ profile: String) -> Bool {
+      router.notificationClicked(WebNotification(
+        id: WebNotificationID("before"), tab: nil, host: "example.com", url: EngineWorld.url("new"),
+        profile: EngineProfileID(profile), isPrivate: false))
+    }
+    XCTAssertFalse(click("second"), "left to the engine")
+    XCTAssertEqual(fixture.source.sidebar.nodes.count, rows)
+    XCTAssertTrue(click("default"))
+    XCTAssertEqual(fixture.source.sidebar.nodes.count, rows + 1)
   }
 
   func testAnArchivedRowsAddressFindsAnotherRow() throws {

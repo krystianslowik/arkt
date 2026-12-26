@@ -133,8 +133,8 @@ final class WebNotificationRouter: WebNotificationShell {
       front(window)
       return true
     }
-    if let url { openInToday(url, space: sender?.space, profile: notification.profile) }
-    return true
+    guard let url else { return true }
+    return openInToday(url, space: sender?.space, profile: notification.profile)
   }
 
   // MARK: Private or not
@@ -221,9 +221,10 @@ final class WebNotificationRouter: WebNotificationShell {
   }
 
   /// The archived or closed page's site as a Today tab, in the Space it came from while that is there, else in one of
-  /// its profile.
-  private func openInToday(_ url: URL, space: SpaceID?, profile: EngineProfileID?) {
-    guard let windows else { return }
+  /// its profile. False without a tab when the window cannot show a Space of that profile, as before #101: the engine
+  /// then opens the site in the right profile, and the shell never in a wrong one.
+  private func openInToday(_ url: URL, space: SpaceID?, profile: EngineProfileID?) -> Bool {
+    guard let windows else { return false }
     let window = windows.primaryRegular ?? windows.openWindow(opensFirstTab: false)
     let sidebar = windows.sidebar
     if let space, sidebar.space(space) != nil {
@@ -232,8 +233,10 @@ final class WebNotificationRouter: WebNotificationShell {
               let own = sidebar.spaceOrder.first(where: { sidebar.space($0)?.profile == profile.rawValue }) {
       window.sidebarController.showSpace(own)
     }
+    if let profile, window.currentSpace.flatMap({ sidebar.space($0)?.profile }) != profile.rawValue { return false }
     window.openInNewTab(url)
     front(window)
+    return true
   }
 
   private func front(_ controller: ShellWindowController) {
