@@ -29,7 +29,7 @@ extension ShellWindowController {
   /// The card is blank and stays so: no page, no split, no placeholder, and the window is not going away.
   private var emptyPageKind: PageNoticeView.Kind? {
     guard !isShowingEmptyState, currentTab == nil, rootView.card.contentView == nil, splitState.split == nil,
-          nodeToReshow == nil, !isClosed, !isWindowCloseRequested else { return nil }
+          lifecycle.nodeToReshow == nil, !isClosed, !isWindowCloseRequested else { return nil }
     if isPrivateWindow { return .privateWindow(sidebarController.presentation) }
     let space = currentSpace.flatMap { sidebar.space($0) }
     if let firstPage, !firstPage.state.rows.isEmpty {

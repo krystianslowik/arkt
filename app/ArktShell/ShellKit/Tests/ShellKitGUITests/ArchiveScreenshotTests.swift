@@ -112,6 +112,26 @@ final class ArchiveScreenshotTests: XCTestCase {
       third.close()
     }
   }
+
+  /// Clear Archive with a kept copy from before an update (#1087): with items, with several copies, and with an empty
+  /// Archive.
+  func testClearWithKeptCopies() async throws {
+    let date = Date(timeIntervalSinceReferenceDate: 819_900_000)
+    for dark in [false, true] {
+      for (name, isEmpty, copies) in [("one", false, 1), ("several", false, 3), ("empty", true, 1)] {
+        let source = ShotSource()
+        if isEmpty { source.rows = [] }
+        source.keptCopies = (0..<copies).map { ArchiveKeptCopy(id: "\($0)", date: date) }
+        let (archive, window) = try await shown(source, dark: dark)
+        archive.confirmClearArchive()
+        settle()
+        XCTAssertNotNil(archive.clearSheet)
+        try save(window, "clear-kept-\(name)", dark: dark)
+        for sheet in window.sheets { window.endSheet(sheet) }
+        window.close()
+      }
+    }
+  }
 }
 
 @MainActor
@@ -121,6 +141,7 @@ private final class ShotSource: ArchiveListDataSource {
   let work = UUID()
   var banner: ArchiveBanner?
   var rows: [ArchiveRow]
+  var keptCopies: [ArchiveKeptCopy]? = []
   private var query = ArchiveQuery()
 
   init() {
@@ -160,7 +181,8 @@ private final class ShotSource: ArchiveListDataSource {
     } else if !query.text.isEmpty {
       found = []
     }
-    return ArchiveListPage(rows: found, unreadable: 0, mayHaveMore: false, total: rows.count, matching: found.count)
+    return ArchiveListPage(rows: found, unreadable: 0, mayHaveMore: false, total: rows.count, matching: found.count,
+                           keptCopies: keptCopies)
   }
   func loadPage() async -> ArchiveListPage { page }
   func loadMore() async -> ArchiveListPage { page }
