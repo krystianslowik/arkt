@@ -3,7 +3,7 @@ import Foundation
 
 /// FakeEngine's per-site permissions (#582), without WebKit: WebKit's public API decides only camera and microphone
 /// (`WKUIDelegate`'s media capture request), so those are the two a site lists; Ask leaves the decision to WebKit's
-/// own prompt. Kept per origin, in memory, as the engine's non-persistent data store keeps everything else. Site data
+/// own prompt. Kept per origin, in memory, as the engine's non-persistent data store keeps everything else.
 /// Auto Picture in Picture (#651) is kept the same way, on by default, and only kept: WebKit has no such setting for an
 /// app to use, so the row can be tried in the development app but moves no video. Site data
 /// is not counted (`WKWebsiteDataStore` reports it asynchronously), so `PageInfo.siteData` stays nil.

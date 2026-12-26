@@ -2,7 +2,7 @@ import AppKit
 
 /// Reset Site's question (#651, `design/site-control-center`, state `reset`): the shared dialog on a panel of its own
 /// over the dimmed page info panel, which stays where it is. It fades in, under Reduce Motion too, and leaves at once.
-/// The panel under it takes no click meanwhile.
+/// The panel under it takes no click meanwhile. It covers the panel's content; `PopoverBodyView.dimTail` does the tail.
 @MainActor
 final class PageInfoResetQuestion: NSView {
   static let fadeKey = "questionFade"
@@ -23,6 +23,8 @@ final class PageInfoResetQuestion: NSView {
     setAccessibilityRole(.group)
     setAccessibilitySubrole(.dialog)
     setAccessibilityLabel(content.title)
+    setAccessibilityHelp(content.accessibilityDescription)
+    sheet.setAccessibilityElement(false)                    // this view is the dialog: the title is read once
     setAccessibilityIdentifier(AXID.PageInfo.resetQuestion)
   }
 
@@ -46,15 +48,20 @@ final class PageInfoResetQuestion: NSView {
     sheet.frame = card.bounds
   }
 
-  /// Fades in, and VoiceOver hears the question.
-  func appear() {
-    layoutSubtreeIfNeeded()
+  /// The question's fade, for the panel's tail too.
+  static func fade() -> CABasicAnimation {
     let fade = CABasicAnimation(keyPath: "opacity")
     fade.fromValue = 0
     fade.toValue = 1
     fade.duration = PageInfoMetrics.questionFade
     fade.timingFunction = DialogMotion.easeOut
-    layer?.add(fade, forKey: Self.fadeKey)
+    return fade
+  }
+
+  /// Fades in, and VoiceOver hears the question.
+  func appear() {
+    layoutSubtreeIfNeeded()
+    layer?.add(Self.fade(), forKey: Self.fadeKey)
     NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [
       .announcement: sheet.content.title, .priority: NSAccessibilityPriorityLevel.high.rawValue,
     ])

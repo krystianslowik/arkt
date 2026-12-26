@@ -148,7 +148,7 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertEqual(view.rows.first?.popUp.accessibilityLabel(), "Location")
     XCTAssertFalse(view.resetButton.isEnabled, "nothing to reset")
     XCTAssertFalse(view.listScrolls)
-    XCTAssertTrue(window.firstResponder === view.rows.first?.popUp, "focus starts on the first control")
+    XCTAssertTrue(window.firstResponder === view.siteDataRow.button, "focus starts on the first control")
     XCTAssertEqual(placement.body.height, view.preferredHeight(width: 330), accuracy: 0.5, "height follows the content")
   }
 

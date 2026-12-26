@@ -122,6 +122,7 @@ final class SiteControlCenterTests: XCTestCase {
     XCTAssertEqual(question.sheet.content.title, "Reset settings for fieldguide.example?")
     XCTAssertEqual(question.accessibilityLabel(), "Reset settings for fieldguide.example?")
     XCTAssertEqual(question.accessibilitySubrole(), .dialog)
+    XCTAssertFalse(question.sheet.isAccessibilityElement(), "the title is read once")
     XCTAssertEqual(question.frame, view.bounds, "the whole panel is dimmed")
     XCTAssertTrue(question.bounds.contains(question.card.frame), "the question fits in the panel")
     XCTAssertTrue(panel.panel?.firstResponder === question.sheet.cancelButton)
@@ -212,6 +213,105 @@ final class SiteControlCenterTests: XCTestCase {
     XCTAssertEqual(fade.keyPath, "opacity")
     XCTAssertEqual(fade.duration, 0.15)
     XCTAssertEqual(question.layer?.animationKeys(), [PageInfoResetQuestion.fadeKey], "nothing moves")
+  }
+
+  /// Without the switch, and with a row that goes with the reset: the focus stays on a control of the panel.
+  func testTheFocusSurvivesAResetThatTakesARowAway() throws {
+    engine.defaultAutoPictureInPicture = nil
+    let tab = try XCTUnwrap(controller.currentTab)
+    func allowPopups() { engine.setPermission(.popups, to: .allow, forOrigin: Self.origin, from: tab) }
+    allowPopups()
+    let (view, question) = try ask()
+    let window = try XCTUnwrap(panel.panel)
+    let count = view.rows.count
+    question.sheet.primaryButton.performClick(nil)
+    XCTAssertEqual(view.rows.count, count - 1, "the reset takes Pop-ups away")
+    XCTAssertTrue(window.firstResponder === view.siteDataRow.button, "the answer Reset Site")
+
+    allowPopups()
+    view.resetButton.performClick(nil)
+    XCTAssertNotNil(view.resetQuestion)
+    engine.resetPermissions(forOrigin: Self.origin, from: tab)
+    XCTAssertNil(view.resetQuestion)
+    XCTAssertTrue(window.firstResponder === view.siteDataRow.button, "reset elsewhere while it asks")
+
+    allowPopups()
+    window.makeFirstResponder(try XCTUnwrap(view.rows.first { $0.kind == .popups }).popUp)
+    engine.resetPermissions(forOrigin: Self.origin, from: tab)
+    XCTAssertTrue(window.firstResponder === view.siteDataRow.button, "the focused row went away")
+
+    let old = try XCTUnwrap(view.rows.first { $0.kind == .camera }).popUp
+    window.makeFirstResponder(old)
+    allowPopups()
+    let new = try XCTUnwrap(view.rows.first { $0.kind == .camera }).popUp
+    XCTAssertFalse(new === old, "the rows are built again")
+    XCTAssertTrue(window.firstResponder === new, "the focus stays on Camera")
+  }
+
+  func testNoRowLightsUpUnderTheQuestion() throws {
+    let view = try openPanel()
+    let row = view.siteDataRow
+    let event = try XCTUnwrap(NSEvent.enterExitEvent(
+      with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
+      windowNumber: try XCTUnwrap(panel.panel).windowNumber, context: nil, eventNumber: 0, trackingNumber: 0,
+      userData: nil))
+    row.mouseEntered(with: event)
+    XCTAssertTrue(row.isHovered)
+    engine.setPermission(.camera, to: .block, forOrigin: Self.origin, from: TabID())
+    view.resetButton.performClick(nil)
+    XCTAssertFalse(row.isHovered, "the question takes the hover away")
+    row.mouseEntered(with: event)
+    XCTAssertFalse(row.isHovered)
+    XCTAssertTrue(view.cancelReset())
+    row.mouseEntered(with: event)
+    XCTAssertTrue(row.isHovered)
+  }
+
+  /// The question covers only the content; the tail outside it takes the same dim with the same fade.
+  func testTheTailIsDimmedWithThePanel() throws {
+    let (view, question) = try ask()
+    let body = try XCTUnwrap(panel.shell?.body)
+    body.layoutSubtreeIfNeeded()
+    let dim = try XCTUnwrap(body.surface.tailDim)
+    let color = try XCTUnwrap(question.layer?.backgroundColor)
+    XCTAssertEqual(dim.fillColor, color)
+    let path = try XCTUnwrap(dim.path), tail = try XCTUnwrap(body.tail)
+    XCTAssertEqual(tail.edge, .top)
+    XCTAssertTrue(path.contains(CGPoint(x: tail.offset, y: -PopoverMetrics.tailHeight / 2)), "the tail")
+    XCTAssertEqual(path.boundingBoxOfPath.maxY, 0, accuracy: 0.01, "the panel is not dimmed twice")
+    let layers = try XCTUnwrap(body.layer?.sublayers)
+    XCTAssertGreaterThan(try XCTUnwrap(layers.firstIndex(of: dim)),
+                         try XCTUnwrap(layers.firstIndex(of: body.surface.edge)), "over the fill and the edge")
+    let fade = try XCTUnwrap(dim.animation(forKey: "tailDim") as? CABasicAnimation)
+    let other = try XCTUnwrap(question.layer?.animation(forKey: PageInfoResetQuestion.fadeKey) as? CABasicAnimation)
+    XCTAssertEqual(fade.keyPath, other.keyPath)
+    XCTAssertEqual(fade.duration, other.duration)
+    XCTAssertEqual(fade.timingFunction, other.timingFunction)
+
+    try XCTUnwrap(question.sheet.cancelButton).performClick(nil)
+    XCTAssertNil(view.resetQuestion)
+    XCTAssertNil(body.surface.tailDim)
+    XCTAssertNil(dim.superlayer, "bright again")
+  }
+
+  /// An engine without the switch: the data row stands first and has the focus, its ring inside the hover fill.
+  func testTheDataRowIsFirstWithoutTheSwitchAndShowsItsRing() throws {
+    engine.defaultAutoPictureInPicture = nil
+    let view = try openPanel()
+    let window = try XCTUnwrap(panel.panel)
+    let button = view.siteDataRow.button
+    XCTAssertTrue(window.firstResponder === button)
+    XCTAssertTrue(button.keyboardFocusRing.isFocused)
+    XCTAssertEqual(button.frame, view.siteDataRow.bounds.insetBy(dx: PopoverMetrics.padding, dy: 0))
+    XCTAssertTrue(button.bounds.contains(button.keyboardFocusRing.frame), "the list does not cut it")
+
+    window.recalculateKeyViewLoop()
+    window.selectNextKeyView(nil)
+    XCTAssertFalse(window.firstResponder === button)
+    XCTAssertFalse(button.keyboardFocusRing.isFocused)
+    window.selectPreviousKeyView(nil)
+    XCTAssertTrue(window.firstResponder === button, "Shift-Tab comes back to it")
+    XCTAssertTrue(button.keyboardFocusRing.isFocused)
   }
 
   func testAVeryLongHostStillFits() throws {

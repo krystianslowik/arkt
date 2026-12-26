@@ -89,6 +89,7 @@ public final class PageInfoPanelController: NSObject {
     }
     OpenPopover.willOpen(self, in: parent) { [weak self] in self?.hide(keyboard: false) }
     self.shell = shell
+    view.onQuestion = { [weak shell] fade in shell?.body.dimTail(fade) }
     view.reload(model)
     place(shell, view: view, in: parent, anchoredTo: anchor)
     shell.show(over: parent, takesKey: true, reduceMotion: reduceMotion())

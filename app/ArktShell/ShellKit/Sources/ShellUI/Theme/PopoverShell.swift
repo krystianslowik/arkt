@@ -189,6 +189,8 @@ extension NSView {
 final class PopoverSurface {
   let fill = CAShapeLayer()
   let edge = CAShapeLayer()
+  /// Dims the tail while a question dims the panel's content, which does not reach the tail; nil otherwise.
+  private(set) var tailDim: CAShapeLayer?
   private let edgeMask = CAShapeLayer()
   /// Empty for a popover with a window of its own: the system draws that shadow from the window's shape.
   let shadows: [CAShapeLayer]
@@ -214,6 +216,18 @@ final class PopoverSurface {
 
   var isHidden = false {
     didSet { for layer in shadows + [fill, edge] where layer.isHidden != isHidden { layer.isHidden = isHidden } }
+  }
+
+  /// Dims the tail with `fade`, over the fill and the edge; nil takes the dim away.
+  func dimTail(_ fade: CABasicAnimation?) {
+    tailDim?.removeFromSuperlayer()
+    tailDim = nil
+    guard let fade else { return }
+    let dim = CAShapeLayer()
+    edge.superlayer?.insertSublayer(dim, above: edge)
+    tailDim = dim
+    redraw?()
+    dim.add(fade, forKey: "tailDim")
   }
 
   /// The panel with its tail; nil draws the panel alone. The tail reaches one point into the panel, so no seam shows
@@ -259,6 +273,12 @@ final class PopoverSurface {
     }
     let color = ShellTokens.panelSurface.resolve(flavor).cgColor
     fill.fillColor = color
+    if let tailDim {
+      tailDim.frame = CGRect(origin: .zero, size: size)
+      tailDim.contentsScale = scale
+      tailDim.path = path.subtracting(CGPath(rect: tailDim.bounds, transform: nil))
+      tailDim.fillColor = AlertTokens.pageDim.resolve(flavor).cgColor
+    }
     // The mask keeps the inner half of the line.
     edge.lineWidth = contrast ? 2 : 1
     edge.strokeColor = (contrast ? ShellTokens.increasedContrastEdge : ShellTokens.overlayEdge).resolve(flavor).cgColor
@@ -557,6 +577,9 @@ final class PopoverBodyView: NSView {
   var overhang: CGFloat = 0 { didSet { needsLayout = true } }
   private let corner: CGFloat
   private(set) lazy var surface = PopoverSurface(in: layer, castsShadow: false, corner: corner)
+
+  /// A question dims the content, with `fade`: the tail goes along. Nil when the question is gone.
+  func dimTail(_ fade: CABasicAnimation?) { surface.dimTail(fade) }
 
   init(content: NSView, corner: CGFloat = PopoverMetrics.corner) {
     self.content = content

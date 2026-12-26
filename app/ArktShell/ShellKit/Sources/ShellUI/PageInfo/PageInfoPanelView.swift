@@ -36,6 +36,8 @@ final class PageInfoPanelView: NSView {
   var onShowSiteData: (@MainActor () -> Void)?
   var onResetSite: (@MainActor () -> Void)?
   var onSiteSettings: (@MainActor () -> Void)?
+  /// Reset Site's question came, with its fade, or went (nil).
+  var onQuestion: (@MainActor (CABasicAnimation?) -> Void)?
 
   override var isFlipped: Bool { true }
 
@@ -95,6 +97,8 @@ final class PageInfoPanelView: NSView {
   func reload(_ model: PageInfoModel) {
     let samePage = self.model?.tab == model.tab && self.model?.origin == model.origin
     let offset = scrollView.contentView.bounds.origin
+    let focused = window?.firstResponder as? NSView
+    let focusedKind = rows.first { $0.popUp === focused }?.kind
     self.model = model
     hostLabel.stringValue = model.host
     hostLabel.toolTip = model.host
@@ -109,12 +113,16 @@ final class PageInfoPanelView: NSView {
     autoPictureInPictureRow.show(isOn: model.autoPictureInPicture ?? false, isEnabled: !model.isReadOnly,
                                  animated: samePage)
     resetButton.isEnabled = model.canResetSite
-    if !model.canResetSite { endResetQuestion() }               // reset elsewhere: nothing left to ask about
     permissionsTitle.isHidden = model.rows.isEmpty
     readOnlyLabel.stringValue = model.readOnlyNote ?? ""
     readOnlyLabel.isHidden = model.readOnlyNote == nil || model.rows.isEmpty
     rebuildRows(model.rows)
     for popUp in popUps { popUp.isEnabled = !model.isReadOnly }
+    if !model.canResetSite { endResetQuestion() }               // reset elsewhere: nothing left to ask about
+    // The focused control went off or away with the change: the same permission's new pop-up, else the first control.
+    if let focused, focused.window == nil || (focused === resetButton && !resetButton.isEnabled) {
+      window?.makeFirstResponder(rows.first { $0.kind == focusedKind && $0.popUp.isEnabled }?.popUp ?? firstControl)
+    }
     restyle()
     needsLayout = true
     layoutSubtreeIfNeeded()
@@ -145,12 +153,12 @@ final class PageInfoPanelView: NSView {
   /// The pop-ups in order.
   var popUps: [NSPopUpButton] { rows.map(\.popUp) }
 
-  /// The first control, for the focus when the panel opens.
+  /// The first control that can be used, from the top, for the focus when the panel opens.
   var firstControl: NSView? {
     guard model?.state == .site else { return nil }
     let toggle = autoPictureInPictureRow.toggle
     if !autoPictureInPictureRow.isHidden, toggle.isEnabled { return toggle }
-    return popUps.first { $0.isEnabled } ?? siteDataRow.button
+    return ([siteDataRow.button] + popUps).first { $0.isEnabled }
   }
 
   // MARK: Layout
@@ -300,14 +308,16 @@ final class PageInfoPanelView: NSView {
     question.onAnswer = { [weak self] answer in
       guard let self else { return }
       self.endResetQuestion()
-      if answer == .primary { self.onResetSite?() }          // AppKit moves the focus on when the button goes off
+      if answer == .primary { self.onResetSite?() }          // `reload` moves the focus on when the button goes off
     }
     resetQuestion = question
     // Tab stays in the question, whose buttons link to each other.
     window?.autorecalculatesKeyViewLoop = false
+    for row in [autoPictureInPictureRow, siteDataRow] + rows as [PageInfoRow] { row.setHovered(false) }
     question.frame = bounds
     addSubview(question)
     question.appear()
+    onQuestion?(PageInfoResetQuestion.fade())
     window?.makeFirstResponder(question.sheet.initialFocus)
   }
 
@@ -323,6 +333,7 @@ final class PageInfoPanelView: NSView {
     guard let question = resetQuestion else { return }
     resetQuestion = nil
     question.removeFromSuperview()
+    onQuestion?(nil)
     window?.autorecalculatesKeyViewLoop = true
     window?.recalculateKeyViewLoop()
     window?.makeFirstResponder(resetButton.isEnabled ? resetButton : firstControl)
@@ -367,7 +378,10 @@ class PageInfoRow: NSView {
     tracking = area
   }
 
-  override func mouseEntered(with event: NSEvent) { setHovered(true) }
+  override func mouseEntered(with event: NSEvent) {
+    // Tracking areas also work under Reset Site's question.
+    if (enclosingScrollView?.superview as? PageInfoPanelView)?.resetQuestion == nil { setHovered(true) }
+  }
   override func mouseExited(with event: NSEvent) { setHovered(false) }
 
   /// The pointer is over the row (tests set it directly).
@@ -438,7 +452,7 @@ final class PageInfoSwitchRow: PageInfoRow {
 /// Cookies and site data: a row-wide button with the summary and a chevron.
 @MainActor
 final class PageInfoDataRow: PageInfoRow {
-  let button = NSButton(title: "", target: nil, action: nil)
+  let button = ExtensionsRowButton()
   private let glyph = NSImageView()
   private let title = NSTextField(labelWithString: "Cookies and site data")
   let summary = NSTextField(labelWithString: "")
@@ -446,9 +460,6 @@ final class PageInfoDataRow: PageInfoRow {
 
   override init(frame: NSRect) {
     super.init(frame: frame)
-    button.isBordered = false
-    button.bezelStyle = .regularSquare
-    button.title = ""
     button.setAccessibilityLabelWithCell("Cookies and site data")
     glyph.image = NSImage(systemSymbolName: "cylinder.split.1x2", accessibilityDescription: nil)
     glyph.symbolConfiguration = .init(pointSize: 13, weight: .regular)
@@ -472,7 +483,7 @@ final class PageInfoDataRow: PageInfoRow {
   override func layout() {
     super.layout()
     let m = PageInfoMetrics.self
-    button.frame = bounds
+    button.frame = bounds.insetBy(dx: PopoverMetrics.padding, dy: 0)          // the hover fill, with the ring inside
     glyph.frame = NSRect(x: m.sideInset, y: (bounds.height - m.glyph) / 2, width: m.glyph, height: m.glyph)
     chevron.frame = NSRect(x: bounds.width - m.sideInset - 8, y: (bounds.height - 12) / 2, width: 8, height: 12)
     let textX = glyph.frame.maxX + m.glyphGap
