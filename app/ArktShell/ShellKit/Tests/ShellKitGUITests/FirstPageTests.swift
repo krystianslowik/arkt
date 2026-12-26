@@ -159,15 +159,19 @@ final class FirstPageTests: XCTestCase {
     XCTAssertEqual(title(window), "Nothing open in Space 1")
   }
 
-  func testTheRealSettingDecidesAfterANoInThePrompt() {
-    services.arcFound = false
-    let (window, onboarding) = start(extensions: false)
-    onboarding.performPrimary()
-    onboarding.performEscape()
-    onboarding.performPrimary()                                           // Make default, answered No
-    XCTAssertTrue(spin { onboarding.flow.step == .tour(tip: 1) })
-    skipSetup(onboarding)
-    XCTAssertEqual(steps(window), [.defaultBrowser])
+  func testTheRealSettingDecidesAfterThePrompt() {
+    for saysYes in [false, true] {
+      sidebar = StubSidebar()
+      services = FakeOnboardingServices(sidebar: sidebar, arcFound: false)
+      let (window, onboarding) = start(extensions: false)
+      onboarding.performPrimary()
+      onboarding.performEscape()
+      services.isDefault = saysYes
+      onboarding.performPrimary()                                         // Make default, answered
+      XCTAssertTrue(spin { onboarding.flow.step == .tour(tip: 1) })
+      skipSetup(onboarding)
+      XCTAssertEqual(steps(window), saysYes ? [] : [.defaultBrowser])
+    }
   }
 
   func testDataFoundAfterTheEndComesOnTopAndTheOthersStay() throws {
