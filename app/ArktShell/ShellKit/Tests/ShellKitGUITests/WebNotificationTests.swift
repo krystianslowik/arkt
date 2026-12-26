@@ -177,6 +177,22 @@ final class WebNotificationTests: XCTestCase {
     XCTAssertEqual(fixture.engine.tabIDs.count, tabs + 1, "the engine opened none of its own")
   }
 
+  /// The same tag replaces it, and the new version is told when the tab is gone: its Space is still known.
+  func testALateReplacementKeepsItsSpace() throws {
+    let (fixture, window) = try make()
+    window.activate(node: fixture.today[1])
+    let tab = try XCTUnwrap(window.currentTab), id = try fixture.send(from: tab, tag: "same")
+    window.activate(node: fixture.today[0])
+    fixture.seam.holdsReports = true
+    XCTAssertEqual(try fixture.send(from: tab, title: "Again", tag: "same"), id)
+    fixture.engine.closeTab(tab, mode: .skipUnloadHandlers)
+    if fixture.source.node(fixture.today[1]) != nil { fixture.source.removeNode(fixture.today[1]) }
+    fixture.seam.holdsReports = false
+    fixture.seam.click(id)
+    XCTAssertEqual(window.currentSpace, fixture.other)
+    XCTAssertEqual(window.currentNode, fixture.rows(in: fixture.other).first)
+  }
+
   func testAClickWithoutAWindowOpensOne() throws {
     let (fixture, window) = try make()
     window.activate(node: fixture.pinned)
