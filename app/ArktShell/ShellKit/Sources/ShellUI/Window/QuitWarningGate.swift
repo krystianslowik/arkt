@@ -105,7 +105,8 @@ public final class QuitWarningGate {
   }
 
   /// A second call while the first is undecided waits for the same reply and brings the question to the front. The
-  /// system's answers it instead: its quit event may come before `willPowerOffNotification`.
+  /// system's answers it instead: while the save runs, its quit event may come before `willPowerOffNotification`.
+  /// While the alert is up AppKit refuses that event, and only the notification closes the alert.
   public func begin(_ facts: Facts) -> Decision {
     if isAsking {
       if facts.isSystem { answerForTheSystem() } else { bringForward() }
