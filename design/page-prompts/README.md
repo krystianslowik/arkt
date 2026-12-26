@@ -35,6 +35,8 @@ without content. The points marked with (1) are the designer's choice.
   sentence is around it where there is one. The message a server sends with an HTTP sign-in is not shown. (1)
 - **It belongs to its tab.** In a tab that is not in front it waits until one goes there. Navigating away or closing the tab
   cancels it. While the page is in full screen, cards wait; a sheet ends full screen first, so that the address is in sight. (1)
+- **The offer to save or update a password stays when the page changes**, because a sign-in is usually followed by a redirect. It
+  still names the site where the password was typed, also when the page goes on to another site. Closing the tab ends it.
 - **Input protection**: every button and every row is off for the first 0.5 s on screen, as in permission questions.
 - **Escape** cancels when the card or sheet has the keyboard. The page gets the same answer as for a dismissal in Chromium.
 - **Return** works only where there is a main button. Where a page could profit from a quick Return (paying, opening an app, a
