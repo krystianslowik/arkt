@@ -120,6 +120,39 @@ extension EngineContract {
     engine.closeTab(id, mode: .skipUnloadHandlers)
   }
 
+  /// The selection the engine reports follows the page, stays with its tab, and ends with the document or the tab
+  /// (rule 34, #568). Needs `selectText`.
+  public static func selectionIsReported(_ h: EngineHarness) async throws {
+    let findPage = try driver(h.findPage, "findPage")
+    let selectText = try driver(h.selectText, "selectText")
+    let engine = h.makeEngine()
+    let page = try findPage(1, try h.pageURL("Target"))
+    let id = engine.createTab(url: page)
+    try await h.settle(engine, id)
+    let other = engine.createTab(url: page)
+    try await h.settle(engine, other)
+    try require(engine.selectedText(of: id) == nil, "nothing is selected in a new page")
+
+    try await selectText(engine, id, true)
+    try await wait("the selection") { engine.selectedText(of: id) == findWord }
+    try require(engine.selectedText(of: other) == nil, "another tab has no selection of its own")
+    try await selectText(engine, id, false)
+    try await wait("the end of the selection") { engine.selectedText(of: id) == nil }
+
+    try await selectText(engine, id, true)
+    try await wait("the second selection") { engine.selectedText(of: id) == findWord }
+    try await selectText(engine, other, true)
+    try await wait("the other tab's selection") { engine.selectedText(of: other) == findWord }
+    engine.navigate(id, to: try h.pageURL("Next"))
+    try await h.settle(engine, id)
+    try await wait("a new document to drop the selection") { engine.selectedText(of: id) == nil }
+    try require(engine.selectedText(of: other) == findWord, "the other tab keeps its selection")
+
+    engine.closeTab(other, mode: .skipUnloadHandlers)
+    try await wait("a closed tab to have no selection") { engine.selectedText(of: other) == nil }
+    engine.closeTab(id, mode: .skipUnloadHandlers)
+  }
+
   static func targetURLs(_ recorder: EventRecorder, _ id: TabID) -> [URL?] {
     recorder.events(for: id).compactMap { if case .targetURLChanged(_, let url) = $0 { .some(url) } else { nil } }
   }

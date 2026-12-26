@@ -100,16 +100,9 @@ extension SettingsWindowController {
       button.setAccessibilityValueWithCell(button.title)
     }
     shortcutResetAll?.isEnabled = !editor.overrides.isEmpty
-    warnBeforeQuittingSwitch?.enclosingSettingsRow?.setCaption(quitWarningCaption)
     libraryRow?.setCaption(libraryCaption)
     showToolbarRow()
     syncExtensionShortcutSuspension()
-  }
-
-  /// The quit warning asks whichever way Arkt is quit; the caption names Quit's key while it has one.
-  var quitWarningCaption: String {
-    guard let key = keyText(for: ShortcutCommands.quit) else { return "Arkt asks before it quits." }
-    return "\(key.hyphenated) asks before Arkt quits."
   }
 
   /// A command's current key, for the panes' texts (#1021).

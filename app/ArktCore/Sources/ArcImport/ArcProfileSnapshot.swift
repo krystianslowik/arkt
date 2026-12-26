@@ -176,15 +176,17 @@ public struct ArcProfileSnapshot: Sendable {
   private struct Fingerprint: Equatable {
     let size: Int
     let modified: Date?
+    let isFile: Bool
   }
 
-  private static func fingerprints(_ names: [String], in source: URL) -> [String: Fingerprint] {
+  private static func fingerprints(_ names: [String], at url: (String) -> URL) -> [String: Fingerprint] {
     var result: [String: Fingerprint] = [:]
     for name in names {
-      guard let attributes = try? FileManager.default.attributesOfItem(atPath: source.appendingPathComponent(name).path)
+      guard let attributes = try? FileManager.default.attributesOfItem(atPath: url(name).path)
       else { continue }
       result[name] = Fingerprint(
-        size: (attributes[.size] as? NSNumber)?.intValue ?? -1, modified: attributes[.modificationDate] as? Date)
+        size: (attributes[.size] as? NSNumber)?.intValue ?? -1, modified: attributes[.modificationDate] as? Date,
+        isFile: attributes[.type] as? FileAttributeType == .typeRegular)
     }
     return result
   }
@@ -194,16 +196,23 @@ public struct ArcProfileSnapshot: Sendable {
   private static func copyGroup(
     _ names: [String], from source: URL, to destination: URL, operations: Operations
   ) -> Result<[String], SkipReason> {
+    // Links are followed: the copy of a link leads to the browser's own file, and so do the permissions set below. The
+    // companions of a linked database are next to the real one.
+    let first = source.appendingPathComponent(names[0]).resolvingSymlinksInPath().path
+    func original(_ name: String) -> URL {
+      URL(fileURLWithPath: first + name.dropFirst(names[0].count)).resolvingSymlinksInPath()
+    }
     var failure: SkipReason = .copyFailed
     for _ in 0..<2 {
-      let before = fingerprints(names, in: source)
+      let before = fingerprints(names, at: original)
+      guard before.values.allSatisfy(\.isFile) else { return .failure(.copyFailed) }
       var done: [String] = []
       var threw = false
       for name in names where before[name] != nil {
         let target = destination.appendingPathComponent(name)
         do {
           try createPrivateDirectory(target.deletingLastPathComponent())
-          try operations.copy(source.appendingPathComponent(name), target)
+          try operations.copy(original(name), target)
           try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
           done.append(name)
         } catch {
@@ -212,7 +221,7 @@ public struct ArcProfileSnapshot: Sendable {
           break
         }
       }
-      if !threw, fingerprints(names, in: source) == before { return .success(done) }
+      if !threw, fingerprints(names, at: original) == before { return .success(done) }
       failure = threw ? .copyFailed : .changedWhileCopying
       for name in names { try? FileManager.default.removeItem(at: destination.appendingPathComponent(name)) }
     }
