@@ -119,12 +119,16 @@ struct ChromiumLinkActivationTests {
   // MARK: Links opened outside the tab (#345)
 
   /// The facade reports Shift-, Command- and Command-Shift-clicks from `OpenURLFromTab` with Chromium's disposition
-  /// and the modifiers Blink derived it from.
+  /// and the modifiers Blink derived it from. The last two are what it will report for Open Link in Split View (no
+  /// modifiers) and for an Opt-Cmd-click (#907).
   @Test(arguments: [
     (NSEvent.ModifierFlags.shift, 6, EngineLinkModifiers.shift, EngineDisposition.newWindow),
     (NSEvent.ModifierFlags.command, 4, EngineLinkModifiers.command, EngineDisposition.newBackgroundTab),
     (NSEvent.ModifierFlags([.command, .shift]), 3, EngineLinkModifiers([.command, .shift]),
      EngineDisposition.newForegroundTab),
+    (NSEvent.ModifierFlags([]), 12, EngineLinkModifiers([]), EngineDisposition.newSplitView),
+    (NSEvent.ModifierFlags([.command, .option]), 12, EngineLinkModifiers([.command, .option]),
+     EngineDisposition.newSplitView),
   ])
   func aModifiedClickReachesTheHostWithItsDisposition(flags: NSEvent.ModifierFlags, raw: Int,
                                                       modifiers: EngineLinkModifiers,

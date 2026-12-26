@@ -28,11 +28,12 @@ public final class ShellEngineHost: EngineWindowHosting {
     controller?.perform(command, disposition: disposition) ?? false
   }
 
-  /// Opt-Cmd-click opens Little Arkt (#356); Peek decides the other user link clicks (#313). Both answer without
-  /// calling the engine.
+  /// Opt-Cmd-click opens Little Arkt (#356), Open Link in Split View makes a pane (#907), and Peek decides the other
+  /// user link clicks (#313). All answer without calling the engine.
   public func decideLinkActivation(_ activation: EngineLinkActivation) -> EngineLinkDecision {
     guard let controller else { return .navigate }
     if controller.opensLinkInLittleArkt(activation) { return .cancel }
+    if controller.opensLinkInSplit(activation) { return .cancel }
     return controller.peek.decide(activation)
   }
 
