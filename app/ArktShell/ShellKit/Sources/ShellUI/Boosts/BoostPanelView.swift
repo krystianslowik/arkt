@@ -223,8 +223,8 @@ final class BoostPanelView: NSView {
       let line = NSRect(x: M.inset, y: y, width: width, height: ControlStyle.small.height)
       if place {
         ButtonGroup(extra: [reloadButton]).placeRow(in: line, at: .trailing)
-        reloadLabel.frame = NSRect(x: line.minX, y: line.minY + 4, width: reloadButton.frame.minX - line.minX - 8,
-                                   height: 16)
+        let x = line.minX - M.labelInset
+        reloadLabel.frame = NSRect(x: x, y: line.minY + 4, width: reloadButton.frame.minX - x - 8, height: 16)
       }
       y = line.maxY + 12
     }

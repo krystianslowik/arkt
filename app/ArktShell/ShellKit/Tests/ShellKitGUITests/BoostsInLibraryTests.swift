@@ -76,7 +76,7 @@ final class BoostsInLibraryTests: XCTestCase {
     XCTAssertEqual(center.boost(of: "atlas.example")?.isOn, false)
     XCTAssertTrue(section.board.rows[0] === row, "the row stays")
     XCTAssertEqual(row.siteLabel.alphaValue, BoostRowView.dimmed)
-    XCTAssertEqual(row.accessibilityLabel(), "atlas.example, Serif, CSS, off")
+    XCTAssertEqual(row.accessibilityLabel(), "atlas.example, Serif font, CSS, off")
     XCTAssertEqual(engine.inMemoryBoosts.applied.map(\.site), ["news.example"])
   }
 

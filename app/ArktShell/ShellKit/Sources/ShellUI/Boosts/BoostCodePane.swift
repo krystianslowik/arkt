@@ -232,15 +232,19 @@ final class BoostCodePane: NSView, NSTextViewDelegate {
     }
     // Under the picker where there is no room beside it.
     if bounds.width - inset - statusX < 64 { statusX = inset; y += languagePicker == nil ? 0 : 30 }
-    statusLabel.frame = NSRect(x: statusX, y: y + 6, width: max(0, bounds.width - inset - statusX), height: 16)
+    // A label's text ends and starts at the margin, not its frame.
+    let labelInset = BoostMetrics.labelInset
+    statusLabel.frame = NSRect(x: statusX, y: y + 6, width: max(0, bounds.width - inset - statusX) + labelInset,
+                               height: 16)
     y += 38
 
     let buttons = NSRect(x: inset, y: bounds.height - inset - ControlStyle.normal.height, width: width,
                          height: ControlStyle.normal.height)
     ButtonGroup(extra: [runButton], action: doneButton).placeRow(in: buttons, at: .trailing)
-    let noteRoom = NSRect(x: 0, y: 0, width: width, height: 200)
+    let noteRoom = NSRect(x: 0, y: 0, width: width + 2 * labelInset, height: 200)
     let noteHeight = ceil(noteLabel.cell?.cellSize(forBounds: noteRoom).height ?? 28)
-    noteLabel.frame = NSRect(x: inset, y: buttons.minY - 12 - noteHeight, width: width, height: noteHeight)
+    noteLabel.frame = NSRect(x: inset - labelInset, y: buttons.minY - 12 - noteHeight, width: noteRoom.width,
+                             height: noteHeight)
     well.frame = NSRect(x: inset, y: y, width: width, height: max(0, noteLabel.frame.minY - 10 - y))
     gutter.frame = NSRect(x: 0, y: 0, width: BoostGutter.width, height: well.bounds.height)
     scrollView.frame = NSRect(x: BoostGutter.width, y: 0, width: max(0, well.bounds.width - BoostGutter.width),
