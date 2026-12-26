@@ -119,6 +119,9 @@ struct InMemoryEngineContractTests {
     try await EngineContract.navigationEndsItsPagePrompts(harness)
   }
 
+  // Rule 34 (#568)
+  @Test func selectionIsReported() async throws { try await EngineContract.selectionIsReported(harness) }
+
   /// A harness without engine drivers reports rules 13, 14, 16 and 17's audible check as not applicable, never as passed.
   @Test func missingDriversAreNotApplicable() async throws {
     let bare = EngineHarness(makeEngine: harness.makeEngine, pageURL: harness.pageURL, settle: harness.settle,
@@ -128,6 +131,7 @@ struct InMemoryEngineContractTests {
       try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(bare)
     }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.engineCloseIsTerminal(bare) }
+    await #expect(throws: ContractNotApplicable.self) { try await EngineContract.selectionIsReported(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.heldCloseKeepsTheTabUntilAnswered(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.skipUnloadHandlersNeverHolds(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.cancelledWindowCloseKeepsTheWindow(bare) }
