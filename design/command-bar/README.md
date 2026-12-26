@@ -200,7 +200,7 @@ The maintainer decided on #639 that imported bookmarks are results in this bar o
   are there, so a bookmark that took the selection would change what Return does between typing and pressing it. When only
   bookmarks match, the Search for row is selected and Up goes to the last bookmark.
 - **When the answer comes**: the selected row stays selected, wherever it is now. An answer for text that has changed since is dropped,
-  as is one that comes while the mouse is down. Until the next answer, the bookmarks on screen that match the new text too stay,
+  as is one that comes while the mouse is down: its bookmarks come with the next typed character. Until the next answer, the bookmarks on screen that match the new text too stay,
   so the group does not go and come back with every key. An empty answer, which the engine also gives while it still reads
   its bookmarks, changes nothing when no bookmark is shown.
 - **Only pages**: http, https and file addresses. A saved "javascript:" bookmark would run in the page on screen after Cmd-L.

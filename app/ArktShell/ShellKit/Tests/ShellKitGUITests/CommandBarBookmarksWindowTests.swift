@@ -128,6 +128,26 @@ final class CommandBarBookmarksWindowTests: XCTestCase {
     XCTAssertEqual(selected, 0)
   }
 
+  /// An answer that changes no bookmark builds no rows: over many tabs that is work with every key.
+  func testAnAnswerWithTheSameBookmarksBuildsNoRows() async throws {
+    var builds = 0
+    bar.openTabsProvider = { builds += 1; return [] }
+    try await type("mos")
+    XCTAssertEqual(builds, 1)
+    await answer([])
+    XCTAssertEqual(builds, 1, "none before, none now")
+    try await type("moss")
+    await answer([mark("Moss care", "moss")])
+    XCTAssertEqual(builds, 3)
+    try await type("moss c")
+    await answer([mark("Moss care", "moss")])
+    XCTAssertEqual(builds, 4, "the kept one is the answer")
+    try await type("moss ca")
+    await answer([])
+    XCTAssertEqual(builds, 6)
+    XCTAssertEqual(titles, ["moss ca"])
+  }
+
   /// A press on a row and its release are on the same row.
   func testNoRowMovesWhileTheMouseIsDown() async throws {
     try await type("moss")

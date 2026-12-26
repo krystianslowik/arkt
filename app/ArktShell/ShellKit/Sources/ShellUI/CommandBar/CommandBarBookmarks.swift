@@ -69,12 +69,10 @@ extension CommandBarResults {
   }
 
   /// The selection after the bookmarks for the text arrived: the same row, wherever it is now, so Return does what it
-  /// did before.
+  /// did before. A selected bookmark that is gone gives it back to the `initial` row, not to the one in its place.
   static func selectionAfterBookmarks(_ previous: Int, of old: [Result], in fresh: [Result], initial: Int?) -> Int? {
-    if old.indices.contains(previous), let same = fresh.firstIndex(where: { $0.kind == old[previous].kind }) {
-      return same
-    }
-    return keptSelection(previous, of: old, in: fresh, initial: initial)
+    guard old.indices.contains(previous) else { return initial }
+    return fresh.firstIndex { $0.kind == old[previous].kind } ?? initial
   }
 }
 

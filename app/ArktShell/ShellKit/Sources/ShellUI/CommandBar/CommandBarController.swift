@@ -644,7 +644,9 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
       let list = await bookmarksProvider(query, CommandBarBookmarkAnswer.limit)
       guard let self, !Task.isCancelled, self.lifecycle.accepts(generation: generation), !self.isMouseDown(),
             self.effectiveQuery.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
+      let shown = self.bookmarkAnswer.bookmarks(for: query)
       self.bookmarkAnswer.take(list, for: query)
+      if self.bookmarkAnswer.bookmarks(for: query) == shown { return }
       self.reloadResults(keepSelection: true, followingItsRow: true)
       self.relayout()
     }

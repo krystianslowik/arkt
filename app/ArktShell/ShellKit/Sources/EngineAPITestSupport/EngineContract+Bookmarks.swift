@@ -23,7 +23,7 @@ extension EngineContract {
       ("quillw", ["Quillwort field notes"]), ("FIELD quill", ["Quillwort field notes"]),
       ("herbar", ["Quillwort field notes"]), ("trails", ["Quagmire walks"]),
       ("zymur", ["Quarry map", "Quillwort field notes"]), ("quarry zymur", ["Quarry map"]),
-      ("illwort", []), ("quillwort walks", []), ("", []), ("  ", []),
+      ("imported", []), ("illwort", []), ("quillwort walks", []), ("", []), ("  ", []),
     ] as [(String, [String])] {
       let found = await engine.bookmarks(matching: text, limit: 10).map(\.title).sorted()
       try require(found == titles, "bookmarks for \"\(text)\": \(found)")

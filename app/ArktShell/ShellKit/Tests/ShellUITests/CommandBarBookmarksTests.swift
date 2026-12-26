@@ -155,7 +155,8 @@ struct CommandBarBookmarksTests {
     }) + before[1...]
     #expect(Results.selectionAfterBookmarks(0, of: before, in: after, initial: 0) == 0)
     #expect(Results.selectionAfterBookmarks(1, of: before, in: after, initial: 0) == 3, "the Search for row")
-    #expect(Results.selectionAfterBookmarks(2, of: after, in: before, initial: 0) == 1, "its bookmark is gone")
+    #expect(Results.selectionAfterBookmarks(2, of: after, in: before, initial: 0) == 0,
+            "its bookmark is gone: not whatever took its place")
     #expect(Results.keptSelection(1, of: before, in: after, initial: 0) == 0, "no other change puts it on a bookmark")
   }
 
