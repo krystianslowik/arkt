@@ -44,8 +44,9 @@ public protocol DockedTools: AnyObject {
 /// Docked tools (contract rule 39). A change is announced with `EngineEvent.dockedToolsChanged`.
 ///
 /// Keys: while the tools have the keyboard, `ShellWindow` keeps only Quit, Close Tab, Close Window, New Tab, New Window
-/// and New Incognito Window; every other key goes to the tools. The engine gives a key they do not use, with or
-/// without Command, to the main menu, and an unused F6 to `EngineWindowHosting.handleUnhandledKeyDown`.
+/// and New Incognito Window, and Control-Tab, which always opens the tab switcher; every other key goes to the tools.
+/// The engine gives a key they do not use, with or without Command, to the main menu, and an unused F6 to
+/// `EngineWindowHosting.handleUnhandledKeyDown`.
 @MainActor
 public protocol EngineDockedTools: AnyObject {
   /// The tab's docked tools; nil without any, while they are in their own window only, and for an unknown or closed

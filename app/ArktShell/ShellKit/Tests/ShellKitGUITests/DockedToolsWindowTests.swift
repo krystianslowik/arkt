@@ -376,6 +376,34 @@ final class DockedToolsWindowTests: XCTestCase {
     XCTAssertEqual(try page(tab).frame.width, card.bounds.width)
   }
 
+  /// Tools whose engine half is gone: they no longer have the view they had.
+  private final class ClosedTools: DockedTools {
+    let docked = NSView()
+    var isClosed = false
+    var view: NSView { isClosed ? NSView() : docked }
+    let side = DockedToolsSide.right
+    func layout(in size: CGSize) -> DockedToolsLayout { DockedToolsLayout(page: CGRect(origin: .zero, size: size)) }
+    func focus() {}
+  }
+
+  func testClosedToolsAreNotAskedForTheirView() {
+    let tools = ClosedTools()
+    let holder = DockedToolsView(tools: tools)
+    tools.isClosed = true
+    XCTAssertTrue(holder.hasTools)
+    holder.release()
+    XCTAssertNil(tools.docked.superview)
+    XCTAssertFalse(holder.hasTools)
+  }
+
+  func testACardShowsAPageThatCameHidden() {
+    let card = ContentCardView()
+    let page = NSView()
+    page.isHidden = true
+    card.setContent(page)
+    XCTAssertFalse(page.isHidden)
+  }
+
   func testClosingTheWindowDropsTheTools() throws {
     for node in [world.today[0], world.panes[0]] {
       let controller = makeWindow(width: 1700)
@@ -565,6 +593,29 @@ final class DockedToolsWindowTests: XCTestCase {
     _ = try shown(controller, world.today[0])
     engine.focusPage(of: tab)
     XCTAssertTrue(window.firstResponder === tools.view, "back at the hidden page")
+  }
+
+  /// A smaller window can leave the page no room without a word from the engine: the tools get its keyboard.
+  func testAPageThatANarrowCardHidesGivesItsKeyboardToTheTools() throws {
+    let controller = makeWindow(width: 1700)
+    _ = try shown(controller, world.panes[0])
+    let tab = try XCTUnwrap(controller.engineTab(of: world.panes[0]))
+    let window = try XCTUnwrap(controller.window)
+    let card = controller.rootView.split.paneCards[0]
+    engine.dockTools(of: tab, .right)
+    layout(controller)
+    let tools = try XCTUnwrap(engine.inMemoryTools(of: tab))
+    engine.focusPage(of: tab)
+    var width = window.frame.width
+    while !card.toolsHidePage, width > 300 {
+      XCTAssertTrue(window.firstResponder === (try page(tab)), "a page in sight keeps it at \(width)")
+      width -= 50
+      window.setFrame(NSRect(x: 0, y: 0, width: width, height: 800), display: false)
+      layout(controller)
+    }
+    XCTAssertTrue(card.toolsHidePage, "the card never got too narrow for the page")
+    XCTAssertTrue(try page(tab).isHidden)
+    XCTAssertTrue(window.firstResponder === tools.view)
   }
 
   /// Counts what the menu got.

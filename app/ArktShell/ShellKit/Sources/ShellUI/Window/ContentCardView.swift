@@ -203,7 +203,7 @@ public final class ContentCardView: NSView, PageControlsHost {
   /// Shows `tools` behind the page, or gives the page the whole card back with nil. The page keeps its view and its
   /// place in the views; only its frame changes, at once.
   func setDockedTools(_ tools: (any DockedTools)?) {
-    if let tools, let shown = dockedTools, shown.tools.view === tools.view, tools.view.superview === shown {
+    if let tools, let shown = dockedTools, shown.toolsView === tools.view, shown.hasTools {
       shown.tools = tools                                   // an engine may hand out a new object for the same view
       needsLayout = true
       return
@@ -234,7 +234,14 @@ public final class ContentCardView: NSView, PageControlsHost {
     let frames = pageFrames()
     if let dockedTools, dockedTools.frame != frames.tools { dockedTools.frame = frames.tools }
     if let contentView {
-      if dockedTools != nil, contentView.isHidden != (frames.page == nil) { contentView.isHidden = frames.page == nil }
+      if let dockedTools, contentView.isHidden != (frames.page == nil) {
+        // A smaller card can hide the page without a word from the engine: its keyboard goes to the tools first, or
+        // AppKit would choose who gets it.
+        if frames.page == nil, (window?.firstResponder as? NSView)?.isDescendant(of: contentView) == true {
+          dockedTools.tools.focus()
+        }
+        contentView.isHidden = frames.page == nil
+      }
       if let page = frames.page { contentView.frame = page }
     }
     pageOverlayView?.isHidden = frames.page == nil
@@ -253,6 +260,7 @@ public final class ContentCardView: NSView, PageControlsHost {
     contentView?.removeFromSuperview()
     contentView = view
     guard let view else { return }
+    view.isHidden = false                                   // tools on another card may have hidden it
     view.translatesAutoresizingMaskIntoConstraints = true
     view.autoresizingMask = [.width, .height]
     view.frame = contentFrame

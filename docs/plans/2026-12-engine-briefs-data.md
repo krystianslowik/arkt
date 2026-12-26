@@ -754,10 +754,12 @@ the two never meet. (read in source)
 6. Refuse docking where the shell says so (`setDockingAllowed`): a Peek, and a tab in Little Arkt, also one that came there with
    docked tools. Those move to their own window at once.
 7. **Keys the tools leave.** The shell sends every key to the tools while they have the keyboard, except Quit, Close Tab, Close Window,
-   New Tab, New Window and New Incognito Window. Give each key they do not use to the main menu, also one without Command (F12,
+   New Tab, New Window and New Incognito Window, and Control-Tab, which opens the tab switcher. Give each key they do not use to
+   the main menu, also one without Command (F12,
    Control-1), and an unused F6 to `handleUnhandledKeyDown` with the inspected tab. For a page, `ArktBrowserWindow::HandleKeyboardEvent`
-   gives only keys with Command to the menu. Whether unused keys of the tools arrive there at all was not read. (assumption: they do,
-   through the tools' own window object)
+   gives only keys with Command to the menu. Unused keys of the tools arrive there too: `DevToolsWindow::HandleKeyboardEvent` hands
+   them to the window of the inspected page, but does not say that they come from the tools. Backspace is the exception: it never
+   comes back, with any modifier. (read in source)
 
 **Facade** (additive): event `DockedDevToolsChanged` with the tab; `dockedDevToolsForTab:`, returning the view and a layout object;
 `layoutForSize:` on it, returning two rectangles and whether to hide the page.

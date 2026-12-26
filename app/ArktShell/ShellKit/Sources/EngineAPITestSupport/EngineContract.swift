@@ -325,10 +325,10 @@ public struct EngineHarness {
 ///     window takes them along with their view, or closes them, announced. A closed tab has none, and `.tabClosed`
 ///     stays its last event. The shell refuses docking for a tab in a Peek and in Little Arkt, and allows it again on a
 ///     window's own card; the engine only follows. Keys: the tools get every key while they have the keyboard, except
-///     Quit, Close Tab, Close Window, New Tab, New Window and New Incognito Window. A key they do not use, with or
-///     without Command, the engine gives to the main menu, and an unused F6 to `handleUnhandledKeyDown` with the
-///     inspected tab. Not applicable to an engine whose `dockedTools` is nil. (Rules 28 to 38 belong to other open
-///     work.)
+///     Quit, Close Tab, Close Window, New Tab, New Window and New Incognito Window, and Control-Tab, the tab switcher.
+///     A key they do not use, with or without Command, the engine gives to the main menu, and an unused F6 to
+///     `handleUnhandledKeyDown` with the inspected tab. Not applicable to an engine whose `dockedTools` is nil.
+///     (Rules 28 to 38 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

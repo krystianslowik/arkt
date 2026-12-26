@@ -7,27 +7,29 @@ final class DockedToolsView: NSView {
   static let label = "Developer Tools"
 
   var tools: any DockedTools
+  /// The tools' view, kept: once the engine closed the tools, they are not asked for it again.
+  let toolsView: NSView
 
   init(tools: any DockedTools) {
     self.tools = tools
+    toolsView = tools.view
     super.init(frame: .zero)
     autoresizingMask = []
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     setAccessibilityLabel(Self.label)
     setAccessibilityIdentifier(AXID.Content.dockedTools)
-    let view = tools.view
-    view.translatesAutoresizingMaskIntoConstraints = true
-    view.autoresizingMask = [.width, .height]
-    view.frame = bounds
-    addSubview(view)
+    toolsView.translatesAutoresizingMaskIntoConstraints = true
+    toolsView.autoresizingMask = [.width, .height]
+    toolsView.frame = bounds
+    addSubview(toolsView)
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   /// False once the engine took the tools' view out: they are closed, and nothing may be asked of them.
-  var hasTools: Bool { tools.view.superview === self }
+  var hasTools: Bool { toolsView.superview === self }
 
   /// Whether the tools have the keyboard.
   var holdsKeyboard: Bool { (window?.firstResponder as? NSView)?.isDescendant(of: self) == true }
@@ -44,7 +46,7 @@ final class DockedToolsView: NSView {
 
   /// Lets go of the tools' view, unless the engine took it out or another card has it already.
   func release() {
-    if tools.view.superview === self { tools.view.removeFromSuperview() }
+    if hasTools { toolsView.removeFromSuperview() }
     removeFromSuperview()
   }
 }
