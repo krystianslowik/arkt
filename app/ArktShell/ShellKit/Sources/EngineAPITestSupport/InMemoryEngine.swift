@@ -9,7 +9,8 @@ import EngineAPI
 ///
 /// Windows, activation and held closes follow contract rules 11-16; the engine-side test drivers
 /// (`engineCreateTab`, `engineCloseTab`, `engineCloseWindow`, `engineActivate`, `holdClose`, `answerDialog`,
-/// `openEngineWindow`, `setExtensionActions`) stand in for what a page, an extension or the user does in a real engine.
+/// `openEngineWindow`, `engineQuit`, `setExtensionActions`) stand in for what a page, an extension or the user does in
+/// a real engine.
 @MainActor
 public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporting, EngineDownloads {
   /// What `importCookies` and `importPasswords` received, deduped as the engine does (#512). No profile is written.
@@ -39,6 +40,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     case tab(CloseReason)
     /// The tab's window is closing.
     case window(EngineWindowID, WindowCloseReason)
+    /// The application is quitting (`engineQuit`).
+    case quit
   }
 
   var snapshots: [TabID: TabSnapshot] = [:]
@@ -53,6 +56,18 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   private var activeTabs: [EngineWindowID: TabID] = [:]
   private var lastActiveWindow: EngineWindowID?
   private var heldCloses: [TabID: HeldClose] = [:]
+  /// Profiles (#101, InMemoryEngine+Profiles.swift): the open ones, the profile of each window made for another one
+  /// than Default, and the windows at the back.
+  var openProfiles: Set<EngineProfileID> = [.default]
+  var windowProfiles: [EngineWindowID: EngineProfileID] = [:]
+  var backWindows: Set<EngineWindowID> = []
+  var waitingProfiles: [EngineProfileID: [CheckedContinuation<Bool, Never>]] = [:]
+  /// Profiles whose `openProfile` waits for `finishOpening`, and ones that cannot be opened.
+  public var heldProfiles: Set<EngineProfileID> = []
+  public var failingProfiles: Set<EngineProfileID> = []
+  /// Every `openProfile` call, and every `bringToFront` and `sendToBack` of a listed window, in order.
+  public internal(set) var profileRequests: [EngineProfileID] = []
+  public internal(set) var frontCalls: [FrontCall] = []
   var actions: [EngineWindowID: [ExtensionAction]] = [:]
   /// Find sessions, the page selection and the hovered link of the tabs that have them (rules 22, 23).
   var finds: [TabID: FindSession] = [:]
@@ -255,7 +270,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
 
   public func moveTab(_ id: TabID, to window: EngineWindowID) {
     guard let moved = snapshots[id], !moved.isClosing, let source = moved.window, source != window,
-          windowIDs.contains(window) else { return }
+          canMoveTab(id, to: window) else { return }
     if activeTabs[source] == id { activeTabs[source] = nil }
     endFindForMove(of: id)
     snapshots[id]?.window = window
@@ -546,9 +561,15 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
 
   @discardableResult
   public func createWindow(host: any EngineWindowHosting) -> EngineWindowID {
+    insertWindow(host: host, profile: .default)
+  }
+
+  func insertWindow(host: any EngineWindowHosting, profile: EngineProfileID) -> EngineWindowID {
     let id = EngineWindowID()
     windowIDs.append(id)
     hosts[id] = host
+    if profile != .default { windowProfiles[id] = profile }
+    if windowsSharing(with: id).contains(where: isInFront) { backWindows.insert(id) }
     lastActiveWindow = id
     host.onCloseRequested = { [weak self] in self?.closeWindow(id) }
     host.forward = EngineCommandForwarding(
@@ -721,16 +742,59 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
         snapshots[tab]?.isClosing = false
         hub.emit(.closeCancelled(tab))
       }
+    case (.quit, true):
+      if !promptNextQuitTab() { finishQuit() }
+    case (.quit, false):
+      for tab in tabIDs where snapshots[tab]?.isClosing == true {
+        heldCloses[tab] = nil
+        endDialog(of: tab)
+        snapshots[tab]?.isClosing = false
+        hub.emit(.closeCancelled(tab))
+      }
     }
     return true
   }
 
+  /// Test driver: the application quits as Chromium does (`BrowserCloseManager`): every leave-site question of every
+  /// window first, one at a time in the order the windows were made, and only then the windows close (`.appQuit`).
+  /// Staying at any of them ends the quit, and nothing has closed.
+  public func engineQuit() {
+    for tab in tabIDs where snapshots[tab]?.wouldHoldClose == true {
+      heldCloses[tab] = .quit
+      snapshots[tab]?.isClosing = true
+    }
+    if !promptNextQuitTab() { finishQuit() }
+  }
+
+  /// Asks for the next page a quit waits for; false when it waits for none.
+  private func promptNextQuitTab() -> Bool {
+    let held = tabIDs.filter { if case .quit? = heldCloses[$0] { true } else { false } }
+    guard !held.isEmpty else { return false }
+    guard reportsLeaveSiteDialogs, !held.contains(where: { pendingDialogs[$0]?.kind == .beforeUnload }) else {
+      return true
+    }
+    for window in windowIDs {
+      let mine = held.filter { snapshots[$0]?.window == window }
+      guard let next = mine.first(where: { $0 == activeTabs[window] }) ?? mine.first else { continue }
+      setActive(next)
+      raiseLeaveSiteDialog(in: next)
+      return true
+    }
+    return true
+  }
+
+  private func finishQuit() {
+    for window in windowIDs where windowIDs.contains(window) { finishWindowClose(window, reason: .appQuit) }
+  }
+
   /// Test driver: the engine asks for a window of its own (Dock reopen, `chrome.windows.create`). Builds the host
-  /// through `windowHostProvider` and opens `initialURL` in an engine tab; nil without a provider.
+  /// through `windowHostProvider` and opens `initialURL` in an engine tab; nil without a provider. A request for a
+  /// profile that is not open gets a window of Default.
   @discardableResult
   public func openEngineWindow(_ request: EngineWindowRequest) -> EngineWindowID? {
     guard let provider = windowHostProvider else { return nil }
-    let window = createWindow(host: provider(request))
+    let profile = isProfileOpen(request.profile) ? request.profile : .default
+    let window = insertWindow(host: provider(request), profile: profile)
     if let url = request.initialURL {
       insertTab(url: url, window: window, opener: nil, origin: .engine, activate: true)
     }
@@ -880,6 +944,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     windowIDs.removeAll { $0 == id }
     activeTabs[id] = nil
     actions[id] = nil
+    windowProfiles[id] = nil
+    backWindows.remove(id)
     if let host = hosts.removeValue(forKey: id) {
       host.onCloseRequested = nil
       host.forward = nil
