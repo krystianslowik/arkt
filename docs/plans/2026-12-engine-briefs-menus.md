@@ -31,20 +31,20 @@ counts. Row 6 adds one patch file and one upstream file. **There is no free plac
 patches are planned already, one file each: the move to 160 (full screen), docked Developer Tools (#996), Boosts (#645),
 prompts, and in-tab sheets. 8 + 5 = 13, and row 6 would make it 14.
 
-### Decisions
+### Decisions the maintainer can change
 
-All four were decided on 2026-12-26, as proposed.
+All four were chosen for the build on 2026-12-26, as proposed; the maintainer can change them.
 
 1. **Printing (#906): accept the system print panel?** It is native, but it blocks the whole app while it is open, and nobody has
-   looked yet at whether it shows a preview for our pages. Decided: yes. It is Chromium's own path, and needs no new patch file.
-2. **Printing a selection (#906): one small new patch?** Without it, the panel always prints the whole page. Decided: not
+   looked yet at whether it shows a preview for our pages. Chosen: yes. It is Chromium's own path, and needs no new patch file.
+2. **Printing a selection (#906): one small new patch?** Without it, the panel always prints the whole page. Chosen: not
    now, since the plan is already one over the cap. Ship row 2, call the menu item "Print...", and keep #906 open for
    the selection until a place is free.
 3. **Opt-Cmd-click on a link (#907).** The shell's rule is Little Arkt (#356, on by default). Section 6.2 of
    `2026-12-engine-briefs-pages.md` first sent the same click to Split View; it is corrected together with this document.
-   Decided: keep Little Arkt, and let only the menu item make a split. With the Little Arkt setting off, the click opens a
+   Chosen: keep Little Arkt, and let only the menu item make a split. With the Little Arkt setting off, the click opens a
    background tab.
-4. **Where a split is not possible (#907).** Decided: with four panes already open, show "Cannot Add New Pane" as the other
+4. **Where a split is not possible (#907).** Chosen: with four panes already open, show "Cannot Add New Pane" as the other
    split commands do. In Little Arkt, a Peek and a private window, open the link the way Open Link in New Tab does.
 
 ### Names on Chromium 160
