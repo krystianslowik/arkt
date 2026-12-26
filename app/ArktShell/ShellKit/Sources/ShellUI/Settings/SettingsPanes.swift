@@ -35,7 +35,7 @@ extension SettingsWindowController {
 
   // MARK: Helpers
 
-  private func section(_ title: String?, _ rows: [SettingsBlockView], note: String? = nil) -> SettingsSectionView {
+  func section(_ title: String?, _ rows: [SettingsBlockView], note: String? = nil) -> SettingsSectionView {
     SettingsSectionView(title: title, body: SettingsGroupView(rows), note: note)
   }
 
@@ -286,7 +286,8 @@ extension SettingsWindowController {
   private func shortcutsBlocks() -> [SettingsBlockView] {
     refreshShortcutCatalog()
     let search = SettingsFixedBlock(shortcutsSearch, height: SettingsMetrics.searchHeight)
-    return [search] + shortcutSectionBlocks(ShortcutCatalog.filter(shortcutSections, query: shortcutsSearch.stringValue))
+    return [search] + keyHoldBlocks()
+      + shortcutSectionBlocks(ShortcutCatalog.filter(shortcutSections, query: shortcutsSearch.stringValue))
       + extensionShortcutBlocks() + [shortcutsFooter()]
   }
 
@@ -377,7 +378,7 @@ extension SettingsWindowController {
       return
     }
     let found = ShortcutCatalog.filter(shortcutSections, query: shortcutsSearch.stringValue)
-    pane.setBlocks([search] + shortcutSectionBlocks(found) + extensionShortcutBlocks() + [footer])
+    pane.setBlocks([search] + keyHoldBlocks() + shortcutSectionBlocks(found) + extensionShortcutBlocks() + [footer])
     if selectedPane == .shortcuts { layoutPane() }
     updateKeyViewLoop()
   }

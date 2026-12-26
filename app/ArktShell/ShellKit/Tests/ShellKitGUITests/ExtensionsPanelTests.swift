@@ -69,12 +69,14 @@ final class ExtensionsPanelTests: XCTestCase {
     let window = try XCTUnwrap(panel.panel)
     XCTAssertEqual(window.accessibilitySubrole(), .dialog)
     XCTAssertEqual(window.accessibilityLabel(), "Extensions")
-    XCTAssertEqual(window.frame.width, 316)
+    let placement = try XCTUnwrap(panel.shell?.placement)
+    XCTAssertEqual(placement.body.width, 340)
     let anchor = button.window!.convertToScreen(button.convert(button.bounds, to: nil))
-    XCTAssertEqual(window.frame.minY, anchor.maxY + ExtensionsPanelMetrics.gap, accuracy: 0.5)
+    XCTAssertEqual(placement.body.minY, anchor.maxY + PopoverMetrics.distance, accuracy: 0.5)
+    XCTAssertEqual(placement.body.minX + placement.tail.offset, anchor.midX, accuracy: 0.5, "at the button's middle")
     let bar = try XCTUnwrap(button.superview)
     let barRect = button.window!.convertToScreen(bar.convert(bar.bounds, to: nil))
-    XCTAssertEqual(window.frame.minX, barRect.minX + ExtensionsPanelMetrics.sidebarInset, accuracy: 0.5)
+    XCTAssertEqual(placement.body.minX, barRect.minX + SidebarMetrics.horizontalPadding, accuracy: 0.5)
     XCTAssertTrue(window.isKeyWindow || !NSApp.isActive, "the panel takes the keyboard")
     XCTAssertTrue(window.parent === button.window)
     XCTAssertTrue(button.isOpen, "the button keeps its fill while the panel is up")
@@ -140,15 +142,15 @@ final class ExtensionsPanelTests: XCTestCase {
   func testShrinkingTheWindowKeepsThePanelAboveTheBarAndInside() throws {
     open((0..<8).map { action("x\($0)", pinned: $0 < 4) })
     let parent = try XCTUnwrap(button.window)
-    let tall = try XCTUnwrap(panel.panel).frame
+    let tall = try XCTUnwrap(panel.shell).bodyFrame
     XCTAssertFalse(view.scrolls)
     parent.setFrame(NSRect(x: parent.frame.minX, y: parent.frame.minY, width: 640, height: 420), display: true)
     harness.controller.windowDidResize(Notification(name: NSWindow.didResizeNotification))
-    let frame = try XCTUnwrap(panel.panel).frame
+    let frame = try XCTUnwrap(panel.shell).bodyFrame
     let anchor = parent.convertToScreen(button.convert(button.bounds, to: nil))
     XCTAssertLessThan(frame.height, tall.height)
-    XCTAssertEqual(frame.minY, anchor.maxY + ExtensionsPanelMetrics.gap, accuracy: 0.5)
-    XCTAssertLessThanOrEqual(frame.maxY, parent.frame.maxY - ExtensionsPanelMetrics.topMargin + 0.5)
+    XCTAssertEqual(frame.minY, anchor.maxY + PopoverMetrics.distance, accuracy: 0.5)
+    XCTAssertLessThanOrEqual(frame.maxY, parent.frame.maxY - PopoverMetrics.windowMargin + 0.5)
     XCTAssertTrue(view.scrolls)
   }
 
@@ -182,7 +184,7 @@ final class ExtensionsPanelTests: XCTestCase {
     panel.reduceMotion = { true }
     button.performClick(nil)
     XCTAssertNil(panel.entranceAnimations["appear.transform"])
-    XCTAssertEqual(panel.entranceAnimations["appear.opacity"]?.duration ?? 0, 0.15, accuracy: 1e-9)
+    XCTAssertEqual(panel.entranceAnimations["appear.opacity"]?.duration ?? 0, 0.18, accuracy: 1e-9)
   }
 
   // MARK: States
@@ -380,6 +382,20 @@ final class ExtensionsPanelTests: XCTestCase {
                             timestamp: 0, windowNumber: panel.panel?.windowNumber ?? 0, context: nil,
                             characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
                             keyCode: code)!
+  }
+
+  /// The ring runs through the margin the grip's dots stand in: one of the two shows. The icon stays clear of it.
+  func testTheFocusRingTakesThePlaceOfTheGripsDots() throws {
+    open([action("a", pinned: true)])
+    let row = try row("a"), window = try XCTUnwrap(row.window)
+    window.makeFirstResponder(nil)
+    XCTAssertEqual(row.grip.alphaValue, 1)
+    XCTAssertTrue(window.makeFirstResponder(row.runButton))
+    XCTAssertEqual(row.grip.alphaValue, 0)
+    let icon = PopoverMetrics.textInset - PopoverMetrics.padding
+    XCTAssertLessThan(row.runButton.frame.minX + KeyboardFocusRingView.lineWidth, icon)
+    window.makeFirstResponder(nil)
+    XCTAssertEqual(row.grip.alphaValue, 1)
   }
 
   // MARK: Drag by the grip
@@ -695,7 +711,7 @@ final class ExtensionsPanelTests: XCTestCase {
     XCTAssertEqual(view.displayedRowIDs.count, 30)
     let window = try XCTUnwrap(panel.panel)
     let parent = try XCTUnwrap(button.window)
-    XCTAssertLessThanOrEqual(window.frame.maxY, parent.frame.maxY - ExtensionsPanelMetrics.topMargin + 0.5)
+    XCTAssertLessThanOrEqual(window.frame.maxY, parent.frame.maxY - PopoverMetrics.windowMargin + 0.5)
     XCTAssertTrue(view.scrolls)
     XCTAssertFalse(view.manageButton.isHidden, "the footer stays")
     let first = try row("x0")
@@ -711,9 +727,9 @@ final class ExtensionsPanelTests: XCTestCase {
     parent.contentView?.layoutSubtreeIfNeeded()
     open((0..<6).map { action("x\($0)", pinned: $0 < 4) })
     let window = try XCTUnwrap(panel.panel)
-    XCTAssertLessThanOrEqual(window.frame.maxY, parent.frame.maxY - ExtensionsPanelMetrics.topMargin + 0.5)
+    XCTAssertLessThanOrEqual(window.frame.maxY, parent.frame.maxY - PopoverMetrics.windowMargin + 0.5)
     XCTAssertGreaterThanOrEqual(window.frame.minX, parent.frame.minX)
-    XCTAssertLessThanOrEqual(window.frame.width, 316)
+    XCTAssertLessThanOrEqual(window.frame.width, 340)
     XCTAssertTrue(view.scrolls)
   }
 

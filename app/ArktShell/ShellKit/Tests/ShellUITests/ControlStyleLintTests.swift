@@ -14,15 +14,12 @@ struct ControlStyleLintTests {
     let pattern: String
     /// Round shapes the design keeps, because the shape is the meaning; and shapes that are no control.
     var stays: [String: Int] = [:]
-    /// Surfaces the next issues convert: B panels (#1197), C Settings, first run and command bar, D Library.
-    var waits: [String: Int] = [:]
   }
 
   /// A corner drawn as a quarter circle; `ControlStyle.path(in:corner:)` draws the continuous one.
   static let circular = Rule(
     name: "circular corner", pattern: #"(NSBezierPath|CGPath)\(roundedRect|addRoundedRect|xRadius:"#,
-    stays: ["Theme/ShadowPathLayer.swift": 1],                   // the shadow of a layer that is itself circular
-    waits: ["Peek/PeekOverlayView.swift": 1])
+    stays: ["Theme/ShadowPathLayer.swift": 1])                   // the shadow of a layer that is itself circular
 
   /// A stock button.
   static let bezel = Rule(
@@ -36,14 +33,9 @@ struct ControlStyleLintTests {
     pattern: #"(let|var)\s+\w*([cC]orner|[rR]adius)\w*(:\s*CGFloat)?\s*=\s*[0-9]|corner:\s*[0-9]"#,
     stays: ["Sidebar/FavoriteSplitStack.swift": 1,                // the share of a small pictured card
             "LittleArkt/LittleArktTopBar.swift": 1,               // the color swatch of 10
-            "Extensions/ExtensionsPanelModel.swift": 3,           // dot and insertion line; the panel waits for B
-            "Window/SidebarRevealMotion.swift": 1,                // a shadow's blur
+            "Extensions/ExtensionsPanelModel.swift": 2,           // the dot and the insertion line
             "Peek/PeekLayout.swift": 1,                           // the grabber
-            "Onboarding/Particles/ParticleFormationBuilder.swift": 1],
-    waits: ["Sidebar/FolderPreviewView.swift": 1, "PageInfo/PageInfoModel.swift": 1,
-            "ThemeCreator/ThemeCreatorControls.swift": 2, "SidebarBanner/SidebarBannerMotion.swift": 1,
-            "Import/ImportViewParts.swift": 1,
-            "Downloads/DownloadsTokens.swift": 1])
+            "Onboarding/Particles/ParticleFormationBuilder.swift": 1])
 
   /// A button's height with a value of its own.
   static let height = Rule(
@@ -77,8 +69,6 @@ struct ControlStyleLintTests {
   static let ungrouped: [String: String] = [
     "Settings/SettingsPanes.swift": "one button to a row",
     "Settings/SettingsPanes+Extensions.swift": "one button to a row",
-    "Downloads/DownloadsPopoverView.swift": "popover footer, one at each end",
-    "Extensions/ExtensionsPanelView.swift": "popover footer, and the empty state's one button",
     "Import/BrowserDataImportSheet.swift": "makes the buttons that ImportContentView groups",
   ]
 
@@ -114,10 +104,10 @@ struct ControlStyleLintTests {
     #expect(sources.count > 100)
     for (path, source) in sources {
       let found = Self.matches(rule.pattern, in: source)
-      let allowed = (rule.stays[path] ?? 0) + (rule.waits[path] ?? 0)
+      let allowed = rule.stays[path] ?? 0
       #expect(found.count == allowed, "\(rule.name) in \(path), \(allowed) allowed: \(found)")
     }
-    for path in Array(rule.stays.keys) + Array(rule.waits.keys) { #expect(sources[path] != nil, "\(path) is gone") }
+    for path in rule.stays.keys { #expect(sources[path] != nil, "\(path) is gone") }
   }
 
   @Test func matchersSeeWhatTheyForbid() {

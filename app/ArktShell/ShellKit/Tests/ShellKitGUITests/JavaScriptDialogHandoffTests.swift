@@ -77,6 +77,32 @@ final class JavaScriptDialogHandoffTests: XCTestCase {
     }
   }
 
+  /// A permission question goes with the page too (#1197), whether the engine asks again there or keeps its request.
+  func testAPermissionQuestionMovesWithTheTab() throws {
+    for keeps in [false, true] {
+      let scene = try makeScene()
+      scene.engine.keepsPermissionPromptOnMove = keeps
+      for controller in [scene.first, scene.second] {
+        var now = 50.0
+        controller.messageCards.reduceMotion = { true }
+        controller.messageCards.clock = { now += 1; return now }
+        controller.messageCards.isOnScreen = { true }
+      }
+      _ = try XCTUnwrap(scene.engine.askPermission(in: scene.tab, kinds: [.camera]))
+      XCTAssertNotNil(scene.first.messageCards.panel(for: scene.tab))
+
+      scene.second.activate(node: scene.world.today[0])
+
+      XCTAssertNil(scene.first.messageCards.panel(for: scene.tab), "keeps: \(keeps)")
+      XCTAssertNil(scene.first.messageCards.pending[scene.tab], "keeps: \(keeps)")
+      let card = try XCTUnwrap(scene.second.messageCards.panel(for: scene.tab), "keeps: \(keeps)")
+      XCTAssertTrue(card.panel.parent === scene.second.window)
+      let id = try XCTUnwrap(scene.second.messageCards.pending[scene.tab]?.id)
+      try XCTUnwrap(card.question).allowButton.performClick(nil)
+      XCTAssertEqual(scene.engine.permissionAnswers.map(\.id), [id], "keeps: \(keeps)")
+    }
+  }
+
   func testAPromptsTypedTextSurvivesTheMove() throws {
     let scene = try makeScene()
     _ = try XCTUnwrap(scene.engine.raiseDialog(in: scene.tab, kind: .prompt, message: "Name?", defaultPromptText: "Ada"))

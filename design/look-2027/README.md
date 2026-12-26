@@ -230,7 +230,8 @@ the pane that asked. Never two questions at once.
   each in the order they came. A question answers something just done on the page, so it takes the place of an open
   message; the message waits and comes back after it. An open question is never replaced, and a message never replaces
   another. Whenever a card takes the place of another, its buttons are off for the same 0.5 s, so that no click meant for
-  the old card reaches the new one. The engine can still end the one on screen. The count stands on the card's last line, leading, 12 in `secondaryText`, away from the close button;
+  the old card reaches the new one. The same 0.5 s starts when the answers of an open question move (a strip or the find
+  bar comes or goes). The engine can still end the one on screen. The count stands on the card's last line, leading, 12 in `secondaryText`, away from the close button;
   VoiceOver reads it ("1 of 3").
 - **Status line**: a 36 bar with normal buttons above the card, for what must stay in sight: debugging, automation, and every infobar the
   engine does not let one close (tab sharing). It never waits in the queue. From the left: icon, text, the engine's buttons
@@ -241,9 +242,12 @@ the pane that asked. Never two questions at once.
   side by side (page narrower than 728), the card and status lines start 8 below it.
 - **Toast**: bottom center of its pane, 36 high, corner 12; longer (persistent) toasts keep their layout.
 - F6 moves the keyboard into the card and back, as it does for infobars today; for permission questions this is new.
+  On a question it starts on the answer that grants nothing (Block, Never allow); Escape is "not now".
 - Kept from today: Tab past either end returns to the page, nothing shows
   while the page is in HTML fullscreen, each pane has its own, a hidden tab keeps its list. A page's JavaScript dialog keeps
   its place and dim, and lies above the cards.
+- A popover the user opened (Edit Pin, the theme creator, page info) lies above the cards, also above one that comes later.
+  VoiceOver says a card as it comes; answers under the popover are off until 0.5 s after it closes.
 - In: opacity and scale 0.97 to 1 from the top leading corner, 0.16 s. Next card: a 0.12 s crossfade. Reduce Motion:
   opacity only.
 
@@ -277,8 +281,8 @@ adds a fifth.
 A row that works but is off for now (Send Crash Report) stays, at 42 %. When a feature arrives, its row appears and its
 words leave the line; an empty line is not drawn. A group with no working row is not drawn. Top tabs and 680 wide stay.
 
-`settings-shortcuts` shows the group "Hold a key" and the row "Search Menus" (#561); the rules are in
-[`design/command-bar`](../command-bar/README.md), Commands. They appear when #561 is built.
+`settings-shortcuts` shows the group "Hold a key" and the row "Search Menus..." (#561; the picture leaves out the dots); the rules are in
+[`design/command-bar`](../command-bar/README.md), Commands.
 
 ## 6. Pages without a page (`page-welcome`, `-welcome-contrast`, `-crashed`, `-moved`, `-empty`, `-empty-small`, `-private`, `-private-blank`, `-colors`, `-small`, `-fit`, `-engine`, `-warning`)
 
@@ -522,7 +526,7 @@ Nothing of today's Archive window is lost:
 | Pages load near the end of the list; the "Loading more" row | the same |
 | "38 items", "3 results", "3 of 38 items" | the same |
 | Footer: "The Archive could not be read.", "2 items could not be read"; VoiceOver announces the footer | the same |
-| Error toast "The Archive could not be cleared."; Clear Archive off when empty | the same |
+| Error toast "The Archive could not be cleared."; Clear Archive off when empty | the same; a kept copy from before an update keeps it on (#1087, `design/archive-search/archive-search.md`, section 6) |
 | No Archived Tabs, No Results | the same |
 | Escape clears the search, then closes; Command-W | the same, as the Library does today |
 | Tooltip with host, Space, close type and exact date; VoiceOver labels | the same |

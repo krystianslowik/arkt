@@ -11,10 +11,17 @@ public final class CommandBarSettings {
   /// non-actor results builder reads it.
   nonisolated public static let searchEngineName = "Google"
 
+  /// The menu commands last run from the bar (#561): their ids, nothing else.
+  public static let recentCommandsDefaultsKey = "commandBarRecentCommands"
+  static let recentCommandLimit = 10
+
   private let defaults: UserDefaults?
 
   /// Whether the Search group lists the engine's suggestions below the Search for row. Defaults to true.
   public private(set) var searchSuggestionsEnabled: Bool
+
+  /// The commands last run from the bar, the newest first. A private window adds none (`ShellWindowController`).
+  private(set) var recentCommands: [ShortcutActionID]
 
   /// Reads the stored value (suggestions on when never set) and writes every change back.
   public convenience init(defaults: UserDefaults) { self.init(store: defaults) }
@@ -22,6 +29,13 @@ public final class CommandBarSettings {
   private init(store: UserDefaults?) {
     defaults = store
     searchSuggestionsEnabled = store?.object(forKey: Self.searchSuggestionsDefaultsKey) as? Bool ?? true
+    recentCommands = (store?.stringArray(forKey: Self.recentCommandsDefaultsKey) ?? []).prefix(Self.recentCommandLimit)
+      .map { ShortcutActionID($0) }
+  }
+
+  func noteCommandUsed(_ id: ShortcutActionID) {
+    recentCommands = Array(([id] + recentCommands.filter { $0 != id }).prefix(Self.recentCommandLimit))
+    defaults?.set(recentCommands.map(\.rawValue), forKey: Self.recentCommandsDefaultsKey)
   }
 
   public func setSearchSuggestionsEnabled(_ enabled: Bool) {

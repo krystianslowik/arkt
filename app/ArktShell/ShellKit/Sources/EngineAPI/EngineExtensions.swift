@@ -58,7 +58,8 @@ public protocol EngineExtensions: AnyObject {
   /// Moves a pinned extension to `index` in `pinnedExtensionIDs`, clamped to the ends. A no-op for an unpinned or
   /// unknown extension, one a policy pins (`ExtensionAction.canChangePin`) or its own place; otherwise
   /// `.extensionActionsChanged` for each window that lists it. A policy-pinned extension's place cannot
-  /// be taken: the move ends at the nearest place on the way there that is free. Default: a no-op.
+  /// be taken: the move ends at the nearest place on the way there that is free, and a policy pin it passes shifts by
+  /// one. Default: a no-op.
   func movePinnedExtension(_ extensionID: String, to index: Int)
   /// The context menu of an action in `window` (right-click or Ctrl-click), with `ExtensionContextCommand` commands;
   /// empty for an unknown action. Default: empty.

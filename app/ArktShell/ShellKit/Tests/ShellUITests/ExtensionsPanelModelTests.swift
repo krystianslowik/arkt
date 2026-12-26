@@ -135,17 +135,9 @@ struct ExtensionsPanelModelTests {
     #expect(ExtensionsPanelModel.dropIndex(from: 0, gap: 4) == 3)
   }
 
-  @Test func `the panel's height is its content until the window caps it`() {
-    #expect(ExtensionsPanelModel.panelHeight(content: 300, available: 600) == .init(height: 300, scrolls: false))
-    #expect(ExtensionsPanelModel.panelHeight(content: 900, available: 600) == .init(height: 600, scrolls: true))
-    // Never below the footer and one row, even in the smallest window.
-    let tiny = ExtensionsPanelModel.panelHeight(content: 900, available: 40)
-    #expect(tiny.height == ExtensionsPanelMetrics.minimumHeight && tiny.scrolls)
-  }
-
   @Test func `the panel narrows to the window`() {
-    #expect(ExtensionsPanelModel.panelWidth(windowWidth: 1200) == 316)
-    #expect(ExtensionsPanelModel.panelWidth(windowWidth: 640) == 316)
+    #expect(ExtensionsPanelModel.panelWidth(windowWidth: 1200) == 340)
+    #expect(ExtensionsPanelModel.panelWidth(windowWidth: 640) == 340)
     #expect(ExtensionsPanelModel.panelWidth(windowWidth: 300) == 284)
   }
 }
