@@ -48,6 +48,9 @@ public struct EngineHarness {
   public typealias FindPage = @MainActor (_ occurrences: Int, _ link: URL) throws -> URL
   /// The text selected in the page of `id` (`window.getSelection().toString()`).
   public typealias SelectedText = @MainActor (_ engine: any EngineClient, _ id: TabID) async throws -> String
+  /// Selects the paragraph of a `findPage` page, or with `selects` false removes the page's selection (rule 34).
+  public typealias SelectText = @MainActor (_ engine: any EngineClient, _ id: TabID, _ selects: Bool) async throws
+    -> Void
 
   public let makeEngine: @MainActor () -> any EngineClient
   /// A URL whose page has `<title>title</title>` and needs no network.
@@ -89,6 +92,9 @@ public struct EngineHarness {
   public let findPage: FindPage?
   /// Reads the page's selection (rule 22). Nil: not applicable.
   public let selectedText: SelectedText?
+  /// Selects text in the page as the user would, and clears it as the user would, by a click (rule 34). An engine
+  /// without pointer input may use a script if it reports the same. Nil: not applicable.
+  public let selectText: SelectText?
   /// Puts the pointer over the link of a `findPage` page, and takes it away again (rule 23). A real engine that cannot take
   /// pointer input may focus and blur the link, which reaches the same renderer report. Nil: not applicable.
   public let hoverLink: EngineTabAction?
@@ -119,6 +125,7 @@ public struct EngineHarness {
               raiseInfobar: RaiseInfobar? = nil,
               findPage: FindPage? = nil,
               selectedText: SelectedText? = nil,
+              selectText: SelectText? = nil,
               hoverLink: EngineTabAction? = nil,
               leaveLink: EngineTabAction? = nil,
               downloads: DownloadDrivers? = nil,
@@ -134,6 +141,7 @@ public struct EngineHarness {
     self.raisePermission = raisePermission
     self.raiseInfobar = raiseInfobar
     self.findPage = findPage; self.selectedText = selectedText
+    self.selectText = selectText
     self.hoverLink = hoverLink; self.leaveLink = leaveLink
     self.downloads = downloads
     self.crashTab = crashTab
@@ -185,6 +193,9 @@ public struct EngineHarness {
       },
       findPage: { occurrences, link in InMemoryEngine.findPageURL(occurrences: occurrences, link: link) },
       selectedText: { engine, id in try inMemory(engine).selectedText(id) },
+      selectText: { engine, id, selects in
+        try inMemory(engine).setSelectedText(id, selects ? EngineContract.findWord : nil)
+      },
       hoverLink: { engine, id in try inMemory(engine).hoverLink(id) },
       leaveLink: { engine, id in try inMemory(engine).leaveLink(id) },
       downloads: .inMemory(),
@@ -308,6 +319,11 @@ public struct EngineHarness {
 ///     of every window that listed it, announced with `.extensionActionsChanged` on each; with Report abuse off it
 ///     opens no tab. An id the engine does not have changes nothing. Not applicable to an engine without
 ///     `EngineExtensions` or without the `removableExtension` driver.
+///
+/// 34. The page's selection (#568). `selectedText(of:)` is nil until text is selected in the tab's page, then that
+///     text, and nil again once the user clears it by a click, a new document commits or the tab closes; another tab
+///     keeps its own. A script that removes the selection is not covered: Chromium may go on reporting the old text.
+///     Needs `findPage` and `selectText`. (Rules 28 to 33 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.
