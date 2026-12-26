@@ -20,15 +20,16 @@ patch 0016, which we already carry. Only printing a selection (#906, second step
 | 1 | Selected text for Copy URL | #568 | 2 | S | none | nothing |
 | 2 | Print with the macOS panel | #906 | 4.1 | S | 0016 changes, no new file | decision 1 |
 | 3 | Live check of page thumbnails | #442 | 6 | S | none | nothing |
-| 4 | Open Link in Split View | #907 | 3 | S | 0016 changes, no new file | decisions 3 and 4 |
+| 4 | Open Link in Split View | #907 | 3 | S | 0016 changes, no new file | decisions 3 and 4, the move to 160 |
 | 5 | Parked tabs hidden from DevTools | #480 | 5 | M | none | nothing |
 | 6 | Print only the selection | #906 | 4.2 | S | 1 new, 1 file | decision 2 |
 
 Sizes: S is up to a day of engine work, M is two to four days, each with its smoke run. They are estimates.
 
 **Budget.** On `main` at f94b270b: 17 patch files, 8 of them seam and hook patches, with a cap of about 12. Rows 1 to 5 change none of these
-counts. Row 6 takes them to 18 and 9, and adds one upstream file. Boosts (#645) and the briefs in
-`2026-12-engine-briefs-data.md` ask for places under the same cap.
+counts. Row 6 adds one patch file and one upstream file. **There is no free place for it:** the patches already planned for the
+160 move, docked Developer Tools (#996), Boosts (#645), prompts and in-tab sheets bring the seam and hook count to 13. Row 6
+would make it 14.
 
 ### Decisions needed from the maintainer
 
@@ -36,8 +37,9 @@ Each has a proposal.
 
 1. **Printing (#906): accept the system print panel?** It is native, but it blocks the whole app while it is open, and nobody has
    looked yet at whether it shows a preview for our pages. Proposed: yes. It is Chromium's own path, and needs no new patch file.
-2. **Printing a selection (#906): one small new patch?** Without it, the panel always prints the whole page. Proposed: yes, after
-   row 2 works.
+2. **Printing a selection (#906): one small new patch?** Without it, the panel always prints the whole page. Proposed: not
+   now, since the plan is already one over the cap. Ship row 2, call the menu item "Print...", and keep #906 open for
+   the selection until a place is free.
 3. **Opt-Cmd-click on a link (#907).** The shell's rule is Little Arkt (#356, on by default), but
    `2026-12-engine-briefs-pages.md`, section 6.2, sends the same click to Split View. Both cannot hold. Proposed: keep
    Little Arkt, and let only the menu item make a split. With the Little Arkt setting off, the click opens a background tab.
@@ -117,6 +119,9 @@ built (#404) and waits only for the engine. The header member, in both copies, l
 </details>
 
 ## 3. Open Link in Split View (#907)
+
+Build this together with Cmd-Opt-click (#114), after the move to 160: the value has another name there, and no one spelling
+works on both.
 
 **Result:** no new patch file. The menu item is sent through the link question the shell already answers (#313, #345), so
 Chromium never makes a split of its own.
