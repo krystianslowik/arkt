@@ -182,6 +182,14 @@ extension ShellWindowController {
     engine.activateTab(tab)
   }
 
+  /// Shows the page a hidden Peek belongs to, a row's or a private window's; the Peek comes back over it (#117). An
+  /// open Peek over a split's other pane makes way first.
+  func showPage(ofHiddenPeek source: TabID) {
+    peek.makeWay(for: source)
+    if let node = nodeByTab[source] { activate(node: node) } else { selectPrivatePage(source) }
+    peek.shownTabsDidChange()
+  }
+
   /// The engine made `tab` its active tab. The shell follows (an extension's `chrome.tabs.update`, an engine tab
   /// opened in the foreground), except for the engine's own pick after the current tab closed: the shell has chosen
   /// the successor, and the engine is told again. `follow` shows the tab: its row, or a private window's page.

@@ -398,6 +398,94 @@ final class PeekWindowTests: XCTestCase {
     harness.controller.close()
   }
 
+  /// #117: the engine brings a hidden Peek's tab forward (an extension's `chrome.tabs.update`): its source shows, the
+  /// Peek over it.
+  func testAHiddenPeekTheEngineActivatesComesBackOverItsSource() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    let session = try openPeek(harness, world)
+    harness.settle()
+    harness.controller.activate(node: world.today[0])
+    XCTAssertEqual(harness.peek.hiddenPeeks[session.source]?.tab, session.tab)
+
+    harness.engine.engineActivate(session.tab)
+    harness.settle()
+    XCTAssertEqual(harness.controller.currentTab, session.source)
+    XCTAssertEqual(harness.peek.session?.tab, session.tab)
+    XCTAssertTrue(harness.peek.hiddenPeeks.isEmpty)
+    XCTAssertEqual(harness.engine.activeTab(in: try XCTUnwrap(harness.controller.engineWindow)), session.tab)
+    harness.controller.close()
+  }
+
+  /// The same in a split where the other pane has its Peek open: that one hides, and only that one.
+  func testAHiddenPeekTheEngineActivatesTakesTheOtherPanesPlace() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar, width: 1720)
+    var peeks: [TabID: TabID] = [:]
+    for node in world.today {
+      harness.controller.activate(node: node)
+      let source = try XCTUnwrap(harness.tab(node))
+      harness.peek.open(Self.atlas, from: source)
+      harness.settle()
+      peeks[source] = try XCTUnwrap(harness.peek.session).tab
+    }
+    harness.controller.openInSplitView(world.today)
+    harness.layout()
+    harness.settle()
+    let open = try XCTUnwrap(harness.peek.session)
+    let hidden = try XCTUnwrap(harness.peek.hiddenPeeks.first)
+    XCTAssertEqual(harness.peek.hiddenPeeks.count, 1)
+
+    harness.engine.engineActivate(hidden.value.tab)
+    harness.settle()
+    XCTAssertEqual(harness.peek.session?.tab, hidden.value.tab)
+    XCTAssertEqual(harness.controller.currentTab, hidden.key)
+    XCTAssertEqual(harness.peek.hiddenPeeks.mapValues(\.tab), [open.source: open.tab])
+    XCTAssertEqual(peeks[hidden.key], hidden.value.tab)
+    XCTAssertEqual(harness.engine.activeTab(in: try XCTUnwrap(harness.controller.engineWindow)), hidden.value.tab)
+    harness.controller.close()
+  }
+
+  /// After a close the engine may pick a hidden Peek's page as the next one: the shell's own page stays in front.
+  func testAHiddenPeekTheEnginePicksAfterACloseStaysHidden() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    let controller = harness.controller
+    controller.scheduleReactivationLapse = { _, _ in }
+    let session = try openPeek(harness, world)
+    harness.settle()
+    controller.activate(node: world.today[0])
+    controller.expectEngineReactivation()
+
+    harness.engine.engineActivate(session.tab)
+    XCTAssertEqual(controller.currentNode, world.today[0])
+    XCTAssertNil(harness.peek.session)
+    XCTAssertEqual(harness.peek.hiddenPeeks[session.source]?.tab, session.tab)
+    XCTAssertEqual(harness.engine.activeTab(in: try XCTUnwrap(controller.engineWindow)), controller.currentTab)
+    controller.close()
+  }
+
+  /// The same in a private window, whose pages have no rows.
+  func testAHiddenPrivatePeekTheEngineActivatesComesBackOverItsPage() throws {
+    let harness = Harness(try Self.makeWorld().sidebar)
+    let controller = harness.controller
+    controller.makeIncognito()
+    controller.openPrivately(Self.mail, inNewPage: true)
+    let source = try XCTUnwrap(controller.currentTab)
+    harness.peek.open(Self.atlas, from: source)
+    harness.settle()
+    let peek = try XCTUnwrap(harness.peek.session).tab
+    controller.openPrivately(Self.mail, inNewPage: true)
+    XCTAssertEqual(harness.peek.hiddenPeeks[source]?.tab, peek)
+
+    harness.engine.engineActivate(peek)
+    harness.settle()
+    XCTAssertEqual(controller.currentTab, source)
+    XCTAssertEqual(harness.peek.session?.tab, peek)
+    XCTAssertEqual(harness.engine.activeTab(in: try XCTUnwrap(controller.engineWindow)), peek)
+    controller.close()
+  }
+
   /// One hidden Peek per source tab; each comes back over its own source only.
   func testEachSourceKeepsItsOwnHiddenPeek() throws {
     let world = try Self.makeWorld()
