@@ -119,16 +119,22 @@ deletion while one runs. (read in source) The public
 9. **Delete never removes what the filter hides.** (decided) With "Imported" on, only imported visits go; with "This
    Mac" on, imported ones stay.
    - **Filter "All":** [`ExpireHistory`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_service.h#536) with one
-     [`ExpireHistoryArgs`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#730) per row, its address, and `SetTimeRangeForOneDay`. It
-     removes every visit to that address on that local day, from every source. (read in source)
+     [`ExpireHistoryArgs`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#730) per day: the addresses of all rows of
+     that day, and the day's start and end. It removes every visit to those addresses on that local day, from every source. (read in
+     source) Not one per row: each one reads the whole day and sends its own change signal, which goes through every tab. (read in
+     source)
    - **Another filter:** Chromium's delete calls take no source. In our own task, collect the visits to that address on that day,
      keep those with the right source, and pass them to
      [`HistoryBackend::RemoveVisits`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_backend.h#743) with `DeletionInfo::Reason::kOther`. The
      method is public and also sends the change signal. (read in source; never tried)
-   - Remove in chunks of about 1,000 visits and return `false` from `RunOnDBThread` between them. The call runs on the history
-     thread, so one call for everything would hold up the command bar's history. Each call sends its own change signal and runs the
-     clean-up again (read in source), so merge the signals into one event, and measure the chunk size. (corrected 2026-12-26)
-   - Answer the completion after the last chunk. A delete that a quit stops is partial.
+   - Delete in chunks of about 1,000 visits, one `RemoveVisits` call each, and let other history work run in between. One call for
+     everything would hold up the command bar's history for as long as it takes. Read the visits of a chunk again right before its
+     call: a visit that is gone already would be counted off its address a second time. (read in source) Each call sends its own
+     change signal, so merge them into one event (step 12).
+   - At the end commit at once: `RemoveVisits` leaves that for up to ten seconds, and `HistoryBackend::ExpireHistory` with an empty
+     list does nothing else. (read in source) Then read back, in a later step of the task, whether the visits are gone. Chromium's
+     delete calls report no failure, so only this makes the answer "deleted" true.
+   - Ask `prefs::kAllowDeletingBrowserHistory` first and answer "not deleted" when a policy forbids it. (read in source)
    - `RemoveVisits` also removes the visits that redirected to the ones passed. (read in source) Our import writes visits
      without a referrer, so they have no such link. (read in source)
 10. **Delete a day or everything:** without filter and text,
@@ -194,8 +200,9 @@ a small limit. Ranking by frequency is not in this API; Chromium's own ranking i
 - `ServiceAccessType::EXPLICIT_ACCESS`: [components/keyed_service/core/service_access_type.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/keyed_service/core/service_access_type.h#25)
 - `RunOnDBThread`: [components/history/core/browser/history_db_task.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_db_task.h#28)
 - `KEEP_ALL_DUPLICATES`: [components/history/core/browser/history_types.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#408)
-- `SetTimeRangeForOneDay`: [components/history/core/browser/history_types.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#737)
 - `DeletionInfo::Reason::kOther`: [components/history/core/browser/history_types.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#799)
+- `HistoryBackend::ExpireHistory`: [components/history/core/browser/history_backend.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_backend.h#822)
+- `prefs::kAllowDeletingBrowserHistory`: [components/history/core/common/pref_names.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/common/pref_names.h#15)
 - `matching_algorithm`: [components/history/core/browser/history_types.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#418)
 - `DoneRunOnMainThread`: [components/history/core/browser/history_db_task.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_db_task.h#33)
 - `HistoryServiceBeingDeleted`: [components/history/core/browser/history_service_observer.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_service_observer.h#79)
