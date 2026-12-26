@@ -23,9 +23,10 @@ public protocol EnginePageCapture: AnyObject {
   /// nothing about it changes. `progress` is called on the main actor, never with a smaller part than before. A page
   /// too long for one image at the screen's scale comes back at a smaller `scale`, never cut off.
   ///
-  /// Nil for an unknown or closed tab, for one without a frame, when the page went to another address meanwhile, and
-  /// when it failed. The shell stops a capture by
-  /// cancelling its task: the engine then gives up soon, returns nil and reports no more progress.
+  /// Nil for an unknown or closed tab, for one without a frame, when the tab went to another document meanwhile, and
+  /// when it failed. An address that changes within the same document (a fragment, `replaceState`) does not end it.
+  /// The shell stops a capture by cancelling its task: the engine then gives up soon, returns nil and reports no more
+  /// progress.
   func captureFullPage(of id: TabID, progress: @escaping @MainActor (FullPageProgress) -> Void) async -> PageImage?
 }
 

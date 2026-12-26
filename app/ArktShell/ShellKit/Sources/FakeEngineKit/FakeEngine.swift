@@ -41,6 +41,8 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
     var observations: [NSKeyValueObservation] = []
     /// Host of the last committed navigation; a change resets the favicon (contract rule 6).
     var committedHost: String?
+    /// Counts the documents the tab has shown; an address that changes within one leaves it (contract rule 29).
+    var document = 0
     /// Identifies the pending end-of-load step; nil when none is pending.
     var pendingFinish: Int?
     var finishCounter = 0
@@ -481,7 +483,9 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
   /// WebKit writes the whole page into one tall PDF page without scrolling; each part of it is as tall as the view.
   public func captureFullPage(of id: TabID, progress: @escaping @MainActor (FullPageProgress) -> Void) async
     -> PageImage? {
-    guard let web = entries[id]?.webView, let url = web.url, let window = web.window, web.bounds.height > 0,
+    guard let entry = entries[id] else { return nil }
+    let (web, document) = (entry.webView, entry.document)
+    guard web.url != nil, let window = web.window, web.bounds.height > 0,
           let pdf = try? await web.pdf(configuration: WKPDFConfiguration()), !Task.isCancelled,
           let pages = await FullPageRenderer.make(pdf: pdf, scale: window.backingScaleFactor,
                                                   partHeight: web.bounds.height)
@@ -489,7 +493,7 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
     for part in 1...pages.count {
       progress(FullPageProgress(part: part, count: pages.count))
       await pages.draw(part: part)
-      guard !Task.isCancelled, entries[id]?.webView === web, web.url == url else { return nil }
+      guard !Task.isCancelled, entries[id] === entry, entry.document == document else { return nil }
     }
     return await pages.image()
   }
@@ -746,6 +750,7 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
 
   private func didCommit(_ id: TabID) {
     guard let entry = entries[id] else { return }
+    entry.document += 1
     update(id) { $0.crash = nil } event: { .tabRecovered(id) }       // #576: the page has a process again
     // The old document's selection goes with it; the new document's script reports its own (#404). Not at the load's
     // start: the old page is still shown then, and a cancelled load (a download, a 204) keeps it.

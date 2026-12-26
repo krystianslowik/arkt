@@ -685,6 +685,23 @@ final class CaptureTests: XCTestCase {
     XCTAssertFalse(little.capture.isCapturing)
   }
 
+  func testAPrivateLittleArktOffersNoFullPage() throws {
+    let source = ModelSidebarSource(sidebar: try EngineWorld.make().sidebar, now: { EngineWorld.now })
+    let set = ShellWindowSet(engine: InMemoryEngine(), sidebar: source)
+    self.set = set
+    set.littleArktReduceMotion = { true }
+    set.littleArktConfigure = { little in little.drivesDisplayLink = false }
+    let little = set.openLittleArkt(url: EngineWorld.url("little"))
+    little.isPrivate = true
+    little.finishMotion()
+    little.window.contentView?.layoutSubtreeIfNeeded()
+    prepare(little.capture)
+    little.captureFullPage(nil)
+    XCTAssertFalse(little.capture.isCapturing)
+    little.capturePage(nil)
+    XCTAssertEqual(try overlay(little.capture).dock.buttons.row.map(\.title), ["Cancel", "Capture"])
+  }
+
   // MARK: Toast
 
   func testTheToastShowsThePictureInTheGlyphsPlace() async throws {
