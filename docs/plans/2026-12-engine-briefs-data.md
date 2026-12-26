@@ -830,9 +830,13 @@ it works today for keys with Command. The engine half is contract rule 40, `repo
 5. **Not the docked Developer Tools (#1261).** A key they use is not used by the page: do not tell it, or Command-F in the tools shows
    the toast.
 6. **Give back the same event.** The shell knows a late answer by the event's own time, so "Press twice" runs the command once. The
-   observer gets a `WebInputEvent` without the `NSEvent` (read in source). `PreHandleKeyboardEvent` sees both before the page does: keep
-   the `NSEvent` there, with the web event's time and key code, and take it out again when the answer with the same two comes. Drop what
-   is left when the page goes away. (assumption: both values are unchanged in the answer, also from a cross-site frame)
+   observer gets a `WebInputEvent` without the `NSEvent`. `PreHandleKeyboardEvent` sees both before the page does: keep the `NSEvent`
+   there, with the web event's time and key code, and take it out again when the answer with the same two comes. The browser hands the
+   observer its own copy of the event, so both are unchanged, also for a cross-site frame. (read in source)
+   - Keep it only for `kRawKeyDown`, and only when `PreHandleKeyboardEvent` returns "not handled": it is called for key ups too, and a
+     key an extension's shortcut took gets no answer. The made-up events of point 3 do not come through it. (read in source)
+   - Keep only the last few, and drop them when the page goes away: a page that hangs never answers and does not go away either.
+   - Whether a key in a cross-site frame reaches our window's `PreHandleKeyboardEvent` was not read; the smoke below shows it.
 
 **Never told.** A key an extension's shortcut took, a page that never answers, and an unused key whose page was hidden before it answered.
 Rule 40 names them, and the shell waits for none of them. (read in source)
