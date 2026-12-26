@@ -59,6 +59,8 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
   static let reorderToolTip = "Drag to Reorder Space"
   /// Theme > Edit Theme... (#410): the sidebar opens the theme creator anchored to this page's title.
   public var onEditTheme: (@MainActor (SpacePageView) -> Void)?
+  /// What the window knows about this Space for its menu (#1271); a page that nobody hosts has none.
+  var menuState: (@MainActor (SpaceID) -> SpaceMenuState)?
   static let editThemeItemTitle = "Edit Theme\u{2026}"
   /// The press in the header, from mouse down to mouse up.
   private var headerPress: HeaderPress?
@@ -451,25 +453,24 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
                in: optionsButton)
   }
 
-  /// Icon and theme submenus, plus Profile disabled: profiles are not in the model yet (#279). Collapse / Expand
-  /// Pinned (BH-065, [S] command names) ends it, enabled while the Space has pinned tabs.
+  /// The menu of this Space, the same at its name and at its dot (#1271, design/space-menu): icon and theme on top, the
+  /// commands below. The Space need not be the current one.
   func makeOptionsMenu() -> NSMenu {
     let info = source.space(spaceID)
-    let menu = NSMenu(title: "Space Options")
-    menu.autoenablesItems = false
+    let entries = SpaceMenu.entries(for: spaceID, state: menuState?(spaceID) ?? SpaceMenuState())
+    let menu = SidebarContextMenu.menu(entries, target: self, action: #selector(menuActionChosen(_:)))
+    menu.title = "Space Options"
+    menu.setAccessibilityLabel([info?.title, menu.title].compactMap(\.self).joined(separator: ", "))
     menu.setAccessibilityIdentifier(AXID.Sidebar.spaceMenu)
-    menu.addItem(submenuItem(title: "Icon", menu: iconMenu(current: info?.icon)))
-    menu.addItem(submenuItem(title: "Theme", menu: themeMenu(current: info)))
-    let profile = NSMenuItem(title: "Profile", action: nil, keyEquivalent: "")
-    profile.isEnabled = false
-    menu.addItem(profile)
-    menu.addItem(.separator())
-    let collapse = NSMenuItem(title: isPinnedCollapsed ? "Expand Pinned" : "Collapse Pinned",
-                              action: #selector(collapsePinnedPressed(_:)), keyEquivalent: "")
-    collapse.target = self
-    collapse.isEnabled = !collapsePinnedButton.isHidden
-    menu.addItem(collapse)
+    menu.insertItem(submenuItem(title: "Icon", menu: iconMenu(current: info?.icon)), at: 0)
+    menu.insertItem(submenuItem(title: "Theme", menu: themeMenu(current: info)), at: 1)
+    menu.insertItem(.separator(), at: 2)
     return menu
+  }
+
+  @objc private func menuActionChosen(_ sender: NSMenuItem) {
+    guard let action = sender.representedObject as? SidebarMenuAction else { return }
+    outlineController.onMenuAction?(action)
   }
 
   private func submenuItem(title: String, menu: NSMenu) -> NSMenuItem {
@@ -550,7 +551,7 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
 
   @objc func pickTheme(_ sender: NSMenuItem) {
     guard SpaceThemeCatalog.choices.indices.contains(sender.tag) else { return }
-    source.setTheme(spaceID, to: SpaceThemeCatalog.choices[sender.tag].theme)
+    source.pickTheme(spaceID, SpaceThemeCatalog.choices[sender.tag].theme)
   }
 
   /// Opens the title for editing with the whole name selected, so typing replaces it. Needs a window.

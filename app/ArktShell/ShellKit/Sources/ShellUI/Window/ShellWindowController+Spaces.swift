@@ -49,7 +49,12 @@ extension ShellWindowController {
   /// already gone. Removing the last Space shows the empty state (decision on #86). Nothing happens while a sheet is
   /// open, so a second request cannot queue a second sheet.
   @objc public func deleteSpace(_ sender: Any?) {
-    guard canDeleteSpace, let space = currentSpace else { return }
+    if let currentSpace { delete(space: currentSpace) }
+  }
+
+  /// The same for any Space: the menu of a Space acts on the clicked one (#1271).
+  func delete(space: SpaceID) {
+    guard canDeleteSpace, sidebar.space(space) != nil else { return }
     let hasItems = !sidebar.children(of: .pinned(space)).isEmpty || !sidebar.children(of: .today(space)).isEmpty
     let prompt = SpaceRemovalPrompt(space: space, title: sidebar.space(space)?.title ?? "", hasItems: hasItems)
     confirmSpaceRemoval?(prompt) { [weak self] confirmed in
@@ -78,7 +83,7 @@ extension ShellWindowController {
     sheet.begin(on: window)
   }
 
-  private var canDeleteSpace: Bool { onRemoveSpace != nil && window?.attachedSheet == nil }
+  var canDeleteSpace: Bool { onRemoveSpace != nil && window?.attachedSheet == nil }
 }
 
 // MARK: - New, rename, reorder (#106)
@@ -97,8 +102,11 @@ extension ShellWindowController {
   /// New Space (BH-037; Spaces menu, empty state, the "+" button's menu): "Space N" right after the current Space,
   /// shown at once (a direct response to a command, so the pager jumps) with its title open for editing (decision on
   /// #106).
-  @objc public func newSpace(_ sender: Any?) {
-    guard let space = createSpace() else { return }
+  @objc public func newSpace(_ sender: Any?) { newSpace(after: currentSpace) }
+
+  /// New Space right after `neighbour`: the clicked one in the menu of a Space (#1271).
+  func newSpace(after neighbour: SpaceID?) {
+    guard let space = createSpace(after: neighbour) else { return }
     sidebarController.showSpace(space)
     // A hidden sidebar has no header to type into: the toast says the Space exists instead (BH-006).
     guard isSidebarVisible else { return announceCreation(.space) }
@@ -140,20 +148,24 @@ extension ShellWindowController {
     sidebarController.spaces.map { SpacesMenu.Entry(id: $0, title: sidebar.space($0)?.title ?? "") }
   }
 
-  private func page(of space: SpaceID) -> SpacePageView? {
+  func page(of space: SpaceID) -> SpacePageView? {
     pager.pages.lazy.compactMap { $0 as? SpacePageView }.first { $0.spaceID == space }
   }
 
-  /// The current Space's place among this profile's Spaces, and the neighbour `offset` away, if any.
-  private func neighbour(by offset: Int) -> (space: SpaceID, neighbour: SpaceID)? {
+  /// The Space `offset` places from `space` among this profile's Spaces, if any.
+  func neighbour(of space: SpaceID, by offset: Int) -> SpaceID? {
     let spaces = sidebarController.spaces
-    guard let space = currentSpace, let index = spaces.firstIndex(of: space),
-          spaces.indices.contains(index + offset) else { return nil }
-    return (space, spaces[index + offset])
+    guard let index = spaces.firstIndex(of: space), spaces.indices.contains(index + offset) else { return nil }
+    return spaces[index + offset]
   }
 
   private func moveCurrentSpace(by offset: Int) {
-    guard let (space, neighbour) = neighbour(by: offset),
+    if let currentSpace { move(space: currentSpace, by: offset) }
+  }
+
+  /// `space` swaps places with its neighbour; the current Space stays current.
+  func move(space: SpaceID, by offset: Int) {
+    guard let neighbour = neighbour(of: space, by: offset),
           let target = sidebar.spaceOrder.firstIndex(of: neighbour) else { return }
     // Measured before the Space is removed: right lands just after the neighbour, left just before it.
     sidebar.moveSpace(space, to: offset > 0 ? target + 1 : target)
@@ -166,8 +178,8 @@ extension ShellWindowController {
     switch item.action {
     case #selector(newSpace(_:)): true
     case #selector(renameSpace(_:)): currentSpace != nil
-    case #selector(moveSpaceLeft(_:)): neighbour(by: -1) != nil
-    case #selector(moveSpaceRight(_:)): neighbour(by: 1) != nil
+    case #selector(moveSpaceLeft(_:)): currentSpace.flatMap { neighbour(of: $0, by: -1) } != nil
+    case #selector(moveSpaceRight(_:)): currentSpace.flatMap { neighbour(of: $0, by: 1) } != nil
     case #selector(deleteSpace(_:)): canDeleteSpace && currentSpace != nil
     default: nil
     }

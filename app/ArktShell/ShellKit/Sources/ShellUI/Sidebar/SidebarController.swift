@@ -76,6 +76,8 @@ public final class SidebarController {
   public var onFavoriteUnload: (@MainActor (NodeID) -> Void)?
   /// A context menu action of any Space page that has no callback of its own (#105); the window runs it.
   public var onMenuAction: (@MainActor (SidebarMenuAction) -> Void)?
+  /// What the menu of a Space offers now (#1271); the window answers.
+  var spaceMenuState: (@MainActor (SpaceID) -> SpaceMenuState)?
   /// A double-click on empty sidebar space of any Space page (BH-021).
   public var onEmptyAreaDoubleClick: (@MainActor () -> Void)?
   /// The "+" button in the bottom bar.
@@ -178,6 +180,10 @@ public final class SidebarController {
     view.favorites.onNodeDragBegan = { [weak self] id in self?.nodeDragBegan(id) }
     view.favorites.onNodeDragEnded = { [weak self] in self?.nodeDragEnded() }
     view.spaceDots.onSelect = { [weak self] index in self?.goToSpace(at: index) }
+    view.spaceDots.menuProvider = { [weak self] index in
+      guard let self, self.spaces.indices.contains(index) else { return nil }
+      return self.pages[self.spaces[index]]?.makeOptionsMenu()
+    }
     view.pager.onPosition = { [weak self] position in self?.pagerMoved(to: position) }
     view.pager.onSettle = { [weak self] index in self?.pagerSettled(on: index) }
     buttonTarget.onNewTab = { [weak self] in self?.newTabClicked() }
@@ -554,6 +560,7 @@ public final class SidebarController {
       self.folderPreview.folderHoverChanged(folder, hovered: hovered)
     }
     page.outlineController.onFoldersChanged = { [weak self] in self?.folderPreview.folderStatesChanged() }
+    page.menuState = { [weak self] space in self?.spaceMenuState?(space) ?? SpaceMenuState() }
     page.onEditTheme = { [weak self] page in self?.openThemeCreator(for: page.spaceID) }
     page.outlineController.setRowStates(resolver)
     if let info = drawnSpace(id) { page.refresh(from: info) }

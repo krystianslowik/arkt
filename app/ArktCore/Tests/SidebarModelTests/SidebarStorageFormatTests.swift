@@ -113,7 +113,7 @@ struct SidebarStorageFormatTests {
     expected["version"] = SidebarStorageFormat.currentVersion
     expected["profiles"] = Self.migratedProfiles
     let actual = try #require(try JSONSerialization.jsonObject(with: reencoded) as? NSDictionary)
-    #expect(SidebarStorageFormat.currentVersion == 7)
+    #expect(SidebarStorageFormat.currentVersion == 8)
     #expect(actual == (expected as NSDictionary))
   }
 
@@ -194,9 +194,45 @@ struct SidebarStorageFormatTests {
     #expect(actual == (expected as NSDictionary))
   }
 
-  /// Golden test: decoding and re-encoding the frozen v7 fixture reproduces it (compared as JSON values, not bytes),
-  /// including a renamed Default profile and one that nothing uses (#611).
-  @Test func reencodingVersion7FixtureReproducesIt() throws {
+  /// Golden test: decoding and re-encoding the frozen v8 fixture reproduces it (compared as JSON values, not bytes): one
+  /// Space has a kept theme next to its own (#1271), the other has none and gets no key.
+  @Test func reencodingVersion8FixtureReproducesIt() throws {
+    let fixture = try Self.fixtureData(version: "sidebar-v8")
+    let sidebar = try SidebarStorageFormat.decode(fixture)
+    let spaces = sidebar.spaceOrder.compactMap { sidebar.spaces[$0] }
+    #expect(spaces.map { $0.keptTheme?.texture } == ["sand", nil])
+    #expect(spaces.first?.theme?.texture == "grain")
+    let reencoded = try SidebarStorageFormat.encode(sidebar)
+    let expected = try #require(try JSONSerialization.jsonObject(with: fixture) as? NSDictionary)
+    let actual = try #require(try JSONSerialization.jsonObject(with: reencoded) as? NSDictionary)
+    #expect(actual == expected)
+  }
+
+  /// A `keptTheme` key is not part of versions 1 to 7: a document that holds one reads as if it were not there,
+  /// whatever its type.
+  @Test(arguments: 1...7, [false, true])
+  func olderDocumentsIgnoreAKeptTheme(version: Int, wrongType: Bool) throws {
+    func document(_ kept: Any?) throws -> Sidebar {
+      var json = try #require(
+        try JSONSerialization.jsonObject(with: Self.fixtureData(version: "sidebar-v8")) as? [String: Any])
+      json["version"] = version
+      var spaces = try #require(json["spaces"] as? [[String: Any]])
+      var space = try #require(spaces[0]["space"] as? [String: Any])
+      space["keptTheme"] = kept
+      spaces[0]["space"] = space
+      json["spaces"] = spaces
+      return try SidebarStorageFormat.decode(try JSONSerialization.data(withJSONObject: json))
+    }
+    let theme = try #require(try document(nil).spaces.values.compactMap(\.theme).first)
+    let kept: Any = wrongType
+      ? [1] : try JSONSerialization.jsonObject(with: SidebarStorageFormat.makeEncoder().encode(theme))
+    #expect(try document(kept) == document(nil))
+    #expect(try document(kept).spaces.values.allSatisfy { $0.keptTheme == nil })
+  }
+
+  /// Version 7 has no kept theme: decoding and writing it back changes the version only, with a renamed Default profile
+  /// and one that nothing uses (#611).
+  @Test func reencodingVersion7FixtureMigratesToTheCurrentVersion() throws {
     let fixture = try Self.fixtureData(version: "sidebar-v7")
     let sidebar = try SidebarStorageFormat.decode(fixture)
     #expect(sidebar.profiles.map(\.name) == ["Home", "Work", "Unused"])
@@ -205,10 +241,11 @@ struct SidebarStorageFormatTests {
     #expect(sidebar.spaces[last]?.profile == sidebar.profiles[1].id)
     #expect(sidebar.children(of: .favorites(profile: sidebar.profiles[1].id)).count == 1)
     let reencoded = try SidebarStorageFormat.encode(sidebar)
-    let expected = try #require(try JSONSerialization.jsonObject(with: fixture) as? NSDictionary)
+    var expected = try #require(try JSONSerialization.jsonObject(with: fixture) as? [String: Any])
+    expected["version"] = SidebarStorageFormat.currentVersion
     let actual = try #require(try JSONSerialization.jsonObject(with: reencoded) as? NSDictionary)
-    #expect(SidebarStorageFormat.currentVersion == 7)
-    #expect(actual == expected)
+    #expect(SidebarStorageFormat.currentVersion == 8)
+    #expect(actual == (expected as NSDictionary))
   }
 
   /// The profiles the migration to version 7 gives the frozen documents: the Default profile, and "work", which their
@@ -290,7 +327,7 @@ struct SidebarStorageFormatTests {
     expected["version"] = SidebarStorageFormat.currentVersion
     expected["profiles"] = Self.migratedProfiles
     let actual = try #require(try JSONSerialization.jsonObject(with: reencoded) as? NSDictionary)
-    #expect(SidebarStorageFormat.currentVersion == 7)
+    #expect(SidebarStorageFormat.currentVersion == 8)
     #expect(actual == (expected as NSDictionary))
   }
 

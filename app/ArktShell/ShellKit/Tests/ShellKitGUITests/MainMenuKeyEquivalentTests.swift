@@ -750,7 +750,7 @@ final class MainMenuInventoryTests: XCTestCase {
   }
 
   /// KB-012 and KB-041 (#108): Pin Tab sits in the File menu on Cmd-D; Back to Pinned URL is unbound, as in Arc.
-  /// Reset Space joins the Spaces menu's Space actions, without a key.
+  /// Reset Pinned Tabs joins the Spaces menu's Space actions, without a key.
   func testPinnedTabItemsSitInTheFileAndSpacesMenus() throws {
     let menu = built.menu
     let file = try XCTUnwrap(menu.items.first { $0.title == "File" }?.submenu)
@@ -763,7 +763,7 @@ final class MainMenuInventoryTests: XCTestCase {
     XCTAssertEqual(reset.action, #selector(ShellWindowController.resetTab(_:)))
     XCTAssertEqual(reset.keyEquivalent, "")
     let spaces = try XCTUnwrap(menu.items.first { $0.title == "Spaces" }?.submenu)
-    let resetSpace = try XCTUnwrap(spaces.items.first { $0.title == "Reset Space" })
+    let resetSpace = try XCTUnwrap(spaces.items.first { $0.title == "Reset Pinned Tabs" })
     XCTAssertEqual(resetSpace.action, #selector(ShellWindowController.resetSpace(_:)))
     XCTAssertEqual(resetSpace.keyEquivalent, "")
     let commandD = allItems().filter { $0.keyEquivalent == "d" && $0.keyEquivalentModifierMask == [.command] }

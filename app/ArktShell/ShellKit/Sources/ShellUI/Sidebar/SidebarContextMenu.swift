@@ -50,6 +50,8 @@ public enum SidebarMenuAction: Hashable, Sendable {
   case clearToday(SpaceID)
   /// Mute / Unmute (BH-126, #364): the tab's page is muted or unmuted.
   case toggleMute(NodeID)
+  /// An item of the menu of a Space (#1271).
+  case space(SpaceMenuAction, SpaceID)
 }
 
 /// One context menu item, separator or submenu, as a value. `title` is "" for a separator.

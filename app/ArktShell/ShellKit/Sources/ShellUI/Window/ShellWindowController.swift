@@ -464,9 +464,12 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// Nil in a blank or incognito window (#1203). Such a window has no current Space and no rows, so every way to put a
   /// page on the shared sidebar asks for a Space here first: this is the one place that keeps private pages off it.
   @discardableResult
-  func createSpace() -> SpaceID? {
+  func createSpace() -> SpaceID? { createSpace(after: currentSpace) }
+
+  /// The same right after `neighbour`; nil appends.
+  func createSpace(after neighbour: SpaceID?) -> SpaceID? {
     guard !isPrivateWindow else { return nil }
-    do { return try sidebar.addSpace(title: nextSpaceTitle(), after: currentSpace) } catch {
+    do { return try sidebar.addSpace(title: nextSpaceTitle(), after: neighbour) } catch {
       onError?(.addSpace, error)
       return nil
     }

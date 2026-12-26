@@ -235,7 +235,7 @@ enum MainMenu {
       item("Move Space Left", #selector(ShellWindowController.moveSpaceLeft(_:)), "", []),
       item("Move Space Right", #selector(ShellWindowController.moveSpaceRight(_:)), "", []),
       // BH-059: every navigated pinned tab of the current Space returns to its pinned URL.
-      item("Reset Space", #selector(ShellWindowController.resetSpace(_:)), "", []),
+      item("Reset Pinned Tabs", #selector(ShellWindowController.resetSpace(_:)), "", []),
       // KB-043 (unbound), BH-065: titled Expand Pinned Section while collapsed. PARITY(NEEDS-RUNTIME-CHECK): Arc's place.
       item("Collapse Pinned Section", #selector(ShellWindowController.togglePinnedSection(_:)), "", []),
       .separator(),

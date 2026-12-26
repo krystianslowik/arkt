@@ -40,6 +40,9 @@ import Foundation
 /// the same id is skipped, a name that is there twice gets a number, and a missing name or an unknown color is filled
 /// in: none of these is a reason to refuse the sidebar.
 ///
+/// Version 8 adds `Space.keptTheme` (#1271), written only when a Space has one. Versions 1 to 7 have none: decoding them
+/// leaves it nil, and a `keptTheme` key inside one is ignored.
+///
 /// Equality: two stored documents hold the same sidebar when their decoded values are equal. Byte equality is only a
 /// fast path (the encoding is deterministic for a given build), never the definition.
 ///
@@ -47,14 +50,15 @@ import Foundation
 /// `Sidebar.maximumNestingDepth`, enforced by `insert`, bounds how deep the decoded tree may be, and is reported as
 /// `.invalidTree(.nestingTooDeep(id))`.
 public enum SidebarStorageFormat {
-  public static let currentVersion = 7
+  public static let currentVersion = 8
 
   /// Documents this build reads. Version 1 migrates by leaving `Space.icon` nil (the field did not exist); versions
   /// 1 and 2 give themes the version 3 defaults; versions 1 to 4 leave splits unnamed; versions 1 to 5
-  /// leave the imported theme fields nil; versions 1 to 6 get their profile list. `SidebarStorageFormat` versions only
+  /// leave the imported theme fields nil; versions 1 to 6 get their profile list; versions 1 to
+  /// 7 have no kept theme. `SidebarStorageFormat` versions only
   /// the sidebar document; archived
   /// `NodeSnapshot`s carry no Space data and are versioned on their own (`ArchiveStore.snapshotFormatVersion`).
-  public static let readableVersions: Set<Int> = [1, 2, 3, 4, 5, 6, 7]
+  public static let readableVersions: Set<Int> = [1, 2, 3, 4, 5, 6, 7, 8]
 
   /// Same value as `Sidebar.maximumNestingDepth`, the model invariant that decoding enforces through `insert`.
   public static let maximumNestingDepth = Sidebar.maximumNestingDepth
@@ -205,6 +209,27 @@ private struct SpaceEntryV5: Decodable {
   var entry: SpaceEntry { SpaceEntry(space: space.space, pinned: pinned, today: today) }
 }
 
+/// A version 6 or 7 Space entry: no kept theme. Read only.
+private struct SpaceEntryV7: Decodable {
+  struct SpaceV7: Decodable {
+    var id: SpaceID
+    var title: String
+    var profile: String
+    var theme: SpaceTheme?
+    var icon: SpaceIcon?
+  }
+
+  var space: SpaceV7
+  var pinned: [NodeSnapshot]
+  var today: [NodeSnapshot]
+
+  var entry: SpaceEntry {
+    SpaceEntry(
+      space: Space(id: space.id, title: space.title, profile: space.profile, theme: space.theme, icon: space.icon),
+      pinned: pinned, today: today)
+  }
+}
+
 private struct FavoritesEntryLegacy: Decodable {
   var profile: String
   var items: [LegacyNode]
@@ -234,12 +259,13 @@ extension Sidebar: Codable {
     }
     // Older Spaces decode through their own shapes: an `icon` key in a version 1 document, or a theme's
     // `noiseFactor` or `opacity` in a version 1 or 2 document, or its version 6 fields in a version 3 to 5 document,
-    // is never read, whatever it holds.
+    // or a `keptTheme` in a version 1 to 7 document, is never read, whatever it holds.
     let spaces: [SpaceEntry] = switch version {
     case 1: try container.decode([SpaceEntryV1].self, forKey: .spaces).map(\.entry)
     case 2: try container.decode([SpaceEntryV2].self, forKey: .spaces).map(\.entry)
     case 3: try container.decode([SpaceEntryV3].self, forKey: .spaces).map(\.entry)
     case 4, 5: try container.decode([SpaceEntryV5].self, forKey: .spaces).map(\.entry)
+    case 6, 7: try container.decode([SpaceEntryV7].self, forKey: .spaces).map(\.entry)
     default: try container.decode([SpaceEntry].self, forKey: .spaces)
     }
     let favorites = version < 4

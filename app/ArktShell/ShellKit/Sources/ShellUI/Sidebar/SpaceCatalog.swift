@@ -77,4 +77,40 @@ public enum SpaceThemeCatalog {
     guard let theme = choice.theme else { return info.usesDefaultTheme }
     return !info.usesDefaultTheme && info.theme == theme
   }
+
+  // MARK: The row in the menu of a Space (#1271)
+
+  /// A circle of the row: no theme of its own, a family by its place in `families`, or the theme the user made.
+  enum Swatch: Hashable, Sendable {
+    case plain
+    case family(Int)
+    case custom
+  }
+
+  /// The Space's own theme is none of the families: the user made it, or an import brought it.
+  static func isCustom(_ info: SidebarSpaceInfo) -> Bool { selectedSwatch(for: info) == .custom }
+
+  static func selectedSwatch(for info: SidebarSpaceInfo) -> Swatch {
+    if info.usesDefaultTheme { return .plain }
+    let family = families.firstIndex { $0.light == info.theme || $0.dark == info.theme }
+    return family.map(Swatch.family) ?? .custom
+  }
+
+  /// The theme of the last circle: the one in use, else the kept one. Nil leaves the circle out.
+  static func customTheme(for info: SidebarSpaceInfo) -> SpaceThemeInfo? {
+    isCustom(info) ? info.theme : info.keptTheme
+  }
+
+  static func swatches(for info: SidebarSpaceInfo) -> [Swatch] {
+    [.plain] + families.indices.map(Swatch.family) + (customTheme(for: info) == nil ? [] : [.custom])
+  }
+
+  /// What a pick of `swatch` gives the Space: nil for none, and a family in the version for the look in use.
+  static func theme(of swatch: Swatch, for info: SidebarSpaceInfo, flavor: ThemeFlavor) -> SpaceThemeInfo? {
+    switch swatch {
+    case .plain: nil
+    case .family(let index): families[index].theme(flavor)
+    case .custom: customTheme(for: info)
+    }
+  }
 }

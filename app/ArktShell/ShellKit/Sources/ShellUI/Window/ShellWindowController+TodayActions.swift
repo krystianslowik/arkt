@@ -95,9 +95,10 @@ extension ShellWindowController {
   }
 
   /// True when a Clear would take a row: the menu bar item's enabled rule.
-  var canClearToday: Bool {
-    guard let space = currentSpace else { return false }
-    return !todayRows(of: space, scope: .all, limit: 1).isEmpty   // asked at every Cmd-T (#561)
+  var canClearToday: Bool { currentSpace.map(canClearToday(in:)) ?? false }
+
+  func canClearToday(in space: SpaceID) -> Bool {
+    !todayRows(of: space, scope: .all, limit: 1).isEmpty          // asked at every Cmd-T (#561)
   }
 
   /// True when the menu's second item would clear something: a Today row is selected, and at least one row would go
