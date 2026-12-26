@@ -141,6 +141,27 @@ public final class ProfileMover {
     }
     return isDone
   }
+
+  // MARK: Favorites no Space shows
+
+  /// The profile that no Space has once `space` is gone, while others stay; nil when another Space has it, and for the
+  /// only Space.
+  func profileLosingItsLastSpace(_ space: SpaceID) -> String? {
+    guard let profile = source.space(space)?.profile else { return nil }
+    let others = source.spaceOrder.filter { $0 != space }
+    return others.isEmpty || others.contains { source.space($0)?.profile == profile } ? nil : profile
+  }
+
+  /// The open pages of `profile`'s Favorites, in every window.
+  func openFavorites(of profile: String) -> [TabID] {
+    let tabs = SidebarShare.tabs(in: source.children(of: .favorites(profile: profile)), of: source)
+    return windows().flatMap { window in tabs.compactMap { window.engineTab(of: $0) } }
+  }
+
+  /// Without a Space nothing shows them, so they would go on playing unseen. The Favorites stay.
+  func closeFavorites(of profile: String) {
+    for tab in openFavorites(of: profile) { engine.closeTab(tab, mode: .skipUnloadHandlers) }
+  }
 }
 
 extension SidebarSource {

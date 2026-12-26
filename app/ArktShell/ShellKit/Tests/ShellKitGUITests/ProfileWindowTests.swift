@@ -50,7 +50,7 @@ final class ProfileWindowTests: XCTestCase {
       if opensWork { engine.openProfiles.insert(work) }
       set = ShellWindowSet(engine: engine, sidebar: source, hostLookup: { [engine] in engine.host(of: $0) })
       window = set.openWindow(opensFirstTab: false)
-      window.onArchive = { [source] in source.archive($0, reason: .manual, at: EngineWorld.now) }
+      window.onArchive = { [source] in _ = source.archive($0, reason: .manual, at: EngineWorld.now) }
       set.profileMover.ask = { [unowned self] question, _, answer in
         questions.append(question)
         answer(agrees)
@@ -468,6 +468,44 @@ final class ProfileWindowTests: XCTestCase {
     guard case .tab(_, let stored, _)? = f.source.node(pinned) else { return XCTFail("the row is a tab") }
     XCTAssertEqual(stored, url)
     XCTAssertEqual(f.engine.snapshot(of: try XCTUnwrap(f.window.engineTab(of: pinned)))?.url, further)
+  }
+
+  /// The sheet answers later than the drop returns: what changed meanwhile counts.
+  func testALateAnswerForARowThatIsGoneMovesNothing() throws {
+    let f = try makeFixture()
+    var answers: [@MainActor (Bool) -> Void] = []
+    f.set.profileMover.ask = { _, _, answer in answers.append(answer) }
+    try f.load(f.homeTabs[0])
+    XCTAssertTrue(f.dropOnto(f.office, [f.homeTabs[1], f.homeTabs[2]]))
+    XCTAssertEqual(f.source.children(of: .today(f.home)), f.homeTabs, "nothing moves before the answer")
+    _ = f.source.archive([f.homeTabs[1]], reason: .manual, at: EngineWorld.now)
+    try XCTUnwrap(answers.first)(true)
+    XCTAssertEqual(f.source.children(of: .today(f.office)), f.officeTabs)
+    XCTAssertEqual(f.source.spaceID(containing: f.homeTabs[2]), f.home)
+  }
+
+  func testDeletingAProfilesLastSpaceClosesItsFavoritesPages() throws {
+    let f = try makeFixture()
+    _ = f.source.removeSpace(f.empty, at: EngineWorld.now)
+    let favorite = try f.source.addTab(url: EngineWorld.url("fav"), title: "Fav",
+                                       in: .favorites(profile: f.work.rawValue), at: 0)
+    try f.load(f.homeTabs[0])
+    f.window.sidebarController.showSpace(f.office)
+    let page = try f.load(favorite)
+    var prompts: [SpaceRemovalPrompt] = []
+    f.window.confirmSpaceRemoval = { prompt, answer in
+      prompts.append(prompt)
+      answer(true)
+    }
+    f.window.onRemoveSpace = { [source = f.source] in _ = source.removeSpace($0, at: EngineWorld.now) }
+    f.window.deleteSpace(nil)
+
+    XCTAssertEqual(prompts, [SpaceRemovalPrompt(space: f.office, title: "Office", hasItems: true,
+                                                closesFavoritesOf: "Work")])
+    XCTAssertNil(f.engine.snapshot(of: page))
+    XCTAssertNotNil(f.source.node(favorite), "the Favorite stays")
+    XCTAssertEqual(f.window.currentSpace, f.home)
+    XCTAssertFalse(f.window.isClosed)
   }
 
   func testWordsOfTheQuestion() {

@@ -10,13 +10,17 @@ public struct SpaceRemovalPrompt: Equatable, Sendable {
   /// The confirming button; Cancel is the other one.
   public static let confirmTitle = "Delete Space"
 
-  /// `hasItems`: the Space holds pinned or Today items, which go to the Archive (decision on #86).
-  public init(space: SpaceID, title: String, hasItems: Bool) {
+  /// `hasItems`: the Space holds pinned or Today items, which go to the Archive (decision on #86). `closesFavoritesOf`:
+  /// the name of the profile whose last Space this is, when a Favorite of it has an open page (#611).
+  public init(space: SpaceID, title: String, hasItems: Bool, closesFavoritesOf profile: String? = nil) {
     self.space = space
     message = title.isEmpty ? "Delete this Space?" : "Delete the Space \u{201C}\(title)\u{201D}?"
     information = hasItems
       ? "Its pinned tabs, folders and Today tabs move to the Archive, where you can restore them."
       : "This cannot be undone."
+    if let profile {
+      information += " Open pages of the \(profile) profile's Favorites close, and text you typed in them is lost."
+    }
   }
 
   /// "3 pinned tabs, 3 Today tabs": counts only, a part at zero left out; nil when both are zero (alerts design 3.4).
@@ -51,10 +55,16 @@ extension ShellWindowController {
   @objc public func deleteSpace(_ sender: Any?) {
     guard canDeleteSpace, let space = currentSpace else { return }
     let hasItems = !sidebar.children(of: .pinned(space)).isEmpty || !sidebar.children(of: .today(space)).isEmpty
-    let prompt = SpaceRemovalPrompt(space: space, title: sidebar.space(space)?.title ?? "", hasItems: hasItems)
+    let closes = profileMover.profileLosingItsLastSpace(space).flatMap {
+      profileMover.openFavorites(of: $0).isEmpty ? nil : sidebar.shownProfileName($0)
+    }
+    let prompt = SpaceRemovalPrompt(space: space, title: sidebar.space(space)?.title ?? "", hasItems: hasItems,
+                                    closesFavoritesOf: closes)
     confirmSpaceRemoval?(prompt) { [weak self] confirmed in
       guard confirmed, let self, self.sidebar.space(space) != nil else { return }
+      let profile = self.profileMover.profileLosingItsLastSpace(space)
       self.onRemoveSpace?(space)
+      if let profile, self.sidebar.space(space) == nil { self.profileMover.closeFavorites(of: profile) }
     }
   }
 

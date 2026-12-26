@@ -684,7 +684,19 @@ extension ShellWindowController {
   }
 
   /// Performs a drop as one source write; the dropped tab gets focus. A full split shows "Cannot Add New Pane".
+  /// A tab of another profile is asked about first (#101); the drop is resolved again after the answer.
   private func performDrop(of node: NodeID, in zone: SplitDropZone) -> Bool {
+    guard let drop = splitDrop(of: node, in: zone) else { return false }
+    let location: SidebarLocation? = switch drop {
+    case .newSplit(let target, _, _): .split(target)
+    case .addPane(let split, _): .split(split)
+    case .full, .movePane: nil
+    }
+    guard let location else { return addPane(node, in: zone) }
+    return movingAcrossProfiles([node], to: location) { [weak self] in self?.addPane(node, in: zone) ?? false }
+  }
+
+  private func addPane(_ node: NodeID, in zone: SplitDropZone) -> Bool {
     guard let drop = splitDrop(of: node, in: zone) else { return false }
     let mutation: SidebarMutation
     if case .movePane = drop { mutation = .editSplit } else { mutation = .addPane }
