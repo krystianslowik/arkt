@@ -337,6 +337,12 @@ public protocol EngineClient: AnyObject {
   /// panel. Default: nil.
   var siteSettings: (any EngineSiteSettings)? { get }
 
+  // MARK: Browsing history (#631, EngineBrowsingHistory.swift)
+
+  /// The profile's history; nil for an engine whose history the shell cannot read: the Library's History section then
+  /// shows its placeholder. Default: nil.
+  var browsingHistory: (any EngineBrowsingHistory)? { get }
+
   // MARK: Bookmarks (#639, EngineBookmarks.swift)
 
   /// At most `limit` bookmarks of the profile in which every word of `text` starts a word of the title, the address or
