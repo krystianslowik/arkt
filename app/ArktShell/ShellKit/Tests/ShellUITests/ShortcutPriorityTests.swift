@@ -51,9 +51,10 @@ struct ShortcutPriorityTests {
                      isRepeat: Bool = false) throws -> NSEvent {
     // The layout types the character from the key code.
     let codes: [String: UInt16] = ["t": 17, "q": 12, "l": 37, "s": 1, "j": 38, "y": 16, "f": 3]
-    try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: time,
-                                  windowNumber: 0, context: nil, characters: key, charactersIgnoringModifiers: key,
-                                  isARepeat: isRepeat, keyCode: try #require(codes[key])))
+    let code = try #require(codes[key])               // not inside the next one: Swift 6.3 rejects a nested macro
+    return try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: time,
+                                         windowNumber: 0, context: nil, characters: key,
+                                         charactersIgnoringModifiers: key, isARepeat: isRepeat, keyCode: code))
   }
 
   /// Wrapped: a mutating call cannot be a whole expectation.
