@@ -32,6 +32,19 @@ final class ArchiveSearchWindowTests: XCTestCase {
     return controller
   }
 
+  /// The search fields of the Library and Settings: an x has gaps between its arms, a filled dot has none.
+  func testTheClearButtonOfASearchFieldIsAnX() throws {
+    let field = ArchiveSearchField(frame: NSRect(x: 0, y: 0, width: 200, height: 32))
+    let image = try XCTUnwrap((field.cell as? NSSearchFieldCell)?.cancelButtonCell?.image)
+    let rep = try XCTUnwrap(image.representations.first as? NSBitmapImageRep)
+    let middle = rep.pixelsWide / 2, side = rep.pixelsWide / 6
+    XCTAssertGreaterThan(rep.colorAt(x: middle, y: middle)?.alphaComponent ?? 0, 0.3, "the arms meet")
+    let far = rep.pixelsWide - 1 - side
+    for (x, y) in [(middle, side), (side, middle), (far, middle), (middle, far)] {
+      XCTAssertLessThan(rep.colorAt(x: x, y: y)?.alphaComponent ?? 1, 0.05, "a gap at \(x), \(y)")
+    }
+  }
+
   private static func row(_ title: String, kind: ArchiveRowKind = .tab(URL(string: "https://a.example")),
                           children: [ArchiveChildRow] = []) -> ArchiveRow {
     .sample(title, kind: kind, children: children)

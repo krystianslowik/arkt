@@ -408,8 +408,10 @@ final class ArchiveSearchField: NSSearchField {
     cell.searchButtonCell?.image = SymbolImageCache.shared.symbol(
       "magnifyingglass", box: 14, color: ShellTokens.controlIcon.resolve(flavor), scale: scale)
     cell.searchButtonCell?.alternateImage = nil
+    // A plain x: the cache draws a symbol in one color, and "xmark.circle.fill" is then a dot.
     cell.cancelButtonCell?.image = SymbolImageCache.shared.symbol(
-      "xmark.circle.fill", box: 14, color: ShellTokens.controlIcon.resolve(flavor), scale: scale)
+      "xmark", box: ControlStyle.glyphBox("xmark", icon: 14), weight: .medium,
+      color: ShellTokens.controlIcon.resolve(flavor), scale: scale)
     cell.cancelButtonCell?.alternateImage = nil
     needsDisplay = true
   }
