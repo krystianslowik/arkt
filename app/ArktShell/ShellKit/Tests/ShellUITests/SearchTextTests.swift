@@ -88,7 +88,7 @@ struct SearchTextTests {
     #expect(found("\u{141}odz") == ["Map"])
   }
 
-  @Test func theShortcutSearchFolds() {
+  @Test @MainActor func theShortcutSearchFolds() {
     let entry = ShortcutCatalog.Entry(title: "\u{141}\u{105}cze", actionID: nil, keys: [], spoken: "None")
     let sections = [ShortcutCatalog.Section(title: "Any", entries: [entry])]
     #expect(ShortcutCatalog.filter(sections, query: "lacze").count == 1)

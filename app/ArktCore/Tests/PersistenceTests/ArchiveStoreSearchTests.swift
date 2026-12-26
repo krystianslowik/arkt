@@ -116,7 +116,7 @@ struct ArchiveStoreSearchTests {
       for (id, title, text, snapshot) in [
         (turtle.id.uuidString, "\u{17B}\u{F3}\u{142}w", "zo\u{142}w\nhttps://pond.example/x", body),
         (UUID().uuidString, "Sm\u{F8}rrebr\u{F8}d", "sm\u{F8}rrebr\u{F8}d\na tab inside", Data([0])),
-        (UUID().uuidString, "Plain", "left alone", Data([0])),
+        (UUID().uuidString, "Plain", "Left Alone", Data([0])),
       ] {
         try db.execute(
           sql: """
@@ -129,7 +129,7 @@ struct ArchiveStoreSearchTests {
     }
     try ArktDatabase.migrator.migrate(queue)
     let texts = try await queue.read { try String.fetchAll($0, sql: "SELECT search_text FROM archived_item") }
-    #expect(Set(texts) == ["zolw\nhttps://pond.example/x", "smorrebrod\na tab inside", "left alone"])
+    #expect(Set(texts) == ["zolw\nhttps://pond.example/x", "smorrebrod\na tab inside", "Left Alone"])
     let store = ArchiveStore(database: ArktDatabase(writer: queue))
     #expect(try await store.items(matching: ArchiveFilter(text: "zolw")).items.map(\.id) == [turtle.id])
   }

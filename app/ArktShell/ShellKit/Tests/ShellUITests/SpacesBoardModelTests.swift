@@ -83,7 +83,7 @@ struct SpacesBoardModelTests {
     model.query = "\u{142}odz.ex"
     #expect(try column(work, model).lines == [.heading(.today), .row(untitled, level: 0)])
     model.query = "paypal"
-    #expect(model.columns().allSatisfy(\.lines.isEmpty))
+    #expect(model.columns().allSatisfy { $0.lines.isEmpty })
     // A Split View without a name shows the host of its untitled tab.
     let pair = source.addSplit(in: .today(home))
     _ = tab("", .split(pair), host: "stra\u{DF}e.example")
