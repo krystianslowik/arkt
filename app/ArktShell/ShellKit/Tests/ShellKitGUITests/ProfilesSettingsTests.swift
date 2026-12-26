@@ -428,6 +428,84 @@ final class ProfilesSettingsTests: XCTestCase {
     XCTAssertNotNil(f.settings.profileSheet)
   }
 
+  /// Settings closed while the engine was at it: the user is told when it opens again.
+  func testAFailedDeletionIsToldWhenSettingsOpensAgain() async throws {
+    let f = try make()
+    f.engine.keepsProfiles = true
+    try f.press("profile.\(f.old)")
+    try f.press("deleteProfile.\(f.old)")
+    try f.confirm()
+    let deletion = try XCTUnwrap(f.settings.pendingProfileDeletion)
+    f.settings.window?.close()
+    await deletion.value
+    XCTAssertNil(f.settings.profileSheet)
+    XCTAssertEqual(f.settings.undeletedProfiles, ["Old"])
+    f.settings.show(pane: .general)
+    XCTAssertNotNil(f.settings.profileSheet)
+    XCTAssertEqual(f.settings.undeletedProfiles, [], "once")
+  }
+
+  func testAFailedDeletionIsToldOnceAnotherSheetIsGone() throws {
+    let f = try make()
+    let window = try XCTUnwrap(f.settings.window)
+    let other = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled],
+                         backing: .buffered, defer: true)
+    other.isReleasedWhenClosed = false
+    window.beginSheet(other)
+    f.settings.undeletedProfiles = ["Old"]
+    f.settings.tellUndeletedProfiles()
+    XCTAssertNil(f.settings.profileSheet, "one sheet at a time")
+    XCTAssertEqual(f.settings.undeletedProfiles, ["Old"])
+    window.endSheet(other)
+    waitUntil("the user is told") { f.settings.profileSheet != nil }
+    XCTAssertEqual(f.settings.undeletedProfiles, [])
+  }
+
+  /// A page of Work was open, and its last Space went to Default: nothing of Work is left to stop the deletion.
+  func testAProfileThatHadAPageCanBeDeletedOnceItsSpaceLeft() async throws {
+    let f = try make()
+    let window = f.set.openWindow(opensFirstTab: false)
+    let work = EngineProfileID(f.work)
+    window.activate(node: try XCTUnwrap(f.source.children(of: .today(f.office)).first))
+    XCTAssertEqual(f.engine.windowIDs.map(f.engine.profile(of:)), [work], "the case under test")
+    try f.picker(f.office).select("Default")
+    XCTAssertFalse(f.engine.windowIDs.contains { f.engine.profile(of: $0) == work })
+    XCTAssertFalse(window.isClosed)
+    let isGone = await f.model.delete(f.work).value
+    XCTAssertTrue(isGone)
+    XCTAssertEqual(f.engine.deletedProfiles, [work])
+    XCTAssertEqual(f.names, ["Default", "Old"])
+  }
+
+  func testAProfileAChangeWaitsForIsNotDeleted() async throws {
+    let f = try make()
+    let old = EngineProfileID(f.old)
+    f.engine.openProfiles = [.default]
+    f.engine.heldProfiles = [old]
+    try f.picker(f.home).select("Old")
+    waitUntil("the profile is asked for") { f.engine.waitingOpens(of: old) == 1 }
+    let isGone = await f.model.delete(f.old).value
+    XCTAssertFalse(isGone)
+    XCTAssertTrue(f.engine.deletedProfiles.isEmpty)
+    f.engine.finishOpening(old)
+    waitUntil("the Space has it") { f.source.space(f.home)?.profile == f.old }
+  }
+
+  func testNothingTakesAProfileThatIsBeingDeleted() async throws {
+    let f = try make()
+    let empty = try f.source.addSpace(title: "Empty")
+    let deletion = f.model.delete(f.old)
+    XCTAssertFalse(f.model.profiles.contains { $0.id == f.old })
+    var failures: [String?] = []
+    for space in [f.home, empty] { f.model.setProfile(of: space, to: f.old, on: nil) { failures.append($0) } }
+    XCTAssertEqual(failures, ["The Old profile didn't open, so Home keeps its profile.",
+                              "The Old profile didn't open, so Empty keeps its profile."])
+    let isGone = await deletion.value
+    XCTAssertTrue(isGone)
+    XCTAssertEqual([f.home, empty].map { f.source.space($0)?.profile }, ["default", "default"])
+    XCTAssertEqual(f.engine.profileRequests, [], "the engine was not asked to open it again")
+  }
+
   /// A download that started while the question was open.
   func testTheAnswerIsCheckedAgain() throws {
     let f = try make()

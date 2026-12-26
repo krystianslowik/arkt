@@ -452,12 +452,20 @@ extension SettingsWindowController {
       guard let self else { return }
       pendingProfileDeletion = nil
       refreshProfilesPane()
-      guard window?.isVisible == true else { return }
-      if isGone {
-        if selectedPane == .spaces { focusProfileControl(next.map { "profile.\($0)" } ?? "newProfile") }
-      } else {
-        ask(ProfileDialogs.notDeleted(profile.name)) { _ in }
+      if !isGone {
+        undeletedProfiles.append(profile.name)
+        tellUndeletedProfiles()
+      } else if window?.isVisible == true, selectedPane == .spaces {
+        focusProfileControl(next.map { "profile.\($0)" } ?? "newProfile")
       }
     }
+  }
+
+  /// Says which profile was not deleted. Kept while Settings is closed or shows another sheet: it asks again when the
+  /// window opens and when a sheet is gone.
+  func tellUndeletedProfiles() {
+    guard let name = undeletedProfiles.first, window?.isVisible == true,
+          ask(ProfileDialogs.notDeleted(name), answer: { _ in }) else { return }
+    undeletedProfiles.removeFirst()
   }
 }

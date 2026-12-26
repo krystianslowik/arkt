@@ -121,6 +121,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   var profileTargets: [NSObject] = []
   var isProfilesRefreshScheduled = false
   var pendingProfileDeletion: Task<Void, Never>?
+  /// The names of profiles that were not deleted, until the user was told.
+  var undeletedProfiles: [String] = []
   /// The Reset all settings confirmation while it shows (#617).
   var resetSheet: DialogSheet?
   /// Settings > Extensions (#600): the engine's observation while the window is open, the extension whose details
@@ -251,6 +253,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     // key view loop.
     if !wasVisible { window.makeFirstResponder(nil) }
     window.layoutTrafficLights()
+    tellUndeletedProfiles()                           // #611
   }
 
   /// The remembered top-left corner when it is still on a screen; otherwise centered on the key window's screen.
@@ -441,6 +444,14 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     refreshLiveRows()
     refreshExtensionsPane()          // a pin or developer mode changed elsewhere (#600)
     refreshProfilesPane()            // a Little Arkt window closed (#611)
+  }
+
+  /// #611: a turn later, when the sheet's own end is over.
+  public func windowDidEndSheet(_ notification: Notification) {
+    guard !undeletedProfiles.isEmpty else { return }
+    RunLoop.main.perform(inModes: [.common]) { [weak self] in
+      MainActor.assumeIsolated { self?.tellUndeletedProfiles() }
+    }
   }
 
   public func windowDidResize(_ notification: Notification) {

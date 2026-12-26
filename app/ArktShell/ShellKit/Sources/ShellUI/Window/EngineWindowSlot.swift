@@ -92,19 +92,20 @@ extension ShellWindowController {
     sidebar.profile(of: node).map { EngineProfileID($0) } ?? .default
   }
 
-  /// Whether `tab`, the page of `node`, is in the profile of its row. Not asked while the window has only Default.
+  /// Whether `tab`, the page of `node`, is in the profile of its row; true when the engine does not say, so that no
+  /// good page is given up. Not asked while the window has only Default.
   func hasPageOfItsProfile(_ node: NodeID, _ tab: TabID) -> Bool {
     let profile = engineProfile(of: node)
     if isPrivateWindow || profile == .default && slots.count < 2 { return true }
-    return engineProfile(ofTab: tab) == profile
+    return engineProfile(ofTab: tab).map { $0 == profile } ?? true
   }
 
   /// Whether `profile` can have pages now. Default always can.
   func isOpen(_ profile: EngineProfileID) -> Bool { profile == .default || engine.isProfileOpen(profile) }
 
-  /// The profile whose engine window has `tab`, in any window.
-  func engineProfile(ofTab tab: TabID) -> EngineProfileID {
-    engine.snapshot(of: tab)?.window.map { engine.profile(of: $0) } ?? .default
+  /// The profile whose engine window has `tab`, in any window; nil when the engine names no window for it.
+  func engineProfile(ofTab tab: TabID) -> EngineProfileID? {
+    engine.snapshot(of: tab)?.window.map { engine.profile(of: $0) }
   }
 
   var tabObservation: EngineObservation? {

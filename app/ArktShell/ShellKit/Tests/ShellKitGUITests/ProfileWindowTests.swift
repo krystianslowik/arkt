@@ -456,6 +456,103 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertEqual(f.window.engineTab(of: f.homeTabs[0]), page, "its page did not load again")
   }
 
+  private func board(_ f: Fixture) -> SpacesSectionController {
+    let section = f.set.makeSpacesSection()
+    section.announce = { _ in }
+    return section
+  }
+
+  /// A page of the newest move is at its leave-site question already: neither that move nor the one before goes back.
+  func testUndoStopsAtAPageThatWaitsForAnAnswer() throws {
+    let f = try makeFixture()
+    let section = board(f)
+    section.move([f.homeTabs[0]], toSpace: f.office)
+    section.move([f.homeTabs[1]], toSpace: f.office)
+    let page = try f.load(f.homeTabs[1])
+    f.engine.holdClose(page)
+    f.engine.closeTab(page)
+
+    section.undo()
+    XCTAssertEqual(section.toasts.current?.text, ProfileMover.waitsToClose)
+    XCTAssertEqual(f.homeTabs.map { f.source.spaceID(containing: $0) }, [f.office, f.office, f.home])
+
+    XCTAssertTrue(f.engine.answerDialog(page, accept: true))
+    section.undo()
+    XCTAssertEqual(f.homeTabs.map { f.source.spaceID(containing: $0) }, [f.office, f.home, f.home], "the newest")
+    section.undo()
+    XCTAssertEqual(f.source.spaceID(containing: f.homeTabs[0]), f.home)
+  }
+
+  /// Undo asks nothing about the profile, but a page that asks before it closes does.
+  func testUndoAsksAPageThatHoldsItsClose() throws {
+    let f = try makeFixture()
+    let section = board(f)
+    section.move([f.homeTabs[0]], toSpace: f.office)
+    let page = try f.load(f.homeTabs[0])
+    f.engine.holdClose(page)
+    try f.load(f.officeTabs[0])
+
+    section.undo()
+    XCTAssertEqual(f.engine.snapshot(of: page)?.isClosing, true)
+    XCTAssertEqual(f.window.currentNode, f.homeTabs[0], "the page that asks is on screen")
+    XCTAssertEqual(f.source.spaceID(containing: f.homeTabs[0]), f.office, "nothing moves before the answer")
+    XCTAssertTrue(f.engine.answerDialog(page, accept: false))
+    waitUntil("the refusal") { section.toasts.current?.text == ProfileMover.staysOpen }
+    XCTAssertEqual(f.window.engineTab(of: f.homeTabs[0]), page)
+    XCTAssertEqual(f.source.spaceID(containing: f.homeTabs[0]), f.office)
+
+    section.undo()
+    XCTAssertTrue(f.engine.answerDialog(page, accept: true))
+    waitUntil("the move is taken back") { f.source.spaceID(containing: f.homeTabs[0]) == f.home }
+    XCTAssertEqual(f.questions.count, 1, "only the move itself asked")
+    XCTAssertEqual(f.window.currentNode, f.homeTabs[0], "shown as before")
+    XCTAssertEqual(try f.profile(ofPage: f.homeTabs[0]), .default)
+  }
+
+  /// A tab that came into a moved folder later goes back with it, and its page does not run on in the other profile.
+  func testUndoTakesThePagesThatAreInTheFolderNow() throws {
+    let f = try makeFixture()
+    let folder = try f.source.addFolder(title: "Folder", in: .today(f.home), at: 0)
+    _ = try f.source.addTab(url: EngineWorld.url("in"), title: "In", in: .folder(folder), at: 0)
+    let section = board(f)
+    section.move([folder], toSpace: f.office)
+    let late = try f.source.addTab(url: EngineWorld.url("late"), title: "Late", in: .folder(folder), at: 0)
+    let page = try f.load(late)
+    try f.load(f.homeTabs[1])
+
+    section.undo()
+    XCTAssertEqual(f.source.spaceID(containing: late), f.home)
+    XCTAssertNil(f.engine.snapshot(of: page))
+  }
+
+  /// What the question said is not true any more: a page was opened, or more would close.
+  func testAnAnswerToAnOldQuestionMovesNothing() throws {
+    let f = try makeFixture()
+    var answers: [@MainActor (Bool) -> Void] = []
+    f.set.profileMover.ask = { _, _, answer in answers.append(answer) }
+    var errors: [String] = []
+    _ = f.set.profileMover.move([f.homeTabs[0]], to: .today(f.office), on: nil, onError: { errors.append($0) }) {
+      XCTFail("nothing moves")
+      return false
+    }
+    try f.load(f.homeTabs[0])
+    try XCTUnwrap(answers.first)(true)
+    XCTAssertEqual(errors, [ProfileMover.changedMeanwhile])
+
+    let favorite = try f.source.addTab(url: EngineWorld.url("fav"), title: "Fav",
+                                       in: .favorites(profile: f.work.rawValue), at: 0)
+    f.window.sidebarController.showSpace(f.office)
+    let page = try f.load(favorite)
+    f.set.profileMover.askForSpace = { _, _, answer in answers.append(answer) }
+    var failures: [String?] = []
+    f.set.changeProfile(of: f.office, to: "default", on: nil) { failures.append($0) }
+    _ = f.source.removeSpace(f.empty, at: EngineWorld.now)            // Office is the last Space of Work now
+    try XCTUnwrap(answers.last)(true)
+    XCTAssertEqual(failures, ["The sidebar changed meanwhile, so Office keeps its profile."])
+    XCTAssertEqual(f.source.space(f.office)?.profile, f.work.rawValue)
+    XCTAssertNotNil(f.engine.snapshot(of: page))
+  }
+
   /// #611: the row goes back to its Space, which has another profile by now; the deleted one is not made again.
   func testUndoAfterItsProfileWasDeletedDoesNotBringThatBack() throws {
     let f = try makeFixture()
@@ -543,6 +640,17 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertEqual(f.window.currentTab, f.window.engineTab(of: f.homeTabs[1]))
   }
 
+  /// The engine names no window for a page of Work: it is left alone, not taken for one of Default.
+  func testAPageOfAnUnknownProfileIsLeftAlone() throws {
+    let f = try makeFixture()
+    let page = try f.load(f.officeTabs[0])
+    try f.load(f.homeTabs[0])
+    f.engine.snapshots[page]?.window = nil
+    XCTAssertNil(f.window.engineProfile(ofTab: page))
+    XCTAssertEqual(f.window.openEngineTab(for: f.officeTabs[0]), page)
+    XCTAssertNotNil(f.engine.snapshot(of: page))
+  }
+
   func testAPrivateWindowBesideTwoProfilesUsesNeitherEngineWindow() throws {
     let f = try makeFixture()
     try f.load(f.officeTabs[0])
@@ -580,6 +688,83 @@ final class ProfileWindowTests: XCTestCase {
     }
     XCTAssertEqual(errors, [ProfileMover.waitsToClose])
     XCTAssertEqual(f.window.engineTab(of: f.homeTabs[0]), page)
+  }
+
+  // MARK: Little Arkt windows of another profile
+
+  /// Closed, its profile deleted, then Cmd-Shift-T: the page stays in the Archive.
+  func testAClosedLittleArktOfADeletedProfileStaysInTheArchive() throws {
+    let f = try makeFixture()
+    let entry = UUID()
+    var takenBack: [UUID] = []
+    f.set.onLittleArktArchive = { _ in entry }
+    f.set.onLittleArktTakeBack = { takenBack.append($0); return true }
+    f.set.littleArktConfigure = { $0.drivesDisplayLink = false }
+    let little = try XCTUnwrap(f.set.openLittleArkt(url: EngineWorld.url("little"), profile: f.work))
+    little.finishMotion()
+    little.closeTab(nil)
+    little.finishMotion()
+    XCTAssertTrue(little.isClosed)
+    XCTAssertTrue(f.set.canReopenClosedLittleArkt)
+    for space in [f.office, f.empty] { XCTAssertTrue(f.source.setProfile(space, to: "default")) }
+    try f.source.mutate { try $0.removeProfile(f.work.rawValue) }
+    f.engine.openProfiles.remove(f.work)
+
+    XCTAssertFalse(f.set.canReopenClosedLittleArkt)
+    XCTAssertNil(f.set.reopenClosedLittleArkt())
+    XCTAssertEqual(takenBack, [])
+    XCTAssertTrue(f.set.littleArkts.isEmpty)
+    XCTAssertEqual(f.engine.profileRequests, [])
+  }
+
+  /// Its profile is there but not open: it opens first, and a failure loses nothing.
+  func testAClosedLittleArktWaitsForItsProfile() throws {
+    let f = try makeFixture()
+    var takenBack = 0
+    f.set.onLittleArktArchive = { _ in UUID() }
+    f.set.onLittleArktTakeBack = { _ in takenBack += 1; return true }
+    f.set.littleArktConfigure = { $0.drivesDisplayLink = false }
+    let little = try XCTUnwrap(f.set.openLittleArkt(url: EngineWorld.url("little"), profile: f.work))
+    little.finishMotion()
+    little.closeTab(nil)
+    little.finishMotion()
+    f.engine.openProfiles.remove(f.work)
+    f.engine.failingProfiles = [f.work]
+    XCTAssertNil(f.set.reopenClosedLittleArkt())
+    waitUntil("the failure") { f.window.toasts.current?.text == "The Work profile didn't open" }
+    XCTAssertEqual(takenBack, 0)
+    XCTAssertTrue(f.set.canReopenClosedLittleArkt)
+
+    f.engine.failingProfiles = []
+    XCTAssertNil(f.set.reopenClosedLittleArkt())
+    waitUntil("the window") { f.set.littleArkts.count == 1 }
+    XCTAssertEqual(f.set.littleArkts.first?.profile, f.work)
+    XCTAssertEqual(takenBack, 1)
+  }
+
+  /// Pinned while its profile opens: the row stays, and no window opens.
+  func testARowPinnedMeanwhileDoesNotLeaveForLittleArkt() throws {
+    let f = try makeFixture(opensWork: false)
+    f.engine.heldProfiles = [f.work]
+    let row = f.officeTabs[0]
+    XCTAssertEqual(f.window.onMoveToLittleArkt?(row, EngineWorld.url("w0")), true)
+    waitUntil("the profile is asked for") { f.engine.waitingOpens(of: f.work) == 1 }
+    try f.source.moveNodes([row], to: .pinned(f.office), at: 0)
+    f.engine.finishOpening(f.work)
+    waitUntil("nothing waits any more") { f.set.beginDeleting(f.work.rawValue) }
+    XCTAssertEqual(f.source.children(of: .pinned(f.office)), [row])
+    XCTAssertTrue(f.set.littleArkts.isEmpty)
+  }
+
+  /// Opt-Cmd-click on a pinned row or a Favorite before its profile is open.
+  func testALinkForLittleArktOpensItsProfileFirst() throws {
+    let f = try makeFixture(opensWork: false)
+    f.set.littleArktConfigure = { $0.drivesDisplayLink = false }
+    f.window.sidebarController.showSpace(f.office)
+    XCTAssertEqual(f.window.frontProfile, f.work, "the case under test")
+    f.window.onOpenLinkInLittleArkt?(EngineWorld.url("link"), nil)
+    waitUntil("the window") { f.set.littleArkts.count == 1 }
+    XCTAssertEqual(f.set.littleArkts.first?.profile, f.work)
   }
 
   // MARK: Little Arkt's Open in, across profiles
@@ -641,6 +826,49 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertEqual(told, [ProfileMover.failure(of: "Work")])
     XCTAssertEqual(little.shownTab, tab)
     XCTAssertEqual(f.source.children(of: .today(f.office)), f.officeTabs)
+  }
+
+  /// No main window is open, and the new one opens on a Space of Work.
+  func testOpenInWithoutAMainWindowAsksForTheSpaceANewOneShows() throws {
+    for inNewWindow in [false, true] {
+      let f = try makeFixture()
+      let (little, tab) = try littleArkt(f)
+      f.window.close()
+      XCTAssertTrue(f.source.setProfile(f.home, to: f.work.rawValue))
+      XCTAssertNil(f.set.primaryRegular, "the case under test")
+      let open = { inNewWindow ? little.openInNewWindow() : little.openIn() }
+      f.agrees = false
+      open()
+      little.finishMotion()
+      XCTAssertEqual(f.questions, [ProfileMoveQuestion(tabs: 1, destination: "Home", profile: "Work",
+                                                       hasOpenPage: true)])
+      XCTAssertTrue(f.set.controllers.isEmpty, "no window before the answer")
+      XCTAssertEqual(little.shownTab, tab)
+
+      f.agrees = true
+      open()
+      little.finishMotion()
+      let window = try XCTUnwrap(f.set.primaryRegular)
+      XCTAssertEqual(window.currentSpace, f.home)
+      let row = try XCTUnwrap(f.source.children(of: .today(f.home)).first)
+      XCTAssertFalse(f.homeTabs.contains(row))
+      XCTAssertEqual(window.currentNode, row)
+      XCTAssertNil(f.engine.snapshot(of: tab))
+    }
+  }
+
+  func testOpenInWithoutAMainWindowLeavesNoneBehindWhenTheProfileDoesNotOpen() throws {
+    let f = try makeFixture(opensWork: false)
+    f.engine.failingProfiles = [f.work]
+    var told: [String] = []
+    f.set.profileMover.tell = { text, _ in told.append(text) }
+    let (little, tab) = try littleArkt(f)
+    f.window.close()
+    XCTAssertTrue(f.source.setProfile(f.home, to: f.work.rawValue))
+    little.openIn()
+    waitUntil("the failure") { told.count == 1 }
+    XCTAssertTrue(f.set.controllers.isEmpty)
+    XCTAssertEqual(little.shownTab, tab)
   }
 
   func testOpenInInsideAProfileIsNotAsked() throws {

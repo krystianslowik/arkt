@@ -13,8 +13,6 @@ public final class ProfilesModel: SettingsProfiles {
   private let times: ArchiveSettingsModel
   private let engine: any EngineClient
   private let windows: ShellWindowSet
-  /// Being deleted by the engine: no Space can take them any more.
-  private var leaving: Set<ProfileID> = []
 
   public init(source: ModelSidebarSource, archive: ArchiveCoordinator, times: ArchiveSettingsModel,
               engine: any EngineClient, windows: ShellWindowSet) {
@@ -31,6 +29,7 @@ public final class ProfilesModel: SettingsProfiles {
   public var profiles: [SettingsProfile] {
     let inLittleArkt = windows.littleArktProfiles
     let downloading = Set(downloads?.downloads.filter(\.state.isActive).map(\.profile.rawValue) ?? [])
+    let leaving = windows.profilesBeingDeleted                  // no Space can take them any more
     let known = source.sidebar.profiles.filter { !leaving.contains($0.id) }
     return (known.filter { $0.id == Profile.defaultID } + known.filter { $0.id != Profile.defaultID }).map {
       SettingsProfile(id: $0.id, name: $0.name, color: $0.color,
@@ -70,11 +69,11 @@ public final class ProfilesModel: SettingsProfiles {
   }
 
   /// The engine first: when it fails, nothing has changed. After it the profile is empty, so a quit in between loses
-  /// nothing more.
+  /// nothing more. False at once while a change waits for the profile to open.
   public func delete(_ id: String) -> Task<Bool, Never> {
-    guard (try? source.sidebar.checkRemovable(id)) != nil, leaving.insert(id).inserted else { return Task { false } }
+    guard (try? source.sidebar.checkRemovable(id)) != nil, windows.beginDeleting(id) else { return Task { false } }
     return Task { [self] in
-      defer { leaving.remove(id) }
+      defer { windows.endDeleting(id) }
       guard await engine.deleteProfile(EngineProfileID(id)),
             (try? archive.removeProfile(id)) != nil else { return false }
       times.removeProfile(id)

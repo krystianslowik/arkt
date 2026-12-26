@@ -128,14 +128,7 @@ public final class SpacesMover {
   @discardableResult
   public func undo(_ move: SpacesMove) -> (again: SpacesMove?, wasRefused: Bool) {
     var runs: [(nodes: [NodeID], location: SidebarLocation, order: [NodeID], last: Int)] = []
-    let rows = move.rows.compactMap { row -> (node: NodeID, location: SidebarLocation, order: [NodeID], at: Int)? in
-      guard source.node(row.node) != nil, source.parent(of: row.node) == row.to else { return nil }
-      let crosses = !move.changedProfile.isEmpty
-      let isFromThere = canReturn(from: row.to, to: row.from, acrossProfiles: crosses)
-      let location = isFromThere ? row.from : row.section
-      guard isFromThere || canReturn(from: row.to, to: location, acrossProfiles: crosses) else { return nil }
-      return (row.node, location, isFromThere ? row.order : [], row.order.firstIndex(of: row.node) ?? 0)
-    }
+    let rows = returningRows(of: move)
     // Rows that stood together go back together, in one write.
     for row in rows.sorted(by: { $0.at < $1.at }) {
       if let index = runs.firstIndex(where: { $0.location == row.location && $0.order == row.order
@@ -273,6 +266,28 @@ public final class SpacesMover {
     case .pinned(let space), .today(let space): space
     case .folder(let node), .split(let node): source.spaceID(containing: node)
     case .favorites: nil
+    }
+  }
+
+  private typealias ReturningRow = (node: NodeID, location: SidebarLocation, order: [NodeID], at: Int)
+
+  /// The rows `undo` takes back, and where each goes.
+  private func returningRows(of move: SpacesMove) -> [ReturningRow] {
+    let crosses = !move.changedProfile.isEmpty
+    return move.rows.compactMap { row in
+      guard source.node(row.node) != nil, source.parent(of: row.node) == row.to else { return nil }
+      let isFromThere = canReturn(from: row.to, to: row.from, acrossProfiles: crosses)
+      let location = isFromThere ? row.from : row.section
+      guard isFromThere || canReturn(from: row.to, to: location, acrossProfiles: crosses) else { return nil }
+      return (row.node, location, isFromThere ? row.order : [], row.order.firstIndex(of: row.node) ?? 0)
+    }
+  }
+
+  /// The tabs that get another profile when `move` is taken back: those in its rows now, not those it once moved.
+  func tabsChangingProfile(undoing move: SpacesMove) -> [NodeID] {
+    returningRows(of: move).flatMap { row in
+      let profile = source.profile(at: row.location)
+      return SidebarShare.tabs(in: [row.node], of: source).filter { source.profile(of: $0) != profile }
     }
   }
 

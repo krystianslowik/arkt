@@ -293,7 +293,7 @@ final class LittleArktMenusTests: XCTestCase {
     _ = try mainWindowWithPage(set)
     let little = try openLittle(set, engine, title: "Atlas")
 
-    XCTAssertFalse(little.onOpenInNewWindow(TabID(), nil))
+    XCTAssertFalse(little.onOpenInNewWindow(TabID(), nil, nil))
 
     XCTAssertEqual(set.controllers.count, 1, "the window opened for the page closed again")
   }

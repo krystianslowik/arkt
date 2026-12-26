@@ -120,7 +120,8 @@ pages is open. Names stand in the title and text, where they wrap, never on a bu
 ### A tab moves to a Space with another profile (`move`, BH-042)
 
 Asked for every way a user moves a tab to a Space: a drag, "Move To", the Library. Not asked when a move is undone: the
-page reloads once more, and text typed since the move is lost, which is accepted. Not asked either when an item comes
+page reloads once more. A page that asks before it closes does so then too; when the user stays on it, or it waits for an
+answer already, nothing moves and the move can still be undone. Not asked either when an item comes
 back from the Archive, also when its Space is gone and it goes to another one: it has no open page. The tab stays where
 it is until the answer. Several tabs, a split or a folder with tabs are one question, with the number of tabs. An empty
 folder does not ask. A tab without an open page asks too, because it will open with other sign-ins.

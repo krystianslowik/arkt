@@ -486,12 +486,29 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   /// Takes the newest move back. One whose rows have all moved on since has nothing to take back: with `triesOlder` the
   /// next older one is tried. One the sidebar refuses whole stays the newest, so it can be tried again, and no older
   /// one goes before it. When only some rows are refused, the others go back and the refused ones stay where they are.
+  ///
+  /// A page that has to open again in its old profile and asks before it closes is asked first (#101). The move stays
+  /// the newest until every page has agreed to go; one that stays, or that waits for an answer already, stops it.
   private func step(from: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>,
                     to: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>, verb: String,
                     triesOlder: Bool = true) {
     toasts.dismiss { $0.kind == .undo }
-    while let move = self[keyPath: from].popLast() {
-      let (again, wasRefused) = takeBack(move)
+    while let move = self[keyPath: from].last {
+      let tabs = mover.tabsChangingProfile(undoing: move)
+      if let profileMover, !tabs.isEmpty {
+        if profileMover.isWaitingToClose(tabs) { return showError(ProfileMover.waitsToClose) }
+        let asks = profileMover.askBeforeClosing(tabs) { [weak self] leaves in
+          guard let self else { return }
+          if leaves, self[keyPath: from].last == move {
+            return step(from: from, to: to, verb: verb, triesOlder: triesOlder)
+          }
+          profileMover.showLeftPages()
+          if !leaves { showError(ProfileMover.staysOpen) }
+        }
+        if asks { return }
+      }
+      self[keyPath: from].removeLast()
+      let (again, wasRefused) = takeBack(move, reloading: tabs)
       if let again {
         self[keyPath: to].append(again)
         showMoved(again)
@@ -503,11 +520,11 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     }
   }
 
-  /// Pages that got another profile open again in the old one, without a question.
-  private func takeBack(_ move: SpacesMove) -> (again: SpacesMove?, wasRefused: Bool) {
-    guard !move.changedProfile.isEmpty, let profileMover else { return mover.undo(move) }
-    var result: (again: SpacesMove?, wasRefused: Bool) = (nil, false)
-    profileMover.exchange(move.changedProfile.filter { source.node($0) != nil }) {
+  /// The pages of `tabs` open again in their old profile.
+  private func takeBack(_ move: SpacesMove, reloading tabs: [NodeID]) -> (again: SpacesMove?, wasRefused: Bool) {
+    guard !tabs.isEmpty, let profileMover else { return mover.undo(move) }
+    var result: (again: SpacesMove?, wasRefused: Bool) = (nil, true)            // refused, unless it gets to the rows
+    profileMover.exchange(tabs) {
       result = mover.undo(move)
       return result.again != nil
     }

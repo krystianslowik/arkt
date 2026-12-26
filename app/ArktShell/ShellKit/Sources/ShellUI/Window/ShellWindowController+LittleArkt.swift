@@ -20,7 +20,7 @@ extension ShellWindowController: LittleArktFlightDestination {
 
   /// Whether `tab` can come to `space` with its page: a page cannot change its profile (#610).
   private func canReceive(_ tab: TabID, in space: SpaceID) -> Bool {
-    sidebar.space(space).map { EngineProfileID($0.profile) } == engineProfile(ofTab: tab)
+    sidebar.space(space).map { EngineProfileID($0.profile) } == engineProfile(ofTab: tab) ?? .default
   }
 
   /// `space` has another profile: the address of `tab` opens there as a new page, and the old one closes. The question

@@ -308,6 +308,11 @@ public struct EngineHarness {
 ///     of every window that listed it, announced with `.extensionActionsChanged` on each; with Report abuse off it
 ///     opens no tab. An id the engine does not have changes nothing. Not applicable to an engine without
 ///     `EngineExtensions` or without the `removableExtension` driver.
+/// 41. Deleting a profile (#101, #611). `deleteProfile` is false, and changes nothing, for Default and while a window
+///     of the profile is open. Once its windows are closed it is true, and the profile is not open any more. Not
+///     applicable while `offersProfiles` is false. An engine that offers profiles names the profile of the page that
+///     started a download in `DownloadItem.profile` (needs the `startIn` download driver): Settings does not delete a
+///     profile with a running one.
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.
