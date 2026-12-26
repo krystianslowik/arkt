@@ -145,7 +145,8 @@ final class IncognitoCloseQuestionTests: XCTestCase {
     gate.withdrawCloseQuestion = { [question] in question.withdraw() }
     start()
     try pressClose(window)
-    XCTAssertEqual(gate.begin(.init(downloads: { [windows] in windows?.runningDownloadCount ?? 0 })), .ask(.downloads(1)))
+    XCTAssertEqual(gate.begin(.init(downloads: { [windows] in windows?.runningDownloadCount ?? 0 })),
+                   .ask(.downloads(1)))
     XCTAssertNil(question.sheet)
     XCTAssertNil(window.window?.attachedSheet)
     XCTAssertFalse(window.isClosed)
