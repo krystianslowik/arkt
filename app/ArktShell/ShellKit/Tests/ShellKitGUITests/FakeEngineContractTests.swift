@@ -87,6 +87,12 @@ final class FakeEngineContractTests: XCTestCase {
   }
   // Rule 18 (#370): WKWebView's takeSnapshot of a page shown in a window.
   func testPageImageFitsTheCaps() async throws { try await EngineContract.pageImageFitsTheCaps(harness) }
+  func testFullPageCaptureHoldsTheWholePage() async throws {
+    try await EngineContract.fullPageCaptureHoldsTheWholePage(harness)
+  }
+  func testStoppedFullPageCaptureGivesNothing() async throws {
+    try await EngineContract.stoppedFullPageCaptureGivesNothing(harness)
+  }
   func testPageImageOfAClosedTabIsNil() async throws { try await EngineContract.pageImageOfAClosedTabIsNil(harness) }
   // Rule 19 (#400): WKWebView dialogs go through its own UI delegate; the FakeEngine raises none.
   func testDialogIsReportedAnsweredAndEndedOnce() async throws {

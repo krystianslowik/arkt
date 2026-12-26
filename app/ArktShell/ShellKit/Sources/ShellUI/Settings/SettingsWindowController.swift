@@ -62,6 +62,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   /// Settings > Shortcuts > Hold a key (#561).
   var commandHoldSwitch: SettingsSwitch?
   var controlHoldSwitch: SettingsSwitch?
+  var heldDragSwitch: SettingsSwitch?
   var importButton: ArchivePillButton?
   /// Settings > Privacy > Crash reports (#129).
   var crashReportsSwitch: SettingsSwitch?
@@ -514,6 +515,7 @@ extension SettingsWindowController: AppSettingsObserver {
     reorderHapticsSwitch?.setOn(settings.playsReorderHaptics, animated: true)
     commandHoldSwitch?.setOn(settings.opensCommandBarOnCommandHold, animated: true)              // #561
     controlHoldSwitch?.setOn(settings.searchesMenusOnControlHold, animated: true)
+    heldDragSwitch?.setOn(settings.capturesOnHeldDrag, animated: true)                           // #646
     crashReportsSwitch?.setOn(settings.sendsCrashReports, animated: true)
     applySendCrashReportState()                     // #129
     applyDownloadLocation()                         // #132

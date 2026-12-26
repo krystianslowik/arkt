@@ -114,6 +114,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       guard phaseName != Self.name(of: oldValue) else { return }
       javaScriptDialogs.refresh()                                       // a panel goes while the window is not open
       infobarStrips.refresh()
+      capture.refresh()                                                 // #646: the page is on its way out
     }
   }
   var phaseName: PhaseName { Self.name(of: phase) }
@@ -130,6 +131,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   private(set) lazy var infobarStrips = makeInfobarPresenter()
   /// The crashed tab view over the page when its process went away (#683).
   private(set) lazy var crashedTabs = makeCrashedTabPresenter()
+  /// Capture (#646); see `+Capture`.
+  private(set) lazy var capture = makeCapture()
   private let animator = LittleArktAnimator(scene: .rest)
   private var tabObservation: EngineObservation?
   private var windowObservation: EngineObservation?
@@ -222,6 +225,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     rootView.onLayout = { [weak self] in
       self?.javaScriptDialogs.layoutDidFinish()
       self?.infobarStrips.layoutDidFinish()
+      self?.capture.layoutDidFinish()
     }
     topBar.openButton.target = self
     topBar.openButton.action = #selector(openInAction(_:))
@@ -351,6 +355,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   }
 
   private func handle(_ event: EngineEvent) {
+    capture.handle(event)                                     // #646
     switch event {
     case .tabCreated(let tab) where shownTab == nil, .activeTabChanged(let tab):
       guard phaseName == .open || phaseName == .pending else { return }
@@ -509,6 +514,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   public func windowWillClose(_ notification: Notification) {
     rootView.removeToolTipsInSubtree()
     flight?.abort(.smallWindowClosing)                        // the page lands in the main window first
+    capture.cancel(returnsFocus: false)
     javaScriptDialogs.closeAll()                              // the engine ends the dialog; nothing answers it
     infobarStrips.closeAll()
     send(.windowWillClose)
@@ -872,7 +878,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
                      securityNote: PageInfoModel.pill(for: info)?.description,
                      openLabel: LittleArktCopy.openLabel(isPopup: isPopup, spaceName: target?.title),
                      openHelp: LittleArktCopy.openHelp(isPopup: isPopup, spaceName: target?.title),
-                     accent: !isPopup, swatch: target?.theme.baseColors ?? [])
+                     accent: !isPopup && !capture.isCapturing, swatch: target?.theme.baseColors ?? [])
   }
 
   public func windowDidBecomeKey(_ notification: Notification) {
@@ -930,8 +936,12 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
 
 extension LittleArktWindowController: NSMenuItemValidation {
   public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-    if menuItem.action == #selector(reopenClosedTab(_:)) { return canReopenClosed() }
-    return true
+    switch menuItem.action {
+    case #selector(reopenClosedTab(_:)): return canReopenClosed()
+    case #selector(capturePage(_:)): return capture.canStart
+    case #selector(captureFullPage(_:)): return capture.canCaptureFullPage
+    default: return true
+    }
   }
 }
 

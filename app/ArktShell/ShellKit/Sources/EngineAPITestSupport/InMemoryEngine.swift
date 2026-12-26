@@ -85,6 +85,15 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Tabs whose page info panel is open, from `pageInfoDidOpen(tab:)` until `pageInfoDidClose(tab:)` (#782).
   public internal(set) var openPageInfoPanels: Set<TabID> = []
 
+  /// Capture (#646, InMemoryEngine+PageCapture.swift). Test hooks: false for an engine without capture, whose
+  /// `pageCapture` is nil, or for one that captures only the visible page; how many parts a full page has; and whether
+  /// each part waits for `finishFullPagePart()`.
+  public var offersPageCapture = true
+  public var capturesFullPage = true
+  public var fullPageParts = 3
+  public var holdsFullPageParts = false
+  var fullPageGate: CheckedContinuation<Void, Never>?
+
   /// Whether a closed active tab's successor is already active when the close is reported. Activating it then changes
   /// nothing and reports nothing, as Chromium does when its own pick and the client's agree. Off: the successor is
   /// activated, and reported, after the close.
@@ -488,7 +497,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// The size of an in-memory page's frame: a 600 x 360 pt page at 2x.
   public static let framePixelSize = PixelSize(width: 1200, height: 720)
   /// Tabs whose frame cannot be copied (`setFrameAvailable`), as a hidden-and-evicted or discarded tab.
-  private var framesUnavailable: Set<TabID> = []
+  var framesUnavailable: Set<TabID> = []
   /// Test hook: runs after the frame is copied and before the image is returned, as page events can arrive while a
   /// real engine encodes.
   public var beforePageImageReturns: (@MainActor () -> Void)?
@@ -508,10 +517,10 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     if available { framesUnavailable.remove(id) } else { framesUnavailable.insert(id) }
   }
 
-  private static func syntheticFrame(for url: URL) -> CGImage? {
+  static func syntheticFrame(for url: URL, pages: Int = 1) -> CGImage? {
     var hash: UInt64 = 0xCBF2_9CE4_8422_2325
     for byte in url.absoluteString.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01B3 }
-    let size = framePixelSize
+    let size = PixelSize(width: framePixelSize.width, height: framePixelSize.height * pages)
     guard let space = CGColorSpace(name: CGColorSpace.sRGB),
           let context = CGContext(data: nil, width: size.width, height: size.height, bitsPerComponent: 8,
                                   bytesPerRow: 0, space: space,

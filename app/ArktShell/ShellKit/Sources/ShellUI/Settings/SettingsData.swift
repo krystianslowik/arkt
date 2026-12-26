@@ -19,6 +19,8 @@ public struct SettingsServices {
   public var crashReportCount: @MainActor () -> Int = { 0 }
   /// Send Crash Report: opens the newest kept report as a prefilled GitHub issue in the browser.
   public var sendCrashReport: @MainActor () -> Void = {}
+  /// The engine's pages can be captured (#646); without it the setting for a held drag is not listed.
+  public var offersCapture = false
   /// The menu Settings > Shortcuts lists.
   public var shortcutsMenu: @MainActor () -> NSMenu? = { NSApp.mainMenu }
   /// Optional editor supplied by the app for shortcut changes.

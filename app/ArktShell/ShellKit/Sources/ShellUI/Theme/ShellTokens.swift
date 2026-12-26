@@ -95,6 +95,10 @@ public enum ShellTokens {
   /// shows the page barely dimmed.
   public static let commandBarScrim = TokenPair(light: .srgb(hex: 0x202321, alpha: 0.10),
                                                 dark: .srgb(hex: 0x0A0B0A, alpha: 0.28))
+  /// The page around a capture's frame, and all of it behind the full page panel (#646, design/capture).
+  public static let captureScrim = TokenPair(light: .srgb(hex: 0x141618, alpha: 0.34), dark: .black(0.50))
+  /// The frame's size readout, in both appearances; its text is white.
+  static let captureReadout = RGBA.srgb(hex: 0x141618, alpha: 0.78)
   // Toasts (E3a): dark text on a light fill over light themes, light text on a dark fill over dark ones.
   public static let toastSurface = TokenPair(light: .white(0.96), dark: .p3(hex: 0x1C1C20, alpha: 0.96))  // TODO(measure)
   public static let toastText = TokenPair(light: .p3(hex: 0x0E0F10, alpha: 0.90), dark: .white(0.85))

@@ -46,7 +46,7 @@ final class PageDimView: NSView {
 
   /// The view that holds the dim of `page`: its superview, or the page itself when it is its window's content view
   /// (whose superview is the window's frame view) or has no superview.
-  private static func container(of page: NSView) -> NSView {
+  static func container(of page: NSView) -> NSView {
     guard let superview = page.superview, page !== page.window?.contentView else { return page }
     return superview
   }
