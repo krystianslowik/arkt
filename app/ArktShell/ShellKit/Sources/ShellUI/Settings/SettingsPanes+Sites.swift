@@ -34,9 +34,10 @@ extension SettingsWindowController {
 
   /// What Reset Site asks, in the words of the site panel's question (#651, #1252).
   /// TODO(#1252): take the panel's own text once it is in main; it also names Auto Picture in Picture.
+  /// A very long name loses its start: the end says whose site it is ("bank.example.long.evil.example").
   static func resetSiteContent(name: String) -> DialogContent {
     let limit = 80
-    let shown = name.count > limit ? "\(name.prefix(limit / 2))\u{2026}\(name.suffix(limit / 2))" : name
+    let shown = name.count > limit ? "\u{2026}\(name.suffix(limit))" : name
     return DialogContent(title: "Reset settings for \(shown)?",
                          paragraphs: [.init("Permissions go back to their defaults. Cookies and site data stay.",
                                             secondary: true)],

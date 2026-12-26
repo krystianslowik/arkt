@@ -143,7 +143,8 @@ final class SiteSettingsView: SettingsBlockView {
   private func makeRow(_ site: SiteSettingsModel.Site, open: Bool) -> SettingsRowView {
     let row = SettingsRowView(label: site.name, caption: open ? nil : site.summary,
                               leading: ExtensionLetterTile(letter: site.letter),
-                              trailing: [SiteDisclosureView(open: open)], singleLine: !open, open: open)
+                              trailing: [SiteDisclosureView(open: open)], singleLine: !open, cutsLabelAtStart: true,
+                              open: open)
     row.toolTip = open ? nil : site.name
     let button = SettingsRowButton(label: site.name)
     button.setAccessibilityHelpWithCell(open ? "Hides its permissions" : "Shows its permissions")

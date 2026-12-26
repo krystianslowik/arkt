@@ -31,6 +31,9 @@ final class SiteSettingsScreenshotTests: XCTestCase {
     if !suiteName.isEmpty { UserDefaults().removePersistentDomain(forName: suiteName) }
   }
 
+  private static let long =
+    "https://a-very-long-name-for-a-field-guide-with-many-words-and-one-more-label.archive.fieldguide.example"
+
   private static func engine() -> InMemoryEngine {
     let engine = InMemoryEngine()
     let sites: [(String, [(SitePermissionKind, PermissionSetting)])] = [
@@ -53,6 +56,11 @@ final class SiteSettingsScreenshotTests: XCTestCase {
     let states: [(String, InMemoryEngine, (SettingsWindowController) -> Void)] = [
       ("list", Self.engine(), { _ in }),
       ("open", Self.engine(), { Self.press("row.https://fieldguide.example", in: $0) }),
+      ("open-long", Self.engine(), { Self.press("row.\(Self.long)", in: $0) }),
+      ("question-long", Self.engine(), {
+        Self.press("row.\(Self.long)", in: $0)
+        Self.press("reset", in: $0)
+      }),
       ("search", Self.engine(), { $0.siteSettingsView?.setSearch("fieldguide") }),
       ("no-match", Self.engine(), { $0.siteSettingsView?.setSearch("nothing") }),
       ("empty", InMemoryEngine(), { _ in }),

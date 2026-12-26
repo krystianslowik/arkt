@@ -326,10 +326,23 @@ final class SiteSettingsWindowTests: XCTestCase {
     XCTAssertEqual(camera.selectedTitle, "Block")
   }
 
-  func testAVeryLongNameIsShortenedInTheQuestion() {
-    let title = SettingsWindowController.resetSiteContent(name: String(repeating: "a", count: 200) + ".example").title
+  /// A name that starts like a bank and belongs to someone else: its end stays in sight, and VoiceOver hears it all.
+  func testALongNameKeepsItsEnd() throws {
+    let host = "bank.example." + String(repeating: "long-label.", count: 12) + "other.example"
+    let engine = InMemoryEngine()
+    engine.setPermission(.camera, to: .allow, forOrigin: "https://\(host)")
+    let controller = open(engine)
+    XCTAssertEqual(try row("https://\(host)", in: controller).labelLineBreak, .byTruncatingHead)
+    let button = try find("row.https://\(host)", in: controller, as: NSButton.self)
+    XCTAssertEqual(button.cell?.accessibilityLabel(), host)
+
+    try press("row.https://\(host)", in: controller)
+    try press("reset", in: controller)
+    let title = try XCTUnwrap(controller.resetSheet).view.titleField.stringValue
     XCTAssertLessThan(title.count, 110)
-    XCTAssertTrue(title.hasSuffix(".example?"), "the end says whose site it is")
+    XCTAssertTrue(title.hasPrefix("Reset settings for \u{2026}"), title)
+    XCTAssertTrue(title.hasSuffix("long-label.other.example?"), title)
+    XCTAssertFalse(title.contains("bank.example"), title)
   }
 
   // MARK: Keyboard

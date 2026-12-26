@@ -120,6 +120,7 @@ and translate exceptions (they live in the page's site controls).
   until the site closes, so the choice can be taken back. *Reset Site...* is the site panel's action (#651) with the
   same name and the same question: the site's settings go back to their defaults, cookies and site data stay. Focus
   starts on Cancel, and Return resets nothing. There is no button for all sites at once.
+  A name too long for its line loses its start, in the row and in the question: the end says whose site it is.
 - **Changes apply at once**; there is no Save or Cancel. Every value is observed by every window (the
   `ToolbarSetting` pattern: one shared store, weak observers).
 - **Deep links**: other surfaces open a pane directly: the "Edit the shortcut" toast (BH-195) opens Shortcuts with the
