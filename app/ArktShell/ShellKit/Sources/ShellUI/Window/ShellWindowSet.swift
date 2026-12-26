@@ -164,6 +164,9 @@ public final class ShellWindowSet {
     return windows
   }
 
+  /// The Library's board of Spaces, once it was made (#1271).
+  weak var spacesSection: SpacesSectionController?
+
   /// The window app-level feedback goes to (toasts, the import summary): the one most recently main, else the first
   /// open one.
   public var primary: ShellWindowController? {
@@ -739,9 +742,10 @@ public final class ShellWindowSet {
     controllers.reduce(into: []) { $0.formUnion($1.nodesHoldingClose) }
   }
 
-  /// The closed rows any window can still take back from the Archive, for `ArchiveCoordinator.heldForReopen` (#1072).
+  /// The closed rows any window, or the Library's board, can still take back from the Archive, for
+  /// `ArchiveCoordinator.heldForReopen` (#1072).
   public var archivedRowsToReopen: Set<NodeID> {
-    controllers.reduce(into: []) { $0.formUnion($1.archivedRowsToReopen) }
+    controllers.reduce(into: spacesSection?.archivedRowsToReopen ?? []) { $0.formUnion($1.archivedRowsToReopen) }
   }
 
   /// What auto-archive skips this pass: every window's visible tabs, the tabs that would hold their close,

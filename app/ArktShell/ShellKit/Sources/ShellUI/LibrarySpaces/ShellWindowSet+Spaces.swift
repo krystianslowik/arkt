@@ -12,6 +12,7 @@ extension ShellWindowSet {
     section.browserWindows = { [weak self] in (self?.controllers ?? []).filter { !$0.isPrivateWindow } }
     section.browserWindow = { [weak self] in self?.primaryRegular }
     section.openBrowserWindow = { [weak self] in self?.openWindow(opensFirstTab: false) }
+    spacesSection = section
     return section
   }
 }

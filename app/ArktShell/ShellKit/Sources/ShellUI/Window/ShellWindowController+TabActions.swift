@@ -157,12 +157,9 @@ extension ShellWindowController {
   /// After a Clear, and each time a row that waited for its page went.
   func tellReportedClears() {
     for var clear in reportedClears {
-      let isKept = reopenStack.items.contains { item in
-        if case .batch(let batch) = item { batch.id == clear.batch } else { false }
-      }
       let gone = clear.rows.filter { sidebar.node($0) == nil }
       reportedClears.removeAll { $0.batch == clear.batch }
-      guard isKept else { continue }                                 // taken back already, or fell off the stack
+      guard reopenStack.contains(batch: clear.batch) else { continue }      // taken back already, or fell off the stack
       let isNews = gone.count > clear.told
       clear.told = gone.count
       if clear.rows.contains(where: { pendingArchives[$0] != nil }) { reportedClears.append(clear) }

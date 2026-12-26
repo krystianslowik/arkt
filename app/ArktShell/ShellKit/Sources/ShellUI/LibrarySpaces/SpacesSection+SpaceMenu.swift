@@ -63,7 +63,7 @@ extension SpacesSectionController {
         if let window, regularWindows.contains(where: { $0 === window }) { return window.undo(batch: id) }
         return onReopenArchived?(rows).isEmpty == false
       }
-      self?.showCleared(id, tabs: gone.reduce(0) { $0 + (counts[$1] ?? 0) }, undo: undo)
+      self?.showCleared(id, rows: Set(gone), tabs: gone.reduce(0) { $0 + (counts[$1] ?? 0) }, undo: undo)
     }
     if let window = window(for: space) {
       window.clearToday(space) { [weak window] batch, gone in show(batch, gone, window) }

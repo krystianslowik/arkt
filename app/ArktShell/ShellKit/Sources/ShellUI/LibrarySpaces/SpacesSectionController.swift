@@ -66,9 +66,12 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   private struct Clear {
     let id: UUID
     var moves: Int
+    var rows: Set<NodeID>
     var undo: @MainActor () -> Bool
   }
   private var clears: [Clear] = []
+  /// The rows an Undo here can still take back from the Archive, so it keeps their entries (#1072).
+  var archivedRowsToReopen: Set<NodeID> { clears.reduce(into: []) { $0.formUnion($1.rows) } }
   /// The column the keyboard goes to.
   private weak var focusedColumn: SpacesColumnView?
   private weak var targetColumn: SpacesColumnView?
@@ -510,11 +513,12 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
 
   /// Today tabs went to the Archive from the menu of a Space (#1271): the message is where the user clicked. The same
   /// `id` again: more of that Clear's tabs went.
-  func showCleared(_ id: UUID, tabs: Int, undo: @escaping @MainActor () -> Bool) {
+  func showCleared(_ id: UUID, rows: Set<NodeID>, tabs: Int, undo: @escaping @MainActor () -> Bool) {
     if let index = clears.firstIndex(where: { $0.id == id }) {
+      clears[index].rows = rows
       clears[index].undo = undo
     } else {
-      clears.append(Clear(id: id, moves: undoStack.count, undo: undo))
+      clears.append(Clear(id: id, moves: undoStack.count, rows: rows, undo: undo))
       if clears.count > Self.undoLimit { clears.removeFirst() }
       redoStack = []
     }
