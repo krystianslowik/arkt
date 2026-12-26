@@ -181,7 +181,7 @@ A sheet taller than the page scrolls between its title and its buttons.
 ![Passwords in Settings](screens/settings-passwords-light.png)
 
 One row in Privacy: "Saved passwords", "Opens the list in a tab. macOS asks before a password is shown.", Open. It opens Chromium's
-password page, as decided in #632. The list of sites and user names itself is visible without being asked.
+password page, as decided in #632. A list of our own, for later, is drawn in [`design/passwords`](../passwords/README.md). The list of sites and user names itself is visible without being asked.
 
 ## Motion and VoiceOver
 
