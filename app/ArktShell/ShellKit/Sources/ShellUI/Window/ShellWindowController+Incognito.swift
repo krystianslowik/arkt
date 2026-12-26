@@ -166,7 +166,7 @@ extension ShellWindowController {
 
   /// Closes `tab`, one of this window's private pages, unless it is the last one. False when it is not closed here. A
   /// page whose close is already held at its leave-site prompt is left to that prompt: true, and nothing is pushed. The
-  /// same while the question about Incognito downloads is open.
+  /// same for the last open page while the question about Incognito downloads is up.
   @discardableResult
   func closePrivatePage(_ tab: TabID) -> Bool {
     guard privateTabs.contains(tab), privateTabs.count > 1 else { return false }
