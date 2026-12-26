@@ -155,7 +155,8 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     if startsOver {
       searchTask?.cancel()
       searchField.stringValue = ""
-      if isFiltered { clearList() }                    // rows of the last search are no answer to an empty field
+      // Rows of the last search are no answer to an empty field.
+      if shownQuery != BrowsingHistoryQuery() { clearList() }
       query = BrowsingHistoryQuery()
       updateCounts()
       sourcePopUp.selectItem(at: 0)
@@ -399,16 +400,17 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     table.hoverUnderPointer()
   }
 
-  private func isBeingDeleted(_ visit: BrowsingVisit) -> Bool {
-    let id = pageID(of: visit)
-    return deletions.values.contains {
-      switch $0 {
-      case .pages(let pages, let source): (source == .all || source == shownQuery.source) && pages.contains(id)
-      case .matching(let gone):
-        (gone.source == .all || gone.source == shownQuery.source)
-          && (gone.text.isEmpty || gone.text == shownQuery.text)
-          && gone.interval.map { visit.visited >= $0.start && visit.visited < $0.end } ?? true
-      }
+  private func isBeingDeleted(_ visit: BrowsingVisit) -> Bool { deletions.values.contains { covers($0, visit) } }
+
+  /// Whether nothing is left of a listed page once `deletion` is done, as far as the rows on screen can tell.
+  private func covers(_ deletion: Deletion, _ visit: BrowsingVisit) -> Bool {
+    switch deletion {
+    case .pages(let pages, let source):
+      (source == .all || source == shownQuery.source) && pages.contains(pageID(of: visit))
+    case .matching(let gone):
+      (gone.source == .all || gone.source == shownQuery.source)
+        && (gone.text.isEmpty || gone.text == shownQuery.text)
+        && gone.interval.map { visit.visited >= $0.start && visit.visited < $0.end } ?? true
     }
   }
 
@@ -441,7 +443,9 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
 
   /// The empty state, the counts and the footer.
   private func updateState() {
-    let empty = visits.isEmpty && !mayHaveMore && load.phase != .nextPage
+    var isReadingAnew = false                        // no word about a new search before its answer
+    if case .firstPage = load.phase { isReadingAnew = true }
+    let empty = visits.isEmpty && !mayHaveMore && load.phase != .nextPage && !isReadingAnew
     emptyState.isHidden = !empty
     scrollView.isHidden = empty
     let hadRetry = !tryAgainPill.isHidden
@@ -581,7 +585,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
         count: count, isFiltered: isFiltered))
       sheet.onFinish = { [weak self] confirmed in
         self?.deleteDaySheet = nil
-        if confirmed { self?.delete(day, matching: gone, count: count) }
+        if confirmed { self?.deleteDay(matching: gone, count: count) }
       }
       self.deleteDaySheet = sheet
       sheet.begin(on: window)
@@ -589,11 +593,10 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   }
 
   /// `count`: the pages that go, also those not listed yet; nil when they could not be counted.
-  private func delete(_ day: HistoryDay, matching query: BrowsingHistoryQuery, count: Int?) {
+  private func deleteDay(matching query: BrowsingHistoryQuery, count: Int?) {
     endFade()
-    let gone = IndexSet(visits.indices.filter {
-      visits[$0].visited >= day.interval.start && visits[$0].visited < day.interval.end
-    })
+    // Another list may have come while the sheet asked: what stays in that one keeps its row.
+    let gone = IndexSet(visits.indices.filter { covers(.matching(query), visits[$0]) })
     delete(.matching(query), rows: gone, selecting: nil,
            saying: "\(count.map(HistoryText.pages) ?? "Pages") deleted") { try await $0.delete(matching: query) }
   }

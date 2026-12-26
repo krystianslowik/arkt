@@ -269,6 +269,25 @@ final class HistoryInLibraryTests: XCTestCase {
     XCTAssertEqual(section.visits.count, 5)
   }
 
+  /// The search was cleared, but the section was left before the whole list was read.
+  func testRowsOfAClearedSearchAreGoneWhenTheSectionOpensAgain() async throws {
+    visitThreeDays()
+    await open()
+    section.setSearchText("d.example")
+    await section.pendingLoad?.value
+    history.holdsReads = true
+    section.setSearchText("")
+    await suspendUntil("the whole list is read") { history.held.count == 1 }
+    library.select(.downloads)
+    library.select(.history)
+    XCTAssertEqual(lines, [])
+    await suspendUntil("it is read again") { history.held.count == 2 }
+    history.holdsReads = false
+    history.release()
+    await section.pendingLoad?.value
+    XCTAssertEqual(section.visits.count, 5)
+  }
+
   // MARK: Search and filter
 
   /// The last list's count is no count of the new results.
@@ -604,6 +623,54 @@ final class HistoryInLibraryTests: XCTestCase {
     let imported = try await memory.count(matching: .init(source: .imported))
     XCTAssertEqual([local, imported], [1, 0], "the visit made here was not on the list")
     XCTAssertEqual(lines, ["Today", "both"])
+  }
+
+  /// The new list lands while the sheet asks: the visit made here stays on it, also until the engine is done.
+  func testDeleteDayAskedUnderAnotherFilterKeepsTheRowsThatStay() async throws {
+    visit("both", hoursAgo: 1)
+    memory.record([ImportedVisitRecord(url: url("both").absoluteString, title: "both",
+                                       time: ArchiveRow.sampleNow.addingTimeInterval(-7_200), transition: 0)])
+    await open()
+    section.setSource(.imported)
+    await section.pendingLoad?.value
+    history.holdsReads = true
+    section.setSource(.all)
+    await suspendUntil("the new list is read") { history.held.count == 1 }
+    guard case .day(let day)? = section.entries.first else { return XCTFail("no day") }
+    section.askToDelete(day)
+    await section.pendingCount?.value
+    history.holdsReads = false
+    history.release()
+    await section.pendingLoad?.value
+    history.holdsDeletions = true
+    section.deleteDaySheet?.sheet.view.primaryButton.performClick(nil)
+    await suspendUntil("the engine deletes") { history.held.count == 1 }
+    XCTAssertEqual(lines, ["Today", "both"])
+    history.holdsDeletions = false
+    history.release()
+    await settle()
+    XCTAssertEqual(lines, ["Today", "both"])
+    let imported = try await memory.count(matching: .init(source: .imported))
+    XCTAssertEqual(imported, 0)
+  }
+
+  /// The last row goes while a new search is read: whether that finds nothing is not known yet.
+  func testNoEmptyStateBeforeTheSearchIsAnswered() async throws {
+    visit("a", hoursAgo: 1)
+    await open()
+    history.holdsReads = true
+    section.setSearchText("nothing")
+    await suspendUntil("the search is read") { history.held.count == 1 }
+    try select("a")
+    section.deleteSelected()
+    await suspendUntil("the deletion settled") { section.isSettled }
+    XCTAssertEqual(lines, [])
+    XCTAssertTrue(section.emptyState.isHidden)
+    history.holdsReads = false
+    history.release()
+    await section.pendingLoad?.value
+    XCTAssertFalse(section.emptyState.isHidden)
+    XCTAssertEqual(section.emptyState.titleField.stringValue, "No results")
   }
 
   /// Midnight comes while a deleted row fades out: it does not come back.
