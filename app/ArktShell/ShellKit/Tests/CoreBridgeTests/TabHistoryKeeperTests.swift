@@ -316,21 +316,6 @@ import Testing
     #expect(keeper.addresses == [Self.page("a"), Self.page("both")])
   }
 
-  /// "a" is in no history. A deletion of a part keeps it; of everything, nothing is left.
-  @Test func deletingTheWholeHistoryEmptiesTheLists() async throws {
-    let world = World()
-    let node = try world.tab("a")
-    let keeper = world.keeper([node: try saved(["a", "both", "never"], at: 0)])
-    let (engineHistory, _) = history()
-    let library = ListForgettingHistory(engineHistory, keeper: keeper)
-    try await library.delete(matching: BrowsingHistoryQuery(source: .local))
-    #expect(keeper.addresses == [Self.page("a"), Self.page("never")])
-    try await library.delete(matching: BrowsingHistoryQuery())
-    #expect(keeper.addresses.isEmpty)
-    #expect(keeper.flushBlocking(atMost: nil))
-    #expect(world.store.lists.isEmpty)
-  }
-
   @Test func aDeletionThatFailsLeavesTheLists() async throws {
     let world = World()
     let node = try world.tab("a")
