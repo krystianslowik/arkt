@@ -34,9 +34,23 @@ extension SpacesSectionController {
       guard let window = browserWindow?() ?? openBrowserWindow?() else { return }
       window.showWindow(nil)
       window.perform(action, on: space)
-    case .setPinnedCollapsed, .resetPinnedTabs, .clearToday, .copyAllLinks, .moveLeft, .moveRight:
+    case .clearToday: clearToday(space)
+    case .setPinnedCollapsed, .resetPinnedTabs, .copyAllLinks, .moveLeft, .moveRight:
       if let window = browserWindow?() { window.perform(action, on: space) } else { performWithoutWindow(action, space) }
     }
+  }
+
+  /// With a window, that one clears: it knows which pages are on screen, play or hold their close.
+  private func clearToday(_ space: SpaceID) {
+    if let window = browserWindow?() {
+      window.clearToday(space) { [weak self] tabs, undo in self?.showCleared(tabs: tabs, undo: undo) }
+      return
+    }
+    let rows = source.children(of: .today(space)), count = SidebarShare.tabs(in: rows, of: source).count
+    guard !rows.isEmpty, let onArchive else { return }
+    onArchive(rows)
+    let returning = rows.map { ReturningRow(node: $0, location: .today(space), order: rows) }
+    showCleared(tabs: count) { [weak self] in self?.onReopenArchived?(returning).isEmpty == false }
   }
 
   // MARK: No browser window
@@ -56,7 +70,6 @@ extension SpacesSectionController {
 
   private func performWithoutWindow(_ action: SpaceMenuAction, _ space: SpaceID) {
     switch action {
-    case .clearToday: onArchive?(source.children(of: .today(space)))
     case .copyAllLinks(let markdown):
       let links = tabs(of: space).compactMap { node -> SidebarLink? in
         guard case .tab(_, let url, let title)? = source.node(node) else { return nil }

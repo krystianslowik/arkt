@@ -47,18 +47,19 @@ extension ShellWindowController {
   /// spring before they go to the Archive (Reduce Motion: they fade in place); otherwise they go at once. The model
   /// changes when the motion ends, and only for the rows the Clear rules still take then (a row activated, shown in
   /// another window or playing media meanwhile stays). A Clear while one runs is ignored.
-  func clearTodayRows(of space: SpaceID, scope: TodayClearPolicy.Scope) {
+  func clearTodayRows(of space: SpaceID, scope: TodayClearPolicy.Scope,
+                      announce: ArchiveAnnouncement? = nil) {
     let rows = todayRows(of: space, scope: scope)
     guard !rows.isEmpty else { return }
     guard let outline = sidebarController.outline(containing: rows[0]) else {
-      archiveToday(rows)
+      archiveToday(rows, announce: announce)
       return
     }
     outline.runTodayExit(rows) { [weak self] in
       guard let self else { return }
       let still = Set(self.todayRows(of: space, scope: scope))
       let remaining = rows.filter(still.contains)
-      if !remaining.isEmpty { self.archiveToday(remaining) }
+      if !remaining.isEmpty { self.archiveToday(remaining, announce: announce) }
     }
   }
 

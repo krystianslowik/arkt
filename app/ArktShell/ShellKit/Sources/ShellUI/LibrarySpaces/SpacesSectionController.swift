@@ -22,6 +22,8 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   var openBrowserWindow: (@MainActor () -> ShellWindowController?)?
   /// Archives rows while no browser window is open.
   public var onArchive: (@MainActor ([NodeID]) -> Void)?
+  /// Brings rows back that `onArchive` took.
+  public var onReopenArchived: (@MainActor ([ReturningRow]) -> [NodeID: NodeID])?
   /// Removes a Space the user said yes to; its tabs go to the Archive. Nil: Delete Space is off.
   public var onRemoveSpace: (@MainActor (SpaceID) -> Void)?
   var spaceRemovalSheet: DialogSheet?
@@ -57,6 +59,8 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   private var undoStack: [SpacesMove] = []
   private var redoStack: [SpacesMove] = []
   private static let undoLimit = 50
+  /// The Clears of Today, each with how many moves were on the undo stack then, so Undo takes them in order.
+  private var clears: [(moves: Int, undo: @MainActor () -> Bool)] = []
   /// The column the keyboard goes to.
   private weak var focusedColumn: SpacesColumnView?
   private weak var targetColumn: SpacesColumnView?
@@ -90,7 +94,7 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     dragClock.onFrame = { [weak self] seconds in self?.scrollForDrag(seconds: seconds) ?? false }
     board.onUndo = { [weak self] in self?.undo() }
     board.onRedo = { [weak self] in self?.redo() }
-    board.canUndo = { [weak self] in self?.undoStack.isEmpty == false }
+    board.canUndo = { [weak self] in self.map { !$0.undoStack.isEmpty || !$0.clears.isEmpty } ?? false }
     board.canRedo = { [weak self] in self?.redoStack.isEmpty == false }
     board.onShown = { [weak self] in self?.flushIfShown() }
     searchField.placeholder = "Search tabs"
@@ -439,7 +443,10 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     do {
       guard let move = try mover.move(nodes, to: place) else { return false }
       undoStack.append(move)
-      if undoStack.count > Self.undoLimit { undoStack.removeFirst() }
+      if undoStack.count > Self.undoLimit {
+        undoStack.removeFirst()
+        for index in clears.indices { clears[index].moves = max(0, clears[index].moves - 1) }
+      }
       redoStack = []
       showMoved(move)
       // Without a toast of its own, it takes down the one of the move before: that is not the newest any more.
@@ -481,7 +488,38 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     if place.index != nil, let column, !column.column.nodes.isEmpty { focus(column) } else { keepFocus(from: place) }
   }
 
-  func undo() { step(from: \.undoStack, to: \.redoStack, verb: "Undone") }
+  /// The newest first, a move or a Clear. A Clear that a window took back already has nothing to undo.
+  func undo() {
+    while let clear = clears.last, clear.moves >= undoStack.count {
+      clears.removeLast()
+      if undoClear(clear.undo) { return }
+    }
+    step(from: \.undoStack, to: \.redoStack, verb: "Undone")
+  }
+
+  /// Today tabs went to the Archive from the menu of a Space (#1271): the message is where the user clicked.
+  func showCleared(tabs: Int, undo: @escaping @MainActor () -> Bool) {
+    let moves = undoStack.count, place = clears.count
+    clears.append((moves, undo))
+    redoStack = []
+    guard isOpen else { return }
+    let text = ShellWindowController.archivedToastText(count: tabs)
+    toasts.show(Toast(text: text, kind: .undo, actionTitle: "Undo")) { [weak self] in
+      guard let self, clears.count == place + 1, undoStack.count == moves else { return }
+      clears.removeLast()
+      undoClear(undo)
+    }
+    board.needsLayout = true
+  }
+
+  @discardableResult
+  private func undoClear(_ undo: @MainActor () -> Bool) -> Bool {
+    toasts.dismiss { $0.kind == .undo }
+    guard undo() else { return false }
+    announce("Undone")
+    return true
+  }
+
   func redo() { step(from: \.redoStack, to: \.undoStack, verb: "Moved again") }
 
   /// Takes the newest move back. One whose rows have all moved on since has nothing to take back: with `triesOlder` the

@@ -1,4 +1,5 @@
 import AppKit
+import Archive
 @testable import CoreBridge
 import EngineAPITestSupport
 import SidebarModel
@@ -127,6 +128,60 @@ final class SpacesBoardMenuTests: XCTestCase {
     try choose("Move Right", of: work)
     XCTAssertEqual(source.spaceOrder, [home, empty, work])
     XCTAssertTrue(set.controllers.isEmpty)
+  }
+
+  // MARK: Undo of a Clear, where the user clicked
+
+  /// Archives and brings back as the app does, for the board and for every window opened after this.
+  private func keepArchive() {
+    var items: [ArchivedItem] = []
+    let archive: @MainActor ([NodeID]) -> Void = { [unowned self] in items += source.archive($0, reason: .manual, at: .now) }
+    let reopen: @MainActor ([ReturningRow]) -> [NodeID: NodeID] = { [unowned self] rows in
+      let kept = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+      let back = source.restore(rows, from: kept, fallbackSpace: home)
+      items.removeAll { back[$0.id] != nil }
+      return back.mapValues(\.nodeID)
+    }
+    (section.onArchive, section.onReopenArchived) = (archive, reopen)
+    set.configure = { ($0.onArchive, $0.onReopenArchived) = (archive, reopen) }
+  }
+
+  func testUndoOnTheBoardBringsTheTabsBackWithoutAWindow() throws {
+    let second = try source.addTab(url: Self.url("second"), title: "Second", in: .today(work), at: nil)
+    let before = source.children(of: .today(work))
+    XCTAssertEqual(Swift.Set(before), [today, second])
+    keepArchive()
+    try choose("Clear Today Tabs", of: work)
+    XCTAssertTrue(source.children(of: .today(work)).isEmpty)
+    XCTAssertEqual(section.toasts.current?.text, "Archived 2 tabs")
+    section.toasts.performAction()
+    XCTAssertEqual(source.children(of: .today(work)), before)
+    XCTAssertNil(section.toasts.current)
+    XCTAssertTrue(set.controllers.isEmpty)
+  }
+
+  /// One tab too: the board has no other place that says so. The browser window shows nothing.
+  func testWithAWindowTheMessageIsStillOnTheBoard() throws {
+    keepArchive()
+    let window = set.openWindow(opensFirstTab: false)
+    try choose("Clear Today Tabs", of: work)
+    window.settlePendingClear()
+    XCTAssertTrue(source.children(of: .today(work)).isEmpty)
+    XCTAssertEqual(section.toasts.current?.text, "Archived 1 tab")
+    XCTAssertNil(window.toasts.current)
+    section.toasts.performAction()
+    XCTAssertEqual(source.children(of: .today(work)), [today])
+  }
+
+  func testUndoTakesAClearAndMovesInOrder() throws {
+    keepArchive()
+    section.move([pin], toSpace: empty)
+    try choose("Clear Today Tabs", of: work)
+    section.undo()
+    XCTAssertEqual(source.children(of: .today(work)), [today], "the Clear came last")
+    XCTAssertEqual(source.spaceID(containing: pin), empty)
+    section.undo()
+    XCTAssertEqual(source.spaceID(containing: pin), work)
   }
 
   // MARK: Delete
