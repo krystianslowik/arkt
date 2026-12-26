@@ -56,6 +56,7 @@ public final class QuitRunner {
   private let now: @MainActor () -> ContinuousClock.Instant
   private let later: @MainActor (@escaping @MainActor () -> Void) -> Void
   private var waiting: Request?
+  public var isWaiting: Bool { waiting != nil }
 
   public convenience init(quit: @escaping @MainActor () -> Attempt, terminate: @escaping @MainActor () -> Void) {
     self.init(quit: quit, terminate: terminate, modal: .app(), now: { .now }, later: Self.afterAMoment)

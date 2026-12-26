@@ -20,7 +20,6 @@ public final class SidebarBannerCenter {
   var activate: @MainActor () -> Void = { NSApp.activate() }
   /// The question before a restart; one for the whole app.
   private(set) var restartSheet: DialogSheet?
-  private var restartObservation: SidebarBannerObservation?
   /// The save before the question, by the window that asked for it.
   private var saving: (id: UUID, window: ObjectIdentifier)?
   private var powerOffObserver: (any NSObjectProtocol)?
@@ -74,7 +73,12 @@ public final class SidebarBannerCenter {
     let id = UUID()
     saving = (id, ObjectIdentifier(window))
     saveBeforeRestart { [weak self, weak window] isUnsaved in
-      guard let self, self.saving?.id == id else { return }   // withdrawn meanwhile
+      guard let self else { return }
+      guard self.saving?.id == id else {
+        // Withdrawn, perhaps before the save began: take back what it prepared, unless a later question needs it.
+        if self.saving == nil, self.restartSheet == nil, !self.isQuitAsking() { self.onRestartDeclined() }
+        return
+      }
       self.saving = nil
       guard let window, self.model.isOffered(notice) else { return self.onRestartDeclined() }
       self.decide(notice, isUnsaved: isUnsaved, on: window)
@@ -92,14 +96,14 @@ public final class SidebarBannerCenter {
     sheet.window?.preventsApplicationTerminationWhenModal = false
     sheet.onAnswer = { [weak self] answer in
       self?.restartSheet = nil
-      self?.restartObservation = nil
+      self?.model.onRefresh = nil
       if answer == .primary { self?.model.perform(notice) } else { self?.onRestartDeclined() }
     }
     restartSheet = sheet
-    restartObservation = model.addObserver { [weak self] current in
+    model.onRefresh = { [weak self] in
+      guard let self else { return }
       // The failed save puts its own notice in front; that is what this question is about.
-      let stays = isUnsaved ? self?.model.isOffered(notice) == true : current == notice
-      if !stays { self?.withdraw() }
+      if !(isUnsaved ? model.isOffered(notice) : model.current == notice) { withdraw() }
     }
     sheet.begin(on: window)
   }
@@ -115,6 +119,7 @@ extension SidebarBannerCenter: RestartQuestion {
   public func bringForward() -> Bool {
     if let asking = restartSheet?.window?.sheetParent {
       activate()
+      if asking.isMiniaturized { asking.deminiaturize(nil) }
       asking.makeKeyAndOrderFront(nil)
       return true
     }
@@ -125,7 +130,7 @@ extension SidebarBannerCenter: RestartQuestion {
   public func withdraw() {
     guard restartSheet != nil || saving != nil else { return }
     saving = nil
-    restartObservation = nil
+    model.onRefresh = nil
     restartSheet?.dismiss()
     restartSheet = nil
     onRestartDeclined()

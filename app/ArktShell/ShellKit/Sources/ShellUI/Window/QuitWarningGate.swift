@@ -53,7 +53,9 @@ public final class QuitWarningGate {
   public weak var restart: (any RestartQuestion)?
   /// Arkt comes to the front before it asks, so a quit from the Dock never waits behind another app. Tests replace it.
   var activate: @MainActor () -> Void = { NSApp.activate() }
-  /// The quit running now was answered already (`withoutAsking`).
+  /// A quit that was answered still waits for an open menu to close (`QuitRunner.isWaiting`): nothing is asked again.
+  public var isQuitWaiting: @MainActor () -> Bool = { false }
+  /// The quit running now was answered already (`quitToRestart`).
   private var isAnswered = false
 
   /// A quit is being decided: the save runs or the question shows.
@@ -80,11 +82,13 @@ public final class QuitWarningGate {
     isPoweringOff = false
     powerOffObserver = powerOffCenter.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil,
                                                   queue: .main) { [weak self] _ in
-      MainActor.assumeIsolated {
-        self?.isPoweringOff = true
-        self?.alert?.close(answering: .primary)
-      }
+      MainActor.assumeIsolated { self?.answerForTheSystem() }
     }
+  }
+
+  private func answerForTheSystem() {
+    isPoweringOff = true
+    alert?.close(answering: .primary)
   }
 
   /// Shows the alert for `question`; true for Quit. Run it from a run-loop callout, never from inside a main-actor job.
@@ -99,16 +103,18 @@ public final class QuitWarningGate {
     return alert.runModal() == .primary
   }
 
-  /// A second call while the first is undecided waits for the same reply and brings the question to the front.
+  /// A second call while the first is undecided waits for the same reply and brings the question to the front. The
+  /// system's answers it instead: its quit event may come before `willPowerOffNotification`.
   public func begin(_ facts: Facts) -> Decision {
     if isAsking {
-      bringForward()
+      if facts.isSystem { answerForTheSystem() } else { bringForward() }
       return .wait
     }
     if facts.isSystem {
       restart?.withdraw()
       return .proceed
     }
+    if isQuitWaiting() { return .wait }
     if isAnswered { return .proceed }
     if restart?.bringForward() == true { return .stop }
     if facts.hasUnsaved {
@@ -141,11 +147,17 @@ public final class QuitWarningGate {
     alert.panel.makeKeyAndOrderFront(nil)
   }
 
-  /// Runs `quit` for a restart the user has confirmed: whatever quit starts inside it asks nothing more.
-  public func withoutAsking(_ quit: () -> Void) {
+  /// The quit of a restart the user has confirmed: whatever `quit` starts inside this call asks nothing more. Once it
+  /// began or was given up, `takeBack` runs, as after every quit, and `done` hears which.
+  public func quitToRestart(_ quit: (QuitReason, @escaping @MainActor (QuitRunner.Outcome) -> Void) -> Void,
+                            takeBack: @escaping @MainActor () -> Void,
+                            done: @escaping @MainActor (QuitRunner.Outcome) -> Void) {
     isAnswered = true
     defer { isAnswered = false }
-    quit()
+    quit(.user) { outcome in
+      takeBack()
+      done(outcome)
+    }
   }
 
   /// The alert's answer. A reply that arrives when nothing is asking does not quit.

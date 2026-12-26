@@ -30,10 +30,12 @@ final class AppComposition {
   /// `QuitRunner` (`ChromiumShell`). There `terminate:` is Chromium's `BrowserCrApplication`, which takes Chromium's
   /// quit path (the quit seams run as for the Quit item, week-3 results W3-8 run B).
   private let carryOutQuit: Quit
-  /// The second argument runs once the quit began, or will not come any more.
-  typealias Quit = @MainActor (QuitReason, @escaping @MainActor () -> Void) -> Void
+  /// The second argument hears once whether the quit began or will not come any more.
+  typealias Quit = @MainActor (QuitReason, @escaping @MainActor (QuitRunner.Outcome) -> Void) -> Void
 
-  func quit(_ reason: QuitReason, done: @escaping @MainActor () -> Void = {}) { carryOutQuit(reason, done) }
+  func quit(_ reason: QuitReason, done: @escaping @MainActor (QuitRunner.Outcome) -> Void = { _ in }) {
+    carryOutQuit(reason, done)
+  }
 
   /// The downloads Arkt asks about before a quit (#928); 0 where the engine asks about them itself.
   private let runningDownloads: @MainActor (AppSession) -> Int
@@ -72,7 +74,7 @@ final class AppComposition {
     }, terminate: { [weak self] reason in
       // Then Chromium asked something itself and did not start the quit (#1128), or the quit was given up. Not before:
       // a logout's quit may have to wait for a panel, and still needs what the save prepared.
-      self?.quit(reason) { self?.session?.quitDeclined() }
+      self?.quit(reason) { _ in self?.session?.quitDeclined() }
     })
   }
 
@@ -80,14 +82,17 @@ final class AppComposition {
   private func connectRestart(to session: AppSession) {
     guard let banner = session.windows.sidebarBanner else { return }
     quitWarning.restart = banner
-    banner.isQuitAsking = { [quitWarning] in quitWarning.isAsking }
+    banner.isQuitAsking = { [quitWarning] in quitWarning.isAsking || quitWarning.isQuitWaiting() }
     banner.hasUnsavedChanges = { [weak session] in session?.hasUnsavedChanges ?? false }
     banner.saveBeforeRestart = { [weak self] done in self?.saveBeforeQuit(then: done) }
     banner.onRestartDeclined = { [weak session] in session?.quitDeclined() }
   }
 
-  /// The quit of a restart the user confirmed, for the updater (#126): the restart question was the one question.
-  func quitToRestart() { quitWarning.withoutAsking { quit(.user) } }
+  /// The quit of a restart the user confirmed, for the updater (#126): the restart question was the one question. When
+  /// `done` hears `.dropped`, or Arkt still runs after `.terminated`, the restart is off.
+  func quitToRestart(done: @escaping @MainActor (QuitRunner.Outcome) -> Void) {
+    quitWarning.quitToRestart(carryOutQuit, takeBack: { [weak self] in self?.session?.quitDeclined() }, done: done)
+  }
 
   /// Tries to save before a quit is decided; `done` hears from a run-loop callout, where an alert may run, whether
   /// changes are still unsaved.
@@ -101,7 +106,7 @@ final class AppComposition {
   init(runningDownloads: @escaping @MainActor (AppSession) -> Int = { $0.windows.runningDownloadCount },
        quit: @escaping Quit = { _, done in
          NSApp.terminate(nil)
-         done()
+         done(.terminated)
        }) {
     self.runningDownloads = runningDownloads
     carryOutQuit = quit

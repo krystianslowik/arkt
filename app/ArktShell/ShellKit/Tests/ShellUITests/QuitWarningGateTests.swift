@@ -229,10 +229,46 @@ struct QuitWarningGateTests {
 
   @Test func theQuitAfterAConfirmedRestartAsksNothingAndTheNextOneAsks() {
     let gate = QuitWarningGate(), probe = QuitProbe()
-    gate.withoutAsking { request(gate, warns: true, hasUnsaved: true, downloads: 3, probe) }
+    gate.quitToRestart({ _, done in
+      request(gate, warns: true, hasUnsaved: true, downloads: 3, probe)
+      done(.terminated)
+    }, takeBack: {}, done: { _ in })
     #expect(probe.questions.isEmpty && probe.saves.isEmpty && probe.terminated == 1)
     request(gate, warns: false, downloads: 3, probe)
     #expect(probe.questions == [.downloads(3)])
+  }
+
+  /// The quit was given up behind a panel: what Restart prepared goes, and the updater hears that it is off.
+  @Test func aRestartWhoseQuitIsDroppedTakesBackWhatWasPrepared() {
+    let gate = QuitWarningGate()
+    let runner = QuitRunner(quit: { .begun }, terminate: {},
+                            modal: .init(isUp: { true }, end: {}, closeMenu: {}), now: { .now }, later: { _ in })
+    var log: [String] = []
+    gate.quitToRestart(runner.run, takeBack: { log.append("back") }, done: { log.append("\($0)") })
+    #expect(log == ["back", "dropped"])
+  }
+
+  /// The quit event of a logout can come before `willPowerOffNotification` (#975).
+  @Test(arguments: [false, true]) func theSystemsQuitAnswersAnOpenQuestion(duringTheSave: Bool) {
+    let gate = QuitWarningGate(powerOff: NotificationCenter()), probe = QuitProbe()
+    request(gate, warns: true, hasUnsaved: duringTheSave, probe)
+    #expect(gate.begin(.init(warns: true, isSystem: true)) == .wait)
+    if duringTheSave {
+      probe.saves[0](true)
+      #expect(probe.questions.isEmpty)
+    } else {
+      probe.replies[0](true)
+    }
+    #expect(probe.reasons == [.system])
+  }
+
+  @Test func aQuitThatWaitsForAMenuIsNotAskedAboutAgain() {
+    let gate = QuitWarningGate(), restart = Restart()
+    gate.isQuitWaiting = { true }
+    gate.restart = restart
+    #expect(gate.begin(.init(warns: true, hasUnsaved: true)) == .wait)
+    #expect(!gate.isAsking && restart.forwarded == 0)
+    #expect(gate.begin(.init(isSystem: true)) == .proceed)
   }
 
   @Test func theUnsavedQuestionReadsAsDecidedAndReturnCancels() {

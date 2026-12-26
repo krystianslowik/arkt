@@ -153,6 +153,9 @@ public final class SidebarBannerModel {
   /// Reduce Motion, read when a window shows or hides the banner (tests set it).
   public var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
+  /// Runs whenever the source or the dismissals changed, also when another notice stays in front (#928).
+  var onRefresh: (@MainActor () -> Void)?
+
   private let announce: AXAnnouncement.Poster
   private var announced: Set<String> = []
   /// A window shows the banner (`windowAttached()`); until then nothing is announced.
@@ -215,6 +218,7 @@ public final class SidebarBannerModel {
   }
 
   private func refresh() {
+    defer { onRefresh?() }
     let next = isSaveFailing ? .saveFailure : source.notices.first { !dismissals.contains($0.id) }
     guard next != current else { return }
     current = next

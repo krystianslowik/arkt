@@ -330,7 +330,35 @@ final class RestartWithDownloadsTests: XCTestCase {
     XCTAssertTrue(source.performed.isEmpty)
   }
 
-  /// A logout or a closed window during the save: its answer comes too late.
+  /// "Changes not saved" stays in front, so the banner does not change when the update goes.
+  func testAnUpdateWithdrawnBehindTheSaveFailureTakesTheQuestionAway() throws {
+    let window = openWindow(), save = connectSave()
+    pressRestart(in: window)
+    model.isSaveFailing = true
+    save.done[0](true)
+    _ = try question()
+    source.notices = []
+    XCTAssertNil(center.restartSheet)
+    XCTAssertNil(window.window?.attachedSheet)
+    XCTAssertEqual(save.declined, 1)
+  }
+
+  /// A save that ends after its question was withdrawn leaves alone what the next one prepared.
+  func testALateSaveLeavesTheNextQuestionAlone() throws {
+    let window = openWindow(), save = connectSave()
+    pressRestart(in: window)
+    center.withdraw()
+    pressRestart(in: window)
+    XCTAssertEqual(save.declined, 1)
+    save.done[0](true)
+    XCTAssertEqual(save.declined, 1)
+    save.done[1](true)
+    _ = try question()
+    XCTAssertEqual(save.declined, 1)
+  }
+
+  /// A logout or a closed window during the save: its answer comes too late. What the save prepared goes with the
+  /// question, and again at its end, as it may begin only after the question went.
   func testNothingRestartsWhenTheSaveEndsAfterALogoutOrAClosedWindow() {
     let window = openWindow(), save = connectSave()
     pressRestart(in: window)
@@ -342,7 +370,7 @@ final class RestartWithDownloadsTests: XCTestCase {
     save.done[1](true)
     XCTAssertNil(center.restartSheet)
     XCTAssertTrue(source.performed.isEmpty)
-    XCTAssertEqual(save.declined, 2)
+    XCTAssertEqual(save.declined, 4)
   }
 
   // MARK: VoiceOver

@@ -72,9 +72,12 @@ struct QuitRunnerTests {
 
   @Test func behindAMenuItTriesAgain() {
     world.attempts = [.nested, .nested, .begun]
+    #expect(!runner.isWaiting)
     run(.user)
+    #expect(runner.isWaiting)
     world.turn()
     world.turn()
+    #expect(!runner.isWaiting)
     #expect(world.outcomes == [.begun] && world.quits == 3 && world.menusClosed == 0)
   }
 
