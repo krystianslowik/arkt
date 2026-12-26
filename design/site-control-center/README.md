@@ -29,7 +29,7 @@ Reload (`changed`), raised when a change needs a reload.
 | Rows | 32 pt, padding 0 / 14, 16 pt glyph in `sidebarForeground`, label, trailing control |
 | Site section | Auto Picture in Picture (switch, 32 x 20); Cookies and site data (count and size, chevron, opens the data sheet) |
 | Permissions | every permission with a 22 pt pop-up (Allow, Ask, Block), radius 6, `sidebarItemHovered` |
-| Footer | 1 pt divider above; buttons "Site Settings..." (leading) and "Reset Site" (trailing), in the order of `look-2027`. The pictures still show the older order and "Reset site" |
+| Footer | 1 pt divider above; buttons "Site Settings..." (leading) and "Reset Site..." (trailing), in the order of `look-2027`. The pictures still show the older order and "Reset site" |
 
 ## States
 
@@ -50,7 +50,7 @@ Reload (`changed`), raised when a change needs a reload.
 - Every change persists per host at once.
 - Reset Site asks for confirmation: an alert over the panel, title "Reset settings for fieldguide.example?", body
   "Permissions and Auto Picture in Picture go back to their defaults. Cookies and site data stay.", buttons Cancel and
-  Reset. Reset is a neutral pill with a red title and has no Return key (as Clear Archive and Delete Space); Esc
+  Reset Site. Reset Site is a neutral button with a red title and has no Return key (as Clear Archive and Delete Space); Esc
   cancels.
   While the engine does not report Auto Picture in Picture, its row is hidden and the body is "Permissions go back to their
   defaults. Cookies and site data stay."
