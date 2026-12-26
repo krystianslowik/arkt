@@ -432,6 +432,7 @@ public final class PeekController {
       let flipped = room.card.superview?.isFlipped ?? false
       let drawn = SplitReflow.drawnFrame(presenting: onItsWay, in: from, flipped: flipped)
       SplitReflow.present(room.card, in: drawn, cornerRadius: ShellMetrics.standard.cardCornerRadius)
+      SplitReflow.presentCloseButton(of: room.card, drawnIn: drawn)
       guard scale != 1, receded.contains(room.card), let layer = room.card.layer else { continue }
       layer.transform = CATransform3DConcat(Self.scaling(layer, by: scale), layer.transform)
     }
@@ -452,6 +453,7 @@ public final class PeekController {
     for room in makingRoom {
       room.card.makesRoomForPeek = false
       SplitReflow.present(room.card, in: nil, cornerRadius: 0)
+      SplitReflow.presentCloseButton(of: room.card, drawnIn: nil)
     }
     makingRoom = []
   }
@@ -842,6 +844,8 @@ public final class PeekController {
   private func turnBack() {
     guard let overlay else { return }
     runToRest(in: overlay)
+    shownTabsDidChange()                                        // both look away while it expands: another tab may
+    shell.refreshCrashedTabs()                                  // show by now, or the page crashed on the way
   }
 
   /// From wherever the springs are to an open Peek.

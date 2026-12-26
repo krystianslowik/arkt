@@ -674,7 +674,16 @@ final class PeekWindowTests: XCTestCase {
     let middle = try XCTUnwrap(harness.peek.overlay).card.frame
     XCTAssertEqual(middle.minX - left.maxX, root.split.gap, accuracy: 1)
     XCTAssertEqual(right.minX - middle.maxX, root.split.gap, accuracy: 1)
+    root.split.needsLayout = true
+    harness.layout()
+    for card in root.split.paneCards {
+      let shift = try XCTUnwrap(card.closeButton?.layer).transform.m41
+      XCTAssertLessThan(shift, -1)
+      XCTAssertEqual(shift, try drawn(card, in: root).width - card.frame.width, accuracy: 1, "at the cropped edge")
+    }
     harness.settle()
+    harness.layout()
+    for card in root.split.paneCards { XCTAssertEqual(try XCTUnwrap(card.closeButton?.layer).transform.m41, 0) }
     XCTAssertEqual(root.split.paneCards.count, 3)
     for card in root.split.paneCards { XCTAssertNil(card.layer?.mask) }
     harness.controller.close()
@@ -707,6 +716,51 @@ final class PeekWindowTests: XCTestCase {
     harness.peek.addToSplitView()
     harness.settle()
     XCTAssertFalse(root.split.isHidden)
+    harness.controller.close()
+  }
+
+  /// The same for Open as Tab: the Peek is open again and no row was added.
+  func testEscapeOnTheWayIntoATabBringsThePeekBack() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar, steppedMotion: true)
+    let session = try openPeek(harness, world)
+    harness.settle()
+    let overlay = try XCTUnwrap(harness.peek.overlay)
+    let rest = overlay.card.frame
+    let rows = harness.source.children(of: .today(world.space))
+    harness.peek.openAsTab()
+
+    XCTAssertTrue(harness.peek.handleEscape(in: session.tab))
+    harness.settle()
+
+    XCTAssertEqual(harness.peek.session?.phase, .open)
+    XCTAssertEqual(overlay.card.frame, rest)
+    XCTAssertNil(overlay.card.surface.layer?.mask)
+    XCTAssertEqual(harness.source.children(of: .today(world.space)), rows)
+    harness.controller.close()
+  }
+
+  /// While an expand turns back, the other command and a drag wait for the open Peek; the same command takes over.
+  func testWhileAnExpandTurnsBackOnlyTheSameCommandTakesOver() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar, steppedMotion: true)
+    let session = try openPeek(harness, world)
+    harness.settle()
+    let handle = try XCTUnwrap(harness.peek.overlay).dragHandle
+    harness.peek.addToSplitView()
+    XCTAssertTrue(harness.peek.handleEscape(in: session.tab))
+
+    harness.peek.openAsTab()
+    XCTAssertEqual(harness.peek.session?.phase, .opening, "the other command is ignored")
+    handle.onBegan?()
+    XCTAssertEqual(harness.peek.session?.phase, .opening, "and so is a drag")
+    harness.peek.addToSplitView()
+    XCTAssertEqual(harness.peek.session?.phase, .expanding, "the same command turns it around again")
+
+    XCTAssertTrue(harness.peek.handleEscape(in: session.tab))
+    harness.settle()
+    harness.peek.openAsTab()
+    XCTAssertEqual(harness.peek.session?.phase, .expanding, "at rest the other command works")
     harness.controller.close()
   }
 
