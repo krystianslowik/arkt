@@ -35,10 +35,15 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   private(set) var madeEmptyState: PageNoticeView?
   /// Another browser's data was found (existence check only); shows Import in the empty state.
   public var isArcImportAvailable = false {
-    didSet { madeEmptyState?.kind = .welcome(canImport: isArcImportAvailable) }
+    didSet {
+      madeEmptyState?.kind = .welcome(canImport: isArcImportAvailable)
+      firstPage?.isDataAvailable = isArcImportAvailable
+    }
   }
   /// Import in the empty state.
   public var onImportFromArc: (@MainActor () -> Void)?
+  /// Import... on the first page after setup (#1050). The app answers with `browserDataImportEnded(_:startedHere:)`.
+  public var onImportFromFirstPage: (@MainActor () -> Void)?
   /// "New Space" in the empty state. Default: `newSpace(_:)` ("Space N" after the current Space, title open).
   public var onNewSpace: (@MainActor () -> Void)?
   /// Base of the "Space N" name given to a Space created by New Space or by Cmd-T with no Space (decision on #106).
@@ -234,6 +239,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   public let toolbarSetting: ToolbarSetting
   /// The first run (or Help > Welcome to Arkt) while it covers this window (`presentOnboarding`).
   public internal(set) var onboarding: OnboardingController?
+  /// The first page after setup (#1050), until a page opens in this window.
+  var firstPage: FirstPageController?
   /// Peek (#313): link activations, the Peek over the source tab and its closes, Open as Tab and Add to Split View.
   public private(set) lazy var peek = PeekController(shell: self)
   /// A page's `alert()`, `confirm()` and `prompt()` as panels over the page (#400); see `+JavaScriptDialogs`.

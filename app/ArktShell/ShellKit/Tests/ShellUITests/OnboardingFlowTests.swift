@@ -300,6 +300,40 @@ struct OnboardingFlowTests {
     #expect(OnboardingFlow(resuming: flow.snapshot, conditions: flow.conditions).step == .importData)
   }
 
+  // MARK: - The steps left for the first page (#1050)
+
+  @Test func skippedStepsFollowWhatTheRunDid() {
+    #expect(Self.flow().skippedSteps == [.importData, .defaultBrowser, .extensions])
+    #expect(Self.flow(arc: .notFound).skippedSteps == [.defaultBrowser, .extensions])
+    #expect(Self.flow(arc: .checking).skippedSteps == [.defaultBrowser, .extensions], "added once the data is found")
+    #expect(Self.flow(isDefault: true).skippedSteps == [.importData, .extensions])
+    #expect(Self.flow(extensions: false).skippedSteps == [.importData, .defaultBrowser])
+    #expect(Self.flow(arc: .notFound, isDefault: true, extensions: false).skippedSteps == [])
+  }
+
+  @Test func onlyAFinishedImportTakesItsStepAway() {
+    var flow = Self.flow()
+    for phase in [OnboardingImportPhase.counting, .ready, .failed] {
+      flow.setImportPhase(phase)
+      #expect(flow.skippedSteps.contains(.importData), "\(phase)")
+    }
+    flow.setImportPhase(.imported(skipped: 2, isPartial: true))
+    #expect(!flow.skippedSteps.contains(.importData))
+  }
+
+  @Test func theExtensionsChoiceIsKeptForAResumedRun() throws {
+    var flow = Self.flow()
+    flow.jump(to: .tour(tip: 1))
+    for done in [true, false] {                       // after Back, the last choice counts
+      flow.setExtensionsDone(done)
+      let data = try JSONEncoder().encode(flow.snapshot)
+      let resumed = OnboardingFlow(resuming: try JSONDecoder().decode(OnboardingFlow.Snapshot.self, from: data),
+                                   conditions: flow.conditions)
+      #expect(resumed.isExtensionsDone == done)
+      #expect(resumed.skippedSteps.contains(.extensions) == !done)
+    }
+  }
+
   @Test func unknownSnapshotStepStartsAtWelcome() {
     let snapshot = OnboardingFlow.Snapshot(step: "nonsense", imported: false, importSkipped: 0)
     #expect(OnboardingFlow(resuming: snapshot, conditions: Self.flow().conditions).step == .welcome)

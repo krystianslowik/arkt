@@ -40,6 +40,7 @@ extension ShellWindowController {
 
   func onboardingDidFinish() {
     onboarding = nil
+    firstPage?.changed()                             // #1050: the app starts imports again
   }
 
   public func windowDidChangeOcclusionState(_ notification: Notification) {

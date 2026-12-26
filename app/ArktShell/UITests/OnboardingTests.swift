@@ -121,7 +121,10 @@ final class OnboardingTests: ArktUITestCase {
     XCTAssertTrue(Waits.until("\(ArcFixture.expected.spaces) Space dots") { dots.count == ArcFixture.expected.spaces },
                   "the import's Spaces, no fresh one")
     XCTAssertTrue(Shell.waitForCommandBar(app, open: true))
-    XCTAssertTrue(Shell.todayRow(app, label: "New Tab").exists || waitFor(Shell.todayRow(app, label: "New Tab")))
+    XCTAssertTrue(waitFor(Shell.element(app, AXID.FirstPage.root)), "the steps that were skipped (#1050)")
+    XCTAssertTrue(Shell.element(app, AXID.FirstPage.defaultButton).exists)
+    XCTAssertFalse(Shell.element(app, AXID.FirstPage.importRow).exists, "the import finished")
+    XCTAssertFalse(Shell.todayRow(app, label: "New Tab").exists, "no tab is added")
     XCTAssertTrue(try checksums.unchanged(in: sandbox.arcDirectory), "the Arc copy is only read")
   }
 

@@ -61,7 +61,9 @@ final class AppOnboardingServices: OnboardingServices {
 
   func checkArc() async -> Bool {
     guard let session else { return false }
-    return await session.arcFiles.isAvailable()
+    let available = await session.arcFiles.isAvailable()
+    session.arcImportAvailabilityFound(available)
+    return available
   }
 
   /// The sidebar count the Import step already shows, so the consent reuses it instead of counting again (#514).
@@ -124,9 +126,8 @@ extension AppSession {
   }
 
   /// The launch window shows the first run when the profile has no Space and the flow was never finished, or a run
-  /// was left mid-flow. Later windows with no Space keep the empty state; only one window runs it. It ends on
-  /// `homepage` (#809).
-  func presentOnboardingIfNeeded(on window: ShellWindowController, homepage: URL?) {
+  /// was left mid-flow. Later windows with no Space keep the empty state; only one window runs it.
+  func presentOnboardingIfNeeded(on window: ShellWindowController) {
     #if DEBUG
     if EnvironmentOverrides(environment: ProcessInfo.processInfo.environment).skipsOnboarding { return }
     if AppEnvironment.smokePhase != nil { return }
@@ -134,7 +135,7 @@ extension AppSession {
     let profileHasSpaces = profilesWithSpacesAtLaunch.contains(window.sidebarController.profile)
     guard onboardingRecord.showsAutomatically(profileHasSpaces: profileHasSpaces),
           !windows.controllers.contains(where: \.isShowingOnboarding) else { return }
-    presentOnboarding(on: window, mode: .firstRun, resume: onboardingRecord.progress, homepage: homepage)
+    presentOnboarding(on: window, mode: .firstRun, resume: onboardingRecord.progress)
   }
 
   /// Help > Welcome to Arkt: the same flow over the frontmost browser window (section 12).
@@ -148,12 +149,11 @@ extension AppSession {
   var canShowWelcome: Bool { !windows.controllers.contains(where: \.isShowingOnboarding) && !importer.isRunning }
 
   private func presentOnboarding(on window: ShellWindowController, mode: OnboardingMode,
-                                 resume: OnboardingFlow.Snapshot?, homepage: URL? = nil) {
+                                 resume: OnboardingFlow.Snapshot?) {
     let services = AppOnboardingServices(session: self, records: onboardingRecords)
     let controller = window.presentOnboarding(
       services: services,
-      options: .init(mode: mode, includesExtensions: Self.onboardingIncludesExtensions, resume: resume,
-                     homepage: homepage))
+      options: .init(mode: mode, includesExtensions: Self.onboardingIncludesExtensions, resume: resume))
     controller.onFinish = { [weak self, services] in self?.onboardingRecord = services.record }
     Self.log.notice("onboarding shown \(mode.rawValue, privacy: .public) resumed \(resume != nil, privacy: .public)")
   }

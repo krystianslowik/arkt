@@ -20,6 +20,10 @@ struct PageNoticeLayout: Equatable {
   /// The drawn part of the mark, height over width.
   static let markRatio: CGFloat = 310.0 / 327
 
+  /// The first page's list needs this much width, and its title stays this far from the top (#1050).
+  static let minStepsWidth: CGFloat = 290
+  static let minTitleTop: CGFloat = 24
+
   enum Picture { case symbol, mark, none }
 
   var title: CGRect
@@ -31,6 +35,22 @@ struct PageNoticeLayout: Equatable {
 
   static func inset(width: CGFloat) -> CGFloat { width < narrowWidth ? narrowSideInset : sideInset }
   static func textWidth(width: CGFloat) -> CGFloat { max(0, min(maxTextWidth, width - 2 * inset(width: width))) }
+
+  static func fitsSteps(size: CGSize, titleHeight: CGFloat, sentenceHeight: CGFloat, listHeight: CGFloat) -> Bool {
+    let below = titleToSentence + sentenceHeight + sentenceToButtons + listHeight + bottomInset
+    return textWidth(width: size.width) >= minStepsWidth && size.height - below - titleHeight >= minTitleTop
+  }
+
+  /// The least width, in whole points, at which a text is no higher than at `width`: its lines are about equally long.
+  static func balancedWidth(_ width: CGFloat, height: (CGFloat) -> CGFloat) -> CGFloat {
+    let least = height(width)
+    var low = 0, high = Int(width)
+    while high - low > 1 {
+      let middle = (low + high) / 2
+      if height(CGFloat(middle)) <= least { high = middle } else { low = middle }
+    }
+    return CGFloat(high)
+  }
 
   static func compute(size: CGSize, titleHeight: CGFloat, sentenceHeight: CGFloat, buttonHeight: CGFloat,
                       picture: Picture, mirrored: Bool) -> PageNoticeLayout {
