@@ -164,8 +164,8 @@ public final class AppSettings {
   }
 
   /// Settings > General > Previews (#650, BH-030): whether resting on a pinned site or Favorite of `kind` shows its
-  /// card. On by default.
-  public func showsSitePreviews(_ kind: SitePreviewKind) -> Bool { bool(Self.key(of: kind), default: true) }
+  /// card. Off by default: a card shows the mail to anyone who sees the screen.
+  public func showsSitePreviews(_ kind: SitePreviewKind) -> Bool { bool(Self.key(of: kind), default: false) }
 
   public func setShowsSitePreviews(_ shows: Bool, _ kind: SitePreviewKind) {
     guard shows != showsSitePreviews(kind) else { return }
