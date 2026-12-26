@@ -6,8 +6,8 @@ public enum LiveTabHandoff: Equatable, Sendable {
   /// No other window has a page for the row.
   case notLive
   /// Another window let go of the row's page; the caller moves it.
-  /// A pending JavaScript dialog of the page travels with it (`dialog`).
-  case released(TabID, dialog: JavaScriptDialog? = nil)
+  /// A pending JavaScript dialog of the page travels with it (`dialog`), and so does a permission question.
+  case released(TabID, dialog: JavaScriptDialog? = nil, question: PermissionRequest? = nil)
   /// Another window has the page and keeps it (its close is held behind a leave-site prompt).
   case held
 }
@@ -22,8 +22,9 @@ public enum LiveTabHandoff: Equatable, Sendable {
 extension ShellWindowController {
   /// Maps `tab`, which another window just let go of for `node`, and moves it into this window's engine window. The
   /// caller shows it.
-  func adoptHandedOffTab(_ tab: TabID, for node: NodeID, dialog: JavaScriptDialog? = nil) -> TabID? {
-    let slot = slot(of: engineProfile(of: node))
+  func adoptHandedOffTab(_ tab: TabID, for node: NodeID, dialog: JavaScriptDialog? = nil,
+                         question: PermissionRequest? = nil) -> TabID? {
+    let slot = self.slot(of: engineProfile(of: node))
     guard let target = ensureEngineWindow(in: slot), engine.canMoveTab(tab, to: target) else {
       // #610: a page cannot change its profile. Its address opens in the row's.
       let url = engine.snapshot(of: tab)?.url ?? Self.blankPage
@@ -37,6 +38,7 @@ extension ShellWindowController {
     // Before the move, so an end the engine reports for the move itself (a confirm or prompt of a tab that stops
     // being active, as Chromium answers a hidden tab's) finds the dialog. Its panel shows once the page is shown.
     if let dialog { javaScriptDialogs.adopt(dialog) }
+    if let question { messageCards.adopt(question) }
     let shown = currentTab
     slot.activeTab = tab                           // the move's own activation is this window's request
     engine.moveTab(tab, to: target)
@@ -59,7 +61,8 @@ extension ShellWindowController {
     findBar.forget(tab)                            // the engine ends its find with the move, no stop call (#134)
     zoomPill.forget(tab)                           // the pill stays with this window's page (#579)
     let dialog = javaScriptDialogs.release(tab)    // its panel goes with it; the new window shows it (#464)
-    let slot = slot(ofTab: tab)
+    let question = messageCards.release(tab)
+    let slot = self.slot(ofTab: tab)
     let wasCurrent = currentTab == tab
     let wasShown = visibleNodes.contains(node)
     if wasCurrent { currentTab = nil }
@@ -78,7 +81,7 @@ extension ShellWindowController {
       hiddenPaneDidClose(node)
     }
     if wasShown, currentTab == nil { showHandoffPlaceholder(for: node) }
-    return .released(tab, dialog: dialog)
+    return .released(tab, dialog: dialog, question: question)
   }
 
   /// The card shows the placeholder for `node` until another tab is shown.

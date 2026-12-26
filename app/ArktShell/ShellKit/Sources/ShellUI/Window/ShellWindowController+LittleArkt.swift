@@ -11,10 +11,11 @@ extension ShellWindowController: LittleArktFlightDestination {
   /// first Space on a first run), selected, and the window comes forward with the page focused. The row and its
   /// mapping exist before the engine moves the tab, so the tab's first event here already has its row. False when
   /// the sidebar refuses the row; the tab then stays where it is.
-  func receiveMovedTab(_ tab: TabID, in space: SpaceID?, dialog: JavaScriptDialog? = nil) -> Bool {
+  func receiveMovedTab(_ tab: TabID, in space: SpaceID?, dialog: JavaScriptDialog? = nil,
+                       question: PermissionRequest? = nil) -> Bool {
     if let target = space ?? currentSpace, !canReceive(tab, in: target) { return openAddress(of: tab, in: target) }
     guard let node = beginReceiving(tab, in: space) else { return false }
-    return finishReceiving(tab, node: node, dialog: dialog)
+    return finishReceiving(tab, node: node, dialog: dialog, question: question)
   }
 
   /// Whether `tab` can come to `space` with its page: a page cannot change its profile (#610).
@@ -70,12 +71,13 @@ extension ShellWindowController: LittleArktFlightDestination {
   /// (#455): the old selection already faded out, so it must not draw the previous fill now. A landing before the
   /// first arrival frame cleared nothing, so the previous fill stays as the no-flight path draws it. A pending
   /// JavaScript dialog of the page (`dialog`) is adopted before the move, as in Tab Handoff (#471): its panel shows
-  /// once the page is shown, and the answer reaches the page from this window only.
+  /// once the page is shown, and the answer reaches the page from this window only. So is a permission question.
   func finishReceiving(_ tab: TabID, node: NodeID, clearingPrevious: Bool = false,
-                       dialog: JavaScriptDialog? = nil) -> Bool {
+                       dialog: JavaScriptDialog? = nil, question: PermissionRequest? = nil) -> Bool {
     guard tabsByNode[node] == tab, let target = ensureEngineWindow(in: slot(of: engineProfile(of: node))),
           engine.canMoveTab(tab, to: target) else { return false }
     if let dialog { javaScriptDialogs.adopt(dialog) }
+    if let question { messageCards.adopt(question) }
     let endedArrival = sidebarController.outline(containing: node)?.endArrival() ?? false
     sidebarController.endFavoriteSelectionFade()
     engine.moveTab(tab, to: target)

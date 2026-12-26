@@ -90,6 +90,7 @@ public final class ProfileMover {
     let tab: TabID
     let url: URL?
     let dialog: JavaScriptDialog?
+    let question: PermissionRequest?
   }
 
   /// The address to open `node` with after its page changed its profile; nil for its own.
@@ -100,7 +101,7 @@ public final class ProfileMover {
   /// without a question.
   @discardableResult
   func exchange(_ tabs: [NodeID], write: @MainActor () -> Bool) -> Bool {
-    let windows = windows().filter { !$0.isPrivateWindow && !$0.isClosed }
+    let windows = self.windows().filter { !$0.isPrivateWindow && !$0.isClosed }
     windows.forEach { $0.beginPageChange() }
     defer { windows.forEach { $0.endPageChange() } }
     let shown = windows.compactMap { window in
@@ -112,8 +113,9 @@ public final class ProfileMover {
       for node in tabs where window.engineTab(of: node) != nil {
         let url = window.liveURL(of: node)
         switch window.releaseLiveTab(of: node) {
-        case .released(let tab, let dialog):
-          released.append(Released(window: window, node: node, tab: tab, url: url, dialog: dialog))
+        case .released(let tab, let dialog, let question):
+          released.append(Released(window: window, node: node, tab: tab, url: url, dialog: dialog,
+                                   question: question))
         case .held: isHeld = true                    // its own close waits for an answer: that comes first
         case .notLive: break
         }
@@ -123,7 +125,7 @@ public final class ProfileMover {
     for page in released {
       page.window.splitState.closedPanes.remove(page.node)      // its page did not close for the user
       if source.profile(of: page.node) == page.window.engineProfile(ofTab: page.tab).rawValue {
-        _ = page.window.adoptHandedOffTab(page.tab, for: page.node, dialog: page.dialog)
+        _ = page.window.adoptHandedOffTab(page.tab, for: page.node, dialog: page.dialog, question: page.question)
         continue
       }
       engine.closeTab(page.tab, mode: .skipUnloadHandlers)

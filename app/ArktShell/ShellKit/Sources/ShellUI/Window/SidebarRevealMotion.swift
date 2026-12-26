@@ -14,7 +14,7 @@ public enum SidebarRevealMotion {
   /// Exit is quicker than entry: the pointer has already moved on.
   public static let concealPreset = SpringPreset.firmFast
   /// Blur radius of the overlay's shadow; the concealed overlay clears it too.
-  public static let shadowRadius: CGFloat = 12
+  public static let shadowRadius = ShellTokens.overlayShadow.radius
 
   /// Offset at which the overlay and its shadow are fully off the window's left edge.
   public static func concealedOffset(overlayFrame: CGRect) -> CGFloat {
