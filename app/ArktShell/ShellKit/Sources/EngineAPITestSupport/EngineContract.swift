@@ -340,7 +340,10 @@ public struct EngineHarness {
 ///     refused), the engine takes their view out of its superview, and only then announces it. A tab moved to another
 ///     window takes them along with their view, or closes them, announced. A closed tab has none, and `.tabClosed`
 ///     stays its last event. The shell refuses docking for a tab in a Peek and in Little Arkt, and allows it again on a
-///     window's own card; the engine only follows. Keys: the tools get every key while they have the keyboard, except
+///     window's own card; the engine only follows. Refused tools go on in a window of their own. `hasOpenTools(_:)` is
+///     true for docked and undocked tools alike, and false without any and for a closed tab. Undocked tools may leave
+///     the bar of device mode docked, also while device mode is off and the page covers it; its view is another one,
+///     and its side is `.deviceBarOnly`. Keys: the tools get every key while they have the keyboard, except
 ///     Quit, Close Tab, Close Window, New Tab, New Window and New Incognito Window, and Control-Tab, the tab switcher.
 ///     A key they do not use, with or without Command, the engine gives to the main menu, and an unused F6 to
 ///     `handleUnhandledKeyDown` with the inspected tab. Not applicable to an engine whose `dockedTools` is nil.

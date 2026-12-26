@@ -9,7 +9,8 @@ import AppKit
 /// Where docked tools stand. The shell needs it for the widths it keeps, not to place anything.
 public enum DockedToolsSide: Equatable, Sendable {
   case right, left, bottom
-  /// The tools are in their own window, but a part of them is in the card: the bar of device mode.
+  /// The tools are in their own window, but a part of them is in the card: the bar of device mode. Without device mode
+  /// that part is there too, wholly behind the page.
   case deviceBarOnly
 
   /// The tools stand beside the page and need width.
@@ -52,6 +53,9 @@ public protocol EngineDockedTools: AnyObject {
   /// The tab's docked tools; nil without any, while they are in their own window only, and for an unknown or closed
   /// tab.
   func dockedTools(of tab: TabID) -> (any DockedTools)?
+  /// Whether the tab's page is being inspected, by docked tools or by tools in a window of their own. Such a tab is
+  /// never archived behind the user's back: its tools, with their console, would go with it.
+  func hasOpenTools(_ tab: TabID) -> Bool
   /// Whether the tab's tools may dock. The shell refuses it for a tab in a Peek or in Little Arkt, whose cards have no
   /// room for them, and allows it again once the tab is on a window's own card. Refused, docked tools move to their own
   /// window and new ones open there. Every tab starts allowed.

@@ -10,86 +10,7 @@ import XCTest
 /// Developer Tools docked in the page's card (#996, design/docked-tools): the engine's view fills the card behind the
 /// page and says where the page goes. No synthetic input: keys go to the handlers in the process.
 @MainActor
-final class DockedToolsWindowTests: XCTestCase {
-  private var sets: [ShellWindowSet] = []
-  private var engine: InMemoryEngine!
-  private var source: ModelSidebarSource!
-  private var world: EngineWorld!
-
-  override func setUp() async throws {
-    _ = NSApplication.shared
-    NSApp.setActivationPolicy(.accessory)
-    world = try EngineWorld.make()
-    engine = InMemoryEngine()
-    source = ModelSidebarSource(sidebar: world.sidebar, now: { EngineWorld.now })
-  }
-
-  // XCTest keeps each test case object until the run ends: release the windows too, not only hide them (#805).
-  override func tearDown() async throws {
-    for set in sets { for controller in set.controllers { controller.close() } }
-    sets = []
-    engine = nil
-    source = nil
-    world = nil
-  }
-
-  private func makeSet() -> ShellWindowSet {
-    let set = ShellWindowSet(engine: engine, sidebar: source, toolbarSetting: .ephemeral(),
-                             hostLookup: { [engine] in engine?.host(of: $0) })
-    sets.append(set)
-    return set
-  }
-
-  private func makeWindow(in set: ShellWindowSet? = nil, width: CGFloat = 1200) -> ShellWindowController {
-    let controller = (set ?? makeSet()).openWindow(opensFirstTab: false)
-    // After showing: showing constrains the frame to the screen, which is small on a CI runner.
-    controller.window?.setFrame(NSRect(x: 0, y: 0, width: width, height: 800), display: false)
-    controller.rootView.split.reduceMotion = { true }
-    controller.rootView.reduceMotion = { true }
-    controller.peek.reduceMotion = { true }
-    controller.messageCards.reduceMotion = { true }
-    controller.messageCards.isOnScreen = { true }
-    layout(controller)
-    return controller
-  }
-
-  private func layout(_ controller: ShellWindowController) {
-    controller.window?.contentView?.layoutSubtreeIfNeeded()
-  }
-
-  private func shown(_ controller: ShellWindowController, _ node: UUID) throws -> TabID {
-    controller.activate(node: node)
-    layout(controller)
-    return try XCTUnwrap(controller.currentTab)
-  }
-
-  private func page(_ tab: TabID) throws -> NSView { try XCTUnwrap(engine.contentView(for: tab)) }
-
-  private func key(_ code: Int, _ characters: String, _ flags: NSEvent.ModifierFlags = [],
-                   in window: NSWindow) throws -> NSEvent {
-    try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
-                                   windowNumber: window.windowNumber, context: nil, characters: characters,
-                                   charactersIgnoringModifiers: characters, isARepeat: false, keyCode: UInt16(code)))
-  }
-
-  /// The tools fill the page area behind the page, and the page lies inside it, clear of the Toolbar.
-  private func assertFits(_ card: ContentCardView, _ tab: TabID, _ message: String, file: StaticString = #filePath,
-                          line: UInt = #line) throws {
-    let page = try page(tab)
-    let clip = try XCTUnwrap(page.superview, file: file, line: line)
-    let tools = try XCTUnwrap(card.dockedTools, message, file: file, line: line)
-    XCTAssertTrue(tools.superview === clip, message, file: file, line: line)
-    let order = clip.subviews
-    XCTAssertLessThan(try XCTUnwrap(order.firstIndex(of: tools)), try XCTUnwrap(order.firstIndex(of: page)),
-                      "the tools are behind the page", file: file, line: line)
-    guard !page.isHidden else { return }
-    XCTAssertTrue(clip.bounds.contains(page.frame), "\(message): \(page.frame) leaves the card", file: file, line: line)
-    if card.showsToolbar {
-      XCTAssertFalse(card.toolbar.frame.intersects(page.frame), "\(message): \(page.frame) covers the Toolbar",
-                     file: file, line: line)
-    }
-  }
-
+final class DockedToolsWindowTests: DockedToolsTestCase {
   // MARK: Places
 
   func testToolsDockAtEachSideAndGiveTheCardBack() throws {
@@ -616,31 +537,6 @@ final class DockedToolsWindowTests: XCTestCase {
     XCTAssertTrue(card.toolsHidePage, "the card never got too narrow for the page")
     XCTAssertTrue(try page(tab).isHidden)
     XCTAssertTrue(window.firstResponder === tools.view)
-  }
-
-  /// Counts what the menu got.
-  private final class MenuTarget: NSObject {
-    var count = 0
-    @objc func chosen(_ sender: Any?) { count += 1 }
-  }
-
-  /// Installs `menu` as the main menu for `body`.
-  private func withMainMenu(_ items: [NSMenuItem], _ body: () throws -> Void) rethrows {
-    let menu = NSMenu(), submenu = NSMenu()
-    menu.addItem(withTitle: "Menu", action: nil, keyEquivalent: "").submenu = submenu
-    for item in items { submenu.addItem(item) }
-    let saved = NSApp.mainMenu
-    NSApp.mainMenu = menu
-    defer { NSApp.mainMenu = saved }
-    try body()
-  }
-
-  private func item(_ action: Selector, _ key: String, _ modifiers: NSEvent.ModifierFlags,
-                    target: AnyObject) -> NSMenuItem {
-    let item = NSMenuItem(title: key, action: action, keyEquivalent: key)
-    item.keyEquivalentModifierMask = modifiers
-    item.target = target
-    return item
   }
 
   /// A key goes to the tools before Arkt's command while they have the keyboard (Cmd-Shift-C picks an element there,

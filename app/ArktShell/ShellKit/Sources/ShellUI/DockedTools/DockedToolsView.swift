@@ -6,12 +6,17 @@ import EngineAPI
 final class DockedToolsView: NSView {
   static let label = "Developer Tools"
 
-  var tools: any DockedTools
+  var tools: any DockedTools {
+    didSet { side = tools.side }
+  }
+  /// The side at the engine's last word, kept: the tools may be at another one already when their change is announced.
+  private(set) var side: DockedToolsSide
   /// The tools' view, kept: once the engine closed the tools, they are not asked for it again.
   let toolsView: NSView
 
   init(tools: any DockedTools) {
     self.tools = tools
+    side = tools.side
     toolsView = tools.view
     super.init(frame: .zero)
     autoresizingMask = []
@@ -30,6 +35,10 @@ final class DockedToolsView: NSView {
 
   /// False once the engine took the tools' view out: they are closed, and nothing may be asked of them.
   var hasTools: Bool { toolsView.superview === self }
+
+  /// The tools themselves are here, not only the bar of device mode: they get the keyboard when they come, and the page
+  /// gets it when they go.
+  var isMainPart: Bool { side != .deviceBarOnly }
 
   /// Whether the tools have the keyboard.
   var holdsKeyboard: Bool { (window?.firstResponder as? NSView)?.isDescendant(of: self) == true }

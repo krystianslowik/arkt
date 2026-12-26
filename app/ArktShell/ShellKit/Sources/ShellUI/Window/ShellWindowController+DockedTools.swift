@@ -18,11 +18,37 @@ extension ShellWindowController {
     for card in pageCards {
       let tab = card.contentView.flatMap { page in tabs.first { engine.contentView(for: $0) === page } }
       if let tab { service.setDockingAllowed(true, in: tab) }        // it may have been a Peek's page
-      let isFullscreen = tab.flatMap { engine.snapshot(of: $0)?.isTabFullscreen } ?? false
-      card.setDockedTools(isFullscreen ? nil : tab.flatMap { service.dockedTools(of: $0) })
+      giveTools(of: tab, to: card)
     }
+    giveKeyboardOfHiddenPageToTools()
+  }
+
+  private func giveTools(of tab: TabID?, to card: ContentCardView) {
+    let isFullscreen = tab.flatMap { engine.snapshot(of: $0)?.isTabFullscreen } ?? false
+    card.setDockedTools(isFullscreen ? nil : tab.flatMap { engine.dockedTools?.dockedTools(of: $0) })
+  }
+
+  private func giveKeyboardOfHiddenPageToTools() {
     // The page may have had the keyboard before its tools hid it, or got it before they came back with it.
     if let holder = window?.firstResponder as? NSView { _ = toolsTakeKeyboard(insteadOf: holder) }
+  }
+
+  // MARK: Archiving
+
+  /// Whether `node`'s page is being inspected, by docked tools or by tools in their own window. Clear Today and
+  /// auto-archive leave it alone: they would close the tools with their console without a word.
+  func pageHasOpenTools(_ node: NodeID) -> Bool {
+    engineTab(of: node).flatMap { engine.dockedTools?.hasOpenTools($0) } ?? false
+  }
+
+  /// The inspected tabs and the splits they are panes of, for auto-archive.
+  var nodesWithOpenTools: Set<NodeID> {
+    var result: Set<NodeID> = []
+    for node in tabsByNode.keys where pageHasOpenTools(node) {
+      result.insert(node)
+      if case .split(let split)? = sidebar.parent(of: node) { result.insert(split) }
+    }
+    return result
   }
 
   // MARK: Keyboard
@@ -54,18 +80,20 @@ extension ShellWindowController {
   }
 
   /// `tab`'s tools came, went, changed sides or moved their divider. What lies over the page follows at once. New tools
-  /// take the keyboard; when they go and had it, the page gets it.
+  /// take the keyboard; when they go and had it, the page gets it. The bar of device mode does neither: its tools have
+  /// the keyboard in their own window. Asked for each step of a dragged divider, so it looks at this tab only.
   func dockedToolsChanged(in tab: TabID) {
-    let hadTools = card(showing: tab)?.dockedTools != nil
-    let hadKeyboard = card(showing: tab)?.dockedTools?.holdsKeyboard ?? false
-    refreshDockedTools()
-    guard let card = card(showing: tab) else { return }
+    guard let card = card(showing: tab) else { return }               // asked again when the tab shows
+    let hadTools = card.dockedTools?.isMainPart ?? false
+    let hadKeyboard = card.dockedTools?.holdsKeyboard ?? false
+    giveTools(of: tab, to: card)
+    giveKeyboardOfHiddenPageToTools()
     card.needsLayout = true
     card.layoutSubtreeIfNeeded()
     placeMessagesAgain()
     guard tab == currentTab, !peek.isOpen, !commandBar.isVisible, let window, window.attachedSheet == nil
     else { return }
-    if let tools = card.dockedTools {
+    if let tools = card.dockedTools, tools.isMainPart {
       if !hadTools { tools.tools.focus() }
     } else if hadTools, hadKeyboard || window.firstResponder == nil || window.firstResponder === window {
       // The engine took the view out before it told us, and AppKit gave its keyboard to the window.
@@ -98,7 +126,8 @@ extension ShellWindowController {
   /// infobar strip over the page (which handle their own F6), and without one back to the page.
   func moveKeyboardOnF6(_ event: NSEvent, in tab: TabID?) -> Bool {
     guard InfobarPanel.isStripShortcut(event), !peek.isOpen, let current = currentTab, tab == nil || tab == current,
-          let tools = card(showing: current)?.dockedTools else { return focusInfobarStrip(event, in: tab) }
+          let card = card(showing: current), let tools = card.dockedTools, !card.pageCoversTools
+    else { return focusInfobarStrip(event, in: tab) }
     if !tools.holdsKeyboard {
       tools.tools.focus()
     } else if !focusInfobarStrip(event, in: current) {

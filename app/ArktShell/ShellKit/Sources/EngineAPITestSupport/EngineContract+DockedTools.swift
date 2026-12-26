@@ -26,6 +26,7 @@ extension EngineContract {
     try await h.settle(engine, other)
     let recorder = EventRecorder(engine)
     try require(service.dockedTools(of: id) == nil, "a tab starts without docked tools")
+    try require(!service.hasOpenTools(id), "a tab starts without tools")
 
     var view: NSView?
     for side in [DockedToolsSide.right, .left, .bottom] {
@@ -43,6 +44,7 @@ extension EngineContract {
     }
     try require(service.dockedTools(of: other) == nil, "another tab has no tools of its own")
     try require(changes(recorder, other) == 0, "another tab hears nothing")
+    try require(service.hasOpenTools(id) && !service.hasOpenTools(other), "only the inspected tab has open tools")
 
     let host = NSView()
     if let view { host.addSubview(view) }
@@ -52,6 +54,7 @@ extension EngineContract {
       service.dockedTools(of: id) == nil && changes(recorder, id) > before
     }
     try require(host.subviews.isEmpty, "the engine takes the tools' view out of the shell's")
+    try await wait("the tools in their own window") { service.hasOpenTools(id) }
     service.setDockingAllowed(true, in: id)
     try require(service.dockedTools(of: id) == nil, "allowing it docks nothing by itself")
   }
@@ -88,7 +91,7 @@ extension EngineContract {
     let last = try requireValue(service.dockedTools(of: id), "docked tools").view
     host.addSubview(last)
     engine.closeTab(id, mode: .skipUnloadHandlers)
-    try await wait("a closed tab without tools") { service.dockedTools(of: id) == nil }
+    try await wait("a closed tab without tools") { service.dockedTools(of: id) == nil && !service.hasOpenTools(id) }
     try require(host.subviews.isEmpty, "the tools of a closed tab leave the shell's views")
     try require(recorder.events(for: id).last == .tabClosed(id, reason: .client), "nothing follows the tab's close")
   }

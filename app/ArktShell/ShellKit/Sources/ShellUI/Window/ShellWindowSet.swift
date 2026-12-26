@@ -745,13 +745,14 @@ public final class ShellWindowSet {
   }
 
   /// What auto-archive skips this pass: every window's visible tabs, the tabs that would hold their close,
-  /// loaded tabs the engine reports as audible (BH-076), including a muted page that still plays, and the rows whose
-  /// name is being typed (#1153).
+  /// loaded tabs the engine reports as audible (BH-076), including a muted page that still plays, tabs with open
+  /// Developer Tools (#996), and the rows whose name is being typed (#1153).
   public var autoArchiveExempt: Set<NodeID> {
     controllers.reduce(into: []) { result, controller in
       result.formUnion(controller.sidebarController.resolver.visible)
       result.formUnion(controller.nodesHoldingClose)
       result.formUnion(controller.nodesPlayingMedia)
+      result.formUnion(controller.nodesWithOpenTools)
       result.formUnion(controller.sidebarController.renamingNodes)
     }
   }

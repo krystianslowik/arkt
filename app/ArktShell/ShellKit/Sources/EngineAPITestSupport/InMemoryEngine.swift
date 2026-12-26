@@ -88,6 +88,10 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// tools may not dock.
   var dockedToolsByTab: [TabID: InMemoryDockedTools] = [:]
   public internal(set) var dockingRefused: Set<TabID> = []
+  /// Tabs whose tools are in a window of their own.
+  var toolsInOwnWindow: Set<TabID> = []
+  /// How often a page's view was asked for (tests of what an event costs).
+  public private(set) var contentViewCount = 0
   /// Test hook: false for an engine whose tools never dock, whose `dockedTools` is nil.
   public var offersDockedTools = true
 
@@ -544,6 +548,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public var unavailableContentURLs: Set<URL> = []
 
   public func contentView(for id: TabID) -> NSView? {
+    contentViewCount += 1
     guard let snapshot = snapshots[id],
           !(snapshot.url.map { unavailableContentURLs.contains($0) } ?? false) else { return nil }
     if let view = views[id] { return view }

@@ -8,6 +8,8 @@ public final class InMemoryDockedTools: DockedTools {
   /// Fills the tools, records the keys it takes, and can hold the keyboard.
   public final class Placeholder: NSView {
     public private(set) var takenKeys: [String] = []
+    /// The key codes that reached the tools as plain typing (Tab, Esc).
+    public private(set) var typedKeyCodes: [UInt16] = []
     /// The keys, without modifiers, that the tools use while they have the keyboard.
     public var usedKeys: Set<String> = []
 
@@ -16,6 +18,8 @@ public final class InMemoryDockedTools: DockedTools {
       NSColor.controlBackgroundColor.setFill()
       dirtyRect.fill()
     }
+
+    public override func keyDown(with event: NSEvent) { typedKeyCodes.append(event.keyCode) }
 
     public override func performKeyEquivalent(with event: NSEvent) -> Bool {
       guard window?.firstResponder === self, let key = event.charactersIgnoringModifiers?.lowercased(),
@@ -55,7 +59,8 @@ public final class InMemoryDockedTools: DockedTools {
     case .right: CGRect(x: 0, y: 0, width: max(0, size.width - width), height: size.height)
     case .left: CGRect(x: width, y: 0, width: max(0, size.width - width), height: size.height)
     case .bottom: CGRect(x: 0, y: 0, width: size.width, height: max(0, size.height - height))
-    case .deviceBarOnly: CGRect(x: 0, y: 26, width: size.width, height: max(0, size.height - 26))
+    // `length` is the bar's height; 0: device mode is off, and the page covers all of it.
+    case .deviceBarOnly: CGRect(x: 0, y: length, width: size.width, height: max(0, size.height - length))
     }
     return DockedToolsLayout(page: page, hidesPage: hidesPage)
   }
@@ -71,13 +76,17 @@ extension InMemoryEngine: EngineDockedTools {
 
   public func dockedTools(of tab: TabID) -> (any DockedTools)? { dockedToolsByTab[tab] }
 
+  public func hasOpenTools(_ tab: TabID) -> Bool {
+    dockedToolsByTab[tab] != nil || toolsInOwnWindow.contains(tab)
+  }
+
   public func setDockingAllowed(_ allowed: Bool, in tab: TabID) {
     guard snapshots[tab] != nil else { return }
     if allowed {
       dockingRefused.remove(tab)
     } else {
       dockingRefused.insert(tab)
-      undockTools(of: tab)
+      if dockedToolsByTab[tab] != nil { moveToolsToOwnWindow(of: tab) }
     }
   }
 
@@ -86,10 +95,19 @@ extension InMemoryEngine: EngineDockedTools {
   /// The tools as the shell sees them, with what a test can read from them.
   public func inMemoryTools(of tab: TabID) -> InMemoryDockedTools? { dockedToolsByTab[tab] }
 
-  /// The user opens the tab's tools at `side`, moves them there or drags their divider. Nothing docks where docking is
-  /// refused.
+  /// The user opens the tab's tools at `side`, moves them there or drags their divider. Where docking is refused they
+  /// open in their own window. The bar of device mode is a view of its own, as in Chromium.
   public func dockTools(of tab: TabID, _ side: DockedToolsSide, length: CGFloat = 300) {
-    guard snapshots[tab] != nil, !dockingRefused.contains(tab) else { return }
+    guard snapshots[tab] != nil else { return }
+    guard !dockingRefused.contains(tab) else {
+      toolsInOwnWindow.insert(tab)
+      return
+    }
+    if let tools = dockedToolsByTab[tab], (tools.side == .deviceBarOnly) != (side == .deviceBarOnly) {
+      tools.view.removeFromSuperview()
+      dockedToolsByTab[tab] = nil
+    }
+    if side == .deviceBarOnly { toolsInOwnWindow.insert(tab) } else { toolsInOwnWindow.remove(tab) }
     if let tools = dockedToolsByTab[tab] {
       tools.side = side
       tools.length = length
@@ -113,9 +131,16 @@ extension InMemoryEngine: EngineDockedTools {
     hub.emit(.dockedToolsChanged(tab))
   }
 
-  /// The user closes the tools or moves them to their own window. Their view leaves the shell's before the event, as an
-  /// engine that deletes it must do.
+  /// The tools are in their own window, and nothing of them is in the card.
+  public func moveToolsToOwnWindow(of tab: TabID) {
+    guard snapshots[tab] != nil else { return }
+    undockTools(of: tab)
+    toolsInOwnWindow.insert(tab)
+  }
+
+  /// The user closes the tools. Their view leaves the shell's before the event, as an engine that deletes it must do.
   public func undockTools(of tab: TabID) {
+    toolsInOwnWindow.remove(tab)
     guard let tools = dockedToolsByTab.removeValue(forKey: tab) else { return }
     tools.view.removeFromSuperview()
     hub.emit(.dockedToolsChanged(tab))
@@ -124,6 +149,7 @@ extension InMemoryEngine: EngineDockedTools {
   /// The tab closed: its tools go with it, before its `.tabClosed`, which is the only event about it.
   func dropDockedTools(of tab: TabID) {
     dockingRefused.remove(tab)
+    toolsInOwnWindow.remove(tab)
     dockedToolsByTab.removeValue(forKey: tab)?.view.removeFromSuperview()
   }
 }

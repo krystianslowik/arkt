@@ -736,8 +736,9 @@ Every change goes through [`DevToolsWindow::UpdateBrowserWindow`](https://chromi
 `DevtoolsUIController::UpdateDevtools` and nothing else. That class works on Chromium's Views containers, and the method is not virtual. We
 could register it with no containers, and docking would be allowed, but Arkt would never hear about a change. (read in source)
 
-**Patch:** in `devtools_ui_controller.h`, make the destructor, `UpdateDevtools` and `SetDevtoolsScrimVisibility` virtual. One upstream
-file, three words. Our subclass is registered from the `ArktBrowserWindow` constructor with an empty container list, like our other
+**Patch:** in `devtools_ui_controller.h`, make the destructor, `UpdateDevtools` and `CanDockDevtools` virtual. One upstream
+file, three words. The last one lets the shell refuse docking. Our subclass is registered from the `ArktBrowserWindow` constructor with an
+empty container list, like our other
 per-window objects. Chromium creates its own [only for a BrowserView](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/browser_window/internal/browser_window_features.cc#792), so
 the two never meet. (read in source)
 
@@ -760,9 +761,13 @@ the two never meet. (read in source)
    gives only keys with Command to the menu. Unused keys of the tools arrive there too: `DevToolsWindow::HandleKeyboardEvent` hands
    them to the window of the inspected page, but does not say that they come from the tools. Backspace is the exception: it never
    comes back, with any modifier. (read in source)
+8. Answer `hasOpenTools` from `DevToolsWindow::GetInstanceForInspectedWebContents`, which finds docked and undocked tools. The shell asks it
+   before Clear Today and auto-archive: a tab with open tools stays. Chromium has the same rule for
+   [putting tabs to sleep](https://chromium.googlesource.com/chromium/src/+/refs/tags/160.0.8195.45/chrome/browser/performance_manager/policies/discard_eligibility_policy.cc#418).
+   (read in source)
 
 **Facade** (additive): event `DockedDevToolsChanged` with the tab; `dockedDevToolsForTab:`, returning the view and a layout object;
-`layoutForSize:` on it, returning two rectangles and whether to hide the page.
+`layoutForSize:` on it, returning two rectangles and whether to hide the page; whether a tab has open tools.
 
 **Traps**
 
@@ -777,11 +782,19 @@ the two never meet. (read in source)
   split pane little or nothing is left for the page. The design must say what happens.
 - **Undocked tools can still take part in the layout.** With device mode on, `GetInTabWebContents` returns the device toolbar's contents
   although the tools are in their own window. (read in source) "Something came back" does not mean "docked", and undocking then must not
-  give the page the whole pane.
+  give the page the whole pane. The tools make these contents the first time they undock and keep them, also with device mode off. Then
+  the page covers them completely, and they must not get the keyboard: report them as the device bar, never as docked tools.
+- **Refusing docked tools costs their console.** Undocking through the tools' own page stores "undocked" as the choice for every tab, and
+  `DevToolsWindow::SetIsDocked` alone leaves that page drawing a hole for the inspected one. (read in source) Closing the tools and opening them
+  again avoids both and loses the console and the chosen element. This happens only to a tab that has docked tools when it moves to
+  Little Arkt. Whether the console can be kept is open.
+- **A breakpoint is not a hang.** Chromium does not call a page unresponsive while a debugger is attached to it. (read in source)
 
 **Smoke:** repeat the dock matrix of #586. Then: drag the divider; switch tabs with tools docked in one; undock and dock again; Cmd-Shift-D;
 device mode, also undocked while it is on; Split View with tools in both panes; full screen; 640 by 420; close the tab, then the window, with tools docked; 20 rounds of
-docking without a leak. Move a tab with docked tools to Little Arkt (Option-Command-click its row): the tools go to a window of their own.
+docking without a leak. Reload, go to another site, and kill the page's process with tools docked. Stop at a breakpoint, then switch tabs, Spaces
+and windows, and close the tab. Prefer tools in their own window, open them, click into the page and type: the keys go to the page. Open tools
+in a background tab, then Clear Today: the tab stays. Move a tab with docked tools to Little Arkt (Option-Command-click its row): the tools go to a window of their own.
 In Split View click into the tools of the other pane, then press Command-W: that pane's tab closes. In the tools, Command-Shift-C picks an
 element, and F12 and Control-2 still do what the menu says.
 

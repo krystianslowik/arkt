@@ -188,6 +188,10 @@ public final class ContentCardView: NSView, PageControlsHost {
   /// The tools want all the room: the page is not shown and must not have the keyboard.
   var toolsHidePage: Bool { openTools != nil && pageFrames().page == nil }
 
+  /// The page covers all of what is docked: the bar of device mode while device mode is off. Neither the keyboard nor
+  /// VoiceOver may go there.
+  var pageCoversTools: Bool { dockedTools?.isMainPart == false && pageFrames().page == contentFrame }
+
   /// Lets go of tools that the engine closed.
   func dropClosedTools() {
     if dockedTools != nil, openTools == nil { setDockedTools(nil) }
@@ -248,7 +252,9 @@ public final class ContentCardView: NSView, PageControlsHost {
     }
     pageOverlayView?.isHidden = frames.page == nil
     if let page = frames.page { pageOverlayView?.frame = page }
-    guard dockedTools != nil else { return }
+    guard let dockedTools else { return }
+    let covered = pageCoversTools
+    if dockedTools.isAccessibilityHidden() != covered { dockedTools.setAccessibilityHidden(covered) }
     messagesUseArea = frames.messages != frames.page
     if areaAnchor.frame != contentFrame { areaAnchor.frame = contentFrame }
   }
