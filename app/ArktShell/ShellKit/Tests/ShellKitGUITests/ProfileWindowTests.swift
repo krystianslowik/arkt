@@ -647,6 +647,7 @@ final class ProfileWindowTests: XCTestCase {
       waitUntil("the row is archived") { f.source.node(f.homeTabs[0]) == nil }
       second.close()
     }
+    XCTAssertEqual(f.set.controllers.count, 1, "the set lets go of a closed window when it is asked for the open ones")
     waitUntil("the closed window is released") { released == nil }
   }
 
