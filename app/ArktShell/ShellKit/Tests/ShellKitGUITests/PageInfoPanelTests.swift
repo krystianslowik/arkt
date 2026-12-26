@@ -226,13 +226,11 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertEqual(view.rows.count, 16)
     XCTAssertEqual(panel.shell?.bodyFrame.height, PageInfoMetrics.maxHeight)
     XCTAssertTrue(view.listScrolls)
-    let root = try XCTUnwrap(view.layer)
     let clip = try XCTUnwrap(view.scrollView.layer)
     let fade = try XCTUnwrap(clip.mask as? CAGradientLayer, "the list fades while rows are below")
-    let clear = root.convert(CGPoint(x: 0, y: fade.endPoint.y * clip.bounds.height), from: clip)
-    let button = root.convert(CGPoint.zero, from: try XCTUnwrap(view.resetButton.layer))
-    let host = root.convert(CGPoint.zero, from: try XCTUnwrap(view.hostLabel.layer))
-    XCTAssertLessThan(abs(clear.y - button.y), abs(clear.y - host.y), "at the footer's edge, not the header's")
+    let clear = view.scrollView.convertFromLayer(CGPoint(x: 0, y: fade.endPoint.y * clip.bounds.height))
+    XCTAssertEqual(view.convert(clear, from: view.scrollView).y, view.scrollView.frame.maxY, accuracy: 0.5,
+                   "at the footer's edge, not the header's")
     XCTAssertFalse(view.resetButton.isHidden)
     XCTAssertEqual(view.resetButton.frame.maxY, view.bounds.height - PopoverMetrics.lineInset, accuracy: 0.5,
                    "the footer stays")
