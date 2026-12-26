@@ -28,6 +28,29 @@ struct ArchiveStoreTests {
     #expect(try await store.items(limit: 1).items == [new])
   }
 
+  /// #612: neither in the snapshot, nor in the address and search columns, also for a tab inside a folder.
+  @Test func aUserNameAndPasswordInAnAddressAreNotWritten() async throws {
+    let database = try ArktDatabase.inMemory()
+    let store = ArchiveStore(database: database)
+    let tab = Self.tab("Page", url: "https://someone:secret@example.com/a", source: .unknown, at: 2)
+    let folder = ArchivedItem(
+      reason: .manual, archivedAt: Self.at(1), source: .unknown, section: nil,
+      snapshot: NodeSnapshot(kind: .folder(FolderItem(title: "Folder")), createdAt: Self.at(0),
+                             children: [tab.snapshot.withFreshIDs()]))
+    #expect(try await store.add([tab, folder], onConflict: .replace) == 2)
+    let rows = try await database.writer.read { db in
+      try Row.fetchAll(db, sql: "SELECT url, CAST(snapshot AS TEXT) AS body, search_text FROM archived_item")
+        .map { [$0["url"] as String?, $0["body"] as String?, $0["search_text"] as String?] }
+    }
+    #expect(rows.count == 2)
+    for text in rows.joined().compactMap({ $0 }) {
+      #expect(!text.contains("someone") && !text.contains("secret"))
+    }
+    let items = try await store.items().items
+    #expect(items.map(\.id) == [tab.id, folder.id])
+    #expect(items.first?.url?.absoluteString == "https://example.com/a")
+  }
+
   /// Entries archived in one call are a microsecond apart (#1085): the dates come back exactly, and the last archived
   /// stands on top, against the order of the ids, also after the database was closed and in pages.
   @Test func entriesAMicrosecondApartKeepTheirOrder() async throws {

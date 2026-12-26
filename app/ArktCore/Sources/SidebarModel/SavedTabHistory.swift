@@ -47,11 +47,7 @@ public struct SavedTabHistory: Codable, Equatable, Sendable {
   /// the browser's own pages.
   public static func storable(_ url: URL) -> URL? {
     guard let scheme = url.scheme?.lowercased(), ["http", "https", "file"].contains(scheme) else { return nil }
-    guard url.user != nil || url.password != nil else { return url }
-    guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return nil }
-    parts.user = nil
-    parts.password = nil
-    return parts.url
+    return url.withoutUserAndPassword
   }
 
   /// The list without `addresses` (as `storable` gives them); nil when nothing worth keeping is left. The time stays.
@@ -119,4 +115,17 @@ public struct SavedTabHistory: Codable, Equatable, Sendable {
 public protocol TabHistorySaving: Sendable {
   /// Writes the list of each tab, or deletes it for nil; all or nothing.
   func save(_ changes: [NodeID: SavedTabHistory?]) async throws
+}
+
+extension URL {
+  /// The address without the user name and password in it (`https://name:password@example.com/`), which are never
+  /// written to disk (#612). Every other address stays as it is.
+  public var withoutUserAndPassword: URL {
+    guard user != nil || password != nil,
+      var parts = URLComponents(url: self, resolvingAgainstBaseURL: true)
+    else { return self }
+    parts.user = nil
+    parts.password = nil
+    return parts.url ?? self
+  }
 }

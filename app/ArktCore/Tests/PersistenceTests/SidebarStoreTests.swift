@@ -17,6 +17,37 @@ struct SidebarStoreTests {
     #expect(try await store.load() == sidebar)
   }
 
+  /// #612: in every section and inside a folder. The sidebar in memory, which the open tabs go by, is not changed.
+  @Test func aUserNameAndPasswordInAnAddressAreNotWritten() async throws {
+    let database = try ArktDatabase.inMemory()
+    let store = SidebarStore(database: database)
+    let address = try #require(URL(string: "https://someone:secret@example.com:8443/a%20b?q=1#part"))
+    let written = try #require(URL(string: "https://example.com:8443/a%20b?q=1#part"))
+    let nameOnly = try #require(URL(string: "ftp://someone@example.com/file"))
+    var sidebar = Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    let folder = try sidebar.addFolder(title: "Folder", in: .pinned(space))
+    var tabs: [NodeID] = []
+    for place in [Location.today(space), .pinned(space), .folder(folder), .favorites(profile: "Default")] {
+      tabs.append(try sidebar.addTab(url: address, title: "Page", in: place))
+    }
+    let other = try sidebar.addTab(url: nameOnly, title: "File", in: .today(space))
+    let before = sidebar
+    #expect(try await store.save(sidebar, at: Date(timeIntervalSinceReferenceDate: 1)) == .written)
+    #expect(sidebar == before)
+
+    let body = try await database.writer.read { try Data.fetchOne($0, sql: "SELECT body FROM sidebar_snapshot") }
+    let text = String(decoding: try #require(body), as: UTF8.self)
+    #expect(!text.contains("someone") && !text.contains("secret"))
+    let loaded = try #require(try await store.load())
+    for id in tabs {
+      guard case .tab(let tab)? = loaded.nodes[id]?.kind else { Issue.record("no tab"); continue }
+      #expect(tab.url == written && tab.title == "Page")
+    }
+    guard case .tab(let file)? = loaded.nodes[other]?.kind else { Issue.record("no tab"); return }
+    #expect(file.url.absoluteString == "ftp://example.com/file")
+  }
+
   @Test func secondSaveReplacesTheOnlyRow() async throws {
     let database = try ArktDatabase.inMemory()
     let store = SidebarStore(database: database)

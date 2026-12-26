@@ -44,6 +44,17 @@ public struct NodeSnapshot: Hashable, Sendable, Codable, Identifiable {
     return copy
   }
 
+  /// The subtree as it is written to disk (#612): no tab's address has a user name or password.
+  public func withoutUsersAndPasswords() -> NodeSnapshot {
+    var copy = self
+    if case .tab(var tab) = kind {
+      tab.url = tab.url.withoutUserAndPassword
+      copy.kind = .tab(tab)
+    }
+    copy.children = children.map { $0.withoutUsersAndPasswords() }
+    return copy
+  }
+
   /// The same subtree with new ids, used when restoring over an id that is already taken.
   public func withFreshIDs() -> NodeSnapshot {
     NodeSnapshot(kind: kind, createdAt: createdAt, children: children.map { $0.withFreshIDs() }, customIcon: customIcon)
