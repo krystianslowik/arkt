@@ -824,6 +824,11 @@ it works today for keys with Command. The engine half is contract rule 40, `repo
    was not read. The first place to look is `RenderWidgetHost::InputEventObserver`, which hears each acknowledged event. (assumption)
 3. **Never tell typing.** Only keys with Command or Control, and F1 to F20, leave the engine.
 
+**Keys the engine keeps for itself.** Only six commands are fixed: Quit, Close Tab, Close Window, New Tab, New Window and New Incognito
+Window. The user can give every other key to the page. Chromium also reserves keys before the page sees them (`IsReservedCommandOrKey`),
+and it does not ask the shell. Check that a key the user gave away, such as Command-L or Command-D, really reaches the page, and list each
+one that does not. (assumption)
+
 Text editing keys (Command-C and the like) count as used by the page. The shell shows nothing for them, because they are not commands
 that Settings can change.
 

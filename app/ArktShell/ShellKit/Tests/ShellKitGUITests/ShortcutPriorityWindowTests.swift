@@ -99,8 +99,8 @@ final class ShortcutPriorityWindowTests: XCTestCase {
     XCTAssertNil(popUp(reload, in: controller), "back at its default")
   }
 
-  /// A changed row of a reserved command says why it has no choice; its context menu does too.
-  func testAReservedCommandShowsTheReasonInsteadOfAChoice() throws {
+  /// A changed row of New Tab says why it has no choice; its context menu does too.
+  func testAFixedCommandShowsTheReasonInsteadOfAChoice() throws {
     let (controller, model) = try settings()
     model.setBinding(ShortcutBinding(key: "j", modifiers: [.command, .option]), for: newTab)
     XCTAssertNil(popUp(newTab, in: controller))

@@ -8,7 +8,7 @@ import Testing
 struct ShortcutPriorityTests {
   private let newTab = ShortcutActionID("newTab"), quit = ShortcutCommands.quit
   private let save = ShortcutActionID("page.savePage"), find = ShortcutActionID("page.find")
-  private let split = ShortcutActionID("addSplitPane")
+  private let split = ShortcutActionID("addSplitPane"), location = ShortcutCommands.openLocation
 
   @MainActor private struct Rig {
     let menu: NSMenu
@@ -31,6 +31,7 @@ struct ShortcutPriorityTests {
     }
     _ = item("New Tab", "newTab:", "t", .command)
     _ = item("Quit", "quit:", "q", .command)
+    _ = item("Open Location", "openLocation:", "l", .command)
     _ = item("Add Split View", "addSplitPane:", "=", [.control, .shift])
     item("Save Page As", "commandDispatch:", "s", .command).tag = EngineCommand.savePage.rawValue
     item("Find", "commandDispatch:", "f", .command).tag = EngineCommand.find.rawValue
@@ -49,7 +50,7 @@ struct ShortcutPriorityTests {
   private func press(_ key: String, _ flags: NSEvent.ModifierFlags = .command, at time: TimeInterval = 0,
                      isRepeat: Bool = false) throws -> NSEvent {
     // The layout types the character from the key code.
-    let codes: [String: UInt16] = ["t": 17, "q": 12, "s": 1, "j": 38, "y": 16, "f": 3]
+    let codes: [String: UInt16] = ["t": 17, "q": 12, "l": 37, "s": 1, "j": 38, "y": 16, "f": 3]
     try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: time,
                                   windowNumber: 0, context: nil, characters: key, charactersIgnoringModifiers: key,
                                   isARepeat: isRepeat, keyCode: try #require(codes[key])))
@@ -92,33 +93,53 @@ struct ShortcutPriorityTests {
     #expect(!ReservedKeys.arkt.contains(ShortcutBinding(key: "s", modifiers: .command)))
   }
 
-  /// A reserved key is Arkt's for good, also when another choice was saved by hand (Quit, New Tab, Add Split View).
-  @Test func reservedCommandsStayArktFirst() throws {
+  /// Quit and its like are Arkt's for good, with any key and also when another choice was saved by hand.
+  @Test func quittingClosingAndOpeningStayArktFirst() throws {
     let rig = try makeRig(saved: ["quit": "website", "newTab": "pressTwice"])
     defer { rig.close() }
-    for id in [quit, newTab, split] {
+    rig.model.setBinding(ShortcutBinding(key: "j", modifiers: .command), for: newTab)
+    for id in [quit, newTab] {
       #expect(!rig.model.canChangePriority(of: id))
       rig.model.setPriority(.website, for: id)
       #expect(rig.model.priority(for: id) == .arkt)
     }
     var router = ShortcutRouter()
     #expect(menuFirst(&router, try press("q"), rig))
-    #expect(menuFirst(&router, try press("t"), rig))
+    #expect(menuFirst(&router, try press("j"), rig))
+    #expect(ShortcutCommands.alwaysArktFirst.map(\.rawValue).sorted()
+      == ["closeTab", "newIncognitoWindow", "newTab", "newWindow", "performClose", "quit"])
   }
 
-  /// Neither a new key for a reserved command nor a reserved key for another one opens the choice.
-  @Test func aReservedKeyIsFixedOnWhateverCommandHasIt() throws {
+  /// The other reserved keys only start at Arkt first (Open Location, Add Split View).
+  @Test func anotherReservedKeyCanGoToThePage() throws {
     let rig = try makeRig()
     defer { rig.close() }
-    rig.model.setPriority(.pressTwice, for: save)
+    var router = ShortcutRouter()
+    #expect(rig.model.priority(for: location) == .arkt)
+    #expect(menuFirst(&router, try press("l"), rig))
+    rig.model.setPriority(.website, for: location)
+    #expect(rig.model.priority(for: location) == .website)
+    #expect(!menuFirst(&router, try press("l"), rig))
+    rig.model.setPriority(.arkt, for: location)
+    #expect(rig.model.priorities.isEmpty, "what it has anyway")
+
+    rig.model.setPriority(.website, for: split)
+    #expect(rig.model.priority(for: split) == .arkt, "no Command in Control-Shift-=")
+    rig.model.setPriority(.pressTwice, for: split)
+    #expect(rig.model.priority(for: split) == .pressTwice)
+  }
+
+  /// The rule is the command's: a key it gave up can be given to the page by the next one.
+  @Test func aKeyOnceNewTabsIsNotFixedForAnotherCommand() throws {
+    let rig = try makeRig()
+    defer { rig.close() }
     rig.model.setBinding(ShortcutBinding(key: "j", modifiers: .command), for: newTab)
     rig.model.setBinding(ShortcutBinding(key: "t", modifiers: .command), for: save)
-    #expect(!rig.model.canChangePriority(of: newTab) && !rig.model.canChangePriority(of: save))
     var router = ShortcutRouter()
+    #expect(menuFirst(&router, try press("t"), rig), "recorded")
+    rig.model.setPriority(.website, for: save)
+    #expect(!menuFirst(&router, try press("t"), rig))
     #expect(menuFirst(&router, try press("j"), rig))
-    #expect(menuFirst(&router, try press("t"), rig))
-    rig.model.setBinding(ShortcutBinding(key: "s", modifiers: .command), for: save)
-    #expect(rig.model.priority(for: save) == .pressTwice, "back with its own key")
   }
 
   /// Without Command only an engine that tells every unused key can give the page the first turn.

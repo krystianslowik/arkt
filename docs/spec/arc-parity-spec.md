@@ -66,8 +66,9 @@ Ctrl-Cmd-Q), in the warning line and in the conflict notice when an Arkt item al
 (`SystemShortcuts`), not read from the user's settings (#119).
 
 Who gets a shortcut first (BH-200, #441): "Arkt first", "Website first" or "Press twice for Arkt" (a second press within
-one second), per command. A command with a key Arkt reserves (`ReservedKeys`) is always Arkt first. Without a choice a
-recorded key goes to Arkt first and any other default key to the page. Arc's own defaults are still unknown (RT-29).
+one second), per command. Quit, Close Tab, Close Window, New Tab, New Window and New Incognito Window are always Arkt
+first, whatever key they have. Without a choice a recorded key and a key Arkt reserves (`ReservedKeys`) go to Arkt first,
+any other default key to the page. Arc's own defaults are still unknown (RT-29).
 
 ### 1.1 Tabs, windows, sidebar, navigation (global)
 

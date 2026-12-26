@@ -62,6 +62,11 @@ enum ShortcutCommands {
   static let copyCurrentURL = ShortcutActionID("copyCurrentURL")
   static let toggleToolbar = ShortcutActionID("toggleToolbar")
   static let downloads = ShortcutActionID("page.downloads")
+  /// The commands no page may ever hold (#441).
+  static let alwaysArktFirst: Set<ShortcutActionID> = [
+    quit, closeTab, ShortcutActionID("performClose"), newTab, ShortcutActionID("newWindow"),
+    ShortcutActionID("newIncognitoWindow"),
+  ]
 
   /// The item's command; nil for a hidden second key, a numbered family and an item macOS added.
   static func command(for item: NSMenuItem) -> Command? {
