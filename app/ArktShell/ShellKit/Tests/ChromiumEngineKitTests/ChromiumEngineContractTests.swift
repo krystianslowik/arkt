@@ -13,7 +13,8 @@ enum FacadeScript: String, CaseIterable, Sendable {
 }
 
 /// The shared contract against `ChromiumEngine` over the scripted facade, in plain `swift test` (no Chromium). Every
-/// harness driver of a rule it runs is present, so no rule is reported as not applicable. Rule 34 waits for #568.
+/// harness driver of a rule it runs is present, so no rule is reported as not applicable.
+/// Rule 28 waits for #631, rule 34 for #568, rule 37 for #612.
 @MainActor
 struct ChromiumEngineContractTests {
   @Test(arguments: ContractCheck.chromiumChecks, FacadeScript.allCases)
@@ -56,5 +57,6 @@ struct ChromiumEngineContractTests {
     #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule)) == [28, 34, 37])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 557 }.map(\.check)
       == [.privatePagesNeverReachTheHistory])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 568 }.map(\.check) == [.selectionIsReported])
   }
 }
