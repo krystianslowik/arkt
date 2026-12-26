@@ -5,8 +5,8 @@ import XCTest
 @testable import ShellUI
 
 /// Settings > Sites (#133, #629; `design/site-settings`) in the real Settings window on InMemoryEngine: when the pane
-/// is offered, the rows and what they open, the search, the keyboard, the two resets and the worst cases. No waits: every
-/// step is a synchronous call on the main actor.
+/// is offered, the rows and what they open, the search, the keyboard, the two resets and the worst cases. No waits:
+/// every step is a synchronous call on the main actor.
 @MainActor
 final class SiteSettingsWindowTests: XCTestCase {
   private var controllers: [SettingsWindowController] = []
@@ -49,8 +49,8 @@ final class SiteSettingsWindowTests: XCTestCase {
     var changesSitesWithoutTab: Bool { true }
     func pageInfo(of tab: TabID) -> PageInfo? { nil }
     func sitesWithPermissions() -> [SitePermissions] {
-      [SitePermissions(origin: "https://fieldguide.example", host: "fieldguide.example",
-                       permissions: [SitePermission(kind: .camera, title: "Camera", setting: .block, isDefault: false)])]
+      let camera = SitePermission(kind: .camera, title: "Camera", setting: .block, isDefault: false)
+      return [SitePermissions(origin: "https://fieldguide.example", host: "fieldguide.example", permissions: [camera])]
     }
     func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String,
                        from tab: TabID) {}
