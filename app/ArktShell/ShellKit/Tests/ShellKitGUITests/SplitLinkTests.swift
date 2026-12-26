@@ -169,6 +169,31 @@ final class SplitLinkTests: XCTestCase {
     XCTAssertEqual(harness.refusals, [])
   }
 
+  /// The window waits at a leave-site prompt: it adds no pane, and Stay does not bring the pick back.
+  func testAWindowWaitingToCloseAddsNoPane() throws {
+    let harness = try Harness()
+    harness.controller.showWindow(nil)
+    harness.controller.activate(node: harness.today)
+    let page = try harness.tab(harness.today)
+    harness.engine.holdClose(page)
+
+    XCTAssertEqual(harness.pick(in: page), .cancel)
+    harness.controller.window?.performClose(nil)
+    XCTAssertTrue(harness.controller.isWindowCloseRequested)
+    XCTAssertFalse(harness.controller.isClosed)
+    var turned = false
+    DispatchQueue.main.async { turned = true }       // runs after the window's own block
+    waitUntil("the turn in which the pane would open") { turned }
+    XCTAssertEqual(harness.panes(around: harness.today), [])
+
+    XCTAssertTrue(harness.engine.answerDialog(page, accept: false))
+    XCTAssertFalse(harness.controller.isWindowCloseRequested)
+    XCTAssertEqual(harness.panes(around: harness.today), [])
+    let rows = harness.source.children(of: .today(harness.space))
+    XCTAssertFalse(rows.contains { harness.url(of: $0) == Self.linked })
+    harness.controller.close()
+  }
+
   /// A Peek has no pane of its own: the engine opens the link, as Open Link in New Tab does.
   func testALinkInAPeekIsTheEngines() throws {
     let harness = try Harness()
