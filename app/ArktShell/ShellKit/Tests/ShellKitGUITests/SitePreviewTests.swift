@@ -155,6 +155,25 @@ final class SitePreviewTests: XCTestCase {
     XCTAssertNil(h.preview.view.highlightedRow)
   }
 
+  /// The site's name and the times are never cut, whatever else the card holds.
+  func testTheSitesNameAndShortTimesAreWhole() async throws {
+    let h = try make()
+    for node in [h.mail, h.calendar] {
+      await h.rest(on: node)
+      let view = h.preview.view
+      view.layoutSubtreeIfNeeded()
+      XCTAssertFalse(view.header.title.stringValue.isEmpty)
+      let times = view.rowViews.flatMap(\.subviews).compactMap { $0 as? NSTextField }
+        .filter { $0.stringValue.contains(":") }
+      XCTAssertFalse(times.isEmpty)
+      for field in [view.header.title] + times {
+        XCTAssertTrue(try XCTUnwrap(field.cell).expansionFrame(withFrame: field.bounds, in: field).isEmpty,
+                      field.stringValue)
+      }
+      h.preview.hoverChanged(node, hovered: false)
+    }
+  }
+
   func testLongTextsStayInsideTheCard() async throws {
     let h = try make()
     let long = String(repeating: "Long name ", count: 15)

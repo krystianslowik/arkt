@@ -349,7 +349,7 @@ class SitePreviewPartView: NSView {
 @MainActor
 final class SitePreviewHeaderView: SitePreviewPartView {
   private let iconView = NSImageView()
-  private lazy var title = label(ShellType.bodyEmphasis)
+  private(set) lazy var title = label(ShellType.bodyEmphasis)
   private(set) lazy var count = label(ShellType.sectionHeader, .center)
   private(set) lazy var summary = label(ShellType.caption, .right)
   private let badge = CALayer()
@@ -389,8 +389,8 @@ final class SitePreviewHeaderView: SitePreviewPartView {
     let inset = SitePreviewView.inset
     iconView.frame = NSRect(x: inset, y: 10, width: 16, height: 16)
     let titleX = inset + 16 + 8
-    let titleWidth = ceil(title.intrinsicContentSize.width) - 4
-    place(title, x: titleX, y: 9, width: titleWidth + 1)
+    let titleWidth = ceil(title.attributedStringValue.size().width)
+    place(title, x: titleX, y: 9, width: titleWidth)
     var end = titleX + titleWidth
     if !count.isHidden {
       let width = ceil(count.intrinsicContentSize.width) + 8
