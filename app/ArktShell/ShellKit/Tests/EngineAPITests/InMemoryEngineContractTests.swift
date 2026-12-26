@@ -108,6 +108,28 @@ struct InMemoryEngineContractTests {
   @Test func uninstallRemovesTheExtensionFromEveryWindow() async throws {
     try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(harness)
   }
+  // Rule 32 (#616, #629, #630)
+  @Test func cookieBlockingIsReadBackAndResetForgetsTheChoice() async throws {
+    try await EngineContract.cookieBlockingIsReadBackAndResetForgetsTheChoice(harness)
+  }
+  @Test func defaultPermissionsAreReadBackAndRefuseAllow() async throws {
+    try await EngineContract.defaultPermissionsAreReadBackAndRefuseAllow(harness)
+  }
+  @Test func clearTakesOneKindOfOneSite() async throws {
+    try await EngineContract.clearTakesOneKindOfOneSite(harness)
+  }
+  @Test func clearKeepsPrivateAndNormalDataApart() async throws {
+    try await EngineContract.clearKeepsPrivateAndNormalDataApart(harness)
+  }
+  @Test func clearKeepsProfilesApart() async throws {
+    try await EngineContract.clearKeepsProfilesApart(harness)
+  }
+  @Test func clearDoesNotReloadATabThatMovedOn() async throws {
+    try await EngineContract.clearDoesNotReloadATabThatMovedOn(harness)
+  }
+  @Test func clearRefusesAPageThatIsNoWebsite() async throws {
+    try await EngineContract.clearRefusesAPageThatIsNoWebsite(harness)
+  }
 
   /// A harness without engine drivers reports rules 13, 14, 16 and 17's audible check as not applicable, never as passed.
   @Test func missingDriversAreNotApplicable() async throws {
@@ -135,6 +157,7 @@ struct InMemoryEngineContractTests {
       try await EngineContract.downloadIsReportedProgressesAndCompletes(bare)
     }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.dangerousDownloadIsHeldUntilDecided(bare) }
+    await #expect(throws: ContractNotApplicable.self) { try await EngineContract.clearTakesOneKindOfOneSite(bare) }
   }
 }
 

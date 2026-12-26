@@ -22,9 +22,10 @@ public enum PageColorScheme: String, CaseIterable, Sendable {
   case automatic
 }
 
-/// The normal profile's preferences. The engine keeps the cookie setting and the default permissions, with their
-/// defaults: the shell writes one only when the user changes it, and reads it again afterwards. A managed preference
-/// ignores a set and a reset.
+/// One set of preferences for every profile, those created later included. The engine keeps the cookie setting and the
+/// default permissions, with their defaults: the shell writes one only when the user changes it, and reads it again
+/// afterwards. A managed preference ignores a set; a reset still forgets the choice under it, so that it does not come
+/// back when the policy goes. What an engine offers does not change while it runs.
 @MainActor
 public protocol EnginePreferences: AnyObject {
   // MARK: Third-party cookies (#616)

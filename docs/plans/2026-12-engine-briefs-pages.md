@@ -103,7 +103,8 @@ the cast would then be wrong. It is off by default. (read in source) Check that 
 
 **Clear cookies or cache, then reload**
 
-- Get the remover with `BrowserContext::GetBrowsingDataRemover()` and call
+- Get the remover with `BrowserContext::GetBrowsingDataRemover()`, on the context of the tab's own `WebContents` and never on the normal
+  profile: a clear in a private window takes only private data, and the other way round. Call
   [`BrowsingDataRemover::RemoveWithFilterAndReply`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#240). (read in source)
 - Filter with [`BrowsingDataFilterBuilder::Create`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#69)`(Mode::kDelete)`
   and [`AddRegisterableDomain`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#90). `AddOrigin` does not work for
@@ -143,6 +144,7 @@ it, and a cookie of a second host still present. For the cache, count server hit
 <details><summary>Files</summary>
 
 - `BrowserContext::GetBrowsingDataRemover()`: [content/public/browser/browser_context.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browser_context.h#149)
+- `WebContents`: [content/public/browser/web_contents.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/web_contents.h#179)
 - `AddOrigin`: [content/public/browser/browsing_data_filter_builder.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#82)
 - `DATA_TYPE_COOKIES`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#88)
 - `DATA_TYPE_AVOID_CLOSING_CONNECTIONS`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#101)
@@ -168,8 +170,16 @@ it, and a cookie of a second host still present. For the cache, count server hit
   [`CookieControlsMode`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/cookie_settings.h#41)`::kBlockThirdParty` (1), allow is
   `kIncognitoOnly` (2). (read in source)
 - Chromium's default is `kIncognitoOnly`; the design wants block. (read in source)
-- Set our default with `SetDefaultPrefValue` in `ArktBrowserMainExtraParts::PostProfileInit`. A user's own choice still
-  wins, and reset is `ClearPref`. (assumption; the same call on local state in `PreProfileInit` was built before)
+- **Every profile (decided):** the switch counts for all profiles, also for ones created later. The pref is one per profile, so:
+  - Set our default with `SetDefaultPrefValue` in `ArktBrowserMainExtraParts::PostProfileInit`, for each profile and not only the
+    initial one. Chromium calls it for every loaded profile and for each one added later. (read in source) Else another profile
+    allows third-party cookies while Settings says they are blocked.
+  - Keep the user's choice once for the browser, in local state. A change writes it there and to every loaded profile, and
+    `PostProfileInit` gives it to the profile that comes. (proposal)
+  - Reading: the browser's choice, or the default when there is none. Managed: as the normal profile has it. (proposal)
+- Reset removes the choice from local state and from every profile with `ClearPref`, also while a policy decides: it removes the user's
+  value whatever the policy says, so the old choice does not come back when the policy goes. (read in source) A profile that is
+  not loaded then loses its value in `PostProfileInit`. (proposal)
 - `CookieSettings` observes the pref, so a change applies without a relaunch. Private windows block third-party cookies
   whatever the switch says. (read in source)
 - Per-site exceptions exist when a design asks for them:
@@ -272,7 +282,8 @@ while Settings is the only writer. (proposal)
 
 **Smoke:** a page on `127.0.0.1` embeds a frame from `localhost` that sets a `SameSite=None; Secure` cookie (over https,
 or it is refused for another reason). Expect it missing with the switch on and present after switching off, with no
-relaunch. Restart with the same profile and read the value back.
+relaunch. Restart with the same profile and read the value back. Then load a second profile and create a third: both follow the
+switch. Contract rule 32 covers the values and both clears of section 3.
 
 **Shell:** one row in Settings > Privacy, joining "Reset all settings" (#617). This also creates the engine preferences
 bridge of `docs/design/settings.md`, section 8, which brief 7 reuses. The maintainer's real `args.gn` and environment
@@ -284,14 +295,13 @@ were not checked for a key.
 - `kIncognitoOnly`: [components/content_settings/core/browser/cookie_settings.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/cookie_settings.h#42)
 - `SetDefaultPrefValue`: [components/prefs/pref_service.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/prefs/pref_service.h#312)
 - `ArktBrowserMainExtraParts::PostProfileInit`: `engine/arkt/browser/arkt_browser_main_extra_parts.mm`
+- `PostProfileInit`: `engine/arkt/browser/arkt_browser_main_extra_parts.mm`
 - `ClearPref`: [components/prefs/pref_service.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/prefs/pref_service.h#261)
-- `PreProfileInit`: `engine/arkt/browser/arkt_browser_main_extra_parts.mm`
 - `CookieSettings`: [components/content_settings/core/browser/cookie_settings.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/cookie_settings.h#55)
 - `ResetThirdPartyCookieSetting`: [components/content_settings/core/browser/cookie_settings.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/cookie_settings.h#141)
 - `google_api_key`: [google_apis/BUILD.gn](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/google_apis/BUILD.gn#25)
 - `GOOGLE_API_KEY`: [google_apis/google_api_keys.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/google_apis/google_api_keys.h#5)
 - `downloadPromptsForLocation`: `engine/arkt/api/arkt_engine.h`
-- `PostProfileInit`: `engine/arkt/browser/arkt_browser_main_extra_parts.mm`
 
 </details>
 

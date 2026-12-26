@@ -99,6 +99,8 @@ public struct EngineHarness {
   public let crashTab: EngineTabAction?
   /// An extension the engine can uninstall, listed in the given windows (rule 27, #721). Nil: not applicable.
   public let removableExtension: RemovableExtension?
+  /// Site data to clear (rule 32, #630). Nil: not applicable.
+  public let siteData: SiteDataDrivers?
 
   public init(makeEngine: @escaping @MainActor () -> any EngineClient,
               pageURL: @escaping @MainActor (String) throws -> URL,
@@ -123,7 +125,8 @@ public struct EngineHarness {
               leaveLink: EngineTabAction? = nil,
               downloads: DownloadDrivers? = nil,
               crashTab: EngineTabAction? = nil,
-              removableExtension: RemovableExtension? = nil) {
+              removableExtension: RemovableExtension? = nil,
+              siteData: SiteDataDrivers? = nil) {
     self.makeEngine = makeEngine; self.pageURL = pageURL; self.settle = settle
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
     self.engineCreateTab = engineCreateTab; self.engineCloseTab = engineCloseTab
@@ -138,13 +141,19 @@ public struct EngineHarness {
     self.downloads = downloads
     self.crashTab = crashTab
     self.removableExtension = removableExtension
+    self.siteData = siteData
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
   /// present.
   public static func inMemory() -> EngineHarness {
     EngineHarness(
-      makeEngine: { InMemoryEngine() },
+      makeEngine: {
+        let engine = InMemoryEngine()
+        engine.preferences = InMemoryPreferences()
+        engine.developerCommands = InMemoryDeveloperCommands(engine: engine)
+        return engine
+      },
       pageURL: { title in URL(string: "arkt-test://page/\(title)")! },
       settle: { engine, id in
         guard let engine = engine as? InMemoryEngine, let url = engine.snapshot(of: id)?.url else { return }
@@ -194,7 +203,8 @@ public struct EngineHarness {
         let action = ExtensionAction(id: "contract-removable", name: "Contract removable")
         for window in windows { engine.setExtensionActions(engine.extensionActions(in: window) + [action], in: window) }
         return action.extensionID
-      }
+      },
+      siteData: .inMemory()
     )
   }
 
@@ -308,6 +318,13 @@ public struct EngineHarness {
 ///     of every window that listed it, announced with `.extensionActionsChanged` on each; with Report abuse off it
 ///     opens no tab. An id the engine does not have changes nothing. Not applicable to an engine without
 ///     `EngineExtensions` or without the `removableExtension` driver.
+///
+/// 32. Engine settings and one site's data (#616, #629, #630). Third-party cookies are blocked until the user allows
+///     them; each default permission reads back what was set, refuses what the user may not choose (Allow, for all but
+///     pop-ups), and a reset forgets the choice. The two clears take one kind of data of one site with every host under
+///     it, from the tab's own profile or private windows only, and reload the tab unless it shows another site by then.
+///     A tab without an http or https page is refused, with nothing removed. Not applicable to an engine whose
+///     `preferences` or `developerCommands` is nil, or without the `siteData` driver.
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

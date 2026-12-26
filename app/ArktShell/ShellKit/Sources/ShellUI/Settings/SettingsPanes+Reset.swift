@@ -4,8 +4,8 @@ import AppKit
 /// shared dialog sheet on the Settings window (alerts design 3.1 to 3.3). Focus starts on Cancel, the destructive
 /// Reset Settings has no Return key, and Escape cancels. Reset Settings returns every preference to its default
 /// (`AppSettings.resetToDefaults`), the archive rows through the app and the engine's own (#616, #629) through the
-/// engine; Spaces, tabs, history, the Archive, extensions, profiles and what one site may do are not settings and are not
-/// touched.
+/// engine; Spaces, tabs, history, the Archive, extensions, profiles and what one site may do are not settings and are
+/// not touched.
 extension SettingsWindowController {
   static let resetSettingsWidth: CGFloat = 400
 

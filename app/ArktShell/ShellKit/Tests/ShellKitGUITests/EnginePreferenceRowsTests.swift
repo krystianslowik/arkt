@@ -244,7 +244,8 @@ final class EnginePreferenceRowsTests: XCTestCase {
   func testResetForgetsTheChoicesAndTheRowsFollow() throws {
     let preferences = InMemoryPreferences()
     preferences.chosenCookieBlocking = false
-    preferences.chosenPermissions = [.location: .allow, .camera: .block, .popups: .allow]
+    preferences.chosenPermissions = [.location: .allow, .camera: .block, .microphone: .allow,
+                                     .popups: .allow]
     preferences.managedPermissions[.microphone] = .block
     let settings = AppSettings.ephemeral()
     settings.websiteColorScheme = .dark
@@ -268,6 +269,9 @@ final class EnginePreferenceRowsTests: XCTestCase {
     XCTAssertEqual(try permission(.camera, controller).selectedTitle, "Ask")
     XCTAssertEqual(try permission(.popups, controller).selectedTitle, "Block")
     XCTAssertEqual(try permission(.microphone, controller).selectedTitle, "Block", "a managed value stays")
+    preferences.managedPermissions = [:]
+    controller.refreshLiveRows()
+    XCTAssertEqual(try permission(.microphone, controller).selectedTitle, "Ask", "the choice under it is gone")
   }
 
   func testCancellingTheResetLeavesTheEngineAlone() throws {

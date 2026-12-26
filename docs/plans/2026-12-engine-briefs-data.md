@@ -307,7 +307,15 @@ two calls. Spec: "Scope" in `design/site-control-center/README.md` (#1230).
    and a filter in delete mode, created with
    [`OriginMatchingMode::kOriginAndThirdParty`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#63), and
    [`AddRegisterableDomain`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#90). It takes a registrable domain, an internal host
-   name or an IP address, the same three cases as the scope. (read in source)
+   name or an IP address, the same three cases as the scope. (read in source) Take these out of the mask, because the sheet says that
+   settings and permissions stay:
+   - `DATA_TYPE_PERSISTENT_PERMISSION`: it resets the site's lasting storage permission.
+   - `DATA_TYPE_EMBEDDER_DOM_STORAGE`, a part of `DATA_TYPE_DOM_STORAGE`: the remover adds the one above again for it.
+   - `DATA_TYPE_SITE_USAGE_DATA`: it also forgets which permissions Chromium took back from the site.
+
+   `DATA_TYPE_EXTERNAL_PROTOCOL_DATA` can stay: with a filter for one site it does nothing.
+   `DATA_TYPE_COOKIES` also forgets what the user chose for signing in with another site's account there; that cannot be left out.
+   (read in source)
 4. Use the remover and model of the right profile: the tab's own from page info, the normal one from Settings.
 
 **Facade** (additive): `siteDataForSite:completion:` and `clearSiteDataForSite:completion:` on the engine, for the normal profile, and
@@ -336,6 +344,7 @@ second domain's own data is still there.
 - `CountSiteData`: `engine/arkt/api/arkt_page_info.cc`
 - `Matches`: [components/browsing_data/content/browsing_data_model.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/browsing_data/content/browsing_data_model.h#114)
 - `DATA_TYPE_SITE_DATA`: [chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h#56)
+- `DATA_TYPE_COOKIES`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#88)
 
 </details>
 
@@ -494,8 +503,10 @@ ask again: the shell shows the way to System Settings, and nothing hangs. This n
 **Result:** each row reads and writes Chromium's default. No patch. Size S.
 
 1. Read with [`GetDefaultContentSetting`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#114), write with
-   [`SetDefaultContentSetting`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#208), on the normal profile's
-   `HostContentSettingsMap`. (read in source)
+   [`SetDefaultContentSetting`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#208), on the profile's
+   `HostContentSettingsMap`. (read in source) **Every profile (decided):** a default counts for all profiles, also for ones created
+   later. Keep the choice once for the browser and give it to each profile, as for third-party cookies (pages brief, section 4.1).
+   Private windows follow their profile by themselves. (read in source)
 2. No event is needed: only Settings shows these values, and it reads them again when it comes forward. (decided)
 
 | Row | Choices Chromium accepts |
@@ -521,10 +532,11 @@ guards the write. (read in source) The facade refuses Allow for all four. `docs/
 
 **Facade** (additive): `defaultPermissionForKind:` with whether a policy or an extension sets it, `setDefaultPermission:forKind:`
 (returns whether it was accepted), and `resetDefaultPermissionForKind:` for "Reset all settings", which writes
-`CONTENT_SETTING_DEFAULT`: that deletes the user's choice. (read in source) No event.
+`CONTENT_SETTING_DEFAULT`: that deletes the user's choice, also one that lies under a policy. (read in source) No event.
 
 **Smoke:** for each row, set each choice and load a page that asks. Set notifications to Block and check a private window. Restart and
-check that the choice stayed. Try to set each of the four to Allow: it is refused, without a crash.
+check that the choice stayed. Try to set each of the four to Allow: it is refused, without a crash. A second profile and one created
+afterwards have the same defaults.
 
 ### 6.3 Left over from the prompt work (#265)
 

@@ -86,6 +86,9 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// `InMemoryDeveloperCommands`.
   public var preferences: (any EnginePreferences)?
   public var developerCommands: (any EngineDeveloperCommands)?
+  /// Whose site data a window from `openEngineWindow` uses; every other window has the normal profile's.
+  private var dataOwners: [EngineWindowID: InMemoryDataOwner] = [:]
+  public func dataOwner(of window: EngineWindowID) -> InMemoryDataOwner { dataOwners[window] ?? .normal }
   /// Tabs whose page info panel is open, from `pageInfoDidOpen(tab:)` until `pageInfoDidClose(tab:)` (#782).
   public internal(set) var openPageInfoPanels: Set<TabID> = []
 
@@ -735,6 +738,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public func openEngineWindow(_ request: EngineWindowRequest) -> EngineWindowID? {
     guard let provider = windowHostProvider else { return nil }
     let window = createWindow(host: provider(request))
+    dataOwners[window] = InMemoryDataOwner(profile: request.profile, isPrivate: request.isOffTheRecord)
     if let url = request.initialURL {
       insertTab(url: url, window: window, opener: nil, origin: .engine, activate: true)
     }
@@ -884,6 +888,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     windowIDs.removeAll { $0 == id }
     activeTabs[id] = nil
     actions[id] = nil
+    dataOwners[id] = nil
     if let host = hosts.removeValue(forKey: id) {
       host.onCloseRequested = nil
       host.forward = nil

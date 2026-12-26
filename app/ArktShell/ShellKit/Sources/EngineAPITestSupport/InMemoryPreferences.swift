@@ -43,7 +43,6 @@ public final class InMemoryPreferences: EnginePreferences {
 
   public func resetThirdPartyCookieBlocking() {
     calls.append(.resetCookieBlocking)
-    guard managedCookieBlocking == nil else { return }
     chosenCookieBlocking = nil
   }
 
@@ -66,7 +65,6 @@ public final class InMemoryPreferences: EnginePreferences {
 
   public func resetDefaultPermission(_ kind: SitePermissionKind) {
     calls.append(.resetPermission(kind))
-    guard managedPermissions[kind] == nil else { return }
     chosenPermissions[kind] = nil
   }
 

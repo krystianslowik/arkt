@@ -35,15 +35,18 @@ struct EnginePreferencesTests {
     #expect(preferences.chosenCookieBlocking == nil, "forgotten, not set to the default")
   }
 
-  @Test func aManagedCookieSettingIgnoresSetAndResetAndKeepsTheUsersChoice() {
+  /// Else the choice would come back when the policy goes, long after the user reset everything.
+  @Test func aManagedCookieSettingIgnoresASetAndAResetForgetsTheChoiceUnderIt() {
     let preferences = InMemoryPreferences()
     preferences.setThirdPartyCookieBlocking(false)
     preferences.managedCookieBlocking = true
     preferences.setThirdPartyCookieBlocking(true)
+    #expect(preferences.chosenCookieBlocking == false)
     preferences.resetThirdPartyCookieBlocking()
     #expect(preferences.thirdPartyCookieBlocking == EnginePreference(true, isManaged: true))
     preferences.managedCookieBlocking = nil
-    #expect(preferences.thirdPartyCookieBlocking == EnginePreference(false))
+    #expect(preferences.chosenCookieBlocking == nil)
+    #expect(preferences.thirdPartyCookieBlocking == EnginePreference(true))
   }
 
   // MARK: Default permissions
@@ -74,12 +77,15 @@ struct EnginePreferencesTests {
     #expect(preferences.defaultPermission(.notifications) == EnginePreference(.ask))
   }
 
-  @Test func aManagedPermissionIgnoresSetAndReset() {
+  @Test func aManagedPermissionIgnoresASetAndAResetForgetsTheChoiceUnderIt() {
     let preferences = InMemoryPreferences()
+    preferences.chosenPermissions[.camera] = .allow
     preferences.managedPermissions[.camera] = .block
     #expect(!preferences.setDefaultPermission(.camera, to: .ask))
     preferences.resetDefaultPermission(.camera)
     #expect(preferences.defaultPermission(.camera) == EnginePreference(.block, isManaged: true))
+    preferences.managedPermissions = [:]
+    #expect(preferences.defaultPermission(.camera) == EnginePreference(.ask))
   }
 
   // MARK: Developer commands

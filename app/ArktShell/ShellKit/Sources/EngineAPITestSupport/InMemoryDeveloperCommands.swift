@@ -1,6 +1,19 @@
 import EngineAPI
 import Foundation
 
+/// Who keeps the site data of a window: a profile, or its private windows together.
+public struct InMemoryDataOwner: Hashable, Sendable {
+  public var profile: EngineProfileID
+  public var isPrivate: Bool
+
+  public init(profile: EngineProfileID, isPrivate: Bool = false) {
+    self.profile = profile
+    self.isPrivate = isPrivate
+  }
+
+  public static let normal = InMemoryDataOwner(profile: EngineProfileID("default"))
+}
+
 /// The developer commands over made-up site data (#630), so clearing deletes nothing real. Tests give it to an engine's
 /// `developerCommands`; no engine has one by itself.
 @MainActor
@@ -12,32 +25,51 @@ public final class InMemoryDeveloperCommands: EngineDeveloperCommands {
   }
 
   private weak var engine: InMemoryEngine?
-  /// Hosts with cookies and with cached files.
-  public var hostsWithCookies: Set<String> = []
-  public var hostsWithCache: Set<String> = []
+  private var data: [InMemoryDataOwner: [SiteDataDrivers.Kind: Set<String>]] = [:]
+  /// The normal profile's hosts with cookies and with cached files.
+  public var hostsWithCookies: Set<String> {
+    get { data[.normal]?[.cookies] ?? [] }
+    set { data[.normal, default: [:]][.cookies] = newValue }
+  }
+  public var hostsWithCache: Set<String> {
+    get { data[.normal]?[.cache] ?? [] }
+    set { data[.normal, default: [:]][.cache] = newValue }
+  }
   public private(set) var calls: [Call] = []
   /// Runs before a clear removes anything: a test moves or closes the tab here.
   public var beforeClear: (@MainActor () async -> Void)?
 
   public init(engine: InMemoryEngine) { self.engine = engine }
 
+  /// The hosts with data of `kind` where `window` keeps it.
+  public func hosts(with kind: SiteDataDrivers.Kind, in window: EngineWindowID) -> Set<String> {
+    engine.flatMap { data[$0.dataOwner(of: window)]?[kind] } ?? []
+  }
+
+  public func setHosts(_ hosts: Set<String>, with kind: SiteDataDrivers.Kind, in window: EngineWindowID) {
+    guard let engine else { return }
+    data[engine.dataOwner(of: window), default: [:]][kind] = hosts
+  }
+
   public func clearSiteCookiesAndReload(_ tab: TabID) async -> Bool {
     calls.append(.clearCookies(tab))
-    return await clear(tab) { site in hostsWithCookies = hostsWithCookies.filter { Self.site(ofHost: $0) != site } }
+    return await clear(.cookies, tab)
   }
 
   public func clearSiteCacheAndReload(_ tab: TabID) async -> Bool {
     calls.append(.clearCache(tab))
-    return await clear(tab) { site in hostsWithCache = hostsWithCache.filter { Self.site(ofHost: $0) != site } }
+    return await clear(.cache, tab)
   }
 
   public func openNetworkInspector(_ tab: TabID) { calls.append(.networkInspector(tab)) }
 
-  private func clear(_ tab: TabID, remove: @MainActor (String) -> Void) async -> Bool {
-    guard let site = self.site(of: tab) else { return false }
+  private func clear(_ kind: SiteDataDrivers.Kind, _ tab: TabID) async -> Bool {
+    guard let engine, let site = self.site(of: tab) else { return false }
+    let owner = engine.snapshot(of: tab)?.window.map(engine.dataOwner) ?? .normal
     await beforeClear?()
-    remove(site)
-    if self.site(of: tab) == site { engine?.reload(tab) }
+    let kept = data[owner]?[kind]?.filter { Self.site(ofHost: $0) != site }
+    data[owner]?[kind] = kept
+    if self.site(of: tab) == site { engine.reload(tab) }
     return true
   }
 
