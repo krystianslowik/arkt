@@ -309,6 +309,12 @@ public struct EngineHarness {
 ///     opens no tab. An id the engine does not have changes nothing. Not applicable to an engine without
 ///     `EngineExtensions` or without the `removableExtension` driver.
 ///
+/// 35. Bookmarks by text (#639). `bookmarks(matching:limit:)` finds a bookmark when every word of the text starts a
+///     word of its title, its address or the name of a folder around it; the middle of a word finds nothing, and
+///     neither does a text without a word. Never more than the limit. Each has its address, its own title
+///     and its folders, the outermost first, an imported one under `BookmarkMatch.importFolder`. Needs
+///     `EngineImporting`.
+///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.
 @MainActor

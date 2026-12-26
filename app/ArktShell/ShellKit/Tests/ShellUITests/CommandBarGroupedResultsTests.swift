@@ -3,7 +3,8 @@ import Testing
 @testable import ShellUI
 
 /// The grouped results (design/command-bar/README.md, "Row order and what each group searches"): a literal row, then
-/// Tabs, Folders, History, Extensions and Search, three rows each, a group with no rows has no header. Synthetic data.
+/// Tabs, Folders, History, Bookmarks, Extensions and Search, three rows each, a group with no rows has no
+/// header. Synthetic data.
 @MainActor
 struct CommandBarGroupedResultsTests {
   private let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -50,16 +51,17 @@ struct CommandBarGroupedResultsTests {
     #expect(rows[5].title == "git rebase onto")
   }
 
-  /// At most three rows per group, so sixteen rows in the worst case.
+  /// At most three rows per group, so nineteen rows in the worst case without commands.
   @Test func eachGroupShowsAtMostThreeRows() {
     let rows = CommandBarResults.grouped(query: "layout.example", input: input {
       $0.openTabs = (1...9).map { tab("Layout \($0)", "https://layout.example/\($0)") }
       $0.folders = (1...9).map { .init(node: NodeID(), title: "layout.example \($0)", tabCount: $0) }
       $0.history = (1...9).map { visit("Layout page \($0)", "https://layout.example/h\($0)") }
+      $0.bookmarks = (1...9).map { .init(url: URL(string: "https://layout.example/b\($0)")!, title: "Mark \($0)") }
       $0.extensions = (1...9).map { .init(id: "e\($0)", name: "Layout.example tool \($0)", description: "") }
       $0.suggestions = (1...9).map { "layout.example \($0)" }
     })
-    #expect(rows.count == 16)
+    #expect(rows.count == 19)
     #expect(rows.first?.kind == .open(URL(string: "https://layout.example")!))
     #expect(rows.first?.group == nil, "the Go row has no header")
     for group in CommandBarResults.Group.allCases where group != .commands {    // none given here (#561)

@@ -48,6 +48,8 @@ public enum CommandBarGeometry {
   /// The remove mark's glyph of 10 and the click area centered on it.
   public static let removeGlyphSize: CGFloat = 10
   public static let removeClickArea: CGFloat = 20
+  /// A bookmark's folders end here, so a deep path leaves the row to the title and the address (#639).
+  public static let maximumFolderPathWidth: CGFloat = 160
   /// The secondary text is dropped when less than this is left for it.
   public static let minimumURLWidth: CGFloat = 48
   /// `NSTextField` starts its text this far inside its frame.

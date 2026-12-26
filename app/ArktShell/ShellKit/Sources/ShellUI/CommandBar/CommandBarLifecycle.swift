@@ -1,9 +1,9 @@
 import QuartzCore
 
 /// The command bar's show and hide state in one value (#884). What only exists while the bar is up, the generation
-/// of this show, the end of the commit that carried it and the search suggestion request, lives in the session, so
-/// it is created and dropped with it. Async replies carry the generation they started under and are accepted only
-/// while it is still the current one. One entry point, `send(_:)`; pairs it does not list are no-ops.
+/// of this show, the end of the commit that carried it and the requests for suggestions and bookmarks, lives in the
+/// session, so it is created and dropped with it. Async replies carry the generation they started under and are
+/// accepted only while it is still the current one. One entry point, `send(_:)`; pairs it does not list are no-ops.
 @MainActor
 struct CommandBarLifecycle {
   enum Phase: Equatable { case hidden, showing, shown }
@@ -21,6 +21,12 @@ struct CommandBarLifecycle {
     let generation: Int
     var commitTime: CFTimeInterval?
     var suggestions: Task<Void, Never>?
+    var bookmarks: Task<Void, Never>?
+
+    func cancelRequests() {
+      suggestions?.cancel()
+      bookmarks?.cancel()
+    }
   }
 
   private enum State {
@@ -59,7 +65,7 @@ struct CommandBarLifecycle {
     let before = describe()
     switch (state, event) {
     case (_, .show):
-      session?.suggestions?.cancel()
+      session?.cancelRequests()
       lastGeneration += 1
       state = .showing(Session(generation: lastGeneration))
     case (.showing(var current), .commitEnded(let generation, let time)) where current.generation == generation:
@@ -69,7 +75,7 @@ struct CommandBarLifecycle {
       where current.generation == generation && current.commitTime != nil:
       state = .shown(current)
     case (.showing(let current), .hide), (.shown(let current), .hide):
-      current.suggestions?.cancel()
+      current.cancelRequests()
       state = .hidden
     default:
       return
@@ -84,17 +90,22 @@ struct CommandBarLifecycle {
   }
 
   /// Hands the session a new suggestion request, cancelling the one it replaces. Ignored while hidden.
-  mutating func attach(suggestions task: Task<Void, Never>) {
+  mutating func attach(suggestions task: Task<Void, Never>) { attach(task, as: \.suggestions) }
+
+  /// The same for the bookmarks of the typed text (#639).
+  mutating func attach(bookmarks task: Task<Void, Never>) { attach(task, as: \.bookmarks) }
+
+  private mutating func attach(_ task: Task<Void, Never>, as slot: WritableKeyPath<Session, Task<Void, Never>?>) {
     switch state {
     case .hidden:
       task.cancel()
     case .showing(var current):
-      current.suggestions?.cancel()
-      current.suggestions = task
+      current[keyPath: slot]?.cancel()
+      current[keyPath: slot] = task
       state = .showing(current)
     case .shown(var current):
-      current.suggestions?.cancel()
-      current.suggestions = task
+      current[keyPath: slot]?.cancel()
+      current[keyPath: slot] = task
       state = .shown(current)
     }
   }

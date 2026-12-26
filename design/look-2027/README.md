@@ -438,7 +438,7 @@ panel's edge to any text or icon and above a header, **8** below a header.
 | Tag "Little Arkt" | 22 high, corner 6, 8 at its sides, text 12 semibold | 13 above and below, 16 before it, 10 to the text |
 
 Heights are sums: typical list (9 rows, 5 headers) 521, recent (7 rows, 2 headers) 363, longest (16 rows, 5 headers) 765, longest with
-menu commands (18 rows, 6 headers, #561) 859, lookup with 5 rows 231, with 8 rows 333.
+menu commands (18 rows, 6 headers, #561) 859, with bookmarks too (21 rows, 7 headers, #639) 993, lookup with 5 rows 231, with 8 rows 333.
 
 - **Colors** are the command bar's tokens, light and dark with the system: `commandBarSurface` (solid under Reduce
   Transparency), `commandBarSecondaryText`, `commandBarTertiaryText`. The caret is `accentText`. The tag is mustard with

@@ -104,6 +104,13 @@ struct InMemoryEngineContractTests {
     try await EngineContract.dangerousDownloadIsHeldUntilDecided(harness)
   }
   @Test func savePreferenceDecidesTheFolder() async throws { try await EngineContract.savePreferenceDecidesTheFolder(harness) }
+  // Rule 35 (#639)
+  @Test func bookmarksAreFoundByWordStarts() async throws {
+    try await EngineContract.bookmarksAreFoundByWordStarts(harness)
+  }
+  @Test func bookmarksNameTheirFoldersAndKeepTheLimit() async throws {
+    try await EngineContract.bookmarksNameTheirFoldersAndKeepTheLimit(harness)
+  }
   // Rule 27 (#721)
   @Test func uninstallRemovesTheExtensionFromEveryWindow() async throws {
     try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(harness)

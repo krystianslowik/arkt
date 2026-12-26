@@ -27,6 +27,9 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
     imports.record(batch, after: watermark)
   }
   public func importBookmarks(_ batch: [BookmarkRecord]) async -> ImportWriteResult { imports.record(batch) }
+  public func bookmarks(matching text: String, limit: Int) async -> [BookmarkMatch] {
+    imports.bookmarks(matching: text, limit: limit)
+  }
   /// Pretend Web Store ids the stub reports as "not available from the Web Store" (#513).
   public var unavailableExtensionIDs: Set<String> = []
   public func installExtensionResults(ids: [String]) async -> [ExtensionInstallResult]? {

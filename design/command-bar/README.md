@@ -4,7 +4,7 @@
 > and the Little Arkt lookup together. The prototype and all screens here show them. This document keeps the behavior.
 
 Design for the command bar (#988, replacing the hybrid from #112): the overlay that Cmd-T and Cmd-L open to type an
-address, search, switch to an open tab, show a folder, open a page from history, run an extension or run a menu command. Everyday chrome, so it uses the system font.
+address, search, switch to an open tab, show a folder, open a page from history or a bookmark, run an extension or run a menu command. Everyday chrome, so it uses the system font.
 
 The maintainer's brief: "simple, fast and reliable". One field, one list, no modes, nothing to learn. The grouped
 direction was picked from four mocks (Spotlight, Inline, Grouped, Answer first). The previous hybrid is kept in
@@ -12,7 +12,7 @@ direction was picked from four mocks (Spotlight, Inline, Grouped, Answer first).
 #988 pull request.
 
 - Prototype: [`prototype/index.html`](prototype/index.html), the bar and the lookup. States by URL hash:
-  `#s=field|empty|search|hover|url|worst|none|small|small-search|commands-empty|commands|commands-long|newtab-commands|newtab-only-command|small-commands|small-newtab-commands|lookup|lookup-long&theme=light|dark`. The window is 1280 x 800,
+  `#s=field|empty|search|hover|url|worst|bookmarks|bookmarks-only|none|small|small-search|commands-empty|commands|commands-long|newtab-commands|newtab-only-command|small-commands|small-newtab-commands|lookup|lookup-long&theme=light|dark`. The window is 1280 x 800,
   640 x 420 (the minimum) for `small*`, a screen of 1440 x 900 for `lookup*`. More: `w=`, `h=`, `side=off` (sidebar
   hidden), `split=1` (Split View), `sel=last`, `solid=1` (Reduce Transparency, for measuring).
 - Screens: [`screens/`](screens/), `<state>-<light|dark>.png`, 2x (`worst` and `commands-long` 1.5x), each under 400 KB, without color reduction. Titles and URLs are synthetic.
@@ -25,8 +25,8 @@ direction was picked from four mocks (Spotlight, Inline, Grouped, Answer first).
 
 ## What it is, and what it is not
 
-One text field and one list. The list has up to six groups, in a fixed order: **Tabs**, **Folders**, **History**,
-**Extensions**, **Commands**, **Search**. Opened to search the menus, **Commands** comes first. Each group shows at most 3 rows and only appears when it has rows. Return runs the selected
+One text field and one list. The list has up to seven groups, in a fixed order: **Tabs**, **Folders**, **History**,
+**Bookmarks**, **Extensions**, **Commands**, **Search**. Opened to search the menus, **Commands** comes first. Each group shows at most 3 rows and only appears when it has rows. Return runs the selected
 row. That is the whole surface.
 
 Removed from the hybrid, and not coming back in this design: filter pills and Cmd-1 to Cmd-4, the preview column and
@@ -35,7 +35,7 @@ kind labels ("Switch to Tab" on every row), the actions group, Space rows, site 
 bar widening. Kept: open tabs, history, search suggestions, typed addresses, and Paste and Go as one row. Added
 back by the maintainer's decision (#562, BH-104): folders and extensions as result groups. Also added back, by the
 maintainer's decision of 2026-12-25 (#561, BH-114, KB-038): a group of commands, which #988 had removed as the actions
-group. See [Commands](#commands-type-travel).
+group. See [Commands](#commands-type-travel). Bookmarks (#639): see [Bookmarks](#bookmarks).
 
 ## Look
 
@@ -83,17 +83,17 @@ each part:
 |---|---|
 | Field | magnifier 16, text 17 regular, placeholder "Search or enter address" (menu search: "Search menus or enter address"), caret 2 wide in `accentText` |
 | Group header | 11 semibold, tertiary text |
-| Row slot | 16 wide: favicon 16 (4 radius) or a 16 symbol (clock for history, magnifier for search, globe for Go, clipboard for Paste and Go, `arrow.clockwise` for Reload, folder for a folder, the extension's own icon or a puzzle piece for an extension, `command` for a menu command) |
+| Row slot | 16 wide: favicon 16 (4 radius) or a 16 symbol (clock for history, `bookmark` for a bookmark, magnifier for search, globe for Go, clipboard for Paste and Go, `arrow.clockwise` for Reload, folder for a folder, the extension's own icon or a puzzle piece for an extension, `command` for a menu command) |
 | Row title | 13 regular, text; the part that matches the query 600 weight |
-| Row secondary text | 13 regular, tertiary text: host and path without the scheme (tabs, history), "<n> tabs" (folders), the extension's short description (extensions), the menus a command is in ("View > Split View") |
-| Trailing | 12; history rows show the relative time when not selected: "12 min" and "3 h" today, "Yesterday", the weekday ("Monday") within the last week, then a short date ("Oct 20"; with the year in another year); a command shows its shortcut, selected or not; the selected row shows its verb (a command has none) and the Return key cap |
+| Row secondary text | 13 regular, tertiary text: host and path without the scheme (tabs, history, bookmarks), "<n> tabs" (folders), the extension's short description (extensions), the menus a command is in ("View > Split View") |
+| Trailing | 12; history rows show the relative time when not selected: "12 min" and "3 h" today, "Yesterday", the weekday ("Monday") within the last week, then a short date ("Oct 20"; with the year in another year); a bookmark shows its folders when not selected ("Reading > Later"), at most 160 wide; a command shows its shortcut, selected or not; the selected row shows its verb (a command has none) and the Return key cap |
 | Remove button | history rows only, while the pointer is over the row: 20 x 20 hit area, a 10 pt `xmark` in tertiary text (secondary under Increase Contrast); no fill of its own. Label "Remove from History" |
 | Return key cap | the symbol `return` in 12, secondary text, no edge |
 
 ### Row order and what each group searches
 
-Selection starts on the first row of the list that is not a command (opened to search the menus: see Commands). Rows keep their position while typing: a late result never
-inserts above the selection.
+Selection starts on the first row of the list that is neither a command nor a bookmark (opened to search the menus: see Commands). Rows keep their position while typing: a late result never
+inserts above the selection. The one exception, bookmarks, keeps the selected row selected.
 
 1. **Literal row, no header, only when it applies** (the Reload, Go and Paste and Go rows only; the Search for row belongs to the Search group). It sits above the groups and is the selected row.
    - Cmd-L with the page's address untouched: **Reload**, with the page's host in the URL slot and the
@@ -112,34 +112,35 @@ inserts above the selection.
    field.
 4. **History.** Browser history, matched like tabs, ranked by frecency. A page that is already an open tab is not
    shown again. Empty field: the 3 most recent visits. Row shows the relative time.
-5. **Extensions.** Installed, enabled extensions that have a toolbar action, matched on name and short description by
+5. **Bookmarks.** The imported bookmarks. See [Bookmarks](#bookmarks). Not shown for an empty field.
+6. **Extensions.** Installed, enabled extensions that have a toolbar action, matched on name and short description by
    word starts. Ranked by match quality, then by name. Return opens the extension's popup from the toolbar button, as
    a click would. Not shown for an empty field.
-6. **Commands.** Menu commands whose name matches. See [Commands](#commands-type-travel).
-7. **Search.** Only with text in the field. First row, always present: **Search for "<text>"** with the exact text
+7. **Commands.** Menu commands whose name matches. See [Commands](#commands-type-travel).
+8. **Search.** Only with text in the field. First row, always present: **Search for "<text>"** with the exact text
    (sent as typed, with the user's search engine from Settings). Then up to 2 suggestions from the search engine when
    "Include search engine suggestions" is on (#562). Suggestions arrive asynchronously and fill rows below the
    Search for row; nothing above them moves.
 
 Why this order. Tabs and Folders come first because they are the user's own sidebar: live, nearest, and the usual
-target of Cmd-L/Cmd-T typing. History is the past. Extensions and commands are rare targets, so they sit just above Search, where
+target of Cmd-L/Cmd-T typing. History is the past, and bookmarks are pages kept from it. Extensions and commands are rare targets, so they sit just above Search, where
 a miss costs little scrolling. Search is last on purpose: its suggestions arrive late, and a group at the bottom can
 grow without moving anything above it. Because selection starts on the first row that is not a command, that is the best match among the
 user's own things, and Cmd-Return is the one key for "no, search the web".
 
 Consequences worth stating: there is no "no results" dead end, because the Search row is always there; an address
-that is also a tab shows both the Go row and the tab; the cap is 3 rows per group, so for a typed address the panel has at most 16 rows and 5
-headers: a Go row, 3 tabs, 3 folders, 3 history rows, 3 extensions, and the Search for row with 2 suggestions. An address matches no command; a name can fill all six
-groups: 18 rows and 6 headers.
+that is also a tab shows both the Go row and the tab; the cap is 3 rows per group, so for a typed address the panel has at most 19 rows and 6
+headers: a Go row, 3 tabs, 3 folders, 3 history rows, 3 bookmarks, 3 extensions, and the Search for row with 2 suggestions. An address matches no command; a name can fill all seven
+groups: 21 rows and 7 headers.
 
-Height, for a typed address: field 48 + divider 1 + 6 above the Go row + 16 rows x 34 (544) + 5 headers x 32 (160) + 6 below = 765.
+Height, for a typed address and no bookmark (16 rows, 5 headers): field 48 + divider 1 + 6 above the Go row + 16 rows x 34 (544) + 5 headers x 32 (160) + 6 below = 765.
 All of it fits in a window at least 1058 high. In a window of 800 it scrolls and shows 13 whole rows (`worst-*.png`).
 A typical list of 9 rows is 521 and fits from 593. When the list scrolls, moving the selection scrolls the row into view
 with the least movement, and headers scroll with their rows. The cap of 3 is what keeps the worst case bounded. The `url`
 screens show no suggestions; the search engine often returns none for an address.
 
-With all six groups: field 48 + divider 1 + 6 headers x 32 (192) + 18 rows x 34 (612) + 6 = 859. That fits from 1246; at 1280 x 800
-it shows 12 whole rows (`commands-long-*.png`).
+With every group but Bookmarks: field 48 + divider 1 + 6 headers x 32 (192) + 18 rows x 34 (612) + 6 = 859. That fits from 1246; at 1280 x 800
+it shows 12 whole rows (`commands-long-*.png`). Three bookmarks add 32 + 102 = 134 to either sum: 899 and 993.
 
 ### Truncation
 
@@ -164,6 +165,8 @@ it shows 12 whole rows (`commands-long-*.png`).
 | Pointer on a history row | `hover-{light,dark}.png` | the row is selected and shows verb, key cap and remove button. |
 | Typing an address | `url-{light,dark}.png` | the Go row on top, the matching tab and history row below, one Search for row. |
 | Worst case | `worst-{light,dark}.png` | a long typed address, very long titles and URLs, CJK, every group but Commands full: 16 rows, 765 tall, so it scrolls in the 800 pt window and ends under row 13. |
+| Bookmarks | `bookmarks-{light,dark}.png` | query "git": two bookmarks between History and Extensions, one in a folder. |
+| Only a bookmark matches | `bookmarks-only-{light,dark}.png` | the Search for row is selected, not the bookmark above it. |
 | No results | `no-results-{light,dark}.png` | only the Search header and the Search for row, selected. The panel shrinks to field, header and one row. |
 | Smallest window | `small-window-{light,dark}.png`, `small-window-search-{light,dark}.png` | 640 x 420: 560 wide, top 48, centered on the window. 6 of 16 rows, 5 of 9. |
 | Menu search, empty | `commands-empty-{light,dark}.png` | opened with Control or Search Menus...: its own placeholder, the 3 commands last used, then Tabs and History. Nothing is selected. |
@@ -174,6 +177,34 @@ it shows 12 whole rows (`commands-long-*.png`).
 | Cmd-T, only a command matches | `newtab-only-command-{light,dark}.png` | query "print": the Search for row is selected, not the command above it. |
 | Smallest window, with commands | `small-commands-{light,dark}.png`, `small-newtab-commands-{light,dark}.png` | 5 of 8 rows, all 3 commands among them in both. |
 | Lookup | `lookup-{light,dark}.png`, `lookup-long-{light,dark}.png` | on a screen of 1440 x 900 with menu bar and Dock: 5 rows, and 8 rows with a long address. |
+
+## Bookmarks
+
+The maintainer decided on #639 that imported bookmarks are results in this bar only: no folder, no section in the sidebar.
+**Everything else in this section is proposed and waits for the maintainer.**
+
+- **Group.** Bookmarks, after History, at most 3 rows, from the first typed character. Not in an empty field and not in
+  Little Arkt's lookup.
+- **Row.** The `bookmark` symbol, the bookmark's own title, host and path. Where a history row has its time, the folders:
+  "Reading > Later", at most 160 wide; of a longer path the inner end stays. The import puts everything into a folder "Imported",
+  which is not written. The selected row has the verb "Open".
+- **Matching** is the engine's: every typed word starts a word of the title, the address or a folder's name. That is why the
+  row names the folders: "work" finds what is in the folder Work.
+- **Order**: matches in the title, then with the address, then by a folder's name; within each, the engine's order.
+- **Equal addresses are one row.** An open tab wins over a history page, and that over the bookmark, so an answer never takes a row
+  away. Two bookmarks of one address: the better match. The page on screen is not offered. When the page is open in a tab
+  whose own title does not match, the bookmark's row stays and says "Switch to Tab", and does that.
+- **A bookmark is never selected by itself**, as a command after Cmd-T is not. The engine answers after the keystroke's own rows
+  are there, so a bookmark that took the selection would change what Return does between typing and pressing it. When only
+  bookmarks match, the Search for row is selected and Up goes to the last bookmark.
+- **When the answer comes**: the selected row stays selected, wherever it is now. An answer for text that has changed since is dropped,
+  as is one that comes while the mouse is down. Until the next answer, the bookmarks on screen that match the new text too stay,
+  so the group does not go and come back with every key. An empty answer, which the engine also gives while it still reads
+  its bookmarks, changes nothing when no bookmark is shown.
+- **Only pages**: http, https and file addresses. A saved "javascript:" bookmark would run in the page on screen after Cmd-L.
+- **Not removable here.** Private windows show the same; asking writes nothing.
+
+Screens: `bookmarks-{light,dark}.png` (query "git"), `bookmarks-only-{light,dark}.png` (only a bookmark matches).
 
 ## Commands (Type Travel)
 
@@ -273,7 +304,7 @@ Focus never leaves the field. Typing always edits the text; the list is driven b
 | Cmd-L | Open on the current tab. The field holds the current address, fully selected, and the list shows the empty state; typing replaces it. Return opens the result in the current tab. |
 | Up / Down | Move the selection one row, across groups. Wraps from the last row to the first and back on a fresh press; held-key repeat stops at the ends. Ctrl-P and Ctrl-N do the same. |
 | Tab / Shift-Tab | Jump to the first row of the next or previous group; the literal row counts as a group of its own. Stops at the last and first group (no wrap). Tab does nothing else (site search is gone). |
-| Return | Run the selected row: Reload, Switch to Tab, Show Folder, Open (history), Open Extension, Go, Search, a menu command, or Paste and Go. On Cmd-L the Reload row is selected first, so an untouched Return reloads the page (KB-004). |
+| Return | Run the selected row: Reload, Switch to Tab, Show Folder, Open (history, bookmark), Open Extension, Go, Search, a menu command, or Paste and Go. On Cmd-L the Reload row is selected first, so an untouched Return reloads the page (KB-004). |
 | Opt-Return | Run the selected row in a new tab (KB-085, unchanged); on the Reload row, open the page again in a new tab. On a command, the same as Return. |
 | Cmd-Return | Search the web for exactly the typed text, whatever is selected, where Return would open it (the new tab, the current tab, the new split pane). Cmd-L's untouched address is not typed text: nothing happens (a beep). The escape hatch when a tab or history row outranks what you meant. |
 | Cmd-Shift-V | Paste and Go from any state (unchanged from #322). |
@@ -288,9 +319,9 @@ Text editing keys (arrows in the field, Option-arrows, Cmd-A, undo) belong to th
 ## Selected row
 
 A neutral fill over the whole row (no tick, no stroke). The trailing area shows the verb in 12 secondary text and the
-Return key cap: "Reload" (Reload), "Switch to Tab" (tab), "Show Folder" (folder), "Open" (history), "Open Extension" (extension), "Go" (Go and
+Return key cap: "Reload" (Reload), "Switch to Tab" (tab), "Show Folder" (folder), "Open" (history, bookmark), "Open Extension" (extension), "Go" (Go and
 Paste and Go), "Search" (a suggestion). The Search for row shows the key cap only, because its title already says it.
-Unselected history rows show their time instead. Only the selected row carries a verb, so there is no per-row label
+Unselected history rows show their time instead, unselected bookmark rows their folders. Only the selected row carries a verb, so there is no per-row label
 column to read. A menu command has no verb: its name says it, and its shortcut stays beside the key cap. A history row under the pointer also shows its remove button at the trailing edge (Layout, "Remove
 button"); it is the row's only control besides Return.
 
@@ -318,24 +349,25 @@ headers, placeholder) uses `commandBarSecondaryText`.
 - The list is filled synchronously from in-memory indexes (open tabs, folders, history, extensions) on every keystroke: top 3 per group,
   no thumbnails, no preview snapshots, no network on the key path.
 - Favicons come from the existing cache and fall back to a letter tile; a missing one never delays a row.
-- Search suggestions are the only async part. They fill rows below the Search for row, never above, and are dropped if
-  the text changed (generation check, see #884).
+- Search suggestions and bookmarks are the only async parts. Suggestions fill rows below the Search for row, never above;
+  bookmarks come from the engine's memory, without network. Both are dropped if the text changed (generation check, see #884).
 - With text in the field, Return always has something to do: the Search row is there. The one bar where Return does nothing is
   the menu search with an empty field.
 - No state to remember between opens: no filter, no preview target. Each open starts the same way: Cmd-T, Cmd-L or the menu
   search, never what the last one was. The one thing kept is the list of commands last used.
 - The names of the commands and what can be used now are read once, when the bar opens, not on every key.
-- Bounded work: at most 18 rows laid out, so layout cost is constant.
+- Bounded work: at most 21 rows laid out, so layout cost is constant.
 
 ## Accessibility
 
 - The panel is a dialog group labelled "Command bar". The field is the first element, an `AXTextField` labelled
   "Search or enter address", and keeps focus.
 - The list is the results table, `AXTable` `commandBar.results` with `AXRow` rows, as the shell's other lists (the UI test harness
-  reads it as a table). Each row that starts a group holds its header as an `AXGroup` label ("Tabs", "Folders", "History", "Extensions", "Commands", "Search"). Each row reads
-  "<title>, <secondary text, if any>, <kind>, <k> of <n>" with kind one of "open tab", "folder", "history", "extension", "search suggestion", "search for
+  reads it as a table). Each row that starts a group holds its header as an `AXGroup` label ("Tabs", "Folders", "History", "Bookmarks", "Extensions", "Commands", "Search"). Each row reads
+  "<title>, <secondary text, if any>, <kind>, <k> of <n>" with kind one of "open tab", "folder", "history", "bookmark", "extension", "search suggestion", "search for
   what you typed", "go to address", "paste and go", "reload", "menu command". A hovered history row's remove button is a button inside
   the row labelled "Remove from History". The selected row is announced on every move.
+- A bookmark reads its folders after its address: "Moss care, garden.example/moss, Reading > Later, bookmark, 4 of 7".
 - A command reads its menus and its shortcut in words: "Add Split View, View, Control Shift Equals, menu command, 1 of 8".
   Opened to search the menus, the bar is announced as "Command bar, menu commands first", and its field is labelled "Search menus or enter address". The two switches read "Open the command bar when I hold Command"
   and "Search menus when I hold Control", without the symbols. The menu item is there for people who cannot hold a key, and for

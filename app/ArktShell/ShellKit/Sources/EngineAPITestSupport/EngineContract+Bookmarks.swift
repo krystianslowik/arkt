@@ -1,0 +1,45 @@
+import EngineAPI
+import Foundation
+
+// MARK: - Rule 35 (#639): bookmarks by text
+
+extension EngineContract {
+  private static func engineWithBookmarks(_ h: EngineHarness) async throws -> any EngineClient {
+    let engine = h.makeEngine()
+    guard let importing = engine as? any EngineImporting else { throw ContractNotApplicable(driver: "EngineImporting") }
+    let result = await importing.importBookmarks([
+      EngineImportContract.bookmark("Quillwort field notes", url: "https://herbarium.example/quill",
+                                    path: ["Zymurgy", "Later"]),
+      EngineImportContract.bookmark("Quagmire walks", url: "https://trails.example/north"),
+      EngineImportContract.bookmark("Quarry map", url: "https://maps.example/quarry", path: ["Zymurgy"]),
+    ])
+    try require(result.failed == 0, "three bookmarks to find: \(result)")
+    return engine
+  }
+
+  public static func bookmarksAreFoundByWordStarts(_ h: EngineHarness) async throws {
+    let engine = try await engineWithBookmarks(h)
+    for (text, titles) in [
+      ("quillw", ["Quillwort field notes"]), ("FIELD quill", ["Quillwort field notes"]),
+      ("herbar", ["Quillwort field notes"]), ("trails", ["Quagmire walks"]),
+      ("zymur", ["Quarry map", "Quillwort field notes"]), ("quarry zymur", ["Quarry map"]),
+      ("illwort", []), ("quillwort walks", []), ("", []), ("  ", []),
+    ] as [(String, [String])] {
+      let found = await engine.bookmarks(matching: text, limit: 10).map(\.title).sorted()
+      try require(found == titles, "bookmarks for \"\(text)\": \(found)")
+    }
+  }
+
+  public static func bookmarksNameTheirFoldersAndKeepTheLimit(_ h: EngineHarness) async throws {
+    let engine = try await engineWithBookmarks(h)
+    let nested = await engine.bookmarks(matching: "quillwort", limit: 10)
+    try require(nested == [BookmarkMatch(url: URL(string: "https://herbarium.example/quill")!,
+                                         title: "Quillwort field notes",
+                                         folders: [BookmarkMatch.importFolder, "Zymurgy", "Later"])],
+                "address, title and folders, the outermost first: \(nested)")
+    for (limit, count) in [(0, 0), (1, 1), (2, 2), (10, 3)] {
+      let found = await engine.bookmarks(matching: "qu", limit: limit).count
+      try require(found == count, "at most \(limit) bookmarks: \(found)")
+    }
+  }
+}

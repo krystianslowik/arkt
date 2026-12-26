@@ -337,6 +337,14 @@ public protocol EngineClient: AnyObject {
   /// panel. Default: nil.
   var siteSettings: (any EngineSiteSettings)? { get }
 
+  // MARK: Bookmarks (#639, EngineBookmarks.swift)
+
+  /// At most `limit` bookmarks of the profile in which every word of `text` starts a word of the title, the address or
+  /// a folder's name, the engine's best first (contract rule 35). None for a text without a word, and none while the
+  /// bookmarks are still being read: it never waits for them. A private window asks the same; reading writes nothing.
+  /// Default: none.
+  func bookmarks(matching text: String, limit: Int) async -> [BookmarkMatch]
+
   /// Ordered, main-thread delivery of every event. Delivery is synchronous, except that an
   /// event emitted from inside a handler is queued behind the event being delivered, so it
   /// arrives after the call that caused it returns. During queued delivery `snapshot(of:)`

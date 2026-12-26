@@ -22,7 +22,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     case newSplitPane
   }
 
-  /// Return on Go, Search, a suggestion, Paste and Go or a history row.
+  /// Return on Go, Search, a suggestion, Paste and Go, a history row or a bookmark.
   public var onOpen: ((URL, OpenTarget) -> Void)?
   /// Return on a tab row.
   public var onSwitch: ((NodeID) -> Void)?
@@ -50,6 +50,9 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
   /// suggestions" is on. Nil asks nothing. A reply for older text, or one that lands after the bar hid or opened again,
   /// is dropped.
   public var suggestionsProvider: (@MainActor (String) async -> [String])?
+  /// The engine's bookmarks for a text, at most as many as asked for (#639), asked for after each keystroke. Nil asks
+  /// nothing. An answer for older text, or one that lands after the bar hid or opened again, is dropped.
+  public var bookmarksProvider: (@MainActor (String, Int) async -> [CommandBarResults.Bookmark])?
   /// A tab's cached favicon; nil draws its letter tile.
   public var faviconProvider: (NodeID) -> NSImage? = { _ in nil }
   /// "Include search engine suggestions".
@@ -95,6 +98,10 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
   /// The suggestions that arrived for `suggestionsQuery`.
   private var suggestions: [String] = []
   private var suggestionsQuery = ""
+  /// The bookmarks of the last answer (#639).
+  private var bookmarkAnswer = CommandBarBookmarkAnswer()
+  /// Whether the mouse is held down: rows must not move between a press and its release. Replaced in tests.
+  var isMouseDown: @MainActor () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
   /// BH-109: history rows removed this controller's lifetime stay hidden.
   private var removedSuggestionIDs: Set<String> = []
   /// Says the selected row on a keyboard move (#608) and the result count once typing settles; replaced in tests.
@@ -285,6 +292,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     clipboardSnapshot = (nil, false)
     suggestions = []
     suggestionsQuery = ""
+    bookmarkAnswer = CommandBarBookmarkAnswer()
     applyAppearance()
     reloadResults(keepSelection: false)
     setPanelFrame(frame(in: parent), display: false)
@@ -435,6 +443,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     disarmReload()
     reloadResults(keepSelection: false)
     relayout()
+    requestBookmarks()
     requestSuggestions()
     scheduleCountAnnouncement()
   }
@@ -532,7 +541,8 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     let target = forced ?? openTarget
     hide()
     switch kind {
-    case .open(let url), .search(let url), .suggestion(let url), .pasteAndGo(let url), .history(let url):
+    case .open(let url), .search(let url), .suggestion(let url), .pasteAndGo(let url), .history(let url),
+         .bookmark(let url):
       onOpen?(url, target)
     // A tab row switches in every mode, the split pane bar included: the tab is already open.
     case .switchTo(let node): onSwitch?(node)
@@ -625,6 +635,22 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     lifecycle.attach(suggestions: task)
   }
 
+  /// Asks for the bookmarks of the field's text (#639). They land above the Search for row, so the selected row is
+  /// followed to its new place, and rows that stay as they are do not move.
+  private func requestBookmarks() {
+    let query = effectiveQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let bookmarksProvider, !query.isEmpty, let generation = lifecycle.generation else { return }
+    let task = Task { [weak self] in
+      let list = await bookmarksProvider(query, CommandBarBookmarkAnswer.limit)
+      guard let self, !Task.isCancelled, self.lifecycle.accepts(generation: generation), !self.isMouseDown(),
+            self.effectiveQuery.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
+      self.bookmarkAnswer.take(list, for: query)
+      self.reloadResults(keepSelection: true, followingItsRow: true)
+      self.relayout()
+    }
+    lifecycle.attach(bookmarks: task)
+  }
+
   /// "<n> results" once typing settles; a later keystroke replaces it.
   private func scheduleCountAnnouncement() {
     typingGeneration += 1
@@ -637,8 +663,8 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
 
   /// Rebuilds the rows from the providers. `keepSelection` keeps the selected row (suggestions arriving, a Space
   /// change); otherwise the first row is selected, as on every keystroke, except that a menu command is not
-  /// (`CommandBarResults.initialSelection`).
-  private func reloadResults(keepSelection: Bool) {
+  /// (`CommandBarResults.initialSelection`). `followingItsRow`: rows came above the selected one (bookmarks).
+  private func reloadResults(keepSelection: Bool, followingItsRow: Bool = false) {
     let query = effectiveQuery
     let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
     var input = CommandBarResults.Input()
@@ -659,6 +685,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     } else {
       input.folders = foldersProvider()
       input.extensions = extensionsProvider()
+      input.bookmarks = bookmarkAnswer.bookmarks(for: trimmed)
       input.suggestions = suggestionsQuery == trimmed ? suggestions : []
     }
     let fresh = CommandBarResults.grouped(query: query, input: input)
@@ -682,14 +709,18 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     guard !results.isEmpty else { return }
     let initial = CommandBarResults.initialSelection(of: results, isEmptyField: trimmed.isEmpty,
                                                      searchesMenus: searchesMenus)
-    let target = keepSelection
-      ? CommandBarResults.keptSelection(previousSelection, of: previousResults, in: results, initial: initial) : initial
+    let kept = followingItsRow ? CommandBarResults.selectionAfterBookmarks : CommandBarResults.keptSelection
+    let target = keepSelection ? kept(previousSelection, previousResults, results, initial) : initial
     if let target {
       if barView.table.selectedRow != target { barView.table.selectRowIndexes([target], byExtendingSelection: false) }
     } else {
       barView.table.deselectAll(nil)
     }
-    if !keepSelection { barView.table.scrollRowToVisible(0) }
+    if !keepSelection {
+      barView.table.scrollRowToVisible(0)
+    } else if followingItsRow, let target, target != previousSelection {
+      barView.table.scrollRowToVisible(target)
+    }
   }
 
   private func clipboardURLForThisShow() -> URL? {
@@ -782,7 +813,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     relayout()
   }
 
-  /// The accessibility element of `row`'s group header, kept per row (at most six headers).
+  /// The accessibility element of `row`'s group header, kept per row (at most seven headers).
   private var headerElements: [Int: CommandBarGroupHeaderLabel] = [:]
 
   private func headerElement(_ row: Int) -> CommandBarGroupHeaderLabel {

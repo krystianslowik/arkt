@@ -21,6 +21,9 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     imports.record(batch, after: watermark)
   }
   public func importBookmarks(_ batch: [BookmarkRecord]) async -> ImportWriteResult { imports.record(batch) }
+  public func bookmarks(matching text: String, limit: Int) async -> [BookmarkMatch] {
+    imports.bookmarks(matching: text, limit: limit)
+  }
   /// Pretend Web Store ids the stub reports as "not available from the Web Store" (#513).
   public var unavailableExtensionIDs: Set<String> = []
   /// Each newly installed id is reported as `.installed` with `.browserImport` (named by its id), as an install the
