@@ -490,21 +490,24 @@ issue says "discarded when it closes", which is true for the last window. This i
 **Lifetime.** When the last browser of the off-the-record profile is deleted, `BrowserManagerService` starts its end
 ([browser_manager_service.cc:161]). The destroyer waits for the renderer processes, at most one second
 ([profile_destroyer.cc:37]), and then deletes the profile in any case ([profile_destroyer.cc:445]) (read).
+Developer Tools in their own window count as a browser of the profile. Tools of a service worker would keep the profile,
+and its sign-ins, after the last private window has closed; the engine closes them with it (#996).
 
 - **Trap: a new private window during that second.** `GetPrimaryOTRProfile` returns the existing object as long as the
   parent holds it (`ProfileImpl::GetOffTheRecordProfile`, [profile_impl.cc:1063]). No check for "already ending" was
-  found (read). The new window would get the old cookies and then lose its profile (assumed). Remember the profile in
-  `OnProfileWillBeDestroyed`. If it is still there when a private window is requested, call
-  `ProfileDestroyer::DestroyOTRProfileImmediately` first. That covers only the facade's own call:
-  `chrome.windows.create({incognito: true})` picks the profile inside Chromium. Test that route in the first second as
-  well.
+  found (read). The new window would get the old cookies and then lose its profile (assumed). Do not call
+  `ProfileDestroyer::DestroyOTRProfileImmediately`: it can reach a `CHECK` in `~ProfileDestroyer` exactly when a
+  renderer process is still there (read). Instead the engine asks `profile->ShutdownStarted()` and refuses the window
+  (nil), and the shell tries again for up to two seconds. A window that Chromium opens itself in that time, as with
+  `chrome.windows.create({incognito: true})`, is closed unseen. Test that route in the first second as well.
 - **Trap: page copies.** Copies for Reopen Closed Tab (`ParkDuplicate`) are `WebContents` outside every strip. They
   close with their window (`CloseParkedOf`), before the browser is deleted (built). Keep that order. No copy may outlive
   the last private window.
 - **Trap: watchers.** `PostProfileInit` does not run for off-the-record profiles ([profile_manager_observer.h:21])
   (read). Observe each regular profile and use `ProfileObserver::OnOffTheRecordProfileCreated`
   ([profile_observer.h:20]). Without this, downloads in private windows stay invisible to the facade. `DownloadWatcher`
-  holds a raw download manager, so it must go in `OnProfileWillBeDestroyed`.
+  holds a raw download manager, so it must go in `OnProfileWillBeDestroyed`. It reports each private download as
+  removed there, before Chromium ends the download manager.
 - **Trap: which window asks.** `IsExtensionApiCallInFlight` looks at the browser's own profile (read). An extension in
   "spanning" mode runs in the regular profile, so its `chrome.windows.remove` on a private window would read as a user's
   close (assumed). Ask for `GetOriginalProfile()` as well.
@@ -513,9 +516,10 @@ issue says "discarded when it closes", which is true for the last window. This i
 archive, page pictures and download list; crash reports. Downloaded files stay, as in Chrome. The regular profile's
 closed-tab service is not made for off-the-record profiles ([tab_restore_service_factory.cc:22]) (read).
 
-**Downloads.** Closing the last private window cancels its downloads (read). `ConfirmBrowserCloseWithPendingDownloads`
-answers "go on" without asking (#589) (read). That was a corner case; now it is normal use. Recommendation: ask, with
-the dialog of #928. Also look at the Save panel that came up in the #589 runs although the prompt setting was off.
+**Downloads.** Closing the last private window cancels its downloads (read). The shell asks before it closes
+the last private window of a profile, and so before the engine hears of it (#1268).
+`ConfirmBrowserCloseWithPendingDownloads` keeps answering "go on" (#589); a question there would be the second one for
+the same close. A close by an extension asks nothing. Also look at the Save panel that came up in the #589 runs although the prompt setting was off.
 
 **Shell.** `ensureEngineWindow()` creates the private engine window with `offTheRecord: true`. A Blank window stays on
 the normal profile. Any path that moves a live page between a private and a normal window must reopen by address.
@@ -526,8 +530,7 @@ seconds. Close with three tabs, a running download and a kept copy: no crash. Th
 loopback address; nothing may be found.
 
 **Read:** profile creation and destruction, the browser service, the close and download code on both sides. **Assumed:**
-the trap of the first second can really be hit, and ending the old profile at once is safe from a facade call; test this
-first. The Save panel was not traced.
+the trap of the first second can really be hit; test this first. The Save panel was not traced.
 
 ### 5.2 #558: extensions only when allowed (size S)
 
@@ -635,9 +638,8 @@ use-after-free (assumed). Keeping the profile alive instead would keep the login
 - Extensions cannot see it, as there is no page. Nothing reaches the disk. The limit of 20 windows stays.
 - What is lost against page copies: scroll position, form text and session storage.
 
-**Privacy.** Today the list lives as long as the app. #557 says that nothing survives closing. Recommendation: drop the
-list when the last private window closes, together with the cookies. That changes what #746 does today, so it is a
-decision for the maintainer.
+**Privacy.** Today the list lives as long as the app. #557 says that nothing survives closing. Decided: the
+list is dropped when the last private window closes, together with the cookies. That changes what #746 does today.
 
 **Test.** Swift tests with `InMemoryEngine`; a check that `ClosedPrivateWindow` cannot be encoded.
 
@@ -720,8 +722,8 @@ held. **Assumed:** the same with no window open. The bug itself was inferred in 
 | 1 | Text before a move to another profile: say that Back and Forward are lost too? | Yes, a few words more. |
 | 2 | Private windows of one profile share logins until the last closes? | Yes, as Chrome; else no extensions. |
 | 3 | Which profile does a new private window belong to? | The profile of the Space in front. |
-| 4 | Forget closed private windows when the last private window closes? | Yes (section 8). |
-| 5 | Ask before closing the last private window cancels a download? | Yes, with the dialog of #928. |
+| 4 | Forget closed private windows when the last private window closes? | Decided: yes (section 8). |
+| 5 | Ask before closing the last private window cancels a download? | Yes, in the shell (#1268). |
 | 6 | Restore only addresses and titles, without scroll position and form text? | Yes (section 6). |
 | 7 | An extension closes "its" window: only the pages of its profile go? | Yes; the window stays (4.4). |
 | 8 | Does a Blank window stay on the normal profile? | Yes, as today. |
