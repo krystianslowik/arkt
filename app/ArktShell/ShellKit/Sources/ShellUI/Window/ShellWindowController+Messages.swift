@@ -12,7 +12,7 @@ extension ShellWindowController {
     }
     presenter.stand(below: infobarStrips)
     presenter.findBarShows = { [weak self] tab in self?.tabUnderFindBar == tab }
-    presenter.dialogAbove = { [weak self] tab in self?.javaScriptDialogs.panel(for: tab)?.panel }
+    presenter.dialogAbove = { [weak self] tab in self?.dialogWindow(over: tab) }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
     return presenter
   }

@@ -517,12 +517,14 @@ public final class ShellWindowSet {
   /// of, with its history and state (`moveTab`, no reload); its pending dialog and question come with it.
   @discardableResult
   func openLittleArkt(moving tab: TabID, dialog: JavaScriptDialog?,
-                      question: PermissionRequest? = nil) -> LittleArktWindowController {
+                      question: PermissionRequest? = nil,
+                      prompts: [PagePrompt] = []) -> LittleArktWindowController {
     let little = makeLittleArkt(isPopup: false, frame: nextLittleArktFrame())
     let id = engine.createWindow(host: little.engineHost)
     little.adopt(engineWindow: id)
     if let dialog { little.javaScriptDialogs.adopt(dialog) }
     if let question { little.messageCards.adopt(question) }
+    little.pagePrompts.adopt(prompts)
     engine.moveTab(tab, to: id)
     little.showMovedTab(tab)                    // when the engine's activation did not mount it already
     return little
@@ -536,8 +538,8 @@ public final class ShellWindowSet {
     switch releaseLiveTab(of: node, for: nil) {
     case .held:
       return false
-    case .released(let tab, let dialog, let question):
-      openLittleArkt(moving: tab, dialog: dialog, question: question)
+    case .released(let tab, let dialog, let question, let prompts):
+      openLittleArkt(moving: tab, dialog: dialog, question: question, prompts: prompts)
     case .notLive:
       openLittleArkt(url: url)
     }
@@ -563,17 +565,19 @@ public final class ShellWindowSet {
       guard let self else { return [] }
       return self.sidebar.spaceOrder.compactMap { self.sidebar.space($0) }
     }
-    // The page's question stays with `little` until the page has moved, so a refused move keeps it there.
+    // What the page asks stays with `little` until the page has moved, so a refused move keeps it there.
     little.onOpenIn = { [weak self, weak little] tab, space, dialog in
       guard let self else { return false }
       let target = self.primaryRegular ?? self.openWindow(opensFirstTab: false)
-      return target.receiveMovedTab(tab, in: space, dialog: dialog, question: little?.messageCards.pending[tab])
+      return target.receiveMovedTab(tab, in: space, dialog: dialog, question: little?.messageCards.pending[tab],
+                                    prompts: little?.pagePrompts.pending(tab) ?? [])
     }
     little.onOpenInNewWindow = { [weak self, weak little] tab, dialog in    // the chooser's Open in New Window (#356)
       guard let self else { return false }
       let opened = self.openWindow(opensFirstTab: false)
       let question = little?.messageCards.pending[tab]
-      guard opened.receiveMovedTab(tab, in: nil, dialog: dialog, question: question) else {
+      let prompts = little?.pagePrompts.pending(tab) ?? []
+      guard opened.receiveMovedTab(tab, in: nil, dialog: dialog, question: question, prompts: prompts) else {
         opened.window?.performClose(nil)                               // no empty window left behind
         return false
       }

@@ -1,0 +1,369 @@
+import AppKit
+@testable import CoreBridge
+import EngineAPI
+import EngineAPITestSupport
+import SidebarModel
+import XCTest
+@testable import ShellUI
+
+/// What a page asks for and waits on, as sheets over its page (#122): where they stand, what they answer, and that a
+/// typed password never outlives its sheet.
+@MainActor
+final class PagePromptSheetTests: XCTestCase {
+  private var window: NSWindow!
+  private var page: NSView!
+  private var engine: InMemoryEngine!
+  private var tab: TabID!
+  private var presenter: PagePromptPresenter!
+  private var observation: EngineObservation?
+  private var shown = true
+  private var dialogIsUp = false
+  private var now: TimeInterval = 100
+
+  private let signIn = PagePrompt.Request.signIn(SignInPrompt(isSecure: true, userName: "robin"))
+  private let saved = PagePrompt.Request.signIn(SignInPrompt(isSecure: true, userName: "robin", hasSavedPassword: true))
+  private let certificates = PagePrompt.Request.certificate(["a", "b"].map {
+    ClientCertificate(id: $0, name: "Certificate \($0)", issuer: "Example Station CA", expires: nil)
+  })
+
+  override func setUp() async throws {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 700, height: 600), styleMask: [.titled],
+                      backing: .buffered, defer: false)
+    let root = NSView(frame: NSRect(x: 0, y: 0, width: 700, height: 600))
+    page = NSView(frame: root.bounds)
+    root.addSubview(page)
+    window.contentView = root
+    window.orderFront(nil)
+    engine = InMemoryEngine()
+    tab = engine.createTab(url: URL(string: "https://fieldguide.example/a")!,
+                           in: engine.createWindow(host: StubWindowHost()))
+    presenter = PagePromptPresenter(engine: engine, anchor: { [unowned self] _ in shown ? page : nil })
+    presenter.reduceMotion = { true }
+    presenter.clock = { [unowned self] in now }
+    presenter.isOnScreen = { true }
+    presenter.dimExitDuration = 0
+    presenter.secondsSinceKey = { 60 }
+    presenter.dialogIsUp = { [unowned self] _ in dialogIsUp }
+    observation = engine.observe { [unowned self] in presenter.handle($0) }
+  }
+
+  // XCTest keeps each test case object until the run ends: release the windows too, not only hide them (#805).
+  override func tearDown() async throws {
+    observation?.cancel()
+    presenter.closeAll()
+    window.isReleasedWhenClosed = false
+    window.close()
+    presenter = nil
+    page = nil
+    window = nil
+    engine = nil
+  }
+
+  /// Raises `request` and lets its input protection run out.
+  @discardableResult
+  private func raise(_ request: PagePrompt.Request, pageSite: PromptSite? = nil) throws -> PagePromptSheet {
+    _ = try XCTUnwrap(engine.raisePagePrompt(in: tab, request, pageSite: pageSite))
+    let sheet = try XCTUnwrap(presenter.sheet(for: tab))
+    now += 1
+    return sheet
+  }
+
+  private func type(_ text: String, in field: PagePromptField?) throws {
+    let field = try XCTUnwrap(field)
+    field.field.stringValue = text
+    field.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field.field))
+  }
+
+  private var answers: [PagePromptAnswer] { engine.promptState.answers.map(\.1) }
+
+  // MARK: Place
+
+  func testTheSheetHangsFromThePagesTopEdgeAndIsNamedAfterWhoAsks() throws {
+    let sheet = try raise(signIn)
+    let anchor = window.convertToScreen(page.convert(page.bounds, to: nil))
+    XCTAssertTrue(window.childWindows?.contains(sheet.panel) == true)
+    XCTAssertEqual(sheet.panel.frame.maxY, anchor.maxY)
+    XCTAssertEqual(sheet.panel.frame.minX, anchor.minX + DialogPanel.anchorInset)
+    XCTAssertEqual(sheet.panel.frame.width, PagePromptSheet.maxWidth)
+    XCTAssertEqual(sheet.panel.accessibilityLabel(), "fieldguide.example. Sign in to continue")
+  }
+
+  func testInALowNarrowPageTheSheetScrollsAndStaysInside() throws {
+    page.setFrameSize(NSSize(width: 300, height: 220))
+    let many = PagePrompt.Request.certificate((0..<30).map {
+      ClientCertificate(id: "\($0)", name: String(repeating: "Name ", count: 30), issuer: "CA", expires: nil)
+    })
+    let sheet = try raise(many)
+    sheet.view.layoutSubtreeIfNeeded()
+    XCTAssertEqual(sheet.panel.frame.width, 276)
+    XCTAssertLessThanOrEqual(sheet.panel.frame.height, 220)
+    XCTAssertTrue(sheet.view.bounds.contains(sheet.view.confirmButton.frame))
+    XCTAssertTrue(sheet.view.bounds.contains(sheet.view.cancelButton.frame))
+  }
+
+  func testAPageThatAsksIsEmptyAndOneThatHangsIsNotDimmed() throws {
+    XCTAssertEqual(try raise(signIn).pageDim?.hidesPage, true)
+    engine.navigate(tab, to: URL(string: "https://fieldguide.example/b")!)
+    let frame = try raise(.signIn(SignInPrompt(isForPage: false, isSecure: true)))
+    XCTAssertEqual(frame.pageDim?.hidesPage, false)
+    XCTAssertEqual(frame.pageDim?.blocksPage, true)
+    engine.navigate(tab, to: URL(string: "https://fieldguide.example/c")!)
+    XCTAssertNil(try raise(.unresponsive(UnresponsivePrompt())).pageDim)
+  }
+
+  // MARK: Answers
+
+  func testATypedPasswordIsAnsweredOnceAndLeavesTheSheet() throws {
+    let sheet = try raise(signIn)
+    try type("moss-secret", in: sheet.view.passwordField)
+    sheet.view.confirmButton.performClick(nil)
+    sheet.view.confirmButton.performClick(nil)
+    XCTAssertEqual(answers, [.signIn(SignInCredentials(userName: "robin", password: .typed("moss-secret")))])
+    XCTAssertNil(presenter.sheet(for: tab))
+    assertNoPassword(in: sheet)
+  }
+
+  private func assertNoPassword(in sheet: PagePromptSheet, _ why: String = "", line: UInt = #line) {
+    XCTAssertEqual(sheet.view.passwordField?.field.stringValue, "", why, line: line)
+    XCTAssertEqual(sheet.view.draft.signIn?.password, .typed(""), why, line: line)
+    XCTAssertNil(sheet.panel.parent, why, line: line)
+  }
+
+  func testEveryOtherWayDownClearsThePasswordToo() throws {
+    let ways: [(String, () -> Void)] = [
+      ("the page went on", { [self] in engine.navigate(tab, to: URL(string: "https://fieldguide.example/b")!) }),
+      ("the tab left the screen", { [self] in shown = false; presenter.refresh() }),
+      ("a dialog came up", { [self] in dialogIsUp = true; presenter.refresh() }),
+      ("the page went full screen", { [self] in engine.setTabFullscreen(tab, true) }),
+      ("the page moved to another window", { [self] in presenter.release(tab) }),
+      ("the window closed", { [self] in presenter.closeAll() }),
+    ]
+    for (why, go) in ways {
+      let sheet = try raise(signIn)
+      try type("moss-secret", in: sheet.view.passwordField)
+      go()
+      assertNoPassword(in: sheet, why)
+      XCTAssertTrue(answers.isEmpty, why)
+      engine.setTabFullscreen(tab, false)
+      (shown, dialogIsUp) = (true, false)
+      presenter.closeAll()
+      engine.navigate(tab, to: URL(string: "https://fieldguide.example/again")!)
+    }
+  }
+
+  func testTheUserNameComesBackWithTheSheetAndThePasswordDoesNot() throws {
+    let sheet = try raise(signIn)
+    try type("moss", in: sheet.view.userNameField)
+    try type("moss-secret", in: sheet.view.passwordField)
+    shown = false
+    presenter.refresh()
+    shown = true
+    presenter.refresh()
+    let again = try XCTUnwrap(presenter.sheet(for: tab))
+    XCTAssertFalse(again === sheet)
+    XCTAssertEqual(again.view.userNameField?.field.stringValue, "moss")
+    XCTAssertEqual(again.view.passwordField?.field.stringValue, "")
+  }
+
+  func testEscapeAndCancelDismiss() throws {
+    try raise(signIn).panel.cancelOperation(nil)
+    try raise(certificates).view.cancelButton.performClick(nil)
+    XCTAssertEqual(answers, [.dismiss, .dismiss])
+  }
+
+  func testARowIsChosenBeforeItCanBeConfirmedOrShown() throws {
+    let sheet = try raise(certificates)
+    XCTAssertFalse(sheet.view.confirmButton.isEnabled || sheet.view.leadingButton.isEnabled)
+    sheet.view.list?.rows[1].performClick(nil)
+    XCTAssertEqual(sheet.view.list?.rows.map(\.isChosen), [false, true])
+    sheet.view.leadingButton.performClick(nil)
+    XCTAssertEqual(engine.promptState.shownCertificates.count, 1)
+    XCTAssertNotNil(presenter.sheet(for: tab), "looking at it answers nothing")
+    sheet.view.confirmButton.performClick(nil)
+    XCTAssertEqual(answers, [.certificate("b")])
+  }
+
+  func testOnlyAMainButtonTakesReturn() throws {
+    let account = AccountPrompt(service: nil, accounts: [SignInAccount(id: "a", name: "A", email: "")],
+                                disclosure: nil, startedByUser: true)
+    let cases: [(PagePrompt.Request, String)] = [
+      (signIn, "\r"), (.account(account), "\r"), (certificates, ""), (.unresponsive(UnresponsivePrompt()), ""),
+      (.openApp(OpenAppPrompt(appName: "Notes", scheme: "notes", mayRemember: true)), ""),
+    ]
+    for (request, key) in cases {
+      XCTAssertEqual(try raise(request).view.confirmButton.keyEquivalent, key, "\(request)")
+      engine.navigate(tab, to: URL(string: "https://fieldguide.example/next")!)
+    }
+  }
+
+  func testTheCheckboxGoesWithTheAnswerAndIsMissingWhereItMayNotBeKept() throws {
+    let sheet = try raise(.openApp(OpenAppPrompt(appName: "Notes", scheme: "notes", mayRemember: true)))
+    XCTAssertEqual(sheet.view.checkbox?.isOn, false)
+    XCTAssertEqual(sheet.view.checkbox?.accessibilityPerformPress(), true)
+    sheet.view.confirmButton.performClick(nil)
+    XCTAssertEqual(answers, [.openApp(remember: true)])
+    let plain = try raise(.openApp(OpenAppPrompt(appName: "Notes", scheme: "notes", mayRemember: false)))
+    XCTAssertEqual(plain.view.checkbox?.isHidden, true)
+  }
+
+  // MARK: The saved password
+
+  func testTheSavedPasswordIsDotsThatAreNotItsText() throws {
+    let sheet = try raise(saved)
+    let field = try XCTUnwrap(sheet.view.passwordField)
+    XCTAssertEqual(field.field.stringValue, "")
+    XCTAssertEqual(field.field.placeholderAttributedString?.string, SignInForm.savedDots)
+    XCTAssertEqual(field.field.cell?.accessibilityPlaceholderValue(), "Saved password")
+    sheet.panel.makeFirstResponder(field.field)
+    sheet.panel.makeFirstResponder(nil)
+    sheet.view.confirmButton.performClick(nil)
+    XCTAssertEqual(answers, [.signIn(SignInCredentials(userName: "robin", password: .saved))])
+  }
+
+  func testTypingOrDeletingReplacesTheSavedPasswordCompletely() throws {
+    let sheet = try raise(saved)
+    let field = try XCTUnwrap(sheet.view.passwordField)
+    XCTAssertTrue(field.control(field.field, textView: NSTextView(),
+                                doCommandBy: #selector(NSResponder.deleteBackward(_:))))
+    XCTAssertFalse(field.showsSavedDots)
+    XCTAssertEqual(field.field.placeholderAttributedString?.string, "")
+    try type("m", in: field)
+    sheet.view.confirmButton.performClick(nil)
+    XCTAssertEqual(answers, [.signIn(SignInCredentials(userName: "robin", password: .typed("m")))])
+  }
+
+  func testVoiceOverNeverHearsThePasswordsLength() throws {
+    let field = try XCTUnwrap(try raise(signIn).view.passwordField)
+    try type("abc", in: field)
+    let short = field.field.cell?.accessibilityValue() as? String
+    try type("abcdefghijklmnop", in: field)
+    XCTAssertEqual(field.field.cell?.accessibilityValue() as? String, short)
+    XCTAssertEqual(field.field.cell?.accessibilityNumberOfCharacters(), 0)
+  }
+
+  // MARK: Input protection
+
+  func testNothingAnswersInTheFirstHalfSecond() throws {
+    _ = engine.raisePagePrompt(in: tab, certificates)
+    let sheet = try XCTUnwrap(presenter.sheet(for: tab))
+    XCTAssertTrue(sheet.isProtected)
+    sheet.view.list?.rows[0].performClick(nil)
+    sheet.view.cancelButton.performClick(nil)
+    let inside = NSPoint(x: sheet.view.cancelButton.frame.midX, y: sheet.view.cancelButton.frame.midY)
+    XCTAssertTrue(sheet.view.hitTest(sheet.view.convert(inside, to: sheet.view.superview)) === sheet.view)
+    XCTAssertTrue(answers.isEmpty && sheet.view.draft.chosen == nil)
+    now += PagePromptSheet.inputProtection
+    sheet.view.list?.rows[0].performClick(nil)
+    XCTAssertEqual(sheet.view.draft.chosen, "a")
+  }
+
+  func testAChangeProtectsTheSheetAgainAndKeepsTheChoice() throws {
+    let sheet = try raise(certificates)
+    sheet.view.list?.rows[0].performClick(nil)
+    engine.changePagePrompt(sheet.prompt.id, to: .certificate(["n", "a"].map {
+      ClientCertificate(id: $0, name: $0, issuer: "", expires: nil)
+    }))
+    XCTAssertTrue(presenter.sheet(for: tab) === sheet)
+    XCTAssertTrue(sheet.isProtected)
+    XCTAssertEqual(sheet.view.list?.rows.map(\.isChosen), [false, true])
+  }
+
+  // MARK: Several at once
+
+  func testASecondSheetWaitsForTheFirst() throws {
+    let first = try raise(certificates)
+    _ = engine.raisePagePrompt(in: tab, signIn)
+    XCTAssertTrue(presenter.sheet(for: tab) === first)
+    first.view.cancelButton.performClick(nil)
+    let second = try XCTUnwrap(presenter.sheet(for: tab))
+    XCTAssertNotNil(second.view.passwordField)
+    XCTAssertTrue(second.isProtected)
+  }
+
+  func testTheSheetWaitsBehindADialogAndFullScreen() throws {
+    dialogIsUp = true
+    _ = engine.raisePagePrompt(in: tab, certificates)
+    XCTAssertNil(presenter.sheet(for: tab))
+    dialogIsUp = false
+    presenter.handle(.dialogEnded(tab, DialogID()))
+    XCTAssertNotNil(presenter.sheet(for: tab))
+    engine.setTabFullscreen(tab, true)
+    XCTAssertNil(presenter.sheet(for: tab))
+    engine.setTabFullscreen(tab, false)
+    XCTAssertNotNil(presenter.sheet(for: tab))
+    XCTAssertTrue(answers.isEmpty)
+  }
+
+  func testAPrivateWindowTurnsSavingAPasswordDown() {
+    presenter.isPrivate = { true }
+    _ = engine.raisePagePrompt(in: tab, .savePassword(SavePasswordPrompt(isUpdate: false, userName: "robin")))
+    XCTAssertEqual(answers, [.dismiss])
+    XCTAssertTrue(presenter.pending(tab).isEmpty)
+  }
+
+  // MARK: Keyboard
+
+  func testWhereTheKeyboardStarts() throws {
+    let empty = try raise(.signIn(SignInPrompt(isSecure: true))).view
+    XCTAssertTrue(empty.initialFocus === empty.userNameField?.field)
+    engine.navigate(tab, to: URL(string: "https://fieldguide.example/b")!)
+    let named = try raise(signIn).view
+    XCTAssertTrue(named.initialFocus === named.passwordField?.field)
+    engine.navigate(tab, to: URL(string: "https://fieldguide.example/c")!)
+    let link = try raise(.openApp(OpenAppPrompt(appName: "Notes", scheme: "notes", mayRemember: true))).view
+    XCTAssertTrue(link.initialFocus === link.cancelButton, "never on the way out of the browser")
+  }
+
+  func testTheKeyboardIsNotTakenFromSomeoneWhoTypes() throws {
+    presenter.secondsSinceKey = { 0.2 }
+    XCTAssertTrue(try raise(.signIn(SignInPrompt(isForPage: false, isSecure: true))).panel.firstResponder is NSWindow)
+    engine.navigate(tab, to: URL(string: "https://fieldguide.example/b")!)
+    let own = try raise(signIn)
+    XCTAssertFalse(own.panel.firstResponder is NSWindow, "the address was just typed; the page is what it leads to")
+    engine.navigate(tab, to: URL(string: "https://fieldguide.example/c")!)
+    presenter.mayTakeKeyboard = { _ in false }
+    XCTAssertTrue(try raise(signIn).panel.firstResponder is NSWindow)
+  }
+
+  // MARK: Windows
+
+  func testTheSheetMovesWithItsTabAndThePasswordDoesNot() throws {
+    let world = try EngineWorld.make()
+    let engine = InMemoryEngine()
+    let set = ShellWindowSet(engine: engine, sidebar: ModelSidebarSource(sidebar: world.sidebar,
+                                                                         now: { EngineWorld.now }),
+                             hostLookup: { [engine] in engine.host(of: $0) })
+    defer {
+      for controller in set.controllers { controller.close() }
+      set.closeAllForTesting()
+    }
+    var now: TimeInterval = 100
+    let windows = (0..<2).map { _ in set.openWindow(opensFirstTab: false) }
+    for controller in windows {
+      controller.window?.setFrame(NSRect(x: 100, y: 100, width: 1100, height: 800), display: false)
+      controller.window?.orderFront(nil)
+      controller.pagePrompts.reduceMotion = { true }
+      controller.pagePrompts.isOnScreen = { true }
+      controller.pagePrompts.clock = { now }
+    }
+    windows[0].activate(node: world.today[1])
+    windows[0].activate(node: world.today[0])
+    let tab = try XCTUnwrap(windows[0].currentTab)
+    _ = engine.raisePagePrompt(in: tab, signIn)
+    let old = try XCTUnwrap(windows[0].pagePrompts.sheet(for: tab))
+    try type("moss-secret", in: old.view.passwordField)
+
+    windows[1].activate(node: world.today[0])
+
+    XCTAssertNil(windows[0].pagePrompts.sheet(for: tab))
+    XCTAssertTrue(windows[0].pagePrompts.pending(tab).isEmpty)
+    assertNoPassword(in: old)
+    let moved = try XCTUnwrap(windows[1].pagePrompts.sheet(for: tab))
+    XCTAssertEqual(moved.view.passwordField?.field.stringValue, "")
+    now += 1
+    moved.view.cancelButton.performClick(nil)
+    XCTAssertEqual(engine.promptState.answers.map(\.1), [.dismiss], "answered once, from there")
+  }
+}

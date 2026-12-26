@@ -1,0 +1,33 @@
+import AppKit
+import EngineAPI
+
+extension ShellWindowController {
+  /// What a page asks for hangs over its page view while that is on screen: the card's page, a split pane's page, or
+  /// the Peek's (#122).
+  func makePagePromptPresenter() -> PagePromptPresenter {
+    let presenter = PagePromptPresenter(engine: engine) { [weak self] tab in
+      guard let view = self?.engine.contentView(for: tab), view.window != nil, !view.isHiddenOrHasHiddenAncestor else {
+        return nil
+      }
+      return view
+    }
+    belowInfobars(presenter.host)
+    presenter.isPrivate = { [weak self] in self?.isPrivateWindow ?? false }
+    presenter.dialogIsUp = { [weak self] tab in self?.javaScriptDialogs.pending[tab] != nil }
+    presenter.mayTakeKeyboard = { [weak self] tab in
+      guard let self, let window, window.isKeyWindow, !commandBar.isVisible else { return false }
+      return tab == peek.session?.tab ?? currentTab && !(window.firstResponder is NSText)
+    }
+    // The tabs of one process belong to one profile, so only a private window has private ones to name.
+    presenter.tabTitle = { [weak self] tab in
+      guard let self, !isPrivateWindow else { return nil }
+      return engine.snapshot(of: tab)?.title ?? ""
+    }
+    return presenter
+  }
+
+  /// The dialog or sheet over the page of `tab`: it lies above the cards.
+  func dialogWindow(over tab: TabID) -> NSWindow? {
+    javaScriptDialogs.panel(for: tab)?.panel ?? pagePrompts.sheet(for: tab)?.panel
+  }
+}

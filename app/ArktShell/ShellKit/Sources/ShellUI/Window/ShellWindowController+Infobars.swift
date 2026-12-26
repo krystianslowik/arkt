@@ -31,7 +31,8 @@ extension ShellWindowController {
 
   /// An F6 the page did not use (`MessagePresenter.focus(with:in:holding:)`).
   func focusInfobarStrip(_ event: NSEvent, in tab: TabID?) -> Bool {
-    messageCards.focus(with: event, in: tab, holding: window?.firstResponder)
+    (InfobarPanel.isStripShortcut(event) && (tab ?? currentTab).map(pagePrompts.focusSheet) == true)
+      || messageCards.focus(with: event, in: tab, holding: window?.firstResponder)
   }
 
   /// A page's dialogs point at the page below the infobar strip, not at the strip.
