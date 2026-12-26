@@ -33,6 +33,15 @@ final class AppCommands: NSObject {
   /// Arkt window. The same bar as the system-wide hotkey (KB-045).
   @objc func newLittleArktWindow(_ sender: Any?) { session?.showLittleArktLookup() }
 
+  /// Arkt > About Arkt (#71): our window, not the system panel. It keeps the system's selector, because a shortcut that
+  /// someone gave the item is stored under that name.
+  @objc func orderFrontStandardAboutPanel(_ sender: Any?) { aboutWindow.show() }
+
+  private lazy var aboutWindow = AboutWindowController(
+    info: AboutInfo(infoDictionary: Bundle.main.infoDictionary ?? [:]),
+    canOpenWebsite: { [weak self] in self?.session != nil },
+    openWebsite: { [weak self] url in self?.session?.openInBrowserTab(url) })
+
   /// Arkt > Settings... (Cmd-, KB-066): opens the Settings window, or brings it forward (#307).
   @objc func showSettings(_ sender: Any?) { session?.showSettings() }
 
@@ -72,7 +81,8 @@ extension AppCommands: NSMenuDelegate {
 
 extension AppCommands: NSMenuItemValidation {
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-    if menuItem.action == #selector(quit(_:)) { return true }   // before the data folder loads, and after it failed
+    // Before the data folder loads, and after it failed.
+    if [#selector(quit(_:)), #selector(orderFrontStandardAboutPanel(_:))].contains(menuItem.action) { return true }
     guard let session else { return false }
     switch menuItem.action {
     case #selector(importFromArc(_:)):

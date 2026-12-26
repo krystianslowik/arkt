@@ -102,12 +102,12 @@ final class AlertScreenshotTests: XCTestCase {
         let source = ManualSidebarNoticeSource(notices: [.update(version: "1.4.2")])
         let model = SidebarBannerModel(source: source, dismissals: .ephemeral()) { _, _ in }
         let center = SidebarBannerCenter(model: model)
-        center.activeDownloadCount = { count }
+        center.runningDownloadCount = { count }
         center.attach(to: controller)
         controller.sidebarController.view.banner.restartButton.performClick(nil)
         settle(1.2)
         try save(window, "restart-downloads-\(name)-\(dark ? "dark" : "light")")
-        center.closeRestartSheet()
+        center.withdraw()
         controller.close()
       }
     }
@@ -149,7 +149,11 @@ final class AlertScreenshotTests: XCTestCase {
 
   func testAppModalAlertShots() throws {
     let alerts: [(String, DialogContent)] = [("launch-failure", .launchFailure(errorCode: "SQLiteError 11")),
-                                             ("quit-unsaved", .quitUnsaved)]
+                                             ("quit-unsaved", .quitUnsaved()),
+                                             ("quit-unsaved-downloads", .quitUnsaved(stoppingDownloads: 3)),
+                                             ("quit-downloads", .quit(stoppingDownloads: 3)),
+                                             ("quit-warning", .quitWarning),
+                                             ("quit-warning-no-window", .quitWarningWithoutWindow)]
     for (name, content) in alerts {
       for dark in [false, true] {
         let alert = DialogAlert(content: content)

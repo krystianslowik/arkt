@@ -32,6 +32,14 @@ extension CommandBarResults.Result {
     }
   }
 
+  /// The text after the title is an address, which reads from left to right in every language (#1001).
+  var secondaryTextIsAddress: Bool {
+    switch kind {
+    case .switchTo, .history, .pasteAndGo, .reload, .open: true
+    case .folder, .extensionAction, .command, .search, .suggestion: false
+    }
+  }
+
   /// The verb the selected row shows next to the Return key cap. The Search for row and a command have none: the
   /// title says it.
   public var verb: String? {

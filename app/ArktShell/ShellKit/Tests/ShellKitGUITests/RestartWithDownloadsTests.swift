@@ -17,6 +17,7 @@ final class RestartWithDownloadsTests: XCTestCase {
   private var source: ManualSidebarNoticeSource!
   private var model: SidebarBannerModel!
   private var center: SidebarBannerCenter!
+  private var powerOff: NotificationCenter!
   private var set: ShellWindowSet!
 
   override func setUp() async throws {
@@ -27,7 +28,9 @@ final class RestartWithDownloadsTests: XCTestCase {
     source = ManualSidebarNoticeSource(notices: [Self.update])
     model = SidebarBannerModel(source: source, dismissals: .ephemeral()) { _, _ in }
     model.reduceMotion = { true }
-    center = SidebarBannerCenter(model: model)
+    powerOff = NotificationCenter()
+    center = SidebarBannerCenter(model: model, powerOff: powerOff)
+    center.activate = {}
     set = ShellWindowSet(engine: engine, sidebar: StubSidebar.sample())
     set.downloads = DownloadsCenter(engine: engine, settings: AppSettings.ephemeral())
     set.downloads?.announce = { _ in }
@@ -35,7 +38,7 @@ final class RestartWithDownloadsTests: XCTestCase {
   }
 
   override func tearDown() async throws {
-    center.closeRestartSheet()
+    center.withdraw()
     for controller in set.controllers { controller.close() }
     for id in engine.windowIDs { engine.closeWindow(id) }
     try? FileManager.default.removeItem(at: folder)
@@ -223,6 +226,151 @@ final class RestartWithDownloadsTests: XCTestCase {
     XCTAssertNil(center.restartSheet)
     XCTAssertTrue(source.performed.isEmpty)
     other.dismiss()
+  }
+
+  // MARK: One question with the quit (#928)
+
+  /// Held as unsafe, a file waits for the user's answer: a restart drops it without a word, as a quit does.
+  func testAFileHeldForAnAnswerIsNotCounted() {
+    let window = openWindow()
+    engine.markDownloadDangerous(start("tool.dmg"), .dangerousFile)
+    pressRestart(in: window)
+    XCTAssertNil(center.restartSheet)
+    XCTAssertEqual(source.performed, [Self.update])
+  }
+
+  func testAQuitBringsTheOpenQuestionForwardAndAsksNothing() throws {
+    let window = openWindow()
+    start("one.pdf")
+    let gate = QuitWarningGate(powerOff: powerOff)
+    gate.restart = center
+    pressRestart(in: window)
+    let sheet = try question()
+    XCTAssertEqual(gate.begin(.init(warns: true, downloads: { 1 })), .stop)
+    XCTAssertTrue(center.restartSheet === sheet)
+    XCTAssertEqual(sheet.window?.preventsApplicationTerminationWhenModal, false, "the quit reaches Arkt at all")
+  }
+
+  func testRestartWhileAQuitIsDecidedAsksNothing() {
+    let window = openWindow()
+    start("one.pdf")
+    center.isQuitAsking = { true }
+    pressRestart(in: window)
+    XCTAssertNil(center.restartSheet)
+    XCTAssertTrue(source.performed.isEmpty)
+  }
+
+  func testALogoutTakesTheQuestionAwayWithoutARestart() throws {
+    let window = openWindow()
+    start("one.pdf")
+    pressRestart(in: window)
+    _ = try question()
+    powerOff.post(name: NSWorkspace.willPowerOffNotification, object: nil)
+    XCTAssertNil(center.restartSheet)
+    XCTAssertNil(window.window?.attachedSheet)
+    XCTAssertTrue(source.performed.isEmpty)
+  }
+
+  // MARK: Changes that cannot be saved (#928)
+
+  private final class Save {
+    var done: [@MainActor (Bool) -> Void] = []
+    var declined = 0
+  }
+
+  private func connectSave() -> Save {
+    let save = Save()
+    center.hasUnsavedChanges = { true }
+    center.saveBeforeRestart = { save.done.append($0) }
+    center.onRestartDeclined = { save.declined += 1 }
+    return save
+  }
+
+  func testChangesThatSaveNowRestartWithoutAQuestion() {
+    let window = openWindow(), save = connectSave()
+    pressRestart(in: window)
+    pressRestart(in: window)
+    XCTAssertEqual(save.done.count, 1, "one save")
+    XCTAssertTrue(source.performed.isEmpty, "the save comes first")
+    save.done[0](false)
+    XCTAssertNil(center.restartSheet)
+    XCTAssertEqual(source.performed, [Self.update])
+  }
+
+  /// The failed save puts "Changes not saved" in front of the update in the banner; the question stays and restarts.
+  func testAFailedSaveAsksOnceWithTheDownloadsAndRestartsAnyway() throws {
+    let window = openWindow(), save = connectSave()
+    for name in ["one.pdf", "two.pdf"] { start(name) }
+    pressRestart(in: window)
+    model.isSaveFailing = true
+    save.done[0](true)
+    let sheet = try question()
+    XCTAssertEqual(sheet.content, .restartUnsaved(stoppingDownloads: 2))
+    model.isSaveFailing = false
+    model.isSaveFailing = true
+    XCTAssertTrue(center.restartSheet === sheet)
+    sheet.view.primaryButton.performClick(nil)
+    XCTAssertEqual(source.performed, [Self.update])
+    XCTAssertNil(center.restartSheet)
+    XCTAssertEqual(save.declined, 0)
+  }
+
+  func testCancelAndAWithdrawnUpdateTakeBackWhatTheSavePrepared() throws {
+    let window = openWindow(), save = connectSave()
+    pressRestart(in: window)
+    save.done[0](true)
+    try XCTUnwrap(question().view.cancelButton).performClick(nil)
+    XCTAssertEqual(save.declined, 1)
+
+    pressRestart(in: window)
+    save.done[1](true)
+    source.notices = []
+    XCTAssertNil(center.restartSheet)
+    XCTAssertEqual(save.declined, 2)
+    XCTAssertTrue(source.performed.isEmpty)
+  }
+
+  /// "Changes not saved" stays in front, so the banner does not change when the update goes.
+  func testAnUpdateWithdrawnBehindTheSaveFailureTakesTheQuestionAway() throws {
+    let window = openWindow(), save = connectSave()
+    pressRestart(in: window)
+    model.isSaveFailing = true
+    save.done[0](true)
+    _ = try question()
+    source.notices = []
+    XCTAssertNil(center.restartSheet)
+    XCTAssertNil(window.window?.attachedSheet)
+    XCTAssertEqual(save.declined, 1)
+  }
+
+  /// A save that ends after its question was withdrawn leaves alone what the next one prepared.
+  func testALateSaveLeavesTheNextQuestionAlone() throws {
+    let window = openWindow(), save = connectSave()
+    pressRestart(in: window)
+    center.withdraw()
+    pressRestart(in: window)
+    XCTAssertEqual(save.declined, 1)
+    save.done[0](true)
+    XCTAssertEqual(save.declined, 1)
+    save.done[1](true)
+    _ = try question()
+    XCTAssertEqual(save.declined, 1)
+  }
+
+  /// A logout or a closed window during the save: its answer comes too late. What the save prepared goes with the
+  /// question, and again at its end, as it may begin only after the question went.
+  func testNothingRestartsWhenTheSaveEndsAfterALogoutOrAClosedWindow() {
+    let window = openWindow(), save = connectSave()
+    pressRestart(in: window)
+    XCTAssertTrue(center.bringForward(), "a quit meanwhile waits for what Restart asks")
+    powerOff.post(name: NSWorkspace.willPowerOffNotification, object: nil)
+    save.done[0](false)
+    pressRestart(in: window)
+    window.close()
+    save.done[1](true)
+    XCTAssertNil(center.restartSheet)
+    XCTAssertTrue(source.performed.isEmpty)
+    XCTAssertEqual(save.declined, 4)
   }
 
   // MARK: VoiceOver

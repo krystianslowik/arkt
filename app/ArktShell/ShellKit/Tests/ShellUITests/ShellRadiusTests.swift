@@ -17,7 +17,7 @@ struct ShellRadiusTests {
     #expect(ShellRadius.bar == 12)
     #expect(ShellRadius.card == 10)
     #expect(ShellRadius.popover == 16)
-    #expect(ShellRadius.sheet == 14)
+    #expect(ShellRadius.sheet == 16)
     #expect(ShellRadius.pill(height: 24) == 12)
   }
 
@@ -39,7 +39,6 @@ struct ShellRadiusTests {
     #expect(EditPinMetrics.fieldRadius == ShellRadius.control)
     #expect(LittleArktSegmentButton.cornerRadius == ShellRadius.control)
     #expect(ThemeCreatorMetrics.buttonRadius == ShellRadius.small)
-    #expect(PageInfoMetrics.badgeCorner == ControlStyle.corner(height: PageInfoMetrics.badge))
     #expect(StatusPillGeometry.cornerRadius == ControlStyle.corner(height: StatusPillGeometry.height))
   }
 
@@ -58,11 +57,7 @@ struct ShellRadiusTests {
 
   @Test func cardsPanelsAndSheetsFollowTheirTokens() {
     #expect(ShellMetrics.standard.cardCornerRadius == ShellRadius.card)
-    #expect(TabSwitcherView.cornerRadius == ShellRadius.popover)
-    #expect(EditPinMetrics.cornerRadius == ShellRadius.popover)
-    #expect(DialogMetrics.panelCornerRadius == ShellRadius.popover)
-    #expect(DialogMetrics.sheetCornerRadius == ShellRadius.sheet)
-    #expect(DialogMetrics.alertCornerRadius == ShellRadius.sheet)
+    #expect(PopoverMetrics.corner == ShellRadius.popover)
   }
 
   /// The 36 bars, toasts of any height and Little Arkt's window.
@@ -83,7 +78,7 @@ struct ShellRadiusTests {
     #expect(PeekLayout.grabberRadius == 3)
     #expect(ExtensionsPanelMetrics.dotRadius == 4)
     #expect(ExtensionsPanelMetrics.insertionLineRadius == 1)
-    #expect(ImportCheckbox.cornerRadius == 4.5)
+    #expect(ImportCheckbox.cornerRadius == 4)
   }
 }
 

@@ -52,7 +52,7 @@ public final class ShellWindowSet {
   }
   /// The sidebar banner (#648): every window this set builds shows its notice. Nil: no banner.
   public var sidebarBanner: SidebarBannerCenter? {
-    didSet { sidebarBanner?.activeDownloadCount = { [weak self] in self?.downloads?.model.activeItems.count ?? 0 } }
+    didSet { sidebarBanner?.runningDownloadCount = { [weak self] in self?.runningDownloadCount ?? 0 } }
   }
 
   private let hostLookup: HostLookup?
@@ -141,6 +141,16 @@ public final class ShellWindowSet {
     if let extensions = engine as? any EngineExtensions {
       extensionInstallToasts = ExtensionInstallToasts(extensions: extensions) { [weak self] in self?.primary?.toasts }
     }
+  }
+
+  /// The downloads a quit or restart would stop, over all windows (#722, #928).
+  public var runningDownloadCount: Int { downloads?.model.runningCount ?? 0 }
+
+  /// A window is open, also one in the Dock (#928): a browser window, Little Arkt, or another of `others` that can be
+  /// closed (the Library, Settings).
+  public func hasOpenWindow(others: [NSWindow]) -> Bool {
+    !controllers.isEmpty || !littleArkts.isEmpty
+      || others.contains { ($0.isVisible || $0.isMiniaturized) && $0.styleMask.contains(.closable) }
   }
 
   /// The open windows, in the order they were built (a closed window is never shown again).
@@ -514,13 +524,15 @@ public final class ShellWindowSet {
   }
 
   /// Opt-Cmd-click on a Today tab (#356, BH-132): a new Little Arkt window takes `tab`, a page another window let go
-  /// of, with its history and state (`moveTab`, no reload); its pending dialog comes with it.
+  /// of, with its history and state (`moveTab`, no reload); its pending dialog and question come with it.
   @discardableResult
-  func openLittleArkt(moving tab: TabID, dialog: JavaScriptDialog?) -> LittleArktWindowController {
+  func openLittleArkt(moving tab: TabID, dialog: JavaScriptDialog?,
+                      question: PermissionRequest? = nil) -> LittleArktWindowController {
     let little = makeLittleArkt(isPopup: false, frame: nextLittleArktFrame())
     let id = engine.createWindow(host: little.engineHost)
     little.adopt(engineWindow: id)
     if let dialog { little.javaScriptDialogs.adopt(dialog) }
+    if let question { little.messageCards.adopt(question) }
     engine.moveTab(tab, to: id)
     little.showMovedTab(tab)                    // when the engine's activation did not mount it already
     return little
@@ -534,8 +546,8 @@ public final class ShellWindowSet {
     switch releaseLiveTab(of: node, for: nil) {
     case .held:
       return false
-    case .released(let tab, let dialog):
-      openLittleArkt(moving: tab, dialog: dialog)
+    case .released(let tab, let dialog, let question):
+      openLittleArkt(moving: tab, dialog: dialog, question: question)
     case .notLive:
       openLittleArkt(url: url)
     }
@@ -561,15 +573,17 @@ public final class ShellWindowSet {
       guard let self else { return [] }
       return self.sidebar.spaceOrder.compactMap { self.sidebar.space($0) }
     }
-    little.onOpenIn = { [weak self] tab, space, dialog in
+    // The page's question stays with `little` until the page has moved, so a refused move keeps it there.
+    little.onOpenIn = { [weak self, weak little] tab, space, dialog in
       guard let self else { return false }
       let target = self.primaryRegular ?? self.openWindow(opensFirstTab: false)
-      return target.receiveMovedTab(tab, in: space, dialog: dialog)
+      return target.receiveMovedTab(tab, in: space, dialog: dialog, question: little?.messageCards.pending[tab])
     }
-    little.onOpenInNewWindow = { [weak self] tab, dialog in             // the chooser's Open in New Window (#356)
+    little.onOpenInNewWindow = { [weak self, weak little] tab, dialog in    // the chooser's Open in New Window (#356)
       guard let self else { return false }
       let opened = self.openWindow(opensFirstTab: false)
-      guard opened.receiveMovedTab(tab, in: nil, dialog: dialog) else {
+      let question = little?.messageCards.pending[tab]
+      guard opened.receiveMovedTab(tab, in: nil, dialog: dialog, question: question) else {
         opened.window?.performClose(nil)                               // no empty window left behind
         return false
       }

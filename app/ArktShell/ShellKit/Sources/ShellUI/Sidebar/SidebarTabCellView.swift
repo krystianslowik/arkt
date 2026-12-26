@@ -329,7 +329,8 @@ public final class SidebarDividerView: NSView {
   /// The control's trailing edge sits this far past the line's inset.
   static let clearOutset: CGFloat = 2
 
-  private let line = CALayer()
+  let line = CALayer()
+  var reducesMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
   /// "Clear": always in the accessibility tree, drawn only while `setClearShown(true, ...)`.
   public let clearButton = TodayClearButton()
   /// The control was pressed.
@@ -383,7 +384,7 @@ public final class SidebarDividerView: NSView {
   @objc private func clearPressed(_ sender: Any?) { onClear?() }
 
   /// Fades the control in or out (the hover close's 0.12 s ease-out, Reduce Motion too: it is an opacity change) and
-  /// moves the line's end with it. Never hides the control from the accessibility tree.
+  /// moves the line's end with it, at once under Reduce Motion. Never hides the control from the accessibility tree.
   func setClearShown(_ shown: Bool, animated: Bool) {
     guard shown != isClearShown else { return }
     isClearShown = shown
@@ -398,7 +399,7 @@ public final class SidebarDividerView: NSView {
     } else {
       clearButton.alphaValue = target
     }
-    layoutLine(animated: animated && window != nil)
+    layoutLine(animated: animated && window != nil && !reducesMotion())
   }
 
   /// The line's frame now (for tests).

@@ -7,22 +7,17 @@ import AppKit
 final class SpaceEmojiPrompt: NSObject, NSTextFieldDelegate {
   static let setTitle = "Set Icon"
 
-  let alert: NSAlert
+  let sheet: DialogSheet
   let field: NSTextField
-  private let setButton: NSButton
   private let undoReporter: FieldUndoReporter
 
   init(current: String?) {
-    let alert = NSAlert()
-    alert.messageText = "Space Emoji"
-    alert.informativeText = "Type one emoji, or pick one in the Character Viewer."
-    let field = NSTextField(string: current ?? "")
-    field.placeholderString = "Emoji"
-    field.frame = NSRect(x: 0, y: 0, width: 220, height: 24)
-    alert.accessoryView = field
-    setButton = alert.addButton(withTitle: Self.setTitle)
-    alert.addButton(withTitle: "Cancel")
-    self.alert = alert
+    let sheet = DialogSheet(content: DialogContent(
+      title: "Space Emoji", paragraphs: [.init("Type one emoji, or pick one in the Character Viewer.")],
+      primaryTitle: Self.setTitle, cancelTitle: "Cancel", width: 340,
+      input: .init(text: current ?? "", accessibilityLabel: "Emoji", placeholder: "Emoji")))
+    guard let field = sheet.view.inputView?.field else { preconditionFailure("the content has a field") }
+    self.sheet = sheet
     self.field = field
     undoReporter = FieldUndoReporter(field)
     super.init()
@@ -31,21 +26,19 @@ final class SpaceEmojiPrompt: NSObject, NSTextFieldDelegate {
   }
 
   /// Set Icon can be pressed.
-  var canSet: Bool { setButton.isEnabled }
+  var canSet: Bool { sheet.view.primaryButton.isEnabled }
 
   func controlTextDidChange(_ notification: Notification) { updateSetButton() }
 
   private func updateSetButton() {
-    setButton.isEnabled = SpaceIconInfo.validatedEmoji(field.stringValue) != nil
+    sheet.view.primaryButton.isEnabled = SpaceIconInfo.validatedEmoji(field.stringValue) != nil
   }
 
   /// Shows the sheet on `window` with the Character Viewer. `answer` gets the field's text after Set Icon, nil after
   /// Cancel. The prompt keeps itself alive until the sheet ends.
   func begin(on window: NSWindow, answer: @escaping @MainActor (String?) -> Void) {
-    alert.beginSheetModal(for: window) { [self] response in
-      answer(response == .alertFirstButtonReturn ? self.field.stringValue : nil)
-    }
-    alert.window.makeFirstResponder(field)
+    sheet.onAnswer = { [self] response in answer(response == .primary ? field.stringValue : nil) }
+    sheet.begin(on: window)
     NSApp.orderFrontCharacterPalette(field)
   }
 }

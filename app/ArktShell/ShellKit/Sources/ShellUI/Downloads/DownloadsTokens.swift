@@ -26,15 +26,13 @@ enum DownloadsMetrics {
   static let recentLimit = 6
 
   // The popover.
-  static let popoverWidth: CGFloat = 316
-  static let popoverPadding: CGFloat = 6
-  static let popoverCorner: CGFloat = 14
-  static let popoverRowMin: CGFloat = 52
-  static let popoverFooter: CGFloat = 40
-  static let popoverGap: CGFloat = 8
+  static let popoverWidth: CGFloat = 320
+  static let popoverRow = PopoverMetrics.tallRowHeight
+  /// A row with the progress bar under its two lines.
+  static let popoverActiveRow: CGFloat = 50
 
   // Rows.
-  static let tilePopover: CGFloat = 32
+  static let tilePopover: CGFloat = 28
   static let tileLibrary: CGFloat = 36
   static let barHeight: CGFloat = 3
   static let iconButton = ControlStyle.small.height

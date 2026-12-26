@@ -390,11 +390,11 @@ final class SidebarHideTests: XCTestCase {
     await waitForSettle("revealed") { self.overlay.reveal() }
     XCTAssertFalse(overlay.backdrop.isHidden)
     XCTAssertEqual(overlay.clip.layer?.masksToBounds, true)
-    XCTAssertEqual(overlay.clip.layer?.cornerRadius, ShellMetrics.standard.cardCornerRadius)
-    XCTAssertGreaterThan(overlay.layer?.shadowOpacity ?? 0, 0)
+    XCTAssertEqual(overlay.clip.layer?.cornerRadius, PopoverMetrics.corner)
+    XCTAssertTrue(overlay.panel.shadows.allSatisfy { !$0.isHidden && $0.shadowOpacity == 1 })
     controller.toggleSidebarVisibility(nil)
     XCTAssertTrue(overlay.backdrop.isHidden, "docked, the root's theme shows through as before")
-    XCTAssertEqual(overlay.layer?.shadowOpacity, 0)
+    XCTAssertTrue(overlay.panel.shadows.allSatisfy(\.isHidden))
     XCTAssertEqual(overlay.clip.layer?.cornerRadius, 0)
   }
 

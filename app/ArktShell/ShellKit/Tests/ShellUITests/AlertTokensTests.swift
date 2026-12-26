@@ -9,7 +9,7 @@ struct AlertTokensTests {
 
   @Test(arguments: [ThemeFlavor.light, .dark])
   func destructiveTextReadsOnTheNeutralPillIdleAndHovered(_ flavor: ThemeFlavor) {
-    let surface = AlertTokens.dialogSurface.resolve(flavor)
+    let surface = ShellTokens.panelSurface.resolve(flavor)
     let text = AlertTokens.destructiveText.resolve(flavor)
     for fill in [ShellTokens.sidebarItemHovered, ShellTokens.sidebarItemBackground] {
       let seen = BrandTokens.composite(fill.resolve(flavor), over: surface)

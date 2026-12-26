@@ -3,6 +3,7 @@ import Archive
 import CoreBridge
 import EngineAPI
 import EngineAPITestSupport
+import Motion
 import SidebarModel
 import XCTest
 @testable import ShellUI
@@ -573,6 +574,23 @@ final class RowCloseButtonTests: XCTestCase {
     completions[1]()
     XCTAssertTrue(button.isHidden, "the fade-out hides the X when it ends")
     harness.controller.close()
+  }
+
+  /// Both ways on the shell's ease-out. Core Animation's own default is linear.
+  func testTheFadeEasesOut() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    defer { harness.controller.close() }
+    let row = try harness.rowView(world.today[0])
+    let button = try harness.cell(world.today[0]).closeButton
+    button.reducesMotion = { false }
+    button.fadeFinisher = { _ in }
+    for (hovered, onScreen) in [(true, 0.0), (false, 1.0)] {
+      button.presentedOpacity = CGFloat(onScreen)
+      row.isHovered = hovered
+      let fade = try XCTUnwrap(button.layer?.animation(forKey: "opacity") as? CABasicAnimation, "hovered \(hovered)")
+      XCTAssertEqual(fade.timingFunction?.points, MotionCurve.strongEaseOut.timingFunction.points, "hovered \(hovered)")
+    }
   }
 
   /// Reduce Motion: the X appears and hides at once, without a fade.

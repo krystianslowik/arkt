@@ -148,7 +148,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   var privatePageOrder = PrivatePageOrder()
   /// Where Copy Link writes and Paste URL as New Tab reads (#105); tests use a private pasteboard.
   var linkPasteboard: NSPasteboard = .general
-  /// Opens the share sheet for Share in the sidebar menus (#362); tests replace it.
+  /// Opens the share sheet for Share in the sidebar menus (#362) and the File menu (#1171); tests replace it.
   var showSharePicker: @MainActor (SidebarShareRequest) -> Void = SystemSharePicker().show
   /// Closes the engine tabs of nodes that left the sidebar, whatever removed them.
   private var sidebarObservation: SidebarObservation?
@@ -226,9 +226,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   public private(set) lazy var peek = PeekController(shell: self)
   /// A page's `alert()`, `confirm()` and `prompt()` as panels over the page (#400); see `+JavaScriptDialogs`.
   private(set) lazy var javaScriptDialogs = makeJavaScriptDialogPresenter()
-  /// A site's camera, microphone, location or notifications request as a panel over the page (#400); see
-  /// `+Permissions`.
-  private(set) lazy var permissionPrompts = makePermissionPresenter()
+  /// What a page's site or the browser asks and says, as cards over the page (#1197); see `+Messages`.
+  private(set) lazy var messageCards = makeMessagePresenter()
   /// A tab's infobars as a strip at the top of its page (#400); see `+Infobars`.
   private(set) lazy var infobarStrips = makeInfobarPresenter()
   /// The find bar's state and engine calls, and its view over the card (#134); see `+Find`.
@@ -298,7 +297,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     }
     root.onLayout = { [weak self] in
       self?.javaScriptDialogs.layoutDidFinish()                                      // #400
-      self?.permissionPrompts.layoutDidFinish()
+      self?.messageCards.layoutDidFinish()
       self?.infobarStrips.layoutDidFinish()
       self?.commandBar.pageAreaDidChange()
     }
@@ -308,7 +307,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     // Tab out of a page reaches its infobar strip (#930); set with the window, as Little Arkt does, not in the
     // presenter's lazy factory (#941).
     window.keyViewHandoff = { [weak self] view, reverse in
-      self?.infobarStrips.focusStrip(leaving: view, reverse: reverse) ?? false
+      self?.messageCards.focus(leaving: view, reverse: reverse) ?? false
     }
     let toastView = ToastView(frame: .zero)
     toastView.presenter = toasts
@@ -331,13 +330,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     sidebarController.onOpenInLittleArkt = { [weak self] node in self?.moveToLittleArkt(node) ?? false }   // #356
     wirePinned()                                      // pin/unpin, reset, Replace Pin, Separate, the favicon click
     wireTabActions()                                  // the row context menus, multi-selection, empty-area click
-    commandBar.onOpen = { [weak self] url, target in
-      switch target {
-      case .currentTab where self?.peek.openFromAddressBar(url) == true: break            // #347
-      case .currentTab, .newTab: self?.open(url, inNewTab: target == .newTab)
-      case .newSplitPane: self?.openInNewSplitPane(url)                                 // KB-070, BH-117
-      }
-    }
+    commandBar.onOpen = { [weak self] url, target in self?.openFromCommandBar(url, target, isSearch: false) }
+    commandBar.onSearch = { [weak self] url, target in self?.openFromCommandBar(url, target, isSearch: true) }   // #819
     commandBar.onReload = { [weak self] in                                                // KB-004, BH-102
       guard let self, !self.peek.reloadFromAddressBar(), let tab = self.currentTab else { return }
       self.engine.reload(tab)
@@ -760,12 +754,20 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     commandBar.toggle(.currentTab(peekURL ?? currentTab.flatMap { engine.snapshot(of: $0)?.url }))
   }
 
+  private func openFromCommandBar(_ url: URL, _ target: CommandBarController.OpenTarget, isSearch: Bool) {
+    switch target {
+    case .currentTab where peek.openFromAddressBar(url, isSearch: isSearch): break                          // #347
+    case .currentTab, .newTab: open(url, inNewTab: target == .newTab, isSearch: isSearch)
+    case .newSplitPane: openInNewSplitPane(url)                                                    // KB-070, BH-117
+    }
+  }
+
   /// Cmd-T: new Today tab in the current Space (BH-100). Cmd-L: navigate the current tab (BH-101), as the address bar
   /// does (#784). A blank or incognito window opens it in a private page instead, never a row on the shared sidebar
-  /// (#559).
-  func open(_ url: URL, inNewTab: Bool) {
+  /// (#559). `isSearch`: `url` is a web search, not an address; only a navigation can say so, a new tab cannot (#819).
+  func open(_ url: URL, inNewTab: Bool, isSearch: Bool = false) {
     if isPrivateWindow {
-      openPrivately(url, inNewPage: inNewTab, fromAddressBar: !inNewTab)
+      openPrivately(url, inNewPage: inNewTab, fromAddressBar: !inNewTab, isSearch: isSearch)
       return
     }
     if inNewTab || currentTab == nil {
@@ -780,7 +782,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
         onError?(.addTab, error)
       }
     } else if let tab = currentTab {
-      engine.navigateFromAddressBar(tab, to: url)
+      engine.navigateFromAddressBar(tab, to: url, isSearch: isSearch)
     }
   }
 
@@ -878,7 +880,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     if let existing = tabsByNode[node] { return existing }
     guard case .tab(_, let url, _)? = sidebar.node(node) else { return nil }
     switch onTakeOverLiveTab?(node) ?? .notLive {                  // one loaded copy (BH-066)
-    case .released(let tab, let dialog): return adoptHandedOffTab(tab, for: node, dialog: dialog)
+    case .released(let tab, let dialog, let question):
+      return adoptHandedOffTab(tab, for: node, dialog: dialog, question: question)
     case .held: return nil
     case .notLive: break
     }
@@ -911,7 +914,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     for node in hidden { onTabHidden?(node) }
     peek.shownTabsDidChange()
     javaScriptDialogs.refresh()
-    permissionPrompts.refresh()
+    messageCards.refresh()
     infobarStrips.refresh()
     refreshInfobarHeights()                                         // #1193: before what sits below the strip
     refreshPageControls()
@@ -948,12 +951,13 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       javaScriptDialogs.handle(event)                               // #400
       return
     case .permissionRequested, .permissionEnded:
-      permissionPrompts.handle(event)
+      messageCards.handle(event)
       return
     case .infobarsChanged, .tabFullscreenChanged:
       infobarStrips.handle(event)                                   // #581: rows hide in HTML fullscreen
+      messageCards.handle(event)
       javaScriptDialogs.refresh()                                   // the panels follow the rows' height
-      permissionPrompts.refresh()
+      messageCards.refresh()
       return
     case .findResult:
       findBar.handle(event)                                         // #134: before the map, as a Peek has no row
@@ -1139,7 +1143,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     removePaneMouseMonitor()
     extensionsPanel?.stopCycleRouting()               // #599: a Cmd-E hold and its monitor die with the window
     javaScriptDialogs.closeAll()
-    permissionPrompts.closeAll()
+    messageCards.closeAll()
     infobarStrips.closeAll()
     statusPill.closeAll()
     pageLoading.closeAll()
@@ -1161,6 +1165,7 @@ extension ShellWindowController: NSMenuItemValidation {
     if isPrivateWindow, let action = menuItem.action,
        [#selector(newSpace(_:)), #selector(newFolder(_:))].contains(action) { return false }          // #1203
     if let enabled = validateCopyLinkMenuItem(menuItem) { return enabled }
+    if let enabled = validateShareMenuItem(menuItem) { return enabled }                 // #1171
     if let enabled = validateSplitMenuItem(menuItem) { return enabled }
     if let enabled = validateSpaceMenuItem(menuItem) { return enabled }
     if let enabled = validateSidebarMenuItem(menuItem) { return enabled }
