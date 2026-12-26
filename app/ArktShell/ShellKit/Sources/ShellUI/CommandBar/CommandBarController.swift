@@ -812,6 +812,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
       favicon = extensionIcons[png] ?? NSImage(data: png)
       extensionIcons[png] = favicon
     }
+    cell.userInterfaceLayoutDirection = barView.userInterfaceLayoutDirection
     cell.onRemove = result.removalID == nil ? nil : { [weak self] in self?.removeSuggestion(at: row) }
     cell.configure(result, query: cellQuery, position: row + 1, count: results.count, flavor: flavor,
                    scale: cellScale, groupHeader: groupHeaders[row], favicon: favicon,

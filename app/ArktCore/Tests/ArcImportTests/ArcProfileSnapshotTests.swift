@@ -92,6 +92,138 @@ struct ArcProfileSnapshotTests {
     }
   }
 
+  // MARK: - Links
+
+  /// Content, permissions and time of `url` and of everything below it.
+  private func state(of url: URL) throws -> [String: String] {
+    var result: [String: String] = [:]
+    for name in [""] + ((try? FileManager.default.subpathsOfDirectory(atPath: url.path)) ?? []) {
+      let item = name.isEmpty ? url : url.appendingPathComponent(name)
+      let attributes = try FileManager.default.attributesOfItem(atPath: item.path)
+      let content = (try? Data(contentsOf: item)).map { SHA256.hash(data: $0).description } ?? "no file"
+      result[name] = "\(content) \(attributes[.posixPermissions] ?? "") \(attributes[.modificationDate] ?? "")"
+    }
+    return result
+  }
+
+  /// Moves `name` out of the profile, readable by all, and leaves a link to it.
+  private func moveAndLink(_ name: String, to folder: URL, in workspace: Workspace) throws {
+    let link = workspace.profile.appendingPathComponent(name)
+    let real = folder.appendingPathComponent("real-" + name)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try FileManager.default.moveItem(at: link, to: real)
+    try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: real.path)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+  }
+
+  @Test func aLinkedFileIsCopiedAndItsTargetStaysAsItWas() throws {
+    let workspace = try makeWorkspace()
+    defer { workspace.remove() }
+    let elsewhere = workspace.base.appendingPathComponent("elsewhere")
+    try moveAndLink("Bookmarks", to: elsewhere, in: workspace)
+    try moveAndLink("History", to: elsewhere, in: workspace)
+    // SQLite keeps the companions next to the real file.
+    try write("wal", to: elsewhere.appendingPathComponent("real-History-wal"))
+    let before = try state(of: workspace.base)
+
+    let snapshot = try ArcProfileSnapshot.make(
+      root: workspace.root, scratchParent: FileManager.default.temporaryDirectory)
+    defer { snapshot.remove() }
+    #expect(try state(of: workspace.base) == before)
+    let profile = try #require(snapshot.profiles.first)
+    for (name, original) in [
+      ("Bookmarks", "real-Bookmarks"), ("History", "real-History"), ("History-wal", "real-History-wal"),
+    ] {
+      let copy = profile.directory.appendingPathComponent(name)
+      #expect(profile.copied.contains(name))
+      #expect(try FileManager.default.attributesOfItem(atPath: copy.path)[.type] as? FileAttributeType == .typeRegular)
+      #expect(try permissions(copy) == 0o600)
+      #expect(try Data(contentsOf: copy) == Data(contentsOf: elsewhere.appendingPathComponent(original)))
+    }
+  }
+
+  @Test func aLinkedCompanionIsCopiedAndItsTargetStaysAsItWas() throws {
+    let workspace = try makeWorkspace()
+    defer { workspace.remove() }
+    try write("wal", to: workspace.profile.appendingPathComponent("History-wal"))
+    try moveAndLink("History-wal", to: workspace.base.appendingPathComponent("elsewhere"), in: workspace)
+    let before = try state(of: workspace.base)
+
+    let snapshot = try ArcProfileSnapshot.make(
+      root: workspace.root, scratchParent: FileManager.default.temporaryDirectory)
+    defer { snapshot.remove() }
+    #expect(try state(of: workspace.base) == before)
+    let copy = try #require(snapshot.profiles.first).directory.appendingPathComponent("History-wal")
+    #expect(try FileManager.default.attributesOfItem(atPath: copy.path)[.type] as? FileAttributeType == .typeRegular)
+    #expect(try Data(contentsOf: copy) == Data("wal".utf8))
+  }
+
+  @Test func aFileSwappedForALinkWhileCopyingIsSkippedAndTheTargetStaysAsItWas() throws {
+    let workspace = try makeWorkspace()
+    defer { workspace.remove() }
+    let other = workspace.base.appendingPathComponent("other")
+    try write("private", to: other)
+    try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: other.path)
+    let operations = ArcProfileSnapshot.Operations(copy: { source, destination in
+      guard source.lastPathComponent == "Bookmarks" else {
+        return try FileManager.default.copyItem(at: source, to: destination)
+      }
+      try FileManager.default.createSymbolicLink(at: destination, withDestinationURL: other)
+    })
+    let snapshot = try ArcProfileSnapshot.make(
+      root: workspace.root, scratchParent: workspace.scratch, operations: operations)
+    defer { snapshot.remove() }
+    #expect(try permissions(other) == 0o644)
+    #expect(try Data(contentsOf: other) == Data("private".utf8))
+    let profile = try #require(snapshot.profiles.first)
+    #expect(profile.skipped.contains(.init(file: "Bookmarks", reason: .copyFailed)))
+    #expect(profile.copied.contains("History"))
+  }
+
+  /// The folder would lose its permission to be opened.
+  @Test func aLinkToAFolderIsSkippedAndTheFolderStaysAsItWas() throws {
+    let workspace = try makeWorkspace()
+    defer { workspace.remove() }
+    let folder = workspace.base.appendingPathComponent("folder")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try write("private", to: folder.appendingPathComponent("file"))
+    let link = workspace.profile.appendingPathComponent("Bookmarks")
+    try FileManager.default.removeItem(at: link)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
+    let before = try state(of: folder)
+    let copied = Mutex<[String]>([])
+    let operations = ArcProfileSnapshot.Operations(copy: { source, destination in
+      copied.withLock { $0.append(source.lastPathComponent) }
+      try FileManager.default.copyItem(at: source, to: destination)
+    })
+
+    let snapshot = try ArcProfileSnapshot.make(
+      root: workspace.root, scratchParent: workspace.scratch, operations: operations)
+    defer { snapshot.remove() }
+    #expect(try permissions(folder) == 0o755)
+    #expect(try state(of: folder) == before)
+    #expect(!copied.withLock { $0.contains("folder") }, "a whole folder is not even copied")
+    let profile = try #require(snapshot.profiles.first)
+    #expect(profile.skipped.contains(.init(file: "Bookmarks", reason: .copyFailed)))
+    #expect(profile.copied.contains("History"))
+  }
+
+  @Test func aLinkThatLeadsNowhereIsMissing() throws {
+    let workspace = try makeWorkspace()
+    defer { workspace.remove() }
+    let link = workspace.profile.appendingPathComponent("Bookmarks")
+    try FileManager.default.removeItem(at: link)
+    let nowhere = workspace.base.appendingPathComponent("nowhere")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: nowhere)
+
+    let snapshot = try ArcProfileSnapshot.make(root: workspace.root, scratchParent: workspace.scratch)
+    defer { snapshot.remove() }
+    let profile = try #require(snapshot.profiles.first)
+    #expect(profile.skipped.contains(.init(file: "Bookmarks", reason: .missing)))
+    #expect(profile.copied.contains("History"))
+    #expect(!FileManager.default.fileExists(atPath: nowhere.path))
+  }
+
   @Test func legacyCookiesLocationIsUsedWhenNetworkCookiesIsMissing() throws {
     let workspace = try makeWorkspace()
     defer { workspace.remove() }

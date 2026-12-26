@@ -12,8 +12,10 @@ public struct ArcProfileSnapshot: Sendable {
   public enum SkipReason: Error, Sendable, Equatable, CustomStringConvertible {
     /// The file does not exist in the profile. Normal for profiles that never used a feature.
     case missing
-    /// The copy failed twice, for example because the file stayed locked.
+    /// The copy failed twice, for example because the disk is full.
     case copyFailed
+    /// The file's own permissions or macOS do not let Arkt read it.
+    case noPermission
     /// The file (or its -wal/-shm) changed during both copy attempts, so a consistent copy was not possible.
     case changedWhileCopying
 
@@ -21,6 +23,7 @@ public struct ArcProfileSnapshot: Sendable {
       switch self {
       case .missing: "missing"
       case .copyFailed: "copy failed"
+      case .noPermission: "no permission"
       case .changedWhileCopying: "changed while copying"
       }
     }
@@ -81,7 +84,7 @@ public struct ArcProfileSnapshot: Sendable {
   // MARK: - Snapshot
 
   /// One entry of the copy list: the label shown when skipped, and the relative paths to try in order.
-  private struct Entry {
+  struct Entry {
     let label: String
     let candidates: [String]
     let hasCompanions: Bool
@@ -116,11 +119,28 @@ public struct ArcProfileSnapshot: Sendable {
       for source in profileDirectories(in: root) {
         let destination = scratch.appendingPathComponent(source.lastPathComponent, isDirectory: true)
         try createPrivateDirectory(destination)
-        profiles.append(try copyProfile(from: source, to: destination, operations: operations))
+        profiles.append(try copyProfile(from: source, to: destination, entries: entries, operations: operations))
       }
       return ArcProfileSnapshot(directory: scratch, profiles: profiles)
     } catch {
       try? files.removeItem(at: scratch)
+      throw error
+    }
+  }
+
+  /// Copies only `entries` of the one folder `source`: another browser's profile (#654), by the same rules.
+  static func make(
+    copying entries: [Entry], from source: URL, scratchParent: URL, operations: Operations
+  ) throws -> ArcProfileSnapshot {
+    let scratch = scratchParent.appendingPathComponent(directoryPrefix + UUID().uuidString, isDirectory: true)
+    do {
+      let destination = scratch.appendingPathComponent("profile", isDirectory: true)
+      try createPrivateDirectory(scratch)
+      try createPrivateDirectory(destination)
+      let profile = try copyProfile(from: source, to: destination, entries: entries, operations: operations)
+      return ArcProfileSnapshot(directory: scratch, profiles: [profile])
+    } catch {
+      try? FileManager.default.removeItem(at: scratch)
       throw error
     }
   }
@@ -156,7 +176,9 @@ public struct ArcProfileSnapshot: Sendable {
 
   // MARK: - Copying
 
-  private static func copyProfile(from source: URL, to destination: URL, operations: Operations) throws -> Profile {
+  private static func copyProfile(
+    from source: URL, to destination: URL, entries: [Entry], operations: Operations
+  ) throws -> Profile {
     var copied: [String] = []
     var skipped: [SkippedFile] = []
     for entry in entries {
@@ -176,15 +198,17 @@ public struct ArcProfileSnapshot: Sendable {
   private struct Fingerprint: Equatable {
     let size: Int
     let modified: Date?
+    let isFile: Bool
   }
 
-  private static func fingerprints(_ names: [String], in source: URL) -> [String: Fingerprint] {
+  private static func fingerprints(_ names: [String], at url: (String) -> URL) -> [String: Fingerprint] {
     var result: [String: Fingerprint] = [:]
     for name in names {
-      guard let attributes = try? FileManager.default.attributesOfItem(atPath: source.appendingPathComponent(name).path)
+      guard let attributes = try? FileManager.default.attributesOfItem(atPath: url(name).path)
       else { continue }
       result[name] = Fingerprint(
-        size: (attributes[.size] as? NSNumber)?.intValue ?? -1, modified: attributes[.modificationDate] as? Date)
+        size: (attributes[.size] as? NSNumber)?.intValue ?? -1, modified: attributes[.modificationDate] as? Date,
+        isFile: attributes[.type] as? FileAttributeType == .typeRegular)
     }
     return result
   }
@@ -194,29 +218,52 @@ public struct ArcProfileSnapshot: Sendable {
   private static func copyGroup(
     _ names: [String], from source: URL, to destination: URL, operations: Operations
   ) -> Result<[String], SkipReason> {
+    // Links are followed: the copy of a link leads to the browser's own file, and so do the permissions set below. The
+    // companions of a linked database are next to the real one.
+    let first = source.appendingPathComponent(names[0]).resolvingSymlinksInPath().path
+    func original(_ name: String) -> URL {
+      URL(fileURLWithPath: first + name.dropFirst(names[0].count)).resolvingSymlinksInPath()
+    }
     var failure: SkipReason = .copyFailed
     for _ in 0..<2 {
-      let before = fingerprints(names, in: source)
+      let before = fingerprints(names, at: original)
+      guard before.values.allSatisfy(\.isFile) else { return .failure(.copyFailed) }
       var done: [String] = []
-      var threw = false
+      var problem: SkipReason?
       for name in names where before[name] != nil {
         let target = destination.appendingPathComponent(name)
         do {
           try createPrivateDirectory(target.deletingLastPathComponent())
-          try operations.copy(source.appendingPathComponent(name), target)
+          try operations.copy(original(name), target)
+          // The file can have been swapped for a link since the look at it above.
+          let type = try FileManager.default.attributesOfItem(atPath: target.path)[.type] as? FileAttributeType
+          guard type == .typeRegular else { throw CocoaError(.fileReadUnknown) }
           try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
           done.append(name)
         } catch {
-          threw = true
+          problem = isRefusal(error) ? .noPermission : .copyFailed
           try? FileManager.default.removeItem(at: target)
           break
         }
       }
-      if !threw, fingerprints(names, in: source) == before { return .success(done) }
-      failure = threw ? .copyFailed : .changedWhileCopying
+      if problem == nil, fingerprints(names, at: original) == before { return .success(done) }
+      failure = problem ?? .changedWhileCopying
       for name in names { try? FileManager.default.removeItem(at: destination.appendingPathComponent(name)) }
     }
     return .failure(failure)
+  }
+
+  /// Whether `error`, or one it is based on, says that Arkt may not read a file. `copyItem` reports a source it may
+  /// not read as a missing permission to write.
+  static func isRefusal(_ error: any Error) -> Bool {
+    let error = error as NSError
+    switch (error.domain, error.code) {
+    case (NSCocoaErrorDomain, NSFileReadNoPermissionError), (NSCocoaErrorDomain, NSFileWriteNoPermissionError),
+      (NSPOSIXErrorDomain, Int(EPERM)), (NSPOSIXErrorDomain, Int(EACCES)):
+      return true
+    default:
+      return (error.userInfo[NSUnderlyingErrorKey] as? any Error).map(isRefusal) ?? false
+    }
   }
 
   private static func exists(_ url: URL) -> Bool {

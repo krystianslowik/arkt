@@ -363,7 +363,9 @@ Settled while building, where this document was silent:
 - **Removed with the hybrid.** The search-suggestion privacy notice (BH-113) and its dismissed setting, decided in the
   build for the maintainer to confirm: nothing is sent to a search engine yet. The notice returns with a real
   suggestion fetcher.
-- **Right to left.** The row layout does not mirror yet (#1001); CJK truncates correctly.
+- **Right to left** (#1001). In a right-to-left interface the whole bar mirrors: the field row, the rows, the group
+  headers, the scroller and Little Arkt's lookup. An address always reads from left to right. A right-to-left title in
+  a left-to-right interface moves nothing and is cut at its own end. Built: `screens/built-rtl-*`.
 - **History times.** "Now", "12 min", "3 h" today, then "Yesterday", the weekday within the last week, then a short date
   (decided in the review of #1000).
 - **Reload row and remove button** (decided in the review of #1000): Cmd-L leads with a Reload row instead of a hidden

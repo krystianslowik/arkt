@@ -45,6 +45,7 @@ At the top left 1, at the top right 1 with downloads, below them 3 and the resta
 
 **One open question.** The restart question counts as one too, although it is a sheet on the window today and not part of the quit
 check: Cmd-Q while any of these questions is open shows nothing new and brings the open one to the front.
+While the quit alert itself is open, macOS refuses another quit from the Dock; the alert stays, and nothing else happens.
 
 **When the Mac logs out while one is open**, the question goes away and Arkt quits. That holds for the restart question as well: it is not
 answered with Restart, so Arkt does not start again. This part is untried.
