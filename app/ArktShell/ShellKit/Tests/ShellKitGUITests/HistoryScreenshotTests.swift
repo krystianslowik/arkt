@@ -137,7 +137,8 @@ final class HistoryScreenshotTests: XCTestCase {
     guard let menu = popUp.menu else { return nil }
     menuPicture = nil
     // A run loop timer: this test is itself a job on the main queue, so no other one runs while the menu is open.
-    let timer = Timer(timeInterval: 0.3, target: self, selector: #selector(drawMenu(_:)), userInfo: menu, repeats: false)
+    let timer = Timer(timeInterval: 0.3, target: self, selector: #selector(drawMenu(_:)), userInfo: menu,
+                      repeats: false)
     RunLoop.main.add(timer, forMode: .common)
     RunLoop.main.add(timer, forMode: .eventTracking)
     menu.popUp(positioning: menu.item(at: 0), at: NSPoint(x: 0, y: popUp.bounds.height), in: popUp)
