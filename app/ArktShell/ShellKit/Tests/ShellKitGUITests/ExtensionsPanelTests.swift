@@ -759,7 +759,8 @@ final class ExtensionsPanelTests: XCTestCase {
   @MainActor
   private final class OpenMenu: NSObject {
     private(set) var hasRun = false
-    private(set) var gaveUp = false
+    /// What the app looked like when nothing had closed the menu for 5 s; nil when it closed in time.
+    private(set) var stuck: String?
     private let step: () -> Void
     private var menu: NSMenu?
 
@@ -789,7 +790,12 @@ final class ExtensionsPanelTests: XCTestCase {
     }
 
     @objc private func giveUp() {
-      gaveUp = true
+      let keyWaits = NSApp.nextEvent(matching: .keyDown, until: .distantPast, inMode: .eventTracking,
+                                     dequeue: false) != nil
+      let keyWindow = NSApp.keyWindow.map { String(describing: type(of: $0)) } ?? "none"
+      stuck = "highlighted item: \(menu?.highlightedItem?.title ?? "none"), key press still queued: \(keyWaits), "
+        + "app active: \(NSApp.isActive), key window: \(keyWindow), "
+        + "app in front: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "none")"
       menu?.cancelTrackingWithoutAnimation()
     }
   }
@@ -801,7 +807,7 @@ final class ExtensionsPanelTests: XCTestCase {
     let open = OpenMenu(step)
     autoreleasepool { open.run { row.showMenu() } }
     XCTAssertTrue(open.hasRun, "the menu was open")
-    XCTAssertFalse(open.gaveUp, "the menu closed")
+    if let stuck = open.stuck { XCTFail("the menu was still open after 5 s; \(stuck)") }
     waitUntil("the menu's windows to go") {
       autoreleasepool { WindowLeakGuard.leftOpen(before: before, after: NSApp.windows).isEmpty }
     }
@@ -816,10 +822,12 @@ final class ExtensionsPanelTests: XCTestCase {
 
   func testTheOpenMenuOfAnotherExtensionStaysAndWorks() throws {
     open([action("a", pinned: true), action("b")])
-    // Backed by system events, as the keyboard's are; posted to this app only.
+    // Backed by system events, as the keyboard's are; posted to this app only. Without a source an event takes over
+    // the modifier keys held on the Mac at that moment, and the menu does not run the item with Option or Control.
     let keys = try [kVK_DownArrow, kVK_Return].map { code in
-      try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: true)
-        .flatMap(NSEvent.init(cgEvent:)))
+      let event = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: true))
+      event.flags = []
+      return try XCTUnwrap(NSEvent(cgEvent: event))
     }
     try whileTheMenuIsOpen(of: "a") { [engine] in
       engine.uninstallExtension("b", reportAbuse: false)
