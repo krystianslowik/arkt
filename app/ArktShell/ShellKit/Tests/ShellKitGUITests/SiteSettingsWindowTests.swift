@@ -44,6 +44,21 @@ final class SiteSettingsWindowTests: XCTestCase {
     func openSiteSettings(forOrigin origin: String, from tab: TabID) {}
   }
 
+  /// An engine that keeps its settings whatever is chosen (a policy decides them).
+  private final class FixedEngine: EngineSiteSettings {
+    var changesSitesWithoutTab: Bool { true }
+    func pageInfo(of tab: TabID) -> PageInfo? { nil }
+    func sitesWithPermissions() -> [SitePermissions] {
+      [SitePermissions(origin: "https://fieldguide.example", host: "fieldguide.example",
+                       permissions: [SitePermission(kind: .camera, title: "Camera", setting: .block, isDefault: false)])]
+    }
+    func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String,
+                       from tab: TabID) {}
+    func resetPermissions(forOrigin origin: String, from tab: TabID) {}
+    func pageInfoDidClose(tab: TabID) {}
+    func openSiteSettings(forOrigin origin: String, from tab: TabID) {}
+  }
+
   private func engine() -> InMemoryEngine {
     let engine = InMemoryEngine()
     engine.setPermission(.camera, to: .allow, forOrigin: Self.guide)
@@ -243,6 +258,14 @@ final class SiteSettingsWindowTests: XCTestCase {
     XCTAssertFalse(try find("reset", in: controller, as: NSButton.self).isEnabled, "nothing is left to reset")
     try press("row.\(Self.guide)", in: controller)
     XCTAssertNil(Self.view(SiteSettingsView.identifier("row.\(Self.guide)"), in: try XCTUnwrap(window.contentView)))
+  }
+
+  func testAChoiceTheEngineRefusesGoesBack() throws {
+    let controller = open(FixedEngine())
+    try press("row.\(Self.guide)", in: controller)
+    let camera = try popUp(.camera, in: controller)
+    camera.select("Allow")
+    XCTAssertEqual(camera.selectedTitle, "Block")
   }
 
   func testAChangeInAPageShowsWhenSettingsComesForward() throws {
