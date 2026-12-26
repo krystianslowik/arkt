@@ -391,7 +391,7 @@ nothing about. (read in source) Later Cmd-Opt-clicks in that tab then
 [navigate the other half](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc#555) before
 our hook runs. (read in source)
 
-**Proposed on 2026-12-26** (`2026-12-engine-briefs-menus.md`, decision 3): this click opens Little Arkt, not Split View. The shell has used it for that since #356, with a
+**Decided on 2026-12-26** (`2026-12-engine-briefs-menus.md`, decision 3): this click opens Little Arkt, not Split View. The shell has used it for that since #356, with a
 setting that is on by default. Only Open Link in Split View in the page menu makes a split (#907).
 
 - Add `NEW_SPLIT_VIEW` (`kNewSplitView` on 160) to the switch in `ShouldDropLinkOpenedFromTab`, to `ModifierFlagsForDisposition` in the facade
