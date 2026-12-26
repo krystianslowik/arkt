@@ -43,6 +43,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case uninstallRemovesTheExtensionFromEveryWindow
   // Rule 28 (#631)
   case loadedPagesAreListedNewestFirst, privatePagesNeverReachTheHistory, deletingTakesOnlyWhatWasNamed
+  case aRedirectIsNeitherListedNorNamed
   // Rule 37 (#612)
   case aTabOpensWithItsSavedList, aListWithoutACurrentEntryOpensNoTab
 
@@ -101,7 +102,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .pageInfoNamesTheSiteItShows, .permissionChangeIsReadBackAndResetRestoresTheDefault,
          .permissionChangeRaisesTheReloadInfobarOnce: 26
     case .uninstallRemovesTheExtensionFromEveryWindow: 27
-    case .loadedPagesAreListedNewestFirst, .privatePagesNeverReachTheHistory, .deletingTakesOnlyWhatWasNamed: 28
+    case .loadedPagesAreListedNewestFirst, .privatePagesNeverReachTheHistory, .deletingTakesOnlyWhatWasNamed,
+      .aRedirectIsNeitherListedNorNamed: 28
     case .aTabOpensWithItsSavedList, .aListWithoutACurrentEntryOpensNoTab: 37
     }
   }
@@ -179,6 +181,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .loadedPagesAreListedNewestFirst: try await EngineContract.loadedPagesAreListedNewestFirst(h)
     case .privatePagesNeverReachTheHistory: try await EngineContract.privatePagesNeverReachTheHistory(h)
     case .deletingTakesOnlyWhatWasNamed: try await EngineContract.deletingTakesOnlyWhatWasNamed(h)
+    case .aRedirectIsNeitherListedNorNamed: try await EngineContract.aRedirectIsNeitherListedNorNamed(h)
     case .aTabOpensWithItsSavedList: try await EngineContract.aTabOpensWithItsSavedList(h)
     case .aListWithoutACurrentEntryOpensNoTab: try await EngineContract.aListWithoutACurrentEntryOpensNoTab(h)
     }

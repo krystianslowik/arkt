@@ -8,6 +8,7 @@ import Network
 /// - `/page/<title>?n=<k>`: a page titled `<title>` that declares `/icon.png` as its favicon;
 /// - `/find/<k>?link=<url>`: a page with the word `needle` k times and one link to `url` with the text `jump` (rules 22,
 ///   23);
+/// - `/redirect?to=<url>`: sends the browser on to `url` (rule 28);
 /// - `/icon.png`: a 16 px PNG;
 /// - anything else: 404.
 /// The runner's own copy, as the plan allows: the UI tests' `FixtureServer` lives in a test target the app cannot link.
@@ -40,6 +41,18 @@ final class ContractPageServer: Sendable {
     components.port = Int(port)
     components.path = "/find/\(occurrences)"
     components.queryItems = [URLQueryItem(name: "link", value: link.absoluteString),
+                             URLQueryItem(name: "n", value: String(serial))]
+    return components.url!
+  }
+
+  /// An address that sends the browser on to `target`.
+  func redirect(to target: URL, serial: Int) -> URL {
+    var components = URLComponents()
+    components.scheme = "http"
+    components.host = "127.0.0.1"
+    components.port = Int(port)
+    components.path = "/redirect"
+    components.queryItems = [URLQueryItem(name: "to", value: target.absoluteString),
                              URLQueryItem(name: "n", value: String(serial))]
     return components.url!
   }
@@ -100,7 +113,9 @@ final class ContractPageServer: Sendable {
       let path = target.split(separator: "?", maxSplits: 1).first.map(String.init) ?? "/"
       let query = URLComponents(string: "http://x" + target)?.queryItems ?? []
       let (status, mime, body) = response(for: path, query: query, icon: icon)
-      var bytes = Data(("HTTP/1.1 \(status) \(status == 200 ? "OK" : "Not Found")\r\nContent-Type: \(mime)\r\n"
+      let redirect = path == "/redirect" ? query.first { $0.name == "to" }?.value : nil
+      let head = redirect.map { "302 Found\r\nLocation: \($0)" } ?? (status == 200 ? "200 OK" : "404 Not Found")
+      var bytes = Data(("HTTP/1.1 \(head)\r\nContent-Type: \(mime)\r\n"
         + "Content-Length: \(body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").utf8)
       bytes.append(body)
       connection.send(content: bytes, completion: .contentProcessed { _ in connection.cancel() })

@@ -112,4 +112,18 @@ extension EngineContract {
     try await history.delete(matching: BrowsingHistoryQuery(text: host, interval: since))
     try await waitForVisits(0, in: history)
   }
+  /// A redirect is a visit to Chromium, but no list shows it, so it must not keep a page the user deleted (#612).
+  public static func aRedirectIsNeitherListedNorNamed(_ h: EngineHarness) async throws {
+    guard let redirectingPage = h.redirectingPage else { throw ContractNotApplicable(driver: "redirectingPage") }
+    let engine = h.makeEngine()
+    let history = try await emptyHistory(engine)
+    let (target, _) = try h.pagesOnTwoHosts()
+    let redirect = try redirectingPage(engine, target)
+    try await h.settle(engine, engine.createTab(url: redirect, in: engine.createWindow(host: h.makeWindowHost())))
+    try await waitForVisits(1, in: history)
+    let all = try await history.visits(matching: BrowsingHistoryQuery(), after: nil, limit: 10)
+    try require(all.visits.map(\.url) == [target], "only the page it led to is listed: \(all.visits.map(\.url))")
+    let visited = try await history.visited(among: [redirect, target])
+    try require(visited == [target], "the redirect is not named: \(visited)")
+  }
 }

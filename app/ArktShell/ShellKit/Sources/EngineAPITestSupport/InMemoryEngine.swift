@@ -202,8 +202,15 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Starts a load and commits it at once: url, loading, then (on a host change) the favicon reset. A new
   /// navigation drops the forward history; navigating to the URL the tab already shows leaves the history alone,
   /// like a reload.
+  /// Test hook: addresses that send the browser on to another one, which is the page the tab gets.
+  public var redirects: [URL: URL] = [:]
+
   public func navigate(_ id: TabID, to url: URL) {
     guard let previous = snapshots[id] else { return }
+    if let target = redirects[url] {
+      if reachesHistory(id) { pageHistory.record(url, isListed: false) }
+      return navigate(id, to: target)
+    }
     if let current = previous.url, current != url {
       history[id, default: ([], [])].back.append(HistoryEntry(url: current, title: previous.title))
       history[id, default: ([], [])].forward.removeAll()

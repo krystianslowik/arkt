@@ -46,6 +46,7 @@ public struct EngineHarness {
   /// A page with `occurrences` copies of `EngineContract.findWord` in its text and one link, with the text
   /// `EngineContract.findLinkText`, to `link` (rules 22, 23).
   public typealias FindPage = @MainActor (_ occurrences: Int, _ link: URL) throws -> URL
+  public typealias RedirectingPage = @MainActor (_ engine: any EngineClient, _ target: URL) throws -> URL
   /// The text selected in the page of `id` (`window.getSelection().toString()`).
   public typealias SelectedText = @MainActor (_ engine: any EngineClient, _ id: TabID) async throws -> String
 
@@ -99,6 +100,8 @@ public struct EngineHarness {
   public let crashTab: EngineTabAction?
   /// An extension the engine can uninstall, listed in the given windows (rule 27, #721). Nil: not applicable.
   public let removableExtension: RemovableExtension?
+  /// An address that sends the browser on to `target` (rule 28, #612). Nil: not applicable.
+  public let redirectingPage: RedirectingPage?
 
   public init(makeEngine: @escaping @MainActor () -> any EngineClient,
               pageURL: @escaping @MainActor (String) throws -> URL,
@@ -123,7 +126,8 @@ public struct EngineHarness {
               leaveLink: EngineTabAction? = nil,
               downloads: DownloadDrivers? = nil,
               crashTab: EngineTabAction? = nil,
-              removableExtension: RemovableExtension? = nil) {
+              removableExtension: RemovableExtension? = nil,
+              redirectingPage: RedirectingPage? = nil) {
     self.makeEngine = makeEngine; self.pageURL = pageURL; self.settle = settle
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
     self.engineCreateTab = engineCreateTab; self.engineCloseTab = engineCloseTab
@@ -138,6 +142,7 @@ public struct EngineHarness {
     self.downloads = downloads
     self.crashTab = crashTab
     self.removableExtension = removableExtension
+    self.redirectingPage = redirectingPage
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
@@ -198,6 +203,11 @@ public struct EngineHarness {
         let action = ExtensionAction(id: "contract-removable", name: "Contract removable")
         for window in windows { engine.setExtensionActions(engine.extensionActions(in: window) + [action], in: window) }
         return action.extensionID
+      },
+      redirectingPage: { engine, target in
+        let url = URL(string: "arkt-test://redirect.test/Redirect")!
+        try inMemory(engine).redirects[url] = target
+        return url
       }
     )
   }
@@ -318,8 +328,8 @@ public struct EngineHarness {
 ///     icon of a visit. Text matches the starts of words of titles and addresses. Pages of a list neither repeat nor
 ///     skip a visit and add up to `count(matching:)`. `delete(_:source:)` removes the page's visits of that day and
 ///     source, `delete(matching:)` those the query lists, an interval without its end, and nothing else; observers hear
-///     of both. Not applicable to an engine whose `browsingHistory`
-///     is nil. `visited(among:)` names the pages that still have a visit.
+///     of both. `visited(among:)` names the pages a list still shows: a page that only redirected to another one is
+///     neither listed nor named. Not applicable to an engine whose `browsingHistory` is nil.
 ///
 /// 37. A saved back and forward list (#612). `createTab(history:in:)` opens a tab on the list's current entry with the
 ///     entries before and after it as its back and forward list, nearest first; Back and Forward move in it, and

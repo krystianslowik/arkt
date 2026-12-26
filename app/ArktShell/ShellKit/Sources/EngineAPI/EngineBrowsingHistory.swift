@@ -110,8 +110,9 @@ public protocol EngineBrowsingHistory: AnyObject {
   func delete(_ visits: [BrowsingVisit], source: BrowsingHistorySource) async throws
   /// Deletes every visit `visits(matching:after:limit:)` stands for, in all its pages, and nothing else.
   func delete(matching query: BrowsingHistoryQuery) async throws
-  /// The pages among `pages` that still have a visit, from any source and at any time. After a deletion the shell takes
-  /// the others out of the saved back and forward lists (#612).
+  /// The pages among `pages` that a list without a filter still shows. A visit no list shows, such as a redirect on the
+  /// way to another page, does not count: for the user a page is gone once its last line is. After a deletion the shell
+  /// asks about the pages it deleted, and takes those not named here out of the saved back and forward lists (#612).
   func visited(among pages: [URL]) async throws -> Set<URL>
   /// The icons (PNG or ICO, as `TabSnapshot.faviconData`) the engine holds for pages; a page without one is left out.
   func favicons(of pages: [URL]) async -> [URL: Data]
@@ -133,6 +134,7 @@ public final class MemoryBrowsingHistory: EngineBrowsingHistory {
     var title: String
     var time: Date
     var isImported: Bool
+    var isListed = true
   }
 
   private struct Key: Hashable {
@@ -165,10 +167,11 @@ public final class MemoryBrowsingHistory: EngineBrowsingHistory {
 
   // MARK: Writing
 
-  /// A page was visited; `time` nil: now. An address the history does not keep is left out.
-  public func record(_ url: URL, title: String = "", at time: Date? = nil) {
+  /// A page was visited; `time` nil: now. An address the history does not keep is left out. `isListed` false: a visit
+  /// no list shows, as Chromium keeps of a redirect.
+  public func record(_ url: URL, title: String = "", at time: Date? = nil, isListed: Bool = true) {
     guard Self.keeps(url) else { return }
-    records.append(Record(url: url, title: title, time: time ?? now(), isImported: false))
+    records.append(Record(url: url, title: title, time: time ?? now(), isImported: false, isListed: isListed))
     changed()
   }
 
@@ -225,7 +228,7 @@ public final class MemoryBrowsingHistory: EngineBrowsingHistory {
 
   public func visited(among pages: [URL]) async throws -> Set<URL> {
     guard !isUnavailable else { throw BrowsingHistoryError.unavailable }
-    return Set(records.map(\.url)).intersection(pages)
+    return Set(records.filter(\.isListed).map(\.url)).intersection(pages)
   }
 
   public func favicons(of pages: [URL]) async -> [URL: Data] {
@@ -284,7 +287,7 @@ public final class MemoryBrowsingHistory: EngineBrowsingHistory {
     // Neighbouring visits are mostly of one day, so the calendar is asked once a day and not once a visit.
     var day: DateInterval?
     for record in records {
-      guard Self.isMatch(record, query, words) else { continue }
+      guard record.isListed, Self.isMatch(record, query, words) else { continue }
       if day.map({ !Self.holds($0, record.time) }) ?? true { day = calendar.dateInterval(of: .day, for: record.time) }
       let key = Key(url: record.url, day: day?.start ?? record.time)
       if let known = latest[key], known.visited >= record.time { continue }

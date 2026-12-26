@@ -214,6 +214,19 @@ import Testing
     #expect(keeper.addresses == [Self.page("a"), Self.page("today")])
   }
 
+  /// "today" was also a redirect the day before, which the Library does not show, and "hop" was never anything else.
+  @Test func aRedirectKeepsNoDeletedPageAndNoOtherPageGoes() async throws {
+    let world = World()
+    let node = try world.tab("a")
+    let keeper = world.keeper([node: try saved(["a", "hop", "today"], at: 0)])
+    let (engineHistory, days) = history()
+    for name in ["hop", "today"] { engineHistory.record(Self.page(name), at: days[0], isListed: false) }
+    let library = ListForgettingHistory(engineHistory, keeper: keeper)
+    let visit = BrowsingVisit(url: Self.page("today"), title: "", visited: days[1])
+    try await library.delete([visit], source: .all)
+    #expect(keeper.addresses == [Self.page("a"), Self.page("hop")])
+  }
+
   @Test func aDayDeletedInTheLibraryTakesItsPagesFromTheLists() async throws {
     let world = World()
     let node = try world.tab("a")

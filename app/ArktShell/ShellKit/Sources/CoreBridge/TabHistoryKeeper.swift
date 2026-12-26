@@ -203,7 +203,7 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
 }
 
 /// The history the Library deletes from (#612): what is deleted there leaves the saved back and forward lists too, once
-/// no visit to it is left. Everything else is the engine's.
+/// no list shows it any more. Everything else is the engine's.
 @MainActor
 public final class ListForgettingHistory: EngineBrowsingHistory {
   private let history: any EngineBrowsingHistory
@@ -234,7 +234,7 @@ public final class ListForgettingHistory: EngineBrowsingHistory {
     await forget(pages)
   }
 
-  /// When the engine cannot tell which pages still have a visit, all of them go: they were just deleted.
+  /// When the engine cannot tell which pages are still listed, all of them go: they were just deleted.
   private func forget(_ pages: Set<URL>) async {
     guard !pages.isEmpty else { return }
     let left = (try? await history.visited(among: Array(pages))) ?? []
