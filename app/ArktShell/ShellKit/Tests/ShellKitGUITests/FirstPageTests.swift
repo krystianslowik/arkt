@@ -137,6 +137,7 @@ final class FirstPageTests: XCTestCase {
   /// The option is not saved: after a restart the store would not open, so the row has to be there.
   func testTheStoreOptionIsSavedAsAStepStillToDo() throws {
     services.arcFound = false
+    services.isDefault = true
     let (_, onboarding) = start()
     onboarding.performPrimary()
     onboarding.performEscape()
