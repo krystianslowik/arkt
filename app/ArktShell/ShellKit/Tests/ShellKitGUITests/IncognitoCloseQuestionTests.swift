@@ -20,7 +20,8 @@ final class IncognitoCloseQuestionTests: XCTestCase {
     folder = FileManager.default.temporaryDirectory.appending(path: "arkt-incognito-\(UUID().uuidString)")
     engine = InMemoryEngine(downloadFolder: folder)
     powerOff = NotificationCenter()
-    windows = ShellWindowSet(engine: engine, sidebar: StubSidebar.sample())
+    windows = ShellWindowSet(engine: engine, sidebar: StubSidebar.sample(),
+                             hostLookup: { [weak engine] in engine?.host(of: $0) })
     engine.windowHostProvider = { [weak windows] request in
       guard let windows else { preconditionFailure("the set outlives the test") }
       return windows.host(for: request)
