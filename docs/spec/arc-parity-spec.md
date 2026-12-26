@@ -300,6 +300,9 @@ rules are in section 5, not here.
 > in another window. Undo restores exactly the archived set as one unit (#394). BH-076 (media) and BH-078 (unselected
 > rows) still apply on top, and the "with an animation" clause stays on #413.
 
+> **Deviation from BH-087 and BH-104 (maintainer decision, #993).** The command bar does not list archived items. It
+> did once (#111); the grouped command bar left them out on purpose. They are searched in the Library's Archive.
+
 ### 2.6 Folders
 
 | ID | Rule | Evidence | Status |
