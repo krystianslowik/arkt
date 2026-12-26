@@ -5,6 +5,9 @@ import Testing
 /// Dragging the window from the top of a page (#114, BH-168): what the page still gets, and when the window moves.
 @MainActor
 struct PageTopDragTests {
+  /// AppKit has no cursors before the app object is there: they compare unequal, and a test that makes one just ends.
+  init() { _ = NSApplication.shared }
+
   private final class Log {
     var ended = 0
     var drags: [NSPoint] = []
@@ -54,14 +57,19 @@ struct PageTopDragTests {
 
   /// Text, a link, a handle or a hidden pointer: the press is the page's.
   @Test func onlyTheArrowDrags() throws {
-    let hidden = NSCursor(image: NSImage(size: NSSize(width: 16, height: 16)), hotSpot: .zero)
-    for cursor in [NSCursor.iBeam, .pointingHand, .openHand, .resizeLeftRight, .crosshair, hidden] {
+    let clear = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in true }
+    let cursors = [NSCursor.iBeam, .pointingHand, .openHand, .resizeLeftRight, .crosshair,
+                   NSCursor(image: clear, hotSpot: .zero)]
+    var checked = 0
+    defer { #expect(checked == cursors.count, "every cursor was tried") }
+    for cursor in cursors {
       let (drag, log) = make()
       drag.cursor = { cursor }
       _ = drag.handle(try event(.leftMouseDown, 100, 700))
       #expect(try !drag.handle(event(.leftMouseDragged, 150, 700)))
       #expect(try !drag.handle(event(.leftMouseUp, 150, 700)))
       #expect(log.drags.isEmpty && log.ended == 0)
+      checked += 1
     }
   }
 
