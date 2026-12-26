@@ -32,8 +32,8 @@ struct ArchiveTokensContrastTests {
     #expect(Self.ratio(ShellTokens.primaryText.resolve(flavor), on: selected) >= 4.5)
   }
 
-  /// The letter tile of the Archive's and the History's rows stands out from the window, and its letter reads on it, in a
-  /// plain and in a selected row.
+  /// The letter tile of the Archive's and the History's rows stands out from the window, and its letter reads on it, in
+  /// a plain and in a selected row.
   @Test(arguments: flavors)
   func letterTilesShowInTheLibrary(flavor: ThemeFlavor) {
     let plain = Self.surface(flavor)

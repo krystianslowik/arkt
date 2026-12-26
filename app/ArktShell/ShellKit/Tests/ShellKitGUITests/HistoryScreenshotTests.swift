@@ -36,15 +36,18 @@ final class HistoryScreenshotTests: XCTestCase {
         $0.tableView.selectRowIndexes([1], byExtendingSelection: false)
       }
       try await shot("delete-day", flavor) { ($0.tableView as? ArchiveTableView)?.hover(0) }
-      try await shot("delete-day-sheet", flavor, extra: { section in
+      try await shot("delete-day-sheet", flavor) {
+        ($0.tableView as? ArchiveTableView)?.hover(0)
+      } extra: { section in
         guard case .day(let day)? = section.entries.first else { return nil }
         section.askToDelete(day)
         await section.pendingCount?.value
-        let sheet = section.window?.attachedSheet
-        sheet?.contentView?.layoutSubtreeIfNeeded()
-        sheet?.displayIfNeeded()
-        return sheet
-      }) { ($0.tableView as? ArchiveTableView)?.hover(0) }
+        let sheet = try XCTUnwrap(section.window?.attachedSheet)
+        sheet.contentView?.layoutSubtreeIfNeeded()
+        sheet.displayIfNeeded()
+        return (try self.image(of: sheet), sheet.frame.origin)
+      }
+      try await shot("filter", flavor) { _ in } extra: { self.openMenu(of: $0.sourcePopUp) }
       try await shot("several", flavor) { $0.tableView.selectRowIndexes([1, 2, 3], byExtendingSelection: false) }
       try await shot("empty", flavor, pages: 0)
       try await shot("no-results", flavor) {
@@ -70,8 +73,9 @@ final class HistoryScreenshotTests: XCTestCase {
 
   private func shot(_ name: String, _ flavor: ThemeFlavor, size: NSSize = NSSize(width: 800, height: 540),
                     pages: Int = 14, fails: Bool = false,
-                    extra: ((HistorySectionController) async throws -> NSWindow?)? = nil,
-                    _ change: (HistorySectionController) async -> Void = { _ in }) async throws {
+                    _ change: (HistorySectionController) async -> Void = { _ in },
+                    extra: (HistorySectionController) async throws -> (image: CGImage, origin: NSPoint)? = { _ in nil })
+    async throws {
     let memory = MemoryBrowsingHistory()
     memory.calendar = .sample
     let now = ArchiveRow.sampleNow
@@ -115,15 +119,37 @@ final class HistoryScreenshotTests: XCTestCase {
     CATransaction.flush()
 
     var parts = [(try image(of: window), NSPoint.zero)]
-    if let extra = try await extra?(section) {
-      let origin = extra.frame.origin
-      parts.append((try image(of: extra), NSPoint(x: origin.x - window.frame.minX, y: origin.y - window.frame.minY)))
+    if let extra = try await extra(section) {
+      parts.append((extra.image, NSPoint(x: extra.origin.x - window.frame.minX,
+                                         y: extra.origin.y - window.frame.minY)))
     }
     let drawn = try joined(parts)
     let png = try XCTUnwrap(NSBitmapImageRep(cgImage: drawn).representation(using: .png, properties: [:]))
     let suffix = flavor == .dark ? "dark" : "light"
     try png.write(to: self.folder.appendingPathComponent("library-history-\(name)-\(suffix).png"))
     if let sheet = window.attachedSheet { window.endSheet(sheet) }
+  }
+
+  private var menuPicture: (image: CGImage, origin: NSPoint)?
+
+  /// The pop-up's menu, opened for a moment and closed again; nil when macOS draws it outside this process.
+  private func openMenu(of popUp: NSPopUpButton) -> (image: CGImage, origin: NSPoint)? {
+    guard let menu = popUp.menu else { return nil }
+    menuPicture = nil
+    // A run loop timer: this test is itself a job on the main queue, so no other one runs while the menu is open.
+    let timer = Timer(timeInterval: 0.3, target: self, selector: #selector(drawMenu(_:)), userInfo: menu, repeats: false)
+    RunLoop.main.add(timer, forMode: .common)
+    RunLoop.main.add(timer, forMode: .eventTracking)
+    menu.popUp(positioning: menu.item(at: 0), at: NSPoint(x: 0, y: popUp.bounds.height), in: popUp)
+    timer.invalidate()
+    if menuPicture == nil { print("HISTORY-SHOTS the open menu has no window in this process") }
+    return menuPicture
+  }
+
+  @objc private func drawMenu(_ timer: Timer) {
+    let window = NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("Menu") }
+    if let window, let image = try? image(of: window) { menuPicture = (image, window.frame.origin) }
+    (timer.userInfo as? NSMenu)?.cancelTracking()
   }
 
   /// A window as its layers draw it, at 2x.
