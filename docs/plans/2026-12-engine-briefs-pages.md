@@ -350,6 +350,13 @@ again. (read in source)
 - An Esc that exits full screen must not also stop the page. Add full screen as an owner in
   `ShellWindowController.escapeStopsLoading`.
 
+**What a page asks for (#122).** The shell keeps its sheets back while a page is in HTML full screen, because the address
+that says who asks is out of sight, and shows them when `EngineWindowEvent.exclusiveAccessChanged` reports the end.
+To show one sooner, the shell calls `EngineFullScreen.exitFullScreen(in:)`, the call above (contract rule 33); no second
+one is needed. It also ends the window's own full screen.
+Known limit until then: the sheet for a page that does not respond waits too, so a hung page in full screen says nothing
+until the user leaves full screen.
+
 **Smoke:** with real key events on a page that logs `keydown`: one Esc (page logs it, still full screen), hold 2 s
 (exits), two quick presses (exits, page logs both), the same on a page that calls `preventDefault()`, one Esc in video
 full screen (exits the video only), one tap for each Esc owner followed by 2 s of waiting (still full screen), and Esc held for 2 s while Peek or the find bar is
