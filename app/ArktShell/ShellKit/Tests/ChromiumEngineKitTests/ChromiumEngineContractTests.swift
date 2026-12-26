@@ -52,5 +52,7 @@ struct ChromiumEngineContractTests {
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
     // Rule 28: Chromium's browsing history is not in the engine yet (#631).
     #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule)) == [28])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 557 }.map(\.check)
+      == [.privatePagesNeverReachTheHistory])
   }
 }

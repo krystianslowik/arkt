@@ -32,6 +32,8 @@ public enum BrowsingHistorySource: CaseIterable, Sendable {
 public struct BrowsingHistoryQuery: Hashable, Sendable {
   /// Every word must start a word of the title or the address, as in Chromium's history: "lich" finds "lichen", "chen"
   /// does not. Case is ignored, accents count. Without a word: every visit.
+  /// What a word is, is the engine's: here a run of letters and digits. Chromium keeps "don't" whole and splits Chinese
+  /// and Japanese text, so its list can differ from the marks of `matches(in:)`.
   public var text: String
   public var source: BrowsingHistorySource
   /// Only visits from the interval's start up to, and not including, its end; nil: any time.
@@ -103,7 +105,8 @@ public protocol EngineBrowsingHistory: AnyObject {
   func count(matching query: BrowsingHistoryQuery) async throws -> Int
   /// Deletes every visit from `source` to the page of each of `visits` on that day; a visit from another source stays,
   /// so nothing goes that the list's filter hides. One that is gone already is no error. Chromium also takes the page
-  /// out of the back-forward lists of open tabs, except where it is the page shown.
+  /// out of the back-forward lists of open tabs, except where it is the page shown; for one source only when no visit
+  /// to the page is left.
   func delete(_ visits: [BrowsingVisit], source: BrowsingHistorySource) async throws
   /// Deletes every visit `visits(matching:after:limit:)` stands for, in all its pages, and nothing else.
   func delete(matching query: BrowsingHistoryQuery) async throws

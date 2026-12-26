@@ -260,6 +260,7 @@ final class HistoryInLibraryTests: XCTestCase {
     history.holdsReads = true
     library.select(.history)
     XCTAssertEqual(lines, [])
+    XCTAssertEqual(section.resultsLabel.stringValue, "", "of the last search")
     XCTAssertTrue(section.emptyState.isHidden, "no word before the answer")
     await suspendUntil("the list is read") { !history.held.isEmpty }
     history.holdsReads = false
@@ -542,6 +543,8 @@ final class HistoryInLibraryTests: XCTestCase {
     XCTAssertNil(table.menuForRow?(try row("c")) ?? nil)
     let menu = try XCTUnwrap(table.menuForRow?(try row("Yesterday")) ?? nil)
     XCTAssertEqual(menu.items.map(\.title), ["Delete Day..."])
+    XCTAssertEqual(try dayCell("Yesterday").deleteLink.cell?.accessibilityHelp(),
+                   "Deletes the pages visited on Sunday, July 8 that match the search or filter")
     menu.performActionForItem(at: 0)
     await section.pendingCount?.value
     let view = try XCTUnwrap(section.deleteDaySheet?.sheet.view)
@@ -551,6 +554,7 @@ final class HistoryInLibraryTests: XCTestCase {
     await suspendUntil("the day is deleted") { section.deleteDaySheet == nil && section.isSettled }
     let left = try await memory.visits(matching: .init(), after: nil, limit: 9).visits.map(\.title)
     XCTAssertEqual(left, ["a", "b", "d", "e"])
+    XCTAssertTrue(said.contains("1 page deleted"), "\(said)")
   }
 
   /// One page visited here and imported on the same day: deleted under Imported, the visit made here stays.
@@ -571,6 +575,48 @@ final class HistoryInLibraryTests: XCTestCase {
       await section.pendingLoad?.value
       XCTAssertEqual(lines, ["Today", "both"])
     }
+  }
+
+  /// The filter changed and its list is not read yet: Delete goes by the rows still there, not by the new filter.
+  func testDeleteBeforeTheNewFilterIsReadGoesByTheRowsShown() async throws {
+    visit("both", hoursAgo: 1)
+    memory.record([ImportedVisitRecord(url: url("both").absoluteString, title: "both",
+                                       time: ArchiveRow.sampleNow.addingTimeInterval(-7_200), transition: 0)])
+    await open()
+    section.setSource(.imported)
+    await section.pendingLoad?.value
+    history.holdsReads = true
+    section.setSource(.all)
+    await suspendUntil("the new list is read") { history.held.count == 1 }
+    guard case .day(let day)? = section.entries.first else { return XCTFail("no day") }
+    section.askToDelete(day)
+    await section.pendingCount?.value
+    let view = try XCTUnwrap(section.deleteDaySheet?.sheet.view)
+    XCTAssertEqual(view.paragraphFields.last?.stringValue, HistoryDeleteDaySheet.note)
+    view.cancelButton?.performClick(nil)
+    await suspendUntil("the sheet closed") { section.deleteDaySheet == nil }
+    try select("both")
+    section.deleteSelected()
+    history.holdsReads = false
+    history.release()
+    await settle()
+    let local = try await memory.count(matching: .init(source: .local))
+    let imported = try await memory.count(matching: .init(source: .imported))
+    XCTAssertEqual([local, imported], [1, 0], "the visit made here was not on the list")
+    XCTAssertEqual(lines, ["Today", "both"])
+  }
+
+  /// Midnight comes while a deleted row fades out: it does not come back.
+  func testTheClockDoesNotBringBackAFadingRow() async throws {
+    visitThreeDays()
+    await open(reduceMotion: true)
+    try select("b")
+    section.deleteSelected()
+    XCTAssertTrue(lines.contains("b"), "it fades")
+    NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil)
+    XCTAssertFalse(lines.contains("b"))
+    await settle()
+    XCTAssertEqual(lines, ["Today", "a", "Yesterday", "c", "d", "Saturday", "e"])
   }
 
   // MARK: Clear browsing data

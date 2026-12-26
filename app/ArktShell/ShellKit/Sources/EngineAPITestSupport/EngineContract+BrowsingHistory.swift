@@ -9,6 +9,19 @@ extension EngineContract {
     return history
   }
 
+  /// The engine's history without the pages of earlier checks: the app's runner has one profile for all of them.
+  private static func emptyHistory(_ engine: any EngineClient) async throws -> any EngineBrowsingHistory {
+    let history = try browsingHistory(engine)
+    guard try await history.count(matching: BrowsingHistoryQuery()) > 0 else { return history }
+    var changes = 0
+    let observation = history.observe { changes += 1 }
+    defer { observation.cancel() }
+    try await history.delete(matching: BrowsingHistoryQuery())
+    try await waitForVisits(0, in: history)
+    try await waitUntil(timeout: .seconds(10)) { changes > 0 }       // or a check takes this notice for its own
+    return history
+  }
+
   /// Waits until the history lists `count` pages: a real engine writes them on a thread of its own.
   private static func waitForVisits(_ count: Int, in history: any EngineBrowsingHistory) async throws {
     let deadline = ContinuousClock.now + .seconds(10)
@@ -23,7 +36,7 @@ extension EngineContract {
 
   public static func loadedPagesAreListedNewestFirst(_ h: EngineHarness) async throws {
     let engine = h.makeEngine()
-    let history = try browsingHistory(engine)
+    let history = try await emptyHistory(engine)
     let (first, second) = try h.pagesOnTwoHosts()
     let window = engine.createWindow(host: h.makeWindowHost())
     var changes = 0
@@ -33,7 +46,7 @@ extension EngineContract {
       try await h.settle(engine, engine.createTab(url: url, in: window))
     }
     try await waitForVisits(2, in: history)
-    try require(changes > 0, "a visit is announced")
+    try await waitUntil(timeout: .seconds(10)) { changes > 0 }       // a visit is announced, maybe a moment later
     let all = try await history.visits(matching: BrowsingHistoryQuery(), after: nil, limit: 10)
     try require(all.visits.map(\.url) == [second, first] && !all.hasMore, "newest first: \(all.visits.map(\.url))")
 
@@ -51,7 +64,7 @@ extension EngineContract {
 
   public static func privatePagesNeverReachTheHistory(_ h: EngineHarness) async throws {
     let engine = h.makeEngine()
-    let history = try browsingHistory(engine)
+    let history = try await emptyHistory(engine)
     let host = StubWindowHost()
     host.isPrivate = true
     let (hidden, listed) = try h.pagesOnTwoHosts()
@@ -65,7 +78,7 @@ extension EngineContract {
 
   public static func deletingTakesOnlyWhatWasNamed(_ h: EngineHarness) async throws {
     let engine = h.makeEngine()
-    let history = try browsingHistory(engine)
+    let history = try await emptyHistory(engine)
     let (first, second) = try h.pagesOnTwoHosts()
     let window = engine.createWindow(host: h.makeWindowHost())
     for url in [first, second] {
@@ -79,7 +92,7 @@ extension EngineContract {
     defer { observation.cancel() }
     try await history.delete([gone], source: .all)
     try await waitForVisits(1, in: history)
-    try require(changes > 0, "a deletion is announced")
+    try await waitUntil(timeout: .seconds(10)) { changes > 0 }       // a deletion is announced, maybe a moment later
     try await history.delete([gone], source: .all)
     let left = try requireValue(
       try await history.visits(matching: BrowsingHistoryQuery(), after: nil, limit: 10).visits.first, "the other visit")

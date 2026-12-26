@@ -81,6 +81,9 @@ struct HistoryListTests {
     #expect(one.paragraphs[1].text == HistoryDeleteDaySheet.note)
     let unknown = HistoryDeleteDaySheet.content(day: "Today", date: "Monday", count: nil, isFiltered: false)
     #expect(unknown.paragraphs[0].text.hasPrefix("Every page visited on Monday is removed"))
+    let some = HistoryDeleteDaySheet.content(day: "Today", date: "Monday", count: nil, isFiltered: true)
+    #expect(some.paragraphs[0].text
+      .hasPrefix("The pages visited on Monday that match the search or filter are removed"))
   }
 
   @Test func reduceMotionFadesAndMovesNothing() {

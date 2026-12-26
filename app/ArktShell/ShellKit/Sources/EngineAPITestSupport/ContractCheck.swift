@@ -46,13 +46,17 @@ public enum ContractCheck: String, CaseIterable, Sendable {
 
   /// The rules the Chromium engine does not run yet, each with the issue that adds it here.
   public static let chromiumDeferredRules: [Int: Int] = [28: 631]
+  /// Single checks it does not run yet, whatever their rule: its windows are not private before #557.
+  static let chromiumDeferredChecks: [ContractCheck: Int] = [.privatePagesNeverReachTheHistory: 557]
 
-  /// The checks the Chromium engine runs: every rule not in `chromiumDeferredRules`.
-  public static var chromiumChecks: [ContractCheck] { allCases.filter { chromiumDeferredRules[$0.rule] == nil } }
+  private var chromiumIssue: Int? { Self.chromiumDeferredChecks[self] ?? Self.chromiumDeferredRules[rule] }
+
+  /// The checks the Chromium engine runs: all that are not deferred.
+  public static var chromiumChecks: [ContractCheck] { allCases.filter { $0.chromiumIssue == nil } }
 
   /// The checks the Chromium engine does not run yet, and the issue each waits for.
   public static var chromiumDeferred: [(check: ContractCheck, issue: Int)] {
-    allCases.compactMap { check in chromiumDeferredRules[check.rule].map { (check, $0) } }
+    allCases.compactMap { check in check.chromiumIssue.map { (check, $0) } }
   }
 
   /// The contract rule (1-28) the check belongs to, as numbered in `EngineContract`'s documentation.

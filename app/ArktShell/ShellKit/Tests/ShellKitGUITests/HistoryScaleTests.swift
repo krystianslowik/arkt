@@ -41,6 +41,11 @@ final class HistoryScaleTests: XCTestCase {
       library.window?.displayIfNeeded()
     }
 
+    let visits = try await memory.visits(matching: .init(), after: nil, limit: HistorySuggestions.readVisits).visits
+    XCTAssertEqual(visits.count, 2_000)
+    await measure("rank 2,000 visits for the command bar, off the main actor", steps: 20) {
+      for _ in 0..<20 { _ = HistorySuggestions.ranked(visits, now: ArchiveRow.sampleNow) }
+    }
     await measure("open") {
       library.show(section: .history)
       await section.pendingLoad?.value

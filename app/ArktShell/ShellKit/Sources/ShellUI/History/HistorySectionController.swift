@@ -83,6 +83,8 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   private var searchTask: Task<Void, Never>?
   /// The generation of a refresh that is scheduled and has not begun to read: it reads later changes too.
   private var waitingRefresh: Int?
+  /// What the rows on screen are the answer to: `query`, except until a new one is read. Delete goes by this one.
+  private var shownQuery = BrowsingHistoryQuery()
   private var failed = false
   /// Every page of the history, the ones that match the query, and the imported ones; nil until counted.
   private(set) var total: Int?
@@ -155,6 +157,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
       searchField.stringValue = ""
       if isFiltered { clearList() }                    // rows of the last search are no answer to an empty field
       query = BrowsingHistoryQuery()
+      updateCounts()
       sourcePopUp.selectItem(at: 0)
       sourceDidChange()
       requestedFavicons.formIntersection(favicons.keys)       // a page may have got its icon meanwhile
@@ -193,6 +196,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     guard load.accepts(generation: generation) else { return }
     load.send(.landed(generation: generation, failed: page == nil))
     if isNewQuery { crossfade() }
+    shownQuery = query
     // Rows of another query are no answer to this one, so a failure does not leave them there.
     show(page ?? BrowsingHistoryPage(), failed: page == nil)
     if isNewQuery { table.scrollRowToVisible(0) }
@@ -399,9 +403,10 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     let id = pageID(of: visit)
     return deletions.values.contains {
       switch $0 {
-      case .pages(let pages, let source): (source == .all || source == query.source) && pages.contains(id)
+      case .pages(let pages, let source): (source == .all || source == shownQuery.source) && pages.contains(id)
       case .matching(let gone):
-        (gone.source == .all || gone.source == query.source) && (gone.text.isEmpty || gone.text == query.text)
+        (gone.source == .all || gone.source == shownQuery.source)
+          && (gone.text.isEmpty || gone.text == shownQuery.text)
           && gone.interval.map { visit.visited >= $0.start && visit.visited < $0.end } ?? true
       }
     }
@@ -556,7 +561,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     guard let last = gone.last else { return }
     let pages = gone.map { visits[$0] }
     let after = visits.indices.first { $0 > last } ?? visits.indices.last { !gone.contains($0) }
-    let source = query.source                        // what the filter hides stays
+    let source = shownQuery.source                   // what the filter hides stays
     delete(.pages(Set(pages.map(pageID(of:))), source), rows: gone, selecting: after.map { pageID(of: visits[$0]) },
            saying: "\(HistoryText.pages(pages.count)) deleted") { try await $0.delete(pages, source: source) }
   }
@@ -565,9 +570,9 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   /// them.
   func askToDelete(_ day: HistoryDay) {
     guard deleteDaySheet == nil, window != nil else { return }
-    var gone = query
+    var gone = shownQuery
     gone.interval = day.interval
-    let isFiltered = isFiltered
+    let isFiltered = shownQuery != BrowsingHistoryQuery()
     pendingCount = Task { [weak self, history] in
       let count = try? await history.count(matching: gone)
       guard let self, self.deleteDaySheet == nil, self.isOnScreen, let window = self.window else { return }
@@ -576,21 +581,21 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
         count: count, isFiltered: isFiltered))
       sheet.onFinish = { [weak self] confirmed in
         self?.deleteDaySheet = nil
-        if confirmed { self?.delete(day, matching: gone) }
+        if confirmed { self?.delete(day, matching: gone, count: count) }
       }
       self.deleteDaySheet = sheet
       sheet.begin(on: window)
     }
   }
 
-  private func delete(_ day: HistoryDay, matching query: BrowsingHistoryQuery) {
+  /// `count`: the pages that go, also those not listed yet; nil when they could not be counted.
+  private func delete(_ day: HistoryDay, matching query: BrowsingHistoryQuery, count: Int?) {
     endFade()
     let gone = IndexSet(visits.indices.filter {
       visits[$0].visited >= day.interval.start && visits[$0].visited < day.interval.end
     })
-    delete(.matching(query), rows: gone, selecting: nil, saying: "\(day.heading.title) deleted") {
-      try await $0.delete(matching: query)
-    }
+    delete(.matching(query), rows: gone, selecting: nil,
+           saying: "\(count.map(HistoryText.pages) ?? "Pages") deleted") { try await $0.delete(matching: query) }
   }
 
   /// Takes the rows off the list and has the engine delete them. When it cannot, the list is read again with them.
@@ -760,12 +765,14 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     case .day(let day):
       guard let cell = cell as? HistoryDayCellView else { return }
       let date = HistoryText.fullDate(day, now: now(), calendar: calendar())
-      cell.show(day, hint: "Deletes every page visited on \(date)", flavor: flavor)
+      let hint = shownQuery == BrowsingHistoryQuery() ? "Deletes every page visited on \(date)"
+        : "Deletes the pages visited on \(date) that match the search or filter"
+      cell.show(day, hint: hint, flavor: flavor)
       cell.isHovered = table.hoveredRow == row
       cell.onDelete = { [weak self] in self?.askToDelete(day) }
     case .visit(let index):
       let visit = visits[index]
-      (cell as? HistoryRowCellView)?.show(visit, query: query, favicon: favicons[visit.url], clock: clock,
+      (cell as? HistoryRowCellView)?.show(visit, query: shownQuery, favicon: favicons[visit.url], clock: clock,
                                           flavor: flavor, scale: window?.backingScaleFactor ?? 2)
     case .loading:
       (cell as? ArchiveLoadingCellView)?.start(flavor: flavor)

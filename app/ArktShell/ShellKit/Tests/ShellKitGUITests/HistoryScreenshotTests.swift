@@ -149,8 +149,23 @@ final class HistoryScreenshotTests: XCTestCase {
 
   @objc private func drawMenu(_ timer: Timer) {
     let window = NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("Menu") }
-    if let window, let image = try? image(of: window) { menuPicture = (image, window.frame.origin) }
+    if let window, let image = try? image(of: window) {
+      menuPicture = ((try? onPlainFill(image, of: window)) ?? image, window.frame.origin)
+    }
     (timer.userInfo as? NSMenu)?.cancelTracking()
+  }
+
+  /// macOS draws a menu's material outside this process: a plain fill stands in for it.
+  private func onPlainFill(_ image: CGImage, of window: NSWindow) throws -> CGImage {
+    let size = CGSize(width: image.width / 2, height: image.height / 2)
+    let context = try self.context(size)
+    let isDark = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    context.setFillColor(gray: isDark ? 0.18 : 0.96, alpha: 1)
+    let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+    context.addPath(CGPath(roundedRect: bounds, cornerWidth: 24, cornerHeight: 24, transform: nil))
+    context.fillPath()
+    context.draw(image, in: bounds)
+    return try XCTUnwrap(context.makeImage())
   }
 
   /// A window as its layers draw it, at 2x.

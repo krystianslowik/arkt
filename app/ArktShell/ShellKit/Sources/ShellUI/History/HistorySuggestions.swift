@@ -6,8 +6,8 @@ import Foundation
 @MainActor
 public final class HistorySuggestions {
   /// How far back the ranking looks, in visits, and how many pages the bar searches.
-  static let readVisits = 2_000
-  static let keptPages = 500
+  nonisolated static let readVisits = 2_000
+  nonisolated static let keptPages = 500
 
   private let history: any EngineBrowsingHistory
   private var observation: EngineObservation?
@@ -39,9 +39,11 @@ public final class HistorySuggestions {
       while self?.isStale == true {
         self?.isStale = false
         let page = try? await history.visits(matching: BrowsingHistoryQuery(), after: nil, limit: Self.readVisits)
-        guard let self else { return }
+        guard let now = self?.now() else { return }
         // Unread, none: the old pages may be deleted ones.
-        self.pages = page.map { Self.ranked($0.visits, now: self.now()) } ?? []
+        let pages = await Self.rankedInBackground(page?.visits ?? [], now: now)
+        guard let self else { return }
+        self.pages = pages
         if page == nil {
           self.isStale = true
           break
@@ -51,8 +53,12 @@ public final class HistorySuggestions {
     }
   }
 
+  /// Off the main actor: every page load changes the history, twice.
+  @concurrent private static func rankedInBackground(_ visits: [BrowsingVisit], now: Date) async
+    -> [CommandBarResults.HistoryVisit] { ranked(visits, now: now) }
+
   /// Frecency: a page scores for each day it was visited, less for a day long ago. A tie: the latest visit.
-  static func ranked(_ visits: [BrowsingVisit], now: Date) -> [CommandBarResults.HistoryVisit] {
+  nonisolated static func ranked(_ visits: [BrowsingVisit], now: Date) -> [CommandBarResults.HistoryVisit] {
     struct Score {
       var latest: BrowsingVisit
       var points: Double
@@ -79,7 +85,7 @@ public final class HistorySuggestions {
     }
   }
 
-  static func weight(age: TimeInterval) -> Double {
+  nonisolated static func weight(age: TimeInterval) -> Double {
     switch age / 86_400 {
     case ..<4: 100
     case ..<14: 70

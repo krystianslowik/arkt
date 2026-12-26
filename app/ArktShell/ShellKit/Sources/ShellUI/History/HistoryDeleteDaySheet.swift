@@ -13,6 +13,7 @@ final class HistoryDeleteDaySheet {
   /// `count` nil: it could not be counted. `isFiltered`: only the pages of the day that the list shows go.
   static func content(day: String, date: String, count: Int?, isFiltered: Bool) -> DialogContent {
     let pages = switch count {
+    case nil where isFiltered: "The pages visited on \(date) that match the search or filter are"
     case nil: "Every page visited on \(date) is"
     case 1?: "1 page visited on \(date) is"
     case let count?: "\(HistoryText.pages(count)) visited on \(date) are"
