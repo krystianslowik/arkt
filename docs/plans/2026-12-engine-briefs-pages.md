@@ -84,6 +84,10 @@ Links and names are at our pin, 156.0.8078.48. The engine moves to 160.0.8195.45
 
 The other linked names still exist on 160. That they behave the same was not checked.
 
+**Check when moving to 160: the tab sharing bar.** `arkt_infobars.mm` casts the bar's delegate to `TabSharingInfoBarDelegate`. On 160
+the feature parameter `kMigratedTabSharing` (`chrome/browser/infobars/infobar_features.h`) moves this bar to a new shared framework, and
+the cast would then be wrong. It is off by default. (read in source) Check that it is still off, or test the delegate's type first.
+
 <details><summary>Files</summary>
 
 - `InstalledExtensionsChanged = 33`: `engine/arkt/api/arkt_engine.h`
@@ -324,7 +328,8 @@ were not checked for a key.
    letting go early in window full screen
    [reports nothing](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/fullscreen_controller.cc#487). (read in source) Send `EscapeHoldChanged`
    from `ArktBrowserWindow::PreHandleKeyboardEvent`: "held" on the first key-down without a modifier, "let go" on the key-up. The
-   shell shows the text after 0.5 s.
+   shell shows the text after 0.5 s. Also send "let go" when the window stops being key and when full screen ends: the key-up
+   can go elsewhere then, and the text would stay. (corrected 2026-12-26)
 5. **New windows.** The shell enters full screen for a window created from a full screen one (BH-171).
 
 **Facade:** event `ExclusiveAccessChanged` with the kind (none, window full screen, page full screen, pointer lock,

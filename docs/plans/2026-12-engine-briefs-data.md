@@ -125,8 +125,10 @@ deletion while one runs. (read in source) The public
      keep those with the right source, and pass them to
      [`HistoryBackend::RemoveVisits`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_backend.h#743) with `DeletionInfo::Reason::kOther`. The
      method is public and also sends the change signal. (read in source; never tried)
-   - Pass all visits of one delete in a single call. Each call sends its own change signal and runs the clean-up again. (read
-     in source) It runs on the history thread, so a large filtered delete holds up other history requests: measure it.
+   - Remove in chunks of about 1,000 visits and return `false` from `RunOnDBThread` between them. The call runs on the history
+     thread, so one call for everything would hold up the command bar's history. Each call sends its own change signal and runs the
+     clean-up again (read in source), so merge the signals into one event, and measure the chunk size. (corrected 2026-12-26)
+   - Answer the completion after the last chunk. A delete that a quit stops is partial.
    - `RemoveVisits` also removes the visits that redirected to the ones passed. (read in source) Our import writes visits
      without a referrer, so they have no such link. (read in source)
 10. **Delete a day or everything:** without filter and text,
@@ -487,7 +489,7 @@ ask again: the shell shows the way to System Settings, and nothing hangs. This n
 1. Read with [`GetDefaultContentSetting`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#114), write with
    [`SetDefaultContentSetting`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#208), on the normal profile's
    `HostContentSettingsMap`. (read in source)
-2. Send one event when the map's observer reports a change.
+2. No event is needed: only Settings shows these values, and it reads them again when it comes forward.
 
 | Row | Choices Chromium accepts |
 |---|---|
@@ -510,8 +512,9 @@ guards the write. (read in source) The facade refuses Allow for all four. `docs/
   permission without asking. (proposal)
 - A default does not change sites that already have their own choice. The per-site list uses the API of #583. (built before)
 
-**Facade** (additive): `defaultPermissionForKind:`, `setDefaultPermission:forKind:` (returns whether it was accepted), and event
-`DefaultPermissionsChanged`.
+**Facade** (additive): `defaultPermissionForKind:` with whether a policy or an extension sets it, `setDefaultPermission:forKind:`
+(returns whether it was accepted), and `resetDefaultPermissionForKind:` for "Reset all settings", which writes
+`CONTENT_SETTING_DEFAULT`: that deletes the user's choice. (read in source) No event.
 
 **Smoke:** for each row, set each choice and load a page that asks. Set notifications to Block and check a private window. Restart and
 check that the choice stayed. Try to set each of the four to Allow: it is refused, without a crash.
@@ -542,7 +545,7 @@ No patch. Size S.
 
 - Share the code with the tab's calls, so patterns and embargoes are handled the same way.
 - The "reload this page" bar belongs to a tab's open panel. A change from Settings does not show it.
-- Send `PageInfoChanged` to open tabs of that site, as today, and `DefaultPermissionsChanged` only for defaults.
+- Send `PageInfoChanged` to open tabs of that site, as today.
 
 **Smoke:** without any tab of the site, set camera to Block and reset it. With a tab open, its page info follows.
 
