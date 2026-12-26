@@ -51,6 +51,29 @@ final class DockedToolsSituationTests: DockedToolsTestCase {
     XCTAssertEqual(source.children(of: .today(world.space)), [world.today[0]])
   }
 
+  /// A Peek that waits hidden with its page closes with that page, and its tools with it: such a page stays too.
+  func testATabWhoseHiddenPeekHasToolsIsNotArchivedByItself() throws {
+    let set = makeArchivingSet()
+    let controller = makeWindow(in: set)
+    controller.peek.animator.drivesDisplayLink = false
+    let source = try shown(controller, world.today[1])
+    controller.peek.open(EngineWorld.url("peeked"), from: source)
+    controller.peek.animator.settleNow()
+    let peek = try XCTUnwrap(controller.peek.session).tab
+    engine.dockTools(of: peek, .right)
+    _ = try shown(controller, world.today[0])
+    XCTAssertEqual(controller.peek.hiddenPeeks[source]?.tab, peek)
+
+    XCTAssertTrue(set.autoArchiveExempt.contains(world.today[1]))
+    controller.clearTodayTabs(nil)
+    controller.settlePendingClear()
+    XCTAssertTrue(self.source.children(of: .today(world.space)).contains(world.today[1]))
+    XCTAssertTrue(engine.hasOpenTools(peek))
+
+    engine.undockTools(of: peek)
+    XCTAssertFalse(set.autoArchiveExempt.contains(world.today[1]))
+  }
+
   // MARK: The page
 
   /// The notice of a crashed page stands in the page's part, goes out of sight with it, and leaves after the reload.

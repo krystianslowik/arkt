@@ -40,9 +40,11 @@ extension ShellWindowController {
   // MARK: Archiving
 
   /// Whether `node`'s page is being inspected, by docked tools or by tools in their own window. Clear Today and
-  /// auto-archive leave it alone: they would close the tools with their console without a word.
+  /// auto-archive leave it alone: they would close the tools with their console without a word. The Peek it keeps
+  /// hidden counts too: that one closes with the page.
   func pageHasOpenTools(_ node: NodeID) -> Bool {
-    engineTab(of: node).flatMap { engine.dockedTools?.hasOpenTools($0) } ?? false
+    guard let service = engine.dockedTools, let tab = engineTab(of: node) else { return false }
+    return service.hasOpenTools(tab) || peek.hiddenPeeks[tab].map { service.hasOpenTools($0.tab) } == true
   }
 
   /// The inspected tabs and the splits they are panes of, for auto-archive.
