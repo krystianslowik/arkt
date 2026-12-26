@@ -83,6 +83,10 @@ dim under a sheet. "The page's edge" in those designs means the page's part. If 
 and lie over the tools. (1) A sheet's dim then covers page and tools, but the tools' line and menu still take clicks, so that one can make
 room. (1)
 
+- **The X of a split pane**, while the Toolbar is hidden: the top trailing corner of the page's part, also when that part is under
+  240. It never lies over the tools, whose own close button is in that corner. When the page's part is hidden or under 40 wide or high
+  (the X is 24, with 8 around it), the pointer does not bring it up. It then waits in the card's corner: VoiceOver still finds it, and
+  keyboard focus shows it. Close this Split Pane in the menu bar closes the pane too. (1)
 - **Page in full screen** (a video): the tools are not shown and come back afterwards. (1)
 - **Window in full screen**: as in a normal window.
 - **Device mode** draws its own frame around the page. Arkt adds nothing. With the tools in their own window its bar can stay in
