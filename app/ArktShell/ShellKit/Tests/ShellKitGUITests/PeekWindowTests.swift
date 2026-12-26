@@ -109,6 +109,19 @@ final class PeekWindowTests: XCTestCase {
     harness.controller.close()
   }
 
+  /// View > Developer's site commands (#630) act on the page in front, as Reload does.
+  func testTheDeveloperCommandsActOnThePeeksPage() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    let commands = InMemoryDeveloperCommands(engine: harness.engine)
+    harness.engine.developerCommands = commands
+    let session = try openPeek(harness, world)
+    harness.settle()
+    harness.controller.openNetworkInspector(nil)
+    XCTAssertEqual(commands.calls, [.networkInspector(session.tab)])
+    harness.controller.close()
+  }
+
   /// Layout per the design: insets 56 / 34 / 26 in the content card, controls outside on the right, the source
   /// card receded to 0.985.
   func testThePeekCardSitsAtTheDesignInsetsAndTheSourceRecedes() throws {

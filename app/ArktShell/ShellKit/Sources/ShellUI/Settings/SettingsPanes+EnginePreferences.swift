@@ -42,7 +42,7 @@ extension SettingsWindowController {
     control.onChange = { [weak self] index in self?.settings.websiteColorScheme = schemes[index] }
     identify(control, .appearance, "websiteColorScheme")
     websiteColorsControl = control
-    let row = row("Websites use", "Sites that offer a dark design switch with it.", [control])
+    let row = self.row("Websites use", "Sites that offer a dark design switch with it.", [control])
     return [section("Websites", [row])]
   }
 
@@ -62,7 +62,7 @@ extension SettingsWindowController {
       self?.services.enginePreferences?.setThirdPartyCookieBlocking(on)
       self?.refreshEnginePreferences()
     }
-    let row = row("Block third-party cookies", Self.thirdPartyCookiesCaption, [control])
+    let row = self.row("Block third-party cookies", Self.thirdPartyCookiesCaption, [control])
     thirdPartyCookiesSwitch = control
     mark(row, isManaged: blocking.isManaged, caption: Self.thirdPartyCookiesCaption)
     return [section("Tracking", [row])]
@@ -70,7 +70,7 @@ extension SettingsWindowController {
 
   // MARK: Privacy: Site permissions
 
-  /// Allow is offered only for pop-ups: as a default it would give every site the camera or the location without asking.
+  /// Allow is offered only for pop-ups: as a default it would give every site the camera or the location unasked.
   static func permissionChoices(_ kind: SitePermissionKind) -> [PermissionSetting] {
     kind == .popups ? [.allow, .block] : [.ask, .block]
   }
@@ -103,14 +103,14 @@ extension SettingsWindowController {
   private func permissionRow(_ kind: SitePermissionKind) -> SettingsRowView? {
     guard let current = services.enginePreferences?.defaultPermission(kind) else { return nil }
     let choices = Self.permissionChoices(kind)
-    let popUp = popUp(.privacy, "permission.\(kind.rawValue)", choices.map(Self.title),
+    let popUp = self.popUp(.privacy, "permission.\(kind.rawValue)", choices.map(Self.title),
                       Self.title(current.value))
     popUp.onChange = { [weak self] title in
       guard let choice = choices.first(where: { Self.title($0) == title }) else { return }
       self?.services.enginePreferences?.setDefaultPermission(kind, to: choice)
       self?.refreshEnginePreferences()
     }
-    let row = row(Self.permissionTitle(kind), nil, [popUp])
+    let row = self.row(Self.permissionTitle(kind), nil, [popUp])
     mark(row, isManaged: current.isManaged, caption: nil)
     permissionRows[kind] = PermissionRow(row: row, popUp: popUp)
     return row

@@ -113,7 +113,7 @@ final class DeveloperCommandsTests: XCTestCase {
     XCTAssertEqual(commands.calls, [.clearCookies(tab), .clearCache(tab), .networkInspector(tab)])
   }
 
-  /// As Reload: with a Peek open, the page in front of the user.
+  /// The window's active tab in the engine, not the sidebar's current one. `PeekWindowTests` has the Peek case.
   func testTheTabIsTheOneTheEngineHasActive() throws {
     let (controller, engine, nodes) = try makeWindow(["https://fieldguide.example/"])
     let commands = InMemoryDeveloperCommands(engine: engine)

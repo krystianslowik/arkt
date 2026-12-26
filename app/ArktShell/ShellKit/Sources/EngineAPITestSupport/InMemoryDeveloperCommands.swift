@@ -34,7 +34,7 @@ public final class InMemoryDeveloperCommands: EngineDeveloperCommands {
   public func openNetworkInspector(_ tab: TabID) { calls.append(.networkInspector(tab)) }
 
   private func clear(_ tab: TabID, remove: @MainActor (String) -> Void) async -> Bool {
-    guard let site = site(of: tab) else { return false }
+    guard let site = self.site(of: tab) else { return false }
     await beforeClear?()
     remove(site)
     if self.site(of: tab) == site { engine?.reload(tab) }

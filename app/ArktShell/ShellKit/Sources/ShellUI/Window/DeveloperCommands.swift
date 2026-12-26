@@ -2,7 +2,7 @@ import AppKit
 import EngineAPI
 
 /// View > Developer's three commands on a site (#630), for a browser window and Little Arkt. They act on the tab the
-/// engine has active in the window, as Reload does: an open Peek's page, or the focused pane of a split.
+/// engine has active in the window, as Reload does: with a Peek open, the Peek's page.
 @MainActor
 struct DeveloperCommands {
   let engine: any EngineClient
