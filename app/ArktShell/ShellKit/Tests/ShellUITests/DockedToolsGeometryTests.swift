@@ -95,6 +95,23 @@ struct DockedToolsGeometryTests {
     #expect(result.page == .zero)
   }
 
+  /// An infobar strip lies above both: the tools start below it, and a page at the top reaches up behind it.
+  @Test func toolsStartBelowAnInfobarStrip() {
+    let open = CGSize(width: 1000, height: 660)
+    let right = DockedToolsGeometry.frames(in: area, below: 40, side: .right) { size in
+      #expect(size == open)
+      return DockedToolsLayout(page: CGRect(x: 0, y: 0, width: 700, height: size.height))
+    }
+    #expect(right.tools == CGRect(origin: .zero, size: open))
+    #expect(right.page == CGRect(x: 0, y: 0, width: 700, height: 700))
+    #expect(right.messages == right.page)
+    let hidden = DockedToolsGeometry.frames(in: area, below: 40, side: .bottom) { _ in
+      DockedToolsLayout(page: .zero, hidesPage: true)
+    }
+    #expect(hidden.page == nil)
+    #expect(hidden.messages == area)
+  }
+
   // MARK: The gap between panes
 
   /// Dragging the gap stops at a longer minimum for the pane that has one, on either side of the gap.

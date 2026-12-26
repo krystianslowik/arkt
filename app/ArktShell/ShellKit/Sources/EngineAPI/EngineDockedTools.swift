@@ -42,14 +42,18 @@ public protocol DockedTools: AnyObject {
 }
 
 /// Docked tools (contract rule 39). A change is announced with `EngineEvent.dockedToolsChanged`.
+///
+/// Keys: while the tools have the keyboard, `ShellWindow` keeps only Quit, Close Tab, Close Window, New Tab, New Window
+/// and New Incognito Window; every other key goes to the tools. The engine gives a key they do not use, with or
+/// without Command, to the main menu, and an unused F6 to `EngineWindowHosting.handleUnhandledKeyDown`.
 @MainActor
 public protocol EngineDockedTools: AnyObject {
   /// The tab's docked tools; nil without any, while they are in their own window only, and for an unknown or closed
   /// tab.
   func dockedTools(of tab: TabID) -> (any DockedTools)?
-  /// Whether the tab's tools may dock. The shell refuses it for a Peek, whose card has no room for them: tools that are
-  /// docked move to their own window, and new ones open there. Every tab starts allowed. An engine refuses by itself in
-  /// a window that is not a normal browser window (Little Arkt).
+  /// Whether the tab's tools may dock. The shell refuses it for a tab in a Peek or in Little Arkt, whose cards have no
+  /// room for them, and allows it again once the tab is on a window's own card. Refused, docked tools move to their own
+  /// window and new ones open there. Every tab starts allowed.
   func setDockingAllowed(_ allowed: Bool, in tab: TabID)
 }
 

@@ -38,6 +38,8 @@ public final class InMemoryDockedTools: DockedTools {
   /// What the engine sends instead of the layout above, for a test of a bad one.
   public internal(set) var sentLayout: DockedToolsLayout?
   public private(set) var focusCount = 0
+  /// How often the shell asked for the layout.
+  public private(set) var layoutCount = 0
 
   init(side: DockedToolsSide, length: CGFloat) {
     self.side = side
@@ -45,6 +47,7 @@ public final class InMemoryDockedTools: DockedTools {
   }
 
   public func layout(in size: CGSize) -> DockedToolsLayout {
+    layoutCount += 1
     if let sentLayout { return sentLayout }
     let width = min(max(length, Self.minimumWidth), max(Self.minimumWidth, size.width - Self.minimumPageWidth))
     let height = min(max(length, Self.minimumHeight), size.height)

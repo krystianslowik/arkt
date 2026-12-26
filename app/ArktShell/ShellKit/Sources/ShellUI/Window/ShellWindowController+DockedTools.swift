@@ -21,6 +21,36 @@ extension ShellWindowController {
       let isFullscreen = tab.flatMap { engine.snapshot(of: $0)?.isTabFullscreen } ?? false
       card.setDockedTools(isFullscreen ? nil : tab.flatMap { service.dockedTools(of: $0) })
     }
+    // The page may have had the keyboard before its tools hid it, or got it before they came back with it.
+    if let holder = window?.firstResponder as? NSView { _ = toolsTakeKeyboard(insteadOf: holder) }
+  }
+
+  // MARK: Keyboard
+
+  func wireDockedToolsKeyboard(of window: ShellWindow) {
+    window.takesKeyboardInstead = { [weak self] view in self?.toolsTakeKeyboard(insteadOf: view) ?? false }
+    window.keyboardDidMove = { [weak self] view in self?.focusPaneOfTools(holding: view) }
+  }
+
+  /// A page that its tools hide never has the keyboard, whoever gives it (F6, a tab switch, the engine): the tools get
+  /// it. False when `view` is in no such page.
+  private func toolsTakeKeyboard(insteadOf view: NSView) -> Bool {
+    guard let card = pageCards.first(where: { card in card.contentView.map(view.isDescendant(of:)) ?? false }),
+          card.toolsHidePage, let tools = card.dockedTools else { return false }
+    tools.tools.focus()
+    return tools.holdsKeyboard
+  }
+
+  /// The keyboard went to `view`. In the tools of another pane it makes that pane the current one, so that Cmd-W closes
+  /// the tab whose tools have it.
+  private func focusPaneOfTools(holding view: NSView) {
+    let split = rootView.split
+    guard splitState.split != nil,
+          let index = split.paneCards.firstIndex(where: { card in
+            card.dockedTools.map(view.isDescendant(of:)) ?? false
+          }), index != split.focusedIndex || currentTab == nil else { return }
+    focusPane(at: index)                                              // gives the keyboard to that pane's page
+    if let window, window.firstResponder !== view { window.makeFirstResponder(view) }
   }
 
   /// `tab`'s tools came, went, changed sides or moved their divider. What lies over the page follows at once. New tools

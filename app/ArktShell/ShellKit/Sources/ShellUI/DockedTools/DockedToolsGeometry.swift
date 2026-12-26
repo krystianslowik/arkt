@@ -24,7 +24,24 @@ enum DockedToolsGeometry {
     var messages: CGRect
   }
 
-  static func frames(in area: CGRect, side: DockedToolsSide, layout: (CGSize) -> DockedToolsLayout) -> Frames {
+  /// `strip` is the height of the infobar strip over the top of `area`, above the page and the tools. A page that
+  /// starts right below it reaches up behind it, because the engine leaves that height free at the top of the page.
+  static func frames(in area: CGRect, below strip: CGFloat = 0, side: DockedToolsSide,
+                     layout: (CGSize) -> DockedToolsLayout) -> Frames {
+    guard strip > 0 else { return frames(open: area, side: side, layout: layout) }
+    var open = area
+    open.size.height = max(0, area.height - strip)
+    var fitted = frames(open: open, side: side, layout: layout)
+    let usesArea = fitted.messages == open
+    if let page = fitted.page, abs(page.maxY - open.maxY) < 0.5 {
+      fitted.page = CGRect(x: page.minX, y: page.minY, width: page.width, height: area.maxY - page.minY)
+    }
+    fitted.messages = usesArea ? area : fitted.page ?? area
+    return fitted
+  }
+
+  private static func frames(open area: CGRect, side: DockedToolsSide,
+                             layout: (CGSize) -> DockedToolsLayout) -> Frames {
     guard area.width > 0, area.height > 0 else { return Frames(tools: area, page: area, messages: area) }
     var tools = area
     if side.isBeside, area.width < minimumWidthBeside {

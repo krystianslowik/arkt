@@ -295,6 +295,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     commandBar.pageAreaProvider = { [weak root] in root?.pageAreaOnScreen }
     engineHost.controller = self
     window.commandHost = engineHost
+    wireDockedToolsKeyboard(of: window)                                              // #996
     // Tab out of a page reaches its infobar strip (#930); set with the window, as Little Arkt does, not in the
     // presenter's lazy factory (#941).
     window.keyViewHandoff = { [weak self] view, reverse in
@@ -1043,6 +1044,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       shownNodes.removeAll { $0 == node }
       sidebarController.visible.remove(node)
       if wasCurrent { currentTab = nil; rootView.card.setContent(nil) }
+      for card in pageCards { card.dropClosedTools() }           // #996: a pane keeps its closed page until the end
       if wasCurrent, reason == .windowClosing {
         lifecycle.send(.currentRowLeft(node))                // #386: its page went with the emptied window
       }
@@ -1138,6 +1140,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     javaScriptDialogs.closeAll()
     messageCards.closeAll()
     infobarStrips.closeAll()
+    for card in pageCards { card.setDockedTools(nil) }           // #996
     statusPill.closeAll()
     pageLoading.closeAll()
     peek.invalidate()

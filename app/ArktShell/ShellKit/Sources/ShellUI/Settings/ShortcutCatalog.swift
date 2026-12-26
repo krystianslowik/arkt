@@ -97,6 +97,19 @@ public enum ShortcutCatalog {
     return Dictionary(uniqueKeysWithValues: keys)
   }()
 
+  /// Whether `event` is the key of a command that no page and no Developer Tools may take
+  /// (`ShortcutCommands.alwaysArktFirst`), as `menu` has it now, so a key the user recorded counts too.
+  static func isAlwaysArktFirst(_ event: NSEvent, in menu: NSMenu?) -> Bool {
+    guard let menu, event.type == .keyDown else { return false }
+    let typed = [event.characters(byApplyingModifiers: []), event.charactersIgnoringModifiers].compactMap { $0 }
+    return items(in: menu).contains { item in
+      guard !key(of: item).isEmpty, let id = ShortcutCommands.command(for: item)?.id,
+            ShortcutCommands.alwaysArktFirst.contains(id) else { return false }
+      let binding = ShortcutBinding(key: item.keyEquivalent, modifiers: item.keyEquivalentModifierMask)
+      return matches(binding, typed: typed, keyCode: Int(event.keyCode), modifiers: event.modifierFlags)
+    }
+  }
+
   /// Keys Arkt owns outside the main menu, and Space 1 ... 9's Ctrl-digits, which the Spaces menu lists only for the
   /// main shell window (none while Settings is main). Recording one opens the protected conflict notice; a saved one
   /// is Unavailable. Return and Tab keys (the command bar's Cmd-Return, Ctrl-Tab) are refused by the recorder first.

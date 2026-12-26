@@ -137,6 +137,19 @@ public final class ShellWindow: NSWindow {
     super.selectPreviousKeyView(sender)
   }
 
+  /// Asked before `view` gets the keyboard; true when another view took it instead (#996).
+  var takesKeyboardInstead: (@MainActor (_ view: NSView) -> Bool)?
+  /// Told after `view` got the keyboard.
+  var keyboardDidMove: (@MainActor (_ view: NSView) -> Void)?
+
+  public override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+    let view = responder as? NSView
+    if let view, takesKeyboardInstead?(view) == true { return true }
+    guard super.makeFirstResponder(responder) else { return false }
+    if let view { keyboardDidMove?(view) }
+    return true
+  }
+
   /// Mouse buttons 3 and 4 switch to the previous / next Space anywhere in the window (GS-002, BH-035, #98).
   public override func sendEvent(_ event: NSEvent) {
     switch event.type {
@@ -167,12 +180,12 @@ public final class ShellWindow: NSWindow {
   /// the usual way. This is where Chromium reserves its own keys on macOS (the window's command dispatcher runs before
   /// the first responder), and it covers the FakeEngine build too.
   public override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    if keyEquivalentHandler?(event) == true { return true }
-    // Cmd-Shift-D docks and undocks Developer Tools while they have the keyboard (#996), also when a user gave it to
-    // another menu item: the menu gets it after them.
-    if DockedToolsView.isDockShortcut(event), DockedToolsView.contains(firstResponder) {
-      return super.performKeyEquivalent(with: event)
+    // Docked Developer Tools with the keyboard get their keys before any command of Arkt's (#996), except the few no
+    // page may ever hold. A key they leave goes to the menu.
+    if DockedToolsView.contains(firstResponder), !ShortcutCatalog.isAlwaysArktFirst(event, in: NSApp.mainMenu) {
+      return super.performKeyEquivalent(with: event) || keyEquivalentHandler?(event) == true
     }
+    if keyEquivalentHandler?(event) == true { return true }
     if (reservedKeys.matches(event) || ShortcutCatalog.reserves(event, in: NSApp.mainMenu)),
        NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
     return super.performKeyEquivalent(with: event)

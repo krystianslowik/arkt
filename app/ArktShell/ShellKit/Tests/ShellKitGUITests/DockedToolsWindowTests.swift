@@ -350,6 +350,75 @@ final class DockedToolsWindowTests: XCTestCase {
     XCTAssertEqual(dragToTheLeftEnd(), 240, accuracy: 1)
   }
 
+  // MARK: Closed tools
+
+  /// Tools the engine closed without a word (their tab went with its window) are gone for the card: they are asked
+  /// nothing, and the page and the pane's smallest width are as without them.
+  func testACardAsksNothingOfToolsWhoseViewLeft() throws {
+    let controller = makeWindow(width: 1700)
+    _ = try shown(controller, world.panes[0])
+    let tab = try XCTUnwrap(controller.engineTab(of: world.panes[0]))
+    let card = controller.rootView.split.paneCards[0]
+    engine.dockTools(of: tab, .right)
+    layout(controller)
+    let tools = try XCTUnwrap(engine.inMemoryTools(of: tab))
+    XCTAssertEqual(card.minimumPaneWidth, 490)
+    let before = tools.layoutCount
+    card.needsLayout = true
+    layout(controller)
+    XCTAssertEqual(tools.layoutCount, before + 1, "asked once in a layout pass")
+
+    tools.view.removeFromSuperview()
+    card.needsLayout = true
+    layout(controller)
+    XCTAssertEqual(tools.layoutCount, before + 1)
+    XCTAssertEqual(card.minimumPaneWidth, 240)
+    XCTAssertEqual(try page(tab).frame.width, card.bounds.width)
+  }
+
+  func testClosingTheWindowDropsTheTools() throws {
+    for node in [world.today[0], world.panes[0]] {
+      let controller = makeWindow(width: 1700)
+      let tab = try shown(controller, node)
+      engine.dockTools(of: tab, .right)
+      layout(controller)
+      let tools = try XCTUnwrap(engine.inMemoryTools(of: tab))
+      XCTAssertEqual(controller.pageCards.filter { $0.dockedTools != nil }.count, 1)
+      controller.window?.performClose(nil)
+      XCTAssertNil(engine.snapshot(of: tab), "the window closed with its tabs")
+      let asked = tools.layoutCount
+      for card in controller.pageCards {
+        XCTAssertNil(card.dockedTools)
+        card.needsLayout = true
+        card.layoutSubtreeIfNeeded()
+      }
+      XCTAssertEqual(tools.layoutCount, asked)
+      XCTAssertNil(tools.view.superview)
+    }
+  }
+
+  // MARK: Little Arkt
+
+  /// A tab with docked tools that moves to Little Arkt loses them there: docking is refused, so the engine moves them
+  /// to a window of their own.
+  func testATabMovedToLittleArktDoesNotKeepDockedTools() throws {
+    let set = makeSet()
+    set.littleArktReduceMotion = { true }
+    let controller = makeWindow(in: set)
+    let tab = try shown(controller, world.today[0])
+    engine.dockTools(of: tab, .right)
+    let view = try XCTUnwrap(engine.inMemoryTools(of: tab)).view
+    XCTAssertTrue(controller.moveToLittleArkt(world.today[0]))
+    let little = try XCTUnwrap(set.littleArkts.first)
+    defer { little.window.close() }
+    XCTAssertTrue(try page(tab).window === little.window, "the same page, moved")
+    XCTAssertTrue(engine.dockingRefused.contains(tab))
+    XCTAssertNil(engine.inMemoryTools(of: tab))
+    XCTAssertNil(view.superview)
+    engine.dockTools(of: tab, .right)
+    XCTAssertNil(engine.inMemoryTools(of: tab), "none dock there later either")
+  }
+
   // MARK: Peek and private windows
 
   /// A Peek's tools never dock: its tab may not, and may again once it is a tab of its own.
@@ -415,6 +484,36 @@ final class DockedToolsWindowTests: XCTestCase {
     XCTAssertNotNil(controller.messageCards.panel(for: tab), "the question stays up")
   }
 
+  /// The infobar strip lies over the page and the tools: as wide as the card, and still there when the page is hidden.
+  func testTheInfobarStripSpansTheToolsToo() throws {
+    let controller = makeWindow()
+    controller.infobarStrips.reduceMotion = { true }
+    let tab = try shown(controller, world.today[0])
+    let window = try XCTUnwrap(controller.window)
+    let clip = controller.rootView.card.clipView
+    engine.dockTools(of: tab, .right)
+    engine.raiseInfobar(in: tab, message: "Hello")
+    layout(controller)
+    func assertSpans(_ message: String) throws {
+      let area = window.convertToScreen(clip.convert(clip.bounds, to: nil))
+      let strip = try XCTUnwrap(controller.infobarStrips.strip(for: tab), message).panel.frame
+      XCTAssertEqual(strip.width, area.width, message)
+      XCTAssertEqual(strip.maxY, area.maxY, message)
+      let tools = try XCTUnwrap(controller.rootView.card.dockedTools)
+      XCTAssertEqual(tools.frame.maxY, clip.bounds.maxY - strip.height, "\(message): the tools start below it")
+    }
+    try assertSpans("beside")
+    XCTAssertEqual(try page(tab).frame.maxY, clip.bounds.maxY, "the engine leaves the strip's height free in the page")
+    engine.setToolsHidePage(true, in: tab)
+    try assertSpans("hidden page")
+    engine.setToolsHidePage(false, in: tab)
+    engine.dockTools(of: tab, .bottom)
+    try assertSpans("below")
+    engine.undockTools(of: tab)
+    XCTAssertEqual(try XCTUnwrap(controller.infobarStrips.strip(for: tab)).panel.frame.width,
+                   try page(tab).frame.width)
+  }
+
   // MARK: Keyboard and VoiceOver
 
   func testNewToolsTakeTheKeyboardAndGiveItBackToThePage() throws {
@@ -445,40 +544,143 @@ final class DockedToolsWindowTests: XCTestCase {
     XCTAssertTrue(window.firstResponder === (try page(tab)))
   }
 
-  /// Records that the menu got Cmd-Shift-D.
+  /// A page its tools hide never has the keyboard: not when they hide it, not by F6, not from the engine, and not after
+  /// a tab switch.
+  func testAHiddenPageGivesTheKeyboardToItsTools() throws {
+    let controller = makeWindow()
+    let tab = try shown(controller, world.today[0])
+    let window = try XCTUnwrap(controller.window)
+    engine.dockTools(of: tab, .right)
+    let tools = try XCTUnwrap(engine.inMemoryTools(of: tab))
+    engine.focusPage(of: tab)
+    XCTAssertTrue(window.firstResponder === (try page(tab)))
+    engine.setToolsHidePage(true, in: tab)
+    XCTAssertTrue(window.firstResponder === tools.view, "the page went out of sight with the keyboard")
+    XCTAssertTrue(controller.engineHost.handleUnhandledKeyDown(try key(kVK_F6, "\u{F709}", in: window), in: tab))
+    XCTAssertTrue(window.firstResponder === tools.view, "F6 has nowhere else to go")
+
+    let other = try shown(controller, world.today[1])
+    engine.focusPage(of: other)
+    XCTAssertTrue(window.firstResponder === (try page(other)), "a page without tools keeps it")
+    _ = try shown(controller, world.today[0])
+    engine.focusPage(of: tab)
+    XCTAssertTrue(window.firstResponder === tools.view, "back at the hidden page")
+  }
+
+  /// Counts what the menu got.
   private final class MenuTarget: NSObject {
     var count = 0
     @objc func chosen(_ sender: Any?) { count += 1 }
   }
 
-  /// Cmd-Shift-D reaches the tools before the menu while they have the keyboard, also when it is reserved for the menu
-  /// (a user gave it to another command), and the menu otherwise.
-  func testTheToolsGetTheirDockShortcutFirst() throws {
-    let controller = makeWindow()
-    let tab = try shown(controller, world.today[0])
-    let window = try XCTUnwrap(controller.window as? ShellWindow)
-    let target = MenuTarget()
+  /// Installs `menu` as the main menu for `body`.
+  private func withMainMenu(_ items: [NSMenuItem], _ body: () throws -> Void) rethrows {
     let menu = NSMenu(), submenu = NSMenu()
-    menu.addItem(withTitle: "View", action: nil, keyEquivalent: "").submenu = submenu
-    let item = submenu.addItem(withTitle: "Other", action: #selector(MenuTarget.chosen(_:)), keyEquivalent: "d")
-    item.keyEquivalentModifierMask = [.command, .shift]
-    item.target = target
+    menu.addItem(withTitle: "Menu", action: nil, keyEquivalent: "").submenu = submenu
+    for item in items { submenu.addItem(item) }
     let saved = NSApp.mainMenu
     NSApp.mainMenu = menu
     defer { NSApp.mainMenu = saved }
-    window.reservedKeys = ReservedKeys([.init(keyCode: kVK_ANSI_D, character: "d", modifiers: [.command, .shift])])
+    try body()
+  }
 
+  private func item(_ action: Selector, _ key: String, _ modifiers: NSEvent.ModifierFlags,
+                    target: AnyObject) -> NSMenuItem {
+    let item = NSMenuItem(title: key, action: action, keyEquivalent: key)
+    item.keyEquivalentModifierMask = modifiers
+    item.target = target
+    return item
+  }
+
+  /// A key goes to the tools before Arkt's command while they have the keyboard (Cmd-Shift-C picks an element there,
+  /// Cmd-Shift-D moves the tools), also a reserved one; to the command when they leave it, and from the page.
+  func testTheToolsGetTheirKeysFirst() throws {
+    let controller = makeWindow()
+    let tab = try shown(controller, world.today[0])
+    let window = try XCTUnwrap(controller.window as? ShellWindow)
+    let flags: NSEvent.ModifierFlags = [.command, .shift]
+    window.reservedKeys = ReservedKeys([.init(keyCode: kVK_ANSI_C, character: "c", modifiers: flags),
+                                        .init(keyCode: kVK_ANSI_D, character: "d", modifiers: flags)])
     engine.dockTools(of: tab, .right)
-    let placeholder = try XCTUnwrap(engine.inMemoryTools(of: tab)).placeholder
-    placeholder.usedKeys = ["d"]
-    let shortcut = try key(kVK_ANSI_D, "d", [.command, .shift], in: window)
-    XCTAssertTrue(window.performKeyEquivalent(with: shortcut))
-    XCTAssertEqual(placeholder.takenKeys, ["d"])
-    XCTAssertEqual(target.count, 0)
-    engine.focusPage(of: tab)
-    XCTAssertTrue(window.performKeyEquivalent(with: shortcut))
-    XCTAssertEqual(placeholder.takenKeys, ["d"])
-    XCTAssertEqual(target.count, 1)
+    let tools = try XCTUnwrap(engine.inMemoryTools(of: tab))
+    for (code, letter) in [(kVK_ANSI_C, "c"), (kVK_ANSI_D, "d")] {
+      let target = MenuTarget()
+      try withMainMenu([item(#selector(MenuTarget.chosen(_:)), letter, flags, target: target)]) {
+        let press = try key(code, letter, flags, in: window)
+        tools.focus()
+        tools.placeholder.usedKeys = [letter]
+        XCTAssertTrue(window.performKeyEquivalent(with: press))
+        XCTAssertEqual(tools.placeholder.takenKeys.last, letter)
+        XCTAssertEqual(target.count, 0)
+        let taken = tools.placeholder.takenKeys.count
+        tools.placeholder.usedKeys = []
+        XCTAssertFalse(window.performKeyEquivalent(with: press), "left for the menu, which AppKit asks next")
+        engine.focusPage(of: tab)
+        XCTAssertTrue(window.performKeyEquivalent(with: press))
+        XCTAssertEqual(tools.placeholder.takenKeys.count, taken)
+        XCTAssertEqual(target.count, 1)
+      }
+    }
+  }
+
+  /// The keys that stay with Arkt, over the real main menu; a letter of another layout counts by its key.
+  func testOnlyClosingQuittingAndOpeningStayWithArkt() throws {
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    let window = try XCTUnwrap(makeWindow().window)
+    func stays(_ code: Int, _ letter: String, _ flags: NSEvent.ModifierFlags) throws -> Bool {
+      ShortcutCatalog.isAlwaysArktFirst(try key(code, letter, flags, in: window), in: menu)
+    }
+    XCTAssertTrue(try stays(kVK_ANSI_Q, "q", .command))
+    XCTAssertTrue(try stays(kVK_ANSI_W, "w", .command))
+    XCTAssertTrue(try stays(kVK_ANSI_W, "\u{446}", .command), "Cyrillic")
+    XCTAssertTrue(try stays(kVK_ANSI_W, "w", [.command, .shift]))
+    XCTAssertTrue(try stays(kVK_ANSI_T, "t", .command))
+    XCTAssertTrue(try stays(kVK_ANSI_N, "n", .command))
+    XCTAssertTrue(try stays(kVK_ANSI_N, "n", [.command, .shift]))
+    XCTAssertFalse(try stays(kVK_ANSI_C, "c", [.command, .shift]))
+    XCTAssertFalse(try stays(kVK_ANSI_D, "d", [.command, .shift]))
+    XCTAssertFalse(try stays(kVK_ANSI_L, "l", .command))
+    XCTAssertFalse(try stays(kVK_ANSI_T, "t", [.command, .shift]))
+  }
+
+  /// Cmd-W in the tools closes their tab, also when the tools would use the key.
+  func testCommandWInTheToolsClosesTheirTab() throws {
+    let controller = makeWindow()
+    let tab = try shown(controller, world.today[0])
+    let window = try XCTUnwrap(controller.window as? ShellWindow)
+    engine.dockTools(of: tab, .right)
+    let tools = try XCTUnwrap(engine.inMemoryTools(of: tab))
+    tools.placeholder.usedKeys = ["w"]
+    XCTAssertTrue(window.firstResponder === tools.view)
+    try withMainMenu([item(#selector(ShellWindowController.closeTab(_:)), "w", .command, target: controller)]) {
+      XCTAssertTrue(window.performKeyEquivalent(with: try key(kVK_ANSI_W, "w", .command, in: window)))
+    }
+    XCTAssertNil(engine.snapshot(of: tab))
+    XCTAssertEqual(tools.placeholder.takenKeys, [])
+  }
+
+  /// The tools of another pane take the keyboard: that pane becomes the current one, and Cmd-W closes its tab.
+  func testToolsWithTheKeyboardMakeTheirPaneTheCurrentOne() throws {
+    let controller = makeWindow(width: 1700)
+    _ = try shown(controller, world.panes[0])
+    let window = try XCTUnwrap(controller.window as? ShellWindow)
+    let left = try XCTUnwrap(controller.engineTab(of: world.panes[0]))
+    let right = try XCTUnwrap(controller.engineTab(of: world.panes[1]))
+    engine.focusPage(of: left)
+    engine.dockTools(of: right, .bottom)
+    let tools = try XCTUnwrap(engine.inMemoryTools(of: right))
+    XCTAssertEqual(controller.currentTab, left)
+    XCTAssertTrue(window.firstResponder === (try page(left)), "tools that open in the other pane do not take it")
+
+    tools.focus()
+    XCTAssertEqual(controller.currentTab, right)
+    XCTAssertEqual(controller.rootView.split.focusedIndex, 1)
+    XCTAssertTrue(window.firstResponder === tools.view, "and they keep the keyboard")
+    try withMainMenu([item(#selector(ShellWindowController.closeTab(_:)), "w", .command, target: controller)]) {
+      XCTAssertTrue(window.performKeyEquivalent(with: try key(kVK_ANSI_W, "w", .command, in: window)))
+    }
+    XCTAssertNil(engine.snapshot(of: right))
+    XCTAssertNotNil(engine.snapshot(of: left))
   }
 
   func testVoiceOverReadsTheToolsAsAGroup() throws {

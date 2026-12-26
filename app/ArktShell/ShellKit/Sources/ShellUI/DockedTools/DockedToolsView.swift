@@ -26,6 +26,9 @@ final class DockedToolsView: NSView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+  /// False once the engine took the tools' view out: they are closed, and nothing may be asked of them.
+  var hasTools: Bool { tools.view.superview === self }
+
   /// Whether the tools have the keyboard.
   var holdsKeyboard: Bool { (window?.firstResponder as? NSView)?.isDescendant(of: self) == true }
 
@@ -39,12 +42,6 @@ final class DockedToolsView: NSView {
     return false
   }
 
-  /// Cmd-Shift-D, which the tools use themselves.
-  static func isDockShortcut(_ event: NSEvent) -> Bool {
-    event.type == .keyDown && event.charactersIgnoringModifiers?.lowercased() == "d"
-      && event.modifierFlags.intersection([.command, .control, .option, .shift]) == [.command, .shift]
-  }
-
   /// Lets go of the tools' view, unless the engine took it out or another card has it already.
   func release() {
     if tools.view.superview === self { tools.view.removeFromSuperview() }
@@ -52,9 +49,9 @@ final class DockedToolsView: NSView {
   }
 }
 
-/// Marks the place of what lies over the page while the page has no room for it. Takes no clicks: the tools below it
-/// stay in reach.
+/// Marks the whole page area of a card with docked tools: the infobar strip lies on it, and so does what lies over the
+/// page while the page has no room for it. Takes no clicks: the tools below it stay in reach.
 @MainActor
-final class PageMessageAnchor: NSView {
+final class PageAreaAnchor: NSView {
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
