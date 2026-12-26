@@ -737,6 +737,18 @@ final class MainMenuInventoryTests: XCTestCase {
     XCTAssertEqual(shiftCommandK.count, 1, "no other item binds Shift-Cmd-K")
   }
 
+  /// KB-043 (#1171): Share stands between Save Page As... and Print..., without a key.
+  func testShareSitsInTheFileMenuWithoutAKey() throws {
+    let file = try XCTUnwrap(built.menu.items.first { $0.title == "File" }?.submenu)
+    let index = file.indexOfItem(withTitle: "Share")
+    let share = try XCTUnwrap(file.item(at: index), "no Share")
+    XCTAssertEqual(share.action, #selector(ShellWindowController.shareCurrentPage(_:)))
+    XCTAssertNil(share.target, "reaches the main window's controller through the responder chain")
+    XCTAssertEqual(share.keyEquivalent, "")
+    XCTAssertEqual(file.item(at: index - 1)?.title, "Save Page As...")
+    XCTAssertEqual(file.item(at: index + 1)?.title, "Print...")
+  }
+
   /// KB-012 and KB-041 (#108): Pin Tab sits in the File menu on Cmd-D; Back to Pinned URL is unbound, as in Arc.
   /// Reset Space joins the Spaces menu's Space actions, without a key.
   func testPinnedTabItemsSitInTheFileAndSpacesMenus() throws {
