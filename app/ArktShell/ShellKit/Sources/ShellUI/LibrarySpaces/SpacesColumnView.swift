@@ -227,7 +227,7 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
     countField.stringValue = column.tabCount.formatted()
     setAccessibilityLabel(column.accessibilityLabel)
     let isEmpty = column.lines.isEmpty
-    well.restingText = owner?.model.isSearching == true ? "No matches" : "No tabs"
+    well.restingText = owner?.model.isSearching == true ? "No results" : "No tabs"
     well.isHidden = !isEmpty
     if isEmpty { giveUpFocus() }
     scrollView.isHidden = isEmpty

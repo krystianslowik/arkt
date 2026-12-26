@@ -141,7 +141,7 @@ final class ArchiveTests: ArktUITestCase {
     XCTAssertEqual(rowLabels(library), ["Manual tab"])
 
     search.typeText("zzz")
-    XCTAssertTrue(waitFor(emptyState(library, "No Results")))
+    XCTAssertTrue(waitFor(emptyState(library, "No results")))
     XCTAssertEqual(rowLabels(library), [])
 
     try foreground(app)
@@ -173,7 +173,7 @@ final class ArchiveTests: ArktUITestCase {
     confirm.click()
     let toast = library.descendants(matching: .any)[AXID.Toast.root]
     XCTAssertTrue(waitFor(toast, label: "The Archive has been cleared."))
-    XCTAssertTrue(waitFor(emptyState(library, "No Archived Tabs")))
+    XCTAssertTrue(waitFor(emptyState(library, "No archived tabs")))
     XCTAssertEqual(rowLabels(library), [])
   }
 

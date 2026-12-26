@@ -87,7 +87,7 @@ rows are not selectable on their own (proposal, open question 6).
 
 **Result presentation.** Rows stay in newest-first order; the matched substring is highlighted in the title at 35 %
 accent fill (a fill, never colored text). While a query or filter is active, the footer count reads "3 results", or
-"3 of 42 items" when only filters narrow the list. No matches: a centered "No Results" with 'Nothing in the Archive
+"3 of 42 items" when only filters narrow the list. No matches: a centered "No results" with 'Nothing in the Archive
 matches "zebra".' under it, and Restore is disabled.
 
 ## 5. The filters (BH-088)
@@ -162,7 +162,7 @@ stay enabled, also with an empty Archive.
   and the copy deleted.**, **The Archive has been cleared, but the copy could not be deleted.**, **The copy has been
   deleted.**, **The copy could not be deleted.**
 
-**After.** The store is emptied, the list shows the empty state ("No Archived Tabs" — final copy for the empty
+**After.** The store is emptied, the list shows the empty state ("No archived tabs" — final copy for the empty
 Archive belongs to the empty-states surface in #304; this is a placeholder), and a toast in the Archive window,
 16 pt above the footer's top edge, confirms: **The Archive has been cleared.** (wording: open question 4). No undo:
 the dialog said so, and Cmd-Z does not bring a cleared archive back.
@@ -351,7 +351,7 @@ states at 672 x 580, the command bar state at 1080 x 720), into
 |---|---|
 | `search` | empty search field, the full list in sidebar rows, a selected row, the auto-load row, Restore as the one primary |
 | `filtered` | live query "report" with the system focus ring: title matches highlighted, a folder opened to its matching child, "3 results" |
-| `no-results` | 'No Results' empty state for a query with no matches; Restore disabled |
+| `no-results` | 'No results' empty state for a query with no matches; Restore disabled |
 | `filters` | the native filter menu open (Work and Closed chosen) over the Space-tinted chips, "3 of 42 items" |
 | `clear` | the Clear Archive confirmation sheet with pill buttons |
 | `cleared` | after clearing: the empty archive and the confirmation toast |

@@ -320,7 +320,7 @@ final class SpacesHeadingCell: NSTableCellView {
 final class SpacesWellView: NSView {
   private let plate = ShadowPathLayer()
   let field = NSTextField(labelWithString: "No tabs")
-  /// What it says at rest: "No tabs", or "No matches" with a search.
+  /// What it says at rest: "No tabs", or "No results" with a search.
   var restingText = "No tabs" { didSet { restyle(animated: false) } }
   private(set) var isTarget = false
   private var pins = false
