@@ -52,8 +52,9 @@ Reload (`changed`), raised when a change needs a reload.
   "Permissions and Auto Picture in Picture go back to their defaults. Cookies and site data stay.", buttons Cancel and
   Reset Site. Reset Site is a neutral button with a red title and has no Return key (as Clear Archive and Delete Space); Esc
   cancels.
-  While the engine does not report Auto Picture in Picture, its row is hidden and the body is "Permissions go back to their
-  defaults. Cookies and site data stay."
+  Proposed, waits for the maintainer (#1252): while the engine does not report Auto Picture in Picture, its row is hidden,
+  the body is "Permissions go back to their defaults. Cookies and site data stay.", and focus starts on Cookies and site
+  data.
 - Site Settings opens Settings > Sites filtered to the host.
 
 ## Motion
