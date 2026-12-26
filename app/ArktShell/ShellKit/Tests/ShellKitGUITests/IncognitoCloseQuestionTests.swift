@@ -21,6 +21,10 @@ final class IncognitoCloseQuestionTests: XCTestCase {
     engine = InMemoryEngine(downloadFolder: folder)
     powerOff = NotificationCenter()
     windows = ShellWindowSet(engine: engine, sidebar: StubSidebar.sample())
+    engine.windowHostProvider = { [weak windows] request in
+      guard let windows else { preconditionFailure("the set outlives the test") }
+      return windows.host(for: request)
+    }
     windows.incognitoClose = IncognitoCloseQuestion(powerOff: powerOff)
     windows.downloads = DownloadsCenter(engine: engine, settings: AppSettings.ephemeral())
     windows.downloads?.announce = { _ in }
