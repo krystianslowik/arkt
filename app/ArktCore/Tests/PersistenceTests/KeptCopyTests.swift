@@ -64,6 +64,104 @@ struct KeptCopyTests {
     }
   }
 
+  // MARK: - Deleting it with Clear Archive
+
+  /// Only kept copies are listed and deleted: no file of the user's, no folder or link, no other backup, and nothing a
+  /// made-up name points to.
+  @Test func onlyKeptCopiesAreDeleted() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      let files = FileManager.default
+      let archive = ArchiveStore(database: try ArktDatabase.open(at: location.databaseURL))
+      defer { try? archive.database.close() }
+      #expect(try await archive.keptCopies().isEmpty)
+
+      let kept = location.keptBackupsDirectory
+      let unusable = Backups.unusableDirectory(in: location.backupsDirectory)
+      for folder in [kept, unusable] { try files.createDirectory(at: folder, withIntermediateDirectories: true) }
+      let (first, second) = (Backups.fileName(for: Self.at(1)), Backups.fileName(for: Self.at(2)))
+      let again = first.replacingOccurrences(of: ".sqlite", with: "-2.sqlite")          // `moveLocked`, a taken name
+      for name in [first, second, again] { try Data("ours".utf8).write(to: kept.appendingPathComponent(name)) }
+
+      let others = [
+        kept.appendingPathComponent("notes.txt"),
+        kept.appendingPathComponent(first.replacingOccurrences(of: ".sqlite", with: " copy.sqlite")),
+        kept.appendingPathComponent("Arkt-20269999T000000000Z.sqlite"),
+        location.preUpdateBackupsDirectory.appendingPathComponent(first),
+        location.preUpdateBackupsDirectory.appendingPathComponent(Backups.fileName(for: Self.at(3))),
+        location.backupsDirectory.appendingPathComponent(first), unusable.appendingPathComponent(first),
+        directory.appendingPathComponent("target.sqlite"),
+      ]
+      for file in others { try Data("not ours".utf8).write(to: file) }
+      let folder = kept.appendingPathComponent(Backups.fileName(for: Self.at(4)), isDirectory: true)
+      try files.createDirectory(at: folder, withIntermediateDirectories: true)
+      let link = kept.appendingPathComponent(Backups.fileName(for: Self.at(5)))
+      try files.createSymbolicLink(at: link, withDestinationURL: try #require(others.last))
+
+      let copies = try await archive.keptCopies()
+      #expect(copies.map(\.name) == [second, first, again])
+      #expect(copies.map(\.date) == [Self.at(2), Self.at(1), Self.at(1)])
+
+      let madeUp = ["../\(first)", "notes.txt", Backups.fileName(for: Self.at(3)), folder.lastPathComponent,
+                    link.lastPathComponent].map { KeptCopy(name: $0, date: Self.at(1)) }
+      try await archive.deleteKeptCopies(madeUp)
+      #expect(try await archive.keptCopies() == copies)
+      try await archive.deleteKeptCopies([copies[0]])
+      #expect(try await archive.keptCopies() == Array(copies.dropFirst()), "only the one that was named")
+      try await archive.deleteKeptCopies(copies)                                        // one is gone already
+
+      #expect(try await archive.keptCopies().isEmpty)
+      for file in others { #expect(try Data(contentsOf: file) == Data("not ours".utf8), "\(file.lastPathComponent)") }
+      #expect(files.fileExists(atPath: folder.path))
+      #expect(try files.destinationOfSymbolicLink(atPath: link.path) == others.last?.path)
+      #expect(files.fileExists(atPath: location.databaseURL.path))
+    }
+  }
+
+  /// A `Kept` or `BeforeUpdate` folder that is a link leads elsewhere: nothing is listed or deleted, and that is an
+  /// error, not "no copy". So is a folder that cannot be read.
+  @Test(arguments: ["Kept", "BeforeUpdate"])
+  func aLinkedFolderIsNotFollowed(name: String) async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory.appendingPathComponent("data", isDirectory: true))
+      let archive = ArchiveStore(database: try ArktDatabase.open(at: location.databaseURL))
+      defer { try? archive.database.close() }
+      let isKept = name == "Kept"
+      let elsewhere = directory.appendingPathComponent("elsewhere", isDirectory: true)
+      let folder = isKept ? elsewhere : elsewhere.appendingPathComponent("Kept", isDirectory: true)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      let file = folder.appendingPathComponent(Backups.fileName(for: Self.at(1)))
+      try Data().write(to: file)
+      let link = isKept ? location.keptBackupsDirectory : location.preUpdateBackupsDirectory
+      try FileManager.default.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try FileManager.default.createSymbolicLink(at: link, withDestinationURL: elsewhere)
+      await #expect(throws: (any Error).self) { try await archive.keptCopies() }
+      let copy = KeptCopy(name: file.lastPathComponent, date: Self.at(1))
+      await #expect(throws: (any Error).self) { try await archive.deleteKeptCopies([copy]) }
+      #expect(FileManager.default.fileExists(atPath: file.path))
+    }
+  }
+
+  @Test(.enabled(if: getuid() != 0, "root may do everything"))
+  func aCopyThatCannotBeDeletedIsReportedAndStays() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      let archive = ArchiveStore(database: try ArktDatabase.open(at: location.databaseURL))
+      defer { try? archive.database.close() }
+      let kept = location.keptBackupsDirectory
+      try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
+      try Data().write(to: kept.appendingPathComponent(Backups.fileName(for: Self.at(1))))
+      try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: kept.path)
+      defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: kept.path) }
+      let copies = try await archive.keptCopies()
+      #expect(copies.count == 1)
+      await #expect(throws: (any Error).self) { try await archive.deleteKeptCopies(copies) }
+      #expect(try await archive.keptCopies() == copies)
+      try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: kept.path)
+      await #expect(throws: (any Error).self) { try await archive.keptCopies() }
+    }
+  }
+
   /// The steps in `docs/restore-after-update.md`, with a corrected version and with the one from before the update.
   @Test(arguments: [true, false])
   func theWrittenStepsBringItBack(corrected: Bool) async throws {
