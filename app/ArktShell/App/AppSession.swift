@@ -510,7 +510,8 @@ final class AppSession {
 
   private var settingsWindow: SettingsWindowController?
   /// Clears browsing data (#637); nil while the engine cannot.
-  private(set) lazy var browsingDataClearer = BrowsingDataClearer(engine: engine.dataClearing)
+  private(set) lazy var browsingDataClearer = BrowsingDataClearer(
+    engine: engine.dataClearing, note: RunningClearingNote(defaults: AppEnvironment.userDefaults))
 
   /// Arkt > Settings... (Cmd-,): creates the window on first use, then fronts it, on `pane` or the last one shown.
   /// `extensionID`: Manage Extension... (#600), Extensions with that extension's details open.

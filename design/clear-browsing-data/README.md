@@ -94,7 +94,8 @@ an older picture here shows a pill, this one counts. Layout, order and copy of t
   most 4 pt. VoiceOver reads the new line once.
 - **Where the state lives**: outside the sheet and the Settings window, so both can close while the engine works.
 - **Quitting** during a clearing asks nothing and does not wait. What is gone stays gone, the rest may stay. The next launch
-  shows the ordinary caption: neither "Cleared just now" nor an error.
+  shows the ordinary caption: neither "Cleared just now" nor an error. A note on disk (the kinds and the start time) tells
+  that launch to forget the saved tab lists of a cut-off history clearing before it restores a tab (#612).
 - **After Close during a long wait**: the Settings row's caption says "Clearing..." and Clear... is disabled, then "Cleared
   just now". If something stayed, the caption says "Could not remove cookies." until the next try or until Arkt quits.
 - **Nothing at all was removed**: the line is "Could not remove cookies." alone, and the left button stays Cancel.

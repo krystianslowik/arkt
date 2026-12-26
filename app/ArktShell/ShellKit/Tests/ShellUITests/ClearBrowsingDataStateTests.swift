@@ -259,6 +259,56 @@ struct ClearBrowsingDataStateTests {
     #expect(left == [0], "the pages were gone when it was told")
   }
 
+  /// Quit in the middle: the engine never answers this run, and the next one gets the same kinds and start date.
+  @Test(arguments: [ClearingRange.sevenDays, .allTime])
+  func aClearingCutOffByAQuitIsFinishedAtTheNextLaunch(_ range: ClearingRange) async {
+    let data = InMemoryDataClearing([.init(.history, at: Self.now)]), note = RunningClearingNote.ephemeral()
+    var held: CheckedContinuation<Void, Never>?
+    data.beforeAnswer = { call in if case .clear = call { await withCheckedContinuation { held = $0 } } }
+    let since = range.start(now: Self.now, calendar: .current)
+    let quit = BrowsingDataClearer(data, note: note, now: { Self.now })
+    quit.clear(.init(kinds: [.history, .cache], range: range, since: since)) { _ in }
+    await settle { held != nil }
+
+    let next = InMemoryDataClearing()
+    let launched = BrowsingDataClearer(next, note: note, now: { Self.now })
+    var told: [BrowsingDataClearer.Request] = []
+    func finish(saved: Bool) {
+      launched.finishCutOff { kinds, start in
+        told.append(.init(kinds: kinds, range: range, since: start))
+        return saved
+      }
+    }
+    let expected = BrowsingDataClearer.Request(kinds: [.history, .cache], range: range, since: since)
+    finish(saved: false)
+    #expect(told == [expected])
+    finish(saved: true)
+    #expect(told == [expected, expected], "not saved the first time, so once more")
+    finish(saved: true)
+    #expect(told.count == 2, "only once when it is saved")
+    #expect(launched.status == .idle && next.calls.isEmpty, "nothing is cleared again")
+    held?.resume()
+    await settle { !quit.isClearing }
+  }
+
+  @Test(arguments: [Set<ClearableData>(), [.history]])
+  func aFinishedClearingLeavesNoNote(_ failing: Set<ClearableData>) async {
+    let data = InMemoryDataClearing([.init(.history, at: Self.now)]), note = RunningClearingNote.ephemeral()
+    data.failing = failing
+    let clearer = BrowsingDataClearer(data, note: note, now: { Self.now })
+    var stoodWhenTold = false
+    clearer.onCleared = { _, _ in stoodWhenTold = note.content != nil }
+    clearer.clear(.init(kinds: [.history], range: .allTime)) { _ in }
+    #expect(note.content == .init(kinds: ["history"]))
+    await settle { !clearer.isClearing }
+    #expect(note.content == nil)
+    #expect(stoodWhenTold == failing.isEmpty)
+    clearer.finishCutOff { _, _ in
+      Issue.record("nothing was cut off")
+      return true
+    }
+  }
+
   @Test func aSecondClearingFollowsTheFirst() async {
     let data = InMemoryDataClearing([.init(.history, at: Self.now), .init(.cookies, at: Self.now)])
     let clearer = BrowsingDataClearer(data, now: { Self.now })
