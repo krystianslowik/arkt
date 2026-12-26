@@ -1,0 +1,93 @@
+import AppKit
+import Archive
+import EngineAPI
+import ShellUI
+import SidebarModel
+
+/// The profiles of Settings > Spaces and Profiles (#611): the sidebar has their names and Spaces, the archive settings
+/// their times, the engine their data. Nothing shows while the engine offers only Default (#101).
+@MainActor
+public final class ProfilesModel: SettingsProfiles {
+  private let source: ModelSidebarSource
+  private let archive: ArchiveCoordinator
+  private let times: ArchiveSettingsModel
+  private let engine: any EngineClient
+  private let windows: ShellWindowSet
+  /// Being deleted by the engine: no Space can take them any more.
+  private var leaving: Set<ProfileID> = []
+
+  public init(source: ModelSidebarSource, archive: ArchiveCoordinator, times: ArchiveSettingsModel,
+              engine: any EngineClient, windows: ShellWindowSet) {
+    self.source = source
+    self.archive = archive
+    self.times = times
+    self.engine = engine
+    self.windows = windows
+    times.resetsEveryProfile = { [weak engine] in engine?.offersProfiles ?? false }
+  }
+
+  public var isOffered: Bool { engine.offersProfiles }
+
+  public var profiles: [SettingsProfile] {
+    let inLittleArkt = windows.littleArktProfiles
+    let downloading = Set(downloads?.downloads.filter(\.state.isActive).map(\.profile.rawValue) ?? [])
+    let known = source.sidebar.profiles.filter { !leaving.contains($0.id) }
+    return (known.filter { $0.id == Profile.defaultID } + known.filter { $0.id != Profile.defaultID }).map {
+      SettingsProfile(id: $0.id, name: $0.name, color: $0.color,
+                      archiveAfter: times.settings.tabThreshold(forProfile: $0.id).settingsTitle,
+                      favorites: source.children(of: .favorites(profile: $0.id)).count,
+                      isInLittleArkt: inLittleArkt.contains($0.id), isDownloading: downloading.contains($0.id))
+    }
+  }
+
+  private var downloads: (any EngineDownloads)? { engine as? any EngineDownloads }
+
+  /// Asks the sidebar itself, on a copy, so there is one rule.
+  public func nameProblem(_ name: String, for id: String?) -> ProfileNameProblem? {
+    var copy = source.sidebar
+    do {
+      if let id { try copy.renameProfile(id, to: name) } else { try copy.addProfile(name: name) }
+      return nil
+    } catch ProfileError.nameTaken(let holder) {
+      return .taken(copy.profile(holder)?.name ?? name)
+    } catch {
+      return .empty
+    }
+  }
+
+  public func add(name: String) -> String? { try? source.mutate { try $0.addProfile(name: name) } }
+
+  public func rename(_ id: String, to name: String) { _ = try? source.mutate { try $0.renameProfile(id, to: name) } }
+
+  public func setArchiveAfter(_ title: String, of id: String, everyProfile: Bool) {
+    guard let time = AutoArchiveThreshold(settingsTitle: title) else { return }
+    times.setTabThreshold(time, of: id, scope: everyProfile ? .allProfiles : .thisProfile)
+  }
+
+  public func setProfile(of space: SpaceID, to id: String, on window: NSWindow?,
+                         done: @escaping @MainActor (_ failure: String?) -> Void) {
+    windows.changeProfile(of: space, to: id, on: window, done: done)
+  }
+
+  /// The engine first: when it fails, nothing has changed. After it the profile is empty, so a quit in between loses
+  /// nothing more.
+  public func delete(_ id: String) -> Task<Bool, Never> {
+    guard (try? source.sidebar.checkRemovable(id)) != nil, leaving.insert(id).inserted else { return Task { false } }
+    return Task { [self] in
+      defer { leaving.remove(id) }
+      guard await engine.deleteProfile(EngineProfileID(id)),
+            (try? archive.removeProfile(id)) != nil else { return false }
+      times.removeProfile(id)
+      return true
+    }
+  }
+
+  public func observe(_ handler: @escaping @MainActor () -> Void) -> SidebarObservation {
+    let changes = source.observe { _ in handler() }
+    let loads = downloads?.observeDownloads { _ in handler() }
+    return SidebarObservation {
+      changes.cancel()
+      loads?.cancel()
+    }
+  }
+}

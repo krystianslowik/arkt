@@ -1,0 +1,444 @@
+import AppKit
+import Archive
+import CoreBridge
+import CoreTestSupport
+import EngineAPI
+@testable import EngineAPITestSupport
+import SidebarModel
+import XCTest
+@testable import ShellUI
+
+/// Settings > Spaces and Profiles with profiles (#611, design/profiles) in the real Settings window, over the real
+/// sidebar, archive and browser windows and an engine that offers profiles. Space Home uses Default, Office uses Work,
+/// and no Space uses Old.
+@MainActor
+final class ProfilesSettingsTests: XCTestCase {
+  private var fixtures: [Fixture] = []
+
+  override func setUp() async throws {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+  }
+
+  override func tearDown() async throws {
+    for fixture in fixtures { fixture.close() }
+    fixtures = []
+  }
+
+  @MainActor
+  private final class Fixture {
+    let engine = InMemoryEngine()
+    let source: ModelSidebarSource
+    let set: ShellWindowSet
+    let archive: ArchiveCoordinator
+    let times: ArchiveSettingsModel
+    let model: ProfilesModel
+    let settings: SettingsWindowController
+    let home: SpaceID, office: SpaceID
+    let work: String, old: String
+    var questions: [SpaceProfileQuestion] = []
+    /// What the question before a Space's change is answered with; nil: it stays open.
+    var agrees: Bool? = true
+    var openQuestion: (@MainActor (Bool) -> Void)?
+    private let suite = "dev.arkt.tests.profiles.\(UUID().uuidString)"
+
+    init(offers: Bool = true, onlyDefault: Bool = false) throws {
+      var sidebar = SidebarModel.Sidebar()
+      work = onlyDefault ? "" : try sidebar.addProfile(name: "Work")
+      old = onlyDefault ? "" : try sidebar.addProfile(name: "Old")
+      home = sidebar.addSpace(title: "Home")
+      office = sidebar.addSpace(title: "Office", profile: onlyDefault ? "default" : work)
+      try sidebar.addTab(url: EngineWorld.url("h"), title: "H", in: .today(home))
+      try sidebar.addTab(url: EngineWorld.url("w"), title: "W", in: .today(office))
+      source = ModelSidebarSource(sidebar: sidebar, now: { EngineWorld.now })
+      engine.offersProfiles = offers
+      engine.openProfiles = [EngineProfileID(work), EngineProfileID(old)]
+      set = ShellWindowSet(engine: engine, sidebar: source, hostLookup: { [engine] in engine.host(of: $0) })
+      archive = ArchiveCoordinator(source: source, store: FakeArchiveStore(), now: { EngineWorld.now })
+      times = ArchiveSettingsModel(state: FakeArchiveState(),
+                                   profiles: { [source] in source.sidebar.profiles.map(\.id) },
+                                   now: { EngineWorld.now })
+      model = ProfilesModel(source: source, archive: archive, times: times, engine: engine, windows: set)
+      var services = SettingsServices()
+      services.shortcutsMenu = { NSMenu() }
+      services.isSystemShortcut = { _ in false }
+      services.archiveRows = times.settingsRows
+      services.spaces = { [source] in SettingsSpaceSummary.list(from: source) }
+      services.profiles = model
+      let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+      settings = SettingsWindowController(settings: AppSettings(defaults: defaults), services: services)
+      set.profileMover.askForSpace = { [unowned self] question, _, answer in
+        questions.append(question)
+        if let agrees { answer(agrees) } else { openQuestion = answer }
+      }
+      settings.show(pane: .spaces)
+    }
+
+    func close() {
+      settings.profileSheet?.dismiss()
+      settings.window?.close()
+      for controller in set.controllers { controller.close() }
+      set.closeAllForTesting()
+      UserDefaults().removePersistentDomain(forName: suite)
+    }
+
+    // MARK: Reading and pressing
+
+    private static func view(_ identifier: String, in root: NSView) -> NSView? {
+      if root.accessibilityIdentifier() == identifier { return root }
+      for child in root.subviews { if let hit = view(identifier, in: child) { return hit } }
+      return nil
+    }
+
+    func control<T: NSView>(_ setting: String, as type: T.Type = NSButton.self, file: StaticString = #filePath,
+                            line: UInt = #line) throws -> T {
+      let root = try XCTUnwrap(settings.window?.contentView)
+      let found = Self.view(AXID.Settings.control("spaces", setting), in: root)
+      return try XCTUnwrap(found as? T, "no \(setting)", file: file, line: line)
+    }
+
+    func has(_ setting: String) -> Bool {
+      settings.window?.contentView.flatMap { Self.view(AXID.Settings.control("spaces", setting), in: $0) } != nil
+    }
+
+    func press(_ setting: String) throws { try control(setting).performClick(nil) }
+
+    func picker(_ space: SpaceID) throws -> SettingsPopUpButton {
+      try control("profileOf.\(space.uuidString)", as: SettingsPopUpButton.self)
+    }
+
+    func time(_ profile: String) throws -> SettingsPopUpButton {
+      try control("archiveAfter.\(profile)", as: SettingsPopUpButton.self)
+    }
+
+    var texts: [String] { settings.visibleTexts() }
+    var names: [String] { source.sidebar.profiles.map(\.name) }
+    func threshold(_ profile: String) -> AutoArchiveThreshold { times.settings.tabThreshold(forProfile: profile) }
+
+    func name() throws -> SettingsProfileNameField { try XCTUnwrap(settings.profileNameField) }
+
+    /// Types `text` over the name, as the field editor reports it.
+    func type(_ text: String) throws {
+      let field = try name()
+      settings.window?.makeFirstResponder(field.field)
+      field.text = text
+    }
+
+    func key(_ selector: Selector) throws {
+      let field = try name()
+      let editor = try XCTUnwrap(field.field.currentEditor() as? NSTextView)
+      _ = field.control(field.field, textView: editor, doCommandBy: selector)
+    }
+
+    func answer(_ button: KeyPath<DialogSheetView, ArchivePillButton?>) throws {
+      try XCTUnwrap(try XCTUnwrap(settings.profileSheet).view[keyPath: button]).performClick(nil)
+    }
+
+    func confirm() throws { try XCTUnwrap(settings.profileSheet).view.primaryButton.performClick(nil) }
+
+    var focused: String? { (settings.window?.firstResponder as? NSView)?.accessibilityIdentifier() }
+  }
+
+  private func make(offers: Bool = true, onlyDefault: Bool = false) throws -> Fixture {
+    let fixture = try Fixture(offers: offers, onlyDefault: onlyDefault)
+    fixtures.append(fixture)
+    return fixture
+  }
+
+  private static let returnKey = #selector(NSResponder.insertNewline(_:))
+  private static let escape = #selector(NSResponder.cancelOperation(_:))
+
+  // MARK: What shows
+
+  func testNothingAboutProfilesWhileTheEngineHasOne() throws {
+    let f = try make(offers: false)
+    XCTAssertFalse(f.has("newProfile"))
+    XCTAssertFalse(f.has("profile.default"))
+    XCTAssertFalse(f.has("profileOf.\(f.home.uuidString)"))
+    XCTAssertTrue(f.texts.contains("Archive Today tabs after"))
+    XCTAssertFalse(f.texts.contains("Profiles"))
+  }
+
+  func testOneProfileHasNoPickersAndKeepsTheArchiveRow() throws {
+    let f = try make(onlyDefault: true)
+    XCTAssertFalse(f.has("profileOf.\(f.home.uuidString)"))
+    XCTAssertTrue(f.has("newProfile"))
+    XCTAssertTrue(f.texts.contains("Used by Home and Office"))
+    try f.press("profile.default")
+    XCTAssertFalse(f.has("archiveAfter.default"), "the Archive group has it")
+    XCTAssertTrue(f.texts.contains("Archive Today tabs after"))
+    XCTAssertTrue(f.texts.contains(SettingsWindowController.defaultProfileNote))
+    XCTAssertFalse(f.has("deleteProfile.default"))
+  }
+
+  func testEachSpaceHasAPickerAndOneProfileIsOpenAtATime() throws {
+    let f = try make()
+    XCTAssertEqual(try f.picker(f.home).selectedTitle, "Default")
+    XCTAssertEqual(try f.picker(f.office).selectedTitle, "Work")
+    XCTAssertEqual(try f.picker(f.office).accessibilityLabel(), "Profile for Office")
+    XCTAssertEqual(try f.control("profile.\(f.work)").accessibilityLabel(), "Work, profile, used by Office")
+    try f.press("profile.\(f.work)")
+    XCTAssertTrue(f.has("archiveAfter.\(f.work)"))
+    XCTAssertFalse(try f.control("deleteProfile.\(f.work)").isEnabled)
+    XCTAssertTrue(f.texts.contains("Used by Office. Give that Space another profile first."))
+    try f.press("profile.\(f.old)")
+    XCTAssertFalse(f.has("archiveAfter.\(f.work)"))
+    XCTAssertTrue(try f.control("deleteProfile.\(f.old)").isEnabled)
+    try f.press("profile.\(f.old)")
+    XCTAssertFalse(f.has("profileName"))
+  }
+
+  /// A change made elsewhere shows, and the text being typed stays.
+  func testTypingSurvivesAChangeFromElsewhere() throws {
+    let f = try make()
+    try f.press("profile.\(f.old)")
+    try f.type("Old cli")
+    f.engine.beginDownload(url: EngineWorld.url("file"), filename: "file", totalBytes: 10)
+    _ = try f.source.addSpace(title: "Trips")
+    waitUntil("the new Space's picker") { f.texts.contains("Trips") }
+    XCTAssertEqual(try f.name().text, "Old cli")
+    XCTAssertTrue(try f.name().isEditing)
+    XCTAssertEqual(f.names, ["Default", "Work", "Old"])
+  }
+
+  // MARK: Names
+
+  func testReturnSavesANameAndATakenOneShowsAtOnce() throws {
+    let f = try make()
+    try f.press("profile.\(f.old)")
+    try f.type("work")
+    XCTAssertTrue(f.texts.contains("Another profile is called \"Work\"."))
+    try f.key(Self.returnKey)
+    XCTAssertEqual(f.names, ["Default", "Work", "Old"])
+    try f.type("")
+    XCTAssertFalse(f.texts.contains("A profile needs a name."), "the user may be retyping it")
+    try f.key(Self.returnKey)
+    XCTAssertTrue(f.texts.contains("A profile needs a name."))
+    try f.type("  Client ")
+    try f.key(Self.returnKey)
+    XCTAssertEqual(f.names, ["Default", "Work", "Client"])
+    XCTAssertEqual(try f.name().text, "Client")
+    XCTAssertTrue(try f.name().isEditing)
+  }
+
+  func testLeavingSavesAGoodNameAndPutsTheOldOneBackForABadOne() throws {
+    let f = try make()
+    try f.press("profile.\(f.old)")
+    try f.type("Work")
+    f.settings.window?.makeFirstResponder(nil)
+    XCTAssertEqual(try f.name().text, "Old")
+    try f.type("Client")
+    f.settings.window?.makeFirstResponder(nil)
+    XCTAssertEqual(f.names.last, "Client")
+    try f.type("Clients")
+    f.settings.window?.close()
+    XCTAssertEqual(f.names.last, "Clients")
+    XCTAssertNil(f.settings.expandedProfileID)
+  }
+
+  /// The view under a click must outlast it: the pane is built again only after the click.
+  func testLeavingTheNameKeepsTheViewsUntilTheClickIsOver() throws {
+    let f = try make()
+    try f.press("profile.\(f.old)")
+    let delete = try f.control("deleteProfile.\(f.old)")
+    try f.type("Client")
+    f.settings.window?.makeFirstResponder(nil)
+    XCTAssertTrue(try f.control("deleteProfile.\(f.old)") === delete)
+    XCTAssertNotNil(delete.window)
+    waitUntil("the row's new name") {
+      (try? f.control("profile.\(f.old)").accessibilityLabel())?.hasPrefix("Client") == true
+    }
+  }
+
+  func testEscapePutsTheNameBackThenClosesSettings() throws {
+    let f = try make()
+    try f.press("profile.\(f.old)")
+    try f.type("Client")
+    try f.key(Self.escape)
+    XCTAssertEqual(try f.name().text, "Old")
+    XCTAssertEqual(f.settings.window?.isVisible, true)
+    try f.key(Self.escape)
+    XCTAssertEqual(f.settings.window?.isVisible, false)
+    XCTAssertEqual(f.names.last, "Old")
+  }
+
+  // MARK: A new profile
+
+  func testANewProfileIsMadeByCreateAndTakesTheFocus() throws {
+    let f = try make()
+    try f.press("newProfile")
+    XCTAssertEqual(try f.name().text, "New Profile")
+    XCTAssertFalse(f.has("newProfile"))
+    try f.type("Work")
+    XCTAssertFalse(try f.control("createProfile").isEnabled)
+    try f.type("Trips")
+    try f.press("createProfile")
+    XCTAssertEqual(f.names, ["Default", "Work", "Old", "Trips"])
+    let made = try XCTUnwrap(f.source.sidebar.profiles.last)
+    XCTAssertEqual(f.focused, AXID.Settings.control("spaces", "profile.\(made.id)"))
+    XCTAssertFalse(f.has("profileName"), "the row stands closed")
+    XCTAssertEqual(try f.picker(f.home).items, ["Default", "Work", "Old", "Trips"])
+  }
+
+  func testEscapeCancelsANewProfileAndASecondOneIsNumbered() throws {
+    let f = try make()
+    try f.press("newProfile")
+    try f.key(Self.returnKey)
+    try f.press("newProfile")
+    XCTAssertEqual(try f.name().text, "New Profile 2")
+    try f.key(Self.escape)
+    XCTAssertEqual(f.focused, AXID.Settings.control("spaces", "newProfile"))
+    XCTAssertEqual(f.names.last, "New Profile")
+    try f.press("newProfile")
+    f.settings.select(.general, animated: false)
+    f.settings.select(.spaces, animated: false)
+    XCTAssertTrue(f.has("newProfile"), "another pane drops it")
+    XCTAssertEqual(f.names.count, 4)
+  }
+
+  // MARK: A Space's profile
+
+  func testASpaceGetsAnotherProfileAfterTheQuestionAndStaysInItsWindow() throws {
+    let f = try make()
+    let window = f.set.openWindow(opensFirstTab: false)
+    window.sidebarController.showSpace(f.home)
+    let row = try XCTUnwrap(f.source.children(of: .today(f.home)).first)
+    window.activate(node: row)
+    let page = try XCTUnwrap(window.engineTab(of: row))
+    try f.picker(f.home).select("Work")
+    XCTAssertEqual(f.questions, [SpaceProfileQuestion(space: "Home", profile: "Work", tabs: 1, hasOpenPage: true)])
+    XCTAssertEqual(f.source.space(f.home)?.profile, f.work)
+    XCTAssertEqual(try f.picker(f.home).selectedTitle, "Work")
+    XCTAssertEqual(window.sidebarController.currentSpace, f.home)
+    XCTAssertEqual(window.sidebarController.profile, f.work)
+    XCTAssertEqual(f.source.children(of: .today(f.home)), [row])
+    let now = try XCTUnwrap(window.engineTab(of: row))
+    XCTAssertNotEqual(now, page, "a page cannot change its profile")
+    XCTAssertEqual(f.engine.profile(of: try XCTUnwrap(f.engine.snapshot(of: now)?.window)), EngineProfileID(f.work))
+  }
+
+  func testCancelShowsTheOldProfileAgain() throws {
+    let f = try make()
+    f.agrees = nil
+    try f.picker(f.home).select("Work")
+    XCTAssertEqual(try f.picker(f.home).selectedTitle, "Work", "while the question is open")
+    XCTAssertEqual(f.source.space(f.home)?.profile, "default")
+    try XCTUnwrap(f.openQuestion)(false)
+    XCTAssertEqual(try f.picker(f.home).selectedTitle, "Default")
+  }
+
+  func testAProfileThatDoesNotOpenChangesNothingAndSaysSo() throws {
+    let f = try make()
+    f.engine.openProfiles = []
+    f.engine.failingProfiles = [EngineProfileID(f.work)]
+    try f.picker(f.home).select("Work")
+    waitUntil("the failure") { f.settings.profileSheet != nil }
+    XCTAssertEqual(f.source.space(f.home)?.profile, "default")
+    XCTAssertEqual(try f.picker(f.home).selectedTitle, "Default")
+  }
+
+  func testAnEmptySpaceChangesWithoutAQuestion() throws {
+    let f = try make()
+    let empty = try f.source.addSpace(title: "Empty")
+    waitUntil("its picker") { f.has("profileOf.\(empty.uuidString)") }
+    try f.picker(empty).select("Old")
+    XCTAssertTrue(f.questions.isEmpty)
+    XCTAssertEqual(f.source.space(empty)?.profile, f.old)
+  }
+
+  // MARK: Archive time (BH-083)
+
+  func testOnlyThisProfileLeavesAFollowerOfDefaultAlone() throws {
+    let f = try make()
+    try f.press("profile.default")
+    try f.time("default").select("24 hours")
+    XCTAssertEqual(f.threshold("default"), .tabsDefault, "nothing changes before the answer")
+    try f.confirm()
+    XCTAssertEqual(f.threshold("default"), .twentyFourHours)
+    XCTAssertEqual(f.threshold(f.work), .tabsDefault, "it never had a time of its own")
+    XCTAssertEqual(try f.time("default").selectedTitle, "24 hours")
+  }
+
+  func testAllProfilesAndCancel() throws {
+    let f = try make()
+    try f.press("profile.\(f.work)")
+    let before = try f.time(f.work).selectedTitle
+    try f.time(f.work).select("Never")
+    try f.answer(\.cancelButton)
+    XCTAssertEqual(try f.time(f.work).selectedTitle, before)
+    try f.time(f.work).select("Never")
+    try f.answer(\.secondaryButton)
+    XCTAssertEqual(["default", f.work, f.old].map(f.threshold), [.never, .never, .never])
+    XCTAssertNil(f.settings.profileSheet)
+  }
+
+  func testNoQuestionWhenTheOthersHaveThatTime() throws {
+    let f = try make()
+    f.times.setTabThreshold(.sevenDays, of: "default", scope: .allProfiles)
+    f.times.setTabThreshold(.oneHour, of: f.work, scope: .thisProfile)
+    try f.press("profile.\(f.work)")
+    try f.time(f.work).select("7 days")
+    XCTAssertNil(f.settings.profileSheet)
+    XCTAssertEqual(f.threshold(f.work), .sevenDays)
+  }
+
+  func testResetSetsEveryProfilesTimeOnceTheyShow() throws {
+    let f = try make()
+    f.times.setTabThreshold(.never, of: f.work, scope: .thisProfile)
+    f.times.resetToDefaults()
+    XCTAssertEqual(f.threshold(f.work), .tabsDefault)
+    let hidden = try make(offers: false)
+    hidden.times.setTabThreshold(.never, of: hidden.work, scope: .thisProfile)
+    hidden.times.resetToDefaults()
+    XCTAssertEqual(hidden.threshold(hidden.work), .never)
+  }
+
+  // MARK: Deleting
+
+  func testDeletingTakesTheDataFirstThenArchivesTheFavorites() async throws {
+    let f = try make()
+    let favorite = try f.source.addTab(url: EngineWorld.url("f"), title: "F", in: .favorites(profile: f.old))
+    f.times.setTabThreshold(.never, of: f.old, scope: .thisProfile)
+    try f.press("profile.\(f.old)")
+    try f.press("deleteProfile.\(f.old)")
+    XCTAssertTrue(f.engine.deletedProfiles.isEmpty)
+    try f.confirm()
+    XCTAssertFalse(try f.picker(f.home).items.contains("Old"), "no Space can take it any more")
+    await f.settings.pendingProfileDeletion?.value
+    XCTAssertEqual(f.engine.deletedProfiles, [EngineProfileID(f.old)])
+    XCTAssertEqual(f.names, ["Default", "Work"])
+    XCTAssertNil(f.source.node(favorite))
+    XCTAssertNil(f.times.settings.tabThresholdsByProfile[f.old])
+    XCTAssertEqual(f.focused, AXID.Settings.control("spaces", "newProfile"))
+    let isFlushed = await f.archive.flush()
+    XCTAssertTrue(isFlushed)
+  }
+
+  func testAFailedDeletionKeepsEverythingAndSaysSo() async throws {
+    let f = try make()
+    f.engine.keepsProfiles = true
+    let favorite = try f.source.addTab(url: EngineWorld.url("f"), title: "F", in: .favorites(profile: f.old))
+    try f.press("profile.\(f.old)")
+    try f.press("deleteProfile.\(f.old)")
+    try f.confirm()
+    await f.settings.pendingProfileDeletion?.value
+    XCTAssertEqual(f.names, ["Default", "Work", "Old"])
+    XCTAssertTrue(f.has("profile.\(f.old)"))
+    XCTAssertNotNil(f.source.node(favorite))
+    XCTAssertNotNil(f.settings.profileSheet)
+  }
+
+  /// A download that started while the question was open.
+  func testTheAnswerIsCheckedAgain() throws {
+    let f = try make()
+    try f.press("profile.\(f.old)")
+    try f.press("deleteProfile.\(f.old)")
+    f.engine.addScriptedDownload(DownloadItem(id: DownloadID("d"), url: EngineWorld.url("d"), filename: "d",
+                                              state: .inProgress, profile: EngineProfileID(f.old)))
+    try f.confirm()
+    XCTAssertNil(f.settings.pendingProfileDeletion)
+    XCTAssertTrue(f.texts.contains("A download is still running. Wait for it or cancel it first."))
+    XCTAssertFalse(try f.control("deleteProfile.\(f.old)").isEnabled)
+    XCTAssertEqual(f.names.last, "Old")
+  }
+}

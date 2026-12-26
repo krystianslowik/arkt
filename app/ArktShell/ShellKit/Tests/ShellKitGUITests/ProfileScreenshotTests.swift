@@ -42,6 +42,105 @@ final class ProfileScreenshotTests: XCTestCase {
     }
   }
 
+  // MARK: Settings (#611)
+
+  /// The profiles as Settings gets them, without a browser window behind.
+  @MainActor
+  private final class Profiles: SettingsProfiles {
+    var isOffered: Bool { true }
+    var profiles: [SettingsProfile]
+    init(_ profiles: [SettingsProfile]) { self.profiles = profiles }
+    func nameProblem(_ name: String, for id: String?) -> ProfileNameProblem? {
+      if name.isEmpty { return .empty }
+      return profiles.first { $0.id != id && $0.name.lowercased() == name.lowercased() }.map { .taken($0.name) }
+    }
+    func add(name: String) -> String? { nil }
+    func rename(_ id: String, to name: String) {}
+    func setArchiveAfter(_ title: String, of id: String, everyProfile: Bool) {}
+    func setProfile(of space: SpaceID, to id: String, on window: NSWindow?,
+                    done: @escaping @MainActor (_ failure: String?) -> Void) { done(nil) }
+    func delete(_ id: String) -> Task<Bool, Never> { Task { false } }
+    func observe(_ handler: @escaping @MainActor () -> Void) -> SidebarObservation { SidebarObservation {} }
+  }
+
+  private static let long = "Research and long reading for the whole of next year"
+
+  func testSettingsShots() throws {
+    let three = profiles(["Default", "Work", "Old client"])
+    let spaces = [("Personal", 0), ("Work", 1), ("Reading", 0)]
+    let many = ["Default", "Work"] + (3...12).map { "Client \($0)" }
+    for flavor in [ThemeFlavor.light, .dark] {
+      try settings("one", flavor, profiles(["Default"]), [("Personal", 0), ("Reading", 0)])
+      try settings("pane", flavor, three, spaces)
+      try settings("detail", flavor, three, spaces) { $0.expandedProfileID = "1" }
+      try settings("unused", flavor, three, spaces) { $0.expandedProfileID = "2" }
+      try settings("default", flavor, three, spaces) { $0.expandedProfileID = "default" }
+      try settings("new", flavor, three, spaces) { $0.isNamingProfile = true }
+      try settings("name-taken", flavor, three, spaces, open: { $0.expandedProfileID = "2" }, type: "Work")
+      try settings("new-taken", flavor, three, spaces, open: { $0.isNamingProfile = true }, type: "Work")
+      try settings("twelve", flavor, profiles(many), spaces)
+      try settings("long", flavor, profiles(["Default", Self.long]),
+                   [("Personal", 0), (Self.long, 1), ("Reading list for the train", 1), ("Trips", 1), ("Side", 1)]) {
+        $0.expandedProfileID = "1"
+      }
+      try dialog("delete", flavor, ProfileDialogs.delete(three.profiles[2]))
+      try dialog("archive", flavor, ProfileDialogs.archiveTime("24 hours", of: "Work", others: 2))
+      try dialog("space", flavor, SpaceProfileQuestion(space: "Reading", profile: "Work", tabs: 3,
+                                                       hasOpenPage: true).content)
+      try dialog("space-favorites", flavor, SpaceProfileQuestion(
+        space: "Reading", profile: "Work", tabs: 3, hasOpenPage: true, closesFavoritesOf: "Default").content)
+      try dialog("not-deleted", flavor, ProfileDialogs.notDeleted("Old client"))
+    }
+  }
+
+  private func profiles(_ names: [String]) -> Profiles {
+    Profiles(names.enumerated().map { index, name in
+      SettingsProfile(id: index == 0 ? "default" : "\(index)", name: name, color: index, archiveAfter: "12 hours",
+                      favorites: 4)
+    })
+  }
+
+  private func settings(_ name: String, _ flavor: ThemeFlavor, _ profiles: Profiles, _ spaces: [(String, Int)],
+                        open: (SettingsWindowController) -> Void = { _ in }, type text: String? = nil) throws {
+    let suite = "dev.arkt.tests.profileShots.\(UUID().uuidString)"
+    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    var services = SettingsServices()
+    services.shortcutsMenu = { NSMenu() }
+    services.isSystemShortcut = { _ in false }
+    services.archiveRows = SettingsArchiveRows(tabsAfter: { "12 hours" }, setTabsAfter: { _ in },
+                                               littleArktAfter: { "6 hours" }, setLittleArktAfter: { _ in }, reset: {})
+    let gradient = SpaceThemeCatalog.defaultFamily.theme(flavor).baseColors
+    let list = spaces.map {
+      SettingsSpaceSummary(id: SpaceID(), title: $0.0, gradient: gradient, icon: nil, pinned: 6, today: 4,
+                           profile: profiles.profiles[$0.1].id)
+    }
+    services.spaces = { list }
+    services.profiles = profiles
+    let controller = SettingsWindowController(
+      settings: AppSettings(defaults: try XCTUnwrap(UserDefaults(suiteName: suite))), services: services)
+    let window = try XCTUnwrap(controller.window)
+    window.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
+    controller.show(pane: .spaces)
+    defer { window.close() }
+    open(controller)
+    controller.refreshProfilesPane()
+    if let field = controller.profileNameField {
+      window.makeFirstResponder(field.field)
+      if let text { field.text = text }
+    }
+    try write(try XCTUnwrap(window.contentView), "settings-\(name)", flavor)
+    // The window scrolls; the whole pane too.
+    try write(try XCTUnwrap(controller.builtPane(.spaces)), "settings-\(name)-pane", flavor)
+  }
+
+  private func dialog(_ name: String, _ flavor: ThemeFlavor, _ content: DialogContent) throws {
+    let window = try XCTUnwrap(DialogSheet(content: content).window)
+    window.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
+    window.orderFront(nil)
+    defer { window.close() }
+    try write(try XCTUnwrap(window.contentView), "dialog-\(name)", flavor)
+  }
+
   private func window(_ name: String, _ flavor: ThemeFlavor, _ size: NSSize, profile: String) throws {
     var sidebar = SidebarModel.Sidebar()
     let id = try sidebar.addProfile(name: profile)

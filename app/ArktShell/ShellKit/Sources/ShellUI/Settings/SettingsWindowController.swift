@@ -108,6 +108,19 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   /// Settings > Spaces and Profiles > Archive (#448): the two pop-ups, refreshed after Reset all settings.
   var archiveTabsPopUp: SettingsPopUpButton?
   var archiveLittleArktPopUp: SettingsPopUpButton?
+  /// Settings > Spaces and Profiles > Profiles (#611): the open profile, whether a new one is being named, the profile
+  /// picked for a Space while its question is open, what the pane shows, the name field, the question or failure, the
+  /// observation while the window is open, and the deletion in flight (tests await it).
+  var expandedProfileID: String?
+  var isNamingProfile = false
+  var pickedProfiles: [SpaceID: String] = [:]
+  var shownProfilesState: ProfilesPaneState?
+  var profileNameField: SettingsProfileNameField?
+  var profileSheet: DialogSheet?
+  var profilesObservation: SidebarObservation?
+  var profileTargets: [NSObject] = []
+  var isProfilesRefreshScheduled = false
+  var pendingProfileDeletion: Task<Void, Never>?
   /// The Reset all settings confirmation while it shows (#617).
   var resetSheet: DialogSheet?
   /// Settings > Extensions (#600): the engine's observation while the window is open, the extension whose details
@@ -220,6 +233,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     observeShortcutEditor()
     observeExtensionShortcuts()
     observeInstalledExtensions()
+    observeProfiles()
     if !wasVisible {
       // The Spaces (and the preview's theme) may have changed while the window was closed, and so may the extensions.
       paneViews[.spaces] = nil
@@ -259,6 +273,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   public func select(_ pane: SettingsPane, animated: Bool) {
     guard pane != selectedPane || paneContainer.subviews.isEmpty else { return }
     if selectedPane == .shortcuts { cancelShortcutRecording() }
+    if selectedPane == .spaces { leaveProfiles() }
     let reduce = reduceMotion()
     // The old pane, as drawn now, fades out over the new one (a click only).
     let snapshot = animated ? paneContainer.subviews.first.flatMap(snapshot(of:)) : nil
@@ -425,6 +440,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   public func windowDidBecomeKey(_ notification: Notification) {
     refreshLiveRows()
     refreshExtensionsPane()          // a pin or developer mode changed elsewhere (#600)
+    refreshProfilesPane()            // a Little Arkt window closed (#611)
   }
 
   public func windowDidResize(_ notification: Notification) {
@@ -438,6 +454,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     extensionCommandsObservation?.cancel()
     extensionCommandsObservation = nil
     stopObservingInstalledExtensions()                // #600
+    stopObservingProfiles()                           // #611
     if let observer = shortcutObserver { services.shortcutEditor?.removeObserver(observer); shortcutObserver = nil }
     rememberPosition()
   }
@@ -467,7 +484,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   private static func keyViews(in view: NSView) -> [NSView] {
     var found: [NSView] = []
     for child in view.subviews {
-      if child is NSControl, !(child is NSTextField) || child is NSSearchField {
+      if child is NSControl, !(child is NSTextField) || child is NSSearchField || child is SettingsNameTextField {
         found.append(child)
       } else {
         found += keyViews(in: child)

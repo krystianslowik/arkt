@@ -211,6 +211,13 @@ public final class ArchiveCoordinator {
     source.removeSpace(id, at: now(), beforeDidChange: enqueue)
   }
 
+  /// Deletes profile `id` from the sidebar (#611: its Favorites are archived, reason `.manual`) and queues the entries
+  /// as `removeSpace` does. Returns them. Throws `ProfileError` for Default and for a profile that a Space uses.
+  @discardableResult
+  public func removeProfile(_ id: ProfileID) throws -> [ArchivedItem] {
+    try source.removeProfile(id, at: now(), beforeDidChange: enqueue)
+  }
+
   /// One auto-archive pass (BH-080, BH-084, BH-054, BH-048, BH-083): archives, with reason `.auto`, the Today tabs
   /// `AutoArchivePolicy` picks for `settings`' per-profile thresholds, idle time clamped to `startedAt`, minus
   /// `exempt` (visible tabs; media-playing ones once the engine reports them, BH-076). Returns what was archived;
