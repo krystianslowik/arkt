@@ -249,7 +249,7 @@ struct ShellTokensContrastTests {
   /// `primaryText`, the section labels in `secondaryText`, and the colour-count button's `sidebarItemHovered` fill.
   @Test(arguments: flavors)
   func themePopoverTextReadsOnItsSurface(flavor: ThemeFlavor) {
-    let surface = ShellTokens.themePopoverSurface.resolve(flavor)
+    let surface = ShellTokens.panelSurface.resolve(flavor)
     #expect(surface.alpha == 1)
     let primary = ShellContrastProbe.ratio(ShellTokens.primaryText.resolve(flavor), onOpaque: surface)
     let secondary = ShellContrastProbe.ratio(ShellTokens.secondaryText.resolve(flavor), onOpaque: surface)
@@ -261,9 +261,9 @@ struct ShellTokensContrastTests {
     #expect(onButton >= Contrast.minimumText, "secondaryText \(flavor) on the colour-count button: \(onButton)")
   }
 
-  @Test func themePopoverSurfaceIsTheDesignedPair() {
-    #expect(ShellTokens.themePopoverSurface.light == .srgb(hex: 0xFAF9F5))
-    #expect(ShellTokens.themePopoverSurface.dark == .srgb(hex: 0x262927))
+  @Test func panelSurfaceIsTheDesignedPair() {
+    #expect(ShellTokens.panelSurface.light == .srgb(hex: 0xFAF9F5))
+    #expect(ShellTokens.panelSurface.dark == .srgb(hex: 0x262927))
   }
 
   /// Why `toolbarSurface` is not Arc's measured strip (#186): Arc 1.168 draws the Toolbar on the card's own surface,
