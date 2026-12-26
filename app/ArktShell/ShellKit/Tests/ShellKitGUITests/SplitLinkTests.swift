@@ -148,6 +148,27 @@ final class SplitLinkTests: XCTestCase {
     harness.controller.close()
   }
 
+  /// The window closes before it acts: the sidebar is shared and still has the page's row, but it gets no pane, and the
+  /// closed window opens no page.
+  func testAWindowClosedInBetweenAddsNoPane() throws {
+    let harness = try Harness()
+    harness.controller.activate(node: harness.today)
+    let page = try harness.tab(harness.today)
+
+    XCTAssertEqual(harness.pick(in: page), .cancel)
+    harness.controller.close()
+    XCTAssertTrue(harness.controller.isClosed)
+    var turned = false
+    DispatchQueue.main.async { turned = true }       // runs after the window's own block
+    waitUntil("the turn in which the pane would open") { turned }
+
+    XCTAssertNotNil(harness.source.node(harness.today))
+    XCTAssertEqual(harness.panes(around: harness.today), [])
+    let rows = harness.source.children(of: .today(harness.space))
+    XCTAssertFalse(rows.contains { harness.url(of: $0) == Self.linked })
+    XCTAssertEqual(harness.refusals, [])
+  }
+
   /// A Peek has no pane of its own: the engine opens the link, as Open Link in New Tab does.
   func testALinkInAPeekIsTheEngines() throws {
     let harness = try Harness()

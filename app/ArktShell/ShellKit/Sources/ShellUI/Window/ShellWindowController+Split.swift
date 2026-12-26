@@ -503,7 +503,7 @@ extension ShellWindowController {
           let source = nodeByTab[activation.sourceTab] else { return false }
     let url = activation.url
     DispatchQueue.main.async { [weak self] in
-      guard let self else { return }
+      guard let self, !self.isClosed, !self.isWindowCloseRequested else { return }  // the window goes away
       if self.sidebar.node(source) == nil {         // the page's row went away in between
         self.open(url, inNewTab: true)
       } else {

@@ -92,7 +92,8 @@ public struct EngineHarness {
   public let findPage: FindPage?
   /// Reads the page's selection (rule 22). Nil: not applicable.
   public let selectedText: SelectedText?
-  /// Selects text in the page as the user would (rule 34). Nil: not applicable.
+  /// Selects text in the page as the user would, and clears it as the user would, by a click (rule 34). An engine
+  /// without pointer input may use a script if it reports the same. Nil: not applicable.
   public let selectText: SelectText?
   /// Puts the pointer over the link of a `findPage` page, and takes it away again (rule 23). A real engine that cannot take
   /// pointer input may focus and blur the link, which reaches the same renderer report. Nil: not applicable.
@@ -320,8 +321,9 @@ public struct EngineHarness {
 ///     `EngineExtensions` or without the `removableExtension` driver.
 ///
 /// 34. The page's selection (#568). `selectedText(of:)` is nil until text is selected in the tab's page, then that
-///     text, and nil again once the page's selection is removed, a new document commits or the tab closes; another tab
-///     keeps its own. Needs `findPage` and `selectText`. (Rules 28 to 33 belong to other open work.)
+///     text, and nil again once the user clears it by a click, a new document commits or the tab closes; another tab
+///     keeps its own. A script that removes the selection is not covered: Chromium may go on reporting the old text.
+///     Needs `findPage` and `selectText`. (Rules 28 to 33 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.
