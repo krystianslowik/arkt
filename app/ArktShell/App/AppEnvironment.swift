@@ -40,6 +40,17 @@ enum AppEnvironment {
       .appendingPathComponent("Library/Application Support/Arc", isDirectory: true)
   }
 
+  /// Where an import keeps its copies, and where a launch looks for those of an import that was cut short. A UI test
+  /// names its own folder, because its sandboxed runner has another temporary folder than the app.
+  static var scratchDirectory: URL {
+    #if DEBUG
+    if let path = ProcessInfo.processInfo.environment["ARKT_SCRATCH_DIR"], !path.isEmpty {
+      return URL(fileURLWithPath: path, isDirectory: true)
+    }
+    #endif
+    return FileManager.default.temporaryDirectory
+  }
+
   /// The defaults that hold app-level settings (the Toolbar). Debug and Profile builds use the
   /// `ARKT_DEFAULTS_SUITE` suite when it is set, so a test run never writes the real defaults; a suite name that
   /// would resolve to the real defaults stops the app instead of falling back to them.

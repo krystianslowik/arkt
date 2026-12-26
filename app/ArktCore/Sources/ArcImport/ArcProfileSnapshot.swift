@@ -53,13 +53,21 @@ public struct ArcProfileSnapshot: Sendable {
   public struct Operations: Sendable {
     public var copy: @Sendable (_ source: URL, _ destination: URL) throws -> Void
 
-    public init(copy: @escaping @Sendable (URL, URL) throws -> Void) { self.copy = copy }
+    public init(copy: @escaping @Sendable (URL, URL) throws -> Void) {
+      self.copy = {
+        try copy($0, $1)
+        ArcProfileSnapshot.unlock($1)
+      }
+    }
 
     public static let live = Operations(copy: { try FileManager.default.copyItem(at: $0, to: $1) })
   }
 
   /// Prefix of every scratch directory this type creates; `sweepStale` removes only directories with it.
   public static let directoryPrefix = "arkt-arc-snapshot-"
+
+  /// Names the process, so that no other one takes the copy of a running import for a leftover.
+  static func directoryName(process: Int32 = getpid()) -> String { "\(directoryPrefix)\(process)-\(UUID().uuidString)" }
 
   /// The scratch folder holding every profile copy.
   public let directory: URL
@@ -112,7 +120,7 @@ public struct ArcProfileSnapshot: Sendable {
     guard files.fileExists(atPath: root.path, isDirectory: &isDirectory), isDirectory.boolValue else {
       throw RootNotFound()
     }
-    let scratch = scratchParent.appendingPathComponent(directoryPrefix + UUID().uuidString, isDirectory: true)
+    let scratch = scratchParent.appendingPathComponent(directoryName(), isDirectory: true)
     do {
       try createPrivateDirectory(scratch)
       var profiles: [Profile] = []
@@ -123,7 +131,7 @@ public struct ArcProfileSnapshot: Sendable {
       }
       return ArcProfileSnapshot(directory: scratch, profiles: profiles)
     } catch {
-      try? files.removeItem(at: scratch)
+      delete(scratch)
       throw error
     }
   }
@@ -132,7 +140,7 @@ public struct ArcProfileSnapshot: Sendable {
   static func make(
     copying entries: [Entry], from source: URL, scratchParent: URL, operations: Operations
   ) throws -> ArcProfileSnapshot {
-    let scratch = scratchParent.appendingPathComponent(directoryPrefix + UUID().uuidString, isDirectory: true)
+    let scratch = scratchParent.appendingPathComponent(directoryName(), isDirectory: true)
     do {
       let destination = scratch.appendingPathComponent("profile", isDirectory: true)
       try createPrivateDirectory(scratch)
@@ -140,7 +148,7 @@ public struct ArcProfileSnapshot: Sendable {
       let profile = try copyProfile(from: source, to: destination, entries: entries, operations: operations)
       return ArcProfileSnapshot(directory: scratch, profiles: [profile])
     } catch {
-      try? FileManager.default.removeItem(at: scratch)
+      delete(scratch)
       throw error
     }
   }
@@ -157,21 +165,69 @@ public struct ArcProfileSnapshot: Sendable {
 
   /// Deletes the scratch directory. Safe to call more than once.
   public func remove() {
-    try? FileManager.default.removeItem(at: directory)
+    Self.delete(directory)
   }
 
-  /// Removes scratch directories left behind by a crashed or killed run. Call once at launch, before any snapshot is
-  /// made. Returns how many were removed.
+  /// Removes scratch directories left behind by a crashed or killed run, and never one that a running process made.
+  /// Called once at launch. Returns how many were removed.
   @discardableResult
-  public static func sweepStale(scratchParent: URL = FileManager.default.temporaryDirectory) -> Int {
+  public static func sweepStale(
+    scratchParent: URL = FileManager.default.temporaryDirectory, now: Date = Date()
+  ) -> Int {
     let files = FileManager.default
     let children = (try? files.contentsOfDirectory(at: scratchParent, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
     var removed = 0
-    for child in children where child.lastPathComponent.hasPrefix(directoryPrefix) {
+    for child in children where isLeftover(child, now: now) {
       guard (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { continue }
-      if (try? files.removeItem(at: child)) != nil { removed += 1 }
+      if delete(child) { removed += 1 }
     }
     return removed
+  }
+
+  /// Whether `url` is named like a scratch directory and no import can be using it: its process ended, or
+  /// the number now belongs to one that started later, by more than a minute because the clock can be set back. Earlier
+  /// versions left the process out of the name; their copies go after a day.
+  private static func isLeftover(_ url: URL, now: Date) -> Bool {
+    let name = url.lastPathComponent
+    guard name.hasPrefix(directoryPrefix),
+      let made = try? url.resourceValues(forKeys: [.creationDateKey]).creationDate
+    else { return false }
+    let rest = name.dropFirst(directoryPrefix.count)
+    if UUID(uuidString: String(rest)) != nil { return now.timeIntervalSince(made) > 24 * 60 * 60 }
+    let parts = rest.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+    guard parts.count == 2, let process = Int32(parts[0]), process > 0, UUID(uuidString: String(parts[1])) != nil
+    else { return false }
+    if process == getpid() { return false }
+    if kill(process, 0) != 0, errno == ESRCH { return true }
+    return startDate(of: process).map { $0.timeIntervalSince(made) > 60 } ?? false
+  }
+
+  static func startDate(of process: Int32) -> Date? {
+    var query = [CTL_KERN, KERN_PROC, KERN_PROC_PID, process]
+    var info = kinfo_proc()
+    var size = MemoryLayout<kinfo_proc>.stride
+    guard sysctl(&query, UInt32(query.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
+    let start = info.kp_proc.p_un.__p_starttime
+    return Date(timeIntervalSince1970: Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000)
+  }
+
+  /// Deletes `url`, one of Arkt's own copies, also when files in it are locked. Whether it is gone.
+  @discardableResult
+  private static func delete(_ url: URL) -> Bool {
+    let files = FileManager.default
+    unlock(url)
+    if (try? files.removeItem(at: url)) != nil { return true }
+    for name in (try? files.subpathsOfDirectory(atPath: url.path)) ?? [] { unlock(url.appendingPathComponent(name)) }
+    return (try? files.removeItem(at: url)) != nil
+  }
+
+  /// Takes the lock set in the Finder off a copy: it comes over with the file, and a locked file can be neither changed
+  /// nor deleted. A link is not followed, so the browser's own file keeps its lock.
+  private static func unlock(_ copy: URL) {
+    var info = stat()
+    guard lstat(copy.path, &info) == 0 else { return }
+    let locks = UInt32(UF_IMMUTABLE | UF_APPEND)
+    if info.st_flags & locks != 0 { _ = lchflags(copy.path, info.st_flags & ~locks) }
   }
 
   // MARK: - Copying
@@ -242,13 +298,13 @@ public struct ArcProfileSnapshot: Sendable {
           done.append(name)
         } catch {
           problem = isRefusal(error) ? .noPermission : .copyFailed
-          try? FileManager.default.removeItem(at: target)
+          delete(target)
           break
         }
       }
       if problem == nil, fingerprints(names, at: original) == before { return .success(done) }
       failure = problem ?? .changedWhileCopying
-      for name in names { try? FileManager.default.removeItem(at: destination.appendingPathComponent(name)) }
+      for name in names { delete(destination.appendingPathComponent(name)) }
     }
     return .failure(failure)
   }

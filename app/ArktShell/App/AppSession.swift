@@ -632,7 +632,8 @@ final class AppSession {
     let made: any ProfileImporting
     if let importing = engine as? any EngineImporting {
       made = ProfileImportCoordinator(engine: importing, importRecord: settingsStore,
-                                      keyProvider: KeychainSafeStorageKeyProvider())
+                                      keyProvider: KeychainSafeStorageKeyProvider(),
+                                      configuration: .init(scratchParent: AppEnvironment.scratchDirectory))
     } else {
       made = UnavailableProfileImporter()
     }
