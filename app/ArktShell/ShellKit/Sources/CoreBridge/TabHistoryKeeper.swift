@@ -20,15 +20,15 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
   private let sleep: @Sendable (Duration) async throws -> Void
 
   private var lists: [NodeID: SavedTabHistory] = [:]
-  /// The profile each list belongs to.
+  /// The profile each list and each reported one belongs to.
   private var profiles: [NodeID: ProfileID] = [:]
   /// The addresses in the lists of open pages, of every window that is not private: a page without a row, such as a
   /// Peek, can get one later.
   public var openPages: @MainActor () -> Set<URL> = { [] }
   /// Deleted addresses that open tabs may still have in their lists.
   private var forgotten: Set<URL> = []
-  /// The last list an open page reported, when a forgotten address was left out of it.
-  private var withheld: [NodeID: TabHistoryList] = [:]
+  /// The last list each open page reported, whole: what was left out is saved once the history lists it again.
+  private var reported: [NodeID: TabHistoryList] = [:]
   private var deletions = 0
 
   private var history: (any EngineBrowsingHistory)?
@@ -75,18 +75,13 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
   public func listChanged(_ list: TabHistoryList, of node: NodeID) {
     guard list.entries.indices.contains(list.current),
           let profile = Self.profile(of: node, in: sidebar()) else { return }
-    let isCut = !forgotten.isEmpty
-      && list.entries.contains { SavedTabHistory.storable($0.url).map(forgotten.contains) ?? false }
-    defer {
-      withheld[node] = isCut ? list : nil
-      if isCut { profiles[node] = profile }
-    }
+    reported[node] = list
+    profiles[node] = profile
     let new = SavedTabHistory(entries: list.entries.map { .init(url: $0.url, title: $0.title) }, current: list.current,
                               changed: now(), leavingOut: forgotten)
-    guard let new else { return drop(node) }
+    guard let new else { return remove(node) }
     if let old = lists[node], old.entries == new.entries, old.current == new.current { return }
     lists[node] = new
-    profiles[node] = profile
     changed(node)
   }
 
@@ -99,7 +94,7 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
   /// Call after every sidebar change.
   public func sidebarChanged() {
     let current = sidebar()
-    for node in Set(lists.keys).union(withheld.keys) {
+    for node in Set(lists.keys).union(reported.keys) {
       guard let profile = Self.profile(of: node, in: current), profile == profiles[node] else {
         drop(node)
         continue
@@ -153,7 +148,7 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
     let back = forgotten.intersection(visited)
     guard !back.isEmpty else { return }
     forgotten.subtract(back)
-    for (node, list) in withheld
+    for (node, list) in reported
     where list.entries.contains(where: { SavedTabHistory.storable($0.url).map(back.contains) ?? false }) {
       listChanged(list, of: node)
     }
@@ -167,7 +162,6 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
     forgotten.formUnion(gone)
     for (node, list) in lists where list.entries.contains(where: { gone.contains($0.url) }) {
       lists[node] = list.removing(gone)
-      if lists[node] == nil { profiles[node] = nil }
       unsaved.insert(node)
     }
     write()
@@ -175,14 +169,14 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
 
   /// Clear browsing data with History chosen: every list that changed since `date` goes, on disk at once; nil: all.
   /// That can be more than was visited since then, and leaves nothing of it; what the history still lists is saved
-  /// again from the tabs that are open.
+  /// again from the tabs that are open. Call it only after the engine has cleared the history: until then that still
+  /// lists what is about to go.
   public func forgetLists(changedSince date: Date?) {
     deletions += 1
     forgotten.formUnion(openPages().compactMap(SavedTabHistory.storable))
     for (node, list) in lists where date.map({ list.changed >= $0 }) ?? true {
       forgotten.formUnion(list.entries.map(\.url))
       lists[node] = nil
-      profiles[node] = nil
       unsaved.insert(node)
     }
     write()
@@ -191,7 +185,11 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
 
   private func drop(_ node: NodeID) {
     profiles[node] = nil
-    withheld[node] = nil
+    reported[node] = nil
+    remove(node)
+  }
+
+  private func remove(_ node: NodeID) {
     guard lists.removeValue(forKey: node) != nil else { return }
     changed(node)
   }
@@ -276,12 +274,14 @@ public final class ListForgettingHistory: EngineBrowsingHistory {
   }
 
   /// Which of the lists' pages the history has is asked before and after: a page that is gone was just deleted, one it
-  /// never listed stays. Without an answer nothing is deleted.
+  /// never listed stays, unless the whole history goes: then nothing should be left. Without an answer nothing is
+  /// deleted.
   public func delete(matching query: BrowsingHistoryQuery) async throws {
     let held = keeper.addresses
     var pages: Set<URL> = []
     if !held.isEmpty { pages = try await history.visited(among: Array(held)) }
     try await forgetting(pages) { try await history.delete(matching: query) }
+    if query == BrowsingHistoryQuery() { try await forgetting(held) {} }
   }
 
   /// `pages` leave the lists unless the history still lists them. When it cannot tell, all of them go; but after a

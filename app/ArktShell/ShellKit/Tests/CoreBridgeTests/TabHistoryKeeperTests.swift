@@ -204,6 +204,47 @@ import Testing
     #expect(world.store.lists.isEmpty)
   }
 
+  /// What the history still lists after the clearing comes back from the open tab, though that reports nothing new.
+  @Test func clearingKeepsWhatTheHistoryStillLists() async throws {
+    let world = World()
+    let (open, closed) = (try world.tab("a"), try world.tab("x"))
+    let keeper = world.keeper([closed: try saved(["x", "both"], at: 0)])
+    let (engineHistory, days) = history()
+    engineHistory.record(Self.page("a"), at: days[0])
+    keeper.follow(engineHistory)
+    keeper.listChanged(list(["both", "today", "a"], at: 2), of: open)
+    let day = try #require(engineHistory.calendar.dateInterval(of: .day, for: days[1]))
+    try await engineHistory.delete(matching: BrowsingHistoryQuery(interval: day))
+    keeper.forgetLists(changedSince: nil)
+    await eventually { keeper.savedList(of: open, openingAt: Self.page("a"))?.entries.count == 2 }
+    #expect(keeper.flushBlocking(atMost: nil))
+    #expect(names(world.store.lists[open]) == ["both", "a"])
+    #expect(world.store.lists[closed] == nil)
+  }
+
+  /// The history answers from before a deletion, and the answer comes after it: it names the page that is gone.
+  @Test func anAnswerFromBeforeADeletionBringsNothingBack() async throws {
+    let world = World()
+    let node = try world.tab("a")
+    let keeper = world.keeper()
+    let memory = MemoryBrowsingHistory()
+    let late = LateAnswers(memory)
+    keeper.follow(late)
+    keeper.listChanged(list(["a", "b", "c"], at: 0), of: node)
+    keeper.forget([Self.page("b")])
+    late.isHolding = true
+    memory.record(Self.page("b"))                                        // visited again, and asked for
+    await eventually { late.held.count == 1 }
+    try await memory.delete(matching: BrowsingHistoryQuery())            // and deleted again
+    keeper.forget([Self.page("b")])
+    late.isHolding = false
+    late.release()
+    await eventually { late.answers == 2 }
+    for _ in 0..<100 { await Task.yield() }
+    #expect(keeper.flushBlocking(atMost: nil))
+    #expect(names(world.store.lists[node]) == ["a", "c"])
+  }
+
   @Test func aFailedWriteIsTriedAgainWithTheNewestLists() async throws {
     let world = World()
     let node = try world.tab("a")
@@ -275,6 +316,21 @@ import Testing
     #expect(keeper.addresses == [Self.page("a"), Self.page("both")])
   }
 
+  /// "a" is in no history. A deletion of a part keeps it; of everything, nothing is left.
+  @Test func deletingTheWholeHistoryEmptiesTheLists() async throws {
+    let world = World()
+    let node = try world.tab("a")
+    let keeper = world.keeper([node: try saved(["a", "both", "never"], at: 0)])
+    let (engineHistory, _) = history()
+    let library = ListForgettingHistory(engineHistory, keeper: keeper)
+    try await library.delete(matching: BrowsingHistoryQuery(source: .local))
+    #expect(keeper.addresses == [Self.page("a"), Self.page("never")])
+    try await library.delete(matching: BrowsingHistoryQuery())
+    #expect(keeper.addresses.isEmpty)
+    #expect(keeper.flushBlocking(atMost: nil))
+    #expect(world.store.lists.isEmpty)
+  }
+
   @Test func aDeletionThatFailsLeavesTheLists() async throws {
     let world = World()
     let node = try world.tab("a")
@@ -334,6 +390,38 @@ private final class HalfDeletion: EngineBrowsingHistory {
     -> BrowsingHistoryPage { try await history.visits(matching: query, after: after, limit: limit) }
   func count(matching query: BrowsingHistoryQuery) async throws -> Int { try await history.count(matching: query) }
   func visited(among pages: [URL]) async throws -> Set<URL> { try await history.visited(among: pages) }
+  func favicons(of pages: [URL]) async -> [URL: Data] { await history.favicons(of: pages) }
+  func observe(_ handler: @escaping @MainActor () -> Void) -> EngineObservation { history.observe(handler) }
+}
+
+/// Holds what `visited(among:)` found back until `release()`.
+@MainActor
+private final class LateAnswers: EngineBrowsingHistory {
+  private let history: MemoryBrowsingHistory
+  var isHolding = false
+  private(set) var held: [CheckedContinuation<Void, Never>] = []
+  private(set) var answers = 0
+  init(_ history: MemoryBrowsingHistory) { self.history = history }
+
+  func release() {
+    let waiting = held
+    held = []
+    for asker in waiting { asker.resume() }
+  }
+
+  func visited(among pages: [URL]) async throws -> Set<URL> {
+    let found = try await history.visited(among: pages)
+    if isHolding { await withCheckedContinuation { held.append($0) } }
+    answers += 1
+    return found
+  }
+  func delete(matching query: BrowsingHistoryQuery) async throws { try await history.delete(matching: query) }
+  func delete(_ visits: [BrowsingVisit], source: BrowsingHistorySource) async throws {
+    try await history.delete(visits, source: source)
+  }
+  func visits(matching query: BrowsingHistoryQuery, after: BrowsingVisit?, limit: Int) async throws
+    -> BrowsingHistoryPage { try await history.visits(matching: query, after: after, limit: limit) }
+  func count(matching query: BrowsingHistoryQuery) async throws -> Int { try await history.count(matching: query) }
   func favicons(of pages: [URL]) async -> [URL: Data] { await history.favicons(of: pages) }
   func observe(_ handler: @escaping @MainActor () -> Void) -> EngineObservation { history.observe(handler) }
 }

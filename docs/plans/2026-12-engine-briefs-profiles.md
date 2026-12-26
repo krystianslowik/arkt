@@ -593,9 +593,12 @@ open would keep such a page. The engine must report deletions (`HistoryServiceOb
 which are only visits that got too old: those stay in the lists. A deletion of all history names no addresses.
 
 **Entries without a time.** `NavigationEntryRemover` takes deleted pages out of the lists of open tabs, but never the
-page shown (read). For a time range it compares the time of each entry. Our lists store none, so a restored entry may
-stay in the Back menu after a deletion by time. **To check:** that the remover reaches Arkt's windows, and which time a
-restored entry gets.
+page shown (read). For a time range it compares the time of each entry. Our lists store none, and a restored
+entry has none until it loads (read), so it stays in the Back menu after a deletion by time. The engine has to take such
+entries out itself.
+
+**Addresses with a user name and password.** The saved lists hold them without. `visited(among:)` should name a page
+whether or not its address in the history has them.
 
 **Test.** Contract check for both fakes: create with five entries at index 2; back has two, forward has two. Smoke:
 visit four loopback pages, go back one, quit, start; both menus are right; Back loads the page; the server log shows no
