@@ -408,6 +408,31 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertEqual(f.source.children(of: .today(f.office)), f.officeTabs)
   }
 
+  /// A page was opened while the profile was: the user had agreed to a move that closes none.
+  func testAMoveStopsWhenAPageWasOpenedMeanwhile() throws {
+    let f = try makeFixture(opensWork: false)
+    f.engine.heldProfiles = [f.work]
+    _ = f.dropOnto(f.office, [f.homeTabs[1]])
+    XCTAssertEqual(f.questions.map(\.hasOpenPage), [false])
+    waitUntil("the profile is asked for") { f.engine.waitingOpens(of: f.work) == 1 }
+    let page = try f.load(f.homeTabs[1])
+    f.engine.finishOpening(f.work)
+    waitUntil("the message shows") { f.window.toasts.current?.text == ProfileMover.changedMeanwhile }
+    XCTAssertEqual(f.window.engineTab(of: f.homeTabs[1]), page)
+    XCTAssertEqual(f.source.spaceID(containing: f.homeTabs[1]), f.home)
+  }
+
+  /// The sidebar refuses the move after the windows let go of the page: the same page comes back, not a new one.
+  func testARefusedMoveKeepsThePage() throws {
+    let f = try makeFixture()
+    let page = try f.load(f.homeTabs[0])
+    f.engine.holdClose(page)
+    XCTAssertFalse(f.set.profileMover.exchange([f.homeTabs[0]]) { false })
+    XCTAssertEqual(f.window.engineTab(of: f.homeTabs[0]), page)
+    XCTAssertEqual(f.window.currentTab, page)
+    XCTAssertEqual(f.engine.snapshot(of: page)?.isClosing, false)
+  }
+
   func testAMoveInsideAProfileIsNotAsked() throws {
     let f = try makeFixture()
     let old = try f.load(f.officeTabs[0])
@@ -587,6 +612,48 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertFalse(f.window.isClosed)
     XCTAssertEqual(f.source.spaceID(containing: f.homeTabs[0]), f.office, "nothing moved")
     XCTAssertEqual(f.window.splitState.closedPanes, [])
+  }
+
+  /// Two rows of one move, each on screen in a window of its own: the first window's page left, the second one's asks.
+  private func undoWaitingInASecondWindow(_ f: Fixture,
+                                          _ section: SpacesSectionController) throws -> (ShellWindowController, TabID) {
+    let (first, second) = (f.homeTabs[0], f.homeTabs[1])
+    section.move([first, second], toSpace: f.office)
+    let one = try f.load(first)
+    let other = f.set.openWindow(opensFirstTab: false)
+    other.activate(node: second)
+    let two = try XCTUnwrap(other.engineTab(of: second))
+    f.engine.holdClose(one)
+    f.engine.holdClose(two)
+    section.undo()
+    XCTAssertTrue(f.engine.answerDialog(one, accept: true))
+    waitUntil("the second page asks") { f.engine.snapshot(of: two)?.isClosing == true }
+    XCTAssertNil(f.window.currentTab, "the case under test")
+    return (other, two)
+  }
+
+  /// Another tab changes its profile between the two answers: the window whose page left is not forgotten.
+  func testAnotherMoveDuringAnUndoLeavesNoWindowWithoutItsPage() throws {
+    let f = try makeFixture()
+    let section = board(f)
+    let (other, two) = try undoWaitingInASecondWindow(f, section)
+    section.move([f.homeTabs[2]], toSpace: f.office)
+    XCTAssertNil(f.window.currentTab, "not loaded again before the answer")
+    XCTAssertTrue(f.engine.answerDialog(two, accept: false))
+    waitUntil("the first window shows its page again") { f.window.engineTab(of: f.homeTabs[0]) != nil }
+    XCTAssertEqual(f.window.currentNode, f.homeTabs[0])
+    XCTAssertEqual(other.engineTab(of: f.homeTabs[1]), two)
+  }
+
+  /// An extension closes the page that asks, in the second window: the first one shows its page again.
+  func testAPageThatGoesInAnotherWindowBringsTheFirstPageBack() throws {
+    let f = try makeFixture()
+    let section = board(f)
+    let (other, _) = try undoWaitingInASecondWindow(f, section)
+    f.engine.engineEndWindow(try XCTUnwrap(other.slots[f.work]?.window), reason: .extension)
+    waitUntil("the first window shows its page again") { f.window.engineTab(of: f.homeTabs[0]) != nil }
+    XCTAssertEqual(f.window.currentNode, f.homeTabs[0])
+    XCTAssertEqual(f.source.spaceID(containing: f.homeTabs[0]), f.office, "nothing moved")
   }
 
   /// The window closes while the Undo waits, and another profile's engine window still asks: no page opens again in it.
@@ -852,6 +919,20 @@ final class ProfileWindowTests: XCTestCase {
       return false
     }
     XCTAssertEqual(errors, [ProfileMover.waitsToClose])
+    XCTAssertEqual(f.window.engineTab(of: f.homeTabs[0]), page)
+  }
+
+  /// The same for a whole Space.
+  func testASpaceWithAPageThatWaitsForAnAnswerKeepsItsProfile() throws {
+    let f = try makeFixture()
+    f.set.profileMover.askForSpace = { _, _, answer in answer(true) }
+    let page = try f.load(f.homeTabs[0])
+    f.engine.holdClose(page)
+    f.engine.closeTab(page)
+    var changes: [ProfileMover.SpaceChange] = []
+    f.set.profileMover.changeProfile(of: f.home, to: f.work.rawValue, on: nil) { changes.append($0) }
+    XCTAssertEqual(changes, [.failed("A page is waiting for your answer, so Home keeps its profile.")])
+    XCTAssertEqual(f.source.space(f.home)?.profile, EngineProfileID.default.rawValue)
     XCTAssertEqual(f.window.engineTab(of: f.homeTabs[0]), page)
   }
 
