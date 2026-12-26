@@ -323,6 +323,7 @@ final class PrivatePagesTests: XCTestCase {
     XCTAssertEqual(window.privatePageToCloseOldest, source)
     f.engine.setAudible(peek, true)
     XCTAssertEqual(window.privatePageToCloseOldest, order[1])
+    window.window?.performClose(nil)
   }
 
   /// Close Oldest closes the top row that is neither shown nor playing sound, a muted page that plays included, and
