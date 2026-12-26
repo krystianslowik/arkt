@@ -10,6 +10,12 @@ extension PagePrompt {
     case .savePassword, .device, .lowDisk: false
     }
   }
+
+  /// A private window never offers to keep a password. Chromium does not ask there; if an engine does, the shell
+  /// answers `.dismiss` and shows nothing.
+  func isShown(inPrivateWindow isPrivate: Bool) -> Bool {
+    if isPrivate, case .savePassword = request { false } else { true }
+  }
 }
 
 /// The open prompts of one page, each kind of place in the order they came. One sheet is up at a time and the next

@@ -213,4 +213,58 @@ struct PagePromptQueueTests {
       #expect(prompt(.account(account)).isSheet == started)
     }
   }
+
+  @Test func aPrivateWindowNeverOffersToSaveAPassword() {
+    for isUpdate in [true, false] {
+      let save = prompt(.savePassword(SavePasswordPrompt(isUpdate: isUpdate, userName: "")))
+      #expect(!save.isShown(inPrivateWindow: true) && save.isShown(inPrivateWindow: false))
+    }
+    #expect(prompt(.signIn(SignInPrompt(isSecure: true))).isShown(inPrivateWindow: true))
+  }
+}
+
+/// The fields of a sign-in sheet.
+struct SignInFormTests {
+  private let saved = SignInPrompt(isSecure: true, userName: "robin-name", hasSavedPassword: true)
+
+  @Test func theSavedPasswordIsAnsweredWithoutBeingKnown() {
+    let form = SignInForm(saved)
+    #expect(form.showsSavedPassword && form.answer.fits(.signIn(saved)))
+    #expect(form.answer == .signIn(SignInCredentials(userName: "robin-name", password: .saved)))
+  }
+
+  @Test func typingReplacesTheSavedPassword() {
+    var form = SignInForm(saved)
+    form.setPassword("m")
+    #expect(!form.showsSavedPassword)
+    #expect(form.answer == .signIn(SignInCredentials(userName: "robin-name", password: .typed("m"))))
+  }
+
+  @Test func anotherUserNameDropsOnlyTheSavedPassword() {
+    var form = SignInForm(saved)
+    form.setUserName("robin-name")
+    #expect(form.showsSavedPassword)
+    form.setUserName("moss")
+    #expect(form.password == .typed(""))
+    form.setPassword("typed")
+    form.setUserName("robin-name")
+    #expect(form.password == .typed("typed"))
+  }
+
+  @Test func closingClearsThePasswordAndKeepsTheName() {
+    var form = SignInForm(saved)
+    form.setPassword("moss-secret")
+    form.clearPassword()
+    #expect(form.password == .typed("") && form.userName == "robin-name")
+  }
+
+  @Test func theFormPrintsNeitherField() {
+    var form = SignInForm(saved)
+    form.setPassword("moss-secret")
+    var dumped = ""
+    dump(form, to: &dumped)
+    for text in ["\(form)", String(reflecting: form), dumped] {
+      #expect(!text.contains("robin-name") && !text.contains("moss-secret"), "\(text)")
+    }
+  }
 }
