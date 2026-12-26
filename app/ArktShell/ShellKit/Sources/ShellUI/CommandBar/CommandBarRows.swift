@@ -360,10 +360,13 @@ final class CommandBarCellView: NSTableCellView {
   }
 
   private var startAlignment: NSTextAlignment { userInterfaceLayoutDirection == .rightToLeft ? .right : .left }
+  private var endAlignment: NSTextAlignment { userInterfaceLayoutDirection == .rightToLeft ? .left : .right }
 
   /// The secondary text's box is wider than what it holds: the text stands next to the title, in both directions. An
-  /// address always reads from left to right.
+  /// address always reads from left to right. What a folder path that was cut leaves of its box is on the inside: every
+  /// row ends at the same edge.
   private func applyDirection() {
+    if trailingText.alignment != endAlignment { trailingText.alignment = endAlignment }
     if subtitle.alignment != startAlignment { subtitle.alignment = startAlignment }
     let direction: NSWritingDirection = result?.secondaryTextIsAddress == true ? .leftToRight : .natural
     if subtitle.baseWritingDirection != direction { subtitle.baseWritingDirection = direction }

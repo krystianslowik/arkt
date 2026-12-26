@@ -96,6 +96,19 @@ final class CommandBarBookmarksWindowTests: XCTestCase {
     XCTAssertEqual(titles, ["Fern care", "fern"])
   }
 
+  /// An older text's answer that comes last does not take the place of the one for the text in the field.
+  func testALateAnswerDoesNotReplaceTheNewerOne() async throws {
+    try await type("moss")
+    try await type("fern")
+    pending.swapAt(0, 1)
+    await answer([mark("Fern care", "fern")])
+    XCTAssertEqual(titles, ["Fern care", "fern"])
+    await answer([mark("Moss care", "moss")])
+    XCTAssertEqual(titles, ["Fern care", "fern"])
+    try await type("fern c")
+    XCTAssertEqual(titles, ["Fern care", "fern c"], "and it is still the one kept for the next key")
+  }
+
   func testAnAnswerAfterTheBarClosedOrOpenedAgainIsDropped() async throws {
     try await type("moss")
     bar.hide()
@@ -169,6 +182,22 @@ final class CommandBarBookmarksWindowTests: XCTestCase {
     XCTAssertEqual(selected, 1)
   }
 
+  /// The bookmarks land above it: the user's suggestion stays selected, not the place it had.
+  func testASelectedSuggestionStaysSelectedWhenABookmarkComes() async throws {
+    var opened: [URL] = []
+    bar.onOpen = { url, _ in opened.append(url) }
+    bar.suggestionsProvider = { _ in ["moss garden", "moss green"] }
+    try await type("moss")
+    for _ in 0..<10_000 where titles.count < 3 { await Task.yield() }
+    XCTAssertEqual(titles, ["moss", "moss garden", "moss green"])
+    bar.barView.table.selectRowIndexes([1], byExtendingSelection: false)
+    await answer([mark("Moss care", "moss")])
+    XCTAssertEqual(titles, ["Moss care", "moss", "moss garden", "moss green"])
+    XCTAssertEqual(selected, 2)
+    bar.commit()
+    XCTAssertEqual(opened, [URLInputParser.searchURL(for: "moss garden")])
+  }
+
   /// The folders stand where a history row has its time, at most 160 wide; the selected row shows its verb.
   func testTheRowShowsItsFoldersUntilItIsSelected() async throws {
     try await type("moss")
@@ -188,6 +217,7 @@ final class CommandBarBookmarksWindowTests: XCTestCase {
     XCTAssertEqual(deep.trailingText.frame.width,
                    CommandBarGeometry.maximumFolderPathWidth + 2 * CommandBarGeometry.labelInset)
     XCTAssertEqual(deep.trailingText.lineBreakMode, .byTruncatingHead, "the inner folder stays")
+    XCTAssertEqual(deep.trailingText.alignment, .right, "it ends where the other rows end")
     XCTAssertFalse(deep.subtitle.isHidden, "the address keeps its place")
     XCTAssertTrue(plain.trailingText.isHidden)
     bar.barView.table.selectRowIndexes([0], byExtendingSelection: false)
