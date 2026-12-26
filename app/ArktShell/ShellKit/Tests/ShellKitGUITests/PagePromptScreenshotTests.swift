@@ -34,6 +34,10 @@ final class PagePromptScreenshotTests: XCTestCase {
       termsOfService: URL(string: "https://fieldguide.example/terms"), startedByUser: byUser))
   }
 
+  private static func day(_ year: Int, _ month: Int, _ day: Int) -> Date? {
+    Calendar.current.date(from: DateComponents(year: year, month: month, day: day, hour: 12))
+  }
+
   private static let signIn = PagePrompt.Request.signIn(SignInPrompt(isSecure: true, userName: "robin"))
 
   private static let shots: [(name: String, request: PagePrompt.Request, focusesLink: Bool)] = [
@@ -43,8 +47,8 @@ final class PagePromptScreenshotTests: XCTestCase {
     ("sheet-sign-in", signIn, false),
     ("sheet-open-app", .openApp(OpenAppPrompt(appName: "Notes", scheme: "notes", mayRemember: true)), false),
     ("sheet-certificate", .certificate([
-      ClientCertificate(id: "a", name: "Robin Moss", issuer: "Example Station CA", expires: nil),
-      ClientCertificate(id: "b", name: "Field Station", issuer: "Example Station CA", expires: nil),
+      ClientCertificate(id: "a", name: "Robin Moss", issuer: "Example Station CA", expires: day(2028, 3, 14)),
+      ClientCertificate(id: "b", name: "Field Station", issuer: "Example Station CA", expires: day(2027, 1, 2)),
     ]), false),
     ("sheet-unresponsive", .unresponsive(UnresponsivePrompt()), false),
     ("card-password", .savePassword(SavePasswordPrompt(isUpdate: false, userName: "robin")), false),
@@ -113,6 +117,13 @@ final class PagePromptScreenshotTests: XCTestCase {
           settle(0.3)
         }
         try save(controller, "\(shot.name)-\(suffix)")
+        if shot.name == "sheet-account" {
+          let sheet = try XCTUnwrap(controller.pagePrompts.sheet(for: tab))
+          try XCTUnwrap(sheet.view.list?.rows.first).performClick(nil)
+          settle(0.3)
+          XCTAssertTrue(sheet.view.confirmButton.isEnabled)
+          try save(controller, "sheet-account-chosen-\(suffix)")
+        }
       }
       let (controller, engine) = try makeWindow(stacked: true, dark: dark)
       defer { controller.close() }

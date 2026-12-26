@@ -277,7 +277,7 @@ final class PagePromptRow: NSButton {
     let became = super.becomeFirstResponder()
     if became {
       keyboardFocusRing.setFocused(true)
-      scrollToVisible(bounds)
+      scrollAboveFade()
     }
     return became
   }

@@ -104,6 +104,64 @@ final class PagePromptSheetTests: XCTestCase {
     XCTAssertTrue(sheet.view.bounds.contains(sheet.view.cancelButton.frame))
   }
 
+  func testTheScrollingPartFadesWhileThereIsMoreBelow() throws {
+    page.setFrameSize(NSSize(width: 300, height: 280))
+    let many = PagePrompt.Request.certificate((0..<30).map {
+      ClientCertificate(id: "\($0)", name: "Certificate \($0)", issuer: "CA", expires: nil)
+    })
+    let view = try raise(many).view
+    view.layoutSubtreeIfNeeded()
+    let scroll = view.scroll, document = try XCTUnwrap(scroll.documentView)
+    let mask = try XCTUnwrap(scroll.layer?.mask as? CAGradientLayer)
+    XCTAssertEqual(mask.frame, scroll.bounds)
+    let edge = try XCTUnwrap(mask.locations?[1]).doubleValue * scroll.bounds.height
+    XCTAssertEqual(edge, PagePromptMetrics.fade, accuracy: 0.01)
+    // A row that the keyboard reaches stands clear of the fade.
+    let row = try XCTUnwrap(view.list?.rows[10])
+    XCTAssertTrue(view.window?.makeFirstResponder(row) == true)
+    let place = row.convert(row.bounds, to: document)
+    XCTAssertTrue(scroll.documentVisibleRect.contains(place))
+    XCTAssertTrue(scroll.layer?.mask == nil
+                    || place.maxY <= scroll.documentVisibleRect.maxY - PagePromptMetrics.fade + 0.5)
+    document.scroll(NSPoint(x: 0, y: document.frame.maxY - scroll.documentVisibleRect.height))
+    XCTAssertNil(scroll.layer?.mask, "nothing more below")
+    document.scroll(.zero)
+    XCTAssertNotNil(scroll.layer?.mask)
+  }
+
+  func testInALowPageTheFieldWithTheKeyboardShows() throws {
+    page.setFrameSize(NSSize(width: 300, height: 200))
+    let view = try raise(signIn).view
+    view.layoutSubtreeIfNeeded()
+    let scroll = view.scroll, document = try XCTUnwrap(scroll.documentView)
+    for box in try [XCTUnwrap(view.passwordField), XCTUnwrap(view.userNameField), XCTUnwrap(view.passwordField)] {
+      view.window?.makeFirstResponder(box.field)
+      XCTAssertTrue(scroll.documentVisibleRect.contains(box.convert(box.bounds, to: document)))
+    }
+  }
+
+  func testNothingFadesWhereAllOfItShows() throws {
+    let view = try raise(certificates).view
+    view.layoutSubtreeIfNeeded()
+    XCTAssertNil(view.scroll.layer?.mask)
+  }
+
+  func testALongNameEndsWithDotsUntilItIsEdited() throws {
+    let name = String(repeating: "robin.moss.", count: 12) + "end"
+    let sheet = try raise(.signIn(SignInPrompt(isSecure: true, userName: name)))
+    sheet.view.layoutSubtreeIfNeeded()
+    let field = try XCTUnwrap(sheet.view.userNameField?.field)
+    sheet.panel.makeFirstResponder(nil)
+    XCTAssertEqual(field.cell?.lineBreakMode, .byTruncatingTail)
+    XCTAssertEqual(field.cell?.isScrollable, false, "it would cut the name without a sign")
+    // While it is edited the end of the name can be reached.
+    sheet.panel.makeFirstResponder(field)
+    let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+    editor.setSelectedRange(NSRange(location: name.utf16.count, length: 0))
+    editor.scrollRangeToVisible(editor.selectedRange())
+    XCTAssertGreaterThan(try XCTUnwrap(editor.superview as? NSClipView).bounds.minX, 0)
+  }
+
   func testAPageThatAsksIsEmptyAndOneThatHangsIsNotDimmed() throws {
     XCTAssertEqual(try raise(signIn).pageDim?.hidesPage, true)
     engine.navigate(tab, to: URL(string: "https://fieldguide.example/b")!)

@@ -55,15 +55,18 @@ final class PagePromptField: NSView, NSTextFieldDelegate {
     field.drawsBackground = false
     field.focusRingType = .none
     field.font = ShellType.body.font
+    // Not `isScrollable`, which would cut a long name without a sign; while it is edited the field scrolls anyway.
     field.lineBreakMode = .byTruncatingTail
     field.cell?.usesSingleLineMode = true
-    field.cell?.isScrollable = true
     field.delegate = self
     field.isEditable = !isFixed
     field.isSelectable = !isFixed
     field.setAccessibilityLabelWithCell(label)
     field.setAccessibilityIdentifierWithCell(kind == .password ? AXID.PagePrompt.password : AXID.PagePrompt.userName)
-    focus.onFocus = { [weak self] in self?.ring.setFocused(true) }
+    focus.onFocus = { [weak self] in
+      self?.ring.setFocused(true)
+      self?.scrollAboveFade()
+    }
     addSubview(field)
     menuButton.isHidden = true
     menuButton.target = self

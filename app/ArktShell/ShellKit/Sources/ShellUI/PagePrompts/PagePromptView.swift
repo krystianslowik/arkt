@@ -22,6 +22,8 @@ struct PagePromptMetrics {
   static let secondaryLineHeight: CGFloat = 16
   /// The least that shows between the title and the buttons when the page is too low for all of it.
   static let leastMiddle: CGFloat = 60
+  /// The bottom of the scrolling part that fades out while there is more below.
+  static let fade: CGFloat = PageInfoMetrics.fade
 }
 
 /// Draws one page prompt: who asks, the title, then sentences, fields, a list and a checkbox, and the buttons. The
@@ -70,7 +72,8 @@ final class PagePromptView: NSView {
   let leadingButton = ArchiveLinkButton(style: .secondary, title: "", fontSize: ControlStyle.normal.fontSize)
   let cancelButton = ArchivePillButton(style: .neutral, title: "")
   let confirmButton: ArchivePillButton
-  private let scroll = NSScrollView()
+  let scroll = NSScrollView()
+  private let fadeMask = CAGradientLayer()
   private let middle = FlippedView()
 
   init(draft: PagePromptDraft?, content: PagePromptContent, metrics: PagePromptMetrics) {
@@ -127,6 +130,14 @@ final class PagePromptView: NSView {
     scroll.autohidesScrollers = true
     scroll.scrollerStyle = .overlay
     scroll.borderType = .noBorder
+    scroll.wantsLayer = true
+    // The scroll view's layer is not flipped: the bottom edge is at location 0.
+    fadeMask.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor]
+    fadeMask.startPoint = CGPoint(x: 0.5, y: 0)
+    fadeMask.endPoint = CGPoint(x: 0.5, y: 1)
+    scroll.contentView.postsBoundsChangedNotifications = true
+    NotificationCenter.default.addObserver(self, selector: #selector(didScroll(_:)),
+                                           name: NSView.boundsDidChangeNotification, object: scroll.contentView)
     addSubview(scroll)
     if let userNameField, let passwordField {
       for label in [userNameLabel, passwordLabel] {
@@ -345,6 +356,7 @@ final class PagePromptView: NSView {
     let shown = min(content + reach, max(PagePromptMetrics.leastMiddle, maxHeight - y - below))
     middle.frame = NSRect(x: 0, y: 0, width: width, height: content + reach)
     scroll.frame = NSRect(x: 0, y: y, width: width, height: content > 0 ? shown : 0)
+    updateFade()
     y += content > 0 ? shown : 0
     y += buttonGap - reach
     countField.frame = NSRect(x: mirrored ? side + room - countSize.width : side,
@@ -360,6 +372,23 @@ final class PagePromptView: NSView {
     }
     linkKeyViews()
     return y + footer + side
+  }
+
+  @objc private func didScroll(_ note: Notification) { updateFade() }
+
+  /// Fades the bottom of the scrolling part out while there is more below, so no line looks cut in half.
+  private func updateFade() {
+    let height = scroll.bounds.height
+    guard height > 0, middle.frame.maxY > scroll.documentVisibleRect.maxY + 0.5 else {
+      scroll.layer?.mask = nil
+      return
+    }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    fadeMask.frame = scroll.bounds
+    fadeMask.locations = [0, NSNumber(value: Double(PagePromptMetrics.fade / height)), 1]
+    scroll.layer?.mask = fadeMask
+    CATransaction.commit()
   }
 
   /// What stands between the title and the buttons, from the top of its own view; returns its height, 0 for none.
@@ -538,17 +567,31 @@ extension PagePromptView: MessageCardContent {
     userNameField?.showKeyboardFocus(control != nil && control === userNameField?.editButton)
     for row in list?.rows ?? [] {
       row.keyboardFocusRing.setFocused(row === control)
-      if row === control { row.scrollToVisible(row.bounds) }
+      if row === control { row.scrollAboveFade() }
     }
     for button in [leadingButton, cancelButton, confirmButton] {
       button.keyboardFocusRing.setFocused(button === control)
     }
     for link in links {
       link.keyboardFocusRing.setFocused(link === control)
-      if link === control { link.scrollToVisible(link.bounds) }
+      if link === control { link.scrollAboveFade() }
     }
     for button in [closeButton, userNameField?.menuButton].compactMap({ $0 }) {
       button.keyboardFocusRing.setFocused(button === control)
     }
+  }
+}
+
+extension NSView {
+  /// Scrolls what the keyboard reached into sight, clear of the fade below it. AppKit moves only the nearest scroll
+  /// view, and a long list scrolls inside the part that scrolls.
+  func scrollAboveFade() {
+    scrollToVisible(bounds)
+    var outer = enclosingScrollView
+    while let next = outer?.enclosingScrollView { outer = next }
+    guard let document = outer?.documentView else { return }
+    var place = convert(bounds, to: document)
+    place.size.height += PagePromptMetrics.fade
+    document.scrollToVisible(place)
   }
 }
