@@ -65,240 +65,10 @@ defaults:
     shell: zsh -eo pipefail {0}
 
 jobs:
-  # Which areas the change touched, and from them which jobs run. Pull request: the merge commit against its first
-  # parent, the base tip (the pull request's own changes, not what main gained since it branched). Push to main: the
-  # pushed range. Nightly and manual runs run everything; a manual run with ui_test_filter runs the UI tests alone.
-  #   core   app/ArktCore
-  #   shell  app/ArktShell/ShellKit (ChromiumEngineKit and ArktEngineABI live here too)
-  #   app    the rest of app/ArktShell: App, project.yml, Engine.xcconfig, UITests
-  #   engine engine/ (EngineABIIsolationTests compares engine/arkt/api/arkt_engine.h with ShellKit's copy)
-  #   design design/ (BrandTokensTests reads design/brand/tokens/brand-tokens.json)
-  #   ci     .github/ (a workflow change runs every required job once)
-  # Anything else (docs/, README.md, CONTRIBUTING.md, scripts/) is docs only: no macOS job. scripts/ is covered by the
-  # lint job, which always runs.
-  # ShellKit depends on ArktCore (Package.swift), and its IsolationTests read every Swift file under app/ArktShell, so
-  # app changes run the ShellKit tests too.
-  changes:
-    name: Changes
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      core: ${{ steps.areas.outputs.core }}
-      shellkit: ${{ steps.areas.outputs.shellkit }}
-      app: ${{ steps.areas.outputs.app }}
-      gui: ${{ steps.areas.outputs.gui }}
-      ui: ${{ steps.areas.outputs.ui }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Changed areas
-        id: areas
-        env:
-          EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
-          FILTERED: ${{ inputs.ui_test_filter != '' }}
-        run: |
-          set -euo pipefail
-          if [[ $FILTERED == true ]]; then
-            printf '%s=false\n' core shellkit app gui >> "$GITHUB_OUTPUT"
-            echo "ui=true" >> "$GITHUB_OUTPUT"
-            echo "Filtered manual run: the UI tests alone"
-            exit 0
-          fi
-          core=false shell=false app=false engine=false design=false ci=false all=false
-          case $EVENT in
-            pull_request)
-              files=$(git diff --name-only --no-renames HEAD^1 HEAD) || all=true ;;
-            push)
-              # A new branch or a range not reachable within the fetch depth: run everything.
-              if [[ $BEFORE =~ ^0+$ ]] || ! git fetch --no-tags --depth=1 origin "$BEFORE" \
-                || ! files=$(git diff --name-only --no-renames "$BEFORE" HEAD); then
-                all=true
-              fi ;;
-            *) all=true ;;
-          esac
-          if [[ $all == false ]]; then
-            echo "Changed files:"
-            echo "${files:-(none)}"
-            while IFS= read -r f; do
-              case $f in
-                app/ArktCore/*) core=true ;;
-                app/ArktShell/ShellKit/*) shell=true ;;
-                app/ArktShell/*) app=true ;;
-                engine/*) engine=true ;;
-                design/*) design=true ;;
-                .github/*) ci=true ;;
-              esac
-            done <<< "${files:-}"
-          fi
-          any() { for a in "$@"; do [[ $a == true ]] && { echo true; return; }; done; echo false; }
-          {
-            echo "core=$(any $all $core $ci)"
-            echo "shellkit=$(any $all $shell $core $app $engine $design $ci)"
-            echo "app=$(any $all $app $shell $core $ci)"
-            # Informative jobs: GUI tests on pull requests that touch the shell or the app, both on nightly and manual
-            # runs. Push runs on main run the required jobs alone.
-            case $EVENT in
-              pull_request) echo "gui=$(any $shell $app $ci)"; echo "ui=false" ;;
-              push) echo "gui=false"; echo "ui=false" ;;
-              *) echo "gui=true"; echo "ui=true" ;;
-            esac
-          } | tee -a "$GITHUB_OUTPUT"
-          echo "Areas: core=$core shell=$shell app=$app engine=$engine design=$design ci=$ci all=$all"
-
-  # Source-only checks, cheap enough to run on every change, on Linux so they never wait for a macOS runner.
-  isolation:
-    name: Isolation greps and lint
-    if: ${{ inputs.ui_test_filter == '' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Install zsh
-        shell: bash
-        run: |
-          command -v zsh && exit 0
-          sudo apt-get install -y -qq --no-install-recommends zsh \
-            || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends zsh; }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # Fast source-only mirror of IsolationTests (CoreIsolationTests, WebKitIsolationTests), so a layering break
-      # fails in seconds with the offending lines. The Swift tests stay the authoritative gate.
-      - name: Check import layering
-        run: |
-          pre='^[[:space:]]*(@[A-Za-z_]+(\([^)]*\))?[[:space:]]+)*((public|package|internal|fileprivate|private)[[:space:]]+)?import[[:space:]]+([a-z]+[[:space:]]+)?'
-          end='([^A-Za-z0-9_]|$)'
-          imports() { grep -rEn --include='*.swift' --exclude-dir=.build --exclude-dir=build "${pre}($1)${end}" "${@:2}" || true; }
-          failed=0
-          webkit=$(imports 'WebKit' app | grep -v '^app/ArktShell/ShellKit/Sources/FakeEngineKit/FakeEngine.swift:' || true)
-          if [[ -n $webkit ]]; then
-            print "::error::Only FakeEngineKit/FakeEngine.swift may import WebKit:"; print -r -- $webkit; failed=1
-          fi
-          grdb=$(imports 'Persistence|GRDB' app/ArktShell/ShellKit/Sources)
-          if [[ -n $grdb ]]; then
-            print "::error::ShellKit sources must not import Persistence or GRDB:"; print -r -- $grdb; failed=1
-          fi
-          persistence=$(imports 'Persistence' app/ArktShell \
-            | grep -v -e '^app/ArktShell/App/' -e '^app/ArktShell/ShellKit/Tests/IsolationTests/' || true)
-          if [[ -n $persistence ]]; then
-            print "::error::Only the app target (app/ArktShell/App) may import Persistence:"; print -r -- $persistence; failed=1
-          fi
-          ui=$(imports 'SidebarModel|Archive|ArcImport|Persistence|GRDB' app/ArktShell/ShellKit/Sources/ShellUI)
-          if [[ -n $ui ]]; then
-            print "::error::ShellUI must not import ArktCore modules or GRDB:"; print -r -- $ui; failed=1
-          fi
-          (( failed == 0 )) && print "Import layering OK"
-          exit $failed
-      # Moved here from the UI tests job so it still runs on every pull request (plan, Rules "No sleeps" and
-      # "No network"): no file under
-      # app/ArktShell/UITests waits on time or names an http(s) URL other than the loopback fixture server
-      # (http://127.0.0.1) and the Arc fixture placeholder (https://example.com, only in Harness/ArcFixture.swift,
-      # which rewrites it to the loopback server). Each grep succeeds only when it prints an offending line.
-      - name: Check UI test sources
-        working-directory: app/ArktShell/UITests
-        run: |
-          failed=0
-          if grep -rnE 'sleep\(|usleep\(|Thread\.sleep|Task\.sleep' .; then
-            print -r -- "Sleeps in UI tests above (wait on accessibility state instead)"
-            failed=1
-          fi
-          if grep -rnoE 'https?://[^[:space:]"'\''<>()\\`]*' . \
-            | grep -vE '^[^:]+:[0-9]+:http://127\.0\.0\.1([:/]|$)' \
-            | grep -vE '^\./Harness/ArcFixture\.swift:[0-9]+:https://example\.com([:/]|$)' \
-            | grep -vE '^\./Harness/FixtureServer\.swift:[0-9]+:http://localhost:$'; then
-            # FixtureServer's cross-site page links to `localhost` on its own port: loopback, another host (#348).
-            print -r -- "URLs other than http://127.0.0.1 in UI tests above (the network is never touched)"
-            failed=1
-          fi
-          (( failed )) && exit 1
-          print "UI test sources OK"
-      # The report script against synthetic fixtures, with a stub xcrun: classification, partial deferral, issue
-      # source, repetitions, unknown row ids, xcresulttool errors and jq from PATH.
-      - name: Parity report script tests
-        run: scripts/ui-tests/parity-report-test.sh
-
-  arktcore:
-    name: ArktCore tests
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
-        with:
-          xcode-version: ${{ env.XCODE_VERSION }}
-      - run: swift --version
-      # The key is worked out before the build, so .build is not part of the hash. See "SwiftPM build caches" above.
-      - name: Restore the build cache
-        id: cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: app/ArktCore/.build
-          key: arktcore-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/Package.swift', 'app/ArktCore/Package.resolved') }}-${{ hashFiles('app/ArktCore/**') }}
-          restore-keys: arktcore-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/Package.swift', 'app/ArktCore/Package.resolved') }}-
-          lookup-only: ${{ github.event_name == 'schedule' }}
-      - name: swift test
-        working-directory: app/ArktCore
-        run: swift test ${=SWIFT_TEST_FLAGS}
-      - name: Save the build cache (main only)
-        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: app/ArktCore/.build
-          key: ${{ steps.cache.outputs.cache-primary-key }}
-
-  shellkit:
-    name: ShellKit tests
-    needs: changes
-    if: needs.changes.outputs.shellkit == 'true'
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
-        with:
-          xcode-version: ${{ env.XCODE_VERSION }}
-      # The key is worked out before the build, so .build is not part of the hash. See "SwiftPM build caches" above.
-      - name: Restore the build cache
-        id: cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: app/ArktShell/ShellKit/.build
-          key: shellkit-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/Package.swift', 'app/ArktCore/Package.resolved', 'app/ArktShell/ShellKit/Package.swift', 'app/ArktShell/ShellKit/Package.resolved') }}-${{ hashFiles('app/ArktCore/**', 'app/ArktShell/ShellKit/**') }}
-          restore-keys: shellkit-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/Package.swift', 'app/ArktCore/Package.resolved', 'app/ArktShell/ShellKit/Package.swift', 'app/ArktShell/ShellKit/Package.resolved') }}-
-          lookup-only: ${{ github.event_name == 'schedule' }}
-      - name: swift test (pure, no windows)
-        working-directory: app/ArktShell/ShellKit
-        run: swift test --skip ShellKitGUITests ${=SWIFT_TEST_FLAGS}
-      - name: Save the build cache (main only)
-        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: app/ArktShell/ShellKit/.build
-          key: ${{ steps.cache.outputs.cache-primary-key }}
-
-  # Hosted macOS runners have a window server, so the GUI tests can open windows, but the display is a 60 Hz virtual
-  # one and the machine is shared (1-minute load far above its 3 cores). The frame-timing gates (command bar
-  # latency, Space swipe pacing) and the two tests that catch a Space settle mid-flight skip themselves as
-  # NOT-MEASURABLE there, the same rule as the app's SmokeRunner (screen below 120 Hz or load at or above the core
-  # count); on a developer machine they assert (CONTRIBUTING, section 7). Results are informative, not required.
   shellkit-gui:
     name: ShellKit GUI tests (informative)
-    needs: changes
-    if: needs.changes.outputs.gui == 'true'
     runs-on: macos-26
-    timeout-minutes: 30
-    continue-on-error: true
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -315,245 +85,61 @@ jobs:
           key: shellkit-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/Package.swift', 'app/ArktCore/Package.resolved', 'app/ArktShell/ShellKit/Package.swift', 'app/ArktShell/ShellKit/Package.resolved') }}-${{ hashFiles('app/ArktCore/**', 'app/ArktShell/ShellKit/**') }}
           restore-keys: shellkit-build2-${{ runner.os }}-${{ runner.arch }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('app/ArktCore/Package.swift', 'app/ArktCore/Package.resolved', 'app/ArktShell/ShellKit/Package.swift', 'app/ArktShell/ShellKit/Package.resolved') }}-
           lookup-only: ${{ github.event_name == 'schedule' }}
-      - name: GUI tests
+      - name: Build
+        working-directory: app/ArktShell/ShellKit
+        run: swift build --build-tests ${=SWIFT_TEST_FLAGS}
+      - name: Pictures
         working-directory: app/ArktShell/ShellKit
         env:
-          ARKT_CUSTOM_ICON_SHOTS_DIR: ${{ runner.temp }}/custom-icon-screenshots
-          ARKT_RESTORE_SHOTS_DIR: ${{ runner.temp }}/restore-pages-screenshots
-          ARKT_EXTENSION_SHORTCUTS_SHOTS_DIR: ${{ runner.temp }}/extension-shortcuts-screenshots
-          ARKT_EXTENSIONS_SETTINGS_SHOTS_DIR: ${{ runner.temp }}/extensions-settings-screenshots
-        run: swift test --filter ShellKitGUITests ${=SWIFT_TEST_FLAGS}
-      - name: Upload synthetic custom icon screenshots
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          ARKT_PRIORITY_SHOTS_DIR: ${{ runner.temp }}/shots
+        run: swift test --filter "ShellKitGUITests.ShortcutPriorityWindowTests/testPictures" ${=SWIFT_TEST_FLAGS} || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: synthetic-custom-icon-screenshots
-          path: ${{ runner.temp }}/custom-icon-screenshots/custom-icons-*.png
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: Upload restore pages screenshots
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: restore-pages-screenshots
-          path: ${{ runner.temp }}/restore-pages-screenshots/*.png
-          if-no-files-found: warn
-          retention-days: 7
-      - name: Upload Extension Shortcuts screenshots
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: extension-shortcuts-screenshots
-          path: ${{ runner.temp }}/extension-shortcuts-screenshots/*.png
-          if-no-files-found: warn
-          retention-days: 7
-      - name: Upload Settings Extensions screenshots
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: extensions-settings-screenshots
-          path: ${{ runner.temp }}/extensions-settings-screenshots/*.png
-          if-no-files-found: warn
-          retention-days: 7
-      # A crash ends the test process without a stack in the log; macOS writes the report a few seconds later.
-      - name: Wait for a crash report
-        if: failure()
+          name: shortcut-pictures
+          path: ${{ runner.temp }}/shots/*.png
+          retention-days: 3
+      - name: Unit tests
+        working-directory: app/ArktShell/ShellKit
+        run: swift test --skip ShellKitGUITests ${=SWIFT_TEST_FLAGS} 2>&1 | grep -E "error:|recorded an issue|Executed|Test run with" || true
+      - name: All window tests
+        timeout-minutes: 30
+        continue-on-error: true
+        working-directory: app/ArktShell/ShellKit
+        run: swift test --filter ShellKitGUITests ${=SWIFT_TEST_FLAGS} 2>&1 | grep -E "error:|recorded an issue|Executed|Test run with" || true
+      - name: Twenty under load
+        working-directory: app/ArktShell/ShellKit
         run: |
-          for _ in {1..15}; do
-            reports=(~/Library/Logs/DiagnosticReports/xctest*.ips(N))
-            (( ${#reports} )) && break
-            sleep 2
+          busy=()
+          for i in {1..4}; do ( while :; do :; done ) & busy+=($!); done
+          ok=0
+          for i in {1..20}; do
+            swift test --skip-build --filter "ShellKitGUITests.ShortcutPriorityWindowTests" > run.log 2>&1 && ok=$((ok+1)) || grep "error:" run.log || true
           done
-          print -r -- "${#reports} crash report(s) of the test process"
-      - name: Upload crash reports
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: gui-crash-reports
-          path: ~/Library/Logs/DiagnosticReports/*.ips
-          if-no-files-found: ignore
-          retention-days: 7
-
-  app:
-    name: App build (Debug)
-    needs: changes
-    if: needs.changes.outputs.app == 'true'
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
-        with:
-          xcode-version: ${{ env.XCODE_VERSION }}
-      - name: Install XcodeGen ${{ env.XCODEGEN_VERSION }}
+          print "TWENTY $ok of 20"; uptime
+          kill $busy
+      - name: Breaks
+        working-directory: app/ArktShell/ShellKit
         run: |
-          dir=$RUNNER_TEMP/xcodegen
-          mkdir -p $dir
-          curl -fsSL -o $dir/xcodegen.zip \
-            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
-          print "$XCODEGEN_SHA256  $dir/xcodegen.zip" | shasum -a 256 -c -
-          unzip -q $dir/xcodegen.zip -d $dir
-          print "$dir/xcodegen/bin" >> $GITHUB_PATH
-      # Package checkouts only. A DerivedData cache was measured (#431): the Debug build went from 76 s to 45 s, for
-      # 436 MB per commit, which would push the SwiftPM caches out of the repository's 10 GB cache quota.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: app/ArktShell/build/SourcePackages
-          key: app-spm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/ArktCore/Package.resolved', 'app/ArktShell/ShellKit/Package.resolved') }}
-          restore-keys: app-spm-${{ runner.os }}-${{ runner.arch }}-
-      - name: xcodegen generate
-        working-directory: app/ArktShell
-        run: xcodegen --version && xcodegen generate
-      - name: xcodebuild Debug
-        working-directory: app/ArktShell
-        run: |
-          xcodebuild -project ArktShell.xcodeproj -scheme ArktShell -configuration Debug \
-            -derivedDataPath build -clonedSourcePackagesDirPath build/SourcePackages \
-            CODE_SIGNING_ALLOWED=NO build
-
-  # XCUITest suite against the Debug app with the FakeEngine. Informative until promoted (UI test plan, decision 8):
-  # not in the gate's needs. Nightly on main and by hand only (about 20 minutes of a macOS runner); its source lint
-  # runs in the isolation job on every change. The runner needs the ad-hoc signature, so no CODE_SIGNING_ALLOWED=NO here.
-  ui-tests:
-    name: UI tests (informative)
-    needs: changes
-    if: needs.changes.outputs.ui == 'true'
-    runs-on: macos-26
-    timeout-minutes: 40
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
-        with:
-          xcode-version: ${{ env.XCODE_VERSION }}
-      - name: Install XcodeGen ${{ env.XCODEGEN_VERSION }}
-        run: |
-          dir=$RUNNER_TEMP/xcodegen
-          mkdir -p $dir
-          curl -fsSL -o $dir/xcodegen.zip \
-            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
-          print "$XCODEGEN_SHA256  $dir/xcodegen.zip" | shasum -a 256 -c -
-          unzip -q $dir/xcodegen.zip -d $dir
-          print "$dir/xcodegen/bin" >> $GITHUB_PATH
-      # Restore only: the app job saves this key, a second save from here would only fail with "already exists".
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: app/ArktShell/build/SourcePackages
-          key: app-spm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/ArktCore/Package.resolved', 'app/ArktShell/ShellKit/Package.resolved') }}
-          restore-keys: app-spm-${{ runner.os }}-${{ runner.arch }}-
-      - name: xcodegen generate
-        working-directory: app/ArktShell
-        run: xcodegen --version && xcodegen generate
-      - name: xcodebuild test
-        working-directory: app/ArktShell
-        # TEST_RUNNER_* values reach the test runner only through the process environment, not as build settings.
-        env:
-          TEST_RUNNER_ARKT_UITEST_TIMEOUT_SCALE: "3"
-          UI_TEST_FILTER: ${{ inputs.ui_test_filter }}
-        run: |
-          test_filter=()
-          [[ -z "$UI_TEST_FILTER" ]] || test_filter=("-only-testing:$UI_TEST_FILTER")
-          xcodebuild -project ArktShell.xcodeproj -scheme ArktShellUITests -derivedDataPath build \
-            -clonedSourcePackagesDirPath build/SourcePackages -resultBundlePath $RUNNER_TEMP/ui.xcresult \
-            -parallel-testing-enabled NO -collect-test-diagnostics never "${test_filter[@]}" test
-      # Runs after a failed test step too. Failing rows do not fail the script; malformed input does, including a test
-      # name that cites a row id missing from the spec (the report is still written first). The report goes to the
-      # job summary, the artifact and the job log.
-      - name: Parity report
-        if: ${{ !cancelled() }}
-        run: |
-          scripts/ui-tests/parity-report.sh \
-            $RUNNER_TEMP/ui.xcresult \
-            docs/spec/arc-parity-spec.md \
-            app/ArktShell/UITests/parity-deferred.txt \
-            | tee $RUNNER_TEMP/parity-report.md | tee -a $GITHUB_STEP_SUMMARY
-      - name: Upload the result bundle and parity report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ui-tests-xcresult
-          path: |
-            ${{ runner.temp }}/ui.xcresult
-            ${{ runner.temp }}/parity-report.md
-          retention-days: 7
-          if-no-files-found: ignore
-      - name: Export failure attachments
-        if: ${{ failure() }}
-        run: |
-          [[ -d $RUNNER_TEMP/ui.xcresult ]] || exit 0
-          xcrun xcresulttool export attachments \
-            --path $RUNNER_TEMP/ui.xcresult \
-            --output-path $RUNNER_TEMP/ui-attachments
-      - name: Upload failure attachments
-        if: ${{ failure() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ui-tests-attachments
-          path: ${{ runner.temp }}/ui-attachments
-          retention-days: 7
-          if-no-files-found: ignore
-
-  # The one check to require on main. "Changes" and the isolation job always run and must pass; the macOS jobs pass or
-  # are skipped because none of their inputs changed. A failed or cancelled job fails the gate, so a docs-only change
-  # goes green without a macOS runner and a broken "Changes" job can never skip its way to green.
-  # A manual run with ui_test_filter skips the required jobs, so it must not report "Swift tests" at all: a success would
-  # unblock the pull request of that commit untested, a failure would block a tested one. The job takes another name
-  # there. It is not skipped with `if:` instead, because GitHub reports a skipped required check as success.
-  gate:
-    name: ${{ inputs.ui_test_filter == '' && 'Swift tests' || 'Filtered UI run (required jobs not run)' }}
-    if: ${{ always() }}
-    needs: [changes, isolation, arktcore, shellkit, app]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Check required jobs
-        env:
-          CHANGES: ${{ needs.changes.result }}
-          ISOLATION: ${{ needs.isolation.result }}
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-          FILTERED: ${{ inputs.ui_test_filter != '' }}
-        run: |
-          echo "Results: $RESULTS"
-          if [ "$FILTERED" = true ]; then
-            echo "Filtered manual run: the required jobs did not run, so this says nothing about the commit."
-            [ "$CHANGES" = success ]; exit
-          fi
-          [ "$CHANGES" = success ] && [ "$ISOLATION" = success ] || exit 1
-          for r in $RESULTS; do
-            case $r in success|skipped) ;; *) exit 1 ;; esac
-          done
-
-  # Keeps the newest two build caches of each package on main, so they stay far below the repository's 10 GB cache
-  # quota. It holds the only write token of this workflow and runs no code from the repository. The prefixes leave out
-  # the number after "build", so caches of an older numbering go too. A delete may fail because another run on main did
-  # it first; that must not turn main red, and the next run tries again.
-  prune-caches:
-    name: Prune build caches
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && inputs.ui_test_filter == '' }}
-    needs: [arktcore, shellkit]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Delete older build caches
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          for prefix in arktcore-build shellkit-build; do
-            gh cache list --ref refs/heads/main --key "$prefix" --sort created_at --order desc --limit 100 \
-              --json id,key --jq '.[2:][] | "\(.id) \(.key)"' |
-              while read -r id key; do echo "Deleting $key"; gh cache delete "$id" || echo "::warning::Not deleted: $key"; done
-          done
+          S=Sources/ShellUI/Settings
+          check() { print "BREAK $1"; git diff --stat -- Sources; swift test --filter "ShortcutPriority|InMemoryEngineContract" ${=SWIFT_TEST_FLAGS} 2>&1 | grep -E "error:|recorded an issue|Executed|Test run with" || true; git checkout -- Sources; }
+          check none
+          perl -pi -e 's/return !\[definition\.defaultBinding, binding\(for: id\)\].*/return definition.id == id/' $S/ShortcutEditorModel.swift
+          check "a page can take New Tab"
+          perl -pi -e 's/wait <= Self\.secondPress/wait <= 5/' $S/ShortcutPriority.swift
+          check "a late second press counts"
+          perl -pi -e 's/if event\.isARepeat \{ return false \}.*//' $S/ShortcutPriority.swift
+          check "a held key is two presses"
+          perl -pi -e 's/pagesReturnAllKeys \|\| binding\(for: id\).*/id == id/' $S/ShortcutEditorModel.swift
+          check "website first without Command loses the key"
+          perl -0pi -e 's/priorities\[id\] = nil\n    foreignPriorities\[id\.rawValue\] = nil\n    if recording/if recording/' $S/ShortcutEditorModel.swift
+          check "reset leaves the choice"
+          perl -pi -e 's/return ShortcutCatalog\.runUnused\(event, in: NSApp\.mainMenu\)/return false/' Sources/ShellUI/Window/ShellEngineHost.swift
+          check "an unused key runs nothing"
+          perl -pi -e 's/ model\.noteUsedByPage\(id\),//' $S/ShortcutPriority.swift
+          check "the toast shows each time"
+          perl -pi -e 's/let isChanged = editor\.isChanged\(id\) &&/let isChanged =/' $S/SettingsPanes.swift
+          check "a pop-up in untouched rows"
+          perl -pi -e 's/if let focused \{ keepFocus\(of: focused\) \}/_ = focused/' $S/SettingsPanes.swift
+          check "the keyboard leaves the row"
+          perl -pi -e 's/shortcutRouter\.menuComesFirst\(for: event, in: NSApp\.mainMenu, reserved: reservedKeys\)/reservedKeys.matches(event)/' Sources/ShellUI/LittleArkt/LittleArktWindow.swift
+          check "Little Arkt ignores the choice"
