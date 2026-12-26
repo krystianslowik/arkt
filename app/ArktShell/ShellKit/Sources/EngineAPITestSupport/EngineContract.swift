@@ -332,7 +332,10 @@ public struct EngineHarness {
 ///     for exactly that origin, so the site leaves the list unless a wider setting (a whole domain, a policy) holds.
 ///     Only this scheme, host and port change; its neighbors keep what they have. A permission given for one visit is
 ///     not on the list. The list and the reset cover every permission the engine's own prompts can store for a site,
-///     devices the user gave it (USB, serial, HID, Bluetooth) among them: until then the engine answers false.
+///     devices the user gave it (USB, serial, HID, Bluetooth) among them: until then the engine answers false. What has
+///     no `SitePermissionKind` shows as `hasOtherPermissions`. Known gap: access to files and folders that a site keeps
+///     is neither listed nor reset. The list is that of the engine's own profile, never a private one; whether an open
+///     private tab follows a change is up to the engine.
 ///     An open tab of the site in the normal profile hears of it with `.pageInfoChanged`, another site's tab does not.
 ///     These calls alone lead to no reload infobar, not even when a page info panel closes. Not applicable
 ///     to an engine whose `changesSitesWithoutTab` is false.

@@ -123,7 +123,12 @@ and translate exceptions (they live in the page's site controls).
   A site is a scheme, a host and a port. The port always shows, the scheme when it is not https or when two sites
   share a host. A reset that leaves the site on the list, because a setting for the whole domain or a policy still
   applies, says so beside the button instead of claiming a reset.
-  A name too long for its line loses its start, in the row and in the question: the end says whose site it is.
+  A name too long for its line loses whole labels from its start, in the row and in the question: the end says whose
+  site it is. The scheme stays before the dots ("http://...tram.example:8443").
+  What a site keeps without a permission of its own in the list (local network access, a chosen USB device) shows as
+  "Other permissions"; Reset Site removes it. The open site ends with "Open pages may need a reload."; there is no
+  reload bar in the tabs. Known gap: access to files and folders that a site keeps is not listed, and Reset Site does
+  not remove it.
 - **Changes apply at once**; there is no Save or Cancel. Every value is observed by every window (the
   `ToolbarSetting` pattern: one shared store, weak observers).
 - **Deep links**: other surfaces open a pane directly: the "Edit the shortcut" toast (BH-195) opens Shortcuts with the

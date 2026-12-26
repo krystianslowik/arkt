@@ -203,7 +203,7 @@ final class SiteSettingsWindowTests: XCTestCase {
     XCTAssertEqual(window.frame.height, height, "typing does not move the window's edge")
     XCTAssertTrue(view.search.currentEditor() === editor, "the cursor stays in the field")
     editor.insertText("ing", replacementRange: editor.selectedRange())
-    XCTAssertTrue(controller.visibleTexts().contains("No sites match."))
+    XCTAssertTrue(controller.visibleTexts().contains("No results"))
 
     editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
     XCTAssertEqual(view.search.stringValue, "")
@@ -329,6 +329,44 @@ final class SiteSettingsWindowTests: XCTestCase {
     XCTAssertEqual(engine.sitesWithPermissions().map(\.origin), [plain])
   }
 
+  /// A long name without https keeps "http://" before the dots and its port, in the row and in the question.
+  func testALongNameKeepsItsSchemeAndPort() throws {
+    let origin = "http://bank.example." + String(repeating: "long-label.", count: 12) + "other.example:8443"
+    let engine = InMemoryEngine()
+    engine.setPermission(.camera, to: .allow, forOrigin: origin)
+    let controller = open(engine)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    let shown = try row(origin, in: controller).shownLabel
+    XCTAssertTrue(shown.hasPrefix("http://\u{2026}long-label."), shown)
+    XCTAssertTrue(shown.hasSuffix(".other.example:8443"), shown)
+    try press("row.\(origin)", in: controller)
+    try press("reset", in: controller)
+    let title = try XCTUnwrap(controller.resetSheet).view.titleField.stringValue
+    XCTAssertTrue(title.hasPrefix("Reset settings for http://\u{2026}long-label."), title)
+    XCTAssertTrue(title.hasSuffix(".other.example:8443?"), title)
+  }
+
+  /// A site with nothing but permissions the list has no row for: it says so, and Reset Site takes it off the list.
+  func testOtherPermissionsHaveALineAndCanBeReset() throws {
+    let engine = InMemoryEngine()
+    engine.setOtherPermissions(forOrigin: Self.guide)
+    let controller = open(engine)
+    XCTAssertEqual(try row(Self.guide, in: controller).captionText, "Other permissions")
+    try press("row.\(Self.guide)", in: controller)
+    let details = try XCTUnwrap(controller.siteSettingsView?.openDetails)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    let line = try XCTUnwrap(details.othersRow)
+    XCTAssertEqual(line.labelText, "Other permissions")
+    XCTAssertLessThanOrEqual(line.frame.maxY, details.resetButton.frame.minY)
+    XCTAssertLessThanOrEqual(details.resetButton.frame.maxY, details.reloadLabel.frame.minY)
+    XCTAssertLessThanOrEqual(details.reloadLabel.frame.maxY, details.bounds.height)
+    XCTAssertTrue(details.resetButton.isEnabled)
+    try press("reset", in: controller)
+    try XCTUnwrap(controller.resetSheet).view.primaryButton.performClick(nil)
+    XCTAssertTrue(engine.sitesWithPermissions().isEmpty)
+    XCTAssertTrue(controller.visibleTexts().contains("No site has its own settings yet."))
+  }
+
   /// The engine keeps the site after a reset (a setting for the whole domain): nothing claims that it was reset.
   func testAResetThatChangesNothingSaysSo() throws {
     let controller = open(FixedEngine())
@@ -371,6 +409,10 @@ final class SiteSettingsWindowTests: XCTestCase {
     XCTAssertEqual(try row("https://\(host)", in: controller).labelLineBreak, .byTruncatingHead)
     let button = try find("row.https://\(host)", in: controller, as: NSButton.self)
     XCTAssertEqual(button.cell?.accessibilityLabel(), host)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    let shown = try row("https://\(host)", in: controller).shownLabel
+    XCTAssertTrue(shown.hasPrefix("\u{2026}long-label."), shown)
+    XCTAssertTrue(shown.hasSuffix("long-label.other.example"), shown)
 
     try press("row.https://\(host)", in: controller)
     try press("reset", in: controller)

@@ -19,10 +19,12 @@ final class SiteSettingsModel {
     var permissions: [SitePermission]
     /// The last reset left it on the list: a wider setting (a whole domain, a policy) still applies.
     var isKept = false
+    /// The site keeps something this list has no row for.
+    var hasOtherPermissions = false
 
     var id: String { origin }
     /// Anything Reset Site would change.
-    var canReset: Bool { permissions.contains { !$0.isDefault } }
+    var canReset: Bool { hasOtherPermissions || permissions.contains { !$0.isDefault } }
     /// The tile's letter; none for an address that starts with a sign.
     var letter: String {
       let name = host.hasPrefix("www.") ? host.dropFirst(4) : host[...]
@@ -106,8 +108,9 @@ final class SiteSettingsModel {
     sites = list.map { site in
       let shared = (hosts[site.host]?.count ?? 0) > 1
       return Site(origin: site.origin, name: Self.name(of: site, hostIsShared: shared), host: site.host,
-                  summary: Self.summary(site.permissions), permissions: site.permissions,
-                  isKept: isOpenSiteKept && site.origin == openOrigin)
+                  summary: Self.summary(site.permissions, others: site.hasOtherPermissions),
+                  permissions: site.permissions, isKept: isOpenSiteKept && site.origin == openOrigin,
+                  hasOtherPermissions: site.hasOtherPermissions)
     }
     if let filter, !filters.contains(where: { $0.kind == filter }) { self.filter = nil }
   }
@@ -170,10 +173,27 @@ final class SiteSettingsModel {
     return (scheme == "https://" && !hostIsShared ? "" : scheme) + HostDisplay.text(forHost: host) + port
   }
 
+  /// A name for a line it is too long for: labels go from the start of the host, because its end says whose site it is.
+  /// The scheme stays before the dots and the port at the end ("http://...tram.example:8443"). A label is cut only when
+  /// the last two do not fit: "...google.com" must not also stand for "not-google.com".
+  static func shortened(_ name: String, fits: (String) -> Bool) -> String {
+    if fits(name) { return name }
+    let scheme = name.range(of: "://").map { String(name[..<$0.upperBound]) } ?? ""
+    let host = name.dropFirst(scheme.count)
+    let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+    for count in stride(from: labels.count - 1, through: 2, by: -1) {
+      let short = scheme + "\u{2026}" + labels.suffix(count).joined(separator: ".")
+      if fits(short) { return short }
+    }
+    var end = labels.count > 2 ? Substring(labels.suffix(2).joined(separator: ".")) : host
+    while end.count > 1, !fits(scheme + "\u{2026}" + end) { end = end.dropFirst() }
+    return scheme + "\u{2026}" + end
+  }
+
   /// The permissions by what the site may do, each group in the engine's order: "Camera and microphone allowed,
   /// location blocked". A permission at its default is left out.
-  static func summary(_ permissions: [SitePermission]) -> String {
-    let groups: [String] = [PermissionSetting.allow, .ask, .block].compactMap { setting in
+  static func summary(_ permissions: [SitePermission], others: Bool = false) -> String {
+    var groups: [String] = [PermissionSetting.allow, .ask, .block].compactMap { setting in
       let group = permissions.filter { $0.setting == setting && !$0.isDefault }
       guard !group.isEmpty else { return nil }
       let names = group.map(name(inSentence:))
@@ -184,6 +204,7 @@ final class SiteSettingsModel {
       case .block: "\(list) blocked"
       }
     }
+    if others { groups.append("other permissions") }
     let text = groups.joined(separator: ", ")
     guard let first = text.first else { return "Uses your general settings" }
     return first.uppercased() + text.dropFirst()

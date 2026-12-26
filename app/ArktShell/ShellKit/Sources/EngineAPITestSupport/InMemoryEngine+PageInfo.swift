@@ -99,10 +99,11 @@ extension InMemoryEngine: EngineSiteSettings {
   }
 
   public func sitesWithPermissions() -> [SitePermissions] {
-    siteExceptions.filter { !$0.value.isEmpty }.map { origin, exceptions in
+    otherPermissionOrigins.union(siteExceptions.filter { !$0.value.isEmpty }.keys).map { origin in
       SitePermissions(origin: origin, host: Self.host(ofOrigin: origin),
-                      permissions: SitePermissionKind.allCases.filter { exceptions[$0] != nil }
-                        .map { permission($0, origin: origin) })
+                      permissions: SitePermissionKind.allCases.filter { siteExceptions[origin]?[$0] != nil }
+                        .map { permission($0, origin: origin) },
+                      hasOtherPermissions: otherPermissionOrigins.contains(origin))
     }.sorted { ($0.host, $0.origin) < ($1.host, $1.origin) }
   }
 
@@ -127,13 +128,20 @@ extension InMemoryEngine: EngineSiteSettings {
   }
 
   public func resetPermissions(forOrigin origin: String, from tab: TabID) {
-    guard siteExceptions.removeValue(forKey: origin) != nil else { return }
-    changed(origin, from: tab)
+    if removePermissions(of: origin) { changed(origin, from: tab) }
   }
 
   public func resetPermissions(forOrigin origin: String) {
-    if siteExceptions.removeValue(forKey: origin) != nil { announce(origin) }
+    if removePermissions(of: origin) { announce(origin) }
   }
+
+  private func removePermissions(of origin: String) -> Bool {
+    let others = otherPermissionOrigins.remove(origin) != nil
+    return siteExceptions.removeValue(forKey: origin) != nil || others
+  }
+
+  /// Test hook: the site keeps a permission without a `SitePermissionKind`, such as a chosen USB device.
+  public func setOtherPermissions(forOrigin origin: String) { otherPermissionOrigins.insert(origin) }
 
   /// Records the open panel (`openPageInfoPanels`). Site data comes from `setSiteData(_:forOrigin:)` and costs
   /// nothing to read, so it is reported whether a panel is open or not.

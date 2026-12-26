@@ -40,6 +40,9 @@ final class SettingsRowView: SettingsBlockView {
   private let leading: NSView?
   private let leadingSize: NSSize
   private let label: NSTextField
+  /// The whole label; a site's name may show shortened.
+  let labelText: String
+  private let shortensSiteName: Bool
   private var caption: NSTextField?
   /// Inline keycaps after the caption text ("Also with" Shift Command D).
   private(set) var captionAccessory: NSView?
@@ -57,20 +60,26 @@ final class SettingsRowView: SettingsBlockView {
   var isLabelSecondary = false { didSet { if isLabelSecondary != oldValue { restyle() } } }
 
   /// `singleLine`: the label and the caption take one line each and truncate (an extension's long name, #600).
-  /// `cutsLabelAtStart`: a label too long for its line loses its start, not its end (a site's name, #629).
+  /// `cutsLabelAtStart`: a label too long for its line loses its start, not its end (a site's name, #629:
+  /// `SiteSettingsModel.shortened`). The row's button then says the whole name.
   /// `open`: they wrap, and the icon and controls stay where the closed row has them (#970).
   init(label text: String, caption captionText: String? = nil, captionAccessory: NSView? = nil,
        leading: NSView? = nil, leadingSize: NSSize = NSSize(width: 20, height: 20), trailing: [NSView] = [],
        hoverable: Bool = true, singleLine: Bool = false, cutsLabelAtStart: Bool = false,
        open: Bool = false) {
     isOpen = open
+    labelText = text
+    shortensSiteName = singleLine && cutsLabelAtStart
     self.leading = leading
     self.leadingSize = leadingSize
     self.captionAccessory = captionAccessory
     self.trailing = trailing
     self.hoverable = hoverable && !open
     label = settingsLabel(text, size: 13, weight: .medium, wraps: !singleLine)
-    if singleLine, cutsLabelAtStart { label.lineBreakMode = .byTruncatingHead }
+    if shortensSiteName {
+      label.lineBreakMode = .byTruncatingHead
+      label.hideFromAccessibility()
+    }
     let full = captionText ?? ""
     caption = full.isEmpty ? nil : settingsLabel(full, size: 12, wraps: !singleLine)
     super.init(frame: .zero)
@@ -90,7 +99,7 @@ final class SettingsRowView: SettingsBlockView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  var labelText: String { label.stringValue }
+  var shownLabel: String { label.stringValue }
   var labelLineBreak: NSLineBreakMode { label.lineBreakMode }
   var captionText: String { caption?.stringValue ?? "" }
   var labelColor: RGBA {
@@ -165,7 +174,7 @@ final class SettingsRowView: SettingsBlockView {
     for view in trailing {
       guard let control = view as? NSControl else { continue }
       if control.accessibilityLabel()?.isEmpty ?? true {
-        control.setAccessibilityLabelWithCell(label.stringValue)
+        control.setAccessibilityLabelWithCell(labelText)
       }
       control.setAccessibilityHelpWithCell(help)
     }
@@ -259,6 +268,13 @@ final class SettingsRowView: SettingsBlockView {
     if let leading {
       leading.frame = NSRect(x: SettingsMetrics.rowPaddingLeading, y: ((height - leadingSize.height) / 2).rounded(),
                              width: leadingSize.width, height: leadingSize.height)
+    }
+    if shortensSiteName, let font = label.font {
+      let room = textWidth(width) - 4               // the cell's inset
+      let short = SiteSettingsModel.shortened(labelText) {
+        ceil(($0 as NSString).size(withAttributes: [.font: font]).width) <= room
+      }
+      if label.stringValue != short { label.stringValue = short }
     }
     let block = textBlockHeight(width: width)
     var y = isOpen ? openTextTop : ((height - block) / 2).rounded()

@@ -34,6 +34,9 @@ final class SiteSettingsScreenshotTests: XCTestCase {
   private static let long =
     "https://a-very-long-name-for-a-field-guide-with-many-words-and-one-more-label.archive.fieldguide.example"
 
+  private static let longPlain =
+    "http://an-old-site-with-a-long-name-that-nobody-moved.to-https-in-all-these-years.archive.tram.example:8443"
+
   private static func engine() -> InMemoryEngine {
     let engine = InMemoryEngine()
     let sites: [(String, [(SitePermissionKind, PermissionSetting)])] = [
@@ -58,6 +61,9 @@ final class SiteSettingsScreenshotTests: XCTestCase {
     engine.setPermission(.location, to: .allow, forOrigin: "http://localhost:3000")
     engine.setPermission(.camera, to: .allow, forOrigin: "https://localhost:8080")
     engine.setPermission(.notifications, to: .block, forOrigin: "https://localhost:8080")
+    engine.setPermission(.camera, to: .allow, forOrigin: longPlain)
+    engine.setOtherPermissions(forOrigin: "https://printer.example")
+    engine.setPermission(.camera, to: .allow, forOrigin: "https://printer.example")
     return engine
   }
 
@@ -71,6 +77,11 @@ final class SiteSettingsScreenshotTests: XCTestCase {
         Self.press("reset", in: $0)
       }),
       ("ports", Self.ports(), { _ in }),
+      ("others", Self.ports(), { Self.press("row.https://printer.example", in: $0) }),
+      ("plain-question", Self.ports(), {
+        Self.press("row.\(Self.longPlain)", in: $0)
+        Self.press("reset", in: $0)
+      }),
       ("ports-question", Self.ports(), {
         Self.press("row.https://localhost:8080", in: $0)
         Self.press("reset", in: $0)

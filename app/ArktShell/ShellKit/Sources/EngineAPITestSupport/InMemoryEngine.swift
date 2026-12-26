@@ -75,6 +75,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Page info (#582, InMemoryEngine+PageInfo.swift): each origin's permission exceptions, the connections and site
   /// data tests set, and each `openSiteSettings` call.
   var siteExceptions: [String: [SitePermissionKind: PermissionSetting]] = [:]
+  /// Sites with something that has no `SitePermissionKind` (`setOtherPermissions(forOrigin:)`).
+  var otherPermissionOrigins: Set<String> = []
   var connectionOverrides: [TabID: (connection: PageConnection, certificate: CertificateSummary?)] = [:]
   var siteDataByOrigin: [String: SiteData?] = [:]
   /// Tabs whose page info changed a setting since their panel last closed: each gets the reload infobar on close.

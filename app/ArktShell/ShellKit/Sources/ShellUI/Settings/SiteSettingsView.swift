@@ -10,7 +10,7 @@ import EngineAPI
 @MainActor
 final class SiteSettingsView: SettingsBlockView {
   static let emptyText = "No site has its own settings yet."
-  static let noMatchText = "No sites match."
+  static let noMatchText = "No results"
 
   /// What a change means for the window around the view.
   enum Change { case rowsOpenedOrClosed, rowsFiltered }
@@ -45,6 +45,7 @@ final class SiteSettingsView: SettingsBlockView {
     func hasTheRows(of other: Drawn) -> Bool {
       isEmpty == other.isEmpty && open == other.open && sites.map(\.name) == other.sites.map(\.name)
         && sites.map(\.origin) == other.sites.map(\.origin) && !sites.isEmpty
+        && openSite?.hasOtherPermissions == other.openSite?.hasOtherPermissions
         && openSite?.permissions.map(\.kind) == other.openSite?.permissions.map(\.kind)
         && openSite?.permissions.map(\.options) == other.openSite?.permissions.map(\.options)
     }

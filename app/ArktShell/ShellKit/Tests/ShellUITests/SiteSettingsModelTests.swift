@@ -79,6 +79,34 @@ struct SiteSettingsModelTests {
     #expect(names("http://[::1]:3000") == ["http://[::1]:3000"])
   }
 
+  /// Whole labels go from the start; the scheme and the port stay.
+  @Test func aLongNameKeepsItsSchemeDomainAndPort() {
+    func short(_ name: String, _ limit: Int) -> String { SiteSettingsModel.shortened(name) { $0.count <= limit } }
+    #expect(short("http://a.b.tram.example:8443", 40) == "http://a.b.tram.example:8443")
+    #expect(short("http://bank.example.long.tram.example:8443", 34) == "http://\u{2026}long.tram.example:8443")
+    #expect(short("bank.example.not-google.com", 16) == "\u{2026}not-google.com")
+    #expect(short("bank.example.not-google.com", 11) == "\u{2026}google.com", "only when the domain does not fit")
+    #expect(short("https://localhost:8080", 14) == "https://\u{2026}:8080")
+    #expect(short("http://a.b", 1) == "http://\u{2026}b", "always ends")
+  }
+
+  /// A site can be on the list for something without a row of its own.
+  @Test func otherPermissionsAreNamedAndReset() {
+    let engine = engine()
+    engine.setOtherPermissions(forOrigin: "https://alpha.example")
+    engine.setOtherPermissions(forOrigin: Self.news)
+    let model = SiteSettingsModel(engine: engine)
+    #expect(model.sites.first?.summary == "Other permissions")
+    #expect(model.sites.first?.canReset == true)
+    #expect(model.sites.last?.summary == "Notifications blocked, other permissions")
+    model.toggle(Self.news)
+    model.set(.notifications, to: .ask, of: Self.news)
+    #expect(model.sites.last?.canReset == true, "something is left to reset")
+    #expect(model.reset(Self.news))
+    #expect(model.reset("https://alpha.example"))
+    #expect(model.sites.map(\.name) == ["fieldguide.example", "meet.example"])
+  }
+
   /// The list writes a host as the address bar does (#697): a look-alike in its encoded form.
   @Test func aHostFollowsTheSharedDisplayRule() {
     let engine = InMemoryEngine()

@@ -181,11 +181,15 @@ public struct SitePermissions: Equatable, Sendable, Identifiable {
   public var host: String
   /// Only the permissions that are not at the default.
   public var permissions: [SitePermission]
+  /// The site keeps something that has no `SitePermissionKind` (local network access, a chosen USB device).
+  /// `permissions` may be empty then. `resetPermissions(forOrigin:)` takes it back.
+  public var hasOtherPermissions: Bool
 
   public var id: String { origin }
 
-  public init(origin: String, host: String, permissions: [SitePermission]) {
+  public init(origin: String, host: String, permissions: [SitePermission], hasOtherPermissions: Bool = false) {
     self.origin = origin; self.host = host; self.permissions = permissions
+    self.hasOtherPermissions = hasOtherPermissions
   }
 }
 

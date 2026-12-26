@@ -37,8 +37,7 @@ extension SettingsWindowController {
   /// A very long name loses its start: the end says whose site it is ("bank.example.long.evil.example").
   static func resetSiteContent(name: String) -> DialogContent {
     let limit = 80
-    let scheme = name.range(of: "://").map { String(name[..<$0.upperBound]) } ?? ""
-    let shown = name.count > limit ? "\(scheme)\u{2026}\(name.dropFirst(scheme.count).suffix(limit))" : name
+    let shown = SiteSettingsModel.shortened(name) { $0.count <= limit }
     return DialogContent(title: "Reset settings for \(shown)?",
                          paragraphs: [.init("Permissions go back to their defaults. Cookies and site data stay.",
                                             secondary: true)],

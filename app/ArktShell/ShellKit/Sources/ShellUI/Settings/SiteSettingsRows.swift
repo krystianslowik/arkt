@@ -39,6 +39,10 @@ final class SiteDisclosureView: NSView {
 @MainActor
 final class SiteDetailsView: SettingsBlockView {
   let rows: [SitePermissionSettingRow]
+  /// For what the site keeps and the list has no row for.
+  let othersRow: SettingsRowView?
+  /// Under the button: a page that is open may still work with the old settings.
+  let reloadLabel = settingsLabel("Open pages may need a reload.", size: 12, wraps: false)
   let resetButton = ArchivePillButton(style: .neutral, title: "Reset Site...", metrics: ControlStyle.small)
   /// Beside the button when a reset left the site on the list.
   let keptLabel = settingsLabel(SiteDetailsView.keptText, size: 12, wraps: false)
@@ -47,14 +51,21 @@ final class SiteDetailsView: SettingsBlockView {
   var onReset: (@MainActor () -> Void)?
 
   private static let resetAbove: CGFloat = 8
+  private static let reloadAbove: CGFloat = 8
   private static let bottom: CGFloat = 12
   /// Under the site's name: the row's leading padding, its 20 pt tile and 12 to the text.
   static let textX: CGFloat = SettingsMetrics.rowPaddingLeading + 20 + 12
 
   init(site: SiteSettingsModel.Site) {
     rows = site.permissions.map { SitePermissionSettingRow($0, site: site.name) }
+    othersRow = site.hasOtherPermissions
+      ? SettingsRowView(label: "Other permissions",
+                        caption: "This site has permissions that Arkt can't show here yet. Reset Site removes them.",
+                        hoverable: false)
+      : nil
     super.init(frame: .zero)
     rows.forEach(addSubview)
+    if let othersRow { addSubview(othersRow) }
     for row in rows { row.onChoose = { [weak self] kind, setting in self?.onChoose?(kind, setting) } }
     resetButton.target = self
     resetButton.action = #selector(resetPressed(_:))
@@ -63,6 +74,7 @@ final class SiteDetailsView: SettingsBlockView {
     resetButton.setAccessibilityIdentifierWithCell(SiteSettingsView.identifier("reset"))
     addSubview(resetButton)
     addSubview(keptLabel)
+    addSubview(reloadLabel)
     restyle()
     show(site)
   }
@@ -77,7 +89,11 @@ final class SiteDetailsView: SettingsBlockView {
     keptLabel.isHidden = !site.isKept
   }
 
-  private func restyle() { keptLabel.textColor = ShellTokens.secondaryText.resolve(archiveFlavor).nsColor() }
+  private func restyle() {
+    for label in [keptLabel, reloadLabel] {
+      label.textColor = ShellTokens.secondaryText.resolve(archiveFlavor).nsColor()
+    }
+  }
 
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
@@ -87,8 +103,16 @@ final class SiteDetailsView: SettingsBlockView {
   @objc private func resetPressed(_ sender: Any?) { onReset?() }
 
   override func fittingHeight(width: CGFloat) -> CGFloat {
-    CGFloat(rows.count) * SitePermissionSettingRow.lineHeight + Self.resetAbove
-      + resetButton.intrinsicContentSize.height + Self.bottom
+    CGFloat(rows.count) * SitePermissionSettingRow.lineHeight + othersHeight(width: width) + Self.resetAbove
+      + resetButton.intrinsicContentSize.height + Self.reloadAbove + ceil(reloadLabel.intrinsicContentSize.height)
+      + Self.bottom
+  }
+
+  /// The row pads its own text, so it starts that much before the permissions' symbols.
+  private static let othersX = textX - SettingsMetrics.rowPaddingLeading
+
+  private func othersHeight(width: CGFloat) -> CGFloat {
+    othersRow?.fittingHeight(width: width - Self.othersX) ?? 0
   }
 
   override func layout() {
@@ -97,12 +121,17 @@ final class SiteDetailsView: SettingsBlockView {
     for (index, row) in rows.enumerated() {
       row.frame = NSRect(x: 0, y: CGFloat(index) * line, width: bounds.width, height: line)
     }
+    let others = othersHeight(width: bounds.width), end = CGFloat(rows.count) * line
+    othersRow?.frame = NSRect(x: Self.othersX, y: end, width: bounds.width - Self.othersX, height: others)
     let size = resetButton.intrinsicContentSize
-    resetButton.frame = NSRect(x: Self.textX, y: CGFloat(rows.count) * line + Self.resetAbove, width: size.width,
+    resetButton.frame = NSRect(x: Self.textX, y: end + others + Self.resetAbove, width: size.width,
                                height: size.height)
     let x = resetButton.frame.maxX + 12, height = ceil(keptLabel.intrinsicContentSize.height)
     keptLabel.frame = NSRect(x: x, y: resetButton.frame.midY - height / 2,
                              width: max(0, bounds.width - SettingsMetrics.rowPaddingTrailing - x), height: height)
+    reloadLabel.frame = NSRect(x: Self.textX, y: resetButton.frame.maxY + Self.reloadAbove,
+                               width: max(0, bounds.width - SettingsMetrics.rowPaddingTrailing - Self.textX),
+                               height: ceil(reloadLabel.intrinsicContentSize.height))
   }
 }
 
