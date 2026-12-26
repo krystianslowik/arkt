@@ -26,22 +26,34 @@ final class AppComposition {
   private let launchLinks = LaunchLinks()
 
   func installMenu() { MainMenu.install(commands: commands, shortcutEditor: shortcutEditor) }
-  /// How the app quits: `NSApp.terminate` in both builds. In the Engine build `NSApp` is Chromium's
-  /// `BrowserCrApplication`, whose `terminate:` takes Chromium's quit path (the quit seams run as for the Quit item,
-  /// week-3 results W3-8 run B); the facade has no `chrome::AttemptExit()` call of its own.
-  let quit: @MainActor () -> Void
+  /// How the app quits once everything is asked: `NSApp.terminate` in both builds, in the Engine build through
+  /// `QuitRunner` (`ChromiumShell`). There `terminate:` is Chromium's `BrowserCrApplication`, which takes Chromium's
+  /// quit path (the quit seams run as for the Quit item, week-3 results W3-8 run B).
+  let quit: @MainActor (QuitReason) -> Void
+  /// The downloads Arkt asks about before a quit (#928); 0 where the engine asks about them itself.
+  private let runningDownloads: @MainActor (AppSession) -> Int
 
-  /// "Warn before quitting" for the Engine build's Quit item (#560); the development build's lives in `AppDelegate`.
-  private let quitWarning = QuitWarningGate()
+  /// The one question before a quit (#928), of both builds: here for the Engine build's Quit item (#560), in
+  /// `AppDelegate` for the development build.
+  let quitWarning = QuitWarningGate()
   private static let quitLog = Logger(subsystem: "dev.arkt.shell", category: "quit")
 
-  /// The Engine build's Quit item: with the setting on, or with changes that cannot be saved (#1069), the alert runs
-  /// on the next turn (not inside the menu's key equivalent) and only Quit calls `quit`; else `quit` runs at once.
+  /// What a quit is decided by now. Before the session exists (the launch load) nothing is asked.
+  func quitFacts(isSystem: Bool = false) -> QuitWarningGate.Facts {
+    guard let session else { return .init(isSystem: isSystem) }
+    return .init(warns: session.settings.warnsBeforeQuitting, hasUnsaved: session.hasUnsavedChanges,
+                 isSystem: isSystem, downloads: { [runningDownloads] in runningDownloads(session) },
+                 windowIsOpen: { session.windows.hasOpenWindow(others: NSApp.windows) })
+  }
+
+  /// The Engine build's Quit item: with something to ask, the alert runs on the next turn (not inside the menu's key
+  /// equivalent) and only Quit calls `quit`; else `quit` runs at once.
   func requestQuit() {
-    let warns = session?.settings.warnsBeforeQuitting ?? false
-    // A Cmd-Q before the session exists (the launch load) quits without asking; logged to tell such a quit apart.
-    Self.quitLog.info("quit requested warns=\(warns, privacy: .public) session=\(self.session != nil, privacy: .public)")
-    quitWarning.requestQuit(warns: warns, hasUnsaved: session?.hasUnsavedChanges ?? false, save: { done in
+    let facts = quitFacts()
+    // The session tells a quit during the launch load apart, which asks nothing.
+    let hasSession = session != nil
+    Self.quitLog.info("quit requested warns=\(facts.warns, privacy: .public) session=\(hasSession, privacy: .public)")
+    quitWarning.requestQuit(facts, save: { done in
       saveBeforeQuit(then: done)
     }, ask: { [weak self, quitWarning] question, reply in
       RunLoop.main.perform(inModes: [.common]) {
@@ -52,11 +64,24 @@ final class AppComposition {
           reply(quits)
         }
       }
-    }, terminate: { [weak self, quit] in
-      quit()
+    }, terminate: { [weak self, quit] reason in
+      quit(reason)
       self?.session?.quitDeclined()   // Chromium asked something itself and did not start the quit (#1128)
     })
   }
+
+  /// Restart in the update banner (#722) counts as the one open question, and asks about unsaved changes too (#928).
+  private func connectRestart(to session: AppSession) {
+    guard let banner = session.windows.sidebarBanner else { return }
+    quitWarning.restart = banner
+    banner.isQuitAsking = { [quitWarning] in quitWarning.isAsking }
+    banner.hasUnsavedChanges = { [weak session] in session?.hasUnsavedChanges ?? false }
+    banner.saveBeforeRestart = { [weak self] done in self?.saveBeforeQuit(then: done) }
+    banner.onRestartDeclined = { [weak session] in session?.quitDeclined() }
+  }
+
+  /// The quit of a restart the user confirmed, for the updater (#126): the restart question was the one question.
+  func quitToRestart() { quitWarning.withoutAsking { quit(.user) } }
 
   /// Tries to save before a quit is decided; `done` hears from a run-loop callout, where an alert may run, whether
   /// changes are still unsaved.
@@ -67,7 +92,9 @@ final class AppComposition {
     }
   }
 
-  init(quit: @escaping @MainActor () -> Void = { NSApp.terminate(nil) }) {
+  init(runningDownloads: @escaping @MainActor (AppSession) -> Int = { $0.windows.runningDownloadCount },
+       quit: @escaping @MainActor (QuitReason) -> Void = { _ in NSApp.terminate(nil) }) {
+    self.runningDownloads = runningDownloads
     self.quit = quit
     commands.composition = self
   }
@@ -92,6 +119,7 @@ final class AppComposition {
         let session = AppSession(state: state, recoveryState: recoveryPages, location: location, engine: engine,
                                  faviconStore: favicons, shortcutEditor: shortcutEditor, hostLookup: hostLookup)
         self.session = session
+        connectRestart(to: session)
         // The first run's record decides whether the launch window opens on it; loaded before the window exists.
         session.onboardingRecord = (try? await session.settingsStore.load(OnboardingRecord.self)) ?? .defaultValue
         session.start(outcome: state.outcome, links: launchLinks.takeForLaunch(), defersWindows: defersWindows)

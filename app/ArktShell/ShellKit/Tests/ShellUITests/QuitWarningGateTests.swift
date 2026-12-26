@@ -2,12 +2,13 @@ import AppKit
 import Testing
 @testable import ShellUI
 
-/// Cmd-Q asks only while "Warn before quitting" is on, and does not quit until the injected reply (#487, BH-177).
+/// A quit asks one question at most, the first of unsaved changes, downloads and "Warn before quitting" that applies,
+/// and does not quit until the injected reply (#487, #1069, #928).
 @MainActor
 struct QuitWarningGateTests {
   @Test func warningOffProceedsWithoutAsking() {
     let gate = QuitWarningGate()
-    #expect(gate.begin(warns: false) == .proceed)
+    #expect(gate.begin(.init(warns: false)) == .proceed)
     #expect(!gate.isAsking)
     #expect(gate.reply(confirmed: true) == .wait, "a reply with no ask does not quit")
     #expect(!gate.isAsking)
@@ -15,18 +16,19 @@ struct QuitWarningGateTests {
 
   @Test func warningOnAsksAndDoesNotProceedUntilConfirmed() {
     let gate = QuitWarningGate()
-    #expect(gate.begin(warns: true) == .ask(.quit))
+    #expect(gate.begin(.init(warns: true)) == .ask(.quit(windowIsOpen: true)))
     #expect(gate.isAsking)
-    #expect(gate.begin(warns: true) == .wait, "a second quit waits on the same ask")
+    #expect(gate.begin(.init(warns: true)) == .wait, "a second quit waits on the same ask")
     #expect(gate.isAsking)
 
     #expect(gate.reply(confirmed: false) == .stop)
     #expect(!gate.isAsking)
-    #expect(gate.begin(warns: true) == .ask(.quit), "declining leaves the next quit asking again")
+    #expect(gate.begin(.init(warns: true)) == .ask(.quit(windowIsOpen: true)),
+            "declining leaves the next quit asking again")
 
     #expect(gate.reply(confirmed: true) == .proceed)
     #expect(!gate.isAsking)
-    #expect(gate.begin(warns: false) == .proceed)
+    #expect(gate.begin(.init(warns: false)) == .proceed)
   }
 
   // MARK: - The Engine build's Quit item (#560)
@@ -37,13 +39,19 @@ struct QuitWarningGateTests {
     var questions: [QuitWarningGate.Question] = []
     var saves: [@MainActor (Bool) -> Void] = []
     var terminated = 0
+    var reasons: [QuitReason] = []
   }
 
-  private func request(_ gate: QuitWarningGate, warns: Bool, hasUnsaved: Bool = false, _ probe: QuitProbe) {
-    gate.requestQuit(warns: warns, hasUnsaved: hasUnsaved, save: { probe.saves.append($0) }, ask: { question, reply in
+  private func request(_ gate: QuitWarningGate, warns: Bool, hasUnsaved: Bool = false, downloads: Int = 0,
+                       _ probe: QuitProbe) {
+    let facts = QuitWarningGate.Facts(warns: warns, hasUnsaved: hasUnsaved, downloads: { downloads })
+    gate.requestQuit(facts, save: { probe.saves.append($0) }, ask: { question, reply in
       probe.questions.append(question)
       probe.replies.append(reply)
-    }, terminate: { probe.terminated += 1 })
+    }, terminate: {
+      probe.terminated += 1
+      probe.reasons.append($0)
+    })
   }
 
   @Test func requestWithTheWarningOffTerminatesAtOnceWithoutAsking() {
@@ -81,7 +89,7 @@ struct QuitWarningGateTests {
     #expect(probe.saves.count == 1)
     #expect(probe.terminated == 0, "the save comes first")
     probe.saves[0](false)
-    #expect(probe.questions == (warns ? [.quit] : []))
+    #expect(probe.questions == (warns ? [.quit(windowIsOpen: true)] : []))
     #expect(probe.terminated == (warns ? 0 : 1))
   }
 
@@ -94,14 +102,14 @@ struct QuitWarningGateTests {
     #expect(probe.saves.count == 1, "a second Cmd-Q during the save waits")
     probe.saves[0](true)
     request(gate, warns: warns, hasUnsaved: true, probe)
-    #expect(probe.questions == [.unsavedChanges])
+    #expect(probe.questions == [.unsavedChanges(downloads: 0)])
     probe.replies[0](false)
     #expect(probe.terminated == 0)
 
     request(gate, warns: warns, hasUnsaved: true, probe)
     #expect(probe.saves.count == 2)
     probe.saves[1](true)
-    #expect(probe.questions == [.unsavedChanges, .unsavedChanges])
+    #expect(probe.questions == [.unsavedChanges(downloads: 0), .unsavedChanges(downloads: 0)])
     probe.replies[1](true)
     #expect(probe.terminated == 1)
   }
@@ -110,17 +118,125 @@ struct QuitWarningGateTests {
   @Test(arguments: [false, true]) func aLogoutDuringTheSaveSkipsTheQuestion(warns: Bool) {
     let center = NotificationCenter()
     let gate = QuitWarningGate(powerOff: center)
-    #expect(gate.begin(warns: warns, hasUnsaved: true) == .save)
+    #expect(gate.begin(.init(warns: warns, hasUnsaved: true)) == .save)
     center.post(name: NSWorkspace.willPowerOffNotification, object: nil)
-    #expect(gate.saved(isUnsaved: true, warns: warns) == .proceed)
+    #expect(gate.saved(isUnsaved: true, .init(warns: warns)) == .proceed)
     #expect(!gate.isAsking)
 
-    #expect(gate.begin(warns: warns, hasUnsaved: true) == .save)
-    #expect(gate.saved(isUnsaved: true, warns: warns) == .ask(.unsavedChanges))
+    #expect(gate.begin(.init(warns: warns, hasUnsaved: true)) == .save)
+    #expect(gate.saved(isUnsaved: true, .init(warns: warns)) == .ask(.unsavedChanges(downloads: 0)))
+  }
+
+  /// #975: a logout that answers for the user says so, and the next quit is the user's again.
+  @Test(arguments: [false, true]) func aLogoutWhileDecidingQuitsForTheSystem(duringTheSave: Bool) {
+    let center = NotificationCenter()
+    let gate = QuitWarningGate(powerOff: center), probe = QuitProbe()
+    request(gate, warns: true, hasUnsaved: duringTheSave, probe)
+    center.post(name: NSWorkspace.willPowerOffNotification, object: nil)
+    if duringTheSave { probe.saves[0](false) } else { probe.replies[0](true) }
+    #expect(probe.reasons == [.system])
+
+    request(gate, warns: false, probe)
+    request(gate, warns: true, probe)
+    probe.replies.last?(true)
+    #expect(probe.reasons == [.system, .user, .user])
+  }
+
+  // MARK: - One question (#928)
+
+  @Test func theFirstQuestionThatAppliesIsTheOnlyOne() {
+    func asked(warns: Bool, isUnsaved: Bool, downloads: Int) -> [QuitWarningGate.Question] {
+      let gate = QuitWarningGate(), probe = QuitProbe()
+      request(gate, warns: warns, hasUnsaved: isUnsaved, downloads: downloads, probe)
+      probe.saves.first?(true)
+      probe.replies.first?(true)
+      #expect(probe.terminated == 1)
+      return probe.questions
+    }
+    for warns in [false, true] {
+      #expect(asked(warns: warns, isUnsaved: true, downloads: 3) == [.unsavedChanges(downloads: 3)])
+      #expect(asked(warns: warns, isUnsaved: false, downloads: 3) == [.downloads(3)])
+    }
+    #expect(asked(warns: true, isUnsaved: false, downloads: 0) == [.quit(windowIsOpen: true)])
+    #expect(asked(warns: false, isUnsaved: false, downloads: 0) == [])
+  }
+
+  @Test func cancelKeepsTheDownloadsAndTheNextQuitAsksAgain() {
+    let gate = QuitWarningGate(), probe = QuitProbe()
+    request(gate, warns: false, downloads: 1, probe)
+    #expect(probe.terminated == 0)
+    probe.replies[0](false)
+    #expect(probe.terminated == 0 && !gate.isAsking)
+    request(gate, warns: false, downloads: 1, probe)
+    #expect(probe.questions == [.downloads(1), .downloads(1)])
+  }
+
+  /// The number is that of the moment the question is due: after the save, not when the quit was asked for.
+  @Test func downloadsAreCountedOnceAfterTheSave() {
+    let gate = QuitWarningGate()
+    var count = 2, reads = 0
+    let facts = QuitWarningGate.Facts(hasUnsaved: true, downloads: {
+      reads += 1
+      return count
+    })
+    #expect(gate.begin(facts) == .save)
+    #expect(reads == 0)
+    count = 5
+    #expect(gate.saved(isUnsaved: false, facts) == .ask(.downloads(5)))
+    #expect(gate.begin(facts) == .wait)
+    #expect(reads == 1)
+  }
+
+  @Test func withNoWindowOpenTheWarningSaysNothingOfOne() {
+    let gate = QuitWarningGate()
+    let question = QuitWarningGate.Question.quit(windowIsOpen: false)
+    #expect(gate.begin(.init(warns: true, windowIsOpen: { false })) == .ask(question))
+    #expect(question.content.title == "Quit Arkt?" && question.content.paragraphs.isEmpty)
+    #expect(QuitWarningGate.Question.quit(windowIsOpen: true).content.paragraphs == [.init("A window is still open.")])
+  }
+
+  @Test func theSystemsQuitIsNeverAskedAbout() {
+    let gate = QuitWarningGate(), restart = Restart()
+    restart.isOpen = true
+    gate.restart = restart
+    #expect(gate.begin(.init(warns: true, hasUnsaved: true, isSystem: true, downloads: { 3 })) == .proceed)
+    #expect(!gate.isAsking && !restart.isOpen, "the restart question goes too")
+  }
+
+  // MARK: The restart question is the same one
+
+  private final class Restart: RestartQuestion {
+    var isOpen = false
+    private(set) var forwarded = 0
+    func bringForward() -> Bool {
+      if isOpen { forwarded += 1 }
+      return isOpen
+    }
+    func withdraw() { isOpen = false }
+  }
+
+  @Test func aQuitWhileTheRestartQuestionIsOpenShowsThatOne() {
+    let gate = QuitWarningGate(), probe = QuitProbe(), restart = Restart()
+    restart.isOpen = true
+    gate.restart = restart
+    request(gate, warns: true, hasUnsaved: true, downloads: 3, probe)
+    #expect(restart.forwarded == 1 && restart.isOpen)
+    #expect(probe.questions.isEmpty && probe.saves.isEmpty && probe.terminated == 0 && !gate.isAsking)
+    restart.isOpen = false
+    request(gate, warns: true, probe)
+    #expect(probe.questions == [.quit(windowIsOpen: true)])
+  }
+
+  @Test func theQuitAfterAConfirmedRestartAsksNothingAndTheNextOneAsks() {
+    let gate = QuitWarningGate(), probe = QuitProbe()
+    gate.withoutAsking { request(gate, warns: true, hasUnsaved: true, downloads: 3, probe) }
+    #expect(probe.questions.isEmpty && probe.saves.isEmpty && probe.terminated == 1)
+    request(gate, warns: false, downloads: 3, probe)
+    #expect(probe.questions == [.downloads(3)])
   }
 
   @Test func theUnsavedQuestionReadsAsDecidedAndReturnCancels() {
-    let content = QuitWarningGate.Question.unsavedChanges.content
+    let content = QuitWarningGate.Question.unsavedChanges(downloads: 0).content
     #expect(content.title == "Your latest changes aren't saved. Quit anyway?")
     #expect(content.primaryTitle == "Quit Anyway")
     #expect(content.defaultButton == .cancel)

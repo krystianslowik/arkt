@@ -193,35 +193,61 @@ extension DialogContent {
     defaultButton: .primary, escapeAnswersCancel: true)
 }
 
-// MARK: - Quit warning (#487, BH-177)
+// MARK: - Quitting (#928, design/quitting)
 
 extension DialogContent {
-  /// Cmd-Q while "Warn before quitting" is on: Quit (Return) continues, Cancel (Escape) leaves the app running.
-  public static let quitWarning = DialogContent(
-    title: "Quit Arkt?", icon: .appIcon, iconPlacement: .stacked,
-    paragraphs: [.init("A window is still open.")],
-    primaryTitle: "Quit", cancelTitle: "Cancel",
-    defaultButton: .primary, escapeAnswersCancel: true)
+  /// A quit while "Warn before quitting" is on (#487, BH-177): Quit (Return) continues, Cancel (Escape) leaves the app
+  /// running.
+  public static let quitWarning = quitWarning([.init("A window is still open.")])
+  /// The same with no window open.
+  public static let quitWarningWithoutWindow = quitWarning([])
+
+  private static func quitWarning(_ paragraphs: [Paragraph]) -> DialogContent {
+    DialogContent(title: "Quit Arkt?", icon: .appIcon, iconPlacement: .stacked, paragraphs: paragraphs,
+                  primaryTitle: "Quit", cancelTitle: "Cancel", defaultButton: .primary, escapeAnswersCancel: true)
+  }
 
   /// A quit while the latest changes cannot be saved (#1069): Quit Anyway loses them, so Return and Escape cancel.
-  public static let quitUnsaved = DialogContent(
-    title: "Your latest changes aren't saved. Quit anyway?", icon: .appIcon, iconPlacement: .stacked,
-    primaryTitle: "Quit Anyway", cancelTitle: "Cancel",
-    defaultButton: .cancel, isDestructive: true, escapeAnswersCancel: true)
+  public static func quitUnsaved(stoppingDownloads count: Int = 0) -> DialogContent {
+    DialogContent(title: "Your latest changes aren't saved. Quit anyway?", icon: .appIcon, iconPlacement: .stacked,
+                  paragraphs: stoppingToo(count), primaryTitle: "Quit Anyway", cancelTitle: "Cancel",
+                  defaultButton: .cancel, isDestructive: true, escapeAnswersCancel: true)
+  }
+
+  /// A quit while `count` downloads run or are paused. Quit stops them, so Return and Escape both cancel.
+  public static func quit(stoppingDownloads count: Int) -> DialogContent {
+    DialogContent(title: "Stop \(downloads(count)) and quit?", icon: .appIcon, iconPlacement: .stacked,
+                  paragraphs: [.init("Downloads that haven't finished will stop.")],
+                  primaryTitle: "Quit", cancelTitle: "Cancel", defaultButton: .cancel, isDestructive: true,
+                  escapeAnswersCancel: true, primaryHelp: "Stops the downloads and quits Arkt")
+  }
+
+  private static func downloads(_ count: Int) -> String { "\(count) \(count == 1 ? "download" : "downloads")" }
+
+  /// The line under "aren't saved" when downloads would stop as well; none without one.
+  private static func stoppingToo(_ count: Int) -> [Paragraph] {
+    guard count > 0 else { return [] }
+    return [.init("\(downloads(count)) that \(count == 1 ? "hasn't" : "haven't") finished will stop too.")]
+  }
 }
 
-// MARK: - Restart while downloads run (#722, design/restart-downloads)
+// MARK: - The update banner's Restart (#722, design/restart-downloads)
 
 extension DialogContent {
-  /// The update banner's Restart while `count` downloads run or are paused. Restart stops them, so Return and Escape
-  /// both cancel.
+  /// Restart while `count` downloads run or are paused. Restart stops them, so Return and Escape both cancel.
   public static func restart(stoppingDownloads count: Int) -> DialogContent {
-    DialogContent(title: "Stop \(count) \(count == 1 ? "download" : "downloads") and restart?",
-                  icon: .symbol(SidebarBannerView.updateSymbol),
+    DialogContent(title: "Stop \(downloads(count)) and restart?", icon: .symbol(SidebarBannerView.updateSymbol),
                   paragraphs: [.init("Arkt restarts to install the update. "
                     + "Downloads that haven't finished will stop.")],
                   primaryTitle: "Restart", cancelTitle: "Cancel", defaultButton: .cancel, isDestructive: true,
                   primaryHelp: "Stops the downloads and restarts Arkt")
+  }
+
+  /// Restart while the latest changes cannot be saved (#928).
+  public static func restartUnsaved(stoppingDownloads count: Int) -> DialogContent {
+    DialogContent(title: "Your latest changes aren't saved. Restart anyway?",
+                  icon: .symbol(SidebarBannerView.updateSymbol), paragraphs: stoppingToo(count),
+                  primaryTitle: "Restart Anyway", cancelTitle: "Cancel", defaultButton: .cancel, isDestructive: true)
   }
 }
 

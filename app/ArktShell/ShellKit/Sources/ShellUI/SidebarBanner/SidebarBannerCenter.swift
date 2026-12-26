@@ -7,14 +7,43 @@ import AppKit
 public final class SidebarBannerCenter {
   public let model: SidebarBannerModel
   /// The downloads a restart would stop, over all windows (#722). The window set connects it to the app's Downloads.
-  public var activeDownloadCount: @MainActor () -> Int = { 0 }
-  /// The question before a restart that stops downloads; one for the whole app.
+  public var runningDownloadCount: @MainActor () -> Int = { 0 }
+  /// Whether a change is not on disk yet; then Restart runs `saveBeforeRestart` first, which hears whether it failed
+  /// (#928). The app connects both.
+  public var hasUnsavedChanges: @MainActor () -> Bool = { false }
+  public var saveBeforeRestart: @MainActor (@escaping @MainActor (Bool) -> Void) -> Void = { $0(false) }
+  /// Nothing restarts after all; what the save prepared for the quit can go.
+  public var onRestartDeclined: @MainActor () -> Void = {}
+  /// A quit is being decided: its question is the one open question, so Restart asks nothing.
+  public var isQuitAsking: @MainActor () -> Bool = { false }
+  /// Brings Arkt to the front with the question. Tests replace it.
+  var activate: @MainActor () -> Void = { NSApp.activate() }
+  /// The question before a restart; one for the whole app.
   private(set) var restartSheet: DialogSheet?
   private var restartObservation: SidebarBannerObservation?
+  /// The save before the question, by the window that asked for it.
+  private var saving: (id: UUID, window: ObjectIdentifier)?
+  private var powerOffObserver: (any NSObjectProtocol)?
+  private let powerOffCenter: NotificationCenter
   private var attachments: [SidebarBannerAttachment] = []
 
-  public init(model: SidebarBannerModel) {
+  public convenience init(model: SidebarBannerModel) {
+    self.init(model: model, powerOff: NSWorkspace.shared.notificationCenter)
+  }
+
+  /// Tests pass their own center for `NSWorkspace.willPowerOffNotification`.
+  init(model: SidebarBannerModel, powerOff center: NotificationCenter) {
     self.model = model
+    powerOffCenter = center
+    // A logout never waits for the question, and is no Restart: Arkt does not start again.
+    powerOffObserver = center.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil,
+                                          queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { self?.withdraw() }
+    }
+  }
+
+  isolated deinit {
+    if let powerOffObserver { powerOffCenter.removeObserver(powerOffObserver) }
   }
 
   /// Gives `controller`'s sidebar the banner, showing the current notice without motion. The window's attachment
@@ -27,48 +56,79 @@ public final class SidebarBannerCenter {
       self?.restart(from: window)
     }
     attachment.onWindowClose = { [weak self, weak attachment, weak controller] in
-      if let window = controller?.window, self?.restartSheet?.window?.sheetParent === window {
-        self?.closeRestartSheet()
-      }
+      if let window = controller?.window { self?.windowWillClose(window) }
       self?.attachments.removeAll { $0 === attachment || $0.controller == nil }
     }
     attachments.append(attachment)
     model.windowAttached()
   }
 
-  /// Restart in `window`'s banner: at once, or after the question while downloads run. The question stays as asked when
-  /// downloads finish meanwhile, and goes when its notice does.
+  private func windowWillClose(_ window: NSWindow) {
+    if restartSheet?.window?.sheetParent === window || saving?.window == ObjectIdentifier(window) { withdraw() }
+  }
+
+  /// Restart in `window`'s banner: at once, or after one question when changes cannot be saved or downloads run.
   private func restart(from window: NSWindow) {
-    if let asking = restartSheet?.window?.sheetParent {
-      asking.makeKeyAndOrderFront(nil)
-      return
+    guard !bringForward(), !isQuitAsking(), let notice = model.current else { return }
+    guard hasUnsavedChanges() else { return decide(notice, isUnsaved: false, on: window) }
+    let id = UUID()
+    saving = (id, ObjectIdentifier(window))
+    saveBeforeRestart { [weak self, weak window] isUnsaved in
+      guard let self, self.saving?.id == id else { return }   // withdrawn meanwhile
+      self.saving = nil
+      guard let window, self.model.isOffered(notice) else { return self.onRestartDeclined() }
+      self.decide(notice, isUnsaved: isUnsaved, on: window)
     }
-    let count = activeDownloadCount()
-    guard count > 0, let notice = model.current else { return model.performAction() }
-    guard window.attachedSheet == nil else { return }
-    let sheet = DialogSheet(content: .restart(stoppingDownloads: count))
+  }
+
+  /// The question stays as asked when downloads finish meanwhile, and goes when its notice does.
+  private func decide(_ notice: SidebarNotice, isUnsaved: Bool, on window: NSWindow) {
+    let count = runningDownloadCount()
+    guard isUnsaved || count > 0 else { return model.perform(notice) }
+    guard window.attachedSheet == nil else { return onRestartDeclined() }
+    let sheet = DialogSheet(content: isUnsaved ? .restartUnsaved(stoppingDownloads: count)
+                              : .restart(stoppingDownloads: count))
+    // Else AppKit refuses a quit while the sheet is up, before Arkt hears of it.
+    sheet.window?.preventsApplicationTerminationWhenModal = false
     sheet.onAnswer = { [weak self] answer in
       self?.restartSheet = nil
       self?.restartObservation = nil
-      if answer == .primary { self?.model.performAction() }
+      if answer == .primary { self?.model.perform(notice) } else { self?.onRestartDeclined() }
     }
     restartSheet = sheet
     restartObservation = model.addObserver { [weak self] current in
-      if current != notice { self?.closeRestartSheet() }
+      // The failed save puts its own notice in front; that is what this question is about.
+      let stays = isUnsaved ? self?.model.isOffered(notice) == true : current == notice
+      if !stays { self?.withdraw() }
     }
     sheet.begin(on: window)
-  }
-
-  /// Takes the question away without an answer.
-  func closeRestartSheet() {
-    restartObservation = nil
-    restartSheet?.dismiss()
-    restartSheet = nil
   }
 
   /// The attachment of `controller` (tests).
   func attachment(of controller: ShellWindowController) -> SidebarBannerAttachment? {
     attachments.first { $0.controller === controller }
+  }
+}
+
+extension SidebarBannerCenter: RestartQuestion {
+  /// True also while the save before the question runs: a quit then waits for what Restart asks.
+  public func bringForward() -> Bool {
+    if let asking = restartSheet?.window?.sheetParent {
+      activate()
+      asking.makeKeyAndOrderFront(nil)
+      return true
+    }
+    return saving != nil
+  }
+
+  /// Takes the question away without an answer, and the save's result with it.
+  public func withdraw() {
+    guard restartSheet != nil || saving != nil else { return }
+    saving = nil
+    restartObservation = nil
+    restartSheet?.dismiss()
+    restartSheet = nil
+    onRestartDeclined()
   }
 }
 

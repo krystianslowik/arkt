@@ -2,6 +2,7 @@
 import AppKit
 import ChromiumEngineKit
 import EngineAPI
+import ShellUI
 
 // The Engine build's shell (week-3 plan, W3-7 part C): the embedder's seams drive the same AppComposition as the
 // FakeEngine build's AppDelegate. Chromium's AppController stays NSApp.delegate, so the menu is installed after its
@@ -9,9 +10,12 @@ import EngineAPI
 
 @MainActor
 final class ChromiumShell: ChromiumEmbedderDelegate {
-  static let shared = ChromiumShell()
+  static let shared: ChromiumShell = .init()
 
-  let composition = AppComposition()
+  /// `terminate:` is the only quit the engine has yet, and Chromium asks about running downloads there itself. So Arkt
+  /// asks about none, or the user would be asked twice; both closures change with the engine half of #928.
+  let composition: AppComposition = .init(runningDownloads: { _ in 0 }, quit: { ChromiumShell.shared.quits.run($0) })
+  private let quits: QuitRunner = .init(quit: { .unavailable }, terminate: { NSApp.terminate(nil) })
   private var launchObserver: (any NSObjectProtocol)?
 
   // MARK: Menu (W3-7 part D step 7)
@@ -72,7 +76,7 @@ final class ChromiumShell: ChromiumEmbedderDelegate {
   /// dropped its queue; quit through Chromium's `terminate:`.
   func startFailed(_ error: any Error) {
     shellLog("start failed (\(type(of: error))), quitting")
-    composition.quit()
+    composition.quit(.user)
   }
 
   /// Called inside `Browser` construction: builds the window, calls nothing on the engine.

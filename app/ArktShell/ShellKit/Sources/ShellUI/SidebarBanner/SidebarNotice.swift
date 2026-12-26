@@ -198,10 +198,20 @@ public final class SidebarBannerModel {
 
   /// Restart, or the popover's action. An announcement is done with once its action ran.
   public func performAction() {
-    guard let notice = current, notice.actionTitle != nil else { return }
+    if let current { perform(current) }
+  }
+
+  /// `notice`'s action, also while the save failure stands in front of it.
+  func perform(_ notice: SidebarNotice) {
+    guard isOffered(notice), notice.actionTitle != nil else { return }
     if !notice.isUpdate { dismissals.insert(notice.id) }
     source.perform(notice)
     refresh()
+  }
+
+  /// The source still has `notice` and it was not dismissed.
+  func isOffered(_ notice: SidebarNotice) -> Bool {
+    source.notices.contains(notice) && !dismissals.contains(notice.id)
   }
 
   private func refresh() {

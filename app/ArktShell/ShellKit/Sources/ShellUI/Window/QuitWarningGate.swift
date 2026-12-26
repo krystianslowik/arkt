@@ -1,29 +1,60 @@
 import AppKit
 
-/// Whether Cmd-Q should ask before quitting: "Warn before quitting" (#487, BH-177), or changes that cannot be saved
-/// (#1069). One quit asks one question at most. The save and the reply are injected: production saves and presents the
-/// alert, tests pass the answers in. No clock.
+/// The one question before Arkt quits (#928, design/quitting): changes that cannot be saved (#1069), downloads that
+/// would stop, or "Warn before quitting" (#487, BH-177); the first that applies, and only that one. The save and the
+/// reply are injected: production saves and presents the alert, tests pass the answers in. No clock.
 @MainActor
 public final class QuitWarningGate {
+  /// The numbers are those of the moment the question opened; its text does not follow the downloads.
   public enum Question: Equatable, Sendable {
+    /// The latest changes could not be saved. `downloads` would stop too.
+    case unsavedChanges(downloads: Int)
+    case downloads(Int)
     /// "Warn before quitting" is on.
-    case quit
-    /// The latest changes could not be saved.
-    case unsavedChanges
+    case quit(windowIsOpen: Bool)
+  }
+
+  /// What a quit is decided by. The closures are read when a question is due, after the save.
+  public struct Facts {
+    public var warns: Bool
+    /// A change is not on disk yet.
+    public var hasUnsaved: Bool
+    /// The Mac logs out, restarts or shuts down: nothing is asked.
+    public var isSystem: Bool
+    /// The downloads the quit would stop; 0 where the engine asks about them itself.
+    public var downloads: @MainActor () -> Int
+    public var windowIsOpen: @MainActor () -> Bool
+
+    public init(warns: Bool = false, hasUnsaved: Bool = false, isSystem: Bool = false,
+                downloads: @escaping @MainActor () -> Int = { 0 },
+                windowIsOpen: @escaping @MainActor () -> Bool = { true }) {
+      self.warns = warns
+      self.hasUnsaved = hasUnsaved
+      self.isSystem = isSystem
+      self.downloads = downloads
+      self.windowIsOpen = windowIsOpen
+    }
   }
 
   public enum Decision: Equatable, Sendable {
-    /// Quit the way the app does when the warning is off.
+    /// Quit the way the app does with nothing to ask.
     case proceed
-    /// Try to save first, then pass the result to `saved(isUnsaved:warns:)`.
+    /// Try to save first, then pass the result to `saved(isUnsaved:_:)`.
     case save
     /// Show the question. Do not terminate, and do not prepare the session, until the reply.
     case ask(Question)
     /// A save or a question is already under way. Keep waiting.
     case wait
-    /// The user declined. Do not terminate.
+    /// The user declined, or the restart question is open. Do not terminate.
     case stop
   }
+
+  /// The update banner's restart question: the same one question, although it is a sheet (`SidebarBannerCenter`).
+  public weak var restart: (any RestartQuestion)?
+  /// Arkt comes to the front before it asks, so a quit from the Dock never waits behind another app. Tests replace it.
+  var activate: @MainActor () -> Void = { NSApp.activate() }
+  /// The quit running now was answered already (`withoutAsking`).
+  private var isAnswered = false
 
   /// A quit is being decided: the save runs or the question shows.
   public private(set) var isAsking = false {
@@ -64,25 +95,57 @@ public final class QuitWarningGate {
     guard !isPoweringOff else { return true }
     self.alert = alert
     defer { self.alert = nil }
+    activate()
     return alert.runModal() == .primary
   }
 
-  /// `warns` is the setting; `hasUnsaved`: a change is not on disk yet. A second call while the first is undecided
-  /// waits for the same reply.
-  public func begin(warns: Bool, hasUnsaved: Bool = false) -> Decision {
-    if isAsking { return .wait }
-    guard warns || hasUnsaved else { return .proceed }
+  /// A second call while the first is undecided waits for the same reply and brings the question to the front.
+  public func begin(_ facts: Facts) -> Decision {
+    if isAsking {
+      bringForward()
+      return .wait
+    }
+    if facts.isSystem {
+      restart?.withdraw()
+      return .proceed
+    }
+    if isAnswered { return .proceed }
+    if restart?.bringForward() == true { return .stop }
+    if facts.hasUnsaved {
+      isAsking = true
+      return .save
+    }
+    guard let question = Self.question(facts, isUnsaved: false) else { return .proceed }
     isAsking = true
-    return hasUnsaved ? .save : .ask(.quit)
+    return .ask(question)
   }
 
-  /// The save ended. `isUnsaved`: it failed. That question takes the place of the "Warn before quitting" one.
-  public func saved(isUnsaved: Bool, warns: Bool) -> Decision {
+  /// The save ended. `isUnsaved`: it failed.
+  public func saved(isUnsaved: Bool, _ facts: Facts) -> Decision {
     guard isAsking else { return .wait }
-    if isUnsaved, !isPoweringOff { return .ask(.unsavedChanges) }
-    if warns, !isPoweringOff { return .ask(.quit) }
+    if !isPoweringOff, let question = Self.question(facts, isUnsaved: isUnsaved) { return .ask(question) }
     isAsking = false
     return .proceed
+  }
+
+  private static func question(_ facts: Facts, isUnsaved: Bool) -> Question? {
+    let downloads = facts.downloads()
+    if isUnsaved { return .unsavedChanges(downloads: downloads) }
+    if downloads > 0 { return .downloads(downloads) }
+    return facts.warns ? .quit(windowIsOpen: facts.windowIsOpen()) : nil
+  }
+
+  private func bringForward() {
+    guard let alert else { return }
+    activate()
+    alert.panel.makeKeyAndOrderFront(nil)
+  }
+
+  /// Runs `quit` for a restart the user has confirmed: whatever quit starts inside it asks nothing more.
+  public func withoutAsking(_ quit: () -> Void) {
+    isAnswered = true
+    defer { isAnswered = false }
+    quit()
   }
 
   /// The alert's answer. A reply that arrives when nothing is asking does not quit.
@@ -95,29 +158,42 @@ public final class QuitWarningGate {
   /// The Engine build's Quit item (#560). There Chromium's `AppController` answers `terminate:` and nothing after it
   /// can cancel, so the item asks before it terminates: with nothing to ask or save, `terminate` runs inside this
   /// call; else `save` passes back whether changes are still unsaved, `ask` shows the alert and passes the answer
-  /// back, and only Quit terminates. A Cmd-Q meanwhile shows nothing new.
-  public func requestQuit(warns: Bool, hasUnsaved: Bool = false,
+  /// back, and only Quit terminates. A Cmd-Q meanwhile shows nothing new. `terminate` hears `.system` when a logout
+  /// answered in the user's place: then nothing else may be asked either (#975).
+  public func requestQuit(_ facts: Facts,
                           save: (@escaping @MainActor (Bool) -> Void) -> Void = { $0(false) },
                           ask: @escaping @MainActor (Question, @escaping @MainActor (Bool) -> Void) -> Void,
-                          terminate: @escaping @MainActor () -> Void) {
+                          terminate: @escaping @MainActor (QuitReason) -> Void) {
+    // Only for a quit that was asked about or saved: the flag keeps its value until the next one.
+    func decided() { terminate(isPoweringOff ? .system : .user) }
     func act(on decision: Decision) {
       switch decision {
       case .proceed:
-        terminate()
+        decided()
       case .ask(let question):
         ask(question) { [weak self] confirmed in
-          if self?.reply(confirmed: confirmed) == .proceed { terminate() }
+          if self?.reply(confirmed: confirmed) == .proceed { decided() }
         }
       case .save, .wait, .stop:
         break
       }
     }
-    let decision = begin(warns: warns, hasUnsaved: hasUnsaved)
+    let decision = begin(facts)
+    if decision == .proceed { return terminate(facts.isSystem ? .system : .user) }
     guard decision == .save else { return act(on: decision) }
     save { [weak self] isUnsaved in
-      if let self { act(on: self.saved(isUnsaved: isUnsaved, warns: warns)) }
+      if let self { act(on: self.saved(isUnsaved: isUnsaved, facts)) }
     }
   }
+}
+
+/// The question before a restart, as a quit sees it (#928).
+@MainActor
+public protocol RestartQuestion: AnyObject {
+  /// Brings the open question to the front; false when there is none.
+  func bringForward() -> Bool
+  /// Takes it away without an answer: the Mac logs out. Arkt then does not start again.
+  func withdraw()
 }
 
 // MARK: - The alert
@@ -126,8 +202,9 @@ public final class QuitWarningGate {
 extension QuitWarningGate.Question {
   var content: DialogContent {
     switch self {
-    case .quit: .quitWarning
-    case .unsavedChanges: .quitUnsaved
+    case .unsavedChanges(let downloads): .quitUnsaved(stoppingDownloads: downloads)
+    case .downloads(let count): .quit(stoppingDownloads: count)
+    case .quit(let windowIsOpen): windowIsOpen ? .quitWarning : .quitWarningWithoutWindow
     }
   }
 }
