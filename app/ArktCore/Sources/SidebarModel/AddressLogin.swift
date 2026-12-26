@@ -6,6 +6,7 @@ extension URL {
   /// Opening a page keeps them. Nil when the rest is no address; none is known.
   public var withoutUserAndPassword: URL? {
     let text = absoluteString
+    guard text.utf8.contains(UInt8(ascii: "@")) else { return self }     // most have none, and this is quick to see
     // Only a scheme may come before the "//": in `mailto:` or `about:` a later one is not an address of its own.
     guard let slashes = text.firstRange(of: "://"),
       text[..<slashes.lowerBound].allSatisfy({ $0.isLetter || $0.isNumber || "+-.:".contains($0) })
