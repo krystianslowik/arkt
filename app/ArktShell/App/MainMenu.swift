@@ -129,6 +129,8 @@ enum MainMenu {
       item("Back to Pinned URL", #selector(ShellWindowController.resetTab(_:)), ""),
       .separator(),
       page("Save Page As...", .savePage, "s", [.command, .shift]),                         // KB-060 (Arc's key)
+      // KB-043 (#1171), unbound in Arc; the place is ours.
+      item("Share", #selector(ShellWindowController.shareCurrentPage(_:)), ""),
       page("Print...", .print, "p"),                                                       // KB-060
       .separator(),
       item("Import Browser Data...", #selector(AppCommands.importFromArc(_:)), "", [], target: commands),   // E4c
