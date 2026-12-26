@@ -198,11 +198,11 @@ extension DialogContent {
 extension DialogContent {
   /// A quit while "Warn before quitting" is on (#487, BH-177): Quit (Return) continues, Cancel (Escape) leaves the app
   /// running.
-  public static let quitWarning = quitWarning([.init("A window is still open.")])
+  public static let quitWarning = warning([.init("A window is still open.")])
   /// The same with no window open.
-  public static let quitWarningWithoutWindow = quitWarning([])
+  public static let quitWarningWithoutWindow = warning([])
 
-  private static func quitWarning(_ paragraphs: [Paragraph]) -> DialogContent {
+  private static func warning(_ paragraphs: [Paragraph]) -> DialogContent {
     DialogContent(title: "Quit Arkt?", icon: .appIcon, iconPlacement: .stacked, paragraphs: paragraphs,
                   primaryTitle: "Quit", cancelTitle: "Cancel", defaultButton: .primary, escapeAnswersCancel: true)
   }

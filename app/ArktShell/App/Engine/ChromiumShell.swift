@@ -14,7 +14,9 @@ final class ChromiumShell: ChromiumEmbedderDelegate {
 
   /// `terminate:` is the only quit the engine has yet, and Chromium asks about running downloads there itself. So Arkt
   /// asks about none, or the user would be asked twice; both closures change with the engine half of #928.
-  let composition: AppComposition = .init(runningDownloads: { _ in 0 }, quit: { ChromiumShell.shared.quits.run($0) })
+  let composition: AppComposition = .init(runningDownloads: { _ in 0 }, quit: { reason, done in
+    ChromiumShell.shared.quits.run(reason) { _ in done() }
+  })
   private let quits: QuitRunner = .init(quit: { .unavailable }, terminate: { NSApp.terminate(nil) })
   private var launchObserver: (any NSObjectProtocol)?
 

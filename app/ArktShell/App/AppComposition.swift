@@ -29,7 +29,12 @@ final class AppComposition {
   /// How the app quits once everything is asked: `NSApp.terminate` in both builds, in the Engine build through
   /// `QuitRunner` (`ChromiumShell`). There `terminate:` is Chromium's `BrowserCrApplication`, which takes Chromium's
   /// quit path (the quit seams run as for the Quit item, week-3 results W3-8 run B).
-  let quit: @MainActor (QuitReason) -> Void
+  private let carryOutQuit: Quit
+  /// The second argument runs once the quit began, or will not come any more.
+  typealias Quit = @MainActor (QuitReason, @escaping @MainActor () -> Void) -> Void
+
+  func quit(_ reason: QuitReason, done: @escaping @MainActor () -> Void = {}) { carryOutQuit(reason, done) }
+
   /// The downloads Arkt asks about before a quit (#928); 0 where the engine asks about them itself.
   private let runningDownloads: @MainActor (AppSession) -> Int
 
@@ -64,9 +69,10 @@ final class AppComposition {
           reply(quits)
         }
       }
-    }, terminate: { [weak self, quit] reason in
-      quit(reason)
-      self?.session?.quitDeclined()   // Chromium asked something itself and did not start the quit (#1128)
+    }, terminate: { [weak self] reason in
+      // Then Chromium asked something itself and did not start the quit (#1128), or the quit was given up. Not before:
+      // a logout's quit may have to wait for a panel, and still needs what the save prepared.
+      self?.quit(reason) { self?.session?.quitDeclined() }
     })
   }
 
@@ -93,9 +99,12 @@ final class AppComposition {
   }
 
   init(runningDownloads: @escaping @MainActor (AppSession) -> Int = { $0.windows.runningDownloadCount },
-       quit: @escaping @MainActor (QuitReason) -> Void = { _ in NSApp.terminate(nil) }) {
+       quit: @escaping Quit = { _, done in
+         NSApp.terminate(nil)
+         done()
+       }) {
     self.runningDownloads = runningDownloads
-    self.quit = quit
+    carryOutQuit = quit
     commands.composition = self
   }
 
