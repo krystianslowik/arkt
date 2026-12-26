@@ -249,6 +249,9 @@ final class AppSession {
     presentLaunchNotice(on: window)
     window.onImportFromArc = { [weak self] in self?.importFromArc() }
     window.onImportFromFirstPage = { [weak self, weak window] in self?.importFromArc(firstPageOf: window) }     // #1050
+    window.isSetupShowingAnywhere = { [weak self] in
+      self?.windows.controllers.contains(where: \.isShowingOnboarding) ?? false
+    }
     window.onArchive = { [weak self] ids in self?.archive.archive(ids, reason: .manual) }      // Cmd-W, BH-071
     window.onReopenArchived = { [weak self, weak window] rows in                              // Cmd-Shift-T, BH-074
       guard let self else { return [:] }
@@ -604,10 +607,11 @@ final class AppSession {
     let model = makeBrowserDataImport()
     browserDataImport = model
     model.onFinish = { [weak self, weak firstPageWindow] outcome in
-      self?.browserDataImport = nil
+      // The result first: when the page hears that no import runs, its row is done and the focus goes on (#1050).
       for window in self?.windows.controllers ?? [] {
         window.browserDataImportEnded(outcome, startedHere: window === firstPageWindow)
       }
+      self?.browserDataImport = nil
       Self.log.notice("browser data import finished imported \(outcome.importedAnything, privacy: .public)")
     }
     let window = firstPageWindow ?? windows.primaryRegular ?? windows.openWindow()

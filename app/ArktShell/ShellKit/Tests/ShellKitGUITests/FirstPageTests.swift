@@ -134,6 +134,19 @@ final class FirstPageTests: XCTestCase {
     }
   }
 
+  /// The option is not saved: after a restart the store would not open, so the row has to be there.
+  func testTheStoreOptionIsSavedAsAStepStillToDo() throws {
+    services.arcFound = false
+    let (_, onboarding) = start()
+    onboarding.performPrimary()
+    onboarding.performEscape()
+    XCTAssertEqual(onboarding.flow.step, .extensions)
+    onboarding.view.stepView?.option?.onToggle?(true)
+    XCTAssertTrue(onboarding.webStoreOn)
+    onboarding.performPrimary()
+    XCTAssertEqual(services.saved.last?.isExtensionsDone, false)
+  }
+
   func testAResumedRunKnowsItsExtensionsChoice() {
     services.arcFound = false
     services.isDefault = true
@@ -281,6 +294,17 @@ final class FirstPageTests: XCTestCase {
     XCTAssertTrue(try row(.importData, window).button.isEnabled)
   }
 
+  func testImportIsOffWhileHelpWelcomeRunsInAnotherWindow() throws {
+    let window = landed()
+    var elsewhere = false
+    window.isSetupShowingAnywhere = { elsewhere }
+    for runs in [true, false] {
+      elsewhere = runs
+      NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window.window)
+      XCTAssertEqual(try row(.importData, window).button.isEnabled, !runs)
+    }
+  }
+
   // MARK: Default browser
 
   func testMakeDefaultWaitsForMacOSAndTheSettingDecides() throws {
@@ -395,6 +419,26 @@ final class FirstPageTests: XCTestCase {
     }
   }
 
+  /// In the app's order: the sheet goes, the result comes, and only then no import runs any more.
+  func testAfterAnImportByKeyboardTheFocusGoesOnOrComesBack() throws {
+    let window = landed()
+    window.commandBar.hide()
+    let host = try XCTUnwrap(window.window)
+    let imported = outcome([sidebar.addSpace(title: "Personal")])
+    for (outcome, next) in [(.init(importedAnything: false), Step.importData), (imported, .defaultBrowser)] {
+      let button = try row(.importData, window).button
+      host.makeFirstResponder(button)
+      button.performClick(nil)
+      window.browserDataImportRuns(true)
+      NotificationCenter.default.post(name: NSWindow.willBeginSheetNotification, object: host)
+      XCTAssertFalse(button.isEnabled)
+      NotificationCenter.default.post(name: NSWindow.didEndSheetNotification, object: host)
+      window.browserDataImportEnded(outcome, startedHere: true)
+      window.browserDataImportRuns(false)
+      XCTAssertTrue(host.firstResponder === (try row(next, window).button), "\(next)")
+    }
+  }
+
   func testTheFocusGoesToThePageAfterTheLastStep() throws {
     services.arcFound = false
     let window = landed(extensions: false)
@@ -500,6 +544,11 @@ final class FirstPageTests: XCTestCase {
     for label in [view.titleLabel, view.sentenceLabel, row.titleLabel, row.detailLabel] {
       XCTAssertEqual(label.alignment, .right, label.stringValue)
     }
+    view.setFrameSize(NSSize(width: 337, height: 420))
+    view.layoutSubtreeIfNeeded()
+    XCTAssertTrue(list.isHidden)
+    XCTAssertEqual([view.titleLabel.alignment, view.sentenceLabel.alignment], [.natural, .natural],
+                   "as on a fresh page of an empty Space")
   }
 
   func testASecondLineThatDoesNotFitTakesThemAllAwayAndKeepsTheHeight() throws {

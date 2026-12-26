@@ -384,11 +384,11 @@ final class PageNoticeView: NSView {
       mirrored: mirrored)
     background?.frame = bounds
     var title = placed.title
+    titleLabel.alignment = steps == nil ? .natural : mirrored ? .right : .left
+    sentenceLabel.alignment = titleLabel.alignment
     if steps != nil {
       title.size.width = PageNoticeLayout.balancedWidth(textWidth) { Self.height(of: titleLabel, width: $0) }
       if mirrored { title.origin.x = placed.title.maxX - title.width }
-      titleLabel.alignment = mirrored ? .right : .left
-      sentenceLabel.alignment = titleLabel.alignment
       stepList?.frame = NSRect(x: placed.title.minX, y: placed.buttons.minY, width: textWidth,
                                height: placed.buttons.height)
     }

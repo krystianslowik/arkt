@@ -30,6 +30,7 @@ final class FirstPageController {
     observe(NSApplication.didBecomeActiveNotification, of: nil) { $0.checkAgain() }
     observe(NSWindow.willBeginSheetNotification, of: shell.window) { $0.hasSheet = true }
     observe(NSWindow.didEndSheetNotification, of: shell.window) { $0.hasSheet = false }
+    observe(NSWindow.didBecomeKeyNotification, of: shell.window) { $0.changed() }    // Help > Welcome elsewhere
   }
 
   isolated deinit {
@@ -46,9 +47,10 @@ final class FirstPageController {
     })
   }
 
-  /// Import... can start one now. While setup still covers the window the app starts none.
+  /// Import... can start one now. While setup covers any window the app starts none.
   var canImport: Bool {
     isDataAvailable && !isImportRunning && !hasSheet && shell?.isShowingOnboarding == false
+      && shell?.isSetupShowingAnywhere?() != true
   }
 
   // MARK: Buttons

@@ -46,6 +46,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   public var onImportFromArc: (@MainActor () -> Void)?
   /// Import... on the first page after setup (#1050). The app answers with `browserDataImportEnded(_:startedHere:)`.
   public var onImportFromFirstPage: (@MainActor () -> Void)?
+  /// Setup covers a window of the app, this one or another: no import can start then.
+  public var isSetupShowingAnywhere: (@MainActor () -> Bool)?
   /// "New Space" in the empty state. Default: `newSpace(_:)` ("Space N" after the current Space, title open).
   public var onNewSpace: (@MainActor () -> Void)?
   /// Base of the "Space N" name given to a Space created by New Space or by Cmd-T with no Space (decision on #106).
@@ -93,7 +95,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// whether it held the current tab when Cmd-W was pressed.
   var pendingArchives: [NodeID: PendingArchive] = [:]
   /// A tab came from outside this window's own UI: a link from another app, or a page the engine opened on its own.
-  /// A first run that ends after one leaves the default homepage out (#809).
+  /// A first run that ends after one ends on a blank tab instead of the first page (#1050).
   var hasOutsideTab = false
   /// The last requested or accepted engine selection, also captured when an empty Space supersedes queued events.
   var engineActiveTab: TabID?

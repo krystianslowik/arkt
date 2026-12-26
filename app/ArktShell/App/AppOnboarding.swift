@@ -154,7 +154,12 @@ extension AppSession {
     let controller = window.presentOnboarding(
       services: services,
       options: .init(mode: mode, includesExtensions: Self.onboardingIncludesExtensions, resume: resume))
-    controller.onFinish = { [weak self, services] in self?.onboardingRecord = services.record }
+    controller.onFinish = { [weak self, weak controller, services] in
+      self?.onboardingRecord = services.record
+      guard let controller, controller.importedBrowserData else { return }
+      let outcome = BrowserDataImportOutcome(importedAnything: true, importedSpaces: controller.importedSpaces)
+      for window in self?.windows.controllers ?? [] { window.browserDataImportEnded(outcome, startedHere: false) }
+    }
     Self.log.notice("onboarding shown \(mode.rawValue, privacy: .public) resumed \(resume != nil, privacy: .public)")
   }
 

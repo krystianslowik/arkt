@@ -575,7 +575,8 @@ Closing the window without either changes nothing: a first run that was not fini
   from a version that did not save the id takes the profile's first Space after a finished import, and after Make it
   yours the profile's Space when it is the only one; otherwise Make it yours makes a new Space.
 - Whether the Extensions step ended with Continue is saved with the progress too, because the first page offers that step
-  when it was skipped (#1050). The first page itself is not saved: after a quit the empty Space's page shows.
+  when it was skipped (#1050). With the Web Store option on it is saved as not done: the option itself is not saved, so
+  after a restart the page offers the store. The first page itself is not saved: after a quit the empty Space's page shows.
 - `onboardingCompletedVersion` is written on Start browsing and on a confirmed Skip setup, in Help > Welcome to Arkt
   too.
 - Only one window runs the flow.

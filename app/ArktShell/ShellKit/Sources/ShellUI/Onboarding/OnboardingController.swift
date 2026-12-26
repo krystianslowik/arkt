@@ -78,6 +78,8 @@ public final class OnboardingController {
   public private(set) var createdSpace: SpaceID?
   /// The Spaces the import added.
   public private(set) var importedSpaces: [SpaceID] = []
+  /// The Import step brought something over, in this run or before it was resumed.
+  public var importedBrowserData: Bool { if case .imported = flow.importPhase { true } else { false } }
   /// Called once the flow ended and the overlay is gone.
   public var onFinish: (@MainActor () -> Void)?
   /// Test seam: runs instead of the dialog; answer true to confirm Skip setup.
@@ -408,7 +410,8 @@ public final class OnboardingController {
 
   private func primary() {
     guard lock.acceptsNavigation, let action = flow.primaryAction else { return }
-    if flow.step == .extensions { flow.setExtensionsDone(true) }
+    // The store opens when setup ends; a resumed run no longer knows that, so the first page has to offer it.
+    if flow.step == .extensions { flow.setExtensionsDone(!webStoreOn) }
     switch action {
     case .getStarted, .continue, .nextTip, .finishTour:
       leaveTheme(keeping: true)
@@ -949,7 +952,7 @@ public final class OnboardingController {
     }
     hideBrowser(false)
     let landsOnTab = options.mode == .firstRun && land(on: landing, window: window)
-    if case .imported = flow.importPhase { window.firstPage?.send(.importFinished) }   // Help > Welcome over it
+    if importedBrowserData { window.firstPage?.send(.importFinished) }   // Help > Welcome over it
     view.passesEventsThrough = true
     let reveal: CFTimeInterval = reduceMotion ? 0 : 0.65
     schedule(reveal) { [weak self] in

@@ -15,7 +15,7 @@ extension ShellWindowSet {
 
   /// Opens `url` as one ordinary Today tab in the launch window, when the launch has nothing else to show: no saved
   /// session, no window the engine queued (a link from another app, an extension's window), no pinned, Favorite or
-  /// Today tab, and no first run over the window (its end opens the homepage itself). Called once the launch window is
+  /// Today tab, and no first run over the window (it ends on the first page, #1050). Called once the launch window is
   /// open; every later call does nothing. True when it opened.
   @discardableResult
   public func openLaunchHomepage(_ url: URL) -> Bool {
