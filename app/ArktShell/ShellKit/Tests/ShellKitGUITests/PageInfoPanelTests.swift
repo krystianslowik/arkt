@@ -148,7 +148,7 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertEqual(view.rows.first?.popUp.accessibilityLabel(), "Location")
     XCTAssertFalse(view.resetButton.isEnabled, "nothing to reset")
     XCTAssertFalse(view.listScrolls)
-    XCTAssertTrue(window.firstResponder === view.rows.first?.popUp, "focus starts on the first control")
+    XCTAssertTrue(window.firstResponder === view.siteDataRow.button, "focus starts on the first control")
     XCTAssertEqual(placement.body.height, view.preferredHeight(width: 330), accuracy: 0.5, "height follows the content")
   }
 
@@ -226,10 +226,20 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertEqual(view.rows.count, 16)
     XCTAssertEqual(panel.shell?.bodyFrame.height, PageInfoMetrics.maxHeight)
     XCTAssertTrue(view.listScrolls)
-    XCTAssertNotNil(view.scrollView.layer?.mask, "the list fades at its bottom edge")
+    let clip = try XCTUnwrap(view.scrollView.layer)
+    let fade = try XCTUnwrap(clip.mask as? CAGradientLayer, "the list fades while rows are below")
+    let clear = view.scrollView.convertFromLayer(CGPoint(x: 0, y: fade.endPoint.y * clip.bounds.height))
+    XCTAssertEqual(view.convert(clear, from: view.scrollView).y, view.scrollView.frame.maxY, accuracy: 0.5,
+                   "at the footer's edge, not the header's")
     XCTAssertFalse(view.resetButton.isHidden)
     XCTAssertEqual(view.resetButton.frame.maxY, view.bounds.height - PopoverMetrics.lineInset, accuracy: 0.5,
                    "the footer stays")
+
+    let list = try XCTUnwrap(view.scrollView.documentView)
+    view.scrollView.contentView.scroll(to: NSPoint(x: 0, y: list.frame.height - view.scrollView.frame.height))
+    XCTAssertNil(clip.mask, "the last row is whole at the end of the list")
+    view.scrollView.contentView.scroll(to: .zero)
+    XCTAssertNotNil(clip.mask)
   }
 
   func testLocalFileShowsTheNoteAndNothingElse() throws {
@@ -320,7 +330,7 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertTrue(engine.sitesWithPermissions().isEmpty)
   }
 
-  func testResetPermissionsPutsEveryPermissionBack() throws {
+  func testResetSitePutsEveryPermissionBack() throws {
     let tab = try open("https://fieldguide.example/")
     engine.setPermission(.location, to: .block, forOrigin: "https://fieldguide.example", from: TabID())
     engine.setPermission(.popups, to: .allow, forOrigin: "https://fieldguide.example", from: TabID())
@@ -330,6 +340,8 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertTrue(reset.isEnabled)
 
     reset.performClick(nil)
+    XCTAssertEqual(view?.rows.count, 5, "it asks first")
+    try XCTUnwrap(view?.resetQuestion).sheet.primaryButton.performClick(nil)
 
     XCTAssertEqual(view?.rows.map(\.kind), [.location, .camera, .microphone, .notifications])
     XCTAssertEqual(view?.resetButton.isEnabled, false)

@@ -589,6 +589,9 @@ final class ExtensionsPanelTests: XCTestCase {
   private final class OpenMenu: NSObject {
     private(set) var hasRun = false
     private(set) var gaveUp = false
+    /// Whether a posted key still waited in the queue when the menu was given up: it never reached the menu.
+    private(set) var keyWaited = false
+    private var timer: Timer?
     private let step: () -> Void
     private var menu: NSMenu?
 
@@ -597,11 +600,10 @@ final class ExtensionsPanelTests: XCTestCase {
     func run(_ show: () -> Void) {
       let center = NotificationCenter.default
       center.addObserver(self, selector: #selector(opened), name: NSMenu.didBeginTrackingNotification, object: nil)
-      // Only for a menu that nothing closes: it would block the test for good.
-      let timer = Timer(timeInterval: 5, target: self, selector: #selector(giveUp), userInfo: nil, repeats: false)
-      RunLoop.main.add(timer, forMode: .common)
+      giveUp(after: 30)                                     // a menu whose step never runs
       show()
-      timer.invalidate()
+      timer?.invalidate()
+      timer = nil
       center.removeObserver(self)
       menu = nil
       NSApp.discardEvents(matching: .keyDown, before: nil)
@@ -615,10 +617,22 @@ final class ExtensionsPanelTests: XCTestCase {
     @objc private func runStep() {
       hasRun = true
       step()
+      giveUp(after: 5)                                      // from here on: a menu may be slow to open
     }
 
-    @objc private func giveUp() {
+    /// Only for a menu that nothing closes: it would block the test for good.
+    private func giveUp(after seconds: TimeInterval) {
+      timer?.invalidate()
+      let timer = Timer(timeInterval: seconds, target: self, selector: #selector(closeMenu), userInfo: nil,
+                        repeats: false)
+      RunLoop.main.add(timer, forMode: .common)
+      self.timer = timer
+    }
+
+    @objc private func closeMenu() {
       gaveUp = true
+      let key = NSApp.nextEvent(matching: .keyDown, until: .distantPast, inMode: .eventTracking, dequeue: false)
+      keyWaited = key != nil
       menu?.cancelTrackingWithoutAnimation()
     }
   }
@@ -630,7 +644,7 @@ final class ExtensionsPanelTests: XCTestCase {
     let open = OpenMenu(step)
     autoreleasepool { open.run { row.showMenu() } }
     XCTAssertTrue(open.hasRun, "the menu was open")
-    XCTAssertFalse(open.gaveUp, "the menu closed")
+    XCTAssertFalse(open.gaveUp, "the menu did not close by itself; a key still in the queue: \(open.keyWaited)")
     waitUntil("the menu's windows to go") {
       autoreleasepool { WindowLeakGuard.leftOpen(before: before, after: NSApp.windows).isEmpty }
     }

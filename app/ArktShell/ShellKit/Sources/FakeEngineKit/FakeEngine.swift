@@ -642,6 +642,10 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
     if sitePermissions.set(kind, to: setting, forOrigin: origin) { announcePageInfo(forOrigin: origin) }
   }
 
+  public func setAutoPictureInPicture(_ isOn: Bool, forOrigin origin: String, from tab: TabID) {
+    if sitePermissions.setAutoPictureInPicture(isOn, forOrigin: origin) { announcePageInfo(forOrigin: origin) }
+  }
+
   public func resetPermissions(forOrigin origin: String, from tab: TabID) {
     if sitePermissions.reset(forOrigin: origin) { announcePageInfo(forOrigin: origin) }
   }

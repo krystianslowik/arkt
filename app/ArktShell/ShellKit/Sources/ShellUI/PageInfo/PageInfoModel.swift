@@ -24,6 +24,12 @@ enum PageInfoMetrics {
   static let footerHeight = PopoverMetrics.footerHeight + PopoverMetrics.padding
   static let readOnlyNoteHeight: CGFloat = 22
   static let noteBottom: CGFloat = 14
+  /// Reset Site's question, over the dimmed panel (#651).
+  static let questionWidth: CGFloat = 290
+  static let questionTop: CGFloat = 70
+  static let questionMargin: CGFloat = 8
+  static let questionFade: CFTimeInterval = 0.15
+  static let questionHostLimit = 80
   /// The scrolling list's faded bottom edge.
   static let fade: CGFloat = 12
 }
@@ -86,9 +92,12 @@ struct PageInfoModel: Equatable {
   var note: String?
   var siteDataText: String
   var rows: [Row]
-  var canResetPermissions: Bool
+  /// Whether Auto Picture in Picture is on for the site (#651); nil without a row for it.
+  var autoPictureInPicture: Bool?
+  /// Anything Reset Site would change.
+  var canResetSite: Bool
   /// A private window (Incognito, Blank): its settings are not the normal profile's and cannot be changed here yet
-  /// (#557), so the pop-ups and Reset Permissions are off and `readOnlyNote` says why.
+  /// (#557), so the pop-ups, the switch and Reset Site are off and `readOnlyNote` says why.
   var isReadOnly: Bool
 
   var accessibilityLabel: String { "Site controls for \(host)" }
@@ -106,7 +115,8 @@ struct PageInfoModel: Equatable {
     note = nil
     siteDataText = ""
     rows = []
-    canResetPermissions = false
+    autoPictureInPicture = nil
+    canResetSite = false
     self.isReadOnly = isReadOnly
     connectionSymbol = "exclamationmark.triangle"
     switch info.connection {
@@ -141,7 +151,9 @@ struct PageInfoModel: Equatable {
     state = .site
     siteDataText = info.siteData.map { Self.siteDataText($0, locale: locale) } ?? ""
     rows = info.permissions.map { Row($0, deniedInMacOS: deniedInMacOS[$0.kind]) }
-    canResetPermissions = !isReadOnly && info.permissions.contains { !$0.isDefault }
+    autoPictureInPicture = info.autoPictureInPicture?.isOn
+    canResetSite = !isReadOnly
+      && (info.permissions.contains { !$0.isDefault } || info.autoPictureInPicture?.isDefault == false)
   }
 
   /// The address pill's glyph and its spoken security state for a page: nil for a page of the browser itself, whose
@@ -159,6 +171,23 @@ struct PageInfoModel: Equatable {
     case .ask: "Ask"
     case .block: "Block"
     }
+  }
+
+  /// What Reset Site asks (#651): it names only what the panel shows. Return presses nothing, Escape cancels.
+  var resetQuestion: DialogContent {
+    let what = autoPictureInPicture == nil ? "Permissions go" : "Permissions and Auto Picture in Picture go"
+    return DialogContent(title: "Reset settings for \(Self.shortened(host))?",
+                         paragraphs: [.init("\(what) back to their defaults. Cookies and site data stay.",
+                                            secondary: true)],
+                         primaryTitle: "Reset Site", cancelTitle: "Cancel", isDestructive: true,
+                         width: PageInfoMetrics.questionWidth)
+  }
+
+  /// A very long host without its middle, as the header shows it: the question has to fit in the panel.
+  static func shortened(_ host: String) -> String {
+    let limit = PageInfoMetrics.questionHostLimit
+    guard host.count > limit else { return host }
+    return "\(host.prefix(limit / 2))\u{2026}\(host.suffix(limit / 2))"
   }
 
   /// "14 cookies, 2.4 MB"; either part alone when the other is zero; "None" when both are.
@@ -221,7 +250,9 @@ struct PageInfoModel: Equatable {
       let list = rows.reduce(0) { $0 + $1.height }
       let readOnly = isReadOnly && !rows.isEmpty ? m.readOnlyNoteHeight : 0
       let permissions = rows.isEmpty ? 0 : m.hairlineBlock + m.sectionTitleHeight + readOnly + list
-      return m.headerHeight + m.hairlineBlock + m.rowHeight + permissions + m.hairlineBlock + m.footerHeight
+      let siteRows = autoPictureInPicture == nil ? 1 : 2
+      return m.headerHeight + m.hairlineBlock + CGFloat(siteRows) * m.rowHeight + permissions + m.hairlineBlock
+        + m.footerHeight
     }
   }
 }
