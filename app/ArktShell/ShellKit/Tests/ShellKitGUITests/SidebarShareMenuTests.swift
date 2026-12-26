@@ -268,6 +268,27 @@ final class SidebarShareMenuTests: XCTestCase {
     XCTAssertTrue(requests.isEmpty)
   }
 
+  /// An open Peek is the page the user looks at: its link, at its own top edge, not the source's at the row.
+  func testTheMenuSharesAnOpenPeek() throws {
+    var sidebar = SidebarModel.Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    let tab = try sidebar.addTab(url: Self.url("source"), title: "S", in: .today(space))
+    let controller = try show(sidebar)
+    controller.activate(node: tab)
+    controller.peek.open(Self.url("peek"), from: try XCTUnwrap(controller.engineTab(of: tab)))
+    controller.peek.animator.settleNow()
+    XCTAssertTrue(controller.validateMenuItem(shareItem()))
+    controller.shareCurrentPage(nil)
+
+    let request = try XCTUnwrap(requests.first)
+    let card = try XCTUnwrap(controller.peek.overlay).card
+    let peek = card.convert(card.bounds, to: controller.rootView)
+    XCTAssertEqual(request.links, [Self.url("peek")])
+    XCTAssertEqual(request.rect.midX, peek.midX, accuracy: 1)
+    XCTAssertEqual(request.rect.minY, peek.minY, accuracy: 0.5)
+    XCTAssertEqual(request.edge, .maxY)
+  }
+
   /// A page of an incognito window has no row, and Share works there too.
   func testTheMenuSharesAPrivatePage() throws {
     var sidebar = SidebarModel.Sidebar()
