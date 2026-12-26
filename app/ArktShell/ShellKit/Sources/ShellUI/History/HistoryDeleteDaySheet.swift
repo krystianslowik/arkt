@@ -22,7 +22,7 @@ final class HistoryDeleteDaySheet {
       "\(pages) removed from History. Your Spaces, sidebar tabs and Archive stay as they are.")]
     if isFiltered { paragraphs.append(.init(note, secondary: true)) }
     return DialogContent(title: "Delete \(day)\u{2019}s history?", paragraphs: paragraphs, primaryTitle: "Delete Day",
-                         cancelTitle: "Cancel", defaultButton: .cancel, isDestructive: true, width: 400)
+                         cancelTitle: "Cancel", defaultButton: .none, isDestructive: true, width: 400)
   }
 
   init(content: DialogContent) {

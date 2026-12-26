@@ -68,14 +68,14 @@ struct HistoryListTests {
     #expect(HistoryText.title(of: try visit("a", title: "")) == "Untitled")
   }
 
-  @Test func theSheetSaysWhatGoesAndKeepsReturnOnCancel() {
+  @Test func theSheetSaysWhatGoesAndHasNoReturnKey() {
     let content = HistoryDeleteDaySheet.content(day: "Today", date: "Monday, July 9", count: 1_204, isFiltered: false)
     #expect(content.title == "Delete Today\u{2019}s history?")
     #expect(content.paragraphs.map(\.text) == [
       "\(1_204.formatted()) pages visited on Monday, July 9 are removed from History. "
         + "Your Spaces, sidebar tabs and Archive stay as they are.",
     ])
-    #expect(content.defaultButton == .cancel && content.isDestructive && content.primaryTitle == "Delete Day")
+    #expect(content.defaultButton == .none && content.isDestructive && content.primaryTitle == "Delete Day")
     let one = HistoryDeleteDaySheet.content(day: "Today", date: "Monday", count: 1, isFiltered: true)
     #expect(one.paragraphs[0].text.hasPrefix("1 page visited on Monday is removed"))
     #expect(one.paragraphs[1].text == HistoryDeleteDaySheet.note)

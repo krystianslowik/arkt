@@ -24,7 +24,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   /// "3 results", beside the pop-up.
   let resultsLabel = TokenLabel(labelWithString: "")
   let openPill = ArchivePillButton(style: .primary, title: "Open", metrics: .small)
-  let clearLink = ArchiveLinkButton(style: .secondary, title: "Clear browsing data...", fontSize: 13)
+  let clearLink = ArchiveLinkButton(style: .secondary, title: "Clear Browsing Data...", fontSize: 13)
   let footerLabel = TokenLabel(labelWithString: "")
   let emptyState = ArchiveEmptyStateView(frame: .zero)
   let tryAgainPill = ArchivePillButton(style: .neutral, title: "Try Again")
@@ -352,7 +352,6 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   }
 
   private func sourceDidChange() {
-    sourcePopUp.setAccessibilityLabelWithCell("Show: \(HistoryText.source(query.source))")
     sourcePopUp.invalidateIntrinsicContentSize()
     sourcePopUp.needsLayout = true
     view.needsLayout = true
@@ -446,6 +445,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     var isReadingAnew = false                        // no word about a new search before its answer
     if case .firstPage = load.phase { isReadingAnew = true }
     let empty = visits.isEmpty && !mayHaveMore && load.phase != .nextPage && !isReadingAnew
+    let listHadKeyboard = window?.firstResponder === tableView
     emptyState.isHidden = !empty
     scrollView.isHidden = empty
     let hadRetry = !tryAgainPill.isHidden
@@ -464,7 +464,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
         emptyState.show(title: "No history yet", detail: "Pages you visit will be listed here.",
                         symbol: "clock.arrow.circlepath")
       }
-      if window?.firstResponder === tableView { window?.makeFirstResponder(nil) }
+      if listHadKeyboard { window?.makeFirstResponder(searchField) }
     }
     if hadRetry == tryAgainPill.isHidden { onKeyViewsChange?() }
     updateCounts()
@@ -929,6 +929,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     sourcePopUp.target = self
     sourcePopUp.action = #selector(sourceChosen(_:))
     sourcePopUp.setAccessibilityIdentifierWithCell(AXID.History.source)
+    sourcePopUp.setAccessibilityLabelWithCell("Show")          // its value is the choice
     sourceDidChange()
 
     openPill.target = self
