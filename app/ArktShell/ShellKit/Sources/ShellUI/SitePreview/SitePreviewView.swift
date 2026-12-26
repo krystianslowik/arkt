@@ -16,7 +16,10 @@ final class SitePreviewView: NSView {
   static let emptyHeight: CGFloat = 76
   static let pictureHeight: CGFloat = 200
   static let footerHeight: CGFloat = 31
-  static let inset: CGFloat = 12
+  /// Where text and icons start and end (design/look-2027/README.md, "One edge").
+  static let inset: CGFloat = 16
+  /// Where the line above the footer and the picture start and end.
+  static let edge: CGFloat = 10
   static let enterOpacityKey = "sitePreview.enter.opacity"
   static let enterSlideKey = "sitePreview.enter.slide"
   static let enterScaleKey = "sitePreview.enter.scale"
@@ -53,7 +56,7 @@ final class SitePreviewView: NSView {
   private let surface = CALayer()
   private let dropLayers = [CALayer(), CALayer()]
   private let highlightLayer = CALayer()
-  private let separator = CALayer()
+  let separator = CALayer()
   private var trackingArea: NSTrackingArea?
 
   override init(frame frameRect: NSRect) {
@@ -126,7 +129,7 @@ final class SitePreviewView: NSView {
 
   /// The page's top edge, as wide as the frame: never stretched, the rest is cut off below.
   private func show(_ picture: LittleArktSnapshot) {
-    let shape = (Self.width - 2 * 10) / Self.pictureHeight
+    let shape = (Self.width - 2 * Self.edge) / Self.pictureHeight
     let width = min(CGFloat(picture.image.width), CGFloat(picture.image.height) * shape)
     pictureLayer.contents = picture.image.cropping(to: CGRect(x: 0, y: 0, width: width, height: width / shape))
   }
@@ -163,9 +166,10 @@ final class SitePreviewView: NSView {
       drop.shadowPath = shape
     }
     header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Self.headerHeight)
-    pictureLayer.frame = NSRect(x: 10, y: Self.headerHeight, width: bounds.width - 20, height: Self.pictureHeight)
+    pictureLayer.frame = NSRect(x: Self.edge, y: Self.headerHeight, width: bounds.width - 2 * Self.edge,
+                                height: Self.pictureHeight)
     let footerTop = bounds.height - Self.footerHeight
-    separator.frame = NSRect(x: 0, y: footerTop, width: bounds.width, height: 1)
+    separator.frame = NSRect(x: Self.edge, y: footerTop, width: bounds.width - 2 * Self.edge, height: 1)
     let line = bounds.width - 2 * Self.inset
     footer.frame = NSRect(x: Self.inset - 2, y: footerTop + 8, width: line + 4, height: 16)
     emptyTitle.frame = NSRect(x: Self.inset, y: Self.headerHeight + 18, width: line, height: 17)

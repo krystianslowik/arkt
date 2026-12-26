@@ -192,6 +192,22 @@ final class SitePreviewTests: XCTestCase {
     }
   }
 
+  /// Text starts and ends 16 from the card's edge, the line above the footer 10. A label draws 2 inside its frame.
+  func testTextAndLinesKeepTheirDistanceFromTheEdge() async throws {
+    let h = try make()
+    await h.rest(on: h.mail)
+    let view = h.preview.view
+    view.layoutSubtreeIfNeeded()
+    XCTAssertFalse(view.rowViews.isEmpty)
+    XCTAssertEqual(view.footer.frame.minX, 14)
+    XCTAssertEqual(view.separator.frame.minX, 10)
+    XCTAssertEqual(view.separator.frame.maxX, view.bounds.width - 10)
+    for part in [view.header] + view.rowViews as [NSView] {
+      part.layoutSubtreeIfNeeded()
+      XCTAssertEqual(part.subviews.map(\.frame.maxX).max(), view.bounds.width - 14, "\(part)")
+    }
+  }
+
   // MARK: What has none
 
   func testOnlyOpenPinnedAndFavoriteSitesHaveACardAndNothingIsOpenedForIt() async throws {

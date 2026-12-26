@@ -386,8 +386,6 @@ public final class SplitContainerView: NSView {
     return paneCards.indices.first { !paneCards[$0].isHidden && drawn[$0].contains(point) }
   }
 
-  /// How far a pane's close button is moved in from the real trailing edge to the drawn one: the drawn width minus
-  /// the real width (0 at rest and for a shrinking pane, which is drawn at its real size).
   /// Whether `point` (in this view) is on pane `index`'s close button, shown and where it is drawn.
   private func isOnShownCloseButton(_ point: CGPoint, pane index: Int) -> Bool {
     let card = paneCards[index]
