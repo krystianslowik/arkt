@@ -152,6 +152,10 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   var onDragOutToNewWindow: (@MainActor (NodeID, NSPoint) -> Void)?
   /// Opt-Cmd-click into Little Arkt (#356, BH-132): the Settings > Links switch, read on every click (on by default).
   public var opensLittleArktOnOptionCommandClick: @MainActor () -> Bool = { true }
+  /// Settings > General > Previews (#650): read at every hover.
+  public var showsSitePreviews: @MainActor (SitePreviewKind) -> Bool = { _ in true }
+  /// The supported sites; tests give one a reader.
+  var previewSites = SitePreviewSite.all
   /// Opens a link in a new Little Arkt window (Opt-Cmd-click); set by the window set. Nil: the engine's own click.
   /// `privateKind` is this window's kind when it is a blank or incognito window, read at the click (#710): the link
   /// then opens in a private window of that kind, even when this window is gone by the time it opens.
@@ -320,6 +324,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     wireFavorites()                                   // Move To, the sidebar drop and the BH-049 unload
     wireSidebarDrop()                                 // drag and drop on the Space pages (#104)
     sidebarController.onOpenInLittleArkt = { [weak self] node in self?.moveToLittleArkt(node) ?? false }   // #356
+    wireSitePreview()                                 // #650: before the first row asks for it
     wirePinned()                                      // pin/unpin, reset, Replace Pin, Separate, the favicon click
     wireTabActions()                                  // the row context menus, multi-selection, empty-area click
     commandBar.onOpen = { [weak self] url, target in
@@ -930,6 +935,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// Events of this window's tabs (`observe(window:)`).
   func handle(_ event: EngineEvent) {
     defer { refreshEmptyPage() }                                    // #1198: once a successor is shown
+    defer { sidebarController.sitePreview.recheck() }               // #650: its page closed or went elsewhere
     pageLoading.handle(event)                                       // #649: before the map, as a private page has no row
     switch event {
     case .closeCancelled:                                           // #883: before the map, as a Peek's page has no row
@@ -1096,6 +1102,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   public func windowDidResignKey(_ notification: Notification) {
     reapplyTrafficLights()
     windowKeyStateChanged(isKey: false)              // BH-025
+    sidebarController.sitePreview.hide(animated: false, returningFocus: true)         // #650
     saveSession()                                    // #116: the frame
     tabSwitcher.windowDidResignKey()
   }
@@ -1135,6 +1142,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     statusPill.closeAll()
     pageLoading.closeAll()
     peek.invalidate()
+    sidebarController.sitePreview.hide(animated: false)                               // its key monitor and its load
     commandBar.invalidate()
     commandBarExtensionsObservation = nil
     rootView.sidebarOverlay.invalidate()
@@ -1152,6 +1160,7 @@ extension ShellWindowController: NSMenuItemValidation {
     if isPrivateWindow, let action = menuItem.action,
        [#selector(newSpace(_:)), #selector(newFolder(_:))].contains(action) { return false }          // #1203
     if let enabled = validateCopyLinkMenuItem(menuItem) { return enabled }
+    if let enabled = validateSitePreviewMenuItem(menuItem) { return enabled }            // #650
     if let enabled = validateSplitMenuItem(menuItem) { return enabled }
     if let enabled = validateSpaceMenuItem(menuItem) { return enabled }
     if let enabled = validateSidebarMenuItem(menuItem) { return enabled }

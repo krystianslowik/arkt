@@ -503,6 +503,18 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     return snapshots[id] == nil ? nil : image
   }
 
+  /// Test driver: what a reader script answers in each tab; none for the others.
+  public var pageAnswers: [TabID: String] = [:]
+  /// Every reader script that ran: its tab and text.
+  public private(set) var pageReads: [(tab: TabID, script: String)] = []
+
+  public func readPage(of id: TabID, script: String, onHost host: String) async -> String? {
+    guard snapshots[id]?.url?.host() == host else { return nil }
+    pageReads.append((id, script))
+    await Task.yield()
+    return snapshots[id]?.url?.host() == host ? pageAnswers[id] : nil
+  }
+
   /// Test driver: the tab has (true) or has no (false) frame to copy; the tab itself does not change.
   public func setFrameAvailable(_ id: TabID, _ available: Bool) {
     if available { framesUnavailable.remove(id) } else { framesUnavailable.insert(id) }

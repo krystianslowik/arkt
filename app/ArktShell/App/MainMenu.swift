@@ -182,6 +182,8 @@ enum MainMenu {
     return [
       item("Hide Sidebar", #selector(ShellWindowController.toggleSidebarVisibility(_:)), "s"),
       item("Show Toolbar", #selector(ShellWindowController.toggleToolbar(_:)), "D"),
+      // #650: the preview of the sidebar row or Favorite with the keyboard focus.
+      item("Show Preview", #selector(ShellWindowController.showSitePreview(_:)), "p", [.command, .option]),
       .separator(),
     ] + SplitMenu.items() + [
       .separator(),

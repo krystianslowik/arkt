@@ -319,6 +319,12 @@ public protocol EngineClient: AnyObject {
   /// page reports it; nil for no selection, an unknown or closed tab, and after a new document commits. A read only:
   /// never focuses, wakes or reloads the tab. Default: nil, for an engine that does not report selections.
   func selectedText(of id: TabID) -> String?
+  /// Runs one of the shell's own reader scripts in the tab's main-frame page and returns the text it answers with
+  /// (#650, site previews). The page cannot see or change the script (an isolated world). Nil when the page's host is
+  /// not `host`, before the script runs or when its answer arrives; for an unknown, closed or discarded tab, which is
+  /// never woken or loaded for it; and for a script that fails. The answer is the page's text: untrusted. Default: nil,
+  /// for an engine that cannot run scripts.
+  func readPage(of id: TabID, script: String, onHost host: String) async -> String?
 
   // MARK: Tab state (#576, EngineTabState.swift)
 
@@ -395,6 +401,8 @@ extension EngineClient {
   public func pageImage(of id: TabID, _ request: PageImageRequest) async -> PageImage? { nil }
 
   public func selectedText(of id: TabID) -> String? { nil }
+
+  public func readPage(of id: TabID, script: String, onHost host: String) async -> String? { nil }
 
   /// Immediate-state engines already expose the latest selection through `activeTab(in:)`.
   public func latestActiveTab(in window: EngineWindowID) -> TabID? { activeTab(in: window) }

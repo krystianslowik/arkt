@@ -442,6 +442,23 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertEqual(toolbar.accessibilitySubrole(), .switch)
   }
 
+  func testPreviewSwitchesWriteAndFollowTheSettings() throws {
+    let settings = AppSettings(defaults: defaults)
+    let controller = make(settings: settings)
+    controller.show()
+    let mail = try find(AXID.Settings.control("general", "mailPreviews"), in: controller, as: SettingsSwitch.self)
+    let calendar = try find(AXID.Settings.control("general", "calendarPreviews"), in: controller,
+                            as: SettingsSwitch.self)
+    XCTAssertTrue(mail.isOn && calendar.isOn, "on by default")
+    mail.performClick(nil)
+    XCTAssertFalse(settings.showsSitePreviews(.mail))
+    XCTAssertTrue(settings.showsSitePreviews(.calendar), "each kind has its own switch")
+    settings.setShowsSitePreviews(false, .calendar)
+    XCTAssertFalse(calendar.isOn, "a change elsewhere reaches the open window")
+    XCTAssertEqual(mail.accessibilityLabel(), "Mail")
+    XCTAssertTrue(controller.visibleTexts().contains(SettingsWindowController.previewsNote))
+  }
+
   func testTabNavigationSwitchesWriteTheSettings() throws {
     let settings = AppSettings(defaults: defaults)
     let controller = make(settings: settings)

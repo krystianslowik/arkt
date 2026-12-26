@@ -606,13 +606,21 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
       self.presentFolderMotion(self.folderMotion.progress())
     }
     outlineView.onRowHover = { [weak self] row, hovered in
-      guard let self, let id = self.nodeID(atRow: row), case .folder? = self.source.node(id) else { return }
-      self.onFolderHover?(id, hovered)
+      guard let self, let id = self.nodeID(atRow: row) else { return }
+      switch self.source.node(id) {
+      case .folder?: self.onFolderHover?(id, hovered)
+      case .tab?: self.onTabHover?(id, hovered)
+      default: break
+      }
     }
   }
 
   /// The pointer entered or left a folder row (Folder Preview, BH-093).
   public var onFolderHover: (@MainActor (NodeID, Bool) -> Void)?
+  /// The pointer entered or left a tab's row (site previews, #650).
+  var onTabHover: (@MainActor (NodeID, Bool) -> Void)?
+  /// Shows a tab's site preview for VoiceOver; nil from the provider: the row has none.
+  var previewProvider: (@MainActor (NodeID) -> (@MainActor (NodeID) -> Void)?)?
   /// A folder of this outline opened or closed.
   public var onFoldersChanged: (@MainActor () -> Void)?
 
@@ -2139,6 +2147,9 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     }
     if case .split? = source.node(id) {
       actions.append(customAction("Separate All Tabs", id) { $0.onSeparateSplit })
+    }
+    if previewProvider?(id) != nil {
+      actions.append(customAction(SitePreviewController.actionTitle, id) { $0.previewProvider?(id) })
     }
     return actions
   }

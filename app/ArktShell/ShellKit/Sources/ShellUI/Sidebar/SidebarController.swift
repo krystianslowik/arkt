@@ -176,6 +176,8 @@ public final class SidebarController {
     view.favorites.pageURLProvider = { [weak self] id in self?.pageURLProvider?(id) }
     view.favorites.onNodeDragBegan = { [weak self] id in self?.nodeDragBegan(id) }
     view.favorites.onNodeDragEnded = { [weak self] in self?.nodeDragEnded() }
+    view.favorites.onTileHover = { [weak self] id, hovered in self?.sitePreview.hoverChanged(id, hovered: hovered) }
+    view.favorites.previewProvider = { [weak self] id in self?.previewAction(for: id) }
     view.spaceDots.onSelect = { [weak self] index in self?.goToSpace(at: index) }
     view.pager.onPosition = { [weak self] position in self?.pagerMoved(to: position) }
     view.pager.onSettle = { [weak self] index in self?.pagerSettled(on: index) }
@@ -223,6 +225,7 @@ public final class SidebarController {
     }
     guard source.space(id)?.profile == profile, let host = view.window?.contentView else { return }
     if id != currentSpace { showSpace(id) }
+    sitePreview.hide(animated: false)
     guard let page = pages[id] else { return }
     host.layoutSubtreeIfNeeded()
     let title = page.titleLabel
@@ -365,6 +368,7 @@ public final class SidebarController {
     }
     if changed, let old = currentSpace { pages[old]?.outlineController.clearSelection() }   // design 6
     if changed { folderPreview.hide(animated: false) }                              // BH-093: the page left
+    if changed { sitePreview.hide(animated: false) }                                // #650
     if changed { editPin?.close(animated: false, leaving: leaving) }                // #363: its row left
     // The page leaving the screen ends its folder springs, so no closed folder's rows wait there for its return.
     if changed, let old = currentSpace { pages[old]?.outlineController.folderMotion.settleNow() }
@@ -551,6 +555,11 @@ public final class SidebarController {
       guard let self, page === self.currentPage else { return }
       self.folderPreview.folderHoverChanged(folder, hovered: hovered)
     }
+    page.outlineController.onTabHover = { [weak self, weak page] tab, hovered in
+      guard let self, page === self.currentPage else { return }
+      self.sitePreview.hoverChanged(tab, hovered: hovered)
+    }
+    page.outlineController.previewProvider = { [weak self] node in self?.previewAction(for: node) }
     page.outlineController.onFoldersChanged = { [weak self] in self?.folderPreview.folderStatesChanged() }
     page.onEditTheme = { [weak self] page in self?.openThemeCreator(for: page.spaceID) }
     page.outlineController.setRowStates(resolver)
@@ -582,6 +591,7 @@ public final class SidebarController {
   @discardableResult
   public func openEditPin(node: NodeID, focus: EditPinFocus, currentPage: URL?) -> Bool {
     editPin?.close(animated: false)
+    sitePreview.hide(animated: false)
     guard let host = view.window?.contentView else { return false }
     host.layoutSubtreeIfNeeded()
     let kind: EditPinKind
@@ -668,6 +678,63 @@ public final class SidebarController {
     return NSRect(x: rect.minX, y: rect.minY, width: max(sidebar.maxX - rect.minX, 0), height: rect.height)
   }
 
+  /// This window's previews of pinned sites and Favorites (#650). The window gives it the engine.
+  private(set) lazy var sitePreview: SitePreviewController = makeSitePreview()
+
+  private func makeSitePreview() -> SitePreviewController {
+    let preview = SitePreviewController()
+    preview.host = { [weak self] in self?.view.window?.contentView }
+    preview.anchor = { [weak self] node in self?.previewAnchor(node) }
+    preview.icon = { [weak self] node in
+      guard let self else { return nil }
+      if let icon = self.source.nodeIcon(node) {
+        return SidebarGlyphs.customIcon(icon, flavor: self.currentFlavor, size: SidebarMetrics.faviconSize,
+                                        scale: self.view.shellBackingScale)
+      }
+      if let image = self.favicons[node] { return image }
+      guard case .tab(_, let url, let title)? = self.source.node(node) else { return nil }
+      return SidebarGlyphs.letter(for: title, url: url, flavor: self.currentFlavor, size: SidebarMetrics.faviconSize,
+                                  scale: self.view.shellBackingScale)
+    }
+    preview.flavor = { [weak self] in self?.currentFlavor ?? .light }
+    preview.returnFocus = { [weak self] node in self?.focusKeyboard(onPreviewed: node) }
+    return preview
+  }
+
+  /// What VoiceOver's Show Preview does on `node`; nil: it has no preview now.
+  private func previewAction(for node: NodeID) -> (@MainActor (NodeID) -> Void)? {
+    guard sitePreview.subject(node) != nil else { return nil }
+    return { [weak self] node in self?.sitePreview.showWithKeyboard(node) }
+  }
+
+  /// The row or tile of `node` in the window's root view, stretched to the sidebar's trailing edge.
+  private func previewAnchor(_ node: NodeID) -> NSRect? {
+    guard case .favorites? = source.section(containing: node) else { return folderRowFrame(node) }
+    guard let host = view.window?.contentView, let tile = view.favorites.tile(for: node) else { return nil }
+    let rect = tile.convert(tile.bounds, to: host)
+    let sidebar = view.convert(view.bounds, to: host)
+    return NSRect(x: rect.minX, y: rect.minY, width: max(sidebar.maxX - rect.minX, 0), height: rect.height)
+  }
+
+  /// The row or tile with the keyboard focus (Ctrl-Space, arrows); nil while it is not in the sidebar.
+  var keyboardFocusedNode: NodeID? {
+    if let tile = view.favorites.keyboardFocusID { return tile }
+    guard let outline = currentPage?.outlineController else { return nil }
+    return outline.outlineView.keyboardFocusRow.flatMap(outline.nodeID(atRow:))
+  }
+
+  /// The card closed with Esc: its row or tile has the keyboard again.
+  private func focusKeyboard(onPreviewed node: NodeID) {
+    guard let window = view.window else { return }
+    if case .favorites? = source.section(containing: node) {
+      view.favorites.focusKeyboard(on: node)
+      window.makeFirstResponder(view.favorites.collectionView)
+    } else if let outline = currentPage?.outlineController, outline.row(for: node) >= 0 {
+      outline.focusKeyboard(on: outline.row(for: node))
+      window.makeFirstResponder(outline.outlineView)
+    }
+  }
+
   private var currentFlavor: ThemeFlavor {
     currentSpace.flatMap { drawnSpace($0)?.theme.flavor } ?? .light
   }
@@ -678,6 +745,7 @@ public final class SidebarController {
   /// are ignored. Activating a tab in another Space of this profile switches to that Space.
   public func activate(node: NodeID) {
     if case .folder? = source.node(node) { return }       // folders expand in place, they never activate
+    sitePreview.hide(animated: true)                      // #650: a click on the row opens the tab itself
     guard let tab = paneToFocus(in: node) ?? source.firstTab(at: node) else { return }
     guard presentation == .standard else {
       onActivateElsewhere?(tab)
@@ -814,6 +882,7 @@ public final class SidebarController {
     let payload = pages.values.lazy.compactMap { $0.outlineController.drop.sourcePayload }.first
     dragNodes = payload.map(\.nodes) ?? [id]
     folderPreview.hide(animated: false)                                             // BH-093: a drag ends it
+    sitePreview.hide(animated: false)
     showDropOverlay(for: id)
     onNodeDragBegan?(id)
   }
