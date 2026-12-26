@@ -46,9 +46,9 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 59)
+    #expect(names.count == 60)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
-    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...28))
+    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...27).union([36]))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
     #expect(Set(ContractCheck.chromiumDeferred.map(\.issue)) == [645])     // Boosts wait for the engine
   }

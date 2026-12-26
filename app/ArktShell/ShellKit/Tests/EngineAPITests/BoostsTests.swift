@@ -14,15 +14,17 @@ struct BoostsTests {
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.boostsNameTheSiteOfAPage(.inMemory()) }
   }
 
-  /// Rule 28 on an engine that offers Boosts.
+  /// Rule 36 on an engine that offers Boosts.
   @Test func theInMemoryEngineKeepsTheContract() async throws {
     let plain = EngineHarness.inMemory()
     let harness = EngineHarness(makeEngine: {
       let engine = InMemoryEngine()
       engine.offersBoosts = true
       return engine
-    }, pageURL: plain.pageURL, settle: plain.settle, retitle: plain.retitle, pagesOnTwoHosts: plain.pagesOnTwoHosts)
+    }, pageURL: plain.pageURL, settle: plain.settle, retitle: plain.retitle, pagesOnTwoHosts: plain.pagesOnTwoHosts,
+       engineOpenWindow: plain.engineOpenWindow)
     try await EngineContract.boostsNameTheSiteOfAPage(harness)
+    try await EngineContract.noBoostInAWindowAnExcludedOneOpens(harness)
     try await EngineContract.pickingEndsOnceWithItsPage(harness)
   }
 

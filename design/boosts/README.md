@@ -103,10 +103,10 @@ editor is a multi-line text field "CSS for <host>".
 - Direction: A, the panel from the address pill.
 - Custom code: "Code..." opens B's Code pane inside the card (the only part of B kept).
 
-## Answered on 2026-12-26
+## Proposed, waits for the maintainer
 
-- JavaScript is in the first version. A script runs only after Run and Reload, and only on pages with the scheme (https
-  or http) it was let run on.
+- JavaScript in the first version. A script runs only after Run and Reload.
+- A script runs only on its exact host, and only on pages with the scheme (https or http) it was let run on.
 - A Boost that is off comes on when the user presses Hide an Element..., never from what the page reports, and without
   its JavaScript: that waits for Run and Reload.
 

@@ -1,7 +1,7 @@
 import EngineAPI
 import Foundation
 
-// MARK: - Rule 28 (#645): Boosts
+// MARK: - Rule 36 (#645): Boosts
 
 extension EngineContract {
   private static func boosts(_ engine: any EngineClient) throws -> any EngineBoosts {
@@ -32,6 +32,25 @@ extension EngineContract {
     engine.closeTab(tabs[0])
     try await wait("the close of \(tabs[0])") { !engine.tabIDs.contains(tabs[0]) }
     try require(boosts.site(of: tabs[0]) == nil, "a closed tab has no site")
+  }
+
+  /// The engine makes such a window by itself: the shell hears of it too late to keep its first page free of Boosts.
+  public static func noBoostInAWindowAnExcludedOneOpens(_ h: EngineHarness) async throws {
+    guard let open = h.engineOpenWindow else { throw ContractNotApplicable(driver: "engineOpenWindow") }
+    let engine = h.makeEngine()
+    let boosts = try boosts(engine)
+    let (first, _) = try h.pagesOnTwoHosts()
+    let regular = engine.createWindow(host: h.makeWindowHost())
+    let excluded = engine.createWindow(host: h.makeWindowHost())
+    boosts.exclude(excluded)
+    for (window, hasSite) in [(regular, true), (excluded, false)] {
+      try await h.settle(engine, engine.createTab(url: first, in: window))
+      let tab = try await open(engine, window, first)
+      try await h.settle(engine, tab)
+      try require((boosts.site(of: tab) != nil) == hasSite, "a site only where the opener's window has one")
+      try require(boosts.startPicking(in: tab) { _ in } == hasSite,
+                  "nothing to pick in a window an excluded one opened")
+    }
   }
 
   public static func pickingEndsOnceWithItsPage(_ h: EngineHarness) async throws {
