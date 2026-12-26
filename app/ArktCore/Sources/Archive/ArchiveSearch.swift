@@ -1,27 +1,22 @@
 import Foundation
 import SidebarModel
 
-/// Archive search text (BH-087, #111): Unicode case-, diacritic- and width-insensitive, over the titles and URLs of
+/// Archive search text (BH-087, #111): folded by `SearchFold`, over the titles and URLs of
 /// an archived node and every node inside it. `Persistence.ArchiveStore` stores `searchText(of:)` in its
 /// `search_text` column and matches a folded query against it; CoreBridge uses `matches` and `matchingTabs` for the
 /// rows it shows, so the store and the window always agree on what matched.
 public enum ArchiveSearch {
-  /// The fold applied to both sides of a match: lower case, no diacritics, no full-width forms.
-  public static func fold(_ text: String) -> String {
-    text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
-  }
-
   /// A typed query, trimmed and folded; nil when nothing is left to search for.
   public static func query(_ text: String?) -> String? {
     guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
-    return fold(trimmed)
+    return SearchFold.name(trimmed)
   }
 
   /// Folded titles (custom and page titles) and URLs of `snapshot` and its whole subtree, one per line.
   public static func searchText(of snapshot: NodeSnapshot) -> String {
     var parts: [String] = []
     collect(snapshot, into: &parts)
-    return parts.map(fold).joined(separator: "\n")
+    return parts.joined(separator: "\n")
   }
 
   /// True when the folded `query` occurs in `snapshot`'s search text.
@@ -35,7 +30,7 @@ public enum ArchiveSearch {
     guard !snapshot.children.isEmpty else { return [] }
     var own: [String] = []
     collectOwn(snapshot, into: &own)
-    if own.contains(where: { fold($0).contains(query) }) { return [] }
+    if own.contains(where: { $0.contains(query) }) { return [] }
     var found: [NodeSnapshot] = []
     func visit(_ node: NodeSnapshot) {
       if case .tab = node.kind, matches(node, query: query) { found.append(node) }
@@ -50,14 +45,15 @@ public enum ArchiveSearch {
     for child in node.children { collect(child, into: &parts) }
   }
 
+  /// Folded.
   private static func collectOwn(_ node: NodeSnapshot, into parts: inout [String]) {
     switch node.kind {
     case .tab(let tab):
-      if let custom = tab.customTitle { parts.append(custom) }
-      parts.append(tab.title)
-      parts.append(tab.url.absoluteString)
+      if let custom = tab.customTitle { parts.append(SearchFold.name(custom)) }
+      parts.append(SearchFold.name(tab.title))
+      parts.append(SearchFold.address(tab.url.absoluteString))
     case .folder(let folder):
-      parts.append(folder.title)
+      parts.append(SearchFold.name(folder.title))
     case .split:
       break
     }

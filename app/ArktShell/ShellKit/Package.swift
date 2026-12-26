@@ -24,7 +24,9 @@ let package = Package(
   ],
   targets: [
     // EngineAPI names the Arc import readers' records (ArcCookie, ArcLogin, SecretBytes) in EngineImporting (#512).
-    .target(name: "EngineAPI", dependencies: [.product(name: "ArcImport", package: "ArktCore")]),
+    // It also hands the fold of every search (Archive's SearchFold) to ShellUI, which imports no core module (#1262).
+    .target(name: "EngineAPI", dependencies: [.product(name: "ArcImport", package: "ArktCore"),
+                                              .product(name: "Archive", package: "ArktCore")]),
     .target(name: "EngineAPITestSupport", dependencies: ["EngineAPI", .product(name: "ArcImport", package: "ArktCore")]),
     .target(name: "FakeEngineKit", dependencies: ["EngineAPI", .product(name: "ArcImport", package: "ArktCore")]),
     .target(name: "Motion"),
