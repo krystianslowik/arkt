@@ -597,7 +597,21 @@ Do not replace Chromium's click handler through
 [`AddNotificationHandler`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/notifications/notification_display_service_impl.h#73). It accepts one handler per type, and a
 second one fails a debug check. (read in source)
 
-**Facade:** nothing new for 7.1 and 7.2. The existing tab and window events carry it.
+**Changed (2026-12-26): the shell half is built and asks for a small facade.** The tab events alone are not enough: when the sender is
+already its window's active tab, Chromium reports nothing, but the shell may show another Space, an empty Space or a minimized window.
+And only the shell knows the row of a closed page. So the engine tells the shell about a page's notifications
+(`EngineWebNotifications.swift`, contract rule 38):
+
+- **Shown and closed**, each with an id, the tab, the host of the origin that asked, and the address to open. Never the page's title or
+  text. The same tag on one site keeps the id.
+- **A click goes to the shell first**, from the hunk in point 3, before the page gets it. It also comes when the document is gone. The shell
+  answers whether it showed something. `DidDispatchClickEvent` must open the site only when the answer is no, so it needs a check too.
+- **A click waits** until the shell is ready. The shell attaches after the launch window is open and the session restored.
+- **`close(id)`** takes one away. The shell calls it for each notification of a private window that closes, blank windows included.
+- Service worker notifications stay out of it: the worker decides.
+
+The site's name must be the notification's own line, drawn from the origin. How Chromium draws it was not read. Check in smoke case 1 that a
+page with the title "Arkt" still shows its site.
 
 **Traps**
 

@@ -114,6 +114,7 @@ public final class ShellWindowSet {
   /// Closed blank and incognito windows for Reopen Closed Tab in a private window (#746), the most recent last. In
   /// memory only: nothing is written, and nothing is kept after quit.
   private var closedPrivateWindows: [ClosedPrivateWindow] = []
+  private(set) var webNotifications: WebNotificationRouter?
   /// How many closed private windows Reopen Closed Tab can bring back. [I]
   static let closedPrivateWindowLimit = 20
 
@@ -178,15 +179,24 @@ public final class ShellWindowSet {
   /// Shows the tab `node` in the regular window that shows it already, else in the most recent one, or in a new one
   /// when none is open. Nothing for a row that is gone, or one whose page is live in a private window: a private page
   /// never moves out.
-  public func showInRegularWindow(_ node: NodeID) {
+  @discardableResult
+  public func showInRegularWindow(_ node: NodeID) -> ShellWindowController? {
     guard sidebar.node(node) != nil,
-          !controllers.contains(where: { $0.isPrivateWindow && $0.tabsByNode[node] != nil }) else { return }
+          !controllers.contains(where: { $0.isPrivateWindow && $0.tabsByNode[node] != nil }) else { return nil }
     let recent = primaryRegular
     let shows = recent?.visibleNodes.contains(node) == true ? recent
       : controllers.first { !$0.isPrivateWindow && $0.visibleNodes.contains(node) }
     let window = shows ?? recent ?? openWindow(opensFirstTab: false)
     window.showWindow(nil)
     window.activate(node: node)
+    return window
+  }
+
+  /// Shows the tab a clicked web notification came from (#627). Called once the launch window is open: a click that
+  /// started the app must find the restored Spaces.
+  public func startWebNotifications() {
+    guard webNotifications == nil, let source = engine.webNotifications else { return }
+    webNotifications = WebNotificationRouter(notifications: source, windows: self)
   }
 
   // Test observation after initial recovery routing, before the caller can change the window.

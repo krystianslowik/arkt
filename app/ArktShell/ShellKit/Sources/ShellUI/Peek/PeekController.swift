@@ -92,6 +92,11 @@ public final class PeekController {
     if let session { tabs.append((session.tab, sourceNode)) }
     return tabs
   }
+  /// The page the Peek `tab` belongs to, whether that Peek is open or hidden; nil when `tab` is no Peek.
+  func source(ofPeek tab: TabID) -> TabID? {
+    session?.tab == tab ? session?.source : hiddenPeeks.first { $0.value.tab == tab }?.key
+  }
+
   /// The Peek the open command bar was asked to edit the address of (Cmd-L, #347).
   private var addressedTab: TabID?
   /// How long after a close starts the "Peek closed" toast comes in (the motion table: after 140 ms). Tests set 0.
