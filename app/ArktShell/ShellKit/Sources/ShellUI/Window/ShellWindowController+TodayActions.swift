@@ -131,8 +131,13 @@ extension ShellWindowController {
   /// Whether a page plays media now (BH-076): the engine's audible state, which Chromium also reports for a muted
   /// page that plays. A page that is not loaded cannot play, so a row without one is never exempt.
   func pagePlaysMedia(_ node: NodeID) -> Bool {
-    guard let tab = tabsByNode[node], let snapshot = engine.snapshot(of: tab) else { return false }
-    return snapshot.isAudible
+    tabsByNode[node].map(playsMedia) ?? false
+  }
+
+  /// Whether the page of `tab` plays media, or the Peek it keeps hidden does: closing the page closes that Peek too
+  /// (#117). Auto-archive, Clear and Close Oldest all ask this.
+  func playsMedia(_ tab: TabID) -> Bool {
+    [tab, peek.hiddenPeeks[tab]?.tab].contains { $0.flatMap(engine.snapshot(of:))?.isAudible == true }
   }
 
   /// Whether `rows` hold any of `selected`: a row itself, or a tab inside it (`tabs` answers for a row).

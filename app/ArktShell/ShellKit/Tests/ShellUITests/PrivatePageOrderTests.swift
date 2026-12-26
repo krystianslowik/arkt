@@ -97,7 +97,7 @@ struct PrivatePageOrderTests {
       tabs[2]: TabSnapshot(id: tabs[2]),
     ]
     #expect(TabAudio(isAudible: false, isMuted: true) == .muted, "the quiet muted page still shows its button")
-    let pick = order.oldestClosable(shown: tabs[2]) { snapshots[$0].map(PrivatePageOrder.isPlaying) ?? false }
+    let pick = order.oldestClosable(shown: tabs[2]) { snapshots[$0]?.isAudible ?? false }
     #expect(pick == tabs[1])
   }
 

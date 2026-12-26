@@ -180,7 +180,8 @@ with the Peek over the whole content area.
   shown. Coming back puts back the mute it had, so a Peek the user muted stays muted. Video keeps running muted
   (pausing it would need the page). PARITY(NEEDS-RUNTIME-CHECK).
 - The source tab closing or archived while its Peek is hidden closes the Peek too; Cmd-Shift-T brings both back
-  together.
+  together. While the hidden page plays, muted as it is, auto-archive, Clear and Close Oldest spare the source, as if it
+  played itself (BH-076, #117).
 - Tab Handoff (#300) moving the source's page to another window closes its Peek, shown or hidden, in the window it
   was in, onto that window's reopen stack; the Peek does not move with the page.
 - Window resize while a Peek is open: the Peek frame follows the layout directly, without animation.

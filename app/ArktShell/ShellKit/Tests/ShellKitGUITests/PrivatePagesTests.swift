@@ -309,6 +309,22 @@ final class PrivatePagesTests: XCTestCase {
     window.window?.performClose(nil)
   }
 
+  /// #117: a page whose hidden Peek plays is spared as well, because the Peek would close with it.
+  func testCloseOldestSparesAPageWhoseHiddenPeekPlays() throws {
+    let f = try makeFixture()
+    let window = try privateWindow(f)
+    let source = try XCTUnwrap(window.currentTab)
+    window.peek.open(EngineWorld.url("peek"), from: source)
+    let peek = try XCTUnwrap(window.peek.session).tab
+    fill(window, to: 20)
+    let order = window.privatePageOrder.pages
+    XCTAssertEqual(order[0], source)
+    XCTAssertEqual(window.peek.hiddenPeeks[source]?.tab, peek)
+    XCTAssertEqual(window.privatePageToCloseOldest, source)
+    f.engine.setAudible(peek, true)
+    XCTAssertEqual(window.privatePageToCloseOldest, order[1])
+  }
+
   /// Close Oldest closes the top row that is neither shown nor playing sound, a muted page that plays included, and
   /// the refused page does not open afterwards.
   func testCloseOldestSparesTheShownPageAndPagesPlayingSound() throws {

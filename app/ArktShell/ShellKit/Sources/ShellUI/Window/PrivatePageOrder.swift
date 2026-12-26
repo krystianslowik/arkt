@@ -35,14 +35,10 @@ struct PrivatePageOrder: Equatable {
   }
 
   /// Close Oldest's pick: the top row that is neither `shown` nor playing sound (a muted page that still plays counts
-  /// as playing). Nil when every page is one of those; the cap toast then has no action.
+  /// as playing, one that went quiet does not). Nil when every page is one of those; the cap toast then has no action.
   func oldestClosable(shown: TabID?, isPlaying: (TabID) -> Bool) -> TabID? {
     pages.first { $0 != shown && !isPlaying($0) }
   }
-
-  /// Whether Close Oldest spares the page for its sound: it plays, muted or not (Chromium keeps a muted page that plays
-  /// audible). A muted page that went quiet keeps its mute button (`TabAudio.muted`) but is not playing.
-  static func isPlaying(_ snapshot: TabSnapshot) -> Bool { snapshot.isAudible }
 
   /// The toast for a page refused at the cap (design/private-pages, "Past the cap").
   static func capToast(canCloseOldest: Bool) -> Toast {
