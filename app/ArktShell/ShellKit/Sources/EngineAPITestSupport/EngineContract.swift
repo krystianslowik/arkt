@@ -330,6 +330,9 @@ public struct EngineHarness {
 ///     outside a nested run loop (an open menu, a modal alert), `sitesWithPermissions()` reads a setting that is not
 ///     the default right away; inside one an engine may make the change a turn later. A reset takes away what was set
 ///     for exactly that origin, so the site leaves the list unless a wider setting (a whole domain, a policy) holds.
+///     Only this scheme, host and port change; its neighbors keep what they have. A permission given for one visit is
+///     not on the list. The list and the reset cover every permission the engine's own prompts can store for a site,
+///     devices the user gave it (USB, serial, HID, Bluetooth) among them: until then the engine answers false.
 ///     An open tab of the site in the normal profile hears of it with `.pageInfoChanged`, another site's tab does not.
 ///     These calls alone lead to no reload infobar, not even when a page info panel closes. Not applicable
 ///     to an engine whose `changesSitesWithoutTab` is false.

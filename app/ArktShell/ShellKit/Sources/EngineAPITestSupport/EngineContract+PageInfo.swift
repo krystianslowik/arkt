@@ -135,7 +135,10 @@ extension EngineContract {
     try require(reloadInfobars(recorder, a).isEmpty, "no reload is offered")
 
     site.setPermission(.camera, to: .block, forOrigin: closed)
-    try require(site.sitesWithPermissions().contains { $0.origin == closed }, "a site that is not open changes too")
+    let origins = site.sitesWithPermissions().map(\.origin)
+    try require(origins.contains(closed), "a site that is not open changes too")
+    try require(!origins.contains("http://closed.example") && !origins.contains("\(closed):8443"),
+                "another scheme or port of the host is another site")
   }
 
   public static func siteResetWithoutATabLeavesTheList(_ h: EngineHarness) async throws {
@@ -144,7 +147,9 @@ extension EngineContract {
     let (a, b) = try await twoSites(h, engine)
     let first = try requireValue(site.pageInfo(of: a), "page info of \(a)")
     let second = try requireValue(site.pageInfo(of: b), "page info of \(b)")
-    defer { for origin in [first.origin, second.origin] { site.resetPermissions(forOrigin: origin) } }
+    let neighbor = "\(first.origin):8443"
+    defer { for origin in [first.origin, second.origin, neighbor] { site.resetPermissions(forOrigin: origin) } }
+    site.setPermission(.camera, to: .block, forOrigin: neighbor)
     let before = first.permissions.first { $0.kind == .camera }?.setting
     site.setPermission(.camera, to: .block, forOrigin: first.origin)
     site.setPermission(.camera, to: .block, forOrigin: second.origin)
@@ -155,6 +160,7 @@ extension EngineContract {
     let list = site.sitesWithPermissions().map(\.origin)
     try require(!list.contains(first.origin), "reset takes the site off the list at once")
     try require(list.contains(second.origin), "another site stays on it")
+    try require(list.contains(neighbor), "another port of the host stays on it")
     try await wait("the announcement of the reset on \(a)") { recorder.events(for: a).contains(.pageInfoChanged(a)) }
     let reset = site.pageInfo(of: a)?.permissions.first { $0.kind == .camera }
     try require(reset == nil || reset?.setting == before, "the open tab reads the default")

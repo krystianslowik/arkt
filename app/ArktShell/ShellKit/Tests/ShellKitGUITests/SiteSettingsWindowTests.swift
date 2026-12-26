@@ -310,6 +310,42 @@ final class SiteSettingsWindowTests: XCTestCase {
     XCTAssertEqual(controller.siteSettingsView?.model.shownSites.count, 2)
   }
 
+  /// Two ports of one host are two sites: the row, VoiceOver and the question name the port, and only one is reset.
+  func testTwoPortsOfOneHostAreToldApart() throws {
+    let engine = InMemoryEngine()
+    let plain = "http://localhost:3000", secure = "https://localhost:8080"
+    for origin in [plain, secure] { engine.setPermission(.camera, to: .allow, forOrigin: origin) }
+    let controller = open(engine)
+    for origin in [plain, secure] {
+      XCTAssertEqual(try row(origin, in: controller).labelText, origin)
+      XCTAssertEqual(try find("row.\(origin)", in: controller, as: NSButton.self).cell?.accessibilityLabel(), origin)
+    }
+    try press("row.\(secure)", in: controller)
+    XCTAssertEqual(try popUp(.camera, in: controller).cell?.accessibilityLabel(), "Camera for \(secure)")
+    try press("reset", in: controller)
+    let sheet = try XCTUnwrap(controller.resetSheet)
+    XCTAssertEqual(sheet.view.titleField.stringValue, "Reset settings for \(secure)?")
+    sheet.view.primaryButton.performClick(nil)
+    XCTAssertEqual(engine.sitesWithPermissions().map(\.origin), [plain])
+  }
+
+  /// The engine keeps the site after a reset (a setting for the whole domain): nothing claims that it was reset.
+  func testAResetThatChangesNothingSaysSo() throws {
+    let controller = open(FixedEngine())
+    let view = try XCTUnwrap(controller.siteSettingsView)
+    var said: [String] = []
+    view.announce = { said.append($0) }
+    try press("row.\(Self.guide)", in: controller)
+    let label = try XCTUnwrap(view.openDetails).keptLabel
+    XCTAssertTrue(label.isHidden)
+    try press("reset", in: controller)
+    try XCTUnwrap(controller.resetSheet).view.primaryButton.performClick(nil)
+    XCTAssertFalse(label.isHidden)
+    view.layoutSubtreeIfNeeded()
+    XCTAssertGreaterThanOrEqual(label.frame.width, label.intrinsicContentSize.width, "the whole line fits")
+    XCTAssertEqual(said, ["fieldguide.example: A wider setting still applies, such as one for the whole domain."])
+  }
+
   /// A menu's run loop: the engine is asked and read only after it, and the pop-up shows the choice meanwhile.
   func testAChoiceReachesTheEngineAfterTheMenu() throws {
     let engine = engine()

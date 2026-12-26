@@ -56,7 +56,7 @@ struct FakeSitePermissions {
     exceptions.map { origin, settings in
       SitePermissions(origin: origin, host: Self.host(ofOrigin: origin),
                       permissions: Self.kinds.filter { settings[$0] != nil }.map { permission($0, origin: origin) })
-    }.sorted { $0.host < $1.host }
+    }.sorted { ($0.host, $0.origin) < ($1.host, $1.origin) }
   }
 
   /// Whether anything changed: a kind WebKit cannot decide, or the setting it already has, changes nothing.

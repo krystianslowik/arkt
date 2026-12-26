@@ -40,6 +40,9 @@ final class SiteDisclosureView: NSView {
 final class SiteDetailsView: SettingsBlockView {
   let rows: [SitePermissionSettingRow]
   let resetButton = ArchivePillButton(style: .neutral, title: "Reset Site...", metrics: ControlStyle.small)
+  /// Beside the button when a reset left the site on the list.
+  let keptLabel = settingsLabel(SiteDetailsView.keptText, size: 12, wraps: false)
+  static let keptText = "A wider setting still applies, such as one for the whole domain."
   var onChoose: (@MainActor (SitePermissionKind, PermissionSetting) -> Void)?
   var onReset: (@MainActor () -> Void)?
 
@@ -59,6 +62,8 @@ final class SiteDetailsView: SettingsBlockView {
     resetButton.setAccessibilityHelpWithCell("Puts the settings of \(site.name) back to their defaults")
     resetButton.setAccessibilityIdentifierWithCell(SiteSettingsView.identifier("reset"))
     addSubview(resetButton)
+    addSubview(keptLabel)
+    restyle()
     show(site)
   }
 
@@ -69,6 +74,14 @@ final class SiteDetailsView: SettingsBlockView {
   func show(_ site: SiteSettingsModel.Site) {
     for (row, permission) in zip(rows, site.permissions) { row.show(permission.setting) }
     resetButton.isEnabled = site.canReset
+    keptLabel.isHidden = !site.isKept
+  }
+
+  private func restyle() { keptLabel.textColor = ShellTokens.secondaryText.resolve(archiveFlavor).nsColor() }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    restyle()
   }
 
   @objc private func resetPressed(_ sender: Any?) { onReset?() }
@@ -87,6 +100,9 @@ final class SiteDetailsView: SettingsBlockView {
     let size = resetButton.intrinsicContentSize
     resetButton.frame = NSRect(x: Self.textX, y: CGFloat(rows.count) * line + Self.resetAbove, width: size.width,
                                height: size.height)
+    let x = resetButton.frame.maxX + 12, height = ceil(keptLabel.intrinsicContentSize.height)
+    keptLabel.frame = NSRect(x: x, y: resetButton.frame.midY - height / 2,
+                             width: max(0, bounds.width - SettingsMetrics.rowPaddingTrailing - x), height: height)
   }
 }
 

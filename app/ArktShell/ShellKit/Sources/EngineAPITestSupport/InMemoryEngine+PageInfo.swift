@@ -67,8 +67,10 @@ extension InMemoryEngine: EngineSiteSettings {
     return url.port.map { "\(scheme)://\(host):\($0)" } ?? "\(scheme)://\(host)"
   }
 
+  /// Without the port, as Chromium's `url.host()`: two ports of one host have the same.
   private static func host(ofOrigin origin: String) -> String {
-    origin.range(of: "://").map { String(origin[$0.upperBound...]) } ?? origin
+    let address = origin.range(of: "://").map { String(origin[$0.upperBound...]) } ?? origin
+    return address.replacingOccurrences(of: #":\d+$"#, with: "", options: .regularExpression)
   }
 
   private func permission(_ kind: SitePermissionKind, origin: String) -> SitePermission {
@@ -101,7 +103,7 @@ extension InMemoryEngine: EngineSiteSettings {
       SitePermissions(origin: origin, host: Self.host(ofOrigin: origin),
                       permissions: SitePermissionKind.allCases.filter { exceptions[$0] != nil }
                         .map { permission($0, origin: origin) })
-    }.sorted { $0.host < $1.host }
+    }.sorted { ($0.host, $0.origin) < ($1.host, $1.origin) }
   }
 
   public func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String,

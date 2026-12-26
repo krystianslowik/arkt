@@ -62,6 +62,23 @@ struct SiteSettingsModelTests {
     #expect(Set(model.sites.map(\.letter)) == ["F", "A"], "the tile leaves out the scheme and www.")
   }
 
+  /// The engine's host has no port, so the name takes it from the origin.
+  @Test func aPortAndAPlainSchemeAreAlwaysNamed() {
+    func names(_ origins: String...) -> [String] {
+      let engine = InMemoryEngine()
+      for origin in origins { engine.setPermission(.camera, to: .allow, forOrigin: origin) }
+      #expect(Set(engine.sitesWithPermissions().map(\.host)).isDisjoint(with: ["localhost:3000", "localhost:8080"]))
+      return SiteSettingsModel(engine: engine).sites.map(\.name)
+    }
+    #expect(names("https://localhost:8080", "http://localhost:3000")
+      == ["http://localhost:3000", "https://localhost:8080"])
+    #expect(names("https://localhost:3000", "https://localhost:8080")
+      == ["https://localhost:3000", "https://localhost:8080"])
+    #expect(names("https://fieldguide.example:8443") == ["fieldguide.example:8443"])
+    #expect(names("http://fieldguide.example") == ["http://fieldguide.example"])
+    #expect(names("http://[::1]:3000") == ["http://[::1]:3000"])
+  }
+
   /// The list writes a host as the address bar does (#697): a look-alike in its encoded form.
   @Test func aHostFollowsTheSharedDisplayRule() {
     let engine = InMemoryEngine()
@@ -160,6 +177,29 @@ struct SiteSettingsModelTests {
     #expect(model.sites.map(\.name) == ["fieldguide.example", "meet.example"])
   }
 
+  /// The site before the open one goes away meanwhile: the open one stays after the next one before it.
+  @Test func aSiteWithEverythingPutBackKeepsItsPlaceWhenItsNeighborGoes() {
+    let engine = engine()
+    let model = SiteSettingsModel(engine: engine)
+    model.toggle(Self.news)
+    model.set(.notifications, to: .ask, of: Self.news)
+    engine.resetPermissions(forOrigin: Self.meet)
+    model.refresh()
+    #expect(model.sites.map(\.name) == ["fieldguide.example", "news.example"])
+  }
+
+  /// Put back to Ask, then Allow, which the engine does not take: the row says Ask.
+  @Test func aChoiceTheEngineDoesNotTakeLeavesTheDefault() {
+    let engine = StubbornEngine()
+    let model = SiteSettingsModel(engine: engine)
+    model.toggle(Self.guide)
+    model.set(.camera, to: .ask, of: Self.guide)
+    #expect(model.sites.first?.permissions.first?.setting == .ask)
+    engine.takesChanges = false
+    model.set(.camera, to: .allow, of: Self.guide)
+    #expect(model.sites.first?.permissions.first?.setting == .ask)
+  }
+
   /// A page's own panel changes a site while Settings is open.
   @Test func changesFromElsewhereAreReadOnRefresh() {
     let engine = engine()
@@ -191,6 +231,22 @@ struct SiteSettingsModelTests {
     #expect(engine.sitesWithPermissions().count == 2)
   }
 
+  /// A setting for the whole domain survives the site's reset: the site stays, open, and says so until it closes.
+  @Test func aResetThatLeavesTheSiteSaysSo() {
+    let engine = StubbornEngine()
+    engine.takesChanges = false
+    let model = SiteSettingsModel(engine: engine)
+    model.toggle(Self.guide)
+    #expect(!model.reset(Self.guide))
+    #expect(model.openOrigin == Self.guide)
+    #expect(model.sites.map(\.isKept) == [true])
+    model.toggle(Self.guide)
+    #expect(model.sites.map(\.isKept) == [false])
+    engine.takesChanges = true
+    #expect(model.reset(Self.guide))
+    #expect(model.isEmpty)
+  }
+
   /// Cookies stay, and a choice that arrives after its site closed still reaches the engine.
   @Test func resetKeepsSiteDataAndALateChoiceStillCounts() {
     let engine = engine()
@@ -204,4 +260,29 @@ struct SiteSettingsModelTests {
     #expect(model.sites.map(\.name) == ["meet.example"])
     #expect(model.openOrigin == Self.meet)
   }
+}
+
+/// One site whose camera is blocked, by an engine that can stop taking changes.
+@MainActor
+private final class StubbornEngine: EngineSiteSettings {
+  var takesChanges = true
+  private var camera: PermissionSetting? = .block
+
+  var changesSitesWithoutTab: Bool { true }
+  func pageInfo(of tab: TabID) -> PageInfo? { nil }
+  func sitesWithPermissions() -> [SitePermissions] {
+    guard let camera else { return [] }
+    return [SitePermissions(origin: "https://fieldguide.example", host: "fieldguide.example", permissions: [
+      SitePermission(kind: .camera, title: "Camera", setting: camera, isDefault: false),
+    ])]
+  }
+  func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String) {
+    if takesChanges { camera = setting == .ask ? nil : setting }
+  }
+  func resetPermissions(forOrigin origin: String) { if takesChanges { camera = nil } }
+  func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String,
+                     from tab: TabID) {}
+  func resetPermissions(forOrigin origin: String, from tab: TabID) {}
+  func pageInfoDidClose(tab: TabID) {}
+  func openSiteSettings(forOrigin origin: String, from tab: TabID) {}
 }

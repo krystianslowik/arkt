@@ -175,7 +175,9 @@ public struct PageInfo: Equatable, Sendable {
 
 /// A site with at least one permission that is not the browser's default: a row of Settings' per-site list (#133).
 public struct SitePermissions: Equatable, Sendable, Identifiable {
+  /// Scheme, host and port: each combination is a site of its own.
   public var origin: String
+  /// Without the port, so several sites can have the same.
   public var host: String
   /// Only the permissions that are not at the default.
   public var permissions: [SitePermission]

@@ -10,12 +10,15 @@ import Foundation
 final class SiteSettingsModel {
   struct Site: Equatable, Identifiable {
     var origin: String
-    /// The host as the address bar writes it, or the whole origin when another site in the list has the same host.
+    /// The host as the address bar writes it, with the port when there is one and the scheme when it is not https, or
+    /// when another site in the list has the same host: each is a site of its own (`name(of:hostIsShared:)`).
     var name: String
     var host: String
     /// "Camera and microphone allowed, location blocked".
     var summary: String
     var permissions: [SitePermission]
+    /// The last reset left it on the list: a wider setting (a whole domain, a policy) still applies.
+    var isKept = false
 
     var id: String { origin }
     /// Anything Reset Site would change.
@@ -40,6 +43,8 @@ final class SiteSettingsModel {
   private(set) var openOrigin: String?
   /// The open site's permissions that were put back to their default since it opened.
   private var putBack: [SitePermissionKind: SitePermission] = [:]
+  /// The open site was reset and is still listed.
+  private var isOpenSiteKept = false
 
   init(engine: any EngineSiteSettings) {
     self.engine = engine
@@ -87,9 +92,10 @@ final class SiteSettingsModel {
           list[index].permissions = merged
         } else {
           let site = SitePermissions(origin: openOrigin, host: before.host, permissions: merged)
-          let place = sites.prefix { $0.origin != openOrigin }.last.flatMap { last in
-            list.firstIndex { $0.origin == last.origin }
-          }
+          // After the nearest site before it that is still there.
+          let place = sites.prefix { $0.origin != openOrigin }.reversed().lazy.compactMap { earlier in
+            list.firstIndex { $0.origin == earlier.origin }
+          }.first
           list.insert(site, at: place.map { $0 + 1 } ?? 0)
         }
       } else if index == nil {
@@ -99,10 +105,9 @@ final class SiteSettingsModel {
     let hosts = Dictionary(grouping: list, by: \.host)
     sites = list.map { site in
       let shared = (hosts[site.host]?.count ?? 0) > 1
-      let host = HostDisplay.text(forHost: site.host)
-      let scheme = site.origin.range(of: "://").map { String(site.origin[..<$0.upperBound]) } ?? ""
-      return Site(origin: site.origin, name: shared ? scheme + host : host, host: site.host,
-                  summary: Self.summary(site.permissions), permissions: site.permissions)
+      return Site(origin: site.origin, name: Self.name(of: site, hostIsShared: shared), host: site.host,
+                  summary: Self.summary(site.permissions), permissions: site.permissions,
+                  isKept: isOpenSiteKept && site.origin == openOrigin)
     }
     if let filter, !filters.contains(where: { $0.kind == filter }) { self.filter = nil }
   }
@@ -122,6 +127,7 @@ final class SiteSettingsModel {
   private func close() {
     openOrigin = nil
     putBack = [:]
+    isOpenSiteKept = false
   }
 
   /// One permission of a site, the open one unless it closed meanwhile.
@@ -131,20 +137,38 @@ final class SiteSettingsModel {
        var permission = site.permissions.first(where: { $0.kind == kind }) {
       permission.setting = setting
       permission.isDefault = true
-      putBack[kind] = permission               // `refresh` drops it again when the engine still lists the permission
+      // `refresh` drops it again when the engine lists the permission. One that was put back before and still is not
+      // listed did not take this choice: it stays at the default it had.
+      putBack[kind] = putBack[kind] ?? permission
     }
     refresh()
   }
 
   /// Every permission of one site back to its default. The list decides whether the site leaves: a wider setting, for
-  /// a whole domain or from a policy, stays.
-  func reset(_ origin: String) {
+  /// a whole domain or from a policy, stays. False when the site is still listed; an open one then stays open.
+  @discardableResult
+  func reset(_ origin: String) -> Bool {
     engine.resetPermissions(forOrigin: origin)
-    if openOrigin == origin { close() }
+    let isGone = !engine.sitesWithPermissions().contains { $0.origin == origin }
+    if openOrigin == origin {
+      if isGone { close() } else { putBack = [:] }
+      isOpenSiteKept = !isGone
+    }
     refresh()
+    return isGone
   }
 
   // MARK: Words
+
+  /// Built from the origin, because the engine's host has no port: "localhost:3000", "http://fieldguide.example".
+  static func name(of site: SitePermissions, hostIsShared: Bool) -> String {
+    guard !site.host.isEmpty, let separator = site.origin.range(of: "://") else { return site.origin }
+    let scheme = String(site.origin[..<separator.upperBound])
+    let port = site.origin[separator.upperBound...].range(of: #":\d+$"#, options: .regularExpression)
+      .map { String(site.origin[$0]) } ?? ""
+    let host = site.host.hasSuffix(port) ? String(site.host.dropLast(port.count)) : site.host
+    return (scheme == "https://" && !hostIsShared ? "" : scheme) + HostDisplay.text(forHost: host) + port
+  }
 
   /// The permissions by what the site may do, each group in the engine's order: "Camera and microphone allowed,
   /// location blocked". A permission at its default is left out.

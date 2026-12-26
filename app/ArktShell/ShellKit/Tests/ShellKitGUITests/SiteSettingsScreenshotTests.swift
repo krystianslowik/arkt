@@ -52,6 +52,15 @@ final class SiteSettingsScreenshotTests: XCTestCase {
     return engine
   }
 
+  private static func ports() -> InMemoryEngine {
+    let engine = InMemoryEngine()
+    engine.setPermission(.camera, to: .allow, forOrigin: "https://fieldguide.example")
+    engine.setPermission(.location, to: .allow, forOrigin: "http://localhost:3000")
+    engine.setPermission(.camera, to: .allow, forOrigin: "https://localhost:8080")
+    engine.setPermission(.notifications, to: .block, forOrigin: "https://localhost:8080")
+    return engine
+  }
+
   func testShots() throws {
     let states: [(String, InMemoryEngine, (SettingsWindowController) -> Void)] = [
       ("list", Self.engine(), { _ in }),
@@ -59,6 +68,11 @@ final class SiteSettingsScreenshotTests: XCTestCase {
       ("open-long", Self.engine(), { Self.press("row.\(Self.long)", in: $0) }),
       ("question-long", Self.engine(), {
         Self.press("row.\(Self.long)", in: $0)
+        Self.press("reset", in: $0)
+      }),
+      ("ports", Self.ports(), { _ in }),
+      ("ports-question", Self.ports(), {
+        Self.press("row.https://localhost:8080", in: $0)
         Self.press("reset", in: $0)
       }),
       ("search", Self.engine(), { $0.siteSettingsView?.setSearch("fieldguide") }),

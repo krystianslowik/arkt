@@ -20,7 +20,7 @@ final class SiteSettingsView: SettingsBlockView {
   private var group = SettingsGroupView([])
   /// The rows of closed sites, kept while their site stays the same.
   private var closedRows: [String: (site: SiteSettingsModel.Site, row: SettingsRowView)] = [:]
-  private var openDetails: SiteDetailsView?
+  private(set) var openDetails: SiteDetailsView?
   private var drawn: Drawn?
 
   /// The list was rebuilt: its height and its controls changed.
@@ -179,9 +179,9 @@ final class SiteSettingsView: SettingsBlockView {
   func reset(_ site: SiteSettingsModel.Site) {
     onNextTurn { [weak self] in
       guard let self else { return }
-      self.model.reset(site.origin)
+      let isGone = self.model.reset(site.origin)
       self.update(.rowsOpenedOrClosed)
-      self.announce?("Settings reset for \(site.name)")
+      self.announce?(isGone ? "Settings reset for \(site.name)" : "\(site.name): \(SiteDetailsView.keptText)")
     }
   }
 
