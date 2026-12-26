@@ -35,6 +35,9 @@ public final class BrowsingDataClearer {
   private(set) var status = Status.idle { didSet { observers.values.forEach { $0() } } }
   /// The clearing that runs; nil when none does.
   private(set) var running: Request?
+  /// After each clearing that removed something, once the engine is done: the kinds removed and the start date (nil:
+  /// all time). Here and not on a sheet, so no way in is missed and a joined sheet does not call it twice.
+  public var onCleared: (@MainActor (_ removed: Set<ClearableData>, _ since: Date?) -> Void)?
   private var waiting: [@MainActor (Outcome) -> Void] = []
   private var observers: [ObjectIdentifier: @MainActor () -> Void] = [:]
 
@@ -51,12 +54,9 @@ public final class BrowsingDataClearer {
     self.now = now
   }
 
-  /// Opens the Clear browsing data sheet on `window`; nothing happens while that has a sheet. `onCleared` comes after
-  /// each clearing that removed something, with the kinds removed, also when the sheet is closed by then.
-  public func showSheet(on window: NSWindow, onCleared: @escaping @MainActor (Set<ClearableData>) -> Void = { _ in }) {
-    let model = ClearBrowsingDataModel(clearer: self)
-    model.onCleared = onCleared
-    ClearBrowsingDataSheet(model: model, profileName: profileName).begin(on: window)
+  /// Opens the Clear browsing data sheet on `window`; nothing happens while that has a sheet.
+  public func showSheet(on window: NSWindow) {
+    ClearBrowsingDataSheet(model: ClearBrowsingDataModel(clearer: self), profileName: profileName).begin(on: window)
   }
 
   public var isClearing: Bool { status == .clearing }
@@ -79,7 +79,9 @@ public final class BrowsingDataClearer {
       self.waiting = []
       running = nil
       status = failed.isEmpty ? .cleared(at: now()) : .failed(failed)
-      waiting.forEach { $0(Outcome(removed: kinds.subtracting(failed), failed: failed)) }
+      let removed = kinds.subtracting(failed)
+      if !removed.isEmpty { onCleared?(removed, request.since) }
+      waiting.forEach { $0(Outcome(removed: removed, failed: failed)) }
     }
   }
 
