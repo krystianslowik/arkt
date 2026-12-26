@@ -77,7 +77,8 @@ type scale for the first run is in [`docs/design/onboarding.md`](../../docs/desi
 `vector/` holds the vector masters, rebuilt from the raster originals (see `vector/README.md`). Each surface of the
 mark is a named path with its own paint group; there are no embedded rasters. Use them for anything larger than
 456 px. The PNGs in `logos/` and `social/` are the earlier raster artwork (icon 456 x 456 with the plate baked in,
-wordmark 180 x 76) and stay for the existing graphics. The vector wordmark was redrawn from that 180 px original; its
+wordmark 180 x 76) and stay for the existing graphics,
+except `social/social-card.png`, which is made from the vectors. The vector wordmark was redrawn from that 180 px original; its
 small corner radii are an interpretation. A monochrome silhouette is not included yet.
 
 ## Web icons
@@ -90,7 +91,7 @@ small corner radii are an interpretation. A monochrome silhouette is not include
 | `favicon.ico` | 16, 32, 48 | the same, for browsers without SVG icons |
 | `apple-touch-icon.png` | 180 | the mark on porcelain, a full square without transparency; the system rounds the corners |
 | `icon-192.png`, `icon-512.png` | 192, 512 | the app's tile, mustard on white, with clear corners. For a web manifest, purpose "any" |
-| `og-image.png` | 1200 x 630 | `social/social-card.png` drawn again from the vectors: one left edge at 78, the tile 78 from the right, text in Avenir Next, a background without rings |
+| `og-image.png` | 1200 x 630 | the social image, the same file as `social/social-card.png`: one left edge at 78, the tile 78 from the right, text in Avenir Next |
 | `og-image.html` | | the source of its front. Not for the site |
 
 In the page: `<link rel="icon" href="/favicon.ico" sizes="32x32">`, `<link rel="icon" href="/favicon.svg" type="image/svg+xml">`,
@@ -112,6 +113,7 @@ To make the files again, run this from the repository root in zsh, with `rsvg-co
     magick -size 1200x630 -depth 16 xc: -sparse-color Bilinear '0,0 #FAF9F5 1200,0 #F2F1E7 0,630 #F2F2EC 1200,630 #E5E7DF' \
       \( -size 1100x900 radial-gradient:'rgba(242,234,205,0.5)-rgba(242,234,205,0)' -bordercolor 'rgba(242,234,205,0)' -border 200 -blur 0x60 \) -geometry +100-335 -composite \
       \( $T/front.png -filter Lanczos -resize 1200x630 \) -geometry +0+0 -composite -alpha off -ordered-dither o8x8,256 -depth 8 -strip $W/og-image.png
+    cp $W/og-image.png design/brand/social/social-card.png
     rm -rf $T
 
 ## App icon
