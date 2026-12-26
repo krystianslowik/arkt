@@ -48,6 +48,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   var preview: SettingsAppearancePreview?
   var peekCrossSiteSwitch: SettingsSwitch?
   var peekShiftSwitch: SettingsSwitch?
+  /// Settings > General > Previews (#650).
+  var previewSwitches: [SitePreviewKind: SettingsSwitch] = [:]
   /// Settings > General > Warn before quitting (#487, BH-177).
   var warnBeforeQuittingSwitch: SettingsSwitch?
   /// The lookup hotkey's switch and row (#354); the row's caption carries the registration answer.
@@ -506,6 +508,7 @@ extension SettingsWindowController: AppSettingsObserver {
   public func appSettingsDidChange(_ settings: AppSettings) {
     peekCrossSiteSwitch?.setOn(settings.peekLinks.opensCrossSiteLinks, animated: true)
     peekShiftSwitch?.setOn(settings.peekLinks.opensShiftClickedLinks, animated: true)
+    for (kind, control) in previewSwitches { control.setOn(settings.showsSitePreviews(kind), animated: true) }
     warnBeforeQuittingSwitch?.setOn(settings.warnsBeforeQuitting, animated: true)
     applyLittleArktHotKeyState()                    // #354
     littleArktClickSwitch?.setOn(settings.opensLittleArktOnOptionCommandClick, animated: true)   // #356

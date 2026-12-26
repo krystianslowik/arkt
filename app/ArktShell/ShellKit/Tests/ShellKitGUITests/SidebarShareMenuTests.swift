@@ -30,11 +30,11 @@ final class SidebarShareMenuTests: XCTestCase {
 
   private static func url(_ path: String) -> URL { URL(string: "https://example.com/\(path)")! }
 
-  private func show(_ sidebar: SidebarModel.Sidebar) throws -> ShellWindowController {
+  private func show(_ sidebar: SidebarModel.Sidebar, replacesPicker: Bool = true) throws -> ShellWindowController {
     let engine = InMemoryEngine()
     let source = ModelSidebarSource(sidebar: sidebar)
     let controller = ShellWindowController(engine: engine, sidebar: source)
-    controller.showSharePicker = { [weak self] in self?.requests.append($0) }
+    if replacesPicker { controller.showSharePicker = { [weak self] in self?.requests.append($0) } }
     controller.window?.setFrame(NSRect(x: 0, y: 0, width: 1200, height: 900), display: false)
     controller.window?.contentView?.layoutSubtreeIfNeeded()
     self.engine = engine
@@ -193,5 +193,129 @@ final class SidebarShareMenuTests: XCTestCase {
     XCTAssertEqual(request.links, [Self.url("1")])
     let sidebarView = controller.sidebarController.view
     XCTAssertEqual(request.rect, sidebarView.convert(sidebarView.bounds, to: request.view))
+  }
+
+  // MARK: File > Share (#1171)
+
+  private func shareItem() -> NSMenuItem {
+    NSMenuItem(title: "Share", action: #selector(ShellWindowController.shareCurrentPage(_:)), keyEquivalent: "")
+  }
+
+  /// The current tab's page, at its row, and not the other selected rows.
+  func testTheMenuSharesTheCurrentPageAtItsRow() throws {
+    var sidebar = SidebarModel.Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    let tabs = try (0..<2).map { try sidebar.addTab(url: Self.url("t\($0)"), title: "T\($0)", in: .today(space)) }
+    let controller = try show(sidebar)
+    controller.activate(node: tabs[1])
+    engine?.navigate(try XCTUnwrap(controller.engineTab(of: tabs[1])),
+                     to: URL(string: "https://me:secret@example.com/now")!)
+
+    XCTAssertTrue(controller.validateMenuItem(shareItem()))
+    controller.shareCurrentPage(nil)
+
+    let request = try XCTUnwrap(requests.first)
+    XCTAssertEqual(request.links, [Self.url("now")], "without the name and password")
+    XCTAssertEqual(request.edge, .maxX)
+    XCTAssertEqual(request.rect.minY, try rowRect(tabs[1], in: request.view).minY, accuracy: 0.5)
+  }
+
+  /// In a split the focused pane's page.
+  func testTheMenuSharesTheFocusedPane() throws {
+    var sidebar = SidebarModel.Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    let split = try sidebar.addSplit(orientation: .horizontal, widthFactors: [0.5, 0.5], in: .today(space))
+    let panes = try (0..<2).map { try sidebar.addTab(url: Self.url("s\($0)"), title: "S\($0)", in: .split(split)) }
+    let controller = try show(sidebar)
+    controller.activate(node: panes[1])
+    controller.shareCurrentPage(nil)
+    controller.rootView.sidebarVisible = false
+    controller.shareCurrentPage(nil)
+
+    XCTAssertEqual(requests.map(\.links), [[Self.url("s1")], [Self.url("s1")]])
+    let root = controller.rootView
+    let pane = root.convert(root.split.paneCards[1].frame, from: root.split)
+    XCTAssertEqual(requests[1].rect.midX, pane.midX, accuracy: 1, "at that pane's top edge")
+  }
+
+  /// Without a row on screen the sheet opens below the top edge of the page, in the middle.
+  func testWithTheSidebarHiddenTheMenuSharesAtTheTopOfThePage() throws {
+    var sidebar = SidebarModel.Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    let tab = try sidebar.addTab(url: Self.url("t"), title: "T", in: .today(space))
+    let controller = try show(sidebar)
+    controller.activate(node: tab)
+    controller.rootView.sidebarVisible = false
+    controller.shareCurrentPage(nil)
+
+    let request = try XCTUnwrap(requests.first)
+    let card = controller.rootView.card.frame
+    XCTAssertTrue(request.view === controller.rootView)
+    XCTAssertEqual(request.rect.midX, card.midX, accuracy: 1)
+    XCTAssertEqual(request.rect.minY, card.minY)
+    XCTAssertEqual(request.edge, .maxY, "downwards in a flipped view")
+  }
+
+  func testTheMenuItemIsOffWithoutAWebLink() throws {
+    var sidebar = SidebarModel.Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    let tab = try sidebar.addTab(url: URL(string: "about:blank")!, title: "B", in: .today(space))
+    let controller = try show(sidebar)
+    controller.activate(node: tab)
+
+    XCTAssertFalse(controller.validateMenuItem(shareItem()))
+    controller.shareCurrentPage(nil)
+    XCTAssertTrue(requests.isEmpty)
+  }
+
+  /// An open Peek is the page the user looks at: its link, at its own top edge, not the source's at the row.
+  func testTheMenuSharesAnOpenPeek() throws {
+    var sidebar = SidebarModel.Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    let tab = try sidebar.addTab(url: Self.url("source"), title: "S", in: .today(space))
+    let controller = try show(sidebar)
+    controller.activate(node: tab)
+    controller.peek.open(Self.url("peek"), from: try XCTUnwrap(controller.engineTab(of: tab)))
+    controller.peek.animator.settleNow()
+    XCTAssertTrue(controller.validateMenuItem(shareItem()))
+    controller.shareCurrentPage(nil)
+
+    let request = try XCTUnwrap(requests.first)
+    let card = try XCTUnwrap(controller.peek.overlay).card
+    let peek = card.convert(card.bounds, to: controller.rootView)
+    XCTAssertEqual(request.links, [Self.url("peek")])
+    XCTAssertEqual(request.rect.midX, peek.midX, accuracy: 1)
+    XCTAssertEqual(request.rect.minY, peek.minY, accuracy: 0.5)
+    XCTAssertEqual(request.edge, .maxY)
+  }
+
+  /// A window that closes takes its open share sheet with it. The window's own path to the sheet runs here; only the
+  /// sheet is replaced.
+  func testClosingTheWindowClosesTheSheet() throws {
+    var sidebar = SidebarModel.Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    let tab = try sidebar.addTab(url: Self.url("1"), title: "1", in: .today(space))
+    let controller = try show(sidebar, replacesPicker: false)
+    var shown = 0, dismissed = 0
+    controller.systemSharePicker = SystemSharePicker(present: { _, _ in shown += 1 }, dismiss: { _ in dismissed += 1 })
+    try choose("Share", on: tab)
+    XCTAssertEqual([shown, dismissed], [1, 0])
+
+    controller.close()
+    XCTAssertEqual([shown, dismissed], [1, 1])
+  }
+
+  /// A page of an incognito window has no row, and Share works there too.
+  func testTheMenuSharesAPrivatePage() throws {
+    var sidebar = SidebarModel.Sidebar()
+    _ = sidebar.addSpace(title: "Work")
+    let controller = try show(sidebar)
+    controller.makeIncognito()
+    controller.openPrivately(Self.url("private"))
+    XCTAssertTrue(controller.validateMenuItem(shareItem()))
+    controller.shareCurrentPage(nil)
+
+    XCTAssertEqual(requests.map(\.links), [[Self.url("private")]])
+    XCTAssertEqual(requests.first?.edge, .maxY)
   }
 }

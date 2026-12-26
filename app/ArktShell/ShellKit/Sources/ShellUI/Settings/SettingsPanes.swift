@@ -126,8 +126,23 @@ extension SettingsWindowController {
         littleArktLookupRow(),                     // #354
         littleArktClickRow(),                      // #356
       ]),
+      section("Previews", previewRows(), note: Self.previewsNote),           // #650
       section("Downloads", downloadRows(), note: Self.downloadsNote),        // #132
     ]
+  }
+
+  static let previewsNote = "Built from tabs you already have open. Nothing is fetched for a preview."
+
+  /// One switch for each kind of site (#650, BH-030).
+  private func previewRows() -> [SettingsBlockView] {
+    SitePreviewKind.allCases.map { kind in
+      let isOn = settings.showsSitePreviews(kind)
+      let control = toggle(.general, "\(kind.rawValue)Previews", on: isOn) { [weak self] on in
+        self?.settings.setShowsSitePreviews(on, kind)
+      }
+      previewSwitches[kind] = control
+      return row(kind.title, "Pinned and Favorite \(kind.rawValue) sites", [control])
+    }
   }
 
   private func defaultBrowserLabel(_ isDefault: Bool) -> String {

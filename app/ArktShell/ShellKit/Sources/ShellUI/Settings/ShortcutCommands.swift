@@ -89,14 +89,15 @@ enum ShortcutCommands {
       "quit:",
       // File
       "newTab:", "newWindow:", "newIncognitoWindow:", "newBlankWindow:", "newLittleArktWindow:", "openLocation:",
-      "reopenClosedTab:", "clearTodayTabs:", "performClose:", "pinCurrentTab:", "resetTab:", "importFromArc:",
+      "reopenClosedTab:", "clearTodayTabs:", "performClose:", "pinCurrentTab:", "resetTab:", "shareCurrentPage:",
+      "importFromArc:",
       // Edit
       "copyCurrentURL:", "copyCurrentURLAsMarkdown:", "copyCurrentURLAsQuote:", "pasteURLAsNewTab:",
       "centerSelectionInVisibleArea:",
       // View
-      "toggleSidebarVisibility:", "toggleToolbar:", "addSplitPane:", "closeSplitPane:", "separatePageFromSplit:",
-      "expandCurrentSplit:", "convertSplitOrientation:", "addSplitRight:", "addSplitLeft:", "addSplitTop:",
-      "addSplitBottom:", "nextSplitPane:", "previousSplitPane:", "toggleFullScreen:",
+      "toggleSidebarVisibility:", "toggleToolbar:", "showSitePreview:", "addSplitPane:", "closeSplitPane:",
+      "separatePageFromSplit:", "expandCurrentSplit:", "convertSplitOrientation:", "addSplitRight:", "addSplitLeft:",
+      "addSplitTop:", "addSplitBottom:", "nextSplitPane:", "previousSplitPane:", "toggleFullScreen:",
       // Spaces
       "newSpace:", "renameSpace:", "moveSpaceLeft:", "moveSpaceRight:", "resetSpace:", "togglePinnedSection:",
       "nextSpace:", "previousSpace:", "deleteSpace:",

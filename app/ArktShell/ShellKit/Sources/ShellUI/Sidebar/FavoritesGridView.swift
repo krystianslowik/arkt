@@ -57,8 +57,13 @@ public final class FavoriteTileView: NSView {
       guard isHovered != oldValue else { return }
       needsDisplay = true
       setCloseButtonShown(isHovered, animated: true)
+      onHoverChange?(isHovered)
     }
   }
+  /// The pointer entered or left the tile (site previews, #650); the grid sets it, reuse clears it.
+  var onHoverChange: (@MainActor (Bool) -> Void)?
+  /// VoiceOver's Show Preview, read when it asks: whether there is one follows the page, not the tile.
+  var previewAction: (@MainActor () -> NSAccessibilityCustomAction?)?
   /// The Favorite this tile shows; the grid sets it, the X reports it.
   public internal(set) var nodeID: NodeID?
   /// What the X does; nil (no loaded page) never shows it.
@@ -339,6 +344,13 @@ public final class FavoriteTileView: NSView {
     setAccessibilityCustomActions([])
     onAccessibilityPress = nil
     onAccessibilityShowMenu = nil
+    onHoverChange = nil
+    previewAction = nil
+  }
+
+  public override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+    let actions = super.accessibilityCustomActions() ?? []
+    return actions + [previewAction?()].compactMap { $0 }
   }
 
   /// The current Favorite reports itself selected, as the current sidebar row does (#607).
@@ -562,6 +574,10 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
   /// A Favorite tab tile started or ended a drag (#214, S7); the window shows and hides its drop overlay.
   public var onNodeDragBegan: (@MainActor (NodeID) -> Void)?
+  /// The pointer entered or left a tile (site previews, #650).
+  var onTileHover: (@MainActor (NodeID, Bool) -> Void)?
+  /// As the outline's `previewProvider`.
+  var previewProvider: (@MainActor (NodeID) -> (@MainActor (NodeID) -> Void)?)?
   public var onNodeDragEnded: (@MainActor () -> Void)?
 
   private var isTrackingMouse = false
@@ -803,6 +819,14 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
     tile.setCloseAction(action)
     tile.setAccessibilityCustomActions(closeAccessibilityActions(for: id, action: action)
                                          + splitAccessibilityActions(for: id))
+    tile.onHoverChange = { [weak self] hovered in self?.onTileHover?(id, hovered) }
+    tile.previewAction = { [weak self] in
+      guard let show = self?.previewProvider?(id) else { return nil }
+      return NSAccessibilityCustomAction(name: SitePreviewController.actionTitle) {
+        show(id)
+        return true
+      }
+    }
     tile.onAccessibilityPress = { [weak self] in self?.accessibilityPress(id) }
     tile.onAccessibilityShowMenu = { [weak self, weak tile] in
       guard let self, let tile else { return }

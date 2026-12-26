@@ -1,7 +1,8 @@
 # Previews design
 
 > **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the preview's corner goes from 12
-> to 16. It gets no tail.
+> to 16. It gets no tail. Text and icons start and end 16 from the card's edge (12 in the pictures here), the line above the
+> footer and the picture 10.
 
 Hover previews for pinned and Favorite sites, and link hover cards (#650): a side card with a native list of the
 site's items, read from the open signed-in tab, and a snapshot of the tab when that fails. Prototype:
@@ -80,6 +81,8 @@ A "Previews" group: Mail, Calendar and Links, each a switch (graphite when on, a
 - The snapshot fallback reads as "Mail preview, picture of the tab, updated just now"; the card's header button opens
   the tab.
 - Cmd-Option-P opens the preview for the focused row from the keyboard.
+- One popover at a time: a pointer that rests on a row closes no popover the user opened, Cmd-Option-P does. The card
+  lies above a question of the page, which waits until the card is gone.
 
 ## Answered questions
 
@@ -87,3 +90,29 @@ A "Previews" group: Mail, Calendar and Links, each a switch (graphite when on, a
 2. First supported sites: one mail site and one calendar site. Documents and design files later.
 3. Link previews: both. After an 800 ms hover by default, and at once while Shift is held; "Only with Shift" is the
    other choice in Settings.
+
+## What is built (#650)
+
+The cards of pinned sites and Favorites. Link cards are not built yet.
+
+| Kind | Site | What the card shows today |
+|---|---|---|
+| Mail | `mail.google.com` | a picture of the open page |
+| Calendar | `calendar.google.com` | a picture of the open page |
+
+- **Why a picture:** a reader is a small script that runs in the open page. The engine cannot run one yet, and none is
+  written, because it must be tried on the real site first. The list cards are built and tested with made-up replies;
+  a site's `script` in `SitePreviewSite.all` turns them on.
+- **What counts as open:** the page a pinned tab or Favorite shows now, over https and on exactly that host. A pin that
+  is closed, asleep or went to another site has no card, and neither has a tab under Today. Nothing is loaded for a
+  card.
+- **No picture and no items:** no card.
+- **Private windows** have no cards.
+- **Smallest window:** the card is moved back inside the window, over the sidebar if it must be (1).
+- **View > Show Preview** (Cmd-Option-P) works on the sidebar row or tile with the keyboard focus. Arrows choose an item,
+  Return opens it, Esc gives the keyboard back.
+- An empty calendar says "Nothing planned" and "No events coming up" (1).
+- The switches are in Settings > General, after the links (1), and off until someone turns them on: a card shows the
+  mail to anyone who sees the screen. Links have none until the link cards ship.
+
+(1) Chosen while building; not in the drawing above.

@@ -159,4 +159,21 @@ struct SidebarShareTests {
     autoreleasepool { system = nil }
     #expect(last == nil, "nothing outlives the window")
   }
+
+  /// Closing takes the sheet off once and lets go of its picker.
+  @Test func closingTakesTheSheetOff() throws {
+    weak var last: NSSharingServicePicker?
+    var dismissed = 0
+    let system = SystemSharePicker(present: { picker, _ in last = picker }, dismiss: { _ in dismissed += 1 })
+    system.close()
+    #expect(dismissed == 0, "nothing is open yet")
+
+    let request = SidebarShareRequest(links: [try url("https://example.com/")], view: NSView(), rect: .zero)
+    autoreleasepool { system.show(request) }
+    #expect(last != nil)
+    autoreleasepool { system.close() }
+    system.close()
+    #expect(dismissed == 1)
+    #expect(last == nil)
+  }
 }

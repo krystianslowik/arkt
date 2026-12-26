@@ -33,6 +33,9 @@ public final class AppSettings {
     /// Settings > Shortcuts > Hold a key (#561, BH-114).
     public static let commandHoldOpensCommandBar = "commandHoldOpensCommandBar"
     public static let controlHoldSearchesMenus = "controlHoldSearchesMenus"
+    /// Settings > General > Previews (#650, BH-030): Arc's keys for one site of each kind.
+    public static let mailPreviewEnabled = "gmailPreviewEnabled"
+    public static let calendarPreviewEnabled = "calendarPreviewEnabled"
     /// Settings > Appearance > Haptic feedback when reordering tabs (BH-024). Stored inverted: absent means on.
     public static let tabReorderingHapticsDisabled = "tabReorderingHapticsDisabled"
 
@@ -46,6 +49,7 @@ public final class AppSettings {
       optionCommandClickLittleArcEntryPointEnabled, sendsCrashReports, shouldWarnBeforeQuitting,
       downloadsAskWhereToSave, downloadsFolder, tabReorderingHapticsDisabled,
       commandHoldOpensCommandBar, controlHoldSearchesMenus,
+      mailPreviewEnabled, calendarPreviewEnabled,
       PeekLinkSettings.crossSiteKey, PeekLinkSettings.shiftClickKey,
       ToolbarSetting.defaultsKey, ToolbarSetting.showsFullURLDefaultsKey,
     ]
@@ -156,6 +160,23 @@ public final class AppSettings {
       guard newValue != searchesMenusOnControlHold else { return }
       set(newValue, Key.controlHoldSearchesMenus)
       notifyObservers()
+    }
+  }
+
+  /// Settings > General > Previews (#650, BH-030): whether resting on a pinned site or Favorite of `kind` shows its
+  /// card. Off by default: a card shows the mail to anyone who sees the screen.
+  public func showsSitePreviews(_ kind: SitePreviewKind) -> Bool { bool(Self.key(of: kind), default: false) }
+
+  public func setShowsSitePreviews(_ shows: Bool, _ kind: SitePreviewKind) {
+    guard shows != showsSitePreviews(kind) else { return }
+    set(shows, Self.key(of: kind))
+    notifyObservers()
+  }
+
+  private static func key(of kind: SitePreviewKind) -> String {
+    switch kind {
+    case .mail: Key.mailPreviewEnabled
+    case .calendar: Key.calendarPreviewEnabled
     }
   }
 

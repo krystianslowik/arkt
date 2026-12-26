@@ -129,6 +129,8 @@ enum MainMenu {
       item("Back to Pinned URL", #selector(ShellWindowController.resetTab(_:)), ""),
       .separator(),
       page("Save Page As...", .savePage, "s", [.command, .shift]),                         // KB-060 (Arc's key)
+      // KB-043 (#1171), unbound in Arc; the place is ours.
+      item("Share", #selector(ShellWindowController.shareCurrentPage(_:)), ""),
       page("Print...", .print, "p"),                                                       // KB-060
       .separator(),
       item("Import Browser Data...", #selector(AppCommands.importFromArc(_:)), "", [], target: commands),   // E4c
@@ -182,6 +184,8 @@ enum MainMenu {
     return [
       item("Hide Sidebar", #selector(ShellWindowController.toggleSidebarVisibility(_:)), "s"),
       item("Show Toolbar", #selector(ShellWindowController.toggleToolbar(_:)), "D"),
+      // #650: the preview of the sidebar row or Favorite with the keyboard focus.
+      item("Show Preview", #selector(ShellWindowController.showSitePreview(_:)), "p", [.command, .option]),
       .separator(),
     ] + SplitMenu.items() + [
       .separator(),

@@ -52,6 +52,8 @@ engine bridge), **out** (deliberately not offered; see section 9).
 | General | Open a Peek window when clicking on links to other sites (note "Only affects Favorites and pinned tabs") | toggle | `modalEnabled` | on | **exists** (#348) | BH-144, BH-056 |
 | General | Open a Peek window when clicking on links with Shift held | toggle | `disableShiftClickToOpenLinksInModal` (inverted) | on | **exists** (#348) | BH-145 |
 | General | Open Little Arkt when clicking on links with ⌥⌘ held (also a sidebar tab) | toggle | `optionCommandClickLittleArcEntryPointEnabled` | on | **exists** (#356) | BH-132, GS-028 |
+| General | Previews: Mail (note "Pinned and Favorite mail sites") | toggle | `gmailPreviewEnabled` | off | **exists** (#650) | BH-030, GS-020 |
+| General | Previews: Calendar (note "Pinned and Favorite calendar sites") | toggle | `calendarPreviewEnabled` | off | **exists** (#650) | BH-030, GS-020 |
 | General | Update Arkt automatically | toggle, disabled until the release work (decision 6) | `shouldAutomaticallyUpdate` | off | planned (#128 release) | BH-213 |
 | Spaces | Profile per Space | popup per Space row, with two profiles or more | model (Space -> profile) | Default | planned (#611, hidden until #101; design in `design/profiles`) | BH-034 |
 | Spaces | Space name, icon, theme | not here: edited in the sidebar header | model | n/a | exists (#287) | BH-038 |
