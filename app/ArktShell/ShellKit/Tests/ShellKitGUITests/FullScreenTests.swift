@@ -222,6 +222,53 @@ final class FullScreenTests: XCTestCase {
     }
   }
 
+  /// A closing small window must not bring the waiting card for a moment.
+  func testAClosingLittleArktLeavesNoWaitingCard() throws {
+    let fixture = try make()
+    let little = fixture.set.openLittleArkt(url: EngineWorld.url("little"))
+    fixture.bench.attach(little.fullScreen)
+    little.window.orderFront(nil)
+    let tab = try XCTUnwrap(little.shownTab), cards = little.messageCards
+    cards.isOnScreen = { true }
+    var announced = 0
+    cards.announce = { _, _, _ in announced += 1 }
+    fixture.engine.setExclusiveAccess(ExclusiveAccess(.pointer, tab: tab, host: "games.example"),
+                                      in: try XCTUnwrap(little.engineWindow))
+    XCTAssertNotNil(little.fullScreen.view)
+    _ = try XCTUnwrap(fixture.engine.askPermission(in: tab, kinds: [.camera]))
+    XCTAssertNil(cards.panel(for: tab), "it waits here too")
+    little.window.close()
+    XCTAssertNil(cards.panel(for: tab))
+    XCTAssertEqual(announced, 0, "it never came")
+  }
+
+  /// An infobar strip is a window over the page: the hint stands below it and follows its height.
+  func testAHintStandsBelowTheInfobars() throws {
+    for isFullScreen in [false, true] {
+      let fixture = try make(), tab = try fixture.tab, strips = fixture.controller.infobarStrips
+      if isFullScreen { enter(try fixture.window) }
+      let first = try XCTUnwrap(fixture.engine.raiseInfobar(in: tab, message: "One"))
+      fixture.engine.setExclusiveAccess(ExclusiveAccess(.pointer, tab: tab, host: "games.example"),
+                                        in: try fixture.id)
+      let hint = try XCTUnwrap(fixture.presenter.view), host = try XCTUnwrap(hint.superview)
+      func gap() throws -> CGFloat {
+        let strip = try XCTUnwrap(strips.areas(in: host).first)
+        return host.isFlipped ? hint.frame.minY - strip.maxY : strip.minY - hint.frame.maxY
+      }
+      XCTAssertEqual(try XCTUnwrap(strips.areas(in: host).first).height, 40)
+      XCTAssertEqual(try gap(), 16, accuracy: 1, "\(isFullScreen): one infobar")
+      let second = try XCTUnwrap(fixture.engine.raiseInfobar(in: tab, message: "Two"))
+      XCTAssertEqual(try XCTUnwrap(strips.areas(in: host).first).height, 80)
+      XCTAssertEqual(try gap(), 16, accuracy: 1, "\(isFullScreen): a second one")
+      let low = hint.frame
+      fixture.engine.removeInfobar(first)
+      fixture.engine.removeInfobar(second)
+      XCTAssertTrue(strips.areas(in: host).isEmpty)
+      XCTAssertGreaterThan(host.isFlipped ? low.minY - hint.frame.minY : hint.frame.maxY - low.maxY, 40,
+                           "\(isFullScreen): back up")
+    }
+  }
+
   /// The window's own hint names no site, so nothing has to wait for it.
   func testAQuestionDoesNotWaitForTheWindowsHint() throws {
     let fixture = try make(), tab = try fixture.tab, cards = fixture.controller.messageCards

@@ -17,6 +17,7 @@ extension LittleArktWindowController {
         || FullScreenPresenter.isEditing(window.firstResponder)
     }
     presenter.hintChanged = { [weak self] in self?.messageCards.refresh() }
+    presenter.strips = { [weak self] host in self?.infobarStrips.areas(in: host) ?? [] }
     window.keepsFullScreenOnEscape = { [weak presenter] in presenter?.ownsEscape ?? false }
     return presenter
   }

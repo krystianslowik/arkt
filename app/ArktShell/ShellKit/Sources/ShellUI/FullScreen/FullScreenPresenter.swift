@@ -15,6 +15,9 @@ final class FullScreenPresenter {
   var engineWindow: @MainActor () -> EngineWindowID? = { nil }
   /// The view that shows the page of `tab` in this window; nil when it is not on screen.
   var page: @MainActor (TabID) -> NSView? = { _ in nil }
+  /// The infobar strips on screen, in the content view: they lie over the hint, so it goes below them. The window calls
+  /// `place()` when one changes.
+  var strips: @MainActor (NSView) -> [CGRect] = { _ in [] }
   /// Whether Esc ends something else first: a Peek, the find bar, a dialog, a field being edited.
   var isEscapeTaken: @MainActor () -> Bool = { false }
 
@@ -282,7 +285,11 @@ final class FullScreenPresenter {
     let top = FullScreenHintView.topInset
     let y = host.isFlipped ? area.minY + top : area.maxY - top - size.height
     let x = max(host.bounds.minX + margin, min(area.midX - size.width / 2, host.bounds.maxX - margin - size.width))
-    let frame = CGRect(origin: CGPoint(x: x, y: y), size: size)
+    var frame = CGRect(origin: CGPoint(x: x, y: y), size: size)
+    let strips = strips(host).sorted { host.isFlipped ? $0.minY < $1.minY : $0.maxY > $1.maxY }
+    for strip in strips where strip.intersects(frame) {
+      frame.origin.y = host.isFlipped ? strip.maxY + top : strip.minY - top - size.height
+    }
     view.frame = host.backingAlignedRect(frame, options: .alignAllEdgesNearest)
     view.needsLayout = true
     view.layoutSubtreeIfNeeded()

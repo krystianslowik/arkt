@@ -31,6 +31,7 @@ designer's choice. The look is [`design/look-2027`](../look-2027/README.md). Pro
   once more at that moment, and the shell drops it. The page's hint always shows.
 - **While a hint names a site, every question card of the window waits** and comes when the hint is gone. The page picks the moment
   it asks, and its card could cover the name.
+- **Infobars push the hint down.** A strip lies over the page's top, so the hint stands 16 below it and follows its height.
 - One hint at a time; a new one replaces the old one. When the engine says that a hint should go, it goes at once.
 
 | Holding Esc | A page's own full screen | A hidden pointer |

@@ -371,7 +371,8 @@ again. (read in source)
 **Smoke:** with real key events on a page that logs `keydown`: one Esc (page logs it, still full screen), hold 2 s
 (exits), two quick presses (exits, page logs both), the same on a page that calls `preventDefault()`, one Esc in video
 full screen (exits the video only), one tap for each Esc owner followed by 2 s of waiting (still full screen), and Esc held for 2 s while Peek or the find bar is
-open (closes only that, still full screen; the next hold exits).
+open (closes only that, still full screen; the next hold exits). Also a page that hides the pointer or fills the screen and then calls
+`alert()`: does its dialog end the pointer lock or full screen first? If not, look whether the dialog covers the hint.
 
 **Shell:** the hint as a toast with a Reduce Motion variant, Fn-F, the owner order above, and new windows.
 

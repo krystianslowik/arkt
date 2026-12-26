@@ -910,6 +910,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     messageCards.refresh()
     infobarStrips.refresh()
     refreshInfobarHeights()                                         // #1193: before what sits below the strip
+    fullScreen.place()
     refreshPageControls()
     statusPill.refresh()
     refreshCrashedTabs()                                            // #578

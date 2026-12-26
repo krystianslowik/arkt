@@ -60,6 +60,18 @@ public final class InfobarPresenter {
     return CGFloat(infobars[tab]?.count ?? 0) * InfobarMetrics.rowHeight
   }
 
+  /// The strips over the pages on screen, in the coordinates of `host`, a view of the same window.
+  func areas(in host: NSView) -> [CGRect] {
+    infobars.keys.compactMap { tab in
+      let height = height(of: tab)
+      guard height > 0, let page = anchor(tab), page.window === host.window else { return nil }
+      var area = page.convert(page.bounds, to: host)
+      if !host.isFlipped { area.origin.y = area.maxY - height }
+      area.size.height = height
+      return area
+    }
+  }
+
   /// An element of `tab`'s page fills the screen (HTML fullscreen), as the engine reports it now.
   private func isFullscreen(_ tab: TabID) -> Bool { engine.snapshot(of: tab)?.isTabFullscreen == true }
 
