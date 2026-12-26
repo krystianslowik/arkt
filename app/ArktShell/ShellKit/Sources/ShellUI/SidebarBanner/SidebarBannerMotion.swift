@@ -30,10 +30,6 @@ enum SidebarBannerMotion {
     Step(offset: 0, scale: 1, duration: 0.15, curve: reduceMotion ? easeOut : firm, movesRows: !reduceMotion)
   }
 
-  static func popover(reduceMotion: Bool) -> Step {
-    reduceMotion ? Step(offset: 0, scale: 1, duration: 0.15, curve: easeOut, movesRows: false)
-      : Step(offset: 0, scale: 0.97, duration: 0.22, curve: firmFast, movesRows: false)
-  }
 }
 
 /// The banner's numbers (design/sidebar-banner, The row and the popover).
@@ -66,12 +62,9 @@ public enum SidebarBannerMetrics {
   public static var reservedHeight: CGFloat { rowHeight + bottomGap }
 
   public static let popoverWidth: CGFloat = 280
-  public static let popoverPadding: CGFloat = 14
-  public static let popoverCorner: CGFloat = 12
-  public static let popoverTitleSize: CGFloat = 14
+  public static let popoverPadding: CGFloat = 16
+  public static let popoverTitleSize: CGFloat = 15
   public static let popoverBodySize: CGFloat = 12.5
-  /// Row to popover, beside the sidebar.
-  public static let popoverGap: CGFloat = 10
 }
 
 /// Frames inside the banner row (origin top leading, y down). An update row fits the glyph, "Update" and the Restart

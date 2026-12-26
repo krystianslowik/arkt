@@ -527,7 +527,7 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
   func dragImage(ofRow row: Int) -> NSImage? {
     guard let owner, case .row(let node, _)? = column.lines[safe: row] else { return nil }
     let flavor = archiveFlavor, scale = ArchiveMotion.reduceMotion() ? 1 : SpacesMetrics.liftScale
-    let shadow = ShellTokens.overlayShadow, reach = shadow.radius + abs(shadow.flippedOffset.height)
+    let shadow = ShellTokens.overlayShadow, reach = shadow.contextBlur + shadow.offsetY
     let size = NSSize(width: table.bounds.width * scale, height: SpacesMetrics.rowHeight * scale)
     let title = owner.model.title(of: node), icon = self.icon(of: node, owner)
     return NSImage(size: NSSize(width: size.width + 2 * reach, height: size.height + 2 * reach), flipped: true) { _ in
@@ -535,8 +535,8 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
       context.translateBy(x: reach, y: reach)
       context.saveGState()
       let path = ControlStyle.path(in: CGRect(origin: .zero, size: size), corner: ControlStyle.rowCorner * scale)
-      // A shadow is set in the image's own space, where up is positive.
-      context.setShadow(offset: CGSize(width: 0, height: -abs(shadow.flippedOffset.height)), blur: shadow.radius,
+      // Down is positive in a flipped image, for the shadow too.
+      context.setShadow(offset: CGSize(width: 0, height: shadow.offsetY), blur: shadow.contextBlur,
                         color: shadow.color.resolve(flavor).cgColor)
       context.addPath(path)
       context.setFillColor(AlertTokens.dialogSurface.resolve(flavor).cgColor)
