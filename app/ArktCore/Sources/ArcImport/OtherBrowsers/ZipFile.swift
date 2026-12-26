@@ -91,7 +91,12 @@ struct ZipFile: Sendable {
   }
 
   /// The first `count` bytes, or all when there are fewer, read in steps of that size. The checksum is not checked.
-  func beginning(of entry: Entry, count: Int) throws -> Data { try unpack(entry, upTo: count) }
+  func beginning(of entry: Entry, count: Int) throws -> Data {
+    let data = try unpack(entry, upTo: count)
+    // A file cut short can end without an error.
+    guard data.count >= min(entry.size, count) else { throw BrowserReadProblem.damaged }
+    return data
+  }
 
   private func unpack(_ entry: Entry, upTo limit: Int) throws -> Data {
     guard entry.method == 0 || entry.method == 8 else { throw BrowserReadProblem.unknownFormat }

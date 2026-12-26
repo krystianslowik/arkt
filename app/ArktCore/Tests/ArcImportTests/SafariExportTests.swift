@@ -160,6 +160,7 @@ struct SafariExportTests {
     var zip = ZipWriter()
     try zip.add("Zahlungskarten.json", String(repeating: "cards ", count: 100), cutTo: 0)
     try zip.add("History 2.json", good, cutTo: 5)
+    try zip.add("Verlauf 2.json", good, cutTo: 5)
     try zip.add("Bookmarks.html", Self.page)
     try zip.add("Verlauf.json", good)
     var data = zip.finished()
@@ -167,7 +168,7 @@ struct SafariExportTests {
     data[0] = 0
     try with(data) { url in
       let export = try SafariExport(file: url)
-      #expect(export.unreadableFiles == 1)
+      #expect(export.unreadableFiles == 2)
       #expect(export.histories == ["History 2", "Verlauf"])
       #expect(try export.bookmarks().bookmarks.count == 3)
       #expect(problem { try export.history(0, since: .distantPast) { _ in } } == .damaged)
