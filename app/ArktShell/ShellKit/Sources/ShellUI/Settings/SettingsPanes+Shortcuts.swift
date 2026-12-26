@@ -100,16 +100,9 @@ extension SettingsWindowController {
       button.setAccessibilityValueWithCell(button.title)
     }
     shortcutResetAll?.isEnabled = !editor.overrides.isEmpty
-    warnBeforeQuittingSwitch?.enclosingSettingsRow?.setCaption(quitWarningCaption)
     libraryRow?.setCaption(libraryCaption)
     showToolbarRow()
     syncExtensionShortcutSuspension()
-  }
-
-  /// The quit warning asks whichever way Arkt is quit; the caption names Quit's key while it has one.
-  var quitWarningCaption: String {
-    guard let key = keyText(for: ShortcutCommands.quit) else { return "Arkt asks before it quits." }
-    return "\(key.hyphenated) asks before Arkt quits."
   }
 
   /// A command's current key, for the panes' texts (#1021).
@@ -260,17 +253,11 @@ extension SettingsWindowController {
                                use useAction: @escaping @MainActor () -> Void) {
     guard let root = window?.contentView else { return }
     dismissShortcutConflict()
-    let panel = NSView(frame: NSRect(x: 40, y: 105, width: max(300, root.bounds.width - 80), height: 130))
-    panel.wantsLayer = true
-    // Resolved in the window's appearance, not the process's (a light Settings window on a dark system).
-    root.effectiveAppearance.performAsCurrentDrawingAppearance {
-      panel.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-    }
-    ControlStyle.round(panel.layer, corner: ShellRadius.popover)
+    let panel = PanelView(frame: NSRect(x: 40, y: 105, width: max(300, root.bounds.width - 80), height: 130))
     panel.autoresizingMask = [.width]
     let message = settingsLabel(text, size: 13)
     message.setAccessibilityIdentifierWithCell("settings.shortcuts.conflict.message")
-    message.frame = NSRect(x: 12, y: 12, width: panel.bounds.width - 24, height: 64)
+    message.frame = NSRect(x: 16, y: 16, width: panel.bounds.width - 32, height: 60)
     message.autoresizingMask = [.width]
     panel.addSubview(message)
     // Neither is the main button: Return keeps the shortcut, since Use takes it from another command (#590).
@@ -290,7 +277,7 @@ extension SettingsWindowController {
     panel.addSubview(keep)
     panel.addSubview(use)
     ButtonGroup(cancel: keep, action: use)
-      .placeRow(in: NSRect(x: 12, y: 86, width: panel.bounds.width - 24, height: keep.metrics.height), at: .trailing)
+      .placeRow(in: NSRect(x: 16, y: 86, width: panel.bounds.width - 32, height: keep.metrics.height), at: .trailing)
     for button in [keep, use] { button.autoresizingMask = [.minXMargin] }
     keep.nextKeyView = use
     use.nextKeyView = keep

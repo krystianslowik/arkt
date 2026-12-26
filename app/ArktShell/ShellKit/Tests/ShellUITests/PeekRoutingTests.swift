@@ -57,6 +57,17 @@ struct PeekRoutingTests {
     #expect(PeekRouting.route(Self.link(url), section: .pinned) == .newTab)
   }
 
+  /// #907: Open Link in Split View carries no modifiers, and must not look like a plain click to the Peek rules.
+  @Test(arguments: [PeekSourceSection.pinned, .favorites, .today, .peek, .other])
+  func aSplitLinkTheWindowDidNotTakeIsTheEngines(section: PeekSourceSection) {
+    let meeting = URL(string: "https://meet.google.com/abc-defg-hij")!
+    for url in [Self.atlas, meeting] {
+      #expect(PeekRouting.route(Self.link(url, disposition: .newSplitView), section: section) == .navigate)
+      let optionCommand = Self.link(url, modifiers: [.command, .option], disposition: .newSplitView)
+      #expect(PeekRouting.route(optionCommand, section: section) == .navigate)
+    }
+  }
+
   @Test func theCrossSiteSettingOffNavigates() {
     let settings = PeekLinkSettings(opensCrossSiteLinks: false, opensShiftClickedLinks: true)
     #expect(PeekRouting.route(Self.link(Self.atlas), section: .pinned, settings: settings) == .navigate)

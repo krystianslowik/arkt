@@ -1,7 +1,7 @@
 import AppKit
 import EngineAPI
 
-/// The page info panel's content (#582): the header (badge, host, connection line), then for a site the Cookies and
+/// The page info panel's content (#582): the header (host, connection line), then for a site the Cookies and
 /// site data row, the Permissions section with a pop-up per permission, and the footer (Site Settings..., Reset
 /// Permissions); for a local file the header and one note. Everyday chrome: no primary pill, changes apply at once.
 ///
@@ -11,10 +11,7 @@ import EngineAPI
 final class PageInfoPanelView: NSView {
   private(set) var model: PageInfoModel?
 
-  let badge = NSView()
-  let badgeGlyph = NSImageView()
   let hostLabel = NSTextField(labelWithString: "")
-  let connectionGlyph = NSImageView()
   let connectionLabel = NSTextField(wrappingLabelWithString: "")
   let noteLabel = NSTextField(wrappingLabelWithString: "")
   let scrollView = NSScrollView()
@@ -39,21 +36,14 @@ final class PageInfoPanelView: NSView {
 
   override init(frame: NSRect) {
     super.init(frame: frame)
-    badge.wantsLayer = true
-    badge.layer?.cornerRadius = PageInfoMetrics.badgeCorner
-    badge.layer?.cornerCurve = .continuous
-    badgeGlyph.symbolConfiguration = .init(pointSize: 14, weight: .regular)
-    badge.addSubview(badgeGlyph)
-    hostLabel.font = ShellType.bodyEmphasis.font
+    hostLabel.font = ShellType.dialogTitle.font
     hostLabel.lineBreakMode = .byTruncatingMiddle
     hostLabel.maximumNumberOfLines = 1
     hostLabel.cell?.usesSingleLineMode = true
-    connectionGlyph.symbolConfiguration = .init(pointSize: 10, weight: .medium)
     connectionLabel.font = ShellType.caption.font
     connectionLabel.maximumNumberOfLines = 2
     noteLabel.font = ShellType.caption.font
-    for view in [badge, hostLabel, connectionGlyph, connectionLabel, noteLabel] as [NSView] { addSubview(view) }
-    for view in [badgeGlyph, connectionGlyph] { view.hideFromAccessibility() }
+    for view in [hostLabel, connectionLabel, noteLabel] as [NSView] { addSubview(view) }
 
     scrollView.drawsBackground = false
     scrollView.hasVerticalScroller = true
@@ -98,12 +88,6 @@ final class PageInfoPanelView: NSView {
     hostLabel.stringValue = model.host
     hostLabel.toolTip = model.host
     connectionLabel.stringValue = model.connectionText
-    connectionGlyph.image = NSImage(systemSymbolName: model.connectionSymbol, accessibilityDescription: nil)
-    // The page's favicon when it has one; else the site glyph.
-    let favicon = model.favicon.flatMap(NSImage.init(data:))
-    badgeGlyph.image = favicon ?? NSImage(systemSymbolName: model.state == .localFile ? "doc" : "globe",
-                                          accessibilityDescription: nil)
-    showsFavicon = favicon != nil
     noteLabel.stringValue = model.note ?? ""
     let isSite = model.state == .site
     noteLabel.isHidden = isSite
@@ -152,33 +136,28 @@ final class PageInfoPanelView: NSView {
     return popUps.first { $0.isEnabled } ?? siteDataRow.button
   }
 
-  /// The badge shows the page's favicon in its own colors rather than a tinted glyph.
-  private(set) var showsFavicon = false
-
   // MARK: Layout
 
   /// The header's height at `width`: a not-secure line wraps to two.
   private func headerHeight(width: CGFloat) -> CGFloat {
     let m = PageInfoMetrics.self
-    let textWidth = width - 2 * m.sideInset - m.badge - m.headerTextGap - 16
-    let line = connectionLabel.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(0, textWidth), height: 100))
-      .height ?? 15
-    return max(m.headerHeight, m.headerTop + 17 + ceil(line) + m.headerBottom)
+    let textWidth = max(0, width - 2 * PopoverMetrics.labelInset)
+    let line = connectionLabel.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: textWidth, height: 100)).height ?? 16
+    return m.headerTop + PopoverMetrics.titleHeight + max(16, ceil(line)) + m.headerBottom
   }
 
   private func noteHeight(width: CGFloat) -> CGFloat {
-    ceil(noteLabel.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(0, width - 2 * PageInfoMetrics.sideInset),
+    ceil(noteLabel.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(0, width - 2 * PopoverMetrics.labelInset),
                                                     height: 400)).height ?? 32)
   }
 
   /// The list's content height (between the header and the footer).
   private var listHeight: CGFloat {
     let m = PageInfoMetrics.self
-    let data = 1 + 2 * m.sectionPadding + m.rowHeight
     let list = rows.reduce(0) { $0 + $1.height }
     let readOnly = readOnlyLabel.isHidden ? 0 : m.readOnlyNoteHeight
-    let permissions = rows.isEmpty ? 0 : 1 + m.sectionTitleHeight + readOnly + list + m.sectionPadding
-    return data + permissions
+    let permissions = rows.isEmpty ? 0 : m.hairlineBlock + m.sectionTitleHeight + readOnly + list
+    return m.hairlineBlock + m.rowHeight + permissions
   }
 
   /// The whole content's height at `width`, before any cap.
@@ -187,8 +166,8 @@ final class PageInfoPanelView: NSView {
     let header = headerHeight(width: width)
     guard let model else { return header }
     switch model.state {
-    case .localFile: return header + m.sectionPadding + noteHeight(width: width) + m.noteBottom
-    case .site: return header + listHeight + 1 + m.footerHeight
+    case .localFile: return header + noteHeight(width: width) + m.noteBottom
+    case .site: return header + listHeight + m.hairlineBlock + m.footerHeight
     }
   }
 
@@ -197,41 +176,37 @@ final class PageInfoPanelView: NSView {
     let m = PageInfoMetrics.self
     let width = bounds.width
     let header = headerHeight(width: width)
-    badge.frame = NSRect(x: m.sideInset, y: m.headerTop, width: m.badge, height: m.badge)
-    badgeGlyph.frame = badge.bounds.insetBy(dx: showsFavicon ? 6 : 7, dy: showsFavicon ? 6 : 7)
-    let textX = badge.frame.maxX + m.headerTextGap
-    let textWidth = max(0, width - textX - m.sideInset)
-    hostLabel.frame = NSRect(x: textX, y: m.headerTop - 1, width: textWidth, height: 17)
-    connectionGlyph.frame = NSRect(x: textX, y: hostLabel.frame.maxY + 2, width: 12, height: 13)
-    connectionLabel.frame = NSRect(x: textX + 16, y: hostLabel.frame.maxY, width: max(0, textWidth - 16),
-                                   height: max(15, header - m.headerBottom - hostLabel.frame.maxY))
-    noteLabel.frame = NSRect(x: m.sideInset, y: header + m.sectionPadding, width: max(0, width - 2 * m.sideInset),
-                             height: noteHeight(width: width))
+    let labelX = PopoverMetrics.labelInset
+    let textWidth = max(0, width - 2 * PopoverMetrics.labelInset)
+    hostLabel.frame = NSRect(x: labelX, y: m.headerTop, width: textWidth, height: PopoverMetrics.titleHeight)
+    connectionLabel.frame = NSRect(x: labelX, y: hostLabel.frame.maxY, width: textWidth,
+                                   height: header - m.headerBottom - hostLabel.frame.maxY)
+    noteLabel.frame = NSRect(x: labelX, y: header, width: textWidth, height: noteHeight(width: width))
 
-    let footerTop = bounds.height - m.footerHeight
-    footerDivider.frame = NSRect(x: 0, y: footerTop - 1, width: width, height: 1)
     // The one that leads elsewhere at the leading end, the one that does something at the trailing one.
-    let footer = NSRect(x: m.sideInset, y: footerTop, width: width - 2 * m.sideInset, height: m.footerHeight)
-    ButtonGroup(extra: [siteSettingsButton]).placeRow(in: footer, at: .leading)
-    ButtonGroup(action: resetButton).placeRow(in: footer, at: .trailing)
+    let parts = PopoverLayout(size: bounds.size)
+    footerDivider.frame = parts.hairline
+    ButtonGroup(extra: [siteSettingsButton]).placeRow(in: parts.footer, at: .leading)
+    ButtonGroup(action: resetButton).placeRow(in: parts.footer, at: .trailing)
 
-    scrollView.frame = NSRect(x: 0, y: header, width: width, height: max(0, footerTop - 1 - header))
+    scrollView.frame = NSRect(x: 0, y: header, width: width, height: max(0, parts.list.maxY - header))
     list.frame = NSRect(x: 0, y: 0, width: width, height: listHeight)
     var y: CGFloat = 0
-    if let first = dividers.first {
-      first.frame = NSRect(x: 0, y: y, width: width, height: 1)
-      y += 1
+    /// A hairline with its space above and below.
+    func line(_ divider: NSView) {
+      divider.frame = NSRect(x: PopoverMetrics.lineInset, y: y + PopoverMetrics.hairlineTop,
+                             width: max(0, width - 2 * PopoverMetrics.lineInset), height: 1)
+      y += m.hairlineBlock
     }
-    y += m.sectionPadding
+    if let first = dividers.first { line(first) }
     siteDataRow.frame = NSRect(x: 0, y: y, width: width, height: m.rowHeight)
-    y += m.rowHeight + m.sectionPadding
+    y += m.rowHeight
     if dividers.count > 1 {
-      dividers[1].frame = NSRect(x: 0, y: y, width: width, height: 1)
-      y += 1
-      permissionsTitle.frame = NSRect(x: m.sideInset, y: y + 8, width: width - 2 * m.sideInset, height: 14)
+      line(dividers[1])
+      permissionsTitle.frame = NSRect(x: labelX, y: y + 1, width: textWidth, height: 14)
       y += m.sectionTitleHeight
       if !readOnlyLabel.isHidden {
-        readOnlyLabel.frame = NSRect(x: m.sideInset, y: y, width: width - 2 * m.sideInset, height: 15)
+        readOnlyLabel.frame = NSRect(x: labelX, y: y, width: textWidth, height: 15)
         y += m.readOnlyNoteHeight
       }
       for row in rows {
@@ -274,13 +249,9 @@ final class PageInfoPanelView: NSView {
     let flavor = archiveFlavor
     let primary = ShellTokens.primaryText.resolve(flavor).nsColor()
     let secondary = ShellTokens.secondaryText.resolve(flavor).nsColor()
-    let glyph = ShellTokens.sidebarForeground.resolve(flavor).nsColor()
-    badge.layer?.backgroundColor = ShellTokens.sidebarItemBackground.resolve(flavor).cgColor
-    badgeGlyph.contentTintColor = showsFavicon ? nil : glyph
     hostLabel.textColor = primary
     let warning = model?.connectionIsWarning == true
     connectionLabel.textColor = warning ? primary : secondary          // never red
-    connectionGlyph.contentTintColor = warning ? primary : secondary
     noteLabel.textColor = secondary
     permissionsTitle.textColor = secondary
     readOnlyLabel.textColor = secondary
@@ -297,16 +268,63 @@ final class PageInfoPanelView: NSView {
   @objc private func openSiteSettings(_ sender: Any?) { onSiteSettings?() }
 }
 
+/// A row of the panel: the hover fill, 6 in from the panel's edge.
+@MainActor
+class PageInfoRow: NSView {
+  private let hoverFill = CALayer()
+  private var tracking: NSTrackingArea?
+  private(set) var isHovered = false
+
+  override var isFlipped: Bool { true }
+
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    wantsLayer = true
+    ControlStyle.round(hoverFill, corner: ControlStyle.rowCorner)
+    layer?.insertSublayer(hoverFill, at: 0)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  override func layout() {
+    super.layout()
+    ArchiveMotion.set { hoverFill.frame = bounds.insetBy(dx: PopoverMetrics.padding, dy: 0) }
+  }
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let tracking { removeTrackingArea(tracking) }
+    let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                              owner: self)
+    addTrackingArea(area)
+    tracking = area
+  }
+
+  override func mouseEntered(with event: NSEvent) { setHovered(true) }
+  override func mouseExited(with event: NSEvent) { setHovered(false) }
+
+  /// The pointer is over the row (tests set it directly).
+  func setHovered(_ hovered: Bool) {
+    isHovered = hovered
+    restyleFill()
+  }
+
+  func restyleFill() {
+    ArchiveMotion.set {
+      hoverFill.backgroundColor = isHovered ? ShellTokens.controlFill0.resolve(archiveFlavor).cgColor : nil
+    }
+  }
+}
+
 /// Cookies and site data: a row-wide button with the summary and a chevron.
 @MainActor
-final class PageInfoDataRow: NSView {
+final class PageInfoDataRow: PageInfoRow {
   let button = NSButton(title: "", target: nil, action: nil)
   private let glyph = NSImageView()
   private let title = NSTextField(labelWithString: "Cookies and site data")
   let summary = NSTextField(labelWithString: "")
   private let chevron = NSImageView()
-
-  override var isFlipped: Bool { true }
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -349,6 +367,7 @@ final class PageInfoDataRow: NSView {
   }
 
   func restyle(flavor: ThemeFlavor) {
+    restyleFill()
     glyph.contentTintColor = ShellTokens.sidebarForeground.resolve(flavor).nsColor()
     chevron.contentTintColor = ShellTokens.secondaryText.resolve(flavor).nsColor()
     title.textColor = ShellTokens.primaryText.resolve(flavor).nsColor()
@@ -360,7 +379,7 @@ final class PageInfoDataRow: NSView {
 /// "Camera, Block, pop-up button". While macOS denies Arkt the permission, a secondary note sits under the title
 /// ("Turned off in macOS", #786) and VoiceOver reads it with the title.
 @MainActor
-final class PageInfoPermissionRow: NSView {
+final class PageInfoPermissionRow: PageInfoRow {
   let kind: SitePermissionKind
   private let glyph = NSImageView()
   let title = NSTextField(labelWithString: "")
@@ -368,8 +387,6 @@ final class PageInfoPermissionRow: NSView {
   private(set) var height = PageInfoMetrics.rowHeight
   let popUp = ShellPopUpButton(size: .small)
   var onChoose: (@MainActor (SitePermissionKind, PermissionSetting) -> Void)?
-
-  override var isFlipped: Bool { true }
 
   init(_ model: PageInfoModel.Row) {
     kind = model.kind
@@ -419,7 +436,7 @@ final class PageInfoPermissionRow: NSView {
     glyph.frame = NSRect(x: m.sideInset, y: (bounds.height - m.glyph) / 2, width: m.glyph, height: m.glyph)
     // Compact, as drawn: the selected title and the arrows, trailing; it grows when the choice does.
     let size = popUp.intrinsicContentSize
-    popUp.frame = NSRect(x: bounds.width - m.sideInset - size.width, y: (bounds.height - size.height) / 2,
+    popUp.frame = NSRect(x: bounds.width - PopoverMetrics.lineInset - size.width, y: (bounds.height - size.height) / 2,
                          width: size.width, height: size.height)
     popUp.restyle()
     let textX = glyph.frame.maxX + m.glyphGap
@@ -435,6 +452,7 @@ final class PageInfoPermissionRow: NSView {
   }
 
   func restyle(flavor: ThemeFlavor) {
+    restyleFill()
     glyph.contentTintColor = ShellTokens.sidebarForeground.resolve(flavor).nsColor()
     title.textColor = ShellTokens.primaryText.resolve(flavor).nsColor()
     note.textColor = ShellTokens.secondaryText.resolve(flavor).nsColor()

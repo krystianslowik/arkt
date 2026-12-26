@@ -10,8 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private let composition = AppComposition()
   /// True while a `.terminateLater` reply is outstanding; a second quit request then waits for the same flush.
   private var terminationPending = false
-  /// Cmd-Q asks only while Settings > Warn before quitting is on (#487, BH-177).
-  private let quitWarning = QuitWarningGate()
+  private var quitWarning: QuitWarningGate { composition.quitWarning }
   #if DEBUG || ARKT_SMOKE_BUILD
   /// The in-memory window the scripted smoke drives (`-ArktSmoke YES`, Debug and Profile builds only); nil on a
   /// normal launch.
@@ -50,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       do {
         try await composition.start(engine: FakeEngine())        // FakeEngine: composition root only
       } catch {
-        composition.quit()                                       // Quit in the launch-failure alert
+        composition.quit(.user)                                  // Quit in the launch-failure alert
       }
     }
   }
@@ -76,14 +75,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard !terminationPending else { return .terminateLater }   // the pending flush replies for both
-    // A logout or shutdown is never asked about, as in the Engine build (#1069).
-    let asks = !SystemQuit.isCurrent
-    let warns = asks && composition.session?.settings.warnsBeforeQuitting ?? false
-    switch quitWarning.begin(warns: warns, hasUnsaved: asks && composition.session?.hasUnsavedChanges ?? false) {
+    let facts = composition.quitFacts(isSystem: SystemQuit.isCurrent)
+    switch quitWarning.begin(facts) {
     case .save:
       composition.saveBeforeQuit { [weak self] isUnsaved in
         guard let self else { return }
-        finishDecision(quitWarning.saved(isUnsaved: isUnsaved, warns: warns))
+        finishDecision(quitWarning.saved(isUnsaved: isUnsaved, facts))
       }
       return .terminateLater
     case .ask(let question):
@@ -140,7 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   /// The Dock menu (#356): the Little Arkt windows and their actions, New Window and New Little Arkt Window.
   func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
-    MainMenu.dockMenu(commands: composition.commands, littleArkts: composition.session?.windows.littleArktMenus)
+    composition.dockMenu()
   }
 
   /// Closing the last window keeps the app running, as the engine build does (Chromium's keep-alive) and as macOS

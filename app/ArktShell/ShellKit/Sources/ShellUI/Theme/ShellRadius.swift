@@ -23,8 +23,8 @@ public enum ShellRadius {
   public static let bar = ControlStyle.barCorner
   /// Floating panels over the window.
   public static let popover: CGFloat = 16
-  /// Sheets and alerts. 16 with the panels (#1197).
-  public static let sheet: CGFloat = 14
+  /// Sheets and alerts: panels too.
+  public static let sheet = popover
   /// Half the height: marks whose round shape is their meaning (switches, dots, progress), never a button.
   public static func pill(height: CGFloat) -> CGFloat { height / 2 }
 }

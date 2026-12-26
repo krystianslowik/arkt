@@ -171,10 +171,10 @@ final class InfobarWindowTests: XCTestCase {
 
   /// The panel's top sits on the rows' bottom edge (a page dialog, #693) or `anchorInset` below it (a permission
   /// prompt), at the page's top without any rows; it never overlaps a row. A page dialog's dim starts there too.
-  private func assertBelowRows(_ panel: DialogPanel, of tab: TabID, rows: Int, _ message: String,
+  private func assertBelowRows(_ panel: any AnchoredPanel, of tab: TabID, rows: Int, _ message: String,
                                file: StaticString = #filePath, line: UInt = #line) throws {
     let rowsBottom = try pageTop(of: tab) - CGFloat(rows) * InfobarMetrics.rowHeight
-    let inset = panel.attachment == .topEdge ? 0 : DialogPanel.anchorInset
+    let inset = panel is DialogPanel ? 0 : MessageMetrics.inset
     XCTAssertEqual(panel.panel.frame.maxY, rowsBottom - inset, accuracy: 0.5, message, file: file, line: line)
     if let strip = controller.infobarStrips.strip(for: tab) {
       XCTAssertFalse(panel.panel.frame.intersects(strip.panel.frame), "\(message): it overlaps a row", file: file,
@@ -182,7 +182,7 @@ final class InfobarWindowTests: XCTestCase {
       XCTAssertEqual(strip.panel.frame.minY, rowsBottom, accuracy: 0.5, "\(message): the strip", file: file,
                      line: line)
     }
-    if let dim = panel.pageDim {
+    if let dim = (panel as? DialogPanel)?.pageDim {
       let dimFrame = try XCTUnwrap(dim.window).convertToScreen(dim.convert(dim.bounds, to: nil))
       XCTAssertEqual(dimFrame.maxY, rowsBottom, accuracy: 0.5, "\(message): the dim's top", file: file, line: line)
     }
@@ -213,10 +213,10 @@ final class InfobarWindowTests: XCTestCase {
   func testAPermissionPanelUpFirstMovesBelowZeroOneAndThreeRows() throws {
     controller.activate(node: first)
     let tab = try XCTUnwrap(controller.currentTab)
-    controller.permissionPrompts.reduceMotion = { true }
-    controller.permissionPrompts.isOnScreen = { true }
+    controller.messageCards.reduceMotion = { true }
+    controller.messageCards.isOnScreen = { true }
     _ = engine.askPermission(in: tab, kinds: [.notifications])
-    let panel = try XCTUnwrap(controller.permissionPrompts.panel(for: tab))
+    let panel = try XCTUnwrap(controller.messageCards.panel(for: tab))
     try assertBelowRows(panel, of: tab, rows: 0, "no infobar")
 
     engine.raiseInfobar(in: tab, message: "One")

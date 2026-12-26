@@ -569,6 +569,33 @@ final class SpacesBoardTests: XCTestCase {
     XCTAssertEqual(lifted.width - still.width, try column(work).table.bounds.width * 0.03, accuracy: 0.01)
   }
 
+  /// `overlayShadow` as the panels' layers draw it, at 1x and 2x: 36 below the row a drawn shadow of the layer's own
+  /// number would be nearly gone.
+  func testTheLiftedRowHasTheWholeOverlayShadow() throws {
+    open()
+    let reduceMotion = ArchiveMotion.reduceMotion
+    defer { ArchiveMotion.reduceMotion = reduceMotion }
+    ArchiveMotion.reduceMotion = { true }
+    let image = try XCTUnwrap(column(work).dragImage(ofRow: 1))
+    for scale in [1, 2] {
+      let rep = try XCTUnwrap(NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: Int(image.size.width) * scale, pixelsHigh: Int(image.size.height) * scale,
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0))
+      rep.size = image.size
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+      image.draw(in: NSRect(origin: .zero, size: image.size))
+      NSGraphicsContext.restoreGraphicsState()
+      let below = Int(image.size.height / 2 + SpacesMetrics.rowHeight / 2 + 36) * scale
+      let alpha = try XCTUnwrap(rep.colorAt(x: rep.pixelsWide / 2, y: below)).alphaComponent
+      let full = try ShellTokens.overlayShadow.color.resolve(column(work).archiveFlavor).alpha
+      XCTAssertEqual(alpha / full, 0.21, accuracy: 0.05, "at \(scale)x")
+      XCTAssertEqual(try XCTUnwrap(rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh - 1)).alphaComponent, 0,
+                     accuracy: 0.02, "not cut at \(scale)x")
+    }
+  }
+
   func testWithReduceMotionAMovedRowFadesIn() throws {
     open(reduceMotion: true)
     section.move([a], toSpace: home)

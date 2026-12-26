@@ -150,7 +150,7 @@ struct ShortcutOwnershipTests {
       }
     }
     #expect(Set(rebindable).count == rebindable.count, "one id per command")
-    #expect(rebindable.count == 85)
+    #expect(rebindable.count == 86)
     #expect(readOnly == ["Undo", "Redo", "Cut", "Copy", "Paste", "Select All"])
     #expect(families == [.sidebarItem: 8, .lastSidebarItem: 1, .splitPane: 4])
     #expect(hidden.sorted() == ["Back", SettingsWindowController.cycleTitle, "Developer Tools", "Forward",
