@@ -53,6 +53,25 @@ final class LittleArktHotKeyTests: ArktUITestCase {
     XCTAssertTrue(waitFor(lookupField(app)), "the bar opens")
   }
 
+  /// Puts `text` into the bar with one key. The test tool waits about ten seconds for the other app to take each key
+  /// that goes to the bar, so typing letter by letter runs into its time limit.
+  private func paste(_ text: String, over other: XCUIApplication) {
+    NSPasteboard.general.clearContents()
+    XCTAssertTrue(NSPasteboard.general.setString(text, forType: .string))
+    other.typeKey("v", modifierFlags: .command)
+  }
+
+  /// Whether the window server shows a visible window of `process` above the ordinary ones: the bar. While Arkt is
+  /// hidden the test tool does not find the bar's elements.
+  private func isBarOnScreen(of process: pid_t) -> Bool {
+    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+    return (windows as? [[String: Any]] ?? []).contains {
+      $0[kCGWindowOwnerPID as String] as? pid_t == process
+        && $0[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.statusWindow))
+        && ($0[kCGWindowAlpha as String] as? Double ?? 0) > 0
+    }
+  }
+
   private func assertOnlyTheBarIsInFront(_ app: XCUIApplication, line: UInt = #line) {
     XCTAssertEqual(app.state, .runningBackground, "Arkt is not the active app", line: line)
     XCTAssertEqual(ownerOfFrontWindow(), Self.otherBundleID, "Arkt's own windows stay where they were", line: line)
@@ -66,7 +85,7 @@ final class LittleArktHotKeyTests: ArktUITestCase {
 
     openBar(of: app, over: other)
     XCTAssertTrue(Shell.element(app, AXID.LittleArktLookup.tag).exists, "with the Little Arkt tag")
-    other.typeText("atlas")                                      // no click: the field already has the keyboard
+    paste("atlas", over: other)                                  // no click: the field already has the keyboard
     XCTAssertTrue(waitFor(lookupField(app), value: "atlas"))
     assertOnlyTheBarIsInFront(app)
 
@@ -83,11 +102,9 @@ final class LittleArktHotKeyTests: ArktUITestCase {
   func test_BH130_pasteWorksAndAClickInTheOtherAppClosesTheBar() throws {
     let (app, _) = try launchWithHotKey()
     let other = try launchOtherApp()
-    NSPasteboard.general.clearContents()
-    XCTAssertTrue(NSPasteboard.general.setString("pasted words", forType: .string))
 
     openBar(of: app, over: other)
-    other.typeKey("v", modifierFlags: .command)
+    paste("pasted words", over: other)
     XCTAssertTrue(waitFor(lookupField(app), value: "pasted words"))
     other.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).click()
     XCTAssertTrue(waitUntilGone(lookupField(app)))
@@ -110,21 +127,28 @@ final class LittleArktHotKeyTests: ArktUITestCase {
     let arkt = try XCTUnwrap(NSRunningApplication.runningApplications(withBundleIdentifier: id).first)
     XCTAssertTrue(arkt.isHidden)
 
-    openBar(of: app, over: other)
+    let process = arkt.processIdentifier
+    XCTAssertFalse(isBarOnScreen(of: process))
+    other.typeKey("n", modifierFlags: [.option, .command])
+    XCTAssertTrue(Waits.until("the bar opens") { self.isBarOnScreen(of: process) })
     XCTAssertTrue(arkt.isHidden, "Arkt's windows stay hidden")
     assertOnlyTheBarIsInFront(app)
     other.typeKey("q", modifierFlags: .command)
-    XCTAssertTrue(waitUntilGone(lookupField(app)))
+    XCTAssertTrue(Waits.until("Cmd-Q closes the bar") { !self.isBarOnScreen(of: process) })
+    XCTAssertFalse(arkt.isTerminated, "Cmd-Q did not quit Arkt")
     XCTAssertEqual(other.state, .runningForeground, "Cmd-Q did not quit the other app")
     assertOnlyTheBarIsInFront(app)
 
-    openBar(of: app, over: other)
-    other.typeText(server.page("alpha"))
+    other.typeKey("n", modifierFlags: [.option, .command])
+    XCTAssertTrue(Waits.until("the bar opens again") { self.isBarOnScreen(of: process) })
+    paste(server.page("alpha"), over: other)
     other.typeKey(.return, modifierFlags: [])
     let little = app.windows[AXID.LittleArkt.window]
     XCTAssertTrue(waitFor(little))
     XCTAssertTrue(waitFor(app, .runningForeground), "Arkt comes forward for the page")
     XCTAssertTrue(Waits.until("the Little Arkt window can be used") { little.isHittable })
+    XCTAssertFalse(arkt.isHidden)
+    XCTAssertEqual(ownerOfFrontWindow(), id, "in front of the other app's window")
   }
 
   /// Over a full-screen app the bar shows on that app's desktop; Return opens the page in Little Arkt, in front.
@@ -141,7 +165,8 @@ final class LittleArktHotKeyTests: ArktUITestCase {
     XCTAssertTrue(Waits.until("the bar over the full-screen window") { field.isHittable })
     assertOnlyTheBarIsInFront(app)
 
-    other.typeText(server.page("alpha"))
+    paste(server.page("alpha"), over: other)
+    XCTAssertTrue(waitFor(field, value: server.page("alpha")))
     other.typeKey(.return, modifierFlags: [])
     let little = app.windows[AXID.LittleArkt.window]
     XCTAssertTrue(waitFor(little))

@@ -310,6 +310,9 @@ final class LittleArktLookupBarTests: XCTestCase {
     XCTAssertFalse(numbers.contains(window.windowNumber), "Arkt's window is not")
     XCTAssertFalse(makeBar().isAppActive(), "the keyboard in the bar does not make Arkt the active app")
     XCTAssertTrue(NSApp.isHidden)
+    // What VoiceOver asks for: the bar is listed and has the focus.
+    XCTAssertTrue(NSApp.accessibilityWindows()?.contains { $0 as? NSWindow === bar.panel } == true)
+    XCTAssertTrue(NSApp.accessibilityFocusedWindow() as? NSWindow === bar.panel)
   }
 
   /// A question that blocks all of Arkt also blocks the bar's keyboard: no bar, Arkt comes forward with the question.
