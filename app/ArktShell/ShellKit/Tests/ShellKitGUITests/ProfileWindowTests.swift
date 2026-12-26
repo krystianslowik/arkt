@@ -605,6 +605,28 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertEqual(f.source.spaceID(containing: f.homeTabs[0]), f.office)
   }
 
+  /// The same in a second window that is closed then: nothing keeps it.
+  func testAWindowWhosePageLeftForAnUndoIsReleased() throws {
+    let f = try makeFixture()
+    let section = board(f)
+    weak var released: ShellWindowController?
+    try autoreleasepool {
+      let second = f.set.openWindow(opensFirstTab: false)
+      released = second
+      second.onArchive = { [source = f.source] in _ = source.archive($0, reason: .manual, at: EngineWorld.now) }
+      section.move([f.homeTabs[0]], toSpace: f.office)
+      second.activate(node: f.homeTabs[0])
+      let page = try XCTUnwrap(second.engineTab(of: f.homeTabs[0]))
+      f.engine.holdClose(page)
+      section.undo()
+      second.close(node: f.homeTabs[0])
+      XCTAssertTrue(f.engine.answerDialog(page, accept: true))
+      waitUntil("the row is archived") { f.source.node(f.homeTabs[0]) == nil }
+      second.close()
+    }
+    waitUntil("the closed window is released") { released == nil }
+  }
+
   /// A tab that came into a moved folder later goes back with it, and its page does not run on in the other profile.
   func testUndoTakesThePagesThatAreInTheFolderNow() throws {
     let f = try makeFixture()

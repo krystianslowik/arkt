@@ -31,8 +31,14 @@ public final class ProfileMover {
   private(set) var leaving: Set<EngineProfileID> = []
   /// The page whose leave-site question an Undo waits for.
   private var leaveObservation: EngineObservation?
-  /// The rows whose pages the user let go for the Undo under way, in that order, with the window that showed each.
-  private var left: [(window: ShellWindowController, node: NodeID)] = []
+  /// The rows whose pages the user let go for the Undo under way, in that order, with the window that showed each:
+  /// weak, as every window holds this object, and a row that is archived meanwhile stays in the list.
+  private var left: [LeftPage] = []
+
+  private struct LeftPage {
+    weak var window: ShellWindowController?
+    let node: NodeID
+  }
 
   /// `windows`: every window that can have a page of a row.
   init(source: any SidebarSource, engine: any EngineClient,
@@ -143,13 +149,13 @@ public final class ProfileMover {
         let url = window.liveURL(of: node)
         window.activate(node: node)
         window.window?.makeKeyAndOrderFront(nil)
-        leaveObservation = engine.observe { [weak self] event in
+        leaveObservation = engine.observe { [weak self, weak window] event in
           switch event {
           case .closeCancelled(tab): self?.pageAnswered(false, answered)
           case .tabClosed(tab, let reason):
             guard let self else { return }
             guard reason == .client else { return endWithoutAnswer() }
-            left.append((window, node))
+            left.append(LeftPage(window: window, node: node))
             if let url, case .tab(_, let stored, _)? = source.node(node), stored != url { addresses[node] = url }
             pageAnswered(true, answered)
           default: break
@@ -180,7 +186,9 @@ public final class ProfileMover {
 
   /// The rows let go so far, or those of `tabs`, no longer marked as panes the user closed. Any other waits on.
   private func takeLeftPages(of tabs: [NodeID]? = nil) -> [(window: ShellWindowController, node: NodeID)] {
-    let taken = left.filter { tabs?.contains($0.node) ?? true }
+    let taken = left.filter { tabs?.contains($0.node) ?? true }.compactMap { page in
+      page.window.map { (window: $0, node: page.node) }
+    }
     left.removeAll { tabs?.contains($0.node) ?? true }
     for page in taken { page.window.splitState.closedPanes.remove(page.node) }
     return taken
