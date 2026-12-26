@@ -155,6 +155,42 @@ final class PrivateWindowTargetTests: XCTestCase {
     XCTAssertEqual(rig.set.controllers.count, 2)
   }
 
+  // MARK: Links of a page's sheet or card (#122)
+
+  func testALinkOfAPrivatePagesPromptStaysPrivate() throws {
+    for kind in [ShellWindowSet.WindowKind.incognito, .blank] {
+      let rig = try makeRig()
+      let regular = rig.set.openWindow()
+      let hidden = try openPrivate(kind, in: rig)
+      let (before, first) = (rig.pages(in: regular), hidden.currentTab)
+
+      hidden.pagePrompts.openLink(privatePage)
+
+      XCTAssertEqual(rig.pages(in: hidden), 2, "\(kind): a page of its own")
+      let shown = try XCTUnwrap(hidden.currentTab)
+      XCTAssertNotEqual(shown, first, "\(kind)")
+      XCTAssertEqual(rig.engine.snapshot(of: shown)?.url, privatePage, "\(kind)")
+      XCTAssertEqual(rig.pages(in: regular), before, "\(kind)")
+      XCTAssertFalse(todayURLs(regular).contains(privatePage), "\(kind)")
+    }
+  }
+
+  func testALinkOfAPromptInAPrivateLittleArktOpensAPrivateWindow() throws {
+    let rig = try makeRig()
+    let regular = rig.set.openWindow()
+    let little = rig.set.openLittleArkt(url: page)
+    little.finishMotion()
+    little.isPrivate = true
+    let before = rig.pages(in: regular)
+
+    little.pagePrompts.openLink(privatePage)
+
+    let hidden = try XCTUnwrap(rig.set.controllers.first { $0.isPrivateWindow })
+    XCTAssertEqual(hidden.currentTab.flatMap { rig.engine.snapshot(of: $0)?.url }, privatePage)
+    XCTAssertEqual(rig.pages(in: regular), before)
+    XCTAssertFalse(todayURLs(regular).contains(privatePage))
+  }
+
   // MARK: Rows of the shared sidebar
 
   /// Every way to a shared tab from a private window: a pick in its command bar, a keyboard command, and the rows the

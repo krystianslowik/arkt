@@ -266,6 +266,77 @@ final class PagePromptSheetTests: XCTestCase {
     XCTAssertEqual(sheet.view.draft?.chosen, "a")
   }
 
+  /// The second click of a double click in what covered the sheet must not answer it, and typing goes on.
+  func testASheetThatWasCoveredStartsItsHalfSecondAgainAndStillTakesKeys() throws {
+    let sheet = try raise(saved)
+    let keys = try XCTUnwrap(sheet.panel as? PagePromptWindow)
+    func cover(_ frame: NSRect) -> NSWindow {
+      let cover = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+      cover.isReleasedWhenClosed = false
+      cover.level = .popUpMenu
+      cover.orderFront(nil)
+      return cover
+    }
+    let place = sheet.panel.frame
+    XCTAssertFalse(sheet.isProtected)
+    cover(NSRect(x: place.maxX + 40, y: place.minY, width: 80, height: 40)).close()
+    XCTAssertFalse(sheet.isProtected, "it lay beside the sheet")
+
+    cover(place).close()
+    XCTAssertTrue(sheet.isProtected)
+    XCTAssertFalse(keys.dropsKey(0), "typing goes on")
+    sheet.view.confirmButton.performClick(nil)
+    let enter = try XCTUnwrap(NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: keys.windowNumber, context: nil,
+      characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+    XCTAssertTrue(keys.performKeyEquivalent(with: enter), "Return is the main button's")
+    XCTAssertTrue(answers.isEmpty, "nothing is answered")
+    now += PagePromptSheet.inputProtection
+    XCTAssertFalse(sheet.isProtected)
+
+    NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: NSMenu())
+    XCTAssertTrue(sheet.isProtected)
+    now += PagePromptSheet.inputProtection
+    sheet.view.confirmButton.performClick(nil)
+    XCTAssertEqual(answers.count, 1, "it answers again")
+    XCTAssertNotEqual(answers, [.dismiss])
+  }
+
+  /// However often the protection starts again, one can still get rid of the sheet.
+  func testASheetThatIsCoveredAgainAndAgainCanStillBeDismissed() throws {
+    for byEscape in [false, true] {
+      let sheet = try raise(certificates)
+      let keys = try XCTUnwrap(sheet.panel as? PagePromptWindow)
+      sheet.view.list?.rows[0].performClick(nil)
+      let count = answers.count
+      for _ in 0..<10 {
+        NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: NSMenu())
+        now += 0.3
+        sheet.view.confirmButton.performClick(nil)
+        XCTAssertEqual(answers.count, count, "it says yes to nothing")
+      }
+      let cancel = sheet.view.cancelButton
+      let middle = cancel.convert(NSPoint(x: cancel.bounds.midX, y: cancel.bounds.midY), to: sheet.view.superview)
+      XCTAssertTrue(sheet.view.hitTest(middle)?.isDescendant(of: cancel) == true, "a click reaches Cancel")
+      let confirm = sheet.view.confirmButton
+      let other = confirm.convert(NSPoint(x: confirm.bounds.midX, y: confirm.bounds.midY), to: sheet.view.superview)
+      XCTAssertTrue(sheet.view.hitTest(other) === sheet.view)
+      XCTAssertFalse(keys.dropsKey(53))
+      if byEscape { keys.cancelOperation(nil) } else { cancel.performClick(nil) }
+      XCTAssertEqual(answers.count, count + 1)
+      XCTAssertEqual(answers.last, .dismiss)
+    }
+  }
+
+  func testAChangedSheetDropsKeysButNotEscape() throws {
+    let sheet = try raise(certificates)
+    let keys = try XCTUnwrap(sheet.panel as? PagePromptWindow)
+    engine.changePagePrompt(sheet.prompt.id, to: .certificate([
+      ClientCertificate(id: "n", name: "n", issuer: "", expires: nil)]))
+    XCTAssertTrue(sheet.isProtected && keys.dropsKey(36))
+    XCTAssertFalse(keys.dropsKey(53))
+  }
+
   func testAChangeProtectsTheSheetAgainAndKeepsTheChoice() throws {
     let sheet = try raise(certificates)
     sheet.view.list?.rows[0].performClick(nil)

@@ -12,7 +12,7 @@ final class MessageRootView: MessageKeyView {
 /// leading corner: the status lines, and below them one card with the edge of the next behind it. It takes no focus
 /// from the page unless F6 or Tab put the keyboard in it. A card's buttons are off for half a second whenever it takes
 /// the place of another, comes into sight, moves them or was covered, so that no click meant for something else answers
-/// it.
+/// it. Unless the card is new in sight, what only dismisses it goes on working.
 @MainActor
 final class MessagePanel: AnchoredPanel {
   /// Chrome's input protection: a key or click meant for the page must not grant a permission.
@@ -132,7 +132,7 @@ final class MessagePanel: AnchoredPanel {
       card = next.map(makeCard)
       cardBody = card.map { PopoverBodyView(content: $0) }
       if let cardBody { cardHost.addSubview(cardBody) }
-      restartProtection()
+      appear()
     } else if case .message(let infobar)? = next, let message {
       message.update(infobar)
     } else if case .prompt(let prompt)? = next, let view = self.prompt, view.draft?.prompt != prompt {
@@ -141,6 +141,8 @@ final class MessagePanel: AnchoredPanel {
       view.update(prompt, content: content)
       if moves { restartProtection() }
     }
+    let open = Set(new.prompts.map(\.id))
+    setAside = setAside.filter { open.contains($0.key) }
     card?.countText = new.countText
     panel.setAccessibilitySubrole(new.question == nil && prompt == nil ? .unknown : .dialog)
     panel.setAccessibilityLabel(new.question?.title ?? next.map(Self.spoken) ?? lines.first?.message)
@@ -159,7 +161,7 @@ final class MessagePanel: AnchoredPanel {
     case .message(let infobar):
       let view = MessageCardView(infobar: infobar)
       view.onAction = { [weak self, weak view] action in
-        guard let self, let view, !isProtected else { return }
+        guard let self, let view, action == .close ? !isAppearing : !isProtected else { return }
         onAction?(view.infobar, action)
       }
       return view
@@ -170,7 +172,7 @@ final class MessagePanel: AnchoredPanel {
     }
   }
 
-  private var setAside: [PagePromptID: PagePromptDraft]
+  private(set) var setAside: [PagePromptID: PagePromptDraft]
   /// The card of a prompt goes without an answer and may come back.
   var onSetAside: (@MainActor (PagePromptDraft) -> Void)?
 
@@ -184,6 +186,7 @@ final class MessagePanel: AnchoredPanel {
                           id: MessageQueue.Card.ID) -> PagePromptView {
     let view = PagePromptView(draft: draft, content: content, metrics: .card)
     view.isProtected = { [weak self] in self?.isProtected ?? true }
+    view.isAppearing = { [weak self] in self?.isAppearing ?? true }
     view.onAnswer = { [weak self] answer in self?.onPromptAnswer?(id, answer) }
     view.onAction = { [weak self] action in self?.onPromptAction?(id, action) }
     view.onLeaveField = { [weak self] control in self?.takeKeyboard(on: control) }
@@ -292,6 +295,10 @@ final class MessagePanel: AnchoredPanel {
 
   // MARK: Input protection
 
+  /// A card came into sight: until then it takes nothing at all.
+  private var appearsUntil = TimeInterval.infinity
+  /// Until then nothing says yes or gives something away, but what only dismisses the card works, however often this
+  /// starts again.
   private var protectedUntil = TimeInterval.infinity
   private var wasOnScreen = false
   private var anchorIsUsable = false
@@ -300,6 +307,12 @@ final class MessagePanel: AnchoredPanel {
   private var entranceEnds: TimeInterval = 0
 
   var isProtected: Bool { clock() < protectedUntil }
+  var isAppearing: Bool { clock() < appearsUntil }
+
+  private func appear() {
+    restartProtection()
+    appearsUntil = protectedUntil
+  }
 
   private func restartProtection() {
     protectedUntil = wasOnScreen ? max(clock(), entranceEnds) + Self.inputProtection : .infinity
@@ -315,42 +328,12 @@ final class MessagePanel: AnchoredPanel {
     let visible = anchorIsUsable && !isCovered && (isOnScreen?() ?? panelIsOnScreen)
     guard visible != wasOnScreen else { return }
     wasOnScreen = visible
-    restartProtection()
+    appear()
   }
 
   // MARK: Under another window
 
-  private var coverObservers: [any NSObjectProtocol] = []
-
-  isolated deinit { stopFollowingCovers() }
-
-  /// Whatever lay over the card and goes away starts the protection again: the second click of a double click in it
-  /// would land on an answer. A menu has no window to ask, so every menu that ends counts.
-  private func followCovers() {
-    stopFollowingCovers()
-    for name in [NSWindow.willCloseNotification, NSWindow.childWindowLeft] {
-      coverObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) {
-        [weak self] note in
-        guard let window = note.object as? NSWindow else { return }
-        MainActor.assumeIsolated { self?.windowLeft(window) }
-      })
-    }
-    coverObservers.append(NotificationCenter.default.addObserver(
-      forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { [weak self] _ in
-        MainActor.assumeIsolated { self?.restartProtection() }
-      })
-  }
-
-  private func stopFollowingCovers() {
-    coverObservers.forEach(NotificationCenter.default.removeObserver)
-    coverObservers = []
-  }
-
-  /// A window that takes no clicks (a tooltip, a drag image) had none to pass on.
-  private func windowLeft(_ window: NSWindow) {
-    guard window !== panel, !window.ignoresMouseEvents, card != nil, window.frame.intersects(cardPlace) else { return }
-    restartProtection()
-  }
+  private var coverWatch: CoverWatch?
 
   /// The card on the screen.
   private var cardPlace: NSRect { panel.convertToScreen(cardHost.convert(cardHost.bounds, to: nil)) }
@@ -430,7 +413,8 @@ final class MessagePanel: AnchoredPanel {
       parent.addChildWindow(child, ordered: .above)
     }
     isShown = true
-    followCovers()
+    coverWatch = CoverWatch(over: panel, place: { [weak self] in self?.card == nil ? nil : self?.cardPlace },
+                            onUncover: { [weak self] in self?.restartProtection() })
     let reduced = reduceMotion()
     entranceEnds = clock() + (reduced ? 0 : MessageMetrics.openDuration)
     updateVisibility()
@@ -461,8 +445,9 @@ final class MessagePanel: AnchoredPanel {
     endKeyboard(returningToPage: true)
     onKeyboardExit = nil
     isShown = false
-    stopFollowingCovers()
+    coverWatch = nil
     protectedUntil = .infinity
+    appearsUntil = .infinity
     // The window, not `self`: the owner lets go of this object, and the fade must still take the window down.
     let window = panel
     let remove: @MainActor () -> Void = {

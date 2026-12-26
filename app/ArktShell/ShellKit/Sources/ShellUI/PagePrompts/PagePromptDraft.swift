@@ -12,14 +12,15 @@ struct PagePromptDraft: Equatable, PrivatelyDescribed {
   /// The name a password is saved under.
   var savedUserName = ""
 
-  /// `typedName`: what stood in the sign-in's user name when its sheet went away without an answer.
+  /// `typedName`: what stood in the user name when its sheet or card went away without an answer.
   init(_ prompt: PagePrompt, typedName: String? = nil) {
     self.prompt = prompt
     start()
-    if let typedName { signIn?.setUserName(typedName) }
+    if let typedName { setUserName(typedName) }
   }
 
-  /// `old`: what the user did before the prompt's card or sheet went away without an answer. A password is never in it.
+  /// `old`: what the user did before the prompt's card or sheet went away without an answer. A password is never in it,
+  /// and a checkbox starts off again.
   init(_ prompt: PagePrompt, after old: PagePromptDraft?) {
     self.init(prompt, typedName: old?.typedName)
     if let chosen = old?.chosen { choose(chosen) }
@@ -64,12 +65,14 @@ struct PagePromptDraft: Equatable, PrivatelyDescribed {
     if signIn == nil { savedUserName = name } else { signIn?.setUserName(name) }
   }
 
-  /// The user name of a sign-in if it is the user's; nil while it is the engine's, which may still find another.
+  /// The user name if it is the user's; nil while it is the engine's, which may still find another.
   var typedName: String? {
-    guard case .signIn(let request) = prompt.request, let name = signIn?.userName, name != request.userName else {
-      return nil
+    let (name, engines): (String?, String?) = switch prompt.request {
+    case .signIn(let request): (signIn?.userName, request.userName)
+    case .savePassword(let request): (savedUserName, request.userName)
+    default: (nil, nil)
     }
-    return name
+    return name == engines ? nil : name
   }
 
   mutating func setPassword(_ text: String) { signIn?.setPassword(text) }

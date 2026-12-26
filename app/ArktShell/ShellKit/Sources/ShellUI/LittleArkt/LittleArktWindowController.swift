@@ -506,6 +506,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       if flight == nil {
         finishClose()
       } else {
+        window.tellClicksEnd()
         window.orderOut(nil)                                  // closes when the flight's crossfade ends
       }
     case .pending:
@@ -734,6 +735,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     let landing = FlightLanding(tab: tab, node: node, destination: destination, spaceName: spaceName(space))
     flight.onStart = { [weak self, weak mainWindow] in
       guard let self else { return }
+      self.window.tellClicksEnd()
       self.window.ignoresMouseEvents = true                   // the page underneath is hidden from here on
       self.run(.fadeOut) { _ in }                             // the small frame fades at once (0.12 s)
       mainWindow?.orderFront(nil)                             // the main window comes forward at the start

@@ -1,17 +1,17 @@
 import AppKit
 import EngineAPI
 
-/// The window of a page prompt's sheet. While the prompt is protected it drops every key, so nothing typed for another
-/// field lands in it; shortcuts with Command stay the app's.
+/// The window of a page prompt's sheet. While the prompt has only just come up or changed it drops keys, so nothing
+/// typed for another field lands in it; shortcuts with Command stay the app's.
 @MainActor
 final class PagePromptWindow: NSPanel {
   var onEscape: (@MainActor () -> Void)?
-  var dropsKeys: @MainActor () -> Bool = { false }
+  var dropsKey: @MainActor (UInt16) -> Bool = { _ in false }
 
   override var canBecomeKey: Bool { true }
 
   override func sendEvent(_ event: NSEvent) {
-    if event.type == .keyDown, !event.modifierFlags.contains(.command), dropsKeys() { return }
+    if event.type == .keyDown, !event.modifierFlags.contains(.command), dropsKey(event.keyCode) { return }
     super.sendEvent(event)
   }
 
@@ -70,12 +70,13 @@ final class PagePromptSheet: AnchoredPanel {
     window.setAccessibilitySubrole(.dialog)
     window.setAccessibilityLabel(content.spokenName)
     panel = window
-    window.dropsKeys = { [weak self] in self?.isProtected ?? false }
+    window.dropsKey = { [weak self] key in self?.dropsKey(key) ?? false }
     window.onEscape = { [weak self] in
-      guard let self, !isProtected else { return }       // Command-period comes here too
+      guard let self, !isAppearing else { return }       // Command-period comes here too
       finish(.dismiss, keyboard: true)
     }
     view.isProtected = { [weak self] in self?.isProtected ?? false }
+    view.isAppearing = { [weak self] in self?.isAppearing ?? false }
     view.onAnswer = { [weak self] answer in
       self?.finish(answer, keyboard: NSApp.currentEvent?.type == .keyDown)
     }
@@ -90,7 +91,9 @@ final class PagePromptSheet: AnchoredPanel {
     view.update(prompt, content: content)
     panel.setAccessibilityLabel(content.spokenName)
     layoutContent()
-    if form == nil || form != view.draft?.signIn || words != content { restartProtection() }
+    if form == nil || form != view.draft?.signIn || words != content {
+      changedUntil = clock() + Self.inputProtection
+    }
   }
 
   // MARK: Place
@@ -131,15 +134,24 @@ final class PagePromptSheet: AnchoredPanel {
 
   // MARK: Input protection
 
-  private var protectedUntil = TimeInterval.infinity
+  /// The sheet came into sight: until then it takes nothing at all.
+  private var appearsUntil = TimeInterval.infinity
+  /// Its values changed: until then it can only be dismissed. That stays possible however often they change.
+  private var changedUntil: TimeInterval = 0
   private var wasOnScreen = false
   private var anchorIsUsable = false
   private var entranceEnds: TimeInterval = 0
+  /// What covered the sheet went away: until then it can only be dismissed, but keys still reach a field. One may have
+  /// pasted from its menu and types on.
+  private var uncoveredUntil: TimeInterval = 0
+  private var coverWatch: CoverWatch?
 
-  var isProtected: Bool { clock() < protectedUntil }
+  var isAppearing: Bool { clock() < appearsUntil }
+  /// Nothing says yes or gives something away.
+  var isProtected: Bool { clock() < max(appearsUntil, changedUntil, uncoveredUntil) }
 
-  private func restartProtection() {
-    protectedUntil = wasOnScreen ? max(clock(), entranceEnds) + Self.inputProtection : .infinity
+  private func dropsKey(_ keyCode: UInt16) -> Bool {
+    isAppearing || (clock() < changedUntil && keyCode != 53)                  // Escape still dismisses
   }
 
   private var panelIsOnScreen: Bool {
@@ -151,7 +163,7 @@ final class PagePromptSheet: AnchoredPanel {
     let visible = anchorIsUsable && (isOnScreen?() ?? panelIsOnScreen)
     guard visible != wasOnScreen else { return }
     wasOnScreen = visible
-    restartProtection()
+    appearsUntil = visible ? max(clock(), entranceEnds) + Self.inputProtection : .infinity
   }
 
   // MARK: Showing
@@ -167,6 +179,10 @@ final class PagePromptSheet: AnchoredPanel {
     panel.orderFront(nil)
     let step = DialogMotion.panelIn(reduceMotion: reduceMotion())
     entranceEnds = clock() + (reduceMotion() ? 0 : step.fadeDuration)
+    coverWatch = CoverWatch(over: panel, place: { [weak self] in self?.panel.frame }, onUncover: { [weak self] in
+      guard let self else { return }
+      uncoveredUntil = clock() + Self.inputProtection
+    })
     if prompt.dimsPage, anchorIsUsable {
       let dim = PageDimView.existing(over: page) ?? PageDimView(page: page)
       dim.place(screenFrame: anchor)
@@ -218,7 +234,8 @@ final class PagePromptSheet: AnchoredPanel {
     panel.makeFirstResponder(nil)
     for field in [view.userNameField, view.passwordField] { field?.field.isEditable = false }
     view.clearPassword()
-    protectedUntil = .infinity
+    coverWatch = nil
+    appearsUntil = .infinity
     pageDim?.leave(duration: dimExitDuration)
     pageDim = nil
     let window = panel

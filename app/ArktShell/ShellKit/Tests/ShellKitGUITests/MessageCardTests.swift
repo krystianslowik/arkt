@@ -188,6 +188,34 @@ final class MessageCardTests: XCTestCase {
     XCTAssertNil(presenter.pending[tab], "it answers again")
   }
 
+  /// The command bar and the lookup bar only hide, and a sheet is ordered out: none of them closes.
+  func testBarsAndSheetsOverTheCardStartItsHalfSecondAgainWhenTheyGo() throws {
+    _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.camera]))
+    let panel = try panel()
+    let card = try XCTUnwrap(panel.question)
+    let place = panel.panel.convertToScreen(card.convert(card.bounds, to: nil))
+    let bar = CommandBarController(parent: window)
+    defer { bar.invalidate() }
+    let lookup = LittleArktLookupPanel()
+    defer { lookup.close() }
+    let sheet = DialogSheet(content: .crashReportAsk)
+    let covers: [(String, @MainActor () -> Void, @MainActor () -> Void)] = [
+      ("command bar", { bar.show(.newTab); bar.panel.setFrame(place, display: false) }, { bar.hide() }),
+      ("lookup bar", { lookup.setFrame(place, display: false); lookup.orderFront(nil); lookup.isPresented = true },
+       { lookup.isPresented = false }),
+      ("sheet", { [unowned self] in sheet.begin(on: window) }, { sheet.dismiss() }),
+    ]
+    for (name, show, hide) in covers {
+      show()
+      now += 0.51
+      XCTAssertFalse(panel.isProtected, name)
+      hide()
+      XCTAssertTrue(panel.isProtected, name)
+      card.allowButton.performClick(nil)
+      XCTAssertNotNil(presenter.pending[tab], "\(name): nothing is answered")
+    }
+  }
+
   /// With Reduce Motion the card still fades out; only a key takes it down at once.
   func testAClickedAnswerFadesTheCardOutAlsoWithReduceMotion() throws {
     _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.camera]))

@@ -36,7 +36,7 @@ final class LittleArktWindow: NSWindow {
 
   override func removeChildWindow(_ child: NSWindow) {
     super.removeChildWindow(child)
-    NotificationCenter.default.post(name: NSWindow.childWindowLeft, object: child)
+    child.tellClicksEnd()
   }
 
   /// Close, minimize and zoom at x 12, 35 and 58, centered in the 40 pt top bar. Only the buttons' host is narrowed to

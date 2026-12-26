@@ -120,6 +120,18 @@ final class PagePromptCardTests: XCTestCase {
     XCTAssertNil(messages.panel(for: tab))
   }
 
+  /// What was typed in a card that is over does not stay behind while the panel shows the next one.
+  func testThePanelForgetsWhatWasDoneInACardThatIsOver() throws {
+    let card = try raise(save)
+    _ = try XCTUnwrap(engine.raisePagePrompt(in: tab, devices(["a"])))
+    let panel = try XCTUnwrap(messages.panel(for: tab))
+    now += 1
+    card.confirmButton.performClick(nil)
+    XCTAssertEqual(answers, [.savePassword(userName: "robin")])
+    XCTAssertTrue(messages.panel(for: tab) === panel && panel.prompt != nil, "the next card")
+    XCTAssertTrue(panel.setAside.isEmpty)
+  }
+
   func testNeverAndNotNow() throws {
     try raise(save).leadingButton.performClick(nil)
     try raise(save).closeButton.performClick(nil)
@@ -176,6 +188,24 @@ final class PagePromptCardTests: XCTestCase {
     XCTAssertFalse(panel.isProtected)
     card.confirmButton.performClick(nil)
     XCTAssertEqual(answers, [.device("a")])
+  }
+
+  /// However often the protection starts again, one can still get rid of the card.
+  func testACardThatIsCoveredAgainAndAgainCanStillBeDismissed() throws {
+    let card = try raise(devices(["a"]))
+    card.list?.rows[0].performClick(nil)
+    for _ in 0..<10 {
+      NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: NSMenu())
+      now += 0.3
+      card.confirmButton.performClick(nil)
+      XCTAssertTrue(answers.isEmpty, "it says yes to nothing")
+    }
+    now += 0.21
+    XCTAssertEqual(messages.panel(for: tab)?.isProtected, false, "half a second after the last time")
+    NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: NSMenu())
+    XCTAssertEqual(messages.panel(for: tab)?.isProtected, true)
+    card.cancelButton.performClick(nil)
+    XCTAssertEqual(answers, [.dismiss])
   }
 
   func testDevicesArriveWithoutMovingTheChoice() throws {

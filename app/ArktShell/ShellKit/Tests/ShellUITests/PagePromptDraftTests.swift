@@ -67,6 +67,21 @@ struct PagePromptDraftTests {
     #expect(PagePromptDraft(prompt(certificates("a"), id: id), after: old).chosen == nil)
   }
 
+  @Test func aNameToSaveComesBackOnlyWhenTheUserChangedItAndTheCheckboxStartsOff() {
+    let id = PagePromptID()
+    func save(_ name: String) -> PagePrompt {
+      prompt(.savePassword(SavePasswordPrompt(isUpdate: false, userName: name)), id: id)
+    }
+    var old = PagePromptDraft(save("robin"))
+    #expect(PagePromptDraft(save("moss"), after: old).savedUserName == "moss", "the engine's newer name")
+    old.setUserName("wren")
+    #expect(PagePromptDraft(save("robin"), after: old).confirmation == .savePassword(userName: "wren"))
+    let link = prompt(.openApp(OpenAppPrompt(appName: "Notes", scheme: "notes", mayRemember: true)), id: id)
+    var app = PagePromptDraft(link)
+    app.remembers = true
+    #expect(PagePromptDraft(link, after: app).confirmation == .openApp(remember: false))
+  }
+
   @Test func withoutBluetoothNoDeviceCanBeConfirmed() {
     let id = PagePromptID()
     var device = DevicePrompt(kind: .bluetooth, devices: [PromptDevice(id: "d", name: "D")], state: .finished)

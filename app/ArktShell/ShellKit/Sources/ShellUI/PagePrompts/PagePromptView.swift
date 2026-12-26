@@ -47,8 +47,10 @@ final class PagePromptView: NSView {
   private(set) var content: PagePromptContent
   var onAnswer: (@MainActor (PagePromptAnswer) -> Void)?
   var onAction: (@MainActor (Action) -> Void)?
-  /// Nothing answers while this is true: the prompt has only just come into sight.
+  /// While this is true only what dismisses the prompt works: something changed, or what covered it went away.
   var isProtected: @MainActor () -> Bool = { false }
+  /// Nothing at all works while this is true: the prompt has only just come into sight.
+  var isAppearing: @MainActor () -> Bool = { false }
 
   let topLabel = TokenLabel(wrappingLabelWithString: "")
   let titleLabel = TokenLabel(wrappingLabelWithString: "")
@@ -415,11 +417,14 @@ final class PagePromptView: NSView {
 
   // MARK: Pointer and keyboard
 
-  /// While the prompt is protected a click on it goes nowhere, not even to a row or the checkbox. The checkbox's title
-  /// belongs to the checkbox.
+  /// While the prompt is protected a click on it goes nowhere, not even to a row or the checkbox; only Cancel and the
+  /// close button take one. The checkbox's title belongs to the checkbox.
   override func hitTest(_ point: NSPoint) -> NSView? {
     guard let hit = super.hitTest(point) else { return nil }
-    if isProtected() { return self }
+    if isProtected() {
+      let dismisses = !isAppearing() && [cancelButton, closeButton].contains { hit.isDescendant(of: $0) }
+      return dismisses ? hit : self
+    }
     if let checkbox, !checkbox.isHidden, scroll.frame.contains(convert(point, from: superview)),
        checkbox.takesClick(at: checkbox.convert(point, from: superview)) { return checkbox }
     return hit
@@ -474,7 +479,7 @@ final class PagePromptView: NSView {
   }
 
   @objc private func cancelPressed(_ sender: Any?) {
-    if !isProtected() { onAnswer?(.dismiss) }
+    if !isAppearing() { onAnswer?(.dismiss) }
   }
 
   @objc private func leadingPressed(_ sender: Any?) {
