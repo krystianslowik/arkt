@@ -77,13 +77,14 @@ type scale for the first run is in [`docs/design/onboarding.md`](../../docs/desi
 `vector/` holds the vector masters, rebuilt from the raster originals (see `vector/README.md`). Each surface of the
 mark is a named path with its own paint group; there are no embedded rasters. Use them for anything larger than
 456 px. The PNGs in `logos/` and `social/` are the earlier raster artwork (icon 456 x 456 with the plate baked in,
-wordmark 180 x 76) and stay for the existing graphics,
-except `social/social-card.png`, which is made from the vectors. The vector wordmark was redrawn from that 180 px original; its
-small corner radii are an interpretation. A monochrome silhouette is not included yet.
+wordmark 180 x 76) and stay for the existing graphics, except `social/social-card.png`, which is made from the vectors.
+The vector wordmark was redrawn from that 180 px original; its small corner radii are an interpretation. A monochrome
+silhouette is not included yet.
 
 ## Web icons
 
-`web/` holds what the arkt.dev site needs (#75). Nothing is drawn anew; every file comes from the vector masters.
+`web/` holds what the arkt.dev site needs (#75). The mark, the tile and the wordmark come from the
+vector masters.
 
 | File | Size | What |
 |---|---|---|
@@ -95,7 +96,16 @@ small corner radii are an interpretation. A monochrome silhouette is not include
 | `og-image.html` | | the source of its front. Not for the site |
 
 In the page: `<link rel="icon" href="/favicon.ico" sizes="32x32">`, `<link rel="icon" href="/favicon.svg" type="image/svg+xml">`,
-`<link rel="apple-touch-icon" href="/apple-touch-icon.png">`. The rest of the hand-over is next to this folder: wordmarks in
+`<link rel="apple-touch-icon" href="/apple-touch-icon.png">`,
+`<meta property="og:image" content="https://arkt.dev/og-image.png">` (it needs the full address) and, for the two manifest icons,
+`<link rel="manifest" href="/site.webmanifest">`. In that manifest:
+
+    "icons": [
+      { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+      { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+    ]
+
+The rest of the hand-over is next to this folder: wordmarks in
 `vector/wordmarks/`, colors in `tokens/brand-tokens.json`, the rules above.
 
 To make the files again, run this from the repository root in zsh, with `rsvg-convert` and `magick` installed and
