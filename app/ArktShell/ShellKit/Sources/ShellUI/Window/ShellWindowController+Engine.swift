@@ -41,6 +41,7 @@ extension ShellWindowController {
 
   private func attach(_ id: EngineWindowID) {
     engineWindow = id
+    if isPrivateWindow { engine.boosts?.exclude(id) }       // #645: before its first page
     tabObservation = engine.observe(window: id) { [weak self] event in self?.handle(event) }
     windowObservation = engine.observeWindows { [weak self] event in
       guard let self, event.windowID == self.engineWindow else { return }

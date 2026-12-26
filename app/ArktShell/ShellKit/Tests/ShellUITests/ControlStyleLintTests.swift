@@ -61,6 +61,7 @@ struct ControlStyleLintTests {
             "TabSwitcher/TabSwitcherView.swift": 1, "Onboarding/OnboardingStage.swift": 2,
             "Onboarding/OnboardingStepView.swift": 1,
             "CommandBar/CommandBarScrollerView.swift": 1,         // the scroller, as the system draws it
+            "Boosts/BoostPanelControls.swift": 1,                 // the round swatches
             "Onboarding/OnboardingControls.swift": 5])            // swatches and the check mark's disc
 
   static let rules = [circular, bezel, corner, height, capsule]

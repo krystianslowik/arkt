@@ -190,7 +190,7 @@ struct CoreIsolationTests {
   @Test func pureCoreTargetsDependOnlyOnPureTargets() throws {
     let manifest = try String(contentsOf: Self.coreManifest, encoding: .utf8)
     let allowed: Set = ["SidebarModel", "Archive", "ArcImport"]
-    for target in ["Archive", "ArcImport", "SidebarModel", "CoreTestSupport"] {
+    for target in ["Archive", "ArcImport", "Boosts", "SidebarModel", "CoreTestSupport"] {
       let declaration = try #require(WebKitIsolationTests.declaration("target", named: target, in: manifest),
                                      "target \(target) not found in \(Self.coreManifest.path)")
       #expect(!declaration.contains(".product("), "\(target) must not depend on a package product")

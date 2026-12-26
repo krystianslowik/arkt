@@ -24,6 +24,10 @@ public struct EngineHarness {
   /// Makes an extension close `window` on its own (`chrome.windows.remove`).
   public typealias EngineWindowAction = @MainActor (_ engine: any EngineClient, _ window: EngineWindowID) async throws
     -> Void
+  /// Makes a page in `opener` open a window of its own on `url` (`window.open` with window features), and returns
+  /// its tab once it is listed.
+  public typealias EngineOpenWindow = @MainActor (_ engine: any EngineClient, _ opener: EngineWindowID, _ url: URL)
+    async throws -> TabID
   /// Answers the pending leave-site dialog of `id`: stay (`false`) or leave (`true`).
   public typealias AnswerDialog = @MainActor (_ engine: any EngineClient, _ id: TabID, _ accept: Bool) async throws
     -> Void
@@ -105,6 +109,8 @@ public struct EngineHarness {
   public let crashTab: EngineTabAction?
   /// An extension the engine can uninstall, listed in the given windows (rule 27, #721). Nil: not applicable.
   public let removableExtension: RemovableExtension?
+  /// Makes the engine open a window from another one (rule 36, #645). Nil: not applicable.
+  public let engineOpenWindow: EngineOpenWindow?
 
   public init(makeEngine: @escaping @MainActor () -> any EngineClient,
               pageURL: @escaping @MainActor (String) throws -> URL,
@@ -130,7 +136,8 @@ public struct EngineHarness {
               leaveLink: EngineTabAction? = nil,
               downloads: DownloadDrivers? = nil,
               crashTab: EngineTabAction? = nil,
-              removableExtension: RemovableExtension? = nil) {
+              removableExtension: RemovableExtension? = nil,
+              engineOpenWindow: EngineOpenWindow? = nil) {
     self.makeEngine = makeEngine; self.pageURL = pageURL; self.settle = settle
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
     self.engineCreateTab = engineCreateTab; self.engineCloseTab = engineCloseTab
@@ -146,6 +153,7 @@ public struct EngineHarness {
     self.downloads = downloads
     self.crashTab = crashTab
     self.removableExtension = removableExtension
+    self.engineOpenWindow = engineOpenWindow
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
@@ -205,6 +213,16 @@ public struct EngineHarness {
         let action = ExtensionAction(id: "contract-removable", name: "Contract removable")
         for window in windows { engine.setExtensionActions(engine.extensionActions(in: window) + [action], in: window) }
         return action.extensionID
+      },
+      engineOpenWindow: { engine, opener, url in
+        let engine = try inMemory(engine)
+        engine.windowHostProvider = engine.windowHostProvider ?? { _ in StubWindowHost() }
+        let request = EngineWindowRequest(kind: .page, openerWindow: opener, profile: EngineProfileID("Default"),
+                                          initialURL: url, isPopup: true)
+        guard let window = engine.openEngineWindow(request), let tab = engine.activeTab(in: window) else {
+          throw ContractViolation(description: "no window opened from \(opener)")
+        }
+        return tab
       }
     )
   }
@@ -324,6 +342,11 @@ public struct EngineHarness {
 ///     text, and nil again once the user clears it by a click, a new document commits or the tab closes; another tab
 ///     keeps its own. A script that removes the selection is not covered: Chromium may go on reporting the old text.
 ///     Needs `findPage` and `selectText`. (Rules 28 to 33 belong to other open work.)
+///
+/// 36. Boosts (#645). Every settled page on a host has that host's one site name, another host another; an unknown or
+///     closed tab has none, and neither has a tab of an excluded window, where picking does not start, nor a tab of a
+///     window the engine opens from one. Picking starts only on a site's page, and `.ended` comes once when that page
+///     leaves, never after `stopPicking(in:)`. Not applicable to an engine whose `boosts` is nil.
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

@@ -68,6 +68,8 @@ final class AppSession {
   /// nil when the favicon folder was refused (it never is for Arkt's own data folder).
   private let faviconStore: FaviconStore?
   private var faviconWriter: FaviconWriter?
+  /// Stores the user's Boosts (#645); nothing changes them while the engine applies none.
+  private let boostSaver: BoostSaver
   private var backupTimer: Timer?
   private var changedSinceBackup = false
   /// The latest backup task; the DEBUG smoke phases await it before printing and quitting (E6), so a quick quit
@@ -85,9 +87,11 @@ final class AppSession {
   }
 
   /// `hostLookup` pairs the engine's own windows with the windows built for them (`ChromiumEngine.host(of:)`); nil
-  /// for an engine that never asks for a window (FakeEngine).
+  /// for an engine that never asks for a window (FakeEngine). `boosts`: the stored ones; nil when they could not be
+  /// read, and then none are offered, so none of them is overwritten (#645).
   init(state: LaunchState, recoveryState: RecoveryPageState, location: DatabaseLocation, engine: any EngineClient,
-       faviconStore: FaviconStore?, shortcutEditor: ShortcutEditorModel, hostLookup: ShellWindowSet.HostLookup? = nil) {
+       faviconStore: FaviconStore?, shortcutEditor: ShortcutEditorModel, boosts: [SiteBoost]?,
+       hostLookup: ShellWindowSet.HostLookup? = nil) {
     self.shortcutEditor = shortcutEditor
     self.location = location
     self.database = state.database
@@ -117,6 +121,8 @@ final class AppSession {
     self.importer = ArcImportCoordinator(
       source: source, archive: archiveStore, archiveState: settingsStore, importRecord: settingsStore,
       persistSidebar: { await autosaver.flush() })     // the import record waits for the merged sidebar on disk
+    let boostSaver = BoostSaver(store: BoostStore(database: state.database))
+    self.boostSaver = boostSaver
     let archive = ArchiveCoordinator(source: source, store: archiveStore)
     self.archive = archive
     littleArktQuit = LittleArktQuit(windows: windows, archive: archive)
@@ -147,12 +153,20 @@ final class AppSession {
       archive?.archiveLittleArkt(url: closed.url, title: closed.title, reason: closed.isIdle ? .auto : .manual).id
     }
     windows.onLittleArktTakeBack = { [weak archive] id in archive?.takeBackLittleArkt(id) ?? false }
+    // Boosts (#645): only for an engine that applies them.
+    windows.boosts = boosts.flatMap { BoostsCenter(engine: engine, boosts: $0) }
+    windows.boosts?.onChange = { [weak self, weak boostSaver] site, boost in
+      boostSaver?.changed(site, to: boost)
+      self?.changedSinceBackup = true
+    }
     // Downloads (#132) and the Archive (#1199): the Library button, popover and window, for an engine that has
     // downloads.
     windows.downloads = DownloadsCenter(engine: engine, settings: settings, archive: { [weak self] in
       self?.makeArchiveSection()
     }, spaces: { [weak self] in
       self?.makeSpacesSection()
+    }, boosts: { [weak self] in
+      self?.makeBoostsSection()
     })
     windows.downloads?.onChangeLocation = { [weak self] in self?.showSettings(pane: .general) }
     // #648: the sidebar banner. The updater (#126) will be its notice source; until then a Debug build shows the
@@ -160,15 +174,16 @@ final class AppSession {
     let banner = SidebarBannerModel(source: AppEnvironment.sidebarNoticeSource(),
                                     dismissals: SidebarNoticeDismissals(defaults: AppEnvironment.userDefaults))
     windows.sidebarBanner = SidebarBannerCenter(model: banner)
-    // #1069: the sidebar, the archive's entries or its thresholds keep failing to save.
+    // #1069: the sidebar, the archive's entries, its thresholds or the Boosts keep failing to save.
     let updateSaveFailure: @MainActor (Bool) -> Void = {
-      [weak banner, weak autosaver, weak archive, weak archiveSettings] _ in
+      [weak banner, weak autosaver, weak archive, weak archiveSettings, weak boostSaver] _ in
       banner?.isSaveFailing = autosaver?.isFailing == true || archive?.isFailing == true
-        || archiveSettings?.isFailing == true
+        || archiveSettings?.isFailing == true || boostSaver?.isFailing == true
     }
     archive.onFailingChange = updateSaveFailure
     autosaver.onFailingChange = updateSaveFailure
     archiveSettings.onFailingChange = updateSaveFailure
+    boostSaver.onFailingChange = updateSaveFailure
     settings.addObserver(self)
     ReorderHapticGate.bind(settings)
   }
@@ -404,6 +419,13 @@ final class AppSession {
     let section = windows.makeSpacesSection()
     section.onTabEnteredToday = { [weak self] id in self?.source.markInactive([id], at: .now) }
     section.storedFavicons = { [weak self] ids in await self?.faviconWriter?.loadStored(ids).value ?? [:] }
+    return section
+  }
+
+  private func makeBoostsSection() -> BoostsSectionController? {
+    guard let center = windows.boosts else { return nil }
+    let section = BoostsSectionController(center: center)
+    section.onOpenSite = { [weak self] url in self?.shownWindow().openInNewTab(url) }
     return section
   }
 
@@ -672,11 +694,12 @@ final class AppSession {
 
   // MARK: - Termination
 
-  /// A sidebar change, an archived entry or an archive threshold is not on disk yet (#1069). An entry counts by
-  /// itself: a Little Arkt page has no row, so no sidebar change waits with it. A page still open there counts too: the
+  /// A sidebar change, an archived entry, an archive threshold or a Boost (#645) is not on disk yet (#1069).
+  /// An entry counts by itself: a Little Arkt page has no row, so no sidebar change waits with it. A page still open there counts too: the
   /// quit makes its entry (#1128).
   var hasUnsavedChanges: Bool {
     autosaver.needsFlush || littleArktQuit.hasUnsavedEntries || archiveSettings.hasUnsavedChanges
+      || boostSaver.hasUnsavedChanges
   }
 
   /// Before a quit is decided (#1069): archives the open Little Arkt pages (#1128; `quitDeclined` takes them back),
@@ -686,10 +709,13 @@ final class AppSession {
   /// no save back (#1138), so it asks nothing.
   func savingFailsBeforeQuit() async -> Bool {
     let thresholds = Task { [archiveSettings] in await archiveSettings.flush(atMost: Self.thresholdFlushTimeout) }
+    let boosts = Task { [boostSaver] in await boostSaver.flush(atMost: Self.thresholdFlushTimeout) }
     await littleArktQuit.saveBeforeQuestion()         // before the sidebar, as in `flush()`
     _ = await autosaver.flush()
     _ = await thresholds.value
+    _ = await boosts.value
     return autosaver.hasFailedSave || archive.hasFailedSave || archiveSettings.hasFailedSave
+      || boostSaver.hasFailedSave
   }
 
   /// The quit did not start: the user chose Cancel, or the engine's own question kept it from starting. The entries
@@ -699,10 +725,12 @@ final class AppSession {
   }
 
   /// True while a sidebar change is unsaved or being written, an archived entry is not yet in the archive store, a
-  /// favicon batch is pending, or the onboarding record (#344, #1136) or an archive threshold (#1069) is not stored.
+  /// favicon batch is pending, or the onboarding record (#344, #1136), an archive threshold (#1069) or a Boost
+  /// (#645) is not stored.
   var needsFlush: Bool {
     autosaver.needsFlush || archive.hasPendingWrites || (faviconWriter?.needsFlush ?? false)
       || onboardingRecords.needsFlush || recoveryPages.needsFlush || archiveSettings.hasUnsavedChanges
+      || boostSaver.hasUnsavedChanges
   }
 
   /// Runs before the termination flush: stops the auto-archive timer, archives the pages of the open Little Arkt
@@ -734,7 +762,7 @@ final class AppSession {
 
   /// Writes what is pending: the archive outbox first (#213: the on-disk sidebar never gets ahead of the archive
   /// store; a Little Arkt entry that is slow or fails does not hold it back, #1138), then the sidebar, each bounded by
-  /// its own flush timeout (1 s, decision 11); favicons, the onboarding record and the archive thresholds flush
+  /// its own flush timeout (1 s, decision 11); favicons, the onboarding record, the archive thresholds and Boosts flush
   /// concurrently, each with its own bound (#344, #1069). Last, and not part of the result, the entries of restored
   /// items the sidebar now has leave the archive (#1071).
   func flush() async -> Bool {
@@ -745,33 +773,36 @@ final class AppSession {
       await onboardingRecords.flush(atMost: Self.onboardingFlushTimeout)
     }
     let thresholds = Task { [archiveSettings] in await archiveSettings.flush(atMost: Self.thresholdFlushTimeout) }
+    let boosts = Task { [boostSaver] in await boostSaver.flush(atMost: Self.thresholdFlushTimeout) }
     let archived = await archive.flush()
     littleArktQuit.entriesFlushed()                     // #1128: a clean quit's recovery list goes once they landed
     let sidebar = archived || !archive.holdsBackSidebar ? await autosaver.flush() : false
     await Self.wait(for: favicons, atMost: Self.faviconFlushTimeout)
     let onboardingSaved = await onboarding.value
     let thresholdsSaved = await thresholds.value
+    let boostsSaved = await boosts.value
     let recoverySaved = await recoveryPages.flush()
     if sidebar { await archive.flush() }                // #1071: last, as one that fails only stays as a duplicate
-    return sidebar && archived && onboardingSaved && thresholdsSaved && recoverySaved
+    return sidebar && archived && onboardingSaved && thresholdsSaved && boostsSaved && recoverySaved
   }
 
   /// `flush()` for a quit whose main thread never runs again (#298: Chromium's SIGTERM path blocks the main thread
   /// right after the quit-start seam, then exits). The recovery pages first, as they name the entries the quit made
   /// (#1070); then the archive outbox (#213, #1138: as in `flush()`), the sidebar, the archive thresholds (#1069), the
-  /// onboarding record (#1136) and the archive entries of restored items (#1071). Each is bounded by its flush timeout
-  /// while this thread waits, the thresholds and the record by one together; favicons are skipped (the engine fetches
-  /// them again).
+  /// Boosts (#645), the onboarding record (#1136) and the archive entries of restored items (#1071). Each is
+  /// bounded by its flush timeout while this thread waits, the thresholds, Boosts and the record by one together; favicons are
+  /// skipped (the engine fetches them again).
   func flushBlocking() -> Bool {
     let recoverySaved = recoveryPages.flushBlocking()
     let archived = archive.flushBlocking()
     let sidebar = archived || !archive.holdsBackSidebar ? autosaver.flushBlocking() : false
-    // One second for both: they do not depend on each other, and a logout does not wait for long.
+    // One second for all three: they do not depend on each other, and a logout does not wait for long.
     let deadline = ContinuousClock.now + Self.thresholdFlushTimeout
     let thresholdsSaved = archiveSettings.flushBlocking(atMost: Self.thresholdFlushTimeout)
+    let boostsSaved = boostSaver.flushBlocking(atMost: max(.zero, deadline - .now))
     let onboardingSaved = onboardingRecords.flushBlocking(atMost: max(.zero, deadline - .now))
     if sidebar { archive.flushRemovalsBlocking() }      // #1071, last, as in `flush()`
-    return archived && sidebar && recoverySaved && thresholdsSaved && onboardingSaved
+    return archived && sidebar && recoverySaved && thresholdsSaved && boostsSaved && onboardingSaved
   }
 
   static let faviconFlushTimeout: Duration = .seconds(1)

@@ -232,6 +232,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   private(set) lazy var pageLoading = makePageLoadingPresenter()
   /// The page info panel below the address pill (#582); see `+PageInfo`.
   public private(set) lazy var pageInfo = makePageInfoPanel()
+  /// The window's Boost panel, code pane and picker (#645); nil while the engine applies no Boosts. See `+Boosts`.
+  var boosts: WindowBoosts? { didSet { refreshBoosts() } }
   /// The Ctrl-Tab switcher and this window's recent-tab list (#103).
   public let tabSwitcher = TabSwitcherController()
   /// Where the copy-link actions (#118) read and write; the app uses the general pasteboard, tests replace it.
@@ -285,6 +287,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       self?.saveSidebarState()
       self?.extensionsPanel?.sidebarDidChange(isVisible: self?.isSidebarVisible ?? false)   // #595
       self?.pageInfo.sidebarDidChange()                                              // #582
+      self?.boosts?.panel.hide(keyboard: false)                                      // #645: the pill moved or went
+      self?.refreshBoosts()
     }
     root.onLayout = { [weak self] in
       self?.javaScriptDialogs.layoutDidFinish()                                      // #400
@@ -931,6 +935,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   func handle(_ event: EngineEvent) {
     defer { refreshEmptyPage() }                                    // #1198: once a successor is shown
     pageLoading.handle(event)                                       // #649: before the map, as a private page has no row
+    boosts?.handle(event)                                           // #645
     switch event {
     case .closeCancelled:                                           // #883: before the map, as a Peek's page has no row
       lifecycle.send(.closeCancelled)
@@ -1130,6 +1135,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     for node in shownNodes { onTabHidden?(node) }
     removePaneMouseMonitor()
     extensionsPanel?.stopCycleRouting()               // #599: a Cmd-E hold and its monitor die with the window
+    boosts?.closeAll()                                // #645: before the page it may be picking in goes
     javaScriptDialogs.closeAll()
     messageCards.closeAll()
     infobarStrips.closeAll()
