@@ -25,8 +25,11 @@ final class PagePromptPresenter {
   var tabTitle: @MainActor (TabID) -> String? = { _ in nil }
   /// Hands over the page's cards, all of them; `MessagePresenter` shows them in its queue.
   var showCards: @MainActor (TabID, [PagePrompt]) -> Void = { _, _ in }
-  /// The sites that were told this Mac is almost full since Arkt started, in any window.
+  /// The sites that were told this Mac is almost full since Arkt started, in any normal window. A private window keeps
+  /// its own and forgets them with itself, so no other window shows by its silence what this one opened.
   var fullDisk = FullDiskNotices.shared
+  private let ownFullDisk = FullDiskNotices()
+  private var fullDiskNotices: FullDiskNotices { isPrivate() ? ownFullDisk : fullDisk }
   /// Seconds since a key was last pressed. Tests set it.
   var secondsSinceKey: @MainActor () -> TimeInterval = {
     CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
@@ -54,7 +57,7 @@ final class PagePromptPresenter {
   func handle(_ event: EngineEvent) {
     switch event {
     case .pagePromptRequested(let prompt):
-      guard prompt.isShown(inPrivateWindow: isPrivate()), !fullDisk.wasTold(prompt, isPrivate: isPrivate()) else {
+      guard prompt.isShown(inPrivateWindow: isPrivate()), !fullDiskNotices.wasTold(prompt) else {
         engine.pagePrompts?.respond(toPagePrompt: prompt.id, .dismiss)
         return
       }
@@ -146,9 +149,7 @@ final class PagePromptPresenter {
 
   /// `hadKeyboard`: the sheet before this one had it, so this one takes it over.
   private func present(_ tab: TabID, hadKeyboard: Bool = false) {
-    let cards = queues[tab]?.cards ?? []
-    showCards(tab, cards)
-    if !cards.isEmpty, anchor(tab) != nil { for card in cards { fullDisk.tell(card, isPrivate: isPrivate()) } }
+    showCards(tab, queues[tab]?.cards ?? [])
     guard let prompt = queues[tab]?.sheet, !dialogIsUp(tab), !isFullscreen(tab) else { return host.dismiss(tab) }
     if let sheet = sheet(for: tab) {
       if sheet.prompt.id == prompt.id { sheet.update(prompt, content: content(of: prompt)) } else { host.dismiss(tab) }
@@ -187,6 +188,9 @@ final class PagePromptPresenter {
     present(tab, hadKeyboard: hadKeyboard)
     if hadKeyboard, sheet(for: tab) == nil { engine.focusPage(of: tab) }
   }
+
+  /// The card of `prompt` is the one on screen now.
+  func cardIsUp(_ prompt: PagePrompt) { fullDiskNotices.tell(prompt) }
 
   /// The answer from a card.
   func answerCard(_ id: PagePromptID, of tab: TabID, _ answer: PagePromptAnswer) {

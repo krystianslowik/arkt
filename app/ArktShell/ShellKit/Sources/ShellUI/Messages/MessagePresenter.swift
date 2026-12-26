@@ -33,6 +33,8 @@ public final class MessagePresenter {
   /// The answer to a card of `show(_:of:)`, and what else its buttons do.
   var onPromptAnswer: @MainActor (PagePromptID, TabID, PagePromptAnswer) -> Void = { _, _, _ in }
   var onPromptAction: @MainActor (PagePromptID, PagePromptView.Action) -> Void = { _, _ in }
+  /// A card of `show(_:of:)` is the one on screen, for the first time.
+  var onPromptShown: @MainActor (PagePrompt) -> Void = { _ in }
   /// What each page was told macOS blocks, in any window: once, after that its page info says it.
   var systemBlocks = SystemBlockNotices.shared
   public var focusPage: (@MainActor (TabID) -> Void)?
@@ -257,6 +259,7 @@ public final class MessagePresenter {
     let up = panel.queue.statusLines.map(MessageQueue.Card.message) + panel.queue.cards.prefix(1)
     for card in up where seen[tab]?.contains(card.id) != true {
       seen[tab, default: []].insert(card.id)
+      if case .prompt(let prompt) = card { onPromptShown(prompt) }
       let priority: NSAccessibilityPriorityLevel = if case .message = card { .medium } else { .high }
       announce(panel.panel, MessagePanel.spoken(card), priority)
     }

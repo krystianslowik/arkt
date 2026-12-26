@@ -77,12 +77,19 @@ struct PagePromptContentTests {
   }
 
   @Test func onlyWhatMovesAButtonCounts() {
-    func devices(_ count: Int) -> PagePromptContent {
-      content(.device(DevicePrompt(kind: .usb, devices: (0..<count).map { PromptDevice(id: "\($0)", name: "\($0)") },
+    func devices(_ ids: Range<Int>) -> PagePromptContent {
+      content(.device(DevicePrompt(kind: .usb, devices: ids.map { PromptDevice(id: "\($0)", name: "\($0)") },
                                    state: .searching)))
     }
+    func account(name: String) -> PagePromptContent {
+      let account = SignInAccount(id: "1", name: name, email: "robin@mail.example")
+      return content(.account(AccountPrompt(service: nil, accounts: [account], disclosure: nil, startedByUser: false)))
+    }
+    func devices(_ count: Int) -> PagePromptContent { devices(0..<count) }
     #expect(devices(2).changesButtons(from: devices(1), rowsShown: 5))
     #expect(!devices(9).changesButtons(from: devices(5), rowsShown: 5))
+    #expect(devices(1..<3).changesButtons(from: devices(0..<2), rowsShown: 5), "another device stands there")
+    #expect(account(name: "Robin").changesButtons(from: account(name: ""), rowsShown: 5), "a second line")
     let new = content(.savePassword(SavePasswordPrompt(isUpdate: false, userName: "r")))
     let update = content(.savePassword(SavePasswordPrompt(isUpdate: true, userName: "r")))
     #expect(update.changesButtons(from: new, rowsShown: 5) && !new.changesButtons(from: new, rowsShown: 5))

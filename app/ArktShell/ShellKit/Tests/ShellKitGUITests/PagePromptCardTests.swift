@@ -37,13 +37,7 @@ final class PagePromptCardTests: XCTestCase {
     engine = InMemoryEngine()
     tab = engine.createTab(url: URL(string: "https://fieldguide.example/a")!,
                            in: engine.createWindow(host: StubWindowHost()))
-    messages = MessagePresenter(engine: engine, showsInfobars: true,
-                                anchor: { [unowned self] _ in pageIsShown ? page : nil },
-                                windowIsVisible: { _ in true })
-    messages.reduceMotion = { true }
-    messages.clock = { [unowned self] in now }
-    messages.isOnScreen = { true }
-    messages.announce = { _, _, _ in }
+    messages = makeMessages()
     prompts = PagePromptPresenter(engine: engine, anchor: { [unowned self] _ in pageIsShown ? page : nil },
                                   windowIsVisible: { _ in true })
     prompts.reduceMotion = { true }
@@ -51,11 +45,31 @@ final class PagePromptCardTests: XCTestCase {
     prompts.isOnScreen = { true }
     prompts.fullDisk = FullDiskNotices()
     prompts.showCards = { [unowned self] tab, cards in messages.show(cards, of: tab) }
-    messages.onPromptAnswer = { [unowned self] id, tab, answer in prompts.answerCard(id, of: tab, answer) }
-    messages.onPromptAction = { [unowned self] id, action in prompts.perform(action, for: id) }
     observation = engine.observe { [unowned self] event in
       prompts.handle(event)
       messages.handle(event)
+    }
+  }
+
+  private func makeMessages() -> MessagePresenter {
+    let messages = MessagePresenter(engine: engine, showsInfobars: true,
+                                    anchor: { [unowned self] _ in pageIsShown ? page : nil },
+                                    windowIsVisible: { _ in true })
+    messages.reduceMotion = { true }
+    messages.clock = { [unowned self] in now }
+    messages.isOnScreen = { true }
+    messages.announce = { _, _, _ in }
+    messages.onPromptAnswer = { [unowned self] id, tab, answer in prompts.answerCard(id, of: tab, answer) }
+    messages.onPromptAction = { [unowned self] id, action in prompts.perform(action, for: id) }
+    messages.onPromptShown = { [unowned self] prompt in prompts.cardIsUp(prompt) }
+    return messages
+  }
+
+  /// A closed card still fades, and its window goes only then.
+  override func tearDown() {
+    let window: NSWindow? = window
+    waitUntil("the closed cards faded out") {
+      !(window?.childWindows ?? []).contains { $0 is InfobarWindow && $0.contentView?.alphaValue == 0 }
     }
   }
 
@@ -169,6 +183,7 @@ final class PagePromptCardTests: XCTestCase {
     let card = try raise(devices([], .finished))
     card.leadingButton.performClick(nil)
     XCTAssertEqual(card.list?.emptyLabel.stringValue, "Looking for devices...")
+    now += 1                                             // Search Again went away, so the card is protected again
     card.cancelButton.performClick(nil)
     try raise(devices([], .bluetoothOff, kind: .bluetooth)).leadingButton.performClick(nil)
     XCTAssertEqual(engine.promptState.openedBluetoothSettings, 1)
@@ -182,22 +197,54 @@ final class PagePromptCardTests: XCTestCase {
   // MARK: What macOS blocks, a full disk
 
   func testMacOSBlocksIsSaidOnceAfterAllowAndGoesWithTheSite() throws {
-    engine.promptState.system = [(.camera, .blocked), (.microphone, .allowed)]
-    func ask() throws {
-      XCTAssertNotNil(engine.askPermission(in: tab, kinds: [.camera, .microphone]))
-      now += 1
-      try XCTUnwrap(messages.panel(for: tab)?.question).allowButton.performClick(nil)
-      now += 1
-    }
-    try ask()
+    try allowBlockedCamera()
     let card = try self.card()
     XCTAssertEqual(card.content.title, "macOS blocks the camera for Arkt")
     engine.navigate(tab, to: URL(string: "https://fieldguide.example/b")!)
     XCTAssertNotNil(messages.panel(for: tab)?.prompt, "still the same site")
     engine.navigate(tab, to: URL(string: "https://maps.example/")!)
     XCTAssertNil(messages.panel(for: tab))
-    try ask()
+    try allowBlockedCamera()
     XCTAssertNil(messages.panel(for: tab), "said once in this tab")
+  }
+
+  /// The user allows the camera, which macOS blocks.
+  private func allowBlockedCamera() throws {
+    engine.promptState.system = [(.camera, .blocked), (.microphone, .allowed)]
+    XCTAssertNotNil(engine.askPermission(in: tab, kinds: [.camera, .microphone]))
+    now += 1
+    try XCTUnwrap(messages.panel(for: tab)?.question).allowButton.performClick(nil)
+    now += 1
+  }
+
+  private func moveToAnotherWindow() {
+    messages.release(tab)
+    messages.closeAll()
+    messages = makeMessages()
+  }
+
+  func testATabThatMovesKeepsThatItWasToldWhatMacOSBlocks() throws {
+    try allowBlockedCamera()
+    _ = try card()
+    XCTAssertEqual(messages.panel(for: tab)?.dismissQuestion(), true)
+    moveToAnotherWindow()
+    try allowBlockedCamera()
+    XCTAssertNil(messages.panel(for: tab))
+  }
+
+  func testATabThatMovesWithTheCardUpMayHearItAgain() throws {
+    try allowBlockedCamera()
+    _ = try card()
+    moveToAnotherWindow()
+    try allowBlockedCamera()
+    XCTAssertEqual(try card().content.title, "macOS blocks the camera for Arkt")
+  }
+
+  func testNothingIsKeptOfAClosedTab() throws {
+    try allowBlockedCamera()
+    XCTAssertEqual(messages.systemBlocks.told[tab], [.camera])
+    engine.closeTab(tab)
+    XCTAssertNil(messages.systemBlocks.told[tab])
   }
 
   func testOpenSystemSettingsOpensThePaneOfTheKind() throws {
@@ -228,14 +275,34 @@ final class PagePromptCardTests: XCTestCase {
     try raise(.lowDisk(bytes: 1))
   }
 
+  func testACardThatWaitedOrWasHiddenDidNotTellThatTheDiskIsFull() throws {
+    let first = try raise(save)
+    engine.endPagePrompt(try XCTUnwrap(engine.raisePagePrompt(in: tab, .lowDisk(bytes: 1))))
+    first.closeButton.performClick(nil)
+    engine.setTabFullscreen(tab, true)
+    engine.endPagePrompt(try XCTUnwrap(engine.raisePagePrompt(in: tab, .lowDisk(bytes: 1))))
+    engine.setTabFullscreen(tab, false)
+    try raise(.lowDisk(bytes: 1))
+  }
+
+  func testAPrivateWindowKeepsToItselfWhichSiteWasTold() throws {
+    prompts.isPrivate = { true }
+    try raise(.lowDisk(bytes: 1)).closeButton.performClick(nil)
+    _ = engine.raisePagePrompt(in: tab, .lowDisk(bytes: 1))
+    XCTAssertNil(messages.panel(for: tab))
+    prompts.isPrivate = { false }
+    try raise(.lowDisk(bytes: 1))
+  }
+
   // MARK: Keyboard and protection
 
   func testACardTakesNoKeyboardAndF6GoesToTheName() throws {
     let card = try raise(save)
     let panel = try XCTUnwrap(messages.panel(for: tab))
     XCTAssertFalse(panel.panel.isKeyWindow)
-    XCTAssertTrue(panel.focusKeyboard())
     let field = try XCTUnwrap(card.userNameField)
+    XCTAssertNil(field.field.currentEditor(), "no focus ring while the keyboard is elsewhere")
+    XCTAssertTrue(panel.focusKeyboard())
     XCTAssertTrue(panel.keyboardFocusedControl === field.editButton)
     try press(KeyCode.returnKey)
     XCTAssertFalse(panel.panel.firstResponder === panel.root, "the name is being edited")

@@ -556,7 +556,6 @@ public final class ShellWindowSet {
     return LittleArktLayout.placement(size: littleArktSize, frontmost: littleArkts.last?.window.frame, in: visible)
   }
 
-  /// Places, wires and records a Little Arkt window; shared by the engine's requests and the lookup's result.
   /// Whether `tab` is in a private window; true for one no window of the set has.
   private func isPrivate(_ tab: TabID) -> Bool {
     guard let window = engine.snapshot(of: tab)?.window else { return true }
@@ -564,6 +563,7 @@ public final class ShellWindowSet {
     return littleArktWindows.first { $0.engineWindow == window }?.isPrivate ?? true
   }
 
+  /// Places, wires and records a Little Arkt window; shared by the engine's requests and the lookup's result.
   private func makeLittleArkt(isPopup: Bool, frame: CGRect) -> LittleArktWindowController {
     let little = LittleArktWindowController(engine: engine, isPopup: isPopup, frame: frame)
     little.reduceMotion = { [weak self] in self?.littleArktReduceMotion() ?? false }

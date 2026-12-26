@@ -57,17 +57,16 @@ struct PagePromptQueue: Equatable {
 @MainActor
 final class FullDiskNotices {
   static let shared = FullDiskNotices()
-  /// Private windows count apart, so a normal one never shows by its silence what a private one opened.
-  private var sites: [Bool: Set<String>] = [:]
+  private var sites: Set<String> = []
 
-  func wasTold(_ prompt: PagePrompt, isPrivate: Bool) -> Bool {
+  func wasTold(_ prompt: PagePrompt) -> Bool {
     guard case .lowDisk = prompt.request else { return false }
-    return sites[isPrivate]?.contains(PromptText.name(of: prompt.site)) == true
+    return sites.contains(PromptText.name(of: prompt.site))
   }
 
-  /// The page of `prompt` is on screen with it.
-  func tell(_ prompt: PagePrompt, isPrivate: Bool) {
+  /// `prompt` is on screen.
+  func tell(_ prompt: PagePrompt) {
     guard case .lowDisk = prompt.request else { return }
-    sites[isPrivate, default: []].insert(PromptText.name(of: prompt.site))
+    sites.insert(PromptText.name(of: prompt.site))
   }
 }

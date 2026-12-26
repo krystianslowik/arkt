@@ -183,7 +183,7 @@ public struct SavePasswordPrompt: Equatable, Sendable, PrivatelyDescribed {
 }
 
 /// A device the page may be connected to.
-public struct PromptDevice: Equatable, Sendable, Identifiable {
+public struct PromptDevice: Equatable, Sendable, Identifiable, PrivatelyDescribed {
   public var id: String
   /// Nil or empty for one that tells no name.
   public var name: String?
@@ -195,9 +195,11 @@ public struct PromptDevice: Equatable, Sendable, Identifiable {
     self.name = name
     self.numbers = numbers
   }
+
+  public var safeDescription: String { "device" }
 }
 
-public struct DevicePrompt: Equatable, Sendable {
+public struct DevicePrompt: Equatable, Sendable, PrivatelyDescribed {
   public enum Kind: Equatable, Sendable, CaseIterable { case usb, serial, hid, bluetooth }
   public enum State: Equatable, Sendable {
     case searching
@@ -215,6 +217,8 @@ public struct DevicePrompt: Equatable, Sendable {
     self.devices = devices
     self.state = state
   }
+
+  public var safeDescription: String { "\(devices.count) devices, \(state)" }
 }
 
 /// One thing a page asks for. It prints without its content, which can hold user names.

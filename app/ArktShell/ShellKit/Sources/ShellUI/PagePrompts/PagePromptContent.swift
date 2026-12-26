@@ -47,7 +47,8 @@ struct PagePromptContent: Equatable, PrivatelyDescribed {
   /// count. Rows past those that show at once only scroll.
   func changesButtons(from old: PagePromptContent, rowsShown: Int) -> Bool {
     var (new, old) = (self, old)
-    guard min(new.rows.count, rowsShown) == min(old.rows.count, rowsShown) else { return true }
+    let place = { (row: Row) in "\(row.detail == nil) \(row.id)" }      // a detail makes its row taller
+    guard new.rows.prefix(rowsShown).map(place) == old.rows.prefix(rowsShown).map(place) else { return true }
     (new.rows, old.rows) = ([], [])
     return new != old
   }

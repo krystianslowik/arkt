@@ -71,11 +71,13 @@ struct PagePromptTests {
                             request: .savePassword(SavePasswordPrompt(isUpdate: false, userName: "robin-name")))
     let credentials = SignInCredentials(userName: "robin-name", password: .typed("moss-secret"))
     let account = SignInAccount(id: "1", name: "robin-name", email: "robin-name@mail.example")
+    let device = PromptDevice(id: "robin-name-1", name: "robin-name's phone")
     let alone: [Any] = [
       SignInPrompt(isSecure: true, userName: "robin-name"), account,
       SavePasswordPrompt(isUpdate: true, userName: "robin-name", userNames: ["robin-name"]),
       AccountPrompt(service: nil, accounts: [account], disclosure: "robin-name", startedByUser: true),
       ClientCertificate(id: "1", name: "robin-name", issuer: "CA", expires: nil),
+      device, DevicePrompt(kind: .bluetooth, devices: [device], state: .finished),
     ]
     let values: [Any] = alone + [answer, prompt, prompt.request, credentials, credentials.password,
                          EngineEvent.pagePromptRequested(prompt), PagePromptAnswer.savePassword(userName: "robin-name")]
