@@ -391,12 +391,17 @@ nothing about. (read in source) Later Cmd-Opt-clicks in that tab then
 [navigate the other half](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc#555) before
 our hook runs. (read in source)
 
+**Changed on 2026-12-26:** this click opens Little Arkt, not Split View. The shell has used it for that since #356, with a
+setting that is on by default. Only Open Link in Split View in the page menu makes a split (#907).
+
 - Add `NEW_SPLIT_VIEW` (`kNewSplitView` on 160) to the switch in `ShouldDropLinkOpenedFromTab`, to `ModifierFlagsForDisposition` in the facade
-  (Command and Option), and to `EngineDisposition` in Swift.
-- The shell opens the link in its own Split View and always answers "cancel". An answer of "navigate" would make
-  Chromium's split again (read in source), so the facade should treat it as "open a background tab" for this value.
-- Links the hook filters out (not http(s), or not a user's click) still reach Chromium's split. (read in source) Check whether they need
-  the same handling.
+  (Command and Option), and to `EngineDisposition` in Swift. The menu item needs the same switch and passes no modifiers:
+  build both together, as `2026-12-engine-briefs-menus.md`, section 3, describes.
+- With the setting on, the shell answers "cancel" and opens Little Arkt. With it off, it answers "navigate", and the link
+  opens in a background tab.
+- Chromium must never get this value back, or it would make its own split again. (read in source) Neither may the links the hook
+  filters out (not http(s), or not a user's click). For both, the hook drops the link and opens it in a background tab
+  itself: section 3, step 4, of the same document.
 
 ### 6.3 External protocol "always allow" (BH-169)
 

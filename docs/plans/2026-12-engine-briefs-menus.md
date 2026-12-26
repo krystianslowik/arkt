@@ -40,9 +40,10 @@ Each has a proposal.
 2. **Printing a selection (#906): one small new patch?** Without it, the panel always prints the whole page. Proposed: not
    now, since the plan is already one over the cap. Ship row 2, call the menu item "Print...", and keep #906 open for
    the selection until a place is free.
-3. **Opt-Cmd-click on a link (#907).** The shell's rule is Little Arkt (#356, on by default), but
-   `2026-12-engine-briefs-pages.md`, section 6.2, sends the same click to Split View. Both cannot hold. Proposed: keep
-   Little Arkt, and let only the menu item make a split. With the Little Arkt setting off, the click opens a background tab.
+3. **Opt-Cmd-click on a link (#907).** The shell's rule is Little Arkt (#356, on by default). Section 6.2 of
+   `2026-12-engine-briefs-pages.md` first sent the same click to Split View; it is corrected together with this document.
+   Proposed: keep Little Arkt, and let only the menu item make a split. With the Little Arkt setting off, the click opens a
+   background tab.
 4. **Where a split is not possible (#907).** Proposed: with four panes already open, show "Cannot Add New Pane" as the other
    split commands do. In Little Arkt, a Peek and a private window, open the link the way Open Link in New Tab does.
 
