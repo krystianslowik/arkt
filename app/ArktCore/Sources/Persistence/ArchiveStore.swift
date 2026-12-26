@@ -270,7 +270,7 @@ private struct InsertRow: Sendable {
     case nil: (sectionKind, sectionProfile) = (nil, nil)
     }
     title = item.title
-    url = item.url?.withoutUserAndPassword.absoluteString
+    url = item.url?.storedAddress.absoluteString
     let stored = item.snapshot.withoutUsersAndPasswords()
     snapshot = try encoder.encode(stored)
     searchText = ArchiveSearch.searchText(of: stored)

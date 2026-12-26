@@ -116,16 +116,3 @@ public protocol TabHistorySaving: Sendable {
   /// Writes the list of each tab, or deletes it for nil; all or nothing.
   func save(_ changes: [NodeID: SavedTabHistory?]) async throws
 }
-
-extension URL {
-  /// The address without the user name and password in it (`https://name:password@example.com/`), which are never
-  /// written to disk (#612). Every other address stays as it is.
-  public var withoutUserAndPassword: URL {
-    guard user != nil || password != nil,
-      var parts = URLComponents(url: self, resolvingAgainstBaseURL: true)
-    else { return self }
-    parts.user = nil
-    parts.password = nil
-    return parts.url ?? self
-  }
-}

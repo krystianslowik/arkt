@@ -50,6 +50,9 @@ final class TabHistoryRestoreTests: XCTestCase {
       return set.host(for: request)
     }
     set.configure = { $0.tabHistories = keeper }
+    set.littleArktReduceMotion = { true }
+    keeper.openPages = { [weak set] in set?.openPages ?? [] }
+    if let history = engine.browsingHistory { keeper.follow(history) }
     sets.append(set)
     return Run(set: set, source: source, engine: engine, keeper: keeper)
   }
@@ -161,6 +164,77 @@ final class TabHistoryRestoreTests: XCTestCase {
       XCTAssertFalse(run.keeper.needsFlush)
       XCTAssertTrue(run.keeper.addresses.isEmpty)
     }
+  }
+
+  private func delete(_ name: String, _ run: Run) async throws {
+    let history = ListForgettingHistory(run.engine.pageHistory, keeper: run.keeper)
+    let visits = try await history.visits(matching: BrowsingHistoryQuery(text: name), after: nil, limit: 10).visits
+    XCTAssertFalse(visits.isEmpty, "\(name) was visited")
+    try await history.delete(visits, source: .all)
+  }
+
+  private func historyEngine() -> InMemoryEngine {
+    let engine = InMemoryEngine()
+    engine.offersBrowsingHistory = true
+    return engine
+  }
+
+  /// A page deleted from History while it is on screen: closing and reopening its tab is no visit to it.
+  func testReopeningATabDoesNotSaveADeletedPageAgain() async throws {
+    let (stored, node) = try sidebar(pinned: true)
+    let run = launch(stored, engine: historyEngine())
+    let window = run.set.openWindow(opensFirstTab: false)
+    let tab = try visit(["b", "gone"], in: node, window, run.engine)
+    try await delete("gone", run)
+    window.rememberClose(of: node, pages: [node], archived: false)
+    run.engine.closeTab(tab, mode: .skipUnloadHandlers)
+    XCTAssertTrue(window.reopenClosed())
+    XCTAssertTrue(run.keeper.flushBlocking(atMost: nil))
+    XCTAssertEqual(store.lists.withLock { $0[node]?.entries.map(\.url) }, [page("a"), page("b")])
+  }
+
+  /// A Little Arkt page has no row and no list. Moved to the sidebar, its earlier pages come along, not a deleted one.
+  func testALittleArktPageSavesItsListOnceItHasARow() async throws {
+    let run = launch(try sidebar().0, engine: historyEngine())
+    let window = run.set.openWindow(opensFirstTab: false)
+    let little = run.set.openLittleArkt(url: page("first"))
+    let tab = try XCTUnwrap(little.engineWindow.flatMap { run.engine.activeTab(in: $0) })
+    for name in ["gone", "last"] { run.engine.navigate(tab, to: page(name)) }
+    XCTAssertFalse(run.keeper.needsFlush, "nothing is saved for it")
+    try await delete("gone", run)
+
+    let space = try XCTUnwrap(window.currentSpace)
+    let node = try run.source.addTab(url: page("last"), title: "Last", in: .today(space), at: 0)
+    _ = window.adoptHandedOffTab(tab, for: node)
+    XCTAssertTrue(run.keeper.flushBlocking(atMost: nil))
+    XCTAssertEqual(store.lists.withLock { $0[node]?.entries.map(\.url) }, [page("first"), page("last")])
+  }
+
+  /// The same for a Peek, which is a tab of the window without a row.
+  func testAPeekSavesNothingWhileItHasNoRow() throws {
+    let (stored, node) = try sidebar()
+    let run = launch(stored)
+    let window = run.set.openWindow(opensFirstTab: false)
+    window.peek.reduceMotion = { true }
+    let source = try visit([], in: node, window, run.engine)
+    window.peek.open(page("peeked"), from: source)
+    let peek = try XCTUnwrap(window.peek.session?.tab)
+    run.engine.navigate(peek, to: page("peeked-2"))
+    XCTAssertFalse(run.keeper.needsFlush)
+    XCTAssertTrue(run.keeper.addresses.isSuperset(of: [page("peeked"), page("peeked-2")]), "a deletion reaches them")
+  }
+
+  func testATabKeepsItsListInAnotherWindow() throws {
+    let (stored, node) = try sidebar()
+    let run = launch(stored)
+    let first = run.set.openWindow(opensFirstTab: false)
+    let tab = try visit(["b"], in: node, first, run.engine)
+    let second = run.set.openWindow(opensFirstTab: false)
+    second.activate(node: node)
+    XCTAssertEqual(second.engineTab(of: node), tab, "the page moved")
+    run.engine.navigate(tab, to: page("c"))
+    XCTAssertTrue(run.keeper.flushBlocking(atMost: nil))
+    XCTAssertEqual(store.lists.withLock { $0[node]?.entries.map(\.url) }, [page("a"), page("b"), page("c")])
   }
 
   /// An engine that refuses the list opens the page as before.

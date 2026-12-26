@@ -19,7 +19,8 @@ public struct TabHistoryStore: TabHistorySaving {
 
   /// Opens the file and reads every list. One that is damaged, unreadable or of another format is deleted and made
   /// anew: it holds only these lists, and a copy set aside would keep addresses nothing deletes any more. Nil when that
-  /// fails too, or while another process writes to it; Arkt then runs without saved lists.
+  /// fails too, or while another process writes to it; Arkt then runs without saved lists. On a disk that refuses the
+  /// mark for Time Machine the lists are kept all the same.
   @concurrent
   public static func open(in location: DatabaseLocation) async
     -> (store: TabHistoryStore, lists: [NodeID: SavedTabHistory])?
@@ -35,14 +36,26 @@ public struct TabHistoryStore: TabHistorySaving {
       log.error("tab lists unreadable \(String(describing: type(of: error)), privacy: .public)")
     }
     do {
-      for suffix in ["", "-journal", "-wal", "-shm"] {
-        let file = url.deletingLastPathComponent().appendingPathComponent(fileName + suffix, isDirectory: false)
-        do { try FileManager.default.removeItem(at: file) } catch CocoaError.fileNoSuchFile {}
-      }
+      try removeFiles(at: url)
       return try openFile(at: url)
     } catch {
       log.error("tab lists unavailable \(String(describing: type(of: error)), privacy: .public)")
       return nil
+    }
+  }
+
+  /// Deletes the file, if there is one.
+  @concurrent
+  public static func remove(in location: DatabaseLocation) async {
+    do { try removeFiles(at: fileURL(in: location)) } catch {
+      log.error("tab lists not removed \(String(describing: type(of: error)), privacy: .public)")
+    }
+  }
+
+  private static func removeFiles(at url: URL) throws {
+    for suffix in ["", "-journal", "-wal", "-shm"] {
+      let file = url.deletingLastPathComponent().appendingPathComponent(fileName + suffix, isDirectory: false)
+      do { try FileManager.default.removeItem(at: file) } catch CocoaError.fileNoSuchFile {}
     }
   }
 
@@ -58,7 +71,9 @@ public struct TabHistoryStore: TabHistorySaving {
     var file = url
     var values = URLResourceValues()
     values.isExcludedFromBackup = true
-    try file.setResourceValues(values)
+    do { try file.setResourceValues(values) } catch {
+      log.error("tab lists not left out of backups \(String(describing: type(of: error)), privacy: .public)")
+    }
 
     var configuration = Configuration()
     configuration.busyMode = .timeout(1)

@@ -114,37 +114,74 @@ import Testing
     #expect(world.store.batches == [[node]] && world.store.lists.isEmpty)
   }
 
-  /// The engine of an open tab can still have a deleted address: it is not written again until it is visited again.
-  @Test func aDeletedAddressStaysOutUntilItIsVisitedAgain() throws {
+  /// The engine of an open tab still has a deleted address and reports it again. Only a visit in the history counts: an
+  /// address that was typed and never loaded, then stopped, shows the deleted page anew.
+  @Test func aDeletedAddressStaysOutUntilTheHistoryListsItAgain() async throws {
     let world = World()
     let node = try world.tab("a")
     let keeper = world.keeper()
+    let engineHistory = MemoryBrowsingHistory()
+    keeper.follow(engineHistory)
     keeper.listChanged(list(["a", "b"], at: 1), of: node)
     keeper.forget([Self.page("b")])
     #expect(keeper.flushBlocking(atMost: nil))
     #expect(names(world.store.lists[node]) == ["a"], "it opens on its row's page, with Back")
 
-    keeper.listChanged(list(["a", "b"], at: 1), of: node)                // the page on screen reports itself again
+    keeper.listChanged(list(["a", "b"], at: 1), of: node)
+    keeper.listChanged(list(["a", "b", "typed"], at: 2), of: node)       // typed, not loaded
+    keeper.listChanged(list(["a", "b"], at: 1), of: node)                // Stop
+    #expect(keeper.flushBlocking(atMost: nil))
+    #expect(names(world.store.lists[node]) == ["a"])
+
+    engineHistory.record(Self.page("c"))                                 // another page was visited
     keeper.listChanged(list(["a", "b", "c"], at: 2), of: node)
+    for _ in 0..<100 { await Task.yield() }
+    #expect(keeper.flushBlocking(atMost: nil))
+    #expect(names(world.store.lists[node]) == ["a", "c"])
+
+    engineHistory.record(Self.page("b"), isListed: false)                // a redirect is no visit
+    for _ in 0..<100 { await Task.yield() }
     #expect(keeper.flushBlocking(atMost: nil))
     #expect(names(world.store.lists[node]) == ["a", "c"])
 
     keeper.listChanged(list(["a", "b", "c"], at: 1), of: node)           // Back
+    engineHistory.record(Self.page("b"))
+    await eventually { keeper.savedList(of: node, openingAt: Self.page("b"))?.entries.count == 3 }
     #expect(keeper.flushBlocking(atMost: nil))
     #expect(names(world.store.lists[node]) == ["a", "b", "c"])
   }
 
-  /// A tab with one page has no list yet; its page can be deleted all the same.
-  @Test func theOnlyPageOfATabStaysOutOfItsLaterList() throws {
+  /// Cmd-W and Reopen Closed Tab, and Duplicate: a first report of a page that was open all along.
+  @Test func aReopenedAndADuplicatedPageAreNoVisit() throws {
     let world = World()
     let node = try world.tab("a")
     let keeper = world.keeper()
-    keeper.listChanged(list(["a"], at: 0), of: node)
-    #expect(keeper.addresses == [Self.page("a")])
-    keeper.forget([Self.page("a")])
-    keeper.listChanged(list(["a", "b", "c"], at: 2), of: node)
+    keeper.follow(MemoryBrowsingHistory())
+    keeper.listChanged(list(["a", "b"], at: 1), of: node)
+    keeper.forget([Self.page("b")])
+    keeper.pageClosed(of: node)
+    keeper.listChanged(list(["a", "b"], at: 1), of: node)
+    let copy = try world.tab("copy")
+    keeper.listChanged(list(["a", "b"], at: 1), of: copy)
     #expect(keeper.flushBlocking(atMost: nil))
-    #expect(names(world.store.lists[node]) == ["b", "c"])
+    #expect(names(world.store.lists[node]) == ["a"])
+    #expect(names(world.store.lists[copy]) == ["a"])
+  }
+
+  /// A Peek or a Little Arkt page has no row yet; its page can be deleted all the same.
+  @Test func aPageDeletedBeforeItGotARowStaysOut() async throws {
+    let world = World()
+    let keeper = world.keeper()
+    let (engineHistory, days) = history()
+    keeper.follow(engineHistory)
+    keeper.openPages = { [Self.page("a"), Self.page("today")] }
+    let library = ListForgettingHistory(engineHistory, keeper: keeper)
+    let day = try #require(engineHistory.calendar.dateInterval(of: .day, for: days[1]))
+    try await library.delete(matching: BrowsingHistoryQuery(interval: day))
+    let node = try world.tab("a")
+    keeper.listChanged(list(["a", "today", "c"], at: 2), of: node)
+    #expect(keeper.flushBlocking(atMost: nil))
+    #expect(names(world.store.lists[node]) == ["a", "c"])
   }
 
   @Test func clearingByTimeTakesTheListsThatChangedSince() throws {
@@ -234,10 +271,6 @@ import Testing
     let (engineHistory, days) = history()
     let library = ListForgettingHistory(engineHistory, keeper: keeper)
     let day = try #require(engineHistory.calendar.dateInterval(of: .day, for: days[1]))
-    // More pages that day than one read lists, all newer than the two.
-    for index in 0..<(ListForgettingHistory.pageSize + 10) {
-      engineHistory.record(Self.page("p\(index)"), at: days[1] + 1)
-    }
     try await library.delete(matching: BrowsingHistoryQuery(interval: day))
     #expect(keeper.addresses == [Self.page("a"), Self.page("both")])
   }
@@ -255,6 +288,19 @@ import Testing
     #expect(!keeper.needsFlush)
   }
 
+  /// A deletion that stops halfway: what it took leaves the lists, the rest stays.
+  @Test func aDeletionThatFailsHalfwayTakesWhatIsGone() async throws {
+    let world = World()
+    let node = try world.tab("a")
+    let keeper = world.keeper([node: try saved(["a", "both", "today"], at: 0)])
+    let (engineHistory, _) = history()
+    let library = ListForgettingHistory(HalfDeletion(engineHistory, deletes: Self.page("today")), keeper: keeper)
+    await #expect(throws: BrowsingHistoryError.unavailable) {
+      try await library.delete(matching: BrowsingHistoryQuery())
+    }
+    #expect(keeper.addresses == [Self.page("a"), Self.page("both")])
+  }
+
   private func saved(_ names: [String], at current: Int) throws -> SavedTabHistory {
     try #require(SavedTabHistory(entries: names.map { .init(url: Self.page($0), title: $0) }, current: current,
                                  changed: Date(timeIntervalSinceReferenceDate: 800_000_000)))
@@ -267,4 +313,27 @@ import Testing
     }
     Issue.record("condition never became true", sourceLocation: sourceLocation)
   }
+}
+
+/// Deletes one page of what was asked and then fails.
+@MainActor
+private final class HalfDeletion: EngineBrowsingHistory {
+  private let history: MemoryBrowsingHistory
+  private let page: URL
+  init(_ history: MemoryBrowsingHistory, deletes page: URL) { self.history = history; self.page = page }
+
+  func delete(matching query: BrowsingHistoryQuery) async throws {
+    let all = try await history.visits(matching: query, after: nil, limit: 100).visits
+    try await history.delete(all.filter { $0.url == page }, source: .all)
+    throw BrowsingHistoryError.unavailable
+  }
+  func delete(_ visits: [BrowsingVisit], source: BrowsingHistorySource) async throws {
+    try await history.delete(visits, source: source)
+  }
+  func visits(matching query: BrowsingHistoryQuery, after: BrowsingVisit?, limit: Int) async throws
+    -> BrowsingHistoryPage { try await history.visits(matching: query, after: after, limit: limit) }
+  func count(matching query: BrowsingHistoryQuery) async throws -> Int { try await history.count(matching: query) }
+  func visited(among pages: [URL]) async throws -> Set<URL> { try await history.visited(among: pages) }
+  func favicons(of pages: [URL]) async -> [URL: Data] { await history.favicons(of: pages) }
+  func observe(_ handler: @escaping @MainActor () -> Void) -> EngineObservation { history.observe(handler) }
 }

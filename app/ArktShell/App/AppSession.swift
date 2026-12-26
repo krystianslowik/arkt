@@ -116,6 +116,8 @@ final class AppSession {
     // BH-196: the one-off Copy URL tip remembers what it showed (#404).
     windows.copyLinkEducation = CopyLinkEducation(defaults: AppEnvironment.userDefaults)
     self.windows = windows
+    tabHistories?.openPages = { [weak windows] in windows?.openPages ?? [] }                    // #612
+    if let history = engine.browsingHistory { tabHistories?.follow(history) }
     let archiveStore = ArchiveStore(database: state.database)
     let settingsStore = SettingsStore(database: state.database)
     self.archiveStore = archiveStore

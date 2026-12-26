@@ -48,7 +48,7 @@ public struct NodeSnapshot: Hashable, Sendable, Codable, Identifiable {
   public func withoutUsersAndPasswords() -> NodeSnapshot {
     var copy = self
     if case .tab(var tab) = kind {
-      tab.url = tab.url.withoutUserAndPassword
+      tab.url = tab.url.storedAddress
       copy.kind = .tab(tab)
     }
     copy.children = children.map { $0.withoutUsersAndPasswords() }

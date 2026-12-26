@@ -587,6 +587,16 @@ database, whose backups would keep deleted addresses. Time Machine leaves the fi
 row that was never shown keeps its saved list; do not overwrite it with an empty one. Never save lists of private or
 Blank windows. Clear history must clear the saved lists too, or the menus show deleted addresses.
 
+**Deletions the shell does not make.** The shell takes a page out of the saved lists when it is deleted in the Library.
+An extension can delete from the history too (`chrome.history`), and Chromium itself drops old visits. Rows that are not
+open would keep such a page. The engine must report deletions (`HistoryServiceObserver::OnHistoryDeletions`), and say
+which are only visits that got too old: those stay in the lists. A deletion of all history names no addresses.
+
+**Entries without a time.** `NavigationEntryRemover` takes deleted pages out of the lists of open tabs, but never the
+page shown (read). For a time range it compares the time of each entry. Our lists store none, so a restored entry may
+stay in the Back menu after a deletion by time. **To check:** that the remover reaches Arkt's windows, and which time a
+restored entry gets.
+
 **Test.** Contract check for both fakes: create with five entries at index 2; back has two, forward has two. Smoke:
 visit four loopback pages, go back one, quit, start; both menus are right; Back loads the page; the server log shows no
 request for a tab that was not shown.

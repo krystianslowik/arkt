@@ -1,5 +1,4 @@
 import AppKit
-import WebKit
 import XCTest
 import EngineAPI
 @testable import FakeEngineKit
@@ -65,8 +64,7 @@ final class FakeEngineContractTests: XCTestCase {
     let id = try XCTUnwrap(engine.createTab(history: TabHistoryList(entries: pages, current: 1), in: window))
     try await harness.settle(engine, id)
     let next = try harness.pageURL("Linked")
-    let web = try XCTUnwrap(engine.contentView(for: id) as? WKWebView)
-    web.evaluateJavaScript("location.href = '\(next.absoluteString)'", completionHandler: nil)
+    await engine.runScript("location.href = '\(next.absoluteString)'; true", in: id)
     try await EngineContract.waitUntil(timeout: .seconds(10)) { engine.history(of: id)?.back.count == 2 }
     try await harness.settle(engine, id)
     let list = try XCTUnwrap(engine.historyList(of: id))

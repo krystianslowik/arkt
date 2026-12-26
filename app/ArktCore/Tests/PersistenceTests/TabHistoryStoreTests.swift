@@ -38,6 +38,16 @@ import Testing
     #expect(again.lists == [first: try list("a", "e")])
   }
 
+  @Test func aRemovedFileIsGoneAndRemovingNoneIsFine() async throws {
+    let world = World()
+    await TabHistoryStore.remove(in: world.location)
+    let opened = try #require(await TabHistoryStore.open(in: world.location))
+    try await opened.store.save([UUID(): list("a", "b")])
+    try opened.store.writer.close()
+    await TabHistoryStore.remove(in: world.location)
+    #expect(!FileManager.default.fileExists(atPath: world.file.path))
+  }
+
   @Test func onlyTheUserReadsTheFileAndTimeMachineLeavesItOut() async throws {
     let world = World()
     try ArktDatabase.createPrivateDirectory(at: world.location.directory)

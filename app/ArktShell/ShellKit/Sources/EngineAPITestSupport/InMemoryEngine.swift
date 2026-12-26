@@ -277,7 +277,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     let copy = insertTab(url: nil, window: source.window, opener: nil, origin: .client, activate: false,
                          history: history[id] ?? ([], []))
     if let url = source.url, let initial = snapshots[copy] {
-      load(copy, url, title: source.title, previous: initial)
+      load(copy, url, title: source.title, previous: initial, isVisit: false)
     } else {
       reportHistory(copy)
     }
@@ -796,7 +796,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     return id
   }
 
-  private func load(_ id: TabID, _ url: URL, title: String?, previous: TabSnapshot) {
+  /// `isVisit` false: a copy of a loaded page, which no history lists.
+  private func load(_ id: TabID, _ url: URL, title: String?, previous: TabSnapshot, isVisit: Bool = true) {
     prepareForLoad(id)              // #576: a crashed tab recovers, HTML fullscreen ends
     endDialog(of: id)       // Chromium closes the dialog when a navigation starts
     withdrawPermission(in: id)      // and drops the site's ask
@@ -805,7 +806,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     snapshots[id]?.url = url
     if let title, !title.isEmpty { snapshots[id]?.title = title }
     snapshots[id]?.isLoading = true
-    if reachesHistory(id) { pageHistory.record(url, title: title ?? "") }
+    if isVisit, reachesHistory(id) { pageHistory.record(url, title: title ?? "") }
     hub.emit(.urlChanged(id, url))
     if !previous.isLoading { hub.emit(.loadingChanged(id, isLoading: true)) }
     if previous.url?.host() != url.host(), previous.faviconData != nil {

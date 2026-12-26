@@ -5,8 +5,9 @@ import SidebarModel
 
 /// Keeps the back and forward lists of the sidebar's tabs for the next launch (#612): in memory for every row, and
 /// written in the background, only the rows that changed. A row that leaves the sidebar or comes under another profile
-/// loses its list. So does a deleted address: it leaves every list and stays out until the user visits it again, also
-/// while an open tab still has it.
+/// loses its list. A deleted address leaves every list and stays out, also while an open tab still has it, until the
+/// history lists it again. What a tab shows does not count: a typed address that never loaded, a reopened page and a
+/// duplicate report the deleted page anew without a visit to it.
 @MainActor
 public final class TabHistoryKeeper: TabHistoryKeeping {
   public static let defaultDelay: Duration = .milliseconds(500)
@@ -21,10 +22,19 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
   private var lists: [NodeID: SavedTabHistory] = [:]
   /// The profile each list belongs to.
   private var profiles: [NodeID: ProfileID] = [:]
-  /// The address each open page shows, as it would be stored.
-  private var shown: [NodeID: URL] = [:]
+  /// The addresses in the lists of open pages, of every window that is not private: a page without a row, such as a
+  /// Peek, can get one later.
+  public var openPages: @MainActor () -> Set<URL> = { [] }
   /// Deleted addresses that open tabs may still have in their lists.
   private var forgotten: Set<URL> = []
+  /// The last list an open page reported, when a forgotten address was left out of it.
+  private var withheld: [NodeID: TabHistoryList] = [:]
+  private var deletions = 0
+
+  private var history: (any EngineBrowsingHistory)?
+  private var observation: EngineObservation?
+  private var isAsking = false
+  private var asksAgain = false
 
   private var unsaved: Set<NodeID> = []
   private var timer: Task<Void, Never>?
@@ -65,9 +75,12 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
   public func listChanged(_ list: TabHistoryList, of node: NodeID) {
     guard list.entries.indices.contains(list.current),
           let profile = Self.profile(of: node, in: sidebar()) else { return }
-    let address = SavedTabHistory.storable(list.entries[list.current].url)
-    if let address, shown[node] != address { forgotten.remove(address) }       // a new visit
-    shown[node] = address
+    let isCut = !forgotten.isEmpty
+      && list.entries.contains { SavedTabHistory.storable($0.url).map(forgotten.contains) ?? false }
+    defer {
+      withheld[node] = isCut ? list : nil
+      if isCut { profiles[node] = profile }
+    }
     let new = SavedTabHistory(entries: list.entries.map { .init(url: $0.url, title: $0.title) }, current: list.current,
                               changed: now(), leavingOut: forgotten)
     guard let new else { return drop(node) }
@@ -78,7 +91,6 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
   }
 
   public func pageClosed(of node: NodeID) {
-    shown[node] = nil
     drop(node)
   }
 
@@ -87,13 +99,12 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
   /// Call after every sidebar change.
   public func sidebarChanged() {
     let current = sidebar()
-    for node in Array(lists.keys) {
+    for node in Set(lists.keys).union(withheld.keys) {
       guard let profile = Self.profile(of: node, in: current), profile == profiles[node] else {
         drop(node)
         continue
       }
     }
-    for node in Array(shown.keys) where current.nodes[node] == nil { shown[node] = nil }
   }
 
   private static func profile(of node: NodeID, in sidebar: Sidebar) -> ProfileID? {
@@ -106,13 +117,53 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
 
   // MARK: Deleting
 
-  /// The addresses in the lists and on open pages, as they are stored.
-  public var addresses: Set<URL> { Set(shown.values).union(lists.values.lazy.flatMap(\.entries).map(\.url)) }
+  /// The addresses in the lists and in those of open pages: as they are stored, the open ones also as they are.
+  public var addresses: Set<URL> {
+    let open = openPages()
+    return open.union(open.compactMap(SavedTabHistory.storable))
+      .union(lists.values.lazy.flatMap(\.entries).map(\.url))
+  }
+
+  /// Follows the history the deletions are made in: a deleted address may be saved again once that lists it.
+  public func follow(_ history: any EngineBrowsingHistory) {
+    self.history = history
+    observation = history.observe { [weak self] in self?.askForNewVisits() }
+  }
+
+  private func askForNewVisits() {
+    guard let history, !forgotten.isEmpty else { return }
+    guard !isAsking else { asksAgain = true; return }
+    isAsking = true
+    asksAgain = false
+    let (pages, asked) = (Array(forgotten), deletions)
+    Task { [weak self] in
+      let visited = (try? await history.visited(among: pages)) ?? []
+      self?.answered(visited, asked: asked)
+    }
+  }
+
+  /// An answer from before the last deletion can name what that one took, so it is asked for again.
+  private func answered(_ visited: Set<URL>, asked: Int) {
+    isAsking = false
+    if asked == deletions { allow(visited) } else { asksAgain = true }
+    if asksAgain { askForNewVisits() }
+  }
+
+  private func allow(_ visited: Set<URL>) {
+    let back = forgotten.intersection(visited)
+    guard !back.isEmpty else { return }
+    forgotten.subtract(back)
+    for (node, list) in withheld
+    where list.entries.contains(where: { SavedTabHistory.storable($0.url).map(back.contains) ?? false }) {
+      listChanged(list, of: node)
+    }
+  }
 
   /// `pages` were deleted from the history: they leave every list, on disk at once.
   public func forget(_ pages: Set<URL>) {
     let gone = Set(pages.compactMap(SavedTabHistory.storable))
     guard !gone.isEmpty else { return }
+    deletions += 1
     forgotten.formUnion(gone)
     for (node, list) in lists where list.entries.contains(where: { gone.contains($0.url) }) {
       lists[node] = list.removing(gone)
@@ -123,9 +174,11 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
   }
 
   /// Clear browsing data with History chosen: every list that changed since `date` goes, on disk at once; nil: all.
-  /// That can be more than was visited since then, and leaves nothing of it.
+  /// That can be more than was visited since then, and leaves nothing of it; what the history still lists is saved
+  /// again from the tabs that are open.
   public func forgetLists(changedSince date: Date?) {
-    forgotten.formUnion(shown.values)
+    deletions += 1
+    forgotten.formUnion(openPages().compactMap(SavedTabHistory.storable))
     for (node, list) in lists where date.map({ list.changed >= $0 }) ?? true {
       forgotten.formUnion(list.entries.map(\.url))
       lists[node] = nil
@@ -133,10 +186,12 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
       unsaved.insert(node)
     }
     write()
+    askForNewVisits()
   }
 
   private func drop(_ node: NodeID) {
     profiles[node] = nil
+    withheld[node] = nil
     guard lists.removeValue(forKey: node) != nil else { return }
     changed(node)
   }
@@ -208,7 +263,6 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
 public final class ListForgettingHistory: EngineBrowsingHistory {
   private let history: any EngineBrowsingHistory
   private let keeper: TabHistoryKeeper
-  static let pageSize = 500
 
   public init(_ history: any EngineBrowsingHistory, keeper: TabHistoryKeeper) {
     self.history = history
@@ -216,33 +270,30 @@ public final class ListForgettingHistory: EngineBrowsingHistory {
   }
 
   public func delete(_ visits: [BrowsingVisit], source: BrowsingHistorySource) async throws {
-    try await history.delete(visits, source: source)
-    await forget(Self.pages(visits, in: keeper.addresses))
+    let held = keeper.addresses
+    let pages = Set(visits.map(\.url)).filter { SavedTabHistory.storable($0).map(held.contains) ?? false }
+    try await forgetting(pages) { try await history.delete(visits, source: source) }
   }
 
-  /// The pages are read before they are deleted: afterwards nothing tells which they were.
+  /// Which of the lists' pages the history has is asked before and after: a page that is gone was just deleted, one it
+  /// never listed stays. Without an answer nothing is deleted.
   public func delete(matching query: BrowsingHistoryQuery) async throws {
     let held = keeper.addresses
     var pages: Set<URL> = []
-    var last: BrowsingVisit?
-    repeat {
-      let page = try await history.visits(matching: query, after: last, limit: Self.pageSize)
-      pages.formUnion(Self.pages(page.visits, in: held))
-      last = page.hasMore ? page.visits.last : nil
-    } while last != nil
-    try await history.delete(matching: query)
-    await forget(pages)
+    if !held.isEmpty { pages = try await history.visited(among: Array(held)) }
+    try await forgetting(pages) { try await history.delete(matching: query) }
   }
 
-  /// When the engine cannot tell which pages are still listed, all of them go: they were just deleted.
-  private func forget(_ pages: Set<URL>) async {
-    guard !pages.isEmpty else { return }
-    let left = (try? await history.visited(among: Array(pages))) ?? []
-    keeper.forget(pages.subtracting(left))
-  }
-
-  private static func pages(_ visits: [BrowsingVisit], in held: Set<URL>) -> Set<URL> {
-    Set(visits.map(\.url)).filter { page in SavedTabHistory.storable(page).map(held.contains) ?? false }
+  /// `pages` leave the lists unless the history still lists them. When it cannot tell, all of them go; but after a
+  /// deletion that failed, which may have taken some, only those known to be gone.
+  private func forgetting(_ pages: Set<URL>, _ delete: () async throws -> Void) async throws {
+    var failure: (any Error)?
+    do { try await delete() } catch { failure = error }
+    if !pages.isEmpty {
+      let left = try? await history.visited(among: Array(pages))
+      keeper.forget(pages.subtracting(left ?? (failure == nil ? [] : pages)))
+    }
+    if let failure { throw failure }
   }
 
   public func visits(matching query: BrowsingHistoryQuery, after: BrowsingVisit?, limit: Int) async throws

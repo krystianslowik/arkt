@@ -89,7 +89,9 @@ final class AppComposition {
         let state = try await ArktLaunch.openAndLoad(location, now: .now)
         let recoveryPages = try await SettingsStore(database: state.database).loadRecoveryPages(at: .now)
         let favicons = await AppEnvironment.faviconStore(in: location)
-        let tabHistory = engine.restoresTabHistory ? await TabHistoryStore.open(in: location) : nil     // #612
+        // #612. An engine that restores no lists must not leave older ones on disk, where no deletion reaches them.
+        let tabHistory = engine.restoresTabHistory ? await TabHistoryStore.open(in: location) : nil
+        if !engine.restoresTabHistory { await TabHistoryStore.remove(in: location) }
         let session = AppSession(state: state, recoveryState: recoveryPages, location: location, engine: engine,
                                  tabHistory: tabHistory,
                                  faviconStore: favicons, shortcutEditor: shortcutEditor, hostLookup: hostLookup)

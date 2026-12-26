@@ -32,6 +32,8 @@ struct SidebarStoreTests {
       tabs.append(try sidebar.addTab(url: address, title: "Page", in: place))
     }
     let other = try sidebar.addTab(url: nameOnly, title: "File", in: .today(space))
+    let source = try #require(URL(string: "view-source:https://someone:secret@example.com/"))
+    try sidebar.addTab(url: source, title: "Source", in: .today(space))
     let before = sidebar
     #expect(try await store.save(sidebar, at: Date(timeIntervalSinceReferenceDate: 1)) == .written)
     #expect(sidebar == before)
