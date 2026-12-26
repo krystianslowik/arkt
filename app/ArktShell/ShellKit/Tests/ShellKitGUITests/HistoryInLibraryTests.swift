@@ -298,6 +298,35 @@ final class HistoryInLibraryTests: XCTestCase {
     XCTAssertEqual(section.total, 3)
   }
 
+  /// The counts of the first page belong to its load, also when nothing changed before them.
+  func testChangesWhileTheFirstPageIsCountedAreReadOnceAfterIt() async throws {
+    visit("a", hoursAgo: 1)
+    history.holdsReads = true
+    await open()
+    await suspendUntil("the first page is read") { history.held.count == 1 }
+    history.holdsReads = false
+    history.holdsCounts = true
+    let load = section.pendingLoad
+    history.release()
+    await suspendUntil("the history is counted") { history.held.count == 1 && lines == ["Today", "a"] }
+    visit("b")
+    for _ in 0..<50 { await Task.yield() }
+    XCTAssertEqual(history.limits.count, 1, "no read beside the counts")
+    history.holdsReads = true
+    history.holdsCounts = false
+    history.release()
+    await suspendUntil("the change is read") { history.limits.count == 2 && history.held.count == 1 }
+    visit("c")
+    for _ in 0..<50 { await Task.yield() }
+    XCTAssertEqual(history.held.count, 1, "one read at a time")
+    history.holdsReads = false
+    history.release()
+    await load?.value
+    XCTAssertEqual(Set(lines), ["Today", "a", "b", "c"])
+    XCTAssertEqual(history.limits.count, 3)
+    XCTAssertEqual(section.total, 3)
+  }
+
   /// One refresh at a time is meant for one list: a search does not wait for the counts of the list before it.
   func testASearchDoesNotWaitForTheRefreshBeforeIt() async throws {
     visitThreeDays()

@@ -200,7 +200,8 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
       page = await read(after: nil, limit: HistoryMetrics.pageSize)
       guard load.accepts(generation: generation) else { return }
     } while ended != endedDeletions
-    if load.phase == .firstPage(changed: true) { refreshing = (generation, isDue: true) }
+    // This load refreshes too, once it has counted: a change until then starts no refresh beside it.
+    refreshing = (generation, isDue: load.phase == .firstPage(changed: true))
     load.send(.landed(generation: generation, failed: page == nil))
     if isNewQuery { crossfade() }
     shownQuery = query
