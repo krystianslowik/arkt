@@ -185,6 +185,8 @@ extension ShellWindowController {
   /// Shows the page a hidden Peek belongs to, a row's or a private window's; the Peek comes back over it (#117). An
   /// open Peek over a split's other pane makes way first.
   func showPage(ofHiddenPeek source: TabID) {
+    beginPageChange()
+    defer { endPageChange() }                         // #1046: the page and its Peek come as one change
     peek.makeWay(for: source)
     if let node = nodeByTab[source] { activate(node: node) } else { selectPrivatePage(source) }
     peek.shownTabsDidChange()

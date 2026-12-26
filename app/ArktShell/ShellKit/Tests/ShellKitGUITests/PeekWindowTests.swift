@@ -417,17 +417,13 @@ final class PeekWindowTests: XCTestCase {
     harness.controller.close()
   }
 
-  /// The same in a split where the other pane has its Peek open: that one hides, and only that one.
-  func testAHiddenPeekTheEngineActivatesTakesTheOtherPanesPlace() throws {
-    let world = try Self.makeWorld()
-    let harness = Harness(world.sidebar, width: 1720)
-    var peeks: [TabID: TabID] = [:]
+  /// Both rows in a split, each with a Peek: one is open, the other waits hidden.
+  private func splitWithTwoPeeks(_ world: World) throws -> (Harness, open: PeekSession, source: TabID, hidden: TabID) {
+    let harness = Harness(world.sidebar, width: 1720, steppedMotion: true)
     for node in world.today {
       harness.controller.activate(node: node)
-      let source = try XCTUnwrap(harness.tab(node))
-      harness.peek.open(Self.atlas, from: source)
+      harness.peek.open(Self.atlas, from: try XCTUnwrap(harness.tab(node)))
       harness.settle()
-      peeks[source] = try XCTUnwrap(harness.peek.session).tab
     }
     harness.controller.openInSplitView(world.today)
     harness.layout()
@@ -435,14 +431,55 @@ final class PeekWindowTests: XCTestCase {
     let open = try XCTUnwrap(harness.peek.session)
     let hidden = try XCTUnwrap(harness.peek.hiddenPeeks.first)
     XCTAssertEqual(harness.peek.hiddenPeeks.count, 1)
+    return (harness, open, hidden.key, hidden.value.tab)
+  }
 
-    harness.engine.engineActivate(hidden.value.tab)
+  /// The same in a split where the other pane has its Peek open: that one hides, and only that one.
+  func testAHiddenPeekTheEngineActivatesTakesTheOtherPanesPlace() throws {
+    let (harness, open, source, hidden) = try splitWithTwoPeeks(try Self.makeWorld())
+    harness.engine.engineActivate(hidden)
     harness.settle()
-    XCTAssertEqual(harness.peek.session?.tab, hidden.value.tab)
-    XCTAssertEqual(harness.controller.currentTab, hidden.key)
+    XCTAssertEqual(harness.peek.session?.tab, hidden)
+    XCTAssertEqual(harness.controller.currentTab, source)
     XCTAssertEqual(harness.peek.hiddenPeeks.mapValues(\.tab), [open.source: open.tab])
-    XCTAssertEqual(peeks[hidden.key], hidden.value.tab)
-    XCTAssertEqual(harness.engine.activeTab(in: try XCTUnwrap(harness.controller.engineWindow)), hidden.value.tab)
+    XCTAssertEqual(harness.engine.activeTab(in: try XCTUnwrap(harness.controller.engineWindow)), hidden)
+    harness.controller.close()
+  }
+
+  /// The other pane's Peek was closing: its close ends at once, onto the reopen stack, and it does not come back.
+  func testAHiddenPeekTheEngineActivatesEndsTheOtherPanesClose() throws {
+    let (harness, open, source, hidden) = try splitWithTwoPeeks(try Self.makeWorld())
+    let openSource = harness.controller.nodeByTab[open.source]
+    harness.peek.close(.control)
+    XCTAssertEqual(harness.peek.session?.phase, .closing)
+
+    harness.engine.engineActivate(hidden)
+    XCTAssertNil(harness.engine.snapshot(of: open.tab), "closed before its motion ended")
+    guard case .peek(let closed)? = harness.controller.reopenStack.items.last else {
+      return XCTFail("the closed Peek is on the reopen stack")
+    }
+    XCTAssertEqual(closed.sourceNode, openSource)
+    harness.settle()
+    XCTAssertEqual(harness.peek.session?.tab, hidden)
+    XCTAssertEqual(harness.controller.currentTab, source)
+    XCTAssertTrue(harness.peek.hiddenPeeks.isEmpty)
+    harness.controller.close()
+  }
+
+  /// The other pane's Peek was on its way into a tab: it gets there, and the hidden one stays hidden.
+  func testAHiddenPeekTheEngineActivatesLetsAnExpandFinish() throws {
+    let (harness, open, source, hidden) = try splitWithTwoPeeks(try Self.makeWorld())
+    harness.peek.openAsTab()
+    XCTAssertEqual(harness.peek.session?.phase, .expanding)
+
+    harness.engine.engineActivate(hidden)
+    XCTAssertEqual(harness.peek.session?.tab, open.tab)
+    XCTAssertEqual(harness.peek.session?.phase, .expanding)
+    harness.settle()
+    XCTAssertNil(harness.peek.session)
+    XCTAssertEqual(harness.controller.currentTab, open.tab, "the Peek became the tab in front")
+    XCTAssertNotNil(harness.controller.nodeByTab[open.tab])
+    XCTAssertEqual(harness.peek.hiddenPeeks.mapValues(\.tab), [source: hidden])
     harness.controller.close()
   }
 
