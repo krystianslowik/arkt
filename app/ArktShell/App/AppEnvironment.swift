@@ -40,11 +40,11 @@ enum AppEnvironment {
       .appendingPathComponent("Library/Application Support/Arc", isDirectory: true)
   }
 
-  /// Where a launch looks for the copies of an import that was cut short: the temporary folder, where imports make
-  /// them. A UI test names its own folder, because its sandboxed runner has another temporary folder than the app.
+  /// Where an import keeps its copies, and where a launch looks for those of an import that was cut short. A UI test
+  /// names its own folder, because its sandboxed runner has another temporary folder than the app.
   static var scratchDirectory: URL {
     #if DEBUG
-    if let path = ProcessInfo.processInfo.environment["ARKT_SCRATCH_DIR"] {
+    if let path = ProcessInfo.processInfo.environment["ARKT_SCRATCH_DIR"], !path.isEmpty {
       return URL(fileURLWithPath: path, isDirectory: true)
     }
     #endif
