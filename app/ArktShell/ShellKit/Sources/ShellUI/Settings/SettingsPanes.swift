@@ -123,7 +123,7 @@ extension SettingsWindowController {
     return [
       section("Default browser", [browser]),
       section("Opening and quitting", [
-        row("Warn before quitting", quitWarningCaption, [warnBeforeQuitting]),
+        row("Warn before quitting", "Asks before Arkt quits.", [warnBeforeQuitting]),
       ]),
       section("Links", [
         row(PeekLinkCopy.crossSite, PeekLinkCopy.crossSiteNote, [crossSite]),

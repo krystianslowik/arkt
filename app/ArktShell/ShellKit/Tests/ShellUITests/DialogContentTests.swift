@@ -57,6 +57,33 @@ struct DialogContentTests {
     #expect(content.icon == .symbol("arrow.down.circle"), "the banner's glyph")
   }
 
+  // MARK: Quitting (#928, design/quitting)
+
+  @Test(arguments: [(1, "Stop 1 download and quit?"), (3, "Stop 3 downloads and quit?")])
+  func quitNamesTheNumberOfDownloads(count: Int, title: String) {
+    let content = DialogContent.quit(stoppingDownloads: count)
+    #expect(content.title == title)
+    #expect(content.paragraphs == [.init("Downloads that haven't finished will stop.")])
+    #expect(content.primaryTitle == "Quit" && content.cancelTitle == "Cancel" && content.isDestructive)
+    #expect(content.defaultButton == .cancel && content.escapeAnswersCancel, "Return and Escape both cancel")
+    #expect(content.primaryHelp == "Stops the downloads and quits Arkt")
+    #expect(content.icon == .appIcon)
+  }
+
+  @Test(arguments: [(0, nil), (1, "1 download that hasn't finished will stop too."),
+                    (3, "3 downloads that haven't finished will stop too.")] as [(Int, String?)])
+  func unsavedChangesNameTheDownloadsThatStopToo(count: Int, text: String?) {
+    let quit = DialogContent.quitUnsaved(stoppingDownloads: count)
+    let restart = DialogContent.restartUnsaved(stoppingDownloads: count)
+    #expect(quit.title == "Your latest changes aren't saved. Quit anyway?" && quit.primaryTitle == "Quit Anyway")
+    #expect(restart.title == "Your latest changes aren't saved. Restart anyway?")
+    #expect(restart.primaryTitle == "Restart Anyway")
+    for content in [quit, restart] {
+      #expect(content.paragraphs.map(\.text) == [text].compactMap(\.self))
+      #expect(content.isDestructive && content.defaultButton == .cancel && content.escapeAnswersCancel)
+    }
+  }
+
   // MARK: Crash report ask (#129)
 
   @Test func theCrashReportAskIsTheSharedAlertWithThreeAnswers() {

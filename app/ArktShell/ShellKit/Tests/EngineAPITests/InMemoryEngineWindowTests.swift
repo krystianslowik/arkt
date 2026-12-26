@@ -104,7 +104,7 @@ struct InMemoryEngineWindowTests {
     #expect(Set(EngineCommand.all) == Set(expected.keys))
     #expect(Set(EngineCommand.all).count == EngineCommand.all.count, "command ids are unique")
     for (command, value) in expected { #expect(command.rawValue == value, "\(command)") }
-    #expect([EngineDisposition.currentTab, .newForegroundTab, .newBackgroundTab, .newWindow].map(\.rawValue)
-              == [1, 3, 4, 6])
+    #expect([EngineDisposition.currentTab, .newForegroundTab, .newBackgroundTab, .newWindow, .newSplitView]
+              .map(\.rawValue) == [1, 3, 4, 6, 12])
   }
 }

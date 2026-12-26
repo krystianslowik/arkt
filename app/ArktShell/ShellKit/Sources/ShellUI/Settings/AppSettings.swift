@@ -21,7 +21,7 @@ public final class AppSettings {
     /// Settings > Privacy > Send crash reports (#129). The app reads both crash keys straight from the defaults when a
     /// crash is captured, so they are public.
     public static let sendsCrashReports = "crashReportsEnabled"
-    /// Settings > General > Warn before quitting (#487, BH-177). Off: Cmd-Q quits without asking.
+    /// Settings > General > Warn before quitting (#487, BH-177). Off: Arkt asks only about what a quit would lose.
     public static let shouldWarnBeforeQuitting = "shouldWarnBeforeQuitting"
     /// The launch's one-time "Send a report?" was answered (Send, Don't Send or Always Send): never asked again.
     public static let crashReportAskAnswered = "crashReportAskAnswered"
@@ -159,7 +159,7 @@ public final class AppSettings {
     }
   }
 
-  /// Settings > General > Warn before quitting (BH-177). Off by default: Cmd-Q quits without asking.
+  /// Settings > General > Warn before quitting (BH-177). Off by default.
   public var warnsBeforeQuitting: Bool {
     get { bool(Key.shouldWarnBeforeQuitting, default: false) }
     set {
