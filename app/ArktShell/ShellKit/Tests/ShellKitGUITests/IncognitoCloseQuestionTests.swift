@@ -11,8 +11,8 @@ final class IncognitoCloseQuestionTests: XCTestCase {
   private var folder: URL!
   private var engine: InMemoryEngine!
   private var powerOff: NotificationCenter!
-  private var set: ShellWindowSet!
-  private var question: IncognitoCloseQuestion { set.incognitoClose }
+  private var windows: ShellWindowSet!
+  private var question: IncognitoCloseQuestion { windows.incognitoClose }
 
   override func setUp() async throws {
     _ = NSApplication.shared
@@ -20,23 +20,23 @@ final class IncognitoCloseQuestionTests: XCTestCase {
     folder = FileManager.default.temporaryDirectory.appending(path: "arkt-incognito-\(UUID().uuidString)")
     engine = InMemoryEngine(downloadFolder: folder)
     powerOff = NotificationCenter()
-    set = ShellWindowSet(engine: engine, sidebar: StubSidebar.sample())
-    set.incognitoClose = IncognitoCloseQuestion(powerOff: powerOff)
-    set.downloads = DownloadsCenter(engine: engine, settings: AppSettings.ephemeral())
-    set.downloads?.announce = { _ in }
+    windows = ShellWindowSet(engine: engine, sidebar: StubSidebar.sample())
+    windows.incognitoClose = IncognitoCloseQuestion(powerOff: powerOff)
+    windows.downloads = DownloadsCenter(engine: engine, settings: AppSettings.ephemeral())
+    windows.downloads?.announce = { _ in }
   }
 
   override func tearDown() async throws {
     question.withdraw()
     for id in engine.windowIDs { engine.closeWindow(id) }
-    for controller in set.controllers { controller.close() }
+    for controller in windows.controllers { controller.close() }
     try? FileManager.default.removeItem(at: folder)
-    set = nil
+    windows = nil
     engine = nil
   }
 
   private func incognito(withPage: Bool = true) -> ShellWindowController {
-    let window = set.openWindow(opensFirstTab: false)
+    let window = windows.openWindow(opensFirstTab: false)
     window.makeIncognito()
     if withPage { window.openPrivately(EngineWorld.url("private")) }
     return window
@@ -85,11 +85,11 @@ final class IncognitoCloseQuestionTests: XCTestCase {
 
   func testNormalAndBlankWindowsAskNothing() throws {
     start()
-    let blank = set.openWindow(opensFirstTab: false)
+    let blank = windows.openWindow(opensFirstTab: false)
     blank.makeBlank()
     blank.openPrivately(EngineWorld.url("blank"))
     try assertClosesUnasked(blank, "a blank window")
-    try assertClosesUnasked(set.openWindow(), "a normal window")
+    try assertClosesUnasked(windows.openWindow(), "a normal window")
   }
 
   func testOnlyTheLastOneWithAPageAsks() throws {
@@ -145,7 +145,7 @@ final class IncognitoCloseQuestionTests: XCTestCase {
     gate.withdrawCloseQuestion = { [question] in question.withdraw() }
     start()
     try pressClose(window)
-    XCTAssertEqual(gate.begin(.init(downloads: { [set] in set?.runningDownloadCount ?? 0 })), .ask(.downloads(1)))
+    XCTAssertEqual(gate.begin(.init(downloads: { [windows] in windows?.runningDownloadCount ?? 0 })), .ask(.downloads(1)))
     XCTAssertNil(question.sheet)
     XCTAssertNil(window.window?.attachedSheet)
     XCTAssertFalse(window.isClosed)
@@ -166,9 +166,9 @@ final class IncognitoCloseQuestionTests: XCTestCase {
     model.reduceMotion = { true }
     let center = SidebarBannerCenter(model: model, powerOff: powerOff)
     center.activate = {}
-    set.sidebarBanner = center
+    windows.sidebarBanner = center
     defer { center.withdraw() }
-    let normal = set.openWindow(), window = incognito()
+    let normal = windows.openWindow(), window = incognito()
     start()
     try pressClose(window)
     XCTAssertNotNil(question.sheet)
