@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import EngineAPI
 import EngineAPITestSupport
+import Motion
 import XCTest
 @testable import ShellUI
 
@@ -128,6 +129,16 @@ final class TabKeyboardNavigationTests: XCTestCase {
     XCTAssertEqual(pill.label.stringValue, "\(hiddenAbove) more above")
     XCTAssertTrue(pill.superview === page)
     XCTAssertEqual(pill.accessibilityIdentifier(), AXID.TabSwitcher.overflowPill)
+  }
+
+  func testUnderReduceMotionThePillFadesInOnTheEaseOutWithoutMoving() throws {
+    let pill = SidebarOverflowPill(frame: NSRect(x: 0, y: 0, width: 80, height: 20))
+    pill.present(reduceMotion: true)
+    let layer = try XCTUnwrap(pill.layer)
+    let fade = try XCTUnwrap(layer.animation(forKey: "pill.fade") as? CABasicAnimation)
+    XCTAssertEqual(fade.keyPath, "opacity")
+    XCTAssertEqual(fade.timingFunction?.points, MotionCurve.strongEaseOut.timingFunction.points)
+    XCTAssertTrue(CATransform3DIsIdentity(layer.transform))
   }
 
   func testARowAlreadyInViewNeitherScrollsNorShowsThePill() {
