@@ -32,7 +32,8 @@ public protocol EnginePreferences: AnyObject {
 
   /// Whether sites may not use cookies inside other sites; on until the user turns it off. Nil: not available.
   var thirdPartyCookieBlocking: EnginePreference<Bool>? { get }
-  /// The user's choice, for the requests that follow. Private windows always block.
+  /// The user's choice, for the requests that follow. Incognito windows always block once they have a profile of their
+  /// own (#557); until then, and in Blank windows, the choice counts too.
   func setThirdPartyCookieBlocking(_ isBlocking: Bool)
   /// Forgets the user's choice.
   func resetThirdPartyCookieBlocking()
