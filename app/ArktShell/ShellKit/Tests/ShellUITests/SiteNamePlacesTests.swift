@@ -27,6 +27,7 @@ struct SiteNamePlacesTests {
   private func shown(_ field: NSTextField) -> String {
     let text = field.attributedStringValue
     #expect(ceil(text.size().width) + 4 <= field.frame.width + 0.5, "\(text.string) needs no further cut")
+    #expect(field.cell?.expansionFrame(withFrame: field.bounds, in: field).isEmpty == true, "\(text.string) is cut")
     return text.string
   }
 

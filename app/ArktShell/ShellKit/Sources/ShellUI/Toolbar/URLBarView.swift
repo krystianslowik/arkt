@@ -88,6 +88,8 @@ public final class URLBarView: NSView {
   let siteGlyph = NSImageView()
   static let siteGlyphSize: CGFloat = 14
   static let siteGlyphGap: CGFloat = 6
+  /// What the Toolbar's centered label needs beside its text more than a natural-aligned one, or it cuts the text.
+  private var centeredInset: CGFloat { showsPill ? 0 : 4 }
   /// Which part a left mouse down landed on; cleared on its mouse up.
   private enum Press { case bar, siteGlyph }
   private var press: Press?
@@ -151,8 +153,8 @@ public final class URLBarView: NSView {
 
   /// Shortens the text to `width` by the shell's rule for site names (`SiteText`).
   private func fitShownText(width: CGFloat) {
-    guard width > 0 else { return }
-    let shown = site.fitted(width: width, font: Self.font(showsPill: showsPill))
+    guard width > centeredInset else { return }
+    let shown = site.fitted(width: width - centeredInset, font: Self.font(showsPill: showsPill))
     for label in labels where label.stringValue != shown { label.stringValue = shown }
   }
 
@@ -215,7 +217,7 @@ public final class URLBarView: NSView {
     let lead = glyph + Self.siteGlyphGap
     fitShownText(width: available - lead)
     // The pill keeps the glyph at its leading inset; the centered Toolbar text carries it just before the text.
-    let textWidth = min(ceil(label.attributedStringValue.size().width) + 4, max(0, available - lead))
+    let textWidth = min(ceil(label.attributedStringValue.size().width) + 4 + centeredInset, max(0, available - lead))
     let start = showsPill ? inset : max(inset, ((bounds.width - lead - textWidth) / 2).rounded())
     siteGlyph.frame = NSRect(x: start, y: ((bounds.height - glyph) / 2).rounded(), width: glyph, height: glyph)
     let labelX = start + lead
