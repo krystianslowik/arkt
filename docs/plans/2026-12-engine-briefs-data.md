@@ -819,22 +819,32 @@ engine work, and the row should not appear in Settings.
 it works today for keys with Command. The engine half is contract rule 40, `reportsPageKeys`. Size S, no patch expected.
 
 1. **Left by the page:** `ArktBrowserWindow::HandleKeyboardEvent` already gives an unused key with Command to the main menu, and
-   `ForwardUnhandledKeyDown` tells the shell an unused Esc or F6. Let it also tell keys with Control, and F1 to F20. (read in our source)
-2. **Used by the page:** call `keyDownUsedByPage` for the keys of `NSEvent.isPageShortcut` that the page handled. Where Chromium tells this
-   was not read. The first place to look is `RenderWidgetHost::InputEventObserver`, which hears each acknowledged event. (assumption)
-3. **Never tell typing.** Only keys with Command or Control, and F1 to F20, leave the engine.
-4. **Not the docked Developer Tools (#1261).** A key they use is not used by the page: do not tell it, or Command-F in the tools shows
+   `ForwardUnhandledKeyDown` tells the shell an unused Esc or F6. Let it also tell keys with Control, and F1 to F20. **With the tab:** it
+   sends `inTab:nil` today, and rule 40 fails without the tab. (read in source)
+2. **Used by the page:** call `keyDownUsedByPage`, also with the tab, for the keys of `NSEvent.isPageShortcut` that the page handled.
+   `RenderWidgetHost::InputEventObserver::OnInputEventAck` tells it, with the state `kConsumed`. A cross-site frame has a
+   `RenderWidgetHost` of its own: observe those too, or keys used inside such a frame are missed. (read in source)
+3. **One press, one report.** Count only `kRawKeyDown`. For a key with Command or Control Chromium's Mac view also sends a made-up
+   `kChar`, and with an input method a fake key down with key code 0xE5. The page answers each of them. (read in source)
+4. **Never tell typing.** Only keys with Command or Control, and F1 to F20, leave the engine.
+5. **Not the docked Developer Tools (#1261).** A key they use is not used by the page: do not tell it, or Command-F in the tools shows
    the toast.
-5. **Give back the same event.** The shell knows a late answer by the event's own time, so "Press twice" runs the command once.
+6. **Give back the same event.** The shell knows a late answer by the event's own time, so "Press twice" runs the command once. The
+   observer gets a `WebInputEvent` without the `NSEvent` (read in source). `PreHandleKeyboardEvent` sees both before the page does: keep
+   the `NSEvent` there, with the web event's time and key code, and take it out again when the answer with the same two comes. Drop what
+   is left when the page goes away. (assumption: both values are unchanged in the answer, also from a cross-site frame)
+
+**Never told.** A key an extension's shortcut took, a page that never answers, and an unused key whose page was hidden before it answered.
+Rule 40 names them, and the shell waits for none of them. (read in source)
 
 **Keys the engine keeps for itself.** Only six commands are fixed: Quit, Close Tab, Close Window, New Tab, New Window and New Incognito
-Window. The user can give every other key to the page. Chromium also reserves keys before the page sees them (`IsReservedCommandOrKey`),
-and it does not ask the shell. Check that a key the user gave away, such as Command-L or Command-D, really reaches the page, and list each
-one that does not. (assumption)
+Window. The user can give every other key to the page. Chrome's own list of reserved keys (`IsReservedCommandOrKey`) is not asked in our
+engine, and `PreHandleKeyboardEvent` takes only extension shortcuts (read in source). So Command-L and Command-D should reach the page
+once they are given away (assumption): try both. Keys that macOS keeps for itself (`EventIsReservedBySystem`) never reach a page.
 
 Text editing keys (Command-C and the like) count as used by the page. The shell shows nothing for them, because they are not commands
 that Settings can change.
 
 **Smoke:** a page that cancels Command-S shows the toast once; a page that does not lets Save Page As open. With Press twice, the first
 Command-S goes to the page and the second within a second opens Save Page As, once. On a page that leaves the key, two quick presses
-open it once too. The same with a Control key.
+open it once too. The same with a Control key, with the page in a cross-site frame, and with an input method on.

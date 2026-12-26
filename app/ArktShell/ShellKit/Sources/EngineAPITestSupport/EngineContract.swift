@@ -339,8 +339,9 @@ public struct EngineHarness {
 /// 40. Shortcuts in a page (#441). With `reportsPageKeys` each key down with Command or Control, and each F1 to F20,
 ///     that goes to a page is told to its window's host once, with the tab: `keyDownUsedByPage` when the page used it
 ///     (`preventDefault`, or an editing command of its own), else `handleUnhandledKeyDown`. An unused one with Command
-///     goes to the main menu instead. Typing is never told. Needs `pressPageKey`. Not applicable to an engine whose
-///     `reportsPageKeys` is false.
+///     goes to the main menu instead. Typing is never told. Three presses may stay untold: one an extension's shortcut
+///     took, one the page never answers, and an unused one whose page was hidden before it answered. Needs
+///     `pressPageKey`. Not applicable to an engine whose `reportsPageKeys` is false.
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.
