@@ -340,8 +340,8 @@ public protocol EngineClient: AnyObject {
   // MARK: Bookmarks (#639, EngineBookmarks.swift)
 
   /// At most `limit` bookmarks of the profile in which every word of `text` starts a word of the title, the address or
-  /// a folder's name, the engine's best first (contract rule 35). The name of the import's own folder,
-  /// `BookmarkMatch.importFolder`, is not searched. None for a text without a word, and none while the bookmarks are
+  /// a folder's name, the engine's best first (contract rule 35). Case is ignored, and so are accents, but not those in
+  /// an address. The name of the import's own folder, `BookmarkMatch.importFolder`, is not searched. None for a text without a word, and none while the bookmarks are
   /// still being read: it never waits for them. A private window asks the same; reading writes nothing. Default: none.
   func bookmarks(matching text: String, limit: Int) async -> [BookmarkMatch]
 
