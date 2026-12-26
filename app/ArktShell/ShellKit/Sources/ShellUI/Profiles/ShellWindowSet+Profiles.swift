@@ -26,11 +26,12 @@ extension ShellWindowSet {
 
   /// Before the page of `little` goes to `space` (nil: the one Open in names): when that Space has another profile, the
   /// page opens again there, so the same question as for a move in the sidebar comes first, and the profile opens. The
-  /// page then goes to the Space it was asked about, whatever a window shows by then.
+  /// page then goes to the Space it was asked about, whatever a window shows by then. With one profile the page finds
+  /// its Space when it lands, as ever.
   func prepareOpenIn(_ space: SpaceID?, from little: LittleArktWindowController,
                      go: @escaping @MainActor (SpaceID?) -> Void) {
     guard let target = space.flatMap({ sidebar.space($0) }) ?? openInSpace() else { return go(space) }
-    guard target.profile != little.profile.rawValue else { return go(target.id) }
+    guard target.profile != little.profile.rawValue else { return go(engine.offersProfiles ? target.id : space) }
     profileMover.movePage(to: target, on: little.window) { go(target.id) }
   }
 

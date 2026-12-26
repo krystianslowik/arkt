@@ -198,35 +198,35 @@ extension SettingsWindowController {
     }
     let field = SettingsProfileNameField(name: profile.name)
     identify(field.field, .spaces, "profileName")
-    let block = SettingsProfileBlock(monogram: SettingsProfileMonogram(name: profile.name, color: profile.color),
-                                     name: field, close: rowButton(profile, use: use, isOpen: true), lines: lines,
-                                     footer: footer)
-    block.setAccessibilityElement(true)
-    block.setAccessibilityRole(.group)
-    block.setAccessibilityLabel("\(profile.name) details")
-    block.setAccessibilityIdentifier(AXID.Settings.control("spaces", "profileDetails.\(id)"))
-    field.onChange = { [weak self, weak block] text in
+    let details = SettingsProfileBlock(monogram: SettingsProfileMonogram(name: profile.name, color: profile.color),
+                                       name: field, close: rowButton(profile, use: use, isOpen: true), lines: lines,
+                                       footer: footer)
+    details.setAccessibilityElement(true)
+    details.setAccessibilityRole(.group)
+    details.setAccessibilityLabel("\(profile.name) details")
+    details.setAccessibilityIdentifier(AXID.Settings.control("spaces", "profileDetails.\(id)"))
+    field.onChange = { [weak self, weak details] text in
       // A name that is taken shows at once; an empty one only when it is to be saved, as the user may be retyping it.
       let problem = self?.offeredProfiles?.nameProblem(text, for: id)
-      self?.show(problem == .empty ? nil : problem, in: block)
+      self?.show(problem == .empty ? nil : problem, in: details)
     }
-    field.onReturn = { [weak self, weak block] text in
+    field.onReturn = { [weak self, weak details] text in
       guard let self, let profiles = offeredProfiles else { return }
       if let problem = profiles.nameProblem(text, for: id) {
-        show(problem, in: block)
+        show(problem, in: details)
         announce(problem.text)
       } else {
         renameProfile(id, to: text)
       }
     }
-    field.onLeave = { [weak self, weak block] _ in
+    field.onLeave = { [weak self, weak details] _ in
       self?.commitProfileName(refreshes: false)            // the click that took the keyboard is still going on
-      self?.show(nil, in: block)
+      self?.show(nil, in: details)
       self?.scheduleProfilesRefresh()
     }
     field.onEscape = { [weak self] in self?.cancelOperation(nil) }
     profileNameField = field
-    return block
+    return details
   }
 
   private func show(_ problem: ProfileNameProblem?, in block: SettingsProfileBlock?) {
@@ -247,25 +247,25 @@ extension SettingsWindowController {
     let create = ArchivePillButton(style: .primary, title: "Create")
     create.disabledOpacity = Float(SettingsTokens.disabledControlAlpha)
     let monogram = SettingsProfileMonogram(name: field.original, color: Self.nextColor(state.profiles))
-    let block = SettingsProfileBlock(monogram: monogram, name: field, close: nil, lines: [],
-                                     footer: .create(cancel: cancel, create: create))
-    block.setAccessibilityElement(true)
-    block.setAccessibilityRole(.group)
-    block.setAccessibilityLabel(Self.newProfileTitle)
+    let details = SettingsProfileBlock(monogram: monogram, name: field, close: nil, lines: [],
+                                       footer: .create(cancel: cancel, create: create))
+    details.setAccessibilityElement(true)
+    details.setAccessibilityRole(.group)
+    details.setAccessibilityLabel(Self.newProfileTitle)
     target(cancel) { [weak self] in self?.stopNamingProfile() }
     target(create) { [weak self] in self?.createProfile() }
     identify(cancel, .spaces, "cancelProfile")
     identify(create, .spaces, "createProfile")
-    field.onChange = { [weak self, weak block, weak create, weak monogram] text in
+    field.onChange = { [weak self, weak details, weak create, weak monogram] text in
       let problem = self?.offeredProfiles?.nameProblem(text, for: nil)
       create?.isEnabled = problem == nil
       monogram?.name = text
-      self?.show(problem == .empty ? nil : problem, in: block)
+      self?.show(problem == .empty ? nil : problem, in: details)
     }
-    field.onReturn = { [weak self, weak block] text in
+    field.onReturn = { [weak self, weak details] text in
       guard let self else { return }
       if let problem = offeredProfiles?.nameProblem(text, for: nil) {
-        show(problem, in: block)
+        show(problem, in: details)
         announce(problem.text)
       } else {
         createProfile()
@@ -273,7 +273,7 @@ extension SettingsWindowController {
     }
     field.onEscape = { [weak self] in self?.stopNamingProfile() }
     profileNameField = field
-    return block
+    return details
   }
 
   /// "New Profile", or "New Profile 2" when that exists.

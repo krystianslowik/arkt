@@ -468,7 +468,10 @@ final class ProfilesSettingsTests: XCTestCase {
     let work = EngineProfileID(f.work)
     window.activate(node: try XCTUnwrap(f.source.children(of: .today(f.office)).first))
     XCTAssertEqual(f.engine.windowIDs.map(f.engine.profile(of:)), [work], "the case under test")
+    let emptied = try XCTUnwrap(f.engine.windowIDs.first)
     try f.picker(f.office).select("Default")
+    XCTAssertFalse(f.engine.tabIDs.contains { f.engine.snapshot(of: $0)?.window == emptied }, "its page is gone")
+    f.engine.engineCloseWindow(emptied, reason: .lastTabClosed)      // as Chromium does with its last tab
     XCTAssertFalse(f.engine.windowIDs.contains { f.engine.profile(of: $0) == work })
     XCTAssertFalse(window.isClosed)
     let isGone = await f.model.delete(f.work).value
@@ -483,12 +486,12 @@ final class ProfilesSettingsTests: XCTestCase {
     f.engine.openProfiles = [.default]
     f.engine.heldProfiles = [old]
     try f.picker(f.home).select("Old")
-    waitUntil("the profile is asked for") { f.engine.waitingOpens(of: old) == 1 }
+    await suspendUntil("the profile is asked for") { f.engine.waitingOpens(of: old) == 1 }
     let isGone = await f.model.delete(f.old).value
     XCTAssertFalse(isGone)
     XCTAssertTrue(f.engine.deletedProfiles.isEmpty)
     f.engine.finishOpening(old)
-    waitUntil("the Space has it") { f.source.space(f.home)?.profile == f.old }
+    await suspendUntil("the Space has it") { f.source.space(f.home)?.profile == f.old }
   }
 
   func testNothingTakesAProfileThatIsBeingDeleted() async throws {

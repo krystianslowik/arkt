@@ -8,6 +8,7 @@ import AppKit
 @MainActor
 final class SettingsProfileMonogram: NSView {
   static let side: CGFloat = 24
+  private static let letterSize: CGFloat = 12
   /// By `SettingsProfile.color`. White has at least 5.2:1 on each.
   static let colors: [RGBA] = [0x5F6E50, 0x4A6A98, 0x85607A, 0x5A6B7C, 0x8A6638, 0x8C5A50, 0x3F7272, 0x6A62A0]
     .map { .srgb(hex: $0) }
@@ -31,7 +32,7 @@ final class SettingsProfileMonogram: NSView {
   override func draw(_ dirtyRect: NSRect) {
     color.nsColor().setFill()
     ControlStyle.bezier(in: bounds, corner: ShellRadius.small).fill()
-    let font = NSFont.systemFont(ofSize: 12, weight: .bold)
+    let font = NSFont.systemFont(ofSize: Self.letterSize, weight: .bold)
     let text = NSAttributedString(string: letter, attributes: [.font: font, .foregroundColor: NSColor.white])
     let size = text.size()
     text.draw(at: NSPoint(x: ((bounds.width - size.width) / 2).rounded(),

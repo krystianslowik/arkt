@@ -93,6 +93,7 @@ final class ProfileWindowTests: XCTestCase {
     try f.load(f.homeTabs[0])
     let first = try XCTUnwrap(f.window.engineWindow)
     f.window.sidebarController.showSpace(f.office)
+    waitUntil("Office's tab opens") { f.window.currentNode == f.officeTabs[0] }
     let second = try XCTUnwrap(f.window.engineWindow)
 
     XCTAssertNotEqual(first, second)
@@ -107,7 +108,7 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertEqual(Set(f.engine.windowIDs), [first, second], "going back makes no new one")
     XCTAssertTrue(f.engine.isInFront(first))
     XCTAssertFalse(f.engine.isInFront(second))
-    XCTAssertEqual(f.window.currentNode, f.homeTabs[0])
+    waitUntil("Home's tab is back") { f.window.currentNode == f.homeTabs[0] }
   }
 
   func testCommandsAndNewPagesReachTheProfileInFront() throws {
@@ -149,6 +150,7 @@ final class ProfileWindowTests: XCTestCase {
 
     XCTAssertEqual(f.window.currentNode, f.homeTabs[0], "nothing on screen changes")
     f.window.sidebarController.showSpace(f.office)
+    waitUntil("Office shows a tab") { f.window.currentNode != nil }
     XCTAssertEqual(f.window.currentNode, f.officeTabs[0])
   }
 
@@ -158,6 +160,7 @@ final class ProfileWindowTests: XCTestCase {
     let old = try XCTUnwrap(f.engineWindow(f.work))
     let kept = try f.load(f.homeTabs[0])
     f.engine.closeTab(page)
+    f.engine.engineCloseWindow(old, reason: .lastTabClosed)      // as Chromium does with its last tab
 
     XCTAssertNil(f.engineWindow(f.work))
     XCTAssertFalse(f.window.isClosed)
@@ -507,6 +510,55 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertEqual(f.questions.count, 1, "only the move itself asked")
     XCTAssertEqual(f.window.currentNode, f.homeTabs[0], "shown as before")
     XCTAssertEqual(try f.profile(ofPage: f.homeTabs[0]), .default)
+  }
+
+  /// Two panes that both ask: one leaves and one stays, then both leave. No pane is left as a closed one.
+  func testUndoAsksEachPaneAndShowsTheSplitAgain() throws {
+    let f = try makeFixture()
+    let (first, second) = (f.homeTabs[0], f.homeTabs[1])
+    let split = try f.source.mutate { try $0.createSplit(of: [first, second]) }
+    let section = board(f)
+    section.move([split], toSpace: f.office)
+    let one = try f.load(first), two = try XCTUnwrap(f.window.engineTab(of: second))
+    f.engine.holdClose(one)
+    f.engine.holdClose(two)
+
+    section.undo()
+    XCTAssertTrue(f.engine.answerDialog(one, accept: true))
+    waitUntil("the second pane asks") { f.engine.snapshot(of: two)?.isClosing == true }
+    XCTAssertNil(f.window.engineTab(of: first), "not loaded again between the questions")
+    XCTAssertTrue(f.engine.answerDialog(two, accept: false))
+    waitUntil("the refusal") { section.toasts.current?.text == ProfileMover.staysOpen }
+    XCTAssertEqual(f.source.spaceID(containing: split), f.office)
+    XCTAssertEqual(f.window.engineTab(of: second), two)
+    let again = try XCTUnwrap(f.window.engineTab(of: first), "its pane shows its page again")
+    XCTAssertEqual(f.window.splitState.closedPanes, [])
+
+    f.engine.holdClose(again)
+    section.undo()
+    XCTAssertTrue(f.engine.answerDialog(again, accept: true))
+    waitUntil("the second pane asks again") { f.engine.snapshot(of: two)?.isClosing == true }
+    XCTAssertNil(f.window.engineTab(of: first), "not loaded again between the questions")
+    XCTAssertTrue(f.engine.answerDialog(two, accept: true))
+    waitUntil("the move is taken back") { f.source.spaceID(containing: split) == f.home }
+    XCTAssertEqual(f.window.splitState.closedPanes, [])
+    for pane in [first, second] { XCTAssertEqual(try f.profile(ofPage: pane), .default) }
+  }
+
+  /// The page that asks is closed for good meanwhile: the move before stays.
+  func testUndoDoesNotGoOnToAnOlderMoveAfterAnAnswer() async throws {
+    let f = try makeFixture()
+    let section = board(f)
+    section.move([f.homeTabs[0]], toSpace: f.office)
+    section.move([f.homeTabs[1]], toSpace: f.office)
+    let page = try f.load(f.homeTabs[1])
+    f.engine.holdClose(page)
+    section.undo()
+    f.window.close(node: f.homeTabs[1])
+    XCTAssertTrue(f.engine.answerDialog(page, accept: true))
+    await suspendUntil("the row is archived") { f.source.node(f.homeTabs[1]) == nil }
+    for _ in 0..<50 { await Task.yield() }
+    XCTAssertEqual(f.source.spaceID(containing: f.homeTabs[0]), f.office)
   }
 
   /// A tab that came into a moved folder later goes back with it, and its page does not run on in the other profile.

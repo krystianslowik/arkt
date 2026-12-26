@@ -69,6 +69,7 @@ struct ControlStyleLintTests {
   static let ungrouped: [String: String] = [
     "Settings/SettingsPanes.swift": "one button to a row",
     "Settings/SettingsPanes+Extensions.swift": "one button to a row",
+    "Settings/SettingsPanes+Profiles.swift": "makes the buttons that SettingsProfileBlock groups",
     "Import/BrowserDataImportSheet.swift": "makes the buttons that ImportContentView groups",
   ]
 

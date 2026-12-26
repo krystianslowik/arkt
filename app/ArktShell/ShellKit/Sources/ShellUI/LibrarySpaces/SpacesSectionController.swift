@@ -488,19 +488,21 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   /// one goes before it. When only some rows are refused, the others go back and the refused ones stay where they are.
   ///
   /// A page that has to open again in its old profile and asks before it closes is asked first (#101). The move stays
-  /// the newest until every page has agreed to go; one that stays, or that waits for an answer already, stops it.
+  /// the newest until every page has agreed to go; one that stays, or that waits for an answer already, stops it. After
+  /// an answer (`isAnswered`) the same move goes on, and never an older one.
   private func step(from: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>,
                     to: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>, verb: String,
-                    triesOlder: Bool = true) {
+                    triesOlder: Bool = true, isAnswered: Bool = false) {
     toasts.dismiss { $0.kind == .undo }
     while let move = self[keyPath: from].last {
       let tabs = mover.tabsChangingProfile(undoing: move)
       if let profileMover, !tabs.isEmpty {
         if profileMover.isWaitingToClose(tabs) { return showError(ProfileMover.waitsToClose) }
+        if !isAnswered { profileMover.showLeftPages() }           // of an Undo that never got its answer
         let asks = profileMover.askBeforeClosing(tabs) { [weak self] leaves in
           guard let self else { return }
           if leaves, self[keyPath: from].last == move {
-            return step(from: from, to: to, verb: verb, triesOlder: triesOlder)
+            return step(from: from, to: to, verb: verb, triesOlder: false, isAnswered: true)
           }
           profileMover.showLeftPages()
           if !leaves { showError(ProfileMover.staysOpen) }

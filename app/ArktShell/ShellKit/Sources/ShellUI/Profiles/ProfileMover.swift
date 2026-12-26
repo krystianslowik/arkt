@@ -31,7 +31,7 @@ public final class ProfileMover {
   private(set) var leaving: Set<EngineProfileID> = []
   /// The page whose leave-site question an Undo waits for.
   private var leaveObservation: EngineObservation?
-  /// The rows whose pages were let go for an Undo, with the window that showed each.
+  /// The rows whose pages the user let go for the Undo under way, in that order, with the window that showed each.
   private var left: [(window: ShellWindowController, node: NodeID)] = []
 
   /// `windows`: every window that can have a page of a row.
@@ -147,9 +147,8 @@ public final class ProfileMover {
           switch event {
           case .closeCancelled(tab): self?.pageAnswered(false, answered)
           case .tabClosed(tab, let reason):
-            self?.leaveObservation?.cancel()
-            guard reason == .client, let self else { return }
-            left.removeAll { $0.window === window }
+            guard let self else { return }
+            guard reason == .client else { return endWithoutAnswer() }
             left.append((window, node))
             if let url, case .tab(_, let stored, _)? = source.node(node), stored != url { addresses[node] = url }
             pageAnswered(true, answered)
@@ -171,13 +170,36 @@ public final class ProfileMover {
     Task { answered(leaves) }
   }
 
-  /// The Undo did not go on: windows whose page was let go show its row again.
+  /// The page went another way, as with its window: that ends the Undo.
+  private func endWithoutAnswer() {
+    leaveObservation?.cancel()
+    leaveObservation = nil
+    _ = takeLeftPages()
+  }
+
+  /// The rows let go so far, no longer marked as panes the user closed.
+  private func takeLeftPages() -> [(window: ShellWindowController, node: NodeID)] {
+    defer { left = [] }
+    for page in left { page.window.splitState.closedPanes.remove(page.node) }
+    return left
+  }
+
+  /// The Undo did not go on: a window without a page shows the last one let go again, and a split on screen all its
+  /// panes.
   func showLeftPages() {
-    let rows = left
-    left = []
-    for (window, node) in rows where !window.isClosed && source.node(node) != nil && window.currentTab == nil {
-      window.activate(node: node)
+    let rows = takeLeftPages().filter { !$0.window.isClosed && source.node($0.node) != nil }
+    for (window, node) in rows.reversed() {
+      if window.currentTab == nil {
+        window.activate(node: node)
+      } else if let current = window.currentNode, current != node, let split = split(of: node),
+                split == self.split(of: current) {
+        window.activate(node: current)
+      }
     }
+  }
+
+  private func split(of node: NodeID) -> NodeID? {
+    if case .split(let split)? = source.parent(of: node) { split } else { nil }
   }
 
   /// Whether `profile` is still there to open: Default, or one the sidebar knows that is not being deleted.
@@ -228,11 +250,10 @@ public final class ProfileMover {
     let windows = self.windows().filter { !$0.isPrivateWindow && !$0.isClosed }
     windows.forEach { $0.beginPageChange() }
     defer { windows.forEach { $0.endPageChange() } }
-    let gone = left.filter { page in tabs.contains(page.node) && windows.contains { $0 === page.window } }
-    left = []
-    let shown = gone + windows.compactMap { window in
-      if gone.contains(where: { $0.window === window }) { return nil }
-      return window.currentNode.flatMap { tabs.contains($0) ? (window: window, node: $0) : nil }
+    let gone = takeLeftPages().filter { tabs.contains($0.node) }
+    let shown = windows.compactMap { window in
+      let node = gone.last { $0.window === window }?.node ?? window.currentNode.flatMap { tabs.contains($0) ? $0 : nil }
+      return node.map { (window: window, node: $0) }
     }
     var released: [Released] = []
     var isHeld = false
