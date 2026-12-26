@@ -163,6 +163,21 @@ final class PagePromptCardTests: XCTestCase {
     XCTAssertTrue(engine.promptState.open.isEmpty && prompts.pending(tab).isEmpty)
   }
 
+  /// Choosing turns Connect on where it stands, and a sixth device only makes the list scroll: nothing moved, so the
+  /// next press counts even when the card is placed again in between.
+  func testAChoiceOrASixthDeviceDoesNotProtectTheCardAgain() throws {
+    let card = try raise(devices(["a", "b", "c", "d", "e"]))
+    let panel = try XCTUnwrap(messages.panel(for: tab))
+    card.list?.rows[0].performClick(nil)
+    messages.refresh()
+    XCTAssertFalse(panel.isProtected)
+    engine.changePagePrompt(try XCTUnwrap(prompts.pending(tab).first?.id), to: devices(["a", "b", "c", "d", "e", "f"]))
+    messages.refresh()
+    XCTAssertFalse(panel.isProtected)
+    card.confirmButton.performClick(nil)
+    XCTAssertEqual(answers, [.device("a")])
+  }
+
   func testDevicesArriveWithoutMovingTheChoice() throws {
     let card = try raise(devices([]))
     XCTAssertEqual(card.list?.emptyLabel.stringValue, "Looking for devices...")

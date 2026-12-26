@@ -349,7 +349,7 @@ final class MessagePanel: AnchoredPanel {
   /// again: the pointer may now be on another one. A window that moves takes them along.
   private func followAnswers() {
     guard let parent = panel.parent, let card else { return }
-    let place = card.keyboardControls.map { control in
+    let place = card.answerButtons.map { control in
       panel.convertToScreen(control.convert(control.bounds, to: nil))
         .offsetBy(dx: -parent.frame.minX, dy: -parent.frame.maxY)
     }

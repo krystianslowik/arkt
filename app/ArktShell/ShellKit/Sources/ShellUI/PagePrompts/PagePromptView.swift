@@ -479,6 +479,12 @@ extension PagePromptView: MessageCardContent {
     return all.filter { !$0.isHidden && $0.isEnabled }
   }
 
+  /// Also those that are off: one that goes on where it stands has not moved. What stands in the list is
+  /// `PagePromptContent.changesButtons`' matter.
+  var answerButtons: [NSButton] {
+    [leadingButton, cancelButton, confirmButton, closeButton].filter { !$0.isHidden }
+  }
+
   /// Where one fills in or chooses, else what changes nothing.
   var keyboardStart: Int {
     guard userNameField == nil, list?.rows.isEmpty != false else { return 0 }
