@@ -97,7 +97,8 @@ extension EngineContract {
     try await wait("the page's click") { drivers.pageClicks(engine, tab) == 1 }
     try require(clicksBefore == [0], "the shell is asked before the page gets the click")
 
-    // Its page is gone: the engine opens the site only when the shell does not.
+    // Its page is gone: the engine opens the site only when the shell does not, and in the notification's profile (not
+    // checked: the harness has one).
     let ids = [try await drivers.send(engine, tab, "One", nil), try await drivers.send(engine, tab, "Two", nil)]
     engine.closeTab(tab, mode: .skipUnloadHandlers)
     try await wait("the close of \(tab)") { !engine.tabIDs.contains(tab) }

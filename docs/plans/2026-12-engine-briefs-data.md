@@ -609,7 +609,8 @@ And only the shell knows the row of a closed page. So the engine tells the shell
   (#705). After a crash the mark is all that is left. Without one the engine says nil, and the shell takes the notification away and opens
   nothing. Report what still stands at every start.
 - **A click goes to the shell first**, from the hunk in point 3, before the page gets it. It also comes when the document is gone. The shell
-  answers whether it showed something. `DidDispatchClickEvent` must open the site only when the answer is no, so it needs a check too.
+  answers whether it showed something. `DidDispatchClickEvent` must open the site only when the answer is no, so it needs a check too,
+  and it must open it in the notification's own profile.
 - **A click waits** until the shell is ready. The shell attaches after the launch window is open and the session restored.
 - **`close(id)`** takes one away. The shell calls it for each notification of a private window that closes, blank windows included.
 - **Service workers belong to it too**, with the same origin, profile and mark. If a page asked (`registration.showNotification`), its tab and
