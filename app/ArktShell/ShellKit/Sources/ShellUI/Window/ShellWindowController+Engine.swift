@@ -338,6 +338,9 @@ extension ShellWindowController {
     panel.onRemove = { [weak panel] action in panel?.presentRemoveSheet(for: action) }    // #720
     panel.cycleAnchor = { [weak self] in self?.extensionCycleAnchor }                    // #599
     panel.cycleAllowed = { [weak self] in self?.onboarding == nil }
+    panel.isPrivateWindow = { [weak self] in                                             // #917; not a blank window
+      self?.isPrivateWindow == true && self?.sidebarController.presentation == .incognito
+    }
     panel.startCycleRouting()
     (window as? ShellWindow)?.keyEquivalentHandler = { [weak self] event in self?.takeCycleKey(event) ?? false }
     extensionsButton = button
