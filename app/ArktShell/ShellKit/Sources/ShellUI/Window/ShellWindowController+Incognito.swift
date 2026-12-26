@@ -204,9 +204,7 @@ extension ShellWindowController {
 
   /// The page Close Oldest would close now: the earliest-opened page that is neither shown nor playing sound.
   var privatePageToCloseOldest: TabID? {
-    privatePageOrder.oldestClosable(shown: currentTab) { [engine] in
-      engine.snapshot(of: $0).map(PrivatePageOrder.isPlaying) ?? false
-    }
+    privatePageOrder.oldestClosable(shown: currentTab, isPlaying: playsMedia)
   }
 
   /// The toast for a page refused at the cap, with Close Oldest while a page can be closed. Close Oldest picks again
