@@ -5,10 +5,12 @@ import Testing
 /// window closes (`DestroyProfileOnBrowserClose`, on by default on macOS); the shell keeps running with no window
 /// (#241) and opens its first window later, which a dead profile turns into an abort in `CreateBrowserWindow`.
 /// Three Chromium features stay off until Arkt draws their UI natively (engine connector design, E1), and the
-/// HTTPS-First dialog stays off so HTTPS-First shows its interstitial instead (#846).
+/// HTTPS-First dialog stays off so HTTPS-First shows its interstitial instead (#846). FedCM stays off until Arkt draws
+/// its account chooser (#1263), and email verification until Arkt shows its notices (#1269).
 struct EngineLaunchArgumentsTests {
   private let features =
-    "DestroyProfileOnBrowserClose,WebAuthenticationAmbientSignin,MediaRouter,Glic,HttpsFirstDialogUi"
+    "DestroyProfileOnBrowserClose,WebAuthenticationAmbientSignin,MediaRouter,Glic,HttpsFirstDialogUi,FedCm,"
+    + "EmailVerificationProtocol"
   private var disable: String { "--disable-features=" + features }
 
   @Test func addsTheStartupAndProfileSwitchesToABareLaunch() {
@@ -55,11 +57,27 @@ struct EngineLaunchArgumentsTests {
     #expect(list?.contains("HttpsFirstDialogUi") == true)
   }
 
+  /// The FedCM account chooser is a Views dialog that needs the window's widget, which an Arkt window does not have
+  /// (#1263). With it off, a page's request is refused before the chooser opens.
+  @Test func keepsTheFedCmAccountChooserOff() {
+    let result = EngineLaunchArguments.applying(to: ["/App/ArktShell"])
+    let list = result.first { $0.hasPrefix("--disable-features=") }?.split(separator: "=").last?.split(separator: ",")
+    #expect(list?.contains("FedCm") == true)
+  }
+
+  /// Chromium confirms a known email address in the background and tells the user in a toast, which an Arkt window
+  /// drops (#1269). With it off, no address is confirmed.
+  @Test func keepsEmailVerificationOff() {
+    let result = EngineLaunchArguments.applying(to: ["/App/ArktShell"])
+    let list = result.first { $0.hasPrefix("--disable-features=") }?.split(separator: "=").last?.split(separator: ",")
+    #expect(list?.contains("EmailVerificationProtocol") == true)
+  }
+
   @Test func addsOnlyTheFeaturesACallerDidNotName() {
     let result = EngineLaunchArguments.applying(to: ["/App/ArktShell", "--disable-features=MediaRouter,A"])
     #expect(result.filter { $0.hasPrefix("--disable-features=") }
       == ["--disable-features=MediaRouter,A,DestroyProfileOnBrowserClose,WebAuthenticationAmbientSignin,Glic,"
-        + "HttpsFirstDialogUi"])
+        + "HttpsFirstDialogUi,FedCm,EmailVerificationProtocol"])
   }
 
   @Test func neverChangesTheExecutableOrOtherArguments() {
