@@ -176,6 +176,8 @@ it, and a cookie of a second host still present. For the cache, count server hit
     allows third-party cookies while Settings says they are blocked.
   - Keep the user's choice once for the browser, in local state. A change writes it there and to every loaded profile, and
     `PostProfileInit` gives it to the profile that comes. (proposal)
+  - A different choice made on Chromium's own settings page is replaced at the next start, once the user has chosen or reset in Arkt.
+    Without that the profile's own value stays. (proposal)
   - Reading: the browser's choice, or the default when there is none. Managed: as the normal profile has it. (proposal)
 - Reset removes the choice from local state and from every profile with `ClearPref`, also while a policy decides: it removes the user's
   value whatever the policy says, so the old choice does not come back when the policy goes. (read in source) A profile that is
