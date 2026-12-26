@@ -30,6 +30,8 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
   public var onShowFolder: ((NodeID) -> Void)?
   /// Return on an extension row: open its popup (BH-104).
   public var onOpenExtension: ((String) -> Void)?
+  /// Return on a menu command (#561), after the bar closed and gave the focus back.
+  var onRunCommand: ((ShortcutActionID) -> Void)?
   /// Cmd-L then Return without editing (KB-004).
   public var onReload: (() -> Void)?
   public var openTabsProvider: () -> [CommandBarResults.OpenTab] = { [] }
@@ -39,6 +41,9 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
   public var currentTabProvider: () -> NodeID? = { nil }
   public var foldersProvider: () -> [CommandBarResults.Folder] = { [] }
   public var extensionsProvider: () -> [CommandBarResults.Extension] = { [] }
+  /// The menu commands that can be used now (#561). Asked once per show, before the bar takes the keyboard: the answer
+  /// is for what has the focus in the parent window.
+  var commandsProvider: () -> [CommandBarResults.Command] = { [] }
   /// History visits in frecency order. Empty until a history store exists; tests and renders pass synthetic visits.
   public var historyProvider: () -> [CommandBarResults.HistoryVisit] = { [] }
   /// Search engine suggestions for a query (#562), asked for after each keystroke while "Include search engine
@@ -60,6 +65,10 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
   private(set) var lifecycle = CommandBarLifecycle()
   public var isVisible: Bool { lifecycle.phase != .hidden }
   public private(set) var mode: Mode = .newTab
+  /// Opened to search the menus (#561): Commands comes first, and an empty field selects nothing. `mode` still says
+  /// where a page opens.
+  public private(set) var searchesMenus = false
+  private var commands: [CommandBarResults.Command] = []
   /// Seconds from show() entry to the presentation time of the first frame with the panel.
   public private(set) var lastShowLatency: Double?
   public var onFirstFrame: ((Double) -> Void)?
@@ -233,7 +242,27 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     if isVisible { hide() } else { show(newMode) }
   }
 
-  public func show(_ newMode: Mode) {
+  /// Search Menus... and holding Control: opens the bar with the menu commands first, turns an open bar into that, and
+  /// closes one that is it already (#561). Typed text stays; Cmd-L's untouched address goes.
+  func toggleMenuSearch() {
+    guard isVisible else { show(.newTab, searchingMenus: true); return }
+    guard !searchesMenus else { hide(); return }
+    if prefill != nil, !isEdited {
+      barView.field.stringValue = ""
+      barView.field.currentEditor()?.string = ""
+      undoReporter?.forgetHistory()
+    }
+    prefill = nil
+    reloadArmed = false
+    searchesMenus = true
+    barView.searchesMenus = true
+    reloadResults(keepSelection: false)
+    relayout()
+  }
+
+  public func show(_ newMode: Mode) { show(newMode, searchingMenus: false) }
+
+  private func show(_ newMode: Mode, searchingMenus: Bool) {
     showStart = CACurrentMediaTime()
     let cpuStart = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
     guard let parent, !invalidated else { return }
@@ -242,6 +271,9 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     signpostState = ShellSignposts.signposter.beginInterval("CommandBarShow")
     lifecycle.send(.show)
     mode = newMode
+    searchesMenus = searchingMenus
+    barView.searchesMenus = searchingMenus
+    commands = commandsProvider()                   // before the panel takes the keyboard
     switch newMode {
     case .newTab, .newSplitPane: prefill = nil
     case .currentTab(let url): prefill = url?.absoluteString
@@ -489,7 +521,9 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
   /// `forced` nil: the mode decides (Cmd-T new tab, Cmd-L current tab, Ctrl-Shift-= new split pane). `.newTab`:
   /// Opt-Return, which opens in a new tab and never reloads.
   private func commit(forcing forced: OpenTarget?) {
-    commit(row: max(barView.table.selectedRow, 0), forcing: forced)
+    let row = barView.table.selectedRow
+    guard row >= 0 || (results.isEmpty && !searchesMenus) else { NSSound.beep(); return }    // nothing selected (#561)
+    commit(row: max(row, 0), forcing: forced)
   }
 
   private func commit(row: Int, forcing forced: OpenTarget? = nil) {
@@ -506,6 +540,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     case .reload(let url): if forced == .newTab { onOpen?(url, .newTab) } else { onReload?() }
     case .folder(let node): onShowFolder?(node)
     case .extensionAction(let id): onOpenExtension?(id)
+    case .command(let id): onRunCommand?(id)
     }
   }
 
@@ -601,7 +636,8 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
   }
 
   /// Rebuilds the rows from the providers. `keepSelection` keeps the selected row (suggestions arriving, a Space
-  /// change); otherwise the first row is selected, as on every keystroke.
+  /// change); otherwise the first row is selected, as on every keystroke, except that a menu command is not
+  /// (`CommandBarResults.initialSelection`).
   private func reloadResults(keepSelection: Bool) {
     let query = effectiveQuery
     let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -612,10 +648,13 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     input.excluded = removedSuggestionIDs
     input.now = now()
     input.searchSuggestionsEnabled = settings.searchSuggestionsEnabled
+    input.commands = commands
+    input.recentCommands = settings.recentCommands
+    input.searchesMenus = searchesMenus
     if trimmed.isEmpty {
       // BH-108: Paste and Go is a new-tab surface, as Cmd-Shift-V is; Cmd-L and the split pane bar never offer it.
       // The pasteboard is read for the empty field only, so a keystroke never pays for it.
-      input.clipboardURL = mode == .newTab ? clipboardURLForThisShow() : nil
+      input.clipboardURL = mode == .newTab && !searchesMenus ? clipboardURLForThisShow() : nil
       input.reloadURL = reloadArmed ? prefill.flatMap { URL(string: $0) } : nil
     } else {
       input.folders = foldersProvider()
@@ -626,6 +665,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     let headers = CommandBarResults.groupHeaders(of: fresh)
     let scale = backingScale
     let previousSelection = barView.table.selectedRow
+    let previousResults = results
     if fresh != results || scale != cellScale || query != cellQuery || headers != groupHeaders {
       // The cells on screen take the new rows in place; rows are added or removed only at the end, and heights noted
       // where a group header came or went. A reload would take every row view out of the window and build them again
@@ -640,8 +680,15 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
       refreshRowsInPlace(oldCount: oldCount, oldHeaders: oldHeaders)
     }
     guard !results.isEmpty else { return }
-    let target = keepSelection && previousSelection >= 0 ? min(previousSelection, results.count - 1) : 0
-    if barView.table.selectedRow != target { barView.table.selectRowIndexes([target], byExtendingSelection: false) }
+    let initial = CommandBarResults.initialSelection(of: results, isEmptyField: trimmed.isEmpty,
+                                                     searchesMenus: searchesMenus)
+    let target = keepSelection
+      ? CommandBarResults.keptSelection(previousSelection, of: previousResults, in: results, initial: initial) : initial
+    if let target {
+      if barView.table.selectedRow != target { barView.table.selectRowIndexes([target], byExtendingSelection: false) }
+    } else {
+      barView.table.deselectAll(nil)
+    }
     if !keepSelection { barView.table.scrollRowToVisible(0) }
   }
 
@@ -735,7 +782,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     relayout()
   }
 
-  /// The accessibility element of `row`'s group header, kept per row (at most five headers).
+  /// The accessibility element of `row`'s group header, kept per row (at most six headers).
   private var headerElements: [Int: CommandBarGroupHeaderLabel] = [:]
 
   private func headerElement(_ row: Int) -> CommandBarGroupHeaderLabel {

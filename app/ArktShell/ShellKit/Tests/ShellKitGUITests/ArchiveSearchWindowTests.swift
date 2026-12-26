@@ -38,9 +38,9 @@ final class ArchiveSearchWindowTests: XCTestCase {
   }
 
   private static func page(_ rows: [ArchiveRow], total: Int? = nil, matching: Int? = nil,
-                           more: Bool = false) -> ArchiveListPage {
+                           more: Bool = false, kept: [ArchiveKeptCopy]? = []) -> ArchiveListPage {
     ArchiveListPage(rows: rows, unreadable: 0, mayHaveMore: more, total: total ?? rows.count,
-                    matching: matching ?? rows.count)
+                    matching: matching ?? rows.count, keptCopies: kept)
   }
 
   private func shown(_ source: RecordingArchiveSource) async throws -> ArchiveSectionController {
@@ -504,6 +504,152 @@ final class ArchiveSearchWindowTests: XCTestCase {
     XCTAssertEqual(controller.toasts.current?.text, "The Archive could not be cleared.")
   }
 
+  // MARK: - Kept copies (#1087)
+
+  /// The middle of 15 January 2001, the same day in nearly every time zone.
+  private static let copy = ArchiveKeptCopy(id: "a", date: Date(timeIntervalSinceReferenceDate: 14.5 * 86_400))
+
+  /// The copy is named and its box is off. It goes only when the box is on and the Archive was cleared.
+  func testClearArchiveDeletesTheKeptCopyOnlyWhenAskedAndAfterTheClear() async throws {
+    let cases: [(checks: Bool, clears: Bool, deletes: Bool, deletions: Int, toast: String)] = [
+      (false, true, true, 0, "The Archive has been cleared."),
+      (true, true, true, 1, "The Archive has been cleared and the copy deleted."),
+      (true, false, true, 0, "The Archive could not be cleared."),
+      (true, true, false, 1, "The Archive has been cleared, but the copy could not be deleted."),
+    ]
+    for (checks, clears, deletes, deletions, toast) in cases {
+      let source = RecordingArchiveSource()
+      (source.clearSucceeds, source.deleteSucceeds) = (clears, deletes)
+      source.pages = [Self.page([Self.row("One")], kept: [Self.copy])]
+      let controller = try await shown(source)
+      controller.confirmClearArchive()
+      let sheet = try XCTUnwrap(controller.clearSheet)
+      XCTAssertEqual(sheet.titleField.stringValue, "Clear the Archive?")
+      XCTAssertEqual(sheet.sheet.view.paragraphFields.last?.stringValue,
+                     ArchiveClearSheet.keptNote([Self.copy], also: true))
+      XCTAssertNil(sheet.noteField, "no filter hides anything")
+      let box = try XCTUnwrap(sheet.sheet.view.checkbox)
+      XCTAssertFalse(box.isOn)
+      if checks { _ = box.accessibilityPerformPress() }
+      sheet.clearButton.performClick(nil)
+      await controller.pendingLoad?.value
+      XCTAssertEqual(source.clearCount, 1)
+      XCTAssertEqual(source.deleted, Array(repeating: [Self.copy], count: deletions), toast)
+      XCTAssertEqual(controller.toasts.current?.text, toast)
+    }
+  }
+
+  /// With an empty Archive the question is only about the copy, and nothing is cleared.
+  func testAnEmptyArchiveAsksOnlyAboutTheKeptCopy() async throws {
+    for (deletes, toast) in [(true, "The copy has been deleted."), (false, "The copy could not be deleted.")] {
+      let source = RecordingArchiveSource()
+      source.deleteSucceeds = deletes
+      source.pages = [Self.page([], kept: [Self.copy]), Self.page([])]
+      let controller = try await shown(source)
+      XCTAssertTrue(controller.clearLink.isEnabled)
+      controller.clearLink.performClick(nil)
+      try XCTUnwrap(controller.clearSheet).window?.cancelOperation(nil)
+      XCTAssertEqual(source.deleted, [])
+
+      controller.clearLink.performClick(nil)
+      let sheet = try XCTUnwrap(controller.clearSheet)
+      XCTAssertEqual(sheet.titleField.stringValue, "Delete the Kept Copy?")
+      XCTAssertEqual(sheet.bodyField.stringValue, ArchiveClearSheet.keptNote([Self.copy], also: false)
+        + " Tabs that are only in it are lost.")
+      XCTAssertNil(sheet.sheet.view.checkbox)
+      XCTAssertEqual(sheet.clearButton.title, "Delete Copy")
+      sheet.clearButton.performClick(nil)
+      await controller.pendingLoad?.value
+      XCTAssertEqual(source.clearCount, 0)
+      XCTAssertEqual(source.deleted, [[Self.copy]])
+      XCTAssertEqual(controller.toasts.current?.text, toast)
+      XCTAssertFalse(controller.clearLink.isEnabled)
+    }
+  }
+
+  /// Another copy that a refresh finds while the sheet is open was not named, so it stays.
+  func testOnlyTheCopyTheSheetNamedIsDeleted() async throws {
+    let source = RecordingArchiveSource()
+    let later = ArchiveKeptCopy(id: "b", date: Self.copy.date)
+    source.pages = [Self.page([Self.row("One")], kept: [Self.copy]),
+                    Self.page([Self.row("One")], kept: [later, Self.copy])]
+    let controller = try await shown(source)
+    controller.confirmClearArchive()
+    let sheet = try XCTUnwrap(controller.clearSheet)
+    await controller.reload()
+    XCTAssertTrue(try XCTUnwrap(sheet.sheet.view.checkbox).accessibilityPerformPress())
+    sheet.clearButton.performClick(nil)
+    await controller.pendingLoad?.value
+    XCTAssertEqual(source.deleted, [[Self.copy]])
+    XCTAssertEqual(controller.toasts.current?.text, "The Archive has been cleared and the copy deleted.")
+  }
+
+  /// An Archive that could not be read, or not be counted while a filter hides all, is not empty: no sheet, so nothing
+  /// offers to delete what may be the only good data.
+  func testAnUnreadableArchiveOffersNoDeletion() async throws {
+    var failed = Self.page([], kept: [Self.copy])
+    (failed.failed, failed.total) = (true, nil)
+    var uncounted = Self.page([], kept: [Self.copy])
+    (uncounted.total, uncounted.matching) = (nil, nil)
+    for page in [failed, uncounted] {
+      let source = RecordingArchiveSource()
+      source.pages = [page]
+      let controller = try await shown(source)
+      controller.confirmClearArchive()
+      XCTAssertNil(controller.clearSheet)
+      XCTAssertEqual(controller.toasts.current?.text, "The Archive could not be read.")
+      XCTAssertEqual(source.deleted, [])
+    }
+  }
+
+  func testCopiesThatCannotBeListedAreSaidAndNotDeleted() async throws {
+    let source = RecordingArchiveSource()
+    source.pages = [Self.page([Self.row("One")], kept: nil)]
+    let controller = try await shown(source)
+    controller.confirmClearArchive()
+    let sheet = try XCTUnwrap(controller.clearSheet)
+    XCTAssertEqual(sheet.sheet.view.paragraphFields.last?.stringValue,
+                   "Arkt could not check whether it kept a copy of your data from before an update.")
+    XCTAssertNil(sheet.sheet.view.checkbox)
+    sheet.clearButton.performClick(nil)
+    await controller.pendingLoad?.value
+    XCTAssertEqual(source.clearCount, 1)
+    XCTAssertEqual(source.deleted, [])
+
+    let empty = RecordingArchiveSource()
+    empty.pages = [Self.page([], kept: nil)]
+    let other = try await shown(empty)
+    XCTAssertFalse(other.clearLink.isEnabled)
+    other.confirmClearArchive()                              // from the menu, whose state can be old
+    XCTAssertNil(other.clearSheet)
+    XCTAssertEqual(other.toasts.current?.text, ArchiveClearSheet.unlistedNote)
+  }
+
+  func testTheKeptCopyTexts() throws {
+    for (locale, day) in [("en_US", "January 15, 2001"), ("pl_PL", "15 January 2001"), ("de_DE", "15 January 2001"),
+                          ("th_TH@calendar=buddhist", "15 January 2001")] {
+      XCTAssertEqual(ArchiveClearSheet.keptNote([Self.copy], also: true, locale: Locale(identifier: locale)),
+                     "Arkt also kept a copy of your data from before an update, made on \(day). It may hold archived "
+                       + "items and stays on this Mac until you delete it.", locale)
+    }
+    XCTAssertEqual(ArchiveClearSheet.keptNote([Self.copy, Self.copy], also: false),
+                   "Arkt kept 2 copies of your data from before updates. They may hold archived items and stay on this "
+                     + "Mac until you delete them.")
+    let two = ArchiveClearSheet.content(count: 0, hiddenByFilters: false, keptCopies: [Self.copy, Self.copy])
+    XCTAssertEqual([two.title, two.primaryTitle], ["Delete the 2 Kept Copies?", "Delete Copies"])
+    XCTAssertEqual(ArchiveClearSheet.result(cleared: nil, deleted: false, copies: 2).text,
+                   "Not all copies could be deleted.")
+    XCTAssertNil(ArchiveClearSheet.content(count: 0, hiddenByFilters: false).checkbox, "nothing kept: as before")
+    for copies in 1...2 {                                          // a checkbox title is one line
+      let sheet = ArchiveClearSheet(count: 3, hiddenByFilters: true,
+                                    keptCopies: Array(repeating: Self.copy, count: copies))
+      XCTAssertEqual(sheet.noteField?.stringValue, ArchiveClearSheet.note)
+      let title = try XCTUnwrap(sheet.sheet.view.checkboxTitleLabel)
+      sheet.window?.contentView?.layoutSubtreeIfNeeded()
+      XCTAssertLessThanOrEqual(try XCTUnwrap(title.cell).cellSize.width, title.frame.width, title.stringValue)
+    }
+  }
+
   // MARK: - Education banner (BH-089)
 
   func testBannerShowsAboveTheListAndGotItDismissesIt() async throws {
@@ -607,6 +753,8 @@ private final class RecordingArchiveSource: ArchiveListDataSource {
   private(set) var queries: [ArchiveQuery] = []
   private(set) var restored: [UUID] = []
   private(set) var clearCount = 0
+  var deleteSucceeds = true
+  private(set) var deleted: [[ArchiveKeptCopy]] = []
   private(set) var bannerDismissals = 0
   private(set) var faviconRequests: [Set<UUID>] = []
   private var served = 0
@@ -637,6 +785,11 @@ private final class RecordingArchiveSource: ArchiveListDataSource {
   func clearArchive() async -> Bool {
     clearCount += 1
     return clearSucceeds
+  }
+
+  func deleteKeptCopies(_ copies: [ArchiveKeptCopy]) async -> Bool {
+    deleted.append(copies)
+    return deleteSucceeds
   }
 
   func educationBanner() async -> ArchiveBanner? { banner }
