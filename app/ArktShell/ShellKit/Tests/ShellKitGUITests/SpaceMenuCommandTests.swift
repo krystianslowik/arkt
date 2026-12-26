@@ -47,6 +47,7 @@ final class SpaceMenuCommandTests: XCTestCase {
   }
 
   override func tearDown() async throws {
+    for id in engine.windowIDs { engine.closeWindow(id) }        // the engine keeps each window's host (#805)
     controller.close()
     controller = nil
     source = nil
