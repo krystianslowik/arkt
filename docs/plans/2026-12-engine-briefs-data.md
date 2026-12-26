@@ -496,7 +496,7 @@ ask again: the shell shows the way to System Settings, and nothing hangs. This n
 1. Read with [`GetDefaultContentSetting`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#114), write with
    [`SetDefaultContentSetting`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#208), on the normal profile's
    `HostContentSettingsMap`. (read in source)
-2. Send one event when the map's observer reports a change.
+2. No event is needed: only Settings shows these values, and it reads them again when it comes forward. (decided)
 
 | Row | Choices Chromium accepts |
 |---|---|
@@ -521,8 +521,7 @@ guards the write. (read in source) The facade refuses Allow for all four. `docs/
 
 **Facade** (additive): `defaultPermissionForKind:` with whether a policy or an extension sets it, `setDefaultPermission:forKind:`
 (returns whether it was accepted), and `resetDefaultPermissionForKind:` for "Reset all settings", which writes
-`CONTENT_SETTING_DEFAULT`: that deletes the user's choice. (read in source) Event
-`DefaultPermissionsChanged`: the Settings rows do not use it, as they read the values again when Settings comes forward.
+`CONTENT_SETTING_DEFAULT`: that deletes the user's choice. (read in source) No event.
 
 **Smoke:** for each row, set each choice and load a page that asks. Set notifications to Block and check a private window. Restart and
 check that the choice stayed. Try to set each of the four to Allow: it is refused, without a crash.
@@ -553,7 +552,7 @@ No patch. Size S.
 
 - Share the code with the tab's calls, so patterns and embargoes are handled the same way.
 - The "reload this page" bar belongs to a tab's open panel. A change from Settings does not show it.
-- Send `PageInfoChanged` to open tabs of that site, as today, and `DefaultPermissionsChanged` only for defaults.
+- Send `PageInfoChanged` to open tabs of that site, as today.
 
 **Smoke:** without any tab of the site, set camera to Block and reset it. With a tab open, its page info follows.
 

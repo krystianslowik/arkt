@@ -11,6 +11,13 @@ import Testing
 struct FakeEngineTabStateTests {
   init() { _ = NSApplication.shared }
 
+  /// #616, #628, #629, #630: WebKit has none of them, so the shell shows no row and no menu item.
+  @Test func engineSettingsAndDeveloperCommandsAreNotAvailable() {
+    let engine = FakeEngine()
+    #expect(engine.preferences == nil)
+    #expect(engine.developerCommands == nil)
+  }
+
   @Test func zoomFollowsPageZoomAndIsReportedOncePerChange() throws {
     let engine = FakeEngine()
     let tab = engine.createTab(url: nil, in: engine.createWindow(host: StubWindowHost()))

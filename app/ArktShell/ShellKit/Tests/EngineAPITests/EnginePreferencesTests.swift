@@ -85,23 +85,23 @@ struct EnginePreferencesTests {
   // MARK: Developer commands
 
   /// The whole site goes and no other, and the tab reloads.
-  @Test func clearingCookiesTakesTheWholeSiteAndReloads() async throws {
+  @Test func clearingCookiesTakesTheWholeSiteAndReloads() async {
     let engine = InMemoryEngine()
     let commands = InMemoryDeveloperCommands(engine: engine)
     commands.hostsWithCookies = ["fieldguide.example", "shop.fieldguide.example", "atlas.example"]
     commands.hostsWithCache = ["fieldguide.example"]
-    let tab = try loaded("https://www.fieldguide.example/trail", in: engine)
+    let tab = loaded("https://www.fieldguide.example/trail", in: engine)
     #expect(await commands.clearSiteCookiesAndReload(tab))
     #expect(commands.hostsWithCookies == ["atlas.example"])
     #expect(commands.hostsWithCache == ["fieldguide.example"], "the cache stays")
     #expect(engine.snapshot(of: tab)?.isLoading == true)
   }
 
-  @Test func aTabThatWentToAnotherSiteIsNotReloaded() async throws {
+  @Test func aTabThatWentToAnotherSiteIsNotReloaded() async {
     let engine = InMemoryEngine()
     let commands = InMemoryDeveloperCommands(engine: engine)
     commands.hostsWithCache = ["fieldguide.example"]
-    let tab = try loaded("https://fieldguide.example/", in: engine)
+    let tab = loaded("https://fieldguide.example/", in: engine)
     commands.beforeClear = {
       engine.navigate(tab, to: URL(string: "https://atlas.example/")!)
       engine.finishLoad(tab, title: "Atlas")
@@ -111,16 +111,16 @@ struct EnginePreferencesTests {
     #expect(engine.snapshot(of: tab)?.isLoading == false)
   }
 
-  @Test func aPageThatIsNotAWebsiteIsRefused() async throws {
+  @Test func aPageThatIsNotAWebsiteIsRefused() async {
     let engine = InMemoryEngine()
     let commands = InMemoryDeveloperCommands(engine: engine)
-    let tab = try loaded("chrome://version", in: engine)
+    let tab = loaded("chrome://version", in: engine)
     #expect(await !commands.clearSiteCookiesAndReload(tab))
     #expect(engine.snapshot(of: tab)?.isLoading == false)
   }
 
-  private func loaded(_ address: String, in engine: InMemoryEngine) throws -> TabID {
-    let tab = engine.createTab(url: try #require(URL(string: address)))
+  private func loaded(_ address: String, in engine: InMemoryEngine) -> TabID {
+    let tab = engine.createTab(url: URL(string: address))
     engine.finishLoad(tab, title: "Page")
     return tab
   }
