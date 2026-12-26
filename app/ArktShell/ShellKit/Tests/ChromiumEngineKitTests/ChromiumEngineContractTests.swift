@@ -46,12 +46,16 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 59)
+    #expect(names.count == 62)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
-    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...27).union([33, 34]))
+    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...27).union([33, 34, 38]))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
     #expect(ContractCheck.chromiumDeferred.map(\.check)
-            == [.fullScreenIsReportedAndLeftOnce, .selectionIsReported])
-    #expect(ContractCheck.chromiumDeferred.map(\.issue) == [613, 568])
+            == [.fullScreenIsReportedAndLeftOnce,
+                .selectionIsReported,
+                .notificationNamesItsSiteAndLeavesOnce,
+                .notificationClickIsTheShellsFirst,
+                .notificationKeepsItsPrivateMark])
+    #expect(ContractCheck.chromiumDeferred.map(\.issue) == [613, 568, 627, 627, 627])
   }
 }

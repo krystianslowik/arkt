@@ -197,6 +197,9 @@ public final class LittleArktEngineHost: EngineWindowHosting {
     self.cardView = cardView
   }
 
+  /// As in `ShellEngineHost`: private too once the controller is gone.
+  public var isPrivate: Bool { controller?.isPrivate ?? true }
+
   /// Close Tab and Close Window close the Little Arkt window; New Tab is the main window's.
   public func claim(_ command: EngineCommand) -> CommandClaim? {
     switch command {

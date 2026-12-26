@@ -82,6 +82,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public internal(set) var openedSiteSettings: [(origin: String, tab: TabID)] = []
   /// Test hook: an engine that reports full screen and hidden pointers (#613, #626), such as `InMemoryFullScreen`.
   public var fullScreen: (any EngineFullScreen)?
+  /// Test hook: an engine that reports its pages' notifications (#627), such as `InMemoryWebNotifications`.
+  public var webNotifications: (any EngineWebNotifications)?
   /// Test hook: false for an engine without page info, whose `siteSettings` is nil.
   public var offersSiteSettings = true
   /// Tabs whose page info panel is open, from `pageInfoDidOpen(tab:)` until `pageInfoDidClose(tab:)` (#782).

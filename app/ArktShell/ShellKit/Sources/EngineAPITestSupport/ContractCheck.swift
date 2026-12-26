@@ -1,6 +1,6 @@
 import EngineAPI
 
-/// Every check of the shared engine contract (rules 1-27, 33 and 34), so the XCTest and Swift Testing suites and the in-app
+/// Every check of the shared engine contract (rules 1-27, 33, 34 and 38), so the XCTest and Swift Testing suites and the in-app
 /// runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it complete.
 public enum ContractCheck: String, CaseIterable, Sendable {
   // Rules 1-10
@@ -45,9 +45,11 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case fullScreenIsReportedAndLeftOnce
   // Rule 34 (#568)
   case selectionIsReported
+  // Rule 38 (#627)
+  case notificationNamesItsSiteAndLeavesOnce, notificationClickIsTheShellsFirst, notificationKeepsItsPrivateMark
 
   /// The rules the Chromium engine does not run yet, each with the issue that adds it here.
-  public static let chromiumDeferredRules: [Int: Int] = [33: 613, 34: 568]
+  public static let chromiumDeferredRules: [Int: Int] = [33: 613, 34: 568, 38: 627]
 
   /// The checks the Chromium engine runs: every rule not in `chromiumDeferredRules`.
   public static var chromiumChecks: [ContractCheck] { allCases.filter { chromiumDeferredRules[$0.rule] == nil } }
@@ -57,7 +59,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     allCases.compactMap { check in chromiumDeferredRules[check.rule].map { (check, $0) } }
   }
 
-  /// The contract rule (1-27, 33, 34) the check belongs to, as numbered in `EngineContract`'s documentation.
+  /// The contract rule (1-27, 33, 34, 38) the check belongs to, as numbered in `EngineContract`'s documentation.
   public var rule: Int {
     switch self {
     case .createdTabIsListedAndAnnounced, .tabIDsKeepCreationOrder: 1
@@ -98,6 +100,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .uninstallRemovesTheExtensionFromEveryWindow: 27
     case .fullScreenIsReportedAndLeftOnce: 33
     case .selectionIsReported: 34
+    case .notificationNamesItsSiteAndLeavesOnce, .notificationClickIsTheShellsFirst,
+         .notificationKeepsItsPrivateMark: 38
     }
   }
 
@@ -173,6 +177,10 @@ public enum ContractCheck: String, CaseIterable, Sendable {
       try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(h)
     case .fullScreenIsReportedAndLeftOnce: try await EngineContract.fullScreenIsReportedAndLeftOnce(h)
     case .selectionIsReported: try await EngineContract.selectionIsReported(h)
+    case .notificationNamesItsSiteAndLeavesOnce:
+      try await EngineContract.notificationNamesItsSiteAndLeavesOnce(h)
+    case .notificationClickIsTheShellsFirst: try await EngineContract.notificationClickIsTheShellsFirst(h)
+    case .notificationKeepsItsPrivateMark: try await EngineContract.notificationKeepsItsPrivateMark(h)
     }
   }
 }

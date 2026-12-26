@@ -132,6 +132,16 @@ struct InMemoryEngineContractTests {
       }
     }
   }
+  // Rule 38 (#627)
+  @Test func notificationNamesItsSiteAndLeavesOnce() async throws {
+    try await EngineContract.notificationNamesItsSiteAndLeavesOnce(harness)
+  }
+  @Test func notificationClickIsTheShellsFirst() async throws {
+    try await EngineContract.notificationClickIsTheShellsFirst(harness)
+  }
+  @Test func notificationKeepsItsPrivateMark() async throws {
+    try await EngineContract.notificationKeepsItsPrivateMark(harness)
+  }
 
   // Rule 34 (#568)
   @Test func selectionIsReported() async throws { try await EngineContract.selectionIsReported(harness) }
@@ -145,6 +155,9 @@ struct InMemoryEngineContractTests {
       try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(bare)
     }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.fullScreenIsReportedAndLeftOnce(bare) }
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.notificationClickIsTheShellsFirst(bare)
+    }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.engineCloseIsTerminal(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.selectionIsReported(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.heldCloseKeepsTheTabUntilAnswered(bare) }

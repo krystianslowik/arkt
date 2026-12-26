@@ -221,6 +221,7 @@ final class AppSession {
     askAboutCrashIfNeeded()
     if let window { presentLaunchNotice(on: window) }
     windows.beginSessionRecovery(engine.sessionRecovery)
+    windows.startWebNotifications()                  // #627: a click that started the app waited for this
     startAutoArchive()
   }
 

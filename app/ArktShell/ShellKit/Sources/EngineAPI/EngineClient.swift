@@ -340,6 +340,9 @@ public protocol EngineClient: AnyObject {
   /// then the shell shows no hint and leaves Esc as it is. Default (`EngineFullScreen.swift`): nil.
   var fullScreen: (any EngineFullScreen)? { get }
 
+  /// Notifications of pages (#627, EngineWebNotifications.swift); nil for an engine that reports none. Default: nil.
+  var webNotifications: (any EngineWebNotifications)? { get }
+
   /// Ordered, main-thread delivery of every event. Delivery is synchronous, except that an
   /// event emitted from inside a handler is queued behind the event being delivered, so it
   /// arrives after the call that caused it returns. During queued delivery `snapshot(of:)`
