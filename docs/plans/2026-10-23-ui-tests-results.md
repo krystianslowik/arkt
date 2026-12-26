@@ -1047,8 +1047,9 @@ Nothing in the script had to change. `parity-report.sh` read the saved results o
 | Suite | 16 min 39 s | 32 min 18 s |
 | Job | 19 min 11 s | 33 min 23 s |
 
-**The suite is over the plan's budget of 20 minutes**, and the job was about 7 minutes under its time limit of 40. Four
-archive tests have been added since. The limit is now 60 minutes, so that a full run ends with a result.
+**The suite is over the plan's budget of 20 minutes**, and the job was about 7 minutes under its time limit of 40. Three
+tests have been added since, one for the Archive and two for the Library. The limit is now 60 minutes, so that a full
+run ends with a result.
 
 **Where the time goes** (from the logs of 51796136563, 51720104151 and 51607419271, which agree within a minute):
 
@@ -1061,8 +1062,8 @@ archive tests have been added since. The limit is now 60 minutes, so that a full
 | 90 app starts, up to the app being idle | 1 min 0 s |
 | Ending the app | 0 min 49 s |
 
-There are no retries, and the only fixed wait written as one is the 2 s check that a persistent toast stays. The hidden
-one was in the shared wait: an `XCTNSPredicateExpectation` looks for the first time after one second, also when the
+There are no retries. Two waits are fixed on purpose: a persistent toast must stay for 2 s, and (not in these runs yet)
+a drag rests at the Library's edge for 15 s while the board scrolls. The hidden one was in the shared wait: an `XCTNSPredicateExpectation` looks for the first time after one second, also when the
 condition already holds. Steps without such a wait follow the app being idle after 0.01 s, steps with one after 1.03 s
 (medians).
 
