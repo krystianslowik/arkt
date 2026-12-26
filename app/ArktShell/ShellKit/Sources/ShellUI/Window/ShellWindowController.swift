@@ -641,6 +641,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// implemented). In a blank or incognito window Cmd-W closes the shown page and the page shown before it comes
   /// back; on the last page it closes the window (#668).
   @objc public func closeTab(_ sender: Any?) {
+    guard window?.attachedSheet == nil else { return }              // the sheet is answered first
     if peek.isOpen { peek.close(.keyboard); return }                // KB-078: Cmd-W closes the Peek
     if closeSelection() { return }                                  // BH-072: a multi-selection closes at once
     if closeShownPrivatePage() { return }                           // #668: a private page, unless it is the last
@@ -1155,8 +1156,15 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 extension ShellWindowController: NSMenuItemValidation {
   /// Titles the Toggle Toolbar and Show / Hide Sidebar items for the current state (KB-018, KB-017) and validates the Split View items (S5) and Delete
   /// Space (#206). Every other item stays enabled, as it was before this controller validated menu items.
+  ///
+  /// While a sheet is open every item is off: AppKit sends an action the sheet does not take to this window behind it.
   public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
     if onboarding != nil { return false }               // the first run covers the browser
+    let isEnabled = isMenuItemEnabled(menuItem)         // sets the titles too
+    return isEnabled && window?.attachedSheet == nil
+  }
+
+  private func isMenuItemEnabled(_ menuItem: NSMenuItem) -> Bool {
     if isPrivateWindow, let action = menuItem.action,
        [#selector(newSpace(_:)), #selector(newFolder(_:))].contains(action) { return false }          // #1203
     if let enabled = validateCopyLinkMenuItem(menuItem) { return enabled }
