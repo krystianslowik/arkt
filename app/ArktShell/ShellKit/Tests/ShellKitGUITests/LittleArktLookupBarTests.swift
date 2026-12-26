@@ -283,6 +283,124 @@ final class LittleArktLookupBarTests: XCTestCase {
     XCTAssertFalse(bar.isVisible)
   }
 
+  /// Arkt hidden with Command-H: the bar shows, and Arkt's windows stay hidden.
+  func testTheBarShowsWhileArktIsHidden() throws {
+    let window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 300, height: 200), styleMask: [.titled],
+                          backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.orderFrontRegardless()
+    defer {
+      NSApp.unhideWithoutActivation()
+      window.close()
+    }
+    NSApp.hide(nil)
+    for _ in 0..<200 where !NSApp.isHidden {
+      RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02))
+    }
+    XCTAssertTrue(NSApp.isHidden)
+    let bar = makeBarOverAnotherApp { XCTFail("Arkt stays hidden") }
+    bar.show(on: nil)
+    let onScreen = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    let numbers = onScreen.compactMap { $0[kCGWindowNumber as String] as? Int }
+    XCTAssertTrue(numbers.contains(bar.panel.windowNumber), "the bar is on screen")
+    XCTAssertFalse(numbers.contains(window.windowNumber), "Arkt's window is not")
+    XCTAssertTrue(NSApp.isHidden)
+  }
+
+  /// A question that blocks all of Arkt also blocks the bar's keyboard: no bar, Arkt comes forward with the question.
+  func testNoBarOpensOverAQuestionThatBlocksArkt() throws {
+    var activations = 0
+    let bar = makeBarOverAnotherApp { activations += 1 }
+    bar.hasModalQuestion = { true }
+    bar.show(on: nil)
+    XCTAssertFalse(bar.isVisible)
+    XCTAssertFalse(bar.panel.isVisible)
+    XCTAssertEqual(activations, 1)
+  }
+
+  /// The same question closes a bar that is open, through AppKit's own modal loop.
+  func testAQuestionThatBlocksArktClosesTheBar() throws {
+    let bar = makeBarOverAnotherApp {}
+    bar.panel.delegate = nil                                  // not by losing the keyboard
+    bar.show(on: nil)
+    let question = NSPanel(contentRect: NSRect(x: 200, y: 200, width: 200, height: 100), styleMask: [.titled],
+                           backing: .buffered, defer: false)
+    question.isReleasedWhenClosed = false
+    defer { question.close() }
+    var turns = 0
+    let timer = Timer(timeInterval: 0.01, repeats: true) { _ in
+      MainActor.assumeIsolated {
+        turns += 1
+        if !bar.isVisible || turns > 500 { NSApp.stopModal() }
+      }
+    }
+    RunLoop.main.add(timer, forMode: .modalPanel)
+    NSApp.runModal(for: question)
+    timer.invalidate()
+    XCTAssertFalse(bar.isVisible)
+  }
+
+  private func press(_ key: String, _ modifiers: NSEvent.ModifierFlags = .command, code: UInt16,
+                     in panel: NSPanel) throws -> Bool {
+    let event = try XCTUnwrap(NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: panel.windowNumber,
+      context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+    return panel.performKeyEquivalent(with: event)
+  }
+
+  /// Over another app Arkt's menu keys do nothing: Quit closes the bar; the Edit commands and the field's keys work.
+  func testOverAnotherAppArktsMenuKeysStayOut() throws {
+    let commands = AppCommands(), before = NSApp.mainMenu
+    let menu = MainMenu.make(commands: commands).menu
+    NSApp.mainMenu = menu
+    defer { NSApp.mainMenu = before }
+    let bar = makeBarOverAnotherApp { XCTFail("Arkt stays where it is") }
+    bar.show(on: nil)
+    try bar.panel.typeSteps(["atlas"])
+    let editor = try bar.panel.editingText()
+
+    XCTAssertTrue(try press("a", code: 0, in: bar.panel))
+    XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: 5), "Select All")
+    let left = String(try XCTUnwrap(UnicodeScalar(NSLeftArrowFunctionKey)))
+    XCTAssertTrue(try press(left, [.command, .function, .numericPad], code: 123, in: bar.panel))
+    XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: 0), "Command-Left")
+    XCTAssertTrue(try press("z", code: 6, in: bar.panel))
+    XCTAssertEqual(bar.barView.field.stringValue, "", "Undo")
+
+    for (key, code) in [("n", 45), (",", 43), ("h", 4), ("t", 17), ("w", 13), ("f", 3)] as [(String, UInt16)] {
+      XCTAssertTrue(try press(key, code: code, in: bar.panel), "Command-\(key) goes no further")
+    }
+    XCTAssertTrue(bar.isVisible)
+    XCTAssertTrue(try press("q", code: 12, in: bar.panel))
+    XCTAssertFalse(bar.isVisible)
+    XCTAssertEqual(commands.quits, 0)
+  }
+
+  /// With Arkt active its menu keys are its own: the panel leaves them to the main menu.
+  func testWithArktActiveTheMenuKeysAreLeftToTheMenu() throws {
+    let bar = makeBar()
+    bar.isAppActive = { true }
+    bar.show(on: nil)
+    XCTAssertFalse(try press("q", code: 12, in: bar.panel))
+    XCTAssertFalse(try press("n", code: 45, in: bar.panel))
+    XCTAssertTrue(bar.isVisible)
+  }
+
+  /// Text an input method was still composing does not come back with the next bar.
+  func testComposedTextLeftBehindIsGoneInTheNextBar() throws {
+    let bar = makeBarOverAnotherApp {}
+    bar.show(on: nil)
+    try bar.panel.editingText().setMarkedText("\u{306B}", selectedRange: NSRange(location: 1, length: 0),
+                                              replacementRange: NSRange(location: NSNotFound, length: 0))
+    bar.panel.resignKey()
+    XCTAssertFalse(bar.isVisible)
+    bar.show(on: nil)
+    XCTAssertEqual(bar.barView.field.stringValue, "")
+    let editor = try bar.panel.editingText()
+    XCTAssertEqual(editor.string, "")
+    XCTAssertFalse(editor.hasMarkedText())
+  }
+
   /// Text an input method is still composing stays marked while the results follow it.
   func testComposedTextStaysMarkedWhileTheResultsFollow() throws {
     let bar = makeBarOverAnotherApp {}

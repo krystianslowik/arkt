@@ -144,7 +144,12 @@ it is a keyboard action used many times a day.
 
 Over another app, only the bar comes to the front (#416). That app stays active and no Arkt window moves; the bar takes
 the keyboard, and Esc gives it back. The bar also closes on a click into the other app and when the desktop changes.
-Arkt comes forward when a result opens. The bar opens on the screen with the keyboard focus.
+Arkt comes forward when a result opens. The bar opens on the screen with the keyboard focus. It also opens while Arkt is
+hidden, without showing Arkt's windows.
+
+Over another app Arkt's menu keys do nothing, except the Edit commands in the field; Command-Q closes the bar and quits
+nothing. While Arkt has a question of its own open that blocks the whole app (a save panel, the quit question), the
+shortcut brings Arkt forward with that question and no bar opens.
 
 ### Popups
 
@@ -164,7 +169,8 @@ Decided for #123 (maintainer, 2026-10-25). A page's `window.open` with window fe
 - Links from other apps while Arkt is not running: Arkt launches without restoring the main windows to the front;
   the Little Arkt window is the first thing on screen.
 - The global hotkey taken by another app: Settings shows "⌥⌘N is used by another app." under the setting, and the
-  in-app menu item still works. macOS reports only apps that hold the shortcut exclusively. With one that does not,
+  in-app menu item still works. When the other app lets go, the shortcut works again by itself and the first press takes
+  the line away. macOS reports only apps that hold the shortcut exclusively. With one that does not,
   Settings shows nothing and both apps get the press. If macOS refuses the shortcut for another reason, the switch goes
   off again and Settings says so.
 - A Little Arkt window on a second display: it opens on the display with the pointer; the promotion flies to the main

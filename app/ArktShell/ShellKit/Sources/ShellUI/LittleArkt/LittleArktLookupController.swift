@@ -29,10 +29,12 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
   var backingScaleOverride: CGFloat?
   private var screen: NSScreen?
   /// Another app was active when the bar was shown.
-  private var isOverAnotherApp = false
+  private var isOverAnotherApp = false { didSet { panel.keepsMenuKeysOut = isOverAnotherApp } }
   /// Whether Arkt is the active app, and what makes it that; tests replace both.
   var isAppActive: @MainActor () -> Bool = { NSApp.isActive }
   var activateApp: @MainActor () -> Void = { NSApp.activate() }
+  /// Whether an app-modal question of Arkt is open (a save panel, the quit question); tests replace it.
+  var hasModalQuestion: @MainActor () -> Bool = { NSApp.modalWindow != nil }
   private var cellScale: CGFloat = 0
   /// The rows are drawn again at the next reload, whatever they are.
   private var needsReload = false
@@ -46,6 +48,7 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
     super.init()
     panel.contentView = barView
     panel.delegate = self
+    panel.onQuitKey = { [weak self] in self?.hide() }
     barView.field.delegate = self
     undoReporter = FieldUndoReporter(barView.field)
     barView.table.dataSource = self
@@ -65,6 +68,8 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
     barView.table.onMouseDownRow = { [weak self] row in self?.select(row, byKeyboard: false) }
     NotificationCenter.default.addObserver(self, selector: #selector(appDidResignActive(_:)),
                                            name: NSApplication.didResignActiveNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(appDidUpdate(_:)),
+                                           name: NSApplication.didUpdateNotification, object: nil)
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(activeSpaceDidChange(_:)),
                                                       name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
   }
@@ -77,8 +82,14 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
   // MARK: Show and hide
 
   /// Shows the bar on `screen` (else the one with the keyboard focus), empty, over whatever is frontmost. The panel
-  /// takes the keyboard without activating Arkt.
+  /// takes the keyboard without activating Arkt. While Arkt has an app-modal question open the bar could not take the
+  /// keyboard, so Arkt comes forward with its question instead.
   public func show(on screen: NSScreen?) {
+    guard !hasModalQuestion() else {
+      hide()
+      activateApp()
+      return
+    }
     guard let screen = screen ?? NSScreen.main ?? NSScreen.screens.first else { return }
     self.screen = screen
     isOverAnotherApp = !isAppActive()
@@ -126,8 +137,14 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
     hide()
   }
 
+  /// An app-modal question that opens while the bar is up takes the keyboard from it.
+  @objc private func appDidUpdate(_ notification: Notification) {
+    if isVisible, hasModalQuestion() { hide() }
+  }
+
   /// Over another app the bar belongs to the desktop it was opened on. The panel is on every desktop, so it would come
-  /// along.
+  /// along. macOS does not say which screen changed, so with separate desktops per screen a change on another screen
+  /// closes the bar too.
   @objc private func activeSpaceDidChange(_ notification: Notification) {
     if isOverAnotherApp { hide() }
   }
@@ -279,6 +296,7 @@ final class LittleArktLookupPanel: NSPanel {
                styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
     level = .statusBar                              // over another app's full-screen window
     hidesOnDeactivate = false                       // Arkt is not active when the bar is over another app
+    canHide = false                                 // the bar also shows while Arkt is hidden (Command-H)
     isReleasedWhenClosed = false
     isOpaque = false
     backgroundColor = .clear
@@ -296,6 +314,42 @@ final class LittleArktLookupPanel: NSPanel {
       alphaValue = isPresented ? 1 : 0
       ignoresMouseEvents = !isPresented
     }
+  }
+
+  /// Over another app that app's menu bar shows, so Arkt's menu must not take the keys: Command-N would open an Arkt
+  /// window. The bar keeps the Edit commands and the field's own keys, and Quit closes the bar.
+  var keepsMenuKeysOut = false
+  var onQuitKey: (() -> Void)?
+
+  private static let quitActions = ["terminate:", "quit:"]
+  private static let editActions = ["undo:", "redo:", "cut:", "copy:", "paste:", "selectAll:"]
+
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    guard keepsMenuKeysOut, !event.modifierFlags.isDisjoint(with: [.command, .control]) else {
+      return super.performKeyEquivalent(with: event)
+    }
+    if super.performKeyEquivalent(with: event) { return true }
+    if menu(of: Self.quitActions, action: #selector(quitKeyPressed(_:)), target: self)
+      .performKeyEquivalent(with: event) { return true }
+    if menu(of: Self.editActions).performKeyEquivalent(with: event) { return true }
+    (firstResponder as? NSTextView)?.keyDown(with: event)      // Command-Left and the like; not on to the main menu
+    return true
+  }
+
+  @objc private func quitKeyPressed(_ sender: Any?) { onQuitKey?() }
+
+  /// The main menu's items with one of `names`, with the keys the user gave them, and nothing else. Without `action`
+  /// each sends its own to the field.
+  private func menu(of names: [String], action: Selector? = nil, target: AnyObject? = nil) -> NSMenu {
+    let menu = NSMenu()
+    for item in (NSApp.mainMenu?.items ?? []).flatMap({ $0.submenu?.items ?? [] }) {
+      guard let own = item.action, names.contains(NSStringFromSelector(own)) else { continue }
+      let copy = NSMenuItem(title: item.title, action: action ?? own, keyEquivalent: item.keyEquivalent)
+      copy.keyEquivalentModifierMask = item.keyEquivalentModifierMask
+      copy.target = target
+      menu.addItem(copy)
+    }
+    return menu
   }
 
   /// The command bar's 2 pt caret.

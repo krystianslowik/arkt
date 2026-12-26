@@ -94,6 +94,39 @@ final class LittleArktHotKeyTests: ArktUITestCase {
     assertOnlyTheBarIsInFront(app)
   }
 
+  /// Arkt hidden with Cmd-H: only the bar shows. Cmd-Q in the bar closes it and quits neither app; Return opens the
+  /// page in front of the other app.
+  func test_BH130_theBarOpensWhileArktIsHiddenAndCommandQQuitsNothing() async throws {
+    let server = try await fixtureServer()
+    let (app, _) = try launchWithHotKey()
+    let other = try launchOtherApp()
+    app.activate()
+    XCTAssertTrue(waitFor(app, .runningForeground))
+    app.typeKey("h", modifierFlags: .command)
+    XCTAssertTrue(waitFor(app, .runningBackground))
+    other.activate()
+    XCTAssertTrue(waitFor(other, .runningForeground))
+    let id = try XCTUnwrap(Bundle(url: Self.appURL())?.bundleIdentifier)
+    let arkt = try XCTUnwrap(NSRunningApplication.runningApplications(withBundleIdentifier: id).first)
+    XCTAssertTrue(arkt.isHidden)
+
+    openBar(of: app, over: other)
+    XCTAssertTrue(arkt.isHidden, "Arkt's windows stay hidden")
+    assertOnlyTheBarIsInFront(app)
+    other.typeKey("q", modifierFlags: .command)
+    XCTAssertTrue(waitUntilGone(lookupField(app)))
+    XCTAssertEqual(other.state, .runningForeground, "Cmd-Q did not quit the other app")
+    assertOnlyTheBarIsInFront(app)
+
+    openBar(of: app, over: other)
+    other.typeText(server.page("alpha"))
+    other.typeKey(.return, modifierFlags: [])
+    let little = app.windows[AXID.LittleArkt.window]
+    XCTAssertTrue(waitFor(little))
+    XCTAssertTrue(waitFor(app, .runningForeground), "Arkt comes forward for the page")
+    XCTAssertTrue(Waits.until("the Little Arkt window can be used") { little.isHittable })
+  }
+
   /// Over a full-screen app the bar shows on that app's desktop; Return opens the page in Little Arkt, in front.
   func test_BH130_KB045_theBarOpensOverAFullScreenApp() async throws {
     let server = try await fixtureServer()
