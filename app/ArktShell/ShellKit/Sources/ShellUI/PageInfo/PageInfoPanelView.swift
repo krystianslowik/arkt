@@ -3,7 +3,7 @@ import EngineAPI
 
 /// The page info panel's content (#582), the Site Control Center (#651): the header (host, connection line), then for a
 /// site Auto Picture in Picture where the engine has it and the Cookies and site data row, the Permissions section with
-/// a pop-up per permission, and the footer (Site Settings..., Reset Site); for a local file the header and one note.
+/// a pop-up per permission, and the footer (Site Settings..., Reset Site...); for a local file the header and one note.
 /// Everyday chrome: no primary pill, changes apply at once.
 ///
 /// The rows sit in a scroll view, so a long list scrolls under a fixed header and footer with a faded bottom edge.
@@ -24,7 +24,7 @@ final class PageInfoPanelView: NSView {
   private(set) var rows: [PageInfoPermissionRow] = []
   private var dividers: [NSView] = []
   private let footerDivider = NSView()
-  let resetButton = ArchivePillButton(style: .neutral, title: "Reset Site", metrics: .small)
+  let resetButton = ArchivePillButton(style: .neutral, title: "Reset Site...", metrics: .small)
   let siteSettingsButton = ArchivePillButton(style: .neutral, title: "Site Settings...", metrics: .small)
   private let fadeMask = CAGradientLayer()
   /// Reset Site's question while it is up.

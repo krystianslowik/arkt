@@ -219,7 +219,7 @@ struct PageInfoModelTests {
     #expect(question.paragraphs.map(\.text) == [
       "Permissions and Auto Picture in Picture go back to their defaults. Cookies and site data stay.",
     ])
-    #expect(question.primaryTitle == "Reset")
+    #expect(question.primaryTitle == "Reset Site")
     #expect(question.cancelTitle == "Cancel")
     #expect(question.isDestructive)
     #expect(question.defaultButton == .none, "Return resets nothing")

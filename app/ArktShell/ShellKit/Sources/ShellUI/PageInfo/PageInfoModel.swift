@@ -179,7 +179,7 @@ struct PageInfoModel: Equatable {
     return DialogContent(title: "Reset settings for \(Self.shortened(host))?",
                          paragraphs: [.init("\(what) back to their defaults. Cookies and site data stay.",
                                             secondary: true)],
-                         primaryTitle: "Reset", cancelTitle: "Cancel", isDestructive: true,
+                         primaryTitle: "Reset Site", cancelTitle: "Cancel", isDestructive: true,
                          width: PageInfoMetrics.questionWidth)
   }
 

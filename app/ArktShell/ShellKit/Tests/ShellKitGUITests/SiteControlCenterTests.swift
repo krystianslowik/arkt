@@ -118,7 +118,7 @@ final class SiteControlCenterTests: XCTestCase {
 
   func testResetSiteAsksInThePanelWithFocusOnCancel() throws {
     let (view, question) = try ask()
-    XCTAssertEqual(view.resetButton.title, "Reset Site")
+    XCTAssertEqual(view.resetButton.title, "Reset Site...")
     XCTAssertEqual(question.sheet.content.title, "Reset settings for fieldguide.example?")
     XCTAssertEqual(question.accessibilityLabel(), "Reset settings for fieldguide.example?")
     XCTAssertEqual(question.accessibilitySubrole(), .dialog)
