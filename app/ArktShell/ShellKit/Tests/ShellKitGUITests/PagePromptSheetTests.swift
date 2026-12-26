@@ -277,6 +277,20 @@ final class PagePromptSheetTests: XCTestCase {
     XCTAssertEqual(sheet.view.list?.rows.map(\.isChosen), [false, true])
   }
 
+  func testASavedNameThatArrivesWhileOneTypesSwallowsNoKeys() throws {
+    let found = PagePrompt.Request.signIn(SignInPrompt(isSecure: true, userName: "robin", hasSavedPassword: true))
+    let sheet = try raise(.signIn(SignInPrompt(isSecure: true)))
+    try type("mo", in: sheet.view.userNameField)
+    engine.changePagePrompt(sheet.prompt.id, to: found)
+    XCTAssertFalse(sheet.isProtected)
+    XCTAssertEqual(sheet.view.userNameField?.field.stringValue, "mo")
+    engine.navigate(tab, to: URL(string: "https://fieldguide.example/b")!)
+    let untouched = try raise(.signIn(SignInPrompt(isSecure: true)))
+    engine.changePagePrompt(untouched.prompt.id, to: found)
+    XCTAssertTrue(untouched.isProtected, "Return now signs in with something else")
+    XCTAssertEqual(untouched.view.userNameField?.field.stringValue, "robin")
+  }
+
   // MARK: Several at once
 
   func testASecondSheetWaitsForTheFirst() throws {

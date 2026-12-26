@@ -100,6 +100,20 @@ struct PagePromptDraftTests {
     #expect(draft.signIn?.password == .typed(""))
   }
 
+  @Test func aSavedNameThatArrivesLaterFillsOnlyWhatNobodyTypedIn() {
+    let id = PagePromptID()
+    let empty = SignInPrompt(isSecure: true)
+    let found = SignInPrompt(isSecure: true, userName: "robin", hasSavedPassword: true)
+    var untouched = PagePromptDraft(prompt(.signIn(empty), id: id))
+    untouched.update(prompt(.signIn(found), id: id))
+    #expect(untouched.signIn?.userName == "robin" && untouched.signIn?.showsSavedPassword == true)
+    var typed = PagePromptDraft(prompt(.signIn(empty), id: id))
+    typed.setUserName("moss")
+    typed.setPassword("moss-secret")
+    typed.update(prompt(.signIn(found), id: id))
+    #expect(typed.signIn?.userName == "moss" && typed.signIn?.password == .typed("moss-secret"))
+  }
+
   @Test func theDraftPrintsNothingTyped() {
     var draft = PagePromptDraft(prompt(.signIn(SignInPrompt(isSecure: true))))
     draft.setUserName("robin-name")

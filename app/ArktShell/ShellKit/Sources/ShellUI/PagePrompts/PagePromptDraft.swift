@@ -25,12 +25,13 @@ struct PagePromptDraft: Equatable, PrivatelyDescribed {
   }
 
   /// The prompt's values changed. What the user did stays where it still fits: a chosen row that is gone is not chosen
-  /// any more, and new names from the engine stand in place of typed ones.
+  /// any more. A saved user name can arrive after a sign-in sheet is up; it fills only fields nobody typed in.
   mutating func update(_ new: PagePrompt) {
     let old = prompt
     prompt = new
     switch (old.request, new.request) {
-    case (.signIn(let before), .signIn(let now)) where before != now: start()
+    case (.signIn(let before), .signIn(let now)) where before != now:
+      if signIn == SignInForm(before) || !now.differsOnlyInWhatIsSaved(from: before) { start() }
     case (.savePassword(let before), .savePassword(let now)) where before.userName != now.userName: start()
     default: break
     }

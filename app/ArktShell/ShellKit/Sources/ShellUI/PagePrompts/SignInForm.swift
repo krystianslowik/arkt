@@ -1,5 +1,14 @@
 import EngineAPI
 
+extension SignInPrompt {
+  /// The engine only found out later what is saved; who asks, and for what, is the same.
+  func differsOnlyInWhatIsSaved(from old: SignInPrompt) -> Bool {
+    var old = old
+    (old.userName, old.hasSavedPassword) = (userName, hasSavedPassword)
+    return old == self
+  }
+}
+
 /// What stands in the fields of a sign-in sheet (#122, design/page-prompts). The password lives here only while the
 /// sheet is up: `clearPassword()` drops it when the sheet closes or moves to another window, and printing the form
 /// shows neither field.

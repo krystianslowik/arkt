@@ -81,14 +81,16 @@ final class PagePromptSheet: AnchoredPanel {
     }
   }
 
-  /// The prompt's values changed. What moved under the pointer is protected again.
+  /// The prompt's values changed. What moved under the pointer is protected again, but not a sign-in that stays as the
+  /// user filled it in: the protection would swallow keys in the middle of a password.
   func update(_ prompt: PagePrompt, content: PagePromptContent) {
     guard prompt != self.prompt || content != view.content else { return }
     self.prompt = prompt
+    let (form, words) = (view.draft?.signIn, view.content)
     view.update(prompt, content: content)
     panel.setAccessibilityLabel(content.spokenName)
     layoutContent()
-    restartProtection()
+    if form == nil || form != view.draft?.signIn || words != content { restartProtection() }
   }
 
   // MARK: Place
