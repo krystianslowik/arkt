@@ -164,7 +164,8 @@ shared. They are the links of the site one signs in to, not of the service.
 - Arkt writes this sentence and gets only the two addresses, https only. It has the color of the text around it, and the links are
   underlined. (1)
 - A click opens the page in a new tab in front, private from a private window. The card or sheet waits in its own tab, with the
-  chosen account, and starts its 0.5 s of protection again when one comes back. A click answers nothing. (1)
+  chosen account, and starts its 0.5 s of protection again when one comes back. A click answers nothing. From Little Arkt the
+  page opens in a main window, from a private one in a new private window. (1)
 - With the keyboard the links come between the list and the buttons, and Return on a link opens it. VoiceOver reads "privacy
   policy, link" and "terms of service, link".
 
