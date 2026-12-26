@@ -278,6 +278,10 @@ public protocol EngineClient: AnyObject {
   /// (a find session cannot cross windows, #134). A no-op for an unknown or closing tab, an unknown window, or the tab's own
   /// window. Default: a no-op, for an engine that cannot move tabs.
   func moveTab(_ id: TabID, to window: EngineWindowID)
+  /// Whether `moveTab(_:to:)` can take the tab to `window`: both are open and have the same engine profile
+  /// (#610). Ask before the shell moves its own row; when false, open the address there instead. It does not replace
+  /// the shell's check for a private window: until #557 the shell's own are on the normal profile. Default: true.
+  func canMoveTab(_ id: TabID, to window: EngineWindowID) -> Bool
   /// Mutes or unmutes the tab's sound (#364, BH-126, contract rule 17): `isMuted` in the snapshot and one
   /// `.mutedChanged` per change; setting the state the tab already has reports nothing. The page keeps playing and
   /// keeps its `isAudible`. A no-op for an unknown or closed tab.
@@ -350,6 +354,29 @@ public protocol EngineClient: AnyObject {
   /// Creates an engine window hosted by `host`, synchronously, and announces it with `.windowOpened`. The engine
   /// sets the host's `forward` and `onCloseRequested`.
   @discardableResult func createWindow(host: any EngineWindowHosting) -> EngineWindowID
+
+  // MARK: Profiles (#101, EngineProfiles.swift)
+
+  /// Whether windows of `profile` can be created now. Default is always open. Default answer: only that one is.
+  func isProfileOpen(_ profile: EngineProfileID) -> Bool
+  /// Opens `profile`, and creates it when it is new. True once it is open, at once when it already was; false when the
+  /// engine could not open it. Default answer: true only for Default.
+  func openProfile(_ profile: EngineProfileID) async -> Bool
+  /// `createWindow(host:)` for a window of `profile`; nil, and nothing happens, while that profile is not open. Default
+  /// answer: `createWindow(host:)` for Default, else nil.
+  func createWindow(host: any EngineWindowHosting, profile: EngineProfileID) -> EngineWindowID?
+  /// The profile the window was created in; Default for an unknown window. Default answer: Default.
+  func profile(of window: EngineWindowID) -> EngineProfileID
+  /// One shell window can have an engine window of each profile: their hosts name the same `NSWindow`, and at most one
+  /// of them is in front and uses it. A new one is in front when no other is, else it starts at the back. This sends
+  /// the one in front back, then brings `window` forward. A no-op for an unknown window. Default: a no-op.
+  func bringToFront(_ window: EngineWindowID)
+  /// The window gives up the front. None is in front until the next `bringToFront` or the next new window; the same
+  /// when the one in front closes. A no-op for an unknown window. Default: a no-op.
+  func sendToBack(_ window: EngineWindowID)
+
+  // MARK: Closing and activation
+
   /// Closes the window: unload processing for its tabs first. Then `.tabClosed(reason: .windowClosing)` for each
   /// tab and `.windowClosed` (`.userClose`). If a tab holds and its close is cancelled, the window stays open: `.closeCancelled`
   /// for that tab and no `.windowClosed`.
