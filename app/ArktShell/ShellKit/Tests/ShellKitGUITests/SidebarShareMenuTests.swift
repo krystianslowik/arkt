@@ -30,11 +30,11 @@ final class SidebarShareMenuTests: XCTestCase {
 
   private static func url(_ path: String) -> URL { URL(string: "https://example.com/\(path)")! }
 
-  private func show(_ sidebar: SidebarModel.Sidebar) throws -> ShellWindowController {
+  private func show(_ sidebar: SidebarModel.Sidebar, replacesPicker: Bool = true) throws -> ShellWindowController {
     let engine = InMemoryEngine()
     let source = ModelSidebarSource(sidebar: sidebar)
     let controller = ShellWindowController(engine: engine, sidebar: source)
-    controller.showSharePicker = { [weak self] in self?.requests.append($0) }
+    if replacesPicker { controller.showSharePicker = { [weak self] in self?.requests.append($0) } }
     controller.window?.setFrame(NSRect(x: 0, y: 0, width: 1200, height: 900), display: false)
     controller.window?.contentView?.layoutSubtreeIfNeeded()
     self.engine = engine
@@ -287,6 +287,22 @@ final class SidebarShareMenuTests: XCTestCase {
     XCTAssertEqual(request.rect.midX, peek.midX, accuracy: 1)
     XCTAssertEqual(request.rect.minY, peek.minY, accuracy: 0.5)
     XCTAssertEqual(request.edge, .maxY)
+  }
+
+  /// A window that closes takes its open share sheet with it. The window's own path to the sheet runs here; only the
+  /// sheet is replaced.
+  func testClosingTheWindowClosesTheSheet() throws {
+    var sidebar = SidebarModel.Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    let tab = try sidebar.addTab(url: Self.url("1"), title: "1", in: .today(space))
+    let controller = try show(sidebar, replacesPicker: false)
+    var shown = 0, dismissed = 0
+    controller.systemSharePicker = SystemSharePicker(present: { _, _ in shown += 1 }, dismiss: { _ in dismissed += 1 })
+    try choose("Share", on: tab)
+    XCTAssertEqual([shown, dismissed], [1, 0])
+
+    controller.close()
+    XCTAssertEqual([shown, dismissed], [1, 1])
   }
 
   /// A page of an incognito window has no row, and Share works there too.
