@@ -1,22 +1,13 @@
 import AppKit
 
-/// Draws a `DialogContent` (docs/design/alerts-sheets-toasts.md, section 3.2) on the porcelain (graphite in dark)
-/// surface, following the system appearance: icon, title, subtitle, body paragraphs, a recessed list, a checkbox, then the footer
+/// Draws a `DialogContent` (docs/design/alerts-sheets-toasts.md, section 3.2) in a panel that follows the system
+/// appearance: icon, title, subtitle, body paragraphs, a recessed list, a checkbox, then the footer
 /// link at the leading edge and the buttons at the trailing edge (`ButtonGroup`: secondary, cancel, primary). Frames
 /// are set directly; `fittingHeight` lays it out top down. The hosts (`DialogSheet`, `DialogPanel`, `DialogAlert`) size
 /// their window from it and wire the answers.
 @MainActor
 final class DialogSheetView: NSView {
-  /// Insets: 20 (16 in a panel, 24 at the top of an app-modal alert).
-  struct Insets: Equatable {
-    var top: CGFloat
-    var side: CGFloat
-
-    static let sheet = Insets(top: 20, side: 20)
-    static let panel = Insets(top: 16, side: 16)
-    static let alert = Insets(top: 24, side: 20)
-  }
-
+  static let inset: CGFloat = 20
   static let besideIconSize: CGFloat = 32
   static let stackedIconSize: CGFloat = 56
   static let iconGap: CGFloat = 12
@@ -27,10 +18,9 @@ final class DialogSheetView: NSView {
   static let listMaxHeight: CGFloat = 260
   static let checkboxTitleGap: CGFloat = 8
   /// How far a label draws its text inside its frame (its text container's padding).
-  static let labelTextInset: CGFloat = 2
+  nonisolated static let labelTextInset: CGFloat = 2
 
   let content: DialogContent
-  let insets: Insets
   let iconView: DialogIconView?
   let titleField = TokenLabel(wrappingLabelWithString: "")
   let subtitleField: NSTextField?
@@ -54,15 +44,12 @@ final class DialogSheetView: NSView {
   var onAnswer: (@MainActor (DialogContent.Answer) -> Void)?
   /// Called when the footer link is pressed (the dialog stays).
   var onFooterLink: (@MainActor () -> Void)?
-  /// Called when Escape closes a dialog whose content `escapeDismisses`.
-  var onDismiss: (@MainActor () -> Void)?
   /// The time the input protection reads (seconds); tests inject it.
   var clock: @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
   private var protectedUntil: TimeInterval?
 
-  init(content: DialogContent, insets: Insets = .sheet) {
+  init(content: DialogContent) {
     self.content = content
-    self.insets = insets
     iconView = content.icon == .none ? nil : DialogIconView(icon: content.icon, size: content.iconPlacement == .stacked
       ? Self.stackedIconSize : Self.besideIconSize)
     subtitleField = content.subtitle.map { TokenLabel(wrappingLabelWithString: $0) }
@@ -74,8 +61,7 @@ final class DialogSheetView: NSView {
     footerLinkButton = content.footerLink.map {
       ArchiveLinkButton(style: content.footerLinkIsDestructive ? .destructive : .secondary, title: $0, fontSize: 13)
     }
-    primaryButton = ArchivePillButton(style: content.isDestructive ? .destructive
-                                        : content.neutralPrimary ? .neutral : .primary,
+    primaryButton = ArchivePillButton(style: content.isDestructive ? .destructive : .primary,
                                       title: content.primaryTitle, metrics: .normal)
     secondaryButton = content.secondaryTitle.map { ArchivePillButton(style: .neutral, title: $0, metrics: .normal) }
     cancelButton = content.cancelTitle.map { ArchivePillButton(style: .neutral, title: $0, metrics: .normal) }
@@ -90,15 +76,9 @@ final class DialogSheetView: NSView {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   override var isFlipped: Bool { true }
-  override var wantsUpdateLayer: Bool { true }
-
-  override func updateLayer() {
-    layer?.backgroundColor = AlertTokens.dialogSurface.resolve(archiveFlavor).cgColor
-  }
 
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
-    needsDisplay = true
     restyle()
   }
 
@@ -173,7 +153,7 @@ final class DialogSheetView: NSView {
     cancelButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.cancel)
     secondaryButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.secondary)
     footerLinkButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.footerLink)
-    linkKeyViews(stacked: content.stackedButtons)
+    linkKeyViews(stacked: false)
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     setAccessibilityLabel(content.title)
@@ -224,8 +204,8 @@ final class DialogSheetView: NSView {
 
   /// Lays the content out for `width` and returns the height it needs.
   func layoutContent(width: CGFloat) -> CGFloat {
-    let side = insets.side
-    var y = insets.top
+    let side = Self.inset
+    var y = side
     var textX = side
     if let iconView {
       switch content.iconPlacement {
@@ -246,10 +226,11 @@ final class DialogSheetView: NSView {
       // Fields stack inside the scroll view's document; the view shows at most `maxHeight` of them.
       var inner: CGFloat = 0
       for (index, field) in paragraphFields.enumerated() {
-        inner = place(field, x: 0, y: inner + (index == 0 ? 0 : Self.paragraphGap), width: textWidth)
+        inner = place(field, x: Self.labelTextInset, y: inner + (index == 0 ? 0 : Self.paragraphGap), width: textWidth)
       }
-      bodyContainer.frame = NSRect(x: 0, y: 0, width: textWidth, height: inner)
-      bodyScroll.frame = NSRect(x: textX, y: y + 10, width: textWidth, height: min(inner, maxHeight))
+      let labels = textWidth + 2 * Self.labelTextInset
+      bodyContainer.frame = NSRect(x: 0, y: 0, width: labels, height: inner)
+      bodyScroll.frame = NSRect(x: textX - Self.labelTextInset, y: y + 10, width: labels, height: min(inner, maxHeight))
       y = bodyScroll.frame.maxY
     } else {
       for (index, field) in paragraphFields.enumerated() {
@@ -302,7 +283,7 @@ final class DialogSheetView: NSView {
   /// Buttons that do not fit side by side stack: a label never truncates.
   func stacksButtons(in room: CGFloat) -> Bool {
     let link = footerLinkButton.map { ButtonGroup.width(of: $0) - $0.textInset + ControlStyle.gap } ?? 0
-    return content.stackedButtons || buttonGroup.rowWidth + link > room
+    return buttonGroup.rowWidth + link > room
   }
 
   /// The checkbox and its title in one line, mirrored right to left; a click anywhere on the line's box and text
@@ -329,7 +310,9 @@ final class DialogSheetView: NSView {
     return super.hitTest(point)
   }
 
+  /// The text, not the label around it, fills `x` to `x + width`.
   private func place(_ field: NSTextField, x: CGFloat, y: CGFloat, width: CGFloat, maxLines: Int = 0) -> CGFloat {
+    let x = x - Self.labelTextInset, width = width + 2 * Self.labelTextInset
     var height = ceil(field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 1000)).height ?? 18)
     if maxLines > 0 { height = min(height, Self.cellHeight(lines: maxLines, font: field.font)) }
     field.frame = NSRect(x: x, y: y, width: width, height: height)
@@ -386,13 +369,9 @@ final class DialogSheetView: NSView {
   @objc func cancelPressed(_ sender: Any?) { if !isInputProtected { onAnswer?(.cancel) } }
   @objc func footerLinkPressed(_ sender: Any?) { onFooterLink?() }
 
-  /// Escape: closes a dialog that `escapeDismisses` without an answer; else Cancel when the dialog has one and Escape
+  /// Escape: Cancel when the dialog has one and Escape
   /// answers it. True when handled.
   func escape() -> Bool {
-    if content.escapeDismisses {
-      onDismiss?()
-      return true
-    }
     guard content.escapeAnswersCancel else { return false }
     onAnswer?(.cancel)
     return true
@@ -416,6 +395,7 @@ final class DialogInputView: NSView {
     layer?.cornerRadius = DialogMetrics.inputRadius
     layer?.cornerCurve = .continuous
     field.stringValue = input.text
+    field.placeholderString = input.placeholder
     field.isBordered = false
     field.isBezeled = false
     field.drawsBackground = false
@@ -454,9 +434,6 @@ final class DialogInputView: NSView {
 
 enum DialogMetrics {
   static let buttonHeight = ControlStyle.normal.height
-  static let sheetCornerRadius = ShellRadius.sheet
-  static let panelCornerRadius = ShellRadius.popover
-  static let alertCornerRadius = ShellRadius.sheet
   static let inputRadius = ControlStyle.fieldCorner(height: ControlStyle.normal.height)
 }
 

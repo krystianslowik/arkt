@@ -298,7 +298,7 @@ were not checked for a key.
 **Changed (2026-12-26): the engine no longer has to detect the double Esc or report the hold.** Points 2 and 4 below and the event
 `EscapeHoldChanged` are optional. The shell's window sees each key before the page and passes every one on, so the page and Chromium still
 get every Esc. The shell counts the double press and times "Keep holding". This was not tried with a Chromium build. If it fails there, the
-engine event is the second source, and the shell can take either.
+engine event is the second source, and the shell would then need code for it.
 
 The engine half still needs:
 

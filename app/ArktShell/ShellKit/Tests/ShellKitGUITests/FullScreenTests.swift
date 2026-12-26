@@ -297,6 +297,17 @@ final class FullScreenTests: XCTestCase {
     XCTAssertEqual(fixture.seam.exits, [try fixture.id], "and the shell saw them too")
   }
 
+  /// AppKit gives a new window's keyboard to the Favorites grid, where nobody put it: Esc counts there.
+  func testANewWindowsUntouchedKeyboardCounts() throws {
+    let fixture = try make(), window = try fixture.window
+    let grid = fixture.controller.sidebarController.view.favorites.collectionView
+    XCTAssertTrue(window.makeFirstResponder(grid), "fixture: focus")
+    enter(window)
+    try tapEscape(fixture, at: 5)
+    try tapEscape(fixture, at: 5.2)
+    XCTAssertEqual(fixture.seam.exits, [try fixture.id])
+  }
+
   func testAWindowWithoutAPageLeavesByItself() throws {
     let fixture = try make(showsPage: false)
     XCTAssertNil(fixture.controller.engineWindow, "fixture: nothing was shown yet")
@@ -349,10 +360,40 @@ final class FullScreenTests: XCTestCase {
     XCTAssertEqual(fixture.seam.exits, [try fixture.id])
   }
 
+  /// A question card (#1197) with the keyboard is the key window: its Esc ends the question, not full screen.
+  func testEscInACardsOwnWindowDoesNotCount() throws {
+    let fixture = try make(), window = try fixture.window
+    enter(window)
+    let card = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 120), styleMask: [.borderless],
+                       backing: .buffered, defer: false)
+    card.isReleasedWhenClosed = false
+    window.addChildWindow(card, ordered: .above)
+    defer {
+      window.removeChildWindow(card)
+      card.close()
+    }
+    for time in [10, 10.2] {
+      fixture.bench.run(to: time)
+      fixture.presenter.watch(try key(in: card))
+      fixture.presenter.watch(try key(up: true, in: card))
+    }
+    fixture.bench.run(to: 12)
+    XCTAssertTrue(fixture.presenter.model.isFullScreen)
+    XCTAssertEqual(fixture.seam.exits, [])
+    try tapEscape(fixture, at: 13)
+    try tapEscape(fixture, at: 13.2)
+    XCTAssertEqual(fixture.seam.exits, [try fixture.id], "the window's own Esc does")
+  }
+
   /// In the sidebar and its popovers Esc closes or gives the keyboard back; an input method's Esc ends its text.
   func testEscOfTheSidebarItsPopoversAndAnInputMethodDoesNotCount() throws {
     let cases: [(String, @MainActor (Fixture) throws -> Void)] = [
       ("sidebar row", { $0.controller.revealCurrentTab(nil) }),
+      ("favorite tile", { fixture in
+        let grid = fixture.controller.sidebarController.view.favorites, window = try fixture.window
+        XCTAssertTrue(window.makeFirstResponder(grid.collectionView), "fixture: focus")
+        grid.keyboardFocusID = fixture.world.pinned              // the cursor is on a tile
+      }),
       ("theme creator", { fixture in
         let sidebar = fixture.controller.sidebarController
         sidebar.openThemeCreator(for: try XCTUnwrap(sidebar.currentSpace))
@@ -496,7 +537,8 @@ final class FullScreenTests: XCTestCase {
       let kinds: [ShellWindowSet.WindowKind] = [.regular, .blank, .incognito]
       let opened = kinds.compactMap { fixture.set.openWindow(opensFirstTab: false, kind: $0).window }
       XCTAssertEqual(entered, isFullScreen ? opened : [])
-      let request = EngineWindowRequest(kind: .reopen, profile: EngineProfileID("default"),
+      // Not a Dock reopen, which takes a window that has shown no page yet.
+      let request = EngineWindowRequest(kind: .extension, profile: EngineProfileID("default"),
                                         initialURL: EngineWorld.url("new"))
       let count = entered.count, id = try XCTUnwrap(fixture.engine.openEngineWindow(request))
       XCTAssertEqual(entered.count, count + (isFullScreen ? 1 : 0), "a window the engine asks for")

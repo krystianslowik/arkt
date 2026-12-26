@@ -41,7 +41,7 @@ final class DialogLabelColorTests: XCTestCase {
     popover.reduceMotion = { true }
     let row = try anchorRow(flavor)
     popover.show(Self.announcement, beside: row, flavor: flavor, takesKey: false)
-    defer { popover.hide() }
+    defer { popover.hide(keyboard: true) }            // at once: nothing waits for a fade here
     let panel = try XCTUnwrap(popover.panel)
     let container = try XCTUnwrap(panel.contentView)
     let content = try XCTUnwrap(popover.contentView)
@@ -262,7 +262,8 @@ final class DialogLabelColorTests: XCTestCase {
       let title = try XCTUnwrap(view.checkboxTitleLabel)
       let gap: CGFloat
       if direction == .leftToRight {
-        XCTAssertEqual(checkbox.frame.minX, view.paragraphFields[0].frame.minX)
+        let text = view.paragraphFields[0].frame.minX + DialogSheetView.labelTextInset
+        XCTAssertEqual(checkbox.frame.minX, text, "the box starts where the text above it does")
         gap = title.frame.minX + DialogSheetView.labelTextInset - checkbox.frame.maxX
       } else {
         gap = checkbox.frame.minX + DialogSheetView.labelTextInset - title.frame.maxX

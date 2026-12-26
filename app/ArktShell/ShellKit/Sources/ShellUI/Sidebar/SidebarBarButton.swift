@@ -11,6 +11,12 @@ public class SidebarBarButton: ShellIconButton {
     set { super.cellClass = newValue }
   }
 
+  /// Its popover is open: the button stays lit.
+  public var isOpen: Bool {
+    get { isLit }
+    set { isLit = newValue }
+  }
+
   public override init(frame: NSRect) {
     super.init(frame: frame)
     size = ControlStyle.large

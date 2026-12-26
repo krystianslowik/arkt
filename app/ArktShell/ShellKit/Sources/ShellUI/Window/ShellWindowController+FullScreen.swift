@@ -22,8 +22,9 @@ extension ShellWindowController {
     let focused = window?.firstResponder
     if FullScreenPresenter.isEditing(focused) || tabSwitcher.isOpen || sidebarController.themeCreator != nil
         || sidebarController.editPin != nil { return true }
-    if focused is SidebarOutlineView || focused is TodayClearButton
-        || focused === sidebarController.view.favorites.collectionView { return true }
+    if focused is SidebarOutlineView || focused is TodayClearButton { return true }
+    // AppKit starts every new window's keyboard in the Favorites grid: only its cursor says that the user went there.
+    if let grid = focused as? FavoritesCollectionView, grid.keyboardCursor?() != nil { return true }
     let tab = engineWindow.flatMap { engine.latestActiveTab(in: $0) }
     return !Self.escapeStopsLoading(
       isLoading: true, peekOpen: peek.session != nil, findBarOpen: tab.map(findBar.isOpen) ?? false,

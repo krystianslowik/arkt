@@ -15,12 +15,26 @@ enum InfobarMetrics {
   static let fadeDuration: CFTimeInterval = 0.14
 }
 
-/// The message of an infobar: one line, the end cut off with an ellipsis, inline links in the quiet link color. A link
+/// Where an infobar shows: today's strip, or the card and the status line that take its place once the engine reserves
+/// no height for it (#1197).
+enum InfobarLook {
+  case strip, card, statusLine
+
+  var iconSize: CGFloat { self == .statusLine ? MessageMetrics.statusIcon : InfobarMetrics.iconSize }
+  var buttons: ControlStyle.Size { self == .strip ? .small : .normal }
+  var closeButton: ControlStyle.Size { self == .statusLine ? .normal : .small }
+  var ringGap: CGFloat { self == .statusLine ? ControlStyle.barRingGap : ControlStyle.ringGap }
+}
+
+/// The message of an infobar: one line, the end cut off with an ellipsis (whole in a card), inline links in the quiet
+/// link color. A link
 /// click reports the substitution index the engine expects back.
 @MainActor
 final class InfobarMessageView: NSTextView, NSTextViewDelegate {
   var onLink: ((Int) -> Void)?
   private(set) var plainText = ""
+  /// Nil: the font's own (the strip).
+  var lineHeight: CGFloat?
   private var current: Infobar?
 
   /// The text system is kept here: the text view does not own its storage.
@@ -56,6 +70,23 @@ final class InfobarMessageView: NSTextView, NSTextViewDelegate {
   override var needsPanelToBecomeKey: Bool { false }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+  /// Shows the whole text over as many lines as it needs.
+  func wrap() {
+    textContainer?.maximumNumberOfLines = 0
+    textContainer?.lineBreakMode = .byWordWrapping
+  }
+
+  /// The height of the text in `width`.
+  func height(width: CGFloat) -> CGFloat {
+    guard let textContainer, let layoutManager else { return 0 }
+    setFrameSize(NSSize(width: width, height: frame.height))
+    layoutManager.ensureLayout(for: textContainer)
+    return ceil(layoutManager.usedRect(for: textContainer).height)
+  }
+
+  /// The width of the text on one line.
+  var naturalWidth: CGFloat { ceil(storage.size().width) + 1 }
+
   func show(_ infobar: Infobar) {
     current = infobar
     plainText = infobar.message
@@ -65,7 +96,12 @@ final class InfobarMessageView: NSTextView, NSTextViewDelegate {
       .foregroundColor: ShellTokens.secondaryText.resolve(flavor).nsColor(),
       .cursor: NSCursor.pointingHand,
     ]
+    let lines = NSMutableParagraphStyle()
+    lines.minimumLineHeight = lineHeight ?? 0
+    lines.maximumLineHeight = lineHeight ?? 0
+    lines.lineBreakMode = textContainer?.lineBreakMode ?? .byTruncatingTail
     let text = NSMutableAttributedString(string: infobar.message, attributes: [
+      .paragraphStyle: lines,
       .font: NSFont.systemFont(ofSize: InfobarMetrics.messageFontSize),
       .foregroundColor: ShellTokens.primaryText.resolve(flavor).nsColor(),
     ])
@@ -107,8 +143,9 @@ final class InfobarCloseButton: ShellIconButton {
 /// small neutral buttons, and a close button. Clicks report an `InfobarAction`; the owner sends it to the engine and
 /// the row goes when the engine's next list says so (a delegate may keep its infobar).
 @MainActor
-final class InfobarRowView: NSView {
+class InfobarRowView: NSView {
   private(set) var infobar: Infobar
+  let look: InfobarLook
   var onAction: ((InfobarAction) -> Void)?
 
   let iconView = NSImageView()
@@ -117,10 +154,11 @@ final class InfobarRowView: NSView {
   private(set) var okButton: ArchivePillButton?
   private(set) var cancelButton: ArchivePillButton?
   private(set) var closeButton: InfobarCloseButton?
-  private var hasIcon = false
+  private(set) var hasIcon = false
 
-  init(infobar: Infobar) {
+  init(infobar: Infobar, look: InfobarLook = .strip) {
     self.infobar = infobar
+    self.look = look
     super.init(frame: NSRect(x: 0, y: 0, width: 400, height: InfobarMetrics.rowHeight))
     wantsLayer = true
     setAccessibilityElement(true)
@@ -130,6 +168,8 @@ final class InfobarRowView: NSView {
     iconView.hideFromAccessibility()
     addSubview(iconView)
     message.onLink = { [weak self] index in self?.onAction?(.messageLink(index)) }
+    if look != .strip { message.lineHeight = MessageMetrics.textLineHeight }
+    if look == .card { message.wrap() }
     addSubview(message)
     build()
   }
@@ -169,7 +209,8 @@ final class InfobarRowView: NSView {
   private func build() {
     showValues()
     if let title = infobar.linkTitle {
-      let link = ArchiveLinkButton(style: .secondary, title: title)
+      let link = ArchiveLinkButton(style: .secondary, title: title, fontSize: look.buttons.fontSize)
+      link.ringGap = look.ringGap
       link.target = self
       link.action = #selector(linkPressed(_:))
       link.setAccessibilityIdentifierWithCell(AXID.Infobar.link)
@@ -181,6 +222,8 @@ final class InfobarRowView: NSView {
     cancelButton = makeButton(infobar.cancel, id: AXID.Infobar.cancel, action: #selector(cancelPressed(_:)))
     if let label = infobar.closeLabel {
       let close = InfobarCloseButton(label: label)
+      close.size = look.closeButton
+      close.ringGap = look.ringGap
       close.target = self
       close.action = #selector(closePressed(_:))
       close.setAccessibilityIdentifierWithCell(AXID.Infobar.close)
@@ -198,7 +241,7 @@ final class InfobarRowView: NSView {
     message.show(infobar)
     setAccessibilityLabel(infobar.message)
     if let data = infobar.iconPNG, let image = NSImage(data: data) {
-      image.size = NSSize(width: InfobarMetrics.iconSize, height: InfobarMetrics.iconSize)
+      image.size = NSSize(width: look.iconSize, height: look.iconSize)
       iconView.image = image
       iconView.contentTintColor = nil
       hasIcon = true
@@ -217,7 +260,8 @@ final class InfobarRowView: NSView {
 
   private func makeButton(_ button: InfobarButton?, id: String, action: Selector) -> ArchivePillButton? {
     guard let button else { return nil }
-    let pill = ArchivePillButton(style: .neutral, title: button.title, metrics: .small)
+    let pill = ArchivePillButton(style: .neutral, title: button.title, metrics: look.buttons)
+    pill.ringGap = look.ringGap
     pill.target = self
     pill.action = action
     pill.setAccessibilityIdentifierWithCell(id)
@@ -241,7 +285,7 @@ final class InfobarRowView: NSView {
     if let label = infobar.linkAccessibilityLabel { linkButton.setAccessibilityLabelWithCell(label) }
   }
 
-  private var buttonGroup: ButtonGroup { ButtonGroup(extra: [linkButton], cancel: cancelButton, action: okButton) }
+  var buttonGroup: ButtonGroup { ButtonGroup(extra: [linkButton], cancel: cancelButton, action: okButton) }
 
   /// The controls the keyboard reaches (#478), in reading order: the link, Cancel, OK, the close button. Disabled ones
   /// are skipped.
@@ -315,8 +359,10 @@ final class InfobarRowView: NSView {
 
   // Frames are set directly (the row sits on the page card's hot path). Laid out left to right and mirrored for a
   // right-to-left interface: icon, message, then link, Cancel, OK and the close button at the far end.
+  // The card and the status line lay themselves out for the panel.
   override func layout() {
     super.layout()
+    guard look == .strip else { return }
     let width = bounds.width
     let inset = InfobarMetrics.inset
     let gap = InfobarMetrics.gap

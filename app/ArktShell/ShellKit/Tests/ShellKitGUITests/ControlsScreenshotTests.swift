@@ -2,7 +2,7 @@ import AppKit
 @testable import CoreBridge
 import EngineAPI
 import EngineAPITestSupport
-import SidebarModel
+@preconcurrency import SidebarModel
 import XCTest
 @testable import ShellUI
 
@@ -40,13 +40,17 @@ final class ControlsScreenshotTests: XCTestCase {
     window.contentView?.layoutSubtreeIfNeeded()
     window.displayIfNeeded()
     settle()
+    try capture(window, name, dark: dark, options: ["-x", "-o"])
+  }
+
+  private func capture(_ window: NSWindow, _ name: String, dark: Bool, options: [String]) throws {
     let file = try XCTUnwrap(folder).appendingPathComponent("\(name)-\(dark ? "dark" : "light").png")
-    let capture = Process()
-    capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-    capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), file.path]
-    try capture.run()
-    capture.waitUntilExit()
-    XCTAssertEqual(capture.terminationStatus, 0)
+    let tool = Process()
+    tool.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    tool.arguments = options + ["-l", String(window.windowNumber), file.path]
+    try tool.run()
+    tool.waitUntilExit()
+    XCTAssertEqual(tool.terminationStatus, 0)
   }
 
   func testSettingsShots() throws {
@@ -158,9 +162,121 @@ final class ControlsScreenshotTests: XCTestCase {
       let little = set.openLittleArkt(url: try XCTUnwrap(URL(string: "https://atlas.example/three-days")))
       little.window.appearance = Self.appearance(dark)
       try save(little.window, "little-arkt", dark: dark)
+      little.messageCards.isOnScreen = { true }
+      let tab = try XCTUnwrap(little.shownTab)
+      try whiten(tab, engine)
+      _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.notifications]))
+      try saveWithChildren(little.window, "little-arkt-question", dark: dark)
       little.window.close()
       for controller in set.controllers { controller.close() }
       set.closeAllForTesting()
+    }
+  }
+
+  /// `window` with its child windows and every shadow, as they lie on screen: `screencapture` takes a child window
+  /// together with its parent. (ScreenCaptureKit leaves the shadows out.)
+  private func saveWithChildren(_ window: NSWindow, _ name: String, dark: Bool) throws {
+    window.displayIfNeeded()
+    settle()
+    let shown = window.childWindows?.last { $0.isVisible } ?? window
+    try capture(shown, name, dark: dark, options: ["-x"])
+  }
+
+  /// A white page, the hardest ground for a panel's edge and shadow.
+  private func whiten(_ tab: TabID, _ engine: InMemoryEngine) throws {
+    let page = try XCTUnwrap(engine.contentView(for: tab))
+    page.wantsLayer = true
+    page.layer?.backgroundColor = .white
+  }
+
+  /// The popovers in a whole window: page info at the address, extensions and downloads at the bar's buttons.
+  func testPopoverShots() async throws {
+    let files = FileManager.default.temporaryDirectory.appending(path: "arkt-popover-shots-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: files) }
+    for dark in [false, true] {
+      let engine = InMemoryEngine(downloadFolder: files)
+      let (controller, node) = try makeWindow(dark: dark, engine: engine)
+      let window = try XCTUnwrap(controller.window), tab = try XCTUnwrap(controller.engineTab(of: node))
+      engine.finishLoad(tab, title: "Field guide to lichens")
+      try whiten(tab, engine)
+      controller.pageInfo.deniedInMacOS = { [:] }
+      controller.urlBar.onPressSiteGlyph?()
+      try saveWithChildren(window, "popover-page-info", dark: dark)
+      controller.pageInfo.hide(keyboard: true)
+
+      engine.setExtensionActions(["Dictionary", "Reading Ruler", "Tab Notes"].map {
+        ExtensionAction(id: $0, name: $0, iconPNG: nil, isPinned: $0 == "Dictionary", siteAccess: .onThisSite)
+      }, in: try XCTUnwrap(controller.engineWindow))
+      controller.extensionsButton?.performClick(nil)
+      try saveWithChildren(window, "popover-extensions", dark: dark)
+      controller.extensionsPanel?.hide(keyboard: true)
+
+      let center = try XCTUnwrap(DownloadsCenter(engine: engine, settings: AppSettings.ephemeral()))
+      center.announce = { _ in }
+      center.primaryWindow = { controller }
+      center.attach(to: controller)
+      for name in ["Field guide to lichens, second edition.pdf", "moss-survey.csv", "north-ridge.jpg"] {
+        let id = engine.beginDownload(url: URL(string: "https://files.example/a")!, filename: name,
+                                      totalBytes: 48_000_000)
+        engine.deliverDownloadBytes(id, Int64(name.count) * 900_000, bytesPerSecond: 2_400_000)
+      }
+      controller.rootView.layoutSubtreeIfNeeded()                 // places the button the popover points at
+      let popover = try XCTUnwrap(center.popover(of: controller))
+      popover.show(takesKey: false)
+      try saveWithChildren(window, "popover-downloads", dark: dark)
+      popover.hide(keyboard: true)
+      center.library.window?.close()
+      controller.close()
+    }
+  }
+
+  /// Edit Pin in a wide sidebar of a small window, and over a question of the page beside a narrow one.
+  func testEditPinShots() async throws {
+    for dark in [false, true] {
+      let engine = InMemoryEngine()
+      let (controller, node) = try makeWindow(dark: dark, engine: engine)
+      let window = try XCTUnwrap(controller.window), sidebar = controller.sidebarController
+      let stub = try XCTUnwrap(sidebar.source as? StubSidebar), space = try XCTUnwrap(sidebar.currentSpace)
+      let pins = try ["Tide tables", "Moss survey", "North ridge", "Lichen atlas"].map { title in
+        stub.addTab(url: try XCTUnwrap(URL(string: "https://example.com/pin/\(title.count)")), title: title,
+                    in: .pinned(space), at: nil)
+      }
+      try whiten(try XCTUnwrap(controller.engineTab(of: node)), engine)
+      window.setFrame(NSRect(x: 80, y: 80, width: 640, height: 620), display: true)
+      controller.rootView.sidebarWidth = 400
+      controller.rootView.layoutSubtreeIfNeeded()
+      XCTAssertTrue(sidebar.openEditPin(node: pins[1], focus: .name, currentPage: nil))
+      try saveWithChildren(window, "edit-pin-wide-sidebar", dark: dark)
+      sidebar.editPin?.close(animated: false)
+
+      window.setFrame(NSRect(x: 80, y: 80, width: 1080, height: 720), display: true)
+      controller.rootView.sidebarWidth = ShellMetrics.standard.sidebarDefaultWidth
+      controller.rootView.layoutSubtreeIfNeeded()
+      XCTAssertTrue(sidebar.openEditPin(node: pins[2], focus: .name, currentPage: nil))
+      _ = try XCTUnwrap(engine.askPermission(in: try XCTUnwrap(controller.engineTab(of: node)), kinds: [.geolocation]))
+      try saveWithChildren(window, "edit-pin-over-question", dark: dark)
+      sidebar.editPin?.close(animated: false)
+      controller.close()
+    }
+  }
+
+  /// The permission questions over a page: two answers, and three with a long host and the find bar beside.
+  func testQuestionShots() async throws {
+    for dark in [false, true] {
+      let engine = InMemoryEngine()
+      let (controller, node) = try makeWindow(dark: dark, engine: engine)
+      let window = try XCTUnwrap(controller.window), tab = try XCTUnwrap(controller.engineTab(of: node))
+      try whiten(tab, engine)
+      _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.notifications]))
+      try saveWithChildren(window, "question", dark: dark)
+      XCTAssertTrue(controller.engineHost.perform(.find, disposition: .currentTab))
+      controller.messageCards.handle(.permissionRequested(PermissionRequest(
+        id: PermissionRequestID(), tab: tab, origin: "library.example", kinds: [.camera, .microphone],
+        title: "library.lichens-and-mosses-of-the-north.example wants to",
+        items: ["Use your camera", "Use your microphone"], allowTitle: "Allow while visiting the site",
+        allowThisTimeTitle: "Allow this time", blockTitle: "Never allow")))
+      try saveWithChildren(window, "question-three-answers", dark: dark)
+      controller.close()
     }
   }
 

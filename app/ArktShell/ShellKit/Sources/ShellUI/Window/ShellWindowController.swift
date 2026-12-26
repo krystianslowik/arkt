@@ -217,9 +217,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   public private(set) lazy var peek = PeekController(shell: self)
   /// A page's `alert()`, `confirm()` and `prompt()` as panels over the page (#400); see `+JavaScriptDialogs`.
   private(set) lazy var javaScriptDialogs = makeJavaScriptDialogPresenter()
-  /// A site's camera, microphone, location or notifications request as a panel over the page (#400); see
-  /// `+Permissions`.
-  private(set) lazy var permissionPrompts = makePermissionPresenter()
+  /// What a page's site or the browser asks and says, as cards over the page (#1197); see `+Messages`.
+  private(set) lazy var messageCards = makeMessagePresenter()
   /// A tab's infobars as a strip at the top of its page (#400); see `+Infobars`.
   private(set) lazy var infobarStrips = makeInfobarPresenter()
   /// The hint and Esc in full screen, and the hidden pointer's hint (#613, #626).
@@ -293,7 +292,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     }
     root.onLayout = { [weak self] in
       self?.javaScriptDialogs.layoutDidFinish()                                      // #400
-      self?.permissionPrompts.layoutDidFinish()
+      self?.messageCards.layoutDidFinish()
       self?.infobarStrips.layoutDidFinish()
       self?.commandBar.pageAreaDidChange()
     }
@@ -303,7 +302,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     // Tab out of a page reaches its infobar strip (#930); set with the window, as Little Arkt does, not in the
     // presenter's lazy factory (#941).
     window.keyViewHandoff = { [weak self] view, reverse in
-      self?.infobarStrips.focusStrip(leaving: view, reverse: reverse) ?? false
+      self?.messageCards.focus(leaving: view, reverse: reverse) ?? false
     }
     let toastView = ToastView(frame: .zero)
     toastView.presenter = toasts
@@ -874,7 +873,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     if let existing = tabsByNode[node] { return existing }
     guard case .tab(_, let url, _)? = sidebar.node(node) else { return nil }
     switch onTakeOverLiveTab?(node) ?? .notLive {                  // one loaded copy (BH-066)
-    case .released(let tab, let dialog): return adoptHandedOffTab(tab, for: node, dialog: dialog)
+    case .released(let tab, let dialog, let question):
+      return adoptHandedOffTab(tab, for: node, dialog: dialog, question: question)
     case .held: return nil
     case .notLive: break
     }
@@ -907,7 +907,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     for node in hidden { onTabHidden?(node) }
     peek.shownTabsDidChange()
     javaScriptDialogs.refresh()
-    permissionPrompts.refresh()
+    messageCards.refresh()
     infobarStrips.refresh()
     refreshInfobarHeights()                                         // #1193: before what sits below the strip
     refreshPageControls()
@@ -944,12 +944,13 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       javaScriptDialogs.handle(event)                               // #400
       return
     case .permissionRequested, .permissionEnded:
-      permissionPrompts.handle(event)
+      messageCards.handle(event)
       return
     case .infobarsChanged, .tabFullscreenChanged:
       infobarStrips.handle(event)                                   // #581: rows hide in HTML fullscreen
+      messageCards.handle(event)
       javaScriptDialogs.refresh()                                   // the panels follow the rows' height
-      permissionPrompts.refresh()
+      messageCards.refresh()
       return
     case .findResult:
       findBar.handle(event)                                         // #134: before the map, as a Peek has no row
@@ -1135,7 +1136,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     removePaneMouseMonitor()
     extensionsPanel?.stopCycleRouting()               // #599: a Cmd-E hold and its monitor die with the window
     javaScriptDialogs.closeAll()
-    permissionPrompts.closeAll()
+    messageCards.closeAll()
     infobarStrips.closeAll()
     fullScreen.close()
     statusPill.closeAll()
