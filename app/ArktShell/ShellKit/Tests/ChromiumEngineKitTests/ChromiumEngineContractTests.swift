@@ -46,10 +46,10 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 57)
+    #expect(names.count == 58)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
-    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...27))
+    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...27).union([40]))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
-    #expect(ContractCheck.chromiumDeferred.isEmpty)
+    #expect(ContractCheck.chromiumDeferred.map(\.check) == [.pageShortcutIsReportedOnce])   // #441
   }
 }

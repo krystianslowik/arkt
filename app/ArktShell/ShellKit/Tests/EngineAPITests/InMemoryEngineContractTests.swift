@@ -108,6 +108,17 @@ struct InMemoryEngineContractTests {
   @Test func uninstallRemovesTheExtensionFromEveryWindow() async throws {
     try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(harness)
   }
+  // Rule 40 (#441)
+  @Test func pageShortcutIsReportedOnce() async throws {
+    try await EngineContract.pageShortcutIsReportedOnce(harness)
+  }
+  /// The Chromium engine today: its default says that it tells nothing.
+  @Test func anEngineThatTellsNoShortcutsIsNotApplicable() async throws {
+    let silent = EngineHarness(makeEngine: { InMemoryEngine() }, pageURL: harness.pageURL, settle: harness.settle,
+                               retitle: harness.retitle, pagesOnTwoHosts: harness.pagesOnTwoHosts,
+                               makeWindowHost: harness.makeWindowHost, pressPageKey: harness.pressPageKey)
+    await #expect(throws: ContractNotApplicable.self) { try await EngineContract.pageShortcutIsReportedOnce(silent) }
+  }
 
   /// A harness without engine drivers reports rules 13, 14, 16 and 17's audible check as not applicable, never as passed.
   @Test func missingDriversAreNotApplicable() async throws {

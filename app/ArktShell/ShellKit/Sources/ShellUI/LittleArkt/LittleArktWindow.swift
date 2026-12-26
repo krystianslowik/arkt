@@ -11,6 +11,8 @@ final class LittleArktWindow: NSWindow {
   /// The window's own key equivalents, asked first; true when taken.
   var onKeyEquivalent: (@MainActor (NSEvent) -> Bool)?
   var reservedKeys = ReservedKeys.arkt
+  /// The user's choice per command comes before them (#441).
+  private var shortcutRouter = ShortcutRouter()
   /// Asked first when the key view loop moves on from `view` (#930): Tab past a page's last element or Shift-Tab before
   /// its first ends here (Chromium's `TakeFocus` on this window, with the page's view as the sender). True when the
   /// handler took the keyboard (into the page's infobar strip); false lets the window's key view loop run as usual.
@@ -68,7 +70,7 @@ final class LittleArktWindow: NSWindow {
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     if onKeyEquivalent?(event) == true { return true }
-    if (reservedKeys.matches(event) || ShortcutCatalog.reserves(event, in: NSApp.mainMenu)),
+    if shortcutRouter.menuComesFirst(for: event, in: NSApp.mainMenu, reserved: reservedKeys),
        NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
     return super.performKeyEquivalent(with: event)
   }

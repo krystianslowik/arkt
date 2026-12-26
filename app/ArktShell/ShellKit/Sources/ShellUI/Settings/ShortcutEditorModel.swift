@@ -69,8 +69,11 @@ public final class ShortcutEditorModel {
   }
 
   private static let defaultsKey = "shortcutOverrides"
+  private static let prioritiesKey = "shortcutPriorities"
   public let catalog: [ShortcutDefinition]
   public private(set) var overrides: [ShortcutActionID: ShortcutOverride] = [:]
+  /// Who gets the key first, for the commands where the user chose something else (#441).
+  public private(set) var priorities: [ShortcutActionID: ShortcutPriority] = [:]
   public private(set) var recordingAction: ShortcutActionID?
   public private(set) var conflictingActions: [ShortcutActionID] = []
   public struct ProtectedConflict: Equatable {
@@ -89,6 +92,10 @@ public final class ShortcutEditorModel {
   public private(set) var rejection: Rejection?
   /// Saved entries for actions this build does not list (a newer build's catalog); written back on every save.
   private var foreignOverrides: [String: StoredOverride] = [:]
+  /// The same for priorities, and for a value this build does not know.
+  private var foreignPriorities: [String: String] = [:]
+  /// Reset asks about the default key first: Use then takes the priority back too.
+  private var resetsPriority = false
   /// Saved requests that cannot currently be applied without taking a noneditable command's key.
   public private(set) var blockedOverrides: [ShortcutActionID: [ProtectedConflict]] = [:]
   public var pendingShortcut: ShortcutBinding? { pendingBinding }
@@ -126,6 +133,7 @@ public final class ShortcutEditorModel {
     var seen: Set<ShortcutActionID> = []
     self.catalog = catalog.filter { seen.insert($0.id).inserted }
     self.defaults = defaults
+    loadPriorities()
     guard let data = defaults.data(forKey: Self.defaultsKey),
           let stored = try? JSONDecoder().decode([String: DecodedOverride].self, from: data) else { return }
     let known = Set(self.catalog.map(\.id.rawValue))
@@ -141,6 +149,40 @@ public final class ShortcutEditorModel {
       }
     }
     refreshBlockedOverrides()
+  }
+
+  private func loadPriorities() {
+    let known = Set(catalog.map(\.id))
+    for (key, value) in defaults.dictionary(forKey: Self.prioritiesKey) ?? [:] {
+      guard let value = value as? String else { continue }
+      let id = ShortcutActionID(key)
+      if known.contains(id), let priority = ShortcutPriority(rawValue: value) {
+        priorities[id] = priority
+      } else {
+        foreignPriorities[key] = value
+      }
+    }
+  }
+
+  /// Who gets the command's key first: the user's choice, else `ownPriority(of:)`.
+  public func priority(for id: ShortcutActionID) -> ShortcutPriority {
+    guard ShortcutPriority.canChange(id) else { return .arkt }
+    return priorities[id] ?? ownPriority(of: id)
+  }
+
+  /// What a command has without a choice: a recorded key goes to Arkt first, a default one as `ReservedKeys` says.
+  private func ownPriority(of id: ShortcutActionID) -> ShortcutPriority {
+    if case .binding? = overrides[id] { return .arkt }
+    guard let binding = binding(for: id) else { return .arkt }
+    return ReservedKeys.arkt.contains(binding) ? .arkt : .website
+  }
+
+  /// nil, or what the command has anyway, takes the choice back.
+  public func setPriority(_ priority: ShortcutPriority?, for id: ShortcutActionID) {
+    guard ShortcutPriority.canChange(id), catalog.contains(where: { $0.id == id }) else { return }
+    priorities[id] = priority == ownPriority(of: id) ? nil : priority
+    foreignPriorities[id.rawValue] = nil
+    persist()
   }
 
   public func binding(for id: ShortcutActionID) -> ShortcutBinding? {
@@ -234,6 +276,7 @@ public final class ShortcutEditorModel {
       let extensions = extensionOwners?(binding) ?? []
       if !conflicts.isEmpty || !protected.isEmpty || !extensions.isEmpty {
         beginRecording(id)
+        resetsPriority = true
         pendingBinding = binding
         conflictingActions = conflicts
         protectedConflicts = protected
@@ -242,6 +285,8 @@ public final class ShortcutEditorModel {
       }
     }
     overrides.removeValue(forKey: id)
+    priorities[id] = nil
+    foreignPriorities[id.rawValue] = nil
     if recordingAction == id { cancelRecording() }
     persist()
   }
@@ -263,6 +308,8 @@ public final class ShortcutEditorModel {
     let ids = Set(kept.map(\.definition.id))
     overrides = overrides.filter { ids.contains($0.key) }
     foreignOverrides.removeAll()
+    priorities.removeAll()
+    foreignPriorities.removeAll()
     cancelRecording()
     persist()
     return kept
@@ -276,6 +323,7 @@ public final class ShortcutEditorModel {
 
   public func cancelRecording() {
     recordingAction = nil
+    resetsPriority = false
     pendingBinding = nil
     conflictingActions = []
     protectedConflicts = []
@@ -330,6 +378,7 @@ public final class ShortcutEditorModel {
     }
     // Read again, so changes made while the notice is open cannot create duplicates.
     clearCommands(where: { $0.canonical == binding.canonical }, except: id)
+    if resetsPriority { priorities[id] = nil }
     setBinding(binding, for: id)
     cancelRecording()
   }
@@ -399,6 +448,9 @@ public final class ShortcutEditorModel {
     }
     if stored.isEmpty { defaults.removeObject(forKey: Self.defaultsKey) }
     else if let data = try? JSONEncoder().encode(stored) { defaults.set(data, forKey: Self.defaultsKey) }
+    let chosen = priorities.reduce(into: foreignPriorities) { $0[$1.key.rawValue] = $1.value.rawValue }
+    if chosen.isEmpty { defaults.removeObject(forKey: Self.prioritiesKey) }
+    else { defaults.set(chosen, forKey: Self.prioritiesKey) }
     notify()
   }
 

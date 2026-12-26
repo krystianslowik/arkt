@@ -80,6 +80,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Tabs whose page info changed a setting since their panel last closed: each gets the reload infobar on close.
   var pendingReloads: Set<TabID> = []
   public internal(set) var openedSiteSettings: [(origin: String, tab: TabID)] = []
+  /// Test hook: true for an engine that tells what became of a page's shortcuts (#441).
+  public var reportsPageKeys = false
   /// Test hook: false for an engine without page info, whose `siteSettings` is nil.
   public var offersSiteSettings = true
   /// Tabs whose page info panel is open, from `pageInfoDidOpen(tab:)` until `pageInfoDidClose(tab:)` (#782).
@@ -692,6 +694,18 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public func simulateUnhandledKeyDown(_ event: NSEvent, in tab: TabID) -> Bool {
     guard let window = snapshots[tab]?.window, let host = hosts[window] else { return false }
     return host.handleUnhandledKeyDown(event, in: tab)
+  }
+
+  /// Test driver: a shortcut goes to the page of `tab`, which uses it or not (rule 40, #441).
+  public func pressPageKey(_ event: NSEvent, in tab: TabID, used: Bool) {
+    guard reportsPageKeys, event.isPageShortcut, let host = snapshots[tab]?.window.flatMap({ hosts[$0] }) else { return }
+    if used {
+      host.keyDownUsedByPage(event, in: tab)
+    } else if event.modifierFlags.contains(.command) {
+      _ = NSApp?.mainMenu?.performKeyEquivalent(with: event)
+    } else {
+      _ = host.handleUnhandledKeyDown(event, in: tab)
+    }
   }
 
   /// Test driver: the page registers a `beforeunload` handler with sticky user activation. `wouldHoldClose` stays

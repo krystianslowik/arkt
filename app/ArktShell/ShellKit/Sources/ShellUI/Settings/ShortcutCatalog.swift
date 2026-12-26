@@ -71,6 +71,21 @@ public enum ShortcutCatalog {
     }
   }
 
+  /// The command whose key `event` is and what the user chose for it (#441); nil without a choice.
+  static func chosenPriority(for event: NSEvent,
+                             in menu: NSMenu?) -> (id: ShortcutActionID, priority: ShortcutPriority)? {
+    guard event.type == .keyDown, let model = menu.flatMap(boundModel(of:)), !model.priorities.isEmpty else {
+      return nil
+    }
+    let typed = [event.characters(byApplyingModifiers: []), event.charactersIgnoringModifiers].compactMap { $0 }
+    return model.priorities.keys.first { id in
+      guard ShortcutPriority.canChange(id), let binding = model.binding(for: id) else { return false }
+      return [binding, binding.canonical].contains {
+        matches($0, typed: typed, keyCode: Int(event.keyCode), modifiers: event.modifierFlags)
+      }
+    }.map { ($0, model.priority(for: $0)) }
+  }
+
   /// Whether a key press that types `typed` (without modifiers) on `keyCode` is `binding`.
   static func matches(_ binding: ShortcutBinding, typed: [String], keyCode: Int,
                       modifiers: NSEvent.ModifierFlags) -> Bool {
