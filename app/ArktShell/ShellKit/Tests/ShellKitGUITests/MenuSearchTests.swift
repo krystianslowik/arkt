@@ -69,6 +69,7 @@ final class MenuSearchTests: XCTestCase {
     bar.settings.noteCommandUsed(ShortcutActionID("copy"))
     var opened = 0
     bar.onOpen = { _, _ in opened += 1 }
+    bar.onSearch = bar.onOpen
     bar.onSwitch = { _ in opened += 1 }
     shell.searchMenus(nil)
     let copy = try XCTUnwrap(bar.results.first)
@@ -93,7 +94,7 @@ final class MenuSearchTests: XCTestCase {
 
   func testAfterCmdTReturnSearchesThoughACommandMatches() throws {
     var opened: [URL] = []
-    bar.onOpen = { url, _ in opened.append(url) }
+    bar.onSearch = { url, _ in opened.append(url) }
     shell.newTab(nil)
     bar.setQueryForTesting("select all")
     XCTAssertEqual(bar.results.map(\.kind.name).suffix(2), ["command", "search"])

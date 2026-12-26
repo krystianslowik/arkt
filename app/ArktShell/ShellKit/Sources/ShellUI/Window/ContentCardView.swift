@@ -52,6 +52,8 @@ public final class ContentCardView: NSView, PageControlsHost {
   private(set) var loadingEdge: LoadingEdgeView?
   /// The pointer moved over the card, in the card's coordinates; set with the pill, which it keeps out of the way.
   var onPointerMoved: (@MainActor (CGPoint) -> Void)?
+  /// The Peek draws this card on its way into its pane (#563): a layout pass leaves its transform and mask alone.
+  var makesRoomForPeek = false
   /// Multiplies the hairline border's opacity. A split draws its focused pane at 1 and the others at 0.5 [I]
   /// PARITY(NEEDS-RUNTIME-CHECK RT-37).
   public var borderEmphasis: CGFloat = 1 {
