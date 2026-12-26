@@ -19,6 +19,8 @@ Not picked: B (inspector beside the page, kept only as the Code pane) and C (tra
 - **Header**: 28 pt brush tile (radius 8), "Boost", the host in secondary text, and an on/off switch for this site.
 - **Page color**: 8 swatches, 24 pt circles, gap 8: Site colors (none), paper, sage, sky, lilac, rose, sand, night. The
   chosen one has a 2 pt ring in the text color, 4 pt outside the swatch (never mustard).
+  With the keyboard on it, that ring moves in, 1 pt from the swatch, and the focus ring stands outside it, 4 pt from the
+  swatch: two rings instead of one. (1)
 - **Font**: 4 cells (Site, Sans, Serif, Mono), 48 pt tall, radius 9, each showing "Aa" in its face; the chosen cell
   uses the current-row fill with a 1.5 pt text-color edge (porcelain in dark).
 - **Hidden**: one 30 pt row per hidden element (eye-off glyph, label, Show). Under it: **Hide an Element...** (neutral
@@ -28,8 +30,9 @@ Not picked: B (inspector beside the page, kept only as the Code pane) and C (tra
 ## Tokens
 
 Boost page colors follow the appearance: each has a light and a dark value, and the page text follows the appearance
-(graphite on the light values, porcelain on the dark values and on Night). The swatches in the panel show the value
-for the current appearance.
+(graphite on the light values, porcelain on the dark values and on Night). The swatches in the panel show the
+light value in light. In dark the page colors are too close to black to tell apart, so only the swatches use a lighter
+color of the same hue. (1)
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
@@ -42,6 +45,10 @@ for the current appearance.
 | `BoostTokens.pageColorNight` | `#202321` | `#202321` | page background |
 | `BoostTokens.pageText` | `#202321` (graphite); secondary 64 % | `#FAF9F5` (porcelain); secondary 68 % | text on Paper, Sage, Sky, Lilac, Rose, Sand |
 | `BoostTokens.pageTextOnNight` | `#FAF9F5` (porcelain); secondary 68 % | `#FAF9F5` (porcelain); secondary 68 % | text on Night |
+
+| Swatch in dark | Paper | Sage | Sky | Lilac | Rose | Sand | Night |
+|---|---|---|---|---|---|---|---|
+| Color | `#B8AC92` | `#5F8468` | `#567BA3` | `#8169A6` | `#A6686E` | `#8A7446` | `#202321`, as the page |
 
 "Site colors" (the first swatch) removes the color and keeps the site's own. A swatch has a 0.5 pt inner edge (black
 18 % in light, white 28 % in dark) so the dark values and Night stay visible on the dark panel. The selected font cell
@@ -99,6 +106,8 @@ editor is a multi-line text field "CSS for <host>".
 
 The Library's search says the number of hits for each new text while the section shows: "3 results", "1 result" or "No
 results". The panel says "JavaScript changes after a reload." once each time that line appears.
+
+(1) The designer's choice.
 
 ## Answered questions (2026-11-05)
 
