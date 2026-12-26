@@ -54,6 +54,39 @@ struct BoostsTests {
     #expect(boosts.content(for: plain)?.css == "p {}")
   }
 
+  /// As in Chromium: the address first, the page when the load commits, or not at all.
+  @Test func theSiteIsThatOfThePageOnScreen() throws {
+    let engine = InMemoryEngine(), boosts = engine.inMemoryBoosts
+    engine.offersBoosts = true
+    let first = try #require(URL(string: "https://first.example/")), second = try #require(
+      URL(string: "https://second.example/"))
+    let tab = engine.createTab(url: first)
+    engine.finishLoad(tab, title: "First")
+    engine.holdsCommits = true
+    let recorder = EventRecorder(engine)
+
+    engine.navigate(tab, to: second)
+    #expect(boosts.site(of: tab) == "first.example")
+    #expect(!recorder.events.contains(.pageReplaced(tab)))
+    engine.cancelLoad(tab)
+    #expect(engine.snapshot(of: tab)?.url == first)
+    #expect(engine.snapshot(of: tab)?.isLoading == false)
+    #expect(engine.history(of: tab)?.back.isEmpty == true)
+    #expect(!recorder.events.contains(.pageReplaced(tab)))
+
+    engine.navigate(tab, to: second)
+    engine.commitLoad(tab)
+    #expect(boosts.site(of: tab) == "second.example")
+    engine.finishLoad(tab, title: "Second")
+    engine.goBack(tab)
+    #expect(boosts.site(of: tab) == "second.example")
+    engine.finishLoad(tab, title: "First")
+    #expect(boosts.site(of: tab) == "first.example")
+    engine.reload(tab)
+    engine.finishLoad(tab, title: "First")
+    #expect(recorder.events.filter { $0 == .pageReplaced(tab) }.count == 3)
+  }
+
   @Test func pickingReportsUntilItStops() {
     let engine = InMemoryEngine(), boosts = engine.inMemoryBoosts
     let tab = engine.createTab(url: URL(string: "https://fieldguide.example/"))

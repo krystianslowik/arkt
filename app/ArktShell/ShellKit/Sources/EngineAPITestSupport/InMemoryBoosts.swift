@@ -22,7 +22,7 @@ public final class InMemoryBoosts: EngineBoosts {
     self.engine = engine
     observation = engine.observe { [weak self] event in
       switch event {
-      case .loadingChanged(let tab, isLoading: true), .tabClosed(let tab, _): self?.end(tab)
+      case .pageReplaced(let tab), .tabClosed(let tab, _): self?.end(tab)
       default: break
       }
     }
@@ -37,7 +37,7 @@ public final class InMemoryBoosts: EngineBoosts {
 
   private func page(of tab: TabID) -> URL? {
     guard let snapshot = engine?.snapshot(of: tab), !(snapshot.window.map(excludedWindows.contains) ?? false),
-          let url = snapshot.url, let scheme = url.scheme?.lowercased(),
+          let url = engine?.pageURL(of: tab), let scheme = url.scheme?.lowercased(),
           ["http", "https", "arkt-test"].contains(scheme) else { return nil }
     return url
   }

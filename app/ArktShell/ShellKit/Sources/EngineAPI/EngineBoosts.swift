@@ -67,7 +67,8 @@ public enum BoostPickingEvent: Equatable, Sendable {
   case hovered(BoostElement?)
   /// The user clicked an element. The page does not get the click. Picking goes on.
   case picked(BoostElement)
-  /// The engine ended picking: the page left, its process ended, or the tab closed. Not after `stopPicking(in:)`.
+  /// The engine ended picking: the page left, its process ended, or the tab closed. Not after `stopPicking(in:)`, and
+  /// not for a load that leaves the page.
   case ended
 }
 
@@ -77,6 +78,7 @@ public protocol EngineBoosts: AnyObject {
   var runsScripts: Bool { get }
   /// The site of the tab's current page: its exact host as the engine names it, with a port that is not the scheme's
   /// own. Nil where no Boost runs, and for an unknown or closed tab. Pages on http and on https have the same site.
+  /// It is the page on screen: while another one loads, still the old one's. `.pageReplaced` tells when it is not.
   func site(of tab: TabID) -> String?
   /// The scheme of that page, "https" or "http"; nil where `site(of:)` is.
   func scheme(of tab: TabID) -> String?

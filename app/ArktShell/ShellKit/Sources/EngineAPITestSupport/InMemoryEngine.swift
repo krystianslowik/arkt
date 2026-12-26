@@ -93,6 +93,12 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Test hook (#645, InMemoryBoosts.swift): true for an engine that applies Boosts. Off, as no real engine does yet.
   public var offersBoosts = false
   public private(set) lazy var inMemoryBoosts = InMemoryBoosts(engine: self)
+  /// Test hook: true for loads that commit as Chromium's do. The address and the spinner change when one starts, the
+  /// page only with `commitLoad(_:)` or `finishLoad`; `cancelLoad(_:)` leaves the page. Off: a load commits when it
+  /// starts.
+  public var holdsCommits = false
+  /// The loads that have not committed: the tab as it was before.
+  private var heldLoads: [TabID: (before: TabSnapshot, history: (back: [HistoryEntry], forward: [HistoryEntry]))] = [:]
   /// Tabs whose page info panel is open, from `pageInfoDidOpen(tab:)` until `pageInfoDidClose(tab:)` (#782).
   public internal(set) var openPageInfoPanels: Set<TabID> = []
 
@@ -191,6 +197,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// like a reload.
   public func navigate(_ id: TabID, to url: URL) {
     guard let previous = snapshots[id] else { return }
+    holdLoad(id)
     if let current = previous.url, current != url {
       history[id, default: ([], [])].back.append(HistoryEntry(url: current, title: previous.title))
       history[id, default: ([], [])].forward.removeAll()
@@ -244,6 +251,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
       }
       target = popped
     }
+    holdLoad(id)
     history[id] = stack
     load(id, target.url, title: target.title, previous: previous)
   }
@@ -299,8 +307,10 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public func reload(_ id: TabID) {
     guard let current = snapshots[id], current.url != nil, !current.isLoading else { return }
     prepareForLoad(id)              // #576: a crashed tab recovers
+    holdLoad(id)
     snapshots[id]?.isLoading = true
     hub.emit(.loadingChanged(id, isLoading: true))
+    pageReplaced(id)
   }
 
   public func snapshot(of id: TabID) -> TabSnapshot? { snapshots[id] }
@@ -637,8 +647,42 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     hub.emit(.titleChanged(id, title))
   }
 
+  /// A load that starts while another one is held takes its place; the page is still the one before both.
+  private func holdLoad(_ id: TabID) {
+    guard holdsCommits, heldLoads[id] == nil, let current = snapshots[id] else { return }
+    heldLoads[id] = (current, history[id] ?? ([], []))
+  }
+
+  /// Test hook (`holdsCommits`): the page that was loading is the tab's page now.
+  public func commitLoad(_ id: TabID) {
+    guard heldLoads.removeValue(forKey: id) != nil else { return }
+    if reachesHistory(id), let current = snapshots[id], let url = current.url { pageHistory.record(url, title: "") }
+    pageReplaced(id)
+  }
+
+  /// Test hook (`holdsCommits`): the load became a download, had no answer or was stopped. The page stays, and the tab
+  /// shows its address again.
+  public func cancelLoad(_ id: TabID) {
+    guard let held = heldLoads.removeValue(forKey: id), let current = snapshots[id] else { return }
+    history[id] = held.history
+    snapshots[id]?.url = held.before.url
+    snapshots[id]?.isLoading = false
+    if current.url != held.before.url { hub.emit(.urlChanged(id, held.before.url)) }
+    if current.isLoading { hub.emit(.loadingChanged(id, isLoading: false)) }
+    reportHistory(id)
+  }
+
+  /// The address of the page on screen: until a held load commits, the one before.
+  func pageURL(of id: TabID) -> URL? { heldLoads[id].map(\.before.url) ?? snapshots[id]?.url }
+
+  /// Rule 36: only an engine with Boosts tells.
+  private func pageReplaced(_ id: TabID) {
+    if offersBoosts, heldLoads[id] == nil { hub.emit(.pageReplaced(id)) }
+  }
+
   /// Test hook: completes the pending load the way a real engine would.
   public func finishLoad(_ id: TabID, title: String, favicon: Data? = nil) {
+    commitLoad(id)
     guard let current = snapshots[id] else { return }
     noteInHistory(id, title: title, favicon: favicon)
     if current.title != title {
@@ -797,7 +841,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     snapshots[id]?.url = url
     if let title, !title.isEmpty { snapshots[id]?.title = title }
     snapshots[id]?.isLoading = true
-    if reachesHistory(id) { pageHistory.record(url, title: title ?? "") }
+    if reachesHistory(id), heldLoads[id] == nil { pageHistory.record(url, title: title ?? "") }
     hub.emit(.urlChanged(id, url))
     if !previous.isLoading { hub.emit(.loadingChanged(id, isLoading: true)) }
     if previous.url?.host() != url.host(), previous.faviconData != nil {
@@ -805,6 +849,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
       hub.emit(.faviconChanged(id, nil))
     }
     reportHistory(id)
+    pageReplaced(id)
   }
 
   /// Not a page of a private window (rule 28).
@@ -890,6 +935,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
       }
     }
     snapshots[id] = nil
+    heldLoads[id] = nil
     tabIDs.removeAll { $0 == id }
     views[id]?.removeFromSuperview()
     views[id] = nil

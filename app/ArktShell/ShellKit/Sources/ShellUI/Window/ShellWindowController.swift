@@ -977,6 +977,9 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       if tab == currentTab { refreshPageInfo() }                    // #582: before the map, as a private page has no row
       if let node = nodeByTab[tab] { refreshPaneToolbar(of: node) } // #698: a pane's own Toolbar glyph
       return
+    case .pageReplaced:
+      refreshBoosts()                                               // #645: its site; the address changed before it
+      return
     default:
       break
     }
@@ -1021,7 +1024,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       break                                                         // routed above, before the row lookup
     case .targetURLChanged:
       break                                                         // routed above, before the row lookup (#114)
-    case .tabCrashed, .tabRecovered, .pageInfoChanged:
+    case .tabCrashed, .tabRecovered, .pageInfoChanged, .pageReplaced:
       break                                                         // routed above, before the row lookup (#578, #582)
     case .tabFullscreenChanged:
       break                                                         // routed above, before the row lookup (#581)

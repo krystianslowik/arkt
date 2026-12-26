@@ -669,6 +669,54 @@ final class BoostsWindowTests: XCTestCase {
     XCTAssertEqual(engine.snapshot(of: tab)?.isLoading, true)
   }
 
+  // MARK: A page that comes later than its address
+
+  private let elsewhere = URL(string: "https://elsewhere.example/")!
+
+  /// In a new tab the address is there first: the way in comes with the page.
+  func testTheWayInComesWithThePageNotWithItsAddress() throws {
+    try open("chrome://settings/")
+    engine.holdsCommits = true
+    engine.navigate(tab, to: elsewhere)
+    XCTAssertEqual(engine.snapshot(of: tab)?.url, elsewhere)
+    XCTAssertFalse(controller.canBoost)
+    XCTAssertFalse(menuTitles().contains("Boost This Site"))
+    engine.commitLoad(tab)
+    XCTAssertTrue(controller.canBoost)
+    XCTAssertEqual(menuTitles().first, "Boost This Site")
+  }
+
+  func testThePanelAndTheCodeStayUntilAnotherSitesPageIsThere() throws {
+    engine.holdsCommits = true
+    for isCode in [false, true] {
+      if isCode { _ = try openCode() } else { _ = try openPanel() }
+      let isOpen = { [self] in isCode ? boosts.codePane != nil : boosts.panel.isShown }
+      engine.navigate(tab, to: elsewhere)
+      XCTAssertTrue(isOpen(), "code: \(isCode)")
+      engine.commitLoad(tab)
+      XCTAssertFalse(isOpen(), "code: \(isCode)")
+      try open("https://fieldguide.example/trails")
+    }
+  }
+
+  /// A click on a download starts a load too, and the page stays as it is.
+  func testALoadThatLeavesThePageLeavesTheReloadNoticeAndPicking() throws {
+    engine.holdsCommits = true
+    center.change("fieldguide.example") { $0.script = "a()"; $0.scriptSchemes = ["https"] }
+    XCTAssertEqual(boosts.tabsToReload, [tab])
+    _ = try startPicking()
+    engine.navigate(tab, to: elsewhere)
+    engine.cancelLoad(tab)
+    XCTAssertEqual(boosts.tabsToReload, [tab])
+    XCTAssertNotNil(boosts.picker)
+    XCTAssertTrue(engine.inMemoryBoosts.isPicking(in: tab))
+    engine.reload(tab)
+    XCTAssertEqual(boosts.tabsToReload, [tab])
+    engine.commitLoad(tab)
+    XCTAssertEqual(boosts.tabsToReload, [])
+    XCTAssertNil(boosts.picker)
+  }
+
   func testMotionMovesFromTheEdgeAndFadesUnderReduceMotion() throws {
     let pane = BoostCodePane(site: "a.example", center: center)
     pane.animateIn(reduceMotion: false)

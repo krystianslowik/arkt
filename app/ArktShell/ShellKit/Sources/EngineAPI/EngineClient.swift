@@ -188,6 +188,14 @@ public enum EngineEvent: Equatable, Sendable {
   /// the connection's state changed without a navigation (mixed content appeared), or the site data count arrived.
   case pageInfoChanged(TabID)
 
+  // MARK: Boosts (#645, EngineBoosts.swift)
+
+  /// Another document is the tab's page now, also after a reload; `EngineBoosts.site(of:)` and `scheme(of:)` name it
+  /// already (contract rule 36). It comes when a load commits: `.urlChanged` and `.loadingChanged(true)` come when it
+  /// starts, and a load that ends as a download, without an answer (204) or cancelled leaves the page and never sends
+  /// this. Only an engine with `boosts` has to send it.
+  case pageReplaced(TabID)
+
   public var tabID: TabID {
     switch self {
     case .tabCreated(let id), .tabClosed(let id, _), .urlChanged(let id, _), .titleChanged(let id, _),
@@ -197,7 +205,7 @@ public enum EngineEvent: Equatable, Sendable {
          .findResult(let id, _, _, _, _), .targetURLChanged(let id, _):
       return id
     case .tabCrashed(let id, _), .tabRecovered(let id), .zoomChanged(let id, _, _), .tabFullscreenChanged(let id, _),
-         .pageInfoChanged(let id):
+         .pageInfoChanged(let id), .pageReplaced(let id):
       return id
     case .dialogRequested(let dialog):
       return dialog.tab

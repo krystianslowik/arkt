@@ -284,7 +284,8 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     }
   }
 
-  /// The rail: shows `next`. The item of the Archive, of Spaces or of Boosts changes nothing while that section shows.
+  /// The rail: shows `next`. The item of the Archive, of Spaces, of Boosts or of a History with a list changes nothing
+  /// while that section shows.
   func select(_ next: LibrarySection) {
     guard next != section || !keepsItsState(next) else { return }
     let isNew = next != section

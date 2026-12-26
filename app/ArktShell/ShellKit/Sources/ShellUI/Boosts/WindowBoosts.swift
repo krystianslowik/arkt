@@ -91,7 +91,7 @@ final class WindowBoosts {
 
   func handle(_ event: EngineEvent) {
     switch event {
-    case .loadingChanged(let tab, isLoading: true):
+    case .pageReplaced(let tab):                      // not when a load starts: it may leave the page as it is
       if tabsToReload.remove(tab) != nil { panel.refresh() }
     case .tabClosed(let tab, _): tabsToReload.remove(tab)
     default: break

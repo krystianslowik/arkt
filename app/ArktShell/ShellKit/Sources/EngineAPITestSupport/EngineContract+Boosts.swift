@@ -29,6 +29,20 @@ extension EngineContract {
     try require(boosts.site(of: hidden) == nil && boosts.scheme(of: hidden) == nil, "no site in an excluded window")
     try require(!boosts.startPicking(in: hidden) { _ in }, "nothing to pick in an excluded window")
     try require(boosts.site(of: tabs[1]) == sites[1], "another window keeps its sites")
+    // When a page is told of, its site is known already; a reloaded page is a new one too.
+    var told: [String?] = []
+    let observation = engine.observe { event in
+      if event == .pageReplaced(tabs[1]) { told.append(boosts.site(of: tabs[1])) }
+    }
+    defer { observation.cancel() }
+    engine.navigate(tabs[1], to: second)
+    try await wait("the page's new site") { told.last == sites[2] }
+    try await h.settle(engine, tabs[1])
+    try require(boosts.site(of: tabs[1]) == sites[2], "the site follows the page")
+    told = []
+    engine.reload(tabs[1])
+    try await wait("the reloaded page") { told.last == sites[2] }
+    try await h.settle(engine, tabs[1])
     engine.closeTab(tabs[0])
     try await wait("the close of \(tabs[0])") { !engine.tabIDs.contains(tabs[0]) }
     try require(boosts.site(of: tabs[0]) == nil, "a closed tab has no site")
