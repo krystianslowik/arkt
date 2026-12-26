@@ -30,6 +30,14 @@ struct ChromiumAddressBarTests {
     #expect(tab.url == second && tab.back.map(\.url) == [first], "a new URL is a new entry, as with navigate")
   }
 
+  /// #819: until the facade can record a generated visit, a search takes the address-bar call, not plain navigate.
+  @Test func aSearchTakesTheAddressBarCall() throws {
+    let (engine, id, _) = try loadedTab()
+    let client: any EngineClient = engine
+    client.navigateFromAddressBar(id, to: second, isSearch: true)
+    #expect(facade.history.visits == [ScriptedVisit(url: second, fromAddressBar: true, ranAsReload: false)])
+  }
+
   @Test func plainNavigateKeepsTheTypedTransitionAlone() throws {
     let (engine, id, _) = try loadedTab()
     engine.navigate(id, to: second)

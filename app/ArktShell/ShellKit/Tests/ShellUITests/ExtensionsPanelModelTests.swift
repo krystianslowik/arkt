@@ -8,8 +8,15 @@ import Testing
 @MainActor
 struct ExtensionsPanelModelTests {
   private func action(_ id: String, pinned: Bool = false, enabled: Bool = true,
-                      access: ExtensionSiteAccess = .onThisSite) -> ExtensionAction {
-    ExtensionAction(id: id, name: id.uppercased(), isEnabled: enabled, isPinned: pinned, siteAccess: access)
+                      access: ExtensionSiteAccess = .onThisSite, canChangePin: Bool = true) -> ExtensionAction {
+    ExtensionAction(id: id, name: id.uppercased(), isEnabled: enabled, isPinned: pinned, siteAccess: access,
+                    canChangePin: canChangePin)
+  }
+
+  /// Pinned rows named by the letters of `order`; a capital one is held by a policy.
+  private func pinned(_ order: String, isPrivate: Bool = false) -> ExtensionsPanelModel {
+    ExtensionsPanelModel(actions: order.map { action(String($0), pinned: true, canChangePin: $0.isLowercase) },
+                         isPrivate: isPrivate)
   }
 
   @Test func `no actions is the empty state`() {
@@ -62,6 +69,52 @@ struct ExtensionsPanelModelTests {
     #expect(model.moveTarget(of: "c", by: 1) == nil)
     #expect(model.moveTarget(of: "d", by: -1) == nil, "an unpinned extension has no place to move")
     #expect(model.moveTarget(of: "zzz", by: 1) == nil)
+  }
+
+  // MARK: Rows that cannot change (#917)
+
+  @Test func `a policy and a private window each say why`() {
+    let model = pinned("aB")
+    #expect(model.pinLock(of: model.pinned[0]) == nil)
+    #expect(model.pinLock(of: model.pinned[1])?.reason == "Pinned by your organization")
+    let incognito = pinned("aB", isPrivate: true)
+    #expect(incognito.pinned.map { incognito.pinLock(of: $0)?.reason }
+            == Array(repeating: "Pins can't be changed in a private window", count: 2))
+  }
+
+  /// Capital rows are locked. A row stops before one, or lands beyond it on a place that is free.
+  @Test(arguments: [
+    ("abCde", 0, 1, 1), ("abCde", 0, 2, 1), ("abCde", 0, 3, 3), ("abCde", 0, 9, 4), ("abCde", 1, 2, 1),
+    ("abCde", 4, 2, 3), ("abCde", 4, 0, 0), ("abCde", 3, 2, 3), ("abCde", 2, 0, 2), ("aBCd", 0, 2, 0),
+    ("Abc", 2, 0, 1), ("a", 0, 5, 0), ("abc", 1, -3, 0),
+  ])
+  func `a move never ends on a locked row's place`(order: String, place: Int, target: Int, end: Int) {
+    #expect(pinned(order).landing(from: place, to: target) == end)
+  }
+
+  @Test func `move up and down stop at a locked row and never move it`() {
+    let model = pinned("abCd")
+    #expect(model.moveTarget(of: "a", by: 1) == 1)
+    #expect(model.moveTarget(of: "b", by: 1) == nil)
+    #expect(model.moveTarget(of: "C", by: -1) == nil && model.moveTarget(of: "C", by: 1) == nil)
+    #expect(model.moveTarget(of: "d", by: -1) == nil)
+  }
+
+  @Test func `the drop gap stops at a locked row from either side and goes on beyond it`() {
+    let model = pinned("abCde")
+    #expect((0...5).map { model.dropGap($0, from: 0) } == [0, 1, 2, 2, 4, 5])
+    #expect((0...5).map { model.dropGap($0, from: 4) } == [0, 1, 3, 3, 4, 5])
+    #expect((0...3).map { pinned("abc").dropGap($0, from: 1) } == [0, 1, 2, 3], "no locked row, no limit")
+  }
+
+  @Test func `the menu turns off what the row cannot do`() {
+    typealias C = ExtensionContextCommand
+    let model = pinned("abCd")
+    #expect(model.disabledPinCommands(of: "a") == [C.moveUp])
+    #expect(model.disabledPinCommands(of: "b") == [C.moveDown])
+    #expect(model.disabledPinCommands(of: "C") == [C.togglePin, C.moveUp, C.moveDown])
+    #expect(model.disabledPinCommands(of: "missing").isEmpty)
+    #expect(pinned("ab", isPrivate: true).disabledPinCommands(of: "a") == [C.togglePin, C.moveUp, C.moveDown])
   }
 
   @Test func `the drop gap follows the pointer against the rows' middles`() {
