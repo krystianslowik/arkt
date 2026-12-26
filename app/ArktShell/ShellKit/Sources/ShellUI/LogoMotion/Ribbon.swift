@@ -74,8 +74,10 @@ struct Ribbon: Sendable {
       let step = along[row + 1] - along[row]
       var sum = SIMD3<Double>.zero
       for other in turns.indices {
-        let x = (middles[row] - middles[other]) / softness
-        if abs(x) <= 3 { sum += turns[other] * (exp(-x * x / 2) / (softness * 2.5066) * step) }
+        let x: Double = (middles[row] - middles[other]) / softness
+        guard abs(x) <= 3 else { continue }
+        let weight: Double = exp(-x * x / 2) / (softness * 2.5066) * step
+        sum += turns[other] * weight
       }
       return sum
     }
@@ -84,8 +86,9 @@ struct Ribbon: Sendable {
     freeWidths = along.indices.map { row in
       var sum = 0.0, weights = 0.0
       for other in along.indices {
-        let x = (along[row] - along[other]) / 60
-        let weight = exp(-x * x / 2) * (other > 0 ? along[other] - along[other - 1] : 1)
+        let x: Double = (along[row] - along[other]) / 60
+        let step: Double = other > 0 ? along[other] - along[other - 1] : 1
+        let weight: Double = exp(-x * x / 2) * step
         sum += weight * widths[other]
         weights += weight
       }

@@ -145,8 +145,11 @@ final class ArktMarkMotionView: NSView {
       layer.frame = ribbonFrame
       let pixels = CGSize(width: (ribbonFrame.width * scale).rounded(), height: (ribbonFrame.height * scale).rounded())
       if layer.drawableSize != pixels { layer.drawableSize = pixels }
-      if draw(renderer, shape, Self.placement(markWidth: bounds.width, scale: scale), layer) == .failed {
-        player.stop()                                  // the still mark, and no second try that may take as long
+      switch draw(renderer, shape, Self.placement(markWidth: bounds.width, scale: scale), layer) {
+      case .drawn: break
+      case .busy: ShellSignposts.signposter.emitEvent("mark.busy")   // a frame left out; counted in a trace
+      case .failed:
+        player.stop()                                  // the still mark, and no second try in this motion
         removeRibbonLayer()
       }
     } else {
