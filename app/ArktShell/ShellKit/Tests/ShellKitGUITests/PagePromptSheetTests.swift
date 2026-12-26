@@ -116,6 +116,11 @@ final class PagePromptSheetTests: XCTestCase {
     XCTAssertEqual(mask.frame, scroll.bounds)
     let edge = try XCTUnwrap(mask.locations?[1]).doubleValue * scroll.bounds.height
     XCTAssertEqual(edge, PagePromptMetrics.fade, accuracy: 0.01)
+    // It is clear at the edge towards the buttons.
+    let layer = try XCTUnwrap(scroll.layer), button = try XCTUnwrap(view.confirmButton.layer)
+    let below = layer.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), from: button).y
+    let clear = mask.startPoint.y * layer.bounds.height, solid = mask.endPoint.y * layer.bounds.height
+    XCTAssertLessThan(abs(below - clear), abs(below - solid))
     // A row that the keyboard reaches stands clear of the fade.
     let row = try XCTUnwrap(view.list?.rows[10])
     XCTAssertTrue(view.window?.makeFirstResponder(row) == true)
@@ -138,6 +143,16 @@ final class PagePromptSheetTests: XCTestCase {
       view.window?.makeFirstResponder(box.field)
       XCTAssertTrue(scroll.documentVisibleRect.contains(box.convert(box.bounds, to: document)))
     }
+  }
+
+  func testAFieldWithTheKeyboardStaysInSightWhenThePageGetsLower() throws {
+    page.setFrameSize(NSSize(width: 700, height: 600))
+    let sheet = try raise(signIn), view = sheet.view
+    let box = try XCTUnwrap(view.passwordField), document = try XCTUnwrap(view.scroll.documentView)
+    sheet.panel.makeFirstResponder(box.field)
+    sheet.reposition(anchoredTo: NSRect(x: 200, y: 200, width: 700, height: 200))
+    XCTAssertLessThan(view.scroll.frame.height, document.frame.height)
+    XCTAssertTrue(view.scroll.documentVisibleRect.contains(box.convert(box.bounds, to: document)))
   }
 
   func testNothingFadesWhereAllOfItShows() throws {

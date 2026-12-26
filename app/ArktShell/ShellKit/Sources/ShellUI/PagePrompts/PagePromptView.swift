@@ -131,10 +131,10 @@ final class PagePromptView: NSView {
     scroll.scrollerStyle = .overlay
     scroll.borderType = .noBorder
     scroll.wantsLayer = true
-    // The scroll view's layer is not flipped: the bottom edge is at location 0.
     fadeMask.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor]
-    fadeMask.startPoint = CGPoint(x: 0.5, y: 0)
-    fadeMask.endPoint = CGPoint(x: 0.5, y: 1)
+    // From the bottom edge up: a scroll view is flipped, and so is its layer once it is in a window.
+    fadeMask.startPoint = CGPoint(x: 0.5, y: 1)
+    fadeMask.endPoint = CGPoint(x: 0.5, y: 0)
     scroll.contentView.postsBoundsChangedNotifications = true
     NotificationCenter.default.addObserver(self, selector: #selector(didScroll(_:)),
                                            name: NSView.boundsDidChangeNotification, object: scroll.contentView)
@@ -354,9 +354,11 @@ final class PagePromptView: NSView {
     let reach = content > 0 && hasFooter ? ControlStyle.ringGap + ControlStyle.ringWidth : 0
     let below = buttonGap - reach + footer + side
     let shown = min(content + reach, max(PagePromptMetrics.leastMiddle, maxHeight - y - below))
+    let shrinks = shown < scroll.frame.height
     middle.frame = NSRect(x: 0, y: 0, width: width, height: content + reach)
     scroll.frame = NSRect(x: 0, y: y, width: width, height: content > 0 ? shown : 0)
     updateFade()
+    if shrinks { keyboardView?.scrollAboveFade() }
     y += content > 0 ? shown : 0
     y += buttonGap - reach
     countField.frame = NSRect(x: mirrored ? side + room - countSize.width : side,
@@ -372,6 +374,12 @@ final class PagePromptView: NSView {
     }
     linkKeyViews()
     return y + footer + side
+  }
+
+  /// What has the keyboard in the scrolling part; for a field that is edited, its box and not its editor.
+  private var keyboardView: NSView? {
+    guard let view = window?.firstResponder as? NSView, view.isDescendant(of: middle) else { return nil }
+    return [userNameField, passwordField].compactMap { $0 }.first { view.isDescendant(of: $0) } ?? view
   }
 
   @objc private func didScroll(_ note: Notification) { updateFade() }

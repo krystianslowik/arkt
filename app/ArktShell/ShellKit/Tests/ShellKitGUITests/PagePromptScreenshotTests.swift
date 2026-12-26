@@ -107,9 +107,10 @@ final class PagePromptScreenshotTests: XCTestCase {
       for shot in Self.shots {
         let (controller, engine) = try makeWindow(stacked: false, dark: dark)
         defer { controller.close() }
+        controller.pagePrompts.isOnScreen = { true }     // other windows may cover it, and then nothing answers
         let tab = try XCTUnwrap(controller.currentTab)
         _ = try XCTUnwrap(engine.raisePagePrompt(in: tab, shot.request), shot.name)
-        settle(0.8)
+        settle(1.2)
         if shot.focusesLink {
           let sheet = try XCTUnwrap(controller.pagePrompts.sheet(for: tab))
           sheet.panel.makeKey()
