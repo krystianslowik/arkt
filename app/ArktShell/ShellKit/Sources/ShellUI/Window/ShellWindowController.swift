@@ -315,6 +315,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     window.delegate = self
     sidebarController.onActivate = { [weak self] node in self?.show(node: node) }
     sidebarController.onEmptySpace = { [weak self] in self?.showEmptySpace() }
+    sidebarController.onProfileChanged = { [weak self] in self?.followProfile() }     // #101
+    followProfile()                                   // the first Space's; its first page makes the engine window
     sidebarController.onClose = { [weak self] node in self?.close(node: node) }       // hover X (GS-043)
     sidebarController.onNewTab = { [weak self] in self?.commandBar.toggle(.newTab) }      // sidebar "+" = Cmd-T
     wireFavorites()                                   // Move To, the sidebar drop and the BH-049 unload
@@ -775,7 +777,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     }
   }
 
-  /// BH-104: open tabs of every Space of this profile, the current Space first (so the BH-111 refresh reorders).
+  /// BH-104: open tabs of every Space, the current Space first (so the BH-111 refresh reorders).
   private func openTabs() -> [CommandBarResults.OpenTab] {
     let spaces = sidebarController.spaces
     let ordered: [SpaceID]

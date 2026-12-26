@@ -34,6 +34,7 @@ extension ShellWindowController {
     if let window = slot.window { return window }
     guard let id = engine.createWindow(host: slot.host, profile: slot.profile) else { return nil }
     if slot.window == nil { attach(id, to: slot) }
+    if slot !== frontSlot { engine.sendToBack(id) }     // a new one is in front when no other is
     return id
   }
 

@@ -41,6 +41,26 @@ extension ShellWindowController {
     return slot
   }
 
+  /// The current Space has another profile (#101): that profile's engine window comes to the front before its page is
+  /// shown, so commands, extensions and Escape reach it and not the old one. Without one yet the old one goes back;
+  /// the one its first page makes is then in front by itself.
+  func followProfile() {
+    let profile = EngineProfileID(sidebarController.profile)
+    guard profile != frontProfile else { return }
+    extensionsPanel?.endCycle()
+    extensionsPanel?.closeRemoveSheet()
+    extensionsPanel?.hide(keyboard: false)
+    let old = frontSlot.window
+    frontProfile = profile
+    (window as? ShellWindow)?.commandHost = frontSlot.host
+    if let window = frontSlot.window {
+      engine.bringToFront(window)
+    } else if let old {
+      engine.sendToBack(old)
+    }
+    refreshExtensions()
+  }
+
   /// The slot whose pages are on screen. Default's is made with the window.
   var frontSlot: EngineWindowSlot { slot(of: frontProfile) }
 

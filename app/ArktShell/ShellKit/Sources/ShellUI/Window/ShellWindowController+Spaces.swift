@@ -112,7 +112,7 @@ extension ShellWindowController {
   }
 
   /// Spaces > Move Space Left / Right (BH-039 by menu [I]; dragging the header calls the same `moveSpace`): the
-  /// current Space swaps places with its neighbour in this window's profile and stays current. Ctrl-1 ... Ctrl-9
+  /// current Space swaps places with its neighbour and stays current. Ctrl-1 ... Ctrl-9
   /// follow the new order.
   @objc public func moveSpaceLeft(_ sender: Any?) { moveCurrentSpace(by: -1) }
   @objc public func moveSpaceRight(_ sender: Any?) { moveCurrentSpace(by: 1) }
@@ -134,7 +134,7 @@ extension ShellWindowController {
     sidebarController.view.newTabButton.menu = menu
   }
 
-  /// What the Spaces menu lists for this window (#387): its profile's Spaces in sidebar order, the order
+  /// What the Spaces menu lists for this window (#387): the Spaces in sidebar order, the order
   /// `goToSpace(_:)` indexes.
   public var spaceMenuEntries: [SpacesMenu.Entry] {
     sidebarController.spaces.map { SpacesMenu.Entry(id: $0, title: sidebar.space($0)?.title ?? "") }
@@ -144,7 +144,7 @@ extension ShellWindowController {
     pager.pages.lazy.compactMap { $0 as? SpacePageView }.first { $0.spaceID == space }
   }
 
-  /// The current Space's place among this profile's Spaces, and the neighbour `offset` away, if any.
+  /// The current Space's place among the Spaces, and the neighbour `offset` away, if any.
   private func neighbour(by offset: Int) -> (space: SpaceID, neighbour: SpaceID)? {
     let spaces = sidebarController.spaces
     guard let space = currentSpace, let index = spaces.firstIndex(of: space),
