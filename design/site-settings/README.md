@@ -30,11 +30,16 @@ The tab stays hidden until the engine can change a site that is not open in a ta
   Block. A choice applies at once. A permission put back to its default stays in the open row until the row closes, so it can be
   taken back.
 - **The name** is the address without "https://". "http://" and a port are always shown, because each is a site of its own:
-  "localhost:3000", "http://printer.example:8080". When a site is in the list with http and with https, both show it.
-- **A long name** loses its start when closed, because the end says whose site it is, and the port stays with it. "http://"
-  stays too, before the dots: "http://...nobody-moved-to-https.tram.example:8443" (`sites`). The open row shows all of it, on
-  more lines if needed (`sites-long`). VoiceOver always reads the whole name.
+  "localhost:3000", "http://printer.example:8080". When two sites in the list have the same host, both show how they start:
+  "http://localhost:3000" and "https://localhost:8080".
+- **A long name** loses its start when closed, because the end says whose site it is, and the port stays with it. Only whole
+  labels go, so that "...google.com" never stands for "not-google.com". "http://" stays before the dots:
+  "http://...nobody-moved.to-https.tram.example:8443" (`sites`). The open row shows all of it, on more lines if needed
+  (`sites-long`). VoiceOver always reads the whole name.
 - **Auto Picture in Picture** comes after the permissions, only for a site where it differs from the default.
+- **Permissions without a row of their own** (`sites-other`): the closed row says "Other permissions". The open one has a line
+  "Other permissions" with "This site has permissions that Arkt can't show here yet. Reset Site removes them."
+- **The last line of an open site**, below the button: "Open pages may need a reload."
 - **No row for cookies and site data** until the engine can clear one site.
 
 ### Location blocked for a week
@@ -50,10 +55,13 @@ Block.
 
 ## Reset Site...
 
-The last thing in an open row. It has the name and the question of the site panel
+The only button in an open row. It has the name and the question of the site panel
 ([#651](https://github.com/krystianslowik/arkt/issues/651)), as a sheet on the Settings window: "Reset settings for
 fieldguide.example?", "Permissions go back to their defaults. Cookies and site data stay." The focus starts on Cancel, and
 Return resets nothing. A long name loses its start here too.
+
+When the site stays in the list after a reset, the reason stands beside the button: "A wider setting still applies, such as one
+for the whole domain."
 
 There is no button that resets all sites at once (1).
 
@@ -61,12 +69,13 @@ There is no button that resets all sites at once (1).
 
 | When | What |
 |---|---|
-| the search or the filter finds nothing | "No sites match." The window keeps its height |
+| the search or the filter finds nothing | "No results", as in the Library. The window keeps its height |
 | no site has settings of its own | "No site has its own settings yet.", without the filter and the search |
 
 ## Screens
 
 - `sites`, `sites-open`, `sites-long`: the list, an open site, a long name opened
+- `sites-other`: permissions without a row, and a site that stays after a reset
 - `sites-paused`: location blocked for a week, and Auto Picture in Picture
 - `sites-question`: Reset Site...
 - `sites-search`, `sites-no-match`, `sites-empty`
