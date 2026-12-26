@@ -424,6 +424,10 @@ final class DockedToolsWindowTests: DockedToolsTestCase {
     func onScreen(_ view: NSView) -> NSRect { window.convertToScreen(view.convert(view.bounds, to: nil)) }
     XCTAssertGreaterThanOrEqual(panel.frame.minX, onScreen(try page(tab)).minX)
     XCTAssertTrue(controller.pageMessageAnchor(of: tab) === (try page(tab)))
+    let before = panel.frame.minX
+    engine.dockTools(of: tab, .left, length: 400)
+    layout(controller)
+    XCTAssertGreaterThan(panel.frame.minX, before, "it follows the divider")
 
     engine.dockTools(of: tab, .left, length: 5000)
     XCTAssertLessThan(try page(tab).frame.width, 240)
@@ -452,15 +456,48 @@ final class DockedToolsWindowTests: DockedToolsTestCase {
       XCTAssertEqual(tools.frame.maxY, clip.bounds.maxY - strip.height, "\(message): the tools start below it")
     }
     try assertSpans("beside")
-    XCTAssertEqual(try page(tab).frame.maxY, clip.bounds.maxY, "the engine leaves the strip's height free in the page")
+    XCTAssertEqual(try page(tab).frame.maxY, try XCTUnwrap(controller.rootView.card.dockedTools).frame.maxY,
+                   "the page starts below it too: the engine leaves no height free in it")
     engine.setToolsHidePage(true, in: tab)
     try assertSpans("hidden page")
     engine.setToolsHidePage(false, in: tab)
     engine.dockTools(of: tab, .bottom)
     try assertSpans("below")
     engine.undockTools(of: tab)
+    layout(controller)
     XCTAssertEqual(try XCTUnwrap(controller.infobarStrips.strip(for: tab)).panel.frame.width,
                    try page(tab).frame.width)
+    XCTAssertEqual(try page(tab).frame.maxY, clip.bounds.maxY, "without tools the engine keeps the height free")
+  }
+
+  /// What lies at the top of the page starts below the strip once, not twice: also below the bar of device mode, and
+  /// over the whole page area while the page is small.
+  func testTheInfobarStripCountsOnceForWhatLiesOverThePage() throws {
+    let controller = makeWindow()
+    controller.infobarStrips.reduceMotion = { true }
+    let tab = try shown(controller, world.today[0])
+    let card = controller.rootView.card
+    controller.findBar.open()
+    engine.raiseInfobar(in: tab, message: "Hello")
+    layout(controller)
+    let bar = try XCTUnwrap(card.findBarView)
+    let strip = controller.infobarStrips.height(of: tab)
+    XCTAssertGreaterThan(strip, 0)
+    let gap = card.clipView.bounds.maxY - strip - bar.frame.maxY
+    for (side, length) in [(DockedToolsSide.right, 300.0), (.bottom, 300), (.deviceBarOnly, 0), (.deviceBarOnly, 26)] {
+      engine.dockTools(of: tab, side, length: length)
+      layout(controller)
+      XCTAssertEqual(try page(tab).frame.maxY - bar.frame.maxY, gap, "\(side) \(length)")
+      XCTAssertEqual(controller.infobarHeight(overPageOf: tab), 0, "\(side) \(length): dialogs point at the page")
+    }
+    engine.dockTools(of: tab, .right, length: 5000)
+    layout(controller)
+    XCTAssertEqual(card.clipView.bounds.maxY - strip - bar.frame.maxY, gap, "a small page")
+    XCTAssertEqual(controller.infobarHeight(overPageOf: tab), strip, "dialogs point at the whole page area")
+    engine.undockTools(of: tab)
+    layout(controller)
+    XCTAssertEqual(controller.infobarHeight(overPageOf: tab), strip)
+    XCTAssertEqual(card.clipView.bounds.maxY - strip - bar.frame.maxY, gap, "without tools")
   }
 
   // MARK: Keyboard and VoiceOver

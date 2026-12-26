@@ -12,8 +12,12 @@ extension ShellWindowController {
   }
 
   /// Gives every card the tools of the page it shows, and takes them off the rest. A page in full screen has none.
+  /// The page gets the keyboard of tools that go here: with full screen, or closed by an engine that has not said so
+  /// yet.
   func refreshDockedTools() {
     guard let service = engine.dockedTools else { return }
+    let current = currentTab.flatMap { tab in card(showing: tab).map { (tab: tab, card: $0) } }
+    let hadTools = current?.card.dockedTools?.isMainPart ?? false
     let tabs = Array(tabsByNode.values) + privateTabs
     for card in pageCards {
       let tab = card.contentView.flatMap { page in tabs.first { engine.contentView(for: $0) === page } }
@@ -21,6 +25,9 @@ extension ShellWindowController {
       giveTools(of: tab, to: card)
     }
     giveKeyboardOfHiddenPageToTools()
+    if let current, hadTools, current.card.dockedTools?.isMainPart != true {
+      giveKeyboardOfGoneTools(toPageOf: current.tab)
+    }
   }
 
   private func giveTools(of tab: TabID?, to card: ContentCardView) {
@@ -62,18 +69,29 @@ extension ShellWindowController {
   /// it. False when `view` is in no such page.
   private func toolsTakeKeyboard(insteadOf view: NSView) -> Bool {
     guard let card = pageCards.first(where: { card in card.contentView.map(view.isDescendant(of:)) ?? false }),
-          card.toolsHidePage, let tools = card.dockedTools else { return false }
+          card.toolsHidePage, let tools = card.dockedTools, tools.isMainPart else { return false }
     tools.tools.focus()
     return tools.holdsKeyboard
   }
 
+  /// The tools of `tab` went, and with them the view that had the keyboard: AppKit gave it to the window, where typing
+  /// goes nowhere. The page gets it, unless something over the page has it or waits for it.
+  private func giveKeyboardOfGoneTools(toPageOf tab: TabID, inAnyCase: Bool = false) {
+    guard canMoveKeyboard(in: tab), let window else { return }
+    if inAnyCase || window.firstResponder == nil || window.firstResponder === window { engine.focusPage(of: tab) }
+  }
+
+  private func canMoveKeyboard(in tab: TabID) -> Bool {
+    tab == currentTab && !peek.isOpen && !commandBar.isVisible && window != nil && window?.attachedSheet == nil
+  }
+
   /// The keyboard went to `view`. In the tools of another pane it makes that pane the current one, so that Cmd-W closes
-  /// the tab whose tools have it.
+  /// the tab whose tools have it. The bar of device mode counts while it shows: a click in it is a click in that pane.
   private func focusPaneOfTools(holding view: NSView) {
     let split = rootView.split
     guard splitState.split != nil,
           let index = split.paneCards.firstIndex(where: { card in
-            card.dockedTools.map(view.isDescendant(of:)) ?? false
+            card.dockedTools.map(view.isDescendant(of:)) == true && !card.pageCoversTools
           }), index != split.focusedIndex || currentTab == nil else { return }
     focusPane(at: index)                                              // gives the keyboard to that pane's page
     if let window, window.firstResponder !== view { window.makeFirstResponder(view) }
@@ -81,23 +99,22 @@ extension ShellWindowController {
 
   /// `tab`'s tools came, went, changed sides or moved their divider. What lies over the page follows at once. New tools
   /// take the keyboard; when they go and had it, the page gets it. The bar of device mode does neither: its tools have
-  /// the keyboard in their own window. Asked for each step of a dragged divider, so it looks at this tab only.
+  /// the keyboard in their own window. Asked for each step of a dragged divider, so it looks at this tab only, and
+  /// places what lies over the page again only when more than the divider moved: what points at the page follows it.
   func dockedToolsChanged(in tab: TabID) {
     guard let card = card(showing: tab) else { return }               // asked again when the tab shows
     let hadTools = card.dockedTools?.isMainPart ?? false
     let hadKeyboard = card.dockedTools?.holdsKeyboard ?? false
+    let place = card.pagePlace
     giveTools(of: tab, to: card)
     giveKeyboardOfHiddenPageToTools()
     card.needsLayout = true
     card.layoutSubtreeIfNeeded()
-    placeMessagesAgain()
-    guard tab == currentTab, !peek.isOpen, !commandBar.isVisible, let window, window.attachedSheet == nil
-    else { return }
+    if card.pagePlace != place { placeMessagesAgain() }
     if let tools = card.dockedTools, tools.isMainPart {
-      if !hadTools { tools.tools.focus() }
-    } else if hadTools, hadKeyboard || window.firstResponder == nil || window.firstResponder === window {
-      // The engine took the view out before it told us, and AppKit gave its keyboard to the window.
-      engine.focusPage(of: tab)
+      if !hadTools, canMoveKeyboard(in: tab) { tools.tools.focus() }
+    } else if hadTools {
+      giveKeyboardOfGoneTools(toPageOf: tab, inAnyCase: hadKeyboard)
     }
   }
 
@@ -123,10 +140,11 @@ extension ShellWindowController {
   }
 
   /// An F6 that neither the page nor the tools used: from the page to its docked tools, from there to the card or
-  /// infobar strip over the page (which handle their own F6), and without one back to the page.
+  /// infobar strip over the page (which handle their own F6), and without one back to the page. The bar of device mode
+  /// is no stop: the tools it belongs to are in another window.
   func moveKeyboardOnF6(_ event: NSEvent, in tab: TabID?) -> Bool {
     guard InfobarPanel.isStripShortcut(event), !peek.isOpen, let current = currentTab, tab == nil || tab == current,
-          let card = card(showing: current), let tools = card.dockedTools, !card.pageCoversTools
+          let card = card(showing: current), let tools = card.dockedTools, tools.isMainPart
     else { return focusInfobarStrip(event, in: tab) }
     if !tools.holdsKeyboard {
       tools.tools.focus()

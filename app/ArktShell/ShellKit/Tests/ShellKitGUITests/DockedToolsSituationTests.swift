@@ -272,7 +272,7 @@ final class DockedToolsSituationTests: DockedToolsTestCase {
     let tab = try shown(controller, world.today[0])
     let window = try XCTUnwrap(controller.window)
     engine.focusPage(of: tab)
-    engine.dockTools(of: tab, .deviceBarOnly, length: 0)
+    engine.moveToolsToOwnWindow(of: tab)
     let bar = try XCTUnwrap(engine.inMemoryTools(of: tab))
     let holder = try XCTUnwrap(controller.rootView.card.dockedTools)
     XCTAssertTrue(window.firstResponder === (try page(tab)), "opening tools in their own window")
@@ -284,8 +284,72 @@ final class DockedToolsSituationTests: DockedToolsTestCase {
     engine.dockTools(of: tab, .deviceBarOnly, length: 26)
     XCTAssertTrue(window.firstResponder === (try page(tab)), "device mode does not take it either")
     XCTAssertFalse(holder.isAccessibilityHidden())
-    XCTAssertTrue(controller.engineHost.handleUnhandledKeyDown(f6, in: tab))
-    XCTAssertTrue(window.firstResponder === bar.view, "the bar that shows is in reach")
+    XCTAssertFalse(controller.engineHost.handleUnhandledKeyDown(f6, in: tab), "F6 does not stop at it")
+    engine.setToolsHidePage(true, in: tab)
+    engine.focusPage(of: tab)
+    XCTAssertFalse(window.firstResponder === bar.view, "nor does it get the keyboard of a hidden page")
+  }
+
+  /// An unseen bar that gets the keyboard all the same changes nothing about which pane is the current one. One that
+  /// shows was clicked: Cmd-W then means its tab.
+  func testAnUnseenDeviceBarDoesNotChangeThePane() throws {
+    let controller = makeWindow(width: 1700)
+    _ = try shown(controller, world.panes[0])
+    let left = try XCTUnwrap(controller.engineTab(of: world.panes[0]))
+    let right = try XCTUnwrap(controller.engineTab(of: world.panes[1]))
+    engine.focusPage(of: left)
+    engine.moveToolsToOwnWindow(of: right)
+    try XCTUnwrap(engine.inMemoryTools(of: right)).focus()
+    XCTAssertEqual(controller.currentTab, left)
+    engine.focusPage(of: left)
+    engine.dockTools(of: right, .deviceBarOnly, length: 26)
+    XCTAssertEqual(controller.currentTab, left)
+    try XCTUnwrap(engine.inMemoryTools(of: right)).focus()
+    XCTAssertEqual(controller.currentTab, right)
+  }
+
+  /// A page that goes into full screen gets the keyboard of its tools, which are not there meanwhile.
+  func testFullScreenGivesThePageTheKeyboardOfItsTools() throws {
+    let controller = makeWindow()
+    let tab = try shown(controller, world.today[0])
+    let window = try XCTUnwrap(controller.window)
+    engine.dockTools(of: tab, .right)
+    XCTAssertTrue(window.firstResponder === engine.inMemoryTools(of: tab)?.view)
+    engine.setTabFullscreen(tab, true)
+    XCTAssertTrue(window.firstResponder === (try page(tab)))
+    engine.setTabFullscreen(tab, false)
+    XCTAssertTrue(window.firstResponder === (try page(tab)), "and keeps it")
+  }
+
+  /// The engine takes the view of closed tools out first and says so later. Something else may make the shell look in
+  /// between: the page still gets the keyboard.
+  func testToolsThatCloseGiveTheirKeyboardBackWhateverComesFirst() throws {
+    let controller = makeWindow()
+    let tab = try shown(controller, world.today[0])
+    let window = try XCTUnwrap(controller.window)
+    engine.dockTools(of: tab, .right)
+    XCTAssertTrue(window.firstResponder === engine.inMemoryTools(of: tab)?.view)
+    engine.undockTools(of: tab) { engine.raiseInfobar(in: tab, message: "Hello") }
+    XCTAssertTrue(window.firstResponder === (try page(tab)))
+  }
+
+  /// A page that crashes leaves the keyboard in its tools, and Return there is not Reload.
+  func testACrashedPageLeavesTheToolsTheKeyboard() throws {
+    let controller = makeWindow()
+    controller.crashedTabs.announce = { _, _ in }
+    let tab = try shown(controller, world.today[0])
+    let window = try XCTUnwrap(controller.window)
+    engine.dockTools(of: tab, .right)
+    let tools = try XCTUnwrap(engine.inMemoryTools(of: tab))
+    engine.crash(tab, status: .crashed)
+    layout(controller)
+    XCTAssertTrue(window.firstResponder === tools.view)
+    let notice = try XCTUnwrap(controller.crashedTabs.view(on: controller.rootView.card))
+    XCTAssertFalse(notice.performKeyEquivalent(with: try key(kVK_Return, "\r", in: window)))
+    XCTAssertNotNil(engine.snapshot(of: tab)?.crash)
+    engine.focusPage(of: tab)
+    XCTAssertTrue(notice.performKeyEquivalent(with: try key(kVK_Return, "\r", in: window)))
+    XCTAssertNil(engine.snapshot(of: tab)?.crash)
   }
 
   /// Docked tools that move to their own window give the page the keyboard back in this one, and get it when they dock
@@ -296,7 +360,7 @@ final class DockedToolsSituationTests: DockedToolsTestCase {
     let window = try XCTUnwrap(controller.window)
     engine.dockTools(of: tab, .right)
     XCTAssertTrue(window.firstResponder === engine.inMemoryTools(of: tab)?.view)
-    engine.dockTools(of: tab, .deviceBarOnly, length: 0)
+    engine.moveToolsToOwnWindow(of: tab)
     XCTAssertTrue(window.firstResponder === (try page(tab)))
     engine.dockTools(of: tab, .bottom)
     XCTAssertTrue(window.firstResponder === engine.inMemoryTools(of: tab)?.view)
@@ -304,7 +368,8 @@ final class DockedToolsSituationTests: DockedToolsTestCase {
 
   // MARK: Cost
 
-  /// Each step of a dragged divider is an event. What the shell does for it does not grow with the open tabs.
+  /// Each step of a dragged divider is an event. What the shell does for it does not grow with the open tabs,
+  /// nor with the messages that wait in them.
   func testADraggedDividerCostsTheSameWithManyTabs() throws {
     var sidebar = world.sidebar
     let more = try (0..<60).map {
@@ -323,5 +388,9 @@ final class DockedToolsSituationTests: DockedToolsTestCase {
     for node in more { XCTAssertNotNil(controller.openEngineTab(for: node)) }
     XCTAssertEqual(controller.currentTab, tab)
     XCTAssertEqual(cost(), few)
+    for node in more {
+      XCTAssertNotNil(engine.raiseInfobar(in: try XCTUnwrap(controller.engineTab(of: node)), message: "Hello"))
+    }
+    XCTAssertEqual(cost(), few, "with messages in other tabs")
   }
 }

@@ -13,13 +13,41 @@ extension EngineContract {
     recorder.events(for: id).filter { $0 == .dockedToolsChanged(id) }.count
   }
 
+  /// The tools measure the page's rectangle in their mounted view and send it after the event: puts `tools.view` into
+  /// the visible card of `host`, large enough for every side, and waits for a rectangle that leaves them their side.
+  private static func waitForThePagesPlace(_ tools: any DockedTools, in host: any EngineWindowHosting) async throws {
+    let size = CGSize(width: 900, height: 600)
+    var page = CGRect.null
+    do {
+      try await waitUntil(timeout: eventTimeout) {
+        // Again each time: a host that shows its page anew takes the tools out.
+        if tools.view.superview !== host.cardView { host.cardView.addSubview(tools.view) }
+        if tools.view.frame.size != size {
+          tools.view.autoresizingMask = []
+          tools.view.frame = CGRect(origin: .zero, size: size)
+        }
+        page = tools.layout(in: size).page
+        guard CGRect(origin: .zero, size: size).contains(page), !page.isEmpty else { return false }
+        return switch tools.side {
+        case .right: page.minX == 0 && page.maxX < size.width
+        case .left: page.minX > 0 && page.maxX == size.width
+        case .bottom: page.minY == 0 && page.maxY < size.height
+        case .deviceBarOnly: true
+        }
+      }
+    } catch {
+      throw ContractViolation(description: "tools at \(tools.side) leave the page \(page) of \(size)")
+    }
+  }
+
   /// Docked tools belong to one tab, keep their view while they change sides, leave the page a rectangle inside them,
   /// and leave the shell's views before their end is announced (rule 39).
   public static func dockedToolsFollowTheirTab(_ h: EngineHarness) async throws {
     let dock = try driver(h.dockTools, "dockTools")
     let engine = h.makeEngine()
     let service = try service(engine)
-    let window = engine.createWindow(host: h.makeWindowHost())
+    let windowHost = h.makeWindowHost()
+    let window = engine.createWindow(host: windowHost)
     let id = engine.createTab(url: try h.pageURL("Inspected"), in: window)
     try await h.settle(engine, id)
     let other = engine.createTab(url: try h.pageURL("Other"), in: window)
@@ -37,10 +65,7 @@ extension EngineContract {
       let tools = try requireValue(service.dockedTools(of: id), "docked tools")
       try require(view == nil || view === tools.view, "the tools keep their view when they change sides")
       view = tools.view
-      let size = CGSize(width: 900, height: 600)
-      let page = tools.layout(in: size).page
-      try require(CGRect(origin: .zero, size: size).contains(page) && page != CGRect(origin: .zero, size: size),
-                  "the page's rectangle \(page) must be a part of the tools at \(side)")
+      try await waitForThePagesPlace(tools, in: windowHost)
     }
     try require(service.dockedTools(of: other) == nil, "another tab has no tools of its own")
     try require(changes(recorder, other) == 0, "another tab hears nothing")

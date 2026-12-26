@@ -336,17 +336,22 @@ public struct EngineHarness {
 ///
 /// 39. Docked Developer Tools (#996). `dockedTools(of:)` is nil until the tab's tools dock, then has the same view for
 ///     as long as they stay docked, on whatever side; each change is one or more `.dockedToolsChanged` of that tab and
-///     no other. The page's rectangle lies inside the tools. Before docked tools go (closed, undocked, docking
-///     refused), the engine takes their view out of its superview, and only then announces it. A tab moved to another
-///     window takes them along with their view, or closes them, announced. A closed tab has none, and `.tabClosed`
-///     stays its last event. The shell refuses docking for a tab in a Peek and in Little Arkt, and allows it again on a
-///     window's own card; the engine only follows. Refused tools go on in a window of their own. `hasOpenTools(_:)` is
-///     true for docked and undocked tools alike, and false without any and for a closed tab. Undocked tools may leave
-///     the bar of device mode docked, also while device mode is off and the page covers it; its view is another one,
-///     and its side is `.deviceBarOnly`. Keys: the tools get every key while they have the keyboard, except
-///     Quit, Close Tab, Close Window, New Tab, New Window and New Incognito Window, and Control-Tab, the tab switcher.
-///     A key they do not use, with or without Command, the engine gives to the main menu, and an unused F6 to
-///     `handleUnhandledKeyDown` with the inspected tab. Not applicable to an engine whose `dockedTools` is nil.
+///     no other. The page's rectangle lies inside the tools; it is the last one the tools measured in their mounted
+///     view, so a new size brings a new one with an event, and before the first the page has all the room. While
+///     `dockedTools(of:)` is not nil, the engine keeps no height free for infobars in that tab's page; the shell places
+///     the page below its strip. Before docked tools go (closed, undocked, docking refused), the engine takes their
+///     view out of its superview, and only then announces it. A tab moved to another window takes them along with
+///     their view, or closes them, announced. A closed tab has none, and `.tabClosed` stays its last event.
+///     The shell refuses docking for a tab in a Peek and in Little Arkt, and allows it again on a window's own card;
+///     the engine only follows. Refused tools go on in a window of their own, and a try to dock them leaves them there;
+///     those that opened while it was refused may stay there until they are opened again. `hasOpenTools(_:)` is true
+///     for docked and undocked tools alike, and false without any and for a closed tab. Undocked tools leave a view for
+///     the bar of device mode, also while device mode is off and the page covers it; it is another view than the docked
+///     one, and its side is `.deviceBarOnly`. Keys: the tools get every key while they have the keyboard, except
+///     extensions' shortcuts, Quit, Close Tab, Close Window, New Tab, New Window and New Incognito Window, and
+///     Control-Tab, the tab switcher. A key they do not use, with or without Command, the engine gives to the main menu
+///     (a command in no menu, as Command-E, stays out of reach), and an unused F6 to `handleUnhandledKeyDown` with the
+///     inspected tab. Not applicable to an engine whose `dockedTools` is nil.
 ///     (Rules 28 to 33 and 35 to 38 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except

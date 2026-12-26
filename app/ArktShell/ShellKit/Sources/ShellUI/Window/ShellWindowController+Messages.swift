@@ -11,6 +11,7 @@ extension ShellWindowController {
     }
     presenter.page = { [weak self] tab in self?.engine.contentView(for: tab) }
     presenter.stand(below: infobarStrips)
+    presenter.stripHeight = { [weak self] tab in self?.infobarHeight(overPageOf: tab) ?? 0 }
     presenter.findBarShows = { [weak self] tab in self?.tabUnderFindBar == tab }
     presenter.dialogAbove = { [weak self] tab in self?.javaScriptDialogs.panel(for: tab)?.panel }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }

@@ -173,12 +173,14 @@ public final class ContentCardView: NSView, PageControlsHost {
   }
 
   /// Where the page, its tools and what lies over the page go in `clipView`. Without docked tools all of it is the page
-  /// area.
+  /// area: the engine leaves the infobar strip's height free at the top of it. With them it does not, and all of this
+  /// lies below the strip.
   private func pageFrames() -> DockedToolsGeometry.Frames {
     if let framesOfThisLayout { return framesOfThisLayout }
-    let area = contentFrame
+    var area = contentFrame
     guard let tools = openTools else { return DockedToolsGeometry.Frames(tools: area, page: area, messages: area) }
-    return DockedToolsGeometry.frames(in: area, below: infobarHeight, side: tools.side, layout: tools.layout(in:))
+    area.size.height = max(0, area.height - infobarHeight)
+    return DockedToolsGeometry.frames(in: area, side: tools.side, layout: tools.layout(in:))
   }
 
   /// The docked tools, unless the engine closed them: it takes their view out first and says so later, or never when
@@ -190,7 +192,24 @@ public final class ContentCardView: NSView, PageControlsHost {
 
   /// The page covers all of what is docked: the bar of device mode while device mode is off. Neither the keyboard nor
   /// VoiceOver may go there.
-  var pageCoversTools: Bool { dockedTools?.isMainPart == false && pageFrames().page == contentFrame }
+  var pageCoversTools: Bool {
+    guard dockedTools?.isMainPart == false else { return false }
+    let frames = pageFrames()
+    return frames.page == frames.tools
+  }
+
+  /// What decides where things over the page go, besides the width of its part: they are placed again when it changes.
+  struct PagePlace: Equatable {
+    var tools: ObjectIdentifier?
+    var side: DockedToolsSide?
+    var top: CGFloat?
+    var messagesUseArea: Bool
+  }
+
+  var pagePlace: PagePlace {
+    PagePlace(tools: dockedTools.map { ObjectIdentifier($0.toolsView) }, side: dockedTools?.side,
+              top: contentView.flatMap { $0.isHidden ? nil : $0.frame.maxY }, messagesUseArea: messagesUseArea)
+  }
 
   /// Lets go of tools that the engine closed.
   func dropClosedTools() {
@@ -243,7 +262,8 @@ public final class ContentCardView: NSView, PageControlsHost {
       if let dockedTools, contentView.isHidden != (frames.page == nil) {
         // A smaller card can hide the page without a word from the engine: its keyboard goes to the tools first, or
         // AppKit would choose who gets it.
-        if frames.page == nil, (window?.firstResponder as? NSView)?.isDescendant(of: contentView) == true {
+        if frames.page == nil, dockedTools.isMainPart,
+           (window?.firstResponder as? NSView)?.isDescendant(of: contentView) == true {
           dockedTools.tools.focus()
         }
         contentView.isHidden = frames.page == nil
@@ -424,8 +444,11 @@ public final class ContentCardView: NSView, PageControlsHost {
     if !showsToolbar, dockedTools != nil {
       let page = pageFrames().page ?? .zero
       let room = size + 2 * SplitPaneCloseButton.inset
-      fits = page.width >= room && page.height - infobarHeight >= room
-      if fits { edges = page }
+      fits = page.width >= room && page.height >= room
+      if fits {                                             // the page starts below the strip already
+        edges = page
+        edges.size.height += infobarHeight
+      }
     }
     if fits != closeFits {
       closeFits = fits
@@ -438,7 +461,7 @@ public final class ContentCardView: NSView, PageControlsHost {
   /// The page area without the infobar strip over its top.
   private var openContentFrame: CGRect {
     var frame = pageFrames().messages
-    frame.size.height = max(0, frame.height - infobarHeight)
+    if openTools == nil { frame.size.height = max(0, frame.height - infobarHeight) }
     return frame
   }
 

@@ -131,18 +131,25 @@ extension InMemoryEngine: EngineDockedTools {
     hub.emit(.dockedToolsChanged(tab))
   }
 
-  /// The tools are in their own window, and nothing of them is in the card.
+  /// The tools are in their own window. As in Chromium they leave a view in the card, which the page covers while
+  /// device mode is off; where docking is refused there is none.
   public func moveToolsToOwnWindow(of tab: TabID) {
     guard snapshots[tab] != nil else { return }
+    guard dockingRefused.contains(tab) else {
+      dockTools(of: tab, .deviceBarOnly, length: 0)
+      return
+    }
     undockTools(of: tab)
     toolsInOwnWindow.insert(tab)
   }
 
   /// The user closes the tools. Their view leaves the shell's before the event, as an engine that deletes it must do.
-  public func undockTools(of tab: TabID) {
+  /// `beforeEvent` is what else happens until the shell hears of it.
+  public func undockTools(of tab: TabID, beforeEvent: () -> Void = {}) {
     toolsInOwnWindow.remove(tab)
     guard let tools = dockedToolsByTab.removeValue(forKey: tab) else { return }
     tools.view.removeFromSuperview()
+    beforeEvent()
     hub.emit(.dockedToolsChanged(tab))
   }
 
