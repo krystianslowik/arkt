@@ -427,7 +427,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
       emptyDetail.stringValue = "Files you download appear here."
       setEmptyGlyph("arrow.down.to.line", flavor)
     case .noMatches:
-      emptyTitle.stringValue = "No matches"
+      emptyTitle.stringValue = "No results"
       emptyDetail.stringValue = "Nothing in Downloads matches \u{201C}\(filterText)\u{201D}."
       setEmptyGlyph("magnifyingglass", flavor)
     case .history:

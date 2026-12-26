@@ -408,7 +408,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
     await controller.pendingLoad?.value
 
     XCTAssertFalse(controller.emptyState.isHidden)
-    XCTAssertEqual(controller.emptyState.titleField.stringValue, "No Results")
+    XCTAssertEqual(controller.emptyState.titleField.stringValue, "No results")
     XCTAssertEqual(controller.emptyState.detailField.stringValue, "Nothing in the Archive matches \u{201C}zebra\u{201D}.")
     XCTAssertFalse(controller.restoreButton.isEnabled)
     XCTAssertTrue(controller.footerLabel.isHidden)
@@ -419,7 +419,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
     source.pages = [Self.page([], total: 0, matching: 0)]
     let controller = try await shown(source)
 
-    XCTAssertEqual(controller.emptyState.titleField.stringValue, "No Archived Tabs")
+    XCTAssertEqual(controller.emptyState.titleField.stringValue, "No archived tabs")
     XCTAssertFalse(controller.clearLink.isEnabled)
   }
 
@@ -451,7 +451,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
     XCTAssertEqual(source.clearCount, 1)
     XCTAssertNil(controller.clearSheet)
     XCTAssertEqual(controller.toasts.current?.text, "The Archive has been cleared.")
-    XCTAssertEqual(controller.emptyState.titleField.stringValue, "No Archived Tabs")
+    XCTAssertEqual(controller.emptyState.titleField.stringValue, "No archived tabs")
   }
 
   func testTheClearArchiveTextFitsOneItemAndAnUnknownCount() {
