@@ -21,7 +21,8 @@ Right-click and Ctrl-click both open the menu (the existing Ctrl-click branch in
 tabs and folders, which return nil today, get menus for the first time. The menu opens at the click point,
 top-leading corner there, flipping up near the window's bottom edge (AppKit's own placement). Right-clicking an
 unselected row selects that row alone before the menu opens (open question OQ10). The URL pill keeps its own
-one-item menu (show/hide Toolbar, BH-031) and is out of scope here.
+one-item menu (show/hide Toolbar, BH-031) and is out of scope here. The menu of a Space (its name, its dot, its column on the
+board) is in [`design/space-menu`](../space-menu/README.md).
 
 | Target | Menu | Prototype state |
 |---|---|---|
@@ -230,7 +231,8 @@ Transparency come free. What this design fixes is structure: item titles and ord
 = false` with explicit enabled rules, key equivalents mirroring the menu bar, and hidden Option-alternates
 where Arc has them. Nothing in the menus is custom-drawn: no custom item views (`NSMenuItem.view` stays nil), no
 attributed titles, no brand colors, fonts or highlight; any item icon is a plain `NSMenuItem.image`. The
-highlight is the system accent, never mustard. For illustration only, the prototype imitates the menus with these
+highlight is the system accent, never mustard. The one exception is the first row of the Space's menu
+([`design/space-menu`](../space-menu/README.md)). For illustration only, the prototype imitates the menus with these
 native metrics (pt): item height 22, font 14, leading inset 12, key column trailing inset 12, separator 1 pt
 inset 12 with 5 pt above and below, min width 220, radius 8, surface white at 0.97 (dark #2D2D30 at 0.97), highlight the system accent,
 disabled text at 0.35.

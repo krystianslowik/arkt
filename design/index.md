@@ -51,6 +51,7 @@ Drawn in [#1200](https://github.com/krystianslowik/arkt/pull/1200), all picked o
 | Command bar from right to left ([#1001](https://github.com/krystianslowik/arkt/issues/1001)) | one drawing | [`command-bar`](command-bar/README.md), "Right to left", #1236 | built, [#1246](https://github.com/krystianslowik/arkt/pull/1246) |
 | Search engine in Settings ([#562](https://github.com/krystianslowik/arkt/issues/562)) | one drawing | [`command-bar`](command-bar/README.md), "Search engine", #1236 | not built |
 | Share in the menu bar ([#1171](https://github.com/krystianslowik/arkt/issues/1171)) | text only | [`tab-context-menus`](tab-context-menus/tab-context-menus.md), 3.9, #1236 | built, [#1246](https://github.com/krystianslowik/arkt/pull/1246) |
+| Menu of a Space ([#304](https://github.com/krystianslowik/arkt/issues/304)) | the row on top: 4 + 5 of five layouts; the commands: B of three | [`space-menu`](space-menu/README.md), #1236 | not built. The row with icon and themes is tried on its own first |
 | Web icons ([#75](https://github.com/krystianslowik/arkt/issues/75)) | from the existing mark | [`brand`](brand/README.md), "Web icons", #1236 | files ready for the site |
 
 ## Not decided
