@@ -81,6 +81,13 @@ final class CommandBarScreenshotTests: XCTestCase {
                    history: [hbook, cheat],
                    extensions: [.init(id: "pilot", name: "Git Pilot", description: "Pull request shortcuts in your toolbar")],
                    suggestions: ["git rebase onto", "git stash pop"])
+    case "rtl", "rtl-titles":                                         // #1001
+      let recipe = "\u{0648}\u{0635}\u{0641}\u{0629} \u{062D}\u{0633}\u{0627}\u{0621} "
+        + "\u{0627}\u{0644}\u{0639}\u{062F}\u{0633}"
+      return State(tabs: [tab(recipe, "food.example.com/recipes/42", 2),
+                          tab(Array(repeating: recipe, count: 7).joined(separator: " \u{0648} "),
+                              "food.example.com/recipes/all", 12), road],
+                   history: [mail, visit(recipe + " Git 2.0", "git.example.com/ar", 30), hbook])
     case "commands-empty":
       return State(tabs: [lin, gh, road], history: [mail, hmaps, hbook])
     case "newtab-only-command":
@@ -126,7 +133,7 @@ final class CommandBarScreenshotTests: XCTestCase {
     for flavor in [ThemeFlavor.light, .dark] {
       for name in ["empty", "search", "url", "worst", "no-results", "small-window", "commands-empty", "commands",
                    "newtab-commands", "newtab-only-command", "commands-long", "small-commands",
-                   "small-newtab-commands"] {
+                   "small-newtab-commands", "rtl", "rtl-titles"] {
         try await render(name, flavor)
       }
     }
@@ -208,6 +215,7 @@ final class CommandBarScreenshotTests: XCTestCase {
       }
       for id in ["duplicateSelectedTabs", "toggleToolbar", "newTab"] { bar.settings.noteCommandUsed(.init(id)) }
     }
+    if name == "rtl" { bar.barView.userInterfaceLayoutDirection = .rightToLeft }
     bar.prewarm()
     searchesMenus ? bar.toggleMenuSearch() : bar.toggle(.newTab)
     if !data.query.isEmpty { bar.setQueryForTesting(data.query) }
