@@ -81,7 +81,7 @@ public struct ArcProfileSnapshot: Sendable {
   // MARK: - Snapshot
 
   /// One entry of the copy list: the label shown when skipped, and the relative paths to try in order.
-  private struct Entry {
+  struct Entry {
     let label: String
     let candidates: [String]
     let hasCompanions: Bool
@@ -116,11 +116,28 @@ public struct ArcProfileSnapshot: Sendable {
       for source in profileDirectories(in: root) {
         let destination = scratch.appendingPathComponent(source.lastPathComponent, isDirectory: true)
         try createPrivateDirectory(destination)
-        profiles.append(try copyProfile(from: source, to: destination, operations: operations))
+        profiles.append(try copyProfile(from: source, to: destination, entries: entries, operations: operations))
       }
       return ArcProfileSnapshot(directory: scratch, profiles: profiles)
     } catch {
       try? files.removeItem(at: scratch)
+      throw error
+    }
+  }
+
+  /// Copies only `entries` of the one folder `source`: another browser's profile (#654), by the same rules.
+  static func make(
+    copying entries: [Entry], from source: URL, scratchParent: URL, operations: Operations
+  ) throws -> ArcProfileSnapshot {
+    let scratch = scratchParent.appendingPathComponent(directoryPrefix + UUID().uuidString, isDirectory: true)
+    do {
+      let destination = scratch.appendingPathComponent("profile", isDirectory: true)
+      try createPrivateDirectory(scratch)
+      try createPrivateDirectory(destination)
+      let profile = try copyProfile(from: source, to: destination, entries: entries, operations: operations)
+      return ArcProfileSnapshot(directory: scratch, profiles: [profile])
+    } catch {
+      try? FileManager.default.removeItem(at: scratch)
       throw error
     }
   }
@@ -156,7 +173,9 @@ public struct ArcProfileSnapshot: Sendable {
 
   // MARK: - Copying
 
-  private static func copyProfile(from source: URL, to destination: URL, operations: Operations) throws -> Profile {
+  private static func copyProfile(
+    from source: URL, to destination: URL, entries: [Entry], operations: Operations
+  ) throws -> Profile {
     var copied: [String] = []
     var skipped: [SkippedFile] = []
     for entry in entries {
@@ -178,10 +197,10 @@ public struct ArcProfileSnapshot: Sendable {
     let modified: Date?
   }
 
-  private static func fingerprints(_ names: [String], in source: URL) -> [String: Fingerprint] {
+  private static func fingerprints(_ names: [String], at url: (String) -> URL) -> [String: Fingerprint] {
     var result: [String: Fingerprint] = [:]
     for name in names {
-      guard let attributes = try? FileManager.default.attributesOfItem(atPath: source.appendingPathComponent(name).path)
+      guard let attributes = try? FileManager.default.attributesOfItem(atPath: url(name).path)
       else { continue }
       result[name] = Fingerprint(
         size: (attributes[.size] as? NSNumber)?.intValue ?? -1, modified: attributes[.modificationDate] as? Date)
@@ -194,16 +213,19 @@ public struct ArcProfileSnapshot: Sendable {
   private static func copyGroup(
     _ names: [String], from source: URL, to destination: URL, operations: Operations
   ) -> Result<[String], SkipReason> {
+    // A link is followed: its copy would still lead to the browser's own file, and so would the permissions set below.
+    let first = source.appendingPathComponent(names[0]).resolvingSymlinksInPath().path
+    func original(_ name: String) -> URL { URL(fileURLWithPath: first + name.dropFirst(names[0].count)) }
     var failure: SkipReason = .copyFailed
     for _ in 0..<2 {
-      let before = fingerprints(names, in: source)
+      let before = fingerprints(names, at: original)
       var done: [String] = []
       var threw = false
       for name in names where before[name] != nil {
         let target = destination.appendingPathComponent(name)
         do {
           try createPrivateDirectory(target.deletingLastPathComponent())
-          try operations.copy(source.appendingPathComponent(name), target)
+          try operations.copy(original(name), target)
           try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
           done.append(name)
         } catch {
@@ -212,7 +234,7 @@ public struct ArcProfileSnapshot: Sendable {
           break
         }
       }
-      if !threw, fingerprints(names, in: source) == before { return .success(done) }
+      if !threw, fingerprints(names, at: original) == before { return .success(done) }
       failure = threw ? .copyFailed : .changedWhileCopying
       for name in names { try? FileManager.default.removeItem(at: destination.appendingPathComponent(name)) }
     }
