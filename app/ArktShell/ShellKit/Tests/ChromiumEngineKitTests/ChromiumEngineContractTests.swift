@@ -46,11 +46,13 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 58)
+    #expect(names.count == 60)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
-    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...27).union([34]))
+    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...27).union([34, 43]))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
-    #expect(ContractCheck.chromiumDeferred.map(\.check) == [.selectionIsReported], "rule 34 joins with #568")
-    #expect(ContractCheck.chromiumDeferred.map(\.issue) == [568])
+    #expect(ContractCheck.chromiumDeferred.map(\.check) == [
+      .selectionIsReported, .siteChangesWithoutATab, .siteResetWithoutATabLeavesTheList,
+    ], "rule 34 joins with #568, rule 43 with the engine half of #629")
+    #expect(ContractCheck.chromiumDeferred.map(\.issue) == [568, 629, 629])
   }
 }

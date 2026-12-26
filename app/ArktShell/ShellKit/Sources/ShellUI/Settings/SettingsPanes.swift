@@ -17,7 +17,7 @@ extension SettingsWindowController {
     case .privacy:
       "tracking protection, Safe Browsing, default site permissions and clearing browsing data."
     case .advanced: "Picture in Picture for videos, and dragging the window from a page."
-    case .shortcuts, .extensions: nil
+    case .shortcuts, .extensions, .sites: nil
     }
   }
 
@@ -29,6 +29,7 @@ extension SettingsWindowController {
     case .shortcuts: shortcutsBlocks()
     case .extensions: extensionsBlocks()
     case .privacy: privacyBlocks()
+    case .sites: sitesBlocks()
     case .advanced: advancedBlocks()
     }
   }
@@ -446,7 +447,7 @@ extension SettingsWindowController {
       }
       return texts.filter { !$0.isEmpty } + view.subviews.flatMap(collect)
     }
-    return collect(paneContainer) + SettingsPane.allCases.map(\.label) + [titleLabel.stringValue]
+    return collect(paneContainer) + panes.map(\.label) + [titleLabel.stringValue]
   }
 
   /// The Appearance preview shows the Toolbar strip.

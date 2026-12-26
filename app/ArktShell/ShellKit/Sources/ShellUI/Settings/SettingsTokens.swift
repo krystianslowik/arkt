@@ -43,6 +43,9 @@ public enum SettingsMetrics {
   static let trafficLightSpacing: CGFloat = 20
   static let paneBarTop: CGFloat = 36
   static let paneItemSize = NSSize(width: 84, height: 44)
+  /// Eight items need more than the window's width at 84.
+  static let narrowPaneItemSize = NSSize(width: 78, height: 44)
+  static func paneItemSize(count: Int) -> NSSize { count > 7 ? narrowPaneItemSize : paneItemSize }
   static let paneItemGap: CGFloat = 2
   static let paneItemRadius = ControlStyle.groupCorner
   static let paneGlyph: CGFloat = 16

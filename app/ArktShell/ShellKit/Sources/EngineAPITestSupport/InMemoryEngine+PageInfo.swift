@@ -106,15 +106,31 @@ extension InMemoryEngine: EngineSiteSettings {
 
   public func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String,
                             from tab: TabID) {
-    guard Self.options(kind).contains(setting), permission(kind, origin: origin).setting != setting else { return }
+    if change(kind, to: setting, of: origin) { changed(origin, from: tab) }
+  }
+
+  public var changesSitesWithoutTab: Bool { true }
+
+  public func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String) {
+    if change(kind, to: setting, of: origin) { announce(origin) }
+  }
+
+  private func change(_ kind: SitePermissionKind, to setting: PermissionSetting, of origin: String) -> Bool {
+    guard Self.options(kind).contains(setting), permission(kind, origin: origin).setting != setting else {
+      return false
+    }
     siteExceptions[origin, default: [:]][kind] = setting == Self.defaultSetting(kind) ? nil : setting
     if siteExceptions[origin]?.isEmpty == true { siteExceptions[origin] = nil }
-    changed(origin, from: tab)
+    return true
   }
 
   public func resetPermissions(forOrigin origin: String, from tab: TabID) {
     guard siteExceptions.removeValue(forKey: origin) != nil else { return }
     changed(origin, from: tab)
+  }
+
+  public func resetPermissions(forOrigin origin: String) {
+    if siteExceptions.removeValue(forKey: origin) != nil { announce(origin) }
   }
 
   /// Records the open panel (`openPageInfoPanels`). Site data comes from `setSiteData(_:forOrigin:)` and costs

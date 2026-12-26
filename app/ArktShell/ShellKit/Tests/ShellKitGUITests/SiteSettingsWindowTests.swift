@@ -1,0 +1,368 @@
+import AppKit
+import EngineAPI
+import EngineAPITestSupport
+import XCTest
+@testable import ShellUI
+
+/// Settings > Sites (#133, #629; `design/site-settings`) in the real Settings window on InMemoryEngine: when the pane
+/// is offered, the rows and what they open, the search, the keyboard, the two resets and the worst cases. No waits: every
+/// step is a synchronous call on the main actor.
+@MainActor
+final class SiteSettingsWindowTests: XCTestCase {
+  private var controllers: [SettingsWindowController] = []
+  private var suiteName = ""
+  private var defaults = UserDefaults.standard
+  private static let guide = "https://fieldguide.example"
+  private static let meet = "https://meet.example"
+
+  override func setUp() async throws {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    suiteName = "dev.arkt.tests.siteSettings.\(UUID().uuidString)"
+    defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+  }
+
+  override func tearDown() async throws {
+    for controller in controllers {
+      controller.resetSheet?.dismiss()
+      controller.window?.close()
+    }
+    controllers = []
+    UserDefaults().removePersistentDomain(forName: suiteName)
+  }
+
+  // MARK: Fixtures
+
+  /// An engine from before #629.
+  private final class OlderEngine: EngineSiteSettings {
+    func pageInfo(of tab: TabID) -> PageInfo? { nil }
+    func sitesWithPermissions() -> [SitePermissions] { [] }
+    func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String,
+                       from tab: TabID) {}
+    func resetPermissions(forOrigin origin: String, from tab: TabID) {}
+    func pageInfoDidClose(tab: TabID) {}
+    func openSiteSettings(forOrigin origin: String, from tab: TabID) {}
+  }
+
+  private func engine() -> InMemoryEngine {
+    let engine = InMemoryEngine()
+    engine.setPermission(.camera, to: .allow, forOrigin: Self.guide)
+    engine.setPermission(.location, to: .block, forOrigin: Self.guide)
+    engine.setPermission(.camera, to: .allow, forOrigin: Self.meet)
+    engine.setPermission(.notifications, to: .block, forOrigin: "https://news.example")
+    return engine
+  }
+
+  private func open(_ engine: (any EngineSiteSettings)?, pane: SettingsPane? = .sites) -> SettingsWindowController {
+    var services = SettingsServices()
+    services.shortcutsMenu = { NSMenu() }
+    services.siteSettings = engine
+    let controller = SettingsWindowController(settings: AppSettings(defaults: defaults), services: services)
+    controllers.append(controller)
+    controller.show(pane: pane)
+    return controller
+  }
+
+  private func find<T: NSView>(_ name: String, in controller: SettingsWindowController,
+                               as type: T.Type = NSView.self) throws -> T {
+    let root = try XCTUnwrap(controller.window?.contentView)
+    let identifier = SiteSettingsView.identifier(name)
+    let found = try XCTUnwrap(Self.view(identifier, in: root), "no view \(identifier)")
+    return try XCTUnwrap(found as? T, "\(identifier) is \(Swift.type(of: found))")
+  }
+
+  private static func view(_ identifier: String, in root: NSView) -> NSView? {
+    if root.accessibilityIdentifier() == identifier { return root }
+    for child in root.subviews {
+      if let hit = view(identifier, in: child) { return hit }
+    }
+    return nil
+  }
+
+  private func row(_ origin: String, in controller: SettingsWindowController) throws -> SettingsRowView {
+    try XCTUnwrap(try find("row.\(origin)", in: controller).enclosingSettingsRow)
+  }
+
+  private func press(_ name: String, in controller: SettingsWindowController) throws {
+    try find(name, in: controller, as: NSButton.self).performClick(nil)
+  }
+
+  private func popUp(_ kind: SitePermissionKind, in controller: SettingsWindowController) throws
+    -> SettingsPopUpButton {
+    try find("permission.\(kind.rawValue)", in: controller, as: SettingsPopUpButton.self)
+  }
+
+  private func setting(_ kind: SitePermissionKind, of origin: String, in engine: InMemoryEngine) -> PermissionSetting? {
+    engine.sitesWithPermissions().first { $0.origin == origin }?.permissions.first { $0.kind == kind }?.setting
+  }
+
+  // MARK: The pane
+
+  func testSitesStandsBetweenPrivacyAndAdvanced() throws {
+    let controller = open(engine())
+    XCTAssertEqual(controller.selectedPane, .sites)
+    XCTAssertEqual(controller.titleLabel.stringValue, "Sites")
+    XCTAssertEqual(controller.panes.suffix(3), [.privacy, .sites, .advanced])
+    let window = try XCTUnwrap(controller.window)
+    let items = try controller.panes.map { pane in
+      try XCTUnwrap(Self.view(AXID.Settings.tab(pane.rawValue), in: XCTUnwrap(window.contentView))
+        as? SettingsPaneItemView)
+    }
+    XCTAssertEqual(items.map(\.frame.width), Array(repeating: 78, count: 8))
+    let bar = try XCTUnwrap(items.first?.superview)
+    XCTAssertGreaterThanOrEqual(bar.frame.minX, 16, "eight items fit the window")
+    XCTAssertLessThanOrEqual(bar.frame.maxX, window.frame.width - 16)
+    XCTAssertEqual(items.last?.toolTip, "Advanced (\u{2318}8)")
+    try pressCommand("8", in: window)
+    XCTAssertEqual(controller.selectedPane, .advanced)
+    try pressCommand("7", in: window)
+    XCTAssertEqual(controller.selectedPane, .sites)
+  }
+
+  /// No engine, or one that cannot change a site without a tab: the window is as it was, whatever was stored.
+  func testAnEngineWithoutTheCallsHasNoSitesPane() throws {
+    AppSettings(defaults: defaults).lastPane = .sites
+    for engine in [nil, OlderEngine()] as [(any EngineSiteSettings)?] {
+      let controller = open(engine, pane: nil)
+      XCTAssertEqual(controller.selectedPane, .general)
+      XCTAssertEqual(controller.panes.count, 7)
+      let window = try XCTUnwrap(controller.window), root = try XCTUnwrap(window.contentView)
+      XCTAssertNil(Self.view(AXID.Settings.tab("sites"), in: root))
+      let last = try XCTUnwrap(Self.view(AXID.Settings.tab("advanced"), in: root) as? SettingsPaneItemView)
+      XCTAssertEqual(last.frame.width, 84)
+      XCTAssertEqual(last.toolTip, "Advanced (\u{2318}7)")
+      controller.show(pane: .sites)
+      XCTAssertEqual(controller.selectedPane, .general, "a link to the pane changes nothing")
+      controller.show(sitesMatching: "fieldguide.example")
+      XCTAssertEqual(controller.selectedPane, .general)
+      try pressCommand("7", in: window)
+      XCTAssertEqual(controller.selectedPane, .advanced)
+      AppSettings(defaults: defaults).lastPane = .sites
+    }
+  }
+
+  private func pressCommand(_ key: String, in window: NSWindow) throws {
+    let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                               windowNumber: window.windowNumber, context: nil, characters: key,
+                                               charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0))
+    XCTAssertTrue(window.performKeyEquivalent(with: event), "Command-\(key)")
+  }
+
+  // MARK: The list
+
+  func testTheListShowsEachSiteWithItsSummary() throws {
+    let controller = open(engine())
+    let first = try row(Self.guide, in: controller)
+    XCTAssertEqual(first.labelText, "fieldguide.example")
+    XCTAssertEqual(first.captionText, "Camera allowed, location blocked")
+    XCTAssertEqual(try find("filter", in: controller, as: SettingsPopUpButton.self).items,
+                   ["All permissions", "Location", "Camera", "Notifications"])
+    XCTAssertFalse(try find("resetAll", in: controller).isHidden)
+    XCTAssertEqual(controller.primaryActionCount(in: .sites), 0)
+    let button = try find("row.\(Self.guide)", in: controller, as: NSButton.self)
+    XCTAssertEqual(button.cell?.accessibilityLabel(), "fieldguide.example")
+    XCTAssertEqual(button.cell?.accessibilityHelp(), "Shows its permissions")
+    XCTAssertFalse(button.isAccessibilityExpanded())
+  }
+
+  func testWithoutASiteThereIsOneLineAndNothingToSearch() throws {
+    let controller = open(InMemoryEngine())
+    let texts = controller.visibleTexts()
+    XCTAssertTrue(texts.contains("No site has its own settings yet."))
+    for name in ["search", "filter", "resetAll"] { XCTAssertTrue(try find(name, in: controller).isHidden, name) }
+  }
+
+  func testSearchKeepsTheWindowAndEscapeClearsItFirst() throws {
+    let controller = open(engine())
+    let window = try XCTUnwrap(controller.window)
+    let height = window.frame.height
+    let view = try XCTUnwrap(controller.siteSettingsView)
+    window.makeFirstResponder(view.search)
+    let editor = try XCTUnwrap(view.search.currentEditor() as? NSTextView)
+    editor.insertText("meet", replacementRange: editor.selectedRange())
+    XCTAssertEqual(view.model.shownSites.map(\.name), ["meet.example"])
+    XCTAssertNil(Self.view(SiteSettingsView.identifier("row.\(Self.guide)"), in: view))
+    XCTAssertEqual(window.frame.height, height, "typing does not move the window's edge")
+    XCTAssertTrue(view.search.currentEditor() === editor, "the cursor stays in the field")
+    editor.insertText("ing", replacementRange: editor.selectedRange())
+    XCTAssertTrue(controller.visibleTexts().contains("No sites match."))
+    XCTAssertFalse(view.resetAllButton.isHidden)
+
+    editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+    XCTAssertEqual(view.search.stringValue, "")
+    XCTAssertEqual(view.model.shownSites.count, 3)
+    XCTAssertTrue(window.isVisible)
+    controller.cancelOperation(nil)
+    XCTAssertFalse(window.isVisible, "a second Escape closes Settings")
+  }
+
+  func testAPermissionNarrowsTheList() throws {
+    let controller = open(engine())
+    try find("filter", in: controller, as: SettingsPopUpButton.self).select("Camera")
+    XCTAssertEqual(controller.siteSettingsView?.model.shownSites.map(\.name), ["fieldguide.example", "meet.example"])
+    try find("filter", in: controller, as: SettingsPopUpButton.self).select("All permissions")
+    XCTAssertEqual(controller.siteSettingsView?.model.shownSites.count, 3)
+  }
+
+  /// The site panel's way in: the pane with one host in the search.
+  func testShowMatchingOpensThePaneOnOneSite() throws {
+    let controller = open(engine(), pane: .general)
+    controller.show(sitesMatching: "meet.example")
+    XCTAssertEqual(controller.selectedPane, .sites)
+    XCTAssertEqual(controller.siteSettingsView?.search.stringValue, "meet.example")
+    XCTAssertEqual(controller.siteSettingsView?.model.shownSites.map(\.name), ["meet.example"])
+    controller.window?.close()
+    controller.show(pane: .sites)
+    XCTAssertEqual(controller.siteSettingsView?.search.stringValue, "", "a new window starts with every site")
+  }
+
+  // MARK: An open site
+
+  func testARowOpensInPlaceAndAChoiceAppliesAtOnce() throws {
+    let engine = engine()
+    let controller = open(engine)
+    let window = try XCTUnwrap(controller.window)
+    let height = window.frame.height
+    try press("row.\(Self.guide)", in: controller)
+    XCTAssertGreaterThan(window.frame.height, height, "the window follows")
+    let button = try find("row.\(Self.guide)", in: controller, as: NSButton.self)
+    XCTAssertTrue(button.isAccessibilityExpanded())
+    XCTAssertEqual(button.accessibilityHelp(), "Hides its permissions")
+    let camera = try popUp(.camera, in: controller)
+    XCTAssertEqual(camera.items, ["Allow", "Ask", "Block"])
+    XCTAssertEqual(camera.selectedTitle, "Allow")
+    XCTAssertEqual(camera.cell?.accessibilityLabel(), "Camera for fieldguide.example")
+    camera.select("Block")
+    XCTAssertEqual(setting(.camera, of: Self.guide, in: engine), .block)
+    XCTAssertTrue(try popUp(.camera, in: controller) === camera, "the pop-up stays where it is")
+
+    camera.select("Ask")
+    XCTAssertNil(setting(.camera, of: Self.guide, in: engine))
+    XCTAssertTrue(try popUp(.camera, in: controller) === camera, "it can be taken back")
+    try popUp(.location, in: controller).select("Ask")
+    XCTAssertFalse(try find("reset", in: controller, as: NSButton.self).isEnabled, "nothing is left to reset")
+    try press("row.\(Self.guide)", in: controller)
+    XCTAssertNil(Self.view(SiteSettingsView.identifier("row.\(Self.guide)"), in: try XCTUnwrap(window.contentView)))
+  }
+
+  func testAChangeInAPageShowsWhenSettingsComesForward() throws {
+    let engine = engine()
+    let controller = open(engine)
+    try press("row.\(Self.guide)", in: controller)
+    let camera = try popUp(.camera, in: controller)
+    engine.setPermission(.camera, to: .block, forOrigin: Self.guide)
+    engine.setPermission(.camera, to: .block, forOrigin: Self.meet)
+    controller.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+    XCTAssertEqual(camera.selectedTitle, "Block")
+    XCTAssertTrue(try popUp(.camera, in: controller) === camera)
+    XCTAssertEqual(try row(Self.meet, in: controller).captionText, "Camera blocked")
+  }
+
+  // MARK: Reset
+
+  func testResetPermissionsActsAtOnceOnOneSite() throws {
+    let engine = engine()
+    let controller = open(engine)
+    try press("row.\(Self.guide)", in: controller)
+    try press("reset", in: controller)
+    XCTAssertNil(controller.resetSheet, "no question for one site")
+    XCTAssertEqual(engine.sitesWithPermissions().map(\.host), ["meet.example", "news.example"])
+    XCTAssertEqual(controller.siteSettingsView?.model.shownSites.count, 2)
+  }
+
+  func testResetAllAsksWithFocusOnCancel() throws {
+    let engine = engine()
+    let controller = open(engine)
+    controller.siteSettingsView?.setSearch("news")
+    try press("resetAll", in: controller)
+    let sheet = try XCTUnwrap(controller.resetSheet)
+    XCTAssertTrue(controller.window?.attachedSheet === sheet.window)
+    XCTAssertEqual(sheet.view.titleField.stringValue, "Reset permissions for all sites?")
+    XCTAssertEqual(sheet.view.paragraphFields.map(\.stringValue),
+                   ["3 sites go back to your general settings. Cookies and site data stay."])
+    XCTAssertEqual(sheet.view.primaryButton.title, "Reset All")
+    XCTAssertEqual(sheet.view.primaryButton.style, .destructive)
+    XCTAssertEqual(sheet.view.primaryButton.keyEquivalent, "", "Return resets nothing")
+    XCTAssertTrue(sheet.window?.firstResponder === sheet.view.cancelButton)
+    try XCTUnwrap(sheet.view.cancelButton).performClick(nil)
+    XCTAssertEqual(engine.sitesWithPermissions().count, 3)
+    XCTAssertNil(controller.resetSheet)
+
+    try press("resetAll", in: controller)
+    try XCTUnwrap(controller.resetSheet).view.primaryButton.performClick(nil)
+    XCTAssertTrue(engine.sitesWithPermissions().isEmpty, "every site, not only the ones the search shows")
+    XCTAssertTrue(controller.visibleTexts().contains("No site has its own settings yet."))
+  }
+
+  // MARK: Keyboard
+
+  /// Tab goes through the title row, then the sites with what is open, then Reset All.
+  func testTheKeysReachEveryControlInOrder() throws {
+    let controller = open(engine())
+    try press("row.\(Self.guide)", in: controller)
+    let names = ["filter", "search", "row.\(Self.guide)", "permission.location", "permission.camera", "reset",
+                 "row.\(Self.meet)", "row.https://news.example", "resetAll"]
+    let views = try names.map { try find($0, in: controller) }
+    for (index, view) in views.dropLast().enumerated() {
+      XCTAssertTrue(view.nextKeyView === views[index + 1], "\(names[index]) leads to \(names[index + 1])")
+    }
+  }
+
+  func testTheFocusStaysOnTheRowAndMovesOnWhenItsSiteGoes() throws {
+    let controller = open(engine())
+    let window = try XCTUnwrap(controller.window)
+    XCTAssertTrue(window.makeFirstResponder(try find("row.\(Self.guide)", in: controller)))
+    try press("row.\(Self.guide)", in: controller)
+    XCTAssertTrue(window.firstResponder === (try find("row.\(Self.guide)", in: controller)), "the row it opened")
+    XCTAssertTrue(window.makeFirstResponder(try find("reset", in: controller)))
+    try press("reset", in: controller)
+    XCTAssertTrue(window.firstResponder === (try find("row.\(Self.meet)", in: controller)), "the row in its place")
+  }
+
+  // MARK: Worst cases
+
+  func testAVeryLongNameStaysInsideTheRow() throws {
+    let long = "https://a-very-long-name-for-a-field-guide-with-many-words-and-one-more-label"
+      + String(repeating: ".archive", count: 12) + ".fieldguide.example"
+    let engine = InMemoryEngine()
+    for kind in SitePermissionKind.allCases {
+      let other = InMemoryEngine.options(kind).first { $0 != InMemoryEngine.defaultSetting(kind) }
+      engine.setPermission(kind, to: try XCTUnwrap(other), forOrigin: long)
+    }
+    let controller = open(engine)
+    let closed = try row(long, in: controller)
+    XCTAssertLessThan(closed.frame.height, 60, "one line for the name and one for the summary")
+    try press("row.\(long)", in: controller)
+    let opened = try row(long, in: controller)
+    XCTAssertGreaterThan(opened.frame.height, closed.frame.height, "the open name wraps")
+    let view = try XCTUnwrap(controller.siteSettingsView)
+    view.layoutSubtreeIfNeeded()
+    func check(_ parent: NSView) {
+      for child in parent.subviews where !child.isHidden && !(child is KeyboardFocusRingView) {
+        XCTAssertLessThanOrEqual(child.convert(child.bounds, to: view).maxX, view.bounds.width + 0.5, "\(child)")
+        if child is NSButton || child is SettingsBlockView { check(child) }
+      }
+    }
+    check(view)
+    XCTAssertEqual(view.model.sites.first?.permissions.count, SitePermissionKind.allCases.count)
+  }
+
+  func testManySitesScroll() throws {
+    let engine = InMemoryEngine()
+    for index in 0..<500 {
+      engine.setPermission(.camera, to: .block, forOrigin: "https://site\(index).example")
+    }
+    let start = ContinuousClock.now
+    let controller = open(engine)
+    let opened = ContinuousClock.now
+    controller.siteSettingsView?.setSearch("site49")
+    let searched = ContinuousClock.now
+    controller.siteSettingsView?.setSearch("")
+    print("siteSettings.500: open \(opened - start), search \(searched - opened), "
+      + "clear \(ContinuousClock.now - searched)")
+    XCTAssertEqual(controller.siteSettingsView?.model.shownSites.count, 500)
+    let window = try XCTUnwrap(controller.window)
+    let limit = try XCTUnwrap(window.screen ?? NSScreen.main).visibleFrame.height - SettingsMetrics.screenMargin
+    XCTAssertLessThanOrEqual(window.frame.height, limit + 0.5)
+  }
+}

@@ -207,6 +207,12 @@ public protocol EngineSiteSettings: AnyObject {
   /// Chromium the origin-scoped ones; a broader `[*.]host` exception stays, as with its page info). Cookies and site
   /// data stay.
   func resetPermissions(forOrigin origin: String, from tab: TabID)
+  /// Whether the two calls below do anything. While false, Settings has no list of sites.
+  var changesSitesWithoutTab: Bool { get }
+  /// The two calls above for Settings' list of sites (#133, #629), in the normal profile, whether the site is open in
+  /// a tab or not. No reload is offered afterwards: that belongs to a tab's page info panel.
+  func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String)
+  func resetPermissions(forOrigin origin: String)
   /// The page info panel of `tab` opened (#782). Until `pageInfoDidClose(tab:)` or the tab closing, the engine counts
   /// the site's data for this tab's reads, and announces `.pageInfoChanged` when a new count differs from the one it
   /// reported. A second call while open does nothing more.
@@ -220,6 +226,10 @@ public protocol EngineSiteSettings: AnyObject {
 }
 
 extension EngineSiteSettings {
+  /// An engine that cannot change a site without a tab yet (#629) says so and changes nothing.
+  public var changesSitesWithoutTab: Bool { false }
+  public func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String) {}
+  public func resetPermissions(forOrigin origin: String) {}
   /// An engine whose site data count costs nothing to keep current ignores the signal.
   public func pageInfoDidOpen(tab: TabID) {}
 }

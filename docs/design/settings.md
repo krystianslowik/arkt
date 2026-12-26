@@ -78,10 +78,13 @@ engine bridge), **out** (deliberately not offered; see section 9).
 | Privacy | Block third-party cookies | toggle | Chromium cookie controls | on | engine, planned | none (Chromium) |
 | Privacy | Block cookie banners | toggle | not identified in Arc | off | planned | BH-212 |
 | Privacy | Safe Browsing | popup: Enhanced / Standard / No protection | Chromium `safebrowsing.*` | Standard protection | engine, planned | none (Chromium) |
-| Privacy | Site permissions (Location, Camera, Microphone, Notifications, Pop-ups and redirects) | popup Ask / Allow / Block, disclosure to the site list | Chromium content settings | Ask (Pop-ups: Block) | engine, planned | none (Chromium) |
+| Privacy | Site permissions (Location, Camera, Microphone, Notifications, Pop-ups and redirects): what a site without a setting of its own gets | popup Ask / Allow / Block | Chromium content settings | Ask (Pop-ups: Block) | engine, planned | none (Chromium) |
 | Privacy | Clear browsing data | button "Clear..." (opens a sheet: time range + kinds) | Chromium browsing data remover | n/a | engine, planned | none |
 | Privacy | Send crash reports | toggle (Crash reports section) | `crashReportsEnabled` | off | built (#129); engine crashes follow in #447 | section 5 of the design plan |
 | Privacy | Send a crash report | pill "Send Crash Report", enabled while the switch is on and a report is kept; opens a prefilled GitHub issue in the browser | local reports in `<data folder>/CrashReports` | n/a | built (#129) | section 5 of the design plan |
+| Sites | Sites with their own settings: permission filter, search, a row per site that opens in place | popup Allow / Ask / Block per permission the site has a setting for | Chromium content settings | n/a | built in the shell (#629), shown once the engine can change a site that is not open in a tab | none (Chromium) |
+| Sites | Reset Permissions, in an open site | small neutral button, at once | the site's permissions | n/a | as above | none |
+| Sites | Reset All... | red text button under the list, asks first | every site's permissions | n/a | as above | none |
 | Advanced | Save downloads to | popup with folder, Other... | `arc.folder` / Chromium `download.default_directory` | Downloads | engine, planned (#132) | BH-182 |
 | Advanced | Ask where to save each file | toggle | `arc.promptForDownload` / `download.prompt_for_download` | off | engine, planned (#132) | BH-182 |
 | Advanced | Open Picture in Picture when you leave a video tab | toggle | `autoPipGloballyDisabled` (inverted) | on | planned | BH-183, BH-185 |
@@ -99,7 +102,8 @@ and translate exceptions (they live in the page's site controls).
 - **Open**: Arkt > Settings... (Cmd-,, KB-066) opens the window, or brings it forward when it is open. The menu item
   is enabled once the window exists in code; it stays Arkt's (decision 9 keeps Chromium's settings page off Cmd-,).
 - **One window**, not a sheet, not per browser window. Title is the pane name ("General", "Spaces and Profiles",
-  "Appearance", "Shortcuts", "Extensions", "Privacy and Security", "Advanced"); the tab labels are the short names.
+  "Appearance", "Shortcuts", "Extensions", "Privacy and Security", "Sites", "Advanced"); the tab labels are the
+  short names.
 - **Remembers** the last pane (`settingsLastPane`) and its frame origin (`NSWindow.setFrameAutosaveName("Settings")`).
   First open: General, centered on the screen of the key browser window.
 - **Close**: the close button and Cmd-W close it. Arkt's File menu maps Cmd-W to Archive Tab; while Settings is
@@ -109,8 +113,16 @@ and translate exceptions (they live in the page's site controls).
   the field is empty; inside a shortcut recorder
   Escape cancels the recording and leaves the window open. PARITY(NEEDS-RUNTIME-CHECK): Arc has
   `escKeyClosesSettingsEnabled` as a feature flag, its default is unknown.
-- **Pane keys**: Cmd-1 to Cmd-7 select panes. KB-020 gives Cmd-1 to Cmd-8 to Go to Sidebar Item; those menu items
-  must validate false while Settings is key (the Cmd-W pattern), so the keys reach the Settings window (decision 1).
+- **Pane keys**: Cmd-1 to Cmd-7 select panes, and Cmd-8 once Sites shows: Sites is then Cmd-7 and Advanced Cmd-8.
+  KB-020 gives Cmd-1 to Cmd-8 to Go to Sidebar Item; those menu items must validate false while Settings is key (the
+  Cmd-W pattern), so the keys reach the Settings window (decision 1).
+- **Sites** (#133, #629): the pane is left out while the engine answers that it cannot change a site without a tab.
+  With it the bar has eight items, 78 wide instead of 84. A permission put back to its default stays in the open site
+  until the site closes, so the choice can be taken back. **Reset All...** asks, with the focus on Cancel and no
+  Return key, and resets every site, also the ones the search hides.
+- **Two resets for one site, two names.** *Reset Permissions*, here, is about the permissions only, at once and
+  without a question. *Reset Site...*, in the site panel (#651), also puts back Auto Picture in Picture, and asks
+  first. Neither removes cookies or site data.
 - **Changes apply at once**; there is no Save or Cancel. Every value is observed by every window (the
   `ToolbarSetting` pattern: one shared store, weak observers).
 - **Deep links**: other surfaces open a pane directly: the "Edit the shortcut" toast (BH-195) opens Shortcuts with the

@@ -102,7 +102,7 @@ final class SettingsWindowTests: XCTestCase {
   func testEveryPaneHasATabItem() throws {
     let controller = make()
     controller.show()
-    for pane in SettingsPane.allCases {
+    for pane in controller.panes {
       let item = try find(AXID.Settings.tab(pane.rawValue), in: controller, as: SettingsPaneItemView.self)
       XCTAssertEqual(item.accessibilityRole(), .radioButton)
       XCTAssertEqual(item.accessibilityLabel(), pane.label)
@@ -117,7 +117,7 @@ final class SettingsWindowTests: XCTestCase {
     controller.show()
     let window = try XCTUnwrap(controller.window)
     let limit = try XCTUnwrap(window.screen ?? NSScreen.main).visibleFrame.height - 120
-    for pane in SettingsPane.allCases {
+    for pane in controller.panes {
       controller.select(pane, animated: false)
       let expected = min(limit, SettingsMetrics.chromeHeight + controller.paneContentHeight(pane))
       XCTAssertEqual(window.contentLayoutRect.height + (window.frame.height - window.contentLayoutRect.height),
@@ -352,7 +352,7 @@ final class SettingsWindowTests: XCTestCase {
       (.privacy, "tracking protection, Safe Browsing, default site permissions and clearing browsing data."),
       (.advanced, "Picture in Picture for videos, and dragging the window from a page."),
     ]
-    XCTAssertEqual(lines.map(\.0), SettingsPane.allCases)
+    XCTAssertEqual(lines.map(\.0), controller.panes)
     for (pane, text) in lines {
       controller.show(pane: pane)
       let view = try XCTUnwrap(shownPane(of: controller))
@@ -371,7 +371,7 @@ final class SettingsWindowTests: XCTestCase {
 
   func testNoPaneDrawsARowThatDoesNotWork() throws {
     let controller = make()
-    for pane in SettingsPane.allCases {
+    for pane in controller.panes {
       controller.show(pane: pane)
       let view = try XCTUnwrap(shownPane(of: controller))
       for case let section as SettingsSectionView in view.blocks {
@@ -1304,7 +1304,7 @@ final class SettingsWindowTests: XCTestCase {
     let controller = make()
     controller.show()
     var texts: [String] = []
-    for pane in SettingsPane.allCases {
+    for pane in controller.panes {
       controller.select(pane, animated: false)
       texts += controller.visibleTexts()
     }
@@ -1321,7 +1321,7 @@ final class SettingsWindowTests: XCTestCase {
   func testAtMostOnePrimaryPerPane() {
     let controller = make()
     controller.show()
-    for pane in SettingsPane.allCases {
+    for pane in controller.panes {
       controller.select(pane, animated: false)
       XCTAssertLessThanOrEqual(controller.primaryActionCount(in: pane), 1, "\(pane)")
     }

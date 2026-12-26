@@ -217,7 +217,7 @@ extension SettingsWindowController {
         continue
       }
       let details = extensionDetails(info, hasCommands: state.withCommands.contains(info.id))
-      rows.append(SettingsOpenExtensionView(row: row, details: details))
+      rows.append(SettingsOpenBlockView(row: row, details: details))
     }
     return [
       SettingsSectionView(title: "Installed", body: SettingsGroupView(rows), note: Self.extensionsNote),

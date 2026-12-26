@@ -1,0 +1,199 @@
+import AppKit
+import EngineAPI
+
+// The parts of a site's row in Settings (#629, `design/site-settings`): the arrow at its end, what it shows when it is
+// open, and the line in place of the rows when there are none.
+
+/// The arrow at the end of a site's row: down closed, up open. The row's button says the state; clicks go to it.
+@MainActor
+final class SiteDisclosureView: NSView {
+  private static let box: CGFloat = 12
+  private let symbol: String
+
+  init(open: Bool) {
+    symbol = open ? "chevron.up" : "chevron.down"
+    super.init(frame: NSRect(x: 0, y: 0, width: Self.box, height: Self.box))
+    setAccessibilityElement(false)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  override var intrinsicContentSize: NSSize { NSSize(width: Self.box, height: Self.box) }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+  override func draw(_ dirtyRect: NSRect) {
+    SymbolImageCache.shared.symbol(symbol, box: Self.box, weight: .medium,
+                                   color: ShellTokens.controlIcon.resolve(archiveFlavor),
+                                   scale: window?.backingScaleFactor ?? 2)
+      .draw(in: bounds)
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
+  }
+}
+
+/// An open site's permissions, each with its pop-up, and Reset Permissions.
+@MainActor
+final class SiteDetailsView: SettingsBlockView {
+  let rows: [SitePermissionSettingRow]
+  let resetButton = ArchivePillButton(style: .neutral, title: "Reset Permissions", metrics: ControlStyle.small)
+  var onChoose: (@MainActor (SitePermissionKind, PermissionSetting) -> Void)?
+  var onReset: (@MainActor () -> Void)?
+
+  private static let resetAbove: CGFloat = 8
+  private static let bottom: CGFloat = 12
+  /// Under the site's name: the row's leading padding, its 20 pt tile and 12 to the text.
+  static let textX: CGFloat = SettingsMetrics.rowPaddingLeading + 20 + 12
+
+  init(site: SiteSettingsModel.Site) {
+    rows = site.permissions.map { SitePermissionSettingRow($0, site: site.name) }
+    super.init(frame: .zero)
+    rows.forEach(addSubview)
+    for row in rows { row.onChoose = { [weak self] kind, setting in self?.onChoose?(kind, setting) } }
+    resetButton.target = self
+    resetButton.action = #selector(resetPressed(_:))
+    resetButton.setAccessibilityLabelWithCell("Reset Permissions")
+    resetButton.setAccessibilityHelpWithCell("Puts the permissions of \(site.name) back to your general settings")
+    resetButton.setAccessibilityIdentifierWithCell(SiteSettingsView.identifier("reset"))
+    addSubview(resetButton)
+    show(site)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  /// The same permissions with other settings.
+  func show(_ site: SiteSettingsModel.Site) {
+    for (row, permission) in zip(rows, site.permissions) { row.show(permission.setting) }
+    resetButton.isEnabled = site.canReset
+  }
+
+  @objc private func resetPressed(_ sender: Any?) { onReset?() }
+
+  override func fittingHeight(width: CGFloat) -> CGFloat {
+    CGFloat(rows.count) * SitePermissionSettingRow.lineHeight + Self.resetAbove
+      + resetButton.intrinsicContentSize.height + Self.bottom
+  }
+
+  override func layout() {
+    super.layout()
+    let line = SitePermissionSettingRow.lineHeight
+    for (index, row) in rows.enumerated() {
+      row.frame = NSRect(x: 0, y: CGFloat(index) * line, width: bounds.width, height: line)
+    }
+    let size = resetButton.intrinsicContentSize
+    resetButton.frame = NSRect(x: Self.textX, y: CGFloat(rows.count) * line + Self.resetAbove, width: size.width,
+                               height: size.height)
+  }
+}
+
+/// One permission of the open site: its symbol, the engine's name for it and what the site may do.
+@MainActor
+final class SitePermissionSettingRow: NSView {
+  static let lineHeight: CGFloat = 34
+  private static let glyphBox: CGFloat = 16
+  private static let glyphGap: CGFloat = 10
+
+  let kind: SitePermissionKind
+  private let symbol: String
+  private let title: NSTextField
+  let popUp: SettingsPopUpButton
+  var onChoose: (@MainActor (SitePermissionKind, PermissionSetting) -> Void)?
+
+  init(_ permission: SitePermission, site: String) {
+    kind = permission.kind
+    symbol = PageInfoModel.symbol(for: permission.kind)
+    title = settingsLabel(permission.title, size: 13, wraps: false)
+    popUp = SettingsPopUpButton(items: permission.options.map(PageInfoModel.title(of:)),
+                                selected: PageInfoModel.title(of: permission.setting), size: ControlStyle.small)
+    super.init(frame: .zero)
+    popUp.setAccessibilityLabelWithCell("\(permission.title) for \(site)")
+    popUp.setAccessibilityIdentifierWithCell(SiteSettingsView.identifier("permission.\(permission.kind.rawValue)"))
+    title.hideFromAccessibility()              // the pop-up says it
+    addSubview(title)
+    addSubview(popUp)
+    let options = permission.options
+    popUp.onChange = { [weak self] chosen in
+      guard let self, let setting = options.first(where: { PageInfoModel.title(of: $0) == chosen }) else { return }
+      self.needsLayout = true
+      self.onChoose?(self.kind, setting)
+    }
+    restyle()
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  override var isFlipped: Bool { true }
+
+  func show(_ setting: PermissionSetting) {
+    if popUp.show(PageInfoModel.title(of: setting)) { needsLayout = true }
+  }
+
+  override func layout() {
+    super.layout()
+    let size = popUp.intrinsicContentSize
+    popUp.frame = NSRect(x: bounds.width - SettingsMetrics.rowPaddingTrailing - size.width,
+                         y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
+    let x = SiteDetailsView.textX + Self.glyphBox + Self.glyphGap
+    let height = ceil(title.intrinsicContentSize.height)
+    title.frame = NSRect(x: x, y: ((bounds.height - height) / 2).rounded(),
+                         width: max(0, popUp.frame.minX - SettingsMetrics.rowGapToControl - x), height: height)
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let box = Self.glyphBox
+    SymbolImageCache.shared.symbol(symbol, box: box, color: ShellTokens.controlIcon.resolve(archiveFlavor),
+                                   scale: window?.backingScaleFactor ?? 2)
+      .draw(in: NSRect(x: SiteDetailsView.textX, y: ((bounds.height - box) / 2).rounded(), width: box, height: box),
+            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+  }
+
+  private func restyle() {
+    title.textColor = ShellTokens.primaryText.resolve(archiveFlavor).nsColor()
+    needsDisplay = true
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    restyle()
+  }
+}
+
+/// One centered line in place of the rows: no site has its own settings, or none matches.
+@MainActor
+final class SiteSettingsNoteView: SettingsBlockView {
+  private static let above: CGFloat = 22
+  private static let side: CGFloat = 12
+  private let label: NSTextField
+
+  init(_ text: String) {
+    label = settingsLabel(text, size: 13)
+    super.init(frame: .zero)
+    label.alignment = .center
+    addSubview(label)
+    restyle()
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  override func fittingHeight(width: CGFloat) -> CGFloat {
+    Self.above * 2 + settingsTextHeight(label, width: width - Self.side * 2)
+  }
+
+  override func layout() {
+    super.layout()
+    label.frame = bounds.insetBy(dx: Self.side, dy: Self.above)
+  }
+
+  private func restyle() { label.textColor = ShellTokens.secondaryText.resolve(archiveFlavor).nsColor() }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    restyle()
+  }
+}

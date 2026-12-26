@@ -144,6 +144,8 @@ final class DialogLabelColorTests: XCTestCase {
     engine.setInstalledExtensions([InstalledExtensionInfo(id: "json", name: "JSON Formatter", version: "0.9",
                                                           description: "Formats JSON.")])
     services.extensions = engine
+    engine.setPermission(.camera, to: .block, forOrigin: "https://fieldguide.example")
+    services.siteSettings = engine
     let controller = SettingsWindowController(settings: AppSettings(defaults: defaults), services: services)
     let window = try XCTUnwrap(controller.window)
     windows.append(window)
@@ -153,7 +155,7 @@ final class DialogLabelColorTests: XCTestCase {
         return labels(in: child)
       }
     }
-    for pane in SettingsPane.allCases {
+    for pane in controller.panes {
       controller.show(pane: pane)
       let found = labels(in: try XCTUnwrap(window.contentView))
       // The labels were found: the window's title, a row's text and the last line.
@@ -164,6 +166,7 @@ final class DialogLabelColorTests: XCTestCase {
       case .appearance: "Haptic feedback when reordering tabs"
       case .shortcuts: "New Tab"
       case .extensions: "JSON Formatter"
+      case .sites: "fieldguide.example"
       case .privacy: "Send crash reports"
       case .advanced: "Reset all settings"
       }

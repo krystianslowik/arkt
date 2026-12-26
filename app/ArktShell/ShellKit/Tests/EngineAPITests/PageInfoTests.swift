@@ -282,6 +282,27 @@ struct PageInfoTests {
     #expect(list.first?.permissions.allSatisfy { !$0.isDefault } == true)
   }
 
+  /// Settings' list of sites (#629): a site changes without a tab, once, and its open panel offers no reload for it.
+  @Test func aSiteChangesWithoutATab() throws {
+    let engine = InMemoryEngine()
+    let id = try tab(engine, "https://alpha.example/")
+    let site = try settings(engine)
+    let recorder = EventRecorder(engine)
+    #expect(site.changesSitesWithoutTab)
+    site.setPermission(.camera, to: .block, forOrigin: "https://zeta.example")
+    #expect(site.sitesWithPermissions().map(\.host) == ["zeta.example"])
+    #expect(recorder.log.isEmpty)
+    site.setPermission(.camera, to: .block, forOrigin: "https://alpha.example")
+    site.setPermission(.camera, to: .block, forOrigin: "https://alpha.example")
+    #expect(recorder.events(for: id) == [.pageInfoChanged(id)], "the same setting again changes nothing")
+    site.pageInfoDidClose(tab: id)
+    site.resetPermissions(forOrigin: "https://alpha.example")
+    site.resetPermissions(forOrigin: "https://alpha.example")
+    site.resetPermissions(forOrigin: "https://zeta.example")
+    #expect(recorder.events(for: id) == [.pageInfoChanged(id), .pageInfoChanged(id)])
+    #expect(site.sitesWithPermissions().isEmpty)
+  }
+
   @Test func openSiteSettingsIsRecorded() throws {
     let engine = InMemoryEngine()
     let id = try tab(engine, "https://alpha.example/")
@@ -292,7 +313,7 @@ struct PageInfoTests {
   }
 }
 
-/// Rule 26 of the shared contract on InMemoryEngine.
+/// Rules 26 and 43 of the shared contract on InMemoryEngine.
 @MainActor
 struct InMemoryPageInfoContractTests {
   let harness = EngineHarness.inMemory()
@@ -305,5 +326,11 @@ struct InMemoryPageInfoContractTests {
   }
   @Test func permissionChangeRaisesTheReloadInfobarOnce() async throws {
     try await EngineContract.permissionChangeRaisesTheReloadInfobarOnce(harness)
+  }
+  @Test func siteChangesWithoutATab() async throws {
+    try await EngineContract.siteChangesWithoutATab(harness)
+  }
+  @Test func siteResetWithoutATabLeavesTheList() async throws {
+    try await EngineContract.siteResetWithoutATabLeavesTheList(harness)
   }
 }

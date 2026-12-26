@@ -539,6 +539,7 @@ final class AppSession {
     var services = SettingsServices()
     services.shortcutEditor = shortcutEditor
     services.extensions = engine as? any EngineExtensions                               // #597
+    services.siteSettings = engine.siteSettings                                        // #629
     services.openInBrowser = { [weak self] url in self?.openInBrowserTab(url) }       // #600
     services.openWebStore = { [weak self] in self?.openInBrowserTab(OnboardingController.Options.chromeWebStore) }
     services.openLibrary = { [weak self] in self?.showLibrary() }                     // #132
