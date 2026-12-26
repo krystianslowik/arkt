@@ -74,6 +74,7 @@ final class SettingsResetTests: XCTestCase {
     settings.tabNavigation.countsFavorites = false
     settings.tabNavigation.ninthOpensNinth = true
     settings.playsReorderHaptics = false
+    settings.websiteColorScheme = .dark
     settings.peekLinks.opensCrossSiteLinks = false
     settings.peekLinks.opensShiftClickedLinks = false
     settings.opensLittleArktOnOptionCommandClick = false

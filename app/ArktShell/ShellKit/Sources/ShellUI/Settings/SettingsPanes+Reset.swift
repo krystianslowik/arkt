@@ -3,8 +3,9 @@ import AppKit
 /// Settings > Advanced > Reset all settings (#617; docs/design/settings.md, section 3): the red Reset... link opens the
 /// shared dialog sheet on the Settings window (alerts design 3.1 to 3.3). Focus starts on Cancel, the destructive
 /// Reset Settings has no Return key, and Escape cancels. Reset Settings returns every preference to its default
-/// (`AppSettings.resetToDefaults`) and the archive rows through the app; Spaces, tabs, history, the Archive, extensions
-/// and profiles are not settings and are not touched. Engine-backed preferences join through the bridge (#616).
+/// (`AppSettings.resetToDefaults`), the archive rows through the app and the engine's own (#616, #629) through the
+/// engine; Spaces, tabs, history, the Archive, extensions, profiles and what one site may do are not settings and are not
+/// touched.
 extension SettingsWindowController {
   static let resetSettingsWidth: CGFloat = 400
 
@@ -34,6 +35,7 @@ extension SettingsWindowController {
   /// archive pop-ups here, since their values live in the app).
   func resetSettings() {
     settings.resetToDefaults()
+    resetEnginePreferences()
     guard let rows = services.archiveRows else { return }
     rows.reset()
     archiveTabsPopUp?.show(rows.tabsAfter())

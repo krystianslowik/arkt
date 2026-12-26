@@ -23,6 +23,13 @@ struct ChromiumTabStateTests {
     return (engine, id, tab)
   }
 
+  /// Not in the facade yet (#616, #628, #629, #630): the shell shows no row and no menu item for them.
+  @Test func engineSettingsAndDeveloperCommandsAreNotAvailable() {
+    let (engine, _, _) = makeEngine()
+    #expect(engine.preferences == nil)
+    #expect(engine.developerCommands == nil)
+  }
+
   // MARK: Crash and recovery
 
   @Test func aCrashEndsTheLoadThenIsReportedOnceAndAReloadRecoversIt() throws {

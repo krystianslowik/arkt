@@ -297,7 +297,13 @@ public final class SettingsPopUpButton: NSButton {
   /// Shows `title` without reporting it: the value changed elsewhere (Reset all settings). True when it changed.
   @discardableResult
   func show(_ title: String) -> Bool {
-    guard title != selectedTitle, items.contains(title) else { return false }
+    items.contains(title) && showCurrent(title)
+  }
+
+  /// As `show`, also for a value that is not among the choices (a stored Allow, #629): the menu then marks none.
+  @discardableResult
+  func showCurrent(_ title: String) -> Bool {
+    guard title != selectedTitle else { return false }
     selectedTitle = title
     restyle()
     invalidateIntrinsicContentSize()

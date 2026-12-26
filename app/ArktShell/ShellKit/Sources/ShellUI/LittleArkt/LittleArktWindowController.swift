@@ -931,6 +931,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
 extension LittleArktWindowController: NSMenuItemValidation {
   public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
     if menuItem.action == #selector(reopenClosedTab(_:)) { return canReopenClosed() }
+    if let enabled = developerCommands.validate(menuItem) { return enabled }           // #630
     return true
   }
 }

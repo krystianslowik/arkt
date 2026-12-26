@@ -43,6 +43,8 @@ public struct SettingsServices {
   public var openLibrary: (@MainActor () -> Void)?
   /// Settings > Spaces and Profiles > Archive (#448); no Archive group while nil.
   public var archiveRows: SettingsArchiveRows?
+  /// The engine's own settings (#616, #628, #629); no row of theirs while nil, nor for what it says it does not have.
+  public var enginePreferences: (any EnginePreferences)?
 
   public init() {}
 }

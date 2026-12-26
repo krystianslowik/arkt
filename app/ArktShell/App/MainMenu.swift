@@ -39,8 +39,9 @@ enum MainMenu {
   /// its own menu after the swap, so all three are set on every install. AppKit keeps the first Services menu it was
   /// given (a later `servicesMenu` assignment is ignored), so a Services menu that exists already is moved into
   /// Arkt's App menu instead of replaced.
-  static func install(commands: AppCommands, shortcutEditor: ShortcutEditorModel? = nil) {
-    let built = make(commands: commands)
+  static func install(commands: AppCommands, shortcutEditor: ShortcutEditorModel? = nil,
+                      hasDeveloperCommands: Bool = false) {
+    let built = make(commands: commands, hasDeveloperCommands: hasDeveloperCommands)
     if let previous = NSApp.mainMenu { ShortcutCatalog.unbind(from: previous) }
     if let shortcutEditor { ShortcutCatalog.bind(model: shortcutEditor, to: built.menu) }
     if let current = NSApp.servicesMenu, current !== built.services,
@@ -54,7 +55,9 @@ enum MainMenu {
     NSApp.helpMenu = built.help
   }
 
-  static func make(commands: AppCommands) -> Built {
+  /// `hasDeveloperCommands`: the engine has the commands of `EngineDeveloperCommands` (#630), so View > Developer lists
+  /// them.
+  static func make(commands: AppCommands, hasDeveloperCommands: Bool = false) -> Built {
     let main = NSMenu()
     let services = NSMenu(title: "Services")
     let windows = NSMenu(title: "Window")
@@ -62,7 +65,7 @@ enum MainMenu {
     main.addItem(submenu(title: "Arkt", items: appItems(commands: commands, services: services)))
     main.addItem(submenu(title: "File", items: fileItems(commands: commands)))
     main.addItem(submenu(title: "Edit", items: editItems(commands: commands)))
-    main.addItem(submenu(title: "View", items: viewItems()))
+    main.addItem(submenu(title: "View", items: viewItems(hasDeveloperCommands: hasDeveloperCommands)))
     main.addItem(holder(for: historyMenu()))
     main.addItem(holder(for: spacesMenu()))                                            // #387, built in ShellUI
     main.addItem(submenu(title: TabsMenu.title, items: TabsMenu.items()))               // #103, built in ShellUI
@@ -170,7 +173,7 @@ enum MainMenu {
   /// KB-017, BH-001: Cmd-S and KB-018, BH-032: Cmd-Shift-D (`ShellWindowController.validateMenuItem` titles them
   /// Show / Hide Sidebar and Show / Hide Toolbar). Split View
   /// (S5): Arc's four View menu items plus a Split View submenu, built by ShellUI's SplitMenu.
-  private static func viewItems() -> [NSMenuItem] {
+  private static func viewItems(hasDeveloperCommands: Bool) -> [NSMenuItem] {
     let f12 = String(UnicodeScalar(NSF12FunctionKey)!)
     let developer = submenu(title: "Developer", items: [                                   // KB-049, KB-050
       page("View Source", .viewSource, "u", [.command, .option]),
@@ -178,7 +181,7 @@ enum MainMenu {
       hiddenAlias(page("Developer Tools", .devTools, f12, [])),                           // KB-049: F12, reserved
       page("Inspect Elements", .inspect, "c", [.command, .option]),
       page("JavaScript Console", .console, "j", [.command, .option]),
-    ])
+    ] + (hasDeveloperCommands ? siteDeveloperItems() : []))
     return [
       item("Hide Sidebar", #selector(ShellWindowController.toggleSidebarVisibility(_:)), "s"),
       item("Show Toolbar", #selector(ShellWindowController.toggleToolbar(_:)), "D"),
@@ -202,6 +205,17 @@ enum MainMenu {
       hidden(item(SettingsWindowController.cycleTitle,
                   #selector(ShellWindowController.cyclePinnedExtensions(_:)), "e")),
     ]
+  }
+
+  /// KB-043 (#630), without keys. They act on the whole site, which the titles do not say.
+  private static func siteDeveloperItems() -> [NSMenuItem] {
+    let cookies = item("Clear Cookies and Refresh", #selector(ShellWindowController.clearSiteCookiesAndReload(_:)), "",
+                       [])
+    cookies.toolTip = "Removes the cookies of this site and its subdomains"
+    let cache = item("Clear Cache and Refresh", #selector(ShellWindowController.clearSiteCacheAndReload(_:)), "", [])
+    cache.toolTip = "Removes the cached files of this site and its subdomains"
+    return [.separator(), cookies, cache,
+            item("Network Inspector", #selector(ShellWindowController.openNetworkInspector(_:)), "", [])]
   }
 
   /// No `IDC_HISTORY_MENU` tag: Chromium's HistoryMenuBridge would fill it with its own rows. Cmd-Left and Cmd-Right

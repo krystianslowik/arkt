@@ -67,6 +67,10 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   var crashReportsSwitch: SettingsSwitch?
   var sendCrashReportButton: ArchivePillButton?
   var sendCrashReportRow: SettingsRowView?
+  /// The rows the engine keeps or applies (#616, #628, #629), once built.
+  var websiteColorsControl: SettingsSegmentedControl?
+  var thirdPartyCookiesSwitch: SettingsSwitch?
+  var permissionRows: [SitePermissionKind: PermissionRow] = [:]
   let shortcutsSearch = ArchiveSearchField(frame: .zero)
   private var undoReporter: FieldUndoReporter?
   var shortcutSections: [ShortcutCatalog.Section] = []
@@ -517,6 +521,7 @@ extension SettingsWindowController: AppSettingsObserver {
     crashReportsSwitch?.setOn(settings.sendsCrashReports, animated: true)
     applySendCrashReportState()                     // #129
     applyDownloadLocation()                         // #132
+    websiteColorsControl?.select(PageColorScheme.allCases.firstIndex(of: settings.websiteColorScheme) ?? 0)   // #628
   }
 }
 

@@ -1151,6 +1151,7 @@ extension ShellWindowController: NSMenuItemValidation {
     if onboarding != nil { return false }               // the first run covers the browser
     if isPrivateWindow, let action = menuItem.action,
        [#selector(newSpace(_:)), #selector(newFolder(_:))].contains(action) { return false }          // #1203
+    if let enabled = developerCommands.validate(menuItem) { return enabled }           // #630
     if let enabled = validateCopyLinkMenuItem(menuItem) { return enabled }
     if let enabled = validateSplitMenuItem(menuItem) { return enabled }
     if let enabled = validateSpaceMenuItem(menuItem) { return enabled }

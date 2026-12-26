@@ -5,20 +5,30 @@ import AppKit
 /// group 5). There is no ad and tracker blocking row (decision 3), and no user-facing "Arc".
 extension SettingsWindowController {
   func blocks(for pane: SettingsPane) -> [SettingsBlockView] {
-    groups(for: pane) + (Self.comingLater(in: pane).map { [SettingsComingLaterView($0)] } ?? [])
+    groups(for: pane)
+      + (Self.comingLater(in: pane, shown: shownEngineRows).map { [SettingsComingLaterView($0)] } ?? [])
   }
 
   /// What `pane` does not have yet. When a feature arrives, its row appears and its words leave the line; nil: no line.
-  static func comingLater(in pane: SettingsPane) -> String? {
+  /// `shown`: the rows the engine offers already.
+  static func comingLater(in pane: SettingsPane, shown: Set<EngineRow> = []) -> String? {
     switch pane {
     case .general: "choosing what opens at launch, and automatic updates."
     case .spaces: "profiles, and choosing where links open."
-    case .appearance: "light or dark websites, and sound effects."
+    case .appearance: shown.contains(.websiteColors) ? "sound effects." : "light or dark websites, and sound effects."
     case .privacy:
-      "tracking protection, Safe Browsing, default site permissions and clearing browsing data."
+      sentence([shown.contains(.thirdPartyCookies) ? nil : "tracking protection", "Safe Browsing",
+                shown.contains(.sitePermissions) ? nil : "default site permissions", "clearing browsing data"])
     case .advanced: "Picture in Picture for videos, and dragging the window from a page."
     case .shortcuts, .extensions: nil
     }
+  }
+
+  /// "a, b and c."
+  private static func sentence(_ parts: [String?]) -> String {
+    let words = parts.compactMap(\.self)
+    guard let last = words.last, words.count > 1 else { return (words.last ?? "") + "." }
+    return words.dropLast().joined(separator: ", ") + " and " + last + "."
   }
 
   private func groups(for pane: SettingsPane) -> [SettingsBlockView] {
@@ -182,6 +192,7 @@ extension SettingsWindowController {
   func refreshLiveRows() {
     refreshDefaultBrowserRow()
     importButton?.isEnabled = services.canImportBrowserData()
+    refreshEnginePreferences()
   }
 
   // MARK: Spaces and Profiles
@@ -260,6 +271,7 @@ extension SettingsWindowController {
     applyToolbarSetting(animated: false)
     return [
       SettingsSectionView(title: nil, body: SettingsGroupView([preview])),
+    ] + websitesBlocks() + [
       section("Toolbar", [toolbarRow, fullURLRow]),
       section("Sidebar", [
         row("Count Favorites in Command-1 to Command-8", nil, [favorites]),
@@ -393,7 +405,9 @@ extension SettingsWindowController {
 
   // MARK: Privacy and Security
 
-  private func privacyBlocks() -> [SettingsBlockView] { [crashReportsSection()] }
+  private func privacyBlocks() -> [SettingsBlockView] {
+    trackingBlocks() + sitePermissionBlocks() + [crashReportsSection()]
+  }
 
   // MARK: Advanced
 

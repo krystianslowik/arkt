@@ -180,6 +180,7 @@ final class AppSession {
     crashCapture.updateRedactions(from: source.sidebar)
     crashCapture.start()                              // #129: before anything else can crash
     startFavicons(prune: outcome == .opened)          // before a window can create engine tabs
+    engine.preferences?.setPageColorScheme(settings.websiteColorScheme)   // #628: before the first page
     launchNotice = Self.notice(for: outcome)
     if let notice = launchNotice {
       // The notice case only: `OpenOutcome` carries file names, which never go to the log.
@@ -554,6 +555,7 @@ final class AppSession {
     services.sendCrashReport = { [weak self] in self?.crashCapture.sendNewest() }
     services.spaces = { [weak self] in self.map { SettingsSpaceSummary.list(from: $0.source) } ?? [] }
     services.archiveRows = archiveSettings.settingsRows                                // #448
+    services.enginePreferences = engine.preferences                                    // #616, #628, #629
     return services
   }
 
@@ -871,5 +873,6 @@ extension AppSession: AppSettingsObserver {
     windows.applyKeyHolds(settings)                   // #561: Settings > Shortcuts > Hold a key
     syncLittleArktHotKey()                            // #354: the Links switch turns the system-wide hotkey on
     crashCapture.settingsDidChange()                  // #129: the Privacy switch gates what is kept
+    engine.preferences?.setPageColorScheme(settings.websiteColorScheme)   // #628
   }
 }

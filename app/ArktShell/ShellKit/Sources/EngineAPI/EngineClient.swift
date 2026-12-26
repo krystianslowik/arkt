@@ -337,6 +337,15 @@ public protocol EngineClient: AnyObject {
   /// panel. Default: nil.
   var siteSettings: (any EngineSiteSettings)? { get }
 
+  // MARK: Settings and developer commands (#616, #630)
+
+  /// The engine settings the Settings window edits (EnginePreferences.swift); nil for an engine that has none. Default:
+  /// nil.
+  var preferences: (any EnginePreferences)? { get }
+  /// View > Developer's site commands (EngineDeveloperCommands.swift); nil for an engine that has none, so the menu
+  /// does not list them. Default: nil.
+  var developerCommands: (any EngineDeveloperCommands)? { get }
+
   /// Ordered, main-thread delivery of every event. Delivery is synchronous, except that an
   /// event emitted from inside a handler is queued behind the event being delivered, so it
   /// arrives after the call that caused it returns. During queued delivery `snapshot(of:)`
