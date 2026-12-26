@@ -81,6 +81,8 @@ A "Previews" group: Mail, Calendar and Links, each a switch (graphite when on, a
 - The snapshot fallback reads as "Mail preview, picture of the tab, updated just now"; the card's header button opens
   the tab.
 - Cmd-Option-P opens the preview for the focused row from the keyboard.
+- One popover at a time: a pointer that rests on a row closes no popover the user opened, Cmd-Option-P does. The card
+  lies above a question of the page, which waits until the card is gone.
 
 ## Answered questions
 

@@ -182,6 +182,11 @@ final class SitePreviewController {
   private func show(_ content: Content, of node: NodeID, site: SitePreviewSite, withKeyboard: Bool) {
     guard let host = host(), let window = host.window, let anchor = anchor(node) else { return hide(animated: false) }
     let wasShown = shownNode != nil
+    if !wasShown {
+      // A popover the user opened is not closed by a pointer that rests on a row.
+      guard withKeyboard || !OpenPopover.isOpen(in: window) else { return }
+      OpenPopover.willOpen(self, in: window) { [weak self] in self?.hide(animated: true) }
+    }
     let old = view.frame
     shownNode = node
     leftAt = nil
@@ -195,6 +200,7 @@ final class SitePreviewController {
     } else {
       view.animateIn(reduceMotion: reduceMotion())
       watchEscape(in: window)
+      OpenPopover.didOpen(self, view: view)                       // above the page's questions and messages (#1197)
       onChange?(true)
     }
     if withKeyboard {
@@ -236,6 +242,7 @@ final class SitePreviewController {
       if returningFocus { returnFocus?(node) }
       if let window = view.window, window.firstResponder === view { window.makeFirstResponder(nil) }
     }
+    OpenPopover.didClose(self)
     view.animateOut(animated: animated && view.window != nil) { [weak self] in
       guard self?.shownNode == nil else { return }                // shown again meanwhile
       view.removeFromSuperview()

@@ -260,6 +260,48 @@ final class SitePreviewTests: XCTestCase {
     XCTAssertTrue(h.window.rootView.sidebarOverlay.isHeldOpen)
   }
 
+  /// A site's question stands where the card opens; like under every popover it waits, and is back when the card goes.
+  func testTheCardLiesAboveAQuestionOfThePage() async throws {
+    let h = try make()
+    let page = try h.tab(h.today)
+    _ = try XCTUnwrap(h.engine.askPermission(in: page, kinds: [.camera]))
+    let question = try XCTUnwrap(h.window.messageCards.panel(for: page))
+    XCTAssertFalse(question.isCovered)
+    await h.rest(on: h.mail)
+    XCTAssertEqual(h.preview.shownNode, h.mail)
+    XCTAssertTrue(question.isCovered)
+    h.preview.hide(animated: false)
+    XCTAssertFalse(question.isCovered)
+  }
+
+  /// One popover at a time: the pointer closes none the user opened, the menu item does, and one that opens closes the
+  /// card.
+  func testTheCardAndAPopoverAreNeverOpenTogether() async throws {
+    let h = try make()
+    let window = try XCTUnwrap(h.window.window), owner = NSObject()
+    var closed = 0
+    let open = { @MainActor in
+      OpenPopover.willOpen(owner, in: window) {
+        closed += 1
+        OpenPopover.didClose(owner)
+      }
+    }
+    addTeardownBlock { @MainActor in OpenPopover.didClose(owner) }
+    open()
+    await h.rest(on: h.mail)
+    XCTAssertNil(h.preview.shownNode)
+    XCTAssertEqual(closed, 0)
+
+    XCTAssertTrue(h.preview.showWithKeyboard(h.mail))
+    await h.loaded()
+    XCTAssertEqual(h.preview.shownNode, h.mail)
+    XCTAssertEqual(closed, 1)
+
+    open()
+    XCTAssertNil(h.preview.shownNode)
+    XCTAssertTrue(OpenPopover.isOpen(in: window), "the card's end leaves the new one")
+  }
+
   // MARK: Timing
 
   func testLeavingBeforeTheDelayOrWhileItLoadsShowsNothing() async throws {
