@@ -228,10 +228,15 @@ final class FullScreenTests: XCTestCase {
     let little = fixture.set.openLittleArkt(url: EngineWorld.url("little"))
     fixture.bench.attach(little.fullScreen)
     little.window.orderFront(nil)
+    little.window.contentView?.layoutSubtreeIfNeeded()
     let tab = try XCTUnwrap(little.shownTab), cards = little.messageCards
     cards.isOnScreen = { true }
     var announced = 0
     cards.announce = { _, _, _ in announced += 1 }
+    _ = try XCTUnwrap(fixture.engine.askPermission(in: tab, kinds: [.microphone]))
+    XCTAssertNotNil(cards.panel(for: tab), "fixture, this window can show a card")
+    XCTAssertEqual(announced, 1)
+    fixture.engine.withdrawPermission(in: tab)
     fixture.engine.setExclusiveAccess(ExclusiveAccess(.pointer, tab: tab, host: "games.example"),
                                       in: try XCTUnwrap(little.engineWindow))
     XCTAssertNotNil(little.fullScreen.view)
@@ -239,7 +244,7 @@ final class FullScreenTests: XCTestCase {
     XCTAssertNil(cards.panel(for: tab), "it waits here too")
     little.window.close()
     XCTAssertNil(cards.panel(for: tab))
-    XCTAssertEqual(announced, 0, "it never came")
+    XCTAssertEqual(announced, 1, "the waiting one never came")
   }
 
   /// An infobar strip is a window over the page: the hint stands below it and follows its height.
