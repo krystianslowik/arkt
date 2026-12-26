@@ -10,6 +10,17 @@ public enum AXID {
     public static let window = "shell.window"
   }
 
+  /// Arkt > About Arkt (#71).
+  public enum About {
+    public static let window = "about.window"
+    /// Label: "Arkt".
+    public static let wordmark = "about.wordmark"
+    public static let version = "about.version"
+    /// Absent in a build without the engine.
+    public static let chromium = "about.chromium"
+    public static let website = "about.website"
+  }
+
   /// The inset card that hosts the page (`ContentCardView`).
   public enum Content {
     public static let card = "content.card"
