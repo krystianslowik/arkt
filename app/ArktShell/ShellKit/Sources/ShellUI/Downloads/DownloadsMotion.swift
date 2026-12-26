@@ -9,8 +9,6 @@ enum DownloadsMotion {
 
   /// The design system's `firm` curve for rows and cards.
   static let firm = Curve(0.25, 1, 0.5, 1)
-  /// The popover's `firm-fast` curve.
-  static let firmFast = Curve(0.2, 1, 0.4, 1)
   /// Strong ease-out for removals and the swap.
   static let easeOut = MotionCurve.strongEaseOut
 
@@ -28,18 +26,10 @@ enum DownloadsMotion {
       : Step(offset: 8, scale: 1, duration: 0.24, curve: firm)
   }
 
-  /// The popover: scale 0.97 to 1 with its fade over 0.22 s; Reduce Motion fades in 0.15 s.
-  static func popoverAppears(reduceMotion: Bool) -> Step {
-    reduceMotion ? Step(offset: 0, scale: 1, duration: 0.15, curve: easeOut)
-      : Step(offset: 0, scale: 0.97, duration: 0.22, curve: firmFast)
-  }
-
   /// A row leaves: opacity to 0 over 0.16 s ease-out (the rows below move up in step); nothing else moves.
   static let removeDuration: CFTimeInterval = 0.16
   /// The bar and the actions swap with a 0.12 s cross-fade when a download finishes.
   static let swapDuration: CFTimeInterval = 0.12
-  /// The popover's exit fade.
-  static let popoverExitDuration: CFTimeInterval = 0.10
   /// The ring and the bar ease to each new value over this long, linearly.
   static let progressDuration: CFTimeInterval = 0.5
 }
