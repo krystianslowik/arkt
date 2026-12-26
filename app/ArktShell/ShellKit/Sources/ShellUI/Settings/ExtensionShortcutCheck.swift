@@ -1,8 +1,8 @@
 import AppKit
 import EngineAPI
 
-/// Keeps every key with one owner when the profile's extension commands change outside Settings (#1033): an extension
-/// that is turned on again loads with its saved shortcut, which may be Arkt's by now, since a turned off extension's
+/// Keeps Arkt's keys with Arkt when the profile's extension commands change outside Settings (#1033): an extension that
+/// is turned on again loads with its saved shortcut, which may be Arkt's by now, since a turned off extension's
 /// commands are in no list a reset could ask. Arkt's shortcut keeps the key, as it does for a manifest's suggestion
 /// (the engine clears one the main menu has); the extension's row in Settings then offers Set Shortcut.
 ///

@@ -109,10 +109,10 @@ final class InfobarPanel: AnchoredPanel {
     NSAccessibility.post(element: control.listedAccessibilityElements.first ?? control,
                          notification: .focusedUIElementChanged)
   }
-  /// The control VoiceOver was last told about: its infobar, its index in the row and its label. A row refreshed with
-  /// new buttons keeps the same entry, so a new list that leaves the keyboard where it was tells nothing again.
-  private var announcedFocus: (id: InfobarID, index: Int, label: String?)?
-  /// The control the keyboard is on, so that a new list finds it again.
+  /// The control VoiceOver was last told about: its infobar, what it does and its label. A row refreshed with new
+  /// buttons keeps the same entry, so a new list or width that leaves the keyboard where it was tells nothing again.
+  private var announcedFocus: (id: InfobarID, control: InfobarControl?, label: String?)?
+  /// The control the keyboard is on, so that a new list or width finds it again.
   private var focusedName: InfobarControl?
   private var isShown = false
 
@@ -211,14 +211,14 @@ final class InfobarPanel: AnchoredPanel {
       return
     }
     let label = focused.accessibilityLabel()
-    if let announced = announcedFocus, announced.id == focus.id, announced.index == focus.index,
+    if let announced = announcedFocus, announced.id == focus.id, announced.control == focusedName,
        announced.label == label { return }
-    announcedFocus = (focus.id, focus.index, label)
+    announcedFocus = (focus.id, focusedName, label)
     postFocusChange(focused)
   }
 
-  /// After a new list: the focus stays on its infobar's row and its control, wherever that is now, or moves to where
-  /// the row that took its place starts; the strip lets the keyboard go when no control is left.
+  /// After a new list or width: the focus stays on its infobar's row and its control, wherever that is now, or moves
+  /// to where the row that took its place starts; the strip lets the keyboard go when no control is left.
   private func keepKeyboardFocus() {
     guard let focus = keyboardFocus else { return }
     let reachable = rows.filter { !$0.keyboardControls.isEmpty }
@@ -334,6 +334,7 @@ final class InfobarPanel: AnchoredPanel {
   func resize(width: CGFloat) {
     guard width != panel.frame.width else { return }
     resizeToContent(width: width)
+    keepKeyboardFocus()                                  // the width can hide or show a button
   }
 
   func reposition(anchoredTo anchor: NSRect) {

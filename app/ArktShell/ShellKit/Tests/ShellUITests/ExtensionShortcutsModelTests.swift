@@ -320,6 +320,24 @@ struct ExtensionShortcutsModelTests {
             "a US layout types & there")
   }
 
+  /// Shift-Comma is the comma's own key: a French layout types ";" and "." where a US one has the comma, and "." there
+  /// is Arkt's Stop, not the extension's Shift-Comma.
+  @Test func aLayoutWithAnotherKeyInTheCommasPlaceHasNoShiftedForm() {
+    let french: (UInt16, Bool) -> String? = { code, shift in
+      [0x2B: shift ? "." : ";", 0x2F: shift ? "/" : ":", 0x13: shift ? "2" : "\u{e9}"][code]
+    }
+    #expect(ExtensionShortcutsModel.shifted(0x2B, types: french) == nil)
+    #expect(ExtensionShortcutsModel.shifted(0x2F, types: french) == nil)
+    #expect(ExtensionShortcutsModel.shifted(0x13, types: french) == "2", "the digits are where they are")
+    let german: (UInt16, Bool) -> String? = { code, shift in
+      [0x2B: shift ? ";" : ",", 0x2F: shift ? ":" : ".", 0x1A: shift ? "/" : "7"][code]
+    }
+    #expect(ExtensionShortcutsModel.shifted(0x2B, types: german) == ";")
+    #expect(ExtensionShortcutsModel.shifted(0x2F, types: german) == ":")
+    #expect(ExtensionShortcutsModel.shifted(0x1A, types: german) == "/")
+    #expect(ExtensionShortcutsModel.shifted(0x2B, types: { _, _ in nil }) == "<", "a layout that does not say")
+  }
+
   /// The app editor's Use takes the shortcut from the extension command only when the engine clears it; otherwise
   /// nothing changes.
   @Test func appUseKeepsEverythingWhenTheEngineDoesNotClearTheExtension() throws {

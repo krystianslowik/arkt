@@ -701,4 +701,56 @@ final class InfobarKeyboardTests: XCTestCase {
     try strip().update([infobar])
     XCTAssertEqual(try focused(), "Stop", "the keyboard stays on its control")
   }
+
+  /// A width that hides the button or brings it back leaves the keyboard on its control, and tells VoiceOver nothing.
+  func testAWidthThatHidesTheSurfaceControlButtonKeepsTheKeyboardOnItsControl() throws {
+    window.setContentSize(NSSize(width: 900, height: 500))
+    let id = try XCTUnwrap(engine.raiseInfobar(
+      in: tab, message: "Sharing a tab with a very long name that never ends", okTitle: "Stop sharing",
+      cancelTitle: "Share this tab instead", isCloseable: false,
+      surfaceControl: InfobarButton(title: "Scrolling and zooming")))
+    let strip = try strip(), button = try XCTUnwrap(strip.rows[0].surfaceControlButton)
+    strip.stack.layoutSubtreeIfNeeded()
+    XCTAssertFalse(button.isHidden)
+    XCTAssertTrue(strip.focusKeyboard(at: .first))
+    try press(Key.tab, "\t")
+    XCTAssertEqual(try focused(), "Share this tab instead")
+    var posted: [String?] = []
+    strip.postFocusChange = { posted.append($0.accessibilityLabel()) }
+    for width in [420, 900] as [CGFloat] {
+      window.setContentSize(NSSize(width: width, height: 500))
+      presenter.refresh()
+      XCTAssertEqual(button.isHidden, width == 420)
+      XCTAssertEqual(try focused(), "Share this tab instead", "\(width)")
+      XCTAssertEqual(try rings(), ["Share this tab instead"])
+    }
+    XCTAssertEqual(posted, [], "the keyboard did not move")
+
+    XCTAssertTrue(strip.focusKeyboard(at: .first))
+    XCTAssertEqual(try focused(), "Scrolling and zooming")
+    window.setContentSize(NSSize(width: 420, height: 500))
+    presenter.refresh()
+    XCTAssertEqual(try focused(), "Stop sharing", "the button is hidden: where the row starts")
+    try press(Key.left)
+    XCTAssertEqual(try focused(), "Share this tab instead")
+    window.setContentSize(NSSize(width: 900, height: 500))
+    presenter.refresh()
+    try press(Key.space, " ")
+    XCTAssertEqual(engine.infobarActions.filter { $0.id == id }.map(\.action), [.cancel])
+  }
+
+  /// The same with the narrow page last: Space presses Cancel, not Stop.
+  func testSpaceAfterThePageNarrowedPressesTheControlTheKeyboardWasOn() throws {
+    window.setContentSize(NSSize(width: 900, height: 500))
+    engine.raiseInfobar(in: tab, message: "Sharing a tab with a very long name that never ends",
+                        okTitle: "Stop sharing", cancelTitle: "Share this tab instead", isCloseable: false,
+                        surfaceControl: InfobarButton(title: "Scrolling and zooming"))
+    try strip().stack.layoutSubtreeIfNeeded()
+    XCTAssertTrue(try strip().focusKeyboard(at: .first))
+    try press(Key.tab, "\t")
+    window.setContentSize(NSSize(width: 420, height: 500))
+    presenter.refresh()
+    try press(Key.space, " ")
+    XCTAssertEqual(engine.infobarActions.map(\.action), [.cancel])
+  }
 }

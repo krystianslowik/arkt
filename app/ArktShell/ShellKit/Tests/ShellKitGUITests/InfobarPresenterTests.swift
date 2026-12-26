@@ -555,7 +555,8 @@ final class InfobarPresenterTests: XCTestCase {
       let id = try XCTUnwrap(engine.raiseInfobar(in: tab, message: message, messageLinks: shown))
       let text = try row().message
       var found: [Int] = []
-      text.textStorage?.enumerateAttribute(.link, in: NSRange(location: 0, length: message.utf16.count)) { value, _, _ in
+      let whole = NSRange(location: 0, length: message.utf16.count)
+      text.textStorage?.enumerateAttribute(.link, in: whole) { value, _, _ in
         if let index = (value as? NSNumber)?.intValue { found.append(index) }
       }
       XCTAssertEqual(found, shown.filter { $0.range.upperBound <= message.utf16.count }.map(\.index))

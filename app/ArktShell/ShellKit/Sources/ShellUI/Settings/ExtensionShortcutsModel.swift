@@ -183,7 +183,15 @@ public final class ExtensionShortcutsModel {
   /// What the current keyboard layout types with Shift on `keyCode`, or the US character when the layout has no
   /// Unicode data.
   public static func currentLayoutShifted(_ keyCode: UInt16) -> String? {
-    KeyboardLayout.character(keyCode, shift: true) ?? usShifted(keyCode)
+    shifted(keyCode) { KeyboardLayout.character($0, shift: $1) }
+  }
+
+  /// `currentLayoutShifted` for the layout `types` asks. Nil where the layout has another key in the place of the US
+  /// comma or period: a French one types ";" there and "." with Shift, which is not Shift-Comma. The digit row stays in
+  /// its place on every layout.
+  static func shifted(_ keyCode: UInt16, types: (_ keyCode: UInt16, _ shift: Bool) -> String?) -> String? {
+    if let mark = [0x2B: ",", 0x2F: "."][keyCode], let plain = types(keyCode, false), plain != mark { return nil }
+    return types(keyCode, true) ?? usShifted(keyCode)
   }
 
   static func modifierFlags(_ modifiers: ExtensionShortcut.Modifiers) -> NSEvent.ModifierFlags {

@@ -67,8 +67,8 @@ public struct Infobar: Equatable, Sendable, Identifiable {
   /// The OK (or only) button, and the Cancel button; nil: none.
   public var ok: InfobarButton?
   public var cancel: InfobarButton?
-  /// The button that says the page controls the tab it captures (Captured Surface Control, #931), on the capturing tab's
-  /// tab sharing infobar; nil: none. The shell opens the page info of `tab` for it and sends the engine nothing.
+  /// The button that says the page controls the tab it captures (Captured Surface Control, #931), on the capturing
+  /// tab's tab sharing infobar; nil: none. The shell opens the page info of `tab` for it and sends the engine nothing.
   public var surfaceControl: InfobarButton?
   /// The close button's accessibility label; nil: the infobar cannot be closed.
   public var closeLabel: String?

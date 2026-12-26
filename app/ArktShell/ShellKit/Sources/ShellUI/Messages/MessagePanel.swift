@@ -229,6 +229,7 @@ final class MessagePanel: AnchoredPanel {
     guard width != self.width else { return }
     self.width = width
     layoutContent()
+    keepKeyboardFocus()                                  // the width can hide or show a button
   }
 
   func reposition(anchoredTo anchor: NSRect) {
@@ -428,10 +429,14 @@ final class MessagePanel: AnchoredPanel {
     postFocusChange(control)
   }
 
-  /// After a change: the keyboard stays on its control, or goes to where what is up now starts.
+  /// After a change: the keyboard stays on its control, or goes to where its line starts when only the control went,
+  /// else to where what is up now starts.
   private func keepKeyboardFocus() {
     guard let control = keyboardFocusedControl else { return }
-    if !items.contains(where: { $0.keyboardControls.contains { $0 === control } }), !focusKeyboard() {
+    if control.isHidden, let item = items.first(where: { control.isDescendant(of: $0) }),
+       !item.keyboardControls.isEmpty {
+      keyboardFocusedControl = item.keyboardControls[item.keyboardStart]
+    } else if !items.contains(where: { $0.keyboardControls.contains { $0 === control } }), !focusKeyboard() {
       endKeyboard(returningToPage: true)
       return
     }

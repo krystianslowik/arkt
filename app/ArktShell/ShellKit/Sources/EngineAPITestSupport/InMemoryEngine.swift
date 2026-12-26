@@ -446,9 +446,9 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
                            surfaceControl: InfobarButton? = nil) -> InfobarID? {
     guard let current = snapshots[tab], !current.isClosing else { return nil }
     let infobar = Infobar(
-      id: InfobarID(), tab: tab, kind: kind, message: message, messageLinks: messageLinks, ok: okTitle.map { InfobarButton(title: $0) },
-      cancel: cancelTitle.map { InfobarButton(title: $0) }, closeLabel: isCloseable ? "Close" : nil,
-      surfaceControl: surfaceControl)
+      id: InfobarID(), tab: tab, kind: kind, message: message, messageLinks: messageLinks,
+      ok: okTitle.map { InfobarButton(title: $0) }, cancel: cancelTitle.map { InfobarButton(title: $0) },
+      closeLabel: isCloseable ? "Close" : nil, surfaceControl: surfaceControl)
     infobars[tab, default: []].append(infobar)
     hub.emit(.infobarsChanged(tab, infobars[tab] ?? []))
     return infobar.id

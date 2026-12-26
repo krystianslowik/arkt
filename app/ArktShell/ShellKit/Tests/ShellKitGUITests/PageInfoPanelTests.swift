@@ -499,7 +499,8 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertFalse(location.popUp.isEnabled)
     XCTAssertEqual(location.note.stringValue, "Set by a policy or an extension")
     XCTAssertFalse(location.note.isHidden)
-    XCTAssertGreaterThanOrEqual(location.note.frame.width, location.note.intrinsicContentSize.width, "the note is whole")
+    XCTAssertGreaterThanOrEqual(location.note.frame.width, location.note.intrinsicContentSize.width,
+                                "the note is whole")
     XCTAssertTrue(try row(.camera).popUp.isEnabled)
     XCTAssertEqual(view?.resetButton.isEnabled, false)
     XCTAssertTrue(view?.firstControl === (try row(.camera).popUp))
