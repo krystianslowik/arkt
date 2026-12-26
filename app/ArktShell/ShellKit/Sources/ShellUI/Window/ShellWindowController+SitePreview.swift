@@ -30,6 +30,8 @@ extension ShellWindowController {
   /// A pinned tab or Favorite whose open page is a supported site, unless its kind is switched off. Never in a private
   /// window. The page's own address counts, not the saved one: a pin that went elsewhere has no preview.
   func previewSubject(_ node: NodeID) -> SitePreviewController.Subject? {
+    // Edit Pin and the theme creator stand in the same place and hold the hidden sidebar out themselves.
+    guard sidebarController.editPin == nil, sidebarController.themeCreator == nil else { return nil }
     guard !isPrivateWindow, onboarding == nil, case .tab? = sidebar.node(node), let tab = engineTab(of: node) else {
       return nil
     }

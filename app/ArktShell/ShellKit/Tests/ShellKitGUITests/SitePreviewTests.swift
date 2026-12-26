@@ -213,6 +213,18 @@ final class SitePreviewTests: XCTestCase {
     XCTAssertEqual(h.preview.shownNode, h.calendar)
   }
 
+  /// Edit Pin holds a hidden sidebar out itself, so a card must neither cover it nor let the sidebar go.
+  func testThereIsNoCardWhileEditPinIsOpen() async throws {
+    let h = try make()
+    await h.rest(on: h.mail)
+    XCTAssertTrue(h.window.sidebarController.openEditPin(node: h.calendar, focus: .name, currentPage: nil))
+    XCTAssertNil(h.preview.shownNode)
+    h.preview.hoverChanged(h.mail, hovered: false)
+    await h.rest(on: h.mail)
+    XCTAssertNil(h.preview.shownNode)
+    XCTAssertTrue(h.window.rootView.sidebarOverlay.isHeldOpen)
+  }
+
   // MARK: Timing
 
   func testLeavingBeforeTheDelayOrWhileItLoadsShowsNothing() async throws {
@@ -340,8 +352,8 @@ final class SitePreviewTests: XCTestCase {
     let item = NSMenuItem(title: "", action: #selector(ShellWindowController.showSitePreview(_:)), keyEquivalent: "")
     XCTAssertFalse(h.window.validateMenuItem(item), "no row has the keyboard")
     let favorites = h.window.sidebarController.view.favorites
-    favorites.focusKeyboard(on: h.mail)
-    h.window.window?.makeFirstResponder(favorites.collectionView)
+    h.window.activate(node: h.mail)
+    h.window.revealCurrentTab(nil)                                 // Ctrl-Space, as a person gets there
     XCTAssertTrue(h.window.validateMenuItem(item))
 
     h.window.showSitePreview(nil)

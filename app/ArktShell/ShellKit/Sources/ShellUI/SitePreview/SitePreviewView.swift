@@ -423,18 +423,25 @@ final class SitePreviewRowView: SitePreviewPartView {
     wantsLayer = true
     layer?.addSublayer(mark)
     titleField.stringValue = item.title
-    subject.stringValue = item.subject
     detail.stringValue = item.detail
     time.stringValue = item.time
-    end.stringValue = item.end
     let primary = ShellTokens.primaryText.resolve(flavor), secondary = ShellTokens.secondaryText.resolve(flavor)
     titleField.textColor = primary.nsColor()
-    subject.textColor = primary.nsColor()
-    for field in [detail, time, end] { field.textColor = secondary.nsColor() }
-    let digits = NSFont.monospacedDigitSystemFont(ofSize: ShellType.hint.size, weight: .regular)
-    time.font = digits
-    end.font = digits
-    if kind == .calendar { time.alignment = .left }
+    // The second line's label exists only for its kind.
+    var times = [time]
+    switch kind {
+    case .mail:
+      subject.stringValue = item.subject
+      subject.textColor = primary.nsColor()
+    case .calendar:
+      time.alignment = .left
+      end.stringValue = item.end
+      times.append(end)
+    }
+    for field in times {
+      field.font = .monospacedDigitSystemFont(ofSize: ShellType.hint.size, weight: .regular)
+    }
+    for field in times + [detail] { field.textColor = secondary.nsColor() }
     mark.isHidden = kind == .mail && !item.isUnread
     mark.fillColor = (kind == .mail ? primary : ShellTokens.sidebarForeground.resolve(flavor)).cgColor
     setAccessibilityIdentifier(AXID.SitePreview.row)

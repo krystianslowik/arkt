@@ -105,8 +105,10 @@ The cards of pinned sites and Favorites. Link cards are not built yet.
   card.
 - **No picture and no items:** no card.
 - **Private windows** have no cards.
-- **Smallest window:** the card is moved back inside the window, over the sidebar if it must be.
+- **Smallest window:** the card is moved back inside the window, over the sidebar if it must be (1).
 - **View > Show Preview** (Cmd-Option-P) works on the sidebar row or tile with the keyboard focus. Arrows choose an item,
   Return opens it, Esc gives the keyboard back.
-- An empty calendar says "Nothing planned" and "No events coming up".
-- Links have no switch in Settings until the link cards ship.
+- An empty calendar says "Nothing planned" and "No events coming up" (1).
+- The switches are in Settings > General, after the links (1). Links have none until the link cards ship.
+
+(1) Chosen while building; not in the drawing above.
