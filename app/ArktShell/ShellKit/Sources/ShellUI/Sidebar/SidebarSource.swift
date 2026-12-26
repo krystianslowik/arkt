@@ -219,6 +219,9 @@ public protocol SidebarSource: AnyObject {
   /// Sets a Space's theme (BH-034). Nil clears it, so the Space draws the source's default theme (D2 on #279). Emits
   /// `.spaceChanged` when it changed; an unknown id or the same theme is ignored.
   func setTheme(_ id: SpaceID, to theme: SpaceThemeInfo?)
+  /// Gives a Space another profile (BH-038, #611); its tabs go with it, the Favorites stay with the old one. Emits
+  /// `.spaceChanged`. False, and nothing changes, for an unknown id or profile. Default: false.
+  @discardableResult func setProfile(_ id: SpaceID, to profile: String) -> Bool
   func updateTab(_ id: NodeID, url: URL?, title: String?)
   /// Rename (BH-026). A tab takes `title`, trimmed, as its custom title: `node(_:)` reports it from then on and page
   /// titles from `updateTab` no longer replace it; nil or an empty name clears it. A folder takes the trimmed name as
@@ -331,6 +334,7 @@ public final class SidebarHub<Event> {
 
 extension SidebarSource {
   public func profileName(_ id: String) -> String? { nil }
+  @discardableResult public func setProfile(_ id: SpaceID, to profile: String) -> Bool { false }
 
   /// The name of a profile in a sentence (#611).
   func shownProfileName(_ id: String) -> String {

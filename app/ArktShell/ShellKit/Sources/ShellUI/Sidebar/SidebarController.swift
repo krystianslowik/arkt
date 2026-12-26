@@ -424,11 +424,14 @@ public final class SidebarController {
   /// The current Space got another profile (#101): the window follows, one main-queue turn later, as the stamps of the
   /// tabs that leave the screen write to the source, which is still delivering the change.
   private func followProfileLater() {
-    DispatchQueue.main.async { [weak self] in
-      guard let self, let id = self.currentSpace, let info = self.source.space(id), info.profile != self.profile,
-            let index = self.pagedSpaces.firstIndex(of: id) else { return }
-      self.commit(space: id, info: info, index: index)
-    }
+    DispatchQueue.main.async { [weak self] in self?.followProfileOfSpace() }
+  }
+
+  /// The same at once, for the one that changed the profile, when the source has delivered the change.
+  func followProfileOfSpace() {
+    guard let id = currentSpace, let info = source.space(id), info.profile != profile,
+          let index = pagedSpaces.firstIndex(of: id) else { return }
+    commit(space: id, info: info, index: index)
   }
 
   // MARK: New Tab button (GS-035)

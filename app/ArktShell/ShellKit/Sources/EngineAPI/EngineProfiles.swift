@@ -17,6 +17,10 @@ extension EngineClient {
     profile == .default ? createWindow(host: host) : nil
   }
 
+  public var offersProfiles: Bool { false }
+
+  public func deleteProfile(_ profile: EngineProfileID) async -> Bool { false }
+
   public func profile(of window: EngineWindowID) -> EngineProfileID { .default }
 
   public func canMoveTab(_ id: TabID, to window: EngineWindowID) -> Bool { true }

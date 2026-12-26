@@ -365,6 +365,12 @@ public protocol EngineClient: AnyObject {
   /// `createWindow(host:)` for a window of `profile`; nil, and nothing happens, while that profile is not open. Default
   /// answer: `createWindow(host:)` for Default, else nil.
   func createWindow(host: any EngineWindowHosting, profile: EngineProfileID) -> EngineWindowID?
+  /// The engine can have profiles besides Default. While false the shell shows nothing about profiles (#611). Default
+  /// answer: false.
+  var offersProfiles: Bool { get }
+  /// Deletes `profile` with its history, cookies, passwords and extensions. True once it is gone; false, and nothing
+  /// is deleted, for Default, while a window of it is open, and when the engine could not. Default answer: false.
+  func deleteProfile(_ profile: EngineProfileID) async -> Bool
   /// The profile the window was created in; Default for an unknown window. Default answer: Default.
   func profile(of window: EngineWindowID) -> EngineProfileID
   /// One shell window can have an engine window of each profile: their hosts name the same `NSWindow`, and at most one

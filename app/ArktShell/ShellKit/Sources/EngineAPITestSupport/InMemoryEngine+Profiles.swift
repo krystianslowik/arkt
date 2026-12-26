@@ -40,6 +40,13 @@ extension InMemoryEngine {
     return true
   }
 
+  public func deleteProfile(_ profile: EngineProfileID) async -> Bool {
+    guard profile != .default, !keepsProfiles, !windowProfiles.values.contains(profile) else { return false }
+    openProfiles.remove(profile)
+    deletedProfiles.append(profile)
+    return true
+  }
+
   /// Test driver: answers every waiting `openProfile` of a held profile, which is not held any more.
   public func finishOpening(_ profile: EngineProfileID, succeeds: Bool = true) {
     heldProfiles.remove(profile)

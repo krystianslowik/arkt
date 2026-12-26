@@ -65,6 +65,11 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Profiles whose `openProfile` waits for `finishOpening`, and ones that cannot be opened.
   public var heldProfiles: Set<EngineProfileID> = []
   public var failingProfiles: Set<EngineProfileID> = []
+  /// What `offersProfiles` answers, and the profiles `deleteProfile` deleted, in order. `keepsProfiles`: it deletes
+  /// none.
+  public var offersProfiles = false
+  public internal(set) var deletedProfiles: [EngineProfileID] = []
+  public var keepsProfiles = false
   /// Every `openProfile` call, and every `bringToFront` and `sendToBack` of a listed window, in order.
   public internal(set) var profileRequests: [EngineProfileID] = []
   public internal(set) var frontCalls: [FrontCall] = []
