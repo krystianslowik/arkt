@@ -294,7 +294,8 @@ final class BoostsBoardView: NSView {
     let height = max(0, bounds.height - Self.footerHeight)
     scrollView.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
     emptyState.frame = scrollView.frame
-    footer.frame = NSRect(x: 16, y: height + (Self.footerHeight - 16) / 2, width: max(0, bounds.width - 32), height: 16)
+    // 18: a label draws its text 2 further in, so the words start below the rows' tiles.
+    footer.frame = NSRect(x: 18, y: height + (Self.footerHeight - 16) / 2, width: max(0, bounds.width - 34), height: 16)
     let width = max(0, scrollView.contentSize.width - ArchiveMetrics.listLeading - ArchiveMetrics.listTrailing)
     var y = ArchiveMetrics.stripAbove
     for row in rows {

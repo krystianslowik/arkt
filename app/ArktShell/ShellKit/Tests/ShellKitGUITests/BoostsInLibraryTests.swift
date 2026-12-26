@@ -87,11 +87,11 @@ final class BoostsInLibraryTests: XCTestCase {
     XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
     let sheet = try XCTUnwrap(section.deleteSheet)
     XCTAssertEqual(center.boosts.count, 3)
-    sheet.onAnswer?(.primary)
+    sheet.view.primaryButton.performClick(nil)
     XCTAssertEqual(section.board.rows.map(\.boost.site), ["mail.example", "news.example"])
     XCTAssertEqual(rail(library!).last?.count, 2)
     XCTAssertTrue(library?.window?.firstResponder === section.board.rows[0].onSwitch)
-    library?.window?.endSheet(try XCTUnwrap(sheet.window))
+    XCTAssertNil(section.deleteSheet)
   }
 
   func testOpenSiteGivesTheAddress() throws {

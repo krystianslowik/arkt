@@ -277,16 +277,29 @@ final class BoostsWindowTests: XCTestCase {
     XCTAssertFalse(boosts.panel.isShown)
     XCTAssertTrue(WindowBoosts.deleteQuestion(stored!).paragraphs[0].text.contains("The code you wrote"))
     XCTAssertNotNil(stored)
-    sheet.onAnswer?(.cancel)
+    try XCTUnwrap(sheet.view.cancelButton).performClick(nil)
     XCTAssertNotNil(stored)
-    controller.window?.endSheet(try XCTUnwrap(sheet.window))
+    XCTAssertNil(boosts.deleteSheet)
     let again = try openPanel()
     again.deleteButton.performClick(nil)
-    let second = try XCTUnwrap(boosts.deleteSheet)
-    second.onAnswer?(.primary)
+    try XCTUnwrap(boosts.deleteSheet).view.primaryButton.performClick(nil)
     XCTAssertNil(stored)
+    XCTAssertNil(boosts.deleteSheet)
     XCTAssertEqual(engine.inMemoryBoosts.applied, [])
-    controller.window?.endSheet(try XCTUnwrap(second.window))
+  }
+
+  /// Nothing keeps the question's window once it is answered (#805).
+  func testTheDeleteQuestionGoesWithItsAnswer() throws {
+    center.change("fieldguide.example") { $0.css = "a { color: red }" }
+    weak var window: NSWindow?
+    try autoreleasepool {
+      try openPanel().deleteButton.performClick(nil)
+      let sheet = try XCTUnwrap(boosts.deleteSheet)
+      window = sheet.window
+      XCTAssertNotNil(window?.sheetParent)
+      sheet.view.primaryButton.performClick(nil)
+    }
+    waitUntil("the question's window to go") { autoreleasepool { window == nil } }
   }
 
   // MARK: Picking
