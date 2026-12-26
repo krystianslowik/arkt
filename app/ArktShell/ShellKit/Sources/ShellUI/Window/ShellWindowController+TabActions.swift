@@ -12,6 +12,7 @@ import AppKit
 extension ShellWindowController {
   func wireTabActions() {
     sidebarController.onMenuAction = { [weak self] action in self?.perform(action) }
+    sidebarController.spaceMenuState = { [weak self] in self?.spaceMenuState(of: $0) ?? SpaceMenuState() }
     sidebarController.pageURLProvider = { [weak self] node in self?.pageURL(of: node) }
     sidebarController.onEmptyAreaDoubleClick = { [weak self] in self?.newTab(nil) }
     wireTodayBarMenu()                                    // BH-033: the bottom bar's Clear menu (#110)

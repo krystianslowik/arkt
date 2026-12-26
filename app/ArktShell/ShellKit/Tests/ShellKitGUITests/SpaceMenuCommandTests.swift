@@ -185,4 +185,47 @@ final class SpaceMenuCommandTests: XCTestCase {
     XCTAssertFalse(controller.commandBar.isVisible)
     XCTAssertTrue(prompts.isEmpty)
   }
+
+  // MARK: The menu at the name and at a dot
+
+  private func dotMenu(_ index: Int) throws -> NSMenu {
+    let dots = controller.sidebarController.view.spaceDots
+    let frame = dots.dotFrame(index)
+    let event = try XCTUnwrap(NSEvent.mouseEvent(
+      with: .rightMouseDown, location: dots.convert(NSPoint(x: frame.midX, y: frame.midY), to: nil), modifierFlags: [],
+      timestamp: 0, windowNumber: controller.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1,
+      pressure: 1))
+    return try XCTUnwrap(dots.menu(for: event), "no menu at dot \(index)")
+  }
+
+  func testADotsMenuIsAboutItsSpaceAndDoesNotGoThere() throws {
+    let menu = try dotMenu(1)
+    XCTAssertEqual(menu.accessibilityLabel(), "Work, Space Options")
+    XCTAssertEqual(controller.currentSpace, home)
+    menu.performActionForItem(at: menu.indexOfItem(withTitle: "Clear Today Tabs"))
+    XCTAssertEqual(archived, [today])
+    menu.performActionForItem(at: menu.indexOfItem(withTitle: "Move Right"))
+    XCTAssertEqual(source.spaceOrder, [home, reading, work])
+    XCTAssertEqual(controller.currentSpace, home)
+  }
+
+  func testTheNameAndTheDotOfASpaceHaveTheSameMenu() throws {
+    let page = try XCTUnwrap(controller.page(of: home))
+    XCTAssertEqual(try dotMenu(0).items.map(\.title), page.makeOptionsMenu().items.map(\.title))
+    XCTAssertEqual(try dotMenu(2).items.filter { $0.isEnabled && !$0.isSeparatorItem }.map(\.title),
+                   ["Icon", "Theme", "New Tab", "New Folder", "New Space", "Rename", "Move Left", "Delete Space..."])
+  }
+
+  func testVoiceOverOpensTheMenuOfADot() async throws {
+    let dots = controller.sidebarController.view.spaceDots
+    let shown = expectation(description: "menu")
+    dots.presentMenu = { menu, _, _ in
+      XCTAssertEqual(menu.accessibilityLabel(), "Work, Space Options")
+      shown.fulfill()
+    }
+    let element = try XCTUnwrap(dots.accessibilityChildren()?[1] as? SpaceDotElement)
+    XCTAssertTrue(element.accessibilityPerformShowMenu())
+    await fulfillment(of: [shown], timeout: 5)
+    XCTAssertEqual(controller.currentSpace, home)
+  }
 }
