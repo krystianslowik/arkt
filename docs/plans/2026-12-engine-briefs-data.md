@@ -707,7 +707,9 @@ hint is over that pane. Lock in full screen: one hint. Close the tab while locke
   fill the answer and push out the better ones. A folder of the user's own inside it that is also called "Imported" does count.
 - Accents count in Chromium's search: "cafe" does not find a title with an accent on the e. The in-memory engine is more lenient, and rule
   35 does not test it.
-- It looks at 1000 candidates at most. (read in source) With many bookmarks a short text can miss some.
+- It looks at 1000 candidates at most, and only when every word also matches some folder's name. They come from titles and addresses, so
+  the folder "Imported" does not use them up. Beyond 1000, a bookmark that matches one word by its title and another by a folder can be
+  missed. (read in source)
 - Until the model has loaded, answer with an empty list, never wait. In private windows use the same call; reading leaves
 no trace. (assumption)
 
