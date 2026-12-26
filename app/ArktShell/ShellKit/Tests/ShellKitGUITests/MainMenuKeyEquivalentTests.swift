@@ -473,7 +473,6 @@ final class MainMenuInventoryTests: XCTestCase {
 
   func testAppLevelItemsHaveExplicitTargets() throws {
     let toApp: [(String, Selector)] = [
-      ("About Arkt", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
       ("Hide Arkt", #selector(NSApplication.hide(_:))),
       ("Hide Others", #selector(NSApplication.hideOtherApplications(_:))),
       ("Show All", #selector(NSApplication.unhideAllApplications(_:))),
@@ -485,6 +484,7 @@ final class MainMenuInventoryTests: XCTestCase {
       XCTAssertTrue(item.target === NSApp, title)
     }
     let toCommands: [(String, Selector)] = [
+      ("About Arkt", #selector(AppCommands.orderFrontStandardAboutPanel(_:))),
       ("New Window", #selector(AppCommands.newWindow(_:))),
       ("New Incognito Window", #selector(AppCommands.newIncognitoWindow(_:))),
       ("New Blank Window", #selector(AppCommands.newBlankWindow(_:))),
@@ -499,6 +499,13 @@ final class MainMenuInventoryTests: XCTestCase {
       XCTAssertEqual(item.action, action, title)
       XCTAssertTrue(item.target === commands, title)
     }
+  }
+
+  /// Search Menus... (#561) finds About Arkt, whichever window is under the bar (#71).
+  func testSearchMenusOffersAboutArkt() {
+    let found = MenuCommands.available(in: built.menu, from: nil).filter { $0.title == "About Arkt" }
+    XCTAssertEqual(found.map(\.id.rawValue), ["orderFrontStandardAboutPanel"])
+    XCTAssertEqual(found.map(\.menus), ["Arkt"])
   }
 
   /// Edit > Undo (Cmd-Z, KB-011) goes to the reopen router, which passes `undo:` on unless it reopens (#346).

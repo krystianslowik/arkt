@@ -93,7 +93,7 @@ enum MainMenu {
     let quit = item("Quit Arkt", #selector(AppCommands.quit(_:)), "q", target: commands)
     quit.tag = Tag.exit
     return [
-      item("About Arkt", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "", [], target: NSApp),
+      item("About Arkt", #selector(AppCommands.orderFrontStandardAboutPanel(_:)), "", [], target: commands),   // #71
       .separator(),
       // KB-066: Arkt's Settings window (#307); it keeps Cmd-, from Chromium's settings page (decision 9).
       item("Settings...", #selector(AppCommands.showSettings(_:)), ",", target: commands),
