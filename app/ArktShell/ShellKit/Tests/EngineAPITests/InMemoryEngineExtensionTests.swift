@@ -86,9 +86,28 @@ struct InMemoryEngineExtensionTests {
       return ["Unpin", "Move Up", "Move Down"].map { title in menu.first { $0.title == title }?.isEnabled ?? false }
     }
     #expect(enabled("b") == [false, false, false])
-    #expect(enabled("c") == [true, true, false])
-    engine.movePinnedExtension("c", to: 0)
-    #expect(engine.pinnedExtensionIDs == ["c", "a", "b"], "the engine does not keep the others from passing it")
+    #expect(enabled("c") == [true, false, false])
+    #expect(enabled("a") == [true, false, false])
+    token.cancel()
+  }
+
+  /// A move never ends on the place of an extension a policy pins, as in Chromium: it stops before it, or goes past
+  /// it to a place that is free. The capital letters are the policy's.
+  @Test(arguments: [
+    ("abP", "a", 2, "baP"), ("aP", "a", 1, "aP"), ("aPb", "a", 2, "Pba"), ("aPb", "a", 1, "aPb"),
+    ("aPb", "b", 0, "baP"), ("Pab", "b", 0, "Pba"), ("aPQb", "b", 1, "aPQb"), ("abP", "a", 99, "baP"),
+  ])
+  func aMoveNeverTakesAPolicyPinnedPlace(order: String, moved: String, index: Int, result: String) {
+    let engine = InMemoryEngine()
+    let window = engine.createWindow(host: StubWindowHost())
+    engine.setExtensionActions(order.map {
+      ExtensionAction(id: String($0), name: String($0), isPinned: true, canChangePin: $0.isLowercase)
+    }, in: window)
+    var events = 0
+    let token = engine.observeWindows { _ in events += 1 }
+    engine.movePinnedExtension(moved, to: index)
+    #expect(engine.pinnedExtensionIDs.joined() == result)
+    #expect(events == (order == result ? 0 : 1))
     token.cancel()
   }
 

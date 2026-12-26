@@ -17,11 +17,19 @@ extension InMemoryEngine {
   public func movePinnedExtension(_ extensionID: String, to index: Int) {
     guard canChangePin(of: extensionID),
           let from = pinnedExtensionIDs.firstIndex(of: extensionID) else { return }
-    let to = min(max(index, 0), pinnedExtensionIDs.count - 1)
+    let to = landing(from: from, to: index)
     guard to != from else { return }
     pinnedExtensionIDs.remove(at: from)
     pinnedExtensionIDs.insert(extensionID, at: to)
     announceActions(of: extensionID)
+  }
+
+  /// Where a move from `place` to `index` ends: `index` within the order, or the nearest place back towards `place`
+  /// whose extension can change (Chromium's rule, `ToolbarActionsModel::MovePinnedAction`).
+  private func landing(from place: Int, to index: Int) -> Int {
+    var target = min(max(index, 0), pinnedExtensionIDs.count - 1)
+    while target != place, !canChangePin(of: pinnedExtensionIDs[target]) { target += target > place ? -1 : 1 }
+    return target
   }
 
   /// Pins are the profile's, so an extension is held only when no window lists it as changeable, as a policy does
@@ -75,9 +83,9 @@ extension InMemoryEngine {
     ]
     if let place = pinnedExtensionIDs.firstIndex(of: action.extensionID) {
       menu.append(EngineMenuItem(title: "Move Up", command: ExtensionContextCommand.moveUp,
-                                 isEnabled: action.canChangePin && place > 0))
+                                 isEnabled: action.canChangePin && landing(from: place, to: place - 1) != place))
       menu.append(EngineMenuItem(title: "Move Down", command: ExtensionContextCommand.moveDown,
-                                 isEnabled: action.canChangePin && place < pinnedExtensionIDs.count - 1))
+                                 isEnabled: action.canChangePin && landing(from: place, to: place + 1) != place))
     }
     if action.siteAccess != .noSiteAccess {
       let host = activeTab(in: window).flatMap { snapshots[$0]?.url?.host() } ?? "This Site"

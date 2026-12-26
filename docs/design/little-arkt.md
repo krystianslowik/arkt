@@ -243,7 +243,7 @@ Keyframe screenshots (`la-kf-<transition>-<ms>ms-<theme>.png`, `la-rm-...` for R
 | Profile sheet message | <Space> uses the <Profile> profile. The page reloads there, with the <Profile> profile's sign-ins and cookies. |
 | Profile sheet | Don't ask again; Cancel; Open in <Space> |
 | Quick lookup tag and placeholder | Little Arkt; Search or enter address |
-| Dock menu | <page titles>; Hide All Little Arkt Windows / Show All Little Arkt Windows; Close Little Arkt Windows; New Window; New Incognito Window; New Little Arkt Window |
+| Dock menu | <page titles>; Hide All Little Arkt Windows / Show All Little Arkt Windows; Close Little Arkt Windows; New Window; New Little Arkt Window |
 | File menu | New Little Arkt Window (⌥⌘N) |
 | Settings > Links | Links from other apps open in Little Arkt; Open Little Arkt when I press ⌥⌘N; Open Little Arkt when clicking on links with ⌥⌘ held |
 | Settings > Profiles | Archive Little Arkts after: |

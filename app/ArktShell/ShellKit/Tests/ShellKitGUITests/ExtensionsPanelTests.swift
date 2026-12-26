@@ -367,7 +367,7 @@ final class ExtensionsPanelTests: XCTestCase {
     XCTAssertTrue(view.performKeyEquivalent(with: key(0x7E)))                 // Up: Move Up
     XCTAssertEqual(engine.pinnedExtensionIDs, ["b", "a", "c"])
     XCTAssertTrue(window.firstResponder === b.runButton, "focus stays on the moved row")
-    XCTAssertFalse(view.performKeyEquivalent(with: key(0x7B)), "already first")  // Left: nothing to do
+    XCTAssertTrue(view.performKeyEquivalent(with: key(0x7B)), "already first")   // Left: taken, nothing to do
     XCTAssertTrue(view.performKeyEquivalent(with: key(0x7C)))                 // Right: Move Down
     XCTAssertTrue(view.performKeyEquivalent(with: key(0x7D)))                 // Down: Move Down
     XCTAssertEqual(engine.pinnedExtensionIDs, ["a", "c", "b"])
@@ -558,7 +558,7 @@ final class ExtensionsPanelTests: XCTestCase {
     XCTAssertNotEqual(a.pinToggle.accessibilityHelp(), "Pinned by your organization")
   }
 
-  func testNoMoveGoesPastAPolicyPinnedRow() throws {
+  func testNoStepTakesAPolicyPinnedRowsPlace() throws {
     openWithAPolicyPin()
     XCTAssertEqual(try row("a").accessibilityCustomActions()?.map(\.name), ["Move Down"])
     XCTAssertEqual(try row("b").accessibilityCustomActions()?.map(\.name), ["Move Up"])
@@ -570,10 +570,14 @@ final class ExtensionsPanelTests: XCTestCase {
     XCTAssertEqual(try menuItems("c"), ["Unpin": true, "Move Up": false, "Move Down": false])
 
     let window = try XCTUnwrap(panel.panel)
-    for (id, code) in [("b", UInt16(0x7D)), ("staff", 0x7E), ("staff", 0x7D), ("c", 0x7E)] {
+    for (id, codes) in [("b", [UInt16(0x7D), 0x7C]), ("staff", [0x7E, 0x7B, 0x7D, 0x7C]), ("c", [0x7E, 0x7B])] {
       XCTAssertTrue(window.makeFirstResponder(try row(id).runButton))
-      XCTAssertFalse(view.performKeyEquivalent(with: key(code)), "\(id) \(code)")
+      for code in codes {
+        XCTAssertTrue(view.performKeyEquivalent(with: key(code)), "\(id) \(code): not left to Next Space")
+      }
     }
+    XCTAssertTrue(window.makeFirstResponder(try row("d").runButton))
+    XCTAssertFalse(view.performKeyEquivalent(with: key(0x7C)), "a row that is not pinned has no place to move")
     XCTAssertEqual(engine.pinnedExtensionIDs, ["a", "b", "staff", "c"])
   }
 
@@ -585,17 +589,17 @@ final class ExtensionsPanelTests: XCTestCase {
     let a = try row("a"), staff = try row("staff"), c = try row("c")
     let start = a.frame.midY
     view.beginDrag(a, at: NSPoint(x: 8, y: start))
-    view.continueDrag(to: NSPoint(x: 8, y: c.frame.midY + 10))
+    view.continueDrag(to: NSPoint(x: 8, y: c.frame.midY - 10))
     XCTAssertEqual(view.dragGap, 2)
     XCTAssertFalse(view.insertionLine.isHidden)
     XCTAssertEqual(view.insertionLine.frame.midY, staff.frame.minY, accuracy: 1.5, "the line stops above it")
-    XCTAssertEqual(a.layer?.transform.m42 ?? 0, c.frame.midY + 10 - start, accuracy: 1, "the row does not")
+    XCTAssertEqual(a.layer?.transform.m42 ?? 0, c.frame.midY - 10 - start, accuracy: 1, "the row does not")
     view.endDrag()
     XCTAssertEqual(moves, [1])
     XCTAssertEqual(engine.pinnedExtensionIDs, ["b", "a", "staff", "c"])
 
     view.beginDrag(c, at: NSPoint(x: 8, y: c.frame.midY))
-    view.continueDrag(to: NSPoint(x: 8, y: 0))
+    view.continueDrag(to: NSPoint(x: 8, y: staff.frame.midY - 10))
     XCTAssertTrue(view.insertionLine.isHidden, "c is right below it already")
     view.endDrag()
     XCTAssertEqual(moves, [1], "no move the engine would have to answer")
@@ -603,6 +607,13 @@ final class ExtensionsPanelTests: XCTestCase {
 
     view.beginDrag(staff, at: NSPoint(x: 8, y: staff.frame.midY))
     XCTAssertNil(view.dragGap, "a policy-pinned row is not lifted")
+
+    view.beginDrag(a, at: NSPoint(x: 8, y: a.frame.midY))        // on beyond it, to the end
+    view.continueDrag(to: NSPoint(x: 8, y: c.frame.maxY + 4))
+    XCTAssertEqual(view.dragGap, 4)
+    view.endDrag()
+    XCTAssertEqual(moves, [1, 3])
+    XCTAssertEqual(engine.pinnedExtensionIDs, ["b", "staff", "c", "a"])
   }
 
   func testTheOpenPanelFollowsAPolicyThatComesAndGoes() throws {
@@ -658,7 +669,7 @@ final class ExtensionsPanelTests: XCTestCase {
       try save("policy-\(look)")
       let quiet = try row("q")
       view.beginDrag(quiet, at: NSPoint(x: 8, y: quiet.frame.midY))
-      view.continueDrag(to: NSPoint(x: 8, y: try row("c").frame.midY))
+      view.continueDrag(to: NSPoint(x: 8, y: try row("c").frame.midY - 10))
       try save("policy-drag-\(look)")
       panel.hide(keyboard: true)
     }

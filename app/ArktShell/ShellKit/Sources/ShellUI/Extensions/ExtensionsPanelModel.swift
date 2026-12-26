@@ -69,24 +69,26 @@ struct ExtensionsPanelModel: Equatable {
     return action.canChangePin ? nil : .policy
   }
 
-  /// The places in the pin order the row at `place` may take: between the nearest locked rows above and below it,
-  /// never past one. A locked row keeps its own.
-  func moveRange(from place: Int) -> ClosedRange<Int> {
-    guard pinLock(of: pinned[place]) == nil else { return place...place }
-    let isLocked = { (index: Int) in pinLock(of: pinned[index]) != nil }
-    let above = pinned.indices[..<place].last(where: isLocked)
-    let below = pinned.indices[(place + 1)...].first(where: isLocked)
-    return (above.map { $0 + 1 } ?? 0)...((below ?? pinned.count) - 1)
+  /// Where a move of the row at `place` to `target` ends: `target`, or when that is a locked row's place, the nearest
+  /// one back towards `place` that is not. So a row never takes a locked row's place, but may land beyond it. A locked
+  /// row keeps its own.
+  func landing(from place: Int, to target: Int) -> Int {
+    guard pinLock(of: pinned[place]) == nil else { return place }
+    var end = min(max(target, 0), pinned.count - 1)
+    while end != place, pinLock(of: pinned[end]) != nil { end += end > place ? -1 : 1 }
+    return end
   }
 
-  /// `gap` for the row dragged from `place`, held at the nearest locked row it may not pass.
+  /// The gap the row dragged from `place` drops in when the pointer is at `gap`: `gap`, or the edge of where it lands.
   func dropGap(_ gap: Int, from place: Int) -> Int {
-    let range = moveRange(from: place)
-    return min(max(gap, range.lowerBound), range.upperBound + 1)
+    guard let target = Self.dropIndex(from: place, gap: gap) else { return gap }
+    let end = landing(from: place, to: target)
+    if end == target { return gap }
+    return end > place ? end + 1 : end
   }
 
   /// The context menu's pin and move commands that `extensionID` cannot take here. The engine disables its own
-  /// (a policy, the ends of the order); it does not know the rule about passing a locked row.
+  /// for a policy and at the ends of the order, not for a neighbor a policy pins.
   func disabledPinCommands(of extensionID: String) -> [EngineMenuCommand] {
     guard let action = (pinned + unpinned).first(where: { $0.extensionID == extensionID }) else { return [] }
     var commands: [EngineMenuCommand] = pinLock(of: action) == nil ? [] : [ExtensionContextCommand.togglePin]
@@ -96,11 +98,11 @@ struct ExtensionsPanelModel: Equatable {
   }
 
   /// The index in the pin order a Move Up (`by: -1`) or Move Down (`by: 1`) of `extensionID` goes to; nil at the end
-  /// it moves towards, at a locked row, and for an extension that is locked or not pinned.
+  /// it moves towards, next to a locked row there, and for an extension that is locked or not pinned.
   func moveTarget(of extensionID: String, by step: Int) -> Int? {
     guard let place = pinned.firstIndex(where: { $0.extensionID == extensionID }) else { return nil }
-    let target = place + step
-    return moveRange(from: place).contains(target) ? target : nil
+    let target = landing(from: place, to: place + step)
+    return target == place ? nil : target
   }
 
   /// The gap (0 before the first row, `rowMiddles.count` after the last) a pointer at `pointerY` points at, in a

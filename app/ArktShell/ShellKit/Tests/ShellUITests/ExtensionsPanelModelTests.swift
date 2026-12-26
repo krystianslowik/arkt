@@ -82,13 +82,14 @@ struct ExtensionsPanelModelTests {
             == Array(repeating: "Pins can't be changed in a private window", count: 2))
   }
 
+  /// Capital rows are locked. A row stops before one, or lands beyond it on a place that is free.
   @Test(arguments: [
-    ("abCde", 0, 0...1), ("abCde", 1, 0...1), ("abCde", 2, 2...2), ("abCde", 3, 3...4), ("abCde", 4, 3...4),
-    ("Abc", 1, 1...2), ("abC", 1, 0...1), ("AbC", 1, 1...1), ("AB", 0, 0...0), ("a", 0, 0...0), ("abc", 1, 0...2),
-    ("aBcDe", 2, 2...2),
+    ("abCde", 0, 1, 1), ("abCde", 0, 2, 1), ("abCde", 0, 3, 3), ("abCde", 0, 9, 4), ("abCde", 1, 2, 1),
+    ("abCde", 4, 2, 3), ("abCde", 4, 0, 0), ("abCde", 3, 2, 3), ("abCde", 2, 0, 2), ("aBCd", 0, 2, 0),
+    ("Abc", 2, 0, 1), ("a", 0, 5, 0), ("abc", 1, -3, 0),
   ])
-  func `a row moves only between the locked rows around it`(order: String, place: Int, range: ClosedRange<Int>) {
-    #expect(pinned(order).moveRange(from: place) == range)
+  func `a move never ends on a locked row's place`(order: String, place: Int, target: Int, end: Int) {
+    #expect(pinned(order).landing(from: place, to: target) == end)
   }
 
   @Test func `move up and down stop at a locked row and never move it`() {
@@ -99,10 +100,10 @@ struct ExtensionsPanelModelTests {
     #expect(model.moveTarget(of: "d", by: -1) == nil)
   }
 
-  @Test func `the drop gap stops at a locked row from either side`() {
+  @Test func `the drop gap stops at a locked row from either side and goes on beyond it`() {
     let model = pinned("abCde")
-    #expect((0...5).map { model.dropGap($0, from: 0) } == [0, 1, 2, 2, 2, 2])
-    #expect((0...5).map { model.dropGap($0, from: 4) } == [3, 3, 3, 3, 4, 5])
+    #expect((0...5).map { model.dropGap($0, from: 0) } == [0, 1, 2, 2, 4, 5])
+    #expect((0...5).map { model.dropGap($0, from: 4) } == [0, 1, 3, 3, 4, 5])
     #expect((0...3).map { pinned("abc").dropGap($0, from: 1) } == [0, 1, 2, 3], "no locked row, no limit")
   }
 

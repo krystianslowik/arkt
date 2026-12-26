@@ -195,7 +195,9 @@ final class ExtensionsPanelView: NSView {
   }
 
   private func apply(_ action: ExtensionAction, to row: ExtensionsPanelRow, place: (index: Int, count: Int)?) {
-    row.apply(action, place: place, moves: place.map { model.moveRange(from: $0.index) },
+    let id = action.extensionID
+    row.apply(action, place: place,
+              moves: (model.moveTarget(of: id, by: -1) != nil, model.moveTarget(of: id, by: 1) != nil),
               lock: model.pinLock(of: action))
   }
 
@@ -224,6 +226,7 @@ final class ExtensionsPanelView: NSView {
   // MARK: Keyboard
 
   /// Cmd-Option-Up or Left: Move Up; Cmd-Option-Down or Right: Move Down, for the pinned row holding the focus.
+  /// It takes the key where it cannot move too: the menu would switch the Space behind the panel.
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     guard flags == [.command, .option], let step = Self.moveStep(keyCode: event.keyCode),
@@ -231,7 +234,9 @@ final class ExtensionsPanelView: NSView {
           let row = rows.values.first(where: { focused.isDescendant(of: $0) }) else {
       return super.performKeyEquivalent(with: event)
     }
-    return move(row, by: step)
+    guard row.isPinned else { return super.performKeyEquivalent(with: event) }
+    move(row, by: step)
+    return true
   }
 
   private static func moveStep(keyCode: UInt16) -> Int? {

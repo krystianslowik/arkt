@@ -77,7 +77,7 @@ final class ArktShellEmbedder: NSObject, ArktEngineEmbedder {
 
   /// The shell's Dock menu; nil falls back to Chromium's (#658). The facade header does not declare it yet, so the
   /// engine finds it by this selector: keep the name.
-  @objc(applicationDockMenu) func applicationDockMenu() -> NSMenu? { delegate?.dockMenu() }
+  @objc(dockMenu) func dockMenu() -> NSMenu? { delegate?.dockMenu() }
 
   func engineWillBeginTerminating() { delegate?.engineWillBeginTerminating() }
 

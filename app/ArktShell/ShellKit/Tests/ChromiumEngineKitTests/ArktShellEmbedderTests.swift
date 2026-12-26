@@ -107,7 +107,7 @@ struct ArktShellEmbedderTests {
   /// #658: the engine asks by selector, as the facade header does not declare the call yet. The delegate's menu is
   /// returned as it is, fresh each time; nil, and a shell without one, leave Chromium's menu.
   @Test func theDockMenuIsTheDelegatesAndNilFallsBack() throws {
-    let selector = NSSelectorFromString("applicationDockMenu")
+    let selector = NSSelectorFromString("dockMenu")
     let embedder = ArktShellEmbedder.shared
     #expect(ArktShellEmbedder.instancesRespond(to: selector))
     let delegate = RecordingDelegate()

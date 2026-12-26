@@ -138,8 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     composition.openFromOtherApp(urls)
   }
 
-  /// The Dock menu (#356): the Little Arkt windows and their actions, New Window, New
-  /// Incognito Window and New Little Arkt Window.
+  /// The Dock menu (#356): the Little Arkt windows and their actions, New Window and New Little Arkt Window.
   func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
     composition.dockMenu()
   }
