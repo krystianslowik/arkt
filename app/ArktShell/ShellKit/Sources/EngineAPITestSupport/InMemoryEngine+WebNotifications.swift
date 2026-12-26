@@ -9,31 +9,59 @@ public final class InMemoryWebNotifications: EngineWebNotifications {
   public weak var shell: (any WebNotificationShell)? {
     didSet { deliverWaitingClicks() }
   }
-  /// The notifications whose click reached their page, in order.
-  public private(set) var clicksInPage: [WebNotificationID] = []
+  /// The notifications whose click reached their page or worker, in order.
+  public private(set) var clicksInPage: [WebNotification] = []
+  /// True: the shell hears of a new notification only once this is false again, as when an engine tells it a turn late.
+  public var holdsReports = false {
+    didSet {
+      guard !holdsReports else { return }
+      let late = held
+      held = []
+      late.forEach { shell?.notificationShown($0) }
+    }
+  }
+  private var held: [WebNotification] = []
   private weak var engine: InMemoryEngine?
   private var waiting: [WebNotification] = []
   private var lastID = 0
-  private var tags: [String: WebNotificationID] = [:]
+  private var tags: [[String]: WebNotificationID] = [:]
 
   public init(of engine: InMemoryEngine) { self.engine = engine }
 
   /// Test driver: the page of `tab` shows a notification. `title` is the page's own text, which goes nowhere but the
-  /// notification itself.
+  /// notification itself. The private mark is the window's; `mark` replaces it with what a wrong engine would say.
   @discardableResult
-  public func send(from tab: TabID, title: String, tag: String? = nil, isPrivate: Bool = false) -> WebNotificationID? {
-    guard let url = engine?.snapshot(of: tab)?.url, let host = url.host() else { return nil }
-    let key = tag.map { "\(host) \($0)" }
+  public func send(from tab: TabID, title: String, tag: String? = nil, profile: EngineProfileID? = nil,
+                   source: WebNotificationSource = .page, mark: Bool?? = nil) -> WebNotificationID? {
+    guard let engine, let snapshot = engine.snapshot(of: tab), let url = snapshot.url, let host = url.host() else {
+      return nil
+    }
+    let window = snapshot.window.flatMap { engine.host(of: $0) }
+    return show(tab: tab, host: host, url: url, tag: tag, profile: profile, source: source,
+                isPrivate: mark ?? window?.isPrivate)
+  }
+
+  /// Test driver: a worker shows one by itself, or one still stands from the run before. Neither has a tab.
+  @discardableResult
+  public func show(url: URL, profile: EngineProfileID? = nil, source: WebNotificationSource = .page,
+                   isPrivate: Bool?) -> WebNotificationID {
+    show(tab: nil, host: url.host() ?? "", url: url, tag: nil, profile: profile, source: source, isPrivate: isPrivate)
+  }
+
+  private func show(tab: TabID?, host: String, url: URL, tag: String?, profile: EngineProfileID?,
+                    source: WebNotificationSource, isPrivate: Bool?) -> WebNotificationID {
+    let key = tag.map { [profile?.rawValue ?? "", host, $0] }
     lastID += 1
     let id = key.flatMap { tags[$0] } ?? WebNotificationID("\(lastID)")
     if let key { tags[key] = id }
-    let notification = WebNotification(id: id, tab: tab, host: host, url: url, isPrivate: isPrivate)
+    let notification = WebNotification(id: id, tab: tab, host: host, url: url, profile: profile, isPrivate: isPrivate,
+                                       source: source)
     if let index = shown.firstIndex(where: { $0.id == id }) {
       shown[index] = notification
     } else {
       shown.append(notification)
     }
-    shell?.notificationShown(notification)
+    if holdsReports { held.append(notification) } else { shell?.notificationShown(notification) }
     return id
   }
 
@@ -44,15 +72,11 @@ public final class InMemoryWebNotifications: EngineWebNotifications {
     deliverWaitingClicks()
   }
 
-  /// Test driver: a click on a notification of the run before, whose tab ids mean nothing now.
-  public func clickFromBefore(host: String, url: URL) {
-    waiting.append(WebNotification(id: WebNotificationID("before"), tab: nil, host: host, url: url))
-    deliverWaitingClicks()
-  }
-
   public func close(_ id: WebNotificationID) {
     guard shown.contains(where: { $0.id == id }) else { return }
     shown.removeAll { $0.id == id }
+    held.removeAll { $0.id == id }
+    waiting.removeAll { $0.id == id }
     tags = tags.filter { $0.value != id }
     shell?.notificationClosed(id)
   }
@@ -63,8 +87,10 @@ public final class InMemoryWebNotifications: EngineWebNotifications {
     waiting = []
     for click in clicks {
       let isTaken = shell.notificationClicked(click)
-      if let tab = click.tab, engine.snapshot(of: tab) != nil {
-        clicksInPage.append(click.id)
+      if click.source == .serviceWorker {
+        if !isTaken { clicksInPage.append(click) }
+      } else if let tab = click.tab, engine.snapshot(of: tab) != nil {
+        clicksInPage.append(click)
       } else if !isTaken {
         engine.createTab(url: click.url)
       }

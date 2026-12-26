@@ -37,14 +37,17 @@ final class WebNotificationTests: XCTestCase {
     let today: [NodeID], pinned: NodeID, panes: [NodeID]
     var fronted: [NSWindow] = []
 
-    init() throws {
+    init(_ prepare: (inout SidebarModel.Sidebar, SpaceID) throws -> Void) throws {
       var sidebar = SidebarModel.Sidebar()
       work = sidebar.addSpace(title: "Work")
       other = sidebar.addSpace(title: "Other")
       pinned = try sidebar.addTab(url: EngineWorld.url("p"), title: "P", in: .pinned(other))
       let split = try sidebar.addSplit(orientation: .horizontal, widthFactors: [0.5, 0.5], in: .today(other))
       panes = try ["l", "r"].map { try sidebar.addTab(url: EngineWorld.url($0), title: $0, in: .split(split)) }
-      today = try [work, other].map { try sidebar.addTab(url: EngineWorld.url("t"), title: "T", in: .today($0)) }
+      today = try [(work, "t"), (other, "u")].map {
+        try sidebar.addTab(url: EngineWorld.url($0.1), title: "T", in: .today($0.0))
+      }
+      try prepare(&sidebar, work)
       seam = InMemoryWebNotifications(of: engine)
       source = ModelSidebarSource(sidebar: sidebar, now: { EngineWorld.now })
       set = ShellWindowSet(engine: engine, sidebar: source, hostLookup: { [engine] in engine.host(of: $0) })
@@ -60,15 +63,21 @@ final class WebNotificationTests: XCTestCase {
       set.webNotifications?.bringForward = { [weak self] in self?.fronted.append($0) }
     }
 
-    func send(from tab: TabID, title: String = "Hello") throws -> WebNotificationID {
-      try XCTUnwrap(seam.send(from: tab, title: title))
+    func send(from tab: TabID, title: String = "Hello", tag: String? = nil) throws -> WebNotificationID {
+      try XCTUnwrap(seam.send(from: tab, title: title, tag: tag))
+    }
+
+    /// One that still stands from the run before is clicked: no tab id means anything now.
+    func clickFromBefore(_ url: URL, profile: EngineProfileID? = nil, isPrivate: Bool? = false) {
+      seam.click(seam.show(url: url, profile: profile, isPrivate: isPrivate))
     }
 
     func rows(in space: SpaceID) -> [NodeID] { source.children(of: .today(space)) }
   }
 
-  private func make(starts: Bool = true) throws -> (Fixture, ShellWindowController) {
-    let fixture = try Fixture()
+  private func make(starts: Bool = true, prepare: (inout SidebarModel.Sidebar, SpaceID) throws -> Void = { _, _ in })
+      throws -> (Fixture, ShellWindowController) {
+    let fixture = try Fixture(prepare)
     sets.append(fixture.set)
     let window = fixture.set.openWindow(opensFirstTab: false)
     window.activate(node: fixture.today[0])
@@ -90,7 +99,7 @@ final class WebNotificationTests: XCTestCase {
     XCTAssertEqual(second.currentSpace, fixture.other)
     XCTAssertEqual(first.currentNode, fixture.today[0], "the other window stays as it is")
     XCTAssertEqual(fixture.fronted, [try XCTUnwrap(second.window)])
-    XCTAssertEqual(fixture.seam.clicksInPage, [id], "and the page got the click")
+    XCTAssertEqual(fixture.seam.clicksInPage.map(\.id), [id], "and the page got the click")
   }
 
   /// The engine reports no new active tab then: it is active already.
@@ -179,7 +188,7 @@ final class WebNotificationTests: XCTestCase {
   /// The click that starts the app waits for the restored Spaces. No tab id holds across a restart: the address does.
   func testAClickThatStartsTheAppFindsTheRowByItsAddress() throws {
     let (fixture, window) = try make(starts: false)
-    fixture.seam.clickFromBefore(host: "example.com", url: EngineWorld.url("p"))
+    fixture.clickFromBefore(EngineWorld.url("p"))
     XCTAssertEqual(window.currentNode, fixture.today[0], "nothing before the launch is done")
     fixture.start()
     XCTAssertEqual(window.currentNode, fixture.pinned)
@@ -188,9 +197,9 @@ final class WebNotificationTests: XCTestCase {
   func testAnUnknownAddressOpensInTodayAndOtherSchemesDoNot() throws {
     let (fixture, window) = try make()
     let before = fixture.rows(in: fixture.work).count
-    fixture.seam.clickFromBefore(host: "example.com", url: try XCTUnwrap(URL(string: "javascript:alert(1)")))
+    fixture.clickFromBefore(try XCTUnwrap(URL(string: "javascript:alert(1)")))
     XCTAssertEqual(fixture.rows(in: fixture.work).count, before)
-    fixture.seam.clickFromBefore(host: "example.com", url: EngineWorld.url("new"))
+    fixture.clickFromBefore(EngineWorld.url("new"))
     XCTAssertEqual(fixture.rows(in: fixture.work).count, before + 1)
     XCTAssertEqual(window.currentNode, fixture.rows(in: fixture.work).first)
   }
@@ -221,13 +230,140 @@ final class WebNotificationTests: XCTestCase {
     }
   }
 
-  /// One that comes after its window went is taken away at once.
-  func testALatePrivateNotificationIsWithdrawn() throws {
+  /// The engine tells a turn late and wrongly says normal: the tab or the whole window is gone by then.
+  func testALatePrivateNotificationIsWithdrawnWhateverTheEngineSays() throws {
+    for kind in [ShellWindowSet.WindowKind.blank, .incognito] {
+      for closesWindow in [false, true] {
+        let (fixture, regular) = try make()
+        let hidden = fixture.set.openWindow(opensFirstTab: false, kind: kind)
+        hidden.openPrivately(EngineWorld.url("one"))
+        let one = try XCTUnwrap(hidden.currentTab)
+        hidden.openPrivately(EngineWorld.url("two"), inNewPage: true)
+        fixture.seam.holdsReports = true
+        XCTAssertNotNil(fixture.seam.send(from: one, title: "Late", mark: false))
+        let normal = try fixture.send(from: try XCTUnwrap(regular.currentTab))
+        if closesWindow { hidden.close() } else { fixture.engine.closeTab(one, mode: .skipUnloadHandlers) }
+        fixture.engine.closeTab(try XCTUnwrap(regular.currentTab), mode: .skipUnloadHandlers)
+        fixture.seam.holdsReports = false
+        XCTAssertEqual(fixture.seam.shown.map(\.id), [normal], "\(kind) \(closesWindow): only the normal one stays")
+      }
+    }
+  }
+
+  /// The same tag replaces it: the new version comes when the tab is gone, and must not make it a normal one.
+  func testALateReplacementStaysPrivate() throws {
     let (fixture, _) = try make()
-    let window = fixture.engine.createWindow(host: StubWindowHost())
-    let tab = fixture.engine.createTab(url: EngineWorld.url("gone"), in: window)
-    fixture.seam.send(from: tab, title: "Late", isPrivate: true)
+    let hidden = fixture.set.openWindow(opensFirstTab: false, kind: .blank)
+    hidden.openPrivately(EngineWorld.url("one"))
+    let one = try XCTUnwrap(hidden.currentTab)
+    hidden.openPrivately(EngineWorld.url("two"), inNewPage: true)
+    _ = try fixture.send(from: one, tag: "same")
+    fixture.seam.holdsReports = true
+    fixture.seam.send(from: one, title: "Again", tag: "same", mark: false)
+    fixture.engine.closeTab(one, mode: .skipUnloadHandlers)
+    fixture.seam.holdsReports = false
     XCTAssertTrue(fixture.seam.shown.isEmpty)
+  }
+
+  /// After a crash only the stored mark is left: what it does not call normal goes, and its click opens nothing.
+  func testAfterACrashOnlyProvenNormalOnesStay() throws {
+    for mark in [true, nil] as [Bool?] {
+      let (fixture, window) = try make(starts: false)
+      let rows = fixture.source.sidebar.nodes.count, url = EngineWorld.url("p")
+      let normal = fixture.seam.show(url: url, isPrivate: false)
+      fixture.seam.show(url: url, isPrivate: mark)
+      fixture.clickFromBefore(url, isPrivate: mark)
+      fixture.clickFromBefore(EngineWorld.url("secret"), isPrivate: mark)
+      fixture.start()
+      XCTAssertEqual(fixture.seam.shown.map(\.id), [normal])
+      XCTAssertEqual(window.currentNode, fixture.today[0], "the click opened nothing")
+      XCTAssertEqual(fixture.source.sidebar.nodes.count, rows)
+    }
+  }
+
+  func testAPrivateLittleArktLeavesNothing() throws {
+    let (fixture, _) = try make()
+    let little = fixture.set.openLittleArkt(url: EngineWorld.url("little"))
+    little.isPrivate = true
+    _ = try fixture.send(from: try XCTUnwrap(little.shownTab))
+    XCTAssertEqual(fixture.seam.shown.count, 1)
+    little.window.close()
+    XCTAssertTrue(fixture.seam.shown.isEmpty)
+  }
+
+  // MARK: Service workers
+
+  func testAWorkersClickIsItsOwnUnlessItIsPrivate() throws {
+    let (fixture, window) = try make()
+    let push = fixture.seam.show(url: EngineWorld.url("p"), source: .serviceWorker, isPrivate: false)
+    fixture.seam.click(push)
+    XCTAssertEqual(fixture.seam.clicksInPage.map(\.id), [push])
+    XCTAssertEqual(window.currentNode, fixture.today[0], "the shell does nothing")
+
+    let hidden = fixture.set.openWindow(opensFirstTab: false, kind: .incognito)
+    hidden.openPrivately(EngineWorld.url("one"))
+    let one = try XCTUnwrap(hidden.currentTab)
+    fixture.seam.click(try XCTUnwrap(fixture.seam.send(from: one, title: "Page", source: .serviceWorker)))
+    fixture.seam.click(fixture.seam.show(url: EngineWorld.url("one"), source: .serviceWorker, isPrivate: true))
+    XCTAssertEqual(fixture.seam.clicksInPage.map(\.id), [push], "a private worker opens nothing by itself")
+  }
+
+  func testAPrivateWorkersNotificationsLeaveWithTheLastPrivateWindow() throws {
+    let (fixture, _) = try make()
+    let show = { fixture.seam.show(url: EngineWorld.url("w"), source: .serviceWorker, isPrivate: true) }
+    _ = show()
+    XCTAssertTrue(fixture.seam.shown.isEmpty, "no private window is open")
+    let first = fixture.set.openWindow(opensFirstTab: false, kind: .incognito)
+    let second = fixture.set.openWindow(opensFirstTab: false, kind: .blank)
+    let id = show()
+    first.close()
+    XCTAssertEqual(fixture.seam.shown.map(\.id), [id])
+    second.close()
+    XCTAssertTrue(fixture.seam.shown.isEmpty)
+  }
+
+  // MARK: Which row
+
+  /// Two profiles are signed in to one site: a click finds the row of its own.
+  func testAClickAfterARestartStaysInItsProfile() throws {
+    var second: (space: SpaceID, row: NodeID)?
+    let (fixture, window) = try make { sidebar, _ in
+      let space = sidebar.addSpace(title: "Second", profile: "second")
+      second = (space, try sidebar.addTab(url: EngineWorld.url("p"), title: "P", in: .today(space)))
+    }
+    let (space, row) = try XCTUnwrap(second)
+    fixture.clickFromBefore(EngineWorld.url("p"), profile: EngineProfileID("second"))
+    XCTAssertEqual(window.currentNode, row)
+    fixture.clickFromBefore(EngineWorld.url("new"), profile: EngineProfileID("second"))
+    XCTAssertEqual(window.currentSpace, space)
+    fixture.clickFromBefore(EngineWorld.url("p"), profile: EngineProfileID("default"))
+    XCTAssertEqual(window.currentNode, fixture.pinned)
+  }
+
+  func testAnArchivedRowsAddressFindsAnotherRow() throws {
+    var twin: NodeID?
+    let (fixture, window) = try make { twin = try $0.addTab(url: EngineWorld.url("u"), title: "U", in: .pinned($1)) }
+    window.activate(node: fixture.today[1])
+    let tab = try XCTUnwrap(window.currentTab), id = try fixture.send(from: tab)
+    window.activate(node: fixture.today[0])
+    fixture.engine.closeTab(tab, mode: .skipUnloadHandlers)
+    if fixture.source.node(fixture.today[1]) != nil { fixture.source.removeNode(fixture.today[1]) }
+    fixture.seam.click(id)
+    XCTAssertEqual(window.currentNode, twin)
+  }
+
+  /// A Peek hidden with its page in another Space: its site opens there, not in the Space shown when it was sent.
+  func testAHiddenPeeksSiteOpensInItsPagesSpace() throws {
+    let (fixture, window) = try make()
+    window.activate(node: fixture.today[1])
+    window.peek.open(EngineWorld.url("peeked"), from: try XCTUnwrap(window.currentTab))
+    let peek = try XCTUnwrap(window.peek.session?.tab)
+    window.activate(node: fixture.today[0])
+    XCTAssertEqual(window.currentSpace, fixture.work, "fixture: another Space")
+    let id = try fixture.send(from: peek)
+    fixture.engine.closeTab(peek, mode: .skipUnloadHandlers)
+    fixture.seam.click(id)
+    XCTAssertEqual(window.currentSpace, fixture.other)
   }
 
   // MARK: Many

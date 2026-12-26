@@ -590,8 +590,8 @@ the sending tab" needs one small patch. Size M.
 3. **Always select the sending tab** (#627 asks for this): add one hunk to
    [`DispatchNonPersistentClickEvent`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/notifications/notification_event_dispatcher_impl.cc#561). The listener there knows
    the exact document, so it can activate its tab. Do it before the click is sent to the page: a page that opens a new tab on click would
-   otherwise lose it behind the sender. The document can be gone, so handle null. One file outside Chromium's UI code. Service worker notifications do not name a tab
-   and keep the worker's choice.
+   otherwise lose it behind the sender. The document can be gone, so handle null. One file outside Chromium's UI code. Normal service worker
+   notifications do not name a tab and keep the worker's choice.
 
 Do not replace Chromium's click handler through
 [`AddNotificationHandler`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/notifications/notification_display_service_impl.h#73). It accepts one handler per type, and a
@@ -602,16 +602,25 @@ already its window's active tab, Chromium reports nothing, but the shell may sho
 And only the shell knows the row of a closed page. So the engine tells the shell about a page's notifications
 (`EngineWebNotifications.swift`, contract rule 38):
 
-- **Shown and closed**, each with an id, the tab, the host of the origin that asked, and the address to open. Never the page's title or
-  text. The same tag on one site keeps the id.
+- **Shown and closed**, each with an id, the tab, the host of the origin that asked, the address to open, the profile, the private mark
+  and whether a page or a service worker shows it. Never the page's title or text. The same tag on one site in one profile keeps the id.
+- **The private mark** is `isPrivate` of the window's host (`EngineWindowHosting`), read when the tab is made and stored with the
+  notification, also in the notification's data on disk. Off the record is not enough: a blank window's page is not off the record today
+  (#705). After a crash the mark is all that is left. Without one the engine says nil, and the shell takes the notification away and opens
+  nothing. Report what still stands at every start.
 - **A click goes to the shell first**, from the hunk in point 3, before the page gets it. It also comes when the document is gone. The shell
   answers whether it showed something. `DidDispatchClickEvent` must open the site only when the answer is no, so it needs a check too.
 - **A click waits** until the shell is ready. The shell attaches after the launch window is open and the session restored.
 - **`close(id)`** takes one away. The shell calls it for each notification of a private window that closes, blank windows included.
-- Service worker notifications stay out of it: the worker decides.
+- **Service workers belong to it too**, with the same origin, profile and mark. If a page asked (`registration.showNotification`), its tab and
+  mark count. If the worker shows one by itself, the mark is true when the page that registered it, or any page it serves at that moment, is in
+  a private window. A normal worker's click stays the worker's: the shell answers no. A private one's click never reaches the worker, which
+  could open a normal tab. Nothing may stay after the private window closes. How to find the pages of a worker, and whether its mark can be
+  stored with the registration, was not read. (assumption)
 
 The site's name must be the notification's own line, drawn from the origin. How Chromium draws it was not read. Check in smoke case 1 that a
-page with the title "Arkt" still shows its site.
+page with the title "Arkt" still shows its site, and that a look-alike international name (`аpple.example` with a Cyrillic first letter) shows
+as `xn--`, as in the address field.
 
 **Traps**
 
@@ -628,7 +637,8 @@ page with the title "Arkt" still shows its site.
 3. Close the tab, then click. The site opens as one Today tab.
 4. Close all windows, then click.
 5. Service worker: one that focuses a tab, one that opens a page, one that does nothing.
-6. Send from a private window, close it, and look for leftovers in Notification Center.
+6. Send from an Incognito, a blank and a private Little Arkt window, from the page and from its service worker. Close the window and look for
+   leftovers in Notification Center. Repeat, but kill Arkt instead of closing the window, and start it again.
 
 **Depends on:** #133 for the page's permission, which is built.
 

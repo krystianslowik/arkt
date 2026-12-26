@@ -42,7 +42,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   // Rule 27 (#721)
   case uninstallRemovesTheExtensionFromEveryWindow
   // Rule 38 (#627); 28 to 37 are other branches'
-  case notificationNamesItsSiteAndLeavesOnce, notificationClickIsTheShellsFirst
+  case notificationNamesItsSiteAndLeavesOnce, notificationClickIsTheShellsFirst, notificationKeepsItsPrivateMark
 
   /// The rules the Chromium engine does not run yet, each with the issue that adds it here.
   public static let chromiumDeferredRules: [Int: Int] = [38: 627]
@@ -94,7 +94,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .pageInfoNamesTheSiteItShows, .permissionChangeIsReadBackAndResetRestoresTheDefault,
          .permissionChangeRaisesTheReloadInfobarOnce: 26
     case .uninstallRemovesTheExtensionFromEveryWindow: 27
-    case .notificationNamesItsSiteAndLeavesOnce, .notificationClickIsTheShellsFirst: 38
+    case .notificationNamesItsSiteAndLeavesOnce, .notificationClickIsTheShellsFirst,
+         .notificationKeepsItsPrivateMark: 38
     }
   }
 
@@ -171,6 +172,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .notificationNamesItsSiteAndLeavesOnce:
       try await EngineContract.notificationNamesItsSiteAndLeavesOnce(h)
     case .notificationClickIsTheShellsFirst: try await EngineContract.notificationClickIsTheShellsFirst(h)
+    case .notificationKeepsItsPrivateMark: try await EngineContract.notificationKeepsItsPrivateMark(h)
     }
   }
 }

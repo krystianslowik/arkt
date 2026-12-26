@@ -8,11 +8,15 @@ public struct NotificationDrivers {
   public let send: @MainActor (_ engine: any EngineClient, _ tab: TabID, _ title: String, _ tag: String?) async throws
     -> WebNotificationID
   public let click: @MainActor (_ engine: any EngineClient, _ id: WebNotificationID) async throws -> Void
+  /// How many clicks the page of the tab got so far.
+  public let pageClicks: @MainActor (_ engine: any EngineClient, _ tab: TabID) -> Int
 
   public init(send: @escaping @MainActor (any EngineClient, TabID, String, String?) async throws -> WebNotificationID,
-              click: @escaping @MainActor (any EngineClient, WebNotificationID) async throws -> Void) {
+              click: @escaping @MainActor (any EngineClient, WebNotificationID) async throws -> Void,
+              pageClicks: @escaping @MainActor (any EngineClient, TabID) -> Int) {
     self.send = send
     self.click = click
+    self.pageClicks = pageClicks
   }
 }
 
@@ -25,10 +29,12 @@ extension EngineContract {
     var closed: [WebNotificationID] = []
     var clicked: [WebNotification] = []
     var takesClicks = true
+    var onClick: (@MainActor () -> Void)?
     func notificationShown(_ notification: WebNotification) { shown.append(notification) }
     func notificationClosed(_ id: WebNotificationID) { closed.append(id) }
     func notificationClicked(_ notification: WebNotification) -> Bool {
       clicked.append(notification)
+      onClick?()
       return takesClicks
     }
   }
@@ -82,10 +88,14 @@ extension EngineContract {
     let early = try await drivers.send(engine, tab, "Early", nil)
     try await drivers.click(engine, early)
     let shell = Shell()
+    var clicksBefore: [Int] = []
+    shell.onClick = { clicksBefore.append(drivers.pageClicks(engine, tab)) }
     notifications.shell = shell
     try await wait("the click that waited") { shell.clicked.map(\.id) == [early] }
     try require(shell.clicked.last?.tab == tab, "the click names the tab that asked")
     try await wait("the clicked one to be gone") { notifications.shown.isEmpty }
+    try await wait("the page's click") { drivers.pageClicks(engine, tab) == 1 }
+    try require(clicksBefore == [0], "the shell is asked before the page gets the click")
 
     // Its page is gone: the engine opens the site only when the shell does not.
     let ids = [try await drivers.send(engine, tab, "One", nil), try await drivers.send(engine, tab, "Two", nil)]
@@ -98,5 +108,24 @@ extension EngineContract {
     shell.takesClicks = false
     try await drivers.click(engine, ids[1])
     try await wait("the engine's own tab") { engine.tabIDs.count == 2 }
+  }
+
+  public static func notificationKeepsItsPrivateMark(_ h: EngineHarness) async throws {
+    let engine = h.makeEngine()
+    let (notifications, drivers) = try notifications(h, engine)
+    let shell = Shell()
+    notifications.shell = shell
+    let host = h.makeWindowHost()
+    guard let host = host as? StubWindowHost else { throw ContractNotApplicable(driver: "StubWindowHost") }
+    host.isPrivate = true
+    let hidden = engine.createWindow(host: host), window = engine.createWindow(host: h.makeWindowHost())
+    let tabs = [engine.createTab(url: try h.pageURL("Hidden"), in: hidden),
+                engine.createTab(url: try h.pageURL("Regular"), in: window)]
+    for tab in tabs { try await h.settle(engine, tab) }
+    for tab in tabs { _ = try await drivers.send(engine, tab, "Hello", nil) }
+    try require(shell.shown.map(\.isPrivate) == [true, false], "each has its window's mark: \(shell.shown)")
+    engine.closeWindow(hidden)
+    try await wait("the close of \(hidden)") { !engine.windowIDs.contains(hidden) }
+    try require(notifications.shown.first?.isPrivate == true, "the mark outlives the window")
   }
 }

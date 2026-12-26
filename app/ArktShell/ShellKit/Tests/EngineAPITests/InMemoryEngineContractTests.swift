@@ -115,6 +115,9 @@ struct InMemoryEngineContractTests {
   @Test func notificationClickIsTheShellsFirst() async throws {
     try await EngineContract.notificationClickIsTheShellsFirst(harness)
   }
+  @Test func notificationKeepsItsPrivateMark() async throws {
+    try await EngineContract.notificationKeepsItsPrivateMark(harness)
+  }
 
   /// A harness without engine drivers reports rules 13, 14, 16 and 17's audible check as not applicable, never as passed.
   @Test func missingDriversAreNotApplicable() async throws {

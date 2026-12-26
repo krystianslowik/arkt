@@ -51,6 +51,7 @@ struct ChromiumEngineContractTests {
     #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...27).union([38]))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
     #expect(ContractCheck.chromiumDeferred.map(\.check)
-            == [.notificationNamesItsSiteAndLeavesOnce, .notificationClickIsTheShellsFirst])   // #627
+            == [.notificationNamesItsSiteAndLeavesOnce, .notificationClickIsTheShellsFirst,   // #627
+                .notificationKeepsItsPrivateMark])
   }
 }
