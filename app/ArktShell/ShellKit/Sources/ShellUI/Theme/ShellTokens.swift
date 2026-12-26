@@ -167,6 +167,8 @@ public enum ShellTokens {
   public static let mainButtonText = TokenPair(light: BrandTokens.Palette.porcelain, dark: BrandTokens.Palette.graphite)
   /// The small opaque plate of a button that lies on a Space color.
   public static let controlPlate = TokenPair(light: BrandTokens.Palette.porcelain, dark: .srgb(hex: 0x3E3F3D))
+  /// The list on the first page (#1050), over a Space color: a step away from the text, so its contrast only grows.
+  public static let pageListFill = TokenPair(light: .white(0.30), dark: .black(0.16))
   // Increase Contrast (#640, design/increase-contrast/README.md): fills stay as they are; each filled state of the
   // main window's chrome gets a 1 pt edge, drawn as a layer border so nothing changes size.
   /// The 1 pt edge under Increase Contrast. The one value for the whole shell: Settings, the Archive, the dialogs and

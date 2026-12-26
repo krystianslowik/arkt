@@ -351,20 +351,20 @@ that would not fit its stage shrinks as a whole.
 
 ### 6.8 Landing in the browser
 
-> **Replaced by [`design/first-page`](../../design/first-page/README.md)**, picked on 2026-12-25 (#1050): a page of the app
-> itself with the skipped steps, under the same open command bar. Until it is built, arkt.dev opens as described here.
-
 ![Browser](../../design/onboarding/screens/19-browser-light.png)
 
-The picture shows the landing on a blank tab; with the homepage, arkt.dev is under the same open command bar.
+The picture shows the landing on a blank tab, from before the first page was designed.
 
 The field folds onto the content card's edge (M8). The browser shows through: the sidebar is live in the chosen theme,
-the default homepage (https://arkt.dev) as the current Today tab, the command bar open with the field focused, so that
-one can type at once (the owner's decision of 2026-12-23). Return loads the address in that tab; Escape leaves the
-homepage. A designed first page comes later (#1050). With the Web Store option on, the first tab is the Chrome Web Store
-instead and the command bar stays closed. After an import, the current Space is the first imported Space; the homepage
-is still opened there as a new tab. When a link from another app or an extension opened a tab or the window before setup
-ended, a blank "New Tab" takes the homepage's place.
+the command bar is open with the field focused, so that one can type at once (the owner's decision of 2026-12-23), and
+behind it is the first page of the app itself: the setup steps that were skipped, each with its button
+([`design/first-page`](../../design/first-page/README.md), #1050). It is not a tab, makes no request, and goes for good
+when any page opens in the window. With nothing skipped it is the page of an empty Space, "Nothing open in \<Space name>".
+Return in the command bar opens the address as the first tab; Escape leaves the page.
+
+With the Web Store option on, the first tab is the Chrome Web Store instead and the command bar stays closed. After an
+import, the current Space is the first imported Space. When a link from another app or an extension opened a tab or the
+window before setup ended, setup ends on a blank "New Tab".
 
 ### 6.9 Skip setup
 
@@ -574,14 +574,17 @@ Closing the window without either changes nothing: a first run that was not fini
   that are already in Arkt are the imported ones. The progress also says whether the saved Space was imported. Progress
   from a version that did not save the id takes the profile's first Space after a finished import, and after Make it
   yours the profile's Space when it is the only one; otherwise Make it yours makes a new Space.
+- Whether the Extensions step ended with Continue is saved with the progress too, because the first page offers that step
+  when it was skipped (#1050). With the Web Store option on it is saved as not done: the option itself is not saved, so
+  after a restart the page offers the store. The first page itself is not saved: after a quit the empty Space's page shows.
 - `onboardingCompletedVersion` is written on Start browsing and on a confirmed Skip setup, in Help > Welcome to Arkt
   too.
 - Only one window runs the flow.
 - Until [`design/first-page`](../../design/first-page/README.md) is built (#1050), which has no homepage any more:
   a launch that does not show the flow opens the default homepage only when it has nothing else to show: no saved
   window session, no link or extension window, and no pinned, Favorite or Today tab. It opens once, as an ordinary Today
-  tab. Every quit saves a session, so in practice the homepage is the first run's page; quitting with no tabs left
-  gives an empty window at the next launch. New Window and private windows never open it.
+  tab. The first run no longer ends on it (#1050), and every quit saves a session, so in practice it hardly ever opens;
+  quitting with no tabs left gives an empty window at the next launch. New Window and private windows never open it.
 
 ## 14. Parity with Arc
 

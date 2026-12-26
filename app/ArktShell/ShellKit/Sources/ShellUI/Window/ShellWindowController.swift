@@ -37,10 +37,17 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   private(set) var madeEmptyState: PageNoticeView?
   /// Another browser's data was found (existence check only); shows Import in the empty state.
   public var isArcImportAvailable = false {
-    didSet { madeEmptyState?.kind = .welcome(canImport: isArcImportAvailable) }
+    didSet {
+      madeEmptyState?.kind = .welcome(canImport: isArcImportAvailable)
+      firstPage?.isDataAvailable = isArcImportAvailable
+    }
   }
   /// Import in the empty state.
   public var onImportFromArc: (@MainActor () -> Void)?
+  /// Import... on the first page after setup (#1050). The app answers with `browserDataImportEnded(_:startedHere:)`.
+  public var onImportFromFirstPage: (@MainActor () -> Void)?
+  /// Setup covers a window of the app, this one or another: no import can start then.
+  public var isSetupShowingAnywhere: (@MainActor () -> Bool)?
   /// "New Space" in the empty state. Default: `newSpace(_:)` ("Space N" after the current Space, title open).
   public var onNewSpace: (@MainActor () -> Void)?
   /// Base of the "Space N" name given to a Space created by New Space or by Cmd-T with no Space (decision on #106).
@@ -88,7 +95,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// whether it held the current tab when Cmd-W was pressed.
   var pendingArchives: [NodeID: PendingArchive] = [:]
   /// A tab came from outside this window's own UI: a link from another app, or a page the engine opened on its own.
-  /// A first run that ends after one leaves the default homepage out (#809).
+  /// A first run that ends after one ends on a blank tab instead of the first page (#1050).
   var hasOutsideTab = false
   /// The last requested or accepted engine selection, also captured when an empty Space supersedes queued events.
   var engineActiveTab: TabID?
@@ -213,6 +220,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   public let toolbarSetting: ToolbarSetting
   /// The first run (or Help > Welcome to Arkt) while it covers this window (`presentOnboarding`).
   public internal(set) var onboarding: OnboardingController?
+  /// The first page after setup (#1050), until a page opens in this window.
+  var firstPage: FirstPageController?
   /// Peek (#313): link activations, the Peek over the source tab and its closes, Open as Tab and Add to Split View.
   public private(set) lazy var peek = PeekController(shell: self)
   /// A page's `alert()`, `confirm()` and `prompt()` as panels over the page (#400); see `+JavaScriptDialogs`.
