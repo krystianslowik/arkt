@@ -615,12 +615,10 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
 
   /// Close Little Arkt Windows: the same close as Cmd-W, so the page goes to the Archive and Cmd-Shift-T brings it
   /// back (#355). A hidden window closes without the motion (it would run where nobody sees it), unless its page asks
-  /// before leaving: then it comes forward first, so the prompt is never on a hidden window. `send` decides what a
-  /// window that is not open does, as for Cmd-W: one stuck handed off closes too (#902).
+  /// before leaving: then the window and Arkt come forward first, so the prompt is never hidden or behind another app.
+  /// `send` decides what a window that is not open does, as for Cmd-W: one stuck handed off closes too (#902).
   func closeFromMenu() {
-    if isOpen, !window.isVisible, let shownTab, engine.snapshot(of: shownTab)?.wouldHoldClose == true {
-      window.orderFront(nil)
-    }
+    if let shownTab, engine.snapshot(of: shownTab)?.wouldHoldClose == true { bringForward() }
     requestClose(withMotion: window.isVisible)
   }
 

@@ -387,6 +387,39 @@ final class LittleArktMenusTests: XCTestCase {
     XCTAssertEqual(set.controllers.count, 1, "the main window stays")
   }
 
+  /// A page that asks before it leaves: its window, hidden or not, comes to the front with the question, and Arkt with
+  /// it. Closing without a question leaves the app in front where it is.
+  func testCloseAllBringsArktForwardOnlyForAQuestion() throws {
+    let (set, engine, _) = try makeSet()
+    _ = set.openWindow()
+    var activations = 0
+    for isHidden in [false, true] {
+      let asking = try openLittle(set, engine, title: "One")
+      let other = try openLittle(set, engine, title: "Two")
+      for little in [asking, other] { little.activateApp = { activations += 1 } }
+      let tab = try XCTUnwrap(asking.shownTab)
+      engine.holdClose(tab)
+      if isHidden { asking.window.orderOut(nil) }
+      activations = 0
+
+      try perform(set.littleArktMenus, LittleArktCopy.closeAll)
+
+      XCTAssertEqual(activations, 1, "hidden: \(isHidden)")
+      XCTAssertTrue(asking.window.isVisible)
+      waitUntil("only the window that asks is left") { set.littleArkts.count == 1 }
+      XCTAssertTrue(NSApp.orderedWindows.first === asking.window)
+      XCTAssertTrue(engine.answerDialog(tab, accept: true))
+      waitUntil("it closed too") { set.littleArkts.isEmpty }
+    }
+
+    let little = try openLittle(set, engine, title: "Three")
+    little.activateApp = { activations += 1 }
+    activations = 0
+    try perform(set.littleArktMenus, LittleArktCopy.closeAll)
+    waitUntil("it closed") { set.littleArkts.isEmpty }
+    XCTAssertEqual(activations, 0)
+  }
+
   private func perform(_ menus: LittleArktMenus, _ title: String) throws {
     let item = try XCTUnwrap(menus.dockItems().first { $0.title == title }, "no \(title) row")
     let action = try XCTUnwrap(item.action)

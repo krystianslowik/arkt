@@ -56,6 +56,15 @@ final class ZzComeForwardTests: XCTestCase {
     expectInFront(last.window)
   }
 
+  func testCloseAllWithAPageThatAsks() throws {
+    _ = set.openWindow()
+    let asking = try openLittle("One")
+    engine.holdClose(try XCTUnwrap(asking.shownTab))
+    makeAnotherAppActive()
+    try choose(LittleArktCopy.closeAll)
+    expectInFront(asking.window)
+  }
+
   func testNewWindow() throws {
     let old = set.openWindow()
     makeAnotherAppActive()
@@ -142,9 +151,10 @@ final class ZzComeForwardTests: XCTestCase {
     return front?[kCGWindowNumber as String] as? Int
   }
 
-  /// Bounded turns of the run loop: the window server answers from outside.
+  /// The window server answers from outside and ends no run loop turn, so this looks again every 20 ms.
   private func wait(_ what: String, until done: () -> Bool) {
-    for _ in 0..<200 where !done() { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02)) }
+    let deadline = Date(timeIntervalSinceNow: 5)
+    while !done(), Date() < deadline { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02)) }
     XCTAssertTrue(done(), what)
   }
 }

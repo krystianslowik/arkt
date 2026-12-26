@@ -331,6 +331,26 @@ final class RestartWithDownloadsTests: XCTestCase {
     XCTAssertEqual(save.declined, 0)
   }
 
+  /// A quit that comes while the save still runs waits for the question, so the question then comes forward. Another
+  /// click on Restart asks for nothing new.
+  func testAQuitDuringTheSaveBringsTheQuestionForward() throws {
+    var activations = 0
+    center.activate = { activations += 1 }
+    let window = openWindow(), save = connectSave()
+    pressRestart(in: window)
+    pressRestart(in: window)
+    save.done[0](true)
+    XCTAssertEqual(activations, 0)
+    try XCTUnwrap(question().view.cancelButton).performClick(nil)
+
+    pressRestart(in: window)
+    XCTAssertTrue(center.bringForward())
+    XCTAssertEqual(activations, 0, "nothing to show yet")
+    save.done[1](true)
+    _ = try question()
+    XCTAssertEqual(activations, 1)
+  }
+
   func testCancelAndAWithdrawnUpdateTakeBackWhatTheSavePrepared() throws {
     let window = openWindow(), save = connectSave()
     pressRestart(in: window)
