@@ -97,6 +97,9 @@ The panel is a dialog "Boost for <host>". The switch is "Boost". Colors and font
 ("Newsletter banner"). Every hidden element is listed with Show, so picking is never the only way to undo. The code
 editor is a multi-line text field "CSS for <host>".
 
+The Library's search says the number of hits for each new text while the section shows: "3 results", "1 result" or "No
+results". The panel says "JavaScript changes after a reload." once each time that line appears.
+
 ## Answered questions (2026-11-05)
 
 - Direction: A, the panel from the address pill.
