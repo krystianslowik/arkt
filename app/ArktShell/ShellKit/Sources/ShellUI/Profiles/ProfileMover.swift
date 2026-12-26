@@ -19,6 +19,9 @@ public final class ProfileMover {
   var ask: @MainActor (ProfileMoveQuestion, NSWindow?, @escaping @MainActor (Bool) -> Void) -> Void = { _, _, answer in
     answer(false)
   }
+  var askForSpace: @MainActor (SpaceProfileQuestion, NSWindow?, @escaping @MainActor (Bool) -> Void) -> Void = {
+    _, _, answer in answer(false)
+  }
   private var sheet: DialogSheet?
   /// Where moved pages were, until their rows are shown: a pinned row's own address may be another.
   private var addresses: [NodeID: URL] = [:]
@@ -29,13 +32,15 @@ public final class ProfileMover {
     self.source = source
     self.engine = engine
     self.windows = windows
-    ask = { [weak self] question, window, answer in self?.present(question, on: window, answer: answer) }
+    ask = { [weak self] question, window, answer in self?.present(question.content, on: window, answer: answer) }
+    askForSpace = { [weak self] question, window, answer in
+      self?.present(question.content, on: window, answer: answer)
+    }
   }
 
-  private func present(_ question: ProfileMoveQuestion, on window: NSWindow?,
-                       answer: @escaping @MainActor (Bool) -> Void) {
+  private func present(_ content: DialogContent, on window: NSWindow?, answer: @escaping @MainActor (Bool) -> Void) {
     guard let window, window.attachedSheet == nil else { return answer(false) }
-    let sheet = DialogSheet(content: question.content)
+    let sheet = DialogSheet(content: content)
     sheet.onAnswer = { [weak self] response in
       self?.sheet = nil
       answer(response == .primary)
@@ -122,6 +127,7 @@ public final class ProfileMover {
       }
     }
     let isDone = !isHeld && write()
+    windows.forEach { $0.sidebarController.followProfileOfSpace() }       // the current Space can have another one now
     for page in released {
       page.window.splitState.closedPanes.remove(page.node)      // its page did not close for the user
       if source.profile(of: page.node) == page.window.engineProfile(ofTab: page.tab).rawValue {
@@ -140,6 +146,52 @@ public final class ProfileMover {
       window.activate(node: node)
     }
     return isDone
+  }
+
+  // MARK: A Space with another profile
+
+  enum SpaceChange: Equatable {
+    case done
+    /// The user said no, or the sidebar changed meanwhile.
+    case unchanged
+    /// The profile did not open: a text for the user.
+    case failed(String)
+  }
+
+  /// Gives `space` another profile (#611). Asks when it has a tab, and when it is its profile's last Space and a page
+  /// of that profile's Favorites is open; an empty Space changes at once. `done` is called once.
+  func changeProfile(of space: SpaceID, to profile: String, on window: NSWindow?,
+                     done: @escaping @MainActor (SpaceChange) -> Void) {
+    guard let info = source.space(space), info.profile != profile else { return done(.unchanged) }
+    let old = info.profile, tabs = self.tabs(of: space), name = source.shownProfileName(profile)
+    let change: @MainActor () -> Void = { [weak self] in
+      guard let self, source.space(space)?.profile == old,
+            exchange(self.tabs(of: space), write: { self.source.setProfile(space, to: profile) }) else {
+        return done(.unchanged)
+      }
+      if !hasSpace(old) { closeFavorites(of: old) }
+      done(.done)
+    }
+    let closes = !hasSpace(old, besides: space) && !openFavorites(of: old).isEmpty
+    guard !tabs.isEmpty || closes else { return change() }
+    let question = SpaceProfileQuestion(
+      space: info.title, profile: name, tabs: tabs.count,
+      hasOpenPage: tabs.contains { tab in windows().contains { $0.engineTab(of: tab) != nil } },
+      closesFavoritesOf: closes ? source.shownProfileName(old) : nil)
+    askForSpace(question, window) { [weak self] confirmed in
+      guard confirmed, let self else { return done(.unchanged) }
+      open(EngineProfileID(profile), onFailure: {
+        done(.failed("The \(name) profile didn't open, so \(info.title) keeps its profile."))
+      }, then: change)
+    }
+  }
+
+  private func tabs(of space: SpaceID) -> [NodeID] {
+    SidebarShare.tabs(in: source.children(of: .pinned(space)) + source.children(of: .today(space)), of: source)
+  }
+
+  private func hasSpace(_ profile: String, besides space: SpaceID? = nil) -> Bool {
+    source.spaceOrder.contains { $0 != space && source.space($0)?.profile == profile }
   }
 
   // MARK: Favorites no Space shows

@@ -30,3 +30,37 @@ struct ProfileMoveQuestion: Equatable {
 
   static let favorites = "Favorites"
 }
+
+/// The question before a Space gets another profile (#611). Its Favorites stay with the old one.
+struct SpaceProfileQuestion: Equatable {
+  var space: String
+  var profile: String
+  /// How many tabs the Space has, open or not.
+  var tabs: Int
+  /// One of them has an open page: only then is there text to lose.
+  var hasOpenPage: Bool
+  /// The old profile's name, when this is its last Space and a Favorite of it has an open page, which closes.
+  var closesFavoritesOf: String?
+
+  var title: String { "Use the \(profile) profile in \(space)?" }
+
+  var text: String {
+    var parts: [String] = []
+    if hasOpenPage {
+      parts.append("Its pages reload with the \(profile) profile's sign-ins and cookies. "
+        + "Text you typed in them is lost.")
+    } else if tabs > 0 {
+      parts.append("Its tabs open with the \(profile) profile's sign-ins and cookies.")
+    }
+    parts.append("\(space) then shows the \(profile) profile's Favorites.")
+    if let closesFavoritesOf {
+      parts.append("Open pages of the \(closesFavoritesOf) profile's Favorites close, "
+        + "and text you typed in them is lost.")
+    }
+    return parts.joined(separator: " ")
+  }
+
+  var content: DialogContent {
+    DialogContent(title: title, paragraphs: [.init(text)], primaryTitle: "Use Profile", cancelTitle: "Cancel")
+  }
+}
