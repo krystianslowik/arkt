@@ -123,6 +123,58 @@ final class ArktMarkMotionTests: XCTestCase {
     XCTAssertFalse(mark.player.isPlaying)
   }
 
+  /// A frame that cannot be drawn may have cost a second of waiting: the motion ends there.
+  func testTheFirstFailedFrameEndsTheMotion() async throws {
+    try await makeReady(mark)
+    var asked = 0
+    mark.draw = { renderer, shape, place, layer in
+      asked += 1
+      return asked < 4 ? renderer.draw(shape, at: place, in: layer) : .failed
+    }
+    mark.drivesDisplayLink = true
+    mark.playClose()
+    mark.playPress()
+    mark.step(by: 0.1)
+    XCTAssertEqual(mark.player.phase, .closing(0.1))
+    XCTAssertTrue(mark.player.pressWaits)
+    mark.step(by: 0.1)
+    XCTAssertEqual(mark.player.phase, .still)
+    XCTAssertFalse(mark.player.pressWaits)
+    XCTAssertFalse(mark.isRunning)
+    XCTAssertNil(mark.ribbonLayer)
+    XCTAssertEqual(mark.stillView.alphaValue, 1)
+    mark.step(by: 0.1)
+    XCTAssertEqual(asked, 4, "no other try")
+  }
+
+  /// With no picture free the frame is left out, and the motion goes on without waiting.
+  func testAScreenThatIsBehindLeavesFramesOut() async throws {
+    try await makeReady(mark)
+    var outcomes: [RibbonRenderer.Outcome] = []
+    mark.draw = { renderer, shape, place, layer in
+      if outcomes.count == 1 { for _ in 1..<layer.maximumDrawableCount { renderer.pictures.handOver() } }
+      outcomes.append(renderer.draw(shape, at: place, in: layer))
+      return outcomes[outcomes.count - 1]
+    }
+    mark.playClose()
+    mark.step(by: 0.1)
+    XCTAssertEqual(outcomes, [.drawn, .busy])
+    XCTAssertEqual(mark.player.phase, .closing(0.1))
+    XCTAssertEqual(mark.ribbonLayer?.opacity, 1, "the last picture stays")
+    _ = finish(mark)
+    XCTAssertEqual(mark.stillView.alphaValue, 1)
+    let renderer = try XCTUnwrap(mark.renderer)
+    XCTAssertFalse(renderer.pictures.isFull(of: 2), "the next motion starts with every picture free")
+  }
+
+  /// The paint is made once: opened first on a 1x display, it is not soft on a 2x one later.
+  func testThePaintIsMadeForAtLeastTwoPixelsAPoint() {
+    let side = ArktMarkMotionView.paintSide(markWidth: 176, scale: 2)
+    XCTAssertGreaterThanOrEqual(side, 2 * 176)
+    XCTAssertEqual(ArktMarkMotionView.paintSide(markWidth: 176, scale: 1), side)
+    XCTAssertGreaterThan(ArktMarkMotionView.paintSide(markWidth: 176, scale: 3), side)
+  }
+
   func testTheDisplayLinkRunsOnlyDuringAMotion() async throws {
     try await makeReady(mark)
     mark.drivesDisplayLink = true

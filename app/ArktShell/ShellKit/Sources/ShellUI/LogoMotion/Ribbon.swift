@@ -43,7 +43,7 @@ struct Ribbon: Sendable {
         creases[index] = rows.count
         for step in 1..<9 {
           names.append(Double(step) < 4.5 ? name : patch.surface)
-          rows.append(last.map { SIMD3($0.x, $0.y, mix(depth, patch.depth.0, Double(step) / 9)) })
+          rows.append(last.map { SIMD3($0.x, $0.y, Blend.mix(depth, patch.depth.0, Double(step) / 9)) })
         }
       }
       starts.append(rows.count)
@@ -89,7 +89,7 @@ struct Ribbon: Sendable {
         sum += weight * widths[other]
         weights += weight
       }
-      return mix(mix(84, sum / weights, 0.7), widths[row], smooth(stem - 70, stem + 70, along[row]))
+      return Blend.mix(Blend.mix(84, sum / weights, 0.7), widths[row], Blend.smooth(stem - 70, stem + 70, along[row]))
     }
     rest = rows
     surfaces = names
@@ -106,7 +106,7 @@ struct Ribbon: Sendable {
   }
 
   /// How far a row has taken its resting outline; late, so a free part keeps the ribbon's even width.
-  static func hold(_ fold: Double) -> Double { smooth(0.62, 1, fold) }
+  static func hold(_ fold: Double) -> Double { Blend.smooth(0.62, 1, fold) }
 
   /// One row of a pose: where it is, its axes, and how far it is folded (1 is the mark).
   struct Row: Sendable {
@@ -123,13 +123,14 @@ struct Ribbon: Sendable {
     rows.reserveCapacity(rowCount)
     for row in 0..<rowCount - 1 {
       let folded = (fold[row] + fold[row + 1]) / 2, step = along[row + 1] - along[row]
-      let settled = smooth(0.5, 1, folded)
-      let own = turns[row] * (settled * folded), soft = softTurns[row] * ((1 - settled) * pow(clamped(folded), 0.55))
+      let settled = Blend.smooth(0.5, 1, folded)
+      let own = turns[row] * (settled * folded)
+      let soft = softTurns[row] * ((1 - settled) * pow(Blend.clamped(folded), 0.55))
       let extra = SIMD3(twist[row] + twist[row + 1], bend[row] + bend[row + 1], sway[row] + sway[row + 1])
       let turn = own + soft + extra * (step / 2), way = ways[row]
       let last = rows[row]
       rows.append(Row(
-        center: last.center + last.axes * SIMD3(mix(step, way.x, settled), way.y * settled, way.z * settled),
+        center: last.center + last.axes * SIMD3(Blend.mix(step, way.x, settled), way.y * settled, way.z * settled),
         axes: last.axes * rotation(turn), fold: fold[row + 1]))
     }
     return rows
@@ -137,14 +138,14 @@ struct Ribbon: Sendable {
 
   /// How much of its resting outline a row has: all of it at the foot, whose end is drawn by the outline.
   func outlineShare(_ row: Int, fold: Double) -> Double {
-    max(Self.hold(fold), smooth(length - 75, length - 20, along[row]))
+    max(Self.hold(fold), Blend.smooth(length - 75, length - 20, along[row]))
   }
 
   /// A point of a posed row, before perspective: what the vertex shader works out.
   func point(_ row: Int, _ column: Int, in pose: [Row]) -> SIMD3<Double> {
     let posed = pose[row], share = outlineShare(row, fold: posed.fold), own = local[row][column]
     let across = (Double(column) / Double(Self.columns) - 0.5) * freeWidths[row]
-    return posed.center + posed.axes * SIMD3(own.x * share, mix(across, own.y, share), own.z * share)
+    return posed.center + posed.axes * SIMD3(own.x * share, Blend.mix(across, own.y, share), own.z * share)
   }
 }
 
@@ -166,13 +167,16 @@ struct RibbonShape: Sendable {
 
 // MARK: - Arithmetic
 
-func clamped(_ x: Double) -> Double { min(1, max(0, x)) }
-func mix(_ a: Double, _ b: Double, _ t: Double) -> Double { a + (b - a) * t }
+/// The ribbon's and its motions' ways between two values.
+enum Blend {
+  static func clamped(_ x: Double) -> Double { min(1, max(0, x)) }
+  static func mix(_ a: Double, _ b: Double, _ t: Double) -> Double { a + (b - a) * t }
 
-/// 0 below `from`, 1 above `to`, and a curve that is flat at both ends between them.
-func smooth(_ from: Double, _ to: Double, _ x: Double) -> Double {
-  let t = clamped((x - from) / (to - from))
-  return t * t * (3 - 2 * t)
+  /// 0 below `from`, 1 above `to`, and a curve that is flat at both ends between them.
+  static func smooth(_ from: Double, _ to: Double, _ x: Double) -> Double {
+    let t = clamped((x - from) / (to - from))
+    return t * t * (3 - 2 * t)
+  }
 }
 
 private func normalized(_ v: SIMD3<Double>) -> SIMD3<Double> {

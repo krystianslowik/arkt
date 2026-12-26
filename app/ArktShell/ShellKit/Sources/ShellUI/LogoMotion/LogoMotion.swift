@@ -55,7 +55,7 @@ struct LogoMotion: Sendable {
   struct Track: Sendable {
     let from, at, length: Double
     let curve: Curve
-    func callAsFunction(_ time: Double) -> Double { mix(from, 1, curve((time - at) / length)) }
+    func callAsFunction(_ time: Double) -> Double { Blend.mix(from, 1, curve((time - at) / length)) }
   }
 
   /// Up and down in one bow. The speed has no jump, and the way down ends softly.
@@ -91,8 +91,8 @@ struct LogoMotion: Sendable {
 
     func callAsFunction(_ time: Double) -> Double {
       let index = min(Double(samples.count - 2), max(0, time * Self.rate)), whole = Int(index)
-      let value = mix(samples[whole], samples[whole + 1], index - Double(whole))
-      return value * (1 - smooth(quiet.from, quiet.to, time))
+      let value = Blend.mix(samples[whole], samples[whole + 1], index - Double(whole))
+      return value * (1 - Blend.smooth(quiet.from, quiet.to, time))
     }
   }
 
@@ -123,35 +123,35 @@ struct LogoMotion: Sendable {
   func close(at time: Double) -> RibbonShape {
     let tip = Close.tip(time), top = Close.top(time), open = 1 - Close.top.from
     let share = (top - Close.top.from) / open, middle = 16 * pow(share * (1 - share), 2)
-    let lift = pow(sin(.pi * clamped((time - Close.give.at) / Close.give.length)), 2) * Close.give.amount
+    let lift = pow(sin(.pi * Blend.clamped((time - Close.give.at) / Close.give.length)), 2) * Close.give.amount
     let bend = -foldSign * (trail(time) * Close.follow.amount / open + lift), lip = Close.lip * (1 - share)
     let foot = footTrail(time) * Close.foot.amount / open, twist = Close.twist * middle
-    let edge = smooth(Close.edge.0, Close.edge.1, share)
+    let edge = Blend.smooth(Close.edge.0, Close.edge.1, share)
     let fold = fold, length = length, closedUntil = closedUntil, handover = handover
     return RibbonShape(
-      fold: { $0 < closedUntil ? 1 : mix(tip, top, smooth(handover - 40, handover + 40, $0)) },
+      fold: { $0 < closedUntil ? 1 : Blend.mix(tip, top, Blend.smooth(handover - 40, handover + 40, $0)) },
       bend: { bend * hump(fold, fold + 300, $0) + lip * hump(length - 190, length + 30, $0) },
       sway: { foot * hump(fold + 10, fold + 230, $0) },
       twist: { twist * hump(fold - 20, fold + 300, $0) },
       settle: { place, folded in
-        let atFold = smooth(fold - 45, fold - 15, place) * (1 - smooth(fold + 25, fold + 70, place))
-        return max(smooth(0.55, 1, folded), edge * atFold)
+        let atFold = Blend.smooth(fold - 45, fold - 15, place) * (1 - Blend.smooth(fold + 25, fold + 70, place))
+        return max(Blend.smooth(0.55, 1, folded), edge * atFold)
       },
-      cover: smooth(Close.cover.0, Close.cover.1, share))
+      cover: Blend.smooth(Close.cover.0, Close.cover.1, share))
   }
 
   /// The lift at a time. `from` is the lift at the moment of a new press: it fades while the new one starts, so
   /// nothing jumps.
   static func pressState(at time: Double, from: PressState = .zero) -> PressState {
-    let lead = clamped((time - Press.lead.at) / Press.lead.length)
-    let side = clamped((time - Press.side.at) / Press.side.length)
-    let rest = clamped((time - Press.rest.at) / Press.rest.length)
-    let ahead = 6.75 * lead * pow(1 - lead, 2) * cos(.pi * smooth(0.1, 0.75, lead))
+    let lead = Blend.clamped((time - Press.lead.at) / Press.lead.length)
+    let side = Blend.clamped((time - Press.side.at) / Press.side.length)
+    let rest = Blend.clamped((time - Press.rest.at) / Press.rest.length)
+    let ahead = 6.75 * lead * pow(1 - lead, 2) * cos(.pi * Blend.smooth(0.1, 0.75, lead))
     let swing = pow(sin(.pi * lead), 2) * sin(2 * .pi * side)
     let settle = pow(sin(.pi * rest), 2) * cos(.pi * rest * 0.9)
     let state = PressState(Press.root(time), Press.tip(time), Press.lead.amount * ahead,
                            Press.side.amount * swing - Press.rest.amount * settle)
-    return state + from * (1 - smooth(0, Press.handover, time))
+    return state + from * (1 - Blend.smooth(0, Press.handover, time))
   }
 
   func press(_ state: PressState) -> RibbonShape {
@@ -160,7 +160,7 @@ struct LogoMotion: Sendable {
       bend: { state.x * hump(length - 200, length - 60, $0) + state.y * hump(length - 120, length + 10, $0) },
       sway: { state.w * hump(length - 250, length - 40, $0) },
       twist: { state.z * hump(length - 190, length + 10, $0) },
-      settle: { place, _ in 1 - lifted * smooth(length - 190, length - 105, place) },
+      settle: { place, _ in 1 - lifted * Blend.smooth(length - 190, length - 105, place) },
       perspective: 1.0 / 900)
   }
 }

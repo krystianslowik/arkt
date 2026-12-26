@@ -18,7 +18,8 @@ struct ArktMarkPlayer {
   /// Whether there is a ribbon to move.
   enum Ribbon { case ready, preparing, unavailable }
 
-  /// How long Close may wait for the ribbon. After that the still mark fades in: a late start looks like a mistake.
+  /// About how long Close may wait for the ribbon, counted in frames: longer on a busy Mac. After that the still
+  /// mark fades in: a late start looks like a mistake.
   static let patience = 0.25
   static let fadeIn = 0.25, dim = 0.35, dimDepth = 0.22
 
@@ -91,17 +92,17 @@ struct ArktMarkPlayer {
   /// then the ribbon goes: the edges cannot twitch.
   var opacity: (mark: Double, ribbon: Double) {
     func landing(_ time: Double, _ end: Double) -> (mark: Double, ribbon: Double) {
-      (smooth(end - 0.1, end - 0.045, time), 1 - smooth(end - 0.045, end, time))
+      (Blend.smooth(end - 0.1, end - 0.045, time), 1 - Blend.smooth(end - 0.045, end, time))
     }
     switch phase {
     case .still: return (1, 0)
     case .waiting: return (0, 0)
     case .closing(let time):
       let last = landing(time, LogoMotion.Close.end)
-      return (last.mark, last.ribbon * smooth(0, LogoMotion.Close.show, time))
+      return (last.mark, last.ribbon * Blend.smooth(0, LogoMotion.Close.show, time))
     case .pressing(let time, _): return landing(time, LogoMotion.Press.end)
-    case .fadingIn(let time): return (smooth(0, Self.fadeIn, time), 0)
-    case .dimming(let time): return (1 - Self.dimDepth * sin(.pi * clamped(time / Self.dim)), 0)
+    case .fadingIn(let time): return (Blend.smooth(0, Self.fadeIn, time), 0)
+    case .dimming(let time): return (1 - Self.dimDepth * sin(.pi * Blend.clamped(time / Self.dim)), 0)
     }
   }
 

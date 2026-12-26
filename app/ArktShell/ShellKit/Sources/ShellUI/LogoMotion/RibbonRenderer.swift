@@ -1,6 +1,7 @@
 import Metal
 import QuartzCore
 import simd
+import Synchronization
 
 /// Draws the ribbon with Metal. The CPU lays out 289 rows for a frame; the points, their normals and the shade are the
 /// GPU's work. Edges are smoothed with four samples.
@@ -64,6 +65,19 @@ final class RibbonRenderer {
   private let vertices, indices, local, rest: any MTLBuffer
   private let indexCount: Int
   private var targets: (color: any MTLTexture, depth: any MTLTexture)?
+  private(set) var pictures = PicturesOnTheWay()
+
+  enum Outcome { case drawn, busy, failed }
+
+  /// The frames handed to the screen that it has not shown yet. Counted, because `nextDrawable()` blocks its thread for
+  /// up to a second when the layer has no picture free.
+  final class PicturesOnTheWay: Sendable {
+    private let count = Mutex(0)
+    /// One of the layer's pictures is on the screen; with all the others on the way there is none to draw in.
+    func isFull(of pictures: Int) -> Bool { count.withLock { $0 >= pictures - 1 } }
+    func handOver() { count.withLock { $0 += 1 } }
+    func wasShown() { count.withLock { $0 -= 1 } }
+  }
 
   /// The slow part. Nil without Metal, or when something of it cannot be made.
   @concurrent
@@ -196,11 +210,15 @@ final class RibbonRenderer {
   }
 
   /// Draws a frame together with the layer changes of the current transaction, so the still mark and the ribbon change
-  /// places in one screen refresh. The layer has `presentsWithTransaction` on.
-  @discardableResult
-  func draw(_ shape: RibbonShape, at placement: Placement, in layer: CAMetalLayer) -> Bool {
+  /// places in one screen refresh. The layer has `presentsWithTransaction` on. When the screen is behind, the frame is
+  /// left out and the last picture stays: the main thread does not wait for a free one.
+  func draw(_ shape: RibbonShape, at placement: Placement, in layer: CAMetalLayer) -> Outcome {
+    guard !pictures.isFull(of: layer.maximumDrawableCount) else { return .busy }
     guard let drawable = layer.nextDrawable(), let commands = encode(shape, at: placement, into: drawable.texture)
-    else { return false }
+    else { return .failed }
+    let pictures = pictures
+    pictures.handOver()
+    drawable.addPresentedHandler { _ in pictures.wasShown() }
     commands.commit()
     commands.waitUntilScheduled()
     drawable.present()
@@ -224,6 +242,9 @@ final class RibbonRenderer {
     return targets
   }
 
-  /// Gives the size-dependent memory back between two motions.
-  func releaseTargets() { targets = nil }
+  /// Between two motions: gives the size-dependent memory back, and forgets the pictures of the layer that is gone.
+  func endMotion() {
+    targets = nil
+    pictures = PicturesOnTheWay()
+  }
 }

@@ -91,8 +91,9 @@ As built, Close at 0.10, 0.16 and 0.22 s, then Press at 0.07 and 0.14 s:
 ![Five moments, light](screens/about-motion-light.png)
 ![Five moments, dark](screens/about-motion-dark.png)
 
-The ribbon is made when the window opens, off the main thread. The mark's place stays empty until then, at most 0.25 s;
-after that the mark fades in as with Reduce Motion, and Close does not play late.
+The ribbon is made when the window opens, off the main thread. The mark's place stays empty until then, for about 0.25 s
+at most (counted in frames, so longer on a busy Mac); after that the mark fades in as with Reduce Motion, and Close does
+not play late. A frame that cannot be drawn ends the motion with the still mark.
 
 ## Accessibility
 

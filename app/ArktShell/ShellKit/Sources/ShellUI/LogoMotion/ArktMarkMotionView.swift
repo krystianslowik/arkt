@@ -20,6 +20,8 @@ final class ArktMarkMotionView: NSView {
   var makeRenderer: @MainActor (Int) async -> RibbonRenderer? = { side in
     await RibbonRenderer.makeParts(paintSide: side).flatMap { RibbonRenderer($0) }
   }
+  var draw: @MainActor (RibbonRenderer, RibbonShape, RibbonRenderer.Placement, CAMetalLayer) -> RibbonRenderer.Outcome
+    = { $0.draw($1, at: $2, in: $3) }
   /// The window server says this late, so tests give their own answer.
   var canBeSeen: @MainActor (NSWindow) -> Bool = { $0.occlusionState.contains(.visible) }
   /// Tests step the motion by hand.
@@ -79,8 +81,7 @@ final class ArktMarkMotionView: NSView {
   /// Makes the ribbon off the main thread, once.
   private func prepare() {
     guard renderer == nil, preparing == nil, !isUnavailable else { return }
-    let scale = bounds.width / ArktMarkView.drawnPart.width * (window?.backingScaleFactor ?? 2)
-    let side = Int(min(1_024, max(64, (ArktMarkView.canvas * scale).rounded(.up)))), make = makeRenderer
+    let side = Self.paintSide(markWidth: bounds.width, scale: window?.backingScaleFactor ?? 2), make = makeRenderer
     preparing = Task { [weak self] in
       let made = await make(side)
       guard let self, !Task.isCancelled else { return }
@@ -89,6 +90,12 @@ final class ArktMarkMotionView: NSView {
       self.isUnavailable = made == nil
       self.step(by: 0)
     }
+  }
+
+  /// The paint is made once, so for a 2x display also when the window is on a 1x one now.
+  static func paintSide(markWidth: CGFloat, scale: CGFloat) -> Int {
+    let pixels = ArktMarkView.canvas * markWidth / ArktMarkView.drawnPart.width * max(2, scale)
+    return Int(min(1_024, max(64, pixels.rounded(.up))))
   }
 
   // MARK: - Frames
@@ -130,25 +137,29 @@ final class ArktMarkMotionView: NSView {
     CATransaction.begin()
     defer { CATransaction.commit() }
     CATransaction.setDisableActions(true)
-    var opacity = player.opacity
     if let renderer, let shape = player.shape(renderer.motion) {
       let layer = ribbonLayer ?? addRibbonLayer(renderer)
-      layer.opacity = Float(opacity.ribbon)
+      layer.opacity = Float(player.opacity.ribbon)
       let scale = window?.backingScaleFactor ?? 2
       layer.contentsScale = scale
       layer.frame = ribbonFrame
       let pixels = CGSize(width: (ribbonFrame.width * scale).rounded(), height: (ribbonFrame.height * scale).rounded())
       if layer.drawableSize != pixels { layer.drawableSize = pixels }
-      if !renderer.draw(shape, at: Self.placement(markWidth: bounds.width, scale: scale), in: layer) {
-        opacity = (1, 0)                               // no picture this time: the still mark, not a hole
-        layer.opacity = 0
+      if draw(renderer, shape, Self.placement(markWidth: bounds.width, scale: scale), layer) == .failed {
+        player.stop()                                  // the still mark, and no second try that may take as long
+        removeRibbonLayer()
       }
-    } else if let layer = ribbonLayer {
-      layer.removeFromSuperlayer()
-      ribbonLayer = nil
-      renderer?.releaseTargets()
+    } else {
+      removeRibbonLayer()
     }
-    stillView.alphaValue = opacity.mark
+    stillView.alphaValue = player.opacity.mark
+  }
+
+  private func removeRibbonLayer() {
+    guard let layer = ribbonLayer else { return }
+    layer.removeFromSuperlayer()
+    ribbonLayer = nil
+    renderer?.endMotion()
   }
 
   private var ribbonFrame: CGRect { bounds.insetBy(dx: -bounds.width * Self.room, dy: -bounds.width * Self.room) }

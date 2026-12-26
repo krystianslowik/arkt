@@ -86,7 +86,7 @@ extension RibbonOutline.Patch {
         let start = left[0] * ((1 - u) * (1 - v)) + right[0] * ((1 - u) * v)
         let end = left[rows] * (u * (1 - v)) + right[rows] * (u * v)
         let point = edges - start - end
-        return SIMD3(point.x, point.y, mix(depth.0, depth.1, u))
+        return SIMD3(point.x, point.y, Blend.mix(depth.0, depth.1, u))
       }
     }
   }
