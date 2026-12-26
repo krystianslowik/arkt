@@ -1150,7 +1150,7 @@ extension ShellWindowController: NSMenuItemValidation {
   /// Titles the Toggle Toolbar and Show / Hide Sidebar items for the current state (KB-018, KB-017) and validates the Split View items (S5) and Delete
   /// Space (#206). Every other item stays enabled, as it was before this controller validated menu items.
   ///
-  /// While a sheet is open every item is off: with the sheet key, AppKit still sends an action to this window behind it.
+  /// While a sheet is open every item is off: AppKit sends an action the sheet does not take to this window behind it.
   public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
     if onboarding != nil { return false }               // the first run covers the browser
     let isEnabled = isMenuItemEnabled(menuItem)         // sets the titles too
