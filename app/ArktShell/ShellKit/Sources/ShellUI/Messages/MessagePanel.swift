@@ -29,10 +29,18 @@ final class MessagePanel: AnchoredPanel {
   private let behind = PopoverBodyView(content: NSView())
   private var width: CGFloat
   /// The widest a status line may be; the find bar can take some of the page.
-  var statusWidth: CGFloat { didSet { if statusWidth != oldValue { layoutContent() } } }
+  var statusWidth: CGFloat {
+    didSet {
+      guard statusWidth != oldValue else { return }
+      layoutContent()
+      keepKeyboardFocus()                                // the width can hide or show a line's button
+    }
+  }
 
   var onChoice: (@MainActor (PermissionRequest, PermissionChoice) -> Void)?
   var onAction: (@MainActor (Infobar, InfobarAction) -> Void)?
+  /// A press on an infobar's Captured Surface Control button (#931).
+  var onSiteControls: (@MainActor (Infobar) -> Void)?
   /// The keyboard left: Tab went past an end, or the page gets its own focus back (nil).
   var onKeyboardExit: (@MainActor (PageFocusEdge?) -> Void)?
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
@@ -109,6 +117,10 @@ final class MessagePanel: AnchoredPanel {
         guard let self, let line else { return }
         onAction?(line.infobar, action)
       }
+      line.onSiteControls = { [weak self, weak line] in
+        guard let self, let line else { return }
+        onSiteControls?(line.infobar)
+      }
       let body = PopoverBodyView(content: line, corner: ShellRadius.bar)
       root.addSubview(body)
       bodies.append(body)
@@ -148,6 +160,10 @@ final class MessagePanel: AnchoredPanel {
       view.onAction = { [weak self, weak view] action in
         guard let self, let view, !isProtected else { return }
         onAction?(view.infobar, action)
+      }
+      view.onSiteControls = { [weak self, weak view] in
+        guard let self, let view, !isProtected else { return }
+        onSiteControls?(view.infobar)
       }
       return view
     }
@@ -348,6 +364,7 @@ final class MessagePanel: AnchoredPanel {
   func detach() {
     onChoice = nil
     onAction = nil
+    onSiteControls = nil
   }
 
   /// Takes the panel down: a 0.10 s fade, or at once when `keyboard`. The page gets the keyboard
@@ -417,10 +434,14 @@ final class MessagePanel: AnchoredPanel {
     postFocusChange(control)
   }
 
-  /// After a change: the keyboard stays on its control, or goes to where what is up now starts.
+  /// After a change: the keyboard stays on its control, or goes to where its line starts when only the control went,
+  /// else to where what is up now starts.
   private func keepKeyboardFocus() {
     guard let control = keyboardFocusedControl else { return }
-    if !items.contains(where: { $0.keyboardControls.contains { $0 === control } }), !focusKeyboard() {
+    if control.isHidden, let item = items.first(where: { control.isDescendant(of: $0) }),
+       !item.keyboardControls.isEmpty {
+      keyboardFocusedControl = item.keyboardControls[item.keyboardStart]
+    } else if !items.contains(where: { $0.keyboardControls.contains { $0 === control } }), !focusKeyboard() {
       endKeyboard(returningToPage: true)
       return
     }

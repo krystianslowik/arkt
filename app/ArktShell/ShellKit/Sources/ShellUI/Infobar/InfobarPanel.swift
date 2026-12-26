@@ -93,6 +93,8 @@ final class InfobarPanel: AnchoredPanel {
   /// A click on a row: the infobar and what was clicked. The owner sends it to the engine; the row stays until the
   /// engine's next list drops it.
   var onAction: (@MainActor (Infobar, InfobarAction) -> Void)?
+  /// A press on a row's Captured Surface Control button (#931).
+  var onSiteControls: (@MainActor (Infobar) -> Void)?
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
   /// The keyboard left the strip by Esc or F6, or with the strip going down while it held it (no edge: the page gets
   /// its own focus back), or by Tab past the last control or Shift-Tab before the first (#930: the page's first or
@@ -107,11 +109,11 @@ final class InfobarPanel: AnchoredPanel {
     NSAccessibility.post(element: control.listedAccessibilityElements.first ?? control,
                          notification: .focusedUIElementChanged)
   }
-  /// The control VoiceOver was last told about: its infobar, its index in the row and its label. A row refreshed with
-  /// new buttons keeps the same entry, so a new list that leaves the keyboard where it was tells nothing again.
-  private var announcedFocus: (id: InfobarID, index: Int, label: String?)?
-  /// What the control the keyboard is on does, so that a new list finds it again.
-  private var focusedAction: InfobarAction?
+  /// The control VoiceOver was last told about: its infobar, what it does and its label. A row refreshed with new
+  /// buttons keeps the same entry, so a new list or width that leaves the keyboard where it was tells nothing again.
+  private var announcedFocus: (id: InfobarID, control: InfobarControl?, label: String?)?
+  /// The control the keyboard is on, so that a new list or width finds it again.
+  private var focusedName: InfobarControl?
   private var isShown = false
 
   init(infobars: [Infobar], width: CGFloat) {
@@ -199,8 +201,8 @@ final class InfobarPanel: AnchoredPanel {
   /// leaves, on a key that moves nothing, or on a new list that leaves it on the same control.
   private func showKeyboardFocus() {
     let focused = keyboardFocusedControl
-    focusedAction = keyboardFocus.flatMap { focus in
-      rows.first { $0.infobar.id == focus.id }?.keyboardAction(at: focus.index)
+    focusedName = keyboardFocus.flatMap { focus in
+      rows.first { $0.infobar.id == focus.id }?.keyboardControl(at: focus.index)
     }
     for row in rows { row.showKeyboardFocus(on: focused) }
     stack.focusedControl = focused
@@ -209,19 +211,19 @@ final class InfobarPanel: AnchoredPanel {
       return
     }
     let label = focused.accessibilityLabel()
-    if let announced = announcedFocus, announced.id == focus.id, announced.index == focus.index,
+    if let announced = announcedFocus, announced.id == focus.id, announced.control == focusedName,
        announced.label == label { return }
-    announcedFocus = (focus.id, focus.index, label)
+    announcedFocus = (focus.id, focusedName, label)
     postFocusChange(focused)
   }
 
-  /// After a new list: the focus stays on its infobar's row and its control, wherever that is now, or moves to where
-  /// the row that took its place starts; the strip lets the keyboard go when no control is left.
+  /// After a new list or width: the focus stays on its infobar's row and its control, wherever that is now, or moves
+  /// to where the row that took its place starts; the strip lets the keyboard go when no control is left.
   private func keepKeyboardFocus() {
     guard let focus = keyboardFocus else { return }
     let reachable = rows.filter { !$0.keyboardControls.isEmpty }
     if let row = reachable.first(where: { $0.infobar.id == focus.id }) {
-      keyboardFocus = (row.infobar.id, row.keyboardIndex(of: focusedAction))
+      keyboardFocus = (row.infobar.id, row.keyboardIndex(of: focusedName))
     } else if let row = reachable.first {
       keyboardFocus = (row.infobar.id, row.keyboardStart)
     } else {
@@ -264,7 +266,7 @@ final class InfobarPanel: AnchoredPanel {
       let target = event.keyCode == KeyCode.down ? rowIndex + 1 : rowIndex - 1
       guard reachable.indices.contains(target) else { return true }
       let row = reachable[target]
-      keyboardFocus = (row.infobar.id, row.keyboardIndex(of: focusedAction))
+      keyboardFocus = (row.infobar.id, row.keyboardIndex(of: focusedName))
     default:
       return false
     }
@@ -292,6 +294,10 @@ final class InfobarPanel: AnchoredPanel {
         row.onAction = { [weak self, weak row] action in
           guard let self, let row else { return }
           onAction?(row.infobar, action)
+        }
+        row.onSiteControls = { [weak self, weak row] in
+          guard let self, let row else { return }
+          onSiteControls?(row.infobar)
         }
         stack.addSubview(row)
         next.append(row)
@@ -328,6 +334,7 @@ final class InfobarPanel: AnchoredPanel {
   func resize(width: CGFloat) {
     guard width != panel.frame.width else { return }
     resizeToContent(width: width)
+    keepKeyboardFocus()                                  // the width can hide or show a button
   }
 
   func reposition(anchoredTo anchor: NSRect) {
@@ -346,6 +353,7 @@ final class InfobarPanel: AnchoredPanel {
 
   func detach() {
     onAction = nil
+    onSiteControls = nil
   }
 
   /// Takes the strip down at once: no exit animation (design section 5). A strip that held the keyboard gives it back

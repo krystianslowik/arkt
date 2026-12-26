@@ -55,12 +55,16 @@ struct PageInfoModel: Equatable {
     var systemBlock: SystemPermissionBlock?
     /// "Turned off in macOS" or "Location Services off", under the title; nil without a block.
     var systemNote: String? { systemBlock?.note }
+    /// A policy or an extension decides the setting (#781): the pop-up shows it and is off.
+    var isManaged: Bool
+    /// What stands under the title. macOS comes first: it keeps the permission off whatever the setting is.
+    var note: String? { systemNote ?? (isManaged ? "Set by a policy or an extension" : nil) }
     /// VoiceOver reads the pop-up as "Location, turned off in macOS, Allow, pop-up button".
     var accessibilityLabel: String {
-      guard let systemBlock else { return title }
-      return "\(title), \(systemBlock.spokenNote)"
+      [title, systemBlock?.spokenNote, isManaged ? "set by a policy or an extension" : nil]
+        .compactMap { $0 }.joined(separator: ", ")
     }
-    var height: CGFloat { systemNote == nil ? PageInfoMetrics.rowHeight : PageInfoMetrics.notedRowHeight }
+    var height: CGFloat { note == nil ? PageInfoMetrics.rowHeight : PageInfoMetrics.notedRowHeight }
 
     init(_ permission: SitePermission, deniedInMacOS: SystemPermissionBlock? = nil) {
       kind = permission.kind
@@ -69,6 +73,7 @@ struct PageInfoModel: Equatable {
       setting = permission.setting
       options = permission.options.map { Option(setting: $0, title: PageInfoModel.title(of: $0)) }
       systemBlock = deniedInMacOS
+      isManaged = permission.isManaged
     }
   }
 
@@ -141,7 +146,7 @@ struct PageInfoModel: Equatable {
     state = .site
     siteDataText = info.siteData.map { Self.siteDataText($0, locale: locale) } ?? ""
     rows = info.permissions.map { Row($0, deniedInMacOS: deniedInMacOS[$0.kind]) }
-    canResetPermissions = !isReadOnly && info.permissions.contains { !$0.isDefault }
+    canResetPermissions = !isReadOnly && info.permissions.contains { !$0.isDefault && !$0.isManaged }
   }
 
   /// The address pill's glyph and its spoken security state for a page: nil for a page of the browser itself, whose

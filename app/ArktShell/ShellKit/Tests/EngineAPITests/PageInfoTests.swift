@@ -290,6 +290,39 @@ struct PageInfoTests {
     #expect(engine.openedSiteSettings.first?.origin == "https://alpha.example")
     #expect(engine.openedSiteSettings.first?.tab == id)
   }
+
+  // MARK: Managed settings (#781)
+
+  /// A policy or an extension decides a setting: neither a change nor a reset moves it, and nothing is announced.
+  @Test func aManagedSettingRefusesChangesAndOutlivesAReset() throws {
+    let engine = InMemoryEngine()
+    let id = try tab(engine, "https://fieldguide.example/")
+    let origin = "https://fieldguide.example"
+    let settings = try self.settings(engine)
+    settings.setPermission(.camera, to: .allow, forOrigin: origin, from: id)
+    settings.setPermission(.location, to: .allow, forOrigin: origin, from: id)
+    engine.setManagedPermission(.camera, to: .block, forOrigin: origin)
+    func permission(_ kind: SitePermissionKind) throws -> SitePermission {
+      try #require(settings.pageInfo(of: id)?.permissions.first { $0.kind == kind })
+    }
+    #expect(try permission(.camera).isManaged)
+    #expect(try permission(.camera).setting == .block, "it wins over the site's own setting")
+    #expect(try !permission(.location).isManaged)
+
+    let recorder = EventRecorder(engine)
+    settings.setPermission(.camera, to: .allow, forOrigin: origin, from: id)
+    #expect(recorder.events(for: id).isEmpty)
+    settings.resetPermissions(forOrigin: origin, from: id)
+    #expect(recorder.events(for: id) == [.pageInfoChanged(id)])
+    #expect(try permission(.camera).setting == .block)
+    #expect(try permission(.location).isDefault)
+    settings.resetPermissions(forOrigin: origin, from: id)
+    #expect(recorder.events(for: id).count == 1, "only the managed one is left, so nothing changes")
+    #expect(settings.sitesWithPermissions().first?.permissions.map(\.isManaged) == [true])
+
+    engine.setManagedPermission(.camera, to: nil, forOrigin: origin)
+    #expect(try permission(.camera).setting == .allow, "the site's own setting is back")
+  }
 }
 
 /// Rule 26 of the shared contract on InMemoryEngine.

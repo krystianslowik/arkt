@@ -211,6 +211,8 @@ extension InMemoryEngine {
     let wasInstalled = installedExtensions.contains { $0.id == extensionID }
     knownExtensionIDs.remove(extensionID)
     pinnedExtensionIDs.removeAll { $0 == extensionID }
+    turnedOffActions[extensionID] = nil
+    turnedOffCommands[extensionID] = nil
     installedExtensions.removeAll { $0.id == extensionID }
     for window in listing { actions[window]?.removeAll { $0.extensionID == extensionID } }
     if hadCommands { extensionCommands.removeAll { $0.id.extensionID == extensionID } }

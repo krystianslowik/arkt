@@ -7,7 +7,8 @@ import Foundation
 
 extension InMemoryEngine {
   /// Turning off removes the extension's actions from every window and turning on restores them, each window with
-  /// `.extensionActionsChanged`, then `.installedExtensionsChanged`. `canDisable` false answers `.refused`; an id in
+  /// `.extensionActionsChanged`; its commands go and come back with their saved shortcuts, unchecked, with
+  /// `.commandsChanged` (#1033); then `.installedExtensionsChanged`. `canDisable` false answers `.refused`; an id in
   /// `permissionApprovalIDs` answers `.needsPermissionApproval` to turning on.
   public func setExtensionEnabled(_ extensionID: String, enabled: Bool) -> ExtensionEnableResult {
     guard let index = installedExtensions.firstIndex(where: { $0.id == extensionID }) else { return .unknownExtension }
@@ -16,6 +17,7 @@ extension InMemoryEngine {
     if enabled, permissionApprovalIDs.contains(extensionID) { return .needsPermissionApproval }
     installedExtensions[index].isEnabled = enabled
     moveActions(of: [extensionID], enabled: enabled)
+    moveCommands(of: [extensionID], enabled: enabled)
     hub.emit(EngineExtensionEvent.installedExtensionsChanged)
     return .applied
   }
@@ -54,6 +56,7 @@ extension InMemoryEngine {
     }
     guard changed else { return }
     moveActions(of: turned, enabled: enabled)
+    moveCommands(of: turned, enabled: enabled)
     hub.emit(EngineExtensionEvent.installedExtensionsChanged)
   }
 
@@ -78,6 +81,23 @@ extension InMemoryEngine {
       }
     }
     for window in windowIDs where touched.contains(window) { hub.emit(.extensionActionsChanged(window)) }
+  }
+
+  /// Takes the extensions' commands out of the list (off) or puts them back as they were (on), as the engine lists only
+  /// enabled extensions' commands and loads one with its saved shortcuts. One `.commandsChanged` when the list changed.
+  private func moveCommands(of extensionIDs: [String], enabled: Bool) {
+    let before = extensionCommands
+    for id in extensionIDs {
+      if enabled {
+        extensionCommands += turnedOffCommands.removeValue(forKey: id) ?? []
+      } else {
+        let kept = extensionCommands.filter { $0.id.extensionID == id }
+        guard !kept.isEmpty else { continue }
+        turnedOffCommands[id] = kept
+        extensionCommands.removeAll { $0.id.extensionID == id }
+      }
+    }
+    if extensionCommands != before { hub.emit(EngineExtensionEvent.commandsChanged) }
   }
 
   /// Answers at once, without a sleep: `.developerModeOff` while developer mode is off; `.failed` with

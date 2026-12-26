@@ -238,7 +238,7 @@ extension ShellWindowController {
   /// The glyph of pane `index`'s Toolbar (#698): focuses that pane, as its other buttons do, then opens the window's
   /// page info panel for its tab below that glyph, or closes it. The panel follows the focused tab, so focusing
   /// another pane closes it.
-  private func toggleSiteControls(fromPane index: Int, bar: URLBarView) {
+  func toggleSiteControls(fromPane index: Int, bar: URLBarView) {
     guard bar.siteSymbol != nil, let tab = focusPaneForToolbar(index) else { return }
     splitState.pageInfoCard = pageInfo.toggle(for: tab, anchoredTo: bar) ? index : nil
   }
@@ -288,7 +288,7 @@ extension ShellWindowController {
   }
 
   /// Focuses pane `index` when it is not focused yet and returns its tab (nil: no page).
-  private func focusPaneForToolbar(_ index: Int) -> TabID? {
+  func focusPaneForToolbar(_ index: Int) -> TabID? {
     guard splitState.panes.indices.contains(index) else { return nil }
     let pane = splitState.panes[index]
     guard let tab = engineTab(of: pane) else { return nil }

@@ -212,6 +212,9 @@ final class AppSession {
   /// the shown tab. The Chromium engine passes false when the windows it queued before ready (a startup URL, an
   /// extension's `chrome.windows.create`) opened one already; then the default homepage stays out too (#809).
   func finishLaunch(opensWindow: Bool, links: [URL] = []) {
+    if extensionShortcutCheck == nil, let extensions = engine as? any EngineExtensions {
+      extensionShortcutCheck = ExtensionShortcutCheck(engine: extensions, editor: shortcutEditor)
+    }
     let window = opensWindow ? windows.openWindow() : windows.primary
     let homepage = opensWindow ? AppEnvironment.homepage : nil
     if let window {
@@ -465,6 +468,8 @@ final class AppSession {
   private var lookupBar: LittleArktLookupController?
   /// The system-wide ⌥⌘N (KB-045), created on the first sync; nil until then.
   private var littleArktHotKey: LittleArktHotKeyMonitor?
+  /// An extension turned on again does not take a key back from Arkt (#1033).
+  private var extensionShortcutCheck: ExtensionShortcutCheck?
 
   /// File > New Little Arkt Window (Cmd-Opt-N, KB-044) and the system-wide hotkey (KB-045): the quick lookup bar over
   /// the current desktop. Return opens the result in a new Little Arkt window.

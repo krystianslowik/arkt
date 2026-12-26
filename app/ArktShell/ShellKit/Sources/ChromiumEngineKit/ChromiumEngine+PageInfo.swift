@@ -70,6 +70,7 @@ extension SitePermission {
     var options = permission.options.compactMap { ArktPermissionSetting(rawValue: $0.intValue) }
       .map(PermissionSetting.init(facade:))
     if !options.contains(setting) { options.append(setting) }
+    // `isManaged` keeps its default: the facade does not report it yet (#781).
     self.init(kind: kind, title: permission.title, setting: setting, isDefault: permission.isDefault,
               options: options)
   }

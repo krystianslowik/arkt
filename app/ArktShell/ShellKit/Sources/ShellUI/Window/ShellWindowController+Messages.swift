@@ -14,6 +14,7 @@ extension ShellWindowController {
     presenter.findBarShows = { [weak self] tab in self?.tabUnderFindBar == tab }
     presenter.dialogAbove = { [weak self] tab in self?.javaScriptDialogs.panel(for: tab)?.panel }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
+    presenter.showSiteControls = { [weak self] tab in self?.showSiteControls(of: tab) }
     return presenter
   }
 

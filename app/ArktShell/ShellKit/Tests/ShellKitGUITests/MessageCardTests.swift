@@ -308,4 +308,49 @@ final class MessageCardTests: XCTestCase {
     XCTAssertEqual(children.map(ObjectIdentifier.init),
                    stack.flatMap(\.listedAccessibilityElements).map { ObjectIdentifier($0 as AnyObject) })
   }
+
+  /// The Captured Surface Control button (#931) stands before the answers of the sharing line, goes when the page is
+  /// too narrow for all three, and asks the window for the page info.
+  func testTheSharingLineHasTheSurfaceControlButtonWhereItFits() throws {
+    var asked: [TabID] = []
+    presenter.showSiteControls = { asked.append($0) }
+    engine.raiseInfobar(in: tab, message: "Sharing this tab to meet.example", okTitle: "Stop sharing",
+                        cancelTitle: "Share this tab instead", isCloseable: false,
+                        surfaceControl: InfobarButton(title: "Scrolling and zooming"))
+    let line = try XCTUnwrap(try panel().statusLines.first)
+    let button = try XCTUnwrap(line.surfaceControlButton), cancel = try XCTUnwrap(line.cancelButton)
+    XCTAssertFalse(button.isHidden)
+    XCTAssertEqual(cancel.frame.minX, button.frame.maxX + 8)
+    XCTAssertGreaterThanOrEqual(button.frame.minX, 0)
+    button.performClick(nil)
+    XCTAssertEqual(asked, [tab])
+    XCTAssertTrue(engine.infobarActions.isEmpty)
+
+    window.setContentSize(NSSize(width: 380, height: 500))
+    presenter.refresh()
+    XCTAssertTrue(button.isHidden)
+    XCTAssertGreaterThanOrEqual(cancel.frame.minX, 0)
+  }
+
+  /// The keyboard is on the button when the page becomes too narrow for it: it goes to where the line starts, though a
+  /// question is up too, and the keys still work.
+  func testTheKeyboardStaysInTheSharingLineWhenItsButtonIsHidden() throws {
+    engine.raiseInfobar(in: tab, message: "Sharing this tab to meet.example", okTitle: "Stop sharing",
+                        cancelTitle: "Share this tab instead", isCloseable: false,
+                        surfaceControl: InfobarButton(title: "Scrolling and zooming"))
+    _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation]))
+    XCTAssertTrue(presenter.focusCard(of: tab, at: .first))
+    XCTAssertEqual(try focused(), "Scrolling and zooming")
+
+    window.setContentSize(NSSize(width: 380, height: 500))
+    presenter.refresh()
+    XCTAssertEqual(try focused(), "Stop sharing")
+    try press(KeyCode.tab, shift: true)
+    XCTAssertEqual(try focused(), "Share this tab instead")
+    window.setContentSize(NSSize(width: 980, height: 500))
+    presenter.refresh()
+    XCTAssertEqual(try focused(), "Share this tab instead")
+    try press(KeyCode.space)
+    XCTAssertEqual(engine.infobarActions.map(\.action), [.cancel])
+  }
 }

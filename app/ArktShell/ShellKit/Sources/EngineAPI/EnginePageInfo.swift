@@ -116,12 +116,16 @@ public struct SitePermission: Equatable, Sendable, Identifiable {
   public var isDefault: Bool
   /// What the pop-up offers, in the engine's order. Always contains `setting`.
   public var options: [PermissionSetting]
+  /// Something other than the user decides the setting (a policy, an extension, a supervised account), so the user
+  /// cannot change it here (#781). Says nothing about `isDefault`: a managed setting can equal the default or not.
+  public var isManaged: Bool
 
   public var id: SitePermissionKind { kind }
 
   public init(kind: SitePermissionKind, title: String, setting: PermissionSetting, isDefault: Bool,
-              options: [PermissionSetting] = PermissionSetting.allCases) {
+              options: [PermissionSetting] = PermissionSetting.allCases, isManaged: Bool = false) {
     self.kind = kind; self.title = title; self.setting = setting; self.isDefault = isDefault; self.options = options
+    self.isManaged = isManaged
   }
 }
 
@@ -199,13 +203,14 @@ public protocol EngineSiteSettings: AnyObject {
   /// Every site of the normal profile with a permission that is not at the default, sorted by host.
   func sitesWithPermissions() -> [SitePermissions]
   /// Sets one permission of the site in the profile of `tab`. A setting the permission does not offer, or the one it
-  /// already has, changes nothing and announces nothing; a change is announced with `.pageInfoChanged` on every tab of
+  /// already has, or any setting of a managed permission (`SitePermission.isManaged`), changes nothing and announces
+  /// nothing; a change is announced with `.pageInfoChanged` on every tab of
   /// the site in that profile.
   func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String,
                      from tab: TabID)
   /// Puts every permission of the site in the profile of `tab` back to the default: the site's own exceptions go (in
-  /// Chromium the origin-scoped ones; a broader `[*.]host` exception stays, as with its page info). Cookies and site
-  /// data stay.
+  /// Chromium the origin-scoped ones; a broader `[*.]host` exception stays, as with its page info). Managed
+  /// permissions, cookies and site data stay.
   func resetPermissions(forOrigin origin: String, from tab: TabID)
   /// The page info panel of `tab` opened (#782). Until `pageInfoDidClose(tab:)` or the tab closing, the engine counts
   /// the site's data for this tab's reads, and announces `.pageInfoChanged` when a new count differs from the one it
