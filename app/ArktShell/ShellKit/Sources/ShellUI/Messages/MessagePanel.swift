@@ -61,6 +61,7 @@ final class MessagePanel: AnchoredPanel {
     root.wantsLayer = true
     cardHost.wantsLayer = true
     window.contentView = root
+    window.initialFirstResponder = root                  // else AppKit starts editing a card's field as it comes up
     behind.hideFromAccessibility()
     root.addSubview(behind)
     root.addSubview(cardHost)

@@ -91,14 +91,15 @@ final class PagePromptSheetTests: XCTestCase {
   }
 
   func testInALowNarrowPageTheSheetScrollsAndStaysInside() throws {
-    page.setFrameSize(NSSize(width: 300, height: 220))
+    // With its buttons in a stack the sheet needs 267: the title, `leastMiddle` and the buttons always show.
+    page.setFrameSize(NSSize(width: 300, height: 280))
     let many = PagePrompt.Request.certificate((0..<30).map {
       ClientCertificate(id: "\($0)", name: String(repeating: "Name ", count: 30), issuer: "CA", expires: nil)
     })
     let sheet = try raise(many)
     sheet.view.layoutSubtreeIfNeeded()
     XCTAssertEqual(sheet.panel.frame.width, 276)
-    XCTAssertLessThanOrEqual(sheet.panel.frame.height, 220)
+    XCTAssertLessThanOrEqual(sheet.panel.frame.height, 280)
     XCTAssertTrue(sheet.view.bounds.contains(sheet.view.confirmButton.frame))
     XCTAssertTrue(sheet.view.bounds.contains(sheet.view.cancelButton.frame))
   }

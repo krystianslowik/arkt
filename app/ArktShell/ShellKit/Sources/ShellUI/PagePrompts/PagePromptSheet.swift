@@ -65,6 +65,8 @@ final class PagePromptSheet: AnchoredPanel {
     window.hasShadow = true
     window.contentView = frameView
     window.becomesKeyOnlyIfNeeded = true
+    // Else AppKit starts editing the first field as the sheet comes up, though the keyboard is elsewhere.
+    window.initialFirstResponder = frameView
     window.setAccessibilitySubrole(.dialog)
     window.setAccessibilityLabel(content.spokenName)
     panel = window
