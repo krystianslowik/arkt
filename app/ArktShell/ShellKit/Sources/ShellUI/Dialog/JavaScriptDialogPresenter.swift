@@ -58,9 +58,6 @@ extension JavaScriptDialog {
     let accepted = kind == .alert || answer != .cancel
     return (accepted, accepted && kind == .prompt ? input : nil)
   }
-
-  /// Where the dialog's panel sits on the page: every kind hangs from the card's top edge (#584, #693).
-  var panelAttachment: DialogPanel.Attachment { .topEdge }
 }
 
 /// Shows each pending JavaScript dialog of the tabs the window shows, one per tab, over its dimmed page, and answers
@@ -157,7 +154,7 @@ public final class JavaScriptDialogPresenter {
   private func present(_ tab: TabID) {
     guard let dialog = pending[tab] else { return }
     host.place(tab, maxWidth: 420) { width in
-      let panel = DialogPanel(content: .javaScriptDialog(dialog, width: width), attachment: dialog.panelAttachment)
+      let panel = DialogPanel(content: .javaScriptDialog(dialog, width: width))
       if let reduceMotion { panel.reduceMotion = reduceMotion }
       if let clock { panel.clock = clock }
       if let isOnScreen { panel.isOnScreen = isOnScreen }

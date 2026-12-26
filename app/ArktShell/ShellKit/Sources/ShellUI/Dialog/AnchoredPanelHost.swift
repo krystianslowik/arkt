@@ -18,7 +18,6 @@ protocol AnchoredPanel: AnyObject {
 extension DialogPanel: AnchoredPanel {
   func detach() {
     onAnswer = nil
-    onDismiss = nil
   }
 }
 
@@ -163,13 +162,13 @@ final class AnchoredPanelHost {
     show(panel, window, view, frame)
   }
 
-  /// Takes the tab's panel down at once, with no answer to the engine.
-  func dismiss(_ tab: TabID) {
+  /// Takes the tab's panel down, at once unless `keyboard` is false, with no answer to the engine.
+  func dismiss(_ tab: TabID, keyboard: Bool = true) {
     guard let entry = entries.removeValue(forKey: tab) else { return }
     if let dialog = entry.panel as? DialogPanel { willDismiss?(tab, dialog) }
     for observer in entry.observers { NotificationCenter.default.removeObserver(observer) }
     entry.panel.detach()
-    entry.panel.close(keyboard: true)
+    entry.panel.close(keyboard: keyboard)
   }
 
   /// Lets go of the tab's panel because the user answered it: the panel closes itself.
