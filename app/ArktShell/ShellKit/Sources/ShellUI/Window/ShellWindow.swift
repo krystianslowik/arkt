@@ -168,6 +168,11 @@ public final class ShellWindow: NSWindow {
   /// the first responder), and it covers the FakeEngine build too.
   public override func performKeyEquivalent(with event: NSEvent) -> Bool {
     if keyEquivalentHandler?(event) == true { return true }
+    // Cmd-Shift-D docks and undocks Developer Tools while they have the keyboard (#996), also when a user gave it to
+    // another menu item: the menu gets it after them.
+    if DockedToolsView.isDockShortcut(event), DockedToolsView.contains(firstResponder) {
+      return super.performKeyEquivalent(with: event)
+    }
     if (reservedKeys.matches(event) || ShortcutCatalog.reserves(event, in: NSApp.mainMenu)),
        NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
     return super.performKeyEquivalent(with: event)

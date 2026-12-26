@@ -901,6 +901,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     sidebarController.visible = Set(nodes)
     for node in hidden { onTabHidden?(node) }
     peek.shownTabsDidChange()
+    refreshDockedTools()                                            // #996: before what lies over the page
     javaScriptDialogs.refresh()
     permissionPrompts.refresh()
     infobarStrips.refresh()
@@ -941,7 +942,11 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     case .permissionRequested, .permissionEnded:
       permissionPrompts.handle(event)
       return
+    case .dockedToolsChanged(let tab):
+      dockedToolsChanged(in: tab)                                   // #996: before the map: a private page has no row
+      return
     case .infobarsChanged, .tabFullscreenChanged:
+      refreshDockedTools()                                          // #996: none beside a page in full screen
       infobarStrips.handle(event)                                   // #581: rows hide in HTML fullscreen
       javaScriptDialogs.refresh()                                   // the panels follow the rows' height
       permissionPrompts.refresh()
@@ -1012,7 +1017,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       break                                                         // routed above, before the row lookup
     case .targetURLChanged:
       break                                                         // routed above, before the row lookup (#114)
-    case .tabCrashed, .tabRecovered, .pageInfoChanged:
+    case .tabCrashed, .tabRecovered, .pageInfoChanged, .dockedToolsChanged:
       break                                                         // routed above, before the row lookup (#578, #582)
     case .tabFullscreenChanged:
       break                                                         // routed above, before the row lookup (#581)

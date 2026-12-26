@@ -13,7 +13,7 @@ enum FacadeScript: String, CaseIterable, Sendable {
 }
 
 /// The shared contract against `ChromiumEngine` over the scripted facade, in plain `swift test` (no Chromium). Every
-/// harness driver is present, so no rule is reported as not applicable.
+/// harness driver of a rule it runs is present, so no rule is reported as not applicable. Rule 39 waits for #996.
 @MainActor
 struct ChromiumEngineContractTests {
   @Test(arguments: ContractCheck.chromiumChecks, FacadeScript.allCases)
@@ -46,10 +46,12 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 57)
+    #expect(names.count == 59)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
-    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...27))
+    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...27).union([39]))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
-    #expect(ContractCheck.chromiumDeferred.isEmpty)
+    #expect(ContractCheck.chromiumDeferred.map(\.check)
+              == [.dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab], "rule 39 joins with #996")
+    #expect(ContractCheck.chromiumDeferred.map(\.issue) == [996, 996])
   }
 }

@@ -109,6 +109,12 @@ struct InMemoryEngineContractTests {
     try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(harness)
   }
 
+  // Rule 39 (#996)
+  @Test func dockedToolsFollowTheirTab() async throws { try await EngineContract.dockedToolsFollowTheirTab(harness) }
+  @Test func dockedToolsMoveAndCloseWithTheirTab() async throws {
+    try await EngineContract.dockedToolsMoveAndCloseWithTheirTab(harness)
+  }
+
   /// A harness without engine drivers reports rules 13, 14, 16 and 17's audible check as not applicable, never as passed.
   @Test func missingDriversAreNotApplicable() async throws {
     let bare = EngineHarness(makeEngine: harness.makeEngine, pageURL: harness.pageURL, settle: harness.settle,
@@ -135,6 +141,7 @@ struct InMemoryEngineContractTests {
       try await EngineContract.downloadIsReportedProgressesAndCompletes(bare)
     }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.dangerousDownloadIsHeldUntilDecided(bare) }
+    await #expect(throws: ContractNotApplicable.self) { try await EngineContract.dockedToolsFollowTheirTab(bare) }
   }
 }
 

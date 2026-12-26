@@ -6,10 +6,7 @@ extension ShellWindowController {
   /// pane's page, or the Peek's.
   func makePermissionPresenter() -> PermissionPresenter {
     let presenter = PermissionPresenter(engine: engine) { [weak self] tab in
-      guard let view = self?.engine.contentView(for: tab), view.window != nil, !view.isHiddenOrHasHiddenAncestor else {
-        return nil
-      }
-      return view
+      self?.pageMessageAnchor(of: tab)
     }
     belowInfobars(presenter.host)
     return presenter

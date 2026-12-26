@@ -84,6 +84,12 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public var offersSiteSettings = true
   /// Tabs whose page info panel is open, from `pageInfoDidOpen(tab:)` until `pageInfoDidClose(tab:)` (#782).
   public internal(set) var openPageInfoPanels: Set<TabID> = []
+  /// Docked tools (#996, InMemoryEngine+DockedTools.swift): the tools of the tabs that have them, and the tabs whose
+  /// tools may not dock.
+  var dockedToolsByTab: [TabID: InMemoryDockedTools] = [:]
+  public internal(set) var dockingRefused: Set<TabID> = []
+  /// Test hook: false for an engine whose tools never dock, whose `dockedTools` is nil.
+  public var offersDockedTools = true
 
   /// Whether a closed active tab's successor is already active when the close is reported. Activating it then changes
   /// nothing and reports nothing, as Chromium does when its own pick and the client's agree. Off: the successor is
@@ -833,6 +839,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   private func removeTab(_ id: TabID, reason: CloseReason, reactivate: Bool = true) {
     framesUnavailable.remove(id)
     guard let removed = snapshots[id] else { return }
+    dropDockedTools(of: id)
     endDialog(of: id)
     withdrawPermission(in: id)
     dropInfobars(of: id)

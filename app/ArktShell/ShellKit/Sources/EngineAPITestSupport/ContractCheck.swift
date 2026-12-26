@@ -1,6 +1,6 @@
 import EngineAPI
 
-/// Every check of the shared engine contract (rules 1-27), so the XCTest and Swift Testing suites and the in-app
+/// Every check of the shared engine contract (rules 1-27 and 39), so the XCTest and Swift Testing suites and the in-app
 /// runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it complete.
 public enum ContractCheck: String, CaseIterable, Sendable {
   // Rules 1-10
@@ -41,9 +41,11 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case permissionChangeRaisesTheReloadInfobarOnce
   // Rule 27 (#721)
   case uninstallRemovesTheExtensionFromEveryWindow
+  // Rule 39 (#996)
+  case dockedToolsFollowTheirTab, dockedToolsMoveAndCloseWithTheirTab
 
   /// The rules the Chromium engine does not run yet, each with the issue that adds it here.
-  public static let chromiumDeferredRules: [Int: Int] = [:]
+  public static let chromiumDeferredRules: [Int: Int] = [39: 996]
 
   /// The checks the Chromium engine runs: every rule not in `chromiumDeferredRules`.
   public static var chromiumChecks: [ContractCheck] { allCases.filter { chromiumDeferredRules[$0.rule] == nil } }
@@ -53,7 +55,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     allCases.compactMap { check in chromiumDeferredRules[check.rule].map { (check, $0) } }
   }
 
-  /// The contract rule (1-27) the check belongs to, as numbered in `EngineContract`'s documentation.
+  /// The contract rule (1-27, 39) the check belongs to, as numbered in `EngineContract`'s documentation.
   public var rule: Int {
     switch self {
     case .createdTabIsListedAndAnnounced, .tabIDsKeepCreationOrder: 1
@@ -92,6 +94,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .pageInfoNamesTheSiteItShows, .permissionChangeIsReadBackAndResetRestoresTheDefault,
          .permissionChangeRaisesTheReloadInfobarOnce: 26
     case .uninstallRemovesTheExtensionFromEveryWindow: 27
+    case .dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab: 39
     }
   }
 
@@ -165,6 +168,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
       try await EngineContract.permissionChangeRaisesTheReloadInfobarOnce(h)
     case .uninstallRemovesTheExtensionFromEveryWindow:
       try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(h)
+    case .dockedToolsFollowTheirTab: try await EngineContract.dockedToolsFollowTheirTab(h)
+    case .dockedToolsMoveAndCloseWithTheirTab: try await EngineContract.dockedToolsMoveAndCloseWithTheirTab(h)
     }
   }
 }

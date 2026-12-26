@@ -55,6 +55,7 @@ public final class SplitContainerView: NSView {
   private var draggingIndex: Int?
   /// `liveFactors` when the running drag began; a drag that ends there commits nothing.
   private var factorsAtDragStart: [Double] = []
+  private var minimumsAtDragStart: [CGFloat] = []
   /// The running reflow (#388): where each shown pane started (nil: already at its target), the spring's length in
   /// points and how far along it is.
   private var reflow: (from: [CGRect?], distance: Double, progress: CGFloat)?
@@ -309,18 +310,31 @@ public final class SplitContainerView: NSView {
 
   private var mainLength: CGFloat { axis == .sideBySide ? bounds.width : bounds.height }
 
+  /// The shortest each pane may become by a drag of divider `index`. One with docked tools beside its page keeps more
+  /// (#996) while the two dragged panes have room for it, but never more than it has now, so a drag that starts in a
+  /// shorter pane does not jump.
+  private func paneMinimums(dragging index: Int) -> [CGFloat] {
+    let shortest = Array(repeating: SplitLayout.minimumPaneLength, count: paneCount)
+    let wanted = paneCards.map(\.minimumPaneWidth)
+    let widths = targetFrames().panes.map(\.width)
+    guard axis == .sideBySide, widths.count == paneCount, wanted.indices.contains(index + 1),
+          wanted[index] + wanted[index + 1] <= widths[index] + widths[index + 1] else { return shortest }
+    return zip(wanted, widths).map { max(SplitLayout.minimumPaneLength, min($0, $1)) }
+  }
+
   func beginDividerDrag(_ index: Int) {
     guard draggingIndex == nil, dividers.indices.contains(index) else { return }
     if endReflow() != nil { applyFrames() }          // the panes go to rest at once, even if the pointer never moves
     draggingIndex = index
     factorsAtDragStart = liveFactors
+    minimumsAtDragStart = paneMinimums(dragging: index)
     pacerSession = pacer.begin("split-divider", in: self)
   }
 
   func dragDivider(_ index: Int, to position: CGFloat) {
     guard draggingIndex == index else { return }
     liveFactors = SplitLayout.factors(dragging: index, to: position, in: bounds, axis: axis, factors: liveFactors,
-                                      gap: gap, minimum: SplitLayout.minimumPaneLength)
+                                      gap: gap, minimum: SplitLayout.minimumPaneLength, minimums: minimumsAtDragStart)
     applyFrames()
   }
 
@@ -348,7 +362,8 @@ public final class SplitContainerView: NSView {
   func nudgeDivider(_ index: Int, by delta: CGFloat) -> Bool {
     guard draggingIndex == nil, dividers.indices.contains(index) else { return false }
     let factors = SplitLayout.factors(dragging: index, to: dividerPosition(index) + delta, in: bounds, axis: axis,
-                                      factors: liveFactors, gap: gap, minimum: SplitLayout.minimumPaneLength)
+                                      factors: liveFactors, gap: gap, minimum: SplitLayout.minimumPaneLength,
+                                      minimums: paneMinimums(dragging: index))
     guard factors != liveFactors else { return false }
     endReflow()
     liveFactors = factors
