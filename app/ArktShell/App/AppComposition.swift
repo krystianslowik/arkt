@@ -126,7 +126,9 @@ final class AppComposition {
   func start(engine: any EngineClient, hostLookup: ShellWindowSet.HostLookup? = nil,
              defersWindows: Bool = false) async throws {
     // The copies of an import that a crash cut short hold history, cookies and logins.
-    Task.detached(priority: .utility) { ArcProfileSnapshot.sweepStale() }
+    Task.detached(priority: .utility) {
+      ArcProfileSnapshot.sweepStale(scratchParent: AppEnvironment.scratchDirectory)
+    }
     while true {
       do {
         let location = try await AppEnvironment.databaseLocation()

@@ -82,13 +82,13 @@ final class ArcImportTests: ArktUITestCase {
 
   func test_E_launchRemovesTheCopyOfAnImportThatWasCutShort() throws {
     let sandbox = try Sandbox()
+    let scratch = sandbox.root.appendingPathComponent("scratch", isDirectory: true)
     // Named as the app names it (`ArcProfileSnapshot`), by a process number that nobody has.
-    let leftover = FileManager.default.temporaryDirectory
+    let leftover = scratch
       .appendingPathComponent("arkt-arc-snapshot-\(Int32.max)-\(UUID().uuidString)", isDirectory: true)
-    addTeardownBlock { try? FileManager.default.removeItem(at: leftover) }
     try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: true)
     try Data("x".utf8).write(to: leftover.appendingPathComponent("History"))
-    _ = try launch(sandbox)
+    _ = try launch(sandbox, extraEnv: ["ARKT_SCRATCH_DIR": scratch.path])
     XCTAssertTrue(Waits.until("the leftover copy to go") { !FileManager.default.fileExists(atPath: leftover.path) })
   }
 
