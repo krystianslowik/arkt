@@ -352,6 +352,8 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   }
 
   private func sourceDidChange() {
+    // Set, because macOS 26 adds the item's badge to it ("Imported, 1").
+    sourcePopUp.setAccessibilityValueWithCell(sourcePopUp.titleOfSelectedItem)
     sourcePopUp.invalidateIntrinsicContentSize()
     sourcePopUp.needsLayout = true
     view.needsLayout = true
