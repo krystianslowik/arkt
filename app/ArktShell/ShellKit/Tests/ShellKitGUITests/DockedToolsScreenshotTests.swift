@@ -24,14 +24,17 @@ final class DockedToolsScreenshotTests: XCTestCase {
     NSApp.setActivationPolicy(.accessory)
   }
 
-  /// A flat area with a caption, in place of a page or of the tools.
+  /// A flat area with a caption, in place of a page or of the tools. The page covers most of the tools' area, so their
+  /// caption stands in three corners: one is in sight at every side.
   private final class StandIn: NSView {
     private let caption: String
     private let color: NSColor
+    private let inCorners: Bool
 
-    init(_ caption: String, color: NSColor, over view: NSView) {
+    init(_ caption: String, color: NSColor, inCorners: Bool = false, over view: NSView) {
       self.caption = caption
       self.color = color
+      self.inCorners = inCorners
       super.init(frame: view.bounds)
       autoresizingMask = [.width, .height]
       view.addSubview(self)
@@ -48,6 +51,10 @@ final class DockedToolsScreenshotTests: XCTestCase {
       let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13),
                                                        .foregroundColor: NSColor.secondaryLabelColor]
       caption.draw(at: NSPoint(x: 16, y: 16), withAttributes: attributes)
+      guard inCorners else { return }
+      let size = caption.size(withAttributes: attributes)
+      caption.draw(at: NSPoint(x: bounds.maxX - size.width - 16, y: 16), withAttributes: attributes)
+      caption.draw(at: NSPoint(x: 16, y: bounds.maxY - size.height - 16), withAttributes: attributes)
     }
   }
 
@@ -62,6 +69,13 @@ final class DockedToolsScreenshotTests: XCTestCase {
     try capture.run()
     capture.waitUntilExit()
     XCTAssertEqual(capture.terminationStatus, 0)
+  }
+
+  /// Clearly not the page's color, in light and dark.
+  private static let toolsColor = NSColor(name: nil) { appearance in
+    let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    return isDark ? NSColor(srgbRed: 0.17, green: 0.23, blue: 0.33, alpha: 1)
+      : NSColor(srgbRed: 0.84, green: 0.89, blue: 0.97, alpha: 1)
   }
 
   func testShots() throws {
@@ -82,7 +96,7 @@ final class DockedToolsScreenshotTests: XCTestCase {
         let isNew = engine.inMemoryTools(of: tab) == nil
         engine.dockTools(of: tab, side, length: length)
         if isNew, let view = engine.inMemoryTools(of: tab)?.view {
-          _ = StandIn("Developer Tools (drawn by the engine)", color: .windowBackgroundColor, over: view)
+          _ = StandIn("Developer Tools", color: Self.toolsColor, inCorners: true, over: view)
         }
       }
 
