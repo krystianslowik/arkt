@@ -39,8 +39,9 @@ designer's choice. The look is [`design/look-2027`](../look-2027/README.md). Pro
 
 - **One press** goes to the page, as always.
 - **Two presses** within 0.4 s (1) leave. The page still gets both. Auto-repeat of a held key does not count as a press.
-- **Hold** for 1.5 s leaves. That is the engine's time, and its own timer does it while the page has the focus. With the focus in the
-  sidebar or a field, the shell does the same.
+- **Hold** for 1.5 s leaves. That is the engine's time, and its own timer does it while the page has the focus. With the focus
+  anywhere else the shell does the same, except in a field or in the sidebar: there the first Esc ends the edit or gives the
+  keyboard back to the page, and only the next one counts.
 - **An Esc that ends something first** ends only that: Peek, find bar, command bar, a page's dialog, a sheet, a page's own full
   screen, a hidden pointer. It does not count as the first of two, so a quick double Esc on a video ends the video and the window
   stays. Holding that Esc on does not leave full screen either, and no "Keep holding" shows. The exception is holding Esc in a
@@ -61,7 +62,7 @@ In points.
 | Bar | the shared bar: 36 high, corner 12, `bar` shadow, at most 560 wide or the screen's width minus 48; padding 12 leading, 14 trailing, gap 8 |
 | Place | in full screen centered on the screen, not on the page, 16 below the top, and below the camera housing on a Mac that has one. In a normal window centered on the page, 16 below its top |
 | Text | 13, one line; the site's name semibold |
-| Key | "esc", 22 high, corner 6, 11 medium, fill step 1; the filling part is step 3, from the leading edge |
+| Key | "esc", 20 high as every key cap, corner 6, 11 medium, fill step 1; the filling part is step 3, from the leading edge |
 | Icon | 16, only in the page hints: `globe`, `cursorarrow` |
 | Time | 4 s (1), or until full screen ends. While Esc is held it stays; when the key is let go early, it goes after 1 s |
 
@@ -71,7 +72,7 @@ Its colors follow light or dark, not the page. Increase Contrast adds the shared
 
 ## Motion
 
-In: opacity and 8 pt from above, 0.18 s. Out: opacity, 0.12 s. The key fills evenly over the last second. Reduce Motion: opacity
+In: opacity and 8 pt from above, 0.18 s. Out: opacity, 0.1 s. The key fills evenly over the last second. Reduce Motion: opacity
 only, and the key does not fill; the text "Keep holding" says it.
 
 ## VoiceOver

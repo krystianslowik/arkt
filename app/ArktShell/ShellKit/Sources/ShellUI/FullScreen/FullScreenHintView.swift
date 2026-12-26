@@ -9,7 +9,7 @@ final class FullScreenHintView: NSView {
   static let maxWidth: CGFloat = 560
   static let sideMargin: CGFloat = 24
   static let topInset: CGFloat = 16
-  static let keyHeight: CGFloat = 22
+  static let keyHeight = ControlStyle.keyCapHeight
   static let leading = ControlStyle.barPadding
   static let trailing: CGFloat = 14
   static let gap: CGFloat = 8
@@ -212,7 +212,7 @@ final class FullScreenHintView: NSView {
     CATransaction.setDisableActions(true)
     CATransaction.setCompletionBlock { MainActor.assumeIsolated(done) }
     layer.opacity = 0
-    layer.add(Self.animation("opacity", from: from, to: 0, duration: 0.12), forKey: Self.fadeKey)
+    layer.add(Self.animation("opacity", from: from, to: 0, duration: 0.1), forKey: Self.fadeKey)
     CATransaction.commit()
   }
 
