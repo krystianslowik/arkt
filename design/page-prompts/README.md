@@ -194,7 +194,8 @@ Weekend recipes, Atlas of mosses and 2 more." A tab of a private window is never
 
 ![In a split view](screens/sheet-split-light.png)
 
-A sheet taller than the page scrolls between its title and its buttons.
+A sheet taller than the page scrolls between its title and its buttons. While there is more below, the last 12 points of the
+scrolling part fade out, as in the page info panel, so no line looks cut off.
 
 ## Settings
 
