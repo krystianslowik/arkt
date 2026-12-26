@@ -90,13 +90,15 @@ small corner radii are an interpretation. A monochrome silhouette is not include
 | `favicon.ico` | 16, 32, 48 | the same, for browsers without SVG icons |
 | `apple-touch-icon.png` | 180 | the mark on porcelain, a full square without transparency; the system rounds the corners |
 | `icon-192.png`, `icon-512.png` | 192, 512 | the app's tile, mustard on white, with clear corners. For a web manifest, purpose "any" |
-| `og-image.png` | 1200 x 630 | a copy of `social/social-card.png` |
+| `og-image.png` | 1200 x 630 | `social/social-card.png` drawn again from the vectors: one left edge at 78, the tile 78 from the right, text in Avenir Next, a background without rings |
+| `og-image.html` | | the source of its front. Not for the site |
 
 In the page: `<link rel="icon" href="/favicon.ico" sizes="32x32">`, `<link rel="icon" href="/favicon.svg" type="image/svg+xml">`,
 `<link rel="apple-touch-icon" href="/apple-touch-icon.png">`. The rest of the hand-over is next to this folder: wordmarks in
 `vector/wordmarks/`, colors in `tokens/brand-tokens.json`, the rules above.
 
-To make the files again, run this from the repository root in zsh, with `rsvg-convert` and `magick` installed:
+To make the files again, run this from the repository root in zsh, with `rsvg-convert` and `magick` installed and
+`CHROME` set to a Chromium program:
 
     V=design/brand/vector W=design/brand/web T=$(mktemp -d)
     sed 's/viewBox="0 0 456 456"/viewBox="54 68 341 341"/' $V/arkt-mark.svg > $W/favicon.svg
@@ -106,7 +108,10 @@ To make the files again, run this from the repository root in zsh, with `rsvg-co
     magick $T/16.png $T/32.png $T/48.png -type TrueColorAlpha -compress None $W/favicon.ico
     magick $T/mark.png -filter Lanczos -resize 124x124 -background '#FAF9F5' -gravity center -extent 180x180 -alpha remove -alpha off -strip $W/apple-touch-icon.png
     for s in 192 512; do magick $T/tile.png -filter Lanczos -resize ${s}x$s -strip $W/icon-$s.png; done
-    cp design/brand/social/social-card.png $W/og-image.png
+    $CHROME --headless --hide-scrollbars --allow-file-access-from-files --default-background-color=00000000 --force-device-scale-factor=4 --window-size=1200,630 --screenshot=$T/front.png file://$PWD/$W/og-image.html
+    magick -size 1200x630 -depth 16 xc: -sparse-color Bilinear '0,0 #FAF9F5 1200,0 #F2F1E7 0,630 #F2F2EC 1200,630 #E5E7DF' \
+      \( -size 1100x900 radial-gradient:'rgba(242,234,205,0.5)-rgba(242,234,205,0)' -bordercolor 'rgba(242,234,205,0)' -border 200 -blur 0x60 \) -geometry +100-335 -composite \
+      \( $T/front.png -filter Lanczos -resize 1200x630 \) -geometry +0+0 -composite -alpha off -ordered-dither o8x8,256 -depth 8 -strip $W/og-image.png
     rm -rf $T
 
 ## App icon
