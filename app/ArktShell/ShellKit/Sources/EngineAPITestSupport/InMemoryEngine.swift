@@ -68,6 +68,9 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Every `openProfile` call, and every `bringToFront` and `sendToBack` of a listed window, in order.
   public internal(set) var profileRequests: [EngineProfileID] = []
   public internal(set) var frontCalls: [FrontCall] = []
+  /// Told of each client call that makes, places, shows or closes a window or a tab, before the engine acts on it. The
+  /// test drivers are not client calls.
+  public var onClientCall: (@MainActor (ClientCall) -> Void)?
   var actions: [EngineWindowID: [ExtensionAction]] = [:]
   /// Find sessions, the page selection and the hovered link of the tabs that have them (rules 22, 23).
   var finds: [TabID: FindSession] = [:]
@@ -168,6 +171,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
 
   @discardableResult
   public func createTab(url: URL?) -> TabID {
+    onClientCall?(.createTab(url, in: nil))
     let window = lastActiveWindow.flatMap { windowIDs.contains($0) ? $0 : nil }
     return insertTab(url: url, window: window, opener: nil, origin: .client, activate: false)
   }
@@ -175,6 +179,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   @discardableResult
   public func createTab(url: URL?, in window: EngineWindowID) -> TabID {
     precondition(windowIDs.contains(window), "createTab(url:in:) needs a listed window, got \(window)")
+    onClientCall?(.createTab(url, in: window))
     lastActiveWindow = window
     return insertTab(url: url, window: window, opener: nil, origin: .client, activate: false)
   }
@@ -182,6 +187,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public func closeTab(_ id: TabID) { closeTab(id, mode: .honourUnloadHandlers) }
 
   public func closeTab(_ id: TabID, mode: CloseMode) {
+    onClientCall?(.closeTab(id, mode))
     guard let current = snapshots[id], !current.isClosing else { return }
     if mode == .honourUnloadHandlers, current.wouldHoldClose {
       hold(id, .tab(.client))
@@ -257,6 +263,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// The copy lands in the source's window, after the source in `tabIDs`, and does not take activation.
   @discardableResult
   public func duplicateTab(_ id: TabID) -> TabID? {
+    onClientCall?(.duplicateTab(id))
     guard let source = snapshots[id] else { return nil }
     let copy = insertTab(url: nil, window: source.window, opener: nil, origin: .client, activate: false,
                          history: history[id] ?? ([], []))
@@ -269,6 +276,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   }
 
   public func moveTab(_ id: TabID, to window: EngineWindowID) {
+    onClientCall?(.moveTab(id, to: window))
     guard let moved = snapshots[id], !moved.isClosing, let source = moved.window, source != window,
           canMoveTab(id, to: window) else { return }
     if activeTabs[source] == id { activeTabs[source] = nil }
@@ -561,7 +569,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
 
   @discardableResult
   public func createWindow(host: any EngineWindowHosting) -> EngineWindowID {
-    insertWindow(host: host, profile: .default)
+    onClientCall?(.createWindow(.default))
+    return insertWindow(host: host, profile: .default)
   }
 
   func insertWindow(host: any EngineWindowHosting, profile: EngineProfileID) -> EngineWindowID {
@@ -581,7 +590,10 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   }
 
   /// A window close already waiting on a dialog is not started again.
-  public func closeWindow(_ id: EngineWindowID) { closeWindow(id, reason: .userClose) }
+  public func closeWindow(_ id: EngineWindowID) {
+    onClientCall?(.closeWindow(id))
+    closeWindow(id, reason: .userClose)
+  }
 
   private func closeWindow(_ id: EngineWindowID, reason: WindowCloseReason) {
     guard windowIDs.contains(id) else { return }
@@ -596,7 +608,10 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     finishWindowClose(id, reason: reason)
   }
 
-  public func activateTab(_ id: TabID) { setActive(id) }
+  public func activateTab(_ id: TabID) {
+    onClientCall?(.activateTab(id))
+    setActive(id)
+  }
 
   public func activeTab(in window: EngineWindowID) -> TabID? { activeTabs[window] }
 

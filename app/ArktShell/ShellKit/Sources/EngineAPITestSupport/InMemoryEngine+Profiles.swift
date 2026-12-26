@@ -1,4 +1,5 @@
 import EngineAPI
+import Foundation
 
 // MARK: - Profiles (#101)
 
@@ -11,9 +12,24 @@ extension InMemoryEngine {
     case back(EngineWindowID)
   }
 
+  /// A call `onClientCall` is told of.
+  public enum ClientCall: Equatable, Sendable {
+    case createWindow(EngineProfileID)
+    case closeWindow(EngineWindowID)
+    case createTab(URL?, in: EngineWindowID?)
+    case duplicateTab(TabID)
+    case moveTab(TabID, to: EngineWindowID)
+    case activateTab(TabID)
+    case closeTab(TabID, CloseMode)
+    case openProfile(EngineProfileID)
+    case bringToFront(EngineWindowID)
+    case sendToBack(EngineWindowID)
+  }
+
   public func isProfileOpen(_ profile: EngineProfileID) -> Bool { openProfiles.contains(profile) }
 
   public func openProfile(_ profile: EngineProfileID) async -> Bool {
+    onClientCall?(.openProfile(profile))
     profileRequests.append(profile)
     if openProfiles.contains(profile) { return true }
     if heldProfiles.contains(profile) {
@@ -35,7 +51,8 @@ extension InMemoryEngine {
   public func waitingOpens(of profile: EngineProfileID) -> Int { waitingProfiles[profile]?.count ?? 0 }
 
   public func createWindow(host: any EngineWindowHosting, profile: EngineProfileID) -> EngineWindowID? {
-    openProfiles.contains(profile) ? insertWindow(host: host, profile: profile) : nil
+    onClientCall?(.createWindow(profile))
+    return openProfiles.contains(profile) ? insertWindow(host: host, profile: profile) : nil
   }
 
   public func profile(of window: EngineWindowID) -> EngineProfileID { windowProfiles[window] ?? .default }
@@ -47,6 +64,7 @@ extension InMemoryEngine {
   }
 
   public func bringToFront(_ window: EngineWindowID) {
+    onClientCall?(.bringToFront(window))
     guard windowIDs.contains(window) else { return }
     frontCalls.append(.front(window))
     backWindows.formUnion(windowsSharing(with: window))
@@ -54,13 +72,16 @@ extension InMemoryEngine {
   }
 
   public func sendToBack(_ window: EngineWindowID) {
+    onClientCall?(.sendToBack(window))
     guard windowIDs.contains(window) else { return }
     frontCalls.append(.back(window))
     backWindows.insert(window)
   }
 
   /// Whether the engine window uses its host's real window; false for one at the back or gone.
-  public func isInFront(_ window: EngineWindowID) -> Bool { windowIDs.contains(window) && !backWindows.contains(window) }
+  public func isInFront(_ window: EngineWindowID) -> Bool {
+    windowIDs.contains(window) && !backWindows.contains(window)
+  }
 
   /// The other engine windows of the same `NSWindow`. Only windows of different profiles share one, so with one profile
   /// no host is asked for its window: a stub host makes its window when it is first read.
