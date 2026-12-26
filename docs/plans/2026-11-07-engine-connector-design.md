@@ -405,7 +405,8 @@ Bubbles and prompts the shell must build:
 | Password save and update, passkeys | #632 | not checked |
 | Card and address save | `AutofillBubbleHandler`; `ArktAutofillBubbleHandler` is a no-op (#575) | nothing shown |
 | WebAuthn ambient sign-in | `webauthn/ambient/ambient_signin_controller.cc:120` | switched off (E1) |
-| FedCM account chooser (bubble; ships in E3b with the modal) | `ui/views/webid/fedcm_account_selection_view_desktop.cc:1165` | not checked |
+| FedCM account chooser (bubble; ships in E3b with the modal) | `ui/views/webid/fedcm_account_selection_view_desktop.cc:1165` | switched off (#1263) |
+| Email verification popup and toasts | `ui/autofill/email_verifier/email_verification_controller.cc` | switched off (#1269): toasts are dropped, popup not checked |
 | Default browser prompt | `ui/startup/default_browser_prompt/default_browser_bubble_dialog_manager.cc:33` | skipped; Arkt draws its own |
 | Memory saver | `ui/performance_controls/memory_saver_bubble_controller.cc:46` | only if surfaced |
 | Touch Bar for text fields | `ui/cocoa/touchbar/web_textfield_touch_bar_controller.mm:22` | none |
