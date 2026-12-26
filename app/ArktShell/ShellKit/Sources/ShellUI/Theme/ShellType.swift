@@ -43,8 +43,8 @@ public enum ShellType {
   public static let sectionHeader = ShellTypeStyle(size: 11, weight: .semibold)
   /// Dialog, sheet and empty-panel titles.
   public static let dialogTitle = ShellTypeStyle(size: 15, weight: .semibold)
-  /// The command bar's input line.
-  public static let commandInput = ShellTypeStyle(size: 22, weight: .regular)
+  /// The input line of the command bar and of Little Arkt's lookup.
+  public static let commandInput = ShellTypeStyle(size: 17, weight: .regular)
   /// The Toolbar's URL text (#623). The sidebar URL bar keeps `SidebarMetrics.urlBarFontSize`.
   /// TODO(measure): the reference Toolbar text reads about 11 to 12 pt from its cap height; 12 is the candidate,
   /// kept at 13 until #77 checklist items 4 and 9 confirm it.

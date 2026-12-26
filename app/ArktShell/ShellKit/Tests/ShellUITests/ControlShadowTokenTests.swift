@@ -46,11 +46,10 @@ struct ControlShadowTokenTests {
     #expect(thumb.offsetY == 1)
     #expect(thumb.flippedOffset == CGSize(width: 0, height: 1))
     let preview = BrandTokens.spacePreviewShadow
-    #expect(preview.color == TokenPair(light: .black(0.45), dark: .black(0.45)))
-    #expect(preview.radius == 24)
-    #expect(preview.offsetY == 24)
-    #expect(preview.flippedOffset == CGSize(width: 0, height: 24))
-    #expect(BrandTokens.spacePreviewShadowSpread == 26)
+    #expect(preview.color == TokenPair(light: .black(0.10), dark: .black(0.10)))
+    #expect(preview.radius == 2)
+    #expect(preview.offsetY == 1)
+    #expect(preview.flippedOffset == CGSize(width: 0, height: 1))
     for token in [thumb, preview] { expectNoContactShadow(token) }
   }
 
@@ -99,12 +98,12 @@ struct ControlShadowTokenTests {
   }
 
   @Test func theFirstRunSpacePreview() throws {
-    // At the prototype's 340 pt width the drop is the token as is; the card inset by the spread casts it.
+    // At the prototype's 340 pt width the drop is the token as is, cast by the whole card.
     let preview = SpacePreviewView(frame: NSRect(x: 0, y: 0, width: 340, height: 196))
     preview.layout()
     let layer = try #require(preview.layer)
-    expectDraws(BrandTokens.spacePreviewShadow, .light, offset: CGSize(width: 0, height: 24), on: layer)
-    #expect(layer.shadowPath?.boundingBox == CGRect(x: 26, y: 26, width: 340 - 52, height: 196 - 52))
+    expectDraws(BrandTokens.spacePreviewShadow, .light, offset: CGSize(width: 0, height: 1), on: layer)
+    #expect(layer.shadowPath?.boundingBoxOfPath == preview.bounds)
   }
 
   @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])

@@ -6,9 +6,9 @@ public enum LittleArktLookup {
   /// The tag before the input.
   public static let tag = "Little Arkt"
   /// The field's visible placeholder: the command bar's, unchanged.
-  public static let placeholder = "Search or Enter URL..."
+  public static let placeholder = CommandBarView.placeholder
   /// The field's accessibility label, as the design's VoiceOver note words it.
-  public static let fieldLabel = "Little Arkt: Search or Enter URL"
+  public static let fieldLabel = "Little Arkt: \(placeholder)"
   /// File > New Little Arkt Window (KB-044).
   public static let menuTitle = "New Little Arkt Window"
   /// The Settings > Links row (BH-131); off by default (decision 2026-10-25).
@@ -16,10 +16,10 @@ public enum LittleArktLookup {
   /// Under the switch when another app holds the combination.
   public static let conflictMessage = "\u{2325}\u{2318}N is used by another app."
 
-  /// The command bar panel on the current screen: 766 pt wide (narrower on small screens), 60 pt input, 50 pt rows,
-  /// its top at 34 % of the screen. `screen` is a visible frame in screen coordinates.
+  /// The panel on the current screen: the command bar's measures, centered. `screen` is a visible frame in screen
+  /// coordinates. The lookup has no groups.
   public static func frame(in screen: CGRect, rowCount: Int) -> CGRect {
-    LittleArktGeometry.frame(parentFrame: screen,
-                             contentHeight: LittleArktGeometry.contentHeight(rowCount: rowCount))
+    CommandBarGeometry.frame(in: screen, typicalHeight: CommandBarGeometry.lookupTypicalHeight, rowCount: rowCount,
+                             headers: [])
   }
 }

@@ -92,9 +92,13 @@ It must stay the only heavy thing (`dialogs`, `window-indigo`):
 - Beside a switch that is on, which has the same color: the button is larger and has a label, the switch is 32 x 20.
 - Beside a segmented control (`first-run-theme`): the chosen segment is a raised plate in the surface's own tone with normal
   text, never graphite or ivory.
+  In `first-run-theme` the build keeps three things the picture leaves out: the small window shows its window buttons,
+  Favorites and the Space's name; the color's name stands below the swatches; the Space's name keeps its size of today.
+  The small window has the picture's soft shadow (`0 1px 4px`, 10 % black).
 - With a destructive button: that one keeps the light fill with red text, never a red or graphite fill. A dialog that
   destroys something has no main button.
-- On a page without a page: the second button is a plate of the surface's own tone.
+- On a page without a page: the second button is a plate, porcelain in light and in dark the grey of every other second
+  button.
 - In a window whose page can have a main button, the sidebar has none. "Restart" in the update banner is a small plate.
 
 ### Order of buttons
@@ -207,6 +211,8 @@ Lowest contrast on the panel, all steps: normal text 9.77 light, 5.55 dark; red 
 Today's content, order and keys. Corner 16 for sheets, anchored panels and alerts, padding 20; soft rectangles; the
 destructive button has red text and never has Return.
 
+The questions before Arkt quits: [`design/quitting`](../quitting/README.md) (#928, #975), states `quit-*`.
+
 ## 4. Messages over the page (`messages`, `-three-answers`, `-reload`, `-split`)
 
 **The card**: 320 wide (or the page's width minus 24), corner 16, padding 16, 12 from the page's top and leading edges, in
@@ -245,9 +251,15 @@ the pane that asked. Never two questions at once.
 - In: opacity and scale 0.97 to 1 from the top leading corner, 0.16 s. Next card: a 0.12 s crossfade. Reduce Motion:
   opacity only.
 
+Saving a password, choosing a device and the sheets a page waits for (sign-in, passkeys, paying, opening another app) are in
+[`design/page-prompts`](../page-prompts/README.md).
+
 **Engine step.** The engine reserves 40 for each infobar (`ArktInfobarRowHeight`) and draws its own copy of dialog buttons
 and corners (extension install sheets). Until an engine with 0 reserved is built (not before 2027-01-06), infobars stay
 a strip with the new small buttons. Permission questions become the card at once.
+
+The hint in full screen is a bar of the same kind at the top of the screen: [`design/full-screen`](../full-screen/README.md)
+(#613), states `fullscreen-*`.
 
 ## 5. Settings (`settings-general`, `-spaces`, `-shortcuts`, `-privacy`, `-dialog`)
 
@@ -258,7 +270,7 @@ Only rows that work. Under a pane's last group, 18 below, 12 pt `secondaryText`,
 | General | choosing what opens at launch, and automatic updates. |
 | Spaces | profiles, and choosing where links open. |
 | Appearance | light or dark websites, and sound effects. |
-| Privacy | tracking protection, Safe Browsing, default site permissions, clearing browsing data and Space colors for websites. |
+| Privacy | tracking protection, Safe Browsing, default site permissions and clearing browsing data. |
 | Advanced | Picture in Picture for videos, and dragging the window from a page. |
 
 The Spaces pane keeps its Spaces group: each row shows the icon, name and detail, without the profile menu that cannot be
@@ -269,8 +281,8 @@ adds a fifth.
 A row that works but is off for now (Send Crash Report) stays, at 42 %. When a feature arrives, its row appears and its
 words leave the line; an empty line is not drawn. A group with no working row is not drawn. Top tabs and 680 wide stay.
 
-`settings-shortcuts` shows the group "Hold a key" and the row "Search Menus" (#561); the rules are in
-[`design/command-bar`](../command-bar/README.md), Commands. They appear when #561 is built.
+`settings-shortcuts` shows the group "Hold a key" and the row "Search Menus..." (#561; the picture leaves out the dots); the rules are in
+[`design/command-bar`](../command-bar/README.md), Commands.
 
 ## 6. Pages without a page (`page-welcome`, `-welcome-contrast`, `-crashed`, `-moved`, `-empty`, `-empty-small`, `-private`, `-private-blank`, `-colors`, `-small`, `-fit`, `-engine`, `-warning`)
 
@@ -280,11 +292,13 @@ narrower than 480. One large symbol at the top right, see below. A long title or
 
 | Page | Title | Sentence | Buttons |
 |---|---|---|---|
-| No Space yet | Welcome to Arkt | Bring your Spaces, pinned tabs and Archive over, or start fresh. | New Space, **Import** (only New Space, as the main one, when there is nothing to import) |
+| No Space yet | Welcome to Arkt | Bring your Spaces, pinned tabs and Archive over, or start fresh. | New Space, **Import** (when there is nothing to import: "Make a Space to start browsing." and only New Space, as the main one) |
 | Page quit | This page quit unexpectedly | Something went wrong while showing <host>. ("this page" without a host) | Close Tab, **Reload** |
 | Tab elsewhere | This tab is open in another window | Move it here to keep reading. | **Move Here** |
 | Empty Space | Nothing open in <Space name> | Open a page and it shows up here. | **New Tab** |
 | Private window without a page | Nothing open in this window | Open a page and it shows up here. | **New Tab** |
+
+The first page after setup is built on these rules too: [`design/first-page`](../first-page/README.md) (#1050), states `first-page*`.
 
 The maintainer confirmed the last two on 2026-12-25. Today both are a blank card. They follow every rule below: contrast,
 wrapping, symbol, Increase Contrast. New Tab opens the command bar, as Cmd-T does. The private window's card has the window's own
@@ -359,9 +373,14 @@ one-color watermark: "I would take 2, but animated, once we finish the animation
 **Contrast rule.** The card draws `ThemeContrast.drawn(theme)`: the same colors and text tone as the sidebar.
 
 - Title and sentence both use `primaryText` of that tone. `secondaryText` is not allowed here: it falls to 3.62.
-- The second button is an opaque plate (`#FAF9F5` or `#262927` by the tone) with a small shadow; hover and pressed lay
+- The second button is an opaque plate (`#FAF9F5` or `#3E3F3D` by the tone; `#262927` nearly disappeared on Dune, and
+  `#3E3F3D` is what Cancel and Skip show in dark) with a small shadow; hover and pressed lay
   steps 1 and 2 over the plate. A see-through fill is not allowed here: its label falls to 3.53.
 - The main button takes graphite or ivory by the card's text tone, so it shows on every Space color. No edge, no shadow.
+
+**Texture.** `ThemeContrast` measures the colors without the Space's texture, which darkens them. Where dark text would
+fall below the target with it, this page draws the texture weaker, as strong as the text allows. The sidebar keeps its
+texture and the shared rule.
 
 Checked with a model of the rule over 4,096 single colors in light and dark: title and sentence at least 4.50 (7.00 with
 Increase Contrast), focus ring at least 3.40. The model has no gradient, overlay or texture; the build needs a test over
@@ -507,7 +526,7 @@ Nothing of today's Archive window is lost:
 | Pages load near the end of the list; the "Loading more" row | the same |
 | "38 items", "3 results", "3 of 38 items" | the same |
 | Footer: "The Archive could not be read.", "2 items could not be read"; VoiceOver announces the footer | the same |
-| Error toast "The Archive could not be cleared."; Clear Archive off when empty | the same |
+| Error toast "The Archive could not be cleared."; Clear Archive off when empty | the same; a kept copy from before an update keeps it on (#1087, `design/archive-search/archive-search.md`, section 6) |
 | No Archived Tabs, No Results | the same |
 | Escape clears the search, then closes; Command-W | the same, as the Library does today |
 | Tooltip with host, Space, close type and exact date; VoiceOver labels | the same |

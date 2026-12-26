@@ -182,6 +182,51 @@ final class PrivateWindowTargetTests: XCTestCase {
     }
   }
 
+  /// The picked tab shows in a regular window that was not used last: that one comes forward (#635). No page moves, and
+  /// the private one shows nowhere else.
+  func testATabPickedInAPrivateWindowIsShownWhereItShowsAlready() throws {
+    let rig = try makeRig()
+    let shows = rig.set.openWindow(), last = rig.set.openWindow()
+    let nodes = try rig.set.sidebar.spaceOrder.map { try XCTUnwrap(rig.set.sidebar.children(of: .today($0)).first) }
+    shows.activate(node: nodes[0])
+    last.activate(node: nodes[1])
+    NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: last.window)
+    let tab = try XCTUnwrap(shows.currentTab)
+    let hidden = try openPrivate(.incognito, in: rig)
+    let page = try XCTUnwrap(hidden.currentTab)
+    XCTAssertTrue(rig.set.primaryRegular === last)
+
+    hidden.commandBar.onSwitch?(nodes[0])
+
+    XCTAssertEqual(rig.engine.snapshot(of: tab)?.window, shows.engineWindow)
+    XCTAssertEqual(shows.currentNode, nodes[0])
+    XCTAssertEqual(last.currentNode, nodes[1])
+    XCTAssertEqual(hidden.currentTab, page)
+    XCTAssertEqual(rig.engine.snapshot(of: page)?.window, hidden.engineWindow)
+    XCTAssertEqual(rig.pages(in: hidden), 1)
+    XCTAssertFalse([shows, last].contains { $0.currentTab == page })
+  }
+
+  /// A row whose page is live in a private window is shown nowhere else: no page opens for it and none moves.
+  func testARowWithALivePrivatePageIsNotShownElsewhere() throws {
+    let rig = try makeRig()
+    let regular = rig.set.openWindow()
+    let nodes = try rig.set.sidebar.spaceOrder.map { try XCTUnwrap(rig.set.sidebar.children(of: .today($0)).first) }
+    regular.activate(node: nodes[1])
+    let hidden = try openPrivate(.incognito, in: rig)
+    let page = try XCTUnwrap(hidden.currentTab), tabs = rig.engine.tabIDs
+    hidden.tabsByNode[nodes[0]] = page
+
+    rig.set.showInRegularWindow(nodes[0])
+
+    XCTAssertEqual(regular.currentNode, nodes[1])
+    XCTAssertEqual(rig.engine.tabIDs, tabs)
+    XCTAssertEqual(rig.engine.snapshot(of: page)?.window, hidden.engineWindow)
+    XCTAssertEqual(hidden.currentTab, page)
+    XCTAssertEqual(rig.set.controllers.count, 2)
+    hidden.tabsByNode[nodes[0]] = nil
+  }
+
   /// Cmd-1 and Cmd-Opt-Down reach the Favorites from a private window too.
   func testAFavoriteReachedByKeyboardIsShownInTheRegularWindow() throws {
     let item = NSMenuItem(title: "", action: nil, keyEquivalent: "")

@@ -35,9 +35,12 @@ let package = Package(
     .target(name: "ArktEngineABI"),
     // ChromiumEngine (EngineClient, EngineExtensions) over the facade, and the typed ArktShellEmbedder (W3-6).
     .target(name: "ChromiumEngineKit", dependencies: ["EngineAPI", "ArktEngineABI", .product(name: "ArcImport", package: "ArktCore")]),
-    // The mark artwork (design/brand/logos/01-mustard-on-white.png, byte-identical) for the first run's stage.
+    // The mark artwork (design/brand/logos/01-mustard-on-white.png, byte-identical) for the first run's stage; the mark
+    // alone (design/brand/vector/arkt-mark.svg, byte-identical) for the welcome page and About; and the wordmark
+    // (design/brand/vector/wordmarks/arkt-graphite.svg, byte-identical) for About.
     .target(name: "ShellUI", dependencies: ["EngineAPI", "Motion"],
-            resources: [.copy("Resources/01-mustard-on-white.png")]),
+            resources: [.copy("Resources/01-mustard-on-white.png"), .copy("Resources/arkt-mark.svg"),
+                        .copy("Resources/arkt-graphite.svg")]),
     .target(
       name: "CoreBridge",
       dependencies: [

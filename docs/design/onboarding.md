@@ -2,8 +2,10 @@
 
 > **Partly replaced on 2026-12-25** by [`design/look-2027`](../../design/look-2027/README.md): the maintainer picked
 > "graphite wins" for the main button and asked for no pills. Pills, glass and mustard buttons below become its
-> buttons, 40 high; options and the light or dark choice become soft rows; the name's line takes the text color. Layout, copy,
-> motion, particles and check marks stay.
+> buttons, 40 high; options and the light or dark choice become soft rows. Layout, copy, motion, particles and check marks
+> stay. Make it yours is drawn on the Space's own gradient (no faint wash) with text in the tone that belongs to it; its
+> heading is plain text, the swatches show the light colors in both appearances, and the line under the name is as wide
+> as the name, in the text color, and M7 widens it by 60 while the name is edited.
 
 Design for issue #303. This document is the spec for the native implementation (#310). The clickable prototype in
 [`design/onboarding/prototype/`](../../design/onboarding/prototype/) shows the same layout, copy and motion for
@@ -278,7 +280,7 @@ other UI string name no browser: the existing "Import from Arc" menu item is ren
 |---|---|
 | Eyebrow | Your first Space |
 | Shape | A true-colour preview of the Space (340 x 196, radius 14): the theme gradient, the sidebar with three Favorites, the Space title and rows, a page. Around it, the field outlines the preview and rises in the margins in the theme's colours (formation `theme`). The window takes a faint wash of the gradient (22 % light, 16 % dark, 12 % with Reduce Transparency) |
-| Name | The headline is the Space name: a text field at display size, placeholder "Space 1" (import path: the imported Space's name), 40 characters at most. A 120 pt hairline under it takes the text color and widens to 180 when focused. Typing updates the preview's title live |
+| Name | The headline is the Space name: a text field at display size, placeholder "Space 1" (import path: the imported Space's name), 40 characters at most. A line under it, as wide as the name, takes the text color and widens by 60 when focused. Typing updates the preview's title live |
 | Lede | Fresh: "Pick a look. You can change it later." Import: "It keeps the look it came with. Pick another if you like." |
 | Theme | Six round swatches, 40 pt, 12 apart (Dune, Mist, Paper, Sage, Blossom, Indigo); on the import path a seventh, "Imported" (the imported Space's own gradient), comes first with a small badge. Selected: a 2 pt `focusRing` ring 5 pt outside. Radio group, arrow keys move the selection. The theme's name sits under the row |
 | Appearance | Segmented pill "Light" / "Dark" beside the swatches: track `brandControlFill`, thumb `surfaceBrand` with a hairline. Starts at the system appearance. Disabled (40 %) while "Imported" is selected |
@@ -349,6 +351,9 @@ that would not fit its stage shrinks as a whole.
 
 ### 6.8 Landing in the browser
 
+> **Replaced by [`design/first-page`](../../design/first-page/README.md)**, picked on 2026-12-25 (#1050): a page of the app
+> itself with the skipped steps, under the same open command bar. Until it is built, arkt.dev opens as described here.
+
 ![Browser](../../design/onboarding/screens/19-browser-light.png)
 
 The picture shows the landing on a blank tab; with the homepage, arkt.dev is under the same open command bar.
@@ -365,13 +370,13 @@ ended, a blank "New Tab" takes the homepage's place.
 
 ![Skip setup](../../design/onboarding/screens/18-skip-confirm-light.png)
 
-An `NSAlert` run as a sheet on the onboarding window, informational style, with the app icon.
+Arkt's own dialog as a sheet on the onboarding window (#1198; the picture shows the first build's system alert).
 
 | | |
 |---|---|
 | Message | Skip setup? |
 | Informative text | You can set things up later with Help > Welcome to Arkt. You can import your browser data later from the File menu. |
-| Buttons | **Skip setup** (default, Return), Cancel (Escape) |
+| Buttons | Cancel (Escape), **Skip setup** (default, Return) |
 
 Cancel returns to the same step with focus where it was. Step-level secondary actions never ask.
 
@@ -482,7 +487,7 @@ uses ease-in. Every transition retargets from the presented value when interrupt
 | M4 Category lands | Each import category finishes | P5; the label's tick pops in | Tick `springyFast` from scale 0.8 |
 | M5 Imported | Import done | Eyebrow, title and note change; P5 back to ink | Text crossfade 200 ms |
 | M6 Theme preview | Swatch, appearance | Preview gradient crossfade, wash, swatch ring (opacity and scale 0.92 to 1), segmented thumb, P6 | Crossfade 0.28 s; ring 160 ms opacity, 220 ms scale; thumb 300 ms `cubic-bezier(0.32, 0.72, 0, 1)` |
-| M7 Name field | Focus | The underline widens 120 to 180 and takes the text color | 300 ms ease-out |
+| M7 Name field | Focus | The line under the name, as wide as the name, widens by 60 (30 on each side). Reduce Motion: wide at once | 300 ms ease-out |
 | M8 Finish | Start browsing, confirmed Skip setup | Content and footer out as P9 begins (decision 12: the ribbon never passes behind Back, "N of 6" or Skip setup); P9; the browser fades in at +650 ms; the command bar at +900 ms; the field fades from +900 ms | Content and footer 160 ms ease-out, the footer's text kept while it fades; Reduce Motion: the footer goes at once with the browser's reveal. Browser 240 ms ease-out; command bar opacity 200 ms and scale 0.97 to 1 over 260 ms |
 | M9 Press | Any button or swatch | Scale 0.97 (swatches 0.95) with the pressed fill | 160 ms ease-out |
 | M10 Skip setup sheet | Skip setup, Escape on Welcome | The system sheet animation | System |
@@ -537,7 +542,7 @@ Reading order: eyebrow, title, lede, controls, secondary, primary, then Back, pr
 | Web Store option | checkbox | "Open the Chrome Web Store when setup ends" |
 | Tip 1, 2 stage | image | "Command T, Command L", "Command W" |
 | Tips 3 to 5 stage | hidden | (the lede says it) |
-| Sheet | alert (system) | "Skip setup?", the informative text, "Skip setup", "Cancel" |
+| Sheet | dialog | "Skip setup?", the informative text, "Skip setup", "Cancel" |
 
 Announcements: when counts arrive ("Found 4 Spaces, 37 pinned tabs, 12 Favorites and 9 folders."), when the import
 starts ("Importing your browser data."), when it ends ("Import finished." or the failure title), and at the end ("Setup
@@ -572,7 +577,8 @@ Closing the window without either changes nothing: a first run that was not fini
 - `onboardingCompletedVersion` is written on Start browsing and on a confirmed Skip setup, in Help > Welcome to Arkt
   too.
 - Only one window runs the flow.
-- A launch that does not show the flow opens the default homepage only when it has nothing else to show: no saved
+- Until [`design/first-page`](../../design/first-page/README.md) is built (#1050), which has no homepage any more:
+  a launch that does not show the flow opens the default homepage only when it has nothing else to show: no saved
   window session, no link or extension window, and no pinned, Favorite or Today tab. It opens once, as an ordinary Today
   tab. Every quit saves a session, so in practice the homepage is the first run's page; quitting with no tabs left
   gives an empty window at the next launch. New Window and private windows never open it.

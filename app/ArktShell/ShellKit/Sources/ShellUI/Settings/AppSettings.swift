@@ -30,6 +30,9 @@ public final class AppSettings {
     public static let downloadsFolder = "downloadsFolder"
     /// The Library section last shown (BH-181).
     public static let libraryLastSection = "libraryLastSection"
+    /// Settings > Shortcuts > Hold a key (#561, BH-114).
+    public static let commandHoldOpensCommandBar = "commandHoldOpensCommandBar"
+    public static let controlHoldSearchesMenus = "controlHoldSearchesMenus"
     /// Settings > Appearance > Haptic feedback when reordering tabs (BH-024). Stored inverted: absent means on.
     public static let tabReorderingHapticsDisabled = "tabReorderingHapticsDisabled"
 
@@ -42,6 +45,7 @@ public final class AppSettings {
       excludeFavoritesInSwitchToNthTab, switchToNinthSidebarItemEnabled, globalLittleBrowserHotkeyEnabled,
       optionCommandClickLittleArcEntryPointEnabled, sendsCrashReports, shouldWarnBeforeQuitting,
       downloadsAskWhereToSave, downloadsFolder, tabReorderingHapticsDisabled,
+      commandHoldOpensCommandBar, controlHoldSearchesMenus,
       PeekLinkSettings.crossSiteKey, PeekLinkSettings.shiftClickKey,
       ToolbarSetting.defaultsKey, ToolbarSetting.showsFullURLDefaultsKey,
     ]
@@ -131,6 +135,26 @@ public final class AppSettings {
     set {
       guard newValue != opensLittleArktOnOptionCommandClick else { return }
       set(newValue, Key.optionCommandClickLittleArcEntryPointEnabled)
+      notifyObservers()
+    }
+  }
+
+  /// Settings > Shortcuts > "Open the command bar when I hold Command" (KB-038, #561). Off by default.
+  public var opensCommandBarOnCommandHold: Bool {
+    get { bool(Key.commandHoldOpensCommandBar, default: false) }
+    set {
+      guard newValue != opensCommandBarOnCommandHold else { return }
+      set(newValue, Key.commandHoldOpensCommandBar)
+      notifyObservers()
+    }
+  }
+
+  /// Settings > Shortcuts > "Search menus when I hold Control" (BH-114, #561). Off by default.
+  public var searchesMenusOnControlHold: Bool {
+    get { bool(Key.controlHoldSearchesMenus, default: false) }
+    set {
+      guard newValue != searchesMenusOnControlHold else { return }
+      set(newValue, Key.controlHoldSearchesMenus)
       notifyObservers()
     }
   }

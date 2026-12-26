@@ -142,7 +142,6 @@ final class ExtensionsSettingsTests: XCTestCase {
     XCTAssertTrue(texts.contains("Get more extensions"))
     XCTAssertTrue(texts.contains("Developer mode"))
     XCTAssertFalse(texts.contains("No Extensions Yet"))
-    XCTAssertFalse(texts.contains { $0.contains(SettingsRowView.notAvailable) }, "nothing on the pane is planned")
     XCTAssertEqual(controller.primaryActionCount(in: .extensions), 0, "the Web Store pill is neutral with a list")
     let store = try find(id("openWebStore"), in: controller, as: ArchivePillButton.self)
     XCTAssertEqual(store.style, .neutral)
@@ -552,7 +551,7 @@ final class ExtensionsSettingsTests: XCTestCase {
     XCTAssertEqual(sheet.extensionID, "ublock")
     XCTAssertTrue(sheet.window?.sheetParent === controller.window, "on the Settings window")
     XCTAssertEqual(sheet.sheet.view.titleField.stringValue, "Remove \u{201C}uBlock Origin Lite\u{201D}?")
-    XCTAssertNotNil(sheet.sheet.view.checkboxButton, "a Web Store extension offers Report abuse")
+    XCTAssertNotNil(sheet.sheet.view.checkbox, "a Web Store extension offers Report abuse")
     XCTAssertTrue(engine.uninstalledExtensions.isEmpty, "opening asks; it removes nothing")
 
     sheet.sheet.view.primaryButton.performClick(nil)
@@ -864,11 +863,10 @@ final class ExtensionsSettingsTests: XCTestCase {
     }
   }
 
-  func testAnEngineWithoutExtensionsShowsTheEmptyStateAndAPlannedDeveloperMode() throws {
+  func testAnEngineWithoutExtensionsShowsTheEmptyStateWithoutDeveloperMode() throws {
     let controller = open(nil)
     XCTAssertTrue(controller.visibleTexts().contains("No Extensions Yet"))
-    let developer = try find(id("developerMode"), in: controller, as: SettingsSwitch.self)
-    XCTAssertFalse(developer.isEnabled)
+    XCTAssertFalse(controller.visibleTexts().contains("Developer mode"))
   }
 
   // MARK: Screenshots

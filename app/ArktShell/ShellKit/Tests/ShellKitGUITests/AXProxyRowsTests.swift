@@ -42,7 +42,7 @@ final class AXProxyRowsTests: XCTestCase {
                           backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
-    let table = CommandBarTableView(frame: .zero)
+    let table = CommandBarTableView(results: AXID.CommandBar.results)
     let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("synthetic"))
     column.width = 400
     table.addTableColumn(column)

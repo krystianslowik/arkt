@@ -45,6 +45,8 @@ public enum ShellTokens {
   // Tab cell states (C3 tests these levels).
   public static let tabCurrent = TokenPair(light: .white(0.85), dark: .p3(hex: 0xFAFBFF, alpha: 0.20))
   public static let tabContentVisible = TokenPair(light: .white(0.70), dark: .p3(hex: 0xFAFBFF, alpha: 0.15))
+  /// Rows of a multi-selection, except the current one. The same values as `tabContentVisible`, picked for #625.
+  public static let tabMultiSelected = TokenPair(light: .white(0.70), dark: .p3(hex: 0xFAFBFF, alpha: 0.15))
   public static let tabPrevious = TokenPair(light: .white(0.32), dark: .p3(hex: 0xFAFBFF, alpha: 0.08))
   public static let tabPreviousHovered = TokenPair(light: .white(0.50), dark: .p3(hex: 0xFAFBFF, alpha: 0.12))
   public static let tabPressed = TokenPair(light: .p3(hex: 0x0E0F10, alpha: 0.065), dark: .p3(hex: 0xFAFBFF, alpha: 0.065))
@@ -87,13 +89,6 @@ public enum ShellTokens {
   /// shows the page barely dimmed.
   public static let commandBarScrim = TokenPair(light: .srgb(hex: 0x202321, alpha: 0.10),
                                                 dark: .srgb(hex: 0x0A0B0A, alpha: 0.28))
-  // Quick lookup bar (Little Arkt): the command bar's look before the hybrid design; always a dark surface.
-  public static let lookupSurface = RGBA.p3(hex: 0x1C1C20, alpha: 0.98)
-  public static let lookupText = RGBA.white(0.80)
-  public static let lookupSecondaryText = RGBA.white(0.33)
-  public static let lookupDivider = RGBA.white(0.10)
-  public static let lookupSelectedRow = RGBA.white(0.10)
-  public static let lookupBorder = RGBA.white(0.10)
   // Toasts (E3a): dark text on a light fill over light themes, light text on a dark fill over dark ones.
   public static let toastSurface = TokenPair(light: .white(0.96), dark: .p3(hex: 0x1C1C20, alpha: 0.96))  // TODO(measure)
   public static let toastText = TokenPair(light: .p3(hex: 0x0E0F10, alpha: 0.90), dark: .white(0.85))
@@ -165,7 +160,7 @@ public enum ShellTokens {
   public static let mainButtonPressed = TokenPair(light: .srgb(hex: 0x000000), dark: .srgb(hex: 0xDEDDD8))
   public static let mainButtonText = TokenPair(light: BrandTokens.Palette.porcelain, dark: BrandTokens.Palette.graphite)
   /// The small opaque plate of a button that lies on a Space color.
-  public static let controlPlate = TokenPair(light: BrandTokens.Palette.porcelain, dark: .srgb(hex: 0x262927))
+  public static let controlPlate = TokenPair(light: BrandTokens.Palette.porcelain, dark: .srgb(hex: 0x3E3F3D))
   // Increase Contrast (#640, design/increase-contrast/README.md): fills stay as they are; each filled state of the
   // main window's chrome gets a 1 pt edge, drawn as a layer border so nothing changes size.
   /// The 1 pt edge under Increase Contrast. The one value for the whole shell: Settings, the Archive, the dialogs and

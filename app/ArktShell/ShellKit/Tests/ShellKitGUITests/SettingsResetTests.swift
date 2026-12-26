@@ -103,7 +103,6 @@ final class SettingsResetTests: XCTestCase {
     XCTAssertEqual(link.style, .destructive, "red text on the neutral fill")
     XCTAssertEqual(link.title, "Reset...")
     let row = try XCTUnwrap(link.enclosingSettingsRow)
-    XCTAssertFalse(row.isPlanned)
     XCTAssertEqual(row.captionText, "Your Spaces, tabs and the Archive stay as they are.")
     XCTAssertEqual(controller.primaryActionCount(in: .advanced), 0)
   }

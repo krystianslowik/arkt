@@ -198,7 +198,7 @@ final class CommandBarBehaviourTests: XCTestCase {
     let first = try cell(0)
     XCTAssertEqual(first.trailingText.stringValue, "Switch to Tab")
     XCTAssertFalse(first.returnKey.isHidden)
-    XCTAssertEqual(first.returnKey.text, CommandBarKeyCaps.return)
+    XCTAssertEqual(first.returnKey.frame.size, CommandBarGeometry.returnKeyCap)
     let history = try cell(3)
     XCTAssertEqual(history.trailingText.stringValue, "Yesterday")
     XCTAssertTrue(history.returnKey.isHidden)
@@ -222,14 +222,14 @@ final class CommandBarBehaviourTests: XCTestCase {
     bar.barView.layoutSubtreeIfNeeded()
     let row = try XCTUnwrap(bar.barView.table.rowView(atRow: 0, makeIfNecessary: true) as? CommandBarRowView)
     XCTAssertTrue(row.isSelected)
-    XCTAssertEqual(row.fillRect.minY, CommandBarGeometry.firstGroupHeaderHeight)
+    XCTAssertEqual(row.fillRect.minY, CommandBarGeometry.groupHeaderHeight)
     XCTAssertEqual(row.fillRect.height, CommandBarGeometry.rowHeight)
   }
 
-  func testTheCaretIsMustard() throws {
+  func testTheCaretTakesTheAccentThatReadsOnTheSurface() throws {
     bar.toggle(.newTab)
     let editor = try XCTUnwrap(bar.barView.field.currentEditor() as? NSTextView)
-    XCTAssertEqual(editor.insertionPointColor, BrandTokens.accent.resolve(bar.flavor).nsColor())
+    XCTAssertEqual(editor.insertionPointColor, BrandTokens.accentText.resolve(bar.flavor).nsColor())
     XCTAssertTrue(editor is CommandBarFieldEditor, "the 2 pt caret's editor")
     XCTAssertEqual(CommandBarFieldEditor.caretWidth, 2)
   }
@@ -248,9 +248,15 @@ final class CommandBarBehaviourTests: XCTestCase {
     XCTAssertFalse(history.removeButton.isHidden)
     XCTAssertEqual(history.removeButton.accessibilityLabel(), "Remove from History")
     XCTAssertEqual(history.removeButton.accessibilityIdentifier(), AXID.CommandBar.rowRemove)
-    XCTAssertEqual(history.removeButton.frame.size, NSSize(width: 24, height: 24))
-    XCTAssertEqual(history.removeButton.frame.maxX, history.bounds.width - CommandBarGeometry.rowHorizontalPadding)
-    XCTAssertLessThanOrEqual(history.trailingText.frame.maxX, history.removeButton.frame.minX - 8)
+    // The cross of 10 ends at 16 from the panel's edge, in a click area of 20; the key cap ends 10 before it, at 36.
+    let edge = history.bounds.width + CommandBarGeometry.listInset
+    XCTAssertEqual(history.removeButton.frame.size, NSSize(width: 20, height: 20))
+    XCTAssertEqual(history.removeButton.frame.midX, edge - 16 - 5)
+    XCTAssertEqual(history.removeButton.image?.size.width, 10)
+    _ = bar.barView.onHoverRow?(3)
+    history.layoutSubtreeIfNeeded()
+    XCTAssertEqual(history.returnKey.frame.maxX, edge - 36)
+    XCTAssertEqual(history.trailingText.frame.maxX - CommandBarGeometry.labelInset, history.returnKey.frame.minX - 10)
     bar.barView.setHoveredRow(0)
     XCTAssertTrue(try cell(0).removeButton.isHidden, "a tab row has none")
     bar.barView.setHoveredRow(3)
@@ -686,15 +692,15 @@ final class CommandBarBehaviourTests: XCTestCase {
   func testGroupHeadersMakeTheirRowsTaller() throws {
     showAllGroups()
     let table = bar.barView.table
-    XCTAssertEqual(table.rect(ofRow: 0).height, 36 + 20)
-    XCTAssertEqual(table.rect(ofRow: 1).height, 36)
-    XCTAssertEqual(table.rect(ofRow: 2).height, 36 + 26)
-    let spec: CGFloat = 54 + 1 + 6 + 8 + 7 * 36 + 20 + 4 * 26
+    XCTAssertEqual(table.rect(ofRow: 0).height, 34 + 32)
+    XCTAssertEqual(table.rect(ofRow: 1).height, 34)
+    XCTAssertEqual(table.rect(ofRow: 2).height, 34 + 32)
+    let spec: CGFloat = 48 + 1 + 7 * 34 + 5 * 32 + 6
     XCTAssertEqual(bar.panel.frame.height, spec)
   }
 
-  /// A Go row and every group full; in an 800 pt window the panel stops 24 above the bottom and the list scrolls, and
-  /// a move to the last row scrolls it into view.
+  /// A Go row and every group full; in an 800 pt window the panel ends 6 below a whole row, at least 24 above the
+  /// bottom, and the list scrolls; a move to the last row shows it whole, 6 above the panel's end.
   func testTheWorstCaseScrollsAndTheSelectionFollows() throws {
     let parent = window.frame
     bar.openTabsProvider = {
@@ -710,28 +716,41 @@ final class CommandBarBehaviourTests: XCTestCase {
     bar.toggle(.newTab)
     bar.setQueryForTesting("layout.example")
     XCTAssertEqual(bar.results.count, 14, "Go, 3 tabs, 3 folders, 3 history, 3 extensions, Search for")
-    let natural = CommandBarGeometry.contentHeight(rowCount: 14, headerCount: 5, firstRowHasHeader: false)
-    let limit = parent.height - CommandBarGeometry.top(windowHeight: parent.height) - 24
-    XCTAssertEqual(bar.panel.frame.height, min(natural, limit), accuracy: 0.5)
+    let headers = Set(bar.groupHeaders.keys)
+    let natural = CommandBarGeometry.height(rowCount: 14, headers: headers)
+    XCTAssertEqual(bar.panel.frame, CommandBarGeometry.frame(in: parent, rowCount: 14, headers: headers))
+    XCTAssertLessThan(bar.panel.frame.height, natural)
     bar.barView.layoutSubtreeIfNeeded()
     let table = bar.barView.table
     let last = bar.results.count - 1
-    if natural > limit {
-      XCTAssertFalse(table.visibleRect.contains(table.rect(ofRow: last)), "the last row starts out of view")
-    }
+    let clip = bar.barView.scrollView.frame
+    XCTAssertEqual(clip.maxY, bar.barView.bounds.maxY - 6)
+    XCTAssertTrue((0...last).contains { table.rect(ofRow: $0).maxY == table.visibleRect.maxY },
+                  "ends below a whole row")
+    XCTAssertFalse(table.visibleRect.contains(table.rect(ofRow: last)), "the last row starts out of view")
+    let scroller = bar.barView.scroller
+    XCTAssertFalse(scroller.isHidden)
+    XCTAssertEqual(scroller.frame.minY, 55)
+    XCTAssertNil(scroller.hitTest(NSPoint(x: scroller.frame.midX, y: scroller.frame.midY)), "takes no clicks")
+    let height = bar.panel.frame.height
     up()
     XCTAssertEqual(selected, last)
-    XCTAssertTrue(table.visibleRect.contains(table.rect(ofRow: last)), "the selection scrolled into view")
+    XCTAssertEqual(table.visibleRect.maxY, table.rect(ofRow: last).maxY, "whole, 6 above the panel's end")
+    XCTAssertEqual(scroller.frame.maxY, bar.barView.bounds.maxY - 6, accuracy: 0.01)
+    XCTAssertEqual(bar.panel.frame.height, height, "the height does not change while the list scrolls")
+    bar.setQueryForTesting("zqxv wplk")
+    bar.barView.layoutSubtreeIfNeeded()
+    XCTAssertTrue(scroller.isHidden, "a list that fits has none")
   }
 
-  /// The smallest window, 640 x 420: the panel is 592 wide with its top at 59, and nothing reaches past the window.
+  /// The smallest window, 640 x 420: the panel is 560 wide with its top at 48, and nothing reaches past the window.
   func testTheSmallestWindow() throws {
     window.setFrame(NSRect(x: 100, y: 100, width: 640, height: 420), display: true)
     let parent = window.frame
     showAllGroups()
     let frame = bar.panel.frame
-    XCTAssertEqual(frame.width, min(600, parent.width - 48), accuracy: 0.5)
-    XCTAssertEqual(frame.maxY, parent.maxY - CommandBarGeometry.top(windowHeight: parent.height), accuracy: 1)
+    XCTAssertEqual(frame.width, 560)
+    XCTAssertEqual(frame.maxY, parent.maxY - 48)
     XCTAssertGreaterThanOrEqual(frame.minY, parent.minY + 24 - 1)
     XCTAssertGreaterThanOrEqual(frame.minX, parent.minX)
     XCTAssertLessThanOrEqual(frame.maxX, parent.maxX)
@@ -756,6 +775,41 @@ final class CommandBarBehaviourTests: XCTestCase {
     XCTAssertFalse(second.subtitle.isHidden)
     XCTAssertLessThan(second.subtitle.frame.width, second.subtitle.fittingSize.width, "the URL is cut")
     XCTAssertFalse(bar.barView.field.cell?.wraps ?? true)
+  }
+
+  /// A row without a time or verb keeps no space for one: its URL goes on to 16 from the panel's edge. One with a verb
+  /// keeps 16 before it.
+  func testARowWithoutATimeGivesItsSpaceToTheURL() throws {
+    let url = URL(string: "https://long.example/" + String(repeating: "path/", count: 40))!
+    bar.openTabsProvider = { (1...2).map { .init(node: UUID(), title: "Tab \($0)", url: url) } }
+    bar.toggle(.newTab)
+    let inset = CommandBarGeometry.labelInset
+    let plain = try cell(1)
+    plain.layoutSubtreeIfNeeded()
+    XCTAssertEqual(plain.subtitle.frame.maxX - inset, plain.bounds.width - 10)
+    let chosen = try cell(0)
+    chosen.layoutSubtreeIfNeeded()
+    XCTAssertEqual(chosen.subtitle.frame.maxX - inset, chosen.trailingText.frame.minX + inset - 16)
+  }
+
+  /// The bar is centered on the page area, moves with the sidebar at once, and stays where the window's top says.
+  func testTheBarIsCenteredOnThePageArea() throws {
+    let window = try XCTUnwrap(shell.window)
+    window.setFrame(NSRect(x: 60, y: 60, width: 1280, height: 800), display: true)
+    let root = shell.rootView
+    root.sidebarVisible = true
+    root.layoutSubtreeIfNeeded()
+    let own = shell.commandBar
+    own.show(.newTab)
+    defer { own.hide() }
+    let card = window.convertToScreen(root.convert(root.card.frame, to: nil))
+    XCTAssertEqual(own.panel.frame.minX, (card.midX - 280).rounded())
+    XCTAssertGreaterThan(card.midX, window.frame.midX + 50, "the sidebar moves the page area")
+    let top = own.panel.frame.maxY
+    root.sidebarVisible = false
+    root.layoutSubtreeIfNeeded()
+    XCTAssertEqual(own.panel.frame.minX, (window.frame.midX - 280).rounded(), accuracy: 1)
+    XCTAssertEqual(own.panel.frame.maxY, top)
   }
 
   // MARK: The window's providers

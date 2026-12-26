@@ -29,6 +29,18 @@ public final class ShellWindowSet {
   /// The connected screens a saved frame is placed on; tests replace it.
   public var screens: @MainActor () -> [ScreenGeometry] = { ScreenGeometry.current() }
   public let commandBarSettings: CommandBarSettings
+  /// Holding Command or Control alone (#561).
+  private(set) lazy var keyHolds = KeyHolds { [weak self] in
+    self?.controllers.first { $0.window === NSApp.keyWindow && !$0.isShowingOnboarding }
+  }
+
+  /// Settings > Shortcuts > Hold a key.
+  public func applyKeyHolds(_ settings: AppSettings) {
+    var keys: Set<KeyHolds.Key> = []
+    if settings.opensCommandBarOnCommandHold { keys.insert(.command) }
+    if settings.searchesMenusOnControlHold { keys.insert(.control) }
+    keyHolds.enabled = keys
+  }
   /// The one-off Copy URL tip's state (BH-196, #404), shared by every window; the app sets its stored one.
   public var copyLinkEducation: CopyLinkEducation = .ephemeral()
   /// The app's hooks on a new window (archive, stamps, favicons, import); runs before the window is shown.
@@ -163,12 +175,16 @@ public final class ShellWindowSet {
     return open.first
   }
 
-  /// Shows the tab `node` in the most recent regular window, or in a new one when none is open. Nothing for a row that
-  /// is gone, or one whose page is live in a private window: a private page never moves out.
+  /// Shows the tab `node` in the regular window that shows it already, else in the most recent one, or in a new one
+  /// when none is open. Nothing for a row that is gone, or one whose page is live in a private window: a private page
+  /// never moves out.
   public func showInRegularWindow(_ node: NodeID) {
     guard sidebar.node(node) != nil,
           !controllers.contains(where: { $0.isPrivateWindow && $0.tabsByNode[node] != nil }) else { return }
-    let window = primaryRegular ?? openWindow(opensFirstTab: false)
+    let recent = primaryRegular
+    let shows = recent?.visibleNodes.contains(node) == true ? recent
+      : controllers.first { !$0.isPrivateWindow && $0.visibleNodes.contains(node) }
+    let window = shows ?? recent ?? openWindow(opensFirstTab: false)
     window.showWindow(nil)
     window.activate(node: node)
   }

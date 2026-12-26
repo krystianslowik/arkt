@@ -100,7 +100,7 @@ final class SpaceEditingTests: XCTestCase {
   func testEmptyStateNewSpaceCreatesSpace1WithItsTitleOpen() throws {
     let harness = Harness([])
     XCTAssertTrue(harness.controller.isShowingEmptyState)
-    harness.controller.emptyState.newSpaceButton.performClick(nil)
+    harness.controller.emptyState.mainButton.performClick(nil)
     XCTAssertEqual(harness.titles, ["Space 1"])
     XCTAssertFalse(harness.controller.isShowingEmptyState)
     XCTAssertEqual(harness.currentPage?.isRenaming, true)
