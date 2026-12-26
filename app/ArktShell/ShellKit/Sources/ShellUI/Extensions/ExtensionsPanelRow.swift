@@ -59,6 +59,8 @@ final class ExtensionsPanelRow: ExtensionContextMenuView {
     nameLabel.font = ShellType.body.font
     statusLabel.font = ShellType.caption.font
     runButton.target = self
+    // The ring runs where the grip's dots are; they are for the pointer, and stay under it.
+    runButton.onFocusChange = { [weak self] focused in self?.grip.alphaValue = focused ? 0 : 1 }
     runButton.action = #selector(runPressed(_:))
     pinToggle.target = self
     pinToggle.action = #selector(pinPressed(_:))
@@ -167,10 +169,11 @@ final class ExtensionsPanelRow: ExtensionContextMenuView {
     let m = ExtensionsPanelMetrics.self
     let height = bounds.height
     let button = m.buttonSize
-    let moreX = bounds.width - 4 - button
-    let pinX = moreX - 2 - button
-    let gripX: CGFloat = 4
-    let iconX = gripX + m.gripWidth + 8
+    let moreX = bounds.width - (PopoverMetrics.lineInset - PopoverMetrics.padding) - button
+    let pinX = moreX - ControlStyle.iconGap - button
+    // The icon stands on the panel's text edge, the grip in the margin before it.
+    let iconX = PopoverMetrics.textInset - PopoverMetrics.padding
+    let gripX = iconX - m.gripWidth - 1
     let iconY = ((height - m.iconSize) / 2).rounded()
     let textX = iconX + m.iconSize + 10
     let textWidth = max(0, pinX - 8 - textX)
@@ -206,15 +209,15 @@ final class ExtensionsPanelRow: ExtensionContextMenuView {
         "puzzlepiece.extension", box: 16, color: ShellTokens.sidebarForeground.resolve(flavor),
         scale: window?.backingScaleFactor ?? 2)
       dot.backgroundColor = ShellTokens.primaryText.resolve(flavor).cgColor
-      dot.borderColor = AlertTokens.dialogSurface.resolve(flavor).cgColor
+      dot.borderColor = ShellTokens.panelSurface.resolve(flavor).cgColor
       dot.borderWidth = 1.5
-      background.backgroundColor = isLifted ? AlertTokens.dialogSurface.resolve(flavor).cgColor : nil
+      background.backgroundColor = isLifted ? ShellTokens.panelSurface.resolve(flavor).cgColor : nil
       background.borderWidth = showsContrastEdge ? 1 : 0
       background.borderColor = AlertTokens.increasedContrastEdge.resolve(flavor).cgColor
       background.shadowColor = shadow.color.resolve(flavor).cgColor
       background.shadowOpacity = isLifted ? 1 : 0
-      background.shadowRadius = shadow.radius / 2
-      background.shadowOffset = CGSize(width: 0, height: shadow.flippedOffset.height / 2)   // this view is flipped
+      background.shadowRadius = shadow.radius
+      background.shadowOffset = shadow.flippedOffset   // this view is flipped
     }
   }
 }

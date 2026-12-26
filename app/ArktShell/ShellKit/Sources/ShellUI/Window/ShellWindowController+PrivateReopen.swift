@@ -72,7 +72,7 @@ extension ShellWindowController {
   // MARK: The window
 
   /// This window's pages as a closed private window; nil for a normal window or one without pages.
-  private var closedPrivateWindowRecord: ClosedPrivateWindow? {
+  var closedPrivateWindowRecord: ClosedPrivateWindow? {
     guard isPrivateWindow, let window else { return nil }
     let pages = privatePageOrder.pages.compactMap { tab in
       (engine.snapshot(of: tab)?.url ?? privatePageURLs[tab]).map { (tab, $0) }
@@ -82,16 +82,10 @@ extension ShellWindowController {
                                shownIndex: pages.firstIndex { $0.0 == currentTab }, frame: window.frame)
   }
 
-  /// The window's close began: its pages are noted before they close. A close already under way keeps its note.
-  func holdClosingPrivateWindow() {
-    guard closingPrivateWindow == nil else { return }
-    closingPrivateWindow = closedPrivateWindowRecord
-  }
-
-  /// The window closed: the noted pages go to the window set.
+  /// The window closed: the pages noted when its close began (`WindowLifecycle`) go to the window set.
   func handOverClosedPrivateWindow() {
-    defer { closingPrivateWindow = nil }
-    guard isPrivateWindow, !isClosed, let closed = closingPrivateWindow ?? closedPrivateWindowRecord else { return }
+    guard isPrivateWindow, !isClosed, let closed = lifecycle.closingPrivateWindow ?? closedPrivateWindowRecord
+    else { return }
     onPrivateWindowClosed?(closed)
   }
 

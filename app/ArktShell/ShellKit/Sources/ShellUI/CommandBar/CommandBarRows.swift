@@ -101,7 +101,7 @@ final class CommandBarCellView: NSTableCellView {
   let icon = NSImageView()
   let title = NSTextField(labelWithString: "")
   let subtitle = CommandBarCellView.label(ShellType.body)
-  /// The verb (selected) or the time (an unselected history row).
+  /// The verb (selected), the time (an unselected history row) or a menu command's shortcut (always, #561).
   let trailingText = CommandBarCellView.label(ShellType.caption)
   let returnKey = CommandBarKeyCapView(frame: .zero)
   /// A history row's remove button, shown while the pointer is over the row (BH-109): removes it from history.
@@ -266,13 +266,13 @@ final class CommandBarCellView: NSTableCellView {
   private func applyTrailing() {
     guard let result else { return }
     if isRowSelected {
-      trailingText.stringValue = (wording == .lookup ? result.trailingHint : nil) ?? result.verb ?? ""
+      trailingText.stringValue = (wording == .lookup ? result.trailingHint : nil) ?? result.verb ?? result.shortcut
       trailingText.textColor = ShellTokens.commandBarSecondaryText.resolve(flavor).nsColor()
       returnKey.configure(flavor: flavor)
       returnKey.isHidden = false
     } else {
       let time = result.group == .history ? result.timeText : nil
-      trailingText.stringValue = (wording == .lookup ? result.trailingHint : nil) ?? time ?? ""
+      trailingText.stringValue = (wording == .lookup ? result.trailingHint : nil) ?? time ?? result.shortcut
       trailingText.textColor = tertiaryColor
       returnKey.isHidden = true
     }
