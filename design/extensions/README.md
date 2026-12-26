@@ -100,6 +100,7 @@ survives updates to the extension.
 | Page context menu | native `NSMenu` (items from the engine; #121 comment) | no |
 | Sign-in QR code infobar | known gap, recorded with a no-crash check | no |
 | Docked DevTools | known gap this release (undocked works) | no |
+| Passwords, devices, sign-in, passkeys, paying, opening another app | cards and sheets in the page | [`design/page-prompts`](../page-prompts/README.md) |
 | Autofill and payments bubbles | known gap with a no-crash check on `GetAutofillBubbleHandler()` callers | no |
 | Translate | none on desktop (bubble, no Arkt case) | no |
 
@@ -195,8 +196,8 @@ Prototype: `../look-2027/prototype.html#extensions-policy`, pictures in `screens
 - **Grip**: hidden, not dimmed. Its room stays, so icons and names keep one line.
 - **Pin button**: pressed and disabled (38 %), tooltip "Pinned by your organization". VoiceOver: "Pin Staff Sign-In, on,
   dimmed", help "Pinned by your organization".
-- **Moving the others**: a pinned extension moves only up to a policy-pinned row, not past it. The dragged row still follows
-  the pointer; the line shows where it will land. Move Up and Move Down are disabled at that row.
+- **Moving the others**: a pinned extension moves only to a place where another movable one stands; with policy pins at the
+  end, as usual, that means not past them. The dragged row still follows the pointer; the line shows where it will land. Move Up and Move Down are disabled at that row.
 - **The rest of the row** works as always: a click runs the extension, and the more button opens its menu.
 - **Private window**: no row can change. Every grip is hidden and every pin button is disabled, with the tooltip "Pins
   can't be changed in a private window". No extra line in the panel. It is also the tooltip of a policy-pinned
