@@ -69,6 +69,15 @@ final class ChromiumDatabase {
     return ChromiumCursor(database: self, statement: statement, index: index)
   }
 
+  /// A cursor over the rows of `sql`, whose result columns are `columns` in order; `values` are bound to `?1`, `?2` and
+  /// so on. The text must be fixed in the caller, never from file content or input.
+  func query(_ sql: String, columns: [String], values: [Int64] = []) throws -> ChromiumCursor {
+    let statement = try prepare(sql)
+    for (position, value) in values.enumerated() { sqlite3_bind_int64(statement, Int32(position + 1), value) }
+    let index = Dictionary(uniqueKeysWithValues: columns.enumerated().map { ($1, Int32($0)) })
+    return ChromiumCursor(database: self, statement: statement, index: index)
+  }
+
   fileprivate func prepare(_ sql: String) throws -> OpaquePointer {
     var statement: OpaquePointer?
     let code = sqlite3_prepare_v2(handle, sql, -1, &statement, nil)

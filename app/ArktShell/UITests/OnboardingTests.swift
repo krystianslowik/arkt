@@ -41,6 +41,11 @@ final class OnboardingTests: ArktUITestCase {
     Shell.element(app, ID.step(identifier))
   }
 
+  /// The "Skip setup?" question: our own dialog, which has the dialog role and not that of a system sheet.
+  private func skipQuestion(_ app: XCUIApplication) -> XCUIElement {
+    app.dialogs["Skip setup?"]
+  }
+
   private func swatch(_ app: XCUIApplication, _ title: String) -> XCUIElement {
     app.radioButtons.matching(NSPredicate(format: "identifier == %@ AND label == %@", ID.swatch, title)).firstMatch
   }
@@ -157,17 +162,17 @@ final class OnboardingTests: ArktUITestCase {
 
     // Skip setup asks first; Cancel returns to the same step.
     press(app, ID.skipSetup)
-    let sheet = app.sheets.firstMatch
-    XCTAssertTrue(waitFor(sheet))
-    XCTAssertTrue(sheet.staticTexts["Skip setup?"].exists)
-    sheet.buttons["Cancel"].click()
-    XCTAssertTrue(waitUntilGone(sheet))
+    let question = skipQuestion(app)
+    XCTAssertTrue(waitFor(question))
+    XCTAssertTrue(question.staticTexts["Skip setup?"].exists)
+    question.buttons["Cancel"].click()
+    XCTAssertTrue(waitUntilGone(question))
     XCTAssertTrue(step(app, "default").exists)
     try assertNoArc(app)
 
     press(app, ID.skipSetup)
-    XCTAssertTrue(waitFor(sheet))
-    sheet.buttons["Skip setup"].click()
+    XCTAssertTrue(waitFor(question))
+    question.buttons["Skip setup"].click()
     XCTAssertTrue(waitUntilGone(Shell.element(app, ID.root)))
     let dots = Shell.spaceDots(app)
     XCTAssertTrue(Waits.until("one Space dot") { dots.count == 1 })
@@ -186,9 +191,9 @@ final class OnboardingTests: ArktUITestCase {
     XCTAssertTrue(waitForEnabled(primary, title: "Import"))
     primary.click()
     press(app, ID.skipSetup)
-    let sheet = app.sheets.firstMatch
-    XCTAssertTrue(waitFor(sheet))
-    sheet.buttons["Skip setup"].click()
+    let question = skipQuestion(app)
+    XCTAssertTrue(waitFor(question))
+    question.buttons["Skip setup"].click()
     XCTAssertTrue(waitUntilGone(Shell.element(app, ID.root)))
     let dots = Shell.spaceDots(app)
     XCTAssertTrue(Waits.until("\(ArcFixture.expected.spaces) Space dots") { dots.count == ArcFixture.expected.spaces })
@@ -200,9 +205,9 @@ final class OnboardingTests: ArktUITestCase {
     let sandbox = try onboardingSandbox()
     var app = try launch(sandbox)
     press(app, ID.skipSetup)
-    let sheet = app.sheets.firstMatch
-    XCTAssertTrue(waitFor(sheet))
-    sheet.buttons["Skip setup"].click()
+    let question = skipQuestion(app)
+    XCTAssertTrue(waitFor(question))
+    question.buttons["Skip setup"].click()
     XCTAssertTrue(waitUntilGone(Shell.element(app, ID.root)))
     quit(app)
 
