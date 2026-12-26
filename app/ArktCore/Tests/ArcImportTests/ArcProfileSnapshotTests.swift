@@ -301,18 +301,172 @@ struct ArcProfileSnapshotTests {
     #expect(scratchEntries(workspace).isEmpty)
   }
 
-  @Test func staleSweepRemovesOnlyLeftoverSnapshotDirectories() throws {
+  private func setLocked(_ isLocked: Bool, _ url: URL) throws {
+    try FileManager.default.setAttributes([.immutable: isLocked], ofItemAtPath: url.path)
+  }
+
+  private func isLocked(_ url: URL) throws -> Bool {
+    try FileManager.default.attributesOfItem(atPath: url.path)[.immutable] as? Bool ?? false
+  }
+
+  @Test func aLockedFileIsCopiedStaysLockedAndItsCopyIsDeleted() throws {
     let workspace = try makeWorkspace()
     defer { workspace.remove() }
-    let stale = workspace.scratch.appendingPathComponent("\(ArcProfileSnapshot.directoryPrefix)\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: stale, withIntermediateDirectories: true)
-    try write("x", to: stale.appendingPathComponent("History"))
-    let unrelated = workspace.scratch.appendingPathComponent("something-else")
-    try FileManager.default.createDirectory(at: unrelated, withIntermediateDirectories: true)
+    let names = ["History", "History-wal", "History-shm"]
+    let sources = names.map { workspace.profile.appendingPathComponent($0) }
+    for source in sources.dropFirst() { try write("x", to: source) }
+    for source in sources { try setLocked(true, source) }
+    defer { for source in sources { try? setLocked(false, source) } }
 
-    let removed = ArcProfileSnapshot.sweepStale(scratchParent: workspace.scratch)
-    #expect(removed == 1)
-    #expect(scratchEntries(workspace) == ["something-else"])
+    let snapshot = try ArcProfileSnapshot.make(root: workspace.root, scratchParent: workspace.scratch)
+    let profile = try #require(snapshot.profiles.first)
+    for (name, source) in zip(names, sources) {
+      let copy = try #require(profile.copiedFile(name))
+      #expect(try permissions(copy) == 0o600)
+      #expect(try !isLocked(copy))
+      #expect(try Data(contentsOf: copy) == Data(contentsOf: source))
+    }
+    snapshot.remove()
+    #expect(scratchEntries(workspace).isEmpty)
+    for source in sources { #expect(try isLocked(source)) }
+  }
+
+  /// A lock that comes over with a copy that then fails.
+  @Test func aLockedPartOfAFailedCopyIsDeleted() throws {
+    let workspace = try makeWorkspace()
+    defer { workspace.remove() }
+    let operations = ArcProfileSnapshot.Operations(copy: { source, destination in
+      try FileManager.default.copyItem(at: source, to: destination)
+      guard source.lastPathComponent == "History" else { return }
+      try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: destination.path)
+      throw Boom()
+    })
+    let snapshot = try ArcProfileSnapshot.make(
+      root: workspace.root, scratchParent: workspace.scratch, operations: operations)
+    #expect(snapshot.profiles.first?.copiedFile("History") == nil)
+    snapshot.remove()
+    #expect(scratchEntries(workspace).isEmpty)
+  }
+
+  /// A folder that took the file's place while copying, with a locked file and a link to one outside in it.
+  @Test func aLockedFileInASwappedInFolderIsDeletedAndALinkInItIsNotFollowed() throws {
+    let workspace = try makeWorkspace()
+    defer { workspace.remove() }
+    let other = workspace.base.appendingPathComponent("other")
+    try write("private", to: other)
+    try setLocked(true, other)
+    defer { try? setLocked(false, other) }
+    let operations = ArcProfileSnapshot.Operations(copy: { source, destination in
+      guard source.lastPathComponent == "Bookmarks" else {
+        return try FileManager.default.copyItem(at: source, to: destination)
+      }
+      try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+      let file = destination.appendingPathComponent("file")
+      try Data("x".utf8).write(to: file)
+      try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: file.path)
+      try FileManager.default.createSymbolicLink(
+        at: destination.appendingPathComponent("link"), withDestinationURL: other)
+      throw Boom()
+    })
+    let snapshot = try ArcProfileSnapshot.make(
+      root: workspace.root, scratchParent: workspace.scratch, operations: operations)
+    snapshot.remove()
+    #expect(scratchEntries(workspace).isEmpty)
+    #expect(try isLocked(other))
+  }
+
+  /// The lock of the file a link leads to is not Arkt's to take off.
+  @Test func aFileSwappedForALinkToALockedFileLeavesTheLock() throws {
+    let workspace = try makeWorkspace()
+    defer { workspace.remove() }
+    let other = workspace.base.appendingPathComponent("other")
+    try write("private", to: other)
+    try setLocked(true, other)
+    defer { try? setLocked(false, other) }
+    let operations = ArcProfileSnapshot.Operations(copy: { source, destination in
+      guard source.lastPathComponent == "Bookmarks" else {
+        return try FileManager.default.copyItem(at: source, to: destination)
+      }
+      try FileManager.default.createSymbolicLink(at: destination, withDestinationURL: other)
+    })
+    let snapshot = try ArcProfileSnapshot.make(
+      root: workspace.root, scratchParent: workspace.scratch, operations: operations)
+    snapshot.remove()
+    #expect(scratchEntries(workspace).isEmpty)
+    #expect(try isLocked(other))
+  }
+
+  /// No process has this number.
+  private static let ended = Int32.max
+
+  private func makeLeftover(_ name: String, in workspace: Workspace) throws -> URL {
+    let folder = workspace.scratch.appendingPathComponent(name).appendingPathComponent("Default")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appendingPathComponent("History")
+    try write("x", to: file)
+    return file
+  }
+
+  @Test func staleSweepRemovesTheCopiesOfEndedProcessesAlsoLockedOnes() throws {
+    let workspace = try makeWorkspace()
+    defer { workspace.remove() }
+    let prefix = ArcProfileSnapshot.directoryPrefix
+    _ = try makeLeftover("\(prefix)\(Self.ended)-\(UUID().uuidString)", in: workspace)
+    let locked = try makeLeftover("\(prefix)\(Self.ended)-\(UUID().uuidString)", in: workspace)
+    try setLocked(true, locked)
+    defer { try? setLocked(false, locked) }
+
+    #expect(ArcProfileSnapshot.sweepStale(scratchParent: workspace.scratch) == 2)
+    #expect(scratchEntries(workspace).isEmpty)
+  }
+
+  /// Process 1 always runs, and belongs to another user.
+  @Test func staleSweepKeepsTheCopiesOfRunningProcesses() throws {
+    let workspace = try makeWorkspace()
+    defer { workspace.remove() }
+    let own = try ArcProfileSnapshot.make(root: workspace.root, scratchParent: workspace.scratch)
+    defer { own.remove() }
+    let other = "\(ArcProfileSnapshot.directoryPrefix)1-\(UUID().uuidString)"
+    _ = try makeLeftover(other, in: workspace)
+
+    #expect(ArcProfileSnapshot.sweepStale(scratchParent: workspace.scratch, now: .distantFuture) == 0)
+    #expect(scratchEntries(workspace) == [own.directory.lastPathComponent, other].sorted())
+  }
+
+  /// Earlier versions left the process out of the name, so a new copy of theirs can be in use.
+  @Test func staleSweepRemovesTheCopiesOfEarlierVersionsAfterADay() throws {
+    let workspace = try makeWorkspace()
+    defer { workspace.remove() }
+    let made = Date(timeIntervalSince1970: 1_800_000_000)
+    let name = "\(ArcProfileSnapshot.directoryPrefix)\(UUID().uuidString)"
+    _ = try makeLeftover(name, in: workspace)
+    try FileManager.default.setAttributes(
+      [.creationDate: made], ofItemAtPath: workspace.scratch.appendingPathComponent(name).path)
+    func sweep(after hours: Double) -> Int {
+      ArcProfileSnapshot.sweepStale(scratchParent: workspace.scratch, now: made.addingTimeInterval(hours * 60 * 60))
+    }
+
+    #expect(sweep(after: 23) == 0)
+    #expect(scratchEntries(workspace) == [name])
+    #expect(sweep(after: 25) == 1)
+    #expect(scratchEntries(workspace).isEmpty)
+  }
+
+  @Test func staleSweepLeavesWhatArktDidNotMake() throws {
+    let workspace = try makeWorkspace()
+    defer { workspace.remove() }
+    let prefix = ArcProfileSnapshot.directoryPrefix
+    let names = [
+      "something-else", prefix + "notes", "\(prefix)\(Self.ended)-notes", "\(prefix)-5-\(UUID().uuidString)",
+    ]
+    for name in names { _ = try makeLeftover(name, in: workspace) }
+    let link = "\(prefix)\(Self.ended)-\(UUID().uuidString)"
+    try FileManager.default.createSymbolicLink(
+      at: workspace.scratch.appendingPathComponent(link), withDestinationURL: workspace.profile)
+
+    #expect(ArcProfileSnapshot.sweepStale(scratchParent: workspace.scratch, now: .distantFuture) == 0)
+    #expect(scratchEntries(workspace) == (names + [link]).sorted())
+    #expect(FileManager.default.fileExists(atPath: workspace.profile.appendingPathComponent("History").path))
   }
 
   // MARK: - Retry
