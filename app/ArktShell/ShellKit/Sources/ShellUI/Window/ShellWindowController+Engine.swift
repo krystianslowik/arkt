@@ -339,6 +339,9 @@ extension ShellWindowController {
     panel.onRemove = { [weak panel] action in panel?.presentRemoveSheet(for: action) }    // #720
     panel.cycleAnchor = { [weak self] in self?.extensionCycleAnchor }                    // #599
     panel.cycleAllowed = { [weak self] in self?.onboarding == nil }
+    panel.isPrivateWindow = { [weak self] in                                             // #917; not a blank window
+      self?.isPrivateWindow == true && self?.sidebarController.presentation == .incognito
+    }
     panel.startCycleRouting()
     (window as? ShellWindow)?.keyEquivalentHandler = { [weak self] event in self?.takeCycleKey(event) ?? false }
     extensionsButton = button
@@ -377,6 +380,11 @@ extension ShellWindowController {
 
   /// Opens `url` in a new tab, as Cmd-T would: Settings > Extensions' Open Chrome Web Store (#600).
   public func openInNewTab(_ url: URL) { open(url, inNewTab: true) }
+
+  /// Adds `url` as a Today tab without showing it: Cmd-click on Open in the Library's History (#631).
+  public func openInBackgroundTab(_ url: URL, title: String) {
+    openHistoryEntryInBackgroundTab(HistoryEntry(url: url, title: title))
+  }
 
   /// The window's actions changed, or the engine window came or went: the open panel follows.
   func refreshExtensions() {

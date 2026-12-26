@@ -131,11 +131,11 @@ final class LibraryRailFace: NSView {
 }
 
 /// The Library window (design/downloads, direction A; design/look-2027, group 8; Cmd-Shift-L, Cmd-Shift-J on Downloads,
-/// Cmd-Y on History; KB-065): a section rail (Archive, Downloads, History, Spaces, Boosts) and the section, with
-/// its search field in the title bar and, for Downloads, the place files go and Clear List in the footer. The Archive, Spaces
-/// and Boosts bring their own views (`ArchiveSectionController`, `SpacesSectionController`,
-/// `BoostsSectionController`). One window per app. It reopens on the
-/// section used last (BH-181). AppKit and Core Animation only: frames are set in `layoutContent()`.
+/// Cmd-Y on History; KB-065): a section rail (Archive, Downloads, History, Spaces, Boosts) and the section, with its
+/// search field in the title bar and, for Downloads, the place files go and Clear List in the footer. The Archive,
+/// History, Spaces and Boosts bring their own views (`ArchiveSectionController`, `HistorySectionController`,
+/// `SpacesSectionController`, `BoostsSectionController`). One window per app. It reopens on the section used last
+/// (BH-181). AppKit and Core Animation only: frames are set in `layoutContent()`.
 @MainActor
 public final class LibraryWindowController: NSWindowController, NSSearchFieldDelegate {
   let model: DownloadsModel
@@ -143,6 +143,8 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
   public let archive: ArchiveSectionController?
   /// The board of Spaces (#635); nil leaves it out of the rail.
   public let spaces: SpacesSectionController?
+  /// The History (#631); nil for an engine without one to read, and the section shows its placeholder.
+  public let history: HistorySectionController?
   /// The list of Boosts (#645); nil leaves it out of the rail.
   public let boosts: BoostsSectionController?
   private let settings: AppSettings
@@ -176,11 +178,13 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
   }
 
   public init(model: DownloadsModel, settings: AppSettings, archive: ArchiveSectionController? = nil,
-              spaces: SpacesSectionController? = nil, boosts: BoostsSectionController? = nil) {
+              spaces: SpacesSectionController? = nil, history: HistorySectionController? = nil,
+              boosts: BoostsSectionController? = nil) {
     self.model = model
     self.settings = settings
     self.archive = archive
     self.spaces = spaces
+    self.history = history
     self.boosts = boosts
     let sections = LibrarySection.allCases.filter {
       switch $0 {
@@ -234,6 +238,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
   /// stay.
   private func keepsItsState(_ section: LibrarySection) -> Bool {
     section == .archive || section == .spaces || section == .boosts
+      || (section == .history && history != nil)
   }
 
   /// Escape: clears a search, else closes the window.
@@ -242,6 +247,8 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
       if !archive.clearSearchText() { window?.performClose(sender) }
     } else if section == .spaces, let spaces {
       if !spaces.clearSearchText() { window?.performClose(sender) }
+    } else if section == .history, let history {
+      if !history.clearSearchText() { window?.performClose(sender) }
     } else if section == .boosts, let boosts {
       if !boosts.clearSearchText() { window?.performClose(sender) }
     } else if !searchField.stringValue.isEmpty {
@@ -258,18 +265,20 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     switch section {
     case .archive: archive?.searchField ?? searchField
     case .spaces: spaces?.searchField ?? searchField
+    case .history: history?.searchField ?? searchField
     case .boosts: boosts?.searchField ?? searchField
-    case .downloads, .history: searchField
+    case .downloads: searchField
     }
   }
 
-  /// What has the focus when the window opens on the section. Nothing on History, whose search is off, and on Downloads
-  /// without a list: macOS 26 would give the focus of a hidden list to the search field. Tab goes to the rail then.
+  /// What has the focus when the window opens on the section. Nothing on History's placeholder, whose search is off,
+  /// and on Downloads without a list: macOS 26 would give the focus of a hidden list to the search field. Tab goes to
+  /// the rail then.
   private var firstView: NSView? {
     switch section {
     case .archive: archive?.tableView ?? listView
     case .downloads: empty == .none ? listView : nil
-    case .history: nil
+    case .history: history?.firstView
     case .spaces: spaces?.firstView
     case .boosts: boosts?.firstView
     }
@@ -291,6 +300,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     if movesFocus { window?.makeFirstResponder(nil) }       // typing ends while its field is still on screen
     if section == .archive, next != .archive { archive?.leave() }
     if section == .spaces, next != .spaces { spaces?.leave() }
+    if section == .history, next != .history { history?.leave() }
     section = next
     settings.libraryLastSection = next
     searchField.stringValue = ""
@@ -304,6 +314,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
   private func enter(isNew: Bool) {
     if section == .downloads { model.markSeen() }
     if section == .archive { archive?.open(startsOver: isNew) } else { archive?.refreshCount() }
+    if section == .history { history?.open(startsOver: isNew) }
     if section == .boosts { boosts?.open(startsOver: isNew) }
     guard section == .spaces, let spaces else { return }
     spaces.open(startsOver: isNew)
@@ -370,8 +381,8 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
 
   var empty: Empty {
     switch section {
-    case .archive, .spaces, .boosts: .none                     // they have their own
-    case .history: .history
+    case .archive, .spaces, .boosts: .none            // they have their own
+    case .history: history == nil ? .history : .none
     case .downloads: model.items.isEmpty ? .noDownloads : (visibleItems.isEmpty ? .noMatches : .none)
     }
   }
@@ -385,10 +396,12 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     updateRailCounts()
     let isArchive = section == .archive
     let isSpaces = section == .spaces
+    let isHistory = section == .history && history != nil
     let isBoosts = section == .boosts
-    searchField.isHidden = isArchive || isSpaces || isBoosts
+    searchField.isHidden = isArchive || isSpaces || isHistory || isBoosts
     for view in archiveViews { view.isHidden = !isArchive }
     for view in spacesViews { view.isHidden = !isSpaces }
+    for view in historyViews { view.isHidden = !isHistory }
     for view in boostsViews { view.isHidden = !isBoosts }
     searchField.isEnabled = isDownloads
     searchField.placeholder = isDownloads ? "Search downloads" : "Search history"
@@ -423,6 +436,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
 
   private var spacesViews: [NSView] { spaces.map { [$0.view, $0.searchField] } ?? [] }
 
+  private var historyViews: [NSView] { history.map { [$0.view, $0.searchField] } ?? [] }
   private var boostsViews: [NSView] { boosts.map { [$0.view, $0.searchField] } ?? [] }
 
   private func footerVisibility(_ shown: Bool) {
@@ -435,7 +449,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     let showsEmpty = state != .none
     for view in [emptyTitle, emptyDetail, emptyGlyph, openFolderPill] as [NSView] { view.isHidden = !showsEmpty }
     emptyTile.isHidden = !showsEmpty
-    scrollView.isHidden = showsEmpty || keepsItsState(section)
+    scrollView.isHidden = showsEmpty || section != .downloads
     openFolderPill.isHidden = state != .noDownloads
     switch state {
     case .none: break
@@ -524,11 +538,12 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
                  emptyGlyph, openFolderPill] as [NSView] {
       content.addSubview(view)
     }
-    for view in archiveViews + spacesViews + boostsViews { content.addSubview(view) }
+    for view in archiveViews + spacesViews + historyViews + boostsViews { content.addSubview(view) }
     for view in railItems { content.addSubview(view) }
     archive?.onCountChange = { [weak self] in self?.updateRailCounts() }
     archive?.onKeyViewsChange = { [weak self] in self?.updateKeyViewLoop() }
     spaces?.onKeyViewsChange = { [weak self] in self?.updateKeyViewLoop() }
+    history?.onKeyViewsChange = { [weak self] in self?.updateKeyViewLoop() }
     boosts?.onCountChange = { [weak self] in self?.updateRailCounts() }
     boosts?.onKeyViewsChange = { [weak self] in self?.updateKeyViewLoop() }
     window.contentView = content
@@ -549,6 +564,9 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     case .spaces:
       bar = [shownSearchField]
       views = spaces?.keyViews ?? []
+    case .history where history != nil:
+      bar = [shownSearchField]
+      views = history?.keyViews ?? []
     case .boosts:
       bar = [shownSearchField]
       views = boosts?.keyViews ?? []
@@ -608,6 +626,10 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     if let spaces {
       spaces.searchField.frame = field
       spaces.view.frame = NSRect(x: mainX, y: bar, width: bounds.width - mainX, height: max(0, bounds.height - bar))
+    }
+    if let history {
+      history.searchField.frame = field
+      history.view.frame = NSRect(x: mainX, y: bar, width: bounds.width - mainX, height: max(0, bounds.height - bar))
     }
     if let boosts {
       boosts.searchField.frame = field

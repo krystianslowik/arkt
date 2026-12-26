@@ -122,6 +122,9 @@ class ArchivePillButton: NSButton {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   override var title: String { didSet { restyle(); invalidateIntrinsicContentSize() } }
+  /// The opacity while enabled: 0 for a button that shows only under the pointer. `alphaValue` would not last, the
+  /// style sets the layer's opacity.
+  var enabledOpacity: Float = 1 { didSet { if enabledOpacity != oldValue { restyle() } } }
   /// The opacity while disabled; Settings dims the whole row control itself and sets 1.
   var disabledOpacity = ControlStyle.offOpacity { didSet { restyle() } }
   override var isEnabled: Bool { didSet { restyle() } }
@@ -225,7 +228,7 @@ class ArchivePillButton: NSButton {
         body.shadowRadius = 1
         body.shadowOffset = CGSize(width: 0, height: layer?.contentsAreFlipped() == true ? 1 : -1)
       }
-      layer?.opacity = isEnabled ? 1 : disabledOpacity
+      layer?.opacity = isEnabled ? enabledOpacity : disabledOpacity
       drawLabel()
     }
   }

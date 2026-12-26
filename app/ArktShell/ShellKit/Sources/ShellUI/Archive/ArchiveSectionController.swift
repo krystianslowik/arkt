@@ -26,7 +26,7 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
   /// "Restore 3 Items", in the footer.
   let restoreSeveralPill = ArchivePillButton(style: .primary, title: "Restore")
   /// "42 items", "3 results", "3 of 42 items", plus unreadable items or the load failure; "3 of 42 selected".
-  public let footerLabel = NSTextField(labelWithString: "")
+  public let footerLabel: NSTextField = TokenLabel(labelWithString: "")
   let searchField = ArchiveSearchField(frame: .zero)
   private var undoReporter: FieldUndoReporter?
   let filterButton = ArchiveFilterButton(frame: .zero)
