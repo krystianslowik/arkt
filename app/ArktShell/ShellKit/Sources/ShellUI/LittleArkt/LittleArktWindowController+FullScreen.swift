@@ -1,7 +1,8 @@
 import AppKit
 import EngineAPI
 
-// Full screen's hint and Esc (#613, #626) in a Little Arkt window: its page can take the screen or hide the pointer too.
+// Full screen's hint and Esc (#613, #626) in a Little Arkt window: its page can take the screen or hide the pointer
+// too.
 extension LittleArktWindowController {
   func makeFullScreen() -> FullScreenPresenter {
     let presenter = FullScreenPresenter(window: window, engine: engine)

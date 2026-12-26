@@ -69,7 +69,8 @@ final class FullScreenPresenter {
   }
 
   private func observe(_ name: Notification.Name, _ body: @escaping @MainActor (FullScreenPresenter) -> Void) {
-    observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: nil) { [weak self] _ in
+    let center = NotificationCenter.default
+    observers.append(center.addObserver(forName: name, object: window, queue: nil) { [weak self] _ in
       MainActor.assumeIsolated { if let self { body(self) } }
     })
   }
@@ -170,8 +171,8 @@ final class FullScreenPresenter {
     cancelTimer = nil
     guard let deadline = model.deadline else { return }
     let isWatchingPointer = model.isFullScreen && model.hint != nil
-    let delay = max(0, deadline - now())
-    cancelTimer = schedule(isWatchingPointer ? min(delay, Self.pointerInterval) : delay) { [weak self] in self?.timePassed() }
+    let wait = max(0, deadline - now()), delay = isWatchingPointer ? min(wait, Self.pointerInterval) : wait
+    cancelTimer = schedule(delay) { [weak self] in self?.timePassed() }
   }
 
   private func timePassed() {
@@ -219,8 +220,8 @@ final class FullScreenPresenter {
     let size = view.preferredSize(in: area.width)
     let top = FullScreenHintView.topInset
     let y = host.isFlipped ? area.minY + top : area.maxY - top - size.height
-    view.frame = host.backingAlignedRect(
-      CGRect(x: area.midX - size.width / 2, y: y, width: size.width, height: size.height), options: .alignAllEdgesNearest)
+    let frame = CGRect(origin: CGPoint(x: area.midX - size.width / 2, y: y), size: size)
+    view.frame = host.backingAlignedRect(frame, options: .alignAllEdgesNearest)
     view.needsLayout = true
     view.layoutSubtreeIfNeeded()
   }

@@ -5,7 +5,8 @@ import Testing
 /// own Esc owners is open.
 struct LittleArktEscapeStopRuleTests {
   private static func stops(isLoading: Bool = true, dialogShown: Bool = false, tabFullscreen: Bool = false,
-                            sheetAttached: Bool = false, menuOpen: Bool = false, windowFullScreen: Bool = false) -> Bool {
+                            sheetAttached: Bool = false, menuOpen: Bool = false,
+                            windowFullScreen: Bool = false) -> Bool {
     LittleArktWindowController.escapeStopsLoading(
       isLoading: isLoading, dialogShown: dialogShown, tabFullscreen: tabFullscreen, sheetAttached: sheetAttached,
       menuOpen: menuOpen, windowFullScreen: windowFullScreen)

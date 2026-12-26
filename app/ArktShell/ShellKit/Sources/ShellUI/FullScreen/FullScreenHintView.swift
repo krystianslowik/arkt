@@ -1,8 +1,8 @@
 import AppKit
 import Motion
 
-/// The full screen hint's bar (#613, #626, design/full-screen/README.md): 36 high, one line around the "esc" key, with an
-/// icon and the site in a page's hint. It takes no clicks, never the focus, and is not an element for VoiceOver: the
+/// The full screen hint's bar (#613, #626, design/full-screen/README.md): 36 high, one line around the "esc" key, with
+/// an icon and the site in a page's hint. It takes no clicks, never the focus, and is not an element for VoiceOver: the
 /// presenter announces the text. Its colors follow light or dark, not the page.
 @MainActor
 final class FullScreenHintView: NSView {

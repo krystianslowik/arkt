@@ -7,8 +7,8 @@ import SidebarModel
 import XCTest
 @testable import ShellUI
 
-/// Full screen's hint, Esc, Fn-F and new windows (#613), and the hidden pointer's hint (#626), on InMemoryEngine. No test
-/// enters real full screen: AppKit's notifications are posted, the clock is a number, and leaving is recorded.
+/// Full screen's hint, Esc, Fn-F and new windows (#613), and the hidden pointer's hint (#626), on InMemoryEngine. No
+/// test enters real full screen: AppKit's notifications are posted, the clock is a number, and leaving is recorded.
 @MainActor
 final class FullScreenTests: XCTestCase {
   private var sets: [ShellWindowSet] = []
