@@ -159,7 +159,7 @@ in `docs/design/alerts-sheets-toasts.md` (destructive button: "Clear Data" / "Re
 | Section gap | 18 | |
 | Group | recessed field: radius 10, padding 4, `SettingsTokens.groupField`, no edge | ArchiveTokens.listField |
 | Row | min height 36, radius 9, padding 6 / 8 / 6 / 10, 2 between rows, gap 12; label 13 medium `primaryText`; caption 12 `secondaryText`, 1 below; hover `sidebarItemBackground`; no separators | SidebarMetrics, adapted |
-| Leading glyph | 20 x 20: Space theme swatch (radius 6, the theme's gradient), profile monogram (radius 5), extension icon; the app icon 32 on the default-browser row; 12 to the label | |
+| Leading glyph | 20 x 20: Space theme swatch (radius 6, the theme's gradient), extension icon; 24 x 24 once the engine offers profiles: swatch and profile monogram (radius 6); the app icon 32 on the default-browser row; 12 to the label | |
 | Add row | 34 high, 14 leading, plus glyph 12 pt and label 13 in `sidebarForeground`, hover `primaryText` | the sidebar's New Tab row |
 | Note under a group | 12 `secondaryText`, 8 below, 10 leading, max 560 wide | |
 | Switch | 32 x 20, knob 16; off: fill `sidebarItemHovered`, white knob; on: fill `SettingsTokens.switchOn`, white knob (dark: porcelain fill, graphite knob) | new SettingsTokens.switchOn |

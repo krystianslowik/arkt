@@ -456,6 +456,26 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertEqual(f.window.engineTab(of: f.homeTabs[0]), page, "its page did not load again")
   }
 
+  /// #611: the row goes back to its Space, which has another profile by now; the deleted one is not made again.
+  func testUndoAfterItsProfileWasDeletedDoesNotBringThatBack() throws {
+    let f = try makeFixture()
+    try f.load(f.officeTabs[0])
+    let section = f.set.makeSpacesSection()
+    section.announce = { _ in }
+    section.move([f.officeTabs[0]], toSpace: f.home)
+    f.set.profileMover.askForSpace = { _, _, answer in answer(true) }
+    for space in [f.office, f.empty] { f.set.changeProfile(of: space, to: "default", on: nil) { XCTAssertNil($0) } }
+    try f.source.mutate { try $0.removeProfile(f.work.rawValue) }
+    f.engine.openProfiles.remove(f.work)
+    let page = try XCTUnwrap(f.window.engineTab(of: f.officeTabs[0]))
+
+    section.undo()
+    XCTAssertEqual(f.source.spaceID(containing: f.officeTabs[0]), f.office)
+    XCTAssertEqual(f.window.engineTab(of: f.officeTabs[0]), page, "both Spaces use Default now")
+    XCTAssertEqual(f.source.sidebar.profiles.map(\.id), ["default"])
+    XCTAssertFalse(f.engine.isProfileOpen(f.work))
+  }
+
   /// A pinned row keeps its own address, and its page opens where it was.
   func testAPinnedPageOpensAgainAtTheAddressItShowed() throws {
     let f = try makeFixture()

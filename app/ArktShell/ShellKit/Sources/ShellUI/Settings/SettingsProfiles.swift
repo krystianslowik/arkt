@@ -96,6 +96,7 @@ struct ProfileUse: Equatable {
   }
 }
 
+@MainActor
 enum ProfileDialogs {
   /// Before a profile is deleted. Return presses nothing.
   static func delete(_ profile: SettingsProfile) -> DialogContent {
@@ -127,6 +128,7 @@ enum ProfileDialogs {
     let rest = others == 1 ? "the other one" : "the other \(others)"
     return DialogContent(title: title,
                          paragraphs: [.init("You changed it for \(name). All Profiles changes \(rest) as well.")],
-                         primaryTitle: onlyThis, secondaryTitle: everyProfile, cancelTitle: "Cancel")
+                         primaryTitle: onlyThis, secondaryTitle: everyProfile, cancelTitle: "Cancel",
+                         width: SettingsWindowController.resetSettingsWidth)        // three buttons in a row
   }
 }
