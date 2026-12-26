@@ -992,6 +992,10 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       if handleParkedTabEvent(event) { return }                     // a closed page's copy (#346)
       if case .tabCreated(let tab) = event { engineDidCreateTab(tab) }
       if case .activeTabChanged(let tab) = event {      // a tab without a row took it
+        if let source = peek.hiddenPeeks.first(where: { $0.value.tab == tab })?.key {
+          engineDidActivate(tab) { showPage(ofHiddenPeek: source) }    // #117: an extension activated it
+          return
+        }
         guard let engineWindow, engine.latestActiveTab(in: engineWindow) == tab else { return }
         engineActiveTab = tab
         lifecycle.send(.reactivationEnded(generation: nil))
