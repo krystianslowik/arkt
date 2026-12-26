@@ -17,12 +17,13 @@ public struct SiteDataDrivers {
 
   /// Opens a window that uses `owner`'s data; nil when the engine has no such window.
   public let openWindow: @MainActor (_ engine: any EngineClient, _ owner: Owner) async throws -> EngineWindowID?
-  /// An http or https page on `host`, one of `EngineContract.siteHosts`.
+  /// An http or https page on `host`, one of `EngineContract.siteHosts`. It sets no cookie and is served with
+  /// `Cache-Control: no-store`: the clear reloads it, and it must not store anything again before `hosts` is read.
   public let page: @MainActor (_ host: String) throws -> URL
   /// Gives each of `hosts` data of `kind`, where `window` keeps it.
   public let store: @MainActor (_ engine: any EngineClient, _ kind: Kind, _ hosts: Set<String>,
                                 _ window: EngineWindowID) async throws -> Void
-  /// The hosts that have data of `kind` there.
+  /// The hosts out of `EngineContract.siteHosts` that have data of `kind` there; a profile may hold others.
   public let hosts: @MainActor (_ engine: any EngineClient, _ kind: Kind, _ window: EngineWindowID) async throws
     -> Set<String>
   /// Runs `action` while the next clear is under way, before it ends. Nil: the check that needs it is not applicable.
@@ -152,6 +153,7 @@ extension EngineContract {
       let recorder = EventRecorder(engine)
       try require(await clear(kind, commands, tab), "\(kind): the clear goes on")
       try await require(data, engine, kind, window, has: [otherSite], "\(kind): the site it was asked for goes")
+      // An engine may start a reload a turn after the clear answered; its harness's `settle` has to outlast that turn.
       try await h.settle(engine, tab)
       let starts = recorder.events(for: tab).count { $0 == .loadingChanged(tab, isLoading: true) }
       try require(starts == 1, "only the page's own navigation loads, got \(starts) loads")
