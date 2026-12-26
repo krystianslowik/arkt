@@ -46,6 +46,16 @@ final class BoostsScreenshotTests: XCTestCase {
         boosts.picker?.show(BoostElement(selector: "aside.newsletter", name: "Newsletter banner",
                                          frame: Self.bannerFrame))
       }
+      // A site's question over the bar: the worst case is a narrow page.
+      try window("picker-question", dark: dark, size: NSSize(width: 760, height: 520)) { boosts, controller in
+        controller.messageCards.reduceMotion = { true }
+        controller.messageCards.isOnScreen = { true }
+        boosts.startPicking()
+        boosts.picker?.showCount(2)
+        if let engine = controller.engine as? InMemoryEngine, let tab = controller.currentTab {
+          _ = engine.askPermission(in: tab, kinds: [.notifications])
+        }
+      }
       try window("code", dark: dark) { boosts, _ in boosts.showCode() }
       try window("script", dark: dark) { boosts, _ in
         boosts.showCode()
