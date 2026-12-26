@@ -372,7 +372,9 @@ final class SitePreviewHeaderView: SitePreviewPartView {
     setAccessibilityIdentifier(AXID.SitePreview.header)
   }
 
-  func show(title text: String, icon: NSImage?, unread: Int?, summary note: String, flavor: ThemeFlavor) {
+  /// No count for 0: the empty card says so itself.
+  func show(title text: String, icon: NSImage?, unread number: Int?, summary note: String, flavor: ThemeFlavor) {
+    let unread = number == 0 ? nil : number
     iconView.image = icon
     title.stringValue = text
     count.stringValue = unread.map(SitePreviewItems.count) ?? ""
@@ -472,7 +474,8 @@ final class SitePreviewRowView: SitePreviewPartView {
     case .mail:
       mark.path = CGPath(ellipseIn: CGRect(x: inset, y: 13, width: 6, height: 6), transform: nil)
       let x = inset + 6 + 10
-      let timeWidth = min(ceil(time.intrinsicContentSize.width), 90)
+      // The time stays whole and the sender gives way; only a text no time needs leaves the sender its 80.
+      let timeWidth = min(ceil(time.intrinsicContentSize.width), right - x - 10 - 80)
       place(time, x: right - timeWidth, y: 8, width: timeWidth, height: 15)
       place(titleField, x: x, y: 7, width: right - timeWidth - 10 - x)
       place(subject, x: x, y: 24, width: right - x)

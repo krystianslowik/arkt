@@ -154,6 +154,8 @@ final class SitePreviewTests: XCTestCase {
     h.engine.pageAnswers[try h.tab(h.mail)] = #"{"items":[],"unread":0}"#
     await h.rest(on: h.mail)
     XCTAssertEqual(h.preview.view.emptyTitle.stringValue, "Inbox zero")
+    XCTAssertTrue(h.preview.view.header.count.isHidden, "no 0 beside it")
+    XCTAssertEqual(h.preview.view.header.accessibilityLabel(), "Open Mail")
     XCTAssertFalse(h.preview.view.emptyTitle.isHidden)
     XCTAssertNil(h.preview.view.highlightedRow)
   }
@@ -175,6 +177,22 @@ final class SitePreviewTests: XCTestCase {
       }
       h.preview.hoverChanged(node, hovered: false)
     }
+  }
+
+  func testALongTimeIsWholeAndTheSenderGivesWay() async throws {
+    let h = try make()
+    let long = String(repeating: "Long name ", count: 15), time = "Yesterday, 11:59 PM"
+    h.engine.pageAnswers[try h.tab(h.mail)] =
+      #"{"items":[{"title":"\#(long)","subject":"Minutes","time":"\#(time)"}]}"#
+    await h.rest(on: h.mail)
+    let row = try XCTUnwrap(h.preview.view.rowViews.first)
+    h.preview.view.layoutSubtreeIfNeeded()
+    let fields = row.subviews.compactMap { $0 as? NSTextField }
+    let field = try XCTUnwrap(fields.first { $0.stringValue == time })
+    let sender = try XCTUnwrap(fields.first { $0.stringValue.hasPrefix("Long name") })
+    XCTAssertTrue(try XCTUnwrap(field.cell).expansionFrame(withFrame: field.bounds, in: field).isEmpty)
+    XCTAssertFalse(try XCTUnwrap(sender.cell).expansionFrame(withFrame: sender.bounds, in: sender).isEmpty)
+    XCTAssertLessThan(sender.frame.maxX, field.frame.minX)
   }
 
   func testLongTextsStayInsideTheCard() async throws {

@@ -22,7 +22,7 @@ B's snapshot is kept only as the fallback.
 | Width | 340 pt; corner radius 12 |
 | Header | site glyph 16 pt, title 13 semibold, unread capsule (11 semibold, radius 8), account or summary in 12 secondary, trailing; padding 10 / 12 / 8 |
 | Rows | up to 4 items, padding 7 / 12; the first row is highlighted with `sidebarItemBackground` |
-| Mail row | 6 pt unread dot, sender (semibold), subject (primary), first line (secondary 12), time (11.5 secondary, tabular) |
+| Mail row | 6 pt unread dot, sender (semibold), subject (primary), first line (secondary 12), time (11.5 secondary, tabular). The time is never cut; a long sender gives way |
 | Calendar row | 3 pt bar in `sidebarForeground`, start and end times (66 pt column), title (semibold), place (12 secondary); next 3 events |
 | Footer | 1 pt `sidebarDivider` above, "Click a row to open it in the tab", 12 secondary |
 | Link card | 300 pt wide: snapshot 150 pt high (radius 8, 1 pt `cardBorder`), title (semibold), description (12 secondary), site glyph and host |
@@ -41,7 +41,7 @@ yet), the card shows the snapshot fallback instead of an error.
 | `mail` | pointer on the mail Favorite: 12 unread, four messages |
 | `calendar` | pointer on the calendar Favorite: the next three events |
 | `link` | pointer on a link in the page: the link card |
-| `empty` | no unread mail: "Inbox zero" and "No unread mail" |
+| `empty` | no unread mail: "Inbox zero" and "No unread mail", with no count in the header |
 | `long` | 9,999+ unread, a 60-character sender and a 100-character subject, both truncated on one line |
 | `fallback` | the mail reader failed: the card shows a snapshot of the pinned tab |
 | `settings` | the Previews group in Settings |
