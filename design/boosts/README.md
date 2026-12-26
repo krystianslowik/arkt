@@ -31,19 +31,22 @@ Not picked: B (inspector beside the page, kept only as the Code pane) and C (tra
 
 Boost page colors follow the appearance: each has a light and a dark value, and the page text follows the appearance
 (graphite on the light values, porcelain on the dark values and on Night). The swatches in the panel show the
-light value in light. In dark the page colors are too close to black to tell apart, so only the swatches use a lighter
-color of the same hue. (1)
+light value in light. In dark a page color is still too dark for a 24 pt circle on the dark panel, so the swatches use a
+lighter color of the same hue. (1)
+
+No two page colors look the same: the color difference (CIEDE2000) of any two is at least 7.5, in light and in dark. On
+every page color the text has a contrast of at least 10.8 and the secondary text at least 4.6. (1)
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `BoostTokens.pageColorPaper` | `#F4ECDA` | `#2B2620` | page background |
-| `BoostTokens.pageColorSage` | `#DCE7DA` | `#232B25` | page background |
-| `BoostTokens.pageColorSky` | `#DCE6F2` | `#222831` | page background |
-| `BoostTokens.pageColorLilac` | `#E6DEF0` | `#2A2530` | page background |
-| `BoostTokens.pageColorRose` | `#F2DEDE` | `#2F2526` | page background |
-| `BoostTokens.pageColorSand` | `#E9E1D2` | `#2A2721` | page background |
+| `BoostTokens.pageColorPaper` | `#F4ECDA` | `#38352E` | page background |
+| `BoostTokens.pageColorSage` | `#DCE7DA` | `#20342A` | page background |
+| `BoostTokens.pageColorSky` | `#DCE6F2` | `#1F3046` | page background |
+| `BoostTokens.pageColorLilac` | `#E6DEF0` | `#332A48` | page background |
+| `BoostTokens.pageColorRose` | `#F2DEDE` | `#43282D` | page background |
+| `BoostTokens.pageColorSand` | `#E6D3AE` | `#45341A` | page background |
 | `BoostTokens.pageColorNight` | `#202321` | `#202321` | page background |
-| `BoostTokens.pageText` | `#202321` (graphite); secondary 64 % | `#FAF9F5` (porcelain); secondary 68 % | text on Paper, Sage, Sky, Lilac, Rose, Sand |
+| `BoostTokens.pageText` | `#202321` (graphite); secondary 68 % | `#FAF9F5` (porcelain); secondary 68 % | text on Paper, Sage, Sky, Lilac, Rose, Sand |
 | `BoostTokens.pageTextOnNight` | `#FAF9F5` (porcelain); secondary 68 % | `#FAF9F5` (porcelain); secondary 68 % | text on Night |
 
 | Swatch in dark | Paper | Sage | Sky | Lilac | Rose | Sand | Night |
