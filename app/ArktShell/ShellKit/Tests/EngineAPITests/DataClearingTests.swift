@@ -3,7 +3,7 @@ import EngineAPITestSupport
 import Foundation
 import Testing
 
-/// Rule 28 (#637) on InMemoryEngine with made-up data, and that an engine offers no clearing unless it is given one.
+/// Rule 30 (#637) on InMemoryEngine with made-up data, and that an engine offers no clearing unless it is given one.
 @MainActor
 struct DataClearingTests {
   private static let now = Date(timeIntervalSince1970: 1_700_000_000)

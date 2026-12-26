@@ -17,7 +17,7 @@ extension SettingsWindowController {
     button.setAccessibilityLabelWithCell("Clear browsing data")
     let row = row("Clear browsing data", Self.clearBrowsingDataCaption, [button])
     clearBrowsingDataRow = row
-    clearer.observe { [weak self] in self?.refreshClearBrowsingDataRow() }
+    clearer.observe(self) { [weak self] in self?.refreshClearBrowsingDataRow() }
     refreshClearBrowsingDataRow()
     return [SettingsSectionView(title: "Data", body: SettingsGroupView([row]), note: nil)]
   }

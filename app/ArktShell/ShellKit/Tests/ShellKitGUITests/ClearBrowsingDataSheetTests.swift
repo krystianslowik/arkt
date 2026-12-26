@@ -365,7 +365,7 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
     let clearer = try XCTUnwrap(BrowsingDataClearer(engine: data))
     let controller = try settings(engine, clearer: clearer)
     let root = try XCTUnwrap(controller.window?.contentView), button = try XCTUnwrap(clearButton(in: root))
-    clearer.clear([.history, .cookies], since: nil) { _ in }
+    clearer.clear(.init(kinds: [.history, .cookies], range: .allTime)) { _ in }
     XCTAssertEqual(captions(in: root), ["Clearing..."])
     XCTAssertFalse(button.isEnabled)
     await browserDataImportUntil("the engine clearing") { hold.isWaiting }

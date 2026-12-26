@@ -20,14 +20,23 @@ public final class BrowsingDataClearer {
     var failed: Set<ClearableData>
   }
 
+  /// What a clearing removes. The three stay together: a sheet that joins, counts or tries again uses this start date
+  /// and no other.
+  struct Request: Equatable {
+    var kinds: Set<ClearableData>
+    var range: ClearingRange
+    /// Where `range` started when it was counted; nil only for all time.
+    var since: Date?
+  }
+
   let engine: any EngineDataClearing
   let profileName: String?
   let now: @MainActor () -> Date
-  private(set) var status = Status.idle { didSet { observers.forEach { $0() } } }
-  /// What the running clearing was asked to remove.
-  private(set) var kinds: Set<ClearableData> = []
+  private(set) var status = Status.idle { didSet { observers.values.forEach { $0() } } }
+  /// The clearing that runs; nil when none does.
+  private(set) var running: Request?
   private var waiting: [@MainActor (Outcome) -> Void] = []
-  private var observers: [@MainActor () -> Void] = []
+  private var observers: [ObjectIdentifier: @MainActor () -> Void] = [:]
 
   /// Nil while the engine cannot clear: every way in is hidden then.
   public convenience init?(engine: (any EngineDataClearing)?, profileName: String? = nil) {
@@ -52,19 +61,23 @@ public final class BrowsingDataClearer {
 
   public var isClearing: Bool { status == .clearing }
 
-  /// Calls `handler` after every change of `status`, for as long as the app runs.
-  func observe(_ handler: @escaping @MainActor () -> Void) { observers.append(handler) }
+  /// Calls `handler` after every change of `status`. One for each owner: a new one takes the old one's place.
+  func observe(_ owner: AnyObject, _ handler: @escaping @MainActor () -> Void) {
+    observers[ObjectIdentifier(owner)] = handler
+  }
 
   /// Starts a clearing, unless one runs; `then` gets how it ended.
-  func clear(_ kinds: Set<ClearableData>, since: Date?, then: @escaping @MainActor (Outcome) -> Void) {
+  func clear(_ request: Request, then: @escaping @MainActor (Outcome) -> Void) {
     guard !isClearing else { return }
-    self.kinds = kinds
+    let kinds = request.kinds
+    running = request
     waiting = [then]
     status = .clearing
     Task {
-      let failed = await engine.clear(kinds, since: since).intersection(kinds)
+      let failed = await engine.clear(kinds, since: request.since).intersection(kinds)
       let waiting = waiting
       self.waiting = []
+      running = nil
       status = failed.isEmpty ? .cleared(at: now()) : .failed(failed)
       waiting.forEach { $0(Outcome(removed: kinds.subtracting(failed), failed: failed)) }
     }

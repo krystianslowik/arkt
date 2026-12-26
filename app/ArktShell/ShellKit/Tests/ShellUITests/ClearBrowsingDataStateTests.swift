@@ -219,7 +219,7 @@ struct ClearBrowsingDataStateTests {
     data.failing = [.cookies]
     let clearer = BrowsingDataClearer(data, now: { Self.now })
     var seen: [BrowsingDataClearer.Status] = [], cleared: [Set<ClearableData>] = []
-    clearer.observe { [unowned clearer] in seen.append(clearer.status) }
+    clearer.observe(data) { [unowned clearer] in seen.append(clearer.status) }
     var model: ClearBrowsingDataModel? = ClearBrowsingDataModel(clearer: clearer)
     model?.onCleared = { cleared.append($0) }
     model?.set(.cookies, isOn: true)
@@ -229,7 +229,7 @@ struct ClearBrowsingDataStateTests {
     #expect(seen == [.clearing, .failed([.cookies])])
     #expect(cleared == [[.history, .cache]])
     data.failing = []
-    clearer.clear([.cookies], since: nil) { _ in }
+    clearer.clear(.init(kinds: [.cookies], range: .allTime)) { _ in }
     await settle { !clearer.isClearing }
     #expect(clearer.status == .cleared(at: Self.now))
   }
@@ -238,12 +238,67 @@ struct ClearBrowsingDataStateTests {
     let data = InMemoryDataClearing([.init(.history, at: Self.now), .init(.cookies, at: Self.now)])
     let clearer = BrowsingDataClearer(data, now: { Self.now })
     let second = ClearBrowsingDataModel(clearer: clearer)
-    clearer.clear([.cookies], since: nil) { _ in }
+    clearer.clear(.init(kinds: [.cookies], range: .allTime)) { _ in }
     second.clear()
     #expect(second.state.isClearing && second.state.canClose && second.state.selection == [.cookies])
     await settle { second.state.phase == .done }
     #expect(data.calls == [.clear([.cookies], since: nil)], "history was not asked for twice, nor now")
     #expect(data.entries.map(\.kind) == [.history])
+  }
+
+  /// A joined sheet takes the running clearing's range, so the pop-up, the count and Try Again agree: neither more
+  /// than it says goes, nor less while Settings says it is cleared. `opened`: joined on opening; else by Clear Data.
+  @Test(arguments: [(ClearingRange.sevenDays, true), (.sevenDays, false), (.allTime, true), (.allTime, false)])
+  func aJoinedSheetTriesAgainWithTheRunningRange(_ range: ClearingRange, opened: Bool) async throws {
+    let old = Self.now.addingTimeInterval(-90 * 86_400), day = Self.now.addingTimeInterval(-86_400)
+    let data = InMemoryDataClearing([.init(.cookies, at: old), .init(.cookies, at: day), .init(.history, at: Self.now)])
+    data.failing = [.cookies]
+    let clearer = BrowsingDataClearer(data, now: { Self.now })
+    let since = range.start(now: Self.now, calendar: .current)
+    let second = ClearBrowsingDataModel(clearer: clearer)
+    if !opened {
+      second.start()
+      await settle { second.state.estimate != nil }
+    }
+    clearer.clear(.init(kinds: [.cookies], range: range, since: since)) { _ in }
+    if opened { second.start() } else { second.clear() }
+    #expect(second.state.range == range && second.state.selection == [.cookies])
+    await settle { second.state.phase == .failed([.cookies], restRemoved: false) && second.state.estimate != nil }
+    #expect(second.state.range == range)
+    #expect(second.state.estimate?.sites == (range == .allTime ? 2 : 1), "counted in the same range")
+    second.set(.cookies, isOn: true)                                       // a click on a choice keeps it too
+    data.failing = []
+    second.clear()
+    await settle { second.state.phase == .done }
+    #expect(data.calls.last == .clear([.cookies], since: since))
+    #expect(data.entries.map(\.date) == (range == .allTime ? [Self.now] : [old, Self.now]))
+  }
+
+  @Test func aCountOfTheOldRangeDoesNotReachAJoinedSheet() async {
+    let data = InMemoryDataClearing([.init(.cookies, at: Self.now)])
+    var count: CheckedContinuation<Void, Never>?, clearing: CheckedContinuation<Void, Never>?
+    data.beforeAnswer = { call in
+      await withCheckedContinuation { if case .estimate = call { count = $0 } else { clearing = $0 } }
+    }
+    let clearer = BrowsingDataClearer(data, now: { Self.now })
+    let second = ClearBrowsingDataModel(clearer: clearer)
+    second.start()
+    await settle { count != nil }
+    clearer.clear(.init(kinds: [.cookies], range: .allTime)) { _ in }
+    second.clear()
+    await settle { clearing != nil }
+    count?.resume()
+    for _ in 0..<100 { await Task.yield() }
+    #expect(second.state.isClearing && second.state.estimate == nil)
+    clearing?.resume()
+    await settle { second.state.phase == .done }
+  }
+
+  @Test func aJoinedSheetDoesNotSayItCounts() {
+    var state = state(.lastHour, nil)
+    state.follow(.init(kinds: [.history, .cache], range: .sevenDays, since: Self.now))
+    #expect(!ClearableData.allCases.contains { state.cost($0).text == "Counting..." })
+    #expect(state.range == .sevenDays && state.summary.text == "Removes history and cached files.")
   }
 
   @Test func noClearerWithoutAnEngineThatClears() {

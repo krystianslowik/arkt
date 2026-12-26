@@ -116,9 +116,11 @@ struct ClearBrowsingDataState: Equatable {
     estimate = nil
   }
 
-  /// Shows a clearing of `kinds` that runs already.
-  mutating func follow(_ kinds: Set<ClearableData>) {
-    selection = kinds
+  /// Shows a clearing that runs already, with its choices in place of the sheet's own.
+  mutating func follow(_ running: BrowsingDataClearer.Request) {
+    selection = running.kinds
+    range = running.range
+    estimate = nil
     phase = .clearing
     isLongWait = true
   }
@@ -139,7 +141,10 @@ struct ClearBrowsingDataState: Equatable {
     if kind == .downloads {
       return Cost(text: estimate?.isEmpty(.downloads) == true ? "The list is empty" : "The files stay in your folder")
     }
-    guard let estimate else { return Cost(text: "Counting...") }
+    // Nothing counts while it clears.
+    guard let estimate = estimate ?? (isClearing ? ClearableDataEstimate() : nil) else {
+      return Cost(text: "Counting...")
+    }
     switch kind {
     case .history:
       guard let pages = estimate.pages else { return Cost(text: "The pages you visited") }

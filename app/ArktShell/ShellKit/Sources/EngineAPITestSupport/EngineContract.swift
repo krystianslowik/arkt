@@ -313,7 +313,7 @@ public struct EngineHarness {
 ///     opens no tab. An id the engine does not have changes nothing. Not applicable to an engine without
 ///     `EngineExtensions` or without the `removableExtension` driver.
 ///
-/// 28. Clearing browsing data (#637). `clear` removes the kinds it is asked for and no other, and has removed them when
+/// 30. Clearing browsing data (#637). `clear` removes the kinds it is asked for and no other, and has removed them when
 ///     it returns: the next estimate counts none. What is older than the start date stays. It names the kinds it could
 ///     not remove. Open tabs stay. Not applicable to an engine whose `dataClearing` is nil.
 ///

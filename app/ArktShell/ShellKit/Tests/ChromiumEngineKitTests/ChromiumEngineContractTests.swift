@@ -48,7 +48,7 @@ struct ChromiumEngineContractTests {
     }
     #expect(names.count == 58)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
-    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...28))
+    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...27).union([30]))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
     #expect(ContractCheck.chromiumDeferred.map(\.check) == [.clearingRemovesOnlyTheKindsAsked])   // #637
   }

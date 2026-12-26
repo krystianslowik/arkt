@@ -1,7 +1,7 @@
 import EngineAPI
 import Foundation
 
-// MARK: - Rule 28 (#637): clearing browsing data
+// MARK: - Rule 30 (#637): clearing browsing data
 
 extension EngineContract {
   public static func clearingRemovesOnlyTheKindsAsked(_ h: EngineHarness) async throws {

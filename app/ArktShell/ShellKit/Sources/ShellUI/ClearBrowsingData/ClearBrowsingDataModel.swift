@@ -34,8 +34,10 @@ final class ClearBrowsingDataModel {
 
   /// Counts, or shows the clearing that runs already: that one is not new, so its sheet can be closed at once.
   func start() {
-    guard clearer.isClearing else { return count(restartingRange: true) }
-    state.follow(clearer.kinds)
+    guard let running = clearer.running else { return count(restartingRange: true) }
+    since = running.since                  // what is counted and tried again afterwards is that clearing's
+    countNumber += 1                       // a count of the sheet's own range is out of date
+    state.follow(running)
     clearer.join(ending())
     onChange?()
   }
@@ -64,13 +66,13 @@ final class ClearBrowsingDataModel {
 
   func clear() {
     guard state.canClear else { return }
-    if clearer.isClearing { return start() }       // another window's sheet was faster
+    if clearer.running != nil { return start() }       // another window's sheet was faster
     state.phase = .clearing
     onChange?()
     countNumber += 1                       // a count still on its way is out of date
     clearNumber += 1
     let number = clearNumber
-    clearer.clear(state.selection, since: since, then: ending())
+    clearer.clear(.init(kinds: state.selection, range: state.range, since: since), then: ending())
     Task { [weak self, sleep] in
       try? await sleep(Self.longWait)
       guard let self, number == clearNumber, state.isClearing else { return }
