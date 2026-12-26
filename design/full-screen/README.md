@@ -29,6 +29,9 @@ designer's choice. The look is [`design/look-2027`](../look-2027/README.md). Pro
 - A page that goes full screen inside a full screen window: one tap of Esc ends only the page's full screen, and the window stays.
   Holding Esc ends both, also when the page takes the Esc key. The window's hint does not come again then (1); the engine sends it
   once more at that moment, and the shell drops it. The page's hint always shows.
+- **While a hint names a site, every question card of the window waits** and comes when the hint is gone. The page picks the moment
+  it asks, and its card could cover the name.
+- **Infobars push the hint down.** A strip lies over the page's top, so the hint stands 16 below it and follows its height.
 - One hint at a time; a new one replaces the old one. When the engine says that a hint should go, it goes at once.
 
 | Holding Esc | A page's own full screen | A hidden pointer |
@@ -39,8 +42,9 @@ designer's choice. The look is [`design/look-2027`](../look-2027/README.md). Pro
 
 - **One press** goes to the page, as always.
 - **Two presses** within 0.4 s (1) leave. The page still gets both. Auto-repeat of a held key does not count as a press.
-- **Hold** for 1.5 s leaves. That is the engine's time, and its own timer does it while the page has the focus. With the focus in the
-  sidebar or a field, the shell does the same.
+- **Hold** for 1.5 s leaves. That is the engine's time, and its own timer does it while the page has the focus. With the focus
+  anywhere else the shell does the same, except in a field or in the sidebar: there the first Esc ends the edit or gives the
+  keyboard back to the page, and only the next one counts.
 - **An Esc that ends something first** ends only that: Peek, find bar, command bar, a page's dialog, a sheet, a page's own full
   screen, a hidden pointer. It does not count as the first of two, so a quick double Esc on a video ends the video and the window
   stays. Holding that Esc on does not leave full screen either, and no "Keep holding" shows. The exception is holding Esc in a
@@ -61,7 +65,7 @@ In points.
 | Bar | the shared bar: 36 high, corner 12, `bar` shadow, at most 560 wide or the screen's width minus 48; padding 12 leading, 14 trailing, gap 8 |
 | Place | in full screen centered on the screen, not on the page, 16 below the top, and below the camera housing on a Mac that has one. In a normal window centered on the page, 16 below its top |
 | Text | 13, one line; the site's name semibold |
-| Key | "esc", 22 high, corner 6, 11 medium, fill step 1; the filling part is step 3, from the leading edge |
+| Key | "esc", 20 high as every key cap, corner 6, 11 medium, fill step 1; the filling part is step 3, from the leading edge |
 | Icon | 16, only in the page hints: `globe`, `cursorarrow` |
 | Time | 4 s (1), or until full screen ends. While Esc is held it stays; when the key is let go early, it goes after 1 s |
 
@@ -71,10 +75,33 @@ Its colors follow light or dark, not the page. Increase Contrast adds the shared
 
 ## Motion
 
-In: opacity and 8 pt from above, 0.18 s. Out: opacity, 0.12 s. The key fills evenly over the last second. Reduce Motion: opacity
+In: opacity and 8 pt from above, 0.18 s. Out: opacity, 0.1 s. The key fills evenly over the last second. Reduce Motion: opacity
 only, and the key does not fill; the text "Keep holding" says it.
 
 ## VoiceOver
 
 The text is announced once, when the hint appears, with "Escape" for the key. "Keep holding" is announced too. The bar is
 not an element of its own.
+
+## Built, not drawn
+
+The shell half is built (#613, #626). Hints and Esc wait for the engine half; Fn-F and new full screen windows do not.
+
+- **The shell reads Esc itself.** Its window sees every key before the page, and passes every one on. So it can count two
+  presses and time "Keep holding" without a signal from the engine, and it knows when an Esc closed something first. The
+  engine still leaves by itself after 1.5 s while a page has the focus.
+- **The way out does not depend on the engine.** When the engine has not started to leave 0.5 s after it was asked, the
+  shell leaves. When a hold in a page did not end after the engine's own 1.5 s, the shell asks it a second later, so it is
+  out after 3 s at the latest. A page's own full screen and a hidden pointer stay the engine's to end.
+- While the window is in full screen, Esc does not stop a loading page, not on a single press either. Command-period does.
+- The Esc that left does not stop a page either: it stays full screen's until it is let go, and for half a second more,
+  because a page hands an Esc back late.
+- Another key between two presses breaks the pair, and so does an Esc that ends something else: a field being edited, an
+  input method's text, a sidebar popover, the keyboard in the sidebar.
+- In a window too narrow for the pointer hint, it says "games.example is hiding your pointer." and the key. VoiceOver
+  says all of it.
+- The hint goes when the pointer touches the screen's top edge, which is what brings the menu bar down.
+- Little Arkt windows get the same hints. A window with a place of its own (a popup, a tab dragged out) does not open full
+  screen.
+- **Still open:** holding an Esc that closed a Peek or the find bar can leave full screen while the page has the focus,
+  because the engine's timer starts at the key-down. That needs the engine part named above.

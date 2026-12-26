@@ -129,6 +129,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   private(set) lazy var javaScriptDialogs = makeJavaScriptDialogPresenter()
   /// The page's infobars as a strip at the top of its page (#400); the engine reserves the strip's height there.
   private(set) lazy var infobarStrips = makeInfobarPresenter()
+  /// The hint and Esc in full screen, and the hidden pointer's hint (#613, #626).
+  private(set) lazy var fullScreen = makeFullScreen()
   /// What a site asks of the page, as a card over it (#1197). While Open in moves the page the question waits here
   /// without a card; it goes with the page, or shows again when the page stays.
   private(set) lazy var messageCards = makeMessagePresenter()
@@ -223,6 +225,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       self?.messageCards.focus(leaving: view, reverse: reverse) ?? false
     }
     engineHost.controller = self
+    _ = fullScreen                                             // watches the window from the start (#613)
     rootView.onLayout = { [weak self] in
       self?.javaScriptDialogs.layoutDidFinish()
       self?.infobarStrips.layoutDidFinish()
@@ -344,8 +347,12 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     lastActiveAt = now()
     tabObservation = engine.observe(window: id) { [weak self] event in self?.handle(event) }
     windowObservation = engine.observeWindows { [weak self] event in
-      guard event.windowID == id, case .windowClosed(_, let reason) = event else { return }
-      self?.send(.engineClosedWindow(reason))
+      guard event.windowID == id else { return }
+      switch event {
+      case .windowClosed(_, let reason): self?.send(.engineClosedWindow(reason))
+      case .exclusiveAccessChanged(_, let access): self?.fullScreen.accessChanged(access)      // #613, #626
+      case .windowOpened, .extensionActionsChanged: break
+      }
     }
     if let active = engine.activeTab(in: id) { mount(active) }
     phase = .open(id, heldClose: nil)
@@ -422,13 +429,17 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   private func makeInfobarPresenter() -> InfobarPresenter {
     let presenter = InfobarPresenter(engine: engine) { [weak self] tab in self?.pageAnchor(tab) }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
-    presenter.heightDidChange = { [weak self] in SheetPlacement.placeAgain(on: self?.window) }   // #950
+    presenter.heightDidChange = { [weak self] in
+      SheetPlacement.placeAgain(on: self?.window)                                                // #950
+      self?.fullScreen.place()
+    }
     return presenter
   }
 
   private func makeMessagePresenter() -> MessagePresenter {
     let presenter = MessagePresenter(engine: engine) { [weak self] tab in self?.pageAnchor(tab) }
     presenter.stand(below: infobarStrips)
+    presenter.isSiteHintUp = { [weak self] in self?.fullScreen.namesSite ?? false }
     presenter.dialogAbove = { [weak self] tab in self?.javaScriptDialogs.panel(for: tab)?.panel }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
     return presenter
@@ -527,6 +538,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     javaScriptDialogs.closeAll()                              // the engine ends the dialog; nothing answers it
     infobarStrips.closeAll()
     messageCards.closeAll()
+    fullScreen.close()                                        // after the cards: its end would bring a waiting one
     send(.windowWillClose)
   }
 

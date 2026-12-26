@@ -108,6 +108,30 @@ struct InMemoryEngineContractTests {
   @Test func uninstallRemovesTheExtensionFromEveryWindow() async throws {
     try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(harness)
   }
+  // Rule 33 (#613, #626)
+  @Test func fullScreenIsReportedAndLeftOnce() async throws {
+    try await EngineContract.fullScreenIsReportedAndLeftOnce(harness)
+  }
+
+  /// An engine without full screen, as every engine is by itself, is not applicable; one that leaves inside the call fails.
+  @Test func fullScreenNeedsAnEngineThatLeavesLater() async throws {
+    func check(_ makeEngine: @escaping @MainActor () -> any EngineClient) async throws {
+      let harness = harness
+      try await EngineContract.fullScreenIsReportedAndLeftOnce(EngineHarness(
+        makeEngine: makeEngine, pageURL: harness.pageURL, settle: harness.settle, retitle: harness.retitle,
+        pagesOnTwoHosts: harness.pagesOnTwoHosts, enterFullScreen: harness.enterFullScreen))
+    }
+    await #expect(throws: ContractNotApplicable.self) { try await check { InMemoryEngine() } }
+    await #expect(throws: ContractViolation.self) {
+      try await check {
+        let engine = InMemoryEngine()
+        let seam = InMemoryFullScreen(of: engine)
+        seam.leavesInsideTheCall = true
+        engine.fullScreen = seam
+        return engine
+      }
+    }
+  }
 
   /// A harness without engine drivers reports rules 13, 14, 16 and 17's audible check as not applicable, never as passed.
   @Test func missingDriversAreNotApplicable() async throws {
@@ -117,6 +141,7 @@ struct InMemoryEngineContractTests {
     await #expect(throws: ContractNotApplicable.self) {
       try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(bare)
     }
+    await #expect(throws: ContractNotApplicable.self) { try await EngineContract.fullScreenIsReportedAndLeftOnce(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.engineCloseIsTerminal(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.heldCloseKeepsTheTabUntilAnswered(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.skipUnloadHandlersNeverHolds(bare) }

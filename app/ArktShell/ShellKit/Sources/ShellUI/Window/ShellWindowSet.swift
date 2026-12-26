@@ -70,6 +70,9 @@ public final class ShellWindowSet {
   private var restoredSession = false
   /// The session window when a saved frame was applied to it: `place` leaves it where it is.
   private weak var restoredFrameWindow: ShellWindowController?
+  // Tests replace these: real full screen takes over the display.
+  var isFullScreen: @MainActor (NSWindow) -> Bool = { $0.styleMask.contains(.fullScreen) }
+  var enterFullScreen: @MainActor (NSWindow) -> Void = { $0.toggleFullScreen(nil) }
   /// Built for an engine request, waiting for their window's `.windowOpened`.
   private var awaitingAdoption: [ShellWindowController] = []
   /// The launch window, while the default homepage may still open in it (#809): the first window built, opened by the
@@ -323,6 +326,12 @@ public final class ShellWindowSet {
 
   // MARK: Shell-created windows
 
+  // MARK: Full screen (BH-171, #613)
+
+  /// A window opened from a full screen window opens full screen too, whatever its kind. A window with a place or size
+  /// of its own (a popup, a tab dragged out) does not.
+  private func opensFullScreen(from opener: NSWindow?) -> Bool { opener.map(isFullScreen) ?? false }
+
   /// Builds, wires and shows a window. `opensFirstTab` shows the current Space's tab at once (launch); New Window
   /// passes false, so the new window gets its engine window with the first tab the user picks (decision 4) and no
   /// row is shown in two windows. A window without a first tab opens on the Space of the most recently main window.
@@ -340,7 +349,9 @@ public final class ShellWindowSet {
       controller.sidebarController.showSpace(space)
     }
     place(controller, near: anchor)
+    let opensFullScreen = opensFullScreen(from: anchor)
     controller.showWindow(nil)
+    if opensFullScreen, let window = controller.window { enterFullScreen(window) }
     return controller
   }
 
@@ -390,6 +401,7 @@ public final class ShellWindowSet {
       controller.window?.setFrame(bounds, display: false)
     } else {
       place(controller, near: anchor)
+      if opensFullScreen(from: anchor) { controller.opensInFullScreen = true }
     }
     awaitingAdoption.append(controller)
     return controller.engineHost
@@ -409,7 +421,9 @@ public final class ShellWindowSet {
   /// a reused normal window. Every page the engine puts in it is a private page, and it never saves the session.
   private func makePrivate(_ presentation: SidebarPresentation,
                            for request: EngineWindowRequest) -> any EngineWindowHosting {
-    let controller = makePrivateWindow(presentation, bounds: request.bounds, near: primary?.window)
+    let anchor = primary?.window
+    let controller = makePrivateWindow(presentation, bounds: request.bounds, near: anchor)
+    if request.bounds == nil, opensFullScreen(from: anchor) { controller.opensInFullScreen = true }
     awaitingAdoption.append(controller)
     return controller.engineHost
   }
@@ -421,7 +435,9 @@ public final class ShellWindowSet {
   func openPrivateWindow(_ url: URL, as presentation: SidebarPresentation,
                          near anchor: NSWindow?) -> ShellWindowController {
     let controller = makePrivateWindow(presentation, bounds: nil, near: anchor)
+    let opensFullScreen = opensFullScreen(from: anchor)
     controller.showWindow(nil)
+    if opensFullScreen, let window = controller.window { enterFullScreen(window) }
     controller.openPrivately(url)
     return controller
   }
@@ -458,6 +474,9 @@ public final class ShellWindowSet {
     let controller = awaitingAdoption.remove(at: index)
     controller.adopt(engineWindow: id)
     controller.showWindow(nil)
+    if controller.opensInFullScreen, let window = controller.window {
+      enterFullScreen(window)
+    }
   }
 
   // MARK: Session (#116)
