@@ -35,6 +35,8 @@ public final class PeekOverlayView: NSView {
   /// Where the card expands to (Open as Tab, Add to Split View), in overlay coordinates; nil when it does not.
   public private(set) var expandTarget: CGRect?
   private var expandSource: CGRect = .zero
+  /// Also while an expand turns back, until its mask is at the old frame again.
+  var isExpanded: Bool { expandTarget != nil }
 
   public var flavor: ThemeFlavor = .light { didSet { if flavor != oldValue { refreshColors() } } }
   /// Reduce Transparency: opaque controls.
@@ -107,7 +109,7 @@ public final class PeekOverlayView: NSView {
   /// Starts an expand into `target` (overlay coordinates): the card takes the target frame once, now, and its mask
   /// starts at the old frame; the page keeps its size and place until `finishExpand`.
   func beginExpand(to target: CGRect) {
-    guard let geometry else { return }
+    guard let geometry, expandTarget != target else { return }       // on its way back: its mask turns around again
     expandSource = geometry.card
     expandTarget = target
     CATransaction.begin()
@@ -115,6 +117,17 @@ public final class PeekOverlayView: NSView {
     card.beginExpand(from: geometry.card, to: target)
     CATransaction.commit()
     apply(scene)
+  }
+
+  /// An expand was turned around and its mask is back at the old frame: the card is an ordinary Peek again.
+  func endExpand() {
+    guard expandTarget != nil, let geometry else { return }
+    expandTarget = nil
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    card.endExpand(in: geometry.card)
+    CATransaction.commit()
+    setGeometry(geometryProvider?(bounds) ?? geometry)
   }
 
   // MARK: Keyboard loop (#348)
@@ -427,6 +440,16 @@ public final class PeekCardView: NSView, PageControlsHost {
     expandFrom = old
     surface.layer?.mask = mask
     setExpandProgress(0)
+  }
+
+  /// Back to `frame`, the one the expand began from: the page has the same size there and is not resized.
+  func endExpand(in frame: CGRect) {
+    expandFrom = nil
+    expandContent = nil
+    surface.layer?.mask = nil
+    setFrameKeepingPage(frame)
+    page?.autoresizingMask = [.width, .height]
+    pageOverlayView?.autoresizingMask = [.width, .height]
   }
 
   /// The mask between the old card frame (0) and the full card (1); the shadows follow it.
