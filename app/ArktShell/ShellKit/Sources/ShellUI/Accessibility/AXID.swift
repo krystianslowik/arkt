@@ -154,6 +154,22 @@ public enum AXID {
     public static let rowRemove = "commandBar.row.remove"
   }
 
+  /// The board of Spaces in the Library window (#635).
+  public enum LibrarySpaces {
+    /// The section, a group labeled "Spaces".
+    public static let root = "librarySpaces"
+    /// A Space's column, a group. Label: "Work, 6 tabs".
+    public static let column = "librarySpaces.column"
+    /// The rows of a column.
+    public static let table = "librarySpaces.table"
+    /// "Pinned" or "Today" in a column, a heading.
+    public static let heading = "librarySpaces.heading"
+    /// Label: "<title>", ", pinned" after it for a pinned one. Actions: "Move to <Space>" for every other Space.
+    public static let row = "librarySpaces.row"
+    /// The search field. Label "Search tabs".
+    public static let search = "librarySpaces.search"
+  }
+
   /// The Archive in the Library window: table, rows, search, filters, buttons and footer (group U4c, #111).
   public enum Archive {
     public static let table = "archive.table"

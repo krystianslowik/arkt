@@ -23,15 +23,17 @@ public struct DownloadLocationSetting: Equatable, Sendable {
   }
 }
 
-/// The sections of the Library window's rail (KB-065, #1199): Archive, Downloads and History.
+/// The sections of the Library window's rail (KB-065, #1199, #635): Archive, Downloads, History and
+/// Spaces.
 public enum LibrarySection: String, CaseIterable, Sendable {
-  case archive, downloads, history
+  case archive, downloads, history, spaces
 
   public var title: String {
     switch self {
     case .archive: "Archive"
     case .downloads: "Downloads"
     case .history: "History"
+    case .spaces: "Spaces"
     }
   }
 
@@ -40,6 +42,7 @@ public enum LibrarySection: String, CaseIterable, Sendable {
     case .archive: "archivebox"
     case .downloads: "arrow.down.to.line"
     case .history: "clock.arrow.circlepath"
+    case .spaces: "rectangle.split.3x1"
     }
   }
 }

@@ -62,7 +62,8 @@ extension ShellWindowController {
   /// A pinned or Favorite node never ages (BH-054, BH-048) and keeps its pinned URL on navigation (BH-057), so
   /// once in Today it could be archived on the next idle pass, or come back at the pinned URL after a relaunch.
   /// For every tab it holds (a split's panes), the node takes the loaded page's URL and its idle clock restarts,
-  /// through the same stamp a tab leaving the content area gets (decision 10).
+  /// through the same stamp a tab leaving the content area gets (decision 10). `SpacesMover` does the same for the
+  /// Library's board, where the page can be in any window: a change here belongs there too.
   private func didEnterToday(_ node: NodeID) {
     for tab in tabs(in: node) {
       if case .tab(_, let stored, _)? = sidebar.node(tab),
