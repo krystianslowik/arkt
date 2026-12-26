@@ -5,8 +5,9 @@ import Carbon.HIToolbox
 /// 2026-10-25) and turned on in Settings > Links. A Carbon hotkey needs no accessibility permission and reaches the
 /// app while another app, a full-screen one included, is frontmost; the menu item (KB-044) works either way.
 ///
-/// `state` is the last registration answer, so Settings can say "⌥⌘N is used by another app." A taken or failed
-/// registration leaves the setting on, as the menu item still works; turning the switch off and on tries again.
+/// `state` is the last registration answer, so Settings can say "⌥⌘N is used by another app." A taken
+/// combination leaves the setting on, as the menu item still works; turning the switch off and on tries again.
+/// Any other failure turns the setting off (`AppSettings.applyLittleArktHotKeyState`).
 @MainActor
 public final class LittleArktHotKeyMonitor {
   public enum State: Equatable, Sendable {
@@ -83,6 +84,7 @@ private final class CarbonLittleArktHotKey: LittleArktHotKeyRegistering {
 
   func register(action: @escaping @MainActor () -> Void) -> OSStatus {
     guard hotKeyRef == nil, handlerRef == nil else { return noErr }
+    if Self.isHeldByAnotherApp() { return OSStatus(eventHotKeyExistsErr) }
     LittleArktHotKeyRouter.action = action
     var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
                                   eventKind: UInt32(kEventHotKeyPressed))
@@ -106,6 +108,18 @@ private final class CarbonLittleArktHotKey: LittleArktHotKeyRegistering {
     }
     hotKeyRef = reference
     return noErr
+  }
+
+  /// macOS names a held combination only to an app that asks for it exclusively, so this asks once and lets go at
+  /// once: Arkt's own registration takes the combination from nobody. An app that holds it without exclusivity
+  /// cannot be seen; both then get the press.
+  private static func isHeldByAnotherApp() -> Bool {
+    var probe: EventHotKeyRef?
+    let status = RegisterEventHotKey(LittleArktHotKeyMonitor.keyCode, LittleArktHotKeyMonitor.modifiers,
+                                     EventHotKeyID(signature: LittleArktHotKeyMonitor.signature, id: 2),
+                                     GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &probe)
+    if let probe { UnregisterEventHotKey(probe) }
+    return status == OSStatus(eventHotKeyExistsErr)
   }
 
   func unregister() {

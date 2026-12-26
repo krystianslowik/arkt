@@ -69,7 +69,7 @@ final class LittleArktLookupScreenshotTests: XCTestCase {
     settle()
     let window = try XCTUnwrap(controller.window)
     try save(window, "settings-links")
-    settings.setLittleArktHotKeyTaken(true)
+    settings.applyLittleArktHotKeyState(.taken)
     settle()
     try save(window, "settings-links-conflict")
     controller.close()

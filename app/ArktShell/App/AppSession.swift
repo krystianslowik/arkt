@@ -471,7 +471,7 @@ final class AppSession {
   func showLittleArktLookup() {
     let bar = lookupBar ?? makeLittleArktLookup()
     lookupBar = bar
-    bar.show(on: Self.screenWithPointer())
+    bar.show(on: NSScreen.main)                            // the screen with the keyboard focus
   }
 
   private func makeLittleArktLookup() -> LittleArktLookupController {
@@ -486,12 +486,6 @@ final class AppSession {
     return bar
   }
 
-  /// The display with the pointer (docs/design/little-arkt.md, edge cases), else the main one.
-  private static func screenWithPointer() -> NSScreen? {
-    let point = NSEvent.mouseLocation
-    return NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
-  }
-
   /// Applies Settings > Links to the hotkey. Off by default (decision 2026-10-25), so a fresh launch registers
   /// nothing; the monitor ignores a repeated value, so an observer call cannot register twice.
   private func syncLittleArktHotKey() {
@@ -501,16 +495,11 @@ final class AppSession {
     } else {
       monitor = LittleArktHotKeyMonitor()
       monitor.onPress = { [weak self] in self?.showLittleArktLookup() }
-      monitor.onStateChange = { [weak self] state in self?.littleArktHotKeyDidChange(state) }
+      monitor.onStateChange = { [weak self] state in self?.settings.applyLittleArktHotKeyState(state) }
       littleArktHotKey = monitor
     }
     monitor.setEnabled(settings.opensLittleArktWithHotKey)
     shortcutEditor.setLittleArktHotKey(isOn: settings.opensLittleArktWithHotKey)
-  }
-
-  /// A taken combination reaches the Settings window's conflict line; a free one takes it away.
-  private func littleArktHotKeyDidChange(_ state: LittleArktHotKeyMonitor.State) {
-    settings.setLittleArktHotKeyTaken(state == .taken)
   }
 
   // MARK: - Library window (#132)

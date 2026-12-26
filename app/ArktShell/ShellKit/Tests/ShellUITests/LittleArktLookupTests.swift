@@ -65,14 +65,60 @@ struct LittleArktLookupTests {
     let settings = AppSettings(defaults: suite.defaults)
     let recorder = Recorder()
     settings.addObserver(recorder)
-    #expect(!settings.littleArktHotKeyTaken)
-    settings.setLittleArktHotKeyTaken(true)
-    #expect(settings.littleArktHotKeyTaken)
+    #expect(settings.littleArktHotKeyNotice == nil)
+    settings.applyLittleArktHotKeyState(.taken)
+    #expect(settings.littleArktHotKeyNotice == LittleArktLookup.conflictMessage)
     #expect(recorder.count == 1)
     #expect(!suite.defaults.bool(forKey: AppSettings.Key.globalLittleBrowserHotkeyEnabled),
             "reported to the window, not written as a setting")
-    settings.setLittleArktHotKeyTaken(true)
+    settings.applyLittleArktHotKeyState(.taken)
     #expect(recorder.count == 1, "the same answer tells nobody twice")
+  }
+
+  /// The app's own wiring: the setting drives the hotkey, and the hotkey's answer comes back to the setting.
+  private final class Wiring: AppSettingsObserver {
+    let monitor: LittleArktHotKeyMonitor
+    init(_ monitor: LittleArktHotKeyMonitor, _ settings: AppSettings) {
+      self.monitor = monitor
+      monitor.onStateChange = { settings.applyLittleArktHotKeyState($0) }
+      settings.addObserver(self)
+    }
+    func appSettingsDidChange(_ settings: AppSettings) { monitor.setEnabled(settings.opensLittleArktWithHotKey) }
+  }
+
+  /// A combination macOS refuses for another reason turns the switch off, says so, and can be tried again.
+  @Test func aRefusedCombinationTurnsTheSettingOffAndKeepsTheNotice() throws {
+    let suite = try Suite()
+    let settings = AppSettings(defaults: suite.defaults)
+    let registrar = FakeRegistrar()
+    let wiring = Wiring(LittleArktHotKeyMonitor(registrar: registrar), settings)
+    registrar.status = OSStatus(-50)
+    for attempt in 1...2 {
+      settings.opensLittleArktWithHotKey = true
+      #expect(registrar.registerCount == attempt)
+      #expect(!settings.opensLittleArktWithHotKey)
+      #expect(settings.littleArktHotKeyNotice == "\u{2325}\u{2318}N could not be turned on.")
+    }
+    registrar.status = noErr
+    settings.opensLittleArktWithHotKey = true
+    #expect(settings.opensLittleArktWithHotKey)
+    #expect(settings.littleArktHotKeyNotice == nil)
+    #expect(wiring.monitor.state == .active)
+  }
+
+  /// A combination another app holds leaves the setting on; turning it off takes the notice away.
+  @Test func aTakenCombinationLeavesTheSettingOn() throws {
+    let suite = try Suite()
+    let settings = AppSettings(defaults: suite.defaults)
+    let registrar = FakeRegistrar()
+    let wiring = Wiring(LittleArktHotKeyMonitor(registrar: registrar), settings)
+    registrar.status = OSStatus(eventHotKeyExistsErr)
+    settings.opensLittleArktWithHotKey = true
+    #expect(settings.opensLittleArktWithHotKey)
+    #expect(settings.littleArktHotKeyNotice == LittleArktLookup.conflictMessage)
+    settings.opensLittleArktWithHotKey = false
+    #expect(settings.littleArktHotKeyNotice == nil)
+    #expect(wiring.monitor.state == .off)
   }
 
   private final class Recorder: AppSettingsObserver {

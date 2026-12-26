@@ -5,7 +5,8 @@ import AppKit
 /// closes the bar with nothing opened. It is keyboard-initiated, so it has no open or close animation.
 ///
 /// Screen-anchored rather than tied to a browser window: the system-wide hotkey (BH-130) reaches it while another app,
-/// a full-screen one included, is frontmost. It is the command bar's panel, rows and measures, light or dark with the
+/// a full-screen one included, is frontmost. That app stays active and Arkt's windows stay where they are until a
+/// result opens (#416). It is the command bar's panel, rows and measures, light or dark with the
 /// system.
 @MainActor
 public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
@@ -27,8 +28,11 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
   /// Test seam: stands in for the screen's backing scale.
   var backingScaleOverride: CGFloat?
   private var screen: NSScreen?
-  /// This show activated the app (the hotkey fired while another app was frontmost), so hiding hands activation back.
-  private var activatedApp = false
+  /// Another app was active when the bar was shown.
+  private var isOverAnotherApp = false
+  /// Whether Arkt is the active app, and what makes it that; tests replace both.
+  var isAppActive: @MainActor () -> Bool = { NSApp.isActive }
+  var activateApp: @MainActor () -> Void = { NSApp.activate() }
   private var cellScale: CGFloat = 0
   /// The rows are drawn again at the next reload, whatever they are.
   private var needsReload = false
@@ -61,20 +65,23 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
     barView.table.onMouseDownRow = { [weak self] row in self?.select(row, byKeyboard: false) }
     NotificationCenter.default.addObserver(self, selector: #selector(appDidResignActive(_:)),
                                            name: NSApplication.didResignActiveNotification, object: nil)
+    NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(activeSpaceDidChange(_:)),
+                                                      name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
   }
 
   deinit {
     NotificationCenter.default.removeObserver(self)
+    NSWorkspace.shared.notificationCenter.removeObserver(self)
   }
 
   // MARK: Show and hide
 
-  /// Shows the bar on `screen` (the display with the pointer, else the main one), empty, over whatever is frontmost.
+  /// Shows the bar on `screen` (else the one with the keyboard focus), empty, over whatever is frontmost. The panel
+  /// takes the keyboard without activating Arkt.
   public func show(on screen: NSScreen?) {
     guard let screen = screen ?? NSScreen.main ?? NSScreen.screens.first else { return }
     self.screen = screen
-    activatedApp = !NSApp.isActive
-    if activatedApp { NSApp.activate() }
+    isOverAnotherApp = !isAppActive()
     barView.field.stringValue = ""
     applyAppearance()
     reloadResults(display: false)
@@ -101,27 +108,28 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
     if cellsChanged { needsReload = true }         // the reload that follows draws every row again
   }
 
-  /// Esc, Return and losing key status. `returnActivation` hands the app back to the one that was frontmost before a
-  /// hotkey show; Return passes false, so the new Little Arkt window stays key.
-  public func hide(returningActivation: Bool = true) {
+  /// Esc, Return and losing key status. The keyboard goes back to the app in front, which stayed active.
+  public func hide() {
     guard isVisible else { return }
     isVisible = false
     panel.isPresented = false
     panel.orderOut(nil)
-    if returningActivation, activatedApp, NSApp.isActive {
-      activatedApp = false
-      NSApp.deactivate()
-    }
   }
 
   /// Clicking into another app dismisses the bar, like the command bar.
   public func windowDidResignKey(_ notification: Notification) {
-    hide(returningActivation: false)
+    hide()
   }
 
-  /// The bar never outlives the app's activation (a hotkey show activates Arkt; another app taking over closes it).
+  /// Shown while Arkt was active, the bar goes when another app takes over.
   @objc private func appDidResignActive(_ notification: Notification) {
-    hide(returningActivation: false)
+    hide()
+  }
+
+  /// Over another app the bar belongs to the desktop it was opened on. The panel is on every desktop, so it would come
+  /// along.
+  @objc private func activeSpaceDidChange(_ notification: Notification) {
+    if isOverAnotherApp { hide() }
   }
 
   // MARK: Field and keys
@@ -151,15 +159,14 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
   private func commit(row: Int) {
     guard results.indices.contains(row) else { hide(); return }
     switch results[row].kind {
-    case .open(let url), .search(let url), .suggestion(let url), .pasteAndGo(let url):
-      hide(returningActivation: false)
+    case .open(let url), .search(let url), .suggestion(let url), .pasteAndGo(let url), .history(let url):
+      hide()
       onOpen?(url)
+      activateApp()                                 // after the window is key, so macOS shows that one's desktop
     case .switchTo(let node):
-      hide(returningActivation: false)
+      hide()
       onSwitch?(node)
-    case .history(let url):
-      hide(returningActivation: false)
-      onOpen?(url)
+      activateApp()
     case .folder, .extensionAction, .command, .reload:
       hide()
     }
@@ -262,15 +269,16 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
 
 /// The floating panel hosting the lookup bar: created once per app, the same shape as the command bar's panel but not
 /// tied to a parent window. `.canJoinAllSpaces` and `.fullScreenAuxiliary` let it show on the current desktop and
-/// over a full-screen app; `animationBehavior` is `.none` because the bar is keyboard-initiated.
+/// over a full-screen app; `.nonactivatingPanel` lets it take the keyboard while that app stays active;
+/// `animationBehavior` is `.none` because the bar is keyboard-initiated.
 @MainActor
 final class LittleArktLookupPanel: NSPanel {
   init() {
     super.init(contentRect: NSRect(x: 0, y: 0, width: CommandBarGeometry.width,
                                    height: CommandBarGeometry.inputHeight),
-               styleMask: [.borderless, .fullSizeContentView], backing: .buffered, defer: false)
-    level = .statusBar                              // over another app's full-screen window (needs a check on screen)
-    hidesOnDeactivate = true
+               styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+    level = .statusBar                              // over another app's full-screen window
+    hidesOnDeactivate = false                       // Arkt is not active when the bar is over another app
     isReleasedWhenClosed = false
     isOpaque = false
     backgroundColor = .clear

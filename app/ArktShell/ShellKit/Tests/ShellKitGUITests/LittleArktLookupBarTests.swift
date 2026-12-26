@@ -215,6 +215,89 @@ final class LittleArktLookupBarTests: XCTestCase {
     XCTAssertFalse(bar.panel.isVisible, "no close animation: the panel is gone at once")
   }
 
+  // MARK: Over another app (#416)
+
+  /// A bar shown while another app is active; `activations` counts how often Arkt was brought forward.
+  private func makeBarOverAnotherApp(activations: @escaping @MainActor () -> Void) -> LittleArktLookupController {
+    let bar = makeBar()
+    bar.isAppActive = { false }
+    bar.activateApp = activations
+    return bar
+  }
+
+  /// The panel takes the keyboard without activating Arkt, and stays on screen while Arkt is not active.
+  func testThePanelTakesTheKeyboardWithoutTheApp() throws {
+    let panel = makeBar().panel
+    XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
+    XCTAssertFalse(panel.hidesOnDeactivate)
+    XCTAssertTrue(panel.collectionBehavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary]))
+  }
+
+  /// Only a result brings Arkt forward, once and after its window opened: not the show, not Esc.
+  func testOnlyAResultBringsArktForward() throws {
+    var steps: [String] = []
+    let bar = makeBarOverAnotherApp { steps.append("activate") }
+    let node = NodeID()
+    let url = try XCTUnwrap(URL(string: "https://atlas.example/notes"))
+    bar.openTabsProvider = { [CommandBarResults.OpenTab(node: node, title: "Notes", url: url)] }
+    bar.onOpen = { _ in steps.append("open") }
+    bar.onSwitch = { _ in steps.append("switch") }
+
+    bar.show(on: nil)
+    XCTAssertTrue(bar.control(bar.barView.field, textView: NSTextView(frame: .zero),
+                              doCommandBy: #selector(NSResponder.cancelOperation(_:))))
+    XCTAssertFalse(bar.isVisible)
+    XCTAssertEqual(steps, [])
+
+    bar.show(on: nil)
+    bar.setQueryForTesting("atlas.example/three-days")
+    bar.commit()
+    XCTAssertEqual(steps, ["open", "activate"])
+
+    bar.show(on: nil)
+    bar.setQueryForTesting("Notes")
+    bar.commit()
+    XCTAssertEqual(steps, ["open", "activate", "switch", "activate"])
+  }
+
+  /// The panel is on every desktop, so over another app it goes when the desktop changes. Opened in Arkt it stays.
+  func testAChangeOfDesktopClosesOnlyABarOverAnotherApp() throws {
+    let center = NSWorkspace.shared.notificationCenter
+    func change() { center.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil) }
+    let bar = makeBarOverAnotherApp {}
+    bar.show(on: nil)
+    change()
+    XCTAssertFalse(bar.isVisible)
+
+    bar.isAppActive = { true }
+    bar.show(on: nil)
+    change()
+    XCTAssertTrue(bar.isVisible)
+  }
+
+  /// A click into another window or app takes the keyboard from the panel.
+  func testLosingTheKeyboardClosesTheBar() throws {
+    let bar = makeBarOverAnotherApp { XCTFail("Arkt stays where it is") }
+    bar.show(on: nil)
+    bar.panel.resignKey()
+    XCTAssertFalse(bar.isVisible)
+  }
+
+  /// Text an input method is still composing stays marked while the results follow it.
+  func testComposedTextStaysMarkedWhileTheResultsFollow() throws {
+    let bar = makeBarOverAnotherApp {}
+    bar.show(on: nil)
+    let editor = try XCTUnwrap(bar.barView.field.currentEditor() as? NSTextView)
+    editor.setMarkedText("\u{306B}", selectedRange: NSRange(location: 1, length: 0),
+                         replacementRange: NSRange(location: NSNotFound, length: 0))
+    bar.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: bar.barView.field))
+    XCTAssertTrue(editor.hasMarkedText())
+    editor.insertText("\u{65E5}\u{672C}", replacementRange: NSRange(location: NSNotFound, length: 0))
+    XCTAssertFalse(editor.hasMarkedText())
+    XCTAssertEqual(bar.barView.field.stringValue, "\u{65E5}\u{672C}")
+    XCTAssertEqual(bar.results.first?.title, "\u{65E5}\u{672C}")
+  }
+
   /// A "Switch to Tab" result hands the row to the app instead of opening a page.
   func testASwitchToTabResultHandsTheNodeToTheApp() throws {
     let bar = makeBar()
@@ -340,7 +423,7 @@ final class LittleArktLookupBarTests: XCTestCase {
   /// A combination another app holds reads under the switch, and the line can arrive while the window is open.
   func testTheTakenCombinationShowsTheConflictLine() throws {
     let settings = AppSettings(defaults: defaults)
-    settings.setLittleArktHotKeyTaken(true)
+    settings.applyLittleArktHotKeyState(.taken)
     let controller = SettingsWindowController(settings: settings, services: SettingsServices())
     controllers.append(controller)
     controller.show(pane: .general)
@@ -348,8 +431,23 @@ final class LittleArktLookupBarTests: XCTestCase {
                                          in: controller) as? SettingsSwitch)
     XCTAssertEqual(toggle.enclosingSettingsRow?.captionText, "\u{2325}\u{2318}N is used by another app.")
 
-    settings.setLittleArktHotKeyTaken(false)
+    settings.applyLittleArktHotKeyState(.active)
     XCTAssertEqual(toggle.enclosingSettingsRow?.captionText, "", "the line goes when the combination is free")
+  }
+
+  /// A combination macOS refuses turns the switch off again, and the line under it says why.
+  func testARefusedCombinationTurnsTheSwitchOffAndSaysSo() throws {
+    let settings = AppSettings(defaults: defaults)
+    let controller = SettingsWindowController(settings: settings, services: SettingsServices())
+    controllers.append(controller)
+    controller.show(pane: .general)
+    let toggle = try XCTUnwrap(Self.view(AXID.Settings.control("general", "littleArktHotKey"),
+                                         in: controller) as? SettingsSwitch)
+    toggle.setOn(true, animated: false)
+    toggle.onChange?(true)
+    settings.applyLittleArktHotKeyState(.failed(-50))
+    XCTAssertEqual(toggle.state, .off)
+    XCTAssertEqual(toggle.enclosingSettingsRow?.captionText, "\u{2325}\u{2318}N could not be turned on.")
   }
 
   /// The switch writes the app setting the hotkey reads.

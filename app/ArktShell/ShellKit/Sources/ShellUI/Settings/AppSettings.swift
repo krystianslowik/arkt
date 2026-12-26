@@ -190,14 +190,23 @@ public final class AppSettings {
     }
   }
 
-  /// Another app holds the combination. Runtime state of the registration, never persisted: Settings shows
-  /// "⌥⌘N is used by another app." under the switch while it is on.
-  public private(set) var littleArktHotKeyTaken = false
+  /// What Settings says under the switch, nil when there is nothing to say. Runtime state of the registration, never
+  /// persisted.
+  public private(set) var littleArktHotKeyNotice: String?
 
-  /// The app reports each registration answer; a change reaches the Settings window through the observers.
-  public func setLittleArktHotKeyTaken(_ taken: Bool) {
-    guard taken != littleArktHotKeyTaken else { return }
-    littleArktHotKeyTaken = taken
+  /// The app reports each registration answer; a change reaches the Settings window through the observers. The switch
+  /// stays on for a combination another app holds, and goes off again when macOS refused it for another reason.
+  public func applyLittleArktHotKeyState(_ state: LittleArktHotKeyMonitor.State) {
+    var notice: String?
+    switch state {
+    case .off, .active: break
+    case .taken: notice = LittleArktLookup.conflictMessage
+    case .failed:
+      opensLittleArktWithHotKey = false             // the observers turn the hotkey off, which clears the notice
+      notice = LittleArktLookup.failureMessage
+    }
+    guard notice != littleArktHotKeyNotice else { return }
+    littleArktHotKeyNotice = notice
     notifyObservers()
   }
 
