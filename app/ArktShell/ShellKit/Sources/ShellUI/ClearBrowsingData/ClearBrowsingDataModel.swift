@@ -13,8 +13,7 @@ final class ClearBrowsingDataModel {
 
   private(set) var state: ClearBrowsingDataState
   var onChange: (@MainActor () -> Void)?
-  var onCleared: (@MainActor (Set<ClearableData>) -> Void)?
-  private let clearer: BrowsingDataClearer
+  let clearer: BrowsingDataClearer
   private let calendar: Calendar
   private let sleep: @Sendable (Duration) async throws -> Void
   /// Where the shown range starts, and when that was set: what was counted is what goes.
@@ -81,12 +80,8 @@ final class ClearBrowsingDataModel {
     }
   }
 
-  /// `onCleared` is told also when the sheet, and this model with it, is gone.
   private func ending() -> @MainActor (BrowsingDataClearer.Outcome) -> Void {
-    { [weak self, onCleared] outcome in
-      self?.finish(outcome)
-      if !outcome.removed.isEmpty { onCleared?(outcome.removed) }
-    }
+    { [weak self] in self?.finish($0) }
   }
 
   private func finish(_ outcome: BrowsingDataClearer.Outcome) {

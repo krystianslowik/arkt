@@ -180,7 +180,7 @@ struct ClearBrowsingDataStateTests {
     let data = InMemoryDataClearing([.init(.history, at: Self.now), .init(.cookies, at: Self.now)])
     let model = model(data)
     var cleared: [Set<ClearableData>] = []
-    model.onCleared = { cleared.append($0) }
+    model.clearer.onCleared = { removed, _ in cleared.append(removed) }
     model.start()
     await settle { model.state.estimate != nil }
     model.clear()
@@ -221,7 +221,7 @@ struct ClearBrowsingDataStateTests {
     var seen: [BrowsingDataClearer.Status] = [], cleared: [Set<ClearableData>] = []
     clearer.observe(data) { [unowned clearer] in seen.append(clearer.status) }
     var model: ClearBrowsingDataModel? = ClearBrowsingDataModel(clearer: clearer)
-    model?.onCleared = { cleared.append($0) }
+    clearer.onCleared = { removed, _ in cleared.append(removed) }
     model?.set(.cookies, isOn: true)
     model?.clear()
     model = nil
@@ -232,6 +232,31 @@ struct ClearBrowsingDataStateTests {
     clearer.clear(.init(kinds: [.cookies], range: .allTime)) { _ in }
     await settle { !clearer.isClearing }
     #expect(clearer.status == .cleared(at: Self.now))
+  }
+
+  /// What follows a clearing asks the engine what is left (#612), so it must not come before the engine is done.
+  @Test(arguments: [ClearingRange.sevenDays, .allTime])
+  func itTellsOnceAndOnlyAfterTheEngineIsDone(_ range: ClearingRange) async {
+    let data = InMemoryDataClearing([.init(.history, at: Self.now)])
+    var held: CheckedContinuation<Void, Never>?
+    data.beforeAnswer = { call in if case .clear = call { await withCheckedContinuation { held = $0 } } }
+    let clearer = BrowsingDataClearer(data, now: { Self.now })
+    let since = range.start(now: Self.now, calendar: .current)
+    var told: [Date?] = [], left: [Int] = []
+    clearer.onCleared = { removed, start in
+      #expect(removed == [.history])
+      told.append(start)
+      left.append(data.entries.count)
+    }
+    clearer.clear(.init(kinds: [.history], range: range, since: since)) { _ in }
+    let joined = ClearBrowsingDataModel(clearer: clearer)
+    joined.start()
+    await settle { held != nil }
+    #expect(told.isEmpty)
+    held?.resume()
+    await settle { joined.state.phase == .done }
+    #expect(told == [since])
+    #expect(left == [0], "the pages were gone when it was told")
   }
 
   @Test func aSecondClearingFollowsTheFirst() async {
@@ -310,7 +335,7 @@ struct ClearBrowsingDataStateTests {
     data.failing = [.cache]
     let model = model(data)
     var cleared: [Set<ClearableData>] = []
-    model.onCleared = { cleared.append($0) }
+    model.clearer.onCleared = { removed, _ in cleared.append(removed) }
     model.start()
     model.clear()
     await settle { model.state.phase == .failed([.cache], restRemoved: true) && model.state.estimate != nil }
