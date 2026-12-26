@@ -39,6 +39,9 @@ extension EngineContract {
     prompts.respond(toPagePrompt: open[0].id, .dismiss)
     prompts.respond(toPagePrompt: open[0].id, .dismiss)
     try await waitUntil(timeout: .seconds(10)) { !ended(recorder, id).isEmpty }
+    guard case .openApp(let app) = open[1].request, !app.mayRemember else {
+      throw ContractViolation(description: "the answer below must not fit, or an app opens: \(open[1])")
+    }
     // Events arrive in order: another end of the first would come before the end of the second.
     prompts.respond(toPagePrompt: open[1].id, .openApp(remember: true))     // may not be remembered: ends it too
     try await waitUntil(timeout: .seconds(10)) { ended(recorder, id).contains(open[1].id) }

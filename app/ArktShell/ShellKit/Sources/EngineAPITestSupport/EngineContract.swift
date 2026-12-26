@@ -107,7 +107,8 @@ public struct EngineHarness {
   public let crashTab: EngineTabAction?
   /// An extension the engine can uninstall, listed in the given windows (rule 27, #721). Nil: not applicable.
   public let removableExtension: RemovableExtension?
-  /// Makes the page of `id` ask for something (rule 31, #122). Nil: not applicable.
+  /// Makes the page of `id` ask for something (rule 31, #122), with the request's own values: a `mayRemember` that is
+  /// not kept would let the check open an app. Nil: not applicable.
   public let raisePagePrompt: RaisePagePrompt?
 
   public init(makeEngine: @escaping @MainActor () -> any EngineClient,
