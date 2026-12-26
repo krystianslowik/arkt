@@ -47,6 +47,23 @@ final class LittleArktHotKeyTests: ArktUITestCase {
     return NSRunningApplication(processIdentifier: process)?.bundleIdentifier
   }
 
+  /// Whether `window` of Arkt is the frontmost ordinary window on the desktop that shows. The system's list has only
+  /// what is on screen, so a window on another desktop does not count, although the test tool may still find it.
+  private func isInFront(_ window: XCUIElement, of process: pid_t) -> Bool {
+    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+    guard let front = (windows as? [[String: Any]])?.first(where: { $0[kCGWindowLayer as String] as? Int == 0 }),
+          front[kCGWindowOwnerPID as String] as? pid_t == process,
+          let bounds = front[kCGWindowBounds as String] as? NSDictionary,
+          let frame = CGRect(dictionaryRepresentation: bounds) else { return false }
+    return frame == window.frame
+  }
+
+  /// The process of the Arkt under test.
+  private func arktProcess() throws -> NSRunningApplication {
+    let id = try XCTUnwrap(Bundle(url: Self.appURL())?.bundleIdentifier)
+    return try XCTUnwrap(NSRunningApplication.runningApplications(withBundleIdentifier: id).first)
+  }
+
   /// Every key goes through the other app's element, as it does for a user: Arkt is never told to come forward.
   private func openBar(of app: XCUIApplication, over other: XCUIApplication) {
     other.typeKey("n", modifierFlags: [.option, .command])
@@ -123,8 +140,7 @@ final class LittleArktHotKeyTests: ArktUITestCase {
     XCTAssertTrue(waitFor(app, .runningBackground))
     other.activate()
     XCTAssertTrue(waitFor(other, .runningForeground))
-    let id = try XCTUnwrap(Bundle(url: Self.appURL())?.bundleIdentifier)
-    let arkt = try XCTUnwrap(NSRunningApplication.runningApplications(withBundleIdentifier: id).first)
+    let arkt = try arktProcess()
     XCTAssertTrue(arkt.isHidden)
 
     let process = arkt.processIdentifier
@@ -148,7 +164,7 @@ final class LittleArktHotKeyTests: ArktUITestCase {
     XCTAssertTrue(waitFor(app, .runningForeground), "Arkt comes forward for the page")
     XCTAssertTrue(Waits.until("the Little Arkt window can be used") { little.isHittable })
     XCTAssertFalse(arkt.isHidden)
-    XCTAssertEqual(ownerOfFrontWindow(), id, "in front of the other app's window")
+    XCTAssertTrue(Waits.until("in front of the other app's window") { self.isInFront(little, of: process) })
   }
 
   /// Over a full-screen app the bar shows on that app's desktop; Return opens the page in Little Arkt, in front.
@@ -173,6 +189,8 @@ final class LittleArktHotKeyTests: ArktUITestCase {
     XCTAssertTrue(waitUntilGone(field), "the bar is gone")
     XCTAssertTrue(waitFor(app, .runningForeground), "Arkt comes forward for the page")
     XCTAssertTrue(Waits.until("the Little Arkt window can be used") { little.isHittable })
+    let process = try arktProcess().processIdentifier
+    XCTAssertTrue(Waits.until("in front on the desktop that shows") { self.isInFront(little, of: process) })
   }
 
   /// Another app holds the combination: Settings says so, and the menu item still opens the bar.
