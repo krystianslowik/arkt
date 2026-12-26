@@ -170,18 +170,25 @@ public final class ProfileMover {
     Task { answered(leaves) }
   }
 
-  /// The page went another way, as with its window: that ends the Undo.
+  /// The page went another way, as with its window or by an extension: that ends the Undo. A turn later, once the
+  /// window has let go of the page, the ones let go before it are shown again.
   private func endWithoutAnswer() {
     leaveObservation?.cancel()
     leaveObservation = nil
-    _ = takeLeftPages()
+    Task { showLeftPagesUnlessAsking() }
   }
 
-  /// The rows let go so far, no longer marked as panes the user closed.
-  private func takeLeftPages() -> [(window: ShellWindowController, node: NodeID)] {
-    defer { left = [] }
-    for page in left { page.window.splitState.closedPanes.remove(page.node) }
-    return left
+  /// The rows let go so far, or those of `tabs`, no longer marked as panes the user closed. Any other waits on.
+  private func takeLeftPages(of tabs: [NodeID]? = nil) -> [(window: ShellWindowController, node: NodeID)] {
+    let taken = left.filter { tabs?.contains($0.node) ?? true }
+    left.removeAll { tabs?.contains($0.node) ?? true }
+    for page in taken { page.window.splitState.closedPanes.remove(page.node) }
+    return taken
+  }
+
+  /// `showLeftPages`, but not while an Undo waits for an answer: it goes on or shows them itself.
+  private func showLeftPagesUnlessAsking() {
+    if leaveObservation == nil { showLeftPages() }
   }
 
   /// The Undo did not go on: a window without a page shows the last one let go again, and a split on screen all its
@@ -249,8 +256,11 @@ public final class ProfileMover {
   func exchange(_ tabs: [NodeID], write: @MainActor () -> Bool) -> Bool {
     let windows = self.windows().filter { !$0.isPrivateWindow && !$0.isClosed }
     windows.forEach { $0.beginPageChange() }
-    defer { windows.forEach { $0.endPageChange() } }
-    let gone = takeLeftPages().filter { tabs.contains($0.node) }
+    defer {
+      windows.forEach { $0.endPageChange() }
+      showLeftPagesUnlessAsking()                             // of an Undo whose rows are not all in `tabs` any more
+    }
+    let gone = takeLeftPages(of: tabs)                        // another change can run while an Undo waits
     let shown = windows.compactMap { window in
       let node = gone.last { $0.window === window }?.node ?? window.currentNode.flatMap { tabs.contains($0) ? $0 : nil }
       return node.map { (window: window, node: $0) }

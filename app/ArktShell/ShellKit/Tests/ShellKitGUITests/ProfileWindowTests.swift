@@ -545,6 +545,50 @@ final class ProfileWindowTests: XCTestCase {
     for pane in [first, second] { XCTAssertEqual(try f.profile(ofPage: pane), .default) }
   }
 
+  /// A split in Office whose first pane left for an Undo while its second still asks; `homeTabs[2]` has a page too.
+  private func undoWaitingForTheSecondPane(_ f: Fixture, _ section: SpacesSectionController) throws -> TabID {
+    let (first, second) = (f.homeTabs[0], f.homeTabs[1])
+    try f.load(f.homeTabs[2])
+    let split = try f.source.mutate { try $0.createSplit(of: [first, second]) }
+    section.move([split], toSpace: f.office)
+    let one = try f.load(first), two = try XCTUnwrap(f.window.engineTab(of: second))
+    f.engine.holdClose(one)
+    f.engine.holdClose(two)
+    section.undo()
+    XCTAssertTrue(f.engine.answerDialog(one, accept: true))
+    waitUntil("the second pane asks") { f.engine.snapshot(of: two)?.isClosing == true }
+    XCTAssertNil(f.window.engineTab(of: first))
+    return two
+  }
+
+  /// Another tab changes its profile between the two answers: the first pane still comes back when the second stays.
+  func testAnotherMoveDuringAnUndoDoesNotForgetThePaneThatLeft() throws {
+    let f = try makeFixture()
+    let section = board(f)
+    let two = try undoWaitingForTheSecondPane(f, section)
+
+    section.move([f.homeTabs[2]], toSpace: f.office)
+    XCTAssertEqual(f.source.spaceID(containing: f.homeTabs[2]), f.office)
+    XCTAssertNil(f.window.engineTab(of: f.homeTabs[0]), "not loaded again before the answer")
+    XCTAssertTrue(f.engine.answerDialog(two, accept: false))
+    waitUntil("the first pane shows its page again") { f.window.engineTab(of: f.homeTabs[0]) != nil }
+    XCTAssertEqual(f.window.engineTab(of: f.homeTabs[1]), two)
+    XCTAssertEqual(f.window.splitState.closedPanes, [])
+  }
+
+  /// An extension closes the engine window of the page that asks: the pane that left before is shown again.
+  func testAPageThatGoesWithoutAnAnswerBringsThePaneBeforeItBack() throws {
+    let f = try makeFixture()
+    let section = board(f)
+    _ = try undoWaitingForTheSecondPane(f, section)
+
+    f.engine.engineEndWindow(try XCTUnwrap(f.engineWindow(f.work)), reason: .extension)
+    waitUntil("the first pane shows its page again") { f.window.engineTab(of: f.homeTabs[0]) != nil }
+    XCTAssertFalse(f.window.isClosed)
+    XCTAssertEqual(f.source.spaceID(containing: f.homeTabs[0]), f.office, "nothing moved")
+    XCTAssertEqual(f.window.splitState.closedPanes, [])
+  }
+
   /// The page that asks is closed for good meanwhile: the move before stays.
   func testUndoDoesNotGoOnToAnOlderMoveAfterAnAnswer() async throws {
     let f = try makeFixture()
