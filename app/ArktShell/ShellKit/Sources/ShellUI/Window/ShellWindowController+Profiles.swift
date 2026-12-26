@@ -63,3 +63,43 @@ extension ShellWindowController {
     refreshEmptyPage()
   }
 }
+
+// MARK: - Closing with engine windows of several profiles (#101)
+
+/// The shell closes one engine window after the other. The ones that will ask go first, the one in front first in each
+/// group: a Stay cannot bring back pages that have closed. The next one is asked when the one before is gone; a Stay
+/// ends the close (`.closeCancelled`), and the pages that are gone load again when their rows are selected.
+extension ShellWindowController {
+  var nextEngineWindowToClose: EngineWindowSlot? {
+    func order(_ slot: EngineWindowSlot) -> (Int, Int, String) {
+      (pageHoldingClose(in: slot) == nil ? 1 : 0, slot === frontSlot ? 0 : 1, slot.profile.rawValue)
+    }
+    return slots.values.filter { $0.window != nil && $0.host.onCloseRequested != nil }.min { order($0) < order($1) }
+  }
+
+  func closeNextEngineWindow() {
+    guard isWindowCloseRequested, let slot = nextEngineWindowToClose else { return }
+    // The question lies over its page, so a page at the back comes forward before it is asked.
+    if slot !== frontSlot, let tab = pageHoldingClose(in: slot), let node = nodeByTab[tab] { activate(node: node) }
+    let pages = tabsByNode.values.filter { self.slot(ofTab: $0) === slot }
+    slot.host.onCloseRequested?()
+    markHeldCloses(pages)
+  }
+
+  /// A page of `slot` whose close would ask.
+  private func pageHoldingClose(in slot: EngineWindowSlot) -> TabID? {
+    guard let window = slot.window else { return nil }
+    let holding = engine.tabIDs.filter {
+      guard let snapshot = engine.snapshot(of: $0), snapshot.window == window else { return false }
+      return snapshot.wouldHoldClose
+    }
+    return holding.first { nodeByTab[$0] != nil } ?? holding.first
+  }
+
+  /// A leave-site question of a page at the back, as at a quit, where the engine asks in its own order: the page comes
+  /// forward, as the question lies over it.
+  func showForLeaveSite(_ dialog: JavaScriptDialog, in slot: EngineWindowSlot) {
+    guard dialog.kind == .beforeUnload, slot !== frontSlot, let node = nodeByTab[dialog.tab] else { return }
+    activate(node: node)
+  }
+}

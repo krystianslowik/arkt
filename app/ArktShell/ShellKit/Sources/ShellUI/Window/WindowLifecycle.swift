@@ -20,7 +20,10 @@ struct WindowLifecycle {
     case pageOpened
     /// The last page closed or moved to another window: the engine may close the emptied engine window.
     case lastPageLeft
+    /// The only engine window the window had.
     case engineWindowClosed(WindowCloseReason)
+    /// One of several (#101): the window stays for the others.
+    case oneEngineWindowClosed(WindowCloseReason)
     /// The shell picked the successor of the engine's active tab; the engine's own pick is not followed.
     case reactivationExpected
     /// The expectation is over; nil: whichever is current, else only the one of that generation.
@@ -31,6 +34,8 @@ struct WindowLifecycle {
   enum Effect: Equatable {
     case stampShownTabs
     case closeWindow
+    /// The close goes on with the next engine window (#101).
+    case closeNextEngineWindow
     case showAgain(NodeID)
   }
 
@@ -123,6 +128,8 @@ struct WindowLifecycle {
       sides[profile]?.reactivation = nil
     case (_, .engineWindowClosed(let reason)):
       return engineWindowClosed(reason, in: profile)
+    case (_, .oneEngineWindowClosed(let reason)):
+      return oneEngineWindowClosed(reason, in: profile)
     default:
       return nil
     }
@@ -140,6 +147,16 @@ struct WindowLifecycle {
     }
     defer { state = .open }
     if case .engineClosing(let reshow?, _) = state { return .showAgain(reshow) }
+    return nil
+  }
+
+  /// The others still have the window. A close the user asked for goes on with them; any other is over.
+  private mutating func oneEngineWindowClosed(_ reason: WindowCloseReason, in profile: EngineProfileID) -> Effect? {
+    let keptWindow = side(of: profile).keepsWindow
+    sides[profile] = nil
+    if phase == .closeRequested { return .closeNextEngineWindow }
+    defer { state = .open }
+    if case .engineClosing(let reshow?, _) = state, reason == .lastTabClosed, keptWindow { return .showAgain(reshow) }
     return nil
   }
 

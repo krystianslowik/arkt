@@ -77,7 +77,10 @@ extension ShellWindowController {
       // (#300) or closed (#386) stays open without an engine window when the engine closed the emptied window
       // (`.lastTabClosed`); the next page it shows makes a new one. Every other close takes the window with it: the
       // user's (close button, Close Window), an extension's (`chrome.windows.remove`, #401) and quitting.
-      let effect = lifecycle.send(.engineWindowClosed(reason), in: slot.profile)
+      // With an engine window of another profile left, only this one's pages are gone (#101).
+      let isLast = engineWindows.count <= 1
+      let effect = lifecycle.send(isLast ? .engineWindowClosed(reason) : .oneEngineWindowClosed(reason),
+                                  in: slot.profile)
       slot.engineWindowClosed()
       // Its pages are gone, so no archive waits for them any more.
       pendingArchives = pendingArchives.filter { $0.value.tabs.contains { engine.snapshot(of: $0) != nil } }
@@ -85,6 +88,8 @@ extension ShellWindowController {
       switch effect {
       case .closeWindow:
         window?.close()
+      case .closeNextEngineWindow:
+        closeNextEngineWindow()
       case .showAgain(let node):
         // A page opened in the closing window went with it (#386): the row still current shows it again.
         if sidebar.node(node) != nil, sidebarController.current == nil { activate(node: node) }

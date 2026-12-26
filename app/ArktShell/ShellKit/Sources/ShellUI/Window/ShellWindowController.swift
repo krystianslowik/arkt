@@ -953,6 +953,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       lifecycle.send(.closeCancelled)
       onRecoveryEligibilityChanged?()
     case .dialogRequested, .dialogEnded:
+      if case .dialogRequested(let dialog) = event { showForLeaveSite(dialog, in: slot) }      // #101
       javaScriptDialogs.handle(event)                               // #400
       return
     case .permissionRequested, .permissionEnded:
@@ -1123,16 +1124,15 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   public func windowDidDeminiaturize(_ notification: Notification) { reapplyTrafficLights() }
   /// The close button and Close Window (`performClose:`): with an engine window the engine decides
   /// (`onCloseRequested`): it closes the tabs, unload prompts first, and the window closes on its `.windowClosed`; a
-  /// cancelled prompt keeps it open. Without one (no tab was ever shown) the window closes as before. The shown tabs
-  /// are stamped once the first page closes, not here: a cancelled prompt leaves the stored sidebar as it was.
+  /// cancelled prompt keeps it open. Engine windows of several profiles close one after the other (#101). Without one
+  /// (no tab was ever shown) the window closes as before. The shown tabs are stamped once the first page closes, not
+  /// here: a cancelled prompt leaves the stored sidebar as it was.
   public func windowShouldClose(_ sender: NSWindow) -> Bool {
     settlePendingClear()                             // #413: a Clear mid-exit archives before the session is saved
-    guard !engineWindows.isEmpty, let request = engineHost.onCloseRequested else { return true }
-    let open = Array(tabsByNode.values)
+    guard nextEngineWindowToClose != nil else { return true }
     saveSession()                                    // #116: before the tabs close
     lifecycle.send(.closeRequested(note: closedPrivateWindowRecord))   // #746: while its pages are still there
-    request()
-    markHeldCloses(open)
+    closeNextEngineWindow()
     return false
   }
 
