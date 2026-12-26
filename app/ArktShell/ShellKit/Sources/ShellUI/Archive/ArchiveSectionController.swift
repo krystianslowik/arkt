@@ -92,6 +92,8 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
   private var total: Int? { didSet { if let total { count = total } } }
   private var matching: Int?
   private var unreadable = 0
+  /// nil: not listed yet, or they could not be listed.
+  private var keptCopies: [ArchiveKeptCopy]?
   private var failed = false
   /// Favicons by id, decoded off the main actor when their bytes arrive (#605); rows show their letter until then.
   private var favicons: [UUID: NSImage] = [:]
@@ -432,6 +434,7 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
     total = page.total
     matching = page.matching
     unreadable = page.unreadable
+    keptCopies = page.keptCopies
     failed = page.failed
     showRows(selecting: selected, showsLoading: isLoadingMore)
     loadFavicons()
@@ -487,7 +490,7 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
       if !text.isEmpty { say(text, from: footerLabel) }
     }
     footerLabel.isHidden = text.isEmpty
-    clearLink.isEnabled = (total ?? rows.count) > 0
+    clearLink.isEnabled = (total ?? rows.count) > 0 || keptCopies?.isEmpty == false
     restoreSeveralPill.isHidden = selected < 2
     restoreSeveralPill.isEnabled = dataSource.canRestore
     if selected > 1 { restoreSeveralPill.title = "Restore \(selected.formatted()) Items" }
@@ -694,14 +697,29 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
   // MARK: Clear Archive
 
   /// Clear Archive (BH-087): asks first in a sheet; on Clear Archive, empties the archive and confirms with a toast.
+  /// The sheet offers to delete the kept copies too, and asks only about them when the archive is empty (#1087). An
+  /// archive that could not be read is not empty: a copy may be the only good data then, so nothing offers to delete
+  /// it.
   public func confirmClearArchive() {
     guard clearSheet == nil, let window else { return }
-    let sheet = ArchiveClearSheet(count: total ?? rows.count, hiddenByFilters: query.hasText || query.hasFilters)
-    sheet.onFinish = { [weak self] confirmed in
-      guard let self else { return }
+    if failed || (total == nil && rows.isEmpty), keptCopies?.isEmpty != true {
+      toasts.show(Toast(text: "The Archive could not be read.", kind: .error))
+      return
+    }
+    if total == 0, keptCopies == nil {                       // nothing to clear, and no copy to ask about
+      toasts.show(Toast(text: ArchiveClearSheet.unlistedNote, kind: .error))
+      return
+    }
+    let sheet = ArchiveClearSheet(count: total ?? rows.count, hiddenByFilters: query.hasText || query.hasFilters,
+                                  keptCopies: keptCopies)
+    sheet.onFinish = { [weak self, weak sheet] confirmed in
+      guard let self, let sheet else { return }
+      let (clears, copies) = (sheet.clearsArchive, sheet.copiesToDelete)
       self.clearSheet = nil
       guard confirmed else { return }
-      self.pendingLoad = Task { [weak self] in await self?.clearArchive() }
+      self.pendingLoad = Task { [weak self] in
+        await self?.clearArchive(clears, deleting: copies)
+      }
     }
     clearSheet = sheet
     sheet.begin(on: window)
@@ -709,14 +727,19 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
 
   @objc func clearLinkPressed(_ sender: Any?) { confirmClearArchive() }
 
-  private func clearArchive() async {
-    let cleared = await dataSource.clearArchive()
-    favicons = [:]
-    faviconLoader.cancelAll()
-    requestedFavicons = []
+  /// The copies go last, and only when the archive was emptied: they may be the only other place its items are in.
+  private func clearArchive(_ clears: Bool, deleting copies: [ArchiveKeptCopy]) async {
+    let cleared = clears ? await dataSource.clearArchive() : true
+    let deleted = cleared && !copies.isEmpty ? await dataSource.deleteKeptCopies(copies) : nil
+    if clears {
+      favicons = [:]
+      faviconLoader.cancelAll()
+      requestedFavicons = []
+    }
     await reload()
-    toasts.show(cleared ? Toast(text: "The Archive has been cleared.")
-                         : Toast(text: "The Archive could not be cleared.", kind: .error))
+    let (text, isError) = ArchiveClearSheet.result(cleared: clears ? cleared : nil, deleted: deleted,
+                                                   copies: copies.count)
+    toasts.show(isError ? Toast(text: text, kind: .error) : Toast(text: text))
   }
 
   // MARK: Banner

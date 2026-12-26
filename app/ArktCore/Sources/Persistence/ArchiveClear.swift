@@ -1,3 +1,4 @@
+import Archive
 import Foundation
 import GRDB
 import os
@@ -10,7 +11,8 @@ import os
 /// the user still sees the entries and can clear again, which goes on where the last clear stopped.
 ///
 /// Not touched: a damaged backup, `Backups/Unusable`, `Backups/BeforeUpdate/Kept` and `Arkt.sqlite.corrupt-*`, which
-/// may be the only copy of some data, and a backup whose schema a newer build migrated.
+/// may be the only copy of some data, and a backup whose schema a newer build migrated. The sheet offers to delete the
+/// copies in `Kept` (`deleteKeptCopies`, #1087).
 extension Backups {
   /// Where a clear is; tests stop it there.
   enum ClearStep: Hashable, CaseIterable { case copied, cleaned, replaced, beforeLive, beforeVacuum }
@@ -23,10 +25,10 @@ extension Backups {
   private static let log = Logger(subsystem: "dev.arkt.core", category: "backups")
 
   /// Domain and code only: a message can hold a path.
-  private static func logFailure(_ place: String, _ error: any Error) {
+  static func logFailure(_ step: String, _ error: any Error) {
     let reason = error as NSError
     log.error("""
-      clear failed at \(place, privacy: .public): \
+      failed: \(step, privacy: .public): \
       \(reason.domain, privacy: .public) \(reason.code, privacy: .public)
       """)
   }
@@ -64,7 +66,7 @@ extension Backups {
         try step(.beforeLive)
         try clearLive()
       } catch {
-        logFailure(place, error)
+        logFailure("the clear, at \(place)", error)
         throw error
       }
       do {
@@ -176,5 +178,61 @@ extension Backups {
     var configuration = Configuration()
     configuration.readonly = true
     return try DatabaseQueue(path: url.path, configuration: configuration)
+  }
+
+  // MARK: - Kept copies (#1087)
+
+  /// The copies in `Kept`, newest first: only files with a name `keepIfSound` gives them. A file the user put there is
+  /// none, nor is a folder or a link. Throws when the folder cannot be read or is not a folder of Arkt's own; a file
+  /// that cannot be judged is left out.
+  static func keptCopies(in directory: URL) throws -> [KeptCopy] {
+    let kept = keptDirectory(in: directory)
+    for folder in [preUpdateDirectory(in: directory), kept] {
+      switch try fileType(folder) {
+      case nil: return []
+      case .typeDirectory?: break
+      default: throw CocoaError(.fileReadUnknown)      // a link would lead the deletion elsewhere
+      }
+    }
+    return try FileManager.default.contentsOfDirectory(atPath: kept.path).sorted(by: >).compactMap { name in
+      guard let match = name.wholeMatch(of: /(Arkt-[0-9]{8}T[0-9]{9}Z)(-[0-9]+)?\.sqlite/),
+            let date = date(ofFileName: match.1 + ".sqlite")
+      else { return nil }
+      do {
+        guard try fileType(kept.appendingPathComponent(name, isDirectory: false)) == .typeRegular else { return nil }
+      } catch {
+        logFailure("reading a kept copy", error)
+        return nil
+      }
+      return KeptCopy(name: name, date: date)
+    }
+  }
+
+  /// Of the item itself, not of what a link names; nil when nothing is there.
+  private static func fileType(_ url: URL) throws -> FileAttributeType? {
+    do {
+      return try FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType
+    } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
+      return nil
+    }
+  }
+
+  /// Deletes those of `copies` that are in `Kept`. Tries them all, then throws the last failure. `unlink` never takes a
+  /// folder, whatever happens after the check.
+  static func deleteKeptCopies(_ copies: [KeptCopy], in directory: URL) throws {
+    try lock.withLock { _ in
+      let kept = keptDirectory(in: directory)
+      var failure: POSIXError?
+      for copy in try keptCopies(in: directory) where copies.contains(copy) {
+        if unlink(kept.appendingPathComponent(copy.name, isDirectory: false).path) != 0, errno != ENOENT {
+          failure = POSIXError(.init(rawValue: errno) ?? .EIO)
+        }
+      }
+      syncDirectory(kept)
+      if let failure {
+        logFailure("deleting a kept copy", failure)
+        throw failure
+      }
+    }
   }
 }

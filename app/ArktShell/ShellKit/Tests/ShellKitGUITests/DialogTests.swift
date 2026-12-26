@@ -218,9 +218,12 @@ final class DialogTests: XCTestCase {
                      theme: SpaceThemeInfo(baseColors: [.srgb(hex: 0x3B82F6)], isDark: false), icon: nil)
     let download = DownloadItem(url: URL(string: "https://files.example/a.zip")!, filename: "a.zip",
                                 dangerType: .dangerousFile)
+    let copy = ArchiveKeptCopy(id: "a", date: Date())
     let sheets: [(name: String, sheet: DialogSheet)] = [
       ("Delete Space", DialogSheet(content: space)),
       ("Clear Archive", ArchiveClearSheet(count: 12, hiddenByFilters: true).sheet),
+      ("Clear Archive, a kept copy", ArchiveClearSheet(count: 12, hiddenByFilters: true, keptCopies: [copy]).sheet),
+      ("Delete the kept copy", ArchiveClearSheet(count: 0, hiddenByFilters: false, keptCopies: [copy]).sheet),
       ("Dangerous download", DownloadDangerSheet(item: download, folderName: "Downloads").sheet),
       ("Extension remove", ExtensionRemoveSheet(action: ExtensionAction(id: "a", name: "A")).sheet),
       ("Crash report ask", DialogSheet(content: .crashReportAsk)),
@@ -249,7 +252,7 @@ final class DialogTests: XCTestCase {
       // Reading order: the subviews in the order VoiceOver walks them.
       let reading: [NSView] = [view.titleField, view.subtitleField, view.bodyScroll].compactMap { $0 }
         + (view.bodyScroll == nil ? view.paragraphFields : [])
-        + [view.checkboxButton, view.footerLinkButton, view.cancelButton, view.secondaryButton,
+        + [view.checkbox, view.footerLinkButton, view.cancelButton, view.secondaryButton,
            view.primaryButton].compactMap { $0 }
       let indices = try reading.map { part in try XCTUnwrap(view.subviews.firstIndex { $0 === part }, name) }
       XCTAssertEqual(indices, indices.sorted(), "\(name): title, then body, then the answers")

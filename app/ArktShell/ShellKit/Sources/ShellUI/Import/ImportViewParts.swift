@@ -65,8 +65,11 @@ struct ImportViewStyle {
   var headingGap: CGFloat { isHero ? 6 : 6 }
 
   static func sheet(for view: NSView, reduceMotion: Bool? = nil) -> ImportViewStyle {
-    let flavor = ThemeFlavor(appearance: view.effectiveAppearance)
-    return ImportViewStyle(
+    sheet(flavor: ThemeFlavor(appearance: view.effectiveAppearance), reduceMotion: reduceMotion)
+  }
+
+  static func sheet(flavor: ThemeFlavor, reduceMotion: Bool? = nil) -> ImportViewStyle {
+    ImportViewStyle(
       kind: .sheet,
       palette: .sheet(flavor: flavor,
                       increaseContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast),
@@ -480,13 +483,16 @@ final class ImportBarView: NSView {
 
 // MARK: - Checkbox
 
-/// The consent checkbox: 16 pt, graphite fill (ivory in dark) with an inverted check when on. Mustard is
-/// never a checkbox fill: it stays on the one primary pill. Space toggles; the system focus ring; VoiceOver reads a
-/// checkbox with the row's label ("Spaces and tabs, 213"), its value and the note as help.
+/// The checkbox of the import views and the dialogs: 16 pt, graphite fill (ivory in dark) with an inverted check when
+/// on. Mustard is never a checkbox fill: it stays on the one primary pill. Space toggles; the system focus ring;
+/// VoiceOver reads a checkbox with the row's label ("Spaces and tabs, 213"), its value and the note as help.
 @MainActor
 final class ImportCheckbox: NSView {
+  static let side: CGFloat = 16
   /// The box's radius; the focus ring follows it.
-  static let cornerRadius = ControlStyle.corner(height: 16)
+  static let cornerRadius = ControlStyle.corner(height: side)
+  /// Where a click toggles it, in its own coordinates, when that is more than the box: a dialog's title beside it.
+  var clickArea: NSRect?
   var onToggle: (@MainActor (Bool) -> Void)?
   /// The chrome's ink focus ring outside the box while it has keyboard focus (#687), in the style's tone.
   private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self, radius: Self.cornerRadius)
@@ -598,8 +604,10 @@ final class ImportCheckbox: NSView {
   }
 
   override func mouseUp(with event: NSEvent) {
-    if isEnabled, bounds.contains(convert(event.locationInWindow, from: nil)) { toggle() }
+    if isEnabled, takesClick(at: convert(event.locationInWindow, from: nil)) { toggle() }
   }
+
+  func takesClick(at point: NSPoint) -> Bool { (clickArea ?? bounds).contains(point) }
 
   override func keyDown(with event: NSEvent) {
     if event.charactersIgnoringModifiers == " " { toggle() } else { super.keyDown(with: event) }

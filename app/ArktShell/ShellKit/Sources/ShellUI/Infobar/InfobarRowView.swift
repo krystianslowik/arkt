@@ -306,7 +306,9 @@ class InfobarRowView: NSView {
     if let label = infobar.linkAccessibilityLabel { linkButton.setAccessibilityLabelWithCell(label) }
   }
 
-  var buttonGroup: ButtonGroup { ButtonGroup(extra: [linkButton, surfaceControlButton], cancel: cancelButton, action: okButton) }
+  var buttonGroup: ButtonGroup {
+    ButtonGroup(extra: [linkButton, surfaceControlButton], cancel: cancelButton, action: okButton)
+  }
 
   /// Hides the Captured Surface Control button where `width` has no room for it beside the answers. The page info it
   /// opens is in the address bar too.
@@ -318,8 +320,8 @@ class InfobarRowView: NSView {
     if surfaceControlButton.isHidden != wasHidden { listControls() }
   }
 
-  /// The controls the keyboard reaches (#478), in reading order: the link, the Captured Surface Control button, Cancel, OK, the close button. Disabled ones
-  /// are skipped.
+  /// The controls the keyboard reaches (#478), in reading order: the link, the Captured Surface Control button, Cancel,
+  /// OK, the close button. Disabled ones are skipped.
   var keyboardControls: [NSButton] {
     (buttonGroup.row + [closeButton].compactMap { $0 }).filter(\.isEnabled)
   }
