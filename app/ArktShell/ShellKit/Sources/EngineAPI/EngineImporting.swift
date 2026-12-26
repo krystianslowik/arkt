@@ -17,7 +17,7 @@ public struct ImportWriteResult: Equatable, Sendable {
   /// The failure reasons with their counts, one `reason: count` line each; nil when nothing failed.
   public var failureReason: String?
   /// History only: the newest visit time written or already held, the next call's watermark; nil when there is none, and
-  /// for every other kind of batch.
+  /// for every other kind of batch. With `failed` over 0 it can be newer than a visit that failed: see `importHistory`.
   public var latestVisit: Date?
 
   public init(
@@ -50,7 +50,9 @@ public protocol EngineImporting: AnyObject {
   /// valid fails its visits. A visit the history already holds (same URL and time) is skipped, so a batch sent again
   /// after it got no answer from the history store is not written twice (#754). `latestVisit` of the result is the
   /// newest visit written or already held: the coordinator keeps the larger of it and its watermark, and a second call
-  /// with that watermark writes nothing.
+  /// with that watermark writes nothing. When `failed` is over 0 the caller must not move its watermark to
+  /// `latestVisit`: a held visit counts there even when it is newer than one that failed, and the failed visit would
+  /// then be skipped the next time.
   func importHistory(_ batch: [ImportedHistoryEntry], after watermark: Date?) async -> ImportWriteResult
   /// Writes bookmarks under "Other bookmarks" in a folder named "Imported", their folders kept (#511). The record's root
   /// (bar, other, synced) is not kept: everything lands under the one folder. A bookmark whose guid the profile holds,

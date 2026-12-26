@@ -4,7 +4,8 @@
 // fetches its audio: application/octet-stream, optionally with
 // Content-Encoding br or gzip (path prefix /enc/br/ or /enc/gz/). The page
 // decodes every fixture and posts the result back; the server prints it and
-// exits 0 when every fixture decoded, 1 otherwise.
+// exits 0 when every fixture decoded, 1 when one did not, and 2 when the page
+// sent no usable result: nothing within 30 s, or something it cannot read.
 //
 //   node engine/tools/audio-decode/server.mjs 8806 & SRV=$!
 //   <engine binary> --user-data-dir=<throwaway profile> --use-mock-keychain \
@@ -24,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixtures = path.join(here, 'fixtures');
 const port = Number(process.argv[2] ?? 8806);
+const timeoutSeconds = 30;
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
@@ -32,11 +34,17 @@ const server = http.createServer((req, res) => {
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
       res.end('ok');
-      const result = JSON.parse(body);
-      console.log(JSON.stringify(result, null, 1));
-      const failed = Object.values(result.decode).filter((v) => !v.startsWith('ok'));
+      clearTimeout(timeout);
       server.close();
-      process.exitCode = failed.length === 0 ? 0 : 1;
+      try {
+        const result = JSON.parse(body);
+        console.log(JSON.stringify(result, null, 1));
+        const failed = Object.values(result.decode).filter((v) => !v.startsWith('ok'));
+        process.exitCode = failed.length === 0 ? 0 : 1;
+      } catch (error) {
+        console.error(`unreadable result: ${error.message}`);
+        process.exitCode = 2;
+      }
     });
     return;
   }
@@ -64,4 +72,8 @@ const server = http.createServer((req, res) => {
   res.end(bytes);
 });
 
+const timeout = setTimeout(() => {
+  console.error(`no result from the page within ${timeoutSeconds} s`);
+  process.exit(2);
+}, timeoutSeconds * 1000);
 server.listen(port, '127.0.0.1');

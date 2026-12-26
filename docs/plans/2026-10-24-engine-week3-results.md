@@ -6170,7 +6170,11 @@ Neither upstream target sets `visibility`. No include line, source file or patch
 ### Swift tests (`nice -n 20`, `-j 2`, in `app/ArktShell/ShellKit`)
 
 `swift test -j 2 --filter 'ArktEngineABITests|ChromiumEngineKitTests'`: `Test run with 33 tests in 11 suites
-passed`. No Swift file changed; the run confirms the ABI targets still build and pass on this branch.
+passed`. No Swift file changed; the run confirms the ABI target still builds and passes on this branch.
+
+Corrected 2026-12-26 (#815): that line is `ArktEngineABITests` alone, which had 33 `@Test` functions in 11 suites in the
+merged commit (`bf5b3fe`). `ChromiumEngineKitTests` had 173 more, and no result for it was recorded here. CI ran the
+whole ShellKit suite on that commit: 2,550 tests in 289 suites passed.
 
 ### Patch budget
 
@@ -6216,7 +6220,8 @@ stop taking effect. This run checks both. No key-routing fix is needed.
   and hands them to the tab's own window with `-[NSWindow sendEvent:]`, in process. The events never enter the system
   event queue, so no other window or app can receive them; the test window did not need to be key or frontmost
   (every run logged `appActive=no key=no`, with the page's `RenderWidgetHostViewCocoa` as first responder). This is
-  the real AppKit key path (the page's view, the renderer, the unhandled-key return), not DevTools input.
+  the real AppKit key path from the window down (the page's view, the renderer, the unhandled-key return), not DevTools
+  input. What comes before the window is not exercised: `NSApp`'s key equivalents and local event monitors.
 
 ### Smoke (`out/Spike/Chromium.app`, `--no-startup-window --arkt-facade-selftest --arkt-facade-selftest-url=<page>`, the shell's `--disable-features` list, fresh profiles under `profiles/755-20261108/`, `--use-mock-keychain`, loopback pages on `127.0.0.1:8795`)
 
@@ -6247,7 +6252,10 @@ No `FATAL`, `Check failed` or `Received signal` lines in any run.
   asks `peek.handleEscape` before `stopLoadingOnEscape`, and `escapeStopsLoading(peekOpen:)` yields while a Peek is
   open (InMemoryEngine tests). Not re-run on the Engine app, because that needs an app build and input into the app
   window, while this check has the same overlay path end to end.
-- The shell's own `stopLoadingOnEscape` on the Engine app; the self-test host repeats its conditions.
+- The shell's own `stopLoadingOnEscape` on the Engine app. The self-test host repeats only its conditions on the key,
+  the focus, the loading page and Stop being enabled. That the find bar, the command bar, a page dialog, HTML fullscreen
+  and a sheet keep the Esc is covered by the shell's window tests on the in-memory engine
+  (`EscapeStopsLoadingWindowTests`), and an open Peek by `PeekWindowTests`.
 
 ### Patch budget
 
@@ -6404,9 +6412,9 @@ change. The maintainer chose option 1 below the same day: `out/Arkt` now builds 
 - Facade header: unchanged; both copies `cmp` identical.
 - `.patches`: unchanged, 15 lines, 15 `arkt` commits above `156.0.8078.48`, in sync.
 - Overlay link: `$CR/arkt` points at this worktree's `engine/arkt`.
-- Build: none. The existing `out/Spike` (`$CR` at `bd284c54bd`, patch 0015) was run as is. Chromium disk 1.9 TB
-  free, internal 71 GB, swap 7.6 of 9 GB used at the start and at the end.
-- Environment: macOS 27.0, Mac14,9 (arm64).
+- Build: none for the diagnosis; see "Fix". The existing `out/Spike` (`$CR` at `bd284c54bd`, patch 0015) was
+  run as is. Chromium disk 1.9 TB free, internal 71 GB, swap 7.6 of 9 GB used at the start and at the end.
+- Environment: macOS 27.0, arm64.
 
 ### Cause
 
@@ -6462,10 +6470,10 @@ Testing; once AAC is in the build it is the check that it works. Usage is in the
 ### Options for the maintainer
 
 1. `proprietary_codecs = true` and `ffmpeg_branding = "Chrome"` in both `args.gn` (and `engine/README.md`). No patch.
-   Brings AAC and H.264 (and the HEVC and Dolby paths those args gate) into FFmpeg, as every major Chromium-based
-   browser ships. Costs a full rebuild of `out/Arkt` (4-7 h, swap-bound, `README`) and most of `out/Spike`. Shipping
-   AAC and H.264 decoders in a distributed binary raises patent licensing questions that are the maintainer's to
-   weigh.
+   Brings the AAC and H.264 decoders into FFmpeg, as every major Chromium-based browser ships, and on macOS also turns
+   on OpenH264 (H.264 encoding, used by WebRTC) and HEVC through VideoToolbox. Costs a full
+   rebuild of `out/Arkt` (4-7 h, swap-bound, `README`) and most of `out/Spike`. Shipping AAC and H.264 decoders in a
+   distributed binary raises patent licensing questions that are the maintainer's to weigh.
 2. Platform decoders (AudioToolbox for AAC) behind `proprietary_codecs = true` with `ffmpeg_branding = "Chromium"`:
    keeps the patented decoders out of our binary, but `decodeAudioData` has no platform path today, so this is a
    patch series in `media/`, not a seam.
