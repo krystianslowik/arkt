@@ -265,13 +265,9 @@ public final class SplitContainerView: NSView {
     for (card, frame) in zip(cards, targets.panes) where card.frame != frame { card.frame = frame }
     for (index, card) in cards.enumerated() {
       let drawn = reflow != nil && index < frames.panes.count ? frames.panes[index] : nil
+      if card.makesRoomForPeek { continue }                       // the Peek's motion draws it
       SplitReflow.present(card, in: drawn, cornerRadius: metrics.cardCornerRadius)
-      // A growing pane is cropped at its trailing edge: its close button moves in with that edge (layer only).
-      if let layer = card.closeButton?.layer {
-        let shift = drawn.map { closeButtonShift(drawn: $0, real: card.frame) } ?? 0
-        let transform = CATransform3DMakeTranslation(shift, 0, 0)
-        if !CATransform3DEqualToTransform(layer.transform, transform) { layer.transform = transform }
-      }
+      SplitReflow.presentCloseButton(of: card, drawnIn: drawn)
     }
     for (divider, frame) in zip(dividerViews, frames.dividers) where divider.frame != frame { divider.frame = frame }
     CATransaction.commit()
@@ -409,15 +405,13 @@ public final class SplitContainerView: NSView {
 
   /// How far a pane's close button is moved in from the real trailing edge to the drawn one: the drawn width minus
   /// the real width (0 at rest and for a shrinking pane, which is drawn at its real size).
-  private func closeButtonShift(drawn: CGRect, real: CGRect) -> CGFloat { min(0, drawn.width - real.width) }
-
   /// Whether `point` (in this view) is on pane `index`'s close button, shown and where it is drawn.
   private func isOnShownCloseButton(_ point: CGPoint, pane index: Int) -> Bool {
     let card = paneCards[index]
     guard let button = card.closeButton, button.isRevealed, !button.isHidden else { return false }
     let drawn = presentedPaneFrames[index]
     let move = SplitReflow.translation(drawing: drawn, in: card.frame, flipped: isFlipped)
-    let shift = reflow == nil ? 0 : closeButtonShift(drawn: drawn, real: card.frame)
+    let shift = reflow == nil ? 0 : SplitReflow.closeButtonShift(drawn: drawn, real: card.frame)
     let real = CGPoint(x: point.x - move.m41 - shift, y: point.y - move.m42)
     return button.bounds.contains(button.convert(real, from: self))
   }

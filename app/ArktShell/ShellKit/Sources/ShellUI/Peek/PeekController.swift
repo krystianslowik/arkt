@@ -98,6 +98,12 @@ public final class PeekController {
     if let session { tabs.append((session.tab, sourceNode)) }
     return tabs
   }
+  /// The cards that make room while the Peek moves into its pane (#563), each with its pane in its superview.
+  private struct Room {
+    var card: ContentCardView
+    var pane: CGRect
+  }
+  private var makingRoom: [Room] = []
   /// The Peek the open command bar was asked to edit the address of (Cmd-L, #347).
   private var addressedTab: TabID?
   /// How long after a close starts the "Peek closed" toast comes in (the motion table: after 140 ms). Tests set 0.
@@ -395,27 +401,68 @@ public final class PeekController {
     CATransaction.setDisableActions(true)
     overlay?.apply(scene)
     let scale = CGFloat(scene[.recede])
-    for view in receded { setScale(view, scale) }
+    for view in receded where !makingRoom.contains(where: { $0.card === view }) { setScale(view, scale) }
+    presentRoom(progress: CGFloat(scene[.expand]), scale: scale)
     fadeCoveredAddresses(scene)
     CATransaction.commit()
   }
 
-  /// Scale about the view's center, whatever the layer's anchor point (AppKit uses the origin).
   private func setScale(_ view: NSView, _ scale: CGFloat) {
     guard let layer = view.layer else { return }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    if scale == 1 {
-      layer.transform = CATransform3DIdentity
-    } else {
-      let size = layer.bounds.size
-      let dx = size.width / 2 - layer.anchorPoint.x * size.width
-      let dy = size.height / 2 - layer.anchorPoint.y * size.height
-      var t = CATransform3DMakeTranslation(dx, dy, 0)
-      t = CATransform3DScale(t, scale, scale, 1)
-      layer.transform = CATransform3DTranslate(t, -dx, -dy, 0)
-    }
+    layer.transform = Self.scaling(layer, by: scale)
     CATransaction.commit()
+  }
+
+  /// Scale about the layer's center, whatever its anchor point (AppKit uses the origin).
+  private static func scaling(_ layer: CALayer, by scale: CGFloat) -> CATransform3D {
+    guard scale != 1 else { return CATransform3DIdentity }
+    let size = layer.bounds.size
+    let dx = size.width / 2 - layer.anchorPoint.x * size.width
+    let dy = size.height / 2 - layer.anchorPoint.y * size.height
+    var t = CATransform3DMakeTranslation(dx, dy, 0)
+    t = CATransform3DScale(t, scale, scale, 1)
+    return CATransform3DTranslate(t, -dx, -dy, 0)
+  }
+
+  // MARK: Making room (#563)
+
+  /// Draws each card that makes room between its frame and its pane, as far along as the Peek's own mask: a layer
+  /// translation and mask, so no page is resized before the split shows.
+  private func presentRoom(progress: CGFloat, scale: CGFloat) {
+    for room in makingRoom {
+      let from = room.card.frame, to = room.pane
+      func between(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * progress }
+      let onItsWay = CGRect(x: between(from.minX, to.minX), y: between(from.minY, to.minY),
+                            width: between(from.width, to.width), height: between(from.height, to.height))
+      let flipped = room.card.superview?.isFlipped ?? false
+      let drawn = SplitReflow.drawnFrame(presenting: onItsWay, in: from, flipped: flipped)
+      SplitReflow.present(room.card, in: drawn, cornerRadius: ShellMetrics.standard.cardCornerRadius)
+      SplitReflow.presentCloseButton(of: room.card, drawnIn: drawn)
+      guard scale != 1, receded.contains(room.card), let layer = room.card.layer else { continue }
+      layer.transform = CATransform3DConcat(Self.scaling(layer, by: scale), layer.transform)
+    }
+  }
+
+  private func beginMakingRoom(_ rooms: [Room]) {
+    endMakingRoom()
+    makingRoom = rooms
+    for room in rooms { room.card.makesRoomForPeek = true }
+    let scene = animator.currentScene                           // drawn as it is now, not one frame at rest
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    presentRoom(progress: CGFloat(scene[.expand]), scale: CGFloat(scene[.recede]))
+    CATransaction.commit()
+  }
+
+  private func endMakingRoom() {
+    for room in makingRoom {
+      room.card.makesRoomForPeek = false
+      SplitReflow.present(room.card, in: nil, cornerRadius: 0)
+      SplitReflow.presentCloseButton(of: room.card, drawnIn: nil)
+    }
+    makingRoom = []
   }
 
   // MARK: - Toolbar and Cmd-L (#347, BH-151)
@@ -518,7 +565,7 @@ public final class PeekController {
     showSourceInAccessibility()
     shell.refreshPageControls()
     restoreSourceFocus()
-    animator.run(PeekMotion.targets(for: transition, reduceMotion: reduceMotion()), label: "close", in: overlay) {
+    animator.run(targets(for: transition), label: "close", in: overlay) {
       [weak self] done in
       guard done else { return }
       self?.teardown(closingTab: true, remember: true)
@@ -539,18 +586,11 @@ public final class PeekController {
   /// Reopen while the close still runs: the card turns around from where it is, and the tab never closed. True when
   /// a close was running.
   func reverseClose() -> Bool {
-    guard var session, session.phase == .closing, let overlay else { return false }
+    guard let session, session.phase == .closing, let overlay else { return false }
     shell.beginPageChange()
     defer { shell.endPageChange() }
     closeGeneration += 1
-    session.phase = .opening
-    self.session = session
-    let reduce = reduceMotion()
-    animator.run(PeekMotion.targets(for: .open, reduceMotion: reduce), label: "open", in: overlay) {
-      [weak self] done in
-      guard done, self?.session?.phase == .opening else { return }
-      self?.session?.phase = .open
-    }
+    runToRest(in: overlay)
     shell.activateEngineTab(session.tab)
     shell.engine.focusPage(of: session.tab)
     if let page = shell.engine.contentView(for: session.tab) { moveAccessibilityFocus(page) }
@@ -629,6 +669,7 @@ public final class PeekController {
   private func removeOverlay() {
     shell.refreshPageControls()                                 // the find bar and the zoom pill leave the card first
     animator.jump(to: .rest)
+    endMakingRoom()
     for view in receded { setScale(view, 1) }
     receded = []
     for bar in coveredAddresses { bar.alphaValue = 1 }
@@ -748,23 +789,22 @@ public final class PeekController {
   /// focus is in it. True when it did.
   public func handleEscape(in tab: TabID?) -> Bool {
     Self.logger.notice("peek unhandled Esc (\(tab == nil ? "no tab" : "tab", privacy: .public))")
-    guard let session, session.phase != .closing, session.phase != .expanding, let overlay else { return false }
+    guard let session, session.phase != .closing, let overlay else { return false }
     if let tab, tab != session.tab { return false }
     if tab == nil {
       guard let responder = shell.window?.firstResponder as? NSView, responder.isDescendant(of: overlay.card) else {
         return false
       }
     }
-    close(.keyboard)
+    if session.phase == .expanding { turnBack() } else { close(.keyboard) }
     return true
   }
 
   // MARK: - Drag (GS-022)
 
   private func dragBegan() {
-    guard var session, session.phase == .open || session.phase == .opening || session.phase == .dragging else {
-      return
-    }
+    guard var session, session.phase == .open || session.phase == .opening || session.phase == .dragging,
+          overlay?.isExpanded == false else { return }
     dragOrigin = animator.currentScene[.cardY]
     session.phase = .dragging
     self.session = session
@@ -799,7 +839,39 @@ public final class PeekController {
     guard let session, let overlay, session.phase == .open || session.phase == .opening else { return }
     if shell.isPrivateWindow, shell.privatePageOrder.isFull { return shell.showPrivatePageCapToast() }
     let target = shell.rootView.card.frame
+    guard canExpand(overlay, into: target) else { return }
     expand(into: target, overlay: overlay) { [weak self] in self?.commitAsTab() }
+  }
+
+  /// While an earlier expand turns back, only the same one can take over: another would have to jump to its own mask.
+  private func canExpand(_ overlay: PeekOverlayView, into target: CGRect) -> Bool {
+    !overlay.isExpanded || overlay.expandTarget == target
+  }
+
+  /// Esc while the Peek moves into its tab or pane: it comes back from where it is, and nothing was added.
+  private func turnBack() {
+    guard let overlay else { return }
+    runToRest(in: overlay)
+    shownTabsDidChange()                                        // both look away while it expands: another tab may
+    shell.refreshCrashedTabs()                                  // show by now, or the page crashed on the way
+  }
+
+  /// From wherever the springs are to an open Peek.
+  private func runToRest(in overlay: PeekOverlayView) {
+    session?.phase = .opening
+    animator.run(targets(for: .open), label: "open", in: overlay) { [weak self] done in
+      guard done, let self, self.session?.phase == .opening else { return }
+      self.overlay?.endExpand()
+      self.endMakingRoom()
+      self.present(self.animator.currentScene)                  // the source stays set back under the open Peek
+      self.session?.phase = .open
+    }
+  }
+
+  /// The motion table's targets; a card on its way into a tab or a pane also gets its mask back.
+  private func targets(for transition: PeekTransition) -> [PeekTarget] {
+    let back = overlay?.isExpanded == true ? [PeekTarget(.expand, 0, SpringPreset.firmSlow.parameters)] : []
+    return PeekMotion.targets(for: transition, reduceMotion: reduceMotion()) + back
   }
 
   private func expand(into target: CGRect, overlay: PeekOverlayView, commit: @escaping @MainActor () -> Void) {
@@ -893,12 +965,15 @@ public final class PeekController {
   public func addToSplitView() {
     guard let session, let overlay, session.phase == .open || session.phase == .opening, !isSplitFull,
           let sourceNode = shell.nodeByTab[session.source] else { return }
-    let (target, index) = splitTarget(for: sourceNode)
+    let (target, index, rooms) = splitTarget(for: sourceNode)
+    guard canExpand(overlay, into: target) else { return }
+    if !reduceMotion() { beginMakingRoom(rooms) }
     expand(into: target, overlay: overlay) { [weak self] in self?.commitToSplit(sourceNode: sourceNode, index: index) }
   }
 
-  /// Where the new pane will be (equal shares, as the split edit makes them) and its index.
-  private func splitTarget(for sourceNode: NodeID) -> (CGRect, Int) {
+  /// Where the new pane will be (equal shares, as the split edit makes them), its index, and where the cards shown now
+  /// go.
+  private func splitTarget(for sourceNode: NodeID) -> (CGRect, Int, [Room]) {
     let root = shell.rootView
     let container = root.split
     let scale = shell.window?.backingScaleFactor ?? 2
@@ -909,11 +984,14 @@ public final class PeekController {
       let frames = SplitLayout.frames(in: container.bounds, axis: SplitLayout.axis(for: layout.orientation),
                                       factors: SplitLayout.equalShares(panes.count + 1), gap: container.gap,
                                       scale: scale)
-      return (root.convert(frames.panes[index], from: container), index)
+      let others = frames.panes.enumerated().filter { $0.offset != index }.map(\.element)
+      return (root.convert(frames.panes[index], from: container), index,
+              zip(container.paneCards, others).map { Room(card: $0, pane: $1) })
     }
     let frames = SplitLayout.frames(in: root.card.bounds, axis: .sideBySide, factors: [0.5, 0.5],
                                     gap: container.gap, scale: scale)
-    return (root.convert(frames.panes[1], from: root.card), 1)
+    return (root.convert(frames.panes[1], from: root.card), 1,
+            [Room(card: root.card, pane: root.convert(frames.panes[0], from: root.card))])
   }
 
   private func commitToSplit(sourceNode: NodeID, index: Int) {
