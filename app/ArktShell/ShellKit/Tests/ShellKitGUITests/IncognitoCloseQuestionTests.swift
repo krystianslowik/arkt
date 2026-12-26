@@ -1,0 +1,201 @@
+import AppKit
+import EngineAPI
+import EngineAPITestSupport
+import XCTest
+@testable import ShellUI
+
+/// The question before the last Incognito window stops downloads (#557). The windows, the downloads and the restart
+/// banner are wired as in the app. No waits: every step is a synchronous call on the main actor.
+@MainActor
+final class IncognitoCloseQuestionTests: XCTestCase {
+  private var folder: URL!
+  private var engine: InMemoryEngine!
+  private var powerOff: NotificationCenter!
+  private var set: ShellWindowSet!
+  private var question: IncognitoCloseQuestion { set.incognitoClose }
+
+  override func setUp() async throws {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    folder = FileManager.default.temporaryDirectory.appending(path: "arkt-incognito-\(UUID().uuidString)")
+    engine = InMemoryEngine(downloadFolder: folder)
+    powerOff = NotificationCenter()
+    set = ShellWindowSet(engine: engine, sidebar: StubSidebar.sample())
+    set.incognitoClose = IncognitoCloseQuestion(powerOff: powerOff)
+    set.downloads = DownloadsCenter(engine: engine, settings: AppSettings.ephemeral())
+    set.downloads?.announce = { _ in }
+  }
+
+  override func tearDown() async throws {
+    question.withdraw()
+    for id in engine.windowIDs { engine.closeWindow(id) }
+    for controller in set.controllers { controller.close() }
+    try? FileManager.default.removeItem(at: folder)
+    set = nil
+    engine = nil
+  }
+
+  private func incognito(withPage: Bool = true) -> ShellWindowController {
+    let window = set.openWindow(opensFirstTab: false)
+    window.makeIncognito()
+    if withPage { window.openPrivately(EngineWorld.url("private")) }
+    return window
+  }
+
+  @discardableResult
+  private func start(_ name: String = "one.pdf", isOffTheRecord: Bool = true) -> DownloadID {
+    engine.beginDownload(url: EngineWorld.url(name), filename: name, totalBytes: 1_000, isOffTheRecord: isOffTheRecord)
+  }
+
+  /// The close button's path; `performClose` beeps instead where AppKit finds no enabled button.
+  private func pressClose(_ controller: ShellWindowController) throws {
+    let window = try XCTUnwrap(controller.window)
+    if controller.windowShouldClose(window) { window.close() }
+  }
+
+  private func assertClosesUnasked(_ controller: ShellWindowController, _ message: String,
+                                   line: UInt = #line) throws {
+    try pressClose(controller)
+    XCTAssertNil(question.sheet, message, line: line)
+    XCTAssertTrue(controller.isClosed, message, line: line)
+  }
+
+  // MARK: When it asks
+
+  func testTheLastIncognitoWindowAsksAndStaysOpenMeanwhile() throws {
+    let window = incognito()
+    start()
+    engine.perform(.pause, on: start("two.pdf"))
+    try pressClose(window)
+    let sheet = try XCTUnwrap(question.sheet)
+    XCTAssertEqual(sheet.content, .closeIncognito(stoppingDownloads: 2))
+    XCTAssertTrue(sheet.window?.sheetParent === window.window)
+    XCTAssertEqual(sheet.window?.preventsApplicationTerminationWhenModal, false, "a quit still reaches Arkt")
+    XCTAssertFalse(window.isClosed)
+    XCTAssertEqual(window.lifecycle.phase, .open)
+  }
+
+  func testOnlyIncognitoDownloadsThatRunAreAskedAbout() throws {
+    let window = incognito()
+    start("normal.pdf", isOffTheRecord: false)
+    engine.deliverDownloadBytes(start("done.pdf"), 1_000)
+    engine.markDownloadDangerous(start("held.dmg"), .dangerousFile)
+    try assertClosesUnasked(window, "nothing in Incognito would stop")
+  }
+
+  func testNormalAndBlankWindowsAskNothing() throws {
+    start()
+    let blank = set.openWindow(opensFirstTab: false)
+    blank.makeBlank()
+    blank.openPrivately(EngineWorld.url("blank"))
+    try assertClosesUnasked(blank, "a blank window")
+    try assertClosesUnasked(set.openWindow(), "a normal window")
+  }
+
+  func testOnlyTheLastOneWithAPageAsks() throws {
+    let first = incognito(), second = incognito()
+    _ = incognito(withPage: false)
+    start()
+    try assertClosesUnasked(first, "another one keeps the downloads")
+    try pressClose(second)
+    XCTAssertNotNil(question.sheet, "an Incognito window without a page keeps nothing")
+  }
+
+  // MARK: Answers
+
+  func testKeepLeavesTheWindowAndItsDownloadsAndTheNextCloseAsksAgain() throws {
+    let window = incognito(), download = start()
+    try pressClose(window)
+    try XCTUnwrap(question.sheet).view.cancelButton?.performClick(nil)
+    XCTAssertNil(question.sheet)
+    XCTAssertFalse(window.isClosed)
+    XCTAssertEqual(engine.download(download)?.state, .inProgress)
+    try pressClose(window)
+    XCTAssertNotNil(question.sheet)
+  }
+
+  func testCloseClosesTheWindowAndAsksOnce() throws {
+    let window = incognito()
+    start()
+    try pressClose(window)
+    try XCTUnwrap(question.sheet).view.primaryButton.performClick(nil)
+    XCTAssertNil(question.sheet)
+    XCTAssertTrue(window.isClosed)
+  }
+
+  /// The page may still ask to stay after Close; then everything is as before.
+  func testAPageCanStillKeepTheWindowAfterClose() throws {
+    let window = incognito()
+    let page = try XCTUnwrap(window.currentTab)
+    start()
+    engine.holdClose(page)
+    try pressClose(window)
+    try XCTUnwrap(question.sheet).view.primaryButton.performClick(nil)
+    XCTAssertEqual(window.lifecycle.phase, .closeRequested)
+    try pressClose(window)
+    XCTAssertNil(question.sheet, "the page asks now, not Arkt again")
+    XCTAssertTrue(engine.answerDialog(page, accept: false))
+    XCTAssertFalse(window.isClosed)
+  }
+
+  // MARK: Only one question
+
+  func testAQuitTakesItAwayAndTheWindowStays() throws {
+    let window = incognito(), gate = QuitWarningGate(powerOff: NotificationCenter())
+    gate.withdrawCloseQuestion = { [question] in question.withdraw() }
+    start()
+    try pressClose(window)
+    XCTAssertEqual(gate.begin(.init(downloads: { [set] in set?.runningDownloadCount ?? 0 })), .ask(.downloads(1)))
+    XCTAssertNil(question.sheet)
+    XCTAssertNil(window.window?.attachedSheet)
+    XCTAssertFalse(window.isClosed)
+  }
+
+  func testWhileAQuitIsDecidedTheWindowWaitsWithoutAQuestion() throws {
+    let window = incognito()
+    start()
+    question.isQuitAsking = { true }
+    try pressClose(window)
+    XCTAssertNil(question.sheet)
+    XCTAssertFalse(window.isClosed)
+  }
+
+  func testRestartAndThisQuestionAreNeverOpenTogether() throws {
+    let model = SidebarBannerModel(source: ManualSidebarNoticeSource(notices: [.update(version: "1.4.2")]),
+                                   dismissals: .ephemeral()) { _, _ in }
+    model.reduceMotion = { true }
+    let center = SidebarBannerCenter(model: model, powerOff: powerOff)
+    center.activate = {}
+    set.sidebarBanner = center
+    defer { center.withdraw() }
+    let normal = set.openWindow(), window = incognito()
+    start()
+    try pressClose(window)
+    XCTAssertNotNil(question.sheet)
+    normal.sidebarController.view.banner.restartButton.performClick(nil)
+    XCTAssertNil(question.sheet)
+    XCTAssertNotNil(center.restartSheet)
+    try pressClose(window)
+    XCTAssertNil(question.sheet)
+    XCTAssertFalse(window.isClosed)
+  }
+
+  func testALogoutTakesItAway() throws {
+    let window = incognito()
+    start()
+    try pressClose(window)
+    powerOff.post(name: NSWorkspace.willPowerOffNotification, object: nil)
+    XCTAssertNil(question.sheet)
+    XCTAssertNil(window.window?.attachedSheet)
+    XCTAssertFalse(window.isClosed)
+  }
+
+  func testItGoesWithAWindowTheEngineCloses() throws {
+    let window = incognito()
+    start()
+    try pressClose(window)
+    engine.engineCloseWindow(try XCTUnwrap(window.engineWindow), reason: .userClose)
+    XCTAssertTrue(window.isClosed)
+    XCTAssertNil(question.sheet)
+  }
+}

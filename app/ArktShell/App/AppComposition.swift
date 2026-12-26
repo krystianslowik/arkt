@@ -80,9 +80,13 @@ final class AppComposition {
 
   /// Restart in the update banner (#722) counts as the one open question, and asks about unsaved changes too (#928).
   private func connectRestart(to session: AppSession) {
+    let isQuitAsking = { @MainActor [quitWarning] in quitWarning.isAsking || quitWarning.isQuitWaiting() }
+    let incognitoClose = session.windows.incognitoClose                                               // #557
+    incognitoClose.isQuitAsking = isQuitAsking
+    quitWarning.withdrawCloseQuestion = { [weak incognitoClose] in incognitoClose?.withdraw() }
     guard let banner = session.windows.sidebarBanner else { return }
     quitWarning.restart = banner
-    banner.isQuitAsking = { [quitWarning] in quitWarning.isAsking || quitWarning.isQuitWaiting() }
+    banner.isQuitAsking = isQuitAsking
     banner.hasUnsavedChanges = { [weak session] in session?.hasUnsavedChanges ?? false }
     banner.saveBeforeRestart = { [weak self] done in self?.saveBeforeQuit(then: done) }
     banner.onRestartDeclined = { [weak session] in session?.quitDeclined() }
