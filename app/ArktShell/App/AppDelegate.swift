@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     #endif
     composition.installMenu()
+    quitWarning.hearsEveryQuit = true                            // through applicationShouldTerminate
     #if DEBUG
     switch EnvironmentOverrides(environment: ProcessInfo.processInfo.environment).appearance {
     case .light?: NSApp.appearance = NSAppearance(named: .aqua)

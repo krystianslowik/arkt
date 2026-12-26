@@ -16,7 +16,7 @@ final class ChromiumShell: ChromiumEmbedderDelegate {
   /// asks about none, or the user would be asked twice; both closures change with the engine half of #928.
   let composition: AppComposition = .init(runningDownloads: { _ in 0 }, quit: { reason, done in
     ChromiumShell.shared.quits.run(reason) { outcome in
-      if outcome == .dropped, reason == .user { NSSound.beep() }   // a panel is open and wants its answer first
+      if outcome == .dropped, reason == .user { NSSound.beep() }   // a panel or menu is still open
       done(outcome)
     }
   })
