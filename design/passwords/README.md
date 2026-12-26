@@ -55,7 +55,7 @@ what was chosen while drawing is marked (1).
 - **Edit** shows the password, because it is being typed. Save is the main button. Escape is Cancel. "This changes what Arkt fills
   in, not the password on the site." An empty password cannot be saved.
 - **Delete Password...** asks, has no Return, and cannot be undone.
-- **Private windows** can fill in saved passwords and never save new ones. The line stands below the list only while such a window is
+- **Private windows** never save new passwords. Whether they fill in saved ones is to be checked. The line stands below the list only while such a window is
   open. (1) Settings itself is the same for every window.
 - **Profiles**: each has its own passwords. With two or more, a picker beside the search chooses one; with one profile there is none.
 - **Empty** needs no unlock. It offers the import, as a normal button.
@@ -74,4 +74,4 @@ Adding a password by hand, export, notes, passkeys, checking for leaked password
 - reading, changing and deleting saved entries from the app, for one profile, without Chromium's page;
 - whether they are left unread until the unlock;
 - that a change here and one from the save card do not overwrite each other;
-- whether filling works in a private window, as the sentence says. Not tried.
+- whether filling works in a private window. Not tried, so the drawing says nothing about it.
