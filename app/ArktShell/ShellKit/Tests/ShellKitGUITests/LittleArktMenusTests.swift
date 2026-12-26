@@ -67,6 +67,7 @@ final class LittleArktMenusTests: XCTestCase {
     let little = set.openLittleArkt(url: URL(string: "https://example.net/\(title)")!)
     let tab = try XCTUnwrap(little.shownTab)
     engine.setDocumentTitle(tab, title)
+    little.activateApp = {}                            // for real only in ZzComeForwardTests
     little.finishMotion()
     return little
   }

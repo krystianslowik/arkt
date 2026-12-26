@@ -52,7 +52,7 @@ public final class QuitWarningGate {
   /// The update banner's restart question: the same one question, although it is a sheet (`SidebarBannerCenter`).
   public weak var restart: (any RestartQuestion)?
   /// Arkt comes to the front before it asks, so a quit from the Dock never waits behind another app. Tests replace it.
-  var activate: @MainActor () -> Void = { NSApp.activate() }
+  var activate: @MainActor () -> Void = { NSApp.comeForward() }
   /// A quit that was answered still waits for an open menu to close (`QuitRunner.isWaiting`): nothing is asked again.
   public var isQuitWaiting: @MainActor () -> Bool = { false }
   /// The quit running now was answered already (`quitToRestart`).

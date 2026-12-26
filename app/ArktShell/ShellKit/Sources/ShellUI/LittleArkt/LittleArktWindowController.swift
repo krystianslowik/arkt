@@ -172,6 +172,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   var canReopenClosed: @MainActor () -> Bool = { false }
   /// The clock `lastActiveAt` reads (tests set it).
   var now: @MainActor () -> Date = { Date() }
+  /// Makes Arkt the active app for a row of the Dock menu. Tests replace it.
+  var activateApp: @MainActor () -> Void = { NSApp.comeForward() }
   /// Where Copy Link writes; tests replace it.
   var pasteboard: NSPasteboard = .general
   /// The open main window Open in flies to; nil takes today's path (which opens one).
@@ -608,7 +610,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   func bringForward() {
     guard isOpen else { return }
     window.makeKeyAndOrderFront(nil)
-    NSApp.activate()
+    activateApp()
   }
 
   /// Close Little Arkt Windows: the same close as Cmd-W, so the page goes to the Archive and Cmd-Shift-T brings it

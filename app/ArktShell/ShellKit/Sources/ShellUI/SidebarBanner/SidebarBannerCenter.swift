@@ -17,7 +17,7 @@ public final class SidebarBannerCenter {
   /// A quit is being decided: its question is the one open question, so Restart asks nothing.
   public var isQuitAsking: @MainActor () -> Bool = { false }
   /// Brings Arkt to the front with the question. Tests replace it.
-  var activate: @MainActor () -> Void = { NSApp.activate() }
+  var activate: @MainActor () -> Void = { NSApp.comeForward() }
   /// The question before a restart; one for the whole app.
   private(set) var restartSheet: DialogSheet?
   /// The save before the question, by the window that asked for it.

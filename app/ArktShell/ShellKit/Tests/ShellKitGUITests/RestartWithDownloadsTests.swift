@@ -90,6 +90,22 @@ final class RestartWithDownloadsTests: XCTestCase {
     XCTAssertTrue(source.performed.isEmpty)
   }
 
+  /// The question appears without taking the front from another app; a quit that waits for its answer brings it there.
+  func testTheQuestionComesForwardOnlyForAQuit() throws {
+    var activations = 0
+    center.activate = { activations += 1 }
+    let window = openWindow()
+    start("one.pdf")
+    pressRestart(in: window)
+    _ = try question()
+    XCTAssertEqual(activations, 0)
+
+    let gate = QuitWarningGate(powerOff: NotificationCenter())
+    gate.restart = center
+    XCTAssertEqual(gate.begin(.init(warns: true)), .stop)
+    XCTAssertEqual(activations, 1)
+  }
+
   func testSeveralDownloadsAreCountedWithThePausedOnes() throws {
     let window = openWindow()
     start("one.pdf")
