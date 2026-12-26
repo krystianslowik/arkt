@@ -66,12 +66,26 @@ struct SpacesDrag: Equatable, Sendable {
 struct SpacesBoardModel {
   let source: any SidebarSource
   /// The search; empty shows everything.
-  var query = ""
+  var query: String { didSet { fold() } }
+  /// `query` as the names and the hosts are compared with it, folded once.
+  private var typedName = "", typedHost = ""
   /// The folders whose rows show. The board's own: it starts with every folder closed and changes none in the sidebar.
-  var openFolders: Set<NodeID> = []
+  var openFolders: Set<NodeID>
 
-  private var needle: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
-  var isSearching: Bool { !needle.isEmpty }
+  init(source: any SidebarSource, query: String = "", openFolders: Set<NodeID> = []) {
+    self.source = source
+    self.query = query
+    self.openFolders = openFolders
+    fold()
+  }
+
+  private mutating func fold() {
+    let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    typedName = SearchText.fold(typed)
+    typedHost = SearchText.shownHost(typed)
+  }
+
+  var isSearching: Bool { !typedHost.isEmpty }
 
   func columns() -> [SpacesColumn] { source.spaceOrder.compactMap(column) }
 
@@ -97,7 +111,7 @@ struct SpacesBoardModel {
       switch source.node(id) {
       case .folder?:
         // A folder found by its name counts with all its rows, one found through its tabs with those.
-        let named = !matchAll && isSearching && matches(title(of: id))
+        let named = !matchAll && isSearching && matches(name: title(of: id))
         let inside = rows(at: .folder(id), level: level + 1, matchAll: matchAll || named, shown: &shown, held: &held)
         guard !isSearching || matchAll || named || !inside.lines.isEmpty else { continue }
         lines.append(.row(id, level: level))
@@ -110,7 +124,8 @@ struct SpacesBoardModel {
         count += inside.count
       case .split?:
         let panes = source.children(of: .split(id))
-        guard matchAll || !isSearching || matches(title(of: id)) || panes.contains(where: matches) else { continue }
+        guard matchAll || !isSearching || source.splitTitle(id).map(matches(name:)) == true
+          || panes.contains(where: matches) else { continue }
         lines.append(.row(id, level: level))
         count += panes.count
       case .tab?:
@@ -125,19 +140,16 @@ struct SpacesBoardModel {
 
   func isOpen(_ folder: NodeID) -> Bool { openFolders.contains(folder) }
 
-  /// A tab is found by its title or its site. A host folds case only, also where it stands for a missing title: a
+  /// A tab is found by its title or its site. A host ignores case only, also where it stands for a missing title: a
   /// look-alike is not found by its plain name (#732).
   private func matches(_ id: NodeID) -> Bool {
-    guard case .tab(_, let url, let title)? = source.node(id) else { return matches(self.title(of: id)) }
-    return matches(title) || [HostDisplay.title(title, for: url), HostDisplay.host(of: url) ?? ""].contains {
-      $0.range(of: needle, options: .caseInsensitive) != nil
+    guard case .tab(_, let url, let title)? = source.node(id) else { return false }
+    return matches(name: title) || [HostDisplay.title(title, for: url), HostDisplay.host(of: url) ?? ""].contains {
+      SearchText.shownHost($0).contains(typedHost)
     }
   }
 
-  /// A title, as the Archive's search.
-  private func matches(_ title: String) -> Bool {
-    SearchText.fold(title).contains(SearchText.fold(needle))
-  }
+  private func matches(name: String) -> Bool { SearchText.fold(name).contains(typedName) }
 
   /// A row's title, as the sidebar writes it: a Split View without a name has the titles of its tabs.
   func title(of id: NodeID) -> String {

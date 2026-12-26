@@ -17,6 +17,27 @@ struct SearchTextTests {
             "no other script")
   }
 
+  /// Titles from some sites and file names come in decomposed form; what is typed is composed.
+  @Test func aDecomposedNameIsFound() {
+    let hangul = "\u{D55C}\u{AE00} \u{C9C0}\u{B3C4}", decomposed = hangul.decomposedStringWithCanonicalMapping
+    #expect(Array(SearchText.fold(decomposed).utf8) == Array(SearchText.fold(hangul).utf8))
+    #expect(marked("\u{AE00}", in: decomposed) == ["\u{AE00}"])
+    let page = CommandBarResults.MatchText(title: decomposed, url: URL(string: "https://map.example/")!)
+    #expect(WordStartMatch("\u{C9C0}").quality(page) == 1)
+  }
+
+  /// "\u{DF}" is another letter than "ss" in a host, but folding case makes them one.
+  @Test func aHostKeepsItsSharpS() {
+    #expect(SearchText.shownHost("STRA\u{1E9E}E.example") == "stra\u{DF}e.example")
+    #expect(SearchText.address("Stra\u{DF}e") == "stra\u{DF}e")
+    let url = URL(string: "https://stra\u{DF}e.example/")!
+    let page = CommandBarResults.MatchText(title: "Map", url: url)
+    #expect(WordStartMatch("strasse").quality(page) == nil)
+    #expect(WordStartMatch("stra\u{DF}e").quality(page) == 2)
+    #expect(!CommandBarResults.shownHost(of: url, contains: "strasse"))
+    #expect(CommandBarResults.shownHost(of: url, contains: "Stra\u{DF}e"))
+  }
+
   private func marked(_ query: String, in title: String) -> [String] {
     SearchMatch(in: title).ranges(of: query).map { String(title[$0]) }
   }

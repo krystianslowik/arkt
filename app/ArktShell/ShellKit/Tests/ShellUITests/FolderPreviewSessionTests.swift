@@ -54,6 +54,8 @@ struct FolderPreviewSessionTests {
     #expect(session.matches.map(\.node) == [titled])
     session.query = "\u{142}odz."
     #expect(session.matches.map(\.node) == [host])
+    session.query = "MAP.EX"
+    #expect(session.matches.map(\.node) == [titled])
   }
 
   @Test func arrowsMoveTheHighlightWithinTheMatches() throws {

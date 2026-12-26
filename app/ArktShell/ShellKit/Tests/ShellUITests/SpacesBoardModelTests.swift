@@ -84,6 +84,19 @@ struct SpacesBoardModelTests {
     #expect(try column(work, model).lines == [.heading(.today), .row(untitled, level: 0)])
     model.query = "paypal"
     #expect(model.columns().allSatisfy(\.lines.isEmpty))
+    // A Split View without a name shows the host of its untitled tab.
+    let pair = source.addSplit(in: .today(home))
+    _ = tab("", .split(pair), host: "stra\u{DF}e.example")
+    _ = tab("Guide", .split(pair))
+    model.query = "strasse"
+    #expect(try column(home, model).lines.isEmpty)
+    for query in ["Stra\u{DF}e", "guide"] {
+      model.query = query
+      #expect(try column(home, model).lines == [.heading(.today), .row(pair, level: 0)], "\(query)")
+    }
+    source.renameNode(pair, to: "Stra\u{DF}en")
+    model.query = "strasse"
+    #expect(try column(home, model).lines == [.heading(.today), .row(pair, level: 0)])
   }
 
   @Test func rowsSayWhetherTheyArePinned() {

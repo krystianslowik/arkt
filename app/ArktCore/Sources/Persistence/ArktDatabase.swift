@@ -188,36 +188,38 @@ public struct ArktDatabase: Sendable {
       // inside it), so the Archive search is Unicode case- and diacritic-insensitive and finds folder children.
       // Existing rows are filled from their snapshot; a row whose snapshot does not decode keeps its title and URL.
       try db.execute(sql: "ALTER TABLE archived_item ADD COLUMN search_text TEXT NOT NULL DEFAULT ''")
-      try fillSearchText(db)
+      let decoder = SidebarStorageFormat.makeDecoder()
+      let rows = try Row.fetchAll(db, sql: "SELECT id, title, url, snapshot FROM archived_item")
+      for row in rows {
+        let id: String? = row["id"]
+        let body: Data? = row["snapshot"]
+        let text: String
+        if let body, let snapshot = try? decoder.decode(NodeSnapshot.self, from: body) {
+          text = ArchiveSearch.searchText(of: snapshot)
+        } else {
+          let title: String? = row["title"]
+          let url: String? = row["url"]
+          text = [title.map(SearchFold.name), url.map(SearchFold.address)].compactMap { $0 }.joined(separator: "\n")
+        }
+        try db.execute(sql: "UPDATE archived_item SET search_text = ? WHERE id = ?", arguments: [text, id])
+      }
     }
     migrator.registerMigration("v5-archive-search-letters") { db in
-      // #1262: `SearchFold` writes some letters plainly now. Only rows that hold one of them change.
+      // #1262: `SearchFold` writes some letters plainly now. The stored text is folded once more, not read again from
+      // the snapshot, so a row whose snapshot does not decode keeps what it was found by. Its addresses are encoded
+      // and hold none of the letters.
       let letters = SearchFold.letters.keys.map(String.init)
-      try fillSearchText(db, where: letters.map { _ in "instr(search_text, ?) > 0" }.joined(separator: " OR "),
-                         arguments: StatementArguments(letters))
+      let condition = letters.map { _ in "instr(search_text, ?) > 0" }.joined(separator: " OR ")
+      let ids = try String.fetchAll(db, sql: "SELECT id FROM archived_item WHERE \(condition)",
+                                    arguments: StatementArguments(letters))
+      let read = try db.makeStatement(sql: "SELECT search_text FROM archived_item WHERE id = ?")
+      let write = try db.makeStatement(sql: "UPDATE archived_item SET search_text = ? WHERE id = ?")
+      for id in ids {
+        guard let text = try String.fetchOne(read, arguments: [id]) else { continue }
+        try write.execute(arguments: [SearchFold.name(text), id])
+      }
     }
     return migrator
-  }
-
-  private static func fillSearchText(_ db: Database, where condition: String = "TRUE",
-                                     arguments: StatementArguments = StatementArguments()) throws {
-    let decoder = SidebarStorageFormat.makeDecoder()
-    let ids = try String.fetchAll(db, sql: "SELECT id FROM archived_item WHERE \(condition)", arguments: arguments)
-    let read = try db.makeStatement(sql: "SELECT title, url, snapshot FROM archived_item WHERE id = ?")
-    let write = try db.makeStatement(sql: "UPDATE archived_item SET search_text = ? WHERE id = ?")
-    for id in ids {
-      guard let row = try Row.fetchOne(read, arguments: [id]) else { continue }
-      let body: Data? = row["snapshot"]
-      let text: String
-      if let body, let snapshot = try? decoder.decode(NodeSnapshot.self, from: body) {
-        text = ArchiveSearch.searchText(of: snapshot)
-      } else {
-        let title: String? = row["title"]
-        let url: String? = row["url"]
-        text = [title.map(SearchFold.name), url.map(SearchFold.address)].compactMap { $0 }.joined(separator: "\n")
-      }
-      try write.execute(arguments: [text, id])
-    }
   }
 }
 

@@ -87,12 +87,11 @@ struct FolderPreviewSession {
   private static func filter(_ items: [Item], by query: String) -> [Item] {
     let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !needle.isEmpty else { return items }
-    let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-    let name = SearchText.fold(needle)
+    let name = SearchText.fold(needle), address = SearchText.address(needle), shown = SearchText.shownHost(needle)
     return items.filter { SearchText.fold($0.title).contains(name)
-      || $0.host.range(of: needle, options: options) != nil
+      || SearchText.address($0.host).contains(address)
       // The shown host folds case, not diacritics: "paypal" must not find "pàypal-login.net" (#732).
-      || ($0.shownHost != $0.host && $0.shownHost.range(of: needle, options: .caseInsensitive) != nil) }
+      || ($0.shownHost != $0.host && SearchText.shownHost($0.shownHost).contains(shown)) }
   }
 
   @MainActor

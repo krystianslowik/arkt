@@ -503,9 +503,9 @@ public enum CommandBarResults {
       let subtitle = url.absoluteString == query ? "" : HostDisplay.address(url)
       results.append(Result(kind: .open(url), title: query, subtitle: subtitle, trailingHint: nil, removalID: nil))
     }
-    let match = StandardMatch(query), name = WordStartMatch.Text(query)
+    let name = WordStartMatch.Text(query), address = SearchText.address(query)
     let matching = openTabs.filter { tab in
-      tab.matchText.title.contains(name) || match.found(in: tab.url.host() ?? "") // not shown
+      tab.matchText.title.contains(name) || SearchText.address(tab.url.host() ?? "").contains(address) // not shown
         || shownHost(of: tab.url, contains: query)
     }
     results += matching.prefix(maxSwitchResults).map(lookupTabRow)
@@ -523,26 +523,12 @@ public enum CommandBarResults {
            removalID: nil)
   }
 
-  /// `localizedStandardContains` with the current locale fetched once per pass (#606): case- and
-  /// diacritic-insensitive and nonliteral, in the current locale. Little Arkt's lookup matching for hosts.
-  struct StandardMatch {
-    private let query: CFString
-    private let locale = CFLocaleCopyCurrent()
-    init(_ query: String) { self.query = query as CFString }
-    func found(in text: String) -> Bool {
-      let text = text as CFString
-      return CFStringFindWithOptionsAndLocale(text, query, CFRange(location: 0, length: CFStringGetLength(text)),
-                                              [.compareCaseInsensitive, .compareDiacriticInsensitive, .compareNonliteral],
-                                              locale, nil)
-    }
-  }
-
   /// Whether the host the rows show for `url` (`HostDisplay`, #732) holds `query`, so a host typed in Unicode finds it
   /// as well as the encoded form. Case is folded, diacritics are not. Little Arkt's lookup matching.
   static func shownHost(of url: URL, contains query: String) -> Bool {
     guard let raw = url.host(), raw.range(of: "xn--", options: .caseInsensitive) != nil,
           let shown = HostDisplay.host(of: url), shown != raw else { return false }
-    return shown.range(of: query, options: .caseInsensitive) != nil
+    return SearchText.shownHost(shown).contains(SearchText.shownHost(query))
   }
 }
 
@@ -568,8 +554,8 @@ struct WordStartMatch {
     init(_ string: String, _ kind: Kind = .name) {
       let folded = switch kind {
       case .name: SearchText.fold(string)
-      case .address: string.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-      case .shownHost: string.folding(options: .caseInsensitive, locale: nil)
+      case .address: SearchText.address(string)
+      case .shownHost: SearchText.shownHost(string)
       }
       bytes = Array(folded.utf8)
     }
