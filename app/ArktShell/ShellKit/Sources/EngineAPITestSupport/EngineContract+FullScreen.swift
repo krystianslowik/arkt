@@ -35,13 +35,16 @@ extension EngineContract {
     try await wait("the end of the full screen") { reported(window).last == .some(nil) }
 
     // Out of full screen, or in a window the engine does not have, there is nothing to leave.
-    let mark = recorder.windowEvents.count
+    let changes = {
+      recorder.windowEvents.filter { if case .exclusiveAccessChanged = $0 { true } else { false } }
+    }
+    let mark = changes().count
     fullScreen.exitFullScreen(in: window)
     fullScreen.exitFullScreen(in: other)
     fullScreen.exitFullScreen(in: EngineWindowID())
     try await Task.sleep(for: .milliseconds(50))
-    try require(recorder.windowEvents.count == mark,
-                "a window that is not in full screen reports nothing: \(recorder.windowEvents.dropFirst(mark))")
+    try require(changes().count == mark,
+                "a window that is not in full screen reports nothing: \(changes().dropFirst(mark))")
     try require(reported(other).isEmpty, "another window's access did not change")
   }
 }

@@ -39,17 +39,29 @@ extension EngineContract {
     }
   }
 
+  /// The engine's notifications without those of earlier checks: they outlive their tabs and the engine object, and the
+  /// app's runner has one profile for all checks.
   private static func notifications(
     _ h: EngineHarness, _ engine: any EngineClient
-  ) throws -> (any EngineWebNotifications, NotificationDrivers) {
+  ) async throws -> (any EngineWebNotifications, NotificationDrivers) {
     guard let notifications = engine.webNotifications else { throw ContractNotApplicable(driver: "webNotifications") }
     guard let drivers = h.notifications else { throw ContractNotApplicable(driver: "notifications") }
+    let old = notifications.shown.map(\.id)
+    if !old.isEmpty {
+      let shell = Shell()                        // hears them go, or a check takes these reports for its own
+      notifications.shell = shell
+      old.forEach(notifications.close)
+      try await wait("the earlier notifications to be gone") {
+        notifications.shown.isEmpty && Set(shell.closed).isSuperset(of: old)
+      }
+      notifications.shell = nil
+    }
     return (notifications, drivers)
   }
 
   public static func notificationNamesItsSiteAndLeavesOnce(_ h: EngineHarness) async throws {
     let engine = h.makeEngine()
-    let (notifications, drivers) = try notifications(h, engine)
+    let (notifications, drivers) = try await notifications(h, engine)
     let shell = Shell()
     notifications.shell = shell
     let (first, second) = try h.pagesOnTwoHosts()
@@ -78,7 +90,7 @@ extension EngineContract {
 
   public static func notificationClickIsTheShellsFirst(_ h: EngineHarness) async throws {
     let engine = h.makeEngine()
-    let (notifications, drivers) = try notifications(h, engine)
+    let (notifications, drivers) = try await notifications(h, engine)
     let window = engine.createWindow(host: h.makeWindowHost())
     let tab = engine.createTab(url: try h.pageURL("Sender"), in: window)
     let stays = engine.createTab(url: try h.pageURL("Stays"), in: window)
@@ -113,7 +125,7 @@ extension EngineContract {
 
   public static func notificationKeepsItsPrivateMark(_ h: EngineHarness) async throws {
     let engine = h.makeEngine()
-    let (notifications, drivers) = try notifications(h, engine)
+    let (notifications, drivers) = try await notifications(h, engine)
     let shell = Shell()
     notifications.shell = shell
     guard let host = h.makeWindowHost() as? StubWindowHost else { throw ContractNotApplicable(driver: "StubWindowHost") }
@@ -122,10 +134,11 @@ extension EngineContract {
     let tabs = [engine.createTab(url: try h.pageURL("Hidden"), in: hidden),
                 engine.createTab(url: try h.pageURL("Regular"), in: window)]
     for tab in tabs { try await h.settle(engine, tab) }
-    for tab in tabs { _ = try await drivers.send(engine, tab, "Hello", nil) }
+    let secret = try await drivers.send(engine, tabs[0], "Hello", nil)
+    _ = try await drivers.send(engine, tabs[1], "Hello", nil)
     try require(shell.shown.map(\.isPrivate) == [true, false], "each has its window's mark: \(shell.shown)")
     engine.closeWindow(hidden)
     try await wait("the close of \(hidden)") { !engine.windowIDs.contains(hidden) }
-    try require(notifications.shown.first?.isPrivate == true, "the mark outlives the window")
+    try require(notifications.shown.first { $0.id == secret }?.isPrivate == true, "the mark outlives the window")
   }
 }

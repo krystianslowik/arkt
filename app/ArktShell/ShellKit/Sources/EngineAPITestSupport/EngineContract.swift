@@ -158,13 +158,14 @@ public struct EngineHarness {
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
-  /// present.
-  public static func inMemory() -> EngineHarness {
+  /// present. `prepare` gets each engine before its check, for what an earlier one left behind.
+  public static func inMemory(prepare: @escaping @MainActor (InMemoryEngine) -> Void = { _ in }) -> EngineHarness {
     EngineHarness(
       makeEngine: {
         let engine = InMemoryEngine()
         engine.fullScreen = InMemoryFullScreen(of: engine)
         engine.webNotifications = InMemoryWebNotifications(of: engine)
+        prepare(engine)
         return engine
       },
       pageURL: { title in URL(string: "arkt-test://page/\(title)")! },

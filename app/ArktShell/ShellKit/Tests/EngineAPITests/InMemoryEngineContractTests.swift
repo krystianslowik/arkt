@@ -142,6 +142,18 @@ struct InMemoryEngineContractTests {
   @Test func notificationKeepsItsPrivateMark() async throws {
     try await EngineContract.notificationKeepsItsPrivateMark(harness)
   }
+  /// The app runs all checks in one profile, and notifications outlive the engine object that showed them.
+  @Test(arguments: [ContractCheck.notificationNamesItsSiteAndLeavesOnce, .notificationClickIsTheShellsFirst,
+                    .notificationKeepsItsPrivateMark])
+  func notificationsOfAnEarlierCheckDoNotCount(_ check: ContractCheck) async throws {
+    let used = EngineHarness.inMemory { engine in
+      let notifications = engine.webNotifications as? InMemoryWebNotifications
+      for isPrivate in [false, true] {
+        notifications?.show(url: URL(string: "arkt-test://alpha.test/Before")!, isPrivate: isPrivate)
+      }
+    }
+    try await check.run(used)
+  }
 
   // Rule 34 (#568)
   @Test func selectionIsReported() async throws { try await EngineContract.selectionIsReported(harness) }
