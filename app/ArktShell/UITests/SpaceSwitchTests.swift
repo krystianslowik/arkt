@@ -147,6 +147,7 @@ final class SpaceSwitchTests: ArktUITestCase {
     attachSpaceWindow(app, title: "Space 2", name: "issue-301-empty-space-header")
     XCTAssertTrue(waitUntilGone(webView), "an empty Space must not show the previous Space's web content")
     XCTAssertFalse(next.exists)
+    Waits.stays("an empty Space") { !webView.exists && Shell.todayRows(app).count == 0 }
     XCTAssertEqual(Shell.todayRows(app).count, 0)
 
     spaceDot(app, index: 0).click()
@@ -155,6 +156,7 @@ final class SpaceSwitchTests: ArktUITestCase {
     XCTAssertTrue(waitForSelected(alpha))
     XCTAssertTrue(Waits.until("the original fixture link to return") { next.exists && next.isHittable })
     XCTAssertEqual(Shell.todayRows(app).count, 1)
+    Waits.stays("no reload") { server.requestedPaths.filter { $0 == "/p/alpha" }.count == initialLoads }
     XCTAssertEqual(server.requestedPaths.filter { $0 == "/p/alpha" }.count, initialLoads,
                    "restoring the live tab must not reload it")
     attachSpaceWindow(app, title: "Space 1", name: "issue-301-restored-populated-space")
@@ -169,6 +171,7 @@ final class SpaceSwitchTests: ArktUITestCase {
     XCTAssertTrue(waitForSelected(spacePage(app, title: "Space 1")))
     XCTAssertTrue(waitForSelected(alpha))
     XCTAssertTrue(Waits.until("the restored fixture link to be interactive") { next.exists && next.isHittable })
+    Waits.stays("no reload") { server.requestedPaths.filter { $0 == "/p/alpha" }.count == initialLoads }
     XCTAssertEqual(server.requestedPaths.filter { $0 == "/p/alpha" }.count, initialLoads)
 
     // A real link navigation distinguishes a live restored tab from a leftover content snapshot.
@@ -178,6 +181,7 @@ final class SpaceSwitchTests: ArktUITestCase {
     })
     let navigated = Shell.todayRow(app, label: FixtureServer.title(ofPage: "alpha-next"))
     XCTAssertTrue(waitForSelected(navigated))
+    Waits.stays("one Today row") { Shell.todayRows(app).count == 1 }
     XCTAssertEqual(Shell.todayRows(app).count, 1, "the restored tab navigates without creating another tab")
   }
 

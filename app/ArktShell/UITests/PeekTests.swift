@@ -38,6 +38,7 @@ final class PeekTests: ArktUITestCase {
   func test_BH144_BH152_aCrossSiteLinkOpensAPeekWithoutASidebarRow() async throws {
     let server = try await fixtureServer()
     let (app, card) = try openPeek(server)
+    Waits.stays("no Today row") { Shell.todayRows(app).count == 0 }
     XCTAssertEqual(Shell.todayRows(app).count, 0, "the Peek gets no Today row")
 
     app.typeKey("w", modifierFlags: .command)                  // KB-078

@@ -18,7 +18,7 @@ final class FavoritesAndPinnedTests: ArktUITestCase {
     let tile = try favoriteTile(app, title: mailTitle)
     let urlBar = try showToolbarURLBar(in: app)
     try activate(tile, path: mailPath, server: server, urlBar: urlBar, app: app)
-    XCTAssertEqual(tile.value as? String, AXID.Favorites.loaded)
+    XCTAssertTrue(waitFor(tile, value: AXID.Favorites.loaded))
     let titles = archiveTitles(shown: tile.label, original: mailTitle, path: mailPath)
 
     try foreground(app)
@@ -35,7 +35,7 @@ final class FavoritesAndPinnedTests: ArktUITestCase {
     let tile = try favoriteTile(app, title: mailTitle)
     let urlBar = try showToolbarURLBar(in: app)
     try activate(tile, path: mailPath, server: server, urlBar: urlBar, app: app)
-    XCTAssertEqual(tile.value as? String, AXID.Favorites.loaded)
+    XCTAssertTrue(waitFor(tile, value: AXID.Favorites.loaded))
     let titles = archiveTitles(shown: tile.label, original: mailTitle, path: mailPath)
 
     try foreground(app)
@@ -49,7 +49,7 @@ final class FavoritesAndPinnedTests: ArktUITestCase {
     let (server, app) = try await launchSeeded()
     let urlBar = try showToolbarURLBar(in: app)
     let row = try pinnedWiki(in: app, server: server, urlBar: urlBar)
-    XCTAssertEqual(row.value as? String, "Pinned, current", "VoiceOver hears the section and state (#607)")
+    XCTAssertTrue(waitFor(row, value: "Pinned, current"), "VoiceOver hears the section and state (#607)")
     let titles = archiveTitles(shown: row.label, original: wikiTitle, path: wikiPath)
 
     try foreground(app)
@@ -135,6 +135,7 @@ final class FavoritesAndPinnedTests: ArktUITestCase {
 
   private func assertUnloaded(_ tile: XCUIElement, path: String, urlBar: XCUIElement) throws {
     try waitForURL(leaves: path, urlBar: urlBar)
+    Waits.stays("the favorite tile") { tile.exists }
     XCTAssertTrue(tile.exists, "the favorite tile was removed")
     XCTAssertEqual(tile.value as? String, AXID.Favorites.unloaded)
   }
@@ -178,6 +179,7 @@ final class FavoritesAndPinnedTests: ArktUITestCase {
 
   private func assertKept(_ row: XCUIElement, path: String, urlBar: XCUIElement) throws {
     try waitForURL(leaves: path, urlBar: urlBar)
+    Waits.stays("the pinned row") { row.exists }
     XCTAssertTrue(row.exists, "the pinned row was removed")
   }
 

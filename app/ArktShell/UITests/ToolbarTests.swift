@@ -102,6 +102,7 @@ final class ToolbarTests: ArktUITestCase {
     XCTAssertTrue(Waits.until("toolbar URL bar holds /p/alpha") { (urlBar.value as? String)?.contains("/p/alpha") == true })
     XCTAssertTrue(waitForEnabled(back, false))
     XCTAssertTrue(waitForEnabled(forward, false))
+    Waits.stays("Back and Forward disabled") { !back.isEnabled && !forward.isEnabled }
 
     XCTAssertTrue(Shell.openCommandBar(app, key: "l"))
     Shell.commandBarField(app).typeKey("a", modifierFlags: .command)
@@ -110,6 +111,7 @@ final class ToolbarTests: ArktUITestCase {
     XCTAssertTrue(Waits.until("toolbar URL bar holds /p/beta") { (urlBar.value as? String)?.contains("/p/beta") == true })
     XCTAssertTrue(waitForEnabled(back, true))
     XCTAssertTrue(waitForEnabled(forward, false))
+    Waits.stays("Forward disabled") { !forward.isEnabled }
 
     back.click()
     XCTAssertTrue(Waits.until("toolbar URL bar holds /p/alpha again") { (urlBar.value as? String)?.contains("/p/alpha") == true })

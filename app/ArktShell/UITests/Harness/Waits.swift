@@ -1,8 +1,8 @@
 import Foundation
 import XCTest
 
-/// Waits on accessibility state, never on time (plan, Rules: "No sleeps"). Every wait is an
-/// `XCTNSPredicateExpectation` evaluated by `XCTWaiter`, and fails the test with the element's description when it
+/// Waits on accessibility state, never on time (plan, Rules: "No sleeps"). Every wait looks once at the start, then is
+/// an `XCTNSPredicateExpectation` evaluated by `XCTWaiter`, and fails the test with the element's description when it
 /// times out.
 @MainActor
 enum Waits {
@@ -29,6 +29,10 @@ enum Waits {
   /// Once the test has failed this returns false at once. With Xcode 26.6 `continueAfterFailure = false` does not stop
   /// an `async` test: its body runs on with every click ignored, and each later wait used up its timeout (#799).
   /// Asserts after that point see a stale app; only the first failure counts.
+  ///
+  /// The look at the start saves the second an `XCTNSPredicateExpectation` lets pass before its own first look, more
+  /// than half of the suite's time (#181). So a wait that holds at once gives the app no time to do something wrong: a
+  /// check that something did not happen needs `stays` before it.
   @discardableResult
   static func until(
     _ what: @autoclosure () -> String,
@@ -38,12 +42,34 @@ enum Waits {
     _ condition: @escaping @MainActor () -> Bool
   ) -> Bool {
     if let run = test?.testRun, run.totalFailureCount > 0 { return false }
+    if condition() { return true }
     let predicate = NSPredicate { _, _ in MainActor.assumeIsolated { condition() } }
     let expectation = XCTNSPredicateExpectation(predicate: predicate, object: nil)
     let limit = scaled(timeout)
     let result = XCTWaiter().wait(for: [expectation], timeout: limit)
     guard result == .completed else {
       XCTFail("timed out after \(limit) s waiting for \(what())", file: file, line: line)
+      return false
+    }
+    return true
+  }
+
+  /// Watches that `condition` still holds after a second, for checks that something did not happen (no tab added, no
+  /// second request, a control that stays disabled). An absence has no event to wait for, so the pass is an inverted
+  /// expectation that runs out; it looks after one second.
+  @discardableResult
+  static func stays(
+    _ what: @autoclosure () -> String,
+    file: StaticString = #filePath,
+    line: UInt = #line,
+    _ condition: @escaping @MainActor () -> Bool
+  ) -> Bool {
+    if let run = test?.testRun, run.totalFailureCount > 0 { return false }
+    let predicate = NSPredicate { _, _ in MainActor.assumeIsolated { !condition() } }
+    let broken = XCTNSPredicateExpectation(predicate: predicate, object: nil)
+    broken.isInverted = true
+    guard XCTWaiter().wait(for: [broken], timeout: 1.5) == .completed else {
+      XCTFail("did not stay: \(what())", file: file, line: line)
       return false
     }
     return true

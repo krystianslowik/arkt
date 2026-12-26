@@ -73,6 +73,9 @@ final class ArcImportTests: ArktUITestCase {
     // The result shows after the import applied, so the counts read after it are the final ones.
     completeImportSheet(in: app, expectsNothingNew: true)
 
+    Waits.stays("no Space or favorite added") {
+      dots.count == ArcFixture.expected.spaces && tiles.count == ArcFixture.expected.favorites
+    }
     XCTAssertEqual(dots.count, ArcFixture.expected.spaces)
     XCTAssertEqual(tiles.count, ArcFixture.expected.favorites)
     showArchive(in: app)
@@ -91,6 +94,7 @@ final class ArcImportTests: ArktUITestCase {
     XCTAssertFalse(item.isEnabled, "Import from Arc... is enabled with an empty Arc directory")
     app.typeKey(.escape, modifierFlags: [])
     XCTAssertTrue(Waits.until("File menu closed") { !item.isHittable })
+    Waits.stays("no import button") { !app.buttons[AXID.EmptyState.importFromArc].exists }
     XCTAssertFalse(app.buttons[AXID.EmptyState.importFromArc].exists,
                    "Import from Arc appeared with an empty Arc directory")
     try assertArcCopyUnchanged(nil, in: sandbox)
