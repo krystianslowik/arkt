@@ -232,6 +232,9 @@ public struct ArcProfileSnapshot: Sendable {
         do {
           try createPrivateDirectory(target.deletingLastPathComponent())
           try operations.copy(original(name), target)
+          // The file can have been swapped for a link since the look at it above.
+          let type = try FileManager.default.attributesOfItem(atPath: target.path)[.type] as? FileAttributeType
+          guard type == .typeRegular else { throw CocoaError(.fileReadUnknown) }
           try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
           done.append(name)
         } catch {

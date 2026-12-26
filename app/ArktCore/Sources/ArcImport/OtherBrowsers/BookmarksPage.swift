@@ -12,7 +12,10 @@ enum BookmarksPage {
     var nextFolder: String?
     var link: [String: String]?
     var isList = false
-    var textStart = 0
+    /// Where the text of the open title or link starts. A closing tag without an opening one is ignored: reading back
+    /// to an earlier title each time would take forever on a page full of them.
+    var titleStart: Int?
+    var linkStart = 0
     var position = 0
 
     while let open = bytes[position...].firstIndex(of: UInt8(ascii: "<")) {
@@ -30,12 +33,14 @@ enum BookmarksPage {
       case "/dl":
         _ = folders.popLast()
       case "h3":
-        textStart = tag.end
+        titleStart = tag.end
       case "/h3":
-        nextFolder = text(bytes[min(textStart, open)..<open])
+        guard let start = titleStart else { break }
+        titleStart = nil
+        nextFolder = text(bytes[start..<open])
       case "a":
         link = tag.attributes
-        textStart = tag.end
+        linkStart = tag.end
       case "/a":
         guard let attributes = link else { break }
         link = nil
@@ -45,7 +50,7 @@ enum BookmarksPage {
         }
         result.bookmarks.append(
           BookmarkRecord(
-            root: "other", folderPath: folders.compactMap { $0 }, title: text(bytes[min(textStart, open)..<open]),
+            root: "other", folderPath: folders.compactMap { $0 }, title: text(bytes[linkStart..<open]),
             url: address, guid: nil,
             dateAdded: attributes["add_date"].flatMap(Double.init).flatMap {
               $0 > 0 ? Date(timeIntervalSince1970: $0) : nil

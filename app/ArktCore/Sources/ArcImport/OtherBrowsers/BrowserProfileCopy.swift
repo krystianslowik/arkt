@@ -8,12 +8,22 @@ import Foundation
 public struct BrowserProfileCopy: Sendable {
   public let profile: BrowserProfile
   private let snapshot: ArcProfileSnapshot
-  /// Bookmark files the browser keeps only encrypted.
-  private let hasEncryptedBookmarks: Bool
+  /// The bookmarks the browser keeps only encrypted.
+  private let encryptedBookmarks: Set<BookmarkPart>
 
-  /// Chromium's two bookmark files, on this Mac and in the account the user signed in with, and their encrypted forms.
+  /// Chromium keeps the bookmarks of the account the user signed in with apart from those on this Mac.
+  public enum BookmarkPart: Sendable { case local, account }
+
+  public struct Bookmarks: Sendable, Equatable {
+    public var found = BookmarksReader.Result()
+    /// The parts that are there but could not be read. They do not keep the other one from being read.
+    public var problems: [BookmarkPart: BrowserReadProblem] = [:]
+  }
+
+  /// The file of each part, and its encrypted form.
   private static let bookmarkFiles = [
-    ("Bookmarks", "EncryptedBookmarks2"), ("AccountBookmarks", "EncryptedAccountBookmarks2"),
+    (BookmarkPart.local, "Bookmarks", "EncryptedBookmarks2"),
+    (.account, "AccountBookmarks", "EncryptedAccountBookmarks2"),
   ]
   static let maxBookmarksFileSize = 256 << 20
 
@@ -23,7 +33,7 @@ public struct BrowserProfileCopy: Sendable {
     operations: ArcProfileSnapshot.Operations = .live
   ) throws -> BrowserProfileCopy {
     let databases = [profile.browser == .firefox ? FirefoxProfiles.database : "History"]
-    let documents = profile.browser == .firefox ? [] : bookmarkFiles.map(\.0)
+    let documents = profile.browser == .firefox ? [] : bookmarkFiles.map(\.1)
     let entries = databases.map { ArcProfileSnapshot.Entry(label: $0, candidates: [$0], hasCompanions: true) }
       + documents.map { ArcProfileSnapshot.Entry(label: $0, candidates: [$0], hasCompanions: false) }
     func exists(_ name: String) -> Bool {
@@ -33,7 +43,7 @@ public struct BrowserProfileCopy: Sendable {
       profile: profile,
       snapshot: try .make(
         copying: entries, from: profile.directory, scratchParent: scratchParent, operations: operations),
-      hasEncryptedBookmarks: profile.browser != .firefox && bookmarkFiles.contains { !exists($0.0) && exists($0.1) })
+      encryptedBookmarks: Set(bookmarkFiles.filter { !exists($0.1) && exists($0.2) }.map(\.0)))
   }
 
   /// Runs `body` on a fresh copy and removes it afterwards, whether `body` returns or throws.
@@ -60,29 +70,33 @@ public struct BrowserProfileCopy: Sendable {
   // MARK: Reading
 
   /// The bookmarks that are pages, without user names and passwords in their addresses. The roots are Chromium's, also
-  /// for Firefox. Throws `BrowserReadProblem`.
-  public func bookmarks() throws -> BookmarksReader.Result {
-    do {
-      if profile.browser == .firefox {
-        return try FirefoxBookmarks.read(from: copied(FirefoxProfiles.database)).cleaned()
-      }
-      if hasEncryptedBookmarks { throw BrowserReadProblem.encrypted }
-      var result: BookmarksReader.Result?
-      for (file, _) in Self.bookmarkFiles {
-        let url: URL
-        do { url = try copied(file) } catch BrowserReadProblem.missing { continue }
+  /// for Firefox. Throws `BrowserReadProblem` only when no part could be read.
+  public func bookmarks() throws -> Bookmarks {
+    if profile.browser == .firefox {
+      do {
+        return Bookmarks(found: try FirefoxBookmarks.read(from: copied(FirefoxProfiles.database)).cleaned())
+      } catch { throw BrowserReadProblem(error) }
+    }
+    var result = Bookmarks()
+    var isRead = false
+    for (part, file, _) in Self.bookmarkFiles {
+      do {
+        if encryptedBookmarks.contains(part) { throw BrowserReadProblem.encrypted }
+        let url = try copied(file)
         let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
         guard size <= Self.maxBookmarksFileSize else { throw BrowserReadProblem.tooLarge }
-        let read = try BookmarksReader.read(from: url)
-        result = result ?? .init()
-        result?.bookmarks += read.bookmarks
-        result?.skippedNodes += read.skippedNodes
+        let read = try BookmarksReader.read(from: url).cleaned()
+        result.found.bookmarks += read.bookmarks
+        result.found.skippedNodes += read.skippedNodes
+        isRead = true
+      } catch BrowserReadProblem.missing {
+        continue
+      } catch {
+        result.problems[part] = BrowserReadProblem(error)
       }
-      guard let result else { throw BrowserReadProblem.missing }
-      return result.cleaned()
-    } catch {
-      throw BrowserReadProblem(error)
     }
+    guard isRead else { throw result.problems[.local] ?? result.problems[.account] ?? .missing }
+    return result
   }
 
   /// Hands over the visits since `oldest`, the most recently visited address first, in batches within `limits`. The

@@ -25,7 +25,7 @@ struct BrowserProfileCopyTests {
         atPath: folder.scratch.appendingPathComponent(files[0]).path)[.posixPermissions] as? Int
       #expect(mode == 0o600)
 
-      #expect(try copy.bookmarks().bookmarks.count == manifest.bookmarkCount)
+      #expect(try copy.bookmarks().found.bookmarks.count == manifest.bookmarkCount)
       #expect(try copy.allHistory().summary.visits == manifest.visitCount)
       #expect(try folder.state() == before)
       copy.remove()
@@ -77,7 +77,7 @@ struct BrowserProfileCopyTests {
       let copy = try folder.copy(.chrome, "P")
       #expect(try folder.state() == before)
       try FileManager.default.removeItem(at: real)
-      #expect(try copy.bookmarks().bookmarks.map(\.url) == ["https://a.example/"])
+      #expect(try copy.bookmarks().found.bookmarks.map(\.url) == ["https://a.example/"])
     }
   }
 
@@ -161,21 +161,47 @@ struct BrowserProfileCopyTests {
 
   // MARK: Chromium
 
-  @Test func bothBookmarkFilesAreReadAndEncryptedOnesNamed() async throws {
+  @Test func bothBookmarkFilesAreRead() async throws {
     try await OtherBrowserFolder.with { folder in
       try folder.write(Self.bookmark, to: "P/Bookmarks")
       let account = Self.bookmark.replacingOccurrences(of: "https://a.example/", with: "https://me:secret@b.example/x")
         .replacingOccurrences(of: "]}}}", with: #",{"type":"url","name":"S","url":"chrome://settings"}]}}}"#)
       try folder.write(account, to: "P/AccountBookmarks")
       let result = try folder.copy(.chrome, "P").bookmarks()
-      #expect(result.bookmarks.map(\.url) == ["https://a.example/", "https://b.example/x"])
-      #expect(result.skippedNodes == 1)
+      #expect(result.found.bookmarks.map(\.url) == ["https://a.example/", "https://b.example/x"])
+      #expect(result.found.skippedNodes == 1)
+      #expect(result.problems == [:])
+    }
+  }
 
-      try folder.write("?", to: "Both/EncryptedBookmarks2")
-      try folder.write(Self.bookmark, to: "Both/Bookmarks")
-      #expect(try folder.copy(.chrome, "Both").bookmarks().bookmarks.count == 1)
-      try folder.write("?", to: "Only/EncryptedBookmarks2")
-      #expect(problem { _ = try folder.copy(.chrome, "Only").bookmarks() } == .encrypted)
+  @Test(arguments: [("EncryptedAccountBookmarks2", BrowserReadProblem.encrypted), ("AccountBookmarks", .damaged)])
+  func aPartThatCannotBeReadDoesNotBlockTheOther(_ file: String, _ expected: BrowserReadProblem) async throws {
+    try await OtherBrowserFolder.with { folder in
+      try folder.write(Self.bookmark, to: "Local/Bookmarks")
+      try folder.write("?", to: "Local/\(file)")
+      let local = try folder.copy(.chrome, "Local").bookmarks()
+      #expect(local.found.bookmarks.map(\.url) == ["https://a.example/"])
+      #expect(local.problems == [.account: expected])
+
+      try folder.write(Self.bookmark, to: "Account/AccountBookmarks")
+      try folder.write("?", to: "Account/\(file.replacingOccurrences(of: "Account", with: ""))")
+      let account = try folder.copy(.chrome, "Account").bookmarks()
+      #expect(account.found.bookmarks.map(\.url) == ["https://a.example/"])
+      #expect(account.problems == [.local: expected])
+
+      try folder.write("?", to: "Neither/\(file)")
+      #expect(problem { _ = try folder.copy(.chrome, "Neither").bookmarks() } == expected)
+    }
+  }
+
+  /// The browser removes its encrypted copy later than it writes the plain one.
+  @Test func anEncryptedFileNextToAPlainOneIsNoProblem() async throws {
+    try await OtherBrowserFolder.with { folder in
+      try folder.write(Self.bookmark, to: "P/Bookmarks")
+      try folder.write("?", to: "P/EncryptedBookmarks2")
+      let result = try folder.copy(.chrome, "P").bookmarks()
+      #expect(result.found.bookmarks.count == 1)
+      #expect(result.problems == [:])
     }
   }
 
@@ -276,7 +302,7 @@ struct BrowserProfileCopyTests {
             (15, 1, 1, 5, 0, 'Other', 0, 0, 'bmOther_____'), (16, 1, 1, 6, 0, 'Phone', 0, 0, 'bmPhone_____'),
             (17, 2, NULL, 4, 0, 'tag', 0, 0, 'tag_________'), (18, 1, 1, 17, 0, NULL, 0, 0, 'tagged______');
           """)
-      let result = try folder.copy(.firefox, "P").bookmarks()
+      let result = try folder.copy(.firefox, "P").bookmarks().found
       #expect(
         result.bookmarks.map { "\($0.root)|\($0.folderPath.joined(separator: "/"))|\($0.title)|\($0.url)" } == [
           "bookmark_bar|Folder||https://b.example/", "bookmark_bar||Second|https://a.example/",
@@ -288,7 +314,7 @@ struct BrowserProfileCopyTests {
       // Always the same id, so a second import finds the bookmark again; and one that Chromium takes.
       let ids = result.bookmarks.compactMap(\.guid)
       #expect(Set(ids).count == 4 && ids.allSatisfy { UUID(uuidString: $0) != nil })
-      #expect(try folder.copy(.firefox, "P").bookmarks().bookmarks.compactMap(\.guid) == ids)
+      #expect(try folder.copy(.firefox, "P").bookmarks().found.bookmarks.compactMap(\.guid) == ids)
     }
   }
 
@@ -301,7 +327,7 @@ struct BrowserProfileCopyTests {
           INSERT INTO moz_bookmarks VALUES (10, 2, NULL, 3, 0, 'A', 0, 0, 'a'), (11, 2, NULL, 10, 0, 'B', 0, 0, 'b');
           UPDATE moz_bookmarks SET parent = 11 WHERE id = 3;
           """)
-      let result = try folder.copy(.firefox, "P").bookmarks()
+      let result = try folder.copy(.firefox, "P").bookmarks().found
       #expect(result.bookmarks == [])
       #expect(result.skippedNodes == 1)
     }

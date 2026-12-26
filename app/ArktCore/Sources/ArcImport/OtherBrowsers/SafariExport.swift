@@ -4,37 +4,50 @@ import Foundation
 /// exported from Safari": one page of bookmarks, and one history file for each profile.
 ///
 /// Only those are read, straight from the archive into memory. The passwords are never unpacked. Safari translates the
-/// file names, so a JSON file with an unknown name is told by the kind it states in its first bytes; the payment cards
-/// and extensions are known by their English names and by that kind.
+/// file names, so a JSON file is told by the kind it states near its start, and by its name only when it states none.
+/// The payment cards and extensions are not unpacked at all under their English names.
 public struct SafariExport: Sendable {
   private let archive: ZipFile
   private let bookmarksFile: ZipFile.Entry?
   private let historyFiles: [ZipFile.Entry]
 
   static let maxFileSize = 256 << 20
-  /// How far into a JSON file its kind is looked for. In small steps, so that little of a file is read that turns out
-  /// to hold something else, such as payment cards.
+  /// How far into a JSON file its kind is looked for. In small steps, so that little of a file is unpacked that turns
+  /// out to hold something else, such as payment cards.
   private static let headSizes = [128, 256, 512, 1024, 4096]
+  /// Safari writes two for each profile. An archive can name far more without being big.
+  static let maxJSONFiles = 200
+
+  /// How many JSON files could not be looked into. Each could have been a history; the others are read all the same.
+  public let unreadableFiles: Int
 
   /// The names of the history files without `.json`, one per profile, in the archive's order.
   public var histories: [String] { historyFiles.map { ($0.fileName as NSString).deletingPathExtension } }
 
-  /// Throws `BrowserReadProblem`: `unknownFormat` when the file is not a ZIP or holds neither bookmarks nor history.
+  /// Throws `BrowserReadProblem`: `unknownFormat` when the file is not a ZIP or holds neither bookmarks nor history,
+  /// `damaged` when it could have held some in a file that cannot be read.
   public init(file: URL) throws {
     var histories: [ZipFile.Entry] = []
+    var unreadable = 0
     do {
       let archive = try ZipFile(url: file)
       func files(_ type: String) -> [ZipFile.Entry] {
         archive.entries.filter { ($0.fileName as NSString).pathExtension.lowercased() == type }
       }
-      for entry in files("json") {
+      for entry in files("json").prefix(Self.maxJSONFiles) {
         let name = entry.fileName.lowercased()
         if name.hasPrefix("paymentcards") || name.hasPrefix("extensions") { continue }
-        var kind = name.hasPrefix("history") ? "history" : nil
-        for size in Self.headSizes where kind == nil {
-          kind = Self.kind(in: try archive.beginning(of: entry, count: size))
+        let isNamedHistory = name.hasPrefix("history")
+        do {
+          var kind: String?
+          for size in Self.headSizes where kind == nil {
+            kind = Self.kind(in: try archive.beginning(of: entry, count: size))
+          }
+          if kind == "history" || (kind == nil && isNamedHistory) { histories.append(entry) }
+        } catch {
+          // A history by its name is kept, and reading it says what is wrong.
+          if isNamedHistory { histories.append(entry) } else { unreadable += 1 }
         }
-        if kind == "history" { histories.append(entry) }
       }
       self.archive = archive
       bookmarksFile = files("html").first
@@ -42,7 +55,10 @@ public struct SafariExport: Sendable {
       throw BrowserReadProblem(error)
     }
     historyFiles = histories
-    guard bookmarksFile != nil || !historyFiles.isEmpty else { throw BrowserReadProblem.unknownFormat }
+    unreadableFiles = unreadable
+    guard bookmarksFile != nil || !historyFiles.isEmpty else {
+      throw unreadable > 0 ? BrowserReadProblem.damaged : .unknownFormat
+    }
   }
 
   /// The value of `data_type` in the first bytes of a JSON file.
@@ -67,15 +83,20 @@ public struct SafariExport: Sendable {
 
   private struct Document: Decodable {
     struct Metadata: Decodable { let data_type: String? }
-    struct Item: Decodable, Sendable {
+    struct Item: Decodable {
       let url: String
       let title: String?
       let time_usec: Int64
       let visits_count: Int?
       let latest_visit_was_load_failure: Bool?
     }
+    /// Nil when it cannot be read. Unlike `ArcLossy` it keeps no text of the error, which can hold a part of the file.
+    struct Lossy: Decodable {
+      let item: Item?
+      init(from decoder: any Decoder) { item = try? Item(from: decoder) }
+    }
     let metadata: Metadata?
-    let history: [ArcLossy<Item>]
+    let history: [Lossy]
   }
 
   /// Hands over the addresses of `histories[index]` visited since `oldest`, newest first. Safari exports only the
@@ -96,7 +117,7 @@ public struct SafariExport: Sendable {
     var summary = RecentHistory.Summary()
     var entries: [HistoryEntry] = []
     for item in document.history {
-      guard let item = item.value, item.time_usec > 0, item.latest_visit_was_load_failure != true,
+      guard let item = item.item, item.time_usec > 0, item.latest_visit_was_load_failure != true,
         let address = ImportedAddress.cleaned(item.url)
       else {
         summary.skipped += 1

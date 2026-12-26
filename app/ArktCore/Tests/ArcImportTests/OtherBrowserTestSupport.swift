@@ -110,10 +110,11 @@ struct ZipWriter {
 
   mutating func add(
     _ name: String, _ text: String, flags: Int = 0, mode: Int = 0o100644, statedSize: Int? = nil,
-    checksum: UInt32? = nil
+    checksum: UInt32? = nil, cutTo length: Int? = nil
   ) throws {
     let content = Data(text.utf8)
-    let packed = isPacked && !content.isEmpty ? try (content as NSData).compressed(using: .zlib) as Data : content
+    let all = isPacked && !content.isEmpty ? try (content as NSData).compressed(using: .zlib) as Data : content
+    let packed = Data(all.prefix(length ?? all.count))
     let isDeflated = isPacked && !content.isEmpty
     var fields = Data()
     fields.add(20, 2); fields.add(flags, 2); fields.add(isDeflated ? 8 : 0, 2); fields.add(0, 4)

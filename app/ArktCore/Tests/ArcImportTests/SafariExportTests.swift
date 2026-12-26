@@ -101,51 +101,98 @@ struct SafariExportTests {
   }
 
   /// A card file with a translated name is looked into for its kind. Nothing of it, nor of the passwords, may come out:
-  /// not in a result, not in the text of an error, and not in a log.
+  /// not in a result, not in the text of an error, and not in a log. The last ones are read as a history by their name.
   @Test(arguments: [
-    #"{"metadata":{"data_type":"payment_cards"},"payment_cards":[{"card_number":"SECRET"}]}"#,
-    #"{"payment_cards":[{"card_number":"SECRET"}],"metadata":{"data_type":"payment_cards"}}"#,
-    #"{"payment_cards":[{"card_number":"SECRET","card_name":"\"data_type\":\"history\""}]}"#,
-    #"["SECRET"]"#, "SECRET",
+    (#"{"metadata":{"data_type":"payment_cards"},"payment_cards":[{"card_number":"4111SECRET"}]}"#, false),
+    (#"{"metadata":{"data_type":"payment_cards"},"history":[{"url":4111000011110000}]}"#, false),
+    (#"{"payment_cards":[{"card_number":4111000011110000}],"metadata":{"data_type":"payment_cards"}}"#, false),
+    (#"{"payment_cards":[{"card_number":"4111SECRET","card_name":"\"data_type\":\"history\""}]}"#, true),
+    (#"{"history":[{"url":4111000011110000,"time_usec":1}]}"#, true),
+    (#"{"history":[{"url":"https://b.example/","time_usec":41110000111100004111000011110000}]}"#, true),
+    (#"{"history":4111000011110000}"#, true), (#"["4111SECRET"]"#, true), ("4111000011110000", true),
   ])
-  func secretsNeverComeOut(_ cards: String) throws {
+  func secretsNeverComeOut(_ cards: String, _ isReadByName: Bool) throws {
     var zip = ZipWriter()
     try zip.add("Lesezeichen.html", Self.page)
     try zip.add("Verlauf.json", Self.history(#"{"url": "https://a.example/", "time_usec": 1704067200000000}"#))
     try zip.add("Zahlungskarten.json", cards)
-    // Named like a history, so it is read as one and fails.
     try zip.add("History cards.json", cards)
-    try zip.add("Passwörter.csv", "Title,URL,Username,Password\na,https://a.example/,SECRET,SECRET")
+    try zip.add("Passwörter.csv", "Title,URL,Username,Password\na,https://a.example/,4111SECRET,4111SECRET")
     try with(zip.finished()) { url in
       let export = try SafariExport(file: url)
-      #expect(export.histories == ["Verlauf", "History cards"])
+      #expect(export.histories == ["Verlauf"] + (isReadByName ? ["History cards"] : []))
       var seen = ""
       dump(export, to: &seen)
       dump(try export.bookmarks(), to: &seen)
-      dump(try export.history(0, since: .distantPast) { dump($0, to: &seen) }, to: &seen)
-      do {
-        try export.history(1, since: .distantPast) { dump($0, to: &seen) }
-        Issue.record("the card file was read as a history")
-      } catch {
-        #expect(error as? BrowserReadProblem == .damaged)
-        dump(error, to: &seen)
-        seen += "\(error) \(error.localizedDescription) \((error as NSError).userInfo)"
+      for index in export.histories.indices {
+        do {
+          dump(try export.history(index, since: .distantPast) { dump($0, to: &seen) }, to: &seen)
+        } catch {
+          #expect(index == 1)
+          dump(error, to: &seen)
+          seen += "\(error) \(error.localizedDescription) \((error as NSError).userInfo)"
+        }
       }
       #expect(seen.contains("https://a.example/"))
-      #expect(!seen.contains("SECRET"))
+      #expect(!seen.contains("41110000") && !seen.contains("SECRET"))
     }
   }
 
   /// The readers of the export have no way to log.
-  @Test(arguments: ["SafariExport", "ZipFile", "BookmarksPage"])
+  @Test(arguments: ["SafariExport", "ZipFile", "BookmarksPage", "OtherBrowser"])
   func theReadersDoNotLog(_ file: String) throws {
     let package = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent()
     let text = try String(
       contentsOf: package.appendingPathComponent("Sources/ArcImport/OtherBrowsers/\(file).swift"), encoding: .utf8)
-    for call in ["print(", "dump(", "NSLog", "Logger", "os_log", "ImportLog", "stderr", "standardError"] {
-      #expect(!text.contains(call), "\(call)")
+    for call in [
+      "print(", "dump(", "fputs", "fatalError(", "assertionFailure(", "preconditionFailure(", "assert(",
+      "precondition(", "NSLog", "Logger", ".log(", "os_log", "ImportLog", "stderr", "stdout", "standardError",
+      "standardOutput",
+    ] {
+      #expect(!text.lowercased().contains(call.lowercased()), "\(call)")
     }
+  }
+
+  /// One bad file does not keep the others from being read.
+  @Test func aDamagedFileDoesNotBlockTheOthers() throws {
+    let good = Self.history(#"{"url": "https://a.example/", "time_usec": 1704067200000000}"#)
+    var zip = ZipWriter()
+    try zip.add("Zahlungskarten.json", String(repeating: "cards ", count: 100), cutTo: 0)
+    try zip.add("History 2.json", good, cutTo: 5)
+    try zip.add("Bookmarks.html", Self.page)
+    try zip.add("Verlauf.json", good)
+    var data = zip.finished()
+    // The first file no longer starts as one.
+    data[0] = 0
+    try with(data) { url in
+      let export = try SafariExport(file: url)
+      #expect(export.unreadableFiles == 1)
+      #expect(export.histories == ["History 2", "Verlauf"])
+      #expect(try export.bookmarks().bookmarks.count == 3)
+      #expect(problem { try export.history(0, since: .distantPast) { _ in } } == .damaged)
+      #expect(try export.history(1, since: .distantPast) { _ in }.visits == 1)
+    }
+
+    var only = ZipWriter()
+    try only.add("Verlauf.json", good)
+    var broken = only.finished()
+    broken[0] = 0
+    #expect(try with(broken) { url in problem { try SafariExport(file: url) } } == .damaged)
+  }
+
+  @Test func onlySoManyFilesAreLookedInto() throws {
+    var zip = ZipWriter()
+    for index in 0...SafariExport.maxJSONFiles { try zip.add("Verlauf \(index).json", Self.history("")) }
+    #expect(try with(zip.finished()) { try SafariExport(file: $0).histories.count } == SafariExport.maxJSONFiles)
+  }
+
+  /// A closing tag without its opening one would read from the last title again: a wrong name, and forever on a page
+  /// full of them.
+  @Test func aStrayClosingTitleIsIgnored() throws {
+    let page = #"<DL><H3>One</H3>x</H3><DL><A HREF="https://a.example/">A</A></DL></H3><DL><A HREF="b">B</A></DL></DL>"#
+    let bookmarks = try BookmarksPage.read(Data(page.utf8)).bookmarks
+    #expect(bookmarks.map(\.folderPath) == [["One"], []])
   }
 
   @Test func theKindIsFoundOnlyWhereItIsStated() {
@@ -180,7 +227,7 @@ struct SafariExportTests {
     var zip = ZipWriter()
     try zip.add("Bookmarks.html", "no list")
     try zip.add("History.json", "{")
-    try zip.add("History 2.json", Self.history("", kind: "extensions"))
+    try zip.add("History 2.json", #"{"metadata": {}}"#)
     try with(zip.finished()) { url in
       let export = try SafariExport(file: url)
       #expect(problem { try export.bookmarks() } == .damaged)
@@ -222,6 +269,23 @@ struct SafariExportTests {
       #expect(try file.contents(of: file.entries[1], limit: 2_000).count == 2_000)
       #expect(try file.beginning(of: file.entries[0], count: 100).count == 100)
       #expect(problem { try file.contents(of: file.entries[2], limit: 1_000) } == .damaged)
+    }
+  }
+
+  /// The archive is whole, but a file in it stops early.
+  @Test func aFileCutInTheMiddleIsDamaged() throws {
+    let text = (0..<2_000).map { "line \($0 * 7919 % 10_007)" }.joined(separator: "\n")
+    for length in [0, 1, 2, 10, 100, 1_000, 5_000] {
+      var zip = ZipWriter()
+      try zip.add("cut.html", text, cutTo: length)
+      try with(zip.finished()) { url in
+        let file = try ZipFile(url: url)
+        #expect(problem { try file.contents(of: file.entries[0], limit: 1 << 20) } == .damaged, "\(length) bytes")
+        // The start may still be readable; what comes is right.
+        if let start = try? file.beginning(of: file.entries[0], count: 50) {
+          #expect(Data(text.utf8).starts(with: start), "\(length) bytes")
+        }
+      }
     }
   }
 
