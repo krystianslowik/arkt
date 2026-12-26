@@ -600,6 +600,7 @@ final class ExtensionsPanelTests: XCTestCase {
     func run(_ show: () -> Void) {
       let center = NotificationCenter.default
       center.addObserver(self, selector: #selector(opened), name: NSMenu.didBeginTrackingNotification, object: nil)
+      giveUp(after: 30)                                     // a menu whose step never runs
       show()
       timer?.invalidate()
       timer = nil
@@ -616,16 +617,22 @@ final class ExtensionsPanelTests: XCTestCase {
     @objc private func runStep() {
       hasRun = true
       step()
-      // Only for a menu that nothing closes: it would block the test for good. From here on, so that a menu slow to
-      // open is not given up.
-      let timer = Timer(timeInterval: 5, target: self, selector: #selector(giveUp), userInfo: nil, repeats: false)
+      giveUp(after: 5)                                      // from here on: a menu may be slow to open
+    }
+
+    /// Only for a menu that nothing closes: it would block the test for good.
+    private func giveUp(after seconds: TimeInterval) {
+      timer?.invalidate()
+      let timer = Timer(timeInterval: seconds, target: self, selector: #selector(closeMenu), userInfo: nil,
+                        repeats: false)
       RunLoop.main.add(timer, forMode: .common)
       self.timer = timer
     }
 
-    @objc private func giveUp() {
+    @objc private func closeMenu() {
       gaveUp = true
-      keyWaited = NSApp.nextEvent(matching: .keyDown, until: .distantPast, inMode: .eventTracking, dequeue: false) != nil
+      let key = NSApp.nextEvent(matching: .keyDown, until: .distantPast, inMode: .eventTracking, dequeue: false)
+      keyWaited = key != nil
       menu?.cancelTrackingWithoutAnimation()
     }
   }

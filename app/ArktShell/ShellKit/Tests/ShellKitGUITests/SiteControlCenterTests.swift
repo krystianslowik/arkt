@@ -99,7 +99,7 @@ final class SiteControlCenterTests: XCTestCase {
     let view = try openPanel()
     XCTAssertTrue(view.autoPictureInPictureRow.isHidden)
     XCTAssertEqual(view.siteDataRow.frame.minY, PageInfoMetrics.hairlineBlock, accuracy: 0.5, "no gap where it was")
-    XCTAssertTrue(panel.panel?.firstResponder === view.popUps.first)
+    XCTAssertTrue(panel.panel?.firstResponder === view.siteDataRow.button, "the first control now")
   }
 
   func testAPrivateWindowShowsTheSwitchOff() throws {
@@ -271,7 +271,7 @@ final class SiteControlCenterTests: XCTestCase {
   func testTheTailIsDimmedWithThePanel() throws {
     let (view, question) = try ask()
     let body = try XCTUnwrap(panel.shell?.body)
-    body.layoutSubtreeIfNeeded()
+    panel.panel?.displayIfNeeded()                          // the question takes its color when it is drawn
     let dim = try XCTUnwrap(body.surface.tailDim)
     let color = try XCTUnwrap(question.layer?.backgroundColor)
     XCTAssertEqual(dim.fillColor, color)
@@ -286,12 +286,22 @@ final class SiteControlCenterTests: XCTestCase {
     let other = try XCTUnwrap(question.layer?.animation(forKey: PageInfoResetQuestion.fadeKey) as? CABasicAnimation)
     XCTAssertEqual(fade.keyPath, other.keyPath)
     XCTAssertEqual(fade.duration, other.duration)
-    XCTAssertEqual(fade.timingFunction, other.timingFunction)
+    XCTAssertEqual(try controlPoints(of: fade), try controlPoints(of: other))
 
     try XCTUnwrap(question.sheet.cancelButton).performClick(nil)
     XCTAssertNil(view.resetQuestion)
     XCTAssertNil(body.surface.tailDim)
     XCTAssertNil(dim.superlayer, "bright again")
+  }
+
+  /// Two timing functions with the same curve are not equal as objects.
+  private func controlPoints(of animation: CAAnimation) throws -> [[Float]] {
+    let function = try XCTUnwrap(animation.timingFunction)
+    return [1, 2].map { index in
+      var point: [Float] = [0, 0]
+      function.getControlPoint(at: index, values: &point)
+      return point
+    }
   }
 
   /// An engine without the switch: the data row stands first and has the focus, its ring inside the hover fill.
@@ -305,10 +315,16 @@ final class SiteControlCenterTests: XCTestCase {
     XCTAssertEqual(button.frame, view.siteDataRow.bounds.insetBy(dx: PopoverMetrics.padding, dy: 0))
     XCTAssertTrue(button.bounds.contains(button.keyboardFocusRing.frame), "the list does not cut it")
 
+    window.makeFirstResponder(try XCTUnwrap(view.popUps.first))
+    XCTAssertFalse(button.keyboardFocusRing.isFocused, "the ring goes with the focus")
+    window.makeFirstResponder(button)
+    XCTAssertTrue(button.keyboardFocusRing.isFocused)
+
     window.recalculateKeyViewLoop()
     window.selectNextKeyView(nil)
-    XCTAssertFalse(window.firstResponder === button)
-    XCTAssertFalse(button.keyboardFocusRing.isFocused)
+    // Without Full Keyboard Access (the CI runners) macOS skips pop-ups and buttons: this row is the only stop.
+    XCTAssertEqual(window.firstResponder === button, !NSApp.isFullKeyboardAccessEnabled)
+    XCTAssertEqual(button.keyboardFocusRing.isFocused, !NSApp.isFullKeyboardAccessEnabled)
     window.selectPreviousKeyView(nil)
     XCTAssertTrue(window.firstResponder === button, "Shift-Tab comes back to it")
     XCTAssertTrue(button.keyboardFocusRing.isFocused)

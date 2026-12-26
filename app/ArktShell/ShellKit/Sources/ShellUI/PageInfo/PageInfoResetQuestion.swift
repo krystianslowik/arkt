@@ -24,7 +24,7 @@ final class PageInfoResetQuestion: NSView {
     setAccessibilitySubrole(.dialog)
     setAccessibilityLabel(content.title)
     setAccessibilityHelp(content.accessibilityDescription)
-    sheet.setAccessibilityElement(false)                    // this view is the dialog: the title is read once
+    sheet.hideFromAccessibility()                           // this view is the dialog: the title is read once
     setAccessibilityIdentifier(AXID.PageInfo.resetQuestion)
   }
 
