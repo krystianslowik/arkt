@@ -851,6 +851,7 @@ public final class PeekController {
       guard done, let self, self.session?.phase == .opening else { return }
       self.overlay?.endExpand()
       self.endMakingRoom()
+      self.present(self.animator.currentScene)                  // the source stays set back under the open Peek
       self.session?.phase = .open
     }
   }

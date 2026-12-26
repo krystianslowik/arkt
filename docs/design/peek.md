@@ -143,8 +143,9 @@ moving to it. Its history comes with it. The source tab stays where it was in th
 The source tab and the Peek become a Split View: the source on the left, the Peek on the right, focus in the Peek
 (BH-117, BH-148). Both cards slide into their panes together. The sidebar row becomes a split row. If the source tab
 is already in a split with room, the Peek joins that split to the right of the source pane, and every pane makes room.
-If the split is full
-(four panes, BH-116), the control is disabled and its tooltip reads "Split View is full".
+A pane narrower than its new share keeps its width on the way and gets the rest when the split shows: its page is not
+resized before that. If the split is full (four panes, BH-116), the control is disabled and its tooltip reads "Split
+View is full".
 
 ### Drag to dismiss (GS-022)
 
