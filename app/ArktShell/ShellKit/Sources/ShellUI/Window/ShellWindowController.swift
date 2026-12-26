@@ -863,18 +863,27 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// `deactivate(node:)` (#156 review).
   ///
   /// The first one creates this window's engine window (week-3 decision 4), and every tab lands in that window
-  /// (the `in:` form of `createTab`), so with two windows a tab never opens in the other one. A row whose page is live
+  /// (the `in:` form of `createTab`), so with two windows a tab never opens in the other one. A row of another profile
+  /// opens in that profile's engine window; nil while the profile is not open (#101). A row whose page is live
   /// in another window gets that page moved here instead (Tab Handoff, #300).
   func openEngineTab(for node: NodeID) -> TabID? {
     if let existing = tabsByNode[node] { return existing }
     guard case .tab(_, let url, _)? = sidebar.node(node) else { return nil }
+    let slot = slot(of: engineProfile(of: node))
+    guard isOpen(slot.profile) else { return nil }
     switch onTakeOverLiveTab?(node) ?? .notLive {                  // one loaded copy (BH-066)
     case .released(let tab, let dialog): return adoptHandedOffTab(tab, for: node, dialog: dialog)
     case .held: return nil
     case .notLive: break
     }
-    let tab = engine.createTab(url: url, in: ensureEngineWindow())
-    lifecycle.send(.pageOpened)
+    return openPage(url, for: node, in: slot)
+  }
+
+  /// Loads `url` as the page of `node`, a row of `slot`'s profile.
+  func openPage(_ url: URL, for node: NodeID, in slot: EngineWindowSlot) -> TabID? {
+    guard let window = ensureEngineWindow(in: slot) else { return nil }
+    let tab = engine.createTab(url: url, in: window)
+    lifecycle.send(.pageOpened, in: slot.profile)
     tabsByNode[node] = tab
     nodeByTab[tab] = node
     sidebarController.markLoaded(node: node)

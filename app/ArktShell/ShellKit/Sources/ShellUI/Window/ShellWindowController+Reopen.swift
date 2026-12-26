@@ -217,7 +217,7 @@ extension ShellWindowController {
     for (page, copy) in closed.parked {
       parkedTabs.remove(copy)
       if node == closed.node, case .tab? = sidebar.node(page), tabsByNode[page] == nil,
-         engine.snapshot(of: copy) != nil {
+         engine.snapshot(of: copy) != nil, slot(ofTab: copy) === slot(of: engineProfile(of: page)) {
         adoptParked(copy, as: page)
       } else {
         engine.closeTab(copy, mode: .skipUnloadHandlers)

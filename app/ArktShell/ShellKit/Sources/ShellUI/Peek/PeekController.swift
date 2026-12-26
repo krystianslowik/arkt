@@ -205,7 +205,8 @@ public final class PeekController {
       }
       teardown(closingTab: true, remember: true)
     }
-    let tab = shell.engine.createTab(url: url, in: shell.ensureEngineWindow())
+    guard let window = shell.ensureEngineWindow(in: shell.slot(ofTab: source)) else { return }
+    let tab = shell.engine.createTab(url: url, in: window)
     if !present(tab, url: url, from: source, motion: .open(at: point)) {
       shell.engine.closeTab(tab, mode: .skipUnloadHandlers)
     }
@@ -560,12 +561,14 @@ public final class PeekController {
     shell.beginPageChange()
     defer { shell.endPageChange() }
     if session != nil { teardown(closingTab: true, remember: true) }
-    if let copy = closed.parked, shell.engine.snapshot(of: copy) != nil,
+    let slot = shell.slot(ofTab: source)
+    if let copy = closed.parked, shell.engine.snapshot(of: copy) != nil, shell.slot(ofTab: copy) === slot,
        present(copy, url: closed.url, from: source, motion: .reopen(linkOffset: closed.linkOffset)) {
       return true
     }
     if let copy = closed.parked { shell.engine.closeTab(copy, mode: .skipUnloadHandlers) }
-    let tab = shell.engine.createTab(url: closed.url, in: shell.ensureEngineWindow())
+    guard let window = shell.ensureEngineWindow(in: slot) else { return false }
+    let tab = shell.engine.createTab(url: closed.url, in: window)
     guard present(tab, url: closed.url, from: source, motion: .reopen(linkOffset: closed.linkOffset)) else {
       shell.engine.closeTab(tab, mode: .skipUnloadHandlers)
       return false

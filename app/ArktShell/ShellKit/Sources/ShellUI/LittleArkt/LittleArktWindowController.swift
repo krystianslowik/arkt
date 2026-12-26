@@ -92,6 +92,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   /// elsewhere (#669), and the engine does not name them yet (#705). Not set by either `openLittleArkt`: they show
   /// links and tabs of normal windows.
   var isPrivate = false
+  /// The profile its pages are in (#101).
+  var profile = EngineProfileID.default
   /// Names the window for the idle timer (#355).
   public let id = UUID()
   let window: LittleArktWindow

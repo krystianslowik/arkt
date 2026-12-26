@@ -69,11 +69,15 @@ extension ShellWindowController {
 
   /// The profile whose pages `node` opens: its Space's, or its Favorites'.
   func engineProfile(of node: NodeID) -> EngineProfileID {
-    if let profile = sidebar.spaceID(containing: node).flatMap({ sidebar.space($0) })?.profile {
-      return EngineProfileID(profile)
-    }
-    if case .favorites(let profile)? = sidebar.section(containing: node) { return EngineProfileID(profile) }
-    return .default
+    sidebar.profile(of: node).map { EngineProfileID($0) } ?? .default
+  }
+
+  /// Whether `profile` can have pages now. Default always can.
+  func isOpen(_ profile: EngineProfileID) -> Bool { profile == .default || engine.isProfileOpen(profile) }
+
+  /// The profile whose engine window has `tab`, in any window.
+  func engineProfile(ofTab tab: TabID) -> EngineProfileID {
+    engine.snapshot(of: tab)?.window.map { engine.profile(of: $0) } ?? .default
   }
 
   var tabObservation: EngineObservation? {

@@ -17,12 +17,23 @@ struct PendingArchive {
 /// the first tab or adopted from a host provider, its tab events routed by window (`observe(window:)`), engine tabs
 /// turned into Today rows, activation kept in step both ways, and the commands the shell claims.
 extension ShellWindowController {
-  /// The engine window, created now when there is none yet (decision 4: on the first tab).
+  /// Default's engine window, created now when there is none yet (decision 4: on the first tab). Private windows, which
+  /// have no other, and `ensureEngineWindow(in:)` use it.
   func ensureEngineWindow() -> EngineWindowID {
     let slot = slot(of: .default)
     if let window = slot.window { return window }
     let id = engine.createWindow(host: slot.host)
     attach(id, to: slot)
+    return id
+  }
+
+  /// The engine window for the pages of `slot`'s profile, created now when there is none yet. Nil while the profile is
+  /// not open; its pages never open in another one (#101).
+  func ensureEngineWindow(in slot: EngineWindowSlot) -> EngineWindowID? {
+    if slot.profile == .default { return ensureEngineWindow() }
+    if let window = slot.window { return window }
+    guard let id = engine.createWindow(host: slot.host, profile: slot.profile) else { return nil }
+    if slot.window == nil { attach(id, to: slot) }
     return id
   }
 
