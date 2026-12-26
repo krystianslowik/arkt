@@ -899,8 +899,12 @@ public final class PeekController {
     }
     let (url, title) = pageInfo(session)
     let sourceNode = shell.nodeByTab[session.source]
-    guard let space = sourceNode.flatMap({ shell.sidebar.spaceID(containing: $0) }) ?? shell.currentSpace
-      ?? shell.createSpace() else {
+    // From a Favorite: the user may have gone to a Space with another profile while the card moved (#101).
+    let ofItsProfile = shell.engineProfile(ofTab: session.tab).flatMap {
+      shell.sidebarController.space(for: $0.rawValue)
+    }
+    guard let space = sourceNode.flatMap({ shell.sidebar.spaceID(containing: $0) }) ?? ofItsProfile
+      ?? shell.currentSpace ?? shell.createSpace() else {
       teardown(closingTab: true)
       return
     }

@@ -200,9 +200,11 @@ public final class ProfileMover {
   }
 
   /// The Undo did not go on: a window without a page shows the last one let go again, and a split on screen all its
-  /// panes.
+  /// panes. Not one that is closing: the page would open in a new engine window, which then has to close too.
   func showLeftPages() {
-    let rows = takeLeftPages().filter { !$0.window.isClosed && source.node($0.node) != nil }
+    let rows = takeLeftPages().filter {
+      !$0.window.isClosed && !$0.window.isWindowCloseRequested && source.node($0.node) != nil
+    }
     for (window, node) in rows.reversed() {
       if window.currentTab == nil {
         window.activate(node: node)
