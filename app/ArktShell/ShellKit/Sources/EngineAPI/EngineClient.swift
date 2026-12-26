@@ -190,10 +190,11 @@ public enum EngineEvent: Equatable, Sendable {
 
   // MARK: Boosts (#645, EngineBoosts.swift)
 
-  /// Another document is the tab's page now, also after a reload; `EngineBoosts.site(of:)` and `scheme(of:)` name it
-  /// already (contract rule 36). It comes when a load commits: `.urlChanged` and `.loadingChanged(true)` come when it
-  /// starts, and a load that ends as a download, without an answer (204) or cancelled leaves the page and never sends
-  /// this. Only an engine with `boosts` has to send it.
+  /// Another document is the tab's page now, also after a reload or out of the back/forward cache (contract rule 36).
+  /// `EngineBoosts.site(of:)` and `scheme(of:)` name it already, or a later one: read them when this arrives. It comes
+  /// when a load commits: `.urlChanged` and `.loadingChanged(true)` come when it starts, and a load that ends as a
+  /// download, without an answer (204) or cancelled leaves the page and never sends this. Nor does a move inside the
+  /// document (a fragment, `pushState`). Only an engine with `boosts` has to send it.
   case pageReplaced(TabID)
 
   public var tabID: TabID {

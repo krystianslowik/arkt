@@ -298,6 +298,26 @@ final class HistoryInLibraryTests: XCTestCase {
     XCTAssertEqual(section.total, 3)
   }
 
+  /// One refresh at a time is meant for one list: a search does not wait for the counts of the list before it.
+  func testASearchDoesNotWaitForTheRefreshBeforeIt() async throws {
+    visitThreeDays()
+    await open()
+    history.holdsCounts = true
+    visit("new")
+    await suspendUntil("the history is counted") { history.held.count == 1 }
+    let refresh = section.pendingLoad
+    visit("newer")
+    section.setSearchText("d.example")
+    await suspendUntil("the search shows") { lines == ["Yesterday", "d"] }
+    XCTAssertEqual(history.held.count, 2, "both counts are still on their way")
+    history.holdsCounts = false
+    history.release()
+    await refresh?.value
+    await section.pendingLoad?.value
+    XCTAssertEqual(lines, ["Yesterday", "d"])
+    XCTAssertEqual(section.resultsLabel.stringValue, "1 result")
+  }
+
   /// The search is read before the engine has deleted, and answers after it.
   func testAPageReadBeforeADeletionEndedDoesNotBringItsRowsBack() async throws {
     visitThreeDays()

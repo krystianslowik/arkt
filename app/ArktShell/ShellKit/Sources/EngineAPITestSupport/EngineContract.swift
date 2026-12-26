@@ -358,8 +358,9 @@ public struct EngineHarness {
 /// 36. Boosts (#645). Every settled page on a host has that host's one site name, another host another; an unknown or
 ///     closed tab has none, and neither has a tab of an excluded window, where picking does not start, nor a tab of a
 ///     window the engine opens from one. The site is that of the page on screen, not of one that loads: `.pageReplaced`
-///     comes when another document takes its place, also after a reload, and `site(of:)` names the new one by then.
-///     Picking starts only on a site's page, and `.ended` comes once when that page leaves, never after
+///     comes when another document takes its place, also after a reload and for a page out of the back/forward cache;
+///     by then `site(of:)` names that page or a later one. A move inside the document (a fragment, `pushState`) sends
+///     nothing. What an old script did to a cached page may still be there; that is the engine's to avoid. Picking starts only on a site's page, and `.ended` comes once when that page leaves, never after
 ///     `stopPicking(in:)`. No check covers a load that leaves the page (a download, a 204, a cancelled one): it sends
 ///     no `.pageReplaced` and ends no picking. Not applicable to an engine whose `boosts` is nil.
 ///
