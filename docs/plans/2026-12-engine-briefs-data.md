@@ -707,7 +707,8 @@ hint is over that pane. Lock in full screen: one hint. Close the tab while locke
   fill the answer and push out the better ones. A folder of the user's own inside it that is also called "Imported" does count.
 - Accents count in Chromium's search: "cafe" does not find a title with an accent on the e. Rule 35 ignores them in titles and folder
   names, as the shell's own search does, so the engine half folds them itself. In an address they count: "paypal" must not find a
-  look-alike host. A letter that is not an accented one, like the Polish crossed l, is not folded by either.
+  look-alike host. In titles and folder names the letters of `SearchFold` (#1262) are plain ones too: "zolw" finds a title
+  with the Polish crossed l.
 - It looks at 1000 candidates at most, and only when every word also matches some folder's name. They come from titles and addresses, so
   the folder "Imported" does not use them up. Beyond 1000, a bookmark that matches one word by its title and another by a folder can be
   missed. (read in source)

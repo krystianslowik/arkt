@@ -15,8 +15,10 @@ extension EngineContract {
       EngineImportContract.bookmark("G\u{119}\u{15B} na jeziorze", url: "https://lake.example/birds",
                                     path: ["Ksi\u{105}\u{17C}ki"]),
       EngineImportContract.bookmark("Wharf stall", url: "https://p\u{E0}ypal.example/"),
+      EngineImportContract.bookmark("\u{17B}\u{F3}\u{142}w b\u{142}otny", url: "https://turtle.example/",
+                                    path: ["\u{141}\u{105}ki"]),
     ])
-    try require(result.failed == 0, "five bookmarks to find: \(result)")
+    try require(result.failed == 0, "six bookmarks to find: \(result)")
     return engine
   }
 
@@ -28,6 +30,8 @@ extension EngineContract {
       ("zymur", ["Quarry map", "Quillwort field notes"]), ("quarry zymur", ["Quarry map"]),
       ("ges", ["G\u{119}\u{15B} na jeziorze"]), ("g\u{119}\u{15B}", ["G\u{119}\u{15B} na jeziorze"]),
       ("ksiazki", ["G\u{119}\u{15B} na jeziorze"]), ("wharf", ["Wharf stall"]), ("paypal", []),
+      ("zolw", ["\u{17B}\u{F3}\u{142}w b\u{142}otny"]),
+      ("\u{17C}\u{F3}\u{142}w laki", ["\u{17B}\u{F3}\u{142}w b\u{142}otny"]),
       ("imported", []), ("illwort", []), ("quillwort walks", []), ("", []), ("  ", []),
     ] as [(String, [String])] {
       let found = await engine.bookmarks(matching: text, limit: 10).map(\.title).sorted()

@@ -28,12 +28,12 @@ extension ImportRecording {
   /// The imported bookmarks by contract rule 35, in the order they were imported, for the engines without a profile.
   public func bookmarks(matching text: String, limit: Int) -> [BookmarkMatch] {
     // An accent counts in an address: "paypal" must not find a look-alike host.
-    let words = Self.words(of: text), addressWords = Self.words(of: text, foldsAccents: false)
+    let words = Self.words(of: text, SearchText.fold), addressWords = Self.words(of: text, SearchText.shownHost)
     guard !words.isEmpty, limit > 0 else { return [] }
     var found: [BookmarkMatch] = []
     for bookmark in bookmarks where found.count < limit {
-      let names = ([bookmark.title] + bookmark.folderPath).flatMap { Self.words(of: $0) }
-      let address = Self.words(of: bookmark.url, foldsAccents: false)
+      let names = ([bookmark.title] + bookmark.folderPath).flatMap { Self.words(of: $0, SearchText.fold) }
+      let address = Self.words(of: bookmark.url, SearchText.shownHost)
       guard zip(words, addressWords).allSatisfy({ word, addressWord in
         names.contains { $0.hasPrefix(word) } || address.contains { $0.hasPrefix(addressWord) }
       }), let url = URL(string: bookmark.url) else { continue }
@@ -43,10 +43,8 @@ extension ImportRecording {
     return found
   }
 
-  /// Runs of letters and digits, without case.
-  private static func words(of text: String, foldsAccents: Bool = true) -> [String] {
-    text.split { !($0.isLetter || $0.isNumber) }.map {
-      $0.folding(options: foldsAccents ? [.caseInsensitive, .diacriticInsensitive] : .caseInsensitive, locale: nil)
-    }
+  /// Runs of letters and digits, folded.
+  private static func words(of text: String, _ fold: (String) -> String) -> [String] {
+    text.split { !($0.isLetter || $0.isNumber) }.map { fold(String($0)) }
   }
 }
