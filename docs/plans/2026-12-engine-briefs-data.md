@@ -699,11 +699,14 @@ hint is over that pane. Lock in full screen: one hint. Close the tab while locke
 
 **Traps**
 
-- The search also matches the names of the folders above a bookmark, so "work" returns everything in a folder "Work". (read in source)
-  Proposal: keep it, and show the folder path in the row so the match makes sense.
-- Every import is in the folder "Imported", so "imp" would return all of them. **Proposed on #639:** a bookmark that matches only through
-  that name is not shown (contract rule 35). The shell already leaves it out. Skip it in the engine before the limit is applied, or 50 such matches fill
-  the answer and push out the better ones. A folder of the user's own inside it that is also called "Imported" does count.
+- A folder's name counts only for a bookmark that another word already finds. **A folder name alone finds nothing** in Chromium's
+  search (read in source), but contract rule 35 wants "work" to find what is in a folder "Work". So the engine half looks through the
+  folders itself, and the row shows the folder path so the match makes sense.
+- Every import is in the folder "Imported", so looking through that one too would answer "imp" with all of them. **Proposed on #639:** it
+  is not searched (rule 35), and the shell leaves out what matches only by it. Do so before the limit is applied, or 50 such matches
+  fill the answer and push out the better ones. A folder of the user's own inside it that is also called "Imported" does count.
+- Accents count in Chromium's search: "cafe" does not find a title with an accent on the e. The in-memory engine is more lenient, and rule
+  35 does not test it.
 - It looks at 1000 candidates at most. (read in source) With many bookmarks a short text can miss some.
 - Until the model has loaded, answer with an empty list, never wait. In private windows use the same call; reading leaves
 no trace. (assumption)
