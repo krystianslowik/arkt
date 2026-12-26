@@ -29,7 +29,13 @@ final class MessagePanel: AnchoredPanel {
   private let behind = PopoverBodyView(content: NSView())
   private var width: CGFloat
   /// The widest a status line may be; the find bar can take some of the page.
-  var statusWidth: CGFloat { didSet { if statusWidth != oldValue { layoutContent() } } }
+  var statusWidth: CGFloat {
+    didSet {
+      guard statusWidth != oldValue else { return }
+      layoutContent()
+      keepKeyboardFocus()                                // the width can hide or show a line's button
+    }
+  }
 
   var onChoice: (@MainActor (PermissionRequest, PermissionChoice) -> Void)?
   var onAction: (@MainActor (Infobar, InfobarAction) -> Void)?
@@ -229,7 +235,6 @@ final class MessagePanel: AnchoredPanel {
     guard width != self.width else { return }
     self.width = width
     layoutContent()
-    keepKeyboardFocus()                                  // the width can hide or show a button
   }
 
   func reposition(anchoredTo anchor: NSRect) {
