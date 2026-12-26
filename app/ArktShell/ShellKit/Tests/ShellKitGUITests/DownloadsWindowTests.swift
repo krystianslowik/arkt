@@ -382,14 +382,14 @@ final class DownloadsWindowTests: XCTestCase {
   /// A file name is found by its plain letters, a host only by its own (#1262).
   func testSearchKeepsTheLettersOfAHost() throws {
     let library = center.library
-    let url = try XCTUnwrap(URL(string: "https://stra\u{DF}e.example/1"))
+    let url = try XCTUnwrap(URL(string: "https://xn--odz-gwa.example/1"))
     _ = engine.beginDownload(url: url, filename: "\u{17B}\u{F3}\u{142}w.zip", totalBytes: 1_000)
     library.show(section: .downloads)
     library.setSearchText("zolw")
     XCTAssertEqual(library.listView.rows.count, 1)
-    library.setSearchText("Stra\u{DF}e")
+    library.setSearchText("\u{141}odz")
     XCTAssertEqual(library.listView.rows.count, 1, "in any case")
-    library.setSearchText("strasse")
+    library.setSearchText("lodz")
     XCTAssertEqual(library.empty, .noMatches)
   }
 

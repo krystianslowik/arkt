@@ -7,7 +7,8 @@ import Testing
 /// #1262: letters that are no accented ones for Unicode are found by plain ones, in names only.
 struct SearchTextTests {
   private static let turtle = "\u{17B}\u{F3}\u{142}w b\u{142}otny"
-  private static let lookalike = URL(string: "https://\u{142}odz.example/")!
+  /// "\u{142}odz.example", as the engine gives it.
+  private static let lookalike = URL(string: "https://xn--odz-gwa.example/")!
 
   @Test func theLettersAreFoldedInSmallAndCapital() {
     #expect(SearchText.fold("\u{142}\u{F8}\u{111}\u{127}\u{131}\u{E6}\u{153}\u{DF}") == "lodhiaeoess")
@@ -30,12 +31,14 @@ struct SearchTextTests {
   @Test func aHostKeepsItsSharpS() {
     #expect(SearchText.shownHost("STRA\u{1E9E}E.example") == "stra\u{DF}e.example")
     #expect(SearchText.address("Stra\u{DF}e") == "stra\u{DF}e")
-    let url = URL(string: "https://stra\u{DF}e.example/")!
+    // Such a host is always shown encoded (`HostDisplay`), so no spelling of the word finds it.
+    let url = URL(string: "https://xn--strae-oqa.example/")!
     let page = CommandBarResults.MatchText(title: "Map", url: url)
     #expect(WordStartMatch("strasse").quality(page) == nil)
-    #expect(WordStartMatch("stra\u{DF}e").quality(page) == 2)
+    #expect(WordStartMatch("xn--strae").quality(page) == 2)
     #expect(!CommandBarResults.shownHost(of: url, contains: "strasse"))
-    #expect(CommandBarResults.shownHost(of: url, contains: "Stra\u{DF}e"))
+    #expect(CommandBarResults.shownHost(of: Self.lookalike, contains: "\u{141}odz"))
+    #expect(!CommandBarResults.shownHost(of: Self.lookalike, contains: "lodz"))
   }
 
   private func marked(_ query: String, in title: String) -> [String] {

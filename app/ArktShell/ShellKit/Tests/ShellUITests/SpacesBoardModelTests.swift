@@ -86,11 +86,11 @@ struct SpacesBoardModelTests {
     #expect(model.columns().allSatisfy { $0.lines.isEmpty })
     // A Split View without a name shows the host of its untitled tab.
     let pair = source.addSplit(in: .today(home))
-    _ = tab("", .split(pair), host: "stra\u{DF}e.example")
+    _ = tab("", .split(pair), host: "\u{142}odz.example")
     _ = tab("Guide", .split(pair))
-    model.query = "strasse"
+    model.query = "lodz"
     #expect(try column(home, model).lines.isEmpty)
-    for query in ["Stra\u{DF}e", "guide"] {
+    for query in ["\u{141}odz", "guide"] {
       model.query = query
       #expect(try column(home, model).lines == [.heading(.today), .row(pair, level: 0)], "\(query)")
     }
