@@ -207,7 +207,7 @@ final class ProfilesSettingsTests: XCTestCase {
     let f = try make()
     try f.press("profile.\(f.old)")
     try f.type("work")
-    XCTAssertTrue(f.texts.contains("Another profile is called \"Work\"."))
+    XCTAssertTrue(f.texts.contains("Another profile is called \u{201C}Work\u{201D}."))
     try f.key(Self.returnKey)
     XCTAssertEqual(f.names, ["Default", "Work", "Old"])
     try f.type("")

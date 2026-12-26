@@ -875,7 +875,13 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// opens in that profile's engine window; nil while the profile is not open (#101). A row whose page is live
   /// in another window gets that page moved here instead (Tab Handoff, #300).
   func openEngineTab(for node: NodeID) -> TabID? {
-    if let existing = tabsByNode[node] { return existing }
+    if let existing = tabsByNode[node] {
+      if hasPageOfItsProfile(node, existing) { return existing }
+      // The row's profile changed without `ProfileMover`: its page has the old one's sign-ins and is not shown again.
+      guard case .released(let tab, _, _) = releaseLiveTab(of: node) else { return nil }
+      splitState.closedPanes.remove(node)                         // it did not close for the user
+      engine.closeTab(tab, mode: .skipUnloadHandlers)
+    }
     guard case .tab(_, let url, _)? = sidebar.node(node) else { return nil }
     let slot = self.slot(of: engineProfile(of: node))
     guard isOpen(slot.profile) else { return nil }

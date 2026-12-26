@@ -35,7 +35,7 @@ struct ProfileTextsTests {
     let texts = [0, 1, 4].map { ProfileDialogs.delete(profile(favorites: $0)).paragraphs.dropFirst().map(\.text) }
     #expect(texts == [[], ["Its Favorite moves to the Archive."], ["Its 4 Favorites move to the Archive."]])
     let content = ProfileDialogs.delete(profile())
-    #expect(content.title == "Delete the profile \"Old client\"?")
+    #expect(content.title == "Delete the profile \u{201C}Old client\u{201D}?")
     #expect(content.defaultButton == .none)
     #expect(content.isDestructive)
   }
@@ -54,7 +54,7 @@ struct ProfileTextsTests {
     var question = SpaceProfileQuestion(space: "Reading", profile: "Work", tabs: 3, hasOpenPage: true)
     #expect(question.title == "Use the Work profile in Reading?")
     #expect(question.text == "Its pages reload with the Work profile's sign-ins and cookies. Text you typed in them is "
-      + "lost. Reading then shows the Work profile's Favorites.")
+      + "lost. Back and forward start again. Reading then shows the Work profile's Favorites.")
     question.hasOpenPage = false
     #expect(question.text == "Its tabs open with the Work profile's sign-ins and cookies. "
       + "Reading then shows the Work profile's Favorites.")

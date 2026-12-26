@@ -16,10 +16,11 @@ struct ProfileMoveQuestion: Equatable {
     return switch (tabs == 1, hasOpenPage) {
     case (true, true):
       "\(uses) The page reloads there, with the \(profile) profile's sign-ins and cookies. "
-        + "Text you typed in it is lost."
+        + "Text you typed in it is lost. Back and forward start again."
     case (true, false): "\(uses) The page opens there with the \(profile) profile's sign-ins and cookies."
     case (false, true):
-      "\(uses) The pages reload there, with that profile's sign-ins and cookies. Text you typed in them is lost."
+      "\(uses) The pages reload there, with that profile's sign-ins and cookies. Text you typed in them is lost. "
+        + "Back and forward start again."
     case (false, false): "\(uses) The pages open there with that profile's sign-ins and cookies."
     }
   }
@@ -48,7 +49,7 @@ struct SpaceProfileQuestion: Equatable {
     var parts: [String] = []
     if hasOpenPage {
       parts.append("Its pages reload with the \(profile) profile's sign-ins and cookies. "
-        + "Text you typed in them is lost.")
+        + "Text you typed in them is lost. Back and forward start again.")
     } else if tabs > 0 {
       parts.append("Its tabs open with the \(profile) profile's sign-ins and cookies.")
     }

@@ -30,8 +30,12 @@ extension ShellWindowController {
   /// The engine window for the pages of `slot`'s profile, created now when there is none yet. Nil while the profile is
   /// not open; its pages never open in another one (#101).
   func ensureEngineWindow(in slot: EngineWindowSlot) -> EngineWindowID? {
-    if slot.profile == .default { return ensureEngineWindow() }
     if let window = slot.window { return window }
+    if slot.profile == .default {
+      let id = ensureEngineWindow()
+      if slot !== frontSlot { engine.sendToBack(id) }
+      return id
+    }
     guard let id = engine.createWindow(host: slot.host, profile: slot.profile) else { return nil }
     if slot.window == nil { attach(id, to: slot) }
     if slot !== frontSlot { engine.sendToBack(id) }     // a new one is in front when no other is

@@ -23,10 +23,12 @@ extension ShellWindowController: LittleArktFlightDestination {
     sidebar.space(space).map { EngineProfileID($0.profile) } == engineProfile(ofTab: tab)
   }
 
-  /// `space` has another profile: the address of `tab` opens there as a new page, and the old one closes. False when
-  /// it could not open yet: the new row stays and opens with its profile, and so does the old page.
+  /// `space` has another profile: the address of `tab` opens there as a new page, and the old one closes. The question
+  /// comes before (`ShellWindowSet.prepareOpenIn`), and opens the profile. False when it is not open or its page cannot
+  /// be made: then nothing changed, and the old page stays.
   private func openAddress(of tab: TabID, in space: SpaceID) -> Bool {
-    guard !isPrivateWindow, let snapshot = engine.snapshot(of: tab) else { return false }
+    guard !isPrivateWindow, let snapshot = engine.snapshot(of: tab),
+          let profile = sidebar.space(space)?.profile, isOpen(EngineProfileID(profile)) else { return false }
     let url = snapshot.url ?? Self.blankPage
     let title = snapshot.title.isEmpty ? HostDisplay.savedTitle(for: url) : snapshot.title
     let node: NodeID
@@ -38,7 +40,10 @@ extension ShellWindowController: LittleArktFlightDestination {
     }
     activate(node: node)
     window?.makeKeyAndOrderFront(nil)
-    guard tabsByNode[node] != nil else { return false }
+    guard tabsByNode[node] != nil else {
+      sidebar.removeNode(node)                    // or a second try would add a second row
+      return false
+    }
     engine.closeTab(tab, mode: .skipUnloadHandlers)
     return true
   }

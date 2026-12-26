@@ -528,6 +528,132 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertFalse(f.window.isClosed)
   }
 
+  // MARK: Pages that must not reach the wrong profile
+
+  /// A Space gets another profile past `ProfileMover`: neither the page on screen nor one at the back stays.
+  func testAChangedSpaceNeverShowsAPageOfItsOldProfile() throws {
+    let f = try makeFixture()
+    let back = try f.load(f.homeTabs[1]), front = try f.load(f.homeTabs[0])
+    XCTAssertTrue(f.source.setProfile(f.home, to: f.work.rawValue))
+    waitUntil("the row's page is Work's") { (try? f.profile(ofPage: f.homeTabs[0])) == f.work }
+    XCTAssertNil(f.engine.snapshot(of: front))
+    f.window.activate(node: f.homeTabs[1])
+    XCTAssertEqual(try f.profile(ofPage: f.homeTabs[1]), f.work)
+    XCTAssertNil(f.engine.snapshot(of: back))
+    XCTAssertEqual(f.window.currentTab, f.window.engineTab(of: f.homeTabs[1]))
+  }
+
+  func testAPrivateWindowBesideTwoProfilesUsesNeitherEngineWindow() throws {
+    let f = try makeFixture()
+    try f.load(f.officeTabs[0])
+    try f.load(f.homeTabs[0])
+    let hidden = f.set.openWindow(opensFirstTab: false, kind: .incognito)
+    hidden.openPrivately(EngineWorld.url("private"))
+    let engineWindow = try XCTUnwrap(hidden.engineWindow)
+    XCTAssertFalse([f.engineWindow(.default), f.engineWindow(f.work)].contains(engineWindow))
+    let page = try XCTUnwrap(hidden.currentTab)
+    _ = f.dropOnto(f.office, [f.homeTabs[0]])
+    XCTAssertEqual(hidden.currentTab, page, "a move leaves it alone")
+    XCTAssertEqual(f.engine.snapshot(of: page)?.window, engineWindow)
+  }
+
+  func testAPageGoesToAnotherWindowInsideItsProfile() throws {
+    let f = try makeFixture()
+    let page = try f.load(f.officeTabs[0])
+    let second = f.set.openWindow(opensFirstTab: false)
+    second.activate(node: f.officeTabs[0])
+    XCTAssertEqual(second.engineTab(of: f.officeTabs[0]), page, "no reload")
+    XCTAssertNil(f.window.engineTab(of: f.officeTabs[0]))
+    XCTAssertEqual(f.engine.snapshot(of: page)?.window, second.slots[f.work]?.window)
+  }
+
+  func testAMoveOfAPageThatWaitsForAnAnswerSaysSo() throws {
+    let f = try makeFixture()
+    let page = try f.load(f.homeTabs[0])
+    f.engine.holdClose(page)
+    f.engine.closeTab(page)
+    XCTAssertEqual(f.engine.snapshot(of: page)?.isClosing, true, "the case under test")
+    var errors: [String] = []
+    _ = f.set.profileMover.move([f.homeTabs[0]], to: .today(f.office), on: nil, onError: { errors.append($0) }) {
+      XCTFail("nothing moves")
+      return false
+    }
+    XCTAssertEqual(errors, [ProfileMover.waitsToClose])
+    XCTAssertEqual(f.window.engineTab(of: f.homeTabs[0]), page)
+  }
+
+  // MARK: Little Arkt's Open in, across profiles
+
+  private func littleArkt(_ f: Fixture) throws -> (LittleArktWindowController, TabID) {
+    f.set.littleArktConfigure = { $0.drivesDisplayLink = false }
+    let little = f.set.openLittleArkt(url: EngineWorld.url("little"))
+    let tab = try XCTUnwrap(little.shownTab)
+    little.finishMotion()
+    return (little, tab)
+  }
+
+  func testOpenInAsksAndOpensThePageInTheOtherProfile() throws {
+    let f = try makeFixture()
+    try f.load(f.homeTabs[0])
+    let (little, tab) = try littleArkt(f)
+    f.agrees = false
+    little.openIn(space: f.office)
+    little.finishMotion()
+    XCTAssertEqual(f.questions, [ProfileMoveQuestion(tabs: 1, destination: "Office", profile: "Work",
+                                                     hasOpenPage: true)])
+    XCTAssertNotNil(f.engine.snapshot(of: tab))
+    XCTAssertEqual(f.source.children(of: .today(f.office)), f.officeTabs)
+
+    f.agrees = true
+    little.openIn(space: f.office)
+    little.finishMotion()
+    XCTAssertNil(f.engine.snapshot(of: tab))
+    let row = try XCTUnwrap(f.source.children(of: .today(f.office)).first)
+    XCTAssertFalse(f.officeTabs.contains(row))
+    XCTAssertEqual(try f.profile(ofPage: row), f.work)
+  }
+
+  func testOpenInWaitsForItsProfileAndAddsOneRow() throws {
+    let f = try makeFixture(opensWork: false)
+    try f.load(f.homeTabs[0])
+    f.engine.heldProfiles = [f.work]
+    let (little, tab) = try littleArkt(f)
+    little.openIn(space: f.office)
+    waitUntil("the profile is asked for") { f.engine.waitingOpens(of: f.work) == 1 }
+    XCTAssertEqual(f.source.children(of: .today(f.office)), f.officeTabs, "no row before the profile is open")
+    f.engine.finishOpening(f.work)
+    waitUntil("the page moves") {
+      little.finishMotion()
+      return f.engine.snapshot(of: tab) == nil
+    }
+    XCTAssertEqual(f.source.children(of: .today(f.office)).count, f.officeTabs.count + 1)
+  }
+
+  func testOpenInKeepsThePageWhenTheProfileDoesNotOpen() throws {
+    let f = try makeFixture(opensWork: false)
+    try f.load(f.homeTabs[0])
+    f.engine.failingProfiles = [f.work]
+    var told: [String] = []
+    f.set.profileMover.tell = { text, _ in told.append(text) }
+    let (little, tab) = try littleArkt(f)
+    little.openIn(space: f.office)
+    waitUntil("the failure") { told.count == 1 }
+    XCTAssertEqual(told, [ProfileMover.failure(of: "Work")])
+    XCTAssertEqual(little.shownTab, tab)
+    XCTAssertEqual(f.source.children(of: .today(f.office)), f.officeTabs)
+  }
+
+  func testOpenInInsideAProfileIsNotAsked() throws {
+    let f = try makeFixture()
+    try f.load(f.homeTabs[0])
+    let (little, tab) = try littleArkt(f)
+    little.openIn(space: f.home)
+    little.flight?.runToEnd()
+    little.finishMotion()
+    XCTAssertEqual(f.questions, [])
+    XCTAssertNotNil(f.engine.snapshot(of: tab), "the page itself moved")
+  }
+
   func testWordsOfTheQuestion() {
     func text(_ tabs: Int, _ isOpen: Bool) -> String {
       ProfileMoveQuestion(tabs: tabs, destination: "Personal", profile: "Default", hasOpenPage: isOpen).text
@@ -535,9 +661,9 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertEqual(ProfileMoveQuestion(tabs: 12, destination: "Personal", profile: "Default", hasOpenPage: true).title,
                    "Move 12 tabs to Personal?")
     XCTAssertEqual(text(1, true), "Personal uses the Default profile. The page reloads there, with the Default "
-      + "profile's sign-ins and cookies. Text you typed in it is lost.")
+      + "profile's sign-ins and cookies. Text you typed in it is lost. Back and forward start again.")
     XCTAssertEqual(text(12, true), "Personal uses the Default profile. The pages reload there, with that profile's "
-      + "sign-ins and cookies. Text you typed in them is lost.")
+      + "sign-ins and cookies. Text you typed in them is lost. Back and forward start again.")
     XCTAssertEqual(text(1, false), "Personal uses the Default profile. The page opens there with the Default "
       + "profile's sign-ins and cookies.")
   }

@@ -35,7 +35,7 @@ public enum ProfileNameProblem: Equatable, Sendable {
   var text: String {
     switch self {
     case .empty: "A profile needs a name."
-    case .taken(let name): "Another profile is called \"\(name)\"."
+    case .taken(let name): "Another profile is called \u{201C}\(name)\u{201D}."
     }
   }
 }
@@ -107,13 +107,13 @@ enum ProfileDialogs {
     } else if profile.favorites > 1 {
       paragraphs.append(.init("Its \(profile.favorites) Favorites move to the Archive."))
     }
-    return DialogContent(title: "Delete the profile \"\(profile.name)\"?", paragraphs: paragraphs,
+    return DialogContent(title: "Delete the profile \u{201C}\(profile.name)\u{201D}?", paragraphs: paragraphs,
                          primaryTitle: "Delete Profile", cancelTitle: "Cancel", defaultButton: .none,
                          isDestructive: true, primaryHelp: "Deletes the profile")
   }
 
   static func notDeleted(_ name: String) -> DialogContent {
-    DialogContent(title: "The profile \"\(name)\" wasn't deleted",
+    DialogContent(title: "The profile \u{201C}\(name)\u{201D} wasn't deleted",
                   paragraphs: [.init("Close the windows that use it, then try again.")], primaryTitle: "OK")
   }
 

@@ -38,6 +38,11 @@ public final class ProfileMover {
     }
   }
 
+  /// Shows a failure on `window`; tests replace it.
+  lazy var tell: @MainActor (String, NSWindow?) -> Void = { [weak self] text, window in
+    self?.present(DialogContent(title: text, primaryTitle: "OK"), on: window) { _ in }
+  }
+
   private func present(_ content: DialogContent, on window: NSWindow?, answer: @escaping @MainActor (Bool) -> Void) {
     guard let window, window.attachedSheet == nil else { return answer(false) }
     let sheet = DialogSheet(content: content)
@@ -71,17 +76,42 @@ public final class ProfileMover {
       guard confirmed else { return }
       self?.open(EngineProfileID(profile), onFailure: { onError(Self.failure(of: name)) }) { [weak self] in
         // Another window or an automatic pass can have changed the sidebar meanwhile.
-        guard let self, source.profile(at: location) == profile,
-              tabsChangingProfile(nodes, to: location) == tabs else { return }
-        exchange(tabs, write: write)
+        guard let self else { return }
+        guard source.profile(at: location) == profile, tabsChangingProfile(nodes, to: location) == tabs else {
+          return onError(Self.changedMeanwhile)
+        }
+        if isWaitingToClose(tabs) { return onError(Self.waitsToClose) }
+        exchange(tabs, write: write)                      // `write` says why it failed
       }
     }
     return true
   }
 
-  static func failure(of profile: String) -> String { "The \(profile) profile didn't open, so nothing moved." }
+  /// The same for the page of a Little Arkt window, which has no row yet. `go` moves it, and answers false when the
+  /// place changed meanwhile. Failures show on `window`.
+  func movePage(to space: String, profile: String, on window: NSWindow?, go: @escaping @MainActor () -> Bool) {
+    let name = source.shownProfileName(profile)
+    ask(ProfileMoveQuestion(tabs: 1, destination: space, profile: name, hasOpenPage: true), window) { [weak self] in
+      guard $0, let self else { return }
+      open(EngineProfileID(profile), onFailure: { [weak self] in self?.tell(Self.failure(of: name), window) },
+           then: { [weak self] in if !go() { self?.tell(Self.changedMeanwhile, window) } })
+    }
+  }
 
-  private func open(_ profile: EngineProfileID, onFailure: @escaping @MainActor () -> Void,
+  static func failure(of profile: String) -> String { "The \(profile) profile didn't open, so nothing moved." }
+  static let changedMeanwhile = "The sidebar changed meanwhile, so nothing moved."
+  static let waitsToClose = "A page is waiting for your answer, so nothing moved."
+
+  /// A close of one of `tabs` waits for the user's answer: that comes first.
+  private func isWaitingToClose(_ tabs: [NodeID]) -> Bool {
+    windows().contains { window in
+      !window.isPrivateWindow && tabs.contains { node in
+        window.engineTab(of: node).map { engine.snapshot(of: $0)?.isClosing ?? true } ?? false
+      }
+    }
+  }
+
+  func open(_ profile: EngineProfileID, onFailure: @escaping @MainActor () -> Void,
                     then body: @escaping @MainActor () -> Void) {
     if profile == .default || engine.isProfileOpen(profile) { return body() }
     Task { [engine] in
@@ -165,8 +195,11 @@ public final class ProfileMover {
     guard let info = source.space(space), info.profile != profile else { return done(.unchanged) }
     let old = info.profile, tabs = self.tabs(of: space), name = source.shownProfileName(profile)
     let change: @MainActor () -> Void = { [weak self] in
-      guard let self, source.space(space)?.profile == old,
-            exchange(self.tabs(of: space), write: { self.source.setProfile(space, to: profile) }) else {
+      guard let self, source.space(space)?.profile == old else { return done(.unchanged) }
+      if isWaitingToClose(self.tabs(of: space)) {
+        return done(.failed("A page is waiting for your answer, so \(info.title) keeps its profile."))
+      }
+      guard exchange(self.tabs(of: space), write: { self.source.setProfile(space, to: profile) }) else {
         return done(.unchanged)
       }
       if !hasSpace(old) { closeFavorites(of: old) }

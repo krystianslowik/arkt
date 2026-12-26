@@ -159,11 +159,11 @@ Default again.
 | Note under Spaces | Pick the profile each Space uses. Its name, icon and theme are in its header in the sidebar. |
 | Same, one profile | Change a Space's name, icon and theme from its header in the sidebar. |
 | Note under Profiles | Each profile keeps its own Favorites, history, cookies, passwords and extensions. |
-| Name taken | Another profile is called "Work". |
+| Name taken | Another profile is called “Work”. |
 | Name empty | A profile needs a name. |
-| Move, one tab | **Move this tab to Personal?** Personal uses the Default profile. The page reloads there, with the Default profile's sign-ins and cookies. Text you typed in it is lost. Cancel, **Move** |
-| Move, several | **Move 12 tabs to Personal?** Personal uses the Default profile. The pages reload there, with that profile's sign-ins and cookies. Text you typed in them is lost. Cancel, **Move** |
-| Space | **Use the Work profile in Reading?** Its pages reload with the Work profile's sign-ins and cookies. Text you typed in them is lost. Reading then shows the Work profile's Favorites. Cancel, **Use Profile** |
+| Move, one tab | **Move this tab to Personal?** Personal uses the Default profile. The page reloads there, with the Default profile's sign-ins and cookies. Text you typed in it is lost. Back and forward start again. Cancel, **Move** |
+| Move, several | **Move 12 tabs to Personal?** Personal uses the Default profile. The pages reload there, with that profile's sign-ins and cookies. Text you typed in them is lost. Back and forward start again. Cancel, **Move** |
+| Space | **Use the Work profile in Reading?** Its pages reload with the Work profile's sign-ins and cookies. Text you typed in them is lost. Back and forward start again. Reading then shows the Work profile's Favorites. Cancel, **Use Profile** |
 | Same, no page open | Its tabs open with the Work profile's sign-ins and cookies. Reading then shows the Work profile's Favorites. |
 | Added, last Space of a profile with an open Favorite | Open pages of the Default profile's Favorites close, and text you typed in them is lost. |
 | Move, no page open | **Move this tab to Personal?** Personal uses the Default profile. The page opens there with the Default profile's sign-ins and cookies. (Several: "The pages open there with that profile's ...") Cancel, **Move** |

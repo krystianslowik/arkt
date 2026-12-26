@@ -376,14 +376,14 @@ extension SidebarSource {
     return nil
   }
 
-  /// The Space whose pinned or Today section holds `id`, walking up through folders and splits.
-  /// Nil for favorites (they belong to a profile, not a Space) and unknown nodes.
   /// The profile whose pages `id` opens (#101): its Space's, or that of its Favorites. Nil for a row that is gone.
   func profile(of id: NodeID) -> String? {
     if case .favorites(let profile)? = section(containing: id) { return profile }
     return spaceID(containing: id).flatMap { space($0) }?.profile
   }
 
+  /// The Space whose pinned or Today section holds `id`, walking up through folders and splits.
+  /// Nil for favorites (they belong to a profile, not a Space) and unknown nodes.
   public func spaceID(containing id: NodeID) -> SpaceID? {
     var current = id
     for _ in 0..<64 {                       // depth guard against a malformed source

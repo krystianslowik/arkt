@@ -156,6 +156,9 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   /// Moves `tab` into the main window as the first Today tab of `space` (nil: the target Space); false when it could
   /// not, and the page stays here. The page's pending dialog goes with it.
   var onOpenIn: @MainActor (TabID, SpaceID?, JavaScriptDialog?) -> Bool = { _, _, _ in false }
+  /// Runs before a page leaves for `space` (nil: the target Space): `go` at once, or after the question when that Space
+  /// has another profile (#101). Without `go` the page stays.
+  var prepareOpenIn: @MainActor (_ space: SpaceID?, _ go: @escaping @MainActor () -> Void) -> Void = { _, go in go() }
   /// The chooser's Open in New Window (#356): moves `tab` into a new main window, on the Space Open in names; false
   /// when it could not, and the page stays here.
   var onOpenInNewWindow: @MainActor (TabID, JavaScriptDialog?) -> Bool = { _, _ in false }
@@ -633,13 +636,13 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   /// this window fades out (0.12 s), then the tab moves. A close held at a leave-site prompt is forgotten: the page
   /// moves on.
   func openIn(space: SpaceID? = nil) {
-    send(.openIn(space, newWindow: false))
+    prepareOpenIn(space) { [weak self] in self?.send(.openIn(space, newWindow: false)) }
   }
 
   /// The chooser's Open in New Window (#356): this window fades out (0.12 s), then the tab moves into a new main
   /// window as its first Today tab, selected. No flight: the window it lands in is not on screen yet.
   func openInNewWindow() {
-    send(.openIn(nil, newWindow: true))
+    prepareOpenIn(nil) { [weak self] in self?.send(.openIn(nil, newWindow: true)) }
   }
 
   /// The fade ended: the page moves, unless the engine closed the window meanwhile (the page closed itself, #881),

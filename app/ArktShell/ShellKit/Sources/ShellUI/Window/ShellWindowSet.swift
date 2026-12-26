@@ -533,16 +533,19 @@ public final class ShellWindowSet {
   }
 
   /// Opt-Cmd-click on a Today tab (#356, BH-132): a new Little Arkt window takes `tab`, a page another window let go
-  /// of, with its history and state (`moveTab`, no reload); its pending dialog and question come with it.
+  /// of, with its history and state (`moveTab`, no reload); its pending dialog and question come with it. Nil when its
+  /// profile gets no window: the page never opens in another one.
   @discardableResult
   func openLittleArkt(moving tab: TabID, dialog: JavaScriptDialog?,
-                      question: PermissionRequest? = nil) -> LittleArktWindowController {
+                      question: PermissionRequest? = nil) -> LittleArktWindowController? {
     let little = makeLittleArkt(isPopup: false, frame: nextLittleArktFrame())
     // The page's own profile, which is open as the page is: it can only move there (#610).
     let profile = engine.snapshot(of: tab)?.window.map { engine.profile(of: $0) } ?? .default
     little.profile = profile
-    let id = engine.createWindow(host: little.engineHost, profile: profile)
-      ?? engine.createWindow(host: little.engineHost)
+    guard let id = engine.createWindow(host: little.engineHost, profile: profile) else {
+      little.window.close()
+      return nil
+    }
     little.adopt(engineWindow: id)
     if let dialog { little.javaScriptDialogs.adopt(dialog) }
     guard engine.canMoveTab(tab, to: id) else {              // #610: its address opens instead
@@ -561,13 +564,27 @@ public final class ShellWindowSet {
   /// window closes), and every window that was left on the row's handoff placeholder moves on. False when its close
   /// is held behind a leave-site prompt (it stays).
   private func moveToLittleArkt(_ node: NodeID, url: URL) -> Bool {
+    let holder = controllers.first { $0.engineTab(of: node) != nil }
+    let wasShown = holder?.currentNode == node
     switch releaseLiveTab(of: node, for: nil) {
     case .held:
       return false
     case .released(let tab, let dialog, let question):
-      openLittleArkt(moving: tab, dialog: dialog, question: question)
+      if openLittleArkt(moving: tab, dialog: dialog, question: question) == nil {
+        holder?.splitState.closedPanes.remove(node)
+        _ = holder?.adoptHandedOffTab(tab, for: node, dialog: dialog, question: question)
+        if wasShown { holder?.activate(node: node) }
+        return false
+      }
     case .notLive:
       let profile = sidebar.profile(of: node).map { EngineProfileID($0) } ?? .default
+      guard profile == .default || engine.isProfileOpen(profile) else {
+        openProfile(profile) { [weak self] in
+          guard let self, sidebar.profile(of: node) == profile.rawValue else { return }
+          _ = moveToLittleArkt(node, url: url)
+        }
+        return true
+      }
       guard openLittleArkt(url: url, profile: profile) != nil else { return false }
     }
     let followUps = controllers.compactMap { $0.afterRowLeaves(node) }
@@ -597,6 +614,10 @@ public final class ShellWindowSet {
       guard let self else { return false }
       let target = self.primaryRegular ?? self.openWindow(opensFirstTab: false)
       return target.receiveMovedTab(tab, in: space, dialog: dialog, question: little?.messageCards.pending[tab])
+    }
+    little.prepareOpenIn = { [weak self, weak little] space, go in
+      guard let self, let little else { return }
+      prepareOpenIn(space, from: little, go: go)
     }
     little.onOpenInNewWindow = { [weak self, weak little] tab, dialog in    // the chooser's Open in New Window (#356)
       guard let self else { return false }
