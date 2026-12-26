@@ -14,7 +14,7 @@ extension LittleArktWindowController {
         isLoading: true, dialogShown: shownTab.map { javaScriptDialogs.pending[$0] != nil } ?? false,
         tabFullscreen: shownTab.flatMap { engine.snapshot(of: $0)?.isTabFullscreen } ?? false,
         sheetAttached: !window.sheets.isEmpty, menuOpen: isChooserOpen, windowFullScreen: false)
-        || window.firstResponder is NSText
+        || FullScreenPresenter.isEditing(window.firstResponder)
     }
     window.keepsFullScreenOnEscape = { [weak presenter] in presenter?.ownsEscape ?? false }
     return presenter

@@ -99,6 +99,9 @@ public struct EngineHarness {
   public let crashTab: EngineTabAction?
   /// An extension the engine can uninstall, listed in the given windows (rule 27, #721). Nil: not applicable.
   public let removableExtension: RemovableExtension?
+  /// Makes the page of `id` take the screen, as `requestFullscreen()` with a user gesture does (rule 33, #613). Nil:
+  /// not applicable (a real engine needs a real screen for it).
+  public let enterFullScreen: EngineTabAction?
 
   public init(makeEngine: @escaping @MainActor () -> any EngineClient,
               pageURL: @escaping @MainActor (String) throws -> URL,
@@ -123,7 +126,8 @@ public struct EngineHarness {
               leaveLink: EngineTabAction? = nil,
               downloads: DownloadDrivers? = nil,
               crashTab: EngineTabAction? = nil,
-              removableExtension: RemovableExtension? = nil) {
+              removableExtension: RemovableExtension? = nil,
+              enterFullScreen: EngineTabAction? = nil) {
     self.makeEngine = makeEngine; self.pageURL = pageURL; self.settle = settle
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
     self.engineCreateTab = engineCreateTab; self.engineCloseTab = engineCloseTab
@@ -138,13 +142,18 @@ public struct EngineHarness {
     self.downloads = downloads
     self.crashTab = crashTab
     self.removableExtension = removableExtension
+    self.enterFullScreen = enterFullScreen
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
   /// present.
   public static func inMemory() -> EngineHarness {
     EngineHarness(
-      makeEngine: { InMemoryEngine() },
+      makeEngine: {
+        let engine = InMemoryEngine()
+        engine.fullScreen = InMemoryFullScreen(of: engine)
+        return engine
+      },
       pageURL: { title in URL(string: "arkt-test://page/\(title)")! },
       settle: { engine, id in
         guard let engine = engine as? InMemoryEngine, let url = engine.snapshot(of: id)?.url else { return }
@@ -194,7 +203,8 @@ public struct EngineHarness {
         let action = ExtensionAction(id: "contract-removable", name: "Contract removable")
         for window in windows { engine.setExtensionActions(engine.extensionActions(in: window) + [action], in: window) }
         return action.extensionID
-      }
+      },
+      enterFullScreen: { engine, id in (try inMemory(engine).fullScreen as? InMemoryFullScreen)?.enter(id) }
     )
   }
 
@@ -308,6 +318,11 @@ public struct EngineHarness {
 ///     of every window that listed it, announced with `.extensionActionsChanged` on each; with Report abuse off it
 ///     opens no tab. An id the engine does not have changes nothing. Not applicable to an engine without
 ///     `EngineExtensions` or without the `removableExtension` driver.
+///
+/// 33. Full screen (#613, #626). A page that takes the screen is reported on its window, and on no other, with
+///     `.exclusiveAccessChanged`, naming the tab and its site's host. `exitFullScreen(in:)` returns before anything is
+///     left; then the window reports nil. For a window that is not in full screen, or not the engine's, it reports
+///     nothing. Needs `enterFullScreen`. Not applicable to an engine whose `fullScreen` is nil.
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

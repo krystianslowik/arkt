@@ -23,7 +23,7 @@ extension ShellWindowController {
   /// tab's only while the first responder is inside that tab's page, so an Esc from the other pane of a split, or
   /// from anywhere else in the window, stops nothing.
   func stopLoadingOnEscape(_ event: NSEvent, in tab: TabID?) -> Bool {
-    guard event.keyCode == 53, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
+    guard event.keyCode == 53, !event.isARepeat, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
           let engineWindow, let active = engine.latestActiveTab(in: engineWindow) else { return false }
     if let tab {
       guard tab == active else { return false }

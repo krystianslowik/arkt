@@ -12,6 +12,8 @@ import XCTest
 @MainActor
 final class FullScreenTests: XCTestCase {
   private var sets: [ShellWindowSet] = []
+  /// The clock of the fixture made last; keys carry its time.
+  private var bench: Bench?
 
   override func setUp() async throws {
     _ = NSApplication.shared
@@ -26,6 +28,7 @@ final class FullScreenTests: XCTestCase {
       set.closeAllForTesting()
     }
     sets = []
+    bench = nil
   }
 
   /// A clock that moves only by hand, and what the presenter said and did.
@@ -69,6 +72,7 @@ final class FullScreenTests: XCTestCase {
     let engine = InMemoryEngine()
     let seam = InMemoryFullScreen()
     let bench = Bench()
+    let world: EngineWorld
     let set: ShellWindowSet
     let controller: ShellWindowController
 
@@ -79,7 +83,8 @@ final class FullScreenTests: XCTestCase {
 
     init(offersFullScreen: Bool = true, showsPage: Bool = true, reduceMotion: Bool = false) throws {
       if offersFullScreen { engine.fullScreen = seam }
-      let source = ModelSidebarSource(sidebar: try EngineWorld.make().sidebar, now: { EngineWorld.now })
+      world = try EngineWorld.make()
+      let source = ModelSidebarSource(sidebar: world.sidebar, now: { EngineWorld.now })
       set = ShellWindowSet(engine: engine, sidebar: source, hostLookup: { [engine] in engine.host(of: $0) })
       engine.windowHostProvider = { [weak set] request in
         guard let set else { preconditionFailure("the set outlives the test") }
@@ -95,6 +100,7 @@ final class FullScreenTests: XCTestCase {
                     reduceMotion: Bool = false) throws -> Fixture {
     let fixture = try Fixture(offersFullScreen: offersFullScreen, showsPage: showsPage, reduceMotion: reduceMotion)
     sets.append(fixture.set)
+    bench = fixture.bench
     return fixture
   }
 
@@ -102,11 +108,11 @@ final class FullScreenTests: XCTestCase {
     NotificationCenter.default.post(name: NSWindow.didEnterFullScreenNotification, object: window)
   }
 
-  private func key(_ code: Int = kVK_Escape, up: Bool = false, repeats: Bool = false,
+  private func key(_ code: Int = kVK_Escape, types: String? = nil, up: Bool = false, repeats: Bool = false,
                    flags: NSEvent.ModifierFlags = [], in window: NSWindow) throws -> NSEvent {
-    let characters = code == kVK_Escape ? "\u{1b}" : "f"
+    let characters = types ?? (code == kVK_Escape ? "\u{1b}" : "f")
     return try XCTUnwrap(NSEvent.keyEvent(
-      with: up ? .keyUp : .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+      with: up ? .keyUp : .keyDown, location: .zero, modifierFlags: flags, timestamp: bench?.now ?? 0,
       windowNumber: window.windowNumber, context: nil, characters: characters,
       charactersIgnoringModifiers: characters, isARepeat: repeats, keyCode: UInt16(code)))
   }
@@ -190,6 +196,37 @@ final class FullScreenTests: XCTestCase {
                                               takesEscape: false))
     XCTAssertEqual(hint.preferredSize(in: 1600).width, 560)
     XCTAssertEqual(hint.preferredSize(in: 500).width, 452)
+  }
+
+  /// In a window as narrow as Little Arkt may be, the words get shorter before the site's name goes.
+  func testANarrowPointerHintKeepsItsSite() throws {
+    let hint = FullScreenHintView(hint: .pointer(host: "games.example"))
+    let full = FullScreenHintText(.pointer(host: "games.example"))
+    XCTAssertEqual(hint.words(in: hint.preferredSize(in: 640).width), full)
+    let narrow = hint.preferredSize(in: LittleArktLayout.minimumSize.width)
+    XCTAssertLessThanOrEqual(narrow.width, 312)
+    XCTAssertEqual(hint.words(in: narrow.width), try XCTUnwrap(full.short))
+    XCTAssertEqual(full.short?.site, "games.example")
+  }
+
+  /// A narrow split pane at the window's edge: the hint may leave the page, not the window.
+  func testAPointerHintStaysInsideTheWindow() throws {
+    let fixture = try make(), tab = try fixture.tab
+    let page = NSView(frame: NSRect(x: 0, y: 0, width: 160, height: 300))
+    try XCTUnwrap(try fixture.window.contentView).addSubview(page)
+    fixture.presenter.page = { $0 == tab ? page : nil }
+    fixture.engine.setExclusiveAccess(ExclusiveAccess(.pointer, tab: tab, host: "games.example"), in: try fixture.id)
+    let hint = try XCTUnwrap(fixture.presenter.view)
+    XCTAssertGreaterThan(hint.frame.width, 160)
+    XCTAssertEqual(hint.frame.minX, FullScreenHintView.sideMargin, accuracy: 1)
+  }
+
+  func testOnlyThisScreensTopEdgeCounts() {
+    let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+    XCTAssertTrue(FullScreenPresenter.isTopEdge(CGPoint(x: 10, y: 800), of: screen))
+    XCTAssertFalse(FullScreenPresenter.isTopEdge(CGPoint(x: 10, y: 700), of: screen))
+    XCTAssertFalse(FullScreenPresenter.isTopEdge(CGPoint(x: 1200, y: 800), of: screen), "a display beside it")
+    XCTAssertFalse(FullScreenPresenter.isTopEdge(CGPoint(x: 10, y: 900), of: screen), "a display above it")
   }
 
   func testReduceMotionKeepsOnlyTheFade() throws {
@@ -302,6 +339,99 @@ final class FullScreenTests: XCTestCase {
     XCTAssertEqual(fixture.seam.exits, [try fixture.id])
   }
 
+  /// In the sidebar and its popovers Esc closes or gives the keyboard back; an input method's Esc ends its text.
+  func testEscOfTheSidebarItsPopoversAndAnInputMethodDoesNotCount() throws {
+    let cases: [(String, @MainActor (Fixture) throws -> Void)] = [
+      ("sidebar row", { $0.controller.revealCurrentTab(nil) }),
+      ("theme creator", { fixture in
+        let sidebar = fixture.controller.sidebarController
+        sidebar.openThemeCreator(for: try XCTUnwrap(sidebar.currentSpace))
+        XCTAssertTrue(sidebar.isThemeCreatorOpen, "fixture")
+      }),
+      ("edit pin", { fixture in
+        XCTAssertTrue(fixture.controller.sidebarController.openEditPin(
+          node: fixture.world.pinned, focus: .name, currentPage: nil), "fixture")
+      }),
+      ("input method", { fixture in
+        let view = ComposingView(frame: NSRect(x: 0, y: 0, width: 10, height: 10)), window = try fixture.window
+        window.contentView?.addSubview(view)
+        XCTAssertTrue(window.makeFirstResponder(view), "fixture")
+      }),
+    ]
+    for (name, open) in cases {
+      let fixture = try make()
+      enter(try fixture.window)
+      try open(fixture)
+      try tapEscape(fixture, at: 5)
+      try tapEscape(fixture, at: 5.2)
+      XCTAssertEqual(fixture.seam.exits, [], name)
+    }
+  }
+
+  /// A busy main thread gets to the keys late: the time between two presses is the time between the keys.
+  func testPressesCountByWhenTheyWereMade() throws {
+    let fixture = try make(), window = try fixture.window
+    enter(window)
+    fixture.bench.run(to: 5)
+    let first = try key(in: window), firstUp = try key(up: true, in: window)
+    fixture.bench.run(to: 5.3)
+    let second = try key(in: window)
+    fixture.bench.run(to: 7)
+    for event in [first, firstUp, second] { fixture.presenter.watch(event) }
+    XCTAssertEqual(fixture.seam.exits, [try fixture.id])
+  }
+
+  /// The page hands an Esc back late: the second press after the window left already, then nothing for a while.
+  func testTheSecondPressThatLeftDoesNotStopTheLoadingPage() throws {
+    let fixture = try make(), window = try fixture.window, tab = try fixture.tab
+    enter(window)
+    try tapEscape(fixture, at: 5)
+    fixture.bench.run(to: 5.3)
+    let second = try key(in: window)
+    fixture.presenter.watch(second)
+    XCTAssertEqual(fixture.seam.exits.count, 1, "fixture: leaving")
+    NotificationCenter.default.post(name: NSWindow.willExitFullScreenNotification, object: window)
+    XCTAssertFalse(fixture.engine.simulateUnhandledKeyDown(second, in: tab))
+    fixture.bench.run(to: 5.4)
+    fixture.presenter.watch(try key(up: true, in: window))
+    fixture.bench.run(to: 5.8)
+    XCTAssertFalse(fixture.engine.simulateUnhandledKeyDown(second, in: tab), "the page was slow")
+    fixture.bench.run(to: 6)
+    XCTAssertTrue(fixture.engine.simulateUnhandledKeyDown(try key(in: window), in: tab), "a new press stops")
+  }
+
+  func testAHoldThatLeftDoesNotStopTheLoadingPage() throws {
+    let fixture = try make(), window = try fixture.window, tab = try fixture.tab
+    enter(window)
+    fixture.bench.run(to: 5)
+    let press = try key(in: window)
+    fixture.presenter.watch(press)
+    fixture.bench.run(to: 7.6)                                       // also when the page has the focus
+    XCTAssertEqual(fixture.seam.exits.count, 1, "fixture: leaving")
+    NotificationCenter.default.post(name: NSWindow.willExitFullScreenNotification, object: window)
+    fixture.bench.run(to: 8)
+    XCTAssertFalse(fixture.engine.simulateUnhandledKeyDown(press, in: tab), "still held")
+    XCTAssertFalse(fixture.engine.simulateUnhandledKeyDown(try key(repeats: true, in: window), in: tab))
+    fixture.presenter.watch(try key(up: true, in: window))
+    fixture.bench.run(to: 9)
+    XCTAssertFalse(fixture.engine.simulateUnhandledKeyDown(try key(repeats: true, in: window), in: tab),
+                   "a repeat is no press, whenever it comes")
+    XCTAssertTrue(fixture.engine.simulateUnhandledKeyDown(try key(in: window), in: tab))
+  }
+
+  /// The release went to another app: Esc is not full screen's for ever.
+  func testALostReleaseAfterLeavingGivesEscBack() throws {
+    let fixture = try make(), window = try fixture.window
+    enter(window)
+    fixture.bench.run(to: 5)
+    fixture.presenter.watch(try key(in: window))
+    NotificationCenter.default.post(name: NSWindow.willExitFullScreenNotification, object: window)
+    fixture.bench.run(to: 7)
+    XCTAssertTrue(fixture.presenter.ownsEscape, "held")
+    fixture.bench.isEscapeDown = false
+    XCTAssertFalse(fixture.presenter.ownsEscape)
+  }
+
   func testEscInFullScreenDoesNotStopALoadingPage() throws {
     let fixture = try make()
     XCTAssertEqual(fixture.engine.snapshot(of: try fixture.tab)?.isLoading, true, "fixture: loading")
@@ -325,6 +455,26 @@ final class FullScreenTests: XCTestCase {
     XCTAssertEqual(toggles, 2)
     window.sendEvent(try key(kVK_ANSI_F, in: window))
     XCTAssertEqual(toggles, 2, "a plain f is the page's")
+    // The key that types "f" on a Dvorak layout, the one that does not, and F's place on a Cyrillic one.
+    window.sendEvent(try key(kVK_ANSI_Y, flags: .function, in: window))
+    XCTAssertEqual(toggles, 3)
+    window.sendEvent(try key(kVK_ANSI_F, types: "u", flags: .function, in: window))
+    XCTAssertEqual(toggles, 3)
+    window.sendEvent(try key(kVK_ANSI_F, types: "\u{430}", flags: .function, in: window))
+    XCTAssertEqual(toggles, 4)
+  }
+
+  func testFnFTogglesALittleArktWindowToo() throws {
+    let fixture = try make()
+    let popup = try XCTUnwrap(fixture.engine.openEngineWindow(EngineWindowRequest(
+      kind: .page, openerWindow: try fixture.id, profile: EngineProfileID("default"),
+      initialURL: EngineWorld.url("popup"), isPopup: true)))
+    let window = try XCTUnwrap(fixture.set.littleArkts.first { $0.engineWindow == popup }).window
+    var toggles = 0
+    window.toggleFullScreenByKey = { _ in toggles += 1 }
+    window.sendEvent(try key(kVK_ANSI_F, flags: .function, in: window))
+    XCTAssertTrue(window.performKeyEquivalent(with: try key(kVK_ANSI_F, flags: .function, in: window)))
+    XCTAssertEqual(toggles, 2)
   }
 
   func testNewWindowsFollowAFullScreenWindow() throws {
@@ -353,16 +503,18 @@ final class FullScreenTests: XCTestCase {
     }
     let folder = URL(filePath: path)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let hints: [(String, FullScreenModel.Hint)] = [
-      ("window", .window), ("hold", .keepHolding), ("page", .page(host: "films.example", takesEscape: false)),
-      ("page-keys", .page(host: nil, takesEscape: true)), ("pointer", .pointer(host: "games.example")),
-      ("long", .page(host: String(repeating: "long.", count: 20) + "films.example", takesEscape: false)),
+    let hints: [(String, FullScreenModel.Hint, CGFloat)] = [
+      ("window", .window, 1280), ("hold", .keepHolding, 1280),
+      ("page", .page(host: "films.example", takesEscape: false), 1280),
+      ("page-keys", .page(host: nil, takesEscape: true), 1280), ("pointer", .pointer(host: "games.example"), 1280),
+      ("pointer-narrow", .pointer(host: "games.example"), LittleArktLayout.minimumSize.width),
+      ("long", .page(host: String(repeating: "long.", count: 20) + "films.example", takesEscape: false), 1280),
     ]
     for (flavor, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-      for (name, hint) in hints {
+      for (name, hint, available) in hints {
         let view = FullScreenHintView(hint: hint)
         view.appearance = NSAppearance(named: appearance)
-        let size = view.preferredSize(in: 1280)
+        let size = view.preferredSize(in: available)
         view.frame = NSRect(origin: .zero, size: size)
         view.layoutSubtreeIfNeeded()
         let scale = 2.0, margin = 24.0
@@ -389,6 +541,21 @@ private final class KeyRecorder: NSView {
   override var acceptsFirstResponder: Bool { true }
   override func keyDown(with event: NSEvent) { keys.append("down") }
   override func keyUp(with event: NSEvent) { keys.append("up") }
+}
+
+/// A page's view while an input method composes in it.
+private final class ComposingView: NSView, @preconcurrency NSTextInputClient {
+  override var acceptsFirstResponder: Bool { true }
+  func hasMarkedText() -> Bool { true }
+  func insertText(_ string: Any, replacementRange: NSRange) {}
+  func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {}
+  func selectedRange() -> NSRange { NSRange(location: 0, length: 0) }
+  func markedRange() -> NSRange { NSRange(location: 0, length: 1) }
+  func unmarkText() {}
+  func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? { nil }
+  func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
+  func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect { .zero }
+  func characterIndex(for point: NSPoint) -> Int { 0 }
 }
 
 private final class FocusableView: NSView {

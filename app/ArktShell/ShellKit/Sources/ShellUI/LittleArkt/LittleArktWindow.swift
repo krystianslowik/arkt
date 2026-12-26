@@ -79,8 +79,22 @@ final class LittleArktWindow: NSWindow {
     super.keyDown(with: event)
   }
 
+  /// Test seam: real full screen takes over the display.
+  var toggleFullScreenByKey: @MainActor (NSWindow) -> Void = { $0.toggleFullScreen(nil) }
+
+  private func takesFullScreenKey(_ event: NSEvent) -> Bool {
+    guard FullScreenKey.matches(event) else { return false }
+    if !event.isARepeat { toggleFullScreenByKey(self) }
+    return true
+  }
+
+  override func sendEvent(_ event: NSEvent) {
+    if event.type == .keyDown, takesFullScreenKey(event) { return }
+    super.sendEvent(event)
+  }
+
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    if onKeyEquivalent?(event) == true { return true }
+    if onKeyEquivalent?(event) == true || takesFullScreenKey(event) { return true }
     if (reservedKeys.matches(event) || ShortcutCatalog.reserves(event, in: NSApp.mainMenu)),
        NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
     return super.performKeyEquivalent(with: event)

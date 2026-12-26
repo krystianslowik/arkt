@@ -89,7 +89,12 @@ The shell half is built (#613, #626). Hints and Esc wait for the engine half; Fn
 - **The way out does not depend on the engine.** When the engine has not started to leave 0.5 s after it was asked, or a
   second after its own 1.5 s, the shell leaves. A page's own full screen and a hidden pointer stay the engine's to end.
 - While the window is in full screen, Esc does not stop a loading page, not on a single press either. Command-period does.
-- Another key between two presses breaks the pair, and so does a field that is being edited.
+- The Esc that left does not stop a page either: it stays full screen's until it is let go, and for half a second more,
+  because a page hands an Esc back late.
+- Another key between two presses breaks the pair, and so does an Esc that ends something else: a field being edited, an
+  input method's text, a sidebar popover, the keyboard in the sidebar.
+- In a window too narrow for the pointer hint, it says "games.example is hiding your pointer." and the key. VoiceOver
+  says all of it.
 - The hint goes when the pointer touches the screen's top edge, which is what brings the menu bar down.
 - Little Arkt windows get the same hints. A window with a place of its own (a popup, a tab dragged out) does not open full
   screen.

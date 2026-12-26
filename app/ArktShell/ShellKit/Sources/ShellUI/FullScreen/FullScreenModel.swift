@@ -165,6 +165,14 @@ struct FullScreenHintText: Equatable {
     }
   }
 
+  /// The pointer's hint without how to end it, for a window too narrow to name the site as well: the key alone says it.
+  var short: FullScreenHintText? {
+    guard symbol == "cursorarrow" else { return nil }
+    var text = self
+    (text.before, text.after) = (" is hiding your pointer.", "")
+    return text
+  }
+
   var spoken: String { "\(site ?? "")\(before) Escape \(after)" }
 
   /// `site` cut at its start until it is at most `width` wide: the end of a host says whose it is.

@@ -70,8 +70,6 @@ public final class ShellWindowSet {
   private var restoredSession = false
   /// The session window when a saved frame was applied to it: `place` leaves it where it is.
   private weak var restoredFrameWindow: ShellWindowController?
-  /// Engine-requested windows that go full screen when they are shown (#613).
-  private var adoptedInFullScreen: Set<ObjectIdentifier> = []
   // Tests replace these: real full screen takes over the display.
   var isFullScreen: @MainActor (NSWindow) -> Bool = { $0.styleMask.contains(.fullScreen) }
   var enterFullScreen: @MainActor (NSWindow) -> Void = { $0.toggleFullScreen(nil) }
@@ -403,7 +401,7 @@ public final class ShellWindowSet {
       controller.window?.setFrame(bounds, display: false)
     } else {
       place(controller, near: anchor)
-      if opensFullScreen(from: anchor) { adoptedInFullScreen.insert(ObjectIdentifier(controller)) }
+      if opensFullScreen(from: anchor) { controller.opensInFullScreen = true }
     }
     awaitingAdoption.append(controller)
     return controller.engineHost
@@ -425,7 +423,7 @@ public final class ShellWindowSet {
                            for request: EngineWindowRequest) -> any EngineWindowHosting {
     let anchor = primary?.window
     let controller = makePrivateWindow(presentation, bounds: request.bounds, near: anchor)
-    if request.bounds == nil, opensFullScreen(from: anchor) { adoptedInFullScreen.insert(ObjectIdentifier(controller)) }
+    if request.bounds == nil, opensFullScreen(from: anchor) { controller.opensInFullScreen = true }
     awaitingAdoption.append(controller)
     return controller.engineHost
   }
@@ -476,7 +474,7 @@ public final class ShellWindowSet {
     let controller = awaitingAdoption.remove(at: index)
     controller.adopt(engineWindow: id)
     controller.showWindow(nil)
-    if adoptedInFullScreen.remove(ObjectIdentifier(controller)) != nil, let window = controller.window {
+    if controller.opensInFullScreen, let window = controller.window {
       enterFullScreen(window)
     }
   }

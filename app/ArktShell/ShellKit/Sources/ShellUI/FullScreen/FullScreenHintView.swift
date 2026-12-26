@@ -14,6 +14,8 @@ final class FullScreenHintView: NSView {
   static let trailing: CGFloat = 14
   static let gap: CGFloat = 8
   static let iconSize: CGFloat = 16
+  /// The least room for a site's name before the words get shorter.
+  static let minSiteWidth: CGFloat = 80
   static let fadeKey = "hintFade"
   static let dropKey = "hintDrop"
   static let fillKey = "hintFill"
@@ -70,17 +72,26 @@ final class FullScreenHintView: NSView {
   }
 
   /// Everything but the site's name.
-  private var fixedWidth: CGFloat {
+  private func fixedWidth(_ words: FullScreenHintText) -> CGFloat {
     Self.leading + (words.symbol == nil ? 0 : Self.iconSize + Self.gap) + Self.width(words.before, Self.textFont)
-      + Self.gap + keyWidth + Self.gap + Self.width(words.after, Self.textFont) + Self.trailing
+      + Self.gap + keyWidth + (words.after.isEmpty ? 0 : Self.gap + Self.width(words.after, Self.textFont))
+      + Self.trailing
+  }
+
+  private var siteWidth: CGFloat { words.site.map { Self.width($0, Self.siteFont) } ?? 0 }
+
+  /// The words that leave the site its room in a bar `width` wide.
+  func words(in width: CGFloat) -> FullScreenHintText {
+    let room = width - fixedWidth(words)
+    guard let short = words.short, room < min(siteWidth, Self.minSiteWidth) - 1 else { return words }
+    return short
   }
 
   private var keyWidth: CGFloat { Self.width("esc", Self.keyFont) + 2 * ControlStyle.small.iconPadding }
 
   func preferredSize(in available: CGFloat) -> CGSize {
     let limit = max(0, min(Self.maxWidth, available - 2 * Self.sideMargin))
-    let site = words.site.map { Self.width($0, Self.siteFont) } ?? 0
-    return CGSize(width: min(limit, fixedWidth + site), height: ControlStyle.barHeight)
+    return CGSize(width: min(limit, fixedWidth(words(in: limit)) + siteWidth), height: ControlStyle.barHeight)
   }
 
   override func layout() {
@@ -100,7 +111,7 @@ final class FullScreenHintView: NSView {
 
   private func draw() {
     let flavor = archiveFlavor, scale = shellBackingScale, height = bounds.height
-    let color = ShellTokens.primaryText.resolve(flavor)
+    let color = ShellTokens.primaryText.resolve(flavor), words = words(in: bounds.width)
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
@@ -131,7 +142,8 @@ final class FullScreenHintView: NSView {
     }
     let text = NSMutableAttributedString()
     if let site = words.site {
-      let shown = FullScreenHintText.fit(site, in: max(0, bounds.width - fixedWidth)) { Self.width($0, Self.siteFont) }
+      let room = max(0, bounds.width - fixedWidth(words))
+      let shown = FullScreenHintText.fit(site, in: room) { Self.width($0, Self.siteFont) }
       text.append(NSAttributedString(string: shown, attributes: [.font: Self.siteFont,
                                                                  .foregroundColor: color.nsColor()]))
     }

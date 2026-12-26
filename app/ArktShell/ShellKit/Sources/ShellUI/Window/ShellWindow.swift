@@ -153,12 +153,8 @@ public final class ShellWindow: NSWindow {
   /// Test seam: real full screen takes over the display.
   var toggleFullScreenByKey: @MainActor (NSWindow) -> Void = { $0.toggleFullScreen(nil) }
 
-  /// Fn-F enters and leaves full screen, as Ctrl-Cmd-F does (KB-052). Taken before the page, which would type an "f".
   private func takesFullScreenKey(_ event: NSEvent) -> Bool {
-    guard event.type == .keyDown, event.keyCode == 3,
-          event.modifierFlags.intersection([.function, .command, .option, .control, .shift]) == .function else {
-      return false
-    }
+    guard FullScreenKey.matches(event) else { return false }
     if !event.isARepeat { toggleFullScreenByKey(self) }
     return true
   }

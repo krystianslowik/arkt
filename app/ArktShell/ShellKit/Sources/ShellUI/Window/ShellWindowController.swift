@@ -224,6 +224,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   private(set) lazy var infobarStrips = makeInfobarPresenter()
   /// The hint and Esc in full screen, and the hidden pointer's hint (#613, #626).
   private(set) lazy var fullScreen = makeFullScreen()
+  /// A window the engine asked for that goes full screen when it is shown (#613).
+  var opensInFullScreen = false
   /// The find bar's state and engine calls, and its view over the card (#134); see `+Find`.
   private(set) lazy var findBar = makeFindBar()
   /// The zoom pill's state and its view over the card (#579); see `+Zoom`.

@@ -22,7 +22,7 @@ extension LittleArktWindowController {
   /// The Chromium engine does not name the tab (`unhandledKeyDown:inTab:nil`). Then the Esc counts as the shown
   /// page's only while the first responder is inside that page.
   func stopLoadingOnEscape(_ event: NSEvent, in tab: TabID?) -> Bool {
-    guard event.keyCode == 53, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
+    guard event.keyCode == 53, !event.isARepeat, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
           isOpen, let engineWindow, let shown = shownTab,
           engine.latestActiveTab(in: engineWindow) == shown else { return false }
     if let tab {

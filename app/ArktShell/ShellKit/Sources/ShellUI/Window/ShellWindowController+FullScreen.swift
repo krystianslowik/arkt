@@ -16,9 +16,14 @@ extension ShellWindowController {
     return presenter
   }
 
-  /// The owners that keep Esc from Stop keep it from full screen too, and so does a field being edited.
+  /// The owners that keep Esc from Stop keep it from full screen too, and so do a field being edited, a sidebar popover
+  /// and the sidebar while it has the keyboard, where Esc gives it back to the page.
   private var isEscapeTaken: Bool {
-    if window?.firstResponder is NSText || tabSwitcher.isOpen { return true }
+    let focused = window?.firstResponder
+    if FullScreenPresenter.isEditing(focused) || tabSwitcher.isOpen || sidebarController.themeCreator != nil
+        || sidebarController.editPin != nil { return true }
+    if focused is SidebarOutlineView || focused is TodayClearButton
+        || focused === sidebarController.view.favorites.collectionView { return true }
     let tab = engineWindow.flatMap { engine.latestActiveTab(in: $0) }
     return !Self.escapeStopsLoading(
       isLoading: true, peekOpen: peek.session != nil, findBarOpen: tab.map(findBar.isOpen) ?? false,

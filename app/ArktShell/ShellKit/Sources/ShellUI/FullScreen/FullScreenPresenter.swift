@@ -36,7 +36,11 @@ final class FullScreenPresenter {
   static let pointerInterval: TimeInterval = 0.1
   lazy var isPointerAtTopEdge: @MainActor () -> Bool = { [weak window] in
     guard let screen = window?.screen else { return false }
-    return NSEvent.mouseLocation.y >= screen.frame.maxY - 1
+    return FullScreenPresenter.isTopEdge(NSEvent.mouseLocation, of: screen.frame)
+  }
+  /// The pointer may be on another display, beside this one or above it.
+  static func isTopEdge(_ pointer: CGPoint, of screen: CGRect) -> Bool {
+    (screen.minX..<screen.maxX).contains(pointer.x) && (screen.maxY - 1...screen.maxY).contains(pointer.y)
   }
   /// Leaves by AppKit. Never while the window is out already: that would enter full screen again.
   var leaveWithoutEngine: @MainActor (NSWindow) -> Void = { window in
@@ -44,6 +48,8 @@ final class FullScreenPresenter {
   }
   /// How long the engine gets to start leaving before the shell does it.
   static let engineGrace: TimeInterval = 0.5
+  /// How long after an Esc the page may still hand it back.
+  static let pageAnswer: TimeInterval = 0.5
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
   var announce: @MainActor (String) -> Void = { text in
     NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
@@ -56,6 +62,10 @@ final class FullScreenPresenter {
   private var cancelTimer: (@MainActor () -> Void)?
   private var cancelLeaving: (@MainActor () -> Void)?
   private var monitor: Any?
+  /// Esc went down and its release has not come.
+  private var isEscapeHeld = false
+  /// When the last Esc went down, repeated or came up.
+  private var escapeSeen: TimeInterval?
   private var observers: [any NSObjectProtocol] = []
 
   init(window: NSWindow?, engine: any EngineClient) {
@@ -71,7 +81,7 @@ final class FullScreenPresenter {
   isolated deinit {
     cancelTimer?()
     cancelLeaving?()
-    if let monitor { NSEvent.removeMonitor(monitor) }
+    stopWatching()
     observers.forEach(NotificationCenter.default.removeObserver)
   }
 
@@ -82,8 +92,12 @@ final class FullScreenPresenter {
     })
   }
 
-  /// Esc is full screen's in this window: it does not stop a loading page, and AppKit must not leave on one press.
-  var ownsEscape: Bool { model.isFullScreen }
+  /// Esc is full screen's in this window: it does not stop a loading page, and AppKit must not leave on one press. The
+  /// Esc that left stays full screen's until it is let go and the page has answered: a page hands it back later.
+  var ownsEscape: Bool {
+    model.isFullScreen || (isEscapeHeld && isEscapeDown())
+      || escapeSeen.map { now() - $0 <= Self.pageAnswer } ?? false
+  }
 
   // MARK: What happens
 
@@ -98,9 +112,13 @@ final class FullScreenPresenter {
     }
   }
 
-  private func windowLeft() {
+  private func stopWatching() {
     if let monitor { NSEvent.removeMonitor(monitor) }
     monitor = nil
+  }
+
+  private func windowLeft() {
+    if !isEscapeHeld { stopWatching() }                // else its release does
     cancelLeaving?()
     cancelLeaving = nil
     change { $0.windowLeft() }
@@ -115,6 +133,7 @@ final class FullScreenPresenter {
   /// The window goes away.
   func close() {
     windowLeft()
+    stopWatching()
     change { $0.accessChanged(nil, at: 0) }
     view?.removeFromSuperview()
     view = nil
@@ -122,8 +141,17 @@ final class FullScreenPresenter {
 
   /// A key of the app, before anything else gets it.
   func watch(_ event: NSEvent) {
-    guard model.isFullScreen, let window, event.window === window else { return }
-    let time = now()
+    guard let window, event.window === window else { return }
+    if Int(event.keyCode) == kVK_Escape {
+      isEscapeHeld = event.type == .keyDown
+      escapeSeen = now()
+    }
+    guard model.isFullScreen else {
+      if !isEscapeHeld { stopWatching() }
+      return
+    }
+    // When it was pressed, not when a busy main thread got to it.
+    let time = event.timestamp
     let isEscape = Int(event.keyCode) == kVK_Escape
       && event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift])
     switch (event.type, isEscape) {
@@ -137,6 +165,11 @@ final class FullScreenPresenter {
     default:
       break
     }
+  }
+
+  /// A field, or a page's text while an input method composes in it: Esc ends that first.
+  static func isEditing(_ focused: NSResponder?) -> Bool {
+    focused is NSText || (focused as? any NSTextInputClient)?.hasMarkedText() == true
   }
 
   private var isPageFocused: Bool {
@@ -231,10 +264,12 @@ final class FullScreenPresenter {
 
   func place() {
     guard let view, let host = window?.contentView, let area = anchor(for: view.hint) else { return }
-    let size = view.preferredSize(in: area.width)
+    // Over a narrow pane the hint may be wider than the page, never than the window.
+    let size = view.preferredSize(in: host.bounds.width), margin = FullScreenHintView.sideMargin
     let top = FullScreenHintView.topInset
     let y = host.isFlipped ? area.minY + top : area.maxY - top - size.height
-    let frame = CGRect(origin: CGPoint(x: area.midX - size.width / 2, y: y), size: size)
+    let x = max(host.bounds.minX + margin, min(area.midX - size.width / 2, host.bounds.maxX - margin - size.width))
+    let frame = CGRect(origin: CGPoint(x: x, y: y), size: size)
     view.frame = host.backingAlignedRect(frame, options: .alignAllEdgesNearest)
     view.needsLayout = true
     view.layoutSubtreeIfNeeded()
