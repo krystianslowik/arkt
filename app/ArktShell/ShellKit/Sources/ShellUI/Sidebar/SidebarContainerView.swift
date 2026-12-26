@@ -447,7 +447,7 @@ public final class SidebarContainerView: NSView {
   }()
   /// The footer band holding `windowKindLabel` in a blank or incognito window, in place of the bottom bar.
   static let privateFooterHeight: CGFloat = 40
-  /// Every Space page of this profile side by side; swipes and Space switches move it.
+  /// Every Space page side by side; swipes and Space switches move it.
   public let pager = SpacePagerView(frame: .zero)
   /// The pager (C3 name).
   public var pagesHost: NSView { pager }

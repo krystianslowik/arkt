@@ -102,7 +102,7 @@ extension SettingsWindowController {
     if let focused, !focused.isEmpty, let view = Self.view(focused, in: pane) { window?.makeFirstResponder(view) }
   }
 
-  private static func view(_ identifier: String, in root: NSView) -> NSView? {
+  static func view(_ identifier: String, in root: NSView) -> NSView? {
     if root.accessibilityIdentifier() == identifier { return root }
     for child in root.subviews {
       if let hit = view(identifier, in: child) { return hit }

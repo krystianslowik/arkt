@@ -9,7 +9,7 @@ public struct EngineWindowID: Hashable, Sendable, CustomStringConvertible {
   public var description: String { rawValue.uuidString }
 }
 
-/// Opaque profile identity. One profile this week; the value is the engine's profile id.
+/// Opaque profile identity: the engine's profile id, which is also the shell's (`EngineProfileID.default`).
 public struct EngineProfileID: Hashable, Sendable, CustomStringConvertible {
   public let rawValue: String
   public init(_ rawValue: String) { self.rawValue = rawValue }

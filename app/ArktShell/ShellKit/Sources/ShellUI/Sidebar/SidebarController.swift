@@ -14,7 +14,10 @@ public enum SidebarPresentation: Equatable, Sendable {
 @MainActor
 public final class SidebarController {
   public let source: any SidebarSource
-  public let profile: String
+  /// The profile of the current Space (#101): the window shows its Favorites. Without a Space, the last one.
+  public private(set) var profile: String
+  /// What a blank or incognito window goes back to.
+  private let initialProfile: String
   public let view: SidebarContainerView
   public private(set) var current: NodeID?
   /// The previously current tab (drawn at the 32% level).
@@ -93,7 +96,10 @@ public final class SidebarController {
   public var preferredPane: (@MainActor (NodeID) -> NodeID?)?
   /// Continuous pager position on every strip move (drives the window theme crossfade).
   public var onSpacePosition: (@MainActor (CGFloat) -> Void)?
-  /// The profile's Space list changed (themes need refreshing).
+  /// The current Space has another profile than the one before (#101): `profile` is set, and the pages of the old one
+  /// are still on screen. `onEmptySpace` follows.
+  var onProfileChanged: (@MainActor () -> Void)?
+  /// The Space list changed (themes need refreshing).
   public var onSpacesChanged: (@MainActor ([SpaceID]) -> Void)?
 
   private var pages: [SpaceID: SpacePageView] = [:]
@@ -106,6 +112,8 @@ public final class SidebarController {
   private var pagedFlavors: [ThemeFlavor] = []
   /// Last active tab per Space, restored when the Space becomes current again (BH-036).
   private var lastActive: [SpaceID: NodeID] = [:]
+  /// The Space each profile showed last in this window (#101).
+  private var lastSpaces: [String: SpaceID] = [:]
   /// Decoded favicons by node; kept while the node exists in the source (its engine tab may close and reopen),
   /// dropped when the node leaves it (`.structure` and `.spaceRemoved` changes, `deactivate(node:)`).
   private(set) var favicons: [NodeID: NSImage] = [:]
@@ -167,6 +175,7 @@ public final class SidebarController {
               topBarHeight: CGFloat = ShellMetrics.standard.sidebarTopBarHeight) {
     self.source = source
     self.profile = profile
+    self.initialProfile = profile
     self.view = SidebarContainerView(source: source, profile: profile, topBarHeight: topBarHeight)
     view.favorites.onActivate = { [weak self] id in self?.activate(node: id) }
     view.favorites.onOpenInLittleArkt = { [weak self] id in self?.onOpenInLittleArkt?(id) ?? false }
@@ -222,7 +231,7 @@ public final class SidebarController {
       if open.spaceID == id { return }
       closeThemeCreator(animated: false)
     }
-    guard source.space(id)?.profile == profile, let host = view.window?.contentView else { return }
+    guard source.space(id) != nil, let host = view.window?.contentView else { return }
     if id != currentSpace { showSpace(id) }
     guard let page = pages[id] else { return }
     host.layoutSubtreeIfNeeded()
@@ -249,10 +258,10 @@ public final class SidebarController {
 
   public var isThemeCreatorOpen: Bool { themeCreator != nil }
 
-  /// Spaces of this window's profile, in sidebar order. Empty for a blank or incognito window (BH-170, BH-174).
+  /// The Spaces of all profiles, in sidebar order (#101, #611). Empty for a blank or incognito window (BH-170, BH-174).
   public var spaces: [SpaceID] {
     guard presentation == .standard else { return [] }
-    return source.spaceOrder.filter { source.space($0)?.profile == profile }
+    return source.spaceOrder.filter { source.space($0) != nil }
   }
 
   /// Draws this window's sidebar as a normal, blank or incognito window. Does not change the shared source. Blank and
@@ -268,6 +277,7 @@ public final class SidebarController {
       currentSpace = nil
       visible = []
       view.setCurrent(page: nil)
+      showProfile(initialProfile)
       onEmptySpace?()
     }
     let pagesBefore = pagedSpaces
@@ -315,7 +325,7 @@ public final class SidebarController {
   /// Makes `id` the current Space now and shows its page without animating (activation, launch).
   public func showSpace(_ id: SpaceID) {
     guard presentation == .standard else { return }
-    guard let info = source.space(id), info.profile == profile else { return }
+    guard let info = source.space(id) else { return }
     syncPages()
     guard let index = pagedSpaces.firstIndex(of: id) else { return }
     commit(space: id, info: info, index: index)
@@ -356,6 +366,17 @@ public final class SidebarController {
       .lazy.compactMap { self.source.firstTab(at: $0) }.first
   }
 
+  /// Where a page of `profile` belongs in this window (#101): the current Space when it has that profile, else the one
+  /// that profile showed last, else its first. Nil when it has none, and in a blank or incognito window.
+  func space(for profile: String) -> SpaceID? {
+    guard presentation == .standard else { return nil }
+    return [currentSpace, lastSpaces[profile]].compactMap { $0 }.first { source.space($0)?.profile == profile }
+      ?? source.spaceOrder.first { source.space($0)?.profile == profile }
+  }
+
+  /// `node` became the selected tab of its Space while another Space is on screen (#101): the Space opens on it.
+  func select(_ node: NodeID, whenShown space: SpaceID) { lastActive[space] = node }
+
   private func commit(space id: SpaceID, info: SidebarSpaceInfo, index: Int) {
     guard let page = pages[id] else { return }
     let changed = currentSpace != id
@@ -370,13 +391,18 @@ public final class SidebarController {
     // The page leaving the screen ends its folder springs, so no closed folder's rows wait there for its return.
     if changed, let old = currentSpace { pages[old]?.outlineController.folderMotion.settleNow() }
     currentSpace = id
-    if changed, tabToRestore(in: id) == nil {
+    lastSpaces[info.profile] = id
+    let hadPage = current != nil
+    // Another profile's page never stays on screen, not even until the Space's own is there (#101).
+    let hasOtherProfile = showProfile(info.profile)
+    if hasOtherProfile || changed && tabToRestore(in: id) == nil {
       previous = current
       current = nil
       visible = []
       applyRowStates()
       onEmptySpace?()
     }
+    if hasOtherProfile, hadPage { activateRestoredTabLater(in: id) }     // when the caller activates none
     page.outlineController.setRowStates(resolver)
     // BH-065: a collapsed Pinned section bolds the Space title while one of its tabs is shown [I].
     page.setCurrentTabInPinned(current.flatMap { source.section(containing: $0) } == .pinned(page.spaceID))
@@ -384,6 +410,29 @@ public final class SidebarController {
     view.setFlavor(drawnSpace(id)?.theme.flavor ?? info.theme.flavor)
     view.spaceDots.selectedIndex = index
     if changed { onCurrentSpaceChanged?(id) }        // BH-111
+  }
+
+  /// The Favorites and `profile` become those of `new`. True when it was another one.
+  @discardableResult
+  private func showProfile(_ new: String) -> Bool {
+    guard new != profile else { return false }
+    profile = new
+    if view.favorites.show(profile: new) { view.needsLayout = true }
+    onProfileChanged?()
+    return true
+  }
+
+  /// The current Space got another profile (#101): the window follows, one main-queue turn later, as the stamps of the
+  /// tabs that leave the screen write to the source, which is still delivering the change.
+  private func followProfileLater() {
+    DispatchQueue.main.async { [weak self] in self?.followProfileOfSpace() }
+  }
+
+  /// The same at once, for the one that changed the profile, when the source has delivered the change.
+  func followProfileOfSpace() {
+    guard let id = currentSpace, let info = source.space(id), info.profile != profile,
+          let index = pagedSpaces.firstIndex(of: id) else { return }
+    commit(space: id, info: info, index: index)
   }
 
   // MARK: New Tab button (GS-035)
@@ -677,7 +726,8 @@ public final class SidebarController {
   // MARK: Activation
 
   /// Makes `node` current. A split activates its `preferredPane`, else its first pane; folders and unknown nodes
-  /// are ignored. Activating a tab in another Space of this profile switches to that Space.
+  /// are ignored. Activating a tab in another Space switches to that Space, and a Favorite of another profile to the
+  /// Space that profile showed last; without a Space it cannot be shown (#101).
   public func activate(node: NodeID) {
     if case .folder? = source.node(node) { return }       // folders expand in place, they never activate
     guard let tab = paneToFocus(in: node) ?? source.firstTab(at: node) else { return }
@@ -687,6 +737,10 @@ public final class SidebarController {
     }
     let space = source.spaceID(containing: tab)
     if let space, space != currentSpace { showSpace(space) }
+    if space == nil, let owner = source.profile(of: tab), owner != profile {
+      guard let home = self.space(for: owner) else { return }
+      showSpace(home)
+    }
     if let space { lastActive[space] = tab }
     let loadedNow = loadedNodes.insert(tab).inserted
     if loadedNow { loadedChanged(tab) }
@@ -962,6 +1016,7 @@ public final class SidebarController {
         view.setCurrent(page: nil)
       }
     }
+    if let currentSpace, let info = source.space(currentSpace), info.profile != profile { followProfileLater() }
     onSpacesChanged?(pagedSpaces)
   }
 

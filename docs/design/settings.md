@@ -53,11 +53,11 @@ engine bridge), **out** (deliberately not offered; see section 9).
 | General | Open a Peek window when clicking on links with Shift held | toggle | `disableShiftClickToOpenLinksInModal` (inverted) | on | **exists** (#348) | BH-145 |
 | General | Open Little Arkt when clicking on links with ⌥⌘ held (also a sidebar tab) | toggle | `optionCommandClickLittleArcEntryPointEnabled` | on | **exists** (#356) | BH-132, GS-028 |
 | General | Update Arkt automatically | toggle, disabled until the release work (decision 6) | `shouldAutomaticallyUpdate` | off | planned (#128 release) | BH-213 |
-| Spaces | Profile per Space | popup per Space row, with two profiles or more | model (Space -> profile) | Default | planned (#611, hidden until #101; design in `design/profiles`) | BH-034 |
+| Spaces | Profile per Space | popup per Space row, with two profiles or more | model (Space -> profile) | Default | **exists** (#611; hidden while the engine offers one profile; design in `design/profiles`) | BH-034 |
 | Spaces | Space name, icon, theme | not here: edited in the sidebar header | model | n/a | exists (#287) | BH-038 |
 | Spaces | Archive Today tabs after | popup: 1 hour, 6 hours, 12 hours, 24 hours, 7 days, 30 days, Never | `autoArchiveTimeThresholdsPerProfile` | 12 hours | **exists** (#448; edits the Default profile. With two profiles or more it moves into each profile, `design/profiles`) | BH-080, BH-081, BH-083 |
 | Spaces | Archive Little Arkt windows after | popup, same options | `autoArchiveLittleArcTimeThreshold` | 6 hours | **exists** (#448; archiving Little Arkt windows is #355) | BH-137 |
-| Spaces | Profiles list, New Profile | rows that open in place, add row | profiles | Default | planned (#611, hidden until #101; design in `design/profiles`) | BH-034, BH-178, BH-179 |
+| Spaces | Profiles list, New Profile | rows that open in place, add row | profiles | Default | **exists** (#611; hidden while the engine offers one profile; design in `design/profiles`) | BH-034, BH-178, BH-179 |
 | Spaces | Links from other apps open in | popup: Current Space / Little Arkt | `openExternalLinksInLittleBrowserEnabled` | Little Arkt | planned (#28) | BH-129, BH-156 |
 | Spaces | Link routes ("contains" / "is") | rows, Edit, Add Route... | routes | none | planned | BH-155 |
 | Appearance | Websites use | segmented: Light / Dark / Automatic | `appearance` | Automatic | engine, planned | BH-204 |
@@ -159,7 +159,7 @@ in `docs/design/alerts-sheets-toasts.md` (destructive button: "Clear Data" / "Re
 | Section gap | 18 | |
 | Group | recessed field: radius 10, padding 4, `SettingsTokens.groupField`, no edge | ArchiveTokens.listField |
 | Row | min height 36, radius 9, padding 6 / 8 / 6 / 10, 2 between rows, gap 12; label 13 medium `primaryText`; caption 12 `secondaryText`, 1 below; hover `sidebarItemBackground`; no separators | SidebarMetrics, adapted |
-| Leading glyph | 20 x 20: Space theme swatch (radius 6, the theme's gradient), profile monogram (radius 5), extension icon; the app icon 32 on the default-browser row; 12 to the label | |
+| Leading glyph | 20 x 20: Space theme swatch (radius 6, the theme's gradient), extension icon; 24 x 24 once the engine offers profiles: swatch and profile monogram (radius 6); the app icon 32 on the default-browser row; 12 to the label | |
 | Add row | 34 high, 14 leading, plus glyph 12 pt and label 13 in `sidebarForeground`, hover `primaryText` | the sidebar's New Tab row |
 | Note under a group | 12 `secondaryText`, 8 below, 10 leading, max 560 wide | |
 | Switch | 32 x 20, knob 16; off: fill `sidebarItemHovered`, white knob; on: fill `SettingsTokens.switchOn`, white knob (dark: porcelain fill, graphite knob) | new SettingsTokens.switchOn |

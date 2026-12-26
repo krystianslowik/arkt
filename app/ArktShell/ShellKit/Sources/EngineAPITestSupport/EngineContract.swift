@@ -319,6 +319,11 @@ public struct EngineHarness {
 ///     of every window that listed it, announced with `.extensionActionsChanged` on each; with Report abuse off it
 ///     opens no tab. An id the engine does not have changes nothing. Not applicable to an engine without
 ///     `EngineExtensions` or without the `removableExtension` driver.
+/// 41. Deleting a profile (#101, #611). `deleteProfile` is false, and changes nothing, for Default and while a window
+///     of the profile is open. Once its windows are closed it is true, and the profile is not open any more. Not
+///     applicable while `offersProfiles` is false. An engine that offers profiles names the profile of the page that
+///     started a download in `DownloadItem.profile` (needs the `startIn` download driver): Settings does not delete a
+///     profile with a running one.
 ///
 /// 34. The page's selection (#568). `selectedText(of:)` is nil until text is selected in the tab's page, then that
 ///     text, and nil again once the user clears it by a click, a new document commits or the tab closes; another tab

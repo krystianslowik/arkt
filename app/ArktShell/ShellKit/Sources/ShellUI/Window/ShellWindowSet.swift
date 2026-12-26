@@ -103,7 +103,7 @@ public final class ShellWindowSet {
   /// Whether the user is in a Little Arkt window now: the key window of the active app. The idle timer never closes it.
   var littleArktIsInUse: @MainActor (LittleArktWindowController) -> Bool = { NSApp.isActive && $0.window.isKeyWindow }
   /// Closed Little Arkt windows for Reopen Closed Tab, the most recent last.
-  private var closedLittleArkts: [(closed: LittleArktClosedWindow, archiveID: UUID?)] = []
+  private var closedLittleArkts: [(closed: LittleArktClosedWindow, archiveID: UUID?, profile: EngineProfileID)] = []
   /// The Archive entries of the quit under way and the address each has, by the Little Arkt window's `id` (#1070).
   private var quitEntries: [UUID: (id: UUID, url: URL)] = [:]
   /// The last entry a quit made of each window's page, named in the recovery list. It stays after a cancelled quit:
@@ -386,13 +386,14 @@ public final class ShellWindowSet {
   public func host(for request: EngineWindowRequest) -> any EngineWindowHosting {
     if let presentation = privatePresentation(for: request) { return makePrivate(presentation, for: request) }
     if LittleArktRouting.opensInLittleArkt(request) { return makeLittleArkt(for: request).engineHost }
+    let profile = engine.isProfileOpen(request.profile) ? request.profile : .default
     if request.opensLikeADockReopen, let reusable = controllers.first(where: { candidate in
-      candidate.engineWindow == nil && !awaitingAdoption.contains { $0 === candidate }
+      candidate.engineWindows.isEmpty && !awaitingAdoption.contains { $0 === candidate }
     }) {
       awaitingAdoption.append(reusable)
-      return reusable.engineHost
+      return reusable.slot(of: profile).host
     }
-    let space = targetSpace(for: request)
+    let space = targetSpace(for: request, profile: profile)
     let anchor = primary?.window
     let controller = make(opensFirstTab: false, origin: SessionWindowPolicy.origin(for: request))
     if let space { controller.sidebarController.showSpace(space) }
@@ -402,14 +403,14 @@ public final class ShellWindowSet {
       place(controller, near: anchor)
     }
     awaitingAdoption.append(controller)
-    return controller.engineHost
+    return controller.slot(of: profile).host
   }
 
   /// How a window built for `request` is drawn when it must stay private (#669): as its opener when that is a blank
   /// or incognito window, else incognito when the engine keeps it off the record. Nil for a normal window.
   private func privatePresentation(for request: EngineWindowRequest) -> SidebarPresentation? {
     if let opener = request.openerWindow,
-       let source = controllers.first(where: { $0.engineWindow == opener }), source.isPrivateWindow {
+       let source = controllers.first(where: { $0.engineWindows.contains(opener) }), source.isPrivateWindow {
       return source.sidebarController.presentation
     }
     return request.isOffTheRecord ? .incognito : nil
@@ -449,12 +450,12 @@ public final class ShellWindowSet {
     return controller
   }
 
-  private func targetSpace(for request: EngineWindowRequest) -> SpaceID? {
+  private func targetSpace(for request: EngineWindowRequest, profile: EngineProfileID) -> SpaceID? {
     let open = controllers
-    if let opener = request.openerWindow, let source = open.first(where: { $0.engineWindow == opener }) {
-      return source.currentSpace
+    if let opener = request.openerWindow, let source = open.first(where: { $0.engineWindows.contains(opener) }) {
+      return source.sidebarController.space(for: profile.rawValue)
     }
-    return primaryRegular?.currentSpace
+    return primaryRegular?.sidebarController.space(for: profile.rawValue)
   }
 
   private func windowOpened(_ id: EngineWindowID) {
@@ -464,9 +465,9 @@ public final class ShellWindowSet {
       return
     }
     guard let host = hostLookup?(id),
-          let index = awaitingAdoption.firstIndex(where: { $0.engineHost === host }) else { return }
+          let index = awaitingAdoption.firstIndex(where: { $0.slot(with: host) != nil }) else { return }
     let controller = awaitingAdoption.remove(at: index)
-    controller.adopt(engineWindow: id)
+    if let slot = controller.slot(with: host) { controller.adopt(id, in: slot) }
     controller.showWindow(nil)
   }
 
@@ -507,6 +508,7 @@ public final class ShellWindowSet {
     let frame = request.bounds.map { LittleArktLayout.frame(forRequestedPage: $0, in: visible) }
       ?? LittleArktLayout.placement(size: littleArktSize, frontmost: littleArkts.last?.window.frame, in: visible)
     let little = makeLittleArkt(isPopup: request.isPopup || request.kind == .page, frame: frame)
+    little.profile = engine.isProfileOpen(request.profile) ? request.profile : .default
     little.isPrivate = privatePresentation(for: request) != nil      // `host(for:)` sends those elsewhere (#669)
     return little
   }
@@ -523,15 +525,44 @@ public final class ShellWindowSet {
     return little
   }
 
+  /// The same for a page of `profile` (#101): a link or a row of one of its Spaces. Nil while that profile is not open;
+  /// the page never opens in another one.
+  @discardableResult
+  func openLittleArkt(url: URL, frame: CGRect? = nil, profile: EngineProfileID) -> LittleArktWindowController? {
+    if profile == .default { return openLittleArkt(url: url, frame: frame) }
+    guard engine.isProfileOpen(profile) else { return nil }
+    let little = makeLittleArkt(isPopup: false, frame: frame ?? nextLittleArktFrame())
+    little.profile = profile
+    guard let id = engine.createWindow(host: little.engineHost, profile: profile) else {
+      little.window.close()
+      return nil
+    }
+    little.adopt(engineWindow: id)
+    engine.createTab(url: url, in: id)
+    return little
+  }
+
   /// Opt-Cmd-click on a Today tab (#356, BH-132): a new Little Arkt window takes `tab`, a page another window let go
-  /// of, with its history and state (`moveTab`, no reload); its pending dialog and question come with it.
+  /// of, with its history and state (`moveTab`, no reload); its pending dialog and question come with it. Nil when its
+  /// profile gets no window: the page never opens in another one.
   @discardableResult
   func openLittleArkt(moving tab: TabID, dialog: JavaScriptDialog?,
-                      question: PermissionRequest? = nil) -> LittleArktWindowController {
+                      question: PermissionRequest? = nil) -> LittleArktWindowController? {
     let little = makeLittleArkt(isPopup: false, frame: nextLittleArktFrame())
-    let id = engine.createWindow(host: little.engineHost)
+    // The page's own profile, which is open as the page is: it can only move there (#610).
+    let profile = engine.snapshot(of: tab)?.window.map { engine.profile(of: $0) } ?? .default
+    little.profile = profile
+    guard let id = engine.createWindow(host: little.engineHost, profile: profile) else {
+      little.window.close()
+      return nil
+    }
     little.adopt(engineWindow: id)
     if let dialog { little.javaScriptDialogs.adopt(dialog) }
+    guard engine.canMoveTab(tab, to: id) else {              // #610: its address opens instead
+      engine.createTab(url: engine.snapshot(of: tab)?.url, in: id)
+      engine.closeTab(tab, mode: .skipUnloadHandlers)
+      return little
+    }
     if let question { little.messageCards.adopt(question) }
     engine.moveTab(tab, to: id)
     little.showMovedTab(tab)                    // when the engine's activation did not mount it already
@@ -543,13 +574,30 @@ public final class ShellWindowSet {
   /// window closes), and every window that was left on the row's handoff placeholder moves on. False when its close
   /// is held behind a leave-site prompt (it stays).
   private func moveToLittleArkt(_ node: NodeID, url: URL) -> Bool {
+    let holder = controllers.first { $0.engineTab(of: node) != nil }
+    let wasShown = holder?.currentNode == node
     switch releaseLiveTab(of: node, for: nil) {
     case .held:
       return false
     case .released(let tab, let dialog, let question):
-      openLittleArkt(moving: tab, dialog: dialog, question: question)
+      if openLittleArkt(moving: tab, dialog: dialog, question: question) == nil {
+        holder?.splitState.closedPanes.remove(node)
+        _ = holder?.adoptHandedOffTab(tab, for: node, dialog: dialog, question: question)
+        if wasShown { holder?.activate(node: node) }
+        return false
+      }
     case .notLive:
-      openLittleArkt(url: url)
+      let profile = sidebar.profile(of: node).map { EngineProfileID($0) } ?? .default
+      guard profile == .default || engine.isProfileOpen(profile) else {
+        openProfile(profile) { [weak self] in
+          // It can have been pinned or moved meanwhile: only a Today tab leaves the sidebar for Little Arkt.
+          guard let self, sidebar.profile(of: node) == profile.rawValue,
+                case .today? = sidebar.section(containing: node) else { return }
+          _ = moveToLittleArkt(node, url: url)
+        }
+        return true
+      }
+      guard openLittleArkt(url: url, profile: profile) != nil else { return false }
     }
     let followUps = controllers.compactMap { $0.afterRowLeaves(node) }
     sidebar.removeNode(node)
@@ -564,6 +612,27 @@ public final class ShellWindowSet {
     return LittleArktLayout.placement(size: littleArktSize, frontmost: littleArkts.last?.window.frame, in: visible)
   }
 
+  /// A new main window with `tab` in `space` (nil: the one the window shows). False when it cannot take the page: then
+  /// no empty window is left behind.
+  private func receiveInNewWindow(_ tab: TabID, in space: SpaceID?, dialog: JavaScriptDialog?,
+                                  question: PermissionRequest?) -> Bool {
+    let opened = openWindow(opensFirstTab: false)
+    guard opened.receiveMovedTab(tab, in: space, dialog: dialog, question: question) else {
+      opened.window?.performClose(nil)
+      return false
+    }
+    return true
+  }
+
+  /// The Space "Open in" goes to: the one the most recent regular window shows, else the one a new window opens on.
+  /// Nil without a Space: the page's new window makes one.
+  func openInSpace() -> SidebarSpaceInfo? {
+    if let window = primaryRegular { return window.littleArktTargetSpace }
+    let saved = restoredSession ? nil : sessionStore.load()?.space
+    return [primary?.currentSpace, saved, sidebar.spaceOrder.first].lazy.compactMap { $0 }
+      .compactMap { [sidebar] in sidebar.space($0) }.first
+  }
+
   /// Places, wires and records a Little Arkt window; shared by the engine's requests and the lookup's result.
   private func makeLittleArkt(isPopup: Bool, frame: CGRect) -> LittleArktWindowController {
     let little = LittleArktWindowController(engine: engine, isPopup: isPopup, frame: frame)
@@ -576,18 +645,18 @@ public final class ShellWindowSet {
     // The page's question stays with `little` until the page has moved, so a refused move keeps it there.
     little.onOpenIn = { [weak self, weak little] tab, space, dialog in
       guard let self else { return false }
-      let target = self.primaryRegular ?? self.openWindow(opensFirstTab: false)
-      return target.receiveMovedTab(tab, in: space, dialog: dialog, question: little?.messageCards.pending[tab])
-    }
-    little.onOpenInNewWindow = { [weak self, weak little] tab, dialog in    // the chooser's Open in New Window (#356)
-      guard let self else { return false }
-      let opened = self.openWindow(opensFirstTab: false)
       let question = little?.messageCards.pending[tab]
-      guard opened.receiveMovedTab(tab, in: nil, dialog: dialog, question: question) else {
-        opened.window?.performClose(nil)                               // no empty window left behind
-        return false
+      if let open = self.primaryRegular {
+        return open.receiveMovedTab(tab, in: space, dialog: dialog, question: question)
       }
-      return true
+      return self.receiveInNewWindow(tab, in: space, dialog: dialog, question: question)
+    }
+    little.prepareOpenIn = { [weak self, weak little] space, go in
+      guard let self, let little else { return }
+      prepareOpenIn(space, from: little, go: go)
+    }
+    little.onOpenInNewWindow = { [weak self, weak little] tab, space, dialog in       // the chooser's (#356)
+      self?.receiveInNewWindow(tab, in: space, dialog: dialog, question: little?.messageCards.pending[tab]) ?? false
     }
     little.flightDestination = { [weak self] in self?.primaryRegular }  // #352: an open main window only
     little.onResize = { [weak self] size in self?.littleArktSize = size }
@@ -597,7 +666,9 @@ public final class ShellWindowSet {
       self?.recordRecoveryPages()
     }
     little.onRecoveryPageChanged = { [weak self] in self?.recordRecoveryPages() }
-    little.onArchiveClose = { [weak self, id = little.id] closed in self?.littleArktClosed(closed, window: id) }
+    little.onArchiveClose = { [weak self, weak little, id = little.id] closed in
+      self?.littleArktClosed(closed, window: id, profile: little?.profile ?? .default)
+    }
     little.onHandedOff = { [weak self, id = little.id] in self?.takeBackQuitEntry(of: id) }
     little.onReopenClosed = { [weak self] in self?.reopenClosedLittleArkt() }
     little.canReopenClosed = { [weak self] in self?.canReopenClosedLittleArkt ?? false }
@@ -609,10 +680,10 @@ public final class ShellWindowSet {
 
   // MARK: Little Arkt archive and reopen (#355)
 
-  private func littleArktClosed(_ closed: LittleArktClosedWindow, window: UUID) {
+  private func littleArktClosed(_ closed: LittleArktClosedWindow, window: UUID, profile: EngineProfileID) {
     if let entry = quitEntries[window], entry.url != closed.url { takeBackQuitEntry(of: window) }
     let archiveID = quitEntries.removeValue(forKey: window)?.id ?? onLittleArktArchive?(closed)
-    closedLittleArkts.append((closed, archiveID))
+    closedLittleArkts.append((closed, archiveID, profile))
     if closedLittleArkts.count > Self.closedLittleArktLimit {
       closedLittleArkts.removeFirst(closedLittleArkts.count - Self.closedLittleArktLimit)
     }
@@ -651,17 +722,26 @@ public final class ShellWindowSet {
   }
 
   /// A Little Arkt window the user or the idle timer closed can come back.
-  public var canReopenClosedLittleArkt: Bool { !closedLittleArkts.isEmpty }
+  public var canReopenClosedLittleArkt: Bool { closedLittleArkts.contains { profileMover.exists($0.profile) } }
 
   /// Reopen Closed Tab (Cmd-Shift-T): the last closed Little Arkt window comes back on its page and its Archive entry
   /// goes. It opens at its last frame, moved onto a screen when that frame is on none now (a display was removed).
-  /// A window whose entry the user restored from the Archive is skipped. Nil when none can come back.
+  /// A window whose entry the user restored from the Archive is skipped, and so is one whose profile was deleted: its
+  /// page stays in the Archive. Nil when none can come back, and while a profile that is not open yet opens (#611).
   @discardableResult
   public func reopenClosedLittleArkt() -> LittleArktWindowController? {
     while let last = closedLittleArkts.popLast() {
+      guard profileMover.exists(last.profile) else { continue }
+      guard last.profile == .default || engine.isProfileOpen(last.profile) else {
+        openProfile(last.profile, onFailure: { [weak self] in self?.closedLittleArkts.append(last) }) { [weak self] in
+          self?.closedLittleArkts.append(last)
+          self?.reopenClosedLittleArkt()
+        }
+        return nil
+      }
       if let archiveID = last.archiveID, let takeBack = onLittleArktTakeBack, !takeBack(archiveID) { continue }
       let frame = LittleArktLayout.frame(reopening: last.closed.frame, on: screens())
-      return openLittleArkt(url: last.closed.url, frame: frame)
+      return openLittleArkt(url: last.closed.url, frame: frame, profile: last.profile)
     }
     return nil
   }
@@ -758,6 +838,11 @@ public final class ShellWindowSet {
 
   // MARK: Building
 
+  /// Moves rows to a Space with another profile, whichever window has their pages (#101).
+  private(set) lazy var profileMover = ProfileMover(source: sidebar, engine: engine) { [weak self] in
+    self?.controllers ?? []
+  }
+
   private func make(opensFirstTab: Bool, origin: SessionWindowOrigin,
                     kind: WindowKind = .regular) -> ShellWindowController {
     // #116: the first main window the shell opens restores the saved frame, Space and tabs and keeps them saved;
@@ -777,6 +862,7 @@ public final class ShellWindowSet {
     controller.copyLinkEducation = copyLinkEducation
     if isRestored { sessionWindow = controller }
     if let session, controller.applySavedFrame(session, screens: screens()) { restoredFrameWindow = controller }
+    controller.profileMover = profileMover                                              // #101
     controller.onNewWindow = { [weak self] in self?.openWindow(opensFirstTab: false) }
     controller.onTakeOverLiveTab = { [weak self, weak controller] node in
       self?.releaseLiveTab(of: node, for: controller) ?? .notLive
@@ -788,7 +874,8 @@ public final class ShellWindowSet {
       if let privateKind {                        // #710: decided at the click, so a closed opener still fails closed
         self.openPrivateWindow(url, as: privateKind, near: controller?.window)
       } else {
-        self.openLittleArkt(url: url)
+        let profile = controller?.frontProfile ?? .default                                // #101: the link's own
+        self.openProfile(profile, onFailure: {}) { [weak self] in self?.openLittleArkt(url: url, profile: profile) }
       }
     }
     controller.onMoveToLittleArkt = { [weak self] node, url in self?.moveToLittleArkt(node, url: url) ?? false }

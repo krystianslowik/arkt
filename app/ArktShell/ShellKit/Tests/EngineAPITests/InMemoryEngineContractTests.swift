@@ -108,6 +108,29 @@ struct InMemoryEngineContractTests {
   @Test func uninstallRemovesTheExtensionFromEveryWindow() async throws {
     try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(harness)
   }
+  // Rule 41 (#101, #611)
+  @Test func profileIsDeletedOnceItsWindowsAreClosed() async throws {
+    try await EngineContract.profileIsDeletedOnceItsWindowsAreClosed(offering)
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.profileIsDeletedOnceItsWindowsAreClosed(harness)
+    }
+  }
+  @Test func downloadNamesTheProfileOfItsPage() async throws {
+    try await EngineContract.downloadNamesTheProfileOfItsPage(offering)
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.downloadNamesTheProfileOfItsPage(harness)
+    }
+  }
+
+  /// The same harness for an engine that offers profiles.
+  private var offering: EngineHarness {
+    EngineHarness(makeEngine: {
+      let engine = InMemoryEngine()
+      engine.offersProfiles = true
+      return engine
+    }, pageURL: harness.pageURL, settle: harness.settle, retitle: harness.retitle,
+                  pagesOnTwoHosts: harness.pagesOnTwoHosts, downloads: .inMemory())
+  }
 
   // Rule 34 (#568)
   @Test func selectionIsReported() async throws { try await EngineContract.selectionIsReported(harness) }

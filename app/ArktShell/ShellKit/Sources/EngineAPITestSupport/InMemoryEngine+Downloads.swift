@@ -238,7 +238,13 @@ extension DownloadDrivers {
       advance: { engine, id, bytes in try memory(engine).deliverDownloadBytes(id, bytes) },
       canPause: true,
       fail: { engine, id, reason in try memory(engine).interruptDownload(id, reason: reason) },
-      markDangerous: { engine, id, type in try memory(engine).markDownloadDangerous(id, type) }
+      markDangerous: { engine, id, type in try memory(engine).markDownloadDangerous(id, type) },
+      startIn: { engine, window, name in
+        let memory = try memory(engine), id = DownloadID()
+        memory.addScriptedDownload(DownloadItem(id: id, url: URL(string: "https://files.test/\(name)")!, filename: name,
+                                                profile: memory.profile(of: window)))
+        return id
+      }
     )
   }
 }

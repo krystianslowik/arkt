@@ -10,13 +10,17 @@ public struct SpaceRemovalPrompt: Equatable, Sendable {
   /// The confirming button; Cancel is the other one.
   public static let confirmTitle = "Delete Space"
 
-  /// `hasItems`: the Space holds pinned or Today items, which go to the Archive (decision on #86).
-  public init(space: SpaceID, title: String, hasItems: Bool) {
+  /// `hasItems`: the Space holds pinned or Today items, which go to the Archive (decision on #86). `closesFavoritesOf`:
+  /// the name of the profile whose last Space this is, when a Favorite of it has an open page (#611).
+  public init(space: SpaceID, title: String, hasItems: Bool, closesFavoritesOf profile: String? = nil) {
     self.space = space
     message = title.isEmpty ? "Delete this Space?" : "Delete the Space \u{201C}\(title)\u{201D}?"
     information = hasItems
       ? "Its pinned tabs, folders and Today tabs move to the Archive, where you can restore them."
       : "This cannot be undone."
+    if let profile {
+      information += " Open pages of the \(profile) profile's Favorites close, and text you typed in them is lost."
+    }
   }
 
   /// "3 pinned tabs, 3 Today tabs": counts only, a part at zero left out; nil when both are zero (alerts design 3.4).
@@ -51,10 +55,16 @@ extension ShellWindowController {
   @objc public func deleteSpace(_ sender: Any?) {
     guard canDeleteSpace, let space = currentSpace else { return }
     let hasItems = !sidebar.children(of: .pinned(space)).isEmpty || !sidebar.children(of: .today(space)).isEmpty
-    let prompt = SpaceRemovalPrompt(space: space, title: sidebar.space(space)?.title ?? "", hasItems: hasItems)
+    let closes = profileMover.profileLosingItsLastSpace(space).flatMap {
+      profileMover.openFavorites(of: $0).isEmpty ? nil : sidebar.shownProfileName($0)
+    }
+    let prompt = SpaceRemovalPrompt(space: space, title: sidebar.space(space)?.title ?? "", hasItems: hasItems,
+                                    closesFavoritesOf: closes)
     confirmSpaceRemoval?(prompt) { [weak self] confirmed in
       guard confirmed, let self, self.sidebar.space(space) != nil else { return }
+      let profile = self.profileMover.profileLosingItsLastSpace(space)
       self.onRemoveSpace?(space)
+      if let profile, self.sidebar.space(space) == nil { self.profileMover.closeFavorites(of: profile) }
     }
   }
 
@@ -86,6 +96,7 @@ extension ShellWindowController {
 extension ShellWindowController {
   /// A Space without a restorable tab shows a blank card. Keep loaded pages and per-Space focus for the return trip.
   func showEmptySpace() {
+    profileWait = nil
     engineActiveTab = engineWindow.flatMap { engine.latestActiveTab(in: $0) }
     hideSplit()
     currentTab = nil
@@ -112,7 +123,7 @@ extension ShellWindowController {
   }
 
   /// Spaces > Move Space Left / Right (BH-039 by menu [I]; dragging the header calls the same `moveSpace`): the
-  /// current Space swaps places with its neighbour in this window's profile and stays current. Ctrl-1 ... Ctrl-9
+  /// current Space swaps places with its neighbour and stays current. Ctrl-1 ... Ctrl-9
   /// follow the new order.
   @objc public func moveSpaceLeft(_ sender: Any?) { moveCurrentSpace(by: -1) }
   @objc public func moveSpaceRight(_ sender: Any?) { moveCurrentSpace(by: 1) }
@@ -134,7 +145,7 @@ extension ShellWindowController {
     sidebarController.view.newTabButton.menu = menu
   }
 
-  /// What the Spaces menu lists for this window (#387): its profile's Spaces in sidebar order, the order
+  /// What the Spaces menu lists for this window (#387): the Spaces in sidebar order, the order
   /// `goToSpace(_:)` indexes.
   public var spaceMenuEntries: [SpacesMenu.Entry] {
     sidebarController.spaces.map { SpacesMenu.Entry(id: $0, title: sidebar.space($0)?.title ?? "") }
@@ -144,7 +155,7 @@ extension ShellWindowController {
     pager.pages.lazy.compactMap { $0 as? SpacePageView }.first { $0.spaceID == space }
   }
 
-  /// The current Space's place among this profile's Spaces, and the neighbour `offset` away, if any.
+  /// The current Space's place among the Spaces, and the neighbour `offset` away, if any.
   private func neighbour(by offset: Int) -> (space: SpaceID, neighbour: SpaceID)? {
     let spaces = sidebarController.spaces
     guard let space = currentSpace, let index = spaces.firstIndex(of: space),

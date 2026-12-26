@@ -196,7 +196,7 @@ final class LittleArktArchiveTests: XCTestCase {
   func testAFailedOpenInNewWindowKeepsTheCloseHeldAtALeaveSitePrompt() throws {
     let (set, engine) = try makeSet()
     let (little, id, tab) = try openPopup(engine, set)
-    little.onOpenInNewWindow = { _, _ in false }           // the new window cannot take the page
+    little.onOpenInNewWindow = { _, _, _ in false }           // the new window cannot take the page
     engine.holdClose(tab)
     little.closeTab(nil)                                    // the prompt is up
 

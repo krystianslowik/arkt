@@ -23,6 +23,9 @@ public final class StubSidebar: SidebarSource {
   public init() {}
 
   public func space(_ id: SpaceID) -> SidebarSpaceInfo? { spaces[id] }
+  /// Names of profiles by id, for tests.
+  public var profileNames: [String: String] = [:]
+  public func profileName(_ id: String) -> String? { profileNames[id] }
   public func children(of location: SidebarLocation) -> [NodeID] { childOrder[location] ?? [] }
   public func node(_ id: NodeID) -> SidebarNodeInfo? {
     guard let info = nodes[id]?.info else { return nil }

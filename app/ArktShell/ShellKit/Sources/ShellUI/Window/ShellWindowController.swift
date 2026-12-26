@@ -76,23 +76,21 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       saveSession()                                                      // #116
     }
   }
+  /// The engine windows this shell window hosts, one per profile (#101, `EngineWindowSlot`): each is created on the
+  /// profile's first tab (week-3 decision 4) or adopted from a host provider (`adopt(engineWindow:)`).
+  var slots: [EngineProfileID: EngineWindowSlot]
+  /// The profile whose pages are on screen.
+  var frontProfile = EngineProfileID.default
   /// What the engine sees of this window: the window, the card, the command and close seams.
-  public let engineHost: ShellEngineHost
-  /// The engine window this shell window hosts: created on the first tab (week-3 decision 4) or adopted from a host
-  /// provider (`adopt(engineWindow:)`); nil again once the engine reports it closed.
-  public internal(set) var engineWindow: EngineWindowID?
-  /// Events of this window's tabs (`observe(window:)`) and of the window itself.
-  var tabObservation: EngineObservation?
-  var windowObservation: EngineObservation?
+  public var engineHost: ShellEngineHost { slots[frontProfile]?.host ?? defaultHost }
+  private let defaultHost: ShellEngineHost
   /// Archives waiting for their tabs to close (week-3 Decision 11): the node to archive, the tabs still open, and
   /// whether it held the current tab when Cmd-W was pressed.
   var pendingArchives: [NodeID: PendingArchive] = [:]
   /// A tab came from outside this window's own UI: a link from another app, or a page the engine opened on its own.
   /// A first run that ends after one leaves the default homepage out (#809).
   var hasOutsideTab = false
-  /// The last requested or accepted engine selection, also captured when an empty Space supersedes queued events.
-  var engineActiveTab: TabID?
-  /// The window's close and its engine window's (#883); `isClosed` and the other flags read it.
+  /// The window's close and its engine windows' (#883); `isClosed` and the other flags read it.
   var lifecycle = WindowLifecycle()
   /// Runs the end of `reactivationGrace` after its delay. Tests replace it to end the grace by hand.
   var scheduleReactivationLapse: @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Void = { delay, lapse in
@@ -124,6 +122,11 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   var onTakeOverLiveTab: (@MainActor (NodeID) -> LiveTabHandoff)?
   /// The placeholder shown where a page moved to another window (#300); made on the first handoff.
   var handoffPlaceholder: PageNoticeView?
+  /// The current row, while its profile is not open (#101), and the profiles this window asked the engine to open.
+  var profileWait: ProfileWait?
+  var openingProfiles: Set<EngineProfileID> = []
+  /// Moves rows to a Space with another profile; the window set gives every window its own, which knows them all.
+  lazy var profileMover = ProfileMover(source: sidebar, engine: engine) { [weak self] in self.map { [$0] } ?? [] }
   /// Engine tabs are created lazily, when a sidebar node is first shown (`openEngineTab(for:)`).
   var tabsByNode: [NodeID: TabID] = [:]
   var nodeByTab: [TabID: NodeID] = [:]
@@ -278,7 +281,9 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     self.toolbarSetting = toolbarSetting
     self.sidebarStateStore = sidebarStateStore
     self.sessionStore = sessionStore
-    self.engineHost = ShellEngineHost(window: window, cardView: root.card)
+    let host = ShellEngineHost(window: window, cardView: root.card)
+    self.defaultHost = host
+    self.slots = [.default: EngineWindowSlot(profile: .default, host: host)]
     super.init(window: window)
     beginPageChange()                  // #1198: until the first tab shows or none comes, no page of an empty Space
     root.onSidebarStateChange = { [weak self] in
@@ -293,8 +298,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       self?.commandBar.pageAreaDidChange()
     }
     commandBar.pageAreaProvider = { [weak root] in root?.pageAreaOnScreen }
-    engineHost.controller = self
-    window.commandHost = engineHost
+    host.controller = self
+    window.commandHost = host
     // Tab out of a page reaches its infobar strip (#930); set with the window, as Little Arkt does, not in the
     // presenter's lazy factory (#941).
     window.keyViewHandoff = { [weak self] view, reverse in
@@ -314,6 +319,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     window.delegate = self
     sidebarController.onActivate = { [weak self] node in self?.show(node: node) }
     sidebarController.onEmptySpace = { [weak self] in self?.showEmptySpace() }
+    sidebarController.onProfileChanged = { [weak self] in self?.followProfile() }     // #101
+    followProfile()                                   // the first Space's; its first page makes the engine window
     sidebarController.onClose = { [weak self] node in self?.close(node: node) }       // hover X (GS-043)
     sidebarController.onNewTab = { [weak self] in self?.commandBar.toggle(.newTab) }      // sidebar "+" = Cmd-T
     wireFavorites()                                   // Move To, the sidebar drop and the BH-049 unload
@@ -731,6 +738,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// The handoff placeholder's row is gone (#356): the card shows nothing rather than "Move here" for a row that no
   /// longer exists.
   private func dropPlaceholderOfRemovedRow() {
+    dropProfileWaitOfRemovedRow()
     guard let node = handoffPlaceholder?.node, sidebar.node(node) == nil else { return }
     dropHandoffPlaceholder()
   }
@@ -774,7 +782,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     }
   }
 
-  /// BH-104: open tabs of every Space of this profile, the current Space first (so the BH-111 refresh reorders).
+  /// BH-104: open tabs of every Space, the current Space first (so the BH-111 refresh reorders).
   private func openTabs() -> [CommandBarResults.OpenTab] {
     let spaces = sidebarController.spaces
     let ordered: [SpaceID]
@@ -845,6 +853,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 
   /// Shows `node` in the content area: a pane shows its whole split (`showSplit`), anything else the single card.
   func show(node: NodeID) {
+    if waitForProfile(of: node) { return }
     if case .split(let split)? = sidebar.parent(of: node) {
       showSplit(split, focus: node)
       return
@@ -862,19 +871,34 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// `deactivate(node:)` (#156 review).
   ///
   /// The first one creates this window's engine window (week-3 decision 4), and every tab lands in that window
-  /// (the `in:` form of `createTab`), so with two windows a tab never opens in the other one. A row whose page is live
+  /// (the `in:` form of `createTab`), so with two windows a tab never opens in the other one. A row of another profile
+  /// opens in that profile's engine window; nil while the profile is not open (#101). A row whose page is live
   /// in another window gets that page moved here instead (Tab Handoff, #300).
   func openEngineTab(for node: NodeID) -> TabID? {
-    if let existing = tabsByNode[node] { return existing }
+    if let existing = tabsByNode[node] {
+      if hasPageOfItsProfile(node, existing) { return existing }
+      // The row's profile changed without `ProfileMover`: its page has the old one's sign-ins and is not shown again.
+      guard case .released(let tab, _, _) = releaseLiveTab(of: node) else { return nil }
+      splitState.closedPanes.remove(node)                         // it did not close for the user
+      engine.closeTab(tab, mode: .skipUnloadHandlers)
+    }
     guard case .tab(_, let url, _)? = sidebar.node(node) else { return nil }
+    let slot = self.slot(of: engineProfile(of: node))
+    guard isOpen(slot.profile) else { return nil }
     switch onTakeOverLiveTab?(node) ?? .notLive {                  // one loaded copy (BH-066)
     case .released(let tab, let dialog, let question):
       return adoptHandedOffTab(tab, for: node, dialog: dialog, question: question)
     case .held: return nil
     case .notLive: break
     }
-    let tab = engine.createTab(url: url, in: ensureEngineWindow())
-    lifecycle.send(.pageOpened)
+    return openPage(profileMover.takeAddress(of: node) ?? url, for: node, in: slot)
+  }
+
+  /// Loads `url` as the page of `node`, a row of `slot`'s profile.
+  func openPage(_ url: URL, for node: NodeID, in slot: EngineWindowSlot) -> TabID? {
+    guard let window = ensureEngineWindow(in: slot) else { return nil }
+    let tab = engine.createTab(url: url, in: window)
+    lifecycle.send(.pageOpened, in: slot.profile)
     tabsByNode[node] = tab
     nodeByTab[tab] = node
     sidebarController.markLoaded(node: node)
@@ -927,8 +951,9 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     onFaviconChanged?(node, data)
   }
 
-  /// Events of this window's tabs (`observe(window:)`).
-  func handle(_ event: EngineEvent) {
+  /// Events of the tabs of `slot`'s engine window (`observe(window:)`); nil: the one in front.
+  func handle(_ event: EngineEvent, in slot: EngineWindowSlot? = nil) {
+    let slot = slot ?? frontSlot
     defer { refreshEmptyPage() }                                    // #1198: once a successor is shown
     pageLoading.handle(event)                                       // #649: before the map, as a private page has no row
     switch event {
@@ -936,6 +961,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       lifecycle.send(.closeCancelled)
       onRecoveryEligibilityChanged?()
     case .dialogRequested, .dialogEnded:
+      if case .dialogRequested(let dialog) = event { showForLeaveSite(dialog, in: slot) }      // #101
       javaScriptDialogs.handle(event)                               // #400
       return
     case .permissionRequested, .permissionEnded:
@@ -973,13 +999,13 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       break
     }
     guard let node = nodeByTab[event.tabID] else {
-      if handlePrivateTabEvent(event) { return }                    // a blank or incognito window's page (#487)
-      if handleParkedTabEvent(event) { return }                     // a closed page's copy (#346)
-      if case .tabCreated(let tab) = event { engineDidCreateTab(tab) }
+      if handlePrivateTabEvent(event, in: slot) { return }          // a blank or incognito window's page (#487)
+      if handleParkedTabEvent(event, in: slot) { return }           // a closed page's copy (#346)
+      if case .tabCreated(let tab) = event { engineDidCreateTab(tab, in: slot) }
       if case .activeTabChanged(let tab) = event {      // a tab without a row took it
-        guard let engineWindow, engine.latestActiveTab(in: engineWindow) == tab else { return }
-        engineActiveTab = tab
-        lifecycle.send(.reactivationEnded(generation: nil))
+        guard let window = slot.window, engine.latestActiveTab(in: window) == tab else { return }
+        slot.activeTab = tab
+        lifecycle.send(.reactivationEnded(generation: nil), in: slot.profile)
       }
       return
     }
@@ -999,9 +1025,9 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       if tab == toolbarTab { refreshToolbarHistory() }
       refreshPaneToolbar(of: node)
     case .tabClosed(let tab, let reason):
-      tabDidClose(tab, node: node, reason: reason)
+      tabDidClose(tab, node: node, reason: reason, in: slot)
     case .activeTabChanged(let tab):
-      engineDidActivate(tab) { activate(node: node) }
+      engineDidActivate(tab, in: slot) { follow(node, in: slot) }
     case .closeCancelled(let tab):
       closeWasCancelled(tab, node: node)
     case .audibleChanged(let tab, _), .mutedChanged(let tab, _):
@@ -1028,7 +1054,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// - `.client`: as asked. A Today node waiting in `pendingArchives` is archived once its last page is gone.
   /// - `.page`, `.extension`: the page or an extension closed it; a Today row is archived, a Pinned or Favorite row
   ///   stays unloaded as after Cmd-W.
-  private func tabDidClose(_ tab: TabID, node: NodeID, reason: CloseReason) {
+  private func tabDidClose(_ tab: TabID, node: NodeID, reason: CloseReason, in slot: EngineWindowSlot) {
     tabsByNode[node] = nil
     nodeByTab[tab] = nil
     let wasCurrent = currentTab == tab
@@ -1039,22 +1065,22 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       sidebarController.visible.remove(node)
       if wasCurrent { currentTab = nil; rootView.card.setContent(nil) }
       if wasCurrent, reason == .windowClosing {
-        lifecycle.send(.currentRowLeft(node))                // #386: its page went with the emptied window
+        lifecycle.send(.currentRowLeft(node), in: slot.profile)   // #386: its page went with the emptied window
       }
       sidebarController.deactivate(node: node)
       return
     case .client, .page, .extension:
       break
     }
-    // The last page of this window closed (#386). Set once the close is handled, after a successor was opened.
-    let emptiedWindow = tabsByNode.isEmpty
-    defer { if emptiedWindow { lifecycle.send(.lastPageLeft) } }
+    // The engine window's last page closed (#386). Set once the close is handled, after a successor was opened.
+    let emptiedWindow = !hasPages(in: slot)
+    defer { if emptiedWindow { lifecycle.send(.lastPageLeft, in: slot.profile) } }
     shownNodes.removeAll { $0 == node }                     // a closed page is not hidden, it is gone
     sidebarController.visible.remove(node)
     if wasCurrent { currentTab = nil }
-    if tab == engineActiveTab {
-      engineActiveTab = nil
-      if !tabsByNode.isEmpty { expectEngineReactivation() }  // the engine picks a next active tab; the shell does
+    if tab == slot.activeTab {
+      slot.activeTab = nil
+      if !emptiedWindow { expectEngineReactivation(in: slot) }  // the engine picks a next active tab; the shell does
     }
     if splitState.panes.contains(node) {
       sidebarController.deactivate(node: node)
@@ -1107,16 +1133,15 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   public func windowDidDeminiaturize(_ notification: Notification) { reapplyTrafficLights() }
   /// The close button and Close Window (`performClose:`): with an engine window the engine decides
   /// (`onCloseRequested`): it closes the tabs, unload prompts first, and the window closes on its `.windowClosed`; a
-  /// cancelled prompt keeps it open. Without one (no tab was ever shown) the window closes as before. The shown tabs
-  /// are stamped once the first page closes, not here: a cancelled prompt leaves the stored sidebar as it was.
+  /// cancelled prompt keeps it open. Engine windows of several profiles close one after the other (#101). Without one
+  /// (no tab was ever shown) the window closes as before. The shown tabs are stamped once the first page closes, not
+  /// here: a cancelled prompt leaves the stored sidebar as it was.
   public func windowShouldClose(_ sender: NSWindow) -> Bool {
     settlePendingClear()                             // #413: a Clear mid-exit archives before the session is saved
-    guard engineWindow != nil, let request = engineHost.onCloseRequested else { return true }
-    let open = Array(tabsByNode.values)
+    guard nextEngineWindowToClose != nil else { return true }
     saveSession()                                    // #116: before the tabs close
     lifecycle.send(.closeRequested(note: closedPrivateWindowRecord))   // #746: while its pages are still there
-    request()
-    markHeldCloses(open)
+    closeNextEngineWindow()
     return false
   }
 

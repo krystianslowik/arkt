@@ -229,7 +229,7 @@ extension ShellWindowController {
   /// Forward state follow the shown page; an engine activation shows its page. When the engine closes the shown page
   /// (a script, an extension), the page shown before it comes back, over the engine's own pick; with none left the
   /// window is empty, and the next visit makes a new one.
-  func handlePrivateTabEvent(_ event: EngineEvent) -> Bool {
+  func handlePrivateTabEvent(_ event: EngineEvent, in slot: EngineWindowSlot) -> Bool {
     let tab = event.tabID
     guard privateTabs.contains(tab) else { return false }
     switch event {
@@ -239,7 +239,7 @@ extension ShellWindowController {
     case .titleChanged, .faviconChanged, .audibleChanged, .mutedChanged:
       refreshPrivatePages()
     case .activeTabChanged:
-      engineDidActivate(tab) { showPrivatePage(tab) }
+      engineDidActivate(tab, in: slot) { showPrivatePage(tab) }
     case .tabClosed(_, let reason):
       privateTabClosed(tab, reason: reason)
     case .closeCancelled:

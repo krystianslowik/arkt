@@ -3,5 +3,6 @@ extension AXID {
   public enum EmptyPage {
     public static let root = "emptyPage.root"
     public static let newTab = "emptyPage.newTab"
+    public static let tryAgain = "emptyPage.tryAgain"
   }
 }

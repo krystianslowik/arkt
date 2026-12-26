@@ -19,16 +19,20 @@ public struct DownloadDrivers {
   /// The engine's safety check judges the download `type`. Nil: not applicable (WebKit makes no such judgement).
   public let markDangerous: (@MainActor (_ engine: any EngineClient, _ id: DownloadID, _ type: DownloadDangerType)
     async throws -> Void)?
+  /// As `start`, from a page of `window`. Nil: not applicable (rule 41).
+  public let startIn: (@MainActor (_ engine: any EngineClient, _ window: EngineWindowID, _ name: String) async throws
+    -> DownloadID)?
 
   public init(
     start: @escaping @MainActor (any EngineClient, String, Int64) async throws -> DownloadID,
     advance: @escaping @MainActor (any EngineClient, DownloadID, Int64) async throws -> Void,
     canPause: Bool = true,
     fail: (@MainActor (any EngineClient, DownloadID, DownloadInterruptReason) async throws -> Void)? = nil,
-    markDangerous: (@MainActor (any EngineClient, DownloadID, DownloadDangerType) async throws -> Void)? = nil
+    markDangerous: (@MainActor (any EngineClient, DownloadID, DownloadDangerType) async throws -> Void)? = nil,
+    startIn: (@MainActor (any EngineClient, EngineWindowID, String) async throws -> DownloadID)? = nil
   ) {
     self.start = start; self.advance = advance; self.canPause = canPause
-    self.fail = fail; self.markDangerous = markDangerous
+    self.fail = fail; self.markDangerous = markDangerous; self.startIn = startIn
   }
 }
 

@@ -94,6 +94,15 @@ extension Sidebar {
     profiles.append(Profile(id: id, name: distinct, color: known ?? leastUsedColor))
   }
 
+  /// What a crash report must not say (#129, #611): the names of the Spaces and the profiles, and the profiles' ids.
+  /// Not Default's id, nor its name until the user changes it: they are no user's text, and taking them out would tear
+  /// up ordinary words.
+  public var namesToRedact: [String] {
+    let named = profiles.filter { $0.name != Profile.default.name || $0.id != Profile.defaultID }
+    let ids = (profiles.map(\.id) + spaces.values.map(\.profile)).filter { $0 != Profile.defaultID }
+    return spaces.values.map(\.title) + named.map(\.name) + ids
+  }
+
   /// The lowest number first.
   private var leastUsedColor: Int {
     let uses = Dictionary(grouping: profiles, by: \.color).mapValues(\.count)

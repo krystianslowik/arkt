@@ -2016,11 +2016,7 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
   }
 
   private func menuContext(for target: SidebarMenuTarget) -> SidebarMenuContext {
-    let profile = source.space(spaceID)?.profile
-    let spaces = source.spaceOrder.compactMap { id -> (id: SpaceID, title: String)? in
-      guard let info = source.space(id), info.profile == profile else { return nil }
-      return (id, info.title)
-    }
+    let spaces = source.spaceOrder.compactMap { id in source.space(id).map { (id: id, title: $0.title) } }
     var navigated: Set<NodeID> = []
     var loaded: Set<NodeID> = []
     var sound: [NodeID: TabAudio] = [:]

@@ -20,10 +20,23 @@ extension ShellWindowController {
     sidebarController.onSidebarDragOut = { [weak self] node, point in self?.onDragOutToNewWindow?(node, point) }
   }
 
-  /// Performs `request`; false when it was refused (the failure reports through `onError`).
+  /// Performs `request`, after the question when a tab gets another profile (#101); false when it was refused (the
+  /// failure reports through `onError`).
   @discardableResult
   func performSidebarDrop(_ request: SidebarDropRequest) -> Bool {
     guard !isPrivateWindow else { return false }   // #1203: it shows no rows and writes none
+    guard !request.duplicate else { return perform(request) }          // the originals and their pages stay
+    let location: SidebarLocation = switch request.target {
+    case .split(let target, _, _): .split(target)
+    case .folder(let folder, _): .folder(folder)
+    case .insert(let location, _, _, _): location
+    }
+    return movingAcrossProfiles(Self.moveTargets(request.nodes, in: sidebar), to: location) { [weak self] in
+      self?.perform(request) ?? false
+    }
+  }
+
+  private func perform(_ request: SidebarDropRequest) -> Bool {
     let nodes = Self.moveTargets(request.nodes, in: sidebar)
     guard !nodes.isEmpty else { return false }
     switch request.target {
