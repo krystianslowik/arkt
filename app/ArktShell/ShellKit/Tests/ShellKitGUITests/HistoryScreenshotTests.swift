@@ -5,8 +5,8 @@ import XCTest
 @testable import ShellUI
 
 /// Pictures of the Library window on its History (#631), light and dark at 2x, in the states of design/library-history.
-/// Skipped unless `ARKT_HISTORY_SHOTS_DIR` names a folder. Drawn from the window's own layers with synthetic pages;
-/// nothing is captured from the screen.
+/// Skipped unless `ARKT_HISTORY_SHOTS_DIR` names a folder. Captured as on screen, with the corners and the dimming that
+/// macOS gives a sheet, and with an open menu; only the test's own window, with synthetic pages.
 @MainActor
 final class HistoryScreenshotTests: XCTestCase {
   private var folder: URL!
@@ -38,16 +38,12 @@ final class HistoryScreenshotTests: XCTestCase {
       try await shot("delete-day", flavor) { ($0.tableView as? ArchiveTableView)?.hover(0) }
       try await shot("delete-day-sheet", flavor) {
         ($0.tableView as? ArchiveTableView)?.hover(0)
-      } extra: { section in
-        guard case .day(let day)? = section.entries.first else { return nil }
-        section.askToDelete(day)
-        await section.pendingCount?.value
-        let sheet = try XCTUnwrap(section.window?.attachedSheet)
-        sheet.contentView?.layoutSubtreeIfNeeded()
-        sheet.displayIfNeeded()
-        return (try self.image(of: sheet), sheet.frame.origin)
+        guard case .day(let day)? = $0.entries.first else { return XCTFail("no day") }
+        $0.askToDelete(day)
+        await $0.pendingCount?.value
+        XCTAssertNotNil($0.window?.attachedSheet)
       }
-      try await shot("filter", flavor) { _ in } extra: { self.openMenu(of: $0.sourcePopUp) }
+      try await shot("filter", flavor, opensMenu: true)
       try await shot("several", flavor) { $0.tableView.selectRowIndexes([1, 2, 3], byExtendingSelection: false) }
       try await shot("empty", flavor, pages: 0)
       try await shot("no-results", flavor) {
@@ -72,10 +68,8 @@ final class HistoryScreenshotTests: XCTestCase {
   ]
 
   private func shot(_ name: String, _ flavor: ThemeFlavor, size: NSSize = NSSize(width: 800, height: 540),
-                    pages: Int = 14, fails: Bool = false,
-                    _ change: (HistorySectionController) async -> Void = { _ in },
-                    extra: (HistorySectionController) async throws -> (image: CGImage, origin: NSPoint)? = { _ in nil })
-    async throws {
+                    pages: Int = 14, fails: Bool = false, opensMenu: Bool = false,
+                    _ change: (HistorySectionController) async -> Void = { _ in }) async throws {
     let memory = MemoryBrowsingHistory()
     memory.calendar = .sample
     let now = ArchiveRow.sampleNow
@@ -118,87 +112,46 @@ final class HistoryScreenshotTests: XCTestCase {
     window.displayIfNeeded()
     CATransaction.flush()
 
-    var parts = [(try image(of: window), NSPoint.zero)]
-    if let extra = try await extra(section) {
-      parts.append((extra.image, NSPoint(x: extra.origin.x - window.frame.minX,
-                                         y: extra.origin.y - window.frame.minY)))
-    }
-    let drawn = try joined(parts)
-    let png = try XCTUnwrap(NSBitmapImageRep(cgImage: drawn).representation(using: .png, properties: [:]))
-    let suffix = flavor == .dark ? "dark" : "light"
-    try png.write(to: self.folder.appendingPathComponent("library-history-\(name)-\(suffix).png"))
+    settle()
+    let file = folder.appendingPathComponent("library-history-\(name)-\(flavor == .dark ? "dark" : "light").png")
+    try? FileManager.default.removeItem(at: file)
+    if opensMenu { captureWithMenu(of: section.sourcePopUp, to: file) } else { capture(window, to: file) }
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "no picture of \(name)")
     if let sheet = window.attachedSheet { window.endSheet(sheet) }
   }
 
-  private var menuPicture: (image: CGImage, origin: NSPoint)?
+  private func settle() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5)) }
 
-  /// The pop-up's menu, opened for a moment and closed again; nil when macOS draws it outside this process.
-  private func openMenu(of popUp: NSPopUpButton) -> (image: CGImage, origin: NSPoint)? {
-    guard let menu = popUp.menu else { return nil }
-    menuPicture = nil
+  private var menuFile: URL?
+
+  /// The window with the pop-up's menu open for a moment.
+  private func captureWithMenu(of popUp: NSPopUpButton, to file: URL) {
+    guard let menu = popUp.menu else { return XCTFail("no menu") }
+    menuFile = file
     // A run loop timer: this test is itself a job on the main queue, so no other one runs while the menu is open.
-    let timer = Timer(timeInterval: 0.3, target: self, selector: #selector(drawMenu(_:)), userInfo: menu,
+    let timer = Timer(timeInterval: 0.3, target: self, selector: #selector(captureOpenMenu(_:)), userInfo: popUp,
                       repeats: false)
     RunLoop.main.add(timer, forMode: .common)
     RunLoop.main.add(timer, forMode: .eventTracking)
     menu.popUp(positioning: menu.item(at: 0), at: NSPoint(x: 0, y: popUp.bounds.height), in: popUp)
     timer.invalidate()
-    if menuPicture == nil { print("HISTORY-SHOTS the open menu has no window in this process") }
-    return menuPicture
   }
 
-  @objc private func drawMenu(_ timer: Timer) {
-    let window = NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("Menu") }
-    if let window, let image = try? image(of: window) {
-      menuPicture = ((try? onPlainFill(image, of: window)) ?? image, window.frame.origin)
-    }
-    (timer.userInfo as? NSMenu)?.cancelTracking()
+  @objc private func captureOpenMenu(_ timer: Timer) {
+    guard let popUp = timer.userInfo as? NSPopUpButton else { return }
+    if let window = popUp.window, let menuFile { capture(window, to: menuFile) }
+    popUp.menu?.cancelTracking()
   }
 
-  /// macOS draws a menu's material outside this process: a plain fill stands in for it.
-  private func onPlainFill(_ image: CGImage, of window: NSWindow) throws -> CGImage {
-    let size = CGSize(width: image.width / 2, height: image.height / 2)
-    let context = try self.context(size)
-    let isDark = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-    context.setFillColor(gray: isDark ? 0.18 : 0.96, alpha: 1)
-    let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-    context.addPath(CGPath(roundedRect: bounds, cornerWidth: 24, cornerHeight: 24, transform: nil))
-    context.fillPath()
-    context.draw(image, in: bounds)
-    return try XCTUnwrap(context.makeImage())
-  }
-
-  /// A window as its layers draw it, at 2x.
-  private func image(of window: NSWindow) throws -> CGImage {
-    let content = try XCTUnwrap(window.contentView)
-    let layer = try XCTUnwrap(content.superview?.layer ?? content.layer), scale: CGFloat = 2
-    let context = try self.context(layer.bounds.size)
-    context.scaleBy(x: scale, y: scale)
-    if layer.contentsAreFlipped() {
-      context.translateBy(x: 0, y: layer.bounds.height)
-      context.scaleBy(x: 1, y: -1)
-    }
-    layer.render(in: context)
-    return try XCTUnwrap(context.makeImage())
-  }
-
-  private func context(_ size: CGSize) throws -> CGContext {
-    let colors = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-    return try XCTUnwrap(CGContext(
-      data: nil, width: Int(size.width * 2), height: Int(size.height * 2), bitsPerComponent: 8, bytesPerRow: 0,
-      space: colors, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-  }
-
-  /// The first picture with the others on it, each at its place in points from the lower left corner.
-  private func joined(_ parts: [(image: CGImage, origin: NSPoint)]) throws -> CGImage {
-    guard let first = parts.first, parts.count > 1 else { return try XCTUnwrap(parts.first?.image) }
-    let context = try self.context(CGSize(width: first.image.width / 2, height: first.image.height / 2))
-    for part in parts {
-      if part.origin != .zero { context.setShadow(offset: CGSize(width: 0, height: -8), blur: 40) }
-      context.draw(part.image, in: CGRect(x: part.origin.x * 2, y: part.origin.y * 2, width: CGFloat(part.image.width),
-                                          height: CGFloat(part.image.height)))
-    }
-    return try XCTUnwrap(context.makeImage())
+  /// A window as on screen, without its shadow; a sheet or a menu open over it is taken with it.
+  private func capture(_ window: NSWindow, to file: URL) {
+    let capture = Process(), done = DispatchSemaphore(value: 0)
+    capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), file.path]
+    capture.terminationHandler = { _ in done.signal() }
+    do { try capture.run() } catch { return XCTFail("\(error)") }
+    done.wait()                                                     // `waitUntilExit` runs the run loop of an open menu
+    XCTAssertEqual(capture.terminationStatus, 0)
   }
 }
 
