@@ -308,6 +308,31 @@ final class DockedToolsSituationTests: DockedToolsTestCase {
     XCTAssertEqual(controller.currentTab, right)
   }
 
+  /// A click gave the bar of device mode the keyboard. The page gets it back when the page covers the bar, when the
+  /// bar goes, also when something else makes the shell look first, and in full screen.
+  func testADeviceBarThatGoesGivesThePageTheKeyboard() throws {
+    let controller = makeWindow()
+    let tab = try shown(controller, world.today[0])
+    let window = try XCTUnwrap(controller.window)
+    let ways: [(String, () -> Void)] = [
+      ("covered", { self.engine.dockTools(of: tab, .deviceBarOnly, length: 0) }),
+      ("closed", { self.engine.undockTools(of: tab) }),
+      ("closed, looked at before the event", {
+        self.engine.undockTools(of: tab) { self.engine.raiseInfobar(in: tab, message: "Hello") }
+      }),
+      ("full screen", { self.engine.setTabFullscreen(tab, true) })
+    ]
+    for (name, goes) in ways {
+      engine.dockTools(of: tab, .deviceBarOnly, length: 26)
+      let bar = try XCTUnwrap(engine.inMemoryTools(of: tab))
+      bar.focus()
+      engine.dockTools(of: tab, .deviceBarOnly, length: 30)
+      XCTAssertTrue(window.firstResponder === bar.view, "\(name): a bar that stays keeps it")
+      goes()
+      XCTAssertTrue(window.firstResponder === (try page(tab)), name)
+    }
+  }
+
   /// A page that goes into full screen gets the keyboard of its tools, which are not there meanwhile.
   func testFullScreenGivesThePageTheKeyboardOfItsTools() throws {
     let controller = makeWindow()

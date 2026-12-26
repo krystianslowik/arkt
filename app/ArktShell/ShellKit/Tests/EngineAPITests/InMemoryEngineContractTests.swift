@@ -151,6 +151,32 @@ struct InMemoryEngineContractTests {
 
 @MainActor
 struct InMemoryEngineTests {
+  /// Refused tools are open all the time, also for who asks at the event that says they left the card (#996).
+  @Test func refusedToolsStayOpenWhileTheyMove() {
+    let engine = InMemoryEngine()
+    let id = engine.createTab(url: URL(string: "arkt-test://page/A")!)
+    engine.dockTools(of: id, .right)
+    var open: [Bool] = []
+    let observation = engine.observe { event in
+      if event == .dockedToolsChanged(id) { open.append(engine.hasOpenTools(id)) }
+    }
+    engine.setDockingAllowed(false, in: id)
+    #expect(open == [true])
+    withExtendedLifetime(observation) {}
+  }
+
+  /// Rule 39 takes a rectangle that a zoomed tools page rounded, and none that leaves the tools no side (#996).
+  @Test func thePagesPlaceMayBeAPointOff() {
+    let size = CGSize(width: 900, height: 600)
+    func fits(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, _ side: DockedToolsSide) -> Bool {
+      EngineContract.leavesTheToolsTheirSide(CGRect(x: x, y: y, width: width, height: height), of: size, at: side)
+    }
+    #expect(fits(1, 0, 600, 601, .right) && fits(300, 0, 599, 600, .left) && fits(0, 1, 901, 400, .bottom))
+    #expect(!fits(0, 0, 900, 600, .right) && !fits(0, 0, 900, 600, .left) && !fits(0, 0, 900, 600, .bottom))
+    #expect(!fits(2, 0, 600, 600, .right) && !fits(300, 0, 598, 600, .left) && !fits(0, 0, 903, 400, .bottom))
+    #expect(!fits(0, 0, 0, 600, .right))
+  }
+
   @Test func reloadEmitsOnlyWhenLoadingStarts() {
     let engine = InMemoryEngine()
     let id = engine.createTab(url: URL(string: "arkt-test://page/A")!)

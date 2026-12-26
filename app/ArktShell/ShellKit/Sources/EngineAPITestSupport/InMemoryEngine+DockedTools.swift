@@ -139,7 +139,7 @@ extension InMemoryEngine: EngineDockedTools {
       dockTools(of: tab, .deviceBarOnly, length: 0)
       return
     }
-    undockTools(of: tab)
+    undockTools(of: tab) { toolsInOwnWindow.insert(tab) }              // open all the time, also while the event runs
     toolsInOwnWindow.insert(tab)
   }
 

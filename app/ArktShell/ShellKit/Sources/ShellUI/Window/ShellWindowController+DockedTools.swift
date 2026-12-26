@@ -12,12 +12,11 @@ extension ShellWindowController {
   }
 
   /// Gives every card the tools of the page it shows, and takes them off the rest. A page in full screen has none.
-  /// The page gets the keyboard of tools that go here: with full screen, or closed by an engine that has not said so
-  /// yet.
+  /// The page gets the keyboard of what goes here: with full screen, or closed by an engine that has not said so yet.
   func refreshDockedTools() {
     guard let service = engine.dockedTools else { return }
     let current = currentTab.flatMap { tab in card(showing: tab).map { (tab: tab, card: $0) } }
-    let hadTools = current?.card.dockedTools?.isMainPart ?? false
+    let before = current.flatMap { DockedBefore($0.card) }
     let tabs = Array(tabsByNode.values) + privateTabs
     for card in pageCards {
       let tab = card.contentView.flatMap { page in tabs.first { engine.contentView(for: $0) === page } }
@@ -25,9 +24,7 @@ extension ShellWindowController {
       giveTools(of: tab, to: card)
     }
     giveKeyboardOfHiddenPageToTools()
-    if let current, hadTools, current.card.dockedTools?.isMainPart != true {
-      giveKeyboardOfGoneTools(toPageOf: current.tab)
-    }
+    if let current, let before { giveBackKeyboard(toPageOf: current.tab, on: current.card, after: before) }
   }
 
   private func giveTools(of tab: TabID?, to card: ContentCardView) {
@@ -74,11 +71,30 @@ extension ShellWindowController {
     return tools.holdsKeyboard
   }
 
-  /// The tools of `tab` went, and with them the view that had the keyboard: AppKit gave it to the window, where typing
-  /// goes nowhere. The page gets it, unless something over the page has it or waits for it.
-  private func giveKeyboardOfGoneTools(toPageOf tab: TabID, inAnyCase: Bool = false) {
+  /// What a card had docked before the engine was asked again.
+  private struct DockedBefore {
+    let wasMainPart: Bool
+    let heldKeyboard: Bool
+
+    @MainActor init?(_ card: ContentCardView) {
+      guard let tools = card.dockedTools else { return nil }
+      wasMainPart = tools.isMainPart
+      heldKeyboard = tools.holdsKeyboard
+    }
+  }
+
+  /// What was docked beside `tab`'s page went, and with it the view that had the keyboard: AppKit gave it to the
+  /// window, where typing goes nowhere. Or the page now covers the bar of device mode that a click gave the keyboard.
+  /// The page gets it, unless something over the page has it or waits for it.
+  private func giveBackKeyboard(toPageOf tab: TabID, on card: ContentCardView, after before: DockedBefore) {
+    if let tools = card.dockedTools {
+      let went = before.wasMainPart && !tools.isMainPart
+      guard went || (before.heldKeyboard && card.pageCoversTools) else { return }
+    }
     guard canMoveKeyboard(in: tab), let window else { return }
-    if inAnyCase || window.firstResponder == nil || window.firstResponder === window { engine.focusPage(of: tab) }
+    if before.heldKeyboard || window.firstResponder == nil || window.firstResponder === window {
+      engine.focusPage(of: tab)
+    }
   }
 
   private func canMoveKeyboard(in tab: TabID) -> Bool {
@@ -98,23 +114,23 @@ extension ShellWindowController {
   }
 
   /// `tab`'s tools came, went, changed sides or moved their divider. What lies over the page follows at once. New tools
-  /// take the keyboard; when they go and had it, the page gets it. The bar of device mode does neither: its tools have
-  /// the keyboard in their own window. Asked for each step of a dragged divider, so it looks at this tab only, and
-  /// places what lies over the page again only when more than the divider moved: what points at the page follows it.
+  /// take the keyboard; when they go and had it, the page gets it. The bar of device mode does not take it by itself,
+  /// but a click gives it the keyboard: the page gets that back when the bar goes or is covered. Asked for each step of
+  /// a dragged divider, so it looks at this tab only, and places what lies over the page again only when more than the
+  /// divider moved: what points at the page follows it.
   func dockedToolsChanged(in tab: TabID) {
     guard let card = card(showing: tab) else { return }               // asked again when the tab shows
-    let hadTools = card.dockedTools?.isMainPart ?? false
-    let hadKeyboard = card.dockedTools?.holdsKeyboard ?? false
+    let before = DockedBefore(card)
     let place = card.pagePlace
     giveTools(of: tab, to: card)
     giveKeyboardOfHiddenPageToTools()
     card.needsLayout = true
     card.layoutSubtreeIfNeeded()
     if card.pagePlace != place { placeMessagesAgain() }
-    if let tools = card.dockedTools, tools.isMainPart {
-      if !hadTools, canMoveKeyboard(in: tab) { tools.tools.focus() }
-    } else if hadTools {
-      giveKeyboardOfGoneTools(toPageOf: tab, inAnyCase: hadKeyboard)
+    if let tools = card.dockedTools, tools.isMainPart, before?.wasMainPart != true {
+      if canMoveKeyboard(in: tab) { tools.tools.focus() }
+    } else if let before {
+      giveBackKeyboard(toPageOf: tab, on: card, after: before)
     }
   }
 

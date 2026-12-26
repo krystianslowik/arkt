@@ -27,16 +27,22 @@ extension EngineContract {
           tools.view.frame = CGRect(origin: .zero, size: size)
         }
         page = tools.layout(in: size).page
-        guard CGRect(origin: .zero, size: size).contains(page), !page.isEmpty else { return false }
-        return switch tools.side {
-        case .right: page.minX == 0 && page.maxX < size.width
-        case .left: page.minX > 0 && page.maxX == size.width
-        case .bottom: page.minY == 0 && page.maxY < size.height
-        case .deviceBarOnly: true
-        }
+        return leavesTheToolsTheirSide(page, of: size, at: tools.side)
       }
     } catch {
       throw ContractViolation(description: "tools at \(tools.side) leave the page \(page) of \(size)")
+    }
+  }
+
+  /// The tools' page measures the rectangle, and its own zoom may round it: an edge may be a point off.
+  static func leavesTheToolsTheirSide(_ page: CGRect, of size: CGSize, at side: DockedToolsSide) -> Bool {
+    let area = CGRect(origin: .zero, size: size)
+    guard area.insetBy(dx: -1, dy: -1).contains(page), !page.isEmpty else { return false }
+    return switch side {
+    case .right: page.minX <= 1 && page.maxX < size.width - 1
+    case .left: page.minX > 1 && page.maxX >= size.width - 1
+    case .bottom: page.minY <= 1 && page.maxY < size.height - 1
+    case .deviceBarOnly: true
     }
   }
 
