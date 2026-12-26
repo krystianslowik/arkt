@@ -613,10 +613,16 @@ And only the shell knows the row of a closed page. So the engine tells the shell
 - **A click waits** until the shell is ready. The shell attaches after the launch window is open and the session restored.
 - **`close(id)`** takes one away. The shell calls it for each notification of a private window that closes, blank windows included.
 - **Service workers belong to it too**, with the same origin, profile and mark. If a page asked (`registration.showNotification`), its tab and
-  mark count. If the worker shows one by itself, the mark is true when the page that registered it, or any page it serves at that moment, is in
-  a private window. A normal worker's click stays the worker's: the shell answers no. A private one's click never reaches the worker, which
-  could open a normal tab. Nothing may stay after the private window closes. How to find the pages of a worker, and whether its mark can be
-  stored with the registration, was not read. (assumption)
+  mark count. A normal worker's click stays the worker's: the shell answers no. A private one's click never reaches the worker, which could
+  open a normal tab. The shell only takes the notification away.
+- **The mark of one a worker shows by itself** is true if the worker served a private page since it last started, or if only private pages
+  ever registered or used it. The first use by a normal page clears that second, stored part. So a site first opened in a blank window
+  does not stay private for good, and a worker that a private page asked shortly before it closed does not count as normal. How to find the
+  pages of a worker, and where to store that part, was not read. (assumption)
+- **When they leave:** a private page's own go with its window. The shell knows no window for one a worker shows by itself, so those go when
+  the last private window closes, and at once when none is open.
+- **The real fix is separate worker storage for private windows** (#705). Until then a blank window shares its workers with normal windows,
+  and a normal push of a site can count as private while that site is, or shortly before was, open in a blank window.
 
 The site's name must be the notification's own line, drawn from the origin. How Chromium draws it was not read. Check in smoke case 1 that a
 page with the title "Arkt" still shows its site, and that a look-alike international name (`аpple.example` with a Cyrillic first letter) shows

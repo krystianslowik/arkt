@@ -115,8 +115,7 @@ extension EngineContract {
     let (notifications, drivers) = try notifications(h, engine)
     let shell = Shell()
     notifications.shell = shell
-    let host = h.makeWindowHost()
-    guard let host = host as? StubWindowHost else { throw ContractNotApplicable(driver: "StubWindowHost") }
+    guard let host = h.makeWindowHost() as? StubWindowHost else { throw ContractNotApplicable(driver: "StubWindowHost") }
     host.isPrivate = true
     let hidden = engine.createWindow(host: host), window = engine.createWindow(host: h.makeWindowHost())
     let tabs = [engine.createTab(url: try h.pageURL("Hidden"), in: hidden),

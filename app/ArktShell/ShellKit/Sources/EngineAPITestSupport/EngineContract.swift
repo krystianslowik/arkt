@@ -337,9 +337,10 @@ public struct EngineHarness {
 ///     one tag apart, and the private mark: `isPrivate` of the window's host, taken when the tab is made, stored with
 ///     the notification, also on disk, and nil when it is not known. The shell withdraws a private window's
 ///     notifications with `close(_:)` when that window closes, and any it cannot prove normal. The same holds for what
-///     service workers show: with the page's tab and mark when a page asked, else with the mark of the window whose
-///     page registered the worker. Needs `notifications`; the mark also needs a `StubWindowHost`. Workers are not
-///     checked here. Not applicable to an engine whose `webNotifications` is nil.
+///     service workers show: with the page's tab and mark when a page asked. One the worker shows by itself is private
+///     if the worker served a private page since it last started, or if only private pages ever registered or used it;
+///     the first use by a normal page clears that second, stored part. Needs `notifications`; the mark also needs a
+///     `StubWindowHost`. Workers are not checked here. Not applicable to an engine whose `webNotifications` is nil.
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.
