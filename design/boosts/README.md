@@ -23,7 +23,7 @@ Not picked: B (inspector beside the page, kept only as the Code pane) and C (tra
   uses the current-row fill with a 1.5 pt text-color edge (porcelain in dark).
 - **Hidden**: one 30 pt row per hidden element (eye-off glyph, label, Show). Under it: **Hide an Element...** (neutral
   pill) and **Code...** (quiet).
-- **Footer**: Delete Boost (quiet, red title) and **Done** (primary). Changes apply at once; Done only closes.
+- **Footer**: Delete Boost... (quiet, red title; it asks first) and **Done** (primary). Changes apply at once; Done only closes.
 
 ## Tokens
 
