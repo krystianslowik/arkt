@@ -552,6 +552,7 @@ final class AppSession {
     services.showDataFolder = { [location] in NSWorkspace.shared.activateFileViewerSelecting([location.directory]) }
     services.crashReportCount = { [weak self] in self?.crashCapture.storedCount ?? 0 }     // #129
     services.sendCrashReport = { [weak self] in self?.crashCapture.sendNewest() }
+    services.passwordPage = { [engine] in engine.pagePrompts?.passwordPage }               // #632
     services.spaces = { [weak self] in self.map { SettingsSpaceSummary.list(from: $0.source) } ?? [] }
     services.archiveRows = archiveSettings.settingsRows                                // #448
     return services
