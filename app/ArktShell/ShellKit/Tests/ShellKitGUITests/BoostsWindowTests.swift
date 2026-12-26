@@ -6,6 +6,16 @@ import SidebarModel
 import XCTest
 @testable import ShellUI
 
+/// Closes a test's window once its Boost panels are gone: they fade, and their windows live until that has ended (#805).
+@MainActor
+private func closeAfterFades(_ controller: ShellWindowController?) {
+  controller?.boosts?.closeAll()
+  waitUntil("the Boost panels faded out") {
+    !(controller?.window?.childWindows ?? []).contains { $0 is DialogWindow }
+  }
+  controller?.close()
+}
+
 /// Boosts (#645) in a shell window, on InMemoryEngine's Boosts: where the way in shows, the panel, the picker and the
 /// code pane, what each does to the engine, what closes them, VoiceOver and Reduce Motion. No synthetic input: presses
 /// go through the views' own actions.
@@ -32,15 +42,16 @@ final class BoostsWindowTests: XCTestCase {
     try makeWindow()
   }
 
-  override func tearDown() async throws {
-    closeWindow()
+  // Synchronous: inside an async tearDown the turns of the run loop never run the fade's completion.
+  override func tearDown() {
+    closeAfterFades(controller)
+    controller = nil
     center = nil
     engine = nil
   }
 
   private func closeWindow() {
-    controller?.boosts?.closeAll()
-    controller?.close()
+    closeAfterFades(controller)
     controller = nil
   }
 
@@ -721,9 +732,8 @@ final class BoostsInSplitTests: XCTestCase {
     controller.window?.contentView?.layoutSubtreeIfNeeded()
   }
 
-  override func tearDown() async throws {
-    controller.boosts?.closeAll()
-    controller.close()
+  override func tearDown() {
+    closeAfterFades(controller)
     controller = nil
     engine = nil
   }
