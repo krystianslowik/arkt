@@ -65,7 +65,8 @@ final class StatusPillView: NSView {
       label.isEditable = false
       label.usesSingleLineMode = true
       label.maximumNumberOfLines = 1
-      label.lineBreakMode = .byTruncatingMiddle
+      label.lineBreakMode = label === hostLabel ? .byTruncatingHead : .byTruncatingMiddle
+      label.baseWritingDirection = .leftToRight
       label.hideFromAccessibility()
       addSubview(label)
     }
@@ -98,10 +99,16 @@ final class StatusPillView: NSView {
   private var restFont: NSFont { .systemFont(ofSize: Self.fontSize, weight: .regular) }
   private var flavor: ThemeFlavor { ThemeFlavor(appearance: effectiveAppearance) }
 
+  /// The host as the pill has room for it; nil while the scheme, user info and host fit whole.
+  private var shortenedHost: String?
+
   private func hostText() -> NSAttributedString {
     let result = NSMutableAttributedString()
     let secondary = ShellTokens.secondaryText.resolve(flavor).nsColor()
     let primary = ShellTokens.primaryText.resolve(flavor).nsColor()
+    if let shortenedHost {
+      return NSAttributedString(string: shortenedHost, attributes: [.font: hostFont, .foregroundColor: primary])
+    }
     if !text.prefix.isEmpty {
       result.append(NSAttributedString(string: text.prefix, attributes: [.font: restFont, .foregroundColor: secondary]))
     }
@@ -127,10 +134,24 @@ final class StatusPillView: NSView {
   func setText(_ newText: StatusPillText) {
     guard newText != text else { return }
     text = newText
+    shortenedHost = nil
     hostLabel.attributedStringValue = hostText()
     restLabel.attributedStringValue = restText()
     needsLayout = true
     superview?.needsLayout = true
+  }
+
+  /// Shortens a host wider than the pill by the shell's rule for site names (`SiteText`).
+  private func fitHost(width: CGFloat) {
+    let previous = shortenedHost
+    shortenedHost = nil
+    if hostWidth() > width {
+      // "data:" or "javascript:": the part in emphasis is no host.
+      let site = text.prefix.hasSuffix(":") ? SiteText(address: text.prefix + text.host)
+        : SiteText(host: text.host, prefix: text.prefix)
+      shortenedHost = site.fitted(width: width, font: hostFont)
+    }
+    if shortenedHost != previous { hostLabel.attributedStringValue = hostText() }
   }
 
   override var isFlipped: Bool { true }
@@ -138,6 +159,7 @@ final class StatusPillView: NSView {
   override func layout() {
     super.layout()
     let available = max(0, bounds.width - Self.horizontalPadding * 2)
+    fitHost(width: available)
     let host = min(hostWidth(), available)
     let remaining = available - host
     let showsRest = !text.rest.isEmpty && remaining >= Self.minimumRestWidth

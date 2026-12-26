@@ -99,6 +99,7 @@ public final class URLBarView: NSView {
     didSet { if isOpen != oldValue { needsDisplay = true } }
   }
   private var hoverArea: NSTrackingArea?
+  private var site = SiteText(plain: "")
   /// Increase Contrast (#640): the sidebar pill draws the 1 pt edge. Tests replace it.
   var increaseContrast: @MainActor () -> Bool = { IncreasedContrast.systemSetting }
 
@@ -112,7 +113,8 @@ public final class URLBarView: NSView {
     if showsPill { darkLabel = NSTextField(labelWithString: "") }
     for label in labels {
       label.font = Self.font(showsPill: showsPill)
-      label.lineBreakMode = showsPill ? .byTruncatingTail : .byTruncatingMiddle
+      label.lineBreakMode = .byTruncatingHead      // `fitShownText` shortens it by the rule before this can
+      label.baseWritingDirection = .leftToRight
       label.alignment = showsPill ? .natural : .center
       label.maximumNumberOfLines = 1
       label.cell?.usesSingleLineMode = true
@@ -147,12 +149,20 @@ public final class URLBarView: NSView {
   public override var wantsUpdateLayer: Bool { true }
   public override var mouseDownCanMoveWindow: Bool { false }
 
+  /// Shortens the text to `width` by the shell's rule for site names (`SiteText`).
+  private func fitShownText(width: CGFloat) {
+    guard width > 0 else { return }
+    let shown = site.fitted(width: width, font: Self.font(showsPill: showsPill))
+    for label in labels where label.stringValue != shown { label.stringValue = shown }
+  }
+
   private func refreshText() {
     let text = style == .host ? AddressText.host(url) : AddressText.full(url)
     guard text != displayedText else { return }
     displayedText = text
+    site = url?.isFileURL == true && style == .host ? SiteText(plain: text) : SiteText(hostOrAddress: text)
     for label in labels { label.stringValue = text }
-    if !siteGlyph.isHidden { needsLayout = true }      // the Toolbar's glyph sits just before the text
+    needsLayout = true                                 // the text is shortened there; the Toolbar's glyph sits before it
     toolTip = AddressText.full(url)
     refreshAccessibilityValue()
   }
@@ -197,11 +207,13 @@ public final class URLBarView: NSView {
     let y = ((bounds.height - height) / 2).rounded()
     let available = max(0, bounds.width - 2 * inset)
     guard !siteGlyph.isHidden else {
+      fitShownText(width: available)
       for label in labels { label.frame = NSRect(x: inset, y: y, width: available, height: height) }
       return
     }
     let glyph = Self.siteGlyphSize
     let lead = glyph + Self.siteGlyphGap
+    fitShownText(width: available - lead)
     // The pill keeps the glyph at its leading inset; the centered Toolbar text carries it just before the text.
     let textWidth = min(ceil(label.attributedStringValue.size().width) + 4, max(0, available - lead))
     let start = showsPill ? inset : max(inset, ((bounds.width - lead - textWidth) / 2).rounded())

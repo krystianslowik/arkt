@@ -196,6 +196,20 @@ final class QuestionCardView: NSView, MessageCardContent {
     }
   }
 
+  /// Shortens the asking site inside the engine's title by the shell's rule for site names (`SiteText`), so its domain
+  /// and the words after it stay on the title's two lines. The tooltip and VoiceOver keep the whole title.
+  private func fitTitle(width: CGFloat, height: CGFloat) {
+    titleField.stringValue = request.title
+    guard !request.origin.isEmpty, let range = request.title.range(of: request.origin) else { return }
+    let bounds = NSRect(x: 0, y: 0, width: width, height: 10_000)
+    func title(_ site: String) -> String { request.title.replacingCharacters(in: range, with: site) }
+    let site = SiteText(hostOrAddress: request.origin).fitted {
+      titleField.stringValue = title($0)
+      return (titleField.cell?.cellSize(forBounds: bounds).height ?? 0) <= height
+    }
+    titleField.stringValue = title(site)
+  }
+
   func layoutContent(width: CGFloat) -> CGFloat {
     setFrameSize(NSSize(width: width, height: frame.height))
     let pad = MessageMetrics.padding, room = max(0, width - 2 * pad)
@@ -208,6 +222,7 @@ final class QuestionCardView: NSView, MessageCardContent {
       y += height
     }
     let line = ceil(titleField.font?.boundingRectForFont.height ?? 16)
+    fitTitle(width: room + 2 * DialogSheetView.labelTextInset, height: 2 * line + 2)
     place(titleField)
     if titleField.frame.height > 2 * line + 2 {
       titleField.frame.size.height = 2 * line
