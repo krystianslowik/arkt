@@ -189,7 +189,9 @@ The maintainer decided on #639 that imported bookmarks are results in this bar o
   "Reading > Later", at most 160 wide; of a longer path the inner end stays. The import puts everything into a folder "Imported",
   which is not written. The selected row has the verb "Open".
 - **Matching** is the engine's: every typed word starts a word of the title, the address or a folder's name. That is why the
-  row names the folders: "work" finds what is in the folder Work.
+  row names the folders: "work" finds what is in the folder Work. The import's own folder does not count: every imported bookmark is
+  in "Imported", so "imp" would find all of them. The bar leaves out what matches only by that name; the engine should not find it
+  either, or such matches fill its answer and take the place of better ones.
 - **Order**: matches in the title, then with the address, then by a folder's name; within each, the engine's order.
 - **Equal addresses are one row.** An open tab wins over a history page, and that over the bookmark, so an answer never takes a row
   away. Two bookmarks of one address: the better match. The page on screen is not offered. When the page is open in a tab

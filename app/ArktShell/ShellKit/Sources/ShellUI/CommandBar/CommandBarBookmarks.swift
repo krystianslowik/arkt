@@ -11,16 +11,20 @@ extension CommandBarResults {
     /// The folders around it, the outermost first, as the row shows them: "Reading > Later". Empty for none.
     public let folderPath: String
     let matchText: MatchText
-    /// Every folder's name, the import's own too, since the engine finds a bookmark by them.
+    /// The names in `folderPath`.
     let folderText: WordStartMatch.Text
+    /// Those and the import's own folder; nil when it is not in that folder.
+    let importedText: WordStartMatch.Text?
 
     public init(url: URL, title: String, folders: [String] = []) {
       self.url = url; self.title = title
       // Every imported bookmark is in the import's folder: its name says nothing.
-      let shown = folders.first == BookmarkMatch.importFolder ? folders.dropFirst() : folders[...]
+      let isImported = folders.first == BookmarkMatch.importFolder
+      let shown = isImported ? folders.dropFirst() : folders[...]
       folderPath = shown.joined(separator: " > ")
       matchText = MatchText(title: title, url: url)
-      folderText = WordStartMatch.Text(folders.joined(separator: " > "))
+      folderText = WordStartMatch.Text(folderPath)
+      importedText = isImported ? WordStartMatch.Text(folders.joined(separator: " > ")) : nil
     }
 
     public init(_ match: BookmarkMatch) { self.init(url: match.url, title: match.title, folders: match.folders) }
@@ -31,7 +35,8 @@ extension CommandBarResults {
 
   /// The rows below `rows`: at most three, the best match first, then the engine's order. An address that `rows` shows
   /// already, as a tab or a history page, and the page on screen are left out. A page open in a tab that `rows` does
-  /// not show, because the tab is named differently, switches to that tab.
+  /// not show, because the tab is named differently, switches to that tab. A bookmark found only by the name of the
+  /// import's own folder is left out: every imported one is in it, and no row shows it.
   static func bookmarkRows(_ match: WordStartMatch, _ input: Input, below rows: [Result]) -> [Result] {
     guard !input.bookmarks.isEmpty else { return [] }
     var shown: Set<URL> = []
@@ -45,8 +50,9 @@ extension CommandBarResults {
     }
     for row in rows { if case .history(let url) = row.kind { shown.insert(url) } }
     let ranked = input.bookmarks.enumerated().filter(\.element.isPage)
-      .map { index, bookmark in
-        (quality: match.quality(bookmark) ?? WordStartMatch.unexplained, index: index, bookmark: bookmark)
+      .compactMap { index, bookmark -> (quality: Int, index: Int, bookmark: Bookmark)? in
+        if let quality = match.quality(bookmark) { return (quality, index, bookmark) }
+        return match.needsTheImportFolder(bookmark) ? nil : (WordStartMatch.unexplained, index, bookmark)
       }
       .sorted { ($0.quality, $0.index) < ($1.quality, $1.index) }
     var found: [Result] = []

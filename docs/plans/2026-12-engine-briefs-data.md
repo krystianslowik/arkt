@@ -701,6 +701,9 @@ hint is over that pane. Lock in full screen: one hint. Close the tab while locke
 
 - The search also matches the names of the folders above a bookmark, so "work" returns everything in a folder "Work". (read in source)
   Proposal: keep it, and show the folder path in the row so the match makes sense.
+- Every import is in the folder "Imported", so "imp" would return all of them. **Settled on #639:** a bookmark that matches only through
+  that name is not shown. The shell already leaves it out. Skip it in the engine before the limit is applied, or 50 such matches fill
+  the answer and push out the better ones. A folder of the user's own inside it that is also called "Imported" does count.
 - It looks at 1000 candidates at most. (read in source) With many bookmarks a short text can miss some.
 - Until the model has loaded, answer with an empty list, never wait. In private windows use the same call; reading leaves
 no trace. (assumption)

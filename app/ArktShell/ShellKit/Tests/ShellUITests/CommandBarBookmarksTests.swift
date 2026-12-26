@@ -74,6 +74,21 @@ struct CommandBarBookmarksTests {
     #expect(bookmarks(rest).map(\.title) == ["By folder", "Unexplained"])
   }
 
+  /// Every import is in the folder "Imported", which no row shows: an engine that finds bookmarks by it would answer
+  /// "imp" with all of them.
+  @Test func theImportsOwnFolderFindsNothing() {
+    let marks = [mark("Moss care", "https://a.example/", ["Imported"]),
+                 mark("Fern", "https://b.example/", ["Imported", "Reading"]),
+                 mark("Import rules", "https://c.example/", ["Imported"]),
+                 mark("Oak", "https://d.example/", ["Imported", "Imported"]),
+                 mark("Unexplained", "https://u.example/", ["Work"])]
+    #expect(bookmarks(rows("imp") { $0.bookmarks = marks }).map(\.title) == ["Import rules", "Oak", "Unexplained"])
+    #expect(bookmarks(rows("moss imported") { $0.bookmarks = [marks[0]] }).isEmpty, "one word by that folder alone")
+    var answer = CommandBarBookmarkAnswer()
+    answer.take(marks, for: "im")
+    #expect(answer.bookmarks(for: "imp") == [marks[2], marks[3]])
+  }
+
   /// A "javascript:" bookmark would run in the page on screen after Cmd-L.
   @Test(arguments: ["javascript:alert(1)", "JavaScript:alert(1)", "data:text/html,moss", "chrome://settings/",
                     "view-source:https://a.example", "blob:https://a.example/1"])

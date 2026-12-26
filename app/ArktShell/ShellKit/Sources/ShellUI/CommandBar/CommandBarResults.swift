@@ -605,6 +605,13 @@ struct WordStartMatch {
     return quality(title: text.title, detail: text.address, shownHost: text.shownHost, folders: bookmark.folderText)
   }
 
+  /// Whether a bookmark without a `quality` matches with the name of the import's own folder.
+  func needsTheImportFolder(_ bookmark: CommandBarResults.Bookmark) -> Bool {
+    guard let folders = bookmark.importedText else { return false }
+    let text = bookmark.matchText
+    return quality(title: text.title, detail: text.address, shownHost: text.shownHost, folders: folders) != nil
+  }
+
   /// A menu command: whether its name begins with the whole text; nil when a word starts no word of it.
   func command(_ title: Text) -> Bool? {
     guard !words.isEmpty, words.allSatisfy({ Self.startsWord($0, in: title.bytes) }) else { return nil }
