@@ -6,6 +6,8 @@ import EngineAPI
 @MainActor
 final class FullPagePanelView: NSView {
   static let size = CGSize(width: 320, height: 200)
+  /// Without the strip, for a page that is too small for it.
+  private static let compactSize = CGSize(width: 220, height: 168)
   private static let padding: CGFloat = 16
   private static let strip = CGSize(width: 84, height: 168)
   private static let gap: CGFloat = 16
@@ -67,6 +69,15 @@ final class FullPagePanelView: NSView {
   override var mouseDownCanMoveWindow: Bool { false }
   override var wantsUpdateLayer: Bool { true }
 
+  /// The panel's size over a page of `page`: a small one, as in a narrow split pane, gets it without the strip.
+  static func size(in page: CGSize) -> CGSize {
+    let room = CGSize(width: page.width - 2 * CaptureGeometry.margin, height: page.height - 2 * CaptureGeometry.margin)
+    if room.width >= size.width, room.height >= size.height { return size }
+    return CGSize(width: min(compactSize.width, room.width), height: compactSize.height)
+  }
+
+  var showsStrip: Bool { bounds.width >= Self.size.width && bounds.height >= Self.size.height }
+
   /// The part being copied counts as not yet copied.
   func show(_ progress: FullPageProgress?) {
     self.progress = progress
@@ -86,18 +97,19 @@ final class FullPagePanelView: NSView {
     ArchiveMotion.set {
       surface.frame = bounds
       contact.frame = bounds
+      page.isHidden = !showsStrip
       page.frame = CGRect(x: Self.padding, y: (bounds.height - Self.strip.height) / 2, width: Self.strip.width,
                           height: Self.strip.height)
     }
-    let x = Self.padding + Self.strip.width + Self.gap
+    let x = showsStrip ? Self.padding + Self.strip.width + Self.gap : Self.padding
     let width = bounds.width - x - Self.padding
     let titleHeight = ceil(titleField.intrinsicContentSize.height)
-    titleField.frame = NSRect(x: x, y: page.frame.minY, width: width, height: titleHeight)
+    titleField.frame = NSRect(x: x, y: Self.padding, width: width, height: titleHeight)
     let detail = detailField.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 400)).height ?? 0
     detailField.frame = NSRect(x: x, y: titleField.frame.maxY + 4, width: width, height: ceil(detail))
     progressBar.frame = NSRect(x: x, y: detailField.frame.maxY + 12, width: width, height: Self.barHeight)
     let stop = ButtonGroup.width(of: stopButton)
-    stopButton.frame = NSRect(x: x, y: page.frame.maxY - ControlStyle.normal.height, width: stop,
+    stopButton.frame = NSRect(x: x, y: bounds.height - Self.padding - ControlStyle.normal.height, width: stop,
                               height: ControlStyle.normal.height)
   }
 

@@ -90,3 +90,6 @@ dock's Full Page show only for an engine that has it; Chromium's does not yet.
 - VoiceOver's increment and decrement make the frame 10 pt larger or smaller.
 - The panel's strip is drawn, not the real page.
 - A file is named by its time ("Capture 2026-12-26 at 14.05.09.png"), never by the page, also in a private window.
+- Blank and incognito windows never offer Full Page, in the menu or the dock; a frame and the visible page work there.
+- A page too narrow for the dock, such as a 240 pt split pane, drops Full Page from it (the menu keeps it), and the
+  full page panel leaves out its strip.

@@ -96,7 +96,7 @@ final class CaptureOverlayView: NSView {
   override var wantsUpdateLayer: Bool { true }
 
   /// What takes the keyboard when the overlay comes.
-  var initialResponder: NSView { mode == .fullPage ? self : areaView }
+  var initialResponder: NSView { panel?.stopButton ?? areaView }
 
   override func updateLayer() {
     let color = ShellTokens.captureScrim.resolve(archiveFlavor).cgColor
@@ -150,7 +150,7 @@ final class CaptureOverlayView: NSView {
       scrim[3].frame = CGRect(x: hole.maxX, y: hole.minY, width: bounds.width - hole.maxX, height: hole.height)
     }
     if let panel {
-      let size = FullPagePanelView.size
+      let size = FullPagePanelView.size(in: bounds.size)
       panel.frame = CGRect(x: ((bounds.width - size.width) / 2).rounded(),
                            y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
       return
@@ -162,6 +162,10 @@ final class CaptureOverlayView: NSView {
       readout.frame = CaptureGeometry.readoutFrame(for: area, width: readout.width, in: bounds)
     }
     if mode == .select {
+      dock.fit(bounds.width - 2 * CaptureGeometry.margin)
+      if dock.fullPageButton.isHidden, window?.firstResponder === dock.fullPageButton {
+        window?.makeFirstResponder(areaView)
+      }
       dock.frame = area.map { CaptureGeometry.dockFrame(for: $0, width: dock.width, in: bounds) }
         ?? CaptureGeometry.dockFrame(width: dock.width, in: bounds)
     }

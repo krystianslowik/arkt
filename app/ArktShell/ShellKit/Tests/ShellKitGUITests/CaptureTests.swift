@@ -362,6 +362,117 @@ final class CaptureTests: XCTestCase {
     XCTAssertNil(controller.toasts.current)
   }
 
+  func testStopHasTheKeyboardInTheFullPagePanel() async throws {
+    engine.holdsFullPageParts = true
+    controller.captureFullPage(nil)
+    let work = capture.work
+    XCTAssertTrue(controller.window?.firstResponder === (try overlay().panel?.stopButton))
+    try press(kVK_Escape)
+    await work?.value
+    XCTAssertFalse(capture.isCapturing, "Esc still works")
+  }
+
+  func testAPageThatGoesElsewhereMeanwhileIsNotSaved() async throws {
+    engine.holdsFullPageParts = true
+    controller.captureFullPage(nil)
+    await suspendUntil("the first part") { self.capture.overlay?.panel?.progress?.part == 1 }
+    engine.navigate(try XCTUnwrap(controller.currentTab), to: EngineWorld.url("elsewhere"))
+    engine.finishFullPagePart()
+    await capture.work?.value
+    XCTAssertEqual(controller.toasts.current?.text, "Could not capture this page.")
+    XCTAssertTrue(files().isEmpty)
+  }
+
+  /// Esc after Space on the dock's Capture: the button that had the keyboard is off by then.
+  func testEscWorksWhileThePictureIsTakenFromTheDock() async throws {
+    capture.start()
+    let overlay = try overlay()
+    controller.window?.makeFirstResponder(overlay.dock.captureButton)
+    overlay.dock.captureButton.performClick(nil)
+    let work = capture.work
+    XCTAssertTrue(controller.window?.firstResponder === overlay.areaView)
+    try press(kVK_Escape)
+    await work?.value
+    XCTAssertFalse(capture.isCapturing)
+    XCTAssertNil(pasteboard.data(forType: .png))
+    XCTAssertTrue(files().isEmpty)
+  }
+
+  // MARK: Private windows
+
+  func testABlankWindowOffersNoFullPage() async throws { try await checkPrivateWindow { $0.makeBlank() } }
+  func testAnIncognitoWindowOffersNoFullPage() async throws { try await checkPrivateWindow { $0.makeIncognito() } }
+
+  /// The visible page can be captured there, the full page cannot, however it is asked for.
+  private func checkPrivateWindow(_ make: (ShellWindowController) -> Void) async throws {
+    let source = ModelSidebarSource(sidebar: try EngineWorld.make().sidebar, now: { EngineWorld.now })
+    let set = ShellWindowSet(engine: InMemoryEngine(), sidebar: source)
+    self.set = set
+    let window = set.openWindow(opensFirstTab: false)
+    make(window)
+    window.openPrivately(EngineWorld.url("private"))
+    window.window?.contentView?.layoutSubtreeIfNeeded()
+    window.pasteboard = pasteboard
+    prepare(window.capture)
+
+    XCTAssertTrue(window.validateMenuItem(menuItem(#selector(ShellWindowController.capturePage(_:)))))
+    XCTAssertFalse(window.validateMenuItem(menuItem(#selector(ShellWindowController.captureFullPage(_:)))))
+    window.captureFullPage(nil)
+    XCTAssertFalse(window.capture.isCapturing)
+    window.capturePage(nil)
+    let overlay = try overlay(window.capture)
+    XCTAssertEqual(overlay.dock.buttons.row.map(\.title), ["Cancel", "Capture"])
+    window.captureFullPage(nil)
+    XCTAssertTrue(window.capture.overlay === overlay, "nor from an open capture")
+    try drag(from: CGPoint(x: 20, y: 20), to: CGPoint(x: 220, y: 120), on: overlay)
+    window.capture.capture()
+    await window.capture.work?.value
+    XCTAssertNotNil(pasteboard.data(forType: .png))
+    let name = try XCTUnwrap(files().first).lastPathComponent
+    XCTAssertNotNil(name.wholeMatch(of: /Capture [\d-]+ at [\d.]+\.png/), "only the time: \(name)")
+  }
+
+  // MARK: Small pages
+
+  /// The narrowest split pane is 240 pt.
+  func testTheDockAndThePanelFitANarrowPane() async throws {
+    let page = try XCTUnwrap(engine.contentView(for: try XCTUnwrap(controller.currentTab)))
+    capture.start()
+    let overlay = try overlay()
+    XCTAssertFalse(overlay.dock.fullPageButton.isHidden)
+    controller.window?.makeFirstResponder(overlay.dock.fullPageButton)
+    page.setFrameSize(NSSize(width: SplitLayout.minimumPaneLength, height: 500))
+    capture.layoutDidFinish()
+    XCTAssertEqual(overlay.bounds.width, 240)
+    XCTAssertEqual(overlay.dock.buttons.row.map(\.title), ["Cancel", "Capture"])
+    XCTAssertTrue(overlay.bounds.contains(overlay.dock.frame), "\(overlay.dock.frame)")
+    XCTAssertTrue(controller.window?.firstResponder === overlay.areaView, "not on a button that is gone")
+    XCTAssertTrue(capture.isCapturing)
+    page.setFrameSize(NSSize(width: 600, height: 500))
+    capture.layoutDidFinish()
+    XCTAssertEqual(overlay.dock.buttons.row.map(\.title), ["Full Page", "Cancel", "Capture"], "room again")
+    capture.cancel()
+
+    engine.holdsFullPageParts = true
+    page.setFrameSize(NSSize(width: SplitLayout.minimumPaneLength, height: SplitLayout.minimumPaneLength))
+    capture.captureFullPage()
+    let small = try self.overlay()
+    let panel = try XCTUnwrap(small.panel)
+    panel.show(FullPageProgress(part: 12, count: 30))
+    panel.needsLayout = true
+    panel.layoutSubtreeIfNeeded()
+    XCTAssertFalse(panel.showsStrip)
+    XCTAssertTrue(small.bounds.contains(panel.frame), "\(panel.frame)")
+    for view in [panel.titleField, panel.detailField, panel.progressBar, panel.stopButton] as [NSView] {
+      XCTAssertTrue(panel.bounds.contains(view.frame), "\(view)")
+    }
+    XCTAssertGreaterThanOrEqual(panel.titleField.frame.width, panel.titleField.intrinsicContentSize.width)
+    XCTAssertGreaterThan(panel.stopButton.frame.minY, panel.progressBar.frame.maxY)
+    let work = capture.work
+    capture.cancel()
+    await work?.value
+  }
+
   // MARK: What the engine offers
 
   func testAnEngineWithoutCaptureOffersNone() throws {
@@ -426,17 +537,68 @@ final class CaptureTests: XCTestCase {
     XCTAssertFalse(capture.isCapturing)
   }
 
-  func testAClickWithBothKeysReachesThePage() throws {
+  /// The release of a held drag can go to another app: the next press must not leave the frame behind.
+  func testANewPressEndsADragWhoseReleaseNeverCame() throws {
     let (drag, page) = try heldDrag()
+    _ = drag.handle(try mouse(.leftMouseDown, CGPoint(x: 100, y: 100), in: page, flags: held))
+    _ = drag.handle(try mouse(.leftMouseDragged, CGPoint(x: 300, y: 200), in: page, flags: held))
+    XCTAssertTrue(capture.isCapturing)
+    let next = try mouse(.leftMouseDown, CGPoint(x: 50, y: 50), in: page)
+    XCTAssertTrue(drag.handle(next) === next)
+    XCTAssertFalse(capture.isCapturing)
+    XCTAssertNil(capture.overlay)
+    XCTAssertNil(pasteboard.data(forType: .png))
+  }
+
+  /// The click goes through the app again, so the window's own monitor focuses the pane under it.
+  func testAClickWithBothKeysFocusesTheOtherPane() throws {
+    var sidebar = SidebarModel.Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    let split = try sidebar.addSplit(orientation: .horizontal, widthFactors: [0.5, 0.5], in: .today(space))
+    let panes = try ["a", "b"].map { try sidebar.addTab(url: EngineWorld.url($0), title: $0, in: .split(split)) }
+    let rig = EngineHarnessWindow(sidebar)
+    defer { rig.controller.close() }
+    let window = rig.controller
+    window.showWindow(nil)
+    window.activate(node: panes[0])
+    window.window?.contentView?.layoutSubtreeIfNeeded()
+    let other = try XCTUnwrap(window.engineTab(of: panes[1]))
+    let page = try XCTUnwrap(rig.engine.contentView(for: other))
     let probe = ClickProbe(frame: page.bounds)
     page.addSubview(probe)
+    let drag = CaptureDrag { event in window.captureTab(at: event.locationInWindow).map { (window.capture, $0) } }
+    drag.isOn = true
+    defer { drag.isOn = false }
+    let point = CGPoint(x: page.bounds.midX, y: page.bounds.midY)
+    NSApp.sendEvent(try mouse(.leftMouseDown, point, in: page, flags: held))
+    XCTAssertEqual(probe.presses, 0, "it waits for a drag")
+    XCTAssertEqual(window.currentTab, window.engineTab(of: panes[0]))
+    NSApp.sendEvent(try mouse(.leftMouseUp, point, in: page, flags: held))
+    for _ in 0..<2 {
+      let next = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp], until: .distantPast, inMode: .default,
+                                 dequeue: true)
+      NSApp.sendEvent(try XCTUnwrap(next))
+    }
+    XCTAssertEqual(probe.presses, 1)
+    XCTAssertEqual(probe.releases, 1)
+    XCTAssertEqual(window.currentTab, other)
+    XCTAssertFalse(window.capture.isCapturing)
+  }
+
+  func testAClickWithBothKeysReachesThePage() throws {
+    let (drag, page) = try heldDrag()
+    var back: [NSEvent] = []
+    drag.putBack = { back += $0 }
     let point = CGPoint(x: 100, y: 100)
-    XCTAssertNil(drag.handle(try mouse(.leftMouseDown, point, in: page, flags: held)))
-    XCTAssertEqual(probe.presses, 0)
+    let down = try mouse(.leftMouseDown, point, in: page, flags: held)
     let up = try mouse(.leftMouseUp, point, in: page, flags: held)
-    XCTAssertTrue(drag.handle(up) === up)
-    XCTAssertEqual(probe.presses, 1, "the press it was not given")
+    XCTAssertNil(drag.handle(down))
+    XCTAssertTrue(back.isEmpty)
+    XCTAssertNil(drag.handle(up))
+    XCTAssertTrue(back.count == 2 && back[0] === down && back[1] === up, "press and release, in this order")
+    for event in back { XCTAssertTrue(drag.handle(event) === event, "left alone the second time") }
     XCTAssertFalse(capture.isCapturing)
+    XCTAssertNil(drag.handle(down), "the next click is looked at again")
   }
 
   func testOtherPressesAreLeftAlone() throws {
@@ -542,5 +704,7 @@ final class CaptureTests: XCTestCase {
 
 private final class ClickProbe: NSView {
   var presses = 0
+  var releases = 0
   override func mouseDown(with event: NSEvent) { presses += 1 }
+  override func mouseUp(with event: NSEvent) { releases += 1 }
 }

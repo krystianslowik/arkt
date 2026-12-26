@@ -14,7 +14,13 @@ actor FullPageRenderer {
   /// A part's height in pixels.
   private let part: Double
 
-  init?(pdf: Data, scale: Double, partHeight: Double) {
+  /// Reads the PDF and makes the image's memory off the main actor.
+  @concurrent
+  static func make(pdf: Data, scale: Double, partHeight: Double) async -> FullPageRenderer? {
+    FullPageRenderer(pdf: pdf, scale: scale, partHeight: partHeight)
+  }
+
+  private init?(pdf: Data, scale: Double, partHeight: Double) {
     guard let provider = CGDataProvider(data: pdf as CFData), let page = CGPDFDocument(provider)?.page(at: 1) else {
       return nil
     }

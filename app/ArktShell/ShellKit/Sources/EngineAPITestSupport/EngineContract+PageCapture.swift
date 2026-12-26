@@ -10,6 +10,12 @@ extension EngineContract {
     return capture
   }
 
+  /// A capture its own progress can stop.
+  @MainActor
+  private final class Running {
+    var task: Task<PageImage?, Never>?
+  }
+
   /// The image holds the whole page: as wide as the visible part and at least as tall. The progress grows to the end.
   public static func fullPageCaptureHoldsTheWholePage(_ h: EngineHarness) async throws {
     let showPage = try driver(h.showPage, "showPage")
@@ -34,7 +40,7 @@ extension EngineContract {
     try require(await capture.captureFullPage(of: id) { _ in } == nil, "a closed tab must give nil")
   }
 
-  /// A capture that is stopped gives nil.
+  /// A capture that is stopped gives nil, before it began and in the middle.
   public static func stoppedFullPageCaptureGivesNothing(_ h: EngineHarness) async throws {
     let showPage = try driver(h.showPage, "showPage")
     let engine = h.makeEngine()
@@ -45,6 +51,9 @@ extension EngineContract {
     let task = Task { await capture.captureFullPage(of: id) { _ in } }
     task.cancel()
     try require(await task.value == nil, "a stopped capture must give nil")
+    let running = Running()
+    running.task = Task { await capture.captureFullPage(of: id) { _ in running.task?.cancel() } }
+    try require(await running.task?.value == nil, "a capture stopped after its first part must give nil")
     engine.closeTab(id, mode: .skipUnloadHandlers)
   }
 }

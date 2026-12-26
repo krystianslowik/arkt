@@ -311,8 +311,10 @@ public struct EngineHarness {
 ///
 /// 29. Capture (#646). `captureFullPage(of:progress:)` gives an image of the whole page, at least as tall as the
 ///     visible part, decodable at the size it reports; its progress only grows and ends at the last part. A closed tab
-///     gives nil, and so does a capture whose task is cancelled. Not applicable to an engine whose `pageCapture` is nil
-///     or does not capture full pages. Needs `showPage`. (28 is #637's.)
+///     gives nil, and so does a capture whose task is cancelled, also after its first part. A page that goes to
+///     another address meanwhile gives nil too (not checked: when the address changes is the engine's timing). Not
+///     applicable to an engine whose `pageCapture` is nil or does not capture full pages. Needs `showPage`.
+///     (28 is #637's.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

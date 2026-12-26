@@ -481,14 +481,15 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
   /// WebKit writes the whole page into one tall PDF page without scrolling; each part of it is as tall as the view.
   public func captureFullPage(of id: TabID, progress: @escaping @MainActor (FullPageProgress) -> Void) async
     -> PageImage? {
-    guard let web = entries[id]?.webView, web.url != nil, let window = web.window, web.bounds.height > 0,
+    guard let web = entries[id]?.webView, let url = web.url, let window = web.window, web.bounds.height > 0,
           let pdf = try? await web.pdf(configuration: WKPDFConfiguration()), !Task.isCancelled,
-          let pages = FullPageRenderer(pdf: pdf, scale: window.backingScaleFactor, partHeight: web.bounds.height)
+          let pages = await FullPageRenderer.make(pdf: pdf, scale: window.backingScaleFactor,
+                                                  partHeight: web.bounds.height)
     else { return nil }
     for part in 1...pages.count {
       progress(FullPageProgress(part: part, count: pages.count))
       await pages.draw(part: part)
-      guard !Task.isCancelled, entries[id]?.webView === web else { return nil }
+      guard !Task.isCancelled, entries[id]?.webView === web, web.url == url else { return nil }
     }
     return await pages.image()
   }

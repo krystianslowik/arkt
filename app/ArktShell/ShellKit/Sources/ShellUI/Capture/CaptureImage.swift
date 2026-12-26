@@ -12,7 +12,8 @@ struct CaptureImage: Sendable {
   let thumbnail: CGImage?
 
   /// The part of `page` that `frame` stands for, or all of it for nil. `pageSize` is the page's size in points. The PNG
-  /// says how many pixels a point has, so it opens at the page's size. Nil for bytes that are not an image.
+  /// says how many pixels a point has, so it opens at the page's size; a whole page that says so already is kept as it
+  /// is. Nil for bytes that are not an image.
   @concurrent
   static func make(from page: PageImage, frame: CGRect?, pageSize: CGSize) async -> CaptureImage? {
     guard let whole = await LittleArktSnapshot.decode(page)?.image else { return nil }
@@ -23,13 +24,24 @@ struct CaptureImage: Sendable {
             let cropped = whole.cropping(to: pixels) else { return nil }
       part = cropped
     }
+    let density = page.scale * 72
+    if frame == nil, page.format == .png, says(density, page.data) {
+      return CaptureImage(png: page.data, thumbnail: thumbnail(of: whole))
+    }
     let data = NSMutableData()
     guard let file = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else { return nil }
-    let density = page.scale * 72
     CGImageDestinationAddImage(file, part, [kCGImagePropertyDPIWidth: density,
                                             kCGImagePropertyDPIHeight: density] as CFDictionary)
     guard CGImageDestinationFinalize(file) else { return nil }
     return CaptureImage(png: data as Data, thumbnail: thumbnail(of: part))
+  }
+
+  /// Whether the image file `data` has `density` dots per inch.
+  private static func says(_ density: Double, _ data: Data) -> Bool {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+          let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+          let own = properties[kCGImagePropertyDPIWidth] as? Double else { return false }
+    return abs(own - density) < 0.5
   }
 
   /// Fills `thumbnailSize` at 2x; a tall or wide image shows its top or its middle.
@@ -56,15 +68,18 @@ public struct CaptureFolder: Sendable {
   public init(url: URL) { self.url = url }
 
   /// Writes `png` as "Capture 2026-12-26 at 14.05.09.png", with a number after it when there is one already. Makes the
-  /// folder when it is not there.
+  /// folder when it is not there. The file is written under a hidden name first, so it is never there in part.
   @concurrent
   func save(_ png: Data, at date: Date, timeZone: TimeZone = .current) async throws -> URL {
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     let name = Self.name(at: date, timeZone: timeZone)
+    let unfinished = url.appending(path: ".\(UUID().uuidString).png")
+    defer { try? FileManager.default.removeItem(at: unfinished) }
+    try png.write(to: unfinished)
     for number in 1...99 {
       let file = url.appending(path: number == 1 ? "\(name).png" : "\(name) \(number).png")
       do {
-        try png.write(to: file, options: .withoutOverwriting)
+        try FileManager.default.moveItem(at: unfinished, to: file)
         return file
       } catch CocoaError.fileWriteFileExists {
         continue

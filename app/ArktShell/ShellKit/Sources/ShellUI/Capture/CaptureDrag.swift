@@ -30,6 +30,13 @@ final class CaptureDrag {
   /// The page under a press, and what captures it.
   private let target: @MainActor (NSEvent) -> (CaptureController, TabID)?
   private var state = State.idle
+  /// When the press that `putBack` returned to the app was made. It comes by here again and is left alone.
+  private var returned: TimeInterval?
+  /// Puts events in front of the app's next ones, in this order; tests replace it. The press goes through the app and
+  /// not straight to its window, so the panes' and Peek's own monitors see it too.
+  var putBack: @MainActor ([NSEvent]) -> Void = { events in
+    for event in events.reversed() { NSApp.postEvent(event, atStart: true) }
+  }
   private var monitor: Any?
 
   init(target: @escaping @MainActor (NSEvent) -> (CaptureController, TabID)?) { self.target = target }
@@ -50,16 +57,20 @@ final class CaptureDrag {
   private func stopListening() {
     if let monitor { NSEvent.removeMonitor(monitor) }
     monitor = nil
-    if case .dragging(let capture) = state { capture.cancel() }
+    if case .dragging(let capture) = state { capture.cancelDrag() }
     state = .idle
+    returned = nil
   }
 
   /// Returns what the app gets instead of `event`, nil for nothing.
   func handle(_ event: NSEvent) -> NSEvent? {
     switch (state, event.type) {
-    case (.dragging, .leftMouseDown), (.pressed, .leftMouseDown), (.idle, .leftMouseDown):
-      state = .idle                                         // a release this app never saw
-      guard event.clickCount <= 1,
+    case (_, .leftMouseDown):
+      if case .dragging(let capture) = state { capture.cancelDrag() }     // a release this app never saw
+      state = .idle
+      let isReturned = returned.map { abs($0 - event.timestamp) < 0.001 } ?? false
+      returned = nil
+      guard !isReturned, event.clickCount <= 1,
             event.modifierFlags.intersection([.command, .shift, .option, .control]) == [.command, .shift],
             let (capture, tab) = target(event) else { return event }
       state = .pressed(event, capture, tab)
@@ -68,15 +79,15 @@ final class CaptureDrag {
       let (from, to) = (press.locationInWindow, event.locationInWindow)
       guard hypot(to.x - from.x, to.y - from.y) >= Self.threshold else { return nil }
       guard capture.beginDrag(on: tab, at: from) else {
-        giveBack(press)
-        return event
+        giveBack(press, before: event)
+        return nil
       }
       state = .dragging(capture)
       capture.drag(to: to)
       return nil
     case (.pressed(let press, _, _), .leftMouseUp):
-      giveBack(press)
-      return event
+      giveBack(press, before: event)
+      return nil
     case (.dragging(let capture), .leftMouseDragged):
       capture.drag(to: event.locationInWindow)
       return nil
@@ -85,7 +96,7 @@ final class CaptureDrag {
       capture.endDrag()
       return nil
     case (.dragging(let capture), .keyDown):
-      if event.keyCode == UInt16(kVK_Escape) { capture.cancel() }
+      if event.keyCode == UInt16(kVK_Escape) { capture.cancelDrag() }
       return nil
     default:
       return event
@@ -93,9 +104,10 @@ final class CaptureDrag {
   }
 
   /// It was no drag: the page gets the press it did not get.
-  private func giveBack(_ press: NSEvent) {
+  private func giveBack(_ press: NSEvent, before event: NSEvent) {
     state = .idle
-    press.window?.sendEvent(press)
+    returned = press.timestamp
+    putBack([press, event])
   }
 }
 

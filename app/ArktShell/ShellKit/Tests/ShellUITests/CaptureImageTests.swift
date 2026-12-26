@@ -53,6 +53,16 @@ struct CaptureImageTests {
     #expect(try read(picture.png).image.width == 400)
   }
 
+  @Test func aWholePageThatSaysItsDensityIsKeptAsItIs() async throws {
+    let page = try await page()
+    let marked = try #require(await CaptureImage.make(from: page, frame: nil, pageSize: .zero)).png
+    #expect(marked != page.data, "it did not say it")
+    let same = PageImage(data: marked, pixelWidth: 400, pixelHeight: 200, scale: 2, format: .png)
+    #expect(try #require(await CaptureImage.make(from: same, frame: nil, pageSize: .zero)).png == marked)
+    let other = PageImage(data: marked, pixelWidth: 400, pixelHeight: 200, scale: 1, format: .png)
+    #expect(try #require(await CaptureImage.make(from: other, frame: nil, pageSize: .zero)).png != marked)
+  }
+
   @Test func bytesThatAreNoImageAndAFrameOffThePageGiveNothing() async throws {
     let broken = PageImage(data: Data([1, 2, 3]), pixelWidth: 1, pixelHeight: 1, scale: 1, format: .png)
     #expect(await CaptureImage.make(from: broken, frame: nil, pageSize: .zero) == nil)
@@ -72,6 +82,8 @@ struct CaptureImageTests {
     #expect(second.lastPathComponent == "Capture 2026-12-26 at 14.05.09 2.png")
     #expect(try Data(contentsOf: first) == Data([1]))
     #expect(try Data(contentsOf: second) == Data([2]))
+    let all = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+    #expect(Set(all) == [first.lastPathComponent, second.lastPathComponent], "nothing unfinished stays")
   }
 
   @Test func aFolderThatCannotBeMadeThrows() async throws {

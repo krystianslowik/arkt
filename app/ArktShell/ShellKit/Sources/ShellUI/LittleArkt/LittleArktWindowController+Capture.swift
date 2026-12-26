@@ -15,6 +15,7 @@ extension LittleArktWindowController {
       page: { [weak self] tab in self?.pageAnchor(tab) },
       topInset: { [weak self] tab in self?.infobarStrips.height(of: tab) ?? 0 },
       isBlocked: { [weak self] tab in self?.javaScriptDialogs.pending[tab] != nil },
+      allowsFullPage: { [weak self] in self?.isPrivate == false },
       focusPage: { [weak self] tab in self?.engine.focusPage(of: tab) },
       pasteboard: { [weak self] in self?.pasteboard ?? .general },
       changed: { [weak self, weak toastView] in

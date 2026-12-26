@@ -10,11 +10,11 @@ extension InMemoryEngine: EnginePageCapture {
     guard capturesFullPage, let url = snapshots[id]?.url, !framesUnavailable.contains(id) else { return nil }
     let parts = fullPageParts
     for part in 1...parts {
-      guard !Task.isCancelled, snapshots[id] != nil else { return nil }
+      guard !Task.isCancelled, snapshots[id]?.url == url else { return nil }
       progress(FullPageProgress(part: part, count: parts))
       if holdsFullPageParts { await waitForPart() }
     }
-    guard !Task.isCancelled, snapshots[id] != nil, let frame = Self.syntheticFrame(for: url, pages: parts) else {
+    guard !Task.isCancelled, snapshots[id]?.url == url, let frame = Self.syntheticFrame(for: url, pages: parts) else {
       return nil
     }
     return await PageImageEncoder.encode(frame, scale: 2, .fullFrame)

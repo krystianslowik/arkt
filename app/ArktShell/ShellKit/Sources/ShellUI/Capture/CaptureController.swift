@@ -16,6 +16,8 @@ final class CaptureController {
     var topInset: @MainActor (TabID) -> CGFloat = { _ in 0 }
     /// Something else has the page: a dialog of it is up.
     var isBlocked: @MainActor (TabID) -> Bool = { _ in false }
+    /// False in blank and incognito windows: the engine has no full page there, only the visible one.
+    var allowsFullPage: @MainActor () -> Bool = { true }
     var focusPage: @MainActor (TabID) -> Void
     var pasteboard: @MainActor () -> NSPasteboard
     /// It started or ended.
@@ -77,9 +79,16 @@ final class CaptureController {
     engine.pageCapture != nil && host.page(tab) != nil && !host.isBlocked(tab)
   }
 
+  /// What copies a full page: nil when the engine does not, and in a window that never offers it. The menu, the dock
+  /// and the capture itself all ask here.
+  private var fullPageCapture: (any EnginePageCapture)? {
+    guard host.allowsFullPage(), let capture = engine.pageCapture, capture.capturesFullPage else { return nil }
+    return capture
+  }
+
   /// Whether the menu's Capture and Capture Full Page have a page to work on.
   var canStart: Bool { host.frontTab().map(canCapture) ?? false }
-  var canCaptureFullPage: Bool { canStart && engine.pageCapture?.capturesFullPage == true }
+  var canCaptureFullPage: Bool { canStart && fullPageCapture != nil }
 
   // MARK: Start
 
@@ -95,7 +104,7 @@ final class CaptureController {
   /// The page is copied from top to bottom, beyond what shows.
   func captureFullPage() {
     let chosen: TabID? = if case .selecting(let tab) = state { tab } else { isCapturing ? nil : host.frontTab() }
-    guard let tab = chosen, canCapture(tab), let capture = engine.pageCapture, capture.capturesFullPage else { return }
+    guard let tab = chosen, canCapture(tab), let capture = fullPageCapture else { return }
     removeOverlay()
     guard present(tab, .fullPage) != nil else { return end() }
     state = .fullPage(tab)
@@ -128,6 +137,11 @@ final class CaptureController {
     takeVisiblePage(tab)
   }
 
+  /// Ends a held drag and nothing else.
+  func cancelDrag() {
+    if case .dragging = state { cancel() }
+  }
+
   // MARK: Capture
 
   /// Return, or the dock's Capture: the frame, or without one the visible page.
@@ -139,6 +153,8 @@ final class CaptureController {
   private func takeVisiblePage(_ tab: TabID) {
     guard let overlay, let page = host.page(tab) else { return cancel() }
     state = .taking(tab)
+    // Before the dock's button that had the keyboard goes off, so Esc still arrives.
+    overlay.window?.makeFirstResponder(overlay.areaView)
     overlay.isAdjustable = false
     let engine = engine
     take(area: overlay.areaOnPage, pageSize: page.bounds.size) { await engine.pageImage(of: tab, .fullFrame) }
@@ -207,8 +223,7 @@ final class CaptureController {
 
   private func present(_ tab: TabID, _ mode: CaptureOverlayView.Mode) -> CaptureOverlayView? {
     guard let page = host.page(tab), let window = page.window else { return nil }
-    let overlay = CaptureOverlayView(page: page, mode: mode,
-                                     offersFullPage: engine.pageCapture?.capturesFullPage == true)
+    let overlay = CaptureOverlayView(page: page, mode: mode, offersFullPage: fullPageCapture != nil)
     overlay.onCapture = { [weak self] in self?.capture() }
     overlay.onCancel = { [weak self] in self?.cancel() }
     overlay.onFullPage = { [weak self] in self?.captureFullPage() }

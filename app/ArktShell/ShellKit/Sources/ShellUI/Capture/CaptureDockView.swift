@@ -12,9 +12,11 @@ final class CaptureDockView: NSView {
   private let surface = ShadowPathLayer()
   private let contact = ShadowPathLayer()
   private let divider = CALayer()
+  private let offersFullPage: Bool
 
   /// `offersFullPage`: whether the engine captures full pages.
   init(offersFullPage: Bool) {
+    self.offersFullPage = offersFullPage
     super.init(frame: .zero)
     wantsLayer = true
     layer?.masksToBounds = false
@@ -22,7 +24,6 @@ final class CaptureDockView: NSView {
     captureButton.setAccessibilityLabelWithCell("Capture")
     fullPageButton.setAccessibilityLabelWithCell("Full Page")
     cancelButton.setAccessibilityLabelWithCell("Cancel")
-    fullPageButton.isHidden = !offersFullPage
     fullPageButton.setAccessibilityIdentifierWithCell(AXID.Capture.fullPage)
     cancelButton.setAccessibilityIdentifierWithCell(AXID.Capture.cancel)
     captureButton.setAccessibilityIdentifierWithCell(AXID.Capture.capture)
@@ -31,12 +32,12 @@ final class CaptureDockView: NSView {
       layer?.addSublayer(sublayer)
     }
     surface.addSublayer(divider)
-    divider.isHidden = !offersFullPage
     for button in buttons.row { addSubview(button) }
     setAccessibilityElement(true)
     setAccessibilityRole(.toolbar)
     setAccessibilityLabel("Capture")
     setAccessibilityIdentifier(AXID.Capture.dock)
+    showsFullPage = offersFullPage
   }
 
   @available(*, unavailable)
@@ -50,6 +51,21 @@ final class CaptureDockView: NSView {
   /// A press between the buttons is not a new frame.
   override func mouseDown(with event: NSEvent) {}
   override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+
+  private var showsFullPage = true {
+    didSet {
+      fullPageButton.isHidden = !showsFullPage
+      divider.isHidden = !showsFullPage
+      needsLayout = true
+    }
+  }
+
+  /// Drops Full Page where the row is wider than `width`, as in a narrow split pane; the menu still has it.
+  func fit(_ width: CGFloat) {
+    guard offersFullPage else { return }
+    showsFullPage = true
+    if self.width > width { showsFullPage = false }
+  }
 
   /// The gap around the divider is the gap between buttons on both of its sides.
   private var dividerSpace: CGFloat { divider.isHidden ? 0 : ControlStyle.gap + 1 }
