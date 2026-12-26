@@ -195,7 +195,7 @@ final class PersistenceTests: ArktUITestCase {
     XCTAssertTrue(toast.label.hasPrefix(Self.recreatedPrefix))
     XCTAssertEqual(toast.value as? String, AXID.Toast.persistent)
 
-    // The one fixed wait in this suite. It asserts an absence: a persistent toast must not disappear, so a
+    // A fixed wait, as in `Waits.stays`, but for 2 s. It asserts an absence: a persistent toast must not disappear, so a
     // predicate that the toast is gone is inverted and a 2 s timeout is the pass. A positive wait cannot assert
     // that something stays.
     let gone = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in

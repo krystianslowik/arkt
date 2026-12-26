@@ -33,6 +33,7 @@ final class LoopbackPageTests: ArktUITestCase {
       waitForOutlineRows("launch \(launchNumber): one homepage row") {
         rows.count == 1 && rows.firstMatch.label == title
       }
+      Waits.stays("one homepage row") { rows.count == 1 }
       quit(app)
     }
   }

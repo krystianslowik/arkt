@@ -77,6 +77,9 @@ final class CommandBarKeyTests: ArktUITestCase {
     XCTAssertTrue(Waits.until("toolbar URL bar shows /p/alpha after Switch to Tab") {
       Self.value(of: urlBar).contains("/p/alpha")
     })
+    Waits.stays("no second alpha load, no fourth tab") {
+      Self.requests(server, "alpha") == alphaLoads && Shell.todayRows(app).count == Self.pages.count
+    }
     XCTAssertEqual(Self.requests(server, "alpha"), alphaLoads,
                    "Switch to Tab did not load alpha again: \(server.requestedPaths)")
 
@@ -162,6 +165,7 @@ final class CommandBarKeyTests: ArktUITestCase {
     let back = app.buttons[AXID.Toolbar.back]
     XCTAssertTrue(Waits.until("toolbar URL bar shows /p/gamma") { Self.value(of: urlBar).contains("/p/gamma") })
     XCTAssertTrue(waitForEnabled(back, false), "gamma opened in a new tab has no Back history")
+    Waits.stays("Back disabled for gamma") { !back.isEnabled }
 
     XCTAssertTrue(Shell.openCommandBar(app, key: "l"))
     let field = Shell.commandBarField(app)
@@ -202,6 +206,10 @@ final class CommandBarKeyTests: ArktUITestCase {
       Self.value(of: urlBar).contains("/p/epsilon")
     })
     XCTAssertTrue(waitForEnabled(back, true), "the previous tab kept its Back history")
+    Waits.stays("no second load, no fifth tab") {
+      Self.requests(server, "epsilon") == epsilonLoads && Self.requests(server, "delta") == deltaLoads
+        && Shell.todayRows(app).count == Self.pages.count + 1
+    }
     XCTAssertEqual(Self.requests(server, "epsilon"), epsilonLoads,
                    "switching back did not load epsilon again: \(server.requestedPaths)")
     XCTAssertEqual(Self.requests(server, "delta"), deltaLoads, "nothing loaded delta again: \(server.requestedPaths)")
