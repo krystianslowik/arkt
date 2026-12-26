@@ -42,6 +42,8 @@ Arkt adds no button and no menu item for docking (1): the tools' menu has all of
 
 - Switching tabs shows the other tab's state: with tools, or without. The sidebar does not mark a tab with open tools. (1)
 - Closing the tab or the window closes its docked tools.
+- Clear Today and auto-archive leave a tab with open tools alone, docked or in their own window, like a tab that plays media.
+  (Needs the maintainer's yes.)
 - **Little Arkt, Peek and popup windows** never dock. The tools open in their own window there.
 
 ## Split View
