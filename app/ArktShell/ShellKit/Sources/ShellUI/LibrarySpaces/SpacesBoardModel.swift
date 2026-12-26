@@ -1,3 +1,4 @@
+import EngineAPI
 import Foundation
 
 /// The two groups of a column on the Library's board (#635).
@@ -124,16 +125,18 @@ struct SpacesBoardModel {
 
   func isOpen(_ folder: NodeID) -> Bool { openFolders.contains(folder) }
 
-  /// A tab is found by its title or its site.
+  /// A tab is found by its title or its site. A host folds case only, also where it stands for a missing title: a
+  /// look-alike is not found by its plain name (#732).
   private func matches(_ id: NodeID) -> Bool {
-    if matches(title(of: id)) { return true }
-    guard case .tab(_, let url, _)? = source.node(id), let host = HostDisplay.host(of: url) else { return false }
-    return matches(host)
+    guard case .tab(_, let url, let title)? = source.node(id) else { return matches(self.title(of: id)) }
+    return matches(title) || [HostDisplay.title(title, for: url), HostDisplay.host(of: url) ?? ""].contains {
+      $0.range(of: needle, options: .caseInsensitive) != nil
+    }
   }
 
-  /// As the Archive's search: case, accents and width do not matter.
-  private func matches(_ text: String) -> Bool {
-    text.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) != nil
+  /// A title, as the Archive's search.
+  private func matches(_ title: String) -> Bool {
+    SearchText.fold(title).contains(SearchText.fold(needle))
   }
 
   /// A row's title, as the sidebar writes it: a Split View without a name has the titles of its tabs.

@@ -214,7 +214,8 @@ Hold Control alone, type the name of a menu command, press Return. The maintaine
   before the bar opened, not for the bar's own field, so it is read before that field takes the focus. It is asked again just before
   the command runs: one that cannot be used any more (Stop, when the page has loaded) beeps and does nothing. The bar closes and gives the focus back first; then the command runs,
   exactly as from the menu, with its own question if it has one.
-- **Matching**: every typed word starts a word of the name, ignoring case and diacritics. The names of menus do not match.
+- **Matching**: every typed word starts a word of the name, ignoring case and diacritics, and "zolw" finds "żółw" (#1262: ł, ø, đ, ħ, ı, æ, œ and ß count as l, o, d, h, i, ae, oe
+  and ss; never in an address). The names of menus do not match.
 - **Order**: names that begin with the text, then names last used, then the order in the menu bar.
 - **At most 3 rows.** Further matches are not shown and nothing says so: one more word is faster than a longer list, as in every other group.
 - **Row**: the `command` symbol, the name with the match in 600, the menus it is in as secondary text, and its shortcut in 12

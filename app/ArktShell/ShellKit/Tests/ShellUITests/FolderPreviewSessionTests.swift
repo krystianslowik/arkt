@@ -43,6 +43,19 @@ struct FolderPreviewSessionTests {
     #expect(session.highlightedNode == nil)
   }
 
+  /// #1262
+  @Test func typingFoldsTitlesAndNotHosts() {
+    let sidebar = StubSidebar()
+    let folder = sidebar.addFolder(title: "Folder", in: .pinned(sidebar.addSpace(title: "Work")))
+    let titled = sidebar.addTab(url: Self.url("https://map.example/"), title: "\u{141}\u{F3}d\u{17A}", in: .folder(folder))
+    let host = sidebar.addTab(url: Self.url("https://\u{142}odz.example/"), title: "Map", in: .folder(folder))
+    var session = FolderPreviewSession(folder: folder, in: sidebar)
+    session.query = "lodz"
+    #expect(session.matches.map(\.node) == [titled])
+    session.query = "\u{142}odz."
+    #expect(session.matches.map(\.node) == [host])
+  }
+
   @Test func arrowsMoveTheHighlightWithinTheMatches() throws {
     let (sidebar, folder, tabs) = try makeFolder()
     var session = FolderPreviewSession(folder: folder, in: sidebar)

@@ -72,6 +72,20 @@ struct SpacesBoardModelTests {
     #expect(model.title(of: pair.id) == "Trip")
   }
 
+  /// #1262: "lodz" finds the title, and no host, also where the host stands for a missing title.
+  @Test func theSearchFoldsTitlesAndNotHosts() throws {
+    let titled = tab("\u{141}\u{F3}d\u{17A}", .today(work))
+    let untitled = tab("", .today(work), host: "\u{142}odz.example")
+    _ = tab("Map", .today(work), host: "p\u{E0}ypal.example")
+    var model = SpacesBoardModel(source: source)
+    model.query = "lodz"
+    #expect(try column(work, model).lines == [.heading(.today), .row(titled, level: 0)])
+    model.query = "\u{142}odz.ex"
+    #expect(try column(work, model).lines == [.heading(.today), .row(untitled, level: 0)])
+    model.query = "paypal"
+    #expect(model.columns().allSatisfy(\.lines.isEmpty))
+  }
+
   @Test func rowsSayWhetherTheyArePinned() {
     let folder = source.addFolder(title: "Trips", in: .pinned(work))
     let inside = tab("Lisbon", .folder(folder)), today = tab("News", .today(work))

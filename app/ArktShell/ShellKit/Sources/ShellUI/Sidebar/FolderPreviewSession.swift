@@ -1,3 +1,4 @@
+import EngineAPI
 import Foundation
 
 /// The list of one open Folder Preview (BH-093): every tab under the folder in sidebar order (nested folders' tabs
@@ -87,7 +88,8 @@ struct FolderPreviewSession {
     let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !needle.isEmpty else { return items }
     let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-    return items.filter { $0.title.range(of: needle, options: options) != nil
+    let name = SearchText.fold(needle)
+    return items.filter { SearchText.fold($0.title).contains(name)
       || $0.host.range(of: needle, options: options) != nil
       // The shown host folds case, not diacritics: "paypal" must not find "pàypal-login.net" (#732).
       || ($0.shownHost != $0.host && $0.shownHost.range(of: needle, options: .caseInsensitive) != nil) }

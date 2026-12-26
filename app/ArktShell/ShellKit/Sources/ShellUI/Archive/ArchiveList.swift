@@ -371,19 +371,10 @@ final class ArchiveTitleView: NSView {
 
   override var isFlipped: Bool { true }
 
-  /// The matches of `query` in `text`, folded like the store's search (case, diacritics, width).
+  /// The matches of `query` in `text`, folded like the store's search.
   static func matches(of query: String, in text: String) -> [Range<String.Index>] {
     let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !needle.isEmpty else { return [] }
-    var found: [Range<String.Index>] = []
-    var start = text.startIndex
-    while start < text.endIndex,
-          let range = text.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
-                                 range: start..<text.endIndex) {
-      found.append(range)
-      start = range.upperBound
-    }
-    return found
+    return needle.isEmpty ? [] : SearchMatch(in: text).ranges(of: needle)
   }
 
   func show(_ text: String, query: String, font: NSFont, color: RGBA, flavor: ThemeFlavor) {

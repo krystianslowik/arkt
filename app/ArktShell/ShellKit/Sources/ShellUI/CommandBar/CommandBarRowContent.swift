@@ -90,16 +90,14 @@ extension CommandBarResults.Result {
 /// Where a title matches the query, so the match can be drawn in semibold, and how a URL reads on a row.
 public enum CommandBarTitleMatch {
 
-  /// Where each word of `query` starts a word of `title` (the first such place per word), ignoring case and
-  /// diacritics, as the matching does: the parts drawn in semibold.
+  /// Where each word of `query` starts a word of `title` (the first such place per word), folded as the
+  /// matching does: the parts drawn in semibold.
   public static func wordStartRanges(of query: String, in title: String) -> [Range<String.Index>] {
-    query.split(whereSeparator: \.isWhitespace).compactMap { word in
-      var from = title.startIndex
-      while let found = title.range(of: word, options: [.caseInsensitive, .diacriticInsensitive], range: from..<title.endIndex) {
-        if found.lowerBound == title.startIndex || startsWord(at: found.lowerBound, in: title) { return found }
-        from = title.index(after: found.lowerBound)
-      }
-      return nil
+    let words = query.split(whereSeparator: \.isWhitespace)
+    guard !words.isEmpty else { return [] }
+    let match = SearchMatch(in: title)
+    return words.compactMap { word in
+      match.first(String(word)) { $0 == title.startIndex || startsWord(at: $0, in: title) }
     }
   }
 
