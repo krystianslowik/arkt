@@ -52,9 +52,10 @@ final class BoostsScreenshotTests: XCTestCase {
         controller.messageCards.isOnScreen = { true }
         boosts.startPicking()
         boosts.picker?.showCount(2)
-        if let engine = controller.engine as? InMemoryEngine, let tab = controller.currentTab {
-          _ = engine.askPermission(in: tab, kinds: [.notifications])
-        }
+        let engine = try XCTUnwrap(controller.engine as? InMemoryEngine)
+        let tab = try XCTUnwrap(controller.currentTab)
+        _ = engine.askPermission(in: tab, kinds: [.notifications])
+        XCTAssertNotNil(controller.messageCards.panel(for: tab)?.question, "the question is up")
       }
       try window("code", dark: dark) { boosts, _ in boosts.showCode() }
       try window("script", dark: dark) { boosts, _ in
@@ -92,7 +93,7 @@ final class BoostsScreenshotTests: XCTestCase {
   }
 
   private func window(_ state: String, dark: Bool, size: NSSize = NSSize(width: 1080, height: 720), rows: Int = 2,
-                      _ show: (WindowBoosts, ShellWindowController) -> Void) throws {
+                      _ show: (WindowBoosts, ShellWindowController) throws -> Void) throws {
     let engine = InMemoryEngine()
     engine.offersBoosts = true
     let center = try XCTUnwrap(BoostsCenter(engine: engine, boosts: samples(rows: rows)))
@@ -118,7 +119,7 @@ final class BoostsScreenshotTests: XCTestCase {
     drawn.banner = Self.bannerFrame
     page.addSubview(drawn)
     controller.refreshBoosts()
-    show(boosts, controller)
+    try show(boosts, controller)
     controller.rootView.layoutSubtreeIfNeeded()
     try save(window, state, dark: dark)
     boosts.closeAll()
