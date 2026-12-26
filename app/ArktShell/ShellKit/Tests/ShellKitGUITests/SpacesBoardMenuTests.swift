@@ -208,6 +208,21 @@ final class SpacesBoardMenuTests: XCTestCase {
     XCTAssertTrue(before.contains(second))
   }
 
+  /// Something may still hold the closed window: the Undo goes past it and loads no page there.
+  func testUndoLeavesAClosedWindowAlone() throws {
+    keepArchive()
+    let window = set.openWindow(opensFirstTab: false)
+    _ = try openBehind(today, in: window)
+    try choose("Clear Today Tabs", of: work)
+    XCTAssertTrue(source.children(of: .today(work)).isEmpty)
+    window.close()
+    XCTAssertTrue(set.controllers.isEmpty)
+    let pages = window.tabsByNode
+    section.toasts.performAction()
+    XCTAssertEqual(source.children(of: .today(work)), [today])
+    XCTAssertEqual(window.tabsByNode, pages)
+  }
+
   /// Taken back in the window first: the board has nothing to undo there and goes on to the move before it.
   func testAClearTakenBackInTheWindowIsNotUndoneAgain() throws {
     keepArchive()
@@ -281,6 +296,18 @@ final class SpacesBoardMenuTests: XCTestCase {
     XCTAssertEqual(source.spaceOrder, [mine, late, client])
   }
 
+  /// A window opened now shows the default profile, so New Tab would land in another Space.
+  func testWithoutAWindowASpaceOfAnotherProfileTakesNothingNew() throws {
+    var sidebar = SidebarModel.Sidebar()
+    home = sidebar.addSpace(title: "Mine")
+    let client = sidebar.addSpace(title: "Client", profile: "client")
+    closeBoard()
+    openBoard(sidebar)
+    XCTAssertTrue(set.controllers.isEmpty)
+    XCTAssertEqual(try disabled(client).prefix(3), ["New Tab", "New Folder", "New Space"])
+    XCTAssertFalse(try disabled(home).contains("New Tab"))
+  }
+
   // MARK: Two windows
 
   /// Opens `node` in `window` and goes back to the tab of Home. Returns the page behind.
@@ -326,6 +353,14 @@ final class SpacesBoardMenuTests: XCTestCase {
     sheet.view.primaryButton.performClick(nil)
     XCTAssertEqual(removed, [work])
     XCTAssertNil(section.spaceRemovalSheet)
+  }
+
+  func testCancelKeepsTheSpace() throws {
+    try choose("Delete Space...", of: work)
+    try XCTUnwrap(section.spaceRemovalSheet?.view.cancelButton).performClick(nil)
+    XCTAssertTrue(removed.isEmpty)
+    XCTAssertNil(section.spaceRemovalSheet)
+    XCTAssertNil(host.attachedSheet)
   }
 
   // MARK: Rename
