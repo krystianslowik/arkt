@@ -63,6 +63,10 @@ haven't finished will stop.", **Keep** and Close (red title). Keep, Return and E
 - While a quit is saving, before its question shows, the window's close button does nothing. The quit's question covers these downloads.
 - Not asked when a page or an extension closes the window by itself: then it is closed before Arkt hears of it. The same when one
   Incognito window waits at a page's "Leave this page?" and the other one is closed that way: Leave then stops the downloads.
+- Not asked either when a page waits at "Leave this page?" while the window's other pages are closed one by one: Leave then closes the
+  emptied window. To be fixed with the engine half of #557.
+- The text stays as asked. If another Incognito window gets a page meanwhile, or a page there answers Stay, this is no longer the last
+  one: Close then closes the window and the downloads go on.
 
 ## A page with unsent text
 

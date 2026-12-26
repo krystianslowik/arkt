@@ -101,6 +101,39 @@ final class IncognitoCloseQuestionTests: XCTestCase {
     XCTAssertNotNil(question.sheet, "an Incognito window without a page keeps nothing")
   }
 
+  /// Cmd-W and a row's close button close one page; on the last one they close the window, so it asks.
+  func testClosingTheLastPageAsks() throws {
+    let ways: [(String, @MainActor (ShellWindowController, TabID) -> Void)] = [
+      ("Cmd-W", { window, _ in window.closeTab(nil) }),
+      ("the row", { window, page in window.closePrivatePageFromRow(page) }),
+    ]
+    start()
+    for (name, close) in ways {
+      let window = incognito()
+      window.openPrivately(EngineWorld.url("second"), inNewPage: true)
+      close(window, try XCTUnwrap(window.currentTab))
+      XCTAssertNil(question.sheet, name)
+      XCTAssertEqual(window.privatePageOrder.pages.count, 1, name)
+      close(window, try XCTUnwrap(window.currentTab))
+      XCTAssertNotNil(question.sheet, name)
+      XCTAssertFalse(window.isClosed, name)
+      question.withdraw()
+      window.close()
+    }
+  }
+
+  /// The first window waits at its page's own prompt and may still close, so the second one asks already.
+  func testAWindowThatWaitsAtItsPageDoesNotCount() throws {
+    let first = incognito(), second = incognito()
+    start()
+    engine.holdClose(try XCTUnwrap(first.currentTab))
+    try pressClose(first)
+    XCTAssertNil(question.sheet)
+    XCTAssertEqual(first.lifecycle.phase, .closeRequested)
+    try pressClose(second)
+    XCTAssertTrue(question.sheet?.window?.sheetParent === second.window)
+  }
+
   // MARK: Answers
 
   func testKeepLeavesTheWindowAndItsDownloadsAndTheNextCloseAsksAgain() throws {
@@ -136,6 +169,8 @@ final class IncognitoCloseQuestionTests: XCTestCase {
     XCTAssertNil(question.sheet, "the page asks now, not Arkt again")
     XCTAssertTrue(engine.answerDialog(page, accept: false))
     XCTAssertFalse(window.isClosed)
+    try pressClose(window)
+    XCTAssertNotNil(question.sheet, "after Stay the next close asks again")
   }
 
   // MARK: Only one question
