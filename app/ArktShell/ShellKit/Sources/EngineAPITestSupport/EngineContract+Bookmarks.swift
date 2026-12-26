@@ -27,7 +27,7 @@ extension EngineContract {
       ("herbar", ["Quillwort field notes"]), ("trails", ["Quagmire walks"]),
       ("zymur", ["Quarry map", "Quillwort field notes"]), ("quarry zymur", ["Quarry map"]),
       ("ges", ["G\u{119}\u{15B} na jeziorze"]), ("g\u{119}\u{15B}", ["G\u{119}\u{15B} na jeziorze"]),
-      ("ksiazki", ["G\u{119}\u{15B} na jeziorze"]), ("paypal", []),
+      ("ksiazki", ["G\u{119}\u{15B} na jeziorze"]), ("wharf", ["Wharf stall"]), ("paypal", []),
       ("imported", []), ("illwort", []), ("quillwort walks", []), ("", []), ("  ", []),
     ] as [(String, [String])] {
       let found = await engine.bookmarks(matching: text, limit: 10).map(\.title).sorted()
