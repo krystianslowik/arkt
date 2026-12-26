@@ -195,6 +195,7 @@ public struct ArcProfileSnapshot: Sendable {
   private struct Fingerprint: Equatable {
     let size: Int
     let modified: Date?
+    let isFile: Bool
   }
 
   private static func fingerprints(_ names: [String], at url: (String) -> URL) -> [String: Fingerprint] {
@@ -203,7 +204,8 @@ public struct ArcProfileSnapshot: Sendable {
       guard let attributes = try? FileManager.default.attributesOfItem(atPath: url(name).path)
       else { continue }
       result[name] = Fingerprint(
-        size: (attributes[.size] as? NSNumber)?.intValue ?? -1, modified: attributes[.modificationDate] as? Date)
+        size: (attributes[.size] as? NSNumber)?.intValue ?? -1, modified: attributes[.modificationDate] as? Date,
+        isFile: attributes[.type] as? FileAttributeType == .typeRegular)
     }
     return result
   }
@@ -213,12 +215,16 @@ public struct ArcProfileSnapshot: Sendable {
   private static func copyGroup(
     _ names: [String], from source: URL, to destination: URL, operations: Operations
   ) -> Result<[String], SkipReason> {
-    // A link is followed: its copy would still lead to the browser's own file, and so would the permissions set below.
+    // Links are followed: the copy of a link leads to the browser's own file, and so do the permissions set below. The
+    // companions of a linked database are next to the real one.
     let first = source.appendingPathComponent(names[0]).resolvingSymlinksInPath().path
-    func original(_ name: String) -> URL { URL(fileURLWithPath: first + name.dropFirst(names[0].count)) }
+    func original(_ name: String) -> URL {
+      URL(fileURLWithPath: first + name.dropFirst(names[0].count)).resolvingSymlinksInPath()
+    }
     var failure: SkipReason = .copyFailed
     for _ in 0..<2 {
       let before = fingerprints(names, at: original)
+      guard before.values.allSatisfy(\.isFile) else { return .failure(.copyFailed) }
       var done: [String] = []
       var threw = false
       for name in names where before[name] != nil {
