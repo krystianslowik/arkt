@@ -34,7 +34,8 @@ public struct ExclusiveAccess: Equatable, Sendable {
 public protocol EngineFullScreen: AnyObject {
   /// Leaves the window's full screen, and a page's with it. Nothing happens when the window is not in full screen.
   /// Returns at once and leaves in a later turn: the shell calls it from a key monitor, before the page has that key.
-  /// Never follow it with `NSWindow.toggleFullScreen(_:)`: that could enter full screen again.
+  /// When the window has not started to leave 0.5 s later, the shell leaves by AppKit, so a late exit must then do
+  /// nothing. Nothing else may follow it with `NSWindow.toggleFullScreen(_:)`: that could enter full screen again.
   func exitFullScreen(in window: EngineWindowID)
 }
 

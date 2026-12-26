@@ -202,10 +202,10 @@ final class FullScreenPresenter {
   /// does not start leaving in time must not keep the user in.
   private func leave() {
     guard let window else { return }
+    guard cancelLeaving == nil else { return }         // asked already: more presses must not put the shell's turn off
     guard let id = engineWindow() else { return leaveWithoutEngine(window) }
     engine.fullScreen?.exitFullScreen(in: id)
     guard model.isFullScreen else { return }           // left at once
-    cancelLeaving?()
     cancelLeaving = schedule(Self.engineGrace) { [weak self] in
       guard let self, model.isFullScreen, let window = self.window else { return }
       cancelLeaving = nil

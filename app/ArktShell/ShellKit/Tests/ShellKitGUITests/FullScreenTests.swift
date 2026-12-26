@@ -272,6 +272,16 @@ final class FullScreenTests: XCTestCase {
     XCTAssertEqual(fixture.bench.leftWithoutEngine, 1, "once")
   }
 
+  /// Pressing on because nothing happens must not put the shell's own way out off.
+  func testMorePressesDoNotDelayTheShellsWayOut() throws {
+    let fixture = try make()
+    enter(try fixture.window)
+    for time in [5, 5.2, 5.4, 5.6] { try tapEscape(fixture, at: time) }
+    fixture.bench.run(to: 5.75)
+    XCTAssertEqual(fixture.bench.leftWithoutEngine, 1, "0.5 s after the first pair")
+    XCTAssertEqual(fixture.seam.exits.count, 1)
+  }
+
   /// The shell only watches: the page's view gets both presses of a double Esc, down and up.
   func testThePageGetsEveryEsc() throws {
     let fixture = try make(), window = try fixture.window

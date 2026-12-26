@@ -86,8 +86,9 @@ The shell half is built (#613, #626). Hints and Esc wait for the engine half; Fn
 - **The shell reads Esc itself.** Its window sees every key before the page, and passes every one on. So it can count two
   presses and time "Keep holding" without a signal from the engine, and it knows when an Esc closed something first. The
   engine still leaves by itself after 1.5 s while a page has the focus.
-- **The way out does not depend on the engine.** When the engine has not started to leave 0.5 s after it was asked, or a
-  second after its own 1.5 s, the shell leaves. A page's own full screen and a hidden pointer stay the engine's to end.
+- **The way out does not depend on the engine.** When the engine has not started to leave 0.5 s after it was asked, the
+  shell leaves. When a hold in a page did not end after the engine's own 1.5 s, the shell asks it a second later, so it is
+  out after 3 s at the latest. A page's own full screen and a hidden pointer stay the engine's to end.
 - While the window is in full screen, Esc does not stop a loading page, not on a single press either. Command-period does.
 - The Esc that left does not stop a page either: it stays full screen's until it is let go, and for half a second more,
   because a page hands an Esc back late.
