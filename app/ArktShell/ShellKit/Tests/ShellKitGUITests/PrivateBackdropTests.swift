@@ -17,7 +17,7 @@ final class PrivateBackdropTests: XCTestCase {
   }
 
   override func tearDown() async throws {
-    for set in sets { for controller in set.controllers { controller.window?.orderOut(nil) } }
+    for set in sets { for controller in set.controllers { controller.close() } }
     sets = []
   }
 
