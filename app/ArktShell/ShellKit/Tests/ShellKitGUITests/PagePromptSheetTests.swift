@@ -510,6 +510,7 @@ final class PagePromptSheetTests: XCTestCase {
     let sibling = try XCTUnwrap(normal.currentTab)
     normal.activate(node: world.today[0])
     let tab = try XCTUnwrap(normal.currentTab)
+    normal.window?.contentView?.layoutSubtreeIfNeeded()            // else the sheet waits for the page's first layout
     let blank = set.openWindow(opensFirstTab: false)
     blank.makeBlank()
     blank.openPrivately(EngineWorld.url("private"))
