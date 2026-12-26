@@ -42,6 +42,20 @@ struct OnboardingRecordStoreTests {
     let progress = try #require(try JSONDecoder().decode(OnboardingRecord.self, from: Data(saved.utf8)).progress)
     #expect(progress.space == SpaceID(uuidString: id))
     #expect(progress.isSpaceImported == nil)
+    #expect(progress.isExtensionsDone == nil, "nor what the Extensions step ended with (#1050)")
+  }
+
+  /// #1050: the record on disk keeps whether the Extensions step ended with Continue.
+  @Test func theExtensionsChoiceIsStored() async throws {
+    let storage = Storage()
+    let store = OnboardingRecordStore(record: OnboardingRecord()) { try await storage.store($0) }
+    var progress = OnboardingFlow.Snapshot(step: "tour-1", imported: false, importSkipped: 0)
+    progress.isExtensionsDone = true
+    store.saveProgress(progress)
+    await turns { !store.needsFlush }
+    let written = try #require(await storage.written.last)
+    let loaded = try JSONDecoder().decode(OnboardingRecord.self, from: JSONEncoder().encode(written))
+    #expect(loaded.progress?.isExtensionsDone == true)
   }
 
   /// #1098: the save at Welcome can fail (a full disk). The run goes on, and its later saves are still written.
