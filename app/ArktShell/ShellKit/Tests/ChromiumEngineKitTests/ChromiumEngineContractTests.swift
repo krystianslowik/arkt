@@ -13,7 +13,8 @@ enum FacadeScript: String, CaseIterable, Sendable {
 }
 
 /// The shared contract against `ChromiumEngine` over the scripted facade, in plain `swift test` (no Chromium). Every
-/// harness driver of a rule it runs is present, so no rule is reported as not applicable. Rule 34 waits for #568.
+/// harness driver of a rule it runs is present, so no rule is reported as not applicable.
+/// Rule 28 waits for #631, rule 34 for #568.
 @MainActor
 struct ChromiumEngineContractTests {
   @Test(arguments: ContractCheck.chromiumChecks, FacadeScript.allCases)
