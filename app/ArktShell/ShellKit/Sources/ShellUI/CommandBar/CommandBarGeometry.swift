@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 
 /// The one set of measures of the command bar and Little Arkt's lookup (design/look-2027/README.md, group 7), and the
 /// panel's frame math. Pure, so it is unit-tested.
@@ -85,6 +85,15 @@ public enum CommandBarGeometry {
       end = next
     }
     return end + listInset
+  }
+
+  // MARK: Direction
+
+  /// `rect`, measured from the left edge of something `width` wide, or its mirror image in a right-to-left interface
+  /// (#1001).
+  static func placed(_ rect: CGRect, in width: CGFloat, direction: NSUserInterfaceLayoutDirection) -> CGRect {
+    guard direction == .rightToLeft else { return rect }
+    return CGRect(x: width - rect.maxX, y: rect.minY, width: rect.width, height: rect.height)
   }
 
   // MARK: Position
