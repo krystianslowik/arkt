@@ -65,7 +65,8 @@ final class SheetBlocksPageCommandsTests: XCTestCase {
     let item = try XCTUnwrap(pageItems().first { $0.title == "Archive Tab" })
     let action = try XCTUnwrap(item.action)
     let tabs = harness.engine.tabIDs, current = harness.controller.currentNode
-    XCTAssertEqual(tabs.count, 2)
+    let shown = try XCTUnwrap(harness.controller.currentTab)
+    XCTAssertTrue(tabs.contains(shown))
     window.beginSheet(sheet)
     XCTAssertTrue(window.tryToPerform(action, with: item), "it reaches the window's controller")
     XCTAssertTrue(harness.controller.engineHost.perform(.closeTab, disposition: .currentTab))
@@ -74,7 +75,7 @@ final class SheetBlocksPageCommandsTests: XCTestCase {
     XCTAssertEqual(harness.archived, [])
     window.endSheet(sheet)
     XCTAssertTrue(window.tryToPerform(action, with: item))
-    XCTAssertEqual(harness.engine.tabIDs.count, 1)
+    XCTAssertFalse(harness.engine.tabIDs.contains(shown), "with the sheet gone the page closes")
     XCTAssertEqual(harness.archived.count, 1)
   }
 }
