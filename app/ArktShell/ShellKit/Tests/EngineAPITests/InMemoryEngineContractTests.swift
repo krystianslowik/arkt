@@ -108,6 +108,16 @@ struct InMemoryEngineContractTests {
   @Test func uninstallRemovesTheExtensionFromEveryWindow() async throws {
     try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(harness)
   }
+  // Rule 31 (#122)
+  @Test func pagePromptIsReportedAnsweredAndEndedOnce() async throws {
+    try await EngineContract.pagePromptIsReportedAnsweredAndEndedOnce(harness)
+  }
+  @Test func pendingPagePromptEndsBeforeItsTabCloses() async throws {
+    try await EngineContract.pendingPagePromptEndsBeforeItsTabCloses(harness)
+  }
+  @Test func navigationEndsItsPagePrompts() async throws {
+    try await EngineContract.navigationEndsItsPagePrompts(harness)
+  }
 
   // Rule 34 (#568)
   @Test func selectionIsReported() async throws { try await EngineContract.selectionIsReported(harness) }
@@ -132,6 +142,9 @@ struct InMemoryEngineContractTests {
       try await EngineContract.permissionIsReportedAnsweredAndEndedOnce(bare)
     }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.infobarIsReportedActedOnAndRemoved(bare) }
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.pagePromptIsReportedAnsweredAndEndedOnce(bare)
+    }
     await #expect(throws: ContractNotApplicable.self) {
       try await EngineContract.extensionWindowCloseReportsExtension(bare)
     }

@@ -350,6 +350,13 @@ again. (read in source)
 - An Esc that exits full screen must not also stop the page. Add full screen as an owner in
   `ShellWindowController.escapeStopsLoading`.
 
+**What a page asks for (#122).** The shell keeps its sheets back while a page is in HTML full screen, because the address
+that says who asks is out of sight, and shows them when `EngineWindowEvent.exclusiveAccessChanged` reports the end.
+To show one sooner, the shell calls `EngineFullScreen.exitFullScreen(in:)`, the call above (contract rule 33); no second
+one is needed. It also ends the window's own full screen.
+Known limit until then: the sheet for a page that does not respond waits too, so a hung page in full screen says nothing
+until the user leaves full screen.
+
 **Smoke:** with real key events on a page that logs `keydown`: one Esc (page logs it, still full screen), hold 2 s
 (exits), two quick presses (exits, page logs both), the same on a page that calls `preventDefault()`, one Esc in video
 full screen (exits the video only), one tap for each Esc owner followed by 2 s of waiting (still full screen), and Esc held for 2 s while Peek or the find bar is
@@ -449,6 +456,27 @@ The hard case is a page control that uses dragging itself, such as a slider at t
 - `EngineDisposition`: `app/ArktShell/ShellKit/Sources/EngineAPI/EngineCommand.swift`
 
 </details>
+
+### 6.5 What the shell's prompts need from the engine (#122)
+
+The shell has the sheets and cards; the values are in `EnginePagePrompts.swift`, the rules in contract rule 31. These
+are easy to miss:
+
+- **An answer that does not fit ends the prompt as `.dismiss`.** The values can change while the user answers (a device is
+  gone, a new password became an update). The shell has let go of the prompt by then, so one that stayed open would leave
+  its page waiting.
+- **`SignInPrompt.startedByUser`** (HTTP and proxy sign-in): true when the user started the load that asks, by an address, a
+  bookmark or a link. Only then does the sheet take the keyboard at once. False when the page went on by itself, and when
+  the engine cannot tell: the sheet then waits for a pause in typing, so keys meant for one site never land in another's
+  password. Likely source: the navigation's own "started by the browser" and "had a user gesture". (assumption, to be read)
+- **`SignInPrompt.isForPage`**: false for a picture or a frame. True empties the page under the sheet, since what is still
+  loaded can be another site's.
+- **`AccountPrompt.privacyPolicy` and `.termsOfService`**: the links of the site one signs in to, not of the service. The
+  shell writes "See this site's ..." itself, so `disclosure` must come without that sentence, or it stands there twice.
+  Chromium has a text without links (`..._NO_PP_OR_TOS`). (read on Chromium's main, not at our version)
+- **Bluetooth**: `.bluetoothOff` and `.bluetoothBlocked` (macOS does not let Arkt use it) are two states, each with its own pane:
+  `openBluetoothSettings()` and `openBluetoothPrivacySettings()`. The prompt stays open and goes back to `.searching` when
+  Bluetooth is there.
 
 ## 7. Media (#117)
 

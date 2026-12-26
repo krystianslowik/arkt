@@ -130,6 +130,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// A blank or incognito window (#487): its pages have no sidebar rows, so nothing it opens reaches the shared
   /// sidebar.
   var isPrivateWindow = false
+  /// Whether a tab of any window is private; true for one no window knows. The window set answers (#122).
+  var isPrivateTab: @MainActor (TabID) -> Bool = { _ in true }
   /// The pages of a blank or incognito window (#487, #559): engine tabs with no sidebar row, the command bar's page and
   /// the ones the engine opened (`target=_blank`, `window.open`). The shown one is last, the one before it is shown
   /// when it closes. Empty in a normal window.
@@ -219,6 +221,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   private(set) lazy var javaScriptDialogs = makeJavaScriptDialogPresenter()
   /// What a page's site or the browser asks and says, as cards over the page (#1197); see `+Messages`.
   private(set) lazy var messageCards = makeMessagePresenter()
+  /// What a page asks for and waits on, as sheets over the page (#122); see `+PagePrompts`.
+  private(set) lazy var pagePrompts = makePagePromptPresenter()
   /// A tab's infobars as a strip at the top of its page (#400); see `+Infobars`.
   private(set) lazy var infobarStrips = makeInfobarPresenter()
   /// The find bar's state and engine calls, and its view over the card (#134); see `+Find`.
@@ -289,6 +293,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     root.onLayout = { [weak self] in
       self?.javaScriptDialogs.layoutDidFinish()                                      // #400
       self?.messageCards.layoutDidFinish()
+      self?.pagePrompts.layoutDidFinish()
       self?.infobarStrips.layoutDidFinish()
       self?.commandBar.pageAreaDidChange()
     }
@@ -868,8 +873,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     if let existing = tabsByNode[node] { return existing }
     guard case .tab(_, let url, _)? = sidebar.node(node) else { return nil }
     switch onTakeOverLiveTab?(node) ?? .notLive {                  // one loaded copy (BH-066)
-    case .released(let tab, let dialog, let question):
-      return adoptHandedOffTab(tab, for: node, dialog: dialog, question: question)
+    case .released(let tab, let dialog, let question, let prompts):
+      return adoptHandedOffTab(tab, for: node, dialog: dialog, question: question, prompts: prompts)
     case .held: return nil
     case .notLive: break
     }
@@ -902,6 +907,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     for node in hidden { onTabHidden?(node) }
     peek.shownTabsDidChange()
     javaScriptDialogs.refresh()
+    pagePrompts.refresh()
     messageCards.refresh()
     infobarStrips.refresh()
     refreshInfobarHeights()                                         // #1193: before what sits below the strip
@@ -936,7 +942,12 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       lifecycle.send(.closeCancelled)
       onRecoveryEligibilityChanged?()
     case .dialogRequested, .dialogEnded:
+      pagePrompts.makeRoom(for: event)
       javaScriptDialogs.handle(event)                               // #400
+      pagePrompts.handle(event)                                     // a sheet waits behind a dialog
+      return
+    case .pagePromptRequested, .pagePromptChanged, .pagePromptEnded:
+      pagePrompts.handle(event)                                     // #122: before the map: a private page has no row
       return
     case .permissionRequested, .permissionEnded:
       messageCards.handle(event)
@@ -945,8 +956,11 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       infobarStrips.handle(event)                                   // #581: rows hide in HTML fullscreen
       messageCards.handle(event)
       javaScriptDialogs.refresh()                                   // the panels follow the rows' height
+      pagePrompts.refresh()
       messageCards.refresh()
       return
+    case .urlChanged:
+      messageCards.handle(event)                                    // what macOS blocks goes with its site (#133)
     case .findResult:
       findBar.handle(event)                                         // #134: before the map, as a Peek has no row
       return
@@ -956,6 +970,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     case .tabClosed(let tab, _):
       findBar.forget(tab)
       zoomPill.forget(tab)
+      messageCards.handle(event)
     case .targetURLChanged:
       statusPill.handle(event)                                      // #114: a Peek's page has no row, so before the map
       return
@@ -1017,6 +1032,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       break                                                         // routed above, before the row lookup (#578, #582)
     case .tabFullscreenChanged:
       break                                                         // routed above, before the row lookup (#581)
+    case .pagePromptRequested, .pagePromptChanged, .pagePromptEnded:
+      break                                                         // routed above, before the row lookup (#122)
     }
   }
 
@@ -1131,6 +1148,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     removePaneMouseMonitor()
     extensionsPanel?.stopCycleRouting()               // #599: a Cmd-E hold and its monitor die with the window
     javaScriptDialogs.closeAll()
+    pagePrompts.closeAll()
     messageCards.closeAll()
     infobarStrips.closeAll()
     statusPill.closeAll()

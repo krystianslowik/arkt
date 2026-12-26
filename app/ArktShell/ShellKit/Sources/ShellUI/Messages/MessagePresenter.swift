@@ -22,6 +22,11 @@ public final class MessagePresenter {
   /// What was announced; a panel made again for the same things says nothing.
   private var seen: [TabID: Set<MessageQueue.Card.ID>] = [:]
 
+  /// The last thing said about a card that nothing can be chosen in.
+  private var saidStop: [TabID: String] = [:]
+  /// What the user did in cards that went away without an answer, until their prompts are over.
+  private var setAside: [PagePromptID: PagePromptDraft] = [:]
+
   /// The page's infobar strip, which the card stands below (`stand(below:)`).
   private weak var strips: InfobarPresenter?
   /// The height of the infobar strip over a page.
@@ -30,6 +35,13 @@ public final class MessagePresenter {
   var findBarShows: @MainActor (TabID) -> Bool = { _ in false }
   /// The page's dialog that is up: it lies above the cards.
   var dialogAbove: @MainActor (TabID) -> NSWindow? = { _ in nil }
+  /// The answer to a card of `show(_:of:)`, and what else its buttons do.
+  var onPromptAnswer: @MainActor (PagePromptID, TabID, PagePromptAnswer) -> Void = { _, _, _ in }
+  var onPromptAction: @MainActor (PagePromptID, PagePromptView.Action) -> Void = { _, _ in }
+  /// A card of `show(_:of:)` is the one on screen, for the first time.
+  var onPromptShown: @MainActor (PagePrompt) -> Void = { _ in }
+  /// What each page was told macOS blocks, in any window: once, after that its page info says it.
+  var systemBlocks = SystemBlockNotices.shared
   public var focusPage: (@MainActor (TabID) -> Void)?
   /// Tab went past an end of the panel.
   public var focusPageAtEdge: (@MainActor (TabID, PageFocusEdge) -> Void)?
@@ -82,10 +94,13 @@ public final class MessagePresenter {
   /// Lets go of everything of a page that moves to another window. The panel goes; nothing here answers the question.
   @discardableResult
   func release(_ tab: TabID) -> PermissionRequest? {
-    let question = queues.removeValue(forKey: tab)?.question
+    let queue = queues.removeValue(forKey: tab)
+    // A card that is still up does not go along; the other window may say it again.
+    systemBlocks.told[tab]?.subtract(queue?.systemBlocks.map(\.kind) ?? [])
     seen[tab] = nil
     host.dismiss(tab)
-    return question
+    forgetEnded()
+    return queue?.question
   }
 
   public func handle(_ event: EngineEvent) {
@@ -101,17 +116,28 @@ public final class MessagePresenter {
       guard queues[tab] != nil else { return }
       present(tab)
       scheduleRetryIfNeeded()
+    case .tabClosed(let tab, _):
+      systemBlocks.told[tab] = nil
+    case .urlChanged(let tab, let url):
+      guard let blocks = queues[tab]?.systemBlocks, blocks.contains(where: { $0.page?.host() != url?.host() }) else {
+        return
+      }
+      change(tab) { $0.systemBlocks = [] }
     default:
       break
     }
+  }
+
+  /// What the page asks for as cards, all of them (`PagePromptPresenter` keeps them).
+  func show(_ prompts: [PagePrompt], of tab: TabID) {
+    if queues[tab]?.prompts ?? [] != prompts { change(tab) { $0.prompts = prompts } }
   }
 
   private func change(_ tab: TabID, keyboard: Bool = true, _ body: (inout MessageQueue) -> Void) {
     var queue = queues[tab] ?? MessageQueue()
     body(&queue)
     queues[tab] = queue.isEmpty ? nil : queue
-    let there = Set(queue.infobars.map { MessageQueue.Card.ID.message($0.id) }
-      + [queue.question.map { .question($0.id) }].compactMap { $0 })
+    let there = Set((queue.cards + queue.statusLines.map(MessageQueue.Card.message)).map(\.id))
     seen[tab] = seen[tab]?.intersection(there)
     if queue.isEmpty {
       seen[tab] = nil
@@ -120,6 +146,13 @@ public final class MessagePresenter {
       present(tab)
       scheduleRetryIfNeeded()
     }
+    forgetEnded()
+  }
+
+  private func forgetEnded() {
+    let open = Set(queues.values.flatMap { $0.prompts.map(\.id) })
+    setAside = setAside.filter { open.contains($0.key) }
+    saidStop = saidStop.filter { queues[$0.key] != nil }
   }
 
   /// Shows the panels of pages that came on screen and moves those whose page moved.
@@ -150,6 +183,7 @@ public final class MessagePresenter {
     queues = [:]
     seen = [:]
     host.dismissAll()
+    forgetEnded()
   }
 
   // MARK: Keyboard
@@ -214,12 +248,15 @@ public final class MessagePresenter {
       panel.update(queue)
     }
     host.place(tab, maxWidth: MessageMetrics.cardWidth) { width in
-      let panel = MessagePanel(queue: queue, width: width, statusWidth: statusWidth)
+      let panel = MessagePanel(queue: queue, width: width, statusWidth: statusWidth, setAside: setAside)
+      panel.onSetAside = { [weak self] draft in self?.setAside[draft.prompt.id] = draft }
       if let reduceMotion { panel.reduceMotion = reduceMotion }
       if let clock { panel.clock = clock }
       if let isOnScreen { panel.isOnScreen = isOnScreen }
       panel.onChoice = { [weak self] request, choice in self?.answered(tab, request, choice) }
       panel.onAction = { [weak self] infobar, action in self?.engine.act(on: infobar.id, action: action) }
+      panel.onPromptAnswer = { [weak self] card, answer in self?.answered(tab, card, answer) }
+      panel.onPromptAction = { [weak self] card, action in self?.perform(tab, card, action) }
       panel.onKeyboardExit = { [weak self] edge in
         guard let self, anchor(tab) != nil else { return }
         if let edge, let focusPageAtEdge { focusPageAtEdge(tab, edge) } else { focusPage?(tab) }
@@ -235,17 +272,70 @@ public final class MessagePresenter {
   private func announceNew(_ tab: TabID) {
     guard let panel = panel(for: tab) else { return }
     let up = panel.queue.statusLines.map(MessageQueue.Card.message) + panel.queue.cards.prefix(1)
+    let stop = MessagePanel.spokenStop(panel.queue.cards.first)
+    defer { saidStop[tab] = stop }
+    if let stop, stop != saidStop[tab], let card = panel.queue.cards.first, seen[tab]?.contains(card.id) == true {
+      announce(panel.panel, stop, .high)
+    }
     for card in up where seen[tab]?.contains(card.id) != true {
       seen[tab, default: []].insert(card.id)
-      let priority: NSAccessibilityPriorityLevel = if case .question = card { .high } else { .medium }
-      announce(panel.panel, MessagePanel.spoken(card), priority)
+      if case .prompt(let prompt) = card { onPromptShown(prompt) }
+      let priority: NSAccessibilityPriorityLevel = if case .message = card { .medium } else { .high }
+      let text = [MessagePanel.spoken(card), MessagePanel.spokenStop(card)].compactMap { $0 }.joined(separator: ". ")
+      announce(panel.panel, text, priority)
     }
   }
 
   private func answered(_ tab: TabID, _ request: PermissionRequest, _ choice: PermissionChoice) {
     guard queues[tab]?.question?.id == request.id else { return }
     let keyboard = choice == .dismiss || NSApp.currentEvent?.type == .keyDown
-    change(tab, keyboard: keyboard) { $0.question = nil }
+    let blocks = choice == .allow || choice == .allowThisTime ? newBlocks(tab, request) : []
+    change(tab, keyboard: keyboard) {
+      $0.question = nil
+      $0.systemBlocks += blocks
+    }
     engine.respond(toPermission: request.id, choice: choice)
   }
+
+  // MARK: What macOS blocks (#133)
+
+  private func newBlocks(_ tab: TabID, _ request: PermissionRequest) -> [MessageQueue.SystemBlock] {
+    let told = systemBlocks.told[tab] ?? []
+    let kinds = request.kinds.filter { kind in
+      !told.contains(kind) && PagePromptContent(systemBlocks: kind, for: request.origin) != nil
+        && engine.pagePrompts?.systemPermission(for: kind) == .blocked
+    }
+    if !kinds.isEmpty { systemBlocks.told[tab, default: []].formUnion(kinds) }
+    let page = engine.snapshot(of: tab)?.url
+    return kinds.map { MessageQueue.SystemBlock(kind: $0, origin: request.origin, page: page) }
+  }
+
+  private func end(_ tab: TabID, block kind: PermissionKind) {
+    change(tab, keyboard: NSApp.currentEvent?.type == .keyDown) { $0.systemBlocks.removeAll { $0.kind == kind } }
+  }
+
+  private func answered(_ tab: TabID, _ card: MessageQueue.Card.ID, _ answer: PagePromptAnswer) {
+    switch card {
+    case .prompt(let id): onPromptAnswer(id, tab, answer)
+    case .systemBlock(let kind): end(tab, block: kind)
+    case .question, .message: break
+    }
+  }
+
+  private func perform(_ tab: TabID, _ card: MessageQueue.Card.ID, _ action: PagePromptView.Action) {
+    switch card {
+    case .prompt(let id): onPromptAction(id, action)
+    case .systemBlock(let kind):
+      end(tab, block: kind)
+      engine.pagePrompts?.openSystemSettings(for: kind)
+    case .question, .message: break
+    }
+  }
+}
+
+/// What each page was told macOS blocks since Arkt started; a page keeps it when it moves to another window.
+@MainActor
+final class SystemBlockNotices {
+  static let shared = SystemBlockNotices()
+  var told: [TabID: Set<PermissionKind>] = [:]
 }

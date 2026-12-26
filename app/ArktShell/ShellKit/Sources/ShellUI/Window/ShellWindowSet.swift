@@ -527,12 +527,14 @@ public final class ShellWindowSet {
   /// of, with its history and state (`moveTab`, no reload); its pending dialog and question come with it.
   @discardableResult
   func openLittleArkt(moving tab: TabID, dialog: JavaScriptDialog?,
-                      question: PermissionRequest? = nil) -> LittleArktWindowController {
+                      question: PermissionRequest? = nil,
+                      prompts: [PagePrompt] = []) -> LittleArktWindowController {
     let little = makeLittleArkt(isPopup: false, frame: nextLittleArktFrame())
     let id = engine.createWindow(host: little.engineHost)
     little.adopt(engineWindow: id)
     if let dialog { little.javaScriptDialogs.adopt(dialog) }
     if let question { little.messageCards.adopt(question) }
+    little.pagePrompts.adopt(prompts)
     engine.moveTab(tab, to: id)
     little.showMovedTab(tab)                    // when the engine's activation did not mount it already
     return little
@@ -546,8 +548,8 @@ public final class ShellWindowSet {
     switch releaseLiveTab(of: node, for: nil) {
     case .held:
       return false
-    case .released(let tab, let dialog, let question):
-      openLittleArkt(moving: tab, dialog: dialog, question: question)
+    case .released(let tab, let dialog, let question, let prompts):
+      openLittleArkt(moving: tab, dialog: dialog, question: question, prompts: prompts)
     case .notLive:
       openLittleArkt(url: url)
     }
@@ -564,26 +566,46 @@ public final class ShellWindowSet {
     return LittleArktLayout.placement(size: littleArktSize, frontmost: littleArkts.last?.window.frame, in: visible)
   }
 
+  /// Whether `tab` is in a private window; true for one no window of the set has.
+  private func isPrivate(_ tab: TabID) -> Bool {
+    guard let window = engine.snapshot(of: tab)?.window else { return true }
+    if let shell = controllers.first(where: { $0.engineWindow == window }) { return shell.isPrivateWindow }
+    return littleArktWindows.first { $0.engineWindow == window }?.isPrivate ?? true
+  }
+
   /// Places, wires and records a Little Arkt window; shared by the engine's requests and the lookup's result.
   private func makeLittleArkt(isPopup: Bool, frame: CGRect) -> LittleArktWindowController {
     let little = LittleArktWindowController(engine: engine, isPopup: isPopup, frame: frame)
     little.reduceMotion = { [weak self] in self?.littleArktReduceMotion() ?? false }
+    little.isPrivateTab = { [weak self] tab in self?.isPrivate(tab) ?? true }
+    little.openPromptLink = { [weak self, weak little] url in
+      guard let self, let little else { return }
+      if little.isPrivate {
+        openPrivateWindow(url, as: .incognito, near: little.window)
+        return
+      }
+      let target = primaryRegular ?? openWindow(opensFirstTab: false)
+      target.window?.makeKeyAndOrderFront(nil)
+      target.open(url, inNewTab: true)
+    }
     little.targetSpace = { [weak self] in self?.primaryRegular?.littleArktTargetSpace }
     little.spaces = { [weak self] in
       guard let self else { return [] }
       return self.sidebar.spaceOrder.compactMap { self.sidebar.space($0) }
     }
-    // The page's question stays with `little` until the page has moved, so a refused move keeps it there.
+    // What the page asks stays with `little` until the page has moved, so a refused move keeps it there.
     little.onOpenIn = { [weak self, weak little] tab, space, dialog in
       guard let self else { return false }
       let target = self.primaryRegular ?? self.openWindow(opensFirstTab: false)
-      return target.receiveMovedTab(tab, in: space, dialog: dialog, question: little?.messageCards.pending[tab])
+      return target.receiveMovedTab(tab, in: space, dialog: dialog, question: little?.messageCards.pending[tab],
+                                    prompts: little?.pagePrompts.pending(tab) ?? [])
     }
     little.onOpenInNewWindow = { [weak self, weak little] tab, dialog in    // the chooser's Open in New Window (#356)
       guard let self else { return false }
       let opened = self.openWindow(opensFirstTab: false)
       let question = little?.messageCards.pending[tab]
-      guard opened.receiveMovedTab(tab, in: nil, dialog: dialog, question: question) else {
+      let prompts = little?.pagePrompts.pending(tab) ?? []
+      guard opened.receiveMovedTab(tab, in: nil, dialog: dialog, question: question, prompts: prompts) else {
         opened.window?.performClose(nil)                               // no empty window left behind
         return false
       }
@@ -775,6 +797,7 @@ public final class ShellWindowSet {
     case .incognito: controller.makeIncognito()
     }
     controller.copyLinkEducation = copyLinkEducation
+    controller.isPrivateTab = { [weak self] tab in self?.isPrivate(tab) ?? true }
     if isRestored { sessionWindow = controller }
     if let session, controller.applySavedFrame(session, screens: screens()) { restoredFrameWindow = controller }
     controller.onNewWindow = { [weak self] in self?.openWindow(opensFirstTab: false) }

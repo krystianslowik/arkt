@@ -33,7 +33,8 @@ extension LittleArktWindowController {
     }
     guard let snapshot = engine.snapshot(of: shown) else { return false }
     let stops = Self.escapeStopsLoading(
-      isLoading: snapshot.isLoading, dialogShown: javaScriptDialogs.pending[shown] != nil,
+      isLoading: snapshot.isLoading,
+      dialogShown: javaScriptDialogs.pending[shown] != nil || pagePrompts.sheet(for: shown) != nil,
       tabFullscreen: snapshot.isTabFullscreen, sheetAttached: !window.sheets.isEmpty, menuOpen: isChooserOpen)
     guard stops, engineHost.validate(.stop) else { return false }
     engineHost.dispatch(.stop, disposition: .currentTab)

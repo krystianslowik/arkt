@@ -32,6 +32,8 @@ public struct EngineHarness {
                                              _ message: String, _ defaultText: String?) async throws -> Void
 
   /// Makes the page of `id` ask for `kinds`.
+  public typealias RaisePagePrompt = @MainActor (_ engine: any EngineClient, _ id: TabID,
+                                                 _ request: PagePrompt.Request) async throws -> Void
   public typealias RaisePermission = @MainActor (_ engine: any EngineClient, _ id: TabID, _ kinds: [PermissionKind])
     async throws -> Void
 
@@ -105,6 +107,8 @@ public struct EngineHarness {
   public let crashTab: EngineTabAction?
   /// An extension the engine can uninstall, listed in the given windows (rule 27, #721). Nil: not applicable.
   public let removableExtension: RemovableExtension?
+  /// Makes the page of `id` ask for something (rule 31, #122). Nil: not applicable.
+  public let raisePagePrompt: RaisePagePrompt?
 
   public init(makeEngine: @escaping @MainActor () -> any EngineClient,
               pageURL: @escaping @MainActor (String) throws -> URL,
@@ -130,7 +134,8 @@ public struct EngineHarness {
               leaveLink: EngineTabAction? = nil,
               downloads: DownloadDrivers? = nil,
               crashTab: EngineTabAction? = nil,
-              removableExtension: RemovableExtension? = nil) {
+              removableExtension: RemovableExtension? = nil,
+              raisePagePrompt: RaisePagePrompt? = nil) {
     self.makeEngine = makeEngine; self.pageURL = pageURL; self.settle = settle
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
     self.engineCreateTab = engineCreateTab; self.engineCloseTab = engineCloseTab
@@ -146,6 +151,7 @@ public struct EngineHarness {
     self.downloads = downloads
     self.crashTab = crashTab
     self.removableExtension = removableExtension
+    self.raisePagePrompt = raisePagePrompt
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
@@ -205,6 +211,11 @@ public struct EngineHarness {
         let action = ExtensionAction(id: "contract-removable", name: "Contract removable")
         for window in windows { engine.setExtensionActions(engine.extensionActions(in: window) + [action], in: window) }
         return action.extensionID
+      },
+      raisePagePrompt: { engine, id, request in
+        guard try inMemory(engine).raisePagePrompt(in: id, request) != nil else {
+          throw ContractViolation(description: "no page prompt raised in \(id)")
+        }
       }
     )
   }
@@ -320,10 +331,15 @@ public struct EngineHarness {
 ///     opens no tab. An id the engine does not have changes nothing. Not applicable to an engine without
 ///     `EngineExtensions` or without the `removableExtension` driver.
 ///
+/// 31. Page prompts (#122). What a page asks for is reported with `.pagePromptRequested` and is over with exactly one
+///     `.pagePromptEnded`: after one answer, before the `.tabClosed` of its tab, or with a navigation. An answer that
+///     does not fit it ends it as `.dismiss`; a second one changes nothing. A tab can have several open, and
+///     each ends on its own. Not applicable to an engine whose `pagePrompts` is nil. Needs `raisePagePrompt`.
+///
 /// 34. The page's selection (#568). `selectedText(of:)` is nil until text is selected in the tab's page, then that
 ///     text, and nil again once the user clears it by a click, a new document commits or the tab closes; another tab
 ///     keeps its own. A script that removes the selection is not covered: Chromium may go on reporting the old text.
-///     Needs `findPage` and `selectText`. (Rules 28 to 33 belong to other open work.)
+///     Needs `findPage` and `selectText`. (Rules 28 to 30, 32 and 33 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

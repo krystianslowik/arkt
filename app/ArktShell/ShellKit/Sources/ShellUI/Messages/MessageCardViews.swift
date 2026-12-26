@@ -102,6 +102,12 @@ protocol MessageCardContent: MessageItemView {
   var countText: String? { get set }
   /// Lays the card out for `width` and returns the height it needs.
   func layoutContent(width: CGFloat) -> CGFloat
+  /// The buttons that answer: when one of them moves, the card is protected again.
+  var answerButtons: [NSButton] { get }
+}
+
+extension MessageCardContent {
+  var answerButtons: [NSButton] { keyboardControls }
 }
 
 // MARK: - Question

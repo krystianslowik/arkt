@@ -20,9 +20,10 @@ protocol LittleArktFlightDestination: AnyObject {
   func presentArrival(of node: NodeID, room: Double, appear: Double)
   /// The flight is at rest: the page moves into this window, mounted at its final size, selected and focused.
   /// `clearingPrevious` drops the old row's previous fill when the arrival already faded it out (#455). `dialog` is the
-  /// page's pending JavaScript dialog, which this window shows from now on (#471), `question` its permission question.
+  /// page's pending JavaScript dialog, which this window shows from now on (#471), `question` its permission question,
+  /// `prompts` what it asks for.
   func finishReceiving(_ tab: TabID, node: NodeID, clearingPrevious: Bool, dialog: JavaScriptDialog?,
-                       question: PermissionRequest?) -> Bool
+                       question: PermissionRequest?, prompts: [PagePrompt]) -> Bool
   /// The flight ended without the page coming here: the row's arrival stops and the row goes (the page was never
   /// moved, so nothing here owns it).
   func cancelReceiving(_ tab: TabID, node: NodeID)
