@@ -238,6 +238,7 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
     guard results.indices.contains(row) else { return nil }
     let cell = tableView.makeView(withIdentifier: CommandBarCellView.identifier, owner: nil) as? CommandBarCellView
       ?? CommandBarCellView(frame: .zero)
+    cell.userInterfaceLayoutDirection = barView.userInterfaceLayoutDirection
     cell.configure(results[row], query: "", position: row + 1, count: results.count, flavor: barView.flavor,
                    scale: cellScale, groupHeader: nil, favicon: nil, increasedContrast: cellContrast, wording: .lookup)
     return cell
@@ -334,8 +335,9 @@ final class LittleArktLookupView: CommandBarView {
   override func layout() {
     super.layout()
     let size = tagView.intrinsicSize
-    tagView.frame = NSRect(x: CommandBarGeometry.edgeInset, y: (CommandBarGeometry.inputHeight - size.height) / 2,
-                           width: size.width, height: size.height)
+    tagView.frame = placed(NSRect(x: CommandBarGeometry.edgeInset,
+                                  y: (CommandBarGeometry.inputHeight - size.height) / 2, width: size.width,
+                                  height: size.height))
   }
 }
 

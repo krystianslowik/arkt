@@ -143,7 +143,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   var privatePageOrder = PrivatePageOrder()
   /// Where Copy Link writes and Paste URL as New Tab reads (#105); tests use a private pasteboard.
   var linkPasteboard: NSPasteboard = .general
-  /// Opens the share sheet for Share in the sidebar menus (#362); tests replace it.
+  /// Opens the share sheet for Share in the sidebar menus (#362) and the File menu (#1171); tests replace it.
   var showSharePicker: @MainActor (SidebarShareRequest) -> Void = SystemSharePicker().show
   /// Closes the engine tabs of nodes that left the sidebar, whatever removed them.
   private var sidebarObservation: SidebarObservation?
@@ -1171,6 +1171,7 @@ extension ShellWindowController: NSMenuItemValidation {
     if isPrivateWindow, let action = menuItem.action,
        [#selector(newSpace(_:)), #selector(newFolder(_:))].contains(action) { return false }          // #1203
     if let enabled = validateCopyLinkMenuItem(menuItem) { return enabled }
+    if let enabled = validateShareMenuItem(menuItem) { return enabled }                 // #1171
     if let enabled = validateSplitMenuItem(menuItem) { return enabled }
     if let enabled = validateSpaceMenuItem(menuItem) { return enabled }
     if let enabled = validateSidebarMenuItem(menuItem) { return enabled }
