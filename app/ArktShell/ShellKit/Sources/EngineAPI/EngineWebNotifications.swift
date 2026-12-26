@@ -49,7 +49,8 @@ public protocol WebNotificationShell: AnyObject {
   /// Gone: clicked, dismissed, or withdrawn by the page or `close(_:)`.
   func notificationClosed(_ id: WebNotificationID)
   /// The user clicked it. The page gets the click only after this returns, so a tab it opens then stays in front. True:
-  /// the shell did what there is to do, and the engine must not open the site itself. A worker's click with true does
+  /// the shell did what there is to do, and the engine must not open the site itself. False for a page that is gone:
+  /// the engine opens the site in the notification's `profile`, never in another one. A worker's click with true does
   /// not go to the worker; with false the worker decides, and what it opens arrives as any tab.
   func notificationClicked(_ notification: WebNotification) -> Bool
 }

@@ -72,6 +72,13 @@ final class WebNotificationTests: XCTestCase {
       seam.click(seam.show(url: url, profile: profile, isPrivate: isPrivate))
     }
 
+    /// The shell's answer to such a click, without what the engine does after it.
+    func shellTakesClick(_ url: URL, profile: String?) throws -> Bool {
+      try XCTUnwrap(set.webNotifications).notificationClicked(WebNotification(
+        id: WebNotificationID("before"), tab: nil, host: "example.com", url: url,
+        profile: profile.map { EngineProfileID($0) }, isPrivate: false))
+    }
+
     func rows(in space: SpaceID) -> [NodeID] { source.children(of: .today(space)) }
   }
 
@@ -324,33 +331,64 @@ final class WebNotificationTests: XCTestCase {
 
   // MARK: Which row
 
-  /// Two profiles are signed in to one site: a click finds the row of its own.
+  /// Two profiles are signed in to one site. A window shows the Spaces of one until #101: the other one's row and site
+  /// are never loaded in it, and the engine opens the site in the notification's profile.
   func testAClickAfterARestartStaysInItsProfile() throws {
-    var second: (space: SpaceID, row: NodeID)?
     let (fixture, window) = try make { sidebar, _ in
       let space = sidebar.addSpace(title: "Second", profile: "second")
-      second = (space, try sidebar.addTab(url: EngineWorld.url("p"), title: "P", in: .today(space)))
+      _ = try sidebar.addTab(url: EngineWorld.url("p"), title: "P", in: .today(space))
+      _ = try sidebar.addTab(url: EngineWorld.url("f"), title: "F", in: .favorites(profile: "second"))
     }
-    let row = try XCTUnwrap(second).row
-    fixture.clickFromBefore(EngineWorld.url("p"), profile: EngineProfileID("second"))
-    XCTAssertEqual(window.currentNode, row)
-    fixture.clickFromBefore(EngineWorld.url("p"), profile: EngineProfileID("default"))
+    let rows = fixture.source.sidebar.nodes.count, tabs = fixture.engine.tabIDs
+    for page in ["p", "f", "new"] {
+      XCTAssertFalse(try fixture.shellTakesClick(EngineWorld.url(page), profile: "second"), page)
+    }
+    XCTAssertEqual(window.currentNode, fixture.today[0])
+    XCTAssertEqual(fixture.engine.tabIDs, tabs, "no page was loaded here")
+    XCTAssertEqual(fixture.source.sidebar.nodes.count, rows)
+    XCTAssertTrue(try fixture.shellTakesClick(EngineWorld.url("p"), profile: "default"))
     XCTAssertEqual(window.currentNode, fixture.pinned)
+    XCTAssertTrue(try fixture.shellTakesClick(EngineWorld.url("new"), profile: "default"))
+    XCTAssertEqual(fixture.source.sidebar.nodes.count, rows + 1)
+
+    fixture.clickFromBefore(EngineWorld.url("p"), profile: EngineProfileID("second"))
+    XCTAssertEqual(fixture.seam.sitesOpened.map(\.profile), [EngineProfileID("second")])
   }
 
-  /// A window shows the Spaces of one profile until #101: the shell must not open a site in the other one.
-  func testASiteNeverOpensInAnotherProfile() throws {
-    let (fixture, _) = try make { sidebar, _ in _ = sidebar.addSpace(title: "Second", profile: "second") }
-    let router = try XCTUnwrap(fixture.set.webNotifications), rows = fixture.source.sidebar.nodes.count
-    func click(_ profile: String) -> Bool {
-      router.notificationClicked(WebNotification(
-        id: WebNotificationID("before"), tab: nil, host: "example.com", url: EngineWorld.url("new"),
-        profile: EngineProfileID(profile), isPrivate: false))
+  /// An engine with one profile names none: a row of another one, as an import leaves it, is not found either.
+  func testAnEngineWithOneProfileFindsNoRowOfAnother() throws {
+    let (fixture, window) = try make { sidebar, _ in
+      let space = sidebar.addSpace(title: "Second", profile: "second")
+      _ = try sidebar.addTab(url: EngineWorld.url("only"), title: "O", in: .today(space))
     }
-    XCTAssertFalse(click("second"), "left to the engine")
-    XCTAssertEqual(fixture.source.sidebar.nodes.count, rows)
-    XCTAssertTrue(click("default"))
-    XCTAssertEqual(fixture.source.sidebar.nodes.count, rows + 1)
+    let before = fixture.rows(in: fixture.work).count
+    XCTAssertTrue(try fixture.shellTakesClick(EngineWorld.url("only"), profile: nil))
+    XCTAssertEqual(fixture.rows(in: fixture.work).count, before + 1)
+    XCTAssertEqual(window.currentNode, fixture.rows(in: fixture.work).first)
+  }
+
+  /// The sender's row moved to another profile's Space meanwhile: its site opens in Today, the row stays unloaded.
+  func testARowMovedToAnotherProfileIsNotShown() throws {
+    var second: SpaceID?
+    let (fixture, window) = try make { sidebar, _ in second = sidebar.addSpace(title: "Second", profile: "second") }
+    window.activate(node: fixture.pinned)
+    let tab = try XCTUnwrap(window.currentTab), id = try fixture.send(from: tab)
+    window.activate(node: fixture.today[0])
+    fixture.engine.closeTab(tab, mode: .skipUnloadHandlers)
+    try fixture.source.moveNode(fixture.pinned, to: .today(try XCTUnwrap(second)), at: 0)
+    fixture.seam.click(id)
+    XCTAssertEqual(window.currentSpace, fixture.other)
+    XCTAssertEqual(window.currentNode, fixture.rows(in: fixture.other).first)
+    XCTAssertNil(window.engineTab(of: fixture.pinned))
+  }
+
+  func testAnotherProfilesClickOpensNoWindow() throws {
+    let (fixture, window) = try make { sidebar, _ in _ = sidebar.addSpace(title: "Second", profile: "second") }
+    fixture.engine.closeWindow(try XCTUnwrap(window.engineWindow))
+    window.close()
+    XCTAssertTrue(fixture.set.controllers.isEmpty, "fixture: no window")
+    XCTAssertFalse(try fixture.shellTakesClick(EngineWorld.url("new"), profile: "second"))
+    XCTAssertTrue(fixture.set.controllers.isEmpty)
   }
 
   func testAnArchivedRowsAddressFindsAnotherRow() throws {

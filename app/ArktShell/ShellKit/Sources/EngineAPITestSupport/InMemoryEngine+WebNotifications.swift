@@ -11,6 +11,9 @@ public final class InMemoryWebNotifications: EngineWebNotifications {
   }
   /// The notifications whose click reached their page or worker, in order.
   public private(set) var clicksInPage: [WebNotification] = []
+  /// The notifications whose site the engine opened itself, in order. This engine has one profile, so the tab opens in
+  /// that; a test reads here which one was asked for.
+  public private(set) var sitesOpened: [WebNotification] = []
   /// True: the shell hears of a new notification only once this is false again, as when an engine tells it a turn late.
   public var holdsReports = false {
     didSet {
@@ -92,6 +95,7 @@ public final class InMemoryWebNotifications: EngineWebNotifications {
       } else if let tab = click.tab, engine.snapshot(of: tab) != nil {
         clicksInPage.append(click)
       } else if !isTaken {
+        sitesOpened.append(click)
         engine.createTab(url: click.url)
       }
       close(click.id)
