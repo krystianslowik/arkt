@@ -91,13 +91,14 @@ public final class StubSidebar: SidebarSource {
   }
 
   /// Replaces a Space's theme; nil goes back to `defaultTheme`. Emits `.spaceChanged` when it changed.
-  public func setTheme(_ id: SpaceID, to theme: SpaceThemeInfo?) {
+  public func setTheme(_ id: SpaceID, to theme: SpaceThemeInfo?, keeping kept: SpaceThemeInfo?) {
     guard let current = spaces[id] else { return }
     let usesDefault = theme == nil
     let next = theme ?? Self.defaultTheme
     guard current.theme != next || current.usesDefaultTheme != usesDefault else { return }
     spaces[id]?.theme = next
     spaces[id]?.usesDefaultTheme = usesDefault
+    if let kept { spaces[id]?.keptTheme = kept }
     hub.emit(.spaceChanged(id))
   }
 

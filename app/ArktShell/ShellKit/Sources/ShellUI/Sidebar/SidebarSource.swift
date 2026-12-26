@@ -102,12 +102,14 @@ public struct SidebarSpaceInfo: Equatable, Sendable {
   public var theme: SpaceThemeInfo
   /// The Space has no theme of its own and `theme` is the source's default (the header menu's "Default", D2 on #279).
   public var usesDefaultTheme: Bool
+  /// The last theme the user made that a pick of another one replaced (#1271).
+  public var keptTheme: SpaceThemeInfo?
   public var icon: SpaceIconInfo?
 
   public init(id: SpaceID, title: String, profile: String, theme: SpaceThemeInfo, usesDefaultTheme: Bool = false,
-              icon: SpaceIconInfo? = nil) {
+              keptTheme: SpaceThemeInfo? = nil, icon: SpaceIconInfo? = nil) {
     self.id = id; self.title = title; self.profile = profile; self.theme = theme
-    self.usesDefaultTheme = usesDefaultTheme; self.icon = icon
+    self.usesDefaultTheme = usesDefaultTheme; self.keptTheme = keptTheme; self.icon = icon
   }
 }
 
@@ -216,7 +218,8 @@ public protocol SidebarSource: AnyObject {
   func setIcon(_ id: SpaceID, to icon: SpaceIconInfo?)
   /// Sets a Space's theme (BH-034). Nil clears it, so the Space draws the source's default theme (D2 on #279). Emits
   /// `.spaceChanged` when it changed; an unknown id or the same theme is ignored.
-  func setTheme(_ id: SpaceID, to theme: SpaceThemeInfo?)
+  /// `kept` becomes the Space's kept theme in the same change; nil leaves that one as it is.
+  func setTheme(_ id: SpaceID, to theme: SpaceThemeInfo?, keeping kept: SpaceThemeInfo?)
   func updateTab(_ id: NodeID, url: URL?, title: String?)
   /// Rename (BH-026). A tab takes `title`, trimmed, as its custom title: `node(_:)` reports it from then on and page
   /// titles from `updateTab` no longer replace it; nil or an empty name clears it. A folder takes the trimmed name as
@@ -328,6 +331,14 @@ public final class SidebarHub<Event> {
 }
 
 extension SidebarSource {
+  public func setTheme(_ id: SpaceID, to theme: SpaceThemeInfo?) { setTheme(id, to: theme, keeping: nil) }
+
+  /// The user picks a theme from a menu, nil for the default. A theme they made is not lost by it: the Space keeps it.
+  func pickTheme(_ id: SpaceID, _ theme: SpaceThemeInfo?) {
+    guard let info = space(id) else { return }
+    setTheme(id, to: theme, keeping: SpaceThemeCatalog.isCustom(info) ? info.theme : nil)
+  }
+
   /// Compatibility for sources that do not support node icons.
   public func nodeIcon(_ id: NodeID) -> SpaceIconInfo? { nil }
   public func setNodeIcon(_ id: NodeID, to icon: SpaceIconInfo?) {}

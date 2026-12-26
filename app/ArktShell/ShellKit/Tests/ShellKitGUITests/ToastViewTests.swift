@@ -294,7 +294,9 @@ final class FailingSpaceSidebar: SidebarSource {
   func renameSpace(_ id: SpaceID, to title: String) { base.renameSpace(id, to: title) }
   func moveSpace(_ id: SpaceID, to index: Int) { base.moveSpace(id, to: index) }
   func setIcon(_ id: SpaceID, to icon: SpaceIconInfo?) { base.setIcon(id, to: icon) }
-  func setTheme(_ id: SpaceID, to theme: SpaceThemeInfo?) { base.setTheme(id, to: theme) }
+  func setTheme(_ id: SpaceID, to theme: SpaceThemeInfo?, keeping kept: SpaceThemeInfo?) {
+    base.setTheme(id, to: theme, keeping: kept)
+  }
   func updateTab(_ id: NodeID, url: URL?, title: String?) { base.updateTab(id, url: url, title: title) }
   func renameNode(_ id: NodeID, to title: String?) { base.renameNode(id, to: title) }
   func duplicateNode(_ id: NodeID) throws -> NodeID { try base.duplicateNode(id) }

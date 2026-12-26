@@ -98,8 +98,10 @@ public final class ModelSidebarSource: SidebarSource {
     mutate { $0.setNodeIcon(id, to: BridgeMapping.modelIcon(icon)) }
   }
 
-  public func setTheme(_ id: UUID, to theme: SpaceThemeInfo?) {
-    mutate { $0.setTheme(id, to: theme.map(BridgeMapping.modelTheme)) }
+  public func setTheme(_ id: UUID, to theme: SpaceThemeInfo?, keeping kept: SpaceThemeInfo?) {
+    mutate {
+      $0.setTheme(id, to: theme.map(BridgeMapping.modelTheme), keeping: kept.map(BridgeMapping.modelTheme))
+    }
   }
 
   /// Engine-driven title / URL changes. Unknown or non-tab ids are ignored, like `StubSidebar`.
