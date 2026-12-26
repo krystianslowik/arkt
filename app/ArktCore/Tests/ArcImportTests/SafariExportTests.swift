@@ -100,6 +100,54 @@ struct SafariExportTests {
     #expect(try with(data) { try SafariExport(file: $0).histories } == [])
   }
 
+  /// A card file with a translated name is looked into for its kind. Nothing of it, nor of the passwords, may come out:
+  /// not in a result, not in the text of an error, and not in a log.
+  @Test(arguments: [
+    #"{"metadata":{"data_type":"payment_cards"},"payment_cards":[{"card_number":"SECRET"}]}"#,
+    #"{"payment_cards":[{"card_number":"SECRET"}],"metadata":{"data_type":"payment_cards"}}"#,
+    #"{"payment_cards":[{"card_number":"SECRET","card_name":"\"data_type\":\"history\""}]}"#,
+    #"["SECRET"]"#, "SECRET",
+  ])
+  func secretsNeverComeOut(_ cards: String) throws {
+    var zip = ZipWriter()
+    try zip.add("Lesezeichen.html", Self.page)
+    try zip.add("Verlauf.json", Self.history(#"{"url": "https://a.example/", "time_usec": 1704067200000000}"#))
+    try zip.add("Zahlungskarten.json", cards)
+    // Named like a history, so it is read as one and fails.
+    try zip.add("History cards.json", cards)
+    try zip.add("Passwörter.csv", "Title,URL,Username,Password\na,https://a.example/,SECRET,SECRET")
+    try with(zip.finished()) { url in
+      let export = try SafariExport(file: url)
+      #expect(export.histories == ["Verlauf", "History cards"])
+      var seen = ""
+      dump(export, to: &seen)
+      dump(try export.bookmarks(), to: &seen)
+      dump(try export.history(0, since: .distantPast) { dump($0, to: &seen) }, to: &seen)
+      do {
+        try export.history(1, since: .distantPast) { dump($0, to: &seen) }
+        Issue.record("the card file was read as a history")
+      } catch {
+        #expect(error as? BrowserReadProblem == .damaged)
+        dump(error, to: &seen)
+        seen += "\(error) \(error.localizedDescription) \((error as NSError).userInfo)"
+      }
+      #expect(seen.contains("https://a.example/"))
+      #expect(!seen.contains("SECRET"))
+    }
+  }
+
+  /// The readers of the export have no way to log.
+  @Test(arguments: ["SafariExport", "ZipFile", "BookmarksPage"])
+  func theReadersDoNotLog(_ file: String) throws {
+    let package = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent()
+    let text = try String(
+      contentsOf: package.appendingPathComponent("Sources/ArcImport/OtherBrowsers/\(file).swift"), encoding: .utf8)
+    for call in ["print(", "dump(", "NSLog", "Logger", "os_log", "ImportLog", "stderr", "standardError"] {
+      #expect(!text.contains(call), "\(call)")
+    }
+  }
+
   @Test func theKindIsFoundOnlyWhereItIsStated() {
     func kind(_ text: String) -> String? { SafariExport.kind(in: Data(text.utf8)) }
     #expect(kind(Self.history("")) == "history")
