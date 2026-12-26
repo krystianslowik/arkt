@@ -17,7 +17,8 @@ extension SettingsWindowController {
       }
       self.updateKeyViewLoop()
     }
-    view.onResetAll = { [weak self] in self?.askToResetSites() }
+    view.onResetSite = { [weak self] site in self?.askToResetSite(site) }
+    if let onNextTurn = siteChangesOnNextTurn { view.onNextTurn = onNextTurn }
     view.onEscape = { [weak self] in self?.cancelOperation(nil) }
     view.announce = { [weak self] in self?.announce($0) }
     siteSettingsView = view
@@ -31,24 +32,26 @@ extension SettingsWindowController {
     siteSettingsView?.setSearch(host)
   }
 
-  static func resetSitesContent(count: Int) -> DialogContent {
-    DialogContent(title: "Reset permissions for all sites?",
-                  paragraphs: [.init(SiteSettingsModel.resetAllText(count: count))],
-                  primaryTitle: "Reset All", cancelTitle: "Cancel", defaultButton: .none, isDestructive: true,
-                  primaryHelp: "Puts the permissions of every site back to your general settings",
-                  width: resetSettingsWidth)
+  /// What Reset Site asks, in the words of the site panel's question (#651, #1252).
+  /// TODO(#1252): take the panel's own text once it is in main; it also names Auto Picture in Picture.
+  static func resetSiteContent(name: String) -> DialogContent {
+    let limit = 80
+    let shown = name.count > limit ? "\(name.prefix(limit / 2))\u{2026}\(name.suffix(limit / 2))" : name
+    return DialogContent(title: "Reset settings for \(shown)?",
+                         paragraphs: [.init("Permissions go back to their defaults. Cookies and site data stay.",
+                                            secondary: true)],
+                         primaryTitle: "Reset Site", cancelTitle: "Cancel", defaultButton: .none, isDestructive: true,
+                         width: resetSettingsWidth)
   }
 
-  /// Reset All...: asks on the Settings window. Focus starts on Cancel, and Return resets nothing.
-  func askToResetSites() {
+  /// Reset Site...: asks on the Settings window. Focus starts on Cancel, and Return resets nothing.
+  func askToResetSite(_ site: SiteSettingsModel.Site) {
     guard resetSheet == nil, let window, let view = siteSettingsView else { return }
-    let count = view.model.resettableCount
-    guard count > 0 else { return view.refresh() }           // reset elsewhere since the list was drawn
-    let sheet = DialogSheet(content: Self.resetSitesContent(count: count))
-    sheet.view.primaryButton.setAccessibilityIdentifierWithCell(AXID.Settings.resetSitesConfirm)
+    let sheet = DialogSheet(content: Self.resetSiteContent(name: site.name))
+    sheet.view.primaryButton.setAccessibilityIdentifierWithCell(AXID.Settings.resetSiteConfirm)
     sheet.onAnswer = { [weak self, weak view] answer in
       self?.resetSheet = nil
-      if answer == .primary { view?.resetAll() }
+      if answer == .primary { view?.reset(site) }
     }
     resetSheet = sheet
     sheet.begin(on: window)

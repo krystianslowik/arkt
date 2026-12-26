@@ -35,11 +35,11 @@ final class SiteDisclosureView: NSView {
   }
 }
 
-/// An open site's permissions, each with its pop-up, and Reset Permissions.
+/// An open site's permissions, each with its pop-up, and Reset Site...
 @MainActor
 final class SiteDetailsView: SettingsBlockView {
   let rows: [SitePermissionSettingRow]
-  let resetButton = ArchivePillButton(style: .neutral, title: "Reset Permissions", metrics: ControlStyle.small)
+  let resetButton = ArchivePillButton(style: .neutral, title: "Reset Site...", metrics: ControlStyle.small)
   var onChoose: (@MainActor (SitePermissionKind, PermissionSetting) -> Void)?
   var onReset: (@MainActor () -> Void)?
 
@@ -55,8 +55,8 @@ final class SiteDetailsView: SettingsBlockView {
     for row in rows { row.onChoose = { [weak self] kind, setting in self?.onChoose?(kind, setting) } }
     resetButton.target = self
     resetButton.action = #selector(resetPressed(_:))
-    resetButton.setAccessibilityLabelWithCell("Reset Permissions")
-    resetButton.setAccessibilityHelpWithCell("Puts the permissions of \(site.name) back to your general settings")
+    resetButton.setAccessibilityLabelWithCell("Reset Site")
+    resetButton.setAccessibilityHelpWithCell("Puts the settings of \(site.name) back to their defaults")
     resetButton.setAccessibilityIdentifierWithCell(SiteSettingsView.identifier("reset"))
     addSubview(resetButton)
     show(site)

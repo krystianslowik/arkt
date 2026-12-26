@@ -83,8 +83,7 @@ engine bridge), **out** (deliberately not offered; see section 9).
 | Privacy | Send crash reports | toggle (Crash reports section) | `crashReportsEnabled` | off | built (#129); engine crashes follow in #447 | section 5 of the design plan |
 | Privacy | Send a crash report | pill "Send Crash Report", enabled while the switch is on and a report is kept; opens a prefilled GitHub issue in the browser | local reports in `<data folder>/CrashReports` | n/a | built (#129) | section 5 of the design plan |
 | Sites | Sites with their own settings: permission filter, search, a row per site that opens in place | popup Allow / Ask / Block per permission the site has a setting for | Chromium content settings | n/a | built in the shell (#629), shown once the engine can change a site that is not open in a tab | none (Chromium) |
-| Sites | Reset Permissions, in an open site | small neutral button, at once | the site's permissions | n/a | as above | none |
-| Sites | Reset All... | red text button under the list, asks first | every site's permissions | n/a | as above | none |
+| Sites | Reset Site..., in an open site | small neutral button, asks first | the site's permissions; Auto Picture in Picture with #651 | n/a | as above | none |
 | Advanced | Save downloads to | popup with folder, Other... | `arc.folder` / Chromium `download.default_directory` | Downloads | engine, planned (#132) | BH-182 |
 | Advanced | Ask where to save each file | toggle | `arc.promptForDownload` / `download.prompt_for_download` | off | engine, planned (#132) | BH-182 |
 | Advanced | Open Picture in Picture when you leave a video tab | toggle | `autoPipGloballyDisabled` (inverted) | on | planned | BH-183, BH-185 |
@@ -118,11 +117,9 @@ and translate exceptions (they live in the page's site controls).
   Cmd-W pattern), so the keys reach the Settings window (decision 1).
 - **Sites** (#133, #629): the pane is left out while the engine answers that it cannot change a site without a tab.
   With it the bar has eight items, 78 wide instead of 84. A permission put back to its default stays in the open site
-  until the site closes, so the choice can be taken back. **Reset All...** asks, with the focus on Cancel and no
-  Return key, and resets every site, also the ones the search hides.
-- **Two resets for one site, two names.** *Reset Permissions*, here, is about the permissions only, at once and
-  without a question. *Reset Site...*, in the site panel (#651), also puts back Auto Picture in Picture, and asks
-  first. Neither removes cookies or site data.
+  until the site closes, so the choice can be taken back. *Reset Site...* is the site panel's action (#651) with the
+  same name and the same question: the site's settings go back to their defaults, cookies and site data stay. Focus
+  starts on Cancel, and Return resets nothing. There is no button for all sites at once.
 - **Changes apply at once**; there is no Save or Cancel. Every value is observed by every window (the
   `ToolbarSetting` pattern: one shared store, weak observers).
 - **Deep links**: other surfaces open a pane directly: the "Edit the shortcut" toast (BH-195) opens Shortcuts with the

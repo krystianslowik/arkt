@@ -56,7 +56,10 @@ final class SiteSettingsScreenshotTests: XCTestCase {
       ("search", Self.engine(), { $0.siteSettingsView?.setSearch("fieldguide") }),
       ("no-match", Self.engine(), { $0.siteSettingsView?.setSearch("nothing") }),
       ("empty", InMemoryEngine(), { _ in }),
-      ("question", Self.engine(), { Self.press("resetAll", in: $0) }),
+      ("question", Self.engine(), {
+        Self.press("row.https://fieldguide.example", in: $0)
+        Self.press("reset", in: $0)
+      }),
     ]
     for dark in [false, true] {
       for (name, engine, act) in states {

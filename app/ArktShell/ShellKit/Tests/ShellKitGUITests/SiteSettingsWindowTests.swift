@@ -5,7 +5,7 @@ import XCTest
 @testable import ShellUI
 
 /// Settings > Sites (#133, #629; `design/site-settings`) in the real Settings window on InMemoryEngine: when the pane
-/// is offered, the rows and what they open, the search, the keyboard, the two resets and the worst cases. No waits:
+/// is offered, the rows and what they open, the search, the keyboard, the reset and the worst cases. No waits:
 /// every step is a synchronous call on the main actor.
 @MainActor
 final class SiteSettingsWindowTests: XCTestCase {
@@ -68,11 +68,15 @@ final class SiteSettingsWindowTests: XCTestCase {
     return engine
   }
 
-  private func open(_ engine: (any EngineSiteSettings)?, pane: SettingsPane? = .sites) -> SettingsWindowController {
+  /// Changes run at once here, unless `later` takes them.
+  private func open(_ engine: (any EngineSiteSettings)?, pane: SettingsPane? = .sites,
+                    later: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void = { $0() })
+    -> SettingsWindowController {
     var services = SettingsServices()
     services.shortcutsMenu = { NSMenu() }
     services.siteSettings = engine
     let controller = SettingsWindowController(settings: AppSettings(defaults: defaults), services: services)
+    controller.siteChangesOnNextTurn = later
     controllers.append(controller)
     controller.show(pane: pane)
     return controller
@@ -172,7 +176,6 @@ final class SiteSettingsWindowTests: XCTestCase {
     XCTAssertEqual(first.captionText, "Camera allowed, location blocked")
     XCTAssertEqual(try find("filter", in: controller, as: SettingsPopUpButton.self).items,
                    ["All permissions", "Location", "Camera", "Notifications"])
-    XCTAssertFalse(try find("resetAll", in: controller).isHidden)
     XCTAssertEqual(controller.primaryActionCount(in: .sites), 0)
     let button = try find("row.\(Self.guide)", in: controller, as: NSButton.self)
     XCTAssertEqual(button.cell?.accessibilityLabel(), "fieldguide.example")
@@ -184,7 +187,7 @@ final class SiteSettingsWindowTests: XCTestCase {
     let controller = open(InMemoryEngine())
     let texts = controller.visibleTexts()
     XCTAssertTrue(texts.contains("No site has its own settings yet."))
-    for name in ["search", "filter", "resetAll"] { XCTAssertTrue(try find(name, in: controller).isHidden, name) }
+    for name in ["search", "filter"] { XCTAssertTrue(try find(name, in: controller).isHidden, name) }
   }
 
   func testSearchKeepsTheWindowAndEscapeClearsItFirst() throws {
@@ -201,7 +204,6 @@ final class SiteSettingsWindowTests: XCTestCase {
     XCTAssertTrue(view.search.currentEditor() === editor, "the cursor stays in the field")
     editor.insertText("ing", replacementRange: editor.selectedRange())
     XCTAssertTrue(controller.visibleTexts().contains("No sites match."))
-    XCTAssertFalse(view.resetAllButton.isHidden)
 
     editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
     XCTAssertEqual(view.search.stringValue, "")
@@ -283,27 +285,18 @@ final class SiteSettingsWindowTests: XCTestCase {
 
   // MARK: Reset
 
-  func testResetPermissionsActsAtOnceOnOneSite() throws {
+  func testResetSiteAsksWithFocusOnCancel() throws {
     let engine = engine()
     let controller = open(engine)
     try press("row.\(Self.guide)", in: controller)
+    XCTAssertEqual(try find("reset", in: controller, as: NSButton.self).title, "Reset Site...")
     try press("reset", in: controller)
-    XCTAssertNil(controller.resetSheet, "no question for one site")
-    XCTAssertEqual(engine.sitesWithPermissions().map(\.host), ["meet.example", "news.example"])
-    XCTAssertEqual(controller.siteSettingsView?.model.shownSites.count, 2)
-  }
-
-  func testResetAllAsksWithFocusOnCancel() throws {
-    let engine = engine()
-    let controller = open(engine)
-    controller.siteSettingsView?.setSearch("news")
-    try press("resetAll", in: controller)
     let sheet = try XCTUnwrap(controller.resetSheet)
     XCTAssertTrue(controller.window?.attachedSheet === sheet.window)
-    XCTAssertEqual(sheet.view.titleField.stringValue, "Reset permissions for all sites?")
+    XCTAssertEqual(sheet.view.titleField.stringValue, "Reset settings for fieldguide.example?")
     XCTAssertEqual(sheet.view.paragraphFields.map(\.stringValue),
-                   ["3 sites go back to your general settings. Cookies and site data stay."])
-    XCTAssertEqual(sheet.view.primaryButton.title, "Reset All")
+                   ["Permissions go back to their defaults. Cookies and site data stay."])
+    XCTAssertEqual(sheet.view.primaryButton.title, "Reset Site")
     XCTAssertEqual(sheet.view.primaryButton.style, .destructive)
     XCTAssertEqual(sheet.view.primaryButton.keyEquivalent, "", "Return resets nothing")
     XCTAssertTrue(sheet.window?.firstResponder === sheet.view.cancelButton)
@@ -311,20 +304,42 @@ final class SiteSettingsWindowTests: XCTestCase {
     XCTAssertEqual(engine.sitesWithPermissions().count, 3)
     XCTAssertNil(controller.resetSheet)
 
-    try press("resetAll", in: controller)
+    try press("reset", in: controller)
     try XCTUnwrap(controller.resetSheet).view.primaryButton.performClick(nil)
-    XCTAssertTrue(engine.sitesWithPermissions().isEmpty, "every site, not only the ones the search shows")
-    XCTAssertTrue(controller.visibleTexts().contains("No site has its own settings yet."))
+    XCTAssertEqual(engine.sitesWithPermissions().map(\.host), ["meet.example", "news.example"])
+    XCTAssertEqual(controller.siteSettingsView?.model.shownSites.count, 2)
+  }
+
+  /// A menu's run loop: the engine is asked and read only after it, and the pop-up shows the choice meanwhile.
+  func testAChoiceReachesTheEngineAfterTheMenu() throws {
+    let engine = engine()
+    var waiting: [@MainActor () -> Void] = []
+    let controller = open(engine, later: { waiting.append($0) })
+    try press("row.\(Self.guide)", in: controller)
+    let camera = try popUp(.camera, in: controller)
+    camera.select("Block")
+    XCTAssertEqual(setting(.camera, of: Self.guide, in: engine), .allow)
+    XCTAssertEqual(camera.selectedTitle, "Block")
+    XCTAssertEqual(waiting.count, 1)
+    waiting.forEach { $0() }
+    XCTAssertEqual(setting(.camera, of: Self.guide, in: engine), .block)
+    XCTAssertEqual(camera.selectedTitle, "Block")
+  }
+
+  func testAVeryLongNameIsShortenedInTheQuestion() {
+    let title = SettingsWindowController.resetSiteContent(name: String(repeating: "a", count: 200) + ".example").title
+    XCTAssertLessThan(title.count, 110)
+    XCTAssertTrue(title.hasSuffix(".example?"), "the end says whose site it is")
   }
 
   // MARK: Keyboard
 
-  /// Tab goes through the title row, then the sites with what is open, then Reset All.
+  /// Tab goes through the title row, then the sites with what is open.
   func testTheKeysReachEveryControlInOrder() throws {
     let controller = open(engine())
     try press("row.\(Self.guide)", in: controller)
     let names = ["filter", "search", "row.\(Self.guide)", "permission.location", "permission.camera", "reset",
-                 "row.\(Self.meet)", "row.https://news.example", "resetAll"]
+                 "row.\(Self.meet)", "row.https://news.example"]
     let views = try names.map { try find($0, in: controller) }
     for (index, view) in views.dropLast().enumerated() {
       XCTAssertTrue(view.nextKeyView === views[index + 1], "\(names[index]) leads to \(names[index + 1])")
@@ -339,6 +354,7 @@ final class SiteSettingsWindowTests: XCTestCase {
     XCTAssertTrue(window.firstResponder === (try find("row.\(Self.guide)", in: controller)), "the row it opened")
     XCTAssertTrue(window.makeFirstResponder(try find("reset", in: controller)))
     try press("reset", in: controller)
+    try XCTUnwrap(controller.resetSheet).view.primaryButton.performClick(nil)
     XCTAssertTrue(window.firstResponder === (try find("row.\(Self.meet)", in: controller)), "the row in its place")
   }
 

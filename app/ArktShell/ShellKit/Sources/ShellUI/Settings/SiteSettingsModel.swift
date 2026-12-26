@@ -18,7 +18,7 @@ final class SiteSettingsModel {
     var permissions: [SitePermission]
 
     var id: String { origin }
-    /// Anything Reset Permissions would change.
+    /// Anything Reset Site would change.
     var canReset: Bool { permissions.contains { !$0.isDefault } }
     /// The tile's letter; none for an address that starts with a sign.
     var letter: String {
@@ -124,30 +124,23 @@ final class SiteSettingsModel {
     putBack = [:]
   }
 
-  /// One permission of the open site.
-  func set(_ kind: SitePermissionKind, to setting: PermissionSetting) {
-    guard let openOrigin, let site = sites.first(where: { $0.origin == openOrigin }),
-          var permission = site.permissions.first(where: { $0.kind == kind }) else { return }
-    engine.setPermission(kind, to: setting, forOrigin: openOrigin)
-    permission.setting = setting
-    permission.isDefault = true
-    putBack[kind] = permission                 // `refresh` drops it again when the engine still lists the permission
+  /// One permission of a site, the open one unless it closed meanwhile.
+  func set(_ kind: SitePermissionKind, to setting: PermissionSetting, of origin: String) {
+    engine.setPermission(kind, to: setting, forOrigin: origin)
+    if origin == openOrigin, let site = sites.first(where: { $0.origin == origin }),
+       var permission = site.permissions.first(where: { $0.kind == kind }) {
+      permission.setting = setting
+      permission.isDefault = true
+      putBack[kind] = permission               // `refresh` drops it again when the engine still lists the permission
+    }
     refresh()
   }
 
-  /// Every permission of one site back to the general settings; the site leaves the list.
+  /// Every permission of one site back to its default. The list decides whether the site leaves: a wider setting, for
+  /// a whole domain or from a policy, stays.
   func reset(_ origin: String) {
     engine.resetPermissions(forOrigin: origin)
     if openOrigin == origin { close() }
-    refresh()
-  }
-
-  /// How many sites Reset All changes: all of them, whatever the search and the permission show.
-  var resettableCount: Int { engine.sitesWithPermissions().count }
-
-  func resetAll() {
-    for site in engine.sitesWithPermissions() { engine.resetPermissions(forOrigin: site.origin) }
-    close()
     refresh()
   }
 
@@ -178,11 +171,5 @@ final class SiteSettingsModel {
     case .javascript, .midiDevices, .usbDevices, .hidDevices, .bluetoothDevices: permission.title
     default: permission.title.prefix(1).lowercased() + permission.title.dropFirst()
     }
-  }
-
-  /// "5 sites go back to your general settings. Cookies and site data stay."
-  static func resetAllText(count: Int, locale: Locale = .current) -> String {
-    let sites = count == 1 ? "1 site goes" : "\(count.formatted(.number.locale(locale))) sites go"
-    return "\(sites) back to your general settings. Cookies and site data stay."
   }
 }

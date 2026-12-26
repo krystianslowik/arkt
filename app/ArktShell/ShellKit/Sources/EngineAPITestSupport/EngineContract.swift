@@ -326,10 +326,13 @@ public struct EngineHarness {
 ///     Needs `findPage` and `selectText`. (Rules 28 to 33 and 35 to 42 belong to other open work.)
 ///
 /// 43. A site's permissions without a tab (#629), for Settings' list of sites. `setPermission(_:to:forOrigin:)` and
-///     `resetPermissions(forOrigin:)` change the normal profile at once, whether the site is open or not:
-///     `sitesWithPermissions()` reads the change right away, and a reset takes the site off the list. An open tab of
-///     the site hears of it with `.pageInfoChanged`, another site's tab does not, and no reload infobar follows, not
-///     even when a page info panel closes. Not applicable to an engine whose `changesSitesWithoutTab` is false.
+///     `resetPermissions(forOrigin:)` change the normal profile, whether the site is open or not. Called
+///     outside a nested run loop (an open menu, a modal alert), `sitesWithPermissions()` reads a setting that is not
+///     the default right away; inside one an engine may make the change a turn later. A reset takes away what was set
+///     for exactly that origin, so the site leaves the list unless a wider setting (a whole domain, a policy) holds.
+///     An open tab of the site in the normal profile hears of it with `.pageInfoChanged`, another site's tab does not.
+///     These calls alone lead to no reload infobar, not even when a page info panel closes. Not applicable
+///     to an engine whose `changesSitesWithoutTab` is false.
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

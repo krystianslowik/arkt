@@ -5,7 +5,7 @@ import Testing
 @testable import ShellUI
 
 /// Settings' list of sites as data (#133, #629), on InMemoryEngine: the words, the search and the permission, an open
-/// site that keeps what was put back, and the two resets.
+/// site that keeps what was put back, and the reset.
 @MainActor
 struct SiteSettingsModelTests {
   private static let guide = "https://fieldguide.example"
@@ -116,7 +116,7 @@ struct SiteSettingsModelTests {
     let engine = engine()
     let model = SiteSettingsModel(engine: engine)
     model.toggle(Self.guide)
-    model.set(.camera, to: .block)
+    model.set(.camera, to: .block, of: Self.guide)
     #expect(engine.sitesWithPermissions().first?.permissions.first { $0.kind == .camera }?.setting == .block)
     #expect(model.sites.first?.summary == "Microphone allowed, location and camera blocked")
   }
@@ -127,13 +127,13 @@ struct SiteSettingsModelTests {
     let model = SiteSettingsModel(engine: engine)
     model.toggle(Self.guide)
     let kinds = model.sites.first?.permissions.map(\.kind)
-    model.set(.camera, to: .ask)
+    model.set(.camera, to: .ask, of: Self.guide)
     #expect(engine.sitesWithPermissions().first?.permissions.map(\.kind) == [.location, .microphone])
     #expect(model.sites.first?.permissions.map(\.kind) == kinds, "no row moves")
     #expect(model.sites.first?.permissions.first { $0.kind == .camera }?.setting == .ask)
-    model.set(.camera, to: .allow)
+    model.set(.camera, to: .allow, of: Self.guide)
     #expect(engine.sitesWithPermissions().first?.permissions.count == 3, "and back again")
-    model.set(.camera, to: .ask)
+    model.set(.camera, to: .ask, of: Self.guide)
     model.toggle(Self.guide)
     #expect(model.sites.first?.permissions.map(\.kind) == [.location, .microphone])
   }
@@ -142,7 +142,7 @@ struct SiteSettingsModelTests {
     let engine = engine()
     let model = SiteSettingsModel(engine: engine)
     model.toggle(Self.news)
-    model.set(.notifications, to: .ask)
+    model.set(.notifications, to: .ask, of: Self.news)
     #expect(engine.sitesWithPermissions().count == 2)
     #expect(model.sites.map(\.name) == ["fieldguide.example", "meet.example", "news.example"])
     #expect(model.sites.last?.canReset == false)
@@ -156,7 +156,7 @@ struct SiteSettingsModelTests {
     engine.setPermission(.camera, to: .allow, forOrigin: Self.meet)
     let model = SiteSettingsModel(engine: engine)
     model.toggle(Self.guide)
-    model.set(.camera, to: .ask)
+    model.set(.camera, to: .ask, of: Self.guide)
     #expect(model.sites.map(\.name) == ["fieldguide.example", "meet.example"])
   }
 
@@ -184,32 +184,24 @@ struct SiteSettingsModelTests {
     let engine = engine()
     let model = SiteSettingsModel(engine: engine)
     model.toggle(Self.guide)
-    model.set(.camera, to: .ask)
+    model.set(.camera, to: .ask, of: Self.guide)
     model.reset(Self.guide)
     #expect(model.sites.map(\.name) == ["meet.example", "news.example"])
     #expect(model.openOrigin == nil)
     #expect(engine.sitesWithPermissions().count == 2)
   }
 
-  /// All sites, also those a search hides; what a site keeps on the Mac stays.
-  @Test func resetAllTakesEverySiteWhateverTheSearchShows() {
+  /// Cookies stay, and a choice that arrives after its site closed still reaches the engine.
+  @Test func resetKeepsSiteDataAndALateChoiceStillCounts() {
     let engine = engine()
     engine.setSiteData(SiteData(cookies: 14, bytes: 2_400_000), forOrigin: Self.guide)
     let tab = engine.createTab(url: URL(string: "\(Self.guide)/"))
     let model = SiteSettingsModel(engine: engine)
-    model.query = "news"
-    #expect(model.resettableCount == 3)
-    model.resetAll()
-    #expect(model.isEmpty)
-    #expect(engine.sitesWithPermissions().isEmpty)
+    model.reset(Self.guide)
     #expect(engine.pageInfo(of: tab)?.siteData?.cookies == 14)
-  }
-
-  @Test func theQuestionCountsTheSites() {
-    let locale = Locale(identifier: "en_US")
-    #expect(SiteSettingsModel.resetAllText(count: 1, locale: locale)
-      == "1 site goes back to your general settings. Cookies and site data stay.")
-    #expect(SiteSettingsModel.resetAllText(count: 1_200, locale: locale)
-      == "1,200 sites go back to your general settings. Cookies and site data stay.")
+    model.toggle(Self.meet)
+    model.set(.notifications, to: .ask, of: Self.news)
+    #expect(model.sites.map(\.name) == ["meet.example"])
+    #expect(model.openOrigin == Self.meet)
   }
 }

@@ -296,7 +296,7 @@ public enum AXID {
     public static let resetConfirm = "settings.advanced.resetConfirm"
     /// Reset All on the Reset All Shortcuts... sheet.
     public static let resetShortcutsConfirm = "settings.shortcuts.resetConfirm"
-    /// Reset All on the question of Settings > Sites (#629).
-    public static let resetSitesConfirm = "settings.sites.resetConfirm"
+    /// Reset Site on the question of Settings > Sites (#629).
+    public static let resetSiteConfirm = "settings.sites.resetConfirm"
   }
 }

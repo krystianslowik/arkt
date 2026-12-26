@@ -112,7 +112,9 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   var archiveLittleArktPopUp: SettingsPopUpButton?
   /// Settings > Sites (#629), once built.
   var siteSettingsView: SiteSettingsView?
-  /// A reset's question while it shows (#617: all settings, all shortcuts; #629: all sites).
+  /// Replaces the view's `onNextTurn` in tests.
+  var siteChangesOnNextTurn: (@MainActor (@escaping @MainActor () -> Void) -> Void)?
+  /// A reset's question while it shows (#617: all settings, all shortcuts; #629: one site).
   var resetSheet: DialogSheet?
   /// Settings > Extensions (#600): the engine's observation while the window is open, the extension whose details
   /// show, what the pane shows (it rebuilds only when that changes), the developer mode switch, the remove sheet and

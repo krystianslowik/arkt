@@ -210,7 +210,9 @@ public protocol EngineSiteSettings: AnyObject {
   /// Whether the two calls below do anything. While false, Settings has no list of sites.
   var changesSitesWithoutTab: Bool { get }
   /// The two calls above for Settings' list of sites (#133, #629), in the normal profile, whether the site is open in
-  /// a tab or not. No reload is offered afterwards: that belongs to a tab's page info panel.
+  /// a tab or not. No reload is offered for them: that belongs to a change from a tab's page info panel. Call them
+  /// outside a menu's or an alert's run loop when the list is read right after: the Chromium engine puts off a change
+  /// made inside one.
   func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String)
   func resetPermissions(forOrigin origin: String)
   /// The page info panel of `tab` opened (#782). Until `pageInfoDidClose(tab:)` or the tab closing, the engine counts

@@ -116,26 +116,25 @@ extension EngineContract {
     let site = try siteSettingsWithoutTab(engine)
     let (a, b) = try await twoSites(h, engine)
     let info = try requireValue(site.pageInfo(of: a), "page info of \(a)")
-    let permission = try requireValue(info.permissions.first { $0.isDefault }, "a permission at its default")
-    let other = try requireValue(permission.options.first { $0 != permission.setting }, "another setting")
+    let closed = "https://closed.example"               // open in no tab
+    defer { for origin in [info.origin, closed] { site.resetPermissions(forOrigin: origin) } }
     let recorder = EventRecorder(engine)
 
     site.pageInfoDidOpen(tab: a)
-    site.setPermission(permission.kind, to: other, forOrigin: info.origin)
+    site.setPermission(.camera, to: .block, forOrigin: info.origin)
     let listed = site.sitesWithPermissions().first { $0.origin == info.origin }
-    try require(listed?.permissions.contains { $0.kind == permission.kind && $0.setting == other } == true,
+    try require(listed?.permissions.contains { $0.kind == .camera && $0.setting == .block } == true,
                 "the list carries the change at once")
     try await wait("the announcement of the change on \(a)") { recorder.events(for: a).contains(.pageInfoChanged(a)) }
-    let changed = site.pageInfo(of: a)?.permissions.first { $0.kind == permission.kind }
-    try require(changed?.setting == other, "the open tab reads the change")
+    let changed = site.pageInfo(of: a)?.permissions.first { $0.kind == .camera }
+    try require(changed?.setting == .block, "the open tab reads the change")
 
     site.pageInfoDidClose(tab: a)
     try await settleEvents(engine)
     try require(!recorder.events(for: b).contains(.pageInfoChanged(b)), "another site's tab hears nothing")
     try require(reloadInfobars(recorder, a).isEmpty, "no reload is offered")
 
-    let closed = "https://closed.example"
-    site.setPermission(permission.kind, to: other, forOrigin: closed)
+    site.setPermission(.camera, to: .block, forOrigin: closed)
     try require(site.sitesWithPermissions().contains { $0.origin == closed }, "a site that is not open changes too")
   }
 
@@ -145,10 +144,10 @@ extension EngineContract {
     let (a, b) = try await twoSites(h, engine)
     let first = try requireValue(site.pageInfo(of: a), "page info of \(a)")
     let second = try requireValue(site.pageInfo(of: b), "page info of \(b)")
-    let permission = try requireValue(first.permissions.first { $0.isDefault }, "a permission at its default")
-    let other = try requireValue(permission.options.first { $0 != permission.setting }, "another setting")
-    site.setPermission(permission.kind, to: other, forOrigin: first.origin)
-    site.setPermission(permission.kind, to: other, forOrigin: second.origin)
+    defer { for origin in [first.origin, second.origin] { site.resetPermissions(forOrigin: origin) } }
+    let before = first.permissions.first { $0.kind == .camera }?.setting
+    site.setPermission(.camera, to: .block, forOrigin: first.origin)
+    site.setPermission(.camera, to: .block, forOrigin: second.origin)
     try await settleEvents(engine)
     let recorder = EventRecorder(engine)
 
@@ -157,8 +156,8 @@ extension EngineContract {
     try require(!list.contains(first.origin), "reset takes the site off the list at once")
     try require(list.contains(second.origin), "another site stays on it")
     try await wait("the announcement of the reset on \(a)") { recorder.events(for: a).contains(.pageInfoChanged(a)) }
-    let reset = site.pageInfo(of: a)?.permissions.first { $0.kind == permission.kind }
-    try require(reset == nil || reset?.setting == permission.setting, "the open tab reads the default")
+    let reset = site.pageInfo(of: a)?.permissions.first { $0.kind == .camera }
+    try require(reset == nil || reset?.setting == before, "the open tab reads the default")
     try await settleEvents(engine)
     try require(!recorder.events(for: b).contains(.pageInfoChanged(b)), "another site's tab hears nothing")
     try require(reloadInfobars(recorder, a).isEmpty, "no reload is offered")

@@ -2,8 +2,8 @@ import AppKit
 import EngineAPI
 
 /// The list of sites with permissions of their own (#133, #629; `design/site-settings`): a title with the permission
-/// filter and the search, one row per site that opens in place, and Reset All... below. One block, so any pane can
-/// hold it: the pane says what follows a change (`onChange`) and asks Reset All's question (`onResetAll`).
+/// filter and the search, and one row per site that opens in place. One block, so any pane can hold it: the pane says
+/// what follows a change (`onChange`) and asks Reset Site's question (`onResetSite`).
 ///
 /// A change that keeps the rows updates them in place, so the control just used stays under the pointer and keeps the
 /// focus; anything else rebuilds the list and leaves the title row, so the search keeps its text and its cursor.
@@ -18,7 +18,6 @@ final class SiteSettingsView: SettingsBlockView {
   let model: SiteSettingsModel
   private let header = SiteSettingsHeaderView()
   private var group = SettingsGroupView([])
-  let resetAllButton = ArchivePillButton(style: .destructive, title: "Reset All...")
   /// The rows of closed sites, kept while their site stays the same.
   private var closedRows: [String: (site: SiteSettingsModel.Site, row: SettingsRowView)] = [:]
   private var openDetails: SiteDetailsView?
@@ -26,10 +25,16 @@ final class SiteSettingsView: SettingsBlockView {
 
   /// The list was rebuilt: its height and its controls changed.
   var onChange: (@MainActor (Change) -> Void)?
-  var onResetAll: (@MainActor () -> Void)?
+  /// Reset Site... of the open site; `reset` is the answer yes.
+  var onResetSite: (@MainActor (SiteSettingsModel.Site) -> Void)?
   /// Escape in the search field.
   var onEscape: (@MainActor () -> Void)?
   var announce: (@MainActor (String) -> Void)?
+  /// Runs a change outside the menu or the button that asked for it: the Chromium engine puts off a change made inside
+  /// a nested run loop, so its list would still say the old setting when it is read back. A test seam.
+  var onNextTurn: @MainActor (@escaping @MainActor () -> Void) -> Void = { work in
+    RunLoop.main.perform(inModes: [.default]) { MainActor.assumeIsolated { work() } }
+  }
 
   private struct Drawn: Equatable {
     var sites: [SiteSettingsModel.Site]
@@ -54,14 +59,8 @@ final class SiteSettingsView: SettingsBlockView {
     super.init(frame: .zero)
     addSubview(header)
     addSubview(group)
-    addSubview(resetAllButton)
     header.search.delegate = self
     header.filter.onChange = { [weak self] title in self?.chooseFilter(title) }
-    resetAllButton.target = self
-    resetAllButton.action = #selector(resetAllPressed(_:))
-    resetAllButton.setAccessibilityLabelWithCell("Reset All")
-    resetAllButton.setAccessibilityHelpWithCell("Puts the permissions of every site back to your general settings")
-    resetAllButton.setAccessibilityIdentifierWithCell(Self.identifier("resetAll"))
     update(.rowsOpenedOrClosed)
   }
 
@@ -94,7 +93,6 @@ final class SiteSettingsView: SettingsBlockView {
   private func update(_ change: Change) {
     let now = Drawn(sites: model.shownSites, open: model.openOrigin, isEmpty: model.isEmpty)
     header.show(filters: model.filters, selected: model.filter, isEmpty: model.isEmpty)
-    resetAllButton.isHidden = model.isEmpty
     guard now != drawn else { return }
     let before = drawn
     drawn = now
@@ -125,8 +123,8 @@ final class SiteSettingsView: SettingsBlockView {
     return now.sites.map { site in
       guard site.origin == now.open else { return closedRow(site) }
       let details = SiteDetailsView(site: site)
-      details.onChoose = { [weak self] kind, setting in self?.choose(kind, setting) }
-      details.onReset = { [weak self] in self?.reset(site) }
+      details.onChoose = { [weak self] kind, setting in self?.choose(kind, setting, of: site.origin) }
+      details.onReset = { [weak self] in self?.onResetSite?(site) }
       openDetails = details
       return SettingsOpenBlockView(row: makeRow(site, open: true), details: details)
     }
@@ -166,28 +164,24 @@ final class SiteSettingsView: SettingsBlockView {
     update(.rowsOpenedOrClosed)
   }
 
-  private func choose(_ kind: SitePermissionKind, _ setting: PermissionSetting) {
-    model.set(kind, to: setting)
-    update(.rowsOpenedOrClosed)
-    if let site = drawn?.openSite { openDetails?.show(site) }      // the engine may have refused the choice
+  /// The pop-up shows the choice already; the list is read once the engine has it.
+  private func choose(_ kind: SitePermissionKind, _ setting: PermissionSetting, of origin: String) {
+    onNextTurn { [weak self] in
+      guard let self else { return }
+      self.model.set(kind, to: setting, of: origin)
+      self.update(.rowsOpenedOrClosed)
+      if let site = self.drawn?.openSite { self.openDetails?.show(site) }      // the engine may have refused the choice
+    }
   }
 
-  /// At once, without a question: only this site's permissions change, and each can be set again.
-  private func reset(_ site: SiteSettingsModel.Site) {
-    model.reset(site.origin)
-    update(.rowsOpenedOrClosed)
-    announce?("Permissions reset for \(site.name)")
-  }
-
-  @objc private func resetAllPressed(_ sender: Any?) { onResetAll?() }
-
-  /// Reset All's question was answered with yes.
-  func resetAll() {
-    model.resetAll()
-    header.search.stringValue = ""
-    model.query = ""
-    update(.rowsOpenedOrClosed)
-    announce?("Permissions reset for all sites")
+  /// Reset Site's question was answered with yes.
+  func reset(_ site: SiteSettingsModel.Site) {
+    onNextTurn { [weak self] in
+      guard let self else { return }
+      self.model.reset(site.origin)
+      self.update(.rowsOpenedOrClosed)
+      self.announce?("Settings reset for \(site.name)")
+    }
   }
 
   // MARK: Focus
@@ -229,11 +223,8 @@ final class SiteSettingsView: SettingsBlockView {
 
   // MARK: Layout
 
-  private static let resetAllAbove: CGFloat = 10
-
   override func fittingHeight(width: CGFloat) -> CGFloat {
-    let reset = model.isEmpty ? 0 : Self.resetAllAbove + resetAllButton.intrinsicContentSize.height
-    return header.fittingHeight(width: width) + group.fittingHeight(width: width) + reset
+    header.fittingHeight(width: width) + group.fittingHeight(width: width)
   }
 
   override func layout() {
@@ -241,11 +232,7 @@ final class SiteSettingsView: SettingsBlockView {
     let width = bounds.width
     let top = header.fittingHeight(width: width)
     header.frame = NSRect(x: 0, y: 0, width: width, height: top)
-    let height = group.fittingHeight(width: width)
-    group.frame = NSRect(x: 0, y: top, width: width, height: height)
-    let size = resetAllButton.intrinsicContentSize
-    resetAllButton.frame = NSRect(x: width - size.width, y: top + height + Self.resetAllAbove, width: size.width,
-                                  height: size.height)
+    group.frame = NSRect(x: 0, y: top, width: width, height: group.fittingHeight(width: width))
   }
 }
 
