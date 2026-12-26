@@ -404,7 +404,7 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertFalse(control.isOn)
     XCTAssertEqual(control.alphaValue, 1, accuracy: 0.001)
     let row = try XCTUnwrap(control.enclosingSettingsRow)
-    XCTAssertEqual(row.captionText, "Command-Q asks before Arkt quits.")
+    XCTAssertEqual(row.captionText, "Asks before Arkt quits.")
 
     control.performClick(nil)
     XCTAssertTrue(settings.warnsBeforeQuitting)
@@ -905,27 +905,6 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertNil(model.binding(for: sidebar), "turning it on makes the saved key Unavailable")
     XCTAssertEqual(try find("settings.shortcuts.record.toggleSidebarVisibility", in: controller, as: NSButton.self).title,
                    "Unavailable")
-  }
-
-  func testTheQuitWarningNamesQuitsCurrentKey() throws {
-    let menu = MainMenu.make(commands: AppCommands()).menu
-    let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
-    let controller = make(menu: menu, editor: model)
-    controller.show(pane: .general)
-    let row = try XCTUnwrap(try find(AXID.Settings.control("general", "warnBeforeQuitting"), in: controller,
-                                     as: SettingsSwitch.self).enclosingSettingsRow)
-    XCTAssertEqual(row.captionText, "Command-Q asks before Arkt quits.")
-    model.setBinding(ShortcutBinding(key: "y", modifiers: [.command, .option]), for: ShortcutActionID("quit"))
-    XCTAssertEqual(row.captionText, "Option-Command-Y asks before Arkt quits.")
-    // The key names of the notices (`ShortcutCatalog.words`), hyphenated.
-    for (key, name) in [(",", "Comma"), ("[", "Left Bracket"), ("=", "Equals")] {
-      let binding = ShortcutBinding(key: key, modifiers: [.command, .option])
-      model.setBinding(binding, for: ShortcutActionID("quit"))
-      XCTAssertEqual(ShortcutCatalog.words(for: binding), "Option Command \(name)")
-      XCTAssertEqual(row.captionText, "Option-Command-\(name) asks before Arkt quits.")
-    }
-    model.setBinding(nil, for: ShortcutActionID("quit"))
-    XCTAssertEqual(row.captionText, "Arkt asks before it quits.")
   }
 
   // MARK: Texts that name a key (#1021)

@@ -109,6 +109,9 @@ struct InMemoryEngineContractTests {
     try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(harness)
   }
 
+  // Rule 34 (#568)
+  @Test func selectionIsReported() async throws { try await EngineContract.selectionIsReported(harness) }
+
   // Rule 39 (#996)
   @Test func dockedToolsFollowTheirTab() async throws { try await EngineContract.dockedToolsFollowTheirTab(harness) }
   @Test func dockedToolsMoveAndCloseWithTheirTab() async throws {
@@ -124,6 +127,7 @@ struct InMemoryEngineContractTests {
       try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(bare)
     }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.engineCloseIsTerminal(bare) }
+    await #expect(throws: ContractNotApplicable.self) { try await EngineContract.selectionIsReported(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.heldCloseKeepsTheTabUntilAnswered(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.skipUnloadHandlersNeverHolds(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.cancelledWindowCloseKeepsTheWindow(bare) }
