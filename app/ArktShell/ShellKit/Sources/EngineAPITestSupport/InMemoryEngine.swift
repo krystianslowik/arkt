@@ -87,6 +87,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public var preferences: (any EnginePreferences)?
   public var developerCommands: (any EngineDeveloperCommands)?
   /// Whose site data a window from `openEngineWindow` uses; every other window has the normal profile's.
+  /// Not to be read from a host that says it is private: a Blank window is, and stays on the normal profile. A window
+  /// from `createWindow` follows the engine's off-the-record flag once it has one (#557).
   private var dataOwners: [EngineWindowID: InMemoryDataOwner] = [:]
   public func dataOwner(of window: EngineWindowID) -> InMemoryDataOwner { dataOwners[window] ?? .normal }
   /// Tabs whose page info panel is open, from `pageInfoDidOpen(tab:)` until `pageInfoDidClose(tab:)` (#782).
