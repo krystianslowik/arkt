@@ -33,7 +33,6 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
   /// Whether Arkt is the active app, and what makes it that; tests replace both. `NSApp.isActive` is also true while
   /// the bar has the keyboard over another app, so a second press of the shortcut would take Arkt for active.
   var isAppActive: @MainActor () -> Bool = { NSRunningApplication.current.isActive }
-  ///
   /// `NSApp.activate()` is only a request, which macOS refuses while another app is active: the result's window would
   /// open behind that app, or on a desktop nobody sees.
   var activateApp: @MainActor () -> Void = { NSApp.activate(ignoringOtherApps: true) }
