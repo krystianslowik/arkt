@@ -717,9 +717,9 @@ final class AppSession {
 
   // MARK: - Termination
 
-  /// A sidebar change, an archived entry, an archive threshold or a Boost (#645) is not on disk yet (#1069).
-  /// An entry counts by itself: a Little Arkt page has no row, so no sidebar change waits with it. A page still open there counts too: the
-  /// quit makes its entry (#1128).
+  /// A sidebar change, an archived entry, an archive threshold or a Boost (#645) is not on disk yet (#1069). An entry
+  /// counts by itself: a Little Arkt page has no row, so no sidebar change waits with it. A page still open there
+  /// counts too: the quit makes its entry (#1128).
   var hasUnsavedChanges: Bool {
     autosaver.needsFlush || littleArktQuit.hasUnsavedEntries || archiveSettings.hasUnsavedChanges
       || boostSaver.hasUnsavedChanges
@@ -812,8 +812,8 @@ final class AppSession {
   /// `flush()` for a quit whose main thread never runs again (#298: Chromium's SIGTERM path blocks the main thread
   /// right after the quit-start seam, then exits). The recovery pages first, as they name the entries the quit made
   /// (#1070); then the archive outbox (#213, #1138: as in `flush()`), the sidebar, the archive thresholds (#1069), the
-  /// Boosts (#645), the onboarding record (#1136) and the archive entries of restored items (#1071). Each is
-  /// bounded by its flush timeout while this thread waits, the thresholds, Boosts and the record by one together; favicons are
+  /// Boosts (#645), the onboarding record (#1136) and the archive entries of restored items (#1071). Each is bounded by
+  /// its flush timeout while this thread waits, the thresholds, Boosts and the record by one together; favicons are
   /// skipped (the engine fetches them again).
   func flushBlocking() -> Bool {
     let recoverySaved = recoveryPages.flushBlocking()

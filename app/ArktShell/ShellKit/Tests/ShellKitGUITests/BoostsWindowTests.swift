@@ -6,7 +6,8 @@ import SidebarModel
 import XCTest
 @testable import ShellUI
 
-/// Closes a test's window once its Boost panels are gone: they fade, and their windows live until that has ended (#805).
+/// Closes a test's window once its Boost panels are gone: they fade, and their windows live until that has ended
+/// (#805).
 @MainActor
 private func closeAfterFades(_ controller: ShellWindowController?) {
   controller?.boosts?.closeAll()

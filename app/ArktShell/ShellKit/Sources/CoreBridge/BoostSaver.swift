@@ -4,9 +4,9 @@ import ShellUI
 import SidebarModel
 import os
 
-/// Stores the changes `BoostsCenter` reports (#645): the latest state of each changed site, in the background, one write
-/// after another, half a second after the first change, as the code pane reports every key. A failed write is tried
-/// again until it lands; a site changed meanwhile is written in its new state only.
+/// Stores the changes `BoostsCenter` reports (#645): the latest state of each changed site, in the background, one
+/// write after another, half a second after the first change, as the code pane reports every key. A failed write is
+/// tried again until it lands; a site changed meanwhile is written in its new state only.
 @MainActor
 public final class BoostSaver {
   private struct Change: Sendable {
@@ -135,7 +135,11 @@ public final class BoostSaver {
       var stored: Set<String> = []
       for (site, change) in batch.sorted(by: { $0.value.number < $1.value.number }) {
         do {
-          if let boost = change.boost { try await store.save(boost, at: date) } else { try await store.removeBoost(of: site) }
+          if let boost = change.boost {
+            try await store.save(boost, at: date)
+          } else {
+            try await store.removeBoost(of: site)
+          }
           stored.insert(site)
         } catch {
           Self.log.error("boost not saved \(String(describing: type(of: error)), privacy: .public)")
