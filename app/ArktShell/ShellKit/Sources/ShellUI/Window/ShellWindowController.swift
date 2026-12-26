@@ -141,7 +141,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   var privatePageOrder = PrivatePageOrder()
   /// Where Copy Link writes and Paste URL as New Tab reads (#105); tests use a private pasteboard.
   var linkPasteboard: NSPasteboard = .general
-  /// Opens the share sheet for Share in the sidebar menus (#362); tests replace it.
+  /// Opens the share sheet for Share in the sidebar menus (#362) and the File menu (#1171); tests replace it.
   var showSharePicker: @MainActor (SidebarShareRequest) -> Void = SystemSharePicker().show
   /// Closes the engine tabs of nodes that left the sidebar, whatever removed them.
   private var sidebarObservation: SidebarObservation?
@@ -152,6 +152,9 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   var onDragOutToNewWindow: (@MainActor (NodeID, NSPoint) -> Void)?
   /// Opt-Cmd-click into Little Arkt (#356, BH-132): the Settings > Links switch, read on every click (on by default).
   public var opensLittleArktOnOptionCommandClick: @MainActor () -> Bool = { true }
+  /// Dragging the window from the top of a page (#114, BH-168): the Settings > Advanced switch, read at every press.
+  public var dragsWindowFromPages: @MainActor () -> Bool = { true }
+  private(set) lazy var pageTopDrag = makePageTopDrag()
   /// Opens a link in a new Little Arkt window (Opt-Cmd-click); set by the window set. Nil: the engine's own click.
   /// `privateKind` is this window's kind when it is a blank or incognito window, read at the click (#710): the link
   /// then opens in a private window of that kind, even when this window is gone by the time it opens.
@@ -296,6 +299,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     commandBar.pageAreaProvider = { [weak root] in root?.pageAreaOnScreen }
     engineHost.controller = self
     window.commandHost = engineHost
+    window.pageMouseHandler = { [weak self] event in self?.pageTopDrag.handle(event) ?? false }        // #114
     // Tab out of a page reaches its infobar strip (#930); set with the window, as Little Arkt does, not in the
     // presenter's lazy factory (#941).
     window.keyViewHandoff = { [weak self] view, reverse in
@@ -1152,6 +1156,7 @@ extension ShellWindowController: NSMenuItemValidation {
     if isPrivateWindow, let action = menuItem.action,
        [#selector(newSpace(_:)), #selector(newFolder(_:))].contains(action) { return false }          // #1203
     if let enabled = validateCopyLinkMenuItem(menuItem) { return enabled }
+    if let enabled = validateShareMenuItem(menuItem) { return enabled }                 // #1171
     if let enabled = validateSplitMenuItem(menuItem) { return enabled }
     if let enabled = validateSpaceMenuItem(menuItem) { return enabled }
     if let enabled = validateSidebarMenuItem(menuItem) { return enabled }

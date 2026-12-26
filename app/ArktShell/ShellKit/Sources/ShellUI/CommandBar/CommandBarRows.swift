@@ -198,12 +198,16 @@ final class CommandBarCellView: NSTableCellView {
     self.wording = wording
     header.isHidden = groupHeader == nil
     headerHeight = groupHeader == nil ? 0 : CommandBarGeometry.groupHeaderHeight
+    let headerStyle = NSMutableParagraphStyle()
+    headerStyle.alignment = startAlignment
+    headerStyle.lineBreakMode = .byTruncatingTail
     header.attributedStringValue = NSAttributedString(string: groupHeader ?? "", attributes: [
       .font: ShellType.sectionHeader.font, .kern: ShellType.sectionHeader.font.pointSize * 0.02,
-      .foregroundColor: tertiaryColor,
+      .foregroundColor: tertiaryColor, .paragraphStyle: headerStyle,
     ])
     subtitle.stringValue = wording == .lookup ? result.subtitle : result.secondaryText
     subtitle.textColor = tertiaryColor
+    applyDirection()
     setAccessibilityLabel(wording == .lookup ? result.title : result.commandBarLabel(position: position, of: count))
     setAccessibilityValue(result.accessibilityCaption)
     removeButton.restColor = tertiaryToken
@@ -244,6 +248,7 @@ final class CommandBarCellView: NSTableCellView {
                                                                           .foregroundColor: color])
     let paragraph = NSMutableParagraphStyle()
     paragraph.lineBreakMode = .byTruncatingTail
+    paragraph.baseWritingDirection = .natural              // by its first letter that has a direction (#1001)
     attributed.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: attributed.length))
     switch result.kind {
     case _ where wording == .lookup:
@@ -276,17 +281,21 @@ final class CommandBarCellView: NSTableCellView {
       trailingText.textColor = tertiaryColor
       returnKey.isHidden = true
     }
+    // A key made of signs only keeps the menu bar's order in a right-to-left interface.
+    let direction: NSWritingDirection = result.isCommand ? .leftToRight : .natural
+    if trailingText.baseWritingDirection != direction { trailingText.baseWritingDirection = direction }
     trailingText.isHidden = trailingText.stringValue.isEmpty
     needsLayout = true
   }
 
   /// Every distance here is between what is drawn: a label's frame reaches `labelInset` past its text on each side.
+  /// Written for left to right; `placed` turns it around for a right-to-left interface (#1001).
   override func layout() {
     super.layout()
     let g = CommandBarGeometry.self
     let middle = headerHeight + (bounds.height - headerHeight) / 2
-    func centered(x: CGFloat, _ size: CGSize) -> NSRect {
-      NSRect(x: x, y: middle - size.height / 2, width: size.width, height: size.height)
+    func center(_ view: NSView, x: CGFloat, _ size: CGSize) {
+      view.frame = placed(NSRect(x: x, y: middle - size.height / 2, width: size.width, height: size.height))
     }
     if !header.isHidden {
       place(header, x: g.partGap, width: bounds.width - 2 * g.partGap, baseline: g.groupHeaderBaseline)
@@ -294,12 +303,13 @@ final class CommandBarCellView: NSTableCellView {
     var end = bounds.width - g.partGap
     if !removeButton.isHidden {
       let size = CGSize(width: g.removeClickArea, height: g.removeClickArea)
-      removeButton.frame = centered(x: end - (g.removeGlyphSize + size.width) / 2, size)
+      center(removeButton, x: end - (g.removeGlyphSize + size.width) / 2, size)
       end -= g.removeGlyphSize + g.partGap
     }
     if !returnKey.isHidden {
-      returnKey.frame = centered(x: end - g.returnKeyCap.width, g.returnKeyCap)
-      end = returnKey.frame.minX - (trailingText.isHidden ? 0 : g.partGap)
+      end -= g.returnKeyCap.width
+      center(returnKey, x: end, g.returnKeyCap)
+      if !trailingText.isHidden { end -= g.partGap }
     }
     if !trailingText.isHidden {
       let width = Self.textWidth(trailingText)
@@ -307,8 +317,8 @@ final class CommandBarCellView: NSTableCellView {
       end -= width
     }
     if !returnKey.isHidden || !trailingText.isHidden || !removeButton.isHidden { end -= g.trailingGap }
-    icon.frame = centered(x: g.partGap, CGSize(width: g.iconSize, height: g.iconSize))
-    let textX = icon.frame.maxX + g.partGap
+    center(icon, x: g.partGap, CGSize(width: g.iconSize, height: g.iconSize))
+    let textX = g.partGap + g.iconSize + g.partGap
     // The title is protected: it takes what it needs; the secondary text gets the rest, or nothing under 48 pt.
     let titleWidth = min(Self.textWidth(title), max(0, end - textX))
     placeInRow(title, x: textX, width: titleWidth)
@@ -330,8 +340,23 @@ final class CommandBarCellView: NSTableCellView {
 
   private func place(_ field: NSTextField, x: CGFloat, width: CGFloat, baseline: CGFloat) {
     let inset = CommandBarGeometry.labelInset
-    field.frame = NSRect(x: x - inset, y: baseline - field.firstBaselineOffsetFromTop,
-                         width: max(0, width) + 2 * inset, height: ceil(field.intrinsicContentSize.height))
+    field.frame = placed(NSRect(x: x - inset, y: baseline - field.firstBaselineOffsetFromTop,
+                                width: max(0, width) + 2 * inset, height: ceil(field.intrinsicContentSize.height)))
+  }
+
+  /// `rect`, or its mirror image in the row of a right-to-left interface: the measures stay, left and right swap.
+  private func placed(_ rect: NSRect) -> NSRect {
+    CommandBarGeometry.placed(rect, in: bounds.width, direction: userInterfaceLayoutDirection)
+  }
+
+  private var startAlignment: NSTextAlignment { userInterfaceLayoutDirection == .rightToLeft ? .right : .left }
+
+  /// The secondary text's box is wider than what it holds: the text stands next to the title, in both directions. An
+  /// address always reads from left to right.
+  private func applyDirection() {
+    if subtitle.alignment != startAlignment { subtitle.alignment = startAlignment }
+    let direction: NSWritingDirection = result?.secondaryTextIsAddress == true ? .leftToRight : .natural
+    if subtitle.baseWritingDirection != direction { subtitle.baseWritingDirection = direction }
   }
 }
 

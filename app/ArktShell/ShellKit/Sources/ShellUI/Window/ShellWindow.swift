@@ -122,6 +122,10 @@ public final class ShellWindow: NSWindow {
   /// ones that must go no further: the Ctrl-Tab switcher (#103), which a page must never take.
   public var eventInterceptor: (@MainActor (NSEvent) -> Bool)?
 
+  /// Sees the left button's presses, drags and releases before the view under them and returns true for the ones that
+  /// view must not get: a drag that moves the window from the top of a page (#114).
+  public var pageMouseHandler: (@MainActor (NSEvent) -> Bool)?
+
   /// Asked first when the key view loop moves on from `view` (#930): Tab past a page's last element or Shift-Tab before
   /// its first ends here (Chromium's `TakeFocus` on this window, with the page's view as the sender). True when the
   /// handler took the keyboard (into the page's infobar strip); false lets the window's key view loop run as usual.
@@ -144,6 +148,9 @@ public final class ShellWindow: NSWindow {
       if eventInterceptor?(event) == true { return }
     default:
       break
+    }
+    if [.leftMouseDown, .leftMouseDragged, .leftMouseUp].contains(event.type), pageMouseHandler?(event) == true {
+      return
     }
     if event.type == .otherMouseDown, event.buttonNumber == 3 || event.buttonNumber == 4 {
       otherMouseDown(with: event)
