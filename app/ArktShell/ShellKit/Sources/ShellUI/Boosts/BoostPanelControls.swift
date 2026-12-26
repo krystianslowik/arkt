@@ -38,8 +38,10 @@ class BoostChoiceButton: NSButton {
   /// The group's one stop of the Tab key.
   var isTabStop = false
   private(set) var hasKeyboardFocus = false
-  fileprivate(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self, radius: ringRadius)
+  fileprivate(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self, radius: ringRadius,
+                                                                             gap: ringGap)
   fileprivate var ringRadius: CGFloat { BoostMetrics.cellCorner }
+  fileprivate var ringGap: CGFloat { ControlStyle.ringGap }
 
   init(label: String) {
     super.init(frame: .zero)
@@ -108,6 +110,8 @@ final class BoostSwatch: BoostChoiceButton {
   }
 
   fileprivate override var ringRadius: CGFloat { BoostMetrics.swatch / 2 }
+  /// As far away as the ring of the chosen swatch, in whose place it stands.
+  fileprivate override var ringGap: CGFloat { BoostMetrics.swatchRingGap }
 
   override func layout() {
     super.layout()
@@ -307,9 +311,11 @@ final class BoostHiddenRow: NSView {
 @MainActor
 final class BoostTile: NSView {
   private let glyph = NSImageView()
+  private let symbolName: String
 
-  override init(frame: NSRect) {
-    super.init(frame: frame)
+  init(symbolName: String = LibrarySection.boosts.symbolName, side: CGFloat = BoostMetrics.tile) {
+    self.symbolName = symbolName
+    super.init(frame: NSRect(x: 0, y: 0, width: side, height: side))
     wantsLayer = true
     ControlStyle.round(layer, corner: ControlStyle.normal.corner)
     glyph.imageScaling = .scaleNone
@@ -326,7 +332,7 @@ final class BoostTile: NSView {
     super.layout()
     let flavor = archiveFlavor
     ArchiveMotion.set { layer?.backgroundColor = ShellTokens.controlFill1.resolve(flavor).cgColor }
-    glyph.image = SymbolImageCache.shared.symbol(LibrarySection.boosts.symbolName, box: 15,
+    glyph.image = SymbolImageCache.shared.symbol(symbolName, box: 15,
                                                  color: ShellTokens.primaryText.resolve(flavor),
                                                  scale: shellBackingScale)
   }

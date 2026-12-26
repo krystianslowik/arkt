@@ -739,6 +739,9 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public func openEngineWindow(_ request: EngineWindowRequest) -> EngineWindowID? {
     guard let provider = windowHostProvider else { return nil }
     let window = createWindow(host: provider(request))
+    if request.isOffTheRecord || request.openerWindow.map(inMemoryBoosts.excludedWindows.contains) == true {
+      inMemoryBoosts.exclude(window)
+    }
     if let url = request.initialURL {
       insertTab(url: url, window: window, opener: nil, origin: .engine, activate: true)
     }

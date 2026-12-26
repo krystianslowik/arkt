@@ -53,6 +53,13 @@ struct BoostStoreTests {
     try await store.save(Self.first, at: Self.date)
     #expect(try await store.loadBoosts() == [Self.first, Self.second])
     #expect(try await value(of: "unreadable-boost/a.example", in: database) == "not json")
+    for text in ["second", "third"] {
+      try await set(text, for: "boost/a.example", in: database)
+      try await store.save(Self.first, at: Self.date)
+    }
+    #expect(try await value(of: "unreadable-boost/a.example", in: database) == "not json")
+    #expect(try await value(of: "unreadable-boost/a.example#2", in: database) == "second")
+    #expect(try await value(of: "unreadable-boost/a.example#3", in: database) == "third")
   }
 
   @Test func aBoostUnderAnotherSitesKeyIsNotLoaded() async throws {

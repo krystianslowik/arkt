@@ -8,7 +8,8 @@ enum BoostLanguage: Int, CaseIterable {
 
 /// The code pane (#645, design/boosts/README.md, "Code pane"): the site's CSS and JavaScript at the trailing edge of
 /// the card, with the page beside it. CSS applies as it is typed. A script never does: half of one could do harm, so
-/// what is typed is kept, and runs once the user presses Run and Reload (Command-Return).
+/// what is typed is kept, and runs once the user presses Run and Reload (Command-Return), on pages with the scheme of
+/// the one beside it.
 @MainActor
 final class BoostCodePane: NSView, NSTextViewDelegate {
   static let width: CGFloat = 300
@@ -17,8 +18,10 @@ final class BoostCodePane: NSView, NSTextViewDelegate {
 
   let site: String
   private let center: BoostsCenter
+  /// The scheme of the page beside it.
+  var scheme: String? { didSet { if scheme != oldValue { refreshStatus() } } }
   private(set) var language = BoostLanguage.css
-  private let glyph = NSImageView()
+  private let tile = BoostTile(symbolName: "chevron.left.forwardslash.chevron.right")
   private let titleLabel = TokenLabel(labelWithString: "Code")
   let siteLabel = TokenLabel(labelWithString: "")
   /// Nil when the engine runs no scripts.
@@ -36,6 +39,8 @@ final class BoostCodePane: NSView, NSTextViewDelegate {
   private var scrollObserver: (any NSObjectProtocol)?
   /// Each text's own undo steps: the pane shows both in one editor.
   private let undoManagers = BoostLanguage.allCases.map { _ in UndoManager() }
+  /// Each text as this pane showed it last: the undo steps belong to it.
+  private var shown: [BoostLanguage: String] = [:]
   private var isShowingText = false
 
   var onDone: (@MainActor () -> Void)?
@@ -55,8 +60,6 @@ final class BoostCodePane: NSView, NSTextViewDelegate {
     setAccessibilityRole(.group)
     setAccessibilityLabel("Code for \(shown)")
     setAccessibilityIdentifier(AXID.Boosts.codePane)
-    glyph.imageScaling = .scaleNone
-    glyph.hideFromAccessibility()
     titleLabel.font = ShellType.bodyEmphasis.font
     siteLabel.stringValue = shown
     siteLabel.toolTip = shown
@@ -92,7 +95,7 @@ final class BoostCodePane: NSView, NSTextViewDelegate {
     doneButton.target = self
     doneButton.action = #selector(donePressed(_:))
     doneButton.setAccessibilityIdentifierWithCell(AXID.Boosts.codeDone)
-    for view in [glyph, titleLabel, siteLabel, languagePicker, statusLabel, well, noteLabel, runButton, doneButton,
+    for view in [tile, titleLabel, siteLabel, languagePicker, statusLabel, well, noteLabel, runButton, doneButton,
                  edge].compactMap({ $0 }) as [NSView] { addSubview(view) }
     scrollView.contentView.postsBoundsChangedNotifications = true
     scrollObserver = NotificationCenter.default.addObserver(
@@ -118,12 +121,23 @@ final class BoostCodePane: NSView, NSTextViewDelegate {
   // MARK: Text
 
   private var boost: SiteBoost { center.boost(of: site) ?? SiteBoost(site: site) }
-  private var storedText: String { language == .css ? boost.css : boost.shownScript }
+  private var storedText: String { storedText(language) }
+  private func storedText(_ language: BoostLanguage) -> String { language == .css ? boost.css : boost.shownScript }
+
+  /// Undo steps of a text that another place changed since would reach past its end.
+  private func dropStaleSteps(of language: BoostLanguage) {
+    let stored = storedText(language)
+    guard let last = shown[language], last != stored else { return }
+    undoManagers[language.rawValue].removeAllActions()
+    shown[language] = stored
+  }
 
   func show(_ language: BoostLanguage) {
     self.language = language
     languagePicker?.select(language.rawValue)
     editor.breakUndoCoalescing()
+    dropStaleSteps(of: language)
+    shown[language] = storedText
     setText(storedText)
     editor.setAccessibilityLabel("\(language.title) for \(SiteBoost.shown(site))")
     refreshStatus()
@@ -141,6 +155,7 @@ final class BoostCodePane: NSView, NSTextViewDelegate {
   func textDidChange(_ notification: Notification) {
     guard !isShowingText else { return }
     let text = editor.string, language = language
+    shown[language] = text
     center.change(site) { boost in
       if language == .css { boost.css = text } else { boost.typeScript(text) }
     }
@@ -153,30 +168,34 @@ final class BoostCodePane: NSView, NSTextViewDelegate {
     let stored = storedText
     // A text of spaces alone is no Boost, so the center has none: what is being typed stays.
     if stored != editor.string, !(stored.isEmpty && editor.string.isBlank) {
-      undoManagers[language.rawValue].removeAllActions()     // its steps belong to the text that went
+      dropStaleSteps(of: language)
       setText(stored)
     }
+    for other in BoostLanguage.allCases where other != language { dropStaleSteps(of: other) }
     refreshStatus()
   }
 
   private func run() {
-    guard language == .script, runButton.isEnabled else { return }
-    center.runScript(of: site)
+    guard language == .script, runButton.isEnabled, let scheme else { return }
+    center.runScript(of: site, on: scheme)
     onRun?()
   }
 
   /// "Applied" only when it is.
   var status: String {
     let boost = boost
-    if storedText.isBlank, language == .css || boost.scriptDraft == nil { return "" }
-    if language == .script, boost.scriptDraft != nil { return "Not run yet" }
+    if storedText.isBlank { return "" }
+    if language == .script, boost.scriptWaits(on: scheme) {
+      let isNew = boost.scriptDraft != nil || boost.scriptSchemes.isEmpty
+      return isNew ? "Not run yet" : "Not run on \(scheme ?? "this page")"
+    }
     return boost.isOn ? "Applied" : "Boost is off"
   }
 
   private func refreshStatus() {
     statusLabel.stringValue = status
     runButton.isHidden = language != .script
-    runButton.isEnabled = boost.scriptDraft != nil
+    runButton.isEnabled = scheme != nil && !boost.shownScript.isBlank && boost.scriptWaits(on: scheme)
     needsLayout = true
   }
 
@@ -198,17 +217,14 @@ final class BoostCodePane: NSView, NSTextViewDelegate {
     }
     editor.recolor(flavor)
     gutter.color = ShellTokens.secondaryText.resolve(flavor)
-    glyph.image = SymbolImageCache.shared.symbol("chevron.left.forwardslash.chevron.right", box: 16,
-                                                 color: ShellTokens.primaryText.resolve(flavor),
-                                                 scale: shellBackingScale)
     let isMirrored = userInterfaceLayoutDirection == .rightToLeft
     edge.frame = NSRect(x: isMirrored ? bounds.width - 1 : 0, y: 0, width: 1, height: bounds.height)
-    glyph.frame = NSRect(x: inset, y: 14, width: 20, height: 20)
-    titleLabel.sizeToFit()
-    titleLabel.frame.origin = NSPoint(x: glyph.frame.maxX + 8, y: 15)
-    let siteX = titleLabel.frame.maxX + 6
-    siteLabel.frame = NSRect(x: siteX, y: 16, width: max(0, bounds.width - inset - siteX), height: 16)
-    var y: CGFloat = 46
+    // As the panel's header.
+    tile.frame.origin = NSPoint(x: inset, y: (BoostMetrics.headerHeight - BoostMetrics.tile) / 2)
+    let titleX = tile.frame.maxX + 10, titleWidth = max(0, bounds.width - inset - titleX)
+    titleLabel.frame = NSRect(x: titleX, y: 11, width: titleWidth, height: 17)
+    siteLabel.frame = NSRect(x: titleX, y: 28, width: titleWidth, height: 16)
+    var y = BoostMetrics.headerHeight + 4
     var statusX = inset
     if let languagePicker {
       languagePicker.frame = NSRect(origin: NSPoint(x: inset, y: y), size: languagePicker.intrinsicContentSize)

@@ -9,21 +9,39 @@ import CoreGraphics
 //   off-the-record profile, only on http and https: `site(of:)` is nil elsewhere, and a site the engine refuses is
 //   left out of the set;
 // - run in a world of their own (Chromium: an isolated world made for Boosts): the page's scripts cannot see the
-//   script, and it cannot see theirs. It has no extension API, no browser API and no permission the page does not have.
+//   script, and it cannot see theirs. It has no extension API, no browser API and no permission the page does not have;
+// - never run in a window `exclude(_:)` named, nor in a tab or a window opened from one, whatever its profile.
+//
+// What picking may report is the engine's to keep too; the shell cannot check it:
+// - only the user's own pointer counts, taken by the browser before the page gets it. A page's synthetic events and its
+//   scripts start, steer and end nothing;
+// - the picker's code runs in a world of its own, and the browser process takes the selector, the name and the frame it
+//   sends for what a hostile page could have made: names, ids and classes are escaped in the selector;
+// - an event belongs to the page picking began on. One that comes after that page left is dropped.
 
 /// What one Boost does to its site's pages.
 public struct BoostContent: Equatable, Hashable, Sendable {
   /// The site, by the name `EngineBoosts.site(of:)` gave it.
   public var site: String
-  /// A style sheet of the user's origin: it applies over the page's own.
+  /// The shell's rules for the page color, the font and what is hidden: a sheet at user level. Each of them is
+  /// `!important`, which wins there over everything the page says.
+  public var generatedCSS: String
+  /// What the user wrote: a sheet of its own at author level, after the page's sheets. At user level each rule of it
+  /// without `!important` would lose to any rule of the page.
   public var css: String
   /// Runs once in each page of the site, at document start; empty: none. An error in it stays in its own world.
   public var script: String
+  /// The schemes of the pages `script` runs on, "https" or "http": where the user let it run. A script let run on https
+  /// never runs on http, where the network can change the page it reads.
+  public var scriptSchemes: Set<String>
 
-  public init(site: String, css: String, script: String = "") {
+  public init(site: String, generatedCSS: String = "", css: String = "", script: String = "",
+              scriptSchemes: Set<String> = []) {
     self.site = site
+    self.generatedCSS = generatedCSS
     self.css = css
     self.script = script
+    self.scriptSchemes = scriptSchemes
   }
 }
 
@@ -58,8 +76,15 @@ public protocol EngineBoosts: AnyObject {
   /// Whether `BoostContent.script` runs; false: the shell offers no script.
   var runsScripts: Bool { get }
   /// The site of the tab's current page: its exact host as the engine names it, with a port that is not the scheme's
-  /// own. Nil where no Boost runs, and for an unknown or closed tab.
+  /// own. Nil where no Boost runs, and for an unknown or closed tab. Pages on http and on https have the same site.
   func site(of tab: TabID) -> String?
+  /// The scheme of that page, "https" or "http"; nil where `site(of:)` is.
+  func scheme(of tab: TabID) -> String?
+  /// No Boost runs in this window as long as it is open: no style, no script, and `site(of:)` is nil for its tabs. For
+  /// the shell's private windows, which may be on a normal profile. The shell calls it as soon as it knows the window,
+  /// before it makes a tab there. A window the engine makes for an opener in such a window, or off the record, is
+  /// excluded by the engine from the start, before its first page loads.
+  func exclude(_ window: EngineWindowID)
   /// The Boosts in effect from now on, in place of all earlier ones; at most one for a site. Styles reach open pages at
   /// once. A script reaches a page when it loads next, and what one did to an open page stays until then.
   /// Returns at once, also while a page hangs: turning a Boost off must not wait for it.

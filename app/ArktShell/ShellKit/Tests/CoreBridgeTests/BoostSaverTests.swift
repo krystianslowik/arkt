@@ -72,6 +72,7 @@ struct BoostSaverTests {
     full.hidden = [.init(selector: "div.signup", name: "Newsletter banner")]
     full.css = "p {}"
     full.script = "run()"
+    full.scriptSchemes = ["https", "http"]
     full.scriptDraft = "run(1)"
     saver.changed(full.site, to: full)
     #expect(saver.hasUnsavedChanges)

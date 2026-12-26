@@ -39,10 +39,17 @@ struct BoostsTests {
     for text in ["chrome://settings", "chrome-extension://abc/page.html", "about:blank", "file:///tmp/a.html"] {
       #expect(site(text) == nil, "\(text)")
     }
-    let hidden = engine.createTab(url: URL(string: "https://fieldguide.example/"))
-    engine.inMemoryBoosts.privateTabs = [hidden]
-    #expect(boosts.site(of: hidden) == nil)
-    #expect(!boosts.startPicking(in: hidden) { _ in })
+  }
+
+  @Test func aScriptReachesOnlyTheSchemesItWasLetRunOn() throws {
+    let engine = InMemoryEngine(), boosts = engine.inMemoryBoosts
+    boosts.setBoosts([BoostContent(site: "a.example", css: "p {}", script: "run()", scriptSchemes: ["https"])])
+    let secure = engine.createTab(url: URL(string: "https://a.example/"))
+    let plain = engine.createTab(url: URL(string: "http://a.example/"))
+    #expect(boosts.scheme(of: secure) == "https" && boosts.scheme(of: plain) == "http")
+    #expect(boosts.content(for: secure)?.script == "run()")
+    #expect(boosts.content(for: plain)?.script == "")
+    #expect(boosts.content(for: plain)?.css == "p {}")
   }
 
   @Test func pickingReportsUntilItStops() {

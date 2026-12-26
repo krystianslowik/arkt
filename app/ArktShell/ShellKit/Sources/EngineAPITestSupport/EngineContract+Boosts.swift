@@ -20,7 +20,15 @@ extension EngineContract {
     let sites = try tabs.map { try requireValue(boosts.site(of: $0), "the site of \($0)") }
     try require(sites[0] == sites[1], "two tabs on one host have one site")
     try require(sites[0] != sites[2], "two hosts are two sites")
+    try require(tabs.allSatisfy { boosts.scheme(of: $0) != nil }, "a page with a site has a scheme")
     try require(boosts.site(of: TabID()) == nil, "an unknown tab has no site")
+    let other = engine.createWindow(host: h.makeWindowHost())
+    boosts.exclude(other)
+    let hidden = engine.createTab(url: first, in: other)
+    try await h.settle(engine, hidden)
+    try require(boosts.site(of: hidden) == nil && boosts.scheme(of: hidden) == nil, "no site in an excluded window")
+    try require(!boosts.startPicking(in: hidden) { _ in }, "nothing to pick in an excluded window")
+    try require(boosts.site(of: tabs[1]) == sites[1], "another window keeps its sites")
     engine.closeTab(tabs[0])
     try await wait("the close of \(tabs[0])") { !engine.tabIDs.contains(tabs[0]) }
     try require(boosts.site(of: tabs[0]) == nil, "a closed tab has no site")

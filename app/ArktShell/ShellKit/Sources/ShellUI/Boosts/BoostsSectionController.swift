@@ -117,7 +117,8 @@ public final class BoostsSectionController: NSObject, NSSearchFieldDelegate {
   }
 
   private func openSite(_ site: String) {
-    if let url = URLInputParser.url(from: site) { onOpenSite?(url) }        // the scheme the address bar would take
+    // The scheme the address bar would take. One word is a search there; here it is a host of the user's network.
+    if let url = URLInputParser.url(from: site) ?? URL(string: "http://\(site)") { onOpenSite?(url) }
   }
 
   private func confirmDelete(_ site: String) {
@@ -240,7 +241,7 @@ final class BoostsBoardView: NSView {
   private let list = FlippedView()
   let footer = TokenLabel(
     labelWithString: "Boosts change how a site looks on this Mac. Each one runs only on its own site.")
-  private let emptyTile = BoostTile(frame: NSRect(x: 0, y: 0, width: 44, height: 44))
+  private let emptyTile = BoostTile(side: 44)
   let emptyTitle = TokenLabel(labelWithString: "")
   let emptyDetail = TokenLabel(wrappingLabelWithString: "")
 

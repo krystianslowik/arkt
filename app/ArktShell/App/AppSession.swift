@@ -155,7 +155,10 @@ final class AppSession {
     windows.onLittleArktTakeBack = { [weak archive] id in archive?.takeBackLittleArkt(id) ?? false }
     // Boosts (#645): only for an engine that applies them.
     windows.boosts = boosts.flatMap { BoostsCenter(engine: engine, boosts: $0) }
-    windows.boosts?.onChange = { [weak boostSaver] site, boost in boostSaver?.changed(site, to: boost) }
+    windows.boosts?.onChange = { [weak self, weak boostSaver] site, boost in
+      boostSaver?.changed(site, to: boost)
+      self?.changedSinceBackup = true
+    }
     // Downloads (#132) and the Archive (#1199): the Library button, popover and window, for an engine that has
     // downloads.
     windows.downloads = DownloadsCenter(engine: engine, settings: settings, archive: { [weak self] in

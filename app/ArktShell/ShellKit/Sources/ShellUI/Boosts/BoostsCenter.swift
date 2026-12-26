@@ -5,7 +5,7 @@ import Foundation
 /// engine that applies Boosts, and only once the stored ones were read; without it no window shows a way to make one.
 ///
 /// Boosts come from the user alone. Each one starts with a change the user makes in the panel, in the picker or in the
-/// code pane; none is imported, and a script runs only after `runScript(of:)`.
+/// code pane; none is imported, and a script runs only after `runScript(of:on:)`.
 @MainActor
 public final class BoostsCenter {
   let engine: any EngineBoosts
@@ -51,10 +51,20 @@ public final class BoostsCenter {
     change(site) { $0.hidden.removeAll { $0.selector == selector } }
   }
 
-  /// The user lets the typed script run; pages have it once they load again.
-  func runScript(of site: String) {
-    guard boost(of: site) != nil else { return }
-    change(site) { $0.runScript() }
+  /// The user lets the typed script run on the site's pages with `scheme`; they have it once they load again.
+  func runScript(of site: String, on scheme: String) {
+    guard boost(of: site)?.shownScript.isBlank == false else { return }
+    change(site) { $0.runScript(on: scheme) }
+  }
+
+  /// The user is about to hide elements, which is of no use on a Boost that is off. Its script does not come back with
+  /// it: that waits for Run and Reload.
+  func turnOnToHide(on site: String) {
+    guard boost(of: site)?.isOn == false else { return }
+    change(site) { boost in
+      boost.isOn = true
+      boost.scriptSchemes = []
+    }
   }
 
   func setOn(_ on: Bool, for site: String) {
@@ -77,7 +87,7 @@ public final class BoostsCenter {
   /// The engine hears only what changes a page.
   private func apply() {
     let next = boosts.filter(\.isOn).map { BoostStyle.content(of: $0, runsScripts: runsScripts) }
-      .filter { !$0.css.isEmpty || !$0.script.isEmpty }
+      .filter { !$0.generatedCSS.isEmpty || !$0.css.isEmpty || !$0.script.isEmpty }
     guard next != applied else { return }
     applied = next
     engine.setBoosts(next)

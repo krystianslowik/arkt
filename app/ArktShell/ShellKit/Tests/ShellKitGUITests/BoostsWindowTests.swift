@@ -63,7 +63,9 @@ final class BoostsWindowTests: XCTestCase {
   }
 
   private var boosts: WindowBoosts { controller.boosts! }
-  private var css: String { engine.inMemoryBoosts.applied.first?.css ?? "" }
+  private var css: String {
+    engine.inMemoryBoosts.applied.first.map { $0.generatedCSS + $0.css } ?? ""
+  }
   private var stored: SiteBoost? { center.boost(of: "fieldguide.example") }
 
   private func openPanel() throws -> BoostPanelView {
@@ -85,12 +87,52 @@ final class BoostsWindowTests: XCTestCase {
     XCTAssertFalse(menuTitles().contains("Boost This Site"))
     try open("file:///tmp/notes.html")
     XCTAssertFalse(controller.canBoost)
-    try open("https://fieldguide.example/")
-    engine.inMemoryBoosts.privateTabs = [tab]
-    controller.refreshBoosts()
-    XCTAssertFalse(controller.canBoost)
-    controller.toggleBoostPanel()
-    XCTAssertFalse(boosts.panel.isShown)
+  }
+
+  /// These windows may be on a normal profile (#557): the engine must know them before their first page.
+  func testAPrivateWindowGetsNoStoredBoostAndNorDoesWhatItOpens() throws {
+    center.change("fieldguide.example") { boost in
+      boost.pageColor = .paper
+      boost.script = "run()"
+      boost.scriptSchemes = ["https"]
+    }
+    XCTAssertEqual(engine.inMemoryBoosts.content(for: tab)?.script, "run()")
+    let hidden = ShellWindowController(engine: engine, sidebar: StubSidebar.sample(), toolbarSetting: .ephemeral())
+    defer { hidden.close() }
+    hidden.boosts = WindowBoosts(center: center, owner: hidden)
+    hidden.makeIncognito()
+    hidden.showWindow(nil)
+    var early: [TabID] = []
+    let watch = engine.observe { [engine] event in
+      if case .tabCreated(let tab) = event, engine!.inMemoryBoosts.site(of: tab) != nil { early.append(tab) }
+    }
+    hidden.openPrivately(try XCTUnwrap(URL(string: "https://fieldguide.example/")))
+    let page = try XCTUnwrap(hidden.currentTab)
+    XCTAssertNil(engine.inMemoryBoosts.content(for: page))
+    XCTAssertFalse(hidden.canBoost)
+    hidden.toggleBoostPanel()
+    XCTAssertEqual(hidden.boosts?.panel.isShown, false)
+
+    let opener = try XCTUnwrap(engine.snapshot(of: page)?.window)
+    engine.windowHostProvider = { _ in StubWindowHost() }
+    let opened = try XCTUnwrap(engine.openEngineWindow(EngineWindowRequest(
+      kind: .page, openerWindow: opener, profile: EngineProfileID("Default"),
+      initialURL: URL(string: "https://fieldguide.example/"))))
+    let popup = try XCTUnwrap(engine.activeTab(in: opened))
+    XCTAssertNil(engine.inMemoryBoosts.content(for: popup))
+    XCTAssertEqual(early, [])
+    XCTAssertNotNil(engine.inMemoryBoosts.content(for: tab), "the other window keeps its own")
+    withExtendedLifetime(watch) {}
+  }
+
+  func testThePanelStandsAtTheWindowsEdgeWithItsTailAtTheSitesGlyph() throws {
+    for size in [NSSize(width: 1200, height: 800), NSSize(width: 640, height: 420)] {
+      try makeWindow(width: size.width, height: size.height)
+      _ = try openPanel()
+      let body = try XCTUnwrap(boosts.panel.shell).body, window = try XCTUnwrap(controller.window)
+      let onScreen = try XCTUnwrap(body.window).convertToScreen(body.convert(body.bounds, to: nil))
+      XCTAssertEqual(onScreen.minX - window.frame.minX, PopoverMetrics.windowMargin, "\(size)")
+    }
   }
 
   func testAWindowWithoutACenterOffersNone() throws {
@@ -204,6 +246,8 @@ final class BoostsWindowTests: XCTestCase {
     let view = try openPanel()
     let window = try XCTUnwrap(controller.window)
     XCTAssertTrue(window.frame.contains(try XCTUnwrap(boosts.panel.shell).panel.frame))
+    XCTAssertEqual(view.codeButton.frame.maxX - view.codeButton.metrics.padding, view.rows[0].frame.maxX, accuracy: 1,
+                   "Code... ends where Show does")
     for button in [view.doneButton, view.deleteButton] {
       XCTAssertTrue(view.bounds.contains(button.frame))
       XCTAssertGreaterThanOrEqual(button.frame.minY, view.scrollView.frame.maxY)
@@ -293,6 +337,37 @@ final class BoostsWindowTests: XCTestCase {
     XCTAssertNil(picker.superview)
     XCTAssertFalse(fake.isPicking(in: tab))
     XCTAssertTrue(boosts.panel.isShown)
+  }
+
+  /// Only the user's press turns a Boost on, and never with its script.
+  func testHideAnElementTurnsTheBoostOnWithoutItsScriptAndAnEventDoesNot() throws {
+    center.change("fieldguide.example") { boost in
+      boost.script = "run()"
+      boost.scriptSchemes = ["https"]
+      boost.isOn = false
+    }
+    _ = try startPicking()
+    XCTAssertEqual(stored?.isOn, true)
+    XCTAssertEqual(engine.inMemoryBoosts.applied, [], "the script waits")
+    XCTAssertEqual(stored?.script, "run()")
+    center.setOn(false, for: "fieldguide.example")          // in the Library, while picking goes on
+    engine.inMemoryBoosts.click(banner, in: tab)
+    XCTAssertEqual(stored?.hidden.count, 1)
+    XCTAssertEqual(stored?.isOn, false)
+    XCTAssertEqual(engine.inMemoryBoosts.applied, [])
+  }
+
+  func testWhatThePageNamesIsCleanedAndAFrameThatIsNoneIsDropped() throws {
+    let picker = try startPicking(), fake = engine.inMemoryBoosts
+    fake.hover(BoostElement(selector: "#a", name: "One\ntwo\u{202E}", frame: banner.frame), in: tab)
+    XCTAssertEqual(picker.nameLabel.stringValue, "One two")
+    let broken = BoostElement(selector: "#b", name: "b", frame: CGRect(x: CGFloat.nan, y: 0, width: 1, height: 1))
+    fake.hover(broken, in: tab)
+    XCTAssertNil(picker.element)
+    fake.click(broken, in: tab)
+    XCTAssertNil(stored)
+    fake.click(BoostElement(selector: "#c", name: String(repeating: "x", count: 900), frame: .zero), in: tab)
+    XCTAssertEqual(stored?.hidden.first?.name.count, 100)
   }
 
   func testUndoShowsTheLastHiddenElement() throws {
@@ -439,6 +514,45 @@ final class BoostsWindowTests: XCTestCase {
     XCTAssertEqual(pane.status, "Applied")
     XCTAssertFalse(pane.runButton.isEnabled)
     XCTAssertTrue(boosts.codePane === pane, "a reload of the same site keeps the pane")
+    XCTAssertEqual(stored?.scriptSchemes, ["https"])
+  }
+
+  func testAScriptLetRunOnHTTPSWaitsOnHTTP() throws {
+    center.change("fieldguide.example") { boost in
+      boost.script = "run()"
+      boost.scriptSchemes = ["https"]
+    }
+    let pane = try openCode()
+    pane.show(.script)
+    XCTAssertEqual(pane.status, "Applied")
+    XCTAssertFalse(pane.runButton.isEnabled)
+    try open("http://fieldguide.example/")
+    XCTAssertTrue(boosts.codePane === pane, "the site is the same")
+    XCTAssertEqual(engine.inMemoryBoosts.content(for: tab)?.script, "")
+    XCTAssertEqual(pane.statusLabel.stringValue, "Not run on http")
+    pane.layoutSubtreeIfNeeded()
+    assertWhole([pane.statusLabel])
+    XCTAssertTrue(pane.runButton.isEnabled)
+    pane.runButton.performClick(nil)
+    XCTAssertEqual(engine.inMemoryBoosts.content(for: tab)?.script, "run()")
+    XCTAssertEqual(stored?.scriptSchemes, ["http", "https"])
+  }
+
+  func testAnEmptiedScriptStopsWithDone() throws {
+    center.change("fieldguide.example") { boost in
+      boost.css = "a {}"
+      boost.script = "run()"
+      boost.scriptSchemes = ["https"]
+    }
+    let pane = try openCode()
+    pane.show(.script)
+    type("", in: pane)
+    XCTAssertEqual(pane.status, "")
+    XCTAssertFalse(pane.runButton.isEnabled)
+    XCTAssertEqual(engine.inMemoryBoosts.applied.map(\.script), [""])
+    pane.doneButton.performClick(nil)
+    XCTAssertEqual(stored?.shownScript, "")
+    XCTAssertFalse(try openPanel().reloadButton.isHidden, "the open page still has it")
   }
 
   func testDoneKeepsWhatWasTypedWithoutRunningIt() throws {
@@ -481,6 +595,22 @@ final class BoostsWindowTests: XCTestCase {
     XCTAssertEqual(pane.editor.undoManager?.canUndo, true)
   }
 
+  func testUndoStepsGoWithATextChangedElsewhere() throws {
+    let pane = try openCode()
+    pane.show(.script)
+    type("a long script()", in: pane)
+    pane.show(.css)
+    center.change("fieldguide.example") { $0.typeScript("b()") }
+    pane.show(.script)
+    XCTAssertEqual(pane.editor.string, "b()")
+    XCTAssertEqual(pane.editor.undoManager?.canUndo, false)
+    type("c {}", in: pane)
+    pane.show(.css)
+    center.remove("fieldguide.example")
+    pane.show(.script)
+    XCTAssertEqual(pane.editor.undoManager?.canUndo, false)
+  }
+
   func testTheGutterNumbersTheLinesInView() throws {
     let pane = try openCode()
     XCTAssertEqual(pane.gutter.visibleLines().numbers, 1..<2)
@@ -500,7 +630,7 @@ final class BoostsWindowTests: XCTestCase {
   }
 
   func testThePanelOffersAReloadForAnotherScript() throws {
-    center.change("fieldguide.example") { $0.script = "a()" }
+    center.change("fieldguide.example") { $0.script = "a()"; $0.scriptSchemes = ["https"] }
     let view = try openPanel()
     XCTAssertFalse(view.reloadButton.isHidden)
     view.reloadButton.performClick(nil)

@@ -1,7 +1,8 @@
 import Foundation
 
 /// The user's changes to one site (#645): page color, font, hidden elements, CSS and JavaScript. Data only: what the
-/// names of a color or a font mean, and how a page gets them, is the shell's and the engine's.
+/// names of a color or a font mean, and how a page gets them, is the shell's and the engine's. A color or font this
+/// build does not know stays in it; a field of a newer build goes once this build saves the Boost.
 public struct Boost: Hashable, Sendable, Codable {
   /// An element the user hid.
   public struct Hidden: Hashable, Sendable, Codable {
@@ -27,11 +28,13 @@ public struct Boost: Hashable, Sendable, Codable {
   public var css: String
   /// The script the user let run.
   public var script: String
+  /// The schemes of the pages it was let run on, sorted; it runs on no others.
+  public var scriptSchemes: [String]
   /// A script the user typed and has not let run yet; nil when there is none beside `script`.
   public var scriptDraft: String?
 
   public init(site: String, isOn: Bool = true, pageColor: String? = nil, font: String? = nil, hidden: [Hidden] = [],
-              css: String = "", script: String = "", scriptDraft: String? = nil) {
+              css: String = "", script: String = "", scriptSchemes: [String] = [], scriptDraft: String? = nil) {
     self.site = site
     self.isOn = isOn
     self.pageColor = pageColor
@@ -39,6 +42,7 @@ public struct Boost: Hashable, Sendable, Codable {
     self.hidden = hidden
     self.css = css
     self.script = script
+    self.scriptSchemes = scriptSchemes
     self.scriptDraft = scriptDraft
   }
 
@@ -53,6 +57,7 @@ public struct Boost: Hashable, Sendable, Codable {
               hidden: try values.decodeIfPresent([Hidden].self, forKey: .hidden) ?? [],
               css: try values.decodeIfPresent(String.self, forKey: .css) ?? "",
               script: try values.decodeIfPresent(String.self, forKey: .script) ?? "",
+              scriptSchemes: try values.decodeIfPresent([String].self, forKey: .scriptSchemes) ?? [],
               scriptDraft: try values.decodeIfPresent(String.self, forKey: .scriptDraft))
   }
 }

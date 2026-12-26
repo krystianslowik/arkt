@@ -10,7 +10,7 @@ final class BoostPanelController {
   private(set) var shell: PopoverPanel?
   private(set) var view: BoostPanelView?
   private(set) var site: String?
-  private weak var anchor: NSView?
+  private weak var anchor: URLBarView?
   private var monitor: Any?
   private var observers: [any NSObjectProtocol] = []
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
@@ -28,7 +28,7 @@ final class BoostPanelController {
   var isShown: Bool { shell != nil }
   var isAnchorShown: Bool { anchor?.window != nil && anchor?.isHiddenOrHasHiddenAncestor == false }
 
-  func show(for site: String, anchoredTo anchor: NSView) {
+  func show(for site: String, anchoredTo anchor: URLBarView) {
     guard !isShown, let parent = anchor.window else { return }
     let view = BoostPanelView(frame: NSRect(x: 0, y: 0, width: BoostMetrics.panelWidth, height: 300))
     wire(view)
@@ -93,10 +93,14 @@ final class BoostPanelController {
     view.onDone = { [weak self] in self?.hide(keyboard: true) }
   }
 
+  /// The tail at the site glyph, as the page info has it: the panel covers as little of the page as it can.
   private func place() {
     guard let shell, let view, let anchor, let parent = anchor.window else { return }
+    let bar = anchor.convert(anchor.bounds, to: nil)
+    let glyph = anchor.siteGlyph.isHidden ? bar : anchor.convert(anchor.siteGlyph.frame, to: nil)
     shell.place(NSSize(width: BoostMetrics.panelWidth, height: view.preferredHeight),
-                at: anchor.convert(anchor.bounds, to: nil), in: parent, sides: [.below, .above])
+                at: NSRect(x: glyph.minX, y: bar.minY, width: glyph.width, height: bar.height), in: parent,
+                sides: [.below, .above])
   }
 
   // MARK: Closing

@@ -157,6 +157,7 @@ extension SiteBoost {
     hidden = stored.hidden.map { Hidden(selector: $0.selector, name: $0.name) }
     css = stored.css
     script = stored.script
+    scriptSchemes = Set(stored.scriptSchemes)
     scriptDraft = stored.scriptDraft
   }
 }
@@ -165,6 +166,7 @@ extension Boost {
   init(_ shown: SiteBoost) {
     self.init(site: shown.site, isOn: shown.isOn, pageColor: shown.pageColorName, font: shown.fontName,
               hidden: shown.hidden.map { Hidden(selector: $0.selector, name: $0.name) }, css: shown.css,
-              script: shown.script, scriptDraft: shown.scriptDraft)
+              script: shown.script, scriptSchemes: shown.scriptSchemes.sorted(),
+              scriptDraft: shown.scriptDraft)
   }
 }

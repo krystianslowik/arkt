@@ -57,7 +57,7 @@ final class BoostsInLibraryTests: XCTestCase {
     XCTAssertEqual(items.map(\.section), [.downloads, .history, .boosts])
     XCTAssertEqual(items.last?.count, 3)
     XCTAssertEqual(section.board.rows.map(\.boost.site), ["atlas.example", "mail.example", "news.example"])
-    XCTAssertEqual(section.board.rows.map(\.summaryLabel.stringValue), ["Serif, CSS", "1 hidden", "Paper"])
+    XCTAssertEqual(section.board.rows.map(\.summaryLabel.stringValue), ["Serif font, CSS", "1 hidden", "Paper color"])
     XCTAssertTrue(library?.window?.firstResponder === section.board.rows[0].onSwitch)
   }
 
@@ -101,6 +101,31 @@ final class BoostsInLibraryTests: XCTestCase {
     let item = try XCTUnwrap(section.board.rows[2].makeMenu().items.first)
     XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
     XCTAssertEqual(opened.map { $0.host() }, ["news.example"])
+  }
+
+  func testOpenSiteTakesAHostOfOneWord() throws {
+    for site in center.boosts.map(\.site) { center.remove(site) }
+    for site in ["router", "intranet:8080"] { center.change(site) { $0.css = "a {}" } }
+    let section = try show()
+    var opened: [String] = []
+    section.onOpenSite = { opened.append($0.absoluteString) }
+    for row in section.board.rows { row.onOpen?(row.boost.site) }
+    XCTAssertEqual(opened, ["http://intranet:8080", "http://router"])
+  }
+
+  func testTheWholeRailKeepsItsOrder() throws {
+    let library = LibraryWindowController(
+      model: DownloadsModel(engine: engine, settings: settings), settings: settings,
+      archive: ArchiveSectionController(dataSource: ArchiveRowsStub(count: 0)), spaces: Self.spaces(),
+      boosts: BoostsSectionController(center: center))
+    self.library = library
+    library.show(section: .boosts)
+    XCTAssertEqual(rail(library).map(\.section), [.archive, .downloads, .history, .spaces, .boosts])
+  }
+
+  static func spaces() -> SpacesSectionController {
+    let source = StubSidebar.sample()
+    return SpacesSectionController(source: source, mover: SpacesMover(source: source) { [] })
   }
 
   func testSearchFindsTheSiteAndWhatIsChangedAndEscapeClearsIt() throws {

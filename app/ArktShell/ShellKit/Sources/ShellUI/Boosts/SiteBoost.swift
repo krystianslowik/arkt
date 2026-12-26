@@ -22,6 +22,8 @@ public struct SiteBoost: Equatable, Sendable {
   public var css = ""
   /// The script the user let run.
   public var script = ""
+  /// The schemes of the pages the user let it run on: "https", "http" or both. It runs on no others.
+  public var scriptSchemes: Set<String> = []
   /// What the user typed since; it runs once the user says so.
   public var scriptDraft: String?
 
@@ -50,12 +52,32 @@ public struct SiteBoost: Equatable, Sendable {
   /// What the code pane shows.
   var shownScript: String { scriptDraft ?? script }
 
-  mutating func typeScript(_ text: String) { scriptDraft = text == script ? nil : text }
+  /// What is typed waits for the user's word. An emptied script stops at once: nothing needs no permission.
+  mutating func typeScript(_ text: String) {
+    if text.isBlank {
+      script = ""
+      scriptSchemes = []
+      scriptDraft = nil
+    } else {
+      scriptDraft = text == script ? nil : text
+    }
+  }
 
-  mutating func runScript() {
+  /// The user lets the shown script run on the site's pages with `scheme`: a new text only there.
+  mutating func runScript(on scheme: String) {
+    if scriptDraft != nil { scriptSchemes = [] }
     script = shownScript
     scriptDraft = nil
+    scriptSchemes.insert(scheme)
   }
+
+  /// Whether what the code pane shows still waits for the user's word on pages with `scheme`.
+  func scriptWaits(on scheme: String?) -> Bool {
+    scriptDraft != nil || !script.isBlank && !(scheme.map(scriptSchemes.contains) ?? false)
+  }
+
+  /// The script a page with `scheme` gets.
+  func runningScript(on scheme: String) -> String { isOn && scriptSchemes.contains(scheme) ? script : "" }
 
   /// Nothing to keep: such a Boost is not stored.
   var isEmpty: Bool {
@@ -63,13 +85,16 @@ public struct SiteBoost: Equatable, Sendable {
       && (scriptDraft ?? "").isBlank
   }
 
-  /// "Paper, Serif, 2 hidden, CSS"
+  /// "Paper color, serif font, 2 hidden, CSS"
   var summary: String {
-    var parts = [pageColor?.title, font?.title].compactMap { $0 }
+    var parts = [pageColor.map { "\($0.rawValue) color" }, font.map { "\($0.rawValue) font" }].compactMap { $0 }
     if !hidden.isEmpty { parts.append("\(hidden.count) hidden") }
     if !css.isBlank { parts.append("CSS") }
-    if !shownScript.isBlank { parts.append(scriptDraft == nil ? "JavaScript" : "JavaScript not run yet") }
-    return parts.isEmpty ? "No changes" : parts.joined(separator: ", ")
+    if !shownScript.isBlank {
+      parts.append(scriptDraft == nil && !scriptSchemes.isEmpty ? "JavaScript" : "JavaScript not run yet")
+    }
+    let text = parts.isEmpty ? "No changes" : parts.joined(separator: ", ")
+    return text.prefix(1).uppercased() + text.dropFirst()
   }
 }
 

@@ -7,8 +7,8 @@ import Foundation
 @MainActor
 public final class InMemoryBoosts: EngineBoosts {
   public var runsScripts = true
-  /// Test hook: tabs of an off-the-record profile, where no Boost runs.
-  public var privateTabs: Set<TabID> = []
+  /// Windows where no Boost runs.
+  public private(set) var excludedWindows: Set<EngineWindowID> = []
   /// The Boosts in effect.
   public private(set) var applied: [BoostContent] = []
   /// Calls to `setBoosts(_:)`.
@@ -28,11 +28,20 @@ public final class InMemoryBoosts: EngineBoosts {
   }
 
   public func site(of tab: TabID) -> String? {
-    guard !privateTabs.contains(tab), let url = engine.snapshot(of: tab)?.url,
-          let scheme = url.scheme?.lowercased(), ["http", "https", "arkt-test"].contains(scheme),
-          let host = url.host()?.lowercased(), !host.isEmpty else { return nil }
+    guard let url = page(of: tab), let host = url.host()?.lowercased(), !host.isEmpty else { return nil }
     return url.port.map { "\(host):\($0)" } ?? host
   }
+
+  public func scheme(of tab: TabID) -> String? { site(of: tab) == nil ? nil : page(of: tab)?.scheme?.lowercased() }
+
+  private func page(of tab: TabID) -> URL? {
+    guard let snapshot = engine.snapshot(of: tab), !(snapshot.window.map(excludedWindows.contains) ?? false),
+          let url = snapshot.url, let scheme = url.scheme?.lowercased(),
+          ["http", "https", "arkt-test"].contains(scheme) else { return nil }
+    return url
+  }
+
+  public func exclude(_ window: EngineWindowID) { excludedWindows.insert(window) }
 
   public func setBoosts(_ boosts: [BoostContent]) {
     applied = boosts
@@ -50,6 +59,13 @@ public final class InMemoryBoosts: EngineBoosts {
   private func end(_ tab: TabID) { picking.removeValue(forKey: tab)?(.ended) }
 
   // MARK: Test drivers
+
+  /// What the tab's page gets when it loads now; nil: nothing.
+  public func content(for tab: TabID) -> BoostContent? {
+    guard let site = site(of: tab), var content = applied.first(where: { $0.site == site }) else { return nil }
+    if !content.scriptSchemes.contains(scheme(of: tab) ?? "") { content.script = "" }
+    return content
+  }
 
   public func isPicking(in tab: TabID) -> Bool { picking[tab] != nil }
   public func hover(_ element: BoostElement?, in tab: TabID) { picking[tab]?(.hovered(element)) }

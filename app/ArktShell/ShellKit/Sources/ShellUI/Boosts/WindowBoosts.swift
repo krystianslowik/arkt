@@ -17,8 +17,8 @@ final class WindowBoosts {
   private var picked: [String] = []
   private(set) var deleteSheet: DialogSheet?
   private var observation: BoostsCenter.Observation?
-  /// The script each site's pages get, to tell which open pages still have another.
-  private var scripts: [String: String] = [:]
+  /// The Boosts before the last change, to tell which open pages still have another script.
+  private var known: [String: SiteBoost] = [:]
   private(set) var tabsToReload: Set<TabID> = []
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion } {
     didSet { panel.reduceMotion = reduceMotion }
@@ -33,7 +33,7 @@ final class WindowBoosts {
     self.center = center
     self.owner = owner
     panel = BoostPanelController(center: center)
-    for boost in center.boosts { scripts[boost.site] = Self.script(boost) }
+    for boost in center.boosts { known[boost.site] = boost }
     observation = center.observe { [weak self] site in self?.boostChanged(site) }
     panel.needsReload = { [weak self] in
       guard let self, let tab = self.owner?.currentTab else { return false }
@@ -60,7 +60,7 @@ final class WindowBoosts {
 
   // MARK: Panel
 
-  func togglePanel(anchoredTo anchor: NSView) {
+  func togglePanel(anchoredTo anchor: URLBarView) {
     if panel.isShown { return panel.hide(keyboard: false) }
     guard let site else { return }
     stopPicking(reopens: false)
@@ -84,6 +84,8 @@ final class WindowBoosts {
     if place.tab != owner?.currentTab || place.site != site || card !== owner?.pageControlsHost {
       closeCode(keyboard: false)
       stopPicking(reopens: false)
+    } else {
+      codePane?.scheme = center.engine.scheme(of: place.tab)
     }
   }
 
@@ -103,14 +105,15 @@ final class WindowBoosts {
     observation = nil
   }
 
-  private static func script(_ boost: SiteBoost?) -> String { boost.map { $0.isOn ? $0.script : "" } ?? "" }
-
   private func boostChanged(_ site: String) {
-    let script = Self.script(center.boost(of: site))
-    if center.runsScripts, script != scripts[site] ?? "", let owner {
-      tabsToReload.formUnion(owner.tabsWithRows.filter { center.engine.site(of: $0) == site })
+    let old = known[site], new = center.boost(of: site)
+    if center.runsScripts, let owner {
+      tabsToReload.formUnion(owner.tabsWithRows.filter { tab in
+        guard center.engine.site(of: tab) == site, let scheme = center.engine.scheme(of: tab) else { return false }
+        return old?.runningScript(on: scheme) ?? "" != new?.runningScript(on: scheme) ?? ""
+      })
     }
-    scripts[site] = script
+    known[site] = new
     panel.refresh()
   }
 
@@ -128,6 +131,7 @@ final class WindowBoosts {
     stopPicking(reopens: false)
     closeCode(keyboard: false)
     let pane = BoostCodePane(site: site, center: center)
+    pane.scheme = center.engine.scheme(of: tab)
     pane.onDone = { [weak self] in self?.closeCode(keyboard: true) }
     pane.onRun = { [weak self] in self?.reloadPage() }
     codePane = pane
@@ -149,6 +153,7 @@ final class WindowBoosts {
 
   // MARK: Picking
 
+  /// The user pressed Hide an Element.
   func startPicking() {
     guard let owner, let site, let tab = owner.currentTab, let card = owner.pageControlsHost as? ContentCardView else {
       return
@@ -157,6 +162,7 @@ final class WindowBoosts {
     closeCode(keyboard: false)
     stopPicking(reopens: false)
     guard center.engine.startPicking(in: tab, onEvent: { [weak self] in self?.handle($0) }) else { return }
+    center.turnOnToHide(on: site)
     let view = BoostPickerView(frame: .zero)
     view.onHide = { [weak self] in self?.hide($0) }
     view.onUndo = { [weak self] in self?.undoHide() }
@@ -185,23 +191,23 @@ final class WindowBoosts {
     switch event {
     case .hovered(let element):
       let before = picker.element
-      picker.hover(element)
+      picker.hover(element?.cleaned)
       if let now = picker.element, now.selector != before?.selector { announce(now.name) }
-    case .picked(let element): hide(element)
+    case .picked(let element): if let element = element.cleaned { hide(element) }
     case .ended: stopPicking(reopens: false)
     }
   }
 
   private func hide(_ element: BoostElement) {
-    guard let picker, let site = place?.site else { return }
+    // An event that comes late must not write to a site the tab has left.
+    guard let picker, let place, center.engine.site(of: place.tab) == place.site else { return }
+    let site = place.site
     let isNew = center.boost(of: site)?.hidden.contains { $0.selector == element.selector } != true
     guard center.hide(element, on: site) else {
       announce("\(element.name) cannot be hidden")
       return
     }
     if isNew { picked.append(element.selector) }
-    // Hiding is of no use on a Boost that is off.
-    center.setOn(true, for: site)
     picker.show(nil)
     picker.showCount(picked.count)
     owner?.window?.makeFirstResponder(picker.doneButton)

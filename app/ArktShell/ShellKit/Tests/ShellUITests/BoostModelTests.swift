@@ -33,7 +33,7 @@ struct BoostModelTests {
   }
 
   @Test func aPageColorHasALightAndADarkValue() {
-    let css = BoostStyle.css(of: boost { $0.pageColor = .paper })
+    let css = BoostStyle.generatedCSS(of: boost { $0.pageColor = .paper })
     #expect(css.contains("background: rgb(244 236 218 / 1.0) !important"))
     #expect(css.contains("@media (prefers-color-scheme: dark)"))
     #expect(css.contains("background: rgb(43 38 32 / 1.0) !important"))
@@ -41,27 +41,30 @@ struct BoostModelTests {
   }
 
   @Test func nightIsDarkInBoth() {
-    let css = BoostStyle.css(of: boost { $0.pageColor = .night })
+    let css = BoostStyle.generatedCSS(of: boost { $0.pageColor = .night })
     #expect(!css.contains("@media"))
     #expect(css.contains("color-scheme: dark"))
     #expect(css.contains("color: rgb(250 249 245 / 1.0) !important"))
   }
 
-  @Test func theUsersCSSComesLast() {
-    let css = BoostStyle.css(of: boost {
+  @Test func theUsersCSSIsASheetOfItsOwn() {
+    let content = BoostStyle.content(of: boost {
       $0.font = .serif
       $0.hidden = [.init(selector: "div.signup", name: "Newsletter banner")]
       $0.css = "p { hyphens: auto"
-    })
-    #expect(css.hasSuffix("div.signup\n{ display: none !important; }\np { hyphens: auto"))
-    #expect(css.contains("Georgia"))
+    }, runsScripts: true)
+    #expect(content.css == "p { hyphens: auto")
+    #expect(content.generatedCSS.hasSuffix("div.signup\n{ display: none !important; }"))
+    #expect(content.generatedCSS.contains("Georgia"))
   }
 
-  @Test(arguments: ["div.signup", "#a > li:nth-child(2)", "[data-x=\"a ) b\"]", ".md\\:flex", "a, b"])
+  @Test(arguments: ["div.signup", "#a > li:nth-child(2)", "[data-x=\"a ) b\"]", ".md\\:flex", "a, b",
+                    "main > :not(:is(.a, .b)):where(p)", "a:NOT(.b)"])
   func aSelectorIsHidden(_ selector: String) { #expect(BoostStyle.isSelector(selector)) }
 
   @Test(arguments: ["", " ", "a { color: red } b", "a} body", "@import url(x)", "a/* b", "a;b", "a\nb", "[x=\"a", "a)",
-                    ":not(a", "a\\", "</style>"])
+                    ":not(a", "a\\", "</style>", "a:is(url(x\"b)(c\"d))", "URL(x)", "\\75 rl(x)",
+                    "a:u\\72l(x)", "a(b)"])
   func whatIsNoSelectorIsNot(_ text: String) throws {
     #expect(!BoostStyle.isSelector(text))
     let (center, _) = try center()
@@ -71,8 +74,23 @@ struct BoostModelTests {
 
   @Test func aNameFromANewerBuildIsKeptAndDoesNothing() {
     let boost = boost { $0.pageColorName = "coral" }
-    #expect(BoostStyle.css(of: boost).isEmpty)
+    #expect(BoostStyle.generatedCSS(of: boost).isEmpty)
     #expect(!boost.isEmpty)
+  }
+
+  @Test func whatAPageNamesIsCleaned() throws {
+    func name(_ text: String) -> String? { BoostElement(selector: "a", name: text, frame: .zero).cleaned?.name }
+    #expect(name("Newsletter banner") == "Newsletter banner")
+    #expect(name(" a\n\tb\u{202E}c\u{0} \u{2066}d ") == "a bc d")
+    #expect(name("\u{202E}\n") == "Element")
+    let long = try #require(name(String(repeating: "x", count: 5_000)))
+    #expect(long.count == 100 && long.hasSuffix("\u{2026}"))
+    #expect(name("\u{1F468}\u{200D}\u{1F469}") == "\u{1F468}\u{200D}\u{1F469}", "a joined character stays whole")
+    for bad in [CGFloat.nan, .infinity] {
+      for frame in [CGRect(x: bad, y: 0, width: 1, height: 1), CGRect(x: 0, y: 0, width: 1, height: bad)] {
+        #expect(BoostElement(selector: "a", name: "a", frame: frame).cleaned == nil)
+      }
+    }
   }
 
   // MARK: Center
@@ -89,7 +107,7 @@ struct BoostModelTests {
   }
 
   @Test func turningOffKeepsEverything() throws {
-    let (center, engine) = try center([boost { $0.css = "a {}"; $0.script = "run()" }])
+    let (center, engine) = try center([boost { $0.css = "a {}"; $0.script = "run()"; $0.scriptSchemes = ["https"] }])
     var stored: [SiteBoost?] = []
     center.onChange = { stored.append($1) }
     center.setOn(false, for: Self.site)
@@ -97,21 +115,64 @@ struct BoostModelTests {
     #expect(center.boost(of: Self.site)?.css == "a {}")
     #expect(stored.count == 1 && stored.first??.script == "run()")
     center.setOn(true, for: Self.site)
-    #expect(engine.applied == [BoostContent(site: Self.site, css: "a {}", script: "run()")])
+    #expect(engine.applied == [BoostContent(site: Self.site, css: "a {}", script: "run()",
+                                             scriptSchemes: ["https"])])
   }
 
   @Test func aTypedScriptWaitsForTheUser() throws {
-    let (center, engine) = try center([boost { $0.script = "old()" }])
+    let (center, engine) = try center([boost { $0.script = "old()"; $0.scriptSchemes = ["https", "http"] }])
     center.change(Self.site) { $0.typeScript("new()") }
     #expect(engine.applied.map(\.script) == ["old()"])
     #expect(engine.applyCount == 1)
-    center.runScript(of: Self.site)
+    center.runScript(of: Self.site, on: "https")
     #expect(engine.applied.map(\.script) == ["new()"])
+    #expect(engine.applied.first?.scriptSchemes == ["https"], "a new text runs only where it was let run")
     #expect(center.boost(of: Self.site)?.scriptDraft == nil)
   }
 
+  @Test func theSameScriptIsLetRunOnEachSchemeByItself() throws {
+    let (center, engine) = try center([boost { $0.script = "run()"; $0.scriptSchemes = ["https"] }])
+    #expect(center.boost(of: Self.site)?.scriptWaits(on: "http") == true)
+    #expect(center.boost(of: Self.site)?.scriptWaits(on: "https") == false)
+    center.runScript(of: Self.site, on: "http")
+    #expect(engine.applied.first?.scriptSchemes == ["http", "https"])
+  }
+
+  @Test func aScriptThatWasLetRunNowhereDoesNotRun() throws {
+    let (_, engine) = try center([boost { $0.script = "run()" }])
+    #expect(engine.applied.isEmpty)
+  }
+
+  @Test(arguments: ["", " \n"])
+  func anEmptiedScriptStopsAtOnce(_ text: String) throws {
+    let (center, engine) = try center([boost { $0.css = "a {}"; $0.script = "run()"; $0.scriptSchemes = ["https"] }])
+    center.change(Self.site) { $0.typeScript(text) }
+    #expect(engine.applied == [BoostContent(site: Self.site, css: "a {}")])
+    #expect(center.boost(of: Self.site)?.script == "")
+    center.change(Self.site) { $0.typeScript("run()") }
+    #expect(engine.applied.first?.script == "", "typed again it waits again")
+  }
+
+  @Test func turningOnToHideLeavesTheScriptWaiting() throws {
+    let (center, engine) = try center([boost {
+      $0.css = "a {}"; $0.script = "run()"; $0.scriptDraft = "run(1)"; $0.scriptSchemes = ["https"]; $0.isOn = false
+    }])
+    center.turnOnToHide(on: Self.site)
+    #expect(engine.applied == [BoostContent(site: Self.site, css: "a {}")])
+    let kept = try #require(center.boost(of: Self.site))
+    #expect(kept.isOn && kept.script == "run()" && kept.scriptDraft == "run(1)", "no code is lost")
+    #expect(kept.summary == "CSS, JavaScript not run yet")
+  }
+
+  @Test func turningOnToHideChangesNothingOnABoostThatIsOn() throws {
+    let (center, engine) = try center([boost { $0.script = "run()"; $0.scriptSchemes = ["https"] }])
+    center.turnOnToHide(on: Self.site)
+    #expect(engine.applied.first?.script == "run()")
+  }
+
   @Test func anEngineWithoutScriptsGetsNone() throws {
-    let (_, engine) = try center([boost { $0.script = "run()"; $0.css = "a {}" }], scripts: false)
+    let both = boost { $0.script = "run()"; $0.scriptSchemes = ["https"]; $0.css = "a {}" }
+    let (_, engine) = try center([both], scripts: false)
     #expect(engine.applied == [BoostContent(site: Self.site, css: "a {}")])
   }
 
@@ -151,7 +212,10 @@ struct BoostModelTests {
   @Test func theSummaryNamesEachChange() {
     #expect(boost { $0.pageColor = .paper; $0.font = .serif; $0.css = "a {}"
       $0.hidden = [.init(selector: "a", name: "a"), .init(selector: "b", name: "b")] }.summary
-      == "Paper, Serif, 2 hidden, CSS")
+      == "Paper color, serif font, 2 hidden, CSS")
+    #expect(boost { $0.pageColor = .night }.summary == "Night color")
+    #expect(boost { $0.font = .mono; $0.hidden = [.init(selector: "a", name: "a")] }.summary == "Mono font, 1 hidden")
+    #expect(boost { $0.script = "run()"; $0.scriptSchemes = ["https"] }.summary == "JavaScript")
     #expect(boost { $0.typeScript("run()") }.summary == "JavaScript not run yet")
   }
 }

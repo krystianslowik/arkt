@@ -25,9 +25,14 @@ final class BoostsScreenshotTests: XCTestCase {
 
   func testBoostsShots() throws {
     for dark in [false, true] {
-      try window("panel", dark: dark) { $0.togglePanel(anchoredTo: $1.urlBar) }
+      try window("panel", dark: dark) { boosts, controller in
+        boosts.togglePanel(anchoredTo: controller.urlBar)
+        boosts.panel.shell?.panel.makeFirstResponder(nil)         // the choices without the keyboard's ring
+      }
+      try window("focus", dark: dark) { $0.togglePanel(anchoredTo: $1.urlBar) }
       try window("small", dark: dark, size: NSSize(width: 640, height: 420), rows: 6) {
         $0.togglePanel(anchoredTo: $1.urlBar)
+        $0.panel.shell?.panel.makeFirstResponder(nil)
       }
       try window("picker", dark: dark) { boosts, _ in
         boosts.startPicking()
@@ -56,6 +61,7 @@ final class BoostsScreenshotTests: XCTestCase {
     }
     guide.css = "article {\n  max-width: 60ch;\n}\n\nh1 {\n  letter-spacing: -0.02em;\n}"
     guide.script = "document.title = 'Lichens';"
+    guide.scriptSchemes = ["https"]
     guide.scriptDraft = "const title = document.title;\ndocument.title = title.trim();"
     var long = SiteBoost(site: "a-very-long-subdomain-for-the-worst-case.documentation.internal-tools.example")
     long.css = "a {}"
@@ -107,6 +113,8 @@ final class BoostsScreenshotTests: XCTestCase {
     let settings = AppSettings.ephemeral()
     let center = try XCTUnwrap(BoostsCenter(engine: engine, boosts: samples()))
     let library = LibraryWindowController(model: DownloadsModel(engine: engine, settings: settings), settings: settings,
+                                          archive: ArchiveSectionController(dataSource: ArchiveRowsStub(count: 0)),
+                                          spaces: BoostsInLibraryTests.spaces(),
                                           boosts: BoostsSectionController(center: center))
     let window = try XCTUnwrap(library.window)
     window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)

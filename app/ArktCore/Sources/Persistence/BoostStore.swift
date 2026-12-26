@@ -6,7 +6,8 @@ import GRDB
 /// opens the file, and backups have them, as they compare and copy the whole table.
 ///
 /// The user's own code may be in a row, so an unreadable one is never replaced by a default: loading leaves it alone,
-/// and a new Boost for its site moves it to `unreadable-boost/<site>` first.
+/// and a new Boost for its site moves it to `unreadable-boost/<site>` first, with a number behind it when an earlier
+/// one is there.
 public struct BoostStore: BoostStoring {
   static let prefix = "boost/"
   static let unreadablePrefix = "unreadable-boost/"
@@ -39,8 +40,12 @@ public struct BoostStore: BoostStoring {
     try await database.writer.write { db in
       let stored = try Data.fetchOne(db, sql: "SELECT value FROM setting WHERE key = ?", arguments: [key])
       if let stored, Self.decode(stored, key: key) == nil {
-        try db.execute(sql: "UPDATE OR REPLACE setting SET key = ? WHERE key = ?",
-                       arguments: [Self.unreadablePrefix + site, key])
+        var free = Self.unreadablePrefix + site, number = 1
+        while try Int.fetchOne(db, sql: "SELECT 1 FROM setting WHERE key = ?", arguments: [free]) != nil {
+          number += 1
+          free = "\(Self.unreadablePrefix)\(site)#\(number)"
+        }
+        try db.execute(sql: "UPDATE setting SET key = ? WHERE key = ?", arguments: [free, key])
       }
       try db.execute(
         sql: """

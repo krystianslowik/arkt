@@ -16,7 +16,7 @@ struct BoostPanelModel: Equatable {
 final class BoostPanelView: NSView {
   private(set) var model: BoostPanelModel?
 
-  private let tile = BoostTile(frame: NSRect(x: 0, y: 0, width: BoostMetrics.tile, height: BoostMetrics.tile))
+  private let tile = BoostTile()
   private let titleLabel = TokenLabel(labelWithString: "Boost")
   let siteLabel = TokenLabel(labelWithString: "")
   let onSwitch = SettingsSwitch(frame: .zero)
@@ -213,7 +213,11 @@ final class BoostPanelView: NSView {
       y += 8
     }
     let line = NSRect(x: M.inset, y: y, width: width, height: ControlStyle.normal.height)
-    if place { ButtonGroup(extra: [hideButton, codeButton]).placeRow(in: line, at: .leading) }
+    if place {
+      ButtonGroup(extra: [hideButton]).placeRow(in: line, at: .leading)
+      // Its title ends where Show does.
+      ButtonGroup(extra: [codeButton]).placeRow(in: line.offsetBy(dx: codeButton.metrics.padding, dy: 0), at: .trailing)
+    }
     y = line.maxY + 12
     if !reloadButton.isHidden {
       let line = NSRect(x: M.inset, y: y, width: width, height: ControlStyle.small.height)
