@@ -347,9 +347,10 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
   /// The downloads the list shows now: the model's, filtered by the search.
   var visibleItems: [DownloadItem] {
     guard !filterText.isEmpty else { return model.items }
+    let name = SearchText.fold(filterText), host = SearchText.shownHost(filterText)
     return model.items.filter {
-      $0.filename.localizedCaseInsensitiveContains(filterText)
-        || DownloadsFormat.host(of: $0.url).localizedCaseInsensitiveContains(filterText)
+      SearchText.fold($0.filename).contains(name)
+        || SearchText.shownHost(DownloadsFormat.host(of: $0.url)).contains(host)
     }
   }
 

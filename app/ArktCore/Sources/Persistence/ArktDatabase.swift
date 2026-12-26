@@ -199,9 +199,24 @@ public struct ArktDatabase: Sendable {
         } else {
           let title: String? = row["title"]
           let url: String? = row["url"]
-          text = [title, url].compactMap { $0 }.map(ArchiveSearch.fold).joined(separator: "\n")
+          text = [title.map(SearchFold.name), url.map(SearchFold.address)].compactMap { $0 }.joined(separator: "\n")
         }
         try db.execute(sql: "UPDATE archived_item SET search_text = ? WHERE id = ?", arguments: [text, id])
+      }
+    }
+    migrator.registerMigration("v5-archive-search-letters") { db in
+      // #1262: `SearchFold` writes some letters plainly now. The stored text is folded once more, not read again from
+      // the snapshot, so a row whose snapshot does not decode keeps what it was found by. Its addresses are encoded
+      // and hold none of the letters.
+      let letters = SearchFold.letters.keys.map(String.init)
+      let condition = letters.map { _ in "instr(search_text, ?) > 0" }.joined(separator: " OR ")
+      let ids = try String.fetchAll(db, sql: "SELECT id FROM archived_item WHERE \(condition)",
+                                    arguments: StatementArguments(letters))
+      let read = try db.makeStatement(sql: "SELECT search_text FROM archived_item WHERE id = ?")
+      let write = try db.makeStatement(sql: "UPDATE archived_item SET search_text = ? WHERE id = ?")
+      for id in ids {
+        guard let text = try String.fetchOne(read, arguments: [id]) else { continue }
+        try write.execute(arguments: [SearchFold.name(text), id])
       }
     }
     return migrator

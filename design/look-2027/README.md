@@ -516,7 +516,7 @@ Nothing of today's Archive window is lost:
 
 | Today | In the Library |
 |---|---|
-| Live search of the whole Archive, accents ignored, tabs inside folders | the same, in the title bar field; Command-F |
+| Live search of the whole Archive, accents ignored, tabs inside folders | the same, and ł, ø, æ and the like are found by plain letters (#1262), in the title bar field; Command-F |
 | Folder opens to its matching tabs; match tint | the same; child rows 32, inset 50 |
 | Filter menu (Space, Little Arkt, close type), native | the same menu |
 | Chips with a remove button, Clear Filters | the same, corner 6, above the list |

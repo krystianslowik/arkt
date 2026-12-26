@@ -106,6 +106,34 @@ struct ArchiveStoreSearchTests {
     #expect(try await store.items(matching: ArchiveFilter(text: "muller")).items.map(\.id) == [folder.id])
   }
 
+  /// `v5-archive-search-letters` (#1262) folds the search text once more, only in rows that hold one of the letters.
+  @Test func theLettersMigrationFindsExistingRows() async throws {
+    let queue = try DatabaseQueue(configuration: ArktDatabase.configuration)
+    try ArktDatabase.migrator.migrate(queue, upTo: "v4-archive-search")
+    let turtle = Self.tab("\u{17B}\u{F3}\u{142}w", "https://pond.example/x")
+    let body = try SidebarStorageFormat.makeEncoder().encode(turtle)
+    try await queue.write { db in
+      for (id, title, text, snapshot) in [
+        (turtle.id.uuidString, "\u{17B}\u{F3}\u{142}w", "zo\u{142}w\nhttps://pond.example/x", body),
+        (UUID().uuidString, "Sm\u{F8}rrebr\u{F8}d", "sm\u{F8}rrebr\u{F8}d\na tab inside", Data([0])),
+        (UUID().uuidString, "Plain", "Left Alone", Data([0])),
+      ] {
+        try db.execute(
+          sql: """
+            INSERT INTO archived_item
+              (id, format_version, reason, archived_at, source_kind, title, url, snapshot, search_text)
+            VALUES (?, 1, 'manual', 1, 'unknown', ?, NULL, ?, ?)
+            """,
+          arguments: [id, title, snapshot, text])
+      }
+    }
+    try ArktDatabase.migrator.migrate(queue)
+    let texts = try await queue.read { try String.fetchAll($0, sql: "SELECT search_text FROM archived_item") }
+    #expect(Set(texts) == ["zolw\nhttps://pond.example/x", "smorrebrod\na tab inside", "Left Alone"])
+    let store = ArchiveStore(database: ArktDatabase(writer: queue))
+    #expect(try await store.items(matching: ArchiveFilter(text: "zolw")).items.map(\.id) == [turtle.id])
+  }
+
   // MARK: - Clear Archive and the education banner
 
   @Test func removeAllAlsoEmptiesTheCount() async throws {

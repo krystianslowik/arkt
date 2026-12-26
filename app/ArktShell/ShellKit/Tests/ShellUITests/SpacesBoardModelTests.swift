@@ -72,6 +72,33 @@ struct SpacesBoardModelTests {
     #expect(model.title(of: pair.id) == "Trip")
   }
 
+  /// #1262: "lodz" finds the title, and no host, also where the host stands for a missing title.
+  @Test func theSearchFoldsTitlesAndNotHosts() throws {
+    let titled = tab("\u{141}\u{F3}d\u{17A}", .today(work))
+    let untitled = tab("", .today(work), host: "\u{142}odz.example")
+    _ = tab("Map", .today(work), host: "p\u{E0}ypal.example")
+    var model = SpacesBoardModel(source: source)
+    model.query = "lodz"
+    #expect(try column(work, model).lines == [.heading(.today), .row(titled, level: 0)])
+    model.query = "\u{142}odz.ex"
+    #expect(try column(work, model).lines == [.heading(.today), .row(untitled, level: 0)])
+    model.query = "paypal"
+    #expect(model.columns().allSatisfy { $0.lines.isEmpty })
+    // A Split View without a name shows the host of its untitled tab.
+    let pair = source.addSplit(in: .today(home))
+    _ = tab("", .split(pair), host: "\u{142}odz.example")
+    _ = tab("Guide", .split(pair))
+    model.query = "lodz"
+    #expect(try column(home, model).lines.isEmpty)
+    for query in ["\u{141}odz", "guide"] {
+      model.query = query
+      #expect(try column(home, model).lines == [.heading(.today), .row(pair, level: 0)], "\(query)")
+    }
+    source.renameNode(pair, to: "Stra\u{DF}en")
+    model.query = "strasse"
+    #expect(try column(home, model).lines == [.heading(.today), .row(pair, level: 0)])
+  }
+
   @Test func rowsSayWhetherTheyArePinned() {
     let folder = source.addFolder(title: "Trips", in: .pinned(work))
     let inside = tab("Lisbon", .folder(folder)), today = tab("News", .today(work))

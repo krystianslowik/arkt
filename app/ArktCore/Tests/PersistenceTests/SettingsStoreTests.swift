@@ -112,7 +112,7 @@ struct SettingsStoreTests {
       let state = try await ArktLaunch.openAndLoad(location, now: Self.date)
       #expect(state.outcome == .opened)
       #expect(try await state.database.writer.read { try ArktDatabase.migrator.completedMigrations($0) }
-        == ["v1-sidebar", "v2-archive", "v3-settings", "v4-archive-search"])
+        == ["v1-sidebar", "v2-archive", "v3-settings", "v4-archive-search", "v5-archive-search-letters"])
       #expect(try await ArchiveStore(database: state.database).items().items == [item])
       try state.database.close()
 

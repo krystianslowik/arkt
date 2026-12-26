@@ -10,7 +10,7 @@ public struct ArchiveFilter: Hashable, Sendable {
   public var source: Source?
   public var reason: ArchiveReason?
   /// A substring of the title or URL of the item or of any node inside it (folder children, split panes), matched
-  /// without case, diacritics or width (`ArchiveSearch.fold`) after trimming whitespace. Matched literally: no
+  /// folded (`SearchFold.name`) after trimming whitespace. Matched literally: no
   /// wildcards. Empty or blank text does not filter.
   public var text: String?
 
