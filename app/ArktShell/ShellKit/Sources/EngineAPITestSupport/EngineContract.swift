@@ -105,7 +105,9 @@ public struct EngineHarness {
   public let crashTab: EngineTabAction?
   /// An extension the engine can uninstall, listed in the given windows (rule 27, #721). Nil: not applicable.
   public let removableExtension: RemovableExtension?
-  /// Sends a key down to the page of a tab, which uses it or not (rule 40, #441). Nil: not applicable.
+  /// Sends a key down to the page of a tab, which uses it or not (rule 40, #441).
+  /// For Chromium a real press, in the page and in a cross-site frame of it: only that makes the extra events of one
+  /// press, and the frame's own answers. Nil: not applicable.
   public typealias PressPageKey = @MainActor (_ engine: any EngineClient, _ id: TabID, _ event: NSEvent,
                                               _ used: Bool) async throws -> Void
   public let pressPageKey: PressPageKey?
