@@ -55,10 +55,6 @@ public final class QuitWarningGate {
   var activate: @MainActor () -> Void = { NSApp.activate() }
   /// A quit that was answered still waits for an open menu to close (`QuitRunner.isWaiting`): nothing is asked again.
   public var isQuitWaiting: @MainActor () -> Bool = { false }
-  /// Whether every quit comes to this gate, also one from the Dock or the system (`AppDelegate`). Then AppKit lets
-  /// them through while the alert is up, and `begin` brings it forward or answers it. Off in the Engine build: there
-  /// such a quit goes to Chromium, which would quit over the open question.
-  public var hearsEveryQuit = false
   /// The quit running now was answered already (`quitToRestart`).
   private var isAnswered = false
 
@@ -96,7 +92,8 @@ public final class QuitWarningGate {
   }
 
   /// Shows the alert for `question`; true for Quit. Run it from a run-loop callout, never from inside a main-actor job.
-  /// A logout or shutdown never waits for it: the alert closes with Quit, or does not open.
+  /// A logout or shutdown never waits for it: the alert closes with Quit, or does not open. AppKit refuses any other
+  /// quit while it is up, and must: `.terminateLater` would wait inside the alert for a reply that comes after it.
   public func show(_ question: Question) -> Bool { show(DialogAlert(content: question.content)) }
 
   func show(_ alert: DialogAlert) -> Bool {
@@ -104,7 +101,6 @@ public final class QuitWarningGate {
     self.alert = alert
     defer { self.alert = nil }
     activate()
-    alert.panel.preventsApplicationTerminationWhenModal = !hearsEveryQuit
     return alert.runModal() == .primary
   }
 

@@ -15,7 +15,6 @@ final class DialogTests: XCTestCase {
     let gate = QuitWarningGate(powerOff: center)
     var activations = 0
     gate.activate = { activations += 1 }
-    gate.hearsEveryQuit = true
     XCTAssertEqual(gate.begin(.init(warns: true)), .ask(.quit(windowIsOpen: true)))
     RunLoop.main.perform(inModes: [.common]) {
       center.post(name: NSWorkspace.willPowerOffNotification, object: nil)
@@ -30,7 +29,7 @@ final class DialogTests: XCTestCase {
     RunLoop.main.add(rescue, forMode: .common)         // only so that a broken build fails instead of hanging
     XCTAssertTrue(gate.show(alert))
     XCTAssertEqual(activations, 1, "Arkt comes to the front before it asks (#928)")
-    XCTAssertFalse(alert.panel.preventsApplicationTerminationWhenModal, "a second quit reaches Arkt at all")
+    XCTAssertTrue(alert.panel.preventsApplicationTerminationWhenModal, "a second quit would wait inside the alert")
     let late = DialogAlert(content: .quitUnsaved())
     late.panel.alphaValue = 0
     RunLoop.main.perform(inModes: [.modalPanel]) { [weak late] in late?.close(answering: .cancel) }
@@ -59,7 +58,6 @@ final class DialogTests: XCTestCase {
     rescue.invalidate()
     XCTAssertEqual(second, .wait)
     XCTAssertFalse(alert.panel.isVisible)
-    XCTAssertTrue(alert.panel.preventsApplicationTerminationWhenModal, "off unless every quit comes to the gate")
   }
 
   override func setUp() async throws {
