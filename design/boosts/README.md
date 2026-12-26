@@ -49,7 +49,7 @@ has a 1.5 pt edge in the text color: graphite in light, porcelain `#FAF9F5` in d
 
 ## Hiding an element (`picker`)
 
-The panel steps aside. A 40 pt bar at the card's top center: cursor glyph, "Click what you want to hide", the count
+The panel steps aside. A 36 pt bar at the card's top center: cursor glyph, "Click what you want to hide", the count
 ("1 hidden"), Undo, **Done**. The hovered element gets a 2 pt system-blue outline (2 pt offset) and a 10 % blue tint; a
 label rides on it with the element's name, its selector in monospace and a Hide pill. Esc or Done leaves picking.
 
@@ -86,7 +86,7 @@ looks on this Mac. Each one runs only on its own site."
 
 ## Motion
 
-Panel and pane: opacity plus scale 0.97 to 1 (the pane: translateX 12 to 0), 0.22 s on `firmFast`. A color or font
+Panel and pane: opacity plus scale 0.97 to 1 (the pane: translateX 12 to 0), 0.18 s on `firmFast`. A color or font
 change applies instantly (no crossfade on the page). The picker outline follows the pointer with no animation.
 Reduce Motion: opacity only, 0.15 s.
 

@@ -16,7 +16,7 @@ Not picked: B (capture bar first, result card) and C (drag and it is done, sideb
    `rgba(0,0,0,0.50)`); drag a frame. Holding Cmd-Shift and dragging on the page (when the setting is on) skips the dock and captures on release.
 2. **Adjust**: the frame is a clear window in the scrim with a 1 pt white edge and 8 handles (10 pt white circles). A
    size readout (22 pt, radius 6, dark capsule, tabular figures, "400 x 190") sits 28 pt above the frame's top edge.
-3. **Dock**: 12 pt under the frame, 40 pt tall, radius 12, `surface` and `overlayShadow`: Full Page (quiet), a divider,
+3. **Dock**: 12 pt under the frame, 36 pt tall, radius 12, `surface` and `overlayShadow`: Full Page (quiet), a divider,
    Cancel (quiet), **Capture** with the Return glyph (primary). Return captures, Esc cancels.
 4. **After**: the image is copied and saved to Captures; a toast with a 28 x 20 pt thumbnail, "Copied, and saved to
    Captures", and Show (quiet action). No shutter animation on the page.
@@ -31,7 +31,7 @@ The frame edge and handles are white in both appearances; the size readout is `r
 
 ## Smallest window (`small`)
 
-At 640 x 420 (150 pt sidebar) nothing changes size: the frame, handles, readout and the 40 pt dock keep their values.
+At 640 x 420 (150 pt sidebar) nothing changes size: the frame, handles, readout and the 36 pt dock keep their values.
 The dock stays under the frame; if it would leave the card, it sits above the frame instead.
 
 ## Full page (`fullpage`)
@@ -58,7 +58,7 @@ window keeps one primary (Capture).
 ## Motion
 
 Scrim fades in 0.15 s; the dock and the toast use the existing panel and toast motion (opacity plus scale 0.97 to 1,
-0.22 s on `firmFast`). Handles and the frame follow the pointer with no animation. Reduce Motion: opacity only.
+0.18 s on `firmFast`). Handles and the frame follow the pointer with no animation. Reduce Motion: opacity only.
 
 ## VoiceOver
 

@@ -22,7 +22,7 @@ Everyday chrome: system font, shell tokens, one primary pill (Open on the select
 - **Rows**: 44 pt, radius 9: 22 pt site tile, title (one line, truncates at the end), host under it (11.5 pt
   `textSecondary`), time trailing (12 pt `textSecondary`, tabular figures). The selected row takes `fillHover` and shows
   **Open** (the main button, small, Return).
-- **Footer** (44 pt): "Clear browsing data..." (quiet link, opens the Clear browsing data sheet, `design/clear-browsing-data`)
+- **Footer** (44 pt): "Clear Browsing Data..." (quiet link, opens the Clear browsing data sheet, `design/clear-browsing-data`)
   and the total visit count trailing.
 
 ## Library window rail
