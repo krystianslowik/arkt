@@ -92,6 +92,8 @@ final class ChromiumShell: ChromiumEmbedderDelegate {
     return composition.host(for: request)
   }
 
+  func dockMenu() -> NSMenu? { composition.dockMenu() }
+
   /// On SIGTERM (logout, shutdown, an update) this is the last main-actor code that runs: `chrome::SessionEnding()`
   /// blocks the main thread in `EndSession()` right after, then exits without `engineWillTerminate` (#298). So the
   /// pending writes go to disk here, with this thread waiting at most the flush timeouts. On a Cmd-Q quit the later

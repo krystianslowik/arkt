@@ -25,6 +25,11 @@ final class AppComposition {
 
   private let launchLinks = LaunchLinks()
 
+  /// The Dock menu of both builds (#356, #658), with the Little Arkt windows of now.
+  func dockMenu() -> NSMenu {
+    MainMenu.dockMenu(commands: commands, littleArkts: session?.windows.littleArktMenus)
+  }
+
   func installMenu() { MainMenu.install(commands: commands, shortcutEditor: shortcutEditor) }
   /// How the app quits once everything is asked: `NSApp.terminate` in both builds, in the Engine build through
   /// `QuitRunner` (`ChromiumShell`). There `terminate:` is Chromium's `BrowserCrApplication`, which takes Chromium's

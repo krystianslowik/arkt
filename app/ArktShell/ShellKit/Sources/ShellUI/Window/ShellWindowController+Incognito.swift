@@ -25,10 +25,8 @@ extension ShellWindowController {
   private func keepVisitsOutOfTheSharedSidebar() {
     isPrivateWindow = true
     onBecomingPrivate?()
-    commandBar.onOpen = { [weak self] url, target in
-      guard let self, target != .currentTab || !self.peek.openFromAddressBar(url) else { return }   // #347
-      self.openPrivately(url, inNewPage: self.peek.tabInFront != nil, fromAddressBar: true)
-    }
+    commandBar.onOpen = { [weak self] url, target in self?.openPrivatelyFromCommandBar(url, target, isSearch: false) }
+    commandBar.onSearch = { [weak self] url, target in self?.openPrivatelyFromCommandBar(url, target, isSearch: true) }
     sidebarController.onPasteAndGo = { [weak self] url in
       guard let self else { return }
       self.openPrivately(url, inNewPage: self.peek.tabInFront != nil)
@@ -37,6 +35,11 @@ extension ShellWindowController {
     pages.onSelect = { [weak self] tab in self?.selectPrivatePage(tab) }
     pages.onClose = { [weak self] tab in self?.closePrivatePageFromRow(tab) }
     pages.onToggleMute = { [weak self] tab in self?.toggleMute(ofPrivatePage: tab) }
+  }
+
+  private func openPrivatelyFromCommandBar(_ url: URL, _ target: CommandBarController.OpenTarget, isSearch: Bool) {
+    if target == .currentTab, peek.openFromAddressBar(url, isSearch: isSearch) { return }                   // #347
+    openPrivately(url, inNewPage: peek.tabInFront != nil, fromAddressBar: true, isSearch: isSearch)
   }
 
   /// After `present(_:)`, whichever order the setup above runs in: no welcome card over the pages, and the Pages list.
@@ -48,10 +51,16 @@ extension ShellWindowController {
   /// Loads `url` in the shown private page: the first visit creates it, later ones navigate it. `inNewPage` (Paste
   /// URL as New Tab) makes a new private page instead, shown over the others, its row at the bottom of the Pages list
   /// or at `row` (a reopened page, #789). The tab has no sidebar node, so nothing is written to the shared sidebar. A
-  /// page the engine closed is made again. `fromAddressBar`: the user typed `url` in the address field (Cmd-L, #784).
-  func openPrivately(_ url: URL, inNewPage: Bool = false, atRow row: Int? = nil, fromAddressBar: Bool = false) {
+  /// page the engine closed is made again. `fromAddressBar`: the user typed `url` in the address field (Cmd-L, #784);
+  /// `isSearch`: it is the web search for what they typed (#819).
+  func openPrivately(_ url: URL, inNewPage: Bool = false, atRow row: Int? = nil, fromAddressBar: Bool = false,
+                     isSearch: Bool = false) {
     if !inNewPage, let shown = privateTab, engine.snapshot(of: shown) != nil {
-      if fromAddressBar { engine.navigateFromAddressBar(shown, to: url) } else { engine.navigate(shown, to: url) }
+      if fromAddressBar {
+        engine.navigateFromAddressBar(shown, to: url, isSearch: isSearch)
+      } else {
+        engine.navigate(shown, to: url)
+      }
       showPrivatePage(shown)
       return
     }

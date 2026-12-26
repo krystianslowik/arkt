@@ -34,6 +34,12 @@ final class RecordingDelegate: ChromiumEmbedderDelegate {
     return host
   }
 
+  var menu: NSMenu?
+  func dockMenu() -> NSMenu? {
+    log.append("dockMenu")
+    return menu
+  }
+
   func engineWillBeginTerminating() { log.append("willBegin") }
   func engineDidCancelTerminating() { log.append("didCancel") }
 
@@ -41,6 +47,17 @@ final class RecordingDelegate: ChromiumEmbedderDelegate {
     await Task.yield()
     log.append("flushed")
   }
+}
+
+/// A shell that has no Dock menu of its own.
+@MainActor
+final class MenulessDelegate: ChromiumEmbedderDelegate {
+  func start(engine: ChromiumEngine) async throws {}
+  func startFailed(_ error: any Error) {}
+  func host(for request: EngineWindowRequest, in engine: ChromiumEngine) -> any EngineWindowHosting { StubWindowHost() }
+  func engineWillBeginTerminating() {}
+  func engineDidCancelTerminating() {}
+  func engineWillTerminate() async {}
 }
 
 /// The typed embedder (Decision 1, 2 and 13). The embedder is a process-wide singleton, so these run one at a time.
@@ -85,6 +102,24 @@ struct ArktShellEmbedderTests {
     #expect(!facade.ready)
     try await ScriptedWait.until("the run-loop startFailed callout") { delegate.log.count == 2 }
     #expect(delegate.log.last?.hasPrefix("startFailed") == true)
+  }
+
+  /// #658: the engine asks by selector, as the facade header does not declare the call yet. The delegate's menu is
+  /// returned as it is, fresh each time; nil, and a shell without one, leave Chromium's menu.
+  @Test func theDockMenuIsTheDelegatesAndNilFallsBack() throws {
+    let selector = NSSelectorFromString("dockMenu")
+    let embedder = ArktShellEmbedder.shared
+    #expect(ArktShellEmbedder.instancesRespond(to: selector))
+    let delegate = RecordingDelegate()
+    ChromiumEmbedding.install(delegate)
+    #expect(embedder.perform(selector) == nil)
+    let menu = NSMenu(title: "Dock")
+    delegate.menu = menu
+    #expect(embedder.perform(selector)?.takeUnretainedValue() === menu)
+    #expect(delegate.log == ["dockMenu", "dockMenu"])
+
+    ChromiumEmbedding.install(MenulessDelegate())
+    #expect(embedder.perform(selector) == nil)
   }
 
   @Test func quitSeamsReachTheDelegateAndTheCompletionWaitsForTheFlush() async throws {

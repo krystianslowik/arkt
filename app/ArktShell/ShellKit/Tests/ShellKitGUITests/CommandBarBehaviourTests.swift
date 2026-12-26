@@ -524,6 +524,44 @@ final class CommandBarBehaviourTests: XCTestCase {
     XCTAssertFalse(bar.isVisible)
   }
 
+  /// Which ways out of the bar are web searches (#819): the Search row, a suggestion and Cmd-Return, even on an
+  /// address. Addresses, history and Paste and Go are not. Each URL goes to one of the two closures only.
+  func testSearchesGoToOnSearchAndAddressesToOnOpen() async throws {
+    var opened: [URL] = [], searched: [URL] = []
+    bar.onOpen = { url, _ in opened.append(url) }
+    bar.onSearch = { url, _ in searched.append(url) }
+    func search(_ text: String) -> URL { URLInputParser.searchURL(for: text) }
+
+    bar.show(.newTab)
+    bar.setQueryForTesting("tide tables")
+    bar.commit()
+    XCTAssertEqual(searched, [search("tide tables")])
+
+    bar.show(.newTab)
+    bar.setQueryForTesting("next.example")
+    try key(36, "\r", [.command])
+    XCTAssertEqual(searched, [search("tide tables"), search("next.example")])
+    XCTAssertEqual(opened, [])
+
+    bar.show(.newTab)
+    bar.setQueryForTesting("next.example")
+    bar.commit()
+    XCTAssertEqual(opened.map(\.host), ["next.example"])
+
+    suggestingByHand()
+    bar.show(.newTab)
+    bar.setQueryForTesting("tide")
+    try await turns(until: { !pending.isEmpty }, "the suggestion request")
+    pending.removeFirst().1.resume(returning: ["tide clock"])
+    let isSuggestion = { (result: CommandBarResults.Result) in result.kind == .suggestion(search("tide clock")) }
+    try await turns(until: { bar.results.contains(where: isSuggestion) }, "the suggestion row")
+    let row = try XCTUnwrap(bar.results.firstIndex(where: isSuggestion))
+    for _ in 0..<row { down() }
+    bar.commit()
+    XCTAssertEqual(searched.last, search("tide clock"))
+    XCTAssertEqual(opened.count, 1)
+  }
+
   // MARK: Esc and Cmd-Shift-V
 
   func testEscClearsTheTextFirstAndClosesOnTheSecondPress() throws {

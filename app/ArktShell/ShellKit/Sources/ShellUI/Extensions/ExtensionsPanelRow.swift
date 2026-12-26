@@ -86,8 +86,10 @@ final class ExtensionsPanelRow: ExtensionContextMenuView {
 
   // MARK: Content
 
-  /// Shows `action` at its pinned `place` (nil: not pinned).
-  func apply(_ action: ExtensionAction, place: (index: Int, count: Int)?) {
+  /// Shows `action` at its pinned `place` (nil: not pinned). `moves`: whether it can move up and down.
+  /// `lock`: its pin cannot change, so it has no grip (the room stays) and its pin button is off and says why (#917).
+  func apply(_ action: ExtensionAction, place: (index: Int, count: Int)?,
+             moves: (up: Bool, down: Bool) = (false, false), lock: ExtensionsPanelModel.PinLock? = nil) {
     let iconChanged = action.iconPNG != self.action.iconPNG || tile.contents == nil && action.iconPNG != nil
     self.action = action
     self.place = place
@@ -95,30 +97,31 @@ final class ExtensionsPanelRow: ExtensionContextMenuView {
     nameLabel.stringValue = action.name
     statusLabel.stringValue = status.text
     dot.isHidden = !status.needsAttention
-    grip.isHidden = place == nil
+    grip.isHidden = place == nil || lock != nil
     pinToggle.isOn = action.isPinned
     pinToggle.setAccessibilityLabelWithCell("Pin \(action.name)")
-    pinToggle.toolTip = action.isPinned ? "Unpin" : "Pin"     // [I] product wording
+    pinToggle.isEnabled = lock == nil
+    pinToggle.toolTip = lock?.reason ?? (action.isPinned ? "Unpin" : "Pin")     // [I] product wording
+    pinToggle.setAccessibilityHelpWithCell(lock?.reason)
     moreButton.setAccessibilityLabelWithCell("More for \(action.name)")
     runButton.setAccessibilityLabelWithCell("\(action.name), \(status.text)")
     setAccessibilityLabel(action.name)
-    setAccessibilityCustomActions(moveActions(place))
+    setAccessibilityCustomActions(moveActions(up: moves.up, down: moves.down))
     if iconChanged || tile.contents == nil { applyIcon() }
     alphaValue = 1
     restyle()
     needsLayout = true
   }
 
-  private func moveActions(_ place: (index: Int, count: Int)?) -> [NSAccessibilityCustomAction] {
-    guard let place else { return [] }
+  private func moveActions(up: Bool, down: Bool) -> [NSAccessibilityCustomAction] {
     var actions: [NSAccessibilityCustomAction] = []
-    if place.index > 0 {
+    if up {
       actions.append(NSAccessibilityCustomAction(name: "Move Up") { [weak self] in
         guard let self else { return false }
         return MainActor.assumeIsolated { self.onMove?(self, -1) ?? false }
       })
     }
-    if place.index < place.count - 1 {
+    if down {
       actions.append(NSAccessibilityCustomAction(name: "Move Down") { [weak self] in
         guard let self else { return false }
         return MainActor.assumeIsolated { self.onMove?(self, 1) ?? false }

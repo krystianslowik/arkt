@@ -20,14 +20,18 @@ public struct ExtensionAction: Equatable, Sendable, Identifiable {
   /// The extension comes from the Chrome Web Store, so it has a report page there (#721). The remove sheet offers
   /// Report abuse only then; `uninstallExtension` opens no report page for the others anyway.
   public var canReportAbuse: Bool
+  /// The user may pin, unpin or move the extension (#917): false in a private window and for an extension a policy
+  /// pins. The engine refuses those calls anyway; the shell shows no way to make them.
+  public var canChangePin: Bool
 
   /// `extensionID` defaults to `id`: Chromium's action ids are extension ids.
   public init(id: String, name: String, iconPNG: Data? = nil, isEnabled: Bool = true, extensionID: String? = nil,
               isPinned: Bool = false, hasOptionsPage: Bool = false, siteAccess: ExtensionSiteAccess = .noSiteAccess,
-              canUninstall: Bool = true, canReportAbuse: Bool = true) {
+              canUninstall: Bool = true, canReportAbuse: Bool = true, canChangePin: Bool = true) {
     self.id = id; self.name = name; self.iconPNG = iconPNG; self.isEnabled = isEnabled
     self.extensionID = extensionID ?? id; self.isPinned = isPinned; self.hasOptionsPage = hasOptionsPage
     self.siteAccess = siteAccess; self.canUninstall = canUninstall; self.canReportAbuse = canReportAbuse
+    self.canChangePin = canChangePin
   }
 }
 
@@ -48,11 +52,14 @@ public protocol EngineExtensions: AnyObject {
   /// window of the profile shows the same pins, and they outlive the windows. Default: none.
   var pinnedExtensionIDs: [String] { get }
   /// Pins (appended at the end of the order) or unpins the extension. `.extensionActionsChanged` for each window that
-  /// lists it; nothing when it already has that state. Default: a no-op.
+  /// lists it; nothing when it already has that state, or when a policy pins it (`ExtensionAction.canChangePin`).
+  /// Default: a no-op.
   func setExtensionPinned(_ extensionID: String, pinned: Bool)
   /// Moves a pinned extension to `index` in `pinnedExtensionIDs`, clamped to the ends. A no-op for an unpinned or
-  /// unknown extension or its own place; otherwise `.extensionActionsChanged` for each window that lists it. Default:
-  /// a no-op.
+  /// unknown extension, one a policy pins (`ExtensionAction.canChangePin`) or its own place; otherwise
+  /// `.extensionActionsChanged` for each window that lists it. A policy-pinned extension's place cannot
+  /// be taken: the move ends at the nearest place on the way there that is free, and a policy pin it passes shifts by
+  /// one. Default: a no-op.
   func movePinnedExtension(_ extensionID: String, to index: Int)
   /// The context menu of an action in `window` (right-click or Ctrl-click), with `ExtensionContextCommand` commands;
   /// empty for an unknown action. Default: empty.

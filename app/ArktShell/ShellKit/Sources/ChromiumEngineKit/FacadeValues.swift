@@ -92,7 +92,8 @@ extension HistoryEntry {
 }
 
 extension ExtensionAction {
-  /// Chromium's action ids are extension ids, so `extensionID` is the action id.
+  /// Chromium's action ids are extension ids, so `extensionID` is the action id. `canChangePin` keeps its default:
+  /// the facade does not report it yet (#917).
   @MainActor init(facade action: any ArktExtensionAction) {
     self.init(id: action.actionId, name: action.name, iconPNG: action.iconPNG, isEnabled: action.isEnabled,
               isPinned: action.isPinned, hasOptionsPage: action.hasOptionsPage,
