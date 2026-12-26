@@ -30,6 +30,11 @@ final class BoostsScreenshotTests: XCTestCase {
         boosts.panel.shell?.panel.makeFirstResponder(nil)         // the choices without the keyboard's ring
       }
       try window("focus", dark: dark) { $0.togglePanel(anchoredTo: $1.urlBar) }
+      try window("reload", dark: dark) { boosts, controller in
+        boosts.center.change(Self.site) { $0.script = "" }
+        boosts.togglePanel(anchoredTo: controller.urlBar)
+        boosts.panel.shell?.panel.makeFirstResponder(nil)
+      }
       try window("small", dark: dark, size: NSSize(width: 640, height: 420), rows: 6) {
         $0.togglePanel(anchoredTo: $1.urlBar)
         $0.panel.shell?.panel.makeFirstResponder(nil)
@@ -46,7 +51,9 @@ final class BoostsScreenshotTests: XCTestCase {
         boosts.showCode()
         boosts.codePane?.show(.script)
       }
-      try library(dark: dark)
+      try library("library", dark: dark, samples())
+      try library("library-no-results", dark: dark, samples(), search: "lichen")
+      try library("library-empty", dark: dark, [])
     }
   }
 
@@ -107,11 +114,11 @@ final class BoostsScreenshotTests: XCTestCase {
     boosts.closeAll()
   }
 
-  private func library(dark: Bool) throws {
+  private func library(_ state: String, dark: Bool, _ samples: [SiteBoost], search: String = "") throws {
     let engine = InMemoryEngine()
     engine.offersBoosts = true
     let settings = AppSettings.ephemeral()
-    let center = try XCTUnwrap(BoostsCenter(engine: engine, boosts: samples()))
+    let center = try XCTUnwrap(BoostsCenter(engine: engine, boosts: samples))
     let library = LibraryWindowController(model: DownloadsModel(engine: engine, settings: settings), settings: settings,
                                           archive: ArchiveSectionController(dataSource: ArchiveRowsStub(count: 0)),
                                           spaces: BoostsInLibraryTests.spaces(),
@@ -119,7 +126,9 @@ final class BoostsScreenshotTests: XCTestCase {
     let window = try XCTUnwrap(library.window)
     window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     library.show(section: .boosts)
-    try save(window, "library", dark: dark)
+    library.boosts?.announce = { _ in }
+    library.boosts?.setSearchText(search)
+    try save(window, state, dark: dark)
     window.close()
   }
 

@@ -36,7 +36,7 @@ final class BoostPanelView: NSView {
   let reloadLabel = TokenLabel(labelWithString: "JavaScript changes after a reload.")
   let reloadButton = ArchivePillButton(style: .neutral, title: "Reload", metrics: .small)
   private let hairline = NSView()
-  let deleteButton = ArchivePillButton(style: .quietDestructive, title: "Delete Boost")
+  let deleteButton = ArchivePillButton(style: .quietDestructive, title: "Delete Boost...")
   let doneButton = ArchivePillButton(style: .primary, title: "Done")
   private let fadeMask = CAGradientLayer()
   private var scrollObserver: (any NSObjectProtocol)?
@@ -58,7 +58,7 @@ final class BoostPanelView: NSView {
     titleLabel.font = ShellType.bodyEmphasis.font
     siteLabel.font = ShellType.caption.font
     siteLabel.lineBreakMode = .byTruncatingMiddle
-    onSwitch.setAccessibilityLabelWithCell("Boost on")
+    onSwitch.setAccessibilityLabelWithCell("Boost")
     onSwitch.setAccessibilityIdentifierWithCell(AXID.Boosts.onSwitch)
     onSwitch.onChange = { [weak self] in self?.onSwitched?($0) }
     for view in [tile, titleLabel, siteLabel, onSwitch] as [NSView] { addSubview(view) }

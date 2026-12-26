@@ -10,6 +10,8 @@ public final class BoostsSectionController: NSObject, NSSearchFieldDelegate {
   let searchField = ArchiveSearchField(frame: .zero)
   private(set) var query = ""
   private(set) var deleteSheet: DialogSheet?
+  /// Has VoiceOver say something; tests replace it.
+  var announce: @MainActor (String) -> Void = { AXAnnouncement.post($0, priority: .medium) }
   private var observation: BoostsCenter.Observation?
   private var undoReporter: FieldUndoReporter?
 
@@ -51,8 +53,12 @@ public final class BoostsSectionController: NSObject, NSSearchFieldDelegate {
 
   func setSearchText(_ text: String) {
     if searchField.stringValue != text { searchField.stringValue = text }
+    let old = query
     query = text.trimmingCharacters(in: .whitespacesAndNewlines)
     reload()
+    guard query != old, !query.isEmpty, board.window?.isVisible == true, !board.isHidden else { return }
+    let count = board.rows.count
+    announce(count == 0 ? "No results" : count == 1 ? "1 result" : "\(count.formatted()) results")
   }
 
   public func controlTextDidChange(_ obj: Notification) { setSearchText(searchField.stringValue) }
@@ -104,8 +110,9 @@ public final class BoostsSectionController: NSObject, NSSearchFieldDelegate {
       onKeyViewsChange?()
     }
     board.showEmpty(!visible.isEmpty ? nil : center.boosts.isEmpty
-      ? ("No Boosts yet", "Open a site, Control-click its address and choose Boost This Site.")
-      : ("No matches", "No Boost matches \u{201C}\(query)\u{201D}."))
+      ? ("No Boosts yet", "Open a site, Control-click its address and choose Boost This Site.",
+         LibrarySection.boosts.symbolName)
+      : ("No results", "Nothing in Boosts matches \u{201C}\(query)\u{201D}.", "magnifyingglass"))
   }
 
   private func makeRow(_ boost: SiteBoost) -> BoostRowView {
@@ -168,6 +175,7 @@ final class BoostRowView: NSView {
     siteLabel.lineBreakMode = .byTruncatingMiddle
     summaryLabel.font = ShellType.caption.font
     summaryLabel.lineBreakMode = .byTruncatingTail
+    for label in [siteLabel, summaryLabel] { label.hideFromAccessibility() }                  // the row says them
     onSwitch.setAccessibilityLabelWithCell("Boost for \(boost.shownSite)")
     onSwitch.onChange = { [weak self] on in self.map { $0.onSwitched?($0.boost.site, on) } }
     moreButton.target = self
@@ -241,9 +249,7 @@ final class BoostsBoardView: NSView {
   private let list = FlippedView()
   let footer = TokenLabel(
     labelWithString: "Boosts change how a site looks on this Mac. Each one runs only on its own site.")
-  private let emptyTile = BoostTile(side: 44)
-  let emptyTitle = TokenLabel(labelWithString: "")
-  let emptyDetail = TokenLabel(wrappingLabelWithString: "")
+  let emptyState = ArchiveEmptyStateView(frame: .zero)
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -258,11 +264,7 @@ final class BoostsBoardView: NSView {
     footer.font = ShellType.caption.font
     footer.lineBreakMode = .byTruncatingTail
     footer.toolTip = footer.stringValue
-    emptyTitle.font = ShellType.dialogTitle.font
-    emptyDetail.font = ShellType.caption.font
-    emptyDetail.isSelectable = false
-    for label in [emptyTitle, emptyDetail] { label.alignment = .center }
-    for view in [scrollView, footer, emptyTile, emptyTitle, emptyDetail] as [NSView] { addSubview(view) }
+    for view in [scrollView, footer, emptyState] as [NSView] { addSubview(view) }
   }
 
   @available(*, unavailable)
@@ -279,21 +281,19 @@ final class BoostsBoardView: NSView {
   }
 
   /// The words in place of the list; nil: the list.
-  func showEmpty(_ text: (title: String, detail: String)?) {
-    for view in [emptyTile, emptyTitle, emptyDetail] as [NSView] { view.isHidden = text == nil }
+  func showEmpty(_ text: (title: String, detail: String, symbol: String)?) {
+    emptyState.isHidden = text == nil
     scrollView.isHidden = text != nil
-    emptyTitle.stringValue = text?.title ?? ""
-    emptyDetail.stringValue = text?.detail ?? ""
-    needsLayout = true
+    if let text { emptyState.show(title: text.title, detail: text.detail, symbol: text.symbol) }
   }
 
   override func layout() {
     super.layout()
     let flavor = archiveFlavor
-    for label in [footer, emptyDetail] { label.textColor = ShellTokens.secondaryText.resolve(flavor).nsColor() }
-    emptyTitle.textColor = ShellTokens.primaryText.resolve(flavor).nsColor()
+    footer.textColor = ShellTokens.secondaryText.resolve(flavor).nsColor()
     let height = max(0, bounds.height - Self.footerHeight)
     scrollView.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
+    emptyState.frame = scrollView.frame
     footer.frame = NSRect(x: 16, y: height + (Self.footerHeight - 16) / 2, width: max(0, bounds.width - 32), height: 16)
     let width = max(0, scrollView.contentSize.width - ArchiveMetrics.listLeading - ArchiveMetrics.listTrailing)
     var y = ArchiveMetrics.stripAbove
@@ -303,11 +303,6 @@ final class BoostsBoardView: NSView {
     }
     list.frame = NSRect(x: 0, y: 0, width: scrollView.contentSize.width,
                         height: max(scrollView.contentSize.height, y + 6))
-    let middle = bounds.width / 2, textWidth = max(0, min(320, bounds.width - 32))
-    let top = ((height - 114) / 2).rounded()
-    emptyTile.frame.origin = NSPoint(x: (middle - 22).rounded(), y: top)
-    emptyTitle.frame = NSRect(x: middle - textWidth / 2, y: top + 56, width: textWidth, height: 20)
-    emptyDetail.frame = NSRect(x: middle - textWidth / 2, y: top + 80, width: textWidth, height: 34)
   }
 
   override func viewDidChangeEffectiveAppearance() {

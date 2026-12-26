@@ -13,8 +13,11 @@ final class BoostPanelController {
   private weak var anchor: URLBarView?
   private var monitor: Any?
   private var observers: [any NSObjectProtocol] = []
+  private var saidReload = false
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
   var needsReload: @MainActor () -> Bool = { false }
+  /// Has VoiceOver say something; tests replace it.
+  var announce: @MainActor (String) -> Void = { AXAnnouncement.post($0, priority: .medium) }
   var onReturnFocus: (@MainActor () -> Void)?
   var onHideElement: (@MainActor () -> Void)?
   var onCode: (@MainActor () -> Void)?
@@ -48,6 +51,14 @@ final class BoostPanelController {
     OpenPopover.didOpen(self, view: shell.body)
     if let first = view.firstControl { shell.panel.makeFirstResponder(first) }
     watch(parent)
+    sayReload()
+  }
+
+  /// Once for the line about the reload, whenever it appears.
+  private func sayReload() {
+    let isShown = view?.model?.needsReload == true
+    if isShown, !saidReload, let view { announce(view.reloadLabel.stringValue) }
+    saidReload = isShown
   }
 
   func hide(keyboard: Bool) {
@@ -56,6 +67,7 @@ final class BoostPanelController {
     self.shell = nil
     view = nil
     site = nil
+    saidReload = false
     OpenPopover.didClose(self)
     let window = shell.panel
     if window.isKeyWindow, let parent = window.parent, parent.isVisible { parent.makeKey() }
@@ -68,6 +80,7 @@ final class BoostPanelController {
     guard let view, let site else { return }
     view.reload(model(for: site))
     place()
+    sayReload()
   }
 
   private func model(for site: String) -> BoostPanelModel {

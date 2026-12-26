@@ -6,7 +6,7 @@ import EngineAPI
 /// pointer belongs to the page everywhere else: the engine reports what it is on.
 @MainActor
 final class BoostPickerView: NSView {
-  static let barHeight: CGFloat = 40
+  static let barHeight = ControlStyle.barHeight
   static let barTop: CGFloat = 12
   static let labelHeight: CGFloat = 36
   static let outlineGap: CGFloat = 2
@@ -59,6 +59,7 @@ final class BoostPickerView: NSView {
       button.target = self
       button.action = action
     }
+    for button in [undoButton, doneButton] { button.ringGap = ControlStyle.barRingGap }
     undoButton.setAccessibilityIdentifierWithCell(AXID.Boosts.pickerUndo)
     doneButton.setAccessibilityIdentifierWithCell(AXID.Boosts.pickerDone)
     bar.setAccessibilityElement(true)
@@ -142,8 +143,8 @@ final class BoostPickerView: NSView {
     let width = min(max(0, bounds.width - 16), fixed + prompt)
     bar.frame = NSRect(x: ((bounds.width - width) / 2).rounded(), y: Self.barTop, width: width, height: Self.barHeight)
     glyph.frame = NSRect(x: padding, y: (Self.barHeight - 16) / 2, width: 16, height: 16)
-    promptLabel.frame = NSRect(x: padding + 24, y: 11, width: max(0, min(prompt, width - fixed)), height: 17)
-    countLabel.frame.origin = NSPoint(x: promptLabel.frame.maxX + 12, y: 12)
+    promptLabel.frame = NSRect(x: padding + 24, y: 9, width: max(0, min(prompt, width - fixed)), height: 17)
+    countLabel.frame.origin = NSPoint(x: promptLabel.frame.maxX + 12, y: 10)
     buttons.placeRow(in: NSRect(x: 0, y: 0, width: width - end, height: Self.barHeight), at: .trailing)
   }
 

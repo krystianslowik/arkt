@@ -631,10 +631,16 @@ final class BoostsWindowTests: XCTestCase {
 
   func testThePanelOffersAReloadForAnotherScript() throws {
     center.change("fieldguide.example") { $0.script = "a()"; $0.scriptSchemes = ["https"] }
+    var said: [String] = []
+    boosts.panel.announce = { said.append($0) }
     let view = try openPanel()
     XCTAssertFalse(view.reloadButton.isHidden)
+    center.change("fieldguide.example") { $0.font = .serif }
+    XCTAssertEqual(said, ["JavaScript changes after a reload."], "once, not with every change")
     view.reloadButton.performClick(nil)
     XCTAssertTrue(view.reloadButton.isHidden)
+    center.change("fieldguide.example") { $0.script = "b()" }
+    XCTAssertEqual(said.count, 2, "the line came again")
     XCTAssertEqual(engine.snapshot(of: tab)?.isLoading, true)
   }
 

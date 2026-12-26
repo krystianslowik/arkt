@@ -203,7 +203,7 @@ final class BoostCodePane: NSView, NSTextViewDelegate {
 
   override func layout() {
     super.layout()
-    let flavor = archiveFlavor, inset: CGFloat = 14, width = max(0, bounds.width - 2 * inset)
+    let flavor = archiveFlavor, inset = BoostMetrics.inset, width = max(0, bounds.width - 2 * inset)
     ArchiveMotion.set {
       layer?.backgroundColor = ShellTokens.panelSurface.resolve(flavor).cgColor
       edge.layer?.backgroundColor = ShellTokens.sidebarDivider.resolve(flavor).cgColor
@@ -258,7 +258,7 @@ final class BoostCodePane: NSView, NSTextViewDelegate {
 
   // MARK: Motion
 
-  static let motionDuration: CFTimeInterval = 0.22
+  static let motionDuration = PopoverMotion.openDuration
   static let reducedDuration: CFTimeInterval = 0.15
   static let motionOffset: CGFloat = 12
 

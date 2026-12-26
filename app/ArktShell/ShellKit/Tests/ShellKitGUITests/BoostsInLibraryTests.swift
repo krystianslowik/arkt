@@ -135,18 +135,46 @@ final class BoostsInLibraryTests: XCTestCase {
     section.setSearchText("serif")
     XCTAssertEqual(section.board.rows.map(\.boost.site), ["atlas.example"])
     section.setSearchText("nothing")
-    XCTAssertEqual(section.board.emptyTitle.stringValue, "No matches")
-    XCTAssertFalse(section.board.emptyTitle.isHidden)
+    XCTAssertEqual(section.board.emptyState.titleField.stringValue, "No results")
+    XCTAssertEqual(section.board.emptyState.detailField.stringValue,
+                   "Nothing in Boosts matches \u{201C}nothing\u{201D}.")
+    XCTAssertFalse(section.board.emptyState.isHidden)
     library?.cancelOperation(nil)
     XCTAssertEqual(section.board.rows.count, 3)
-    XCTAssertTrue(section.board.emptyTitle.isHidden)
+    XCTAssertTrue(section.board.emptyState.isHidden)
     XCTAssertEqual(library?.window?.isVisible, true)
+  }
+
+  func testASearchSaysHowManyItFoundWhileTheSectionShows() throws {
+    let section = try show()
+    var said: [String] = []
+    section.announce = { said.append($0) }
+    section.setSearchText("example")
+    section.setSearchText("example ")
+    section.setSearchText("news")
+    section.setSearchText("nothing")
+    section.setSearchText("")
+    XCTAssertEqual(said, ["3 results", "1 result", "No results"], "not twice for the same text, not for none")
+    library?.show(section: .downloads)
+    section.setSearchText("news")
+    XCTAssertEqual(said.count, 3)
+  }
+
+  /// The row says the site and what is changed; its labels would say them again.
+  func testARowIsSaidOnce() throws {
+    for row in try show().board.rows {
+      XCTAssertEqual(row.accessibilityLabel()?.hasPrefix("\(row.boost.shownSite), \(row.boost.summary)"), true)
+      for label in [row.siteLabel, row.summaryLabel] {
+        XCTAssertFalse(label.isAccessibilityElement())
+        XCTAssertEqual(label.cell?.isAccessibilityElement(), false)
+      }
+    }
   }
 
   func testWithoutBoostsItSaysHowToMakeOne() throws {
     for site in center.boosts.map(\.site) { center.remove(site) }
     let section = try show()
-    XCTAssertEqual(section.board.emptyTitle.stringValue, "No Boosts yet")
+    XCTAssertEqual(section.board.emptyState.titleField.stringValue, "No Boosts yet")
     XCTAssertTrue(section.board.scrollView.isHidden)
   }
 

@@ -35,6 +35,8 @@ extension EngineContract {
   }
 
   /// The engine makes such a window by itself: the shell hears of it too late to keep its first page free of Boosts.
+  /// This checks only what holds once the window has settled. That its first page gets none either is for the engine's
+  /// smoke case.
   public static func noBoostInAWindowAnExcludedOneOpens(_ h: EngineHarness) async throws {
     guard let open = h.engineOpenWindow else { throw ContractNotApplicable(driver: "engineOpenWindow") }
     let engine = h.makeEngine()

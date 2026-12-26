@@ -307,15 +307,15 @@ final class BoostHiddenRow: NSView {
   }
 }
 
-/// The brush on its tile: the panel's header and the Library's rows without a letter.
+/// A symbol on its tile, in the headers of the panel and the code pane.
 @MainActor
 final class BoostTile: NSView {
   private let glyph = NSImageView()
   private let symbolName: String
 
-  init(symbolName: String = LibrarySection.boosts.symbolName, side: CGFloat = BoostMetrics.tile) {
+  init(symbolName: String = LibrarySection.boosts.symbolName) {
     self.symbolName = symbolName
-    super.init(frame: NSRect(x: 0, y: 0, width: side, height: side))
+    super.init(frame: NSRect(x: 0, y: 0, width: BoostMetrics.tile, height: BoostMetrics.tile))
     wantsLayer = true
     ControlStyle.round(layer, corner: ControlStyle.normal.corner)
     glyph.imageScaling = .scaleNone
