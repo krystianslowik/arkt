@@ -46,7 +46,7 @@ extension SettingsWindowController {
         item.isEnabled = hasKey && canChange && !isOff
         // A command that is always Arkt's shows that one line, with the reason.
         item.isHidden = !canChange && priority != .arkt
-        item.subtitle = !canChange ? ShortcutPriority.fixedReason : isOff ? ShortcutPriority.websiteReason : nil
+        item.subtitle = !canChange ? editor.fixedReason(for: id) : isOff ? ShortcutPriority.websiteReason : nil
       }
     }
     for (id, popUp) in shortcutPriorityPopUps {

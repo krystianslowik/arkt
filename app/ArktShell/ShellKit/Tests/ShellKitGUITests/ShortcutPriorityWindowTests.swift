@@ -162,7 +162,7 @@ final class ShortcutPriorityWindowTests: XCTestCase {
     engine.reportsPageKeys = true
     let harness = EngineHarnessWindow(try EngineWorld.make().sidebar, engine: engine)
     close.append { harness.controller.close() }
-    let runs = Runs(), menu = NSMenu(), top = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
+    let runs = Runs(), menu = ShortcutMenu(), top = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
     let sub = NSMenu(title: "View")
     let item = NSMenuItem(title: "Reload", action: #selector(Runs.run(_:)), keyEquivalent: "j")
     item.keyEquivalentModifierMask = flags
@@ -216,6 +216,39 @@ final class ShortcutPriorityWindowTests: XCTestCase {
     XCTAssertEqual(page.runs.count, 0, "the page used it")
     page.harness.engine.pressPageKey(page.event, in: page.tab, used: false)
     XCTAssertEqual(page.runs.count, 1)
+  }
+
+  /// "Press twice" runs the command once, whether the page leaves the first press before the second one or after it;
+  /// with Command the engine asks the menu, without it the window's host.
+  func testPressTwiceRunsTheCommandOnce() throws {
+    XCTAssertTrue(MainMenu.make(commands: AppCommands()).menu is ShortcutMenu, "the app's menu counts them")
+    for flags: NSEvent.ModifierFlags in [.command, [.control, .option]] {
+      let page = try page(flags), window = try XCTUnwrap(page.harness.controller.window)
+      page.model.setPriority(.pressTwice, for: reload)
+      func press(at time: TimeInterval) throws -> (event: NSEvent, isTaken: Bool) {
+        let event = try key("j", flags, code: 38, at: time, in: window)
+        return (event, window.performKeyEquivalent(with: event))
+      }
+      let left = try press(at: 1)
+      XCTAssertFalse(left.isTaken)
+      page.harness.engine.pressPageKey(left.event, in: page.tab, used: false)
+      XCTAssertEqual(page.runs.count, 1, "the page left it")
+      XCTAssertTrue(try press(at: 1.5).isTaken, "not the page's either")
+      XCTAssertEqual(page.runs.count, 1, "on, and not off again")
+
+      let slow = try press(at: 5)
+      XCTAssertFalse(slow.isTaken)
+      XCTAssertTrue(try press(at: 5.5).isTaken)
+      XCTAssertEqual(page.runs.count, 2)
+      page.harness.engine.pressPageKey(slow.event, in: page.tab, used: false)
+      XCTAssertEqual(page.runs.count, 2, "the page's answer came late")
+
+      let used = try press(at: 9)
+      page.harness.engine.pressPageKey(used.event, in: page.tab, used: true)
+      XCTAssertEqual(page.runs.count, 2)
+      XCTAssertTrue(try press(at: 9.5).isTaken)
+      XCTAssertEqual(page.runs.count, 3)
+    }
   }
 
   func testAUsedKeyOffersToEditTheShortcut() throws {

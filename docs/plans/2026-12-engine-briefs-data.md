@@ -823,6 +823,9 @@ it works today for keys with Command. The engine half is contract rule 40, `repo
 2. **Used by the page:** call `keyDownUsedByPage` for the keys of `NSEvent.isPageShortcut` that the page handled. Where Chromium tells this
    was not read. The first place to look is `RenderWidgetHost::InputEventObserver`, which hears each acknowledged event. (assumption)
 3. **Never tell typing.** Only keys with Command or Control, and F1 to F20, leave the engine.
+4. **Not the docked Developer Tools (#1261).** A key they use is not used by the page: do not tell it, or Command-F in the tools shows
+   the toast.
+5. **Give back the same event.** The shell knows a late answer by the event's own time, so "Press twice" runs the command once.
 
 **Keys the engine keeps for itself.** Only six commands are fixed: Quit, Close Tab, Close Window, New Tab, New Window and New Incognito
 Window. The user can give every other key to the page. Chromium also reserves keys before the page sees them (`IsReservedCommandOrKey`),
@@ -833,4 +836,5 @@ Text editing keys (Command-C and the like) count as used by the page. The shell 
 that Settings can change.
 
 **Smoke:** a page that cancels Command-S shows the toast once; a page that does not lets Save Page As open. With Press twice, the first
-Command-S goes to the page and the second within a second opens Save Page As. The same with a Control key.
+Command-S goes to the page and the second within a second opens Save Page As, once. On a page that leaves the key, two quick presses
+open it once too. The same with a Control key.

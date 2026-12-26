@@ -62,33 +62,34 @@ public enum ShortcutCatalog {
   /// Cyrillic layout), by the US key code for the binding's character; Caps Lock changes nothing.
   static func reserves(_ event: NSEvent, in menu: NSMenu?) -> Bool {
     guard let menu, let bound = objc_getAssociatedObject(menu, &bindingKey) as? MenuBinding,
-          event.type == .keyDown else { return false }
-    let typed = [event.characters(byApplyingModifiers: []), event.charactersIgnoringModifiers].compactMap { $0 }
+          let press = ShortcutPress(event) else { return false }
     return bound.model.catalog.contains { definition in
       guard case .binding? = bound.model.overrides[definition.id],
             let binding = bound.model.binding(for: definition.id) else { return false }
-      return matches(binding, typed: typed, keyCode: Int(event.keyCode), modifiers: event.modifierFlags)
+      return matches(binding, typed: press.typed, keyCode: press.keyCode, modifiers: press.modifiers)
     }
   }
 
   /// The command whose key `event` is and what the user chose for it (#441); nil without a choice.
   static func chosenPriority(for event: NSEvent,
                              in menu: NSMenu?) -> (id: ShortcutActionID, priority: ShortcutPriority)? {
-    guard event.type == .keyDown, let model = menu.flatMap(boundModel(of:)), !model.priorities.isEmpty else {
-      return nil
-    }
-    return command(for: event, among: model.priorities.keys.lazy.filter(model.canChangePriority), of: model)
+    ShortcutPress(event).flatMap { chosenPriority(for: $0, in: menu) }
+  }
+
+  static func chosenPriority(for press: ShortcutPress,
+                             in menu: NSMenu?) -> (id: ShortcutActionID, priority: ShortcutPriority)? {
+    guard let model = menu.flatMap(boundModel(of:)), !model.priorities.isEmpty else { return nil }
+    return command(for: press, among: model.priorities.keys.lazy.filter(model.canChangePriority), of: model)
       .map { ($0, model.priority(for: $0)) }
   }
 
-  /// The first of `ids` whose key `event` is.
-  static func command(for event: NSEvent, among ids: some Sequence<ShortcutActionID>,
+  /// The first of `ids` whose key `press` is.
+  static func command(for press: ShortcutPress, among ids: some Sequence<ShortcutActionID>,
                       of model: ShortcutEditorModel) -> ShortcutActionID? {
-    let typed = [event.characters(byApplyingModifiers: []), event.charactersIgnoringModifiers].compactMap { $0 }
-    return ids.first { id in
+    ids.first { id in
       guard let binding = model.binding(for: id) else { return false }
       return [binding, binding.canonical].contains {
-        matches($0, typed: typed, keyCode: Int(event.keyCode), modifiers: event.modifierFlags)
+        matches($0, typed: press.typed, keyCode: press.keyCode, modifiers: press.modifiers)
       }
     }
   }

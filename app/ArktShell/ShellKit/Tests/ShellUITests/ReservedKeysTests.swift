@@ -189,9 +189,9 @@ struct ReservedKeysTests {
     let spaces = SpacesMenu(leading: [], trailing: [])
     spaces.entries = { (0..<12).map { SpacesMenu.Entry(id: SpaceID(), title: "S\($0)") } }
     spaces.refreshList()
-    let items = Self.flattened(spaces.items + SplitMenu.items())
+    let items = Self.flattened(spaces.items + SplitMenu.items() + TabsMenu.items())
     let keyed = items.filter { !$0.keyEquivalent.isEmpty && !$0.keyEquivalentModifierMask.contains(.command) }
-    #expect(keyed.count >= 9 + 8, "the Space and Split View items carry keys")
+    #expect(keyed.count >= 9 + 8 + 1, "the Space and Split View items and Reveal Current Tab carry keys")
     for item in keyed {
       let reserved = keys.matches(keyCode: UInt16.max, character: item.keyEquivalent,
                                   modifiers: item.keyEquivalentModifierMask)

@@ -320,7 +320,7 @@ extension SettingsWindowController {
           let popUp = isChanged && editor.canChangePriority(of: id)
             ? [shortcutPriorityPopUp(for: id, title: entry.displayTitle)] : []
           let row = SettingsRowView(label: entry.title,
-                                    caption: isChanged && popUp.isEmpty ? ShortcutPriority.fixedReason : nil,
+                                    caption: isChanged && popUp.isEmpty ? editor.fixedReason(for: id) : nil,
                                     trailing: popUp + [button])
           row.menu = button.menu
           return row

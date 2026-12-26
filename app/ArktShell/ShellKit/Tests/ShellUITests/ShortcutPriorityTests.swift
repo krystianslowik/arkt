@@ -59,7 +59,7 @@ struct ShortcutPriorityTests {
 
   /// Wrapped: a mutating call cannot be a whole expectation.
   private func menuFirst(_ router: inout ShortcutRouter, _ event: NSEvent, _ rig: Rig) -> Bool {
-    router.menuComesFirst(for: event, in: rig.menu, reserved: .arkt)
+    router.turn(for: event, in: rig.menu, reserved: .arkt) == .menu
   }
 
   // MARK: What a command has
@@ -285,6 +285,60 @@ struct ShortcutPriorityTests {
     #expect(!menuFirst(&router, try press("f", at: 10), rig))
     #expect(!menuFirst(&router, try press("f", at: 10.3, isRepeat: true), rig))
     #expect(menuFirst(&router, try press("f", at: 10.6), rig), "pressed again after the hold")
+  }
+
+  /// The repeats of the second press must not reach the page, nor run the command again.
+  @Test func theSecondPressHeldStaysAwayFromThePage() throws {
+    let rig = try makeRig()
+    defer { rig.close() }
+    rig.model.setPriority(.pressTwice, for: find)
+    var router = ShortcutRouter(), turns: [ShortcutRouter.Turn] = []
+    let presses = [(10, false), (10.3, true), (10.6, false), (10.9, true), (11, true), (12, false), (12.3, true)]
+    for (time, isRepeat) in presses {
+      let event = try press("f", at: time, isRepeat: isRepeat)
+      turns.append(router.turn(for: event, in: rig.menu, reserved: .arkt))
+    }
+    #expect(turns == [.page, .page, .menu, .nobody, .nobody, .page, .page])
+  }
+
+  /// The page left the first press and the command ran: the second one is swallowed, a third starts again.
+  @Test func aSecondPressAfterTheCommandRanIsNobodys() throws {
+    let rig = try makeRig()
+    defer { rig.close() }
+    rig.model.setPriority(.pressTwice, for: find)
+    var router = ShortcutRouter(), turns: [ShortcutRouter.Turn] = []
+    for (time, isLeft) in [(10, true), (10.4, false), (10.8, false), (11.2, false)] {
+      turns.append(router.turn(for: try press("f", at: time), in: rig.menu, reserved: .arkt))
+      if isLeft { rig.model.presses.noteRun(of: find, at: time) }
+    }
+    #expect(turns == [.page, .nobody, .page, .menu])
+    #expect(rig.model.presses.isLate(find, at: 10.8) && !rig.model.presses.isLate(find, at: 11.2))
+  }
+
+  /// With the system-wide shortcut on, macOS takes Option-Command-N before any window (#354).
+  @Test func theSystemWideShortcutHasNoChoice() throws {
+    let little = ShortcutCommands.newLittleArktWindow, suite = "dev.arkt.tests.priority.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let key = ShortcutBinding(key: "n", modifiers: [.command, .option])
+    let model = ShortcutEditorModel(
+      catalog: [ShortcutDefinition(id: little, title: "New Little Arkt Window", defaultBinding: key)],
+      defaults: defaults)
+    model.setPriority(.pressTwice, for: little)
+    model.setLittleArktHotKey(isOn: true)
+    #expect(!model.canChangePriority(of: little) && model.priority(for: little) == .arkt)
+    #expect(model.fixedReason(for: little) == "Works in every app, so no page gets it.")
+    model.setBinding(ShortcutBinding(key: "j", modifiers: .command), for: little)
+    #expect(model.priority(for: little) == .pressTwice, "another key is the window's again")
+    model.setBinding(key, for: little)
+    model.setLittleArktHotKey(isOn: false)
+    #expect(model.priority(for: little) == .pressTwice, "the choice was kept")
+  }
+
+  /// Control-Space has no Command, so a page that left it would lose Reveal Current Tab.
+  @Test func revealCurrentTabIsArktFirst() {
+    #expect(ReservedKeys.arkt.contains(ShortcutBinding(key: " ", modifiers: .control)))
+    #expect(!ReservedKeys.arkt.contains(ShortcutBinding(key: " ", modifiers: [])))
   }
 
   // MARK: A page used the key (BH-195)

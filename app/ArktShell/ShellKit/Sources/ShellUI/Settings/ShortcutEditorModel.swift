@@ -99,6 +99,8 @@ public final class ShortcutEditorModel {
   /// The engine tells every shortcut a page left, also one without Command (`EngineClient.reportsPageKeys`).
   public var pagesReturnAllKeys = false
   private var usedByPage: Set<ShortcutActionID> = []
+  /// The "press twice" commands that ran.
+  var presses = ShortcutPresses()
   /// Saved requests that cannot currently be applied without taking a noneditable command's key.
   public private(set) var blockedOverrides: [ShortcutActionID: [ProtectedConflict]] = [:]
   public var pendingShortcut: ShortcutBinding? { pendingBinding }
@@ -120,6 +122,7 @@ public final class ShortcutEditorModel {
   private var pendingBinding: ShortcutBinding?
   /// Settings > General > Links: the system-wide Option-Command-N (#354) is on. It takes the key before any menu.
   private var littleArktHotKeyIsOn = false
+  private static let littleArktHotKey = ShortcutBinding(key: "n", modifiers: [.command, .option])
   private let defaults: UserDefaults
   private var observers: [UUID: @MainActor () -> Void] = [:]
 
@@ -177,7 +180,15 @@ public final class ShortcutEditorModel {
   /// Quitting, closing and opening stay Arkt's whatever key they have, so no page can hold the user
   /// (`ShortcutCommands.alwaysArktFirst`). Every other command's key can be given to the page.
   public func canChangePriority(of id: ShortcutActionID) -> Bool {
-    !ShortcutCommands.alwaysArktFirst.contains(id) && catalog.contains { $0.id == id }
+    fixedReason(for: id) == nil && catalog.contains { $0.id == id }
+  }
+
+  /// Why the command has no choice; nil when it has one.
+  func fixedReason(for id: ShortcutActionID) -> String? {
+    if ShortcutCommands.alwaysArktFirst.contains(id) { return ShortcutPriority.fixedReason }
+    guard littleArktHotKeyIsOn, id == ShortcutCommands.newLittleArktWindow, binding(for: id) == Self.littleArktHotKey
+    else { return nil }
+    return ShortcutPriority.systemWideReason        // macOS takes the key before any window
   }
 
   /// Website first runs the command when the page leaves the key, which an engine may tell only for one with Command.
@@ -447,7 +458,7 @@ public final class ShortcutEditorModel {
 
   /// Who holds `binding` and cannot lose it to `id`.
   private func protectedOwners(of binding: ShortcutBinding, for id: ShortcutActionID) -> [ProtectedConflict] {
-    let hotKey = ShortcutBinding(key: "n", modifiers: [.command, .option])
+    let hotKey = Self.littleArktHotKey
     guard littleArktHotKeyIsOn, id != ShortcutCommands.newLittleArktWindow, binding == hotKey else {
       return protectedOwners?(binding) ?? []
     }
