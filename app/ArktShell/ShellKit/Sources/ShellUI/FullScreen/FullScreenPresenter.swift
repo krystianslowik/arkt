@@ -38,7 +38,12 @@ final class FullScreenPresenter {
     guard let screen = window?.screen else { return false }
     return NSEvent.mouseLocation.y >= screen.frame.maxY - 1
   }
-  var toggleFullScreen: @MainActor (NSWindow) -> Void = { $0.toggleFullScreen(nil) }
+  /// Leaves by AppKit. Never while the window is out already: that would enter full screen again.
+  var leaveWithoutEngine: @MainActor (NSWindow) -> Void = { window in
+    if window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
+  }
+  /// How long the engine gets to start leaving before the shell does it.
+  static let engineGrace: TimeInterval = 0.5
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
   var announce: @MainActor (String) -> Void = { text in
     NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
@@ -49,6 +54,7 @@ final class FullScreenPresenter {
   private(set) var model = FullScreenModel()
   private(set) var view: FullScreenHintView?
   private var cancelTimer: (@MainActor () -> Void)?
+  private var cancelLeaving: (@MainActor () -> Void)?
   private var monitor: Any?
   private var observers: [any NSObjectProtocol] = []
 
@@ -64,6 +70,7 @@ final class FullScreenPresenter {
 
   isolated deinit {
     cancelTimer?()
+    cancelLeaving?()
     if let monitor { NSEvent.removeMonitor(monitor) }
     observers.forEach(NotificationCenter.default.removeObserver)
   }
@@ -94,6 +101,8 @@ final class FullScreenPresenter {
   private func windowLeft() {
     if let monitor { NSEvent.removeMonitor(monitor) }
     monitor = nil
+    cancelLeaving?()
+    cancelLeaving = nil
     change { $0.windowLeft() }
   }
 
@@ -156,13 +165,18 @@ final class FullScreenPresenter {
     if leaves { leave() }
   }
 
-  /// Through the engine, which also ends a page's full screen; a window that has shown no page yet has none.
+  /// Through the engine, which keeps its own state right; a window that has shown no page yet has none. An engine that
+  /// does not start leaving in time must not keep the user in.
   private func leave() {
     guard let window else { return }
-    if let id = engineWindow() {
-      engine.fullScreen?.exitFullScreen(in: id)
-    } else {
-      toggleFullScreen(window)
+    guard let id = engineWindow() else { return leaveWithoutEngine(window) }
+    engine.fullScreen?.exitFullScreen(in: id)
+    guard model.isFullScreen else { return }           // left at once
+    cancelLeaving?()
+    cancelLeaving = schedule(Self.engineGrace) { [weak self] in
+      guard let self, model.isFullScreen, let window = self.window else { return }
+      cancelLeaving = nil
+      leaveWithoutEngine(window)
     }
   }
 

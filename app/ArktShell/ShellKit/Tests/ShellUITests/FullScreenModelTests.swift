@@ -111,13 +111,14 @@ struct FullScreenModelTests {
     #expect(model.advance(to: 11.5) && model.hint == nil && model.deadline == nil)
   }
 
-  /// In a page the engine's own timer leaves: a second one here would leave twice.
-  @Test func holdingInAPageLeavesTheLeavingToTheEngine() {
+  /// In a page the engine's own timer leaves: a second one at the same time would leave twice. Only when it did not a
+  /// second later does the shell.
+  @Test func holdingInAPageLeavesTheLeavingToTheEngineFirst() {
     var model = inFullScreen()
     _ = press(&model, at: 10)
     _ = model.advance(to: 10.5)
     #expect(!model.advance(to: 11.5) && model.hint == .keepHolding)
-    #expect(!model.advance(to: 12.5) && model.hint == nil, "the engine did not leave: the hint is not true any more")
+    #expect(model.advance(to: 12.5) && model.hint == nil)
   }
 
   @Test func lettingGoEarlyKeepsTheHintForASecond() {
@@ -144,6 +145,18 @@ struct FullScreenModelTests {
     #expect(!press(&model, at: 10))
     model.accessChanged(ExclusiveAccess(.window), at: 10.05)
     #expect(!press(&model, at: 10.2) && model.isFullScreen)
+  }
+
+  /// A page's own full screen is the engine's to end, on a tap and on a hold, also while the page takes the Esc key.
+  @Test(arguments: [ExclusiveAccess.Kind.page, .pageTakingEscape, .pointer])
+  func theShellNeverLeavesOnAnEscThatIsThePages(_ kind: ExclusiveAccess.Kind) {
+    var model = inFullScreen()
+    model.accessChanged(ExclusiveAccess(kind, tab: TabID(), host: "films.example"), at: 5)
+    #expect(!press(&model, at: 10, inPage: false) && !press(&model, at: 10.2, inPage: false))
+    #expect(!model.advance(to: 20), "held")
+    // The same key, still down after the page's full screen ended, is no new press.
+    model.accessChanged(ExclusiveAccess(.window), at: 20)
+    #expect(!press(&model, at: 20.1, isRepeat: true, inPage: false) && !model.advance(to: 30))
   }
 
   @Test func escOutsideFullScreenDoesNothing() {

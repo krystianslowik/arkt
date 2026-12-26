@@ -32,30 +32,33 @@ final class FullScreenTests: XCTestCase {
   @MainActor
   private final class Bench {
     var now: TimeInterval = 0
-    var pending: (at: TimeInterval, fire: @MainActor () -> Void)?
+    private(set) var timers: [Int: (at: TimeInterval, fire: @MainActor () -> Void)] = [:]
+    private var lastTimer = 0
     var isEscapeDown = true
     var pointerAtTop = false
     var spoken: [String] = []
-    var toggled = 0
+    var leftWithoutEngine = 0
 
     func attach(_ presenter: FullScreenPresenter, reduceMotion: Bool = false) {
       presenter.now = { self.now }
       presenter.schedule = { delay, fire in
-        self.pending = (self.now + delay, fire)
-        return { self.pending = nil }
+        self.lastTimer += 1
+        let id = self.lastTimer
+        self.timers[id] = (self.now + delay, fire)
+        return { self.timers[id] = nil }
       }
       presenter.isEscapeDown = { self.isEscapeDown }
       presenter.isPointerAtTopEdge = { self.pointerAtTop }
-      presenter.toggleFullScreen = { _ in self.toggled += 1 }
+      presenter.leaveWithoutEngine = { _ in self.leftWithoutEngine += 1 }
       presenter.reduceMotion = { reduceMotion }
       presenter.announce = { self.spoken.append($0) }
     }
 
     func run(to time: TimeInterval) {
-      while let next = pending, next.at <= time {
-        now = max(now, next.at)
-        pending = nil
-        next.fire()
+      while let next = timers.min(by: { $0.value.at < $1.value.at }), next.value.at <= time {
+        now = max(now, next.value.at)
+        timers[next.key] = nil
+        next.value.fire()
       }
       now = time
     }
@@ -133,7 +136,7 @@ final class FullScreenTests: XCTestCase {
     XCTAssertNotNil(fixture.presenter.view)
     fixture.bench.run(to: 4)
     XCTAssertNil(fixture.presenter.view)
-    XCTAssertNil(fixture.bench.pending, "nothing runs once the hint is gone")
+    XCTAssertTrue(fixture.bench.timers.isEmpty, "nothing runs once the hint is gone")
   }
 
   func testTheMenuBarTakesTheHintAway() throws {
@@ -215,7 +218,36 @@ final class FullScreenTests: XCTestCase {
     XCTAssertEqual(fixture.seam.exits, [])
     try tapEscape(fixture, at: 6.3)
     XCTAssertEqual(fixture.seam.exits, [try fixture.id])
-    XCTAssertEqual(fixture.bench.toggled, 0, "never both: the second would enter full screen again")
+    NotificationCenter.default.post(name: NSWindow.willExitFullScreenNotification, object: try fixture.window)
+    fixture.bench.run(to: 20)
+    XCTAssertEqual(fixture.bench.leftWithoutEngine, 0, "never both: the second would enter full screen again")
+  }
+
+  /// A hung engine or page must not keep the user in.
+  func testTheShellLeavesWhenTheEngineDoesNot() throws {
+    let fixture = try make()
+    enter(try fixture.window)
+    try tapEscape(fixture, at: 5)
+    try tapEscape(fixture, at: 5.2)
+    fixture.bench.run(to: 5.6)
+    XCTAssertEqual(fixture.bench.leftWithoutEngine, 0, "the engine's turn first")
+    fixture.bench.run(to: 20)
+    XCTAssertEqual(fixture.bench.leftWithoutEngine, 1, "once")
+  }
+
+  /// The shell only watches: the page's view gets both presses of a double Esc, down and up.
+  func testThePageGetsEveryEsc() throws {
+    let fixture = try make(), window = try fixture.window
+    let page = KeyRecorder(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
+    try XCTUnwrap(fixture.engine.contentView(for: try fixture.tab)).addSubview(page)
+    XCTAssertTrue(window.makeFirstResponder(page), "fixture: focus")
+    enter(window)
+    for _ in 0..<2 {
+      NSApp.sendEvent(try key(in: window))
+      NSApp.sendEvent(try key(up: true, in: window))
+    }
+    XCTAssertEqual(page.keys, ["down", "up", "down", "up"])
+    XCTAssertEqual(fixture.seam.exits, [try fixture.id], "and the shell saw them too")
   }
 
   func testAWindowWithoutAPageLeavesByItself() throws {
@@ -224,7 +256,8 @@ final class FullScreenTests: XCTestCase {
     enter(try fixture.window)
     try tapEscape(fixture, at: 5)
     try tapEscape(fixture, at: 5.2)
-    XCTAssertEqual(fixture.bench.toggled, 1)
+    XCTAssertEqual(fixture.bench.leftWithoutEngine, 1)
+    XCTAssertEqual(fixture.seam.exits, [])
   }
 
   /// With the keyboard in the page the engine's own timer leaves; outside it the shell's does.
@@ -349,6 +382,13 @@ final class FullScreenTests: XCTestCase {
       }
     }
   }
+}
+
+private final class KeyRecorder: NSView {
+  var keys: [String] = []
+  override var acceptsFirstResponder: Bool { true }
+  override func keyDown(with event: NSEvent) { keys.append("down") }
+  override func keyUp(with event: NSEvent) { keys.append("up") }
 }
 
 private final class FocusableView: NSView {

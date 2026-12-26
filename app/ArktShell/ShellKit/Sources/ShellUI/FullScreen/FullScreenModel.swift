@@ -23,7 +23,8 @@ struct FullScreenModel: Equatable {
 
   private struct Press: Equatable {
     var start: TimeInterval
-    /// The shell leaves at the end of the hold; false while a page has the keyboard, where the engine's own timer does.
+    /// The shell leaves at the end of the hold; false while a page has the keyboard, where the engine's own timer does
+    /// and the shell only steps in when it did not.
     var leavesWhenHeld: Bool
   }
 
@@ -107,13 +108,14 @@ struct FullScreenModel: Equatable {
     guard let press, now >= press.start + Self.holdHintDelay else { return false }
     if now >= press.start + endOfHold(press) {
       forgetKeys()
-      return press.leavesWhenHeld
+      return true
     }
     if hint != .keepHolding { show(.keepHolding, at: now) }
     return false
   }
 
-  /// The engine leaves by itself in a page; when it did not a second later, the hint says something untrue and goes.
+  /// The engine leaves by itself in a page. When it did not a second later, the shell does: the way out must not
+  /// depend on the engine.
   private func endOfHold(_ press: Press) -> TimeInterval { Self.holdToLeave + (press.leavesWhenHeld ? 0 : 1) }
 
   private mutating func show(_ new: Hint, at now: TimeInterval) {

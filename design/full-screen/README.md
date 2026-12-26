@@ -78,3 +78,20 @@ only, and the key does not fill; the text "Keep holding" says it.
 
 The text is announced once, when the hint appears, with "Escape" for the key. "Keep holding" is announced too. The bar is
 not an element of its own.
+
+## Built, not drawn
+
+The shell half is built (#613, #626). Hints and Esc wait for the engine half; Fn-F and new full screen windows do not.
+
+- **The shell reads Esc itself.** Its window sees every key before the page, and passes every one on. So it can count two
+  presses and time "Keep holding" without a signal from the engine, and it knows when an Esc closed something first. The
+  engine still leaves by itself after 1.5 s while a page has the focus.
+- **The way out does not depend on the engine.** When the engine has not started to leave 0.5 s after it was asked, or a
+  second after its own 1.5 s, the shell leaves. A page's own full screen and a hidden pointer stay the engine's to end.
+- While the window is in full screen, Esc does not stop a loading page, not on a single press either. Command-period does.
+- Another key between two presses breaks the pair, and so does a field that is being edited.
+- The hint goes when the pointer touches the screen's top edge, which is what brings the menu bar down.
+- Little Arkt windows get the same hints. A window with a place of its own (a popup, a tab dragged out) does not open full
+  screen.
+- **Still open:** holding an Esc that closed a Peek or the find bar can leave full screen while the page has the focus,
+  because the engine's timer starts at the key-down. That needs the engine part named above.
