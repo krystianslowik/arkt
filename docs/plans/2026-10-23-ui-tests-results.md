@@ -1032,6 +1032,85 @@ Promotion, as of this run: the `UI tests (informative)` job has been green on 26
 (`-test-iterations 20 -run-tests-until-failure`) and the maintainer decision in #161 remain; this change does not
 remove `continue-on-error`, does not add `ui-tests` to the gate and does not edit `CONTRIBUTING.md`.
 
+### The report again on 2026-12-26
+
+Nothing in the script had to change. `parity-report.sh` read the saved results of the runs below, and
+`parity-report-test.sh` passes.
+
+| | 2026-10-26 (40329967087) | 2026-12-25 (51796136563, `4529f8c1`) |
+|---|---:|---:|
+| Tests, skipped, failed | 45, 1, 0 | 71, 2, 0 |
+| Rows passing | 27 | 47 |
+| Rows failing | 0 | 0 |
+| Rows deferred | 24 | 25 |
+| Rows not covered | 295 | 274 |
+| Suite | 16 min 39 s | 32 min 18 s |
+| Job | 19 min 11 s | 33 min 23 s |
+
+**The suite is over the plan's budget of 20 minutes**, and the job was about 7 minutes under its time limit of 40. Four
+archive tests have been added since. The limit is now 60 minutes, so that a full run ends with a result.
+
+**Where the time goes** (from the logs of 51796136563, 51720104151 and 51607419271, which agree within a minute):
+
+| Part of `xcodebuild test`, run 51796136563 | Time |
+|---|---:|
+| Packages and build, before the first test | 3 min 27 s |
+| The second before a look in our own waits (949 times, 917 of them the first look) | 16 min 57 s |
+| Keys, clicks and the runner's waits for an idle app | 6 min 23 s |
+| Reading the accessibility tree, and everything else inside the tests | 4 min 9 s |
+| 90 app starts, up to the app being idle | 1 min 0 s |
+| Ending the app | 0 min 49 s |
+
+There are no retries, and the only fixed wait written as one is the 2 s check that a persistent toast stays. The hidden
+one was in the shared wait: an `XCTNSPredicateExpectation` looks for the first time after one second, also when the
+condition already holds. Steps without such a wait follow the app being idle after 0.01 s, steps with one after 1.03 s
+(medians).
+
+The slowest ten, with the seconds of each that were such pauses:
+
+| Test | Time | Pauses |
+|---|---:|---:|
+| `testRecorderCapturesSettingsCommandKeysBeforePaneAndCloseRouting` | 143 s | 103 s |
+| `testSettingsOverrideClearResetAndReloadDriveNewTabCommand` | 106 s | 60 s |
+| `test_KB085_optEnterOpensURLInNewTab` | 76 s | 42 s |
+| `test_onboarding_arcBranchImportsAndLandsInTheBrowser` | 65 s | 32 s |
+| `test_BH104_BH110_switchToTabRow` | 55 s | 28 s |
+| `test_KB085_downWrapsFromLastToFirst` | 53 s | 23 s |
+| `test_E_issue301_newEmptySpaceClearsContentAndRestoresLiveTab` | 52 s | 35 s |
+| `test_BH086_restoreReturnsTabWithToast` | 44 s | 19 s |
+| `test_371_escClearsTheQueryThenCloses` | 40 s | 22 s |
+| `test_GS043_BH071_hoverXArchivesTodayTab` | 38 s | 14 s |
+
+**What changed.**
+
+- `Waits.until` looks once before it starts the expectation. **Estimate, not measured:** at most 16 min a run (917 first
+  looks, 983 s). Waits whose condition does not hold yet at the first look still take their second, and the log cannot
+  say how many those are.
+- Checks that something did not happen (no tab added, no second request, Back stays disabled) had relied on that second.
+  Each now has `Waits.stays` before it, which watches for a second on purpose; the old assertions are unchanged. Costs
+  about 45 s a run (estimate). No test was dropped.
+- Three one-time reads of a "loaded" or "current" value after a wait are now waits for the same value.
+- Not changed: the build. The job builds once and its test step uses that build; the app job runs on another machine, and
+  handing its product over would save at most the 3 min above and make this job wait for that one.
+- Not changed: looking more often than once a second after the first look. It would save part of what is left, but asks
+  the app more often. Decide after a full run shows how many waits still take their second.
+
+**Four deferred rows, checked against the code:**
+
+| Row | Now | Why |
+|---|---|---|
+| KB-031, KB-032 | UI test | Bound since #294 (Cmd-[, Cmd-]) and #948 (Cmd-Left, Cmd-Right). The Back / Forward test now also presses all four keys and is named `test_BH032_KB031_KB032_backForwardFollowHistoryByButtonAndKey` |
+| GS-001, BH-040 | not covered | Built, and tested in `SpacePagerTests` with scripted scroll events. XCUITest cannot send a swipe with phases, and #26 is closed. The skipped probe stays, without the row in its name |
+
+That leaves 20 lines in `parity-deferred.txt`: BH-069 (#85) and the split rows (#180).
+
+**Green runs of the whole suite on `main`:** the last six that ran to their end were green. Two were nightly
+(51291799186, 51551090529), four were started by hand (51577844632, 51607419271, 51720104151, 51796136563). Others
+between them never got a macOS runner, so they say nothing about the tests. Before that the nightly job ran into its
+time limit of 40 minutes or got no runner, from 2026-11-09 to 2026-12-22.
+
+Promotion stays the maintainer's decision. The local run of 20 repeats is still missing too.
+
 ## U13: Import from Arc (#178)
 
 Base: `origin/main` at `46f3729`, branch `chore/178-arc-import-ui`. Lands after #289: it merges

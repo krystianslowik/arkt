@@ -199,8 +199,9 @@ final class SpaceSwitchTests: ArktUITestCase {
 
   /// Probe result: `sidebar.page.scroll(byDeltaX: -400, deltaY: 0)` left the Alpha dot selected. The synthesized
   /// scroll's gesture phase was 0, and `SpacePagerView.scrollWheel` ignores an event with an empty phase.
-  func test_GS001_twoFingerSwipeMovesSpace() throws {
-    throw XCTSkip("GS-001: XCUITest scroll has no gesture phases; manual check in #26")
+  /// No row in the name: the swipe (GS-001, BH-040) is covered by `SpacePagerTests` with scripted scroll events.
+  func test_twoFingerSwipeMovesSpace() throws {
+    throw XCTSkip("XCUITest scroll has no gesture phases (probed for #26); SpacePagerTests scripts the swipe")
   }
 
   // MARK: - Seeded launch

@@ -1,7 +1,7 @@
 import XCTest
 
 /// The Toolbar toggle, its menu title, the sidebar URL bar context menu, persistence in the defaults suite and
-/// Back / Forward state (plan U8). Cmd-[ and Cmd-] (KB-031, KB-032) are deferred to #119.
+/// Back / Forward, by button and by key (plan U8).
 ///
 /// Row assertions go through `waitForOutlineRows`.
 final class ToolbarTests: ArktUITestCase {
@@ -88,7 +88,9 @@ final class ToolbarTests: ArktUITestCase {
     XCTAssertTrue(waitFor(Shell.element(relaunched, AXID.Toolbar.root)))
   }
 
-  func test_BH032_backForwardEnabledFollowsHistory() async throws {
+  /// The buttons, then the keys: Cmd-[ and Cmd-], and Cmd-Left and Cmd-Right (#948), which the page declines because no
+  /// text field has the focus.
+  func test_BH032_KB031_KB032_backForwardFollowHistoryByButtonAndKey() async throws {
     let server = try await fixtureServer()
     let app = try launch(try Sandbox())
     try createFirstSpace(in: app)
@@ -124,5 +126,21 @@ final class ToolbarTests: ArktUITestCase {
     XCTAssertTrue(Waits.until("toolbar URL bar holds /p/beta again") { (urlBar.value as? String)?.contains("/p/beta") == true })
     let beta = Shell.todayRow(app, label: FixtureServer.title(ofPage: "beta"))
     waitForOutlineRows("\(beta) to exist after Forward") { beta.exists }
+
+    let keys: [(name: String, press: () -> Void, page: String)] = [
+      ("Cmd-[", { app.typeKey("[", modifierFlags: .command) }, "/p/alpha"),
+      ("Cmd-]", { app.typeKey("]", modifierFlags: .command) }, "/p/beta"),
+      ("Cmd-Left", { app.typeKey(.leftArrow, modifierFlags: .command) }, "/p/alpha"),
+      ("Cmd-Right", { app.typeKey(.rightArrow, modifierFlags: .command) }, "/p/beta"),
+    ]
+    for key in keys {
+      key.press()
+      XCTAssertTrue(Waits.until("toolbar URL bar holds \(key.page) after \(key.name)") {
+        (urlBar.value as? String)?.contains(key.page) == true
+      })
+      let isBack = key.page == "/p/alpha"
+      XCTAssertTrue(waitForEnabled(back, !isBack))
+      XCTAssertTrue(waitForEnabled(forward, isBack))
+    }
   }
 }
