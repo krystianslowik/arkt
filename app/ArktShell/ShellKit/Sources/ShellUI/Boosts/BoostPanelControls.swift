@@ -10,6 +10,8 @@ enum BoostMetrics {
   /// The ring around the chosen swatch: its distance and its line.
   static let swatchRingGap: CGFloat = 4
   static let swatchRing: CGFloat = 2
+  /// Its distance while the keyboard is on the swatch: the focus ring then stands around it.
+  static let swatchRingGapFocused: CGFloat = 1
   static let cellHeight: CGFloat = 48
   static let cellCorner = ShellRadius.panelRow
   static let cellEdge: CGFloat = 1.5
@@ -98,7 +100,7 @@ class BoostChoiceButton: NSButton {
 @MainActor
 final class BoostSwatch: BoostChoiceButton {
   let color: BoostPageColor?
-  private let disc = CAShapeLayer()
+  let disc = CAShapeLayer()
   let ring = CAShapeLayer()
 
   init(color: BoostPageColor?) {
@@ -110,7 +112,7 @@ final class BoostSwatch: BoostChoiceButton {
   }
 
   fileprivate override var ringRadius: CGFloat { BoostMetrics.swatch / 2 }
-  /// As far away as the ring of the chosen swatch, in whose place it stands.
+  /// As far away as the ring of the chosen swatch, which moves in to make room.
   fileprivate override var ringGap: CGFloat { BoostMetrics.swatchRingGap }
 
   override func layout() {
@@ -127,14 +129,15 @@ final class BoostSwatch: BoostChoiceButton {
       } else {
         disc.path = circle
       }
-      disc.fillColor = color?.token.resolve(flavor).cgColor
+      disc.fillColor = color?.swatch.resolve(flavor).cgColor
       disc.strokeColor = (color == nil ? ShellTokens.controlIcon : BoostTokens.swatchEdge).resolve(flavor).cgColor
       disc.lineWidth = color == nil ? 1 : 0.5
-      let reach = BoostMetrics.swatchRingGap + BoostMetrics.swatchRing / 2
+      let gap = hasKeyboardFocus ? BoostMetrics.swatchRingGapFocused : BoostMetrics.swatchRingGap
+      let reach = gap + BoostMetrics.swatchRing / 2
       ring.path = CGPath(ellipseIn: bounds.insetBy(dx: -reach, dy: -reach), transform: nil)
       ring.lineWidth = BoostMetrics.swatchRing
       ring.strokeColor = ShellTokens.primaryText.resolve(flavor).cgColor
-      ring.isHidden = !isChosen || hasKeyboardFocus            // the focus ring stands in its place
+      ring.isHidden = !isChosen
     }
   }
 }

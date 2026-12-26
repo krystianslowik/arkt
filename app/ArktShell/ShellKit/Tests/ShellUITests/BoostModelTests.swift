@@ -36,8 +36,8 @@ struct BoostModelTests {
     let css = BoostStyle.generatedCSS(of: boost { $0.pageColor = .paper })
     #expect(css.contains("background: rgb(244 236 218 / 1.0) !important"))
     #expect(css.contains("@media (prefers-color-scheme: dark)"))
-    #expect(css.contains("background: rgb(43 38 32 / 1.0) !important"))
-    #expect(css.contains("rgb(32 35 33 / 0.64)"))
+    #expect(css.contains("background: rgb(56 53 46 / 1.0) !important"))
+    #expect(css.contains("rgb(32 35 33 / 0.68)"))
   }
 
   @Test func nightIsDarkInBoth() {
