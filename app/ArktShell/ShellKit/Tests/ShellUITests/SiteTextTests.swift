@@ -38,11 +38,45 @@ struct SiteTextTests {
     #expect(cut(host, to: 22) == "…example.com")
   }
 
-  @Test func `a domain too wide on its own keeps its start, so it cannot pass for its ending`() {
+  @Test func `a domain too wide on its own never shows the end of its label`() {
     let host = String(repeating: "a", count: 40) + "google.com"
     for site in [SiteText(host: host), SiteText(host: "www.\(host)"), SiteText(address: "https://\(host)/path")] {
-      let shown = cut(site, to: 21)
-      #expect(shown == "aaaaaaaaaa…google.com")
+      #expect(cut(site, to: 21) == String(repeating: "a", count: 16) + "….com")
+    }
+    let site = SiteText(hostOrAddress: "accounts-sign-in-to-continue-with-your-google.com:8443")
+    #expect(cut(site, to: 24) == "accounts-sign-….com:8443")
+    for room in 0..<50 { #expect(!cut(site, to: room).contains("google"), "room for \(room)") }
+    #expect(cut(SiteText(host: "a-very-long-name.example.com."), to: 11) == "examp….com.")
+  }
+
+  /// At any width, what stands after the last ellipsis is the site's own domain with whole labels before it, or only
+  /// the ending of a cut domain (".com"). It never reads as another domain.
+  @Test(arguments: [
+    ("accounts-sign-in-to-continue-with-your-google.com", "accounts-sign-in-to-continue-with-your-google.com", ".com"),
+    ("www.accounts-sign-in-to-continue-with-your-google.co.uk", "accounts-sign-in-to-continue-with-your-google.co.uk",
+     ".co.uk"),
+    ("accounts.google.com.sign-in.and.confirm.that-it-is-really-you.example.com", "example.com", ".com"),
+    ("google.com.a-name-of-a-page-that-is-far-too-long-for-a-pill.github.io", "github.io", ".io"),
+    ("google.com.b\u{00FC}cher-und-karten-mit-google.example",
+     "b\u{00FC}cher-und-karten-mit-google.example", ".example"),
+    ("\u{05D0}\u{05D1}\u{05D2}.google.com.\u{05D3}\u{05D5}\u{05D2}-google.com",
+     "\u{05D3}\u{05D5}\u{05D2}-google.com", ".com"),
+  ])
+  func `no width shows another site's domain`(host: String, domain: String, suffix: String) {
+    for port in ["", ":8443"] {
+      let sites = [SiteText(host: host, port: port),
+                   SiteText(address: "https://google.com@\(host)\(port)/google.com/a?b=google.com")]
+      for site in sites {
+        for width in stride(from: 0, through: 700, by: 7) as StrideThrough<CGFloat> {
+          let shown = site.fitted(width: width, font: .systemFont(ofSize: 13, weight: .medium))
+          guard !shown.contains(host) else { continue }
+          let name = shown.hasSuffix("/\u{2026}") ? shown.dropLast(2) : shown[...]
+          let end = name.split(separator: "\u{2026}", omittingEmptySubsequences: false).last ?? ""
+          let isWhole = (host + port).hasSuffix("." + end) && ("." + end).hasSuffix("." + domain + port)
+            || end == domain + port
+          #expect(end.isEmpty || end == suffix + port || isWhole, "\(shown) at \(width)")
+        }
+      }
     }
   }
 
@@ -57,14 +91,26 @@ struct SiteTextTests {
     #expect(cut("https://[2001:db8::1]:8080/index.html", to: 24) == "…[2001:db8::1]:8080/…")
     #expect(cut("http://localhost:3000/a/long/path", to: 18) == "…localhost:3000/…")
     #expect(cut(SiteText(hostOrAddress: "a.login.example.com:8443"), to: 20) == "…example.com:8443")
+    #expect(cut(SiteText(hostOrAddress: "a.bad.cafe.de:8443"), to: 14) == "…cafe.de:8443", "hex letters, but no IPv6")
+    #expect(cut(SiteText(hostOrAddress: "2001:db8::1428:57ab"), to: 10) == "2001:db8:…")
   }
 
   @Test func `international and right-to-left hosts are cut at the same labels`() {
     #expect(cut(SiteText(host: "sklep.zażółć.example.pl"), to: 20) == "…zażółć.example.pl")
-    let hebrew = "\u{05D0}\u{05D1}\u{05D2}", domain = "\u{05D3}\u{05D5}\u{05D2}\u{05DE}\u{05D4}.\u{05E7}\u{05D5}\u{05DD}"
+    let hebrew = "\u{05D0}\u{05D1}\u{05D2}"
+    let domain = "\u{05D3}\u{05D5}\u{05D2}\u{05DE}\u{05D4}.\u{05E7}\u{05D5}\u{05DD}"
     #expect(cut(SiteText(host: "google.com.\(hebrew).\(domain)"), to: 14) == "…\(hebrew).\(domain)")
     #expect(cut(SiteText(host: "google.com.\(hebrew).\(domain)"), to: 10) == "…\(domain)")
     #expect(cut(SiteText(host: "xn--a.xn--bcher-kva.example."), to: 24) == "…xn--bcher-kva.example.")
+  }
+
+  @Test func `what follows a right-to-left host stays on its right`() {
+    let host = "\u{05D0}\u{05D1}\u{05D2}.\u{05E7}\u{05D5}\u{05DD}"
+    #expect(SiteText(hostOrAddress: "\(host):8443").text == "\(host)\u{200E}:8443")
+    #expect(SiteText(address: "https://\(host)/2026").text == "https://\(host)\u{200E}/2026")
+    #expect(cut("https://www.\(host)/2026/winter", to: 12) == "…\(host)\u{200E}/…")
+    #expect(SiteText(host: host).text == host)
+    #expect(SiteText(hostOrAddress: "\(host).example:8443").text == "\(host).example:8443")
   }
 
   @Test func `an address without a site loses its end`() {

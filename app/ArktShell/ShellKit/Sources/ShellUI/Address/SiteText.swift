@@ -10,7 +10,11 @@ import AppKit
 /// 2. The scheme and any user info ("bank.example@").
 /// 3. Whole labels from the start of the host ("…example.com"). A label is never cut there: "…google.com" would
 ///    otherwise also stand for "not-google.com".
-/// 4. Only when the domain alone is too wide: its middle. Its start stays, so it cannot pass for its own ending.
+/// 4. Only when the domain alone is too wide: the end of its own label ("accounts-sign….com"). Its public suffix and
+///    the port stay. The end of a cut label never shows: "…google.com" would name another site.
+///
+/// The domain comes from `PeekRouting.registrableDomain`, which knows no public suffix list: under "github.io" it is
+/// "github.io" itself.
 ///
 /// An address without a site ("data:", "about:") loses its end, so text chosen by a page never stands alone.
 ///
@@ -31,7 +35,8 @@ struct SiteText: Equatable {
   init(host: String, prefix: String = "", port: String = "", rest: String = "") {
     self.host = host
     self.prefix = Self.clipped(prefix)
-    self.port = port
+    // Without the mark, digits after a right-to-left host are drawn on its left.
+    self.port = Self.endsRightToLeft(host) && !(port + rest).isEmpty ? "\u{200E}" + port : port
     self.rest = Self.clipped(rest)
   }
 
@@ -59,7 +64,7 @@ struct SiteText: Equatable {
   /// A host, with a port or without, or a whole address: what `HostDisplay.hostOrAddress(_:)` returns and how the
   /// engine names an origin.
   init(hostOrAddress text: String) {
-    let isIPv6 = text.allSatisfy { $0.isHexDigit || ":.".contains($0) }
+    let isIPv6 = text.count { $0 == ":" } > 1 && text.allSatisfy { $0.isHexDigit || ":.".contains($0) }
     let site = StatusPillText.split(hostAndPort: text[...])
     let hasPort = site.port.count > 1 && site.port.dropFirst().allSatisfy { $0.isASCII && $0.isNumber }
     if !text.contains(":") || isIPv6 {
@@ -110,9 +115,21 @@ struct SiteText: Equatable {
     let most = prefix.isEmpty ? labels.count - 1 : labels.count
     if let count = Self.largest(from: domain, through: most, where: { fits(name($0)) }) { return marked(name(count)) }
 
-    let whole = Array(labels.suffix(domain).joined(separator: ".") + port)
-    let count = Self.largest(from: 2, through: whole.count - 1) { fits(Self.middle(whole, keeping: $0)) }
-    return Self.middle(whole, keeping: count ?? 0)
+    // An IP address has no suffix of its own; it loses its end.
+    let isAddress = host.contains(":") || labels.allSatisfy { Int($0) != nil }
+    let own = isAddress ? host : String(labels[labels.count - domain])
+    let suffix = isAddress ? port : labels.suffix(domain - 1).map { "." + $0 }.joined() + port
+    guard let count = Self.largest(from: 1, through: own.count - 1, where: {
+      fits(own.prefix($0) + Self.ellipsis + suffix)
+    }) else { return Self.ellipsis }
+    return own.prefix(count) + Self.ellipsis + suffix
+  }
+
+  /// Whether the last letter belongs to a right-to-left script.
+  private static func endsRightToLeft(_ host: String) -> Bool {
+    guard let last = host.unicodeScalars.last(where: \.properties.isAlphabetic)?.value else { return false }
+    return [0x590...0x8FF, 0xFB1D...0xFDFF, 0xFE70...0xFEFF, 0x10800...0x10FFF, 0x1E800...0x1EFFF]
+      .contains { $0.contains(last) }
   }
 
   private static func middle(_ characters: [Character], keeping count: Int) -> String {

@@ -15,7 +15,8 @@ struct SiteNamePlacesTests {
     var url: URL { URL(string: "https://\(host)/notices/2026/a-long-path-to-a-page-about-the-winter?from=inbox")! }
   }
 
-  nonisolated private static let padding = "accounts.google.com.sign-in.and.confirm.that-it-is-really-you.before-the-end"
+  nonisolated private static let padding =
+    "accounts.google.com.sign-in.and.confirm.that-it-is-really-you.before-the-end"
   nonisolated static let sites = [
     Site(host: "\(padding).example.com", domain: "example.com"),
     Site(host: "\(padding).example.co.uk", domain: "example.co.uk"),
@@ -107,6 +108,11 @@ struct SiteNamePlacesTests {
       pill.viewDidChangeEffectiveAppearance()
       #expect(shown(pill.hostLabel).hasSuffix(site.domain))
     }
+    pill.setText(StatusPillText(prefix: "", host: site.host, rest: "/path"))
+    let wanted = pill.preferredWidth(maxWidth: 2_000)
+    pill.layoutSubtreeIfNeeded()
+    #expect(shown(pill.hostLabel) != site.host)
+    #expect(pill.preferredWidth(maxWidth: 2_000) == wanted, "a wider card brings the whole host back")
     pill.setText(StatusPillText(URL(string: "https://example.org/a")!))
     pill.layoutSubtreeIfNeeded()
     #expect(shown(pill.hostLabel) == "example.org", "the next link starts from its own text")

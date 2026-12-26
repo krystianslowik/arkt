@@ -382,7 +382,7 @@ final class StatusPillWindowTests: XCTestCase {
     let shown = try XCTUnwrap(pill)
     card.layoutSubtreeIfNeeded()
     let name = shown.hostLabel.attributedStringValue.string
-    XCTAssertTrue(name.hasPrefix("aaa") && name.contains("\u{2026}") && name.hasSuffix("a.example"), name)
+    XCTAssertTrue(name.hasPrefix("aaa") && name.hasSuffix("a\u{2026}.example"), name)
     XCTAssertTrue(shown.restLabel.isHidden)
     XCTAssertLessThanOrEqual(shown.frame.width, StatusPillGeometry.maxWidth)
   }

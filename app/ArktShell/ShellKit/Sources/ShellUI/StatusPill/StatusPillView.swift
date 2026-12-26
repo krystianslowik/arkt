@@ -102,11 +102,12 @@ final class StatusPillView: NSView {
   /// The host as the pill has room for it; nil while the scheme, user info and host fit whole.
   private var shortenedHost: String?
 
-  private func hostText() -> NSAttributedString {
+  /// The host as shown, or `whole`.
+  private func hostText(whole: Bool = false) -> NSAttributedString {
     let result = NSMutableAttributedString()
     let secondary = ShellTokens.secondaryText.resolve(flavor).nsColor()
     let primary = ShellTokens.primaryText.resolve(flavor).nsColor()
-    if let shortenedHost {
+    if let shortenedHost, !whole {
       return NSAttributedString(string: shortenedHost, attributes: [.font: hostFont, .foregroundColor: primary])
     }
     if !text.prefix.isEmpty {
@@ -122,12 +123,14 @@ final class StatusPillView: NSView {
     ])
   }
 
-  private func hostWidth() -> CGFloat { ceil(hostText().size().width) + 4 }          // the cell's 2 pt inset per side
+  private func hostWidth(whole: Bool = false) -> CGFloat {
+    ceil(hostText(whole: whole).size().width) + 4          // the cell's 2 pt inset per side
+  }
   private func restWidth() -> CGFloat { text.rest.isEmpty ? 0 : ceil(restText().size().width) + 4 }
 
-  /// The width the pill wants for its text, at most `maxWidth`.
+  /// The width the pill wants for its whole text, at most `maxWidth`: a shortened host comes back when there is room.
   func preferredWidth(maxWidth: CGFloat) -> CGFloat {
-    min(maxWidth, Self.horizontalPadding * 2 + hostWidth() + restWidth())
+    min(maxWidth, Self.horizontalPadding * 2 + hostWidth(whole: true) + restWidth())
   }
 
   /// Sets the text (no animation); the owner lays the pill out again.
