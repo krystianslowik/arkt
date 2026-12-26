@@ -556,9 +556,17 @@ final class CaptureTests: XCTestCase {
     let space = sidebar.addSpace(title: "Work")
     let split = try sidebar.addSplit(orientation: .horizontal, widthFactors: [0.5, 0.5], in: .today(space))
     let panes = try ["a", "b"].map { try sidebar.addTab(url: EngineWorld.url($0), title: $0, in: .split(split)) }
+    // Monitors run in the order they were added: this one before the window's, as after a launch with the setting on.
+    weak var shown: ShellWindowController?
+    let drag = CaptureDrag { event in
+      shown.flatMap { window in window.captureTab(at: event.locationInWindow).map { (window.capture, $0) } }
+    }
+    drag.isOn = true
+    defer { drag.isOn = false }
     let rig = EngineHarnessWindow(sidebar)
     defer { rig.controller.close() }
     let window = rig.controller
+    shown = window
     window.showWindow(nil)
     window.activate(node: panes[0])
     window.window?.contentView?.layoutSubtreeIfNeeded()
@@ -566,9 +574,6 @@ final class CaptureTests: XCTestCase {
     let page = try XCTUnwrap(rig.engine.contentView(for: other))
     let probe = ClickProbe(frame: page.bounds)
     page.addSubview(probe)
-    let drag = CaptureDrag { event in window.captureTab(at: event.locationInWindow).map { (window.capture, $0) } }
-    drag.isOn = true
-    defer { drag.isOn = false }
     let point = CGPoint(x: page.bounds.midX, y: page.bounds.midY)
     NSApp.sendEvent(try mouse(.leftMouseDown, point, in: page, flags: held))
     XCTAssertEqual(probe.presses, 0, "it waits for a drag")
@@ -705,6 +710,8 @@ final class CaptureTests: XCTestCase {
 private final class ClickProbe: NSView {
   var presses = 0
   var releases = 0
+  /// The test's app is not the active one, and its window not key.
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override func mouseDown(with event: NSEvent) { presses += 1 }
   override func mouseUp(with event: NSEvent) { releases += 1 }
 }

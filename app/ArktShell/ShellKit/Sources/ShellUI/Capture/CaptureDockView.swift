@@ -37,7 +37,7 @@ final class CaptureDockView: NSView {
     setAccessibilityRole(.toolbar)
     setAccessibilityLabel("Capture")
     setAccessibilityIdentifier(AXID.Capture.dock)
-    showsFullPage = offersFullPage
+    showFullPage(offersFullPage)
   }
 
   @available(*, unavailable)
@@ -52,19 +52,17 @@ final class CaptureDockView: NSView {
   override func mouseDown(with event: NSEvent) {}
   override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
 
-  private var showsFullPage = true {
-    didSet {
-      fullPageButton.isHidden = !showsFullPage
-      divider.isHidden = !showsFullPage
-      needsLayout = true
-    }
+  private func showFullPage(_ shows: Bool) {
+    fullPageButton.isHidden = !shows
+    divider.isHidden = !shows
+    needsLayout = true
   }
 
   /// Drops Full Page where the row is wider than `width`, as in a narrow split pane; the menu still has it.
   func fit(_ width: CGFloat) {
     guard offersFullPage else { return }
-    showsFullPage = true
-    if self.width > width { showsFullPage = false }
+    showFullPage(true)
+    if self.width > width { showFullPage(false) }
   }
 
   /// The gap around the divider is the gap between buttons on both of its sides.
