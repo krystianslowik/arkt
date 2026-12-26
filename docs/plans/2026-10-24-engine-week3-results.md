@@ -6470,10 +6470,12 @@ Testing; once AAC is in the build it is the check that it works. Usage is in the
 ### Options for the maintainer
 
 1. `proprietary_codecs = true` and `ffmpeg_branding = "Chrome"` in both `args.gn` (and `engine/README.md`). No patch.
-   Brings the AAC and H.264 decoders into FFmpeg, as every major Chromium-based browser ships, and on macOS also turns
-   on OpenH264 (H.264 encoding, used by WebRTC) and HEVC through VideoToolbox. Costs a full
-   rebuild of `out/Arkt` (4-7 h, swap-bound, `README`) and most of `out/Spike`. Shipping AAC and H.264 decoders in a
-   distributed binary raises patent licensing questions that are the maintainer's to weigh.
+   Brings the AAC and H.264 decoders into FFmpeg, as every major Chromium-based browser ships. Costs a full rebuild of
+   `out/Arkt` (4-7 h, swap-bound, `README`) and most of `out/Spike`. Shipping AAC and H.264 decoders in a distributed
+   binary raises patent licensing questions that are the maintainer's to weigh.
+   Corrected 2026-12-26 (#903): this option first said that the args also bring HEVC and Dolby into FFmpeg. On macOS
+   they turn on HEVC through VideoToolbox and OpenH264 (H.264 encoding) instead, and Dolby stays off. The maintainer
+   accepted both in an addendum on #806 the same day.
 2. Platform decoders (AudioToolbox for AAC) behind `proprietary_codecs = true` with `ffmpeg_branding = "Chromium"`:
    keeps the patented decoders out of our binary, but `decodeAudioData` has no platform path today, so this is a
    patch series in `media/`, not a seam.

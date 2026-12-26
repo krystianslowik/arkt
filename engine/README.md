@@ -161,8 +161,9 @@ objects with the component build in `out/Spike`. Branding comes from the GN arg 
 
 The two codec args build FFmpeg with the AAC and H.264 decoders and let the media stack use them (#806: Unity web
 games ship their audio as AAC and fail without it). Both are needed: `ffmpeg_branding` compiles the decoders in,
-`proprietary_codecs` adds them to the run-time allow lists. On macOS `proprietary_codecs` also turns on OpenH264, a
-software H.264 encoder built from source that WebRTC uses, and HEVC decoding through VideoToolbox. Dolby audio (AC-3,
+`proprietary_codecs` adds them to the run-time allow lists. On macOS `proprietary_codecs` also turns on, among
+other things, OpenH264 (a software H.264 encoder built from source, for WebRTC and the media library), HEVC decoding
+through VideoToolbox and Chromium's HLS demuxer. Dolby audio (AC-3,
 E-AC-3) and Dolby Vision stay off on macOS. The maintainer accepted shipping all of this on 2026-11-09
 ([decision](https://github.com/krystianslowik/arkt/issues/806#issuecomment-6745706444),
 [addendum](https://github.com/krystianslowik/arkt/issues/806#issuecomment-6745750916)); patent licensing is the

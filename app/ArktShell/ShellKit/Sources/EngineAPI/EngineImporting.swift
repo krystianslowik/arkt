@@ -51,8 +51,8 @@ public protocol EngineImporting: AnyObject {
   /// after it got no answer from the history store is not written twice (#754). `latestVisit` of the result is the
   /// newest visit written or already held: the coordinator keeps the larger of it and its watermark, and a second call
   /// with that watermark writes nothing. When `failed` is over 0 the caller must not move its watermark to
-  /// `latestVisit`: a held visit counts there even when it is newer than one that failed, and the failed visit would
-  /// then be skipped the next time.
+  /// `latestVisit`, nor to that of a later batch in the same run: either can be newer than a visit that failed, which
+  /// would then be skipped the next time.
   func importHistory(_ batch: [ImportedHistoryEntry], after watermark: Date?) async -> ImportWriteResult
   /// Writes bookmarks under "Other bookmarks" in a folder named "Imported", their folders kept (#511). The record's root
   /// (bar, other, synced) is not kept: everything lands under the one folder. A bookmark whose guid the profile holds,
