@@ -59,7 +59,7 @@ final class InkFocusRingScreenshotTests: XCTestCase {
     // Theme creator: the colour-count button, a slider knob and the selected swatch on the popover surface.
     let count = ThemeColourCountButton(frame: NSRect(x: 0, y: 0, width: 30, height: 22))
     count.update(colors: [.srgb(hex: 0x3366CC), .srgb(hex: 0xC8743A)], flavor: flavor,
-                 surface: ShellTokens.themePopoverSurface.resolve(flavor), animated: false)
+                 surface: ShellTokens.panelSurface.resolve(flavor), animated: false)
     let slider = ThemeSliderView(label: "Opacity", identifier: "shot.slider")
     slider.frame = NSRect(x: 0, y: 0, width: 140, height: ThemeCreatorMetrics.sliderHeight)
     slider.applyColors(flavor)
@@ -73,7 +73,7 @@ final class InkFocusRingScreenshotTests: XCTestCase {
     }
     let unfocusedSwatches = ThemeTextureSwatchesView(frame: swatches.frame)
     unfocusedSwatches.update(selected: .grain, flavor: flavor)
-    let theme = tile("Theme creator", ShellTokens.themePopoverSurface.resolve(flavor), flavor: flavor,
+    let theme = tile("Theme creator", ShellTokens.panelSurface.resolve(flavor), flavor: flavor,
                      [count, slider, swatches, unfocusedSwatches])
 
     // Peek: a control beside the card, over the scrim on the page.

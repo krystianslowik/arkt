@@ -286,6 +286,7 @@ public final class FavoriteTileView: NSView {
       animation.toValue = NSNumber(value: target)
       animation.duration = HoverCloseFade.duration(from: CGFloat(1 - start), to: shown ? 1 : 0,
                                                    full: SidebarMetrics.closeButtonFadeDuration)
+      animation.timingFunction = HoverCloseFade.curve.timingFunction
       plateLayer.add(animation, forKey: "opacity")
     }
     plateLayer.opacity = target
