@@ -59,7 +59,11 @@ final class CaptureOverlayView: NSView {
     wantsLayer = true
     autoresizingMask = []
     for layer in scrim { self.layer?.addSublayer(layer) }
-    setAccessibilityElement(false)
+    // VoiceOver stays on the frame and the dock, or the panel, as the pointer and the keys do. Without a name of its own:
+    // those have one.
+    setAccessibilityElement(true)
+    setAccessibilityRole(.group)
+    setAccessibilityModal(true)
     setAccessibilityIdentifier(AXID.Capture.root)
     if mode == .fullPage {
       let panel = FullPagePanelView()

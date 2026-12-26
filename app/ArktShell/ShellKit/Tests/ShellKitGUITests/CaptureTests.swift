@@ -172,6 +172,7 @@ final class CaptureTests: XCTestCase {
     XCTAssertEqual(area.accessibilityValue() as? String, "410 by 200 points")
     XCTAssertTrue(area.accessibilityPerformDecrement())
     XCTAssertEqual(overlay.area, CGRect(x: 100, y: 80, width: 400, height: 190))
+    XCTAssertTrue(overlay.isAccessibilityModal(), "not the page under the scrim")
     XCTAssertEqual(overlay.dock.accessibilityRole(), .toolbar)
     XCTAssertEqual(overlay.dock.accessibilityLabel(), "Capture")
     XCTAssertEqual(overlay.dock.buttons.row.map { $0.cell?.accessibilityLabel() }, ["Full Page", "Cancel", "Capture"])
