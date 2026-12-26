@@ -138,6 +138,8 @@ struct SiteNamePlacesTests {
     let card = question(origin: site.host)
     #expect(card.titleField.stringValue.hasPrefix("\u{2026}"))
     #expect(card.titleField.stringValue.hasSuffix("\(site.domain) wants to"), "\(card.titleField.stringValue)")
+    #expect(card.titleField.maximumNumberOfLines == 2)
+    card.titleField.maximumNumberOfLines = 0  // With the limit the cell never asks for more than two lines.
     let needed = card.titleField.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: card.titleField.frame.width,
                                                                   height: 10_000)).height ?? .infinity
     #expect(needed <= card.titleField.frame.height + 0.5, "nothing is cut after that")
