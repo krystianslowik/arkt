@@ -195,17 +195,18 @@ final class ShortcutPriorityWindowTests: XCTestCase {
     let page = try page(.command)
     let little = LittleArktWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400))
     close.append { little.close() }
-    for window in [try XCTUnwrap(page.harness.controller.window), little] {
+    // Both windows share what ran when, so the second one's presses come later, as they do for a user.
+    for (start, window) in [(0, try XCTUnwrap(page.harness.controller.window)), (10, little)] as [(Double, NSWindow)] {
       page.runs.count = 0
       page.model.setPriority(nil, for: reload)
-      XCTAssertFalse(window.performKeyEquivalent(with: try key("j", .command, code: 38, at: 1, in: window)))
+      XCTAssertFalse(window.performKeyEquivalent(with: try key("j", .command, code: 38, at: start + 1, in: window)))
       page.model.setPriority(.arkt, for: reload)
-      XCTAssertTrue(window.performKeyEquivalent(with: try key("j", .command, code: 38, at: 2, in: window)))
+      XCTAssertTrue(window.performKeyEquivalent(with: try key("j", .command, code: 38, at: start + 2, in: window)))
       XCTAssertEqual(page.runs.count, 1)
       page.model.setPriority(.pressTwice, for: reload)
-      XCTAssertFalse(window.performKeyEquivalent(with: try key("j", .command, code: 38, at: 3, in: window)))
+      XCTAssertFalse(window.performKeyEquivalent(with: try key("j", .command, code: 38, at: start + 3, in: window)))
       XCTAssertEqual(page.runs.count, 1, "the page's turn")
-      XCTAssertTrue(window.performKeyEquivalent(with: try key("j", .command, code: 38, at: 3.5, in: window)))
+      XCTAssertTrue(window.performKeyEquivalent(with: try key("j", .command, code: 38, at: start + 3.5, in: window)))
       XCTAssertEqual(page.runs.count, 2)
     }
   }
