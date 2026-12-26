@@ -67,6 +67,7 @@ Working choices of the first build (#637), for the maintainer to confirm. The ot
 - A sheet that comes back to the front after more than a minute counts its range again, from then.
 - A sheet opened while a clearing runs shows that clearing, and can be closed at once.
 - The spinner is the import sheet's, 16 pt.
+- The keep note's corner is the shared one of recessed lists, 12 pt, not 9.
 
 ## Answered questions
 
