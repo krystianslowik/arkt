@@ -551,7 +551,7 @@ final class ExtensionsSettingsTests: XCTestCase {
     XCTAssertEqual(sheet.extensionID, "ublock")
     XCTAssertTrue(sheet.window?.sheetParent === controller.window, "on the Settings window")
     XCTAssertEqual(sheet.sheet.view.titleField.stringValue, "Remove \u{201C}uBlock Origin Lite\u{201D}?")
-    XCTAssertNotNil(sheet.sheet.view.checkboxButton, "a Web Store extension offers Report abuse")
+    XCTAssertNotNil(sheet.sheet.view.checkbox, "a Web Store extension offers Report abuse")
     XCTAssertTrue(engine.uninstalledExtensions.isEmpty, "opening asks; it removes nothing")
 
     sheet.sheet.view.primaryButton.performClick(nil)
