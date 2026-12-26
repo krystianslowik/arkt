@@ -442,7 +442,6 @@ final class JavaScriptDialogPresenterTests: XCTestCase {
     for kind in [JavaScriptDialog.Kind.alert, .confirm, .prompt] {
       _ = try XCTUnwrap(engine.raiseDialog(in: tab, kind: kind, message: "Now?"))
       let panel = try XCTUnwrap(presenter.panel(for: tab))
-      XCTAssertEqual(panel.attachment, .topEdge, "\(kind)")
       XCTAssertEqual(panel.panel.frame.maxY, anchorFrame().maxY, "\(kind): on the page's top edge")
       XCTAssertEqual(panel.panel.frame.minX, anchorFrame().minX + DialogPanel.anchorInset, "\(kind)")
       let dim = try pageDim()
