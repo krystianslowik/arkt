@@ -47,7 +47,13 @@ public enum PeekCloseKind: Equatable, Sendable {
 public final class PeekController {
   static let logger = Logger(subsystem: ShellSignposts.subsystem, category: "peek")
   unowned let shell: ShellWindowController
-  public private(set) var session: PeekSession?
+  public private(set) var session: PeekSession? {
+    didSet {
+      // #1197: the covered page's question waits. The end of a session refreshes once its page left (`removeOverlay`).
+      guard let session, session.tab != oldValue?.tab || session.phase != oldValue?.phase else { return }
+      shell.messageCards.refresh()
+    }
+  }
   public private(set) var overlay: PeekOverlayView?
   /// Peeks kept while their source tab is not shown, by source tab: at most one per source (#348).
   public private(set) var hiddenPeeks: [TabID: HiddenPeek] = [:]
@@ -432,6 +438,7 @@ public final class PeekController {
       let flipped = room.card.superview?.isFlipped ?? false
       let drawn = SplitReflow.drawnFrame(presenting: onItsWay, in: from, flipped: flipped)
       SplitReflow.present(room.card, in: drawn, cornerRadius: ShellMetrics.standard.cardCornerRadius)
+      SplitReflow.presentCloseButton(of: room.card, drawnIn: drawn)
       guard scale != 1, receded.contains(room.card), let layer = room.card.layer else { continue }
       layer.transform = CATransform3DConcat(Self.scaling(layer, by: scale), layer.transform)
     }
@@ -452,6 +459,7 @@ public final class PeekController {
     for room in makingRoom {
       room.card.makesRoomForPeek = false
       SplitReflow.present(room.card, in: nil, cornerRadius: 0)
+      SplitReflow.presentCloseButton(of: room.card, drawnIn: nil)
     }
     makingRoom = []
   }
@@ -670,6 +678,7 @@ public final class PeekController {
     overlay?.card.unmount()
     overlay?.removeFromSuperview()
     overlay = nil
+    shell.messageCards.refresh()
   }
 
   // MARK: - Across tab and Space switches (#348)
@@ -842,6 +851,8 @@ public final class PeekController {
   private func turnBack() {
     guard let overlay else { return }
     runToRest(in: overlay)
+    shownTabsDidChange()                                        // both look away while it expands: another tab may
+    shell.refreshCrashedTabs()                                  // show by now, or the page crashed on the way
   }
 
   /// From wherever the springs are to an open Peek.

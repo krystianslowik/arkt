@@ -52,7 +52,7 @@ engine as the existing comments already do.
 | Archive of several tabs (Clear, Archive Below, multi-selection) | no toast today | toast / undo (new) | `toast-undo` |
 | Recovery | persistent toast with Show Files, one line, truncates at 480 pt | toast / persistent, multi-line | `toast-recovery` |
 | Extension install, post-install, uninstall | engine `ArktDialogSheet` as a window sheet | dialog / window sheet (engine-drawn); Remove from Arkt... in the Extensions panel is the shell's `DialogSheet` (#720) | `ext-install`, `ext-remove` |
-| Permission prompts | shell `DialogPanel` as an anchored panel (#400); the engine's `ArktDialogSheet` stays the fallback while no embedder presents it | dialog / anchored panel | `permission` |
+| Permission prompts | shell `MessagePanel`, the card of `design/look-2027`, group 4 (#400, #1197); the engine's `ArktDialogSheet` stays the fallback while no embedder presents it | card over the page | `permission` |
 | Infobars | shell `InfobarPanel` strip, 40 pt per infobar, fade-in 0.14 s (#400); the engine's `ArktInfobarView` rows stay the fallback while no embedder presents them | infobar | `infobar` |
 
 Found while inventorying: the recovery texts are about 100 characters and `ToastView` is one truncating line at most
@@ -88,7 +88,7 @@ enable delay, width (default 420), stacked buttons, neutral primary, Escape dism
 | Primary | `accent` fill, `onAccent` text, hover `accentHighlight`, pressed `accentPressed` | BrandTokens |
 | Neutral | `sidebarItemHovered` fill, no edge; hover `sidebarItemBackground` | ShellTokens |
 | Destructive | neutral pill with a `destructiveText` title; pressed keeps the hover fill (no pressed fill), scale 0.97. Light #B3261E: 5.59:1 on the fill, 5.02:1 hovered; dark #FFAAA2: 6.44:1, 5.45:1 hovered | AlertTokens.destructiveText |
-| Stacked buttons | full-width neutral pills, 8 apart, 16 above (permission prompts; deliberately no primary) | engine stackedButtons |
+| Stacked buttons | full-width neutral pills, 8 apart, 14 above (permission questions; deliberately no primary) | engine stackedButtons |
 | Sheet corners | bottom corners 14, as the Archive's Clear Archive sheet | |
 | Panel corners | 12 (was 10) | change, see section 6 |
 | Alert corners | 14 | |
@@ -104,8 +104,9 @@ Escape is Cancel, so a stray Return never deletes anything.
 1. **Window sheet** (`NSWindow.beginSheet`): Delete Space, extension install / post-install / uninstall, Settings'
    Clear browsing data and Reset. AppKit owns the slide; Arkt draws the content view. Centered on the browser window
    (the Arkt window has no title bar, so the sheet hangs from the window's top edge).
-2. **Anchored panel** (child `NSPanel`, non-activating): permission prompts. Top-leading corner 12 pt inside the
-   content card (or the focused split pane), so the prompt points at the page that asked. Never steals focus from a
+2. **Anchored panel** (child `NSPanel`, non-activating): permission questions, as cards (`design/look-2027`,
+   group 4). Top-leading corner 12 pt inside the content card (or the split pane that asked), so the card stands on the
+   page that asked. Never steals focus from a
    text field on the page unless the user clicks it; Escape dismisses it without choosing (the
    engine's own panel does the same), and only while the panel is key. A page's JavaScript dialogs (alert, confirm,
    prompt, leave site) use the same panel hung from the card's top edge, below any infobar rows, with the page dimmed
@@ -130,8 +131,11 @@ The gain is the Space's own theme swatch and icon as the sheet's icon, so the us
 | Delete Space, untitled | Delete this Space? | as above | as above |
 | Launch failure | Arkt couldn't open its data | Nothing was changed. Try again, or show the data folder. / Error: <type> <code> (secondary) | Show Data Folder (text link, leading), Quit, **Try Again** (primary, Return) |
 | Newer schema | This data was saved by a newer version of Arkt | Update Arkt to open it. Nothing was changed. | **Quit** (primary, Return) |
-| Quit with changes that cannot be saved (#1069; in place of "Quit Arkt?") | Your latest changes aren't saved. Quit anyway? | (none) | **Cancel** (Return, Escape), Quit Anyway (destructive) |
+| Quit with changes that cannot be saved (#1069; the first of the three quit questions that applies is the only one, [`design/quitting`](../../design/quitting/README.md)) | Your latest changes aren't saved. Quit anyway? | none; with downloads: 3 downloads that haven't finished will stop too. (one: 1 download that hasn't finished will stop too.) | **Cancel** (Return, Escape), Quit Anyway (destructive) |
+| Quit while downloads run (#928; on the Engine build Chromium still asks this until the engine has a quit of its own) | Stop 3 downloads and quit? (one: Stop 1 download and quit?) | Downloads that haven't finished will stop. | **Cancel** (Return, Escape), Quit (destructive) |
+| Quit with "Warn before quitting" on (#487) | Quit Arkt? | A window is still open. (none with no window open) | Cancel (Escape), **Quit** (primary, Return) |
 | Restart in the update banner while downloads run (#722, [`design/restart-downloads`](../../design/restart-downloads/README.md)) | Stop 3 downloads and restart? (one: Stop 1 download and restart?) | Arkt restarts to install the update. Downloads that haven't finished will stop. | **Cancel** (Return, Escape), Restart (destructive) |
+| Restart in the update banner with changes that cannot be saved (#928) | Your latest changes aren't saved. Restart anyway? | as for quitting | **Cancel** (Return, Escape), Restart Anyway (destructive) |
 | Crash report (next launch after a crash, switch off, asked once) | Arkt quit unexpectedly. Send a report? | The report has no web addresses, page titles, file paths or names. Nothing is sent until you review it in your browser. / You can change this in Settings, under Privacy. (secondary) | Don't Send (Escape), Always Send, **Send** (primary, Return); a window sheet on the browser window (#129) |
 | Extension install | Add "<name>"? (Chromium string) | subtitle: rating and users; list "It can:" + permissions in a recessed field | Open in Web Store (text link), Cancel, **Add Extension** |
 | Extension uninstall | Remove "<name>"? (Chromium string) | checkbox Report abuse (Chromium string) | Cancel, **Remove** (destructive) |

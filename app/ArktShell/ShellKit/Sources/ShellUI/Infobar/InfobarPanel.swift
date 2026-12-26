@@ -4,7 +4,7 @@ import EngineAPI
 /// The surface the rows sit on: one view for the whole list, so two stacked infobars read as one strip with no hairline
 /// between them (the surface against the page is the edge). Rows are laid out with frames, top to bottom.
 @MainActor
-final class InfobarStackView: NSView {
+final class InfobarStackView: MessageKeyView {
   override var isFlipped: Bool { true }
   override var wantsUpdateLayer: Bool { true }
   override var mouseDownCanMoveWindow: Bool { false }
@@ -16,24 +16,6 @@ final class InfobarStackView: NSView {
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
     needsDisplay = true
-  }
-
-  /// The strip's keys while F6 has put the keyboard in it (#478); nil otherwise, and then the stack takes no keys.
-  var keyHandler: (@MainActor (NSEvent) -> Bool)?
-
-  override var acceptsFirstResponder: Bool { keyHandler != nil }
-
-  /// The control the keyboard is on while the strip holds it (#941): what accessibility reports as focused while the
-  /// stack is the first responder, so VoiceOver speaks the control ("OK, button"), not the stack. Reported as the
-  /// element its row lists (#1006), as AppKit does for a focused button.
-  weak var focusedControl: NSButton?
-
-  override var accessibilityFocusedUIElement: Any? {
-    focusedControl?.listedAccessibilityElements.first ?? super.accessibilityFocusedUIElement
-  }
-
-  override func keyDown(with event: NSEvent) {
-    if keyHandler?(event) != true { super.keyDown(with: event) }
   }
 
   override func layout() {
@@ -52,6 +34,11 @@ final class InfobarStackView: NSView {
 final class InfobarWindow: NSPanel {
   /// The strip lost the keyboard to another window (a click on the page or elsewhere).
   var onResignKey: (@MainActor () -> Void)?
+  /// Escape while the window is key and no view took it; false passes it on.
+  var onEscape: (@MainActor () -> Bool)?
+  override func cancelOperation(_ sender: Any?) {
+    if onEscape?() != true { super.cancelOperation(sender) }
+  }
   override var canBecomeKey: Bool { true }
   override func resignKey() {
     super.resignKey()
@@ -289,19 +276,6 @@ final class InfobarPanel: AnchoredPanel {
   /// (the Fn key that most Mac keyboards need for it does not count).
   static func isStripShortcut(_ event: NSEvent) -> Bool {
     event.keyCode == KeyCode.f6 && event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
-  }
-
-  private enum KeyCode {
-    static let tab: UInt16 = 48
-    static let returnKey: UInt16 = 36
-    static let enter: UInt16 = 76
-    static let space: UInt16 = 49
-    static let escape: UInt16 = 53
-    static let f6: UInt16 = 97
-    static let left: UInt16 = 123
-    static let right: UInt16 = 124
-    static let down: UInt16 = 125
-    static let up: UInt16 = 126
   }
 
   private func apply(_ list: [Infobar], animated: Bool) {

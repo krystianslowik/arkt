@@ -231,11 +231,9 @@ struct PageInfoModelTests {
     #expect(PageInfoModel.panelWidth(available: 100) == 260, "never under 260")
   }
 
-  @Test func heightFollowsTheContentUpTo552ThenScrolls() {
-    #expect(PageInfoModel.panelHeight(content: 300, available: 800) == .init(height: 300, scrolls: false))
-    #expect(PageInfoModel.panelHeight(content: 700, available: 800) == .init(height: 552, scrolls: true))
-    #expect(PageInfoModel.panelHeight(content: 500, available: 400) == .init(height: 400, scrolls: true))
-    #expect(PageInfoModel.panelHeight(content: 500, available: 50).height == 120, "never under 120")
+  @Test func heightFollowsTheContentUpTo552() {
+    #expect(PageInfoModel.panelHeight(content: 300) == 300)
+    #expect(PageInfoModel.panelHeight(content: 700) == 552)
   }
 
   @Test func tenPermissionsFitAndSixteenOverflowTheCap() throws {

@@ -64,7 +64,10 @@ final class PrivateWindowTargetTests: XCTestCase {
     set.littleArktReduceMotion = { false }
     set.littleArktConfigure = { $0.drivesDisplayLink = false }
     let archived = Archived()
-    set.configure = { window in window.onArchive = { archived.nodes += $0 } }
+    set.configure = { window in
+      window.onArchive = { archived.nodes += $0 }
+      window.showSharePicker = { _ in }         // the walk over the menu actions would open the system's sheet
+    }
     engine.windowHostProvider = { [unowned set] in set.host(for: $0) }
     sets.append(set)
     return Rig(set: set, engine: engine, source: source, archived: archived, defaults: defaults)

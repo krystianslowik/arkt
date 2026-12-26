@@ -469,7 +469,7 @@ public final class PeekCardView: NSView, PageControlsHost {
   private func updateShadowPaths(_ rect: CGRect) {
     let flipped = layer?.contentsAreFlipped() == true
     let r = flipped ? rect : CGRect(x: rect.minX, y: bounds.height - rect.maxY, width: rect.width, height: rect.height)
-    let path = CGPath(roundedRect: r, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    let path = ControlStyle.path(in: r, corner: radius)
     layer?.shadowPath = path
     contact.layer?.shadowPath = path
   }

@@ -18,6 +18,12 @@ struct LittleArktClickRoutingTests {
     #expect(!LittleArktRouting.opensInLittleArkt(link([.command, .option]), enabled: false))
   }
 
+  /// Chromium's own disposition for the click does not matter, and Open Link in Split View has no modifiers (#907).
+  @Test func chromiumsSplitDispositionIsStillALittleArktClick() {
+    #expect(LittleArktRouting.opensInLittleArkt(link([.command, .option], .newSplitView), enabled: true))
+    #expect(!LittleArktRouting.opensInLittleArkt(link([], .newSplitView), enabled: true))
+  }
+
   @Test func otherModifiersDoNot() {
     #expect(!LittleArktRouting.opensInLittleArkt(link([]), enabled: true))
     #expect(!LittleArktRouting.opensInLittleArkt(link([.command]), enabled: true))

@@ -25,7 +25,13 @@ final class SidebarBannerWindowTests: XCTestCase {
     NSApp.setActivationPolicy(.accessory)
   }
 
-  override func tearDown() async throws {
+  // A click and a change of notice close the popover with a fade, and its window lives until that has ended (#805).
+  // Synchronous: inside an async tearDown the turns of the run loop never run the fade's completion.
+  override func tearDown() {
+    let windows = controllers.compactMap { $0.window }
+    waitUntil("the popovers faded out") {
+      !windows.contains { ($0.childWindows ?? []).contains { $0 is DialogWindow } }
+    }
     for controller in controllers { controller.close() }
     controllers = []
   }
@@ -210,7 +216,7 @@ final class SidebarBannerWindowTests: XCTestCase {
       context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
     row.keyDown(with: space)
     XCTAssertEqual(harness.attachment?.popover.isShown, true)
-    harness.attachment?.popover.hide()
+    harness.attachment?.popover.hide(keyboard: true)
   }
 
   /// Focuses the close button through the window when Full Keyboard Access lets it take focus; otherwise (CI) the
@@ -395,13 +401,20 @@ final class SidebarBannerWindowTests: XCTestCase {
     let panel = try XCTUnwrap(attachment.popover.panel)
     XCTAssertEqual(panel.accessibilityLabel(), "What's new")
     XCTAssertEqual(panel.accessibilitySubrole(), .dialog)
-    XCTAssertEqual(panel.frame.width, SidebarBannerMetrics.popoverWidth)
+    let placement = try XCTUnwrap(attachment.popover.shell?.placement)
+    XCTAssertEqual(placement.body.width, SidebarBannerMetrics.popoverWidth)
     let row = try XCTUnwrap(harness.controller.window).convertToScreen(
       harness.banner.row.convert(harness.banner.row.bounds, to: nil))
-    XCTAssertEqual(panel.frame.minX, row.maxX + SidebarBannerMetrics.popoverGap, accuracy: 0.5)
+    XCTAssertEqual(placement.body.minX, row.maxX + PopoverMetrics.distance, accuracy: 0.5)
+    XCTAssertEqual(placement.tail.edge, .leading)
+    // The panel's own frame: the window may have moved above the Dock as it came up, and the panel went with it.
+    XCTAssertEqual(panel.frame.maxY - placement.tail.offset, row.midY, accuracy: 0.5, "at the row's middle")
     let content = try XCTUnwrap(attachment.popover.contentView)
     XCTAssertEqual(content.titleLabel.stringValue, Self.announcement.title)
     XCTAssertEqual(content.bodyLabel.stringValue, Self.announcement.body)
+    for label in [content.titleLabel, content.bodyLabel] {
+      XCTAssertEqual(label.frame.minX + DialogSheetView.labelTextInset, PopoverMetrics.textInset, "one left edge")
+    }
     XCTAssertEqual(content.actionButton?.title, "Open Archive")
     XCTAssertEqual(content.actionButton?.style, .neutral, "announcements never use mustard")
     XCTAssertLessThanOrEqual(content.dismissButton.frame.maxY, panel.frame.height)
@@ -411,13 +424,38 @@ final class SidebarBannerWindowTests: XCTestCase {
     XCTAssertNil(harness.model.current)
   }
 
+  /// The tail stays at the row's middle when the window changes its size under the open popover, also when a window too
+  /// high for the screen is made lower as it comes up.
+  func testThePopoverFollowsItsRowThroughAResize() throws {
+    let harness = makeHarness([Self.announcement], reduceMotion: true)
+    let window = try XCTUnwrap(harness.controller.window)
+    window.setFrame(NSRect(x: 0, y: 0, width: 1080, height: 3000), display: false)
+    XCTAssertTrue(harness.banner.row.accessibilityPerformPress())
+    let popover = try XCTUnwrap(harness.attachment?.popover)
+    func assertAtTheRow(_ what: String) throws {
+      let shell = try XCTUnwrap(popover.shell, what), placement = try XCTUnwrap(shell.placement, what)
+      let row = window.convertToScreen(harness.banner.row.convert(harness.banner.row.bounds, to: nil))
+      XCTAssertEqual(shell.panel.frame.maxY - placement.tail.offset, row.midY, accuracy: 0.5, what)
+      XCTAssertEqual(placement.body.minX, row.maxX + PopoverMetrics.distance, accuracy: 0.5, what)
+    }
+    XCTAssertLessThan(window.frame.height, 3000)
+    try assertAtTheRow("made lower as it came up")
+    let frame = window.frame
+    for (name, next) in [("lower", NSRect(x: frame.minX, y: frame.maxY - 500, width: 1000, height: 500)),
+                         ("moved and higher", NSRect(x: frame.minX + 40, y: frame.minY, width: 1080, height: 640))] {
+      window.setFrame(next, display: true)
+      try assertAtTheRow(name)
+    }
+    popover.hide(keyboard: true)
+  }
+
   /// The pill is styled for the popover's flavor from its first frame, not light first and dark on the next pass.
   func testTheDarkPopoversPillIsDarkFromTheStart() throws {
     let harness = makeHarness([Self.announcement], reduceMotion: true)
     let popover = SidebarBannerPopover()
     popover.reduceMotion = { true }
     popover.show(Self.announcement, beside: harness.banner.row, flavor: .dark, takesKey: false)
-    defer { popover.hide() }
+    defer { popover.hide(keyboard: true) }
     let pill = try XCTUnwrap(popover.contentView?.actionButton)
     let dark = ShellTokens.primaryText.resolve(.dark)
     XCTAssertEqual(pill.displayedTitleColor, dark)
