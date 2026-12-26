@@ -575,27 +575,35 @@ Shell overlays are not in the result, which is what we want. (assumption)
 
 ### 8.2 Full page
 
-Use [`PageContentScreenshotService::RequestScreenshot`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/page_content_annotations/content/page_content_screenshot_service.h#53)
-from `PageContentScreenshotServiceFactory::GetForProfile`. It records the page's drawing and paints it in a separate
-process, without scrolling or resizing the page. (read in source) That fits the design's "Scroll stays where it is".
+Record the page once with
+[`PaintPreviewBaseService::CapturePaintPreview`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/paint_preview/browser/paint_preview_base_service.h#160), in memory and
+without a clip, then paint strips of that one recording with
+[`PaintPreviewCompositorClient::BitmapForMainFrame`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/paint_preview/public/paint_preview_compositor_client.h#54). The
+painting runs in a separate process. The page is not scrolled or resized. (read in source) That fits the design's
+"Scroll stays where it is".
 
-- Ask for strips with `clip_rect`, one request at a time, for the design's "Part 3 of 7" and to limit memory.
-  (`clip_rect` read in source; the strips are an assumption)
-- Read the page size first with a script in an isolated world (`scrollWidth`, `scrollHeight`). (assumption)
-- Encode on the thread pool, as `CopyFrame` does. (built before)
+- The strips give the design's "Part 3 of 7". One recording means no seams between them. (read in source)
+- The recording states the page's size, so no script in the page is needed. (read in source)
+- Join and encode on the thread pool, as `CopyFrame` does. (built before)
 
-**Facade:** `captureFullPage(progress:completion:)` returning a cancel handle. Send strips or a file, not one huge
-bitmap. State the maximum height and say so in the result when a page is cut.
+**Not `PageContentScreenshotService`:** it cuts the recording to `clip_rect` and then cuts the same place out of it again
+([line 72](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/page_content_annotations/content/page_content_screenshot_service.cc#72),
+[line 151](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/page_content_annotations/content/page_content_screenshot_service.cc#151)), so every strip but the first is
+empty. It also records the page again for each request. (read in source)
+
+**Facade:** `captureFullPage(progress:completion:)` on the tab, returning an object with `stop`. The result is one PNG
+that states its density. A page over the maximum (30,000 pixels high, 100 million pixels in all) gets a smaller scale and
+is never cut.
 
 **Traps**
 
-- The bitmap is valid only during the callback. Copy it. (read in source)
-- The service is missing for private profiles. Decline there (decision 5). (read in source)
-- Each strip records the page again, so a page that changes can show a seam. (assumption) Compare one large request with strips
-  before choosing.
+- The unit of the recording is device pixels. (read in source; to confirm on the first run)
+- A page that hangs never answers. Stop, a closed tab and a crash must each end the capture.
+- Private windows: decline (decision 5). Recording there would be possible, so this is a choice, not a limit of Chromium.
 - Video, WebGL and canvas may be missing or empty in a recording. Test all three. (assumption)
 
-**Fallback:** DevTools' `Page.captureScreenshot` with `captureBeyondViewport`
+**Fallback:** one request for the whole page through `PageContentScreenshotService`, without strips. After that, DevTools'
+`Page.captureScreenshot` with `captureBeyondViewport`
 ([`page_handler.cc`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/devtools/protocol/page_handler.cc#1420)), through `DevToolsAgentHost`. It draws the
 real page but resizes the view while it works, so the user may see it flicker. (read in
 source; the flicker is an assumption)
