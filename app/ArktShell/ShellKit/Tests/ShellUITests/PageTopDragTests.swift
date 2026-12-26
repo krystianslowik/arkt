@@ -18,6 +18,7 @@ struct PageTopDragTests {
   private func make(onPageTop: Bool = true) -> (PageTopDrag, Log) {
     let drag = PageTopDrag(), log = Log()
     drag.isPageTop = { _ in onPageTop }
+    drag.cursor = { .arrow }
     drag.endPagePress = { _ in log.ended += 1 }
     drag.performDrag = { log.drags.append($0.locationInWindow) }
     return (drag, log)
@@ -49,6 +50,35 @@ struct PageTopDragTests {
     _ = drag.handle(try event(.leftMouseDragged, 120, 700))
     #expect(try !drag.handle(event(.leftMouseDown, 100, 700)))
     #expect(try !drag.handle(event(.leftMouseUp, 100, 700)))
+  }
+
+  /// Text, a link, a handle or a hidden pointer: the press is the page's.
+  @Test func onlyTheArrowDrags() throws {
+    let hidden = NSCursor(image: NSImage(size: NSSize(width: 16, height: 16)), hotSpot: .zero)
+    for cursor in [NSCursor.iBeam, .pointingHand, .openHand, .resizeLeftRight, .crosshair, hidden] {
+      let (drag, log) = make()
+      drag.cursor = { cursor }
+      _ = drag.handle(try event(.leftMouseDown, 100, 700))
+      #expect(try !drag.handle(event(.leftMouseDragged, 150, 700)))
+      #expect(try !drag.handle(event(.leftMouseUp, 150, 700)))
+      #expect(log.drags.isEmpty && log.ended == 0)
+    }
+  }
+
+  /// Pointer lock: the pointer stays in place and the page reads the deltas.
+  @Test func aDragThatOnlyHasDeltasIsThePages() throws {
+    func locked(_ type: CGEventType, dx: Double) throws -> NSEvent {
+      let event = try #require(CGEvent(mouseEventSource: nil, mouseType: type,
+                                       mouseCursorPosition: CGPoint(x: 100, y: 100), mouseButton: .left))
+      event.setDoubleValueField(.mouseEventDeltaX, value: dx)
+      return try #require(NSEvent(cgEvent: event))
+    }
+    let (drag, log) = make()
+    #expect(try !drag.handle(locked(.leftMouseDown, dx: 0)))
+    let moved = try locked(.leftMouseDragged, dx: 12)
+    try #require(moved.deltaX == 12, "fixture")
+    #expect(!drag.handle(moved))
+    #expect(log.drags.isEmpty && log.ended == 0)
   }
 
   @Test func aDragFromElsewhereIsThePages() throws {

@@ -1,8 +1,9 @@
 import AppKit
 
 /// Drags the window from the top of a page (#114, BH-168). The press goes to the page as always, so a click there is
-/// the page's; once the pointer moves with the button down, the window moves instead and the page's press ends outside
-/// the page, which is no click. Command, held when the button goes down, leaves the drag to the page.
+/// the page's; once the pointer moves with the button down, the window moves instead and the page's press ends far
+/// above the page, with Control held (see `endPagePress`). Command, held when the button goes down, leaves the drag to
+/// the page; so does any cursor but the arrow, which says that the page has text, a link or a handle there.
 @MainActor
 final class PageTopDrag {
   /// The part of the page that drags, from its top edge (1).
@@ -14,6 +15,8 @@ final class PageTopDrag {
 
   /// Whether a press at this event is on the top of a page and may drag the window.
   var isPageTop: @MainActor (NSEvent) -> Bool = { _ in false }
+  /// The cursor the page set at the press.
+  var cursor: @MainActor () -> NSCursor = { NSCursor.current }
   /// Sends the page the end of its press.
   var endPagePress: @MainActor (NSEvent) -> Void = { _ in }
   /// Moves the window with the pointer, from the press on.
@@ -31,10 +34,12 @@ final class PageTopDrag {
   func handle(_ event: NSEvent) -> Bool {
     switch (event.type, state) {
     case (.leftMouseDown, _):
-      state = isPageTop(event) ? .pressed(event) : .idle
+      state = isPageTop(event) && cursor() == .arrow ? .pressed(event) : .idle
       return false
     case (.leftMouseDragged, .pressed(let press)):
       let from = press.locationInWindow, to = event.locationInWindow
+      // The page holds the pointer (pointer lock): it stays in place and only its deltas move. That is the page's.
+      if to == from, event.deltaX != 0 || event.deltaY != 0 { return false }
       guard hypot(to.x - from.x, to.y - from.y) >= Self.threshold else { return true }
       state = .idle                                   // the end of the press passes through here
       endPagePress(press)
@@ -64,9 +69,13 @@ extension ShellWindowController {
   func makePageTopDrag() -> PageTopDrag {
     let drag = PageTopDrag()
     drag.isPageTop = { [weak self] event in self?.isPageTop(event) ?? false }
+    // A release outside the page is still a click there, on what holds both ends or on what captured the pointer.
+    // Blink on the Mac sends none for a left release with Control; the page sees `ctrlKey` on it. The press's own x, so
+    // a slider that reads the release stays where it is.
     drag.endPagePress = { [weak self] press in
       guard let window = self?.window, let up = NSEvent.mouseEvent(
-        with: .leftMouseUp, location: NSPoint(x: -10_000, y: -10_000), modifierFlags: press.modifierFlags,
+        with: .leftMouseUp, location: NSPoint(x: press.locationInWindow.x, y: window.frame.height + 10_000),
+        modifierFlags: press.modifierFlags.union(.control),
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
         eventNumber: press.eventNumber, clickCount: 0, pressure: 0) else { return }
       window.sendEvent(up)

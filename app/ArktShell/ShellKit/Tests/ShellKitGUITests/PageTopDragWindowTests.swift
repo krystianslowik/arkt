@@ -38,6 +38,7 @@ final class PageTopDragWindowTests: XCTestCase {
     controller.window?.setFrame(NSRect(x: 0, y: 0, width: 1200, height: 800), display: false)
     controller.activate(node: tabs[0])
     controller.dragsWindowFromPages = { [unowned self] in isOn }
+    controller.pageTopDrag.cursor = { .arrow }                      // not where the real pointer is
     controller.pageTopDrag.performDrag = { [unowned self] _ in drags += 1 }
     controller.window?.contentView?.layoutSubtreeIfNeeded()
     return controller.rootView
@@ -86,6 +87,48 @@ final class PageTopDragWindowTests: XCTestCase {
     XCTAssertEqual(panes.count, 2)
     XCTAssertTrue(try dragged(at: CGPoint(x: panes[0].midX, y: panes[0].minY + 6)))
     XCTAssertFalse(try dragged(at: CGPoint(x: panes[1].midX, y: panes[1].minY + 6)))
+  }
+
+  /// Records what reaches the page.
+  private final class PageProbe: NSView {
+    var events: [NSEvent] = []
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { events.append(event) }
+    override func mouseDragged(with event: NSEvent) { events.append(event) }
+    override func mouseUp(with event: NSEvent) { events.append(event) }
+  }
+
+  /// What the page gets, through the window: a click as it is; of a window drag one press and one release, which is no
+  /// click for Blink (Control) and leaves the pointer's x.
+  func testThePageGetsAClickWholeAndADragAsPressAndRelease() throws {
+    let root = try show()
+    let window = try XCTUnwrap(controller?.window)
+    window.orderFront(nil)
+    let page = try XCTUnwrap(root.card.contentView)
+    let probe = PageProbe(frame: page.bounds)
+    page.addSubview(probe)
+    let start = root.convert(CGPoint(x: root.card.frame.midX, y: root.card.frame.minY + 6), to: nil)
+    func send(_ type: NSEvent.EventType, _ dx: CGFloat) throws {
+      window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+        with: type, location: NSPoint(x: start.x + dx, y: start.y), modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+    }
+    try send(.leftMouseDown, 0)
+    try send(.leftMouseUp, 0)
+    XCTAssertEqual(probe.events.map(\.type), [.leftMouseDown, .leftMouseUp])
+    XCTAssertFalse(try XCTUnwrap(probe.events.last).modifierFlags.contains(.control))
+    XCTAssertEqual(drags, 0)
+
+    probe.events = []
+    try send(.leftMouseDown, 0)
+    for dx in [3.0, 10, 40] { try send(.leftMouseDragged, dx) }
+    try send(.leftMouseUp, 40)
+    XCTAssertEqual(probe.events.map(\.type), [.leftMouseDown, .leftMouseUp])
+    let release = try XCTUnwrap(probe.events.last)
+    XCTAssertTrue(release.modifierFlags.contains(.control))
+    XCTAssertEqual(release.locationInWindow.x, start.x)
+    XCTAssertGreaterThan(release.locationInWindow.y, window.frame.height)
+    XCTAssertEqual(drags, 1)
   }
 
   /// Something over the page takes the press.
