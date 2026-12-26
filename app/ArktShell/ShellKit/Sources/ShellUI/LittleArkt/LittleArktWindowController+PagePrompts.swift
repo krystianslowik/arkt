@@ -7,6 +7,7 @@ extension LittleArktWindowController {
     let presenter = PagePromptPresenter(engine: engine) { [weak self] tab in self?.pageAnchor(tab) }
     presenter.host.topInset = { [weak self] tab in self?.infobarStrips.height(of: tab) ?? 0 }
     presenter.isPrivate = { [weak self] in self?.isPrivate ?? false }
+    presenter.showCards = { [weak self] tab, cards in self?.messageCards.show(cards, of: tab) }
     presenter.dialogIsUp = { [weak self] tab in self?.javaScriptDialogs.pending[tab] != nil }
     presenter.mayTakeKeyboard = { [weak self] _ in
       guard let window = self?.window else { return false }

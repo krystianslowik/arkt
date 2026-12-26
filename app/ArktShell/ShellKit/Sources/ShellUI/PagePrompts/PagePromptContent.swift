@@ -114,8 +114,9 @@ struct PagePromptContent: Equatable {
     }
   }
 
-  /// macOS keeps Arkt from using what the user just allowed `site` (#133). Nil for a kind without a pane of its own.
-  init?(systemBlocks kind: PermissionKind, for site: PromptSite) {
+  /// macOS keeps Arkt from using what the user just allowed `origin`, the site as the engine names it (#133). Nil for a
+  /// kind without a pane of its own.
+  init?(systemBlocks kind: PermissionKind, for origin: String) {
     let (what, block, pane): (String, String, String)
     switch kind {
     case .camera: (what, block, pane) = ("your camera", "the camera", "Camera")
@@ -123,7 +124,9 @@ struct PagePromptContent: Equatable {
     case .geolocation: (what, block, pane) = ("your location", "location", "Location Services")
     case .notifications, .other: return nil
     }
-    self.init(topLine: "\(PromptText.name(of: site)) can't use \(what)", title: "macOS blocks \(block) for Arkt",
+    let site = PromptText.clean(origin, limit: PromptText.hostLimit)
+    self.init(topLine: "\(site.isEmpty ? "This page" : site) can't use \(what)",
+              title: "macOS blocks \(block) for Arkt",
               sentences: [Sentence(text: "Turn on Arkt under \(pane) in System Settings, then try again.")],
               confirm: Confirm(title: "Open System Settings"), cancel: "Not Now")
   }

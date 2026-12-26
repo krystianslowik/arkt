@@ -366,6 +366,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       guard phaseName == .open || phaseName == .pending else { return }
       mount(tab)
     case .urlChanged(let tab, _) where tab == shownTab:
+      messageCards.handle(event)
       refreshTopBar()
       onRecoveryPageChanged?()
     case .pageInfoChanged(let tab) where tab == shownTab:
@@ -439,6 +440,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     let presenter = MessagePresenter(engine: engine) { [weak self] tab in self?.pageAnchor(tab) }
     presenter.stand(below: infobarStrips)
     presenter.dialogAbove = { [weak self] tab in self?.dialogWindow(over: tab) }
+    presenter.onPromptAnswer = { [weak self] id, tab, answer in self?.pagePrompts.answerCard(id, of: tab, answer) }
+    presenter.onPromptAction = { [weak self] id, action in self?.pagePrompts.perform(action, for: id) }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
     return presenter
   }

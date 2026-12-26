@@ -127,7 +127,7 @@ final class PagePromptSheetTests: XCTestCase {
 
   private func assertNoPassword(in sheet: PagePromptSheet, _ why: String = "", line: UInt = #line) {
     XCTAssertEqual(sheet.view.passwordField?.field.stringValue, "", why, line: line)
-    XCTAssertEqual(sheet.view.draft.signIn?.password, .typed(""), why, line: line)
+    XCTAssertEqual(sheet.view.draft?.signIn?.password, .typed(""), why, line: line)
     XCTAssertNil(sheet.panel.parent, why, line: line)
   }
 
@@ -253,10 +253,10 @@ final class PagePromptSheetTests: XCTestCase {
     sheet.view.cancelButton.performClick(nil)
     let inside = NSPoint(x: sheet.view.cancelButton.frame.midX, y: sheet.view.cancelButton.frame.midY)
     XCTAssertTrue(sheet.view.hitTest(sheet.view.convert(inside, to: sheet.view.superview)) === sheet.view)
-    XCTAssertTrue(answers.isEmpty && sheet.view.draft.chosen == nil)
+    XCTAssertTrue(answers.isEmpty && sheet.view.draft?.chosen == nil)
     now += PagePromptSheet.inputProtection
     sheet.view.list?.rows[0].performClick(nil)
-    XCTAssertEqual(sheet.view.draft.chosen, "a")
+    XCTAssertEqual(sheet.view.draft?.chosen, "a")
   }
 
   func testAChangeProtectsTheSheetAgainAndKeepsTheChoice() throws {

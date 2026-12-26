@@ -4,7 +4,8 @@ import EngineAPI
 /// Shows what each page asks for (#122, design/page-prompts) and answers the engine. A prompt belongs to its tab: it
 /// waits while the tab is not on screen, moves with it to another window, and ends without an answer from here when the
 /// engine ends it. One sheet is up per page; the next waits behind it, and all of them behind a dialog of the page's
-/// own scripts and while the page is in HTML fullscreen, where the address is out of sight.
+/// own scripts and while the page is in HTML fullscreen, where the address is out of sight. What the page goes on
+/// without is a card among the page's messages (`showCards`).
 @MainActor
 final class PagePromptPresenter {
   private let engine: any EngineClient
@@ -21,6 +22,10 @@ final class PagePromptPresenter {
   var mayTakeKeyboard: @MainActor (TabID) -> Bool = { _ in true }
   /// The name of another tab that a reload takes along; nil for one of a private window.
   var tabTitle: @MainActor (TabID) -> String? = { _ in nil }
+  /// Hands over the page's cards, all of them; `MessagePresenter` shows them in its queue.
+  var showCards: @MainActor (TabID, [PagePrompt]) -> Void = { _, _ in }
+  /// The sites that were told this Mac is almost full since Arkt started, in any window.
+  var fullDisk = FullDiskNotices.shared
   /// Seconds since a key was last pressed. Tests set it.
   var secondsSinceKey: @MainActor () -> TimeInterval = {
     CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
@@ -47,7 +52,7 @@ final class PagePromptPresenter {
   func handle(_ event: EngineEvent) {
     switch event {
     case .pagePromptRequested(let prompt):
-      guard prompt.isShown(inPrivateWindow: isPrivate()) else {
+      guard prompt.isShown(inPrivateWindow: isPrivate()), fullDisk.shows(prompt) else {
         engine.pagePrompts?.respond(toPagePrompt: prompt.id, .dismiss)
         return
       }
@@ -91,6 +96,7 @@ final class PagePromptPresenter {
   func release(_ tab: TabID) -> [PagePrompt] {
     let prompts = queues.removeValue(forKey: tab)?.prompts ?? []
     host.dismiss(tab)
+    showCards(tab, [])
     for prompt in prompts { typedNames[prompt.id] = nil }
     return prompts
   }
@@ -126,6 +132,7 @@ final class PagePromptPresenter {
 
   /// `hadKeyboard`: the sheet before this one had it, so this one takes it over.
   private func present(_ tab: TabID, hadKeyboard: Bool = false) {
+    showCards(tab, queues[tab]?.cards ?? [])
     guard let prompt = queues[tab]?.sheet, !dialogIsUp(tab), !isFullscreen(tab) else { return host.dismiss(tab) }
     if let sheet = sheet(for: tab) {
       if sheet.prompt.id == prompt.id { sheet.update(prompt, content: content(of: prompt)) } else { host.dismiss(tab) }
@@ -164,11 +171,20 @@ final class PagePromptPresenter {
     if hadKeyboard, sheet(for: tab) == nil { engine.focusPage(of: tab) }
   }
 
-  private func perform(_ action: PagePromptView.Action, for id: PagePromptID) {
+  /// The answer from a card.
+  func answerCard(_ id: PagePromptID, of tab: TabID, _ answer: PagePromptAnswer) {
+    guard queues[tab]?[id] != nil else { return }
+    forget(id, of: tab)
+    engine.pagePrompts?.respond(toPagePrompt: id, answer)
+    present(tab)
+  }
+
+  func perform(_ action: PagePromptView.Action, for id: PagePromptID) {
     switch action {
     case .showCertificate(let certificate): engine.pagePrompts?.showCertificate(certificate, of: id)
     case .searchAgain: engine.pagePrompts?.searchDevicesAgain(id)
     case .openBluetoothSettings: engine.pagePrompts?.openBluetoothSettings()
+    case .openSystemSettings: break                              // only the card about what macOS blocks has it
     }
   }
 }

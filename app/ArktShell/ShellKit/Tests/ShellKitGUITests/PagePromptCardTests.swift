@@ -1,0 +1,246 @@
+import AppKit
+import EngineAPI
+import EngineAPITestSupport
+import XCTest
+@testable import ShellUI
+
+/// What a page asks for and goes on without, as cards among its messages (#122, #133, #265, #632).
+@MainActor
+final class PagePromptCardTests: XCTestCase {
+  private var window: NSWindow!
+  private var page: NSView!
+  private var engine: InMemoryEngine!
+  private var tab: TabID!
+  private var messages: MessagePresenter!
+  private var prompts: PagePromptPresenter!
+  private var observation: EngineObservation?
+  private var now: TimeInterval = 100
+
+  private let save = PagePrompt.Request.savePassword(SavePasswordPrompt(isUpdate: false, userName: "robin"))
+  private let update = PagePrompt.Request.savePassword(
+    SavePasswordPrompt(isUpdate: true, userName: "robin", userNames: ["robin", "moss"]))
+
+  private func devices(_ ids: [String], _ state: DevicePrompt.State = .searching,
+                       kind: DevicePrompt.Kind = .usb) -> PagePrompt.Request {
+    .device(DevicePrompt(kind: kind, devices: ids.map { PromptDevice(id: $0, name: "Device \($0)") }, state: state))
+  }
+
+  override func setUp() async throws {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    window = NSWindow(contentRect: NSRect(x: 60, y: 200, width: 900, height: 600), styleMask: [.titled],
+                      backing: .buffered, defer: false)
+    page = NSView(frame: NSRect(x: 0, y: 0, width: 900, height: 600))
+    window.contentView = page
+    window.orderFront(nil)
+    engine = InMemoryEngine()
+    tab = engine.createTab(url: URL(string: "https://fieldguide.example/a")!,
+                           in: engine.createWindow(host: StubWindowHost()))
+    messages = MessagePresenter(engine: engine, showsInfobars: true, anchor: { [unowned self] _ in page },
+                                windowIsVisible: { _ in true })
+    messages.reduceMotion = { true }
+    messages.clock = { [unowned self] in now }
+    messages.isOnScreen = { true }
+    messages.announce = { _, _, _ in }
+    prompts = PagePromptPresenter(engine: engine, anchor: { [unowned self] _ in page }, windowIsVisible: { _ in true })
+    prompts.reduceMotion = { true }
+    prompts.clock = { [unowned self] in now }
+    prompts.isOnScreen = { true }
+    prompts.fullDisk = FullDiskNotices()
+    prompts.showCards = { [unowned self] tab, cards in messages.show(cards, of: tab) }
+    messages.onPromptAnswer = { [unowned self] id, tab, answer in prompts.answerCard(id, of: tab, answer) }
+    messages.onPromptAction = { [unowned self] id, action in prompts.perform(action, for: id) }
+    observation = engine.observe { [unowned self] event in
+      prompts.handle(event)
+      messages.handle(event)
+    }
+  }
+
+  // XCTest keeps each test case object until the run ends: release the windows too, not only hide them (#805).
+  override func tearDown() async throws {
+    observation?.cancel()
+    prompts.closeAll()
+    messages.closeAll()
+    window.isReleasedWhenClosed = false
+    window.close()
+    prompts = nil
+    messages = nil
+    page = nil
+    window = nil
+    engine = nil
+  }
+
+  @discardableResult
+  private func raise(_ request: PagePrompt.Request) throws -> PagePromptView {
+    _ = try XCTUnwrap(engine.raisePagePrompt(in: tab, request))
+    now += 1
+    return try card()
+  }
+
+  private func card() throws -> PagePromptView { try XCTUnwrap(messages.panel(for: tab)?.prompt) }
+
+  private var answers: [PagePromptAnswer] { engine.promptState.answers.map(\.1) }
+
+  private func press(_ keyCode: UInt16) throws {
+    let event = try XCTUnwrap(NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "",
+      charactersIgnoringModifiers: "", isARepeat: false, keyCode: keyCode))
+    try XCTUnwrap(messages.panel(for: tab)).root.keyDown(with: event)
+  }
+
+  // MARK: Saving a password
+
+  func testSavingAnswersWithTheNameThatStandsInTheField() throws {
+    let card = try raise(save)
+    XCTAssertEqual(card.passwordField?.field.isEditable, false)
+    XCTAssertEqual(card.passwordField?.field.placeholderAttributedString?.string, SignInForm.savedDots)
+    XCTAssertEqual(card.confirmButton.keyEquivalent, "", "no quick Return")
+    let field = try XCTUnwrap(card.userNameField)
+    field.field.stringValue = "moss"
+    field.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field.field))
+    card.confirmButton.performClick(nil)
+    XCTAssertEqual(answers, [.savePassword(userName: "moss")])
+    XCTAssertNil(messages.panel(for: tab))
+  }
+
+  func testNeverAndNotNow() throws {
+    try raise(save).leadingButton.performClick(nil)
+    try raise(save).closeButton.performClick(nil)
+    XCTAssertEqual(answers, [.neverSavePassword, .dismiss])
+  }
+
+  func testAnUpdateOffersTheSavedNamesAndNoNever() throws {
+    let card = try raise(update)
+    XCTAssertTrue(card.leadingButton.isHidden)
+    let field = try XCTUnwrap(card.userNameField)
+    XCTAssertFalse(field.menuButton.isHidden)
+    let item = NSMenuItem()
+    item.representedObject = "moss"
+    field.chooseName(item)
+    card.confirmButton.performClick(nil)
+    XCTAssertEqual(answers, [.savePassword(userName: "moss")])
+  }
+
+  // MARK: Devices
+
+  func testDevicesArriveWithoutMovingTheChoice() throws {
+    let card = try raise(devices([]))
+    XCTAssertEqual(card.list?.emptyLabel.stringValue, "Looking for devices...")
+    XCTAssertFalse(card.confirmButton.isEnabled)
+    let id = try XCTUnwrap(prompts.pending(tab).first?.id)
+    engine.changePagePrompt(id, to: devices(["a"]))
+    now += 1
+    card.list?.rows[0].performClick(nil)
+    engine.changePagePrompt(id, to: devices(["a", "b"], .finished))
+    XCTAssertTrue(try self.card() === card)
+    XCTAssertEqual(card.list?.rows.map(\.isChosen), [true, false])
+    now += 1
+    card.confirmButton.performClick(nil)
+    XCTAssertEqual(answers, [.device("a")])
+  }
+
+  func testNothingFoundSearchesAgainAndBluetoothOffOpensItsSettings() throws {
+    let card = try raise(devices([], .finished))
+    card.leadingButton.performClick(nil)
+    XCTAssertEqual(card.list?.emptyLabel.stringValue, "Looking for devices...")
+    card.cancelButton.performClick(nil)
+    try raise(devices([], .bluetoothOff, kind: .bluetooth)).leadingButton.performClick(nil)
+    XCTAssertEqual(engine.promptState.openedBluetoothSettings, 1)
+  }
+
+  func testAtMostFiveRowsShow() throws {
+    let card = try raise(devices((0..<20).map(String.init), .finished))
+    XCTAssertEqual(card.list?.frame.height, 5 * PagePromptRow.plainHeight + 2 * PagePromptList.padding)
+  }
+
+  // MARK: What macOS blocks, a full disk
+
+  func testMacOSBlocksIsSaidOnceAfterAllowAndGoesWithTheSite() throws {
+    engine.promptState.system = [(.camera, .blocked), (.microphone, .allowed)]
+    func ask() throws {
+      XCTAssertNotNil(engine.askPermission(in: tab, kinds: [.camera, .microphone]))
+      now += 1
+      try XCTUnwrap(messages.panel(for: tab)?.question).allowButton.performClick(nil)
+      now += 1
+    }
+    try ask()
+    let card = try self.card()
+    XCTAssertEqual(card.content.title, "macOS blocks the camera for Arkt")
+    engine.navigate(tab, to: URL(string: "https://fieldguide.example/b")!)
+    XCTAssertNotNil(messages.panel(for: tab)?.prompt, "still the same site")
+    engine.navigate(tab, to: URL(string: "https://maps.example/")!)
+    XCTAssertNil(messages.panel(for: tab))
+    try ask()
+    XCTAssertNil(messages.panel(for: tab), "said once in this tab")
+  }
+
+  func testOpenSystemSettingsOpensThePaneOfTheKind() throws {
+    engine.promptState.system = [(.microphone, .blocked)]
+    XCTAssertNotNil(engine.askPermission(in: tab, kinds: [.microphone]))
+    now += 1
+    try XCTUnwrap(messages.panel(for: tab)?.question).allowButton.performClick(nil)
+    now += 1
+    try card().confirmButton.performClick(nil)
+    XCTAssertEqual(engine.promptState.openedSettings, [.microphone])
+    XCTAssertNil(messages.panel(for: tab))
+  }
+
+  func testAFullDiskIsSaidOncePerSite() throws {
+    let card = try raise(.lowDisk(bytes: 3_800_000_000))
+    XCTAssertTrue(card.confirmButton.isHidden && !card.closeButton.isHidden)
+    card.closeButton.performClick(nil)
+    _ = engine.raisePagePrompt(in: tab, .lowDisk(bytes: 3_900_000_000))
+    XCTAssertNil(messages.panel(for: tab))
+    XCTAssertEqual(answers, [.dismiss, .dismiss])
+  }
+
+  // MARK: Keyboard and protection
+
+  func testACardTakesNoKeyboardAndF6GoesToTheName() throws {
+    let card = try raise(save)
+    let panel = try XCTUnwrap(messages.panel(for: tab))
+    XCTAssertFalse(panel.panel.isKeyWindow)
+    XCTAssertTrue(panel.focusKeyboard())
+    let field = try XCTUnwrap(card.userNameField)
+    XCTAssertTrue(panel.keyboardFocusedControl === field.editButton)
+    try press(KeyCode.returnKey)
+    XCTAssertFalse(panel.panel.firstResponder === panel.root, "the name is being edited")
+    XCTAssertTrue(field.control(field.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertTab(_:))))
+    XCTAssertTrue(panel.panel.firstResponder === panel.root)
+    XCTAssertTrue(panel.keyboardFocusedControl === card.leadingButton)
+    try press(KeyCode.escape)
+    XCTAssertEqual(answers, [.dismiss])
+  }
+
+  func testNothingAnswersInTheFirstHalfSecond() throws {
+    _ = engine.raisePagePrompt(in: tab, save)
+    let card = try self.card()
+    card.confirmButton.performClick(nil)
+    card.closeButton.performClick(nil)
+    XCTAssertTrue(answers.isEmpty)
+    now += MessagePanel.inputProtection
+    card.confirmButton.performClick(nil)
+    XCTAssertEqual(answers.count, 1)
+  }
+
+  func testEveryCardKeepsItsControlsInside() throws {
+    let account = AccountPrompt(service: .origin(URL(string: "https://accounts.example")!),
+                                accounts: [SignInAccount(id: "a", name: String(repeating: "Long ", count: 40),
+                                                         email: "a@b")],
+                                disclosure: String(repeating: "What is shared. ", count: 20), startedByUser: false)
+    for request in [save, update, devices(["a"]), devices([], .bluetoothOff, kind: .bluetooth), .account(account),
+                    .lowDisk(bytes: 1)] {
+      for width in [900.0, 284] {
+        page.setFrameSize(NSSize(width: width, height: 600))
+        let card = try raise(request)
+        card.layoutSubtreeIfNeeded()
+        for control in card.keyboardControls {
+          let frame = control.convert(control.bounds, to: card)
+          XCTAssertTrue(card.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame), "\(request) at \(width): \(control)")
+        }
+        engine.navigate(tab, to: URL(string: "https://fieldguide.example/\(width)")!)
+        prompts.fullDisk = FullDiskNotices()
+      }
+    }
+  }
+}

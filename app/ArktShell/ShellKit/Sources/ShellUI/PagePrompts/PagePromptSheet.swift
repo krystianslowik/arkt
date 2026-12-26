@@ -49,11 +49,12 @@ final class PagePromptSheet: AnchoredPanel {
   var dimExitDuration: CFTimeInterval = PageDimView.exitDuration
   private(set) var pageDim: PageDimView?
 
-  var prompt: PagePrompt { view.draft.prompt }
+  private(set) var prompt: PagePrompt
 
   init(draft: PagePromptDraft, content: PagePromptContent, width: CGFloat) {
     view = PagePromptView(draft: draft, content: content, metrics: .sheet)
     self.width = width
+    prompt = draft.prompt
     let size = NSSize(width: width, height: view.layoutContent(width: width))
     view.setFrameSize(size)
     frameView = DialogFrameView(content: view, size: size, hangs: true)
@@ -77,7 +78,8 @@ final class PagePromptSheet: AnchoredPanel {
 
   /// The prompt's values changed. What moved under the pointer is protected again.
   func update(_ prompt: PagePrompt, content: PagePromptContent) {
-    guard prompt != view.draft.prompt || content != view.content else { return }
+    guard prompt != self.prompt || content != view.content else { return }
+    self.prompt = prompt
     view.update(prompt, content: content)
     panel.setAccessibilityLabel(content.spokenName)
     layoutContent()
@@ -197,7 +199,7 @@ final class PagePromptSheet: AnchoredPanel {
 
   /// The host takes the sheet down without an answer.
   func detach() {
-    let name = view.draft.signIn?.userName
+    let name = view.draft?.signIn?.userName
     view.clearPassword()
     onSetAside?(name)
     onSetAside = nil

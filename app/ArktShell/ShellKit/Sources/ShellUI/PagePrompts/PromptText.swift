@@ -7,6 +7,8 @@ import Foundation
 enum PromptText {
   static let nameLimit = 80
   static let sentenceLimit = 400
+  /// Longer than any host can be, so a name is never cut.
+  static let hostLimit = 260
 
   /// `text` on one line, at most `limit` characters, without controls and invisible formatting. A joiner stays where a
   /// script or an emoji needs it, between two visible characters.
@@ -59,7 +61,7 @@ enum PromptText {
       return name.isEmpty ? "An extension" : "\(name), Extension"
     case .localFile: return "A file on this Mac"
     case .proxy(let host):
-      let host = clean(host, limit: 260)
+      let host = clean(host, limit: hostLimit)
       return host.isEmpty ? "The proxy" : "The proxy \(host)"
     case .unnamed: return unnamed
     }

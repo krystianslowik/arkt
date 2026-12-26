@@ -956,6 +956,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       pagePrompts.refresh()
       messageCards.refresh()
       return
+    case .urlChanged:
+      messageCards.handle(event)                                    // what macOS blocks goes with its site (#133)
     case .findResult:
       findBar.handle(event)                                         // #134: before the map, as a Peek has no row
       return

@@ -52,3 +52,16 @@ struct PagePromptQueue: Equatable {
     prompts.firstIndex { $0.id == id }.map { prompts.remove(at: $0) }
   }
 }
+
+/// A site says only once per launch that this Mac is almost full.
+@MainActor
+final class FullDiskNotices {
+  static let shared = FullDiskNotices()
+  private var sites: Set<String> = []
+
+  /// False for a site that was told already; true and noted for one that was not, and for every other prompt.
+  func shows(_ prompt: PagePrompt) -> Bool {
+    guard case .lowDisk = prompt.request else { return true }
+    return sites.insert(PromptText.name(of: prompt.site)).inserted
+  }
+}

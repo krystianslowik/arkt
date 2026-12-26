@@ -163,10 +163,11 @@ struct PagePromptContentTests {
   }
 
   @Test func macOSBlocksOnlyWhatHasAPane() {
-    let camera = PagePromptContent(systemBlocks: .camera, for: site)
+    let camera = PagePromptContent(systemBlocks: .camera, for: "fieldguide.example")
     #expect(camera?.topLine == "fieldguide.example can't use your camera")
     #expect(camera?.title == "macOS blocks the camera for Arkt")
-    #expect(PagePromptContent(systemBlocks: .notifications, for: site) == nil)
+    #expect(PagePromptContent(systemBlocks: .notifications, for: "fieldguide.example") == nil)
+    #expect(PagePromptContent(systemBlocks: .microphone, for: "")?.topLine == "This page can't use your microphone")
   }
 
   @Test func aFullDiskNamesWhatTheSiteKeeps() {

@@ -17,8 +17,23 @@ final class PagePromptField: NSView, NSTextFieldDelegate {
   var showsSavedDots = false { didSet { if showsSavedDots != oldValue { showPlaceholder() } } }
   private lazy var ring = KeyboardFocusRingView.attach(outside: self, radius: Self.corner)
   private let placeholder: String
+  /// Names to choose from, in a menu at the field's end.
+  var names: [String] = [] {
+    didSet {
+      guard names != oldValue else { return }
+      menuButton.isHidden = names.count < 2
+      needsLayout = true
+    }
+  }
+  let menuButton = ShellIconButton(symbol: "chevron.up.chevron.down", label: "Saved user names",
+                                   size: ControlStyle.small)
+  /// Stands for the field where the keyboard goes through buttons (a card): pressing it starts editing.
+  let editButton = PagePromptEditButton()
+  /// In a card: the keyboard leaves the field for the control one before (-1) or after (1) it, or stays on it (0).
+  var onLeave: (@MainActor (Int) -> Void)?
 
-  init(_ kind: Kind, label: String, placeholder: String = "") {
+  /// `isFixed`: only shows that there is something, and takes no typing.
+  init(_ kind: Kind, label: String, placeholder: String = "", isFixed: Bool = false) {
     let focus = FocusRelay()
     switch kind {
     case .userName:
@@ -44,10 +59,21 @@ final class PagePromptField: NSView, NSTextFieldDelegate {
     field.cell?.usesSingleLineMode = true
     field.cell?.isScrollable = true
     field.delegate = self
+    field.isEditable = !isFixed
+    field.isSelectable = !isFixed
     field.setAccessibilityLabelWithCell(label)
     field.setAccessibilityIdentifierWithCell(kind == .password ? AXID.PagePrompt.password : AXID.PagePrompt.userName)
     focus.onFocus = { [weak self] in self?.ring.setFocused(true) }
     addSubview(field)
+    menuButton.isHidden = true
+    menuButton.target = self
+    menuButton.action = #selector(showNames(_:))
+    addSubview(menuButton)
+    editButton.setAccessibilityLabelWithCell("Edit \(label.lowercased())")
+    editButton.target = self
+    editButton.action = #selector(startEditing(_:))
+    editButton.isHidden = true
+    addSubview(editButton)
     IncreasedContrast.observe(self, selector: #selector(displayOptionsChanged(_:)))
   }
 
@@ -87,12 +113,41 @@ final class PagePromptField: NSView, NSTextFieldDelegate {
   override func layout() {
     super.layout()
     let height = ceil(field.intrinsicContentSize.height)
-    field.frame = NSRect(x: Self.inset, y: ((bounds.height - height) / 2).rounded(),
-                         width: max(0, bounds.width - 2 * Self.inset), height: height)
+    let side = menuButton.size.height
+    let end = menuButton.isHidden ? Self.inset : (bounds.height - side) / 2 + side + ControlStyle.iconGap
+    let mirrored = userInterfaceLayoutDirection == .rightToLeft
+    field.frame = NSRect(x: mirrored ? end : Self.inset, y: ((bounds.height - height) / 2).rounded(),
+                         width: max(0, bounds.width - Self.inset - end), height: height)
+    let edge = (bounds.height - side) / 2
+    menuButton.frame = NSRect(x: mirrored ? edge : bounds.width - edge - side, y: edge, width: side, height: side)
+    editButton.frame = bounds
+  }
+
+  func showKeyboardFocus(_ focused: Bool) { ring.setFocused(focused) }
+
+  @objc private func startEditing(_ sender: Any?) { window?.makeFirstResponder(field) }
+
+  @objc private func showNames(_ sender: Any?) {
+    let menu = NSMenu()
+    for name in names {
+      let item = NSMenuItem(title: PromptText.clean(name), action: #selector(chooseName(_:)), keyEquivalent: "")
+      item.target = self
+      item.representedObject = name
+      item.state = name == field.stringValue ? .on : .off
+      menu.addItem(item)
+    }
+    menu.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.maxY), in: self)
+  }
+
+  @objc func chooseName(_ item: NSMenuItem) {
+    guard let name = item.representedObject as? String else { return }
+    field.abortEditing()
+    field.stringValue = name
+    onEdit?(name)
   }
 
   /// The whole box is the field.
-  override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(field) }
+  override func mouseDown(with event: NSEvent) { if field.isEditable { window?.makeFirstResponder(field) } }
 
   /// Shows `text` without telling that it was edited.
   func show(_ text: String) {
@@ -111,12 +166,41 @@ final class PagePromptField: NSView, NSTextFieldDelegate {
 
   /// Deleting takes the saved password away, though the field has no text that would change.
   func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+    if let onLeave {
+      let steps: [Selector: Int] = [
+        #selector(NSResponder.insertTab(_:)): 1, #selector(NSResponder.insertBacktab(_:)): -1,
+        #selector(NSResponder.insertNewline(_:)): 0, #selector(NSResponder.cancelOperation(_:)): 0,
+      ]
+      if let step = steps[selector] {
+        onLeave(step)
+        return true
+      }
+    }
     let deletes = [#selector(NSResponder.deleteBackward(_:)), #selector(NSResponder.deleteForward(_:)),
                    #selector(NSResponder.deleteWordBackward(_:)), #selector(NSResponder.deleteToBeginningOfLine(_:))]
     guard showsSavedDots, deletes.contains(selector) else { return false }
     onEdit?("")
     return true
   }
+}
+
+/// Draws nothing and takes no clicks: the field under it does both.
+@MainActor
+final class PagePromptEditButton: NSButton {
+  init() {
+    super.init(frame: .zero)
+    title = ""
+    isBordered = false
+    bezelStyle = .regularSquare
+    isTransparent = true
+    focusRingType = .none
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  override var acceptsFirstResponder: Bool { false }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// A text field hands the keyboard to its editor at once, so it says when it got it.
