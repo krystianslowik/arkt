@@ -4,7 +4,7 @@ import AppKit
 /// above the page view in the page's own superview, as the card's page overlay does, so everything the shell draws
 /// over the page stays over the dim: the Toolbar, the find bar, the pills, the toast, a split pane's close button, the
 /// slid-out sidebar and the Peek. Its frame is the page below its infobar rows; the card's clip view rounds its corners.
-/// Clicks pass through it and VoiceOver skips it: the dialog is what it announces.
+/// Clicks pass through it (unless it `blocksPage`) and VoiceOver skips it: the dialog is what it announces.
 ///
 /// It only fades, so it never moves under Reduce Motion either: in with the panel's fade, out over `exitDuration` on
 /// every exit path, even when the panel itself leaves at once. A dialog that comes up over the same page while the dim
@@ -20,6 +20,10 @@ final class PageDimView: NSView {
   private(set) weak var page: NSView?
   /// The dim is fading out and goes when the fade ends, unless a dialog takes it back first.
   private(set) var isLeaving = false
+  /// The page itself asks to sign in: nothing of it shows, since the page still loaded may be another site's (#122).
+  private(set) var hidesPage = false { didSet { if hidesPage != oldValue { needsDisplay = true } } }
+  /// Clicks and scrolls meant for the page end here, for a prompt whose page the engine does not hold (#122).
+  private(set) var blocksPage = false
   /// Counts the fades, so the end of an older fade-out never removes a dim that was taken back.
   private var fadeGeneration = 0
 
@@ -38,10 +42,16 @@ final class PageDimView: NSView {
   override var wantsUpdateLayer: Bool { true }
 
   override func updateLayer() {
-    layer?.backgroundColor = AlertTokens.pageDim.resolve(archiveFlavor).cgColor
+    let dim = AlertTokens.pageDim.resolve(archiveFlavor)
+    let page = BrandTokens.surfaceBrand.resolve(archiveFlavor)
+    layer?.backgroundColor = (hidesPage ? BrandTokens.composite(dim, over: page) : dim).cgColor
   }
 
-  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  override func hitTest(_ point: NSPoint) -> NSView? { blocksPage && !isLeaving ? super.hitTest(point) : nil }
+  override func mouseDown(with event: NSEvent) {}
+  override func rightMouseDown(with event: NSEvent) {}
+  override func otherMouseDown(with event: NSEvent) {}
+  override func scrollWheel(with event: NSEvent) {}
   override func accessibilityChildren() -> [Any]? { [] }
 
   /// The view that holds the dim of `page`: its superview, or the page itself when it is its window's content view
@@ -76,7 +86,9 @@ final class PageDimView: NSView {
   }
 
   /// Fades in (or back in, from where a fade-out left it) over `duration`.
-  func enter(duration: CFTimeInterval) {
+  func enter(duration: CFTimeInterval, hidesPage: Bool = false, blocksPage: Bool = false) {
+    self.hidesPage = hidesPage
+    self.blocksPage = blocksPage
     isLeaving = false
     fadeGeneration += 1
     fade(to: 1, duration: duration)

@@ -1,0 +1,174 @@
+import AppKit
+import EngineAPI
+
+/// Shows what each page asks for (#122, design/page-prompts) and answers the engine. A prompt belongs to its tab: it
+/// waits while the tab is not on screen, moves with it to another window, and ends without an answer from here when the
+/// engine ends it. One sheet is up per page; the next waits behind it, and all of them behind a dialog of the page's
+/// own scripts and while the page is in HTML fullscreen, where the address is out of sight.
+@MainActor
+final class PagePromptPresenter {
+  private let engine: any EngineClient
+  let host: AnchoredPanelHost
+  private(set) var queues: [TabID: PagePromptQueue] = [:]
+  /// User names typed in sign-in sheets that went away without an answer, until the prompt is over.
+  private var typedNames: [PagePromptID: String] = [:]
+
+  /// The window's pages are private.
+  var isPrivate: @MainActor () -> Bool = { false }
+  /// A dialog of the page itself is up.
+  var dialogIsUp: @MainActor (TabID) -> Bool = { _ in false }
+  /// The page is in front in this window, and nobody types elsewhere in it.
+  var mayTakeKeyboard: @MainActor (TabID) -> Bool = { _ in true }
+  /// The name of another tab that a reload takes along; nil for one of a private window.
+  var tabTitle: @MainActor (TabID) -> String? = { _ in nil }
+  /// Seconds since a key was last pressed. Tests set it.
+  var secondsSinceKey: @MainActor () -> TimeInterval = {
+    CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+  }
+  /// A page that is loaded may ask while one types in it: only this long after the last key does its sheet take the
+  /// keyboard.
+  static let typingPause: TimeInterval = 1
+
+  /// Handed to each sheet. Tests set them.
+  var reduceMotion: (@MainActor () -> Bool)?
+  var clock: (@MainActor () -> TimeInterval)?
+  var isOnScreen: (@MainActor () -> Bool)?
+  var dimExitDuration: CFTimeInterval?
+
+  init(engine: any EngineClient, anchor: @escaping @MainActor (TabID) -> NSView?,
+       windowIsVisible: @escaping @MainActor (NSWindow) -> Bool = { $0.isVisible }) {
+    self.engine = engine
+    host = AnchoredPanelHost(anchor: anchor, windowIsVisible: windowIsVisible)
+    host.refresh = { [weak self] in self?.refresh() }
+  }
+
+  func sheet(for tab: TabID) -> PagePromptSheet? { host.anyPanel(for: tab) as? PagePromptSheet }
+
+  func handle(_ event: EngineEvent) {
+    switch event {
+    case .pagePromptRequested(let prompt):
+      guard prompt.isShown(inPrivateWindow: isPrivate()) else {
+        engine.pagePrompts?.respond(toPagePrompt: prompt.id, .dismiss)
+        return
+      }
+      queues[prompt.tab, default: PagePromptQueue()].add(prompt)
+      present(prompt.tab)
+    case .pagePromptChanged(let prompt):
+      queues[prompt.tab]?.change(prompt)
+      present(prompt.tab)
+    case .pagePromptEnded(let tab, let id):
+      guard queues[tab]?[id] != nil else { return }
+      forget(id, of: tab)
+      present(tab)
+    case .dialogRequested(let dialog):
+      present(dialog.tab)
+    case .dialogEnded(let tab, _), .tabFullscreenChanged(let tab, _):
+      present(tab)
+    default:
+      break
+    }
+  }
+
+  private func forget(_ id: PagePromptID, of tab: TabID) {
+    queues[tab]?.remove(id)
+    if queues[tab]?.isEmpty == true { queues[tab] = nil }
+    // The sheet goes first: what it sets aside belongs to a prompt that is over.
+    if sheet(for: tab)?.prompt.id == id { host.dismiss(tab, keyboard: false) }
+    typedNames[id] = nil
+  }
+
+  // MARK: Moving to another window
+
+  /// Takes the prompts of a page that moves here, before it moves.
+  func adopt(_ prompts: [PagePrompt]) {
+    for prompt in prompts { queues[prompt.tab, default: PagePromptQueue()].add(prompt) }
+    for tab in Set(prompts.map(\.tab)) { present(tab) }
+  }
+
+  /// Lets go of the prompts of a page that moves to another window, which adopts them. Nothing here answers them, and
+  /// what was typed stays behind.
+  @discardableResult
+  func release(_ tab: TabID) -> [PagePrompt] {
+    let prompts = queues.removeValue(forKey: tab)?.prompts ?? []
+    host.dismiss(tab)
+    for prompt in prompts { typedNames[prompt.id] = nil }
+    return prompts
+  }
+
+  func pending(_ tab: TabID) -> [PagePrompt] { queues[tab]?.prompts ?? [] }
+
+  // MARK: Placing
+
+  func refresh() {
+    host.beginRefresh()
+    for tab in queues.keys { present(tab) }
+  }
+
+  func layoutDidFinish() { host.layoutDidFinish() }
+
+  /// Takes every sheet down without answering, as the window goes away. Nothing shows here again.
+  func closeAll() {
+    queues = [:]
+    host.dismissAll()
+    typedNames = [:]
+  }
+
+  /// F6 goes into the sheet of the page; false when none is up.
+  func focusSheet(of tab: TabID) -> Bool {
+    guard let sheet = sheet(for: tab), !sheet.panel.isKeyWindow else { return false }
+    sheet.focus()
+    return true
+  }
+
+  private func isFullscreen(_ tab: TabID) -> Bool { engine.snapshot(of: tab)?.isTabFullscreen == true }
+
+  private func content(of prompt: PagePrompt) -> PagePromptContent { PagePromptContent(prompt, tabTitle: tabTitle) }
+
+  /// `hadKeyboard`: the sheet before this one had it, so this one takes it over.
+  private func present(_ tab: TabID, hadKeyboard: Bool = false) {
+    guard let prompt = queues[tab]?.sheet, !dialogIsUp(tab), !isFullscreen(tab) else { return host.dismiss(tab) }
+    if let sheet = sheet(for: tab) {
+      if sheet.prompt.id == prompt.id { sheet.update(prompt, content: content(of: prompt)) } else { host.dismiss(tab) }
+    }
+    host.place(tab, maxWidth: PagePromptSheet.maxWidth) { width in
+      let sheet = PagePromptSheet(draft: PagePromptDraft(prompt, typedName: typedNames[prompt.id]),
+                                  content: content(of: prompt), width: width)
+      if let reduceMotion { sheet.reduceMotion = reduceMotion }
+      if let clock { sheet.clock = clock }
+      if let isOnScreen { sheet.isOnScreen = isOnScreen }
+      if let dimExitDuration { sheet.dimExitDuration = dimExitDuration }
+      sheet.onAnswer = { [weak self] answer, hadKeyboard in
+        self?.answered(tab, prompt.id, answer, hadKeyboard: hadKeyboard)
+      }
+      sheet.onAction = { [weak self] action in self?.perform(action, for: prompt.id) }
+      sheet.onSetAside = { [weak self] name in self?.typedNames[prompt.id] = name }
+      return sheet
+    } show: { sheet, window, page, frame in
+      sheet.show(over: window, page: page, anchoredTo: frame, takesKeyboard: hadKeyboard || takesKeyboard(prompt))
+    }
+  }
+
+  private func takesKeyboard(_ prompt: PagePrompt) -> Bool {
+    // Someone may still type in a page that hangs, and there is nothing to fill in.
+    if case .unresponsive = prompt.request { return false }
+    guard mayTakeKeyboard(prompt.tab) else { return false }
+    return prompt.hidesPage || secondsSinceKey() >= Self.typingPause
+  }
+
+  private func answered(_ tab: TabID, _ id: PagePromptID, _ answer: PagePromptAnswer, hadKeyboard: Bool) {
+    guard queues[tab]?[id] != nil else { return }
+    host.forget(tab)
+    forget(id, of: tab)
+    engine.pagePrompts?.respond(toPagePrompt: id, answer)
+    present(tab, hadKeyboard: hadKeyboard)
+    if hadKeyboard, sheet(for: tab) == nil { engine.focusPage(of: tab) }
+  }
+
+  private func perform(_ action: PagePromptView.Action, for id: PagePromptID) {
+    switch action {
+    case .showCertificate(let certificate): engine.pagePrompts?.showCertificate(certificate, of: id)
+    case .searchAgain: engine.pagePrompts?.searchDevicesAgain(id)
+    case .openBluetoothSettings: engine.pagePrompts?.openBluetoothSettings()
+    }
+  }
+}
