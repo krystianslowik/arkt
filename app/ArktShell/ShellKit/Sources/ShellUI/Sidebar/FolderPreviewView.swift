@@ -22,7 +22,6 @@ final class FolderPreviewView: NSView {
   static let searchHeight: CGFloat = 28
   static let rowHeight: CGFloat = 28
   static let maximumVisibleRows = 8
-  static let cornerRadius: CGFloat = 10
   static let rowCornerRadius = ShellRadius.panelRow
   static let enterDuration: CFTimeInterval = 0.15
   static let exitDuration: CFTimeInterval = 0.10
@@ -43,16 +42,12 @@ final class FolderPreviewView: NSView {
   private let scrollView = NSScrollView()
   private let list = FolderPreviewListView()
   private let emptyField = NSTextField(labelWithString: "No Matching Tabs")
-  private let surface = CALayer()
-  private var dropLayers: [CALayer] = []
+  private lazy var surface = PopoverSurface(in: layer, castsShadow: true)
   private let highlightLayer = CALayer()
   private(set) var rowViews: [FolderPreviewRowView] = []
   private(set) var rowCount = 0
   private(set) var highlightedRow: Int?
   private(set) var flavor: ThemeFlavor = .light
-  var reduceTransparency: @MainActor () -> Bool = {
-    NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-  }
   /// A row was clicked, or the pointer moved onto one.
   var onRowClick: (@MainActor (Int) -> Void)?
   var onRowHover: (@MainActor (Int) -> Void)?
@@ -64,16 +59,6 @@ final class FolderPreviewView: NSView {
     super.init(frame: frameRect)
     wantsLayer = true
     layer?.masksToBounds = false
-    for _ in 0..<2 {
-      let drop = CALayer()
-      drop.masksToBounds = false
-      dropLayers.append(drop)
-      layer?.addSublayer(drop)
-    }
-    surface.cornerRadius = Self.cornerRadius
-    surface.cornerCurve = .continuous
-    surface.borderWidth = 0.5
-    layer?.addSublayer(surface)
     layer?.addSublayer(separator)
     searchGlyph.imageScaling = .scaleProportionallyUpOrDown
     searchGlyph.hideFromAccessibility()
@@ -184,12 +169,7 @@ final class FolderPreviewView: NSView {
 
   private func layoutChrome() {
     let p = Self.padding
-    surface.frame = bounds
-    let shape = ControlStyle.path(in: bounds, corner: Self.cornerRadius)
-    for drop in dropLayers {
-      drop.frame = bounds
-      drop.shadowPath = shape
-    }
+    surface.update(size: bounds.size, tail: nil, flavor: flavor, scale: window?.backingScaleFactor ?? 2)
     let glyphSize: CGFloat = 14
     searchGlyph.frame = NSRect(x: p + 6, y: p + (Self.searchHeight - glyphSize) / 2, width: glyphSize,
                                height: glyphSize)
@@ -206,15 +186,6 @@ final class FolderPreviewView: NSView {
   }
 
   private func applyColors() {
-    let surfaceColor = reduceTransparency() ? ShellTokens.toolbarSurface : ShellTokens.toastSurface
-    surface.backgroundColor = surfaceColor.resolve(flavor).cgColor
-    surface.borderColor = ShellTokens.overlayEdge.resolve(flavor).cgColor
-    for (drop, shadow) in zip(dropLayers, ShellTokens.overlayShadow.drops(flavor)) {
-      drop.shadowColor = shadow.color
-      drop.shadowOpacity = shadow.opacity
-      drop.shadowRadius = shadow.radius
-      drop.shadowOffset = CGSize(width: 0, height: shadow.offsetY)        // the layer is flipped: y points down
-    }
     highlightLayer.backgroundColor = ShellTokens.sidebarItemHovered.resolve(flavor).cgColor
     separator.backgroundColor = ShellTokens.sidebarDivider.resolve(flavor).cgColor
     let primary = ShellTokens.primaryText.resolve(flavor)

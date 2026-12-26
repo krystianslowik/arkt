@@ -69,6 +69,7 @@ public final class InfobarPresenter {
   /// Takes a tab's new list, and its HTML fullscreen changes: the strip goes down while the tab is fullscreen and
   /// comes back with the same rows when it leaves.
   public func handle(_ event: EngineEvent) {
+    guard !MessagePresenter.engineReservesNoHeight else { return }           // they are cards then (#1197)
     switch event {
     case .infobarsChanged(let tab, let list):
       infobars[tab] = list.isEmpty ? nil : list
