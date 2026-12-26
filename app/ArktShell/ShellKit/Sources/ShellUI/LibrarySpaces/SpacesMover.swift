@@ -12,7 +12,7 @@ public enum SpacesPlace: Equatable, Sendable {
 
 /// Why the board cannot move rows.
 public enum SpacesMoveError: Error, Equatable, Sendable {
-  /// The Space has another profile: the pages would have to load again there, which has to be asked first (#611).
+  /// The Space has another profile: the pages have to load again there, which `ProfileMover` asks first (#611).
   case otherProfile
   /// The Space or folder is gone, or the rows would end up inside themselves.
   case invalid
@@ -39,6 +39,8 @@ public struct SpacesMove: Equatable, Sendable {
   public var nodes: [NodeID] { rows.map(\.node) }
   /// False for rows that only changed places in their Space.
   public var changedSpace: Bool
+  /// The tabs that got another profile (#101): their pages have to open again, also when the move is undone.
+  public var changedProfile: [NodeID] = []
 }
 
 /// Moves rows between Spaces for the Library's board (#635), by the sidebar's rules. The Library belongs to no window,
@@ -83,9 +85,10 @@ public final class SpacesMover {
     return false
   }
 
-  /// Moves `ids` to `place`. Nil when nothing changes: they are there already. A throw moves nothing.
+  /// Moves `ids` to `place`. Nil when nothing changes: they are there already. A throw moves nothing. `acrossProfiles`:
+  /// the user agreed that pages open again in another profile, and the windows let go of them.
   @discardableResult
-  public func move(_ ids: [NodeID], to place: SpacesPlace) throws -> SpacesMove? {
+  public func move(_ ids: [NodeID], to place: SpacesPlace, acrossProfiles: Bool = false) throws -> SpacesMove? {
     var nodes = moved(ids)
     let space: SpaceID
     var writes: [(nodes: [NodeID], location: SidebarLocation, index: Int)] = []
@@ -109,8 +112,13 @@ public final class SpacesMover {
     guard let target = source.space(space) else { throw SpacesMoveError.invalid }
     guard !nodes.isEmpty else { return nil }
     let homes = Set(nodes.compactMap { source.spaceID(containing: $0) })
-    guard homes.allSatisfy({ source.space($0)?.profile == target.profile }) else { throw SpacesMoveError.otherProfile }
-    return try perform(writes, to: space, changedSpace: homes != [space])
+    let changing = SidebarShare.tabs(in: nodes, of: source).filter { source.profile(of: $0) != target.profile }
+    guard acrossProfiles || homes.allSatisfy({ source.space($0)?.profile == target.profile }) else {
+      throw SpacesMoveError.otherProfile
+    }
+    var move = try perform(writes, to: space, changedSpace: homes != [space])
+    move?.changedProfile = changing
+    return move
   }
 
   /// Takes `move` back: each row returns next to its old neighbors, and a tab that was pinned gets its pinned address
@@ -122,9 +130,10 @@ public final class SpacesMover {
     var runs: [(nodes: [NodeID], location: SidebarLocation, order: [NodeID], last: Int)] = []
     let rows = move.rows.compactMap { row -> (node: NodeID, location: SidebarLocation, order: [NodeID], at: Int)? in
       guard source.node(row.node) != nil, source.parent(of: row.node) == row.to else { return nil }
-      let isFromThere = canReturn(from: row.to, to: row.from)
+      let crosses = !move.changedProfile.isEmpty
+      let isFromThere = canReturn(from: row.to, to: row.from, acrossProfiles: crosses)
       let location = isFromThere ? row.from : row.section
-      guard isFromThere || canReturn(from: row.to, to: location) else { return nil }
+      guard isFromThere || canReturn(from: row.to, to: location, acrossProfiles: crosses) else { return nil }
       return (row.node, location, isFromThere ? row.order : [], row.order.firstIndex(of: row.node) ?? 0)
     }
     // Rows that stood together go back together, in one write.
@@ -165,6 +174,7 @@ public final class SpacesMover {
         source.updateTab(tab, url: url, title: nil)
       }
     }
+    undone?.changedProfile = move.changedProfile
     return (undone, wasRefused)
   }
 
@@ -266,10 +276,11 @@ public final class SpacesMover {
     }
   }
 
-  /// Whether a row at `place` can go to `location`: it is still there, in a Space with the same profile.
-  private func canReturn(from place: SidebarLocation, to location: SidebarLocation) -> Bool {
+  /// Whether a row at `place` can go to `location`: it is still there, in a Space with the same profile unless the move
+  /// changed it.
+  private func canReturn(from place: SidebarLocation, to location: SidebarLocation, acrossProfiles: Bool) -> Bool {
     func profile(_ location: SidebarLocation) -> String? { spaceID(of: location).flatMap { source.space($0)?.profile } }
-    return exists(location) && profile(location) == profile(place)
+    return exists(location) && (acrossProfiles || profile(location) == profile(place))
   }
 
   private func exists(_ location: SidebarLocation) -> Bool {

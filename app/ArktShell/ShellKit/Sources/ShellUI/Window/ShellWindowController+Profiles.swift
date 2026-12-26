@@ -103,3 +103,15 @@ extension ShellWindowController {
     activate(node: node)
   }
 }
+
+// MARK: - Moves to another profile (#101)
+
+extension ShellWindowController {
+  /// Runs `write`, which moves `nodes` to `location`: at once when they keep their profile, else after the question.
+  func movingAcrossProfiles(_ nodes: [NodeID], to location: SidebarLocation,
+                            write: @escaping @MainActor () -> Bool) -> Bool {
+    profileMover.move(nodes, to: location, on: window,
+                      onError: { [weak self] text in self?.toasts.show(Toast(text: text, kind: .error)) },
+                      write: write) ?? write()
+  }
+}

@@ -23,6 +23,9 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   public var onTabEnteredToday: (@MainActor (NodeID) -> Void)? {
     didSet { mover.restartIdleClock = onTabEnteredToday }
   }
+  /// Asks before rows go to a Space with another profile and opens their pages again there (#101). Without it, such a
+  /// Space takes none.
+  public var profileMover: ProfileMover? { didSet { model.asksAcrossProfiles = profileMover != nil } }
   /// The favicon an open window has for a tab.
   public var openFavicon: (@MainActor (NodeID) -> NSImage?)?
   /// The stored favicons of tabs no window has one for.
@@ -378,8 +381,8 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
 
   // MARK: Moving
 
-  /// The other Spaces rows of `space` can go to, in sidebar order. One with another profile is left out: that move has
-  /// to be asked first (#611).
+  /// The other Spaces rows of `space` can go to, in sidebar order. One with another profile is left out where that move
+  /// cannot be asked first (#611).
   func moveTargets(from space: SpaceID) -> [SpacesTarget] {
     let profile = source.space(space)?.profile
     var names: Set<String> = []
@@ -388,7 +391,7 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
       guard let info = source.space(id) else { return nil }
       var name = info.title                          // a later one with the same name gets its position
       while !names.insert(name).inserted { name += ", \((index + 1).formatted()) of \(count.formatted())" }
-      return id != space && info.profile == profile ? SpacesTarget(id: id, title: name) : nil
+      return id != space && (profileMover != nil || info.profile == profile) ? SpacesTarget(id: id, title: name) : nil
     }
   }
 
@@ -420,8 +423,20 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
 
   @discardableResult
   private func perform(_ nodes: [NodeID], to place: SpacesPlace) -> Bool {
+    let location: SidebarLocation = switch place {
+    case .space(let id): .today(id)
+    case .at(let location, _): location
+    }
+    let asked = profileMover?.move(mover.moved(nodes), to: location, on: board.window,
+                                   onError: { [weak self] in self?.showError($0) }) { [weak self] in
+      self?.write(nodes, to: place, acrossProfiles: true) ?? false
+    }
+    return asked ?? write(nodes, to: place, acrossProfiles: false)
+  }
+
+  private func write(_ nodes: [NodeID], to place: SpacesPlace, acrossProfiles: Bool) -> Bool {
     do {
-      guard let move = try mover.move(nodes, to: place) else { return false }
+      guard let move = try mover.move(nodes, to: place, acrossProfiles: acrossProfiles) else { return false }
       undoStack.append(move)
       if undoStack.count > Self.undoLimit { undoStack.removeFirst() }
       redoStack = []
@@ -476,7 +491,7 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
                     triesOlder: Bool = true) {
     toasts.dismiss { $0.kind == .undo }
     while let move = self[keyPath: from].popLast() {
-      let (again, wasRefused) = mover.undo(move)
+      let (again, wasRefused) = takeBack(move)
       if let again {
         self[keyPath: to].append(again)
         showMoved(again)
@@ -486,6 +501,17 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
       if wasRefused { showError(Self.failed) } else if again != nil { announce(verb) }
       if again != nil || wasRefused || !triesOlder { return }
     }
+  }
+
+  /// Pages that got another profile open again in the old one, without a question.
+  private func takeBack(_ move: SpacesMove) -> (again: SpacesMove?, wasRefused: Bool) {
+    guard !move.changedProfile.isEmpty, let profileMover else { return mover.undo(move) }
+    var result: (again: SpacesMove?, wasRefused: Bool) = (nil, false)
+    profileMover.exchange(move.changedProfile.filter { source.node($0) != nil }) {
+      result = mover.undo(move)
+      return result.again != nil
+    }
+    return result
   }
 
   // MARK: Dragging

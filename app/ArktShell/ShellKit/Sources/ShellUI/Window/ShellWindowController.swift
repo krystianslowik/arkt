@@ -125,6 +125,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// The current row, while its profile is not open (#101), and the profiles this window asked the engine to open.
   var profileWait: ProfileWait?
   var openingProfiles: Set<EngineProfileID> = []
+  /// Moves rows to a Space with another profile; the window set gives every window its own, which knows them all.
+  lazy var profileMover = ProfileMover(source: sidebar, engine: engine) { [weak self] in self.map { [$0] } ?? [] }
   /// Engine tabs are created lazily, when a sidebar node is first shown (`openEngineTab(for:)`).
   var tabsByNode: [NodeID: TabID] = [:]
   var nodeByTab: [TabID: NodeID] = [:]
@@ -883,7 +885,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     case .held: return nil
     case .notLive: break
     }
-    return openPage(url, for: node, in: slot)
+    return openPage(profileMover.takeAddress(of: node) ?? url, for: node, in: slot)
   }
 
   /// Loads `url` as the page of `node`, a row of `slot`'s profile.

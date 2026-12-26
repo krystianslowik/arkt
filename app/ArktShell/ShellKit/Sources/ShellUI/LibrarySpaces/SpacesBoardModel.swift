@@ -124,6 +124,9 @@ struct SpacesBoardModel {
 
   func isOpen(_ folder: NodeID) -> Bool { openFolders.contains(folder) }
 
+  /// Rows can go to a Space with another profile, after a question (#101).
+  var asksAcrossProfiles = false
+
   /// A tab is found by its title or its site.
   private func matches(_ id: NodeID) -> Bool {
     if matches(title(of: id)) { return true }
@@ -188,9 +191,9 @@ struct SpacesBoardModel {
   /// The drop of `dragged` over `line` (nil: the header, the well or below the last line) at `fraction` of its height,
   /// 0 at its top. Nil where nothing may land: inside a dragged folder, or in a Space with another profile.
   func drop(of dragged: SpacesDrag, in column: SpacesColumn, over line: Int?, below: Bool, fraction: CGFloat) -> Drop? {
-    // A move to another profile has to be asked first (#611); until it can be, there is nothing to drop on.
+    // A move to another profile has to be asked first (#611); where it cannot be, there is nothing to drop on.
     guard let profile = source.space(column.id)?.profile,
-          dragged.profiles.allSatisfy({ $0 == profile }) else { return nil }
+          asksAcrossProfiles || dragged.profiles.allSatisfy({ $0 == profile }) else { return nil }
     guard let line, column.lines.indices.contains(line) else {
       // Below the rows of Today is the end of Today, also in the rows' own Space when it has no Today group yet;
       // anywhere else rows from another Space keep their sections.

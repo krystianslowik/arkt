@@ -42,7 +42,12 @@ extension ShellWindowController {
     case .pinToggle(let ids): pinToggle(ids)
     case .moveToFavorites(let ids):
       for id in Self.moveTargets(ids, in: sidebar) { move(id, to: .favorites(profile: sidebarController.profile)) }
-    case .moveToSpace(let ids, let space): move(ids, toSpace: space)
+    case .moveToSpace(let ids, let space):
+      _ = movingAcrossProfiles(Self.moveTargets(ids, in: sidebar), to: .today(space)) { [weak self] in
+        guard let self else { return false }
+        self.move(ids, toSpace: space)
+        return ids.contains { self.sidebar.spaceID(containing: $0) == space }
+      }
     case .copyLinks(let ids, let markdown): copyLinks(ids, markdown: markdown)
     case .share(let ids): share(ids)
     case .archiveBelow(let id): archiveBelow(id)

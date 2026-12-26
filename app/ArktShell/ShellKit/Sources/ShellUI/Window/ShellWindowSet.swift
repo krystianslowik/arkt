@@ -775,6 +775,11 @@ public final class ShellWindowSet {
 
   // MARK: Building
 
+  /// Moves rows to a Space with another profile, whichever window has their pages (#101).
+  private(set) lazy var profileMover = ProfileMover(source: sidebar, engine: engine) { [weak self] in
+    self?.controllers ?? []
+  }
+
   private func make(opensFirstTab: Bool, origin: SessionWindowOrigin,
                     kind: WindowKind = .regular) -> ShellWindowController {
     // #116: the first main window the shell opens restores the saved frame, Space and tabs and keeps them saved;
@@ -794,6 +799,7 @@ public final class ShellWindowSet {
     controller.copyLinkEducation = copyLinkEducation
     if isRestored { sessionWindow = controller }
     if let session, controller.applySavedFrame(session, screens: screens()) { restoredFrameWindow = controller }
+    controller.profileMover = profileMover                                              // #101
     controller.onNewWindow = { [weak self] in self?.openWindow(opensFirstTab: false) }
     controller.onTakeOverLiveTab = { [weak self, weak controller] node in
       self?.releaseLiveTab(of: node, for: controller) ?? .notLive

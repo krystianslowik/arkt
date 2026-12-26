@@ -1,0 +1,162 @@
+import AppKit
+import EngineAPI
+
+/// Moves rows to a Space with another profile (#101, #610). A live page keeps its profile, so it closes and its address
+/// opens again in the new one, once its row is shown. In this order, so that a failure loses nothing:
+///
+/// 1. Ask. Nothing has changed yet.
+/// 2. Open the profile. When it does not open, the pages and the rows stay as they are.
+/// 3. The windows let go of the pages, and the rows move. When the sidebar refuses, the windows take the pages back.
+/// 4. The old pages close without a leave-site question, which was answered with the first one.
+///
+/// Rows that keep their profile are none of its business: `move` returns nil for them.
+@MainActor
+public final class ProfileMover {
+  private let source: any SidebarSource
+  private let engine: any EngineClient
+  private let windows: @MainActor () -> [ShellWindowController]
+  /// Asks on a window; tests replace it.
+  var ask: @MainActor (ProfileMoveQuestion, NSWindow?, @escaping @MainActor (Bool) -> Void) -> Void = { _, _, answer in
+    answer(false)
+  }
+  private var sheet: DialogSheet?
+  /// Where moved pages were, until their rows are shown: a pinned row's own address may be another.
+  private var addresses: [NodeID: URL] = [:]
+
+  /// `windows`: every window that can have a page of a row.
+  init(source: any SidebarSource, engine: any EngineClient,
+       windows: @escaping @MainActor () -> [ShellWindowController]) {
+    self.source = source
+    self.engine = engine
+    self.windows = windows
+    ask = { [weak self] question, window, answer in self?.present(question, on: window, answer: answer) }
+  }
+
+  private func present(_ question: ProfileMoveQuestion, on window: NSWindow?,
+                       answer: @escaping @MainActor (Bool) -> Void) {
+    guard let window, window.attachedSheet == nil else { return answer(false) }
+    let sheet = DialogSheet(content: question.content)
+    sheet.onAnswer = { [weak self] response in
+      self?.sheet = nil
+      answer(response == .primary)
+    }
+    self.sheet = sheet
+    sheet.begin(on: window)
+  }
+
+  /// The tabs of `nodes` that would change their profile at `location`.
+  func tabsChangingProfile(_ nodes: [NodeID], to location: SidebarLocation) -> [NodeID] {
+    guard let profile = source.profile(at: location) else { return [] }
+    return SidebarShare.tabs(in: nodes, of: source).filter { source.profile(of: $0) != profile }
+  }
+
+  /// Runs `write`, which moves `nodes` to `location`, after the question when a tab changes its profile. Nil when none
+  /// does: nothing was asked or done. False when it was refused at once; true: it is done or waits for the answer.
+  /// `onError` gets the text of a failure.
+  func move(_ nodes: [NodeID], to location: SidebarLocation, on window: NSWindow?,
+            onError: @escaping @MainActor (String) -> Void, write: @escaping @MainActor () -> Bool) -> Bool? {
+    let tabs = tabsChangingProfile(nodes, to: location)
+    guard !tabs.isEmpty, let profile = source.profile(at: location) else { return nil }
+    let name = source.shownProfileName(profile)
+    let space = source.space(at: location).flatMap { source.space($0)?.title }
+    let question = ProfileMoveQuestion(
+      tabs: tabs.count, destination: space ?? ProfileMoveQuestion.favorites, profile: name,
+      hasOpenPage: tabs.contains { tab in windows().contains { $0.engineTab(of: tab) != nil } })
+    ask(question, window) { [weak self] confirmed in
+      guard confirmed else { return }
+      self?.open(EngineProfileID(profile), onFailure: { onError(Self.failure(of: name)) }) { [weak self] in
+        // Another window or an automatic pass can have changed the sidebar meanwhile.
+        guard let self, source.profile(at: location) == profile,
+              tabsChangingProfile(nodes, to: location) == tabs else { return }
+        exchange(tabs, write: write)
+      }
+    }
+    return true
+  }
+
+  static func failure(of profile: String) -> String { "The \(profile) profile didn't open, so nothing moved." }
+
+  private func open(_ profile: EngineProfileID, onFailure: @escaping @MainActor () -> Void,
+                    then body: @escaping @MainActor () -> Void) {
+    if profile == .default || engine.isProfileOpen(profile) { return body() }
+    Task { [engine] in
+      if await engine.openProfile(profile) { body() } else { onFailure() }
+    }
+  }
+
+  private struct Released {
+    let window: ShellWindowController
+    let node: NodeID
+    let tab: TabID
+    let url: URL?
+    let dialog: JavaScriptDialog?
+  }
+
+  /// The address to open `node` with after its page changed its profile; nil for its own.
+  func takeAddress(of node: NodeID) -> URL? { addresses.removeValue(forKey: node) }
+
+  /// `write` gives `tabs` another profile. The page of a row that has one now closes, any other goes back to its
+  /// window; a window that showed one shows it again in its new place. Returns what `write` returned. Undo calls it
+  /// without a question.
+  @discardableResult
+  func exchange(_ tabs: [NodeID], write: @MainActor () -> Bool) -> Bool {
+    let windows = windows().filter { !$0.isPrivateWindow && !$0.isClosed }
+    windows.forEach { $0.beginPageChange() }
+    defer { windows.forEach { $0.endPageChange() } }
+    let shown = windows.compactMap { window in
+      window.currentNode.flatMap { tabs.contains($0) ? (window: window, node: $0) : nil }
+    }
+    var released: [Released] = []
+    var isHeld = false
+    for window in windows {
+      for node in tabs where window.engineTab(of: node) != nil {
+        let url = window.liveURL(of: node)
+        switch window.releaseLiveTab(of: node) {
+        case .released(let tab, let dialog):
+          released.append(Released(window: window, node: node, tab: tab, url: url, dialog: dialog))
+        case .held: isHeld = true                    // its own close waits for an answer: that comes first
+        case .notLive: break
+        }
+      }
+    }
+    let isDone = !isHeld && write()
+    for page in released {
+      page.window.splitState.closedPanes.remove(page.node)      // its page did not close for the user
+      if source.profile(of: page.node) == page.window.engineProfile(ofTab: page.tab).rawValue {
+        _ = page.window.adoptHandedOffTab(page.tab, for: page.node, dialog: page.dialog)
+        continue
+      }
+      engine.closeTab(page.tab, mode: .skipUnloadHandlers)
+      guard let url = page.url, case .tab(_, let stored, _)? = source.node(page.node), stored != url else { continue }
+      addresses[page.node] = url
+      // A tab in Today is saved with the address of its page; the usual way reads it from the page.
+      if case .today? = source.section(containing: page.node) { source.updateTab(page.node, url: url, title: nil) }
+    }
+    for (window, node) in shown where source.node(node) != nil {
+      // A window the row was dragged into shows it already; this one keeps its placeholder (Tab Handoff).
+      if windows.contains(where: { $0 !== window && $0.engineTab(of: node) != nil }) { continue }
+      window.activate(node: node)
+    }
+    return isDone
+  }
+}
+
+extension SidebarSource {
+  /// The Space `location` is in; nil for Favorites.
+  func space(at location: SidebarLocation) -> SpaceID? {
+    switch location {
+    case .pinned(let space), .today(let space): space
+    case .folder(let node), .split(let node): spaceID(containing: node)
+    case .favorites: nil
+    }
+  }
+
+  /// The profile of the rows at `location` (#101); nil when the place is gone.
+  func profile(at location: SidebarLocation) -> String? {
+    switch location {
+    case .favorites(let profile): profile
+    case .pinned(let id), .today(let id): space(id)?.profile
+    case .folder(let node), .split(let node): profile(of: node)
+    }
+  }
+}
