@@ -222,7 +222,7 @@ final class RibbonRenderer {
     commands.commit()
     commands.waitUntilScheduled()
     drawable.present()
-    return true
+    return .drawn
   }
 
   /// The textures of the four samples, kept while the size stays.
