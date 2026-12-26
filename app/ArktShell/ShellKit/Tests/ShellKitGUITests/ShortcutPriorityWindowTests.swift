@@ -102,7 +102,7 @@ final class ShortcutPriorityWindowTests: XCTestCase {
   /// A changed row of New Tab says why it has no choice; its context menu does too.
   func testAFixedCommandShowsTheReasonInsteadOfAChoice() throws {
     let (controller, model) = try settings()
-    model.setBinding(ShortcutBinding(key: "j", modifiers: [.command, .option]), for: newTab)
+    model.setBinding(ShortcutBinding(key: "j", modifiers: [.control, .option]), for: newTab)
     XCTAssertNil(popUp(newTab, in: controller))
     let recorder = try recorder(newTab, in: controller)
     XCTAssertEqual(recorder.enclosingSettingsRow?.captionText, "Always Arkt first, so no page can take it.")
@@ -246,7 +246,7 @@ final class ShortcutPriorityWindowTests: XCTestCase {
       let window = try XCTUnwrap(controller.window)
       model.setPriority(.pressTwice, for: reload)
       model.setBinding(ShortcutBinding(key: "j", modifiers: [.control, .option]), for: sidebar)
-      model.setBinding(ShortcutBinding(key: "j", modifiers: [.command, .option]), for: newTab)
+      model.setBinding(ShortcutBinding(key: "y", modifiers: [.control, .option]), for: newTab)
       window.contentView?.layoutSubtreeIfNeeded()
       let pane = try XCTUnwrap(controller.paneContainer.subviews.first)
       let parts: [(String, NSView)] = [
