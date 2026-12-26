@@ -148,6 +148,15 @@ struct BoostModelTests {
     #expect(engine.applied.first?.scriptSchemes == ["http", "https"])
   }
 
+  /// What a page has now, to tell whether it needs a reload.
+  @Test func aScriptRunsOnTheSchemesItWasLetRunOnWhileTheBoostIsOn() {
+    var some = boost { $0.script = "run()"; $0.scriptSchemes = ["https"] }
+    #expect(some.runningScript(on: "https") == "run()")
+    #expect(some.runningScript(on: "http") == "")
+    some.isOn = false
+    #expect(some.runningScript(on: "https") == "")
+  }
+
   @Test func aScriptThatWasLetRunNowhereDoesNotRun() throws {
     let (_, engine) = try center([boost { $0.script = "run()" }])
     #expect(engine.applied.isEmpty)

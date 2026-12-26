@@ -13,7 +13,8 @@ public final class InMemoryBoosts: EngineBoosts {
   public private(set) var applied: [BoostContent] = []
   /// Calls to `setBoosts(_:)`.
   public private(set) var applyCount = 0
-  private unowned let engine: InMemoryEngine
+  /// Weak, not unowned: a failed `#expect` reads every property to describe it, also after the engine has gone.
+  private weak var engine: InMemoryEngine?
   private var picking: [TabID: @MainActor (BoostPickingEvent) -> Void] = [:]
   private var observation: EngineObservation?
 
@@ -35,7 +36,7 @@ public final class InMemoryBoosts: EngineBoosts {
   public func scheme(of tab: TabID) -> String? { site(of: tab) == nil ? nil : page(of: tab)?.scheme?.lowercased() }
 
   private func page(of tab: TabID) -> URL? {
-    guard let snapshot = engine.snapshot(of: tab), !(snapshot.window.map(excludedWindows.contains) ?? false),
+    guard let snapshot = engine?.snapshot(of: tab), !(snapshot.window.map(excludedWindows.contains) ?? false),
           let url = snapshot.url, let scheme = url.scheme?.lowercased(),
           ["http", "https", "arkt-test"].contains(scheme) else { return nil }
     return url
