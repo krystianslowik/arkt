@@ -27,6 +27,7 @@ struct ChromiumLinkActivationTests {
     let cardView = NSView()
     var forward: EngineCommandForwarding?
     var onCloseRequested: (@MainActor () -> Void)?
+    let isPrivate = false
     var decision: EngineLinkDecision = .cancel
     var activations: [EngineLinkActivation] = []
     var keys: [TabID?] = []

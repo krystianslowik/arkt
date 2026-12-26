@@ -16,11 +16,11 @@ enum ArchiveListEntry: Equatable {
 
 // MARK: - Table
 
-/// The Archive list. Its rows reach accessibility clients through `axProxyRows` (one `AXProxyRow` per table row):
-/// `NSTableView` publishes neither its row views nor overridden children out of process, so XCUITest's `tableRows`
-/// query on `archive.table` and VoiceOver row navigation would see no rows otherwise. `ArchiveSectionView` lists the
-/// proxy table element in place of the scroll view; the controller supplies each row's label and value from its rows,
-/// so no row view is created for accessibility.
+/// The Archive list, and the History list (#631). Its rows reach accessibility clients through `axProxyRows` (one
+/// `AXProxyRow` per table row): `NSTableView` publishes neither its row views nor overridden children out of process,
+/// so XCUITest's `tableRows` query on `archive.table` and VoiceOver row navigation would see no rows otherwise.
+/// `ArchiveSectionView` lists the proxy table element in place of the scroll view; the controller supplies each row's
+/// label and value from its rows, so no row view is created for accessibility.
 ///
 /// Up and Down move between archived items only (headings, tabs shown under an opened folder and the auto-load row are
 /// not selectable), with Shift they extend the selection; Return restores what is selected.
@@ -29,8 +29,14 @@ final class ArchiveTableView: NSTableView {
   let axProxyRows: AXProxyRows
   /// Whether a table row can be selected (an archived item).
   var isSelectableRow: (Int) -> Bool = { _ in true }
+  /// Whether a row reacts to the pointer; nil: the ones that can be selected.
+  var isHoverableRow: ((Int) -> Bool)?
   /// Return or keypad Enter on the table.
   var onReturn: (@MainActor () -> Void)?
+  /// Delete or Forward Delete on the table; nil: the keys do nothing.
+  var onDelete: (@MainActor () -> Void)?
+  /// The context menu of a row (-1: none).
+  var menuForRow: (@MainActor (Int) -> NSMenu?)?
   /// After an arrow, Page Up, Page Down, Home or End was handled, whether or not anything moved. AppKit posts no live
   /// scroll for these.
   var onNavigationKey: (@MainActor () -> Void)?
@@ -51,8 +57,8 @@ final class ArchiveTableView: NSTableView {
   private var hasFocus = false { didSet { if hasFocus != oldValue { updateKeyboardRing() } } }
   private var hoverArea: NSTrackingArea?
 
-  override init(frame frameRect: NSRect) {
-    axProxyRows = AXProxyRows(identifier: AXID.Archive.table)
+  init(frame frameRect: NSRect, identifier: String = AXID.Archive.table) {
+    axProxyRows = AXProxyRows(identifier: identifier)
     super.init(frame: frameRect)
     axProxyRows.attach(to: self)
   }
@@ -84,11 +90,18 @@ final class ArchiveTableView: NSTableView {
     switch event.keyCode {
     case 36, 76:                                    // Return, keypad Enter
       onReturn?()
+    case 51 where onDelete != nil, 117 where onDelete != nil:           // Delete, Forward Delete
+      if !event.isARepeat { onDelete?() }           // a held key does not clear the list row by row
     case 125: moveSelection(by: 1, extending: extends)                  // Down
     case 126: moveSelection(by: -1, extending: extends)                 // Up
     default: super.keyDown(with: event)
     }
     if Self.navigationKeys.contains(event.keyCode) { onNavigationKey?() }
+  }
+
+  override func menu(for event: NSEvent) -> NSMenu? {
+    guard let menuForRow else { return super.menu(for: event) }
+    return menuForRow(row(at: convert(event.locationInWindow, from: nil)))
   }
 
   /// Home, Page Up, End, Page Down, Down, Up.
@@ -172,8 +185,7 @@ final class ArchiveTableView: NSTableView {
 
   override func mouseMoved(with event: NSEvent) {
     super.mouseMoved(with: event)
-    let row = self.row(at: convert(event.locationInWindow, from: nil))
-    setHoveredRow(row >= 0 && isSelectableRow(row) ? row : -1)
+    hover(row(at: convert(event.locationInWindow, from: nil)))
   }
 
   override func mouseExited(with event: NSEvent) {
@@ -182,7 +194,10 @@ final class ArchiveTableView: NSTableView {
   }
 
   /// The pointer is over `row` without having moved: the row under it went away and the next one took its place.
-  func hover(_ row: Int) { setHoveredRow(row >= 0 && row < numberOfRows && isSelectableRow(row) ? row : -1) }
+  func hover(_ row: Int) {
+    let isRow = row >= 0 && row < numberOfRows
+    setHoveredRow(isRow && (isHoverableRow ?? isSelectableRow)(row) ? row : -1)
+  }
 
   /// The list moved under a pointer that may stand still.
   func hoverUnderPointer() {
@@ -201,9 +216,9 @@ final class ArchiveTableView: NSTableView {
   }
 }
 
-/// The Archive's part of the Library window, right of the rail and below the title bar. For accessibility it lists the
-/// proxy table (`AXProxyRows.element`, identifier `archive.table`) in place of the scroll view that holds the real one.
-/// Flipped: the layout runs top down.
+/// The Archive's or the History's part of the Library window, right of the rail and below the title bar. For
+/// accessibility it lists the proxy table (`AXProxyRows.element`, identifier `archive.table` or `history.table`) in
+/// place of the scroll view that holds the real one. Flipped: the layout runs top down.
 @MainActor
 final class ArchiveSectionView: NSView {
   let table: ArchiveTableView
@@ -213,7 +228,7 @@ final class ArchiveSectionView: NSView {
   /// Restyles after an appearance change; the controller sets it.
   var onAppearanceChange: (@MainActor () -> Void)?
 
-  init(table: ArchiveTableView, scrollView: NSScrollView) {
+  init(table: ArchiveTableView, scrollView: NSScrollView, label: String = "Archive") {
     self.table = table
     self.scrollView = scrollView
     super.init(frame: .zero)
@@ -221,7 +236,7 @@ final class ArchiveSectionView: NSView {
     // A group of its own, so the listed children are this view's answer rather than an ignored view's expansion.
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
-    setAccessibilityLabel("Archive")
+    setAccessibilityLabel(label)
     table.axProxyRows.setParent(self)
   }
 
@@ -254,6 +269,14 @@ final class ArchiveSectionView: NSView {
 final class ArchiveDragView: WindowDragView {}
 
 // MARK: - Rows
+
+/// A row's cell that leaves room for the button its row view holds, before the time.
+@MainActor
+protocol LibraryRowCell: NSView {
+  var buttonWidth: CGFloat { get set }
+  /// Where the time starts.
+  var timeX: CGFloat { get }
+}
 
 /// A row's fill, 44 high with corner 12: `controlFill1` when selected, `controlFill0` under the pointer, nothing
 /// otherwise. It also holds the row's Restore, which stands before the time, and the ring of the keyboard focus.
@@ -292,7 +315,7 @@ final class ArchiveRowView: NSTableRowView {
     }
   }
 
-  private var cell: ArchiveRowCellView? { subviews.lazy.compactMap { $0 as? ArchiveRowCellView }.first }
+  private var cell: (any LibraryRowCell)? { subviews.lazy.compactMap { $0 as? any LibraryRowCell }.first }
 
   /// Puts `new` before the time, or takes the button away (nil). The titles end before it.
   func setButton(_ new: NSButton?) {
@@ -387,12 +410,17 @@ final class ArchiveTitleView: NSView {
   }
 
   func show(_ text: String, query: String, font: NSFont, color: RGBA, flavor: ThemeFlavor) {
+    show(text, marks: Self.matches(of: query, in: text), font: font, color: color, flavor: flavor)
+  }
+
+  /// `marks`: ranges of `text`, for a search with a rule of its own.
+  func show(_ text: String, marks: [Range<String.Index>], font: NSFont, color: RGBA, flavor: ThemeFlavor) {
     self.text = text
     self.font = font
     self.color = color
     highlight = ArchiveTokens.matchHighlight.resolve(flavor)
     underline = BrandTokens.accentText.resolve(flavor)
-    highlights = Self.matches(of: query, in: text)
+    highlights = marks
     needsDisplay = true
   }
 
@@ -446,8 +474,8 @@ final class ArchiveTitleView: NSView {
 @MainActor
 final class ArchiveDayCellView: NSTableCellView {
   static let identifier = NSUserInterfaceItemIdentifier("ArchiveDayCell")
-  let titleField = NSTextField(labelWithString: "")
-  let dateField = NSTextField(labelWithString: "")
+  let titleField = TokenLabel(labelWithString: "")
+  let dateField = TokenLabel(labelWithString: "")
 
   init() {
     super.init(frame: NSRect(x: 0, y: 0, width: 400, height: ArchiveMetrics.dayHeight))
@@ -494,13 +522,13 @@ final class ArchiveDayCellView: NSTableCellView {
 /// the title with the match marked over the site and Space, and the time it closed at. A tab under a folder is one line
 /// with its icon. Accessibility reads the row as one element: the title, then the details.
 @MainActor
-final class ArchiveRowCellView: NSTableCellView {
+final class ArchiveRowCellView: NSTableCellView, LibraryRowCell {
   static let identifier = NSUserInterfaceItemIdentifier("ArchiveRowCell")
 
   let icon = NSImageView()
   let titleView = ArchiveTitleView()
-  let lineField = NSTextField(labelWithString: "")
-  let timeField = NSTextField(labelWithString: "")
+  let lineField = TokenLabel(labelWithString: "")
+  let timeField = TokenLabel(labelWithString: "")
   private let tile = CALayer()
   private var isChild = false
   private var iconSize = ArchiveMetrics.tile
@@ -582,11 +610,12 @@ final class ArchiveRowCellView: NSTableCellView {
   /// A stored favicon, on a tile in a row of its own; else the letter as large as the tile.
   private func showIcon(_ favicon: NSImage?, title: String, url: URL?, tile size: CGFloat, flavor: ThemeFlavor,
                         scale: CGFloat) {
-    icon.image = favicon ?? SidebarGlyphs.letter(for: title, url: url, flavor: flavor, size: size, scale: scale)
+    icon.image = favicon ?? SidebarGlyphs.letter(for: title, url: url, flavor: flavor, size: size, scale: scale,
+                                                 fill: ShellTokens.controlFill1)
     iconSize = favicon == nil ? size : ArchiveMetrics.favicon
     ArchiveMotion.set {
       tile.isHidden = favicon == nil || isChild
-      tile.backgroundColor = SidebarGlyphs.letterFill.resolve(flavor).cgColor
+      tile.backgroundColor = ShellTokens.controlFill1.resolve(flavor).cgColor
     }
   }
 
@@ -656,7 +685,7 @@ struct ArchiveClock {
 final class ArchiveLoadingCellView: NSTableCellView {
   static let identifier = NSUserInterfaceItemIdentifier("ArchiveLoadingCell")
   let spinner = NSProgressIndicator()
-  let label = NSTextField(labelWithString: "Loading more")
+  let label = TokenLabel(labelWithString: "Loading more")
 
   init() {
     super.init(frame: NSRect(x: 0, y: 0, width: 400, height: ArchiveMetrics.loadingRowHeight))
@@ -697,8 +726,8 @@ final class ArchiveLoadingCellView: NSTableCellView {
 /// Centered where the list is: a 44 pt tile with a 22 pt glyph, the title (15 semibold) and a detail line.
 @MainActor
 final class ArchiveEmptyStateView: NSView {
-  let titleField = NSTextField(labelWithString: "")
-  let detailField = NSTextField(wrappingLabelWithString: "")
+  let titleField = TokenLabel(labelWithString: "")
+  let detailField = TokenLabel(wrappingLabelWithString: "")
   private let tile = CALayer()
   private let glyph = NSImageView()
   private var symbol = "archivebox"

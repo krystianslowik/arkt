@@ -25,11 +25,13 @@ public final class DownloadsCenter {
   private let archive: @MainActor () -> ArchiveSectionController?
   /// Makes the Library's board of Spaces, likewise.
   private let spaces: @MainActor () -> SpacesSectionController?
+  /// Makes the Library's History, likewise; nil: the placeholder.
+  private let history: @MainActor () -> HistorySectionController?
   private var builtLibrary: LibraryWindowController?
   public var library: LibraryWindowController {
     if let builtLibrary { return builtLibrary }
     let controller = LibraryWindowController(model: model, settings: settings, archive: archive(),
-                                             spaces: spaces())
+                                             spaces: spaces(), history: history())
     // The controller keeps the closure, so it holds the controller weakly; a strong capture kept the Library window,
     // the model and the engine alive after the center was released (#817).
     controller.onReview = { [weak self, weak controller] id in self?.review(id, on: controller?.window) }
@@ -54,11 +56,13 @@ public final class DownloadsCenter {
 
   public init?(engine: any EngineClient, settings: AppSettings,
                archive: @escaping @MainActor () -> ArchiveSectionController? = { nil },
-               spaces: @escaping @MainActor () -> SpacesSectionController? = { nil }) {
+               spaces: @escaping @MainActor () -> SpacesSectionController? = { nil },
+               history: @escaping @MainActor () -> HistorySectionController? = { nil }) {
     guard let downloads = engine as? any EngineDownloads else { return nil }
     self.settings = settings
     self.archive = archive
     self.spaces = spaces
+    self.history = history
     model = DownloadsModel(engine: downloads, settings: settings)
     model.onAnnouncement = { [weak self] text in self?.announce(text) }
     model.onNotice = { [weak self] text in

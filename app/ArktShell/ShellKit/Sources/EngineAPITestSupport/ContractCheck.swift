@@ -1,6 +1,6 @@
 import EngineAPI
 
-/// Every check of the shared engine contract (rules 1-27 and 34), so the XCTest and Swift Testing suites and the in-app
+/// Every check of the shared engine contract (rules 1-28 and 34), so the XCTest and Swift Testing suites and the in-app
 /// runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it complete.
 public enum ContractCheck: String, CaseIterable, Sendable {
   // Rules 1-10
@@ -41,21 +41,28 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case permissionChangeRaisesTheReloadInfobarOnce
   // Rule 27 (#721)
   case uninstallRemovesTheExtensionFromEveryWindow
+  // Rule 28 (#631)
+  case loadedPagesAreListedNewestFirst, privatePagesNeverReachTheHistory, deletingTakesOnlyWhatWasNamed
   // Rule 34 (#568)
   case selectionIsReported
 
   /// The rules the Chromium engine does not run yet, each with the issue that adds it here.
-  public static let chromiumDeferredRules: [Int: Int] = [34: 568]
+  public static let chromiumDeferredRules: [Int: Int] = [28: 631, 34: 568]
+  /// Single checks it does not run yet, whatever their rule. The private page: until Incognito windows have a profile
+  /// of their own (#557) and the pages of Blank windows, which stay on the normal one, are kept out of its history.
+  static let chromiumDeferredChecks: [ContractCheck: Int] = [.privatePagesNeverReachTheHistory: 557]
 
-  /// The checks the Chromium engine runs: every rule not in `chromiumDeferredRules`.
-  public static var chromiumChecks: [ContractCheck] { allCases.filter { chromiumDeferredRules[$0.rule] == nil } }
+  private var chromiumIssue: Int? { Self.chromiumDeferredChecks[self] ?? Self.chromiumDeferredRules[rule] }
+
+  /// The checks the Chromium engine runs: all that are not deferred.
+  public static var chromiumChecks: [ContractCheck] { allCases.filter { $0.chromiumIssue == nil } }
 
   /// The checks the Chromium engine does not run yet, and the issue each waits for.
   public static var chromiumDeferred: [(check: ContractCheck, issue: Int)] {
-    allCases.compactMap { check in chromiumDeferredRules[check.rule].map { (check, $0) } }
+    allCases.compactMap { check in check.chromiumIssue.map { (check, $0) } }
   }
 
-  /// The contract rule (1-27, 34) the check belongs to, as numbered in `EngineContract`'s documentation.
+  /// The contract rule (1-28, 34) the check belongs to, as numbered in `EngineContract`'s documentation.
   public var rule: Int {
     switch self {
     case .createdTabIsListedAndAnnounced, .tabIDsKeepCreationOrder: 1
@@ -94,6 +101,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .pageInfoNamesTheSiteItShows, .permissionChangeIsReadBackAndResetRestoresTheDefault,
          .permissionChangeRaisesTheReloadInfobarOnce: 26
     case .uninstallRemovesTheExtensionFromEveryWindow: 27
+    case .loadedPagesAreListedNewestFirst, .privatePagesNeverReachTheHistory, .deletingTakesOnlyWhatWasNamed: 28
     case .selectionIsReported: 34
     }
   }
@@ -168,6 +176,9 @@ public enum ContractCheck: String, CaseIterable, Sendable {
       try await EngineContract.permissionChangeRaisesTheReloadInfobarOnce(h)
     case .uninstallRemovesTheExtensionFromEveryWindow:
       try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(h)
+    case .loadedPagesAreListedNewestFirst: try await EngineContract.loadedPagesAreListedNewestFirst(h)
+    case .privatePagesNeverReachTheHistory: try await EngineContract.privatePagesNeverReachTheHistory(h)
+    case .deletingTakesOnlyWhatWasNamed: try await EngineContract.deletingTakesOnlyWhatWasNamed(h)
     case .selectionIsReported: try await EngineContract.selectionIsReported(h)
     }
   }

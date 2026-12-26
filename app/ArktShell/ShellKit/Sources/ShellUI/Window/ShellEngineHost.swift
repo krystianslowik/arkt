@@ -47,6 +47,10 @@ public final class ShellEngineHost: EngineWindowHosting {
     return controller.peek.handleEscape(in: tab) || controller.stopLoadingOnEscape(event, in: tab)
   }
 
+  /// A blank or incognito window keeps its pages out of the history (#631). So does a window whose controller is gone:
+  /// nobody can say any more that it was a regular one.
+  public var isPrivate: Bool { controller?.isPrivateWindow ?? true }
+
   /// A command from a menu item or key equivalent: the shell runs the commands it claims, the engine the rest.
   /// Nothing happens for an unclaimed command while no engine window exists yet.
   func dispatch(_ command: EngineCommand, disposition: EngineDisposition) {

@@ -622,12 +622,14 @@ enum SidebarGlyphs {
   static let letterFill = ShellTokens.letterTileFill
   static let letterInk = ShellTokens.primaryText
 
+  /// `fill`: the tile's, for a surface other than the colored sidebar.
   static func letter(for title: String, url: URL?, flavor: ThemeFlavor, size: CGFloat, scale: CGFloat,
-                     cache: SymbolImageCache = .shared) -> NSImage {
+                     fill token: TokenPair = letterFill, cache: SymbolImageCache = .shared) -> NSImage {
     let letter = letterText(title: title, url: url)
-    let fill = letterFill.resolve(flavor)
+    let fill = token.resolve(flavor)
     let ink = letterInk.resolve(flavor)
-    return cache.bitmap(key: "letter-\(letter)-\(flavor)", size: size, scale: scale) { rect in
+    let surface = token == letterFill ? "" : "-\(fill.red)-\(fill.alpha)"
+    return cache.bitmap(key: "letter-\(letter)-\(flavor)\(surface)", size: size, scale: scale) { rect in
       let path = ControlStyle.bezier(in: rect, corner: rect.height * 0.25)
       fill.nsColor().setFill()
       path.fill()
