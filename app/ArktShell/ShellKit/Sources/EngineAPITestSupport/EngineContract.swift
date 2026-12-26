@@ -49,7 +49,8 @@ public struct EngineHarness {
   /// The text selected in the page of `id` (`window.getSelection().toString()`).
   public typealias SelectedText = @MainActor (_ engine: any EngineClient, _ id: TabID) async throws -> String
   /// Selects the paragraph of a `findPage` page, or with `selects` false removes the page's selection (rule 34).
-  public typealias SelectText = @MainActor (_ engine: any EngineClient, _ id: TabID, _ selects: Bool) async throws -> Void
+  public typealias SelectText = @MainActor (_ engine: any EngineClient, _ id: TabID, _ selects: Bool) async throws
+    -> Void
 
   public let makeEngine: @MainActor () -> any EngineClient
   /// A URL whose page has `<title>title</title>` and needs no network.

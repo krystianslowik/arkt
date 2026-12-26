@@ -35,7 +35,8 @@ public struct EngineLinkActivation: Equatable, Sendable {
   public var sourceURL: URL?
   public var modifiers: EngineLinkModifiers
   /// Where the engine would open the link (`.currentTab` for a plain click). Open Link in Split View from the page
-  /// menu is `.newSplitView` with no modifiers (#907); an Opt-Cmd-click may carry `.newSplitView` with both of its keys.
+  /// menu is `.newSplitView` with no modifiers (#907); an Opt-Cmd-click may carry `.newSplitView` with both
+  /// of its keys.
   /// An engine never splits by itself: when the host answers `.navigate` it opens a background tab.
   public var disposition: EngineDisposition
 
