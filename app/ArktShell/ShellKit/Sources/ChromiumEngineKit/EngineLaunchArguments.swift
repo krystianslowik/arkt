@@ -17,11 +17,16 @@ import Foundation
 ///   `CHECK(host)` (#846). An HTTP-only site reached it on the engine build in a window of a fresh profile with default
 ///   settings, with "Always use secure connections" on, and in an off-the-record window. With it off, HTTPS-First
 ///   shows its full-page interstitial, which is web content in the tab (engine connector design, decision 6).
+/// - `FedCm` in the same list: a page that asks for a "Sign in with" account opens a Views account chooser, which looks
+///   up the window's widget and uses it without a null check; an Arkt window has none (#1263, found by reading, not
+///   run). With it off, pages are not offered the API, by a button or by themselves. It leaves the list with the change
+///   that adds Arkt's own account chooser.
 public enum EngineLaunchArguments {
   public static let noStartupWindow = "--no-startup-window"
   static let disableFeaturesPrefix = "--disable-features="
   static let requiredDisabledFeatures = [
     "DestroyProfileOnBrowserClose", "WebAuthenticationAmbientSignin", "MediaRouter", "Glic", "HttpsFirstDialogUi",
+    "FedCm",
   ]
 
   /// Prefixes of the switches that exist for tests and engine-lane probes only (`--arkt-engine-contract`,
