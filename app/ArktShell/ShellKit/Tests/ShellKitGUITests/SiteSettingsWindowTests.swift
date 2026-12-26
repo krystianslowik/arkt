@@ -1,7 +1,7 @@
 import AppKit
 import EngineAPI
-import EngineAPITestSupport
 import XCTest
+@testable import EngineAPITestSupport
 @testable import ShellUI
 
 /// Settings > Sites (#133, #629; `design/site-settings`) in the real Settings window on InMemoryEngine: when the pane
