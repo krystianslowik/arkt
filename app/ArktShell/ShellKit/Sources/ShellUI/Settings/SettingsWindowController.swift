@@ -61,8 +61,6 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   var ninthTabSwitch: SettingsSwitch?
   /// Settings > Appearance > Haptic feedback when reordering tabs (BH-024).
   var reorderHapticsSwitch: SettingsSwitch?
-  /// Settings > Advanced > Drag the window from the top of web pages (BH-168).
-  var pageDragSwitch: SettingsSwitch?
   /// Settings > Shortcuts > Hold a key (#561).
   var commandHoldSwitch: SettingsSwitch?
   var controlHoldSwitch: SettingsSwitch?
@@ -517,7 +515,6 @@ extension SettingsWindowController: AppSettingsObserver {
     countFavoritesSwitch?.setOn(settings.tabNavigation.countsFavorites, animated: true)
     ninthTabSwitch?.setOn(settings.tabNavigation.ninthOpensNinth, animated: true)
     reorderHapticsSwitch?.setOn(settings.playsReorderHaptics, animated: true)
-    pageDragSwitch?.setOn(settings.dragsWindowFromPages, animated: true)                         // #114
     commandHoldSwitch?.setOn(settings.opensCommandBarOnCommandHold, animated: true)              // #561
     controlHoldSwitch?.setOn(settings.searchesMenusOnControlHold, animated: true)
     crashReportsSwitch?.setOn(settings.sendsCrashReports, animated: true)

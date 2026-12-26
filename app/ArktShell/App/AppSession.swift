@@ -268,7 +268,6 @@ final class AppSession {
       self?.settings.opensLittleArktOnOptionCommandClick ?? true
     }
     window.showsSitePreviews = { [weak self] in self?.settings.showsSitePreviews($0) ?? true }     // #650, BH-030
-    window.dragsWindowFromPages = { [weak self] in self?.settings.dragsWindowFromPages ?? true }  // #114, BH-168
     guard let writer = faviconWriter else { return }
     let load = writer.loadStored(Set(source.sidebar.nodes.keys))
     Task { [weak window] in
