@@ -60,6 +60,8 @@ public enum PeekRouting {
     // A middle-click carries no modifier flags, only the background-tab disposition (BH-163): the engine's, like a
     // Command-click.
     if activation.disposition == .newBackgroundTab { return .navigate }
+    // A link meant for a split that the window did not take is a background tab, never a Peek (#907).
+    if activation.disposition == .newSplitView { return .navigate }
     if modifiers.contains(.shift), modifiers.isDisjoint(with: [.command, .option, .control]) {
       if section == .peek { return .newTab }
       guard settings.opensShiftClickedLinks else { return .navigate }

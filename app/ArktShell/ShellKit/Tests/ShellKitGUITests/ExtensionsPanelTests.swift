@@ -41,9 +41,9 @@ final class ExtensionsPanelTests: XCTestCase {
   private var view: ExtensionsPanelView { panel.contentView! }
 
   private func action(_ id: String, name: String? = nil, pinned: Bool = false, icon: Bool = false,
-                      access: ExtensionSiteAccess = .onThisSite) -> ExtensionAction {
+                      access: ExtensionSiteAccess = .onThisSite, canChangePin: Bool = true) -> ExtensionAction {
     ExtensionAction(id: id, name: name ?? id.uppercased(), iconPNG: icon ? Self.png : nil, isPinned: pinned,
-                    siteAccess: access)
+                    siteAccess: access, canChangePin: canChangePin)
   }
 
   private static let png: Data = {
@@ -369,7 +369,7 @@ final class ExtensionsPanelTests: XCTestCase {
     XCTAssertTrue(view.performKeyEquivalent(with: key(0x7E)))                 // Up: Move Up
     XCTAssertEqual(engine.pinnedExtensionIDs, ["b", "a", "c"])
     XCTAssertTrue(window.firstResponder === b.runButton, "focus stays on the moved row")
-    XCTAssertFalse(view.performKeyEquivalent(with: key(0x7B)), "already first")  // Left: nothing to do
+    XCTAssertTrue(view.performKeyEquivalent(with: key(0x7B)), "already first")   // Left: taken, nothing to do
     XCTAssertTrue(view.performKeyEquivalent(with: key(0x7C)))                 // Right: Move Down
     XCTAssertTrue(view.performKeyEquivalent(with: key(0x7D)))                 // Down: Move Down
     XCTAssertEqual(engine.pinnedExtensionIDs, ["a", "c", "b"])
@@ -529,6 +529,177 @@ final class ExtensionsPanelTests: XCTestCase {
     engine.setExtensionActions([action("b", pinned: true)], in: window)
     XCTAssertFalse(a.grip.holdsCursor)
     XCTAssertNil(view.dragGap)
+  }
+
+  // MARK: Pins the user cannot change (#917, design/extensions, "An extension pinned by a policy")
+
+  /// "a" and "b", then "staff" held by a policy, then "c", all pinned; "d" is not.
+  private func openWithAPolicyPin() {
+    open([action("a", pinned: true), action("b", pinned: true), action("staff", pinned: true, canChangePin: false),
+          action("c", pinned: true), action("d")])
+  }
+
+  private func menuItems(_ id: String) throws -> [String: Bool] {
+    let click = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [],
+                                                 timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0,
+                                                 clickCount: 1, pressure: 1))
+    let items = try XCTUnwrap(try row(id).menu(for: click)).items.filter { ["Pin", "Unpin", "Move Up", "Move Down"]
+      .contains($0.title) }
+    return Dictionary(uniqueKeysWithValues: items.map { ($0.title, $0.isEnabled) })
+  }
+
+  func testAPolicyPinnedRowHasNoGripAndItsPinButtonSaysWhy() throws {
+    openWithAPolicyPin()
+    let staff = try row("staff"), a = try row("a")
+    view.layoutSubtreeIfNeeded()
+    XCTAssertTrue(staff.grip.isHidden)
+    XCTAssertFalse(a.grip.isHidden)
+    XCTAssertEqual(staff.nameLabel.frame.minX, a.nameLabel.frame.minX, "the grip's room stays")
+    XCTAssertFalse(staff.pinToggle.isEnabled)
+    XCTAssertEqual(staff.pinToggle.toolTip, "Pinned by your organization")
+    XCTAssertEqual(staff.pinToggle.accessibilityLabel(), "Pin STAFF")
+    XCTAssertEqual(staff.pinToggle.accessibilityValue() as? Bool, true)
+    XCTAssertEqual(staff.pinToggle.accessibilityHelp(), "Pinned by your organization")
+    XCTAssertEqual(staff.pinToggle.cell?.accessibilityHelp(), "Pinned by your organization")
+    XCTAssertFalse(staff.pinToggle.canBecomeKeyView, "Tab passes a button that is off")
+    let pressed = try XCTUnwrap(a.pinToggle.displayedFill), dimmed = try XCTUnwrap(staff.pinToggle.displayedFill)
+    XCTAssertEqual(dimmed.alpha, pressed.alpha * 0.38, accuracy: 1e-6, "pressed, dimmed")
+
+    staff.pinToggle.performClick(nil)
+    XCTAssertEqual(engine.pinnedExtensionIDs, ["a", "b", "staff", "c"])
+    staff.runButton.performClick(nil)
+    XCTAssertEqual(engine.ranExtensionActions.map(\.id), ["staff"], "the rest of the row works")
+    XCTAssertTrue(a.pinToggle.isEnabled)
+    XCTAssertEqual(a.pinToggle.toolTip, "Unpin")
+    XCTAssertNotEqual(a.pinToggle.accessibilityHelp(), "Pinned by your organization")
+  }
+
+  func testNoStepTakesAPolicyPinnedRowsPlace() throws {
+    openWithAPolicyPin()
+    XCTAssertEqual(try row("a").accessibilityCustomActions()?.map(\.name), ["Move Down"])
+    XCTAssertEqual(try row("b").accessibilityCustomActions()?.map(\.name), ["Move Up"])
+    XCTAssertEqual(try row("staff").accessibilityCustomActions()?.map(\.name) ?? [], [])
+    XCTAssertEqual(try row("c").accessibilityCustomActions()?.map(\.name) ?? [], [])
+    XCTAssertEqual(try menuItems("a"), ["Unpin": true, "Move Up": false, "Move Down": true])
+    XCTAssertEqual(try menuItems("b"), ["Unpin": true, "Move Up": true, "Move Down": false])
+    XCTAssertEqual(try menuItems("staff"), ["Unpin": false, "Move Up": false, "Move Down": false])
+    XCTAssertEqual(try menuItems("c"), ["Unpin": true, "Move Up": false, "Move Down": false])
+
+    let window = try XCTUnwrap(panel.panel)
+    for (id, codes) in [("b", [UInt16(0x7D), 0x7C]), ("staff", [0x7E, 0x7B, 0x7D, 0x7C]), ("c", [0x7E, 0x7B])] {
+      XCTAssertTrue(window.makeFirstResponder(try row(id).runButton))
+      for code in codes {
+        XCTAssertTrue(view.performKeyEquivalent(with: key(code)), "\(id) \(code): not left to Next Space")
+      }
+    }
+    XCTAssertTrue(window.makeFirstResponder(try row("d").runButton))
+    XCTAssertFalse(view.performKeyEquivalent(with: key(0x7C)), "a row that is not pinned has no place to move")
+    XCTAssertEqual(engine.pinnedExtensionIDs, ["a", "b", "staff", "c"])
+  }
+
+  func testADragStopsAtAPolicyPinnedRowWhileTheRowFollowsThePointer() throws {
+    openWithAPolicyPin()
+    var moves: [Int] = []
+    let send = view.onMove
+    view.onMove = { id, index in moves.append(index); send?(id, index) }
+    let a = try row("a"), staff = try row("staff"), c = try row("c")
+    let start = a.frame.midY
+    view.beginDrag(a, at: NSPoint(x: 8, y: start))
+    view.continueDrag(to: NSPoint(x: 8, y: c.frame.midY - 10))
+    XCTAssertEqual(view.dragGap, 2)
+    XCTAssertFalse(view.insertionLine.isHidden)
+    XCTAssertEqual(view.insertionLine.frame.midY, staff.frame.minY, accuracy: 1.5, "the line stops above it")
+    XCTAssertEqual(a.layer?.transform.m42 ?? 0, c.frame.midY - 10 - start, accuracy: 1, "the row does not")
+    view.endDrag()
+    XCTAssertEqual(moves, [1])
+    XCTAssertEqual(engine.pinnedExtensionIDs, ["b", "a", "staff", "c"])
+
+    view.beginDrag(c, at: NSPoint(x: 8, y: c.frame.midY))
+    view.continueDrag(to: NSPoint(x: 8, y: staff.frame.midY - 10))
+    XCTAssertTrue(view.insertionLine.isHidden, "c is right below it already")
+    view.endDrag()
+    XCTAssertEqual(moves, [1], "no move the engine would have to answer")
+    XCTAssertFalse(view.isAwaitingDrop)
+
+    view.beginDrag(staff, at: NSPoint(x: 8, y: staff.frame.midY))
+    XCTAssertNil(view.dragGap, "a policy-pinned row is not lifted")
+
+    view.beginDrag(a, at: NSPoint(x: 8, y: a.frame.midY))        // on beyond it, to the end
+    view.continueDrag(to: NSPoint(x: 8, y: c.frame.maxY + 4))
+    XCTAssertEqual(view.dragGap, 4)
+    view.endDrag()
+    XCTAssertEqual(moves, [1, 3])
+    XCTAssertEqual(engine.pinnedExtensionIDs, ["b", "staff", "c", "a"])
+  }
+
+  func testTheOpenPanelFollowsAPolicyThatComesAndGoes() throws {
+    open([action("a", pinned: true), action("b", pinned: true)])
+    engine.setExtensionActions([action("a", pinned: true, canChangePin: false), action("b", pinned: true)], in: window)
+    XCTAssertTrue(try row("a").grip.isHidden)
+    XCTAssertFalse(try row("a").pinToggle.isEnabled)
+    engine.setExtensionActions([action("a", pinned: true), action("b", pinned: true)], in: window)
+    XCTAssertFalse(try row("a").grip.isHidden)
+    XCTAssertTrue(try row("a").pinToggle.isEnabled)
+    XCTAssertEqual(try row("a").pinToggle.toolTip, "Unpin")
+  }
+
+  func testInAnIncognitoWindowNoPinChanges() throws {
+    harness.controller.makeIncognito()
+    open([action("a", pinned: true), action("b", pinned: true), action("d")])
+    for id in ["a", "b", "d"] {
+      let row = try row(id)
+      XCTAssertTrue(row.grip.isHidden, id)
+      XCTAssertFalse(row.pinToggle.isEnabled, id)
+      XCTAssertEqual(row.pinToggle.toolTip, "Pins can't be changed in a private window", id)
+      XCTAssertEqual(row.accessibilityCustomActions()?.count ?? 0, 0, id)
+      XCTAssertFalse(try menuItems(id).values.contains(true), id)
+    }
+    view.beginDrag(try row("a"), at: NSPoint(x: 8, y: try row("a").frame.midY))
+    XCTAssertNil(view.dragGap)
+  }
+
+  /// Pictures of the panel with a policy pin, during a drag towards it, and in an incognito window. Skipped unless
+  /// `ARKT_EXTENSIONS_SHOTS_DIR` names a folder. Synthetic data only.
+  func testLockedPinPictures() throws {
+    guard let path = ProcessInfo.processInfo.environment["ARKT_EXTENSIONS_SHOTS_DIR"], !path.isEmpty else {
+      throw XCTSkip("set ARKT_EXTENSIONS_SHOTS_DIR to write the pictures")
+    }
+    let actions = [action("q", name: "Quiet Reader", pinned: true), action("n", name: "Tab Notes", pinned: true),
+                   action("s", name: "Staff Sign-In", pinned: true, canChangePin: false),
+                   action("c", name: "Color Picker", pinned: true),
+                   action("p", name: "Page Ruler with a name that is much too long")]
+    func save(_ name: String) throws {
+      let window = try XCTUnwrap(panel.panel)
+      window.displayIfNeeded()
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+      let capture = Process()
+      capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+      capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), "\(path)/\(name).png"]
+      try capture.run()
+      capture.waitUntilExit()
+      XCTAssertEqual(capture.terminationStatus, 0)
+    }
+    for (look, name) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+      button.window?.appearance = NSAppearance(named: name)
+      open(actions)
+      try save("policy-\(look)")
+      let quiet = try row("q")
+      view.beginDrag(quiet, at: NSPoint(x: 8, y: quiet.frame.midY))
+      view.continueDrag(to: NSPoint(x: 8, y: try row("c").frame.midY - 10))
+      try save("policy-drag-\(look)")
+      panel.hide(keyboard: true)
+    }
+    harness.controller.makeIncognito()
+    open(actions)
+    try save("incognito")
+  }
+
+  /// A blank window's pages are the profile's, so its pins change as everywhere.
+  func testInABlankWindowPinsChange() throws {
+    harness.controller.makeBlank()
+    open([action("a", pinned: true), action("b", pinned: true)])
+    XCTAssertFalse(try row("a").grip.isHidden)
+    XCTAssertTrue(try row("a").pinToggle.isEnabled)
   }
 
   // MARK: Worst cases

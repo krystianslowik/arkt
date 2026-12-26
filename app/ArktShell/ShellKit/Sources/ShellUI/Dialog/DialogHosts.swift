@@ -161,6 +161,7 @@ public final class DialogAlert {
     panel.makeFirstResponder(view.initialFocus)
     enter()
     NSApp.runModal(for: panel)
+    panel.orderOut(nil)   // a logout can end the modal loop without an answer (#975)
     return answer ?? .cancel
   }
 

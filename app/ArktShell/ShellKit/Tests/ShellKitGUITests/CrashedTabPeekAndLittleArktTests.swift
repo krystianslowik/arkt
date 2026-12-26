@@ -153,6 +153,21 @@ final class CrashedPeekTests: XCTestCase {
     XCTAssertEqual(controller.peek.session?.phase, .open)
   }
 
+  /// The page crashes while the Peek moves into a tab, then Esc turns it around: the view comes up on the Peek.
+  func testACrashDuringTheExpandShowsTheViewWhenEscTurnsItAround() throws {
+    let (_, peek) = try openPeek()
+    controller.peek.openAsTab()
+    XCTAssertEqual(controller.peek.session?.phase, .expanding)
+    engine.crash(peek, status: .crashed)
+    XCTAssertNil(try peekView(), "an expanding Peek gets no view")
+
+    XCTAssertTrue(controller.peek.handleEscape(in: peek))
+
+    XCTAssertEqual(try peekView()?.tab, peek, "the crashed page is covered, not blank")
+    controller.peek.animator.settleNow()
+    XCTAssertEqual(controller.peek.session?.phase, .open)
+  }
+
   /// The page recovers while the Peek closes, then Reopen turns the close around: the old view goes.
   func testARecoveryDuringTheCloseTakesTheViewDownWhenReopenTurnsItAround() throws {
     let (_, peek) = try openPeek()

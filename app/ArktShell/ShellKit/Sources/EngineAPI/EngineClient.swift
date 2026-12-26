@@ -247,6 +247,10 @@ public protocol EngineClient: AnyObject {
   /// Browser debug URLs (`chrome://gpucrash` and the like) stay unreachable unless the engine runs with
   /// `--arkt-engine-test-api`. Default: `navigate(_:to:)`, for an engine with no address-bar transition.
   func navigateFromAddressBar(_ id: TabID, to url: URL)
+  /// `navigateFromAddressBar(_:to:)`, telling a web search from a typed address (#819). `isSearch`: the user typed
+  /// words or picked a suggestion and `url` is the search made from them, which Chrome's omnibox records as generated,
+  /// not as an address the user typed. Default: the call without the flag.
+  func navigateFromAddressBar(_ id: TabID, to url: URL, isSearch: Bool)
   func reload(_ id: TabID)
   /// Moves one entry back in the tab's history (Toolbar Back); no-op when there is none (contract rule 7).
   func goBack(_ id: TabID)
@@ -372,6 +376,7 @@ public protocol EngineClient: AnyObject {
 
 extension EngineClient {
   public func navigateFromAddressBar(_ id: TabID, to url: URL) { navigate(id, to: url) }
+  public func navigateFromAddressBar(_ id: TabID, to url: URL, isSearch: Bool) { navigateFromAddressBar(id, to: url) }
 
   public func focusPage(of id: TabID) {
     guard let view = contentView(for: id) else { return }

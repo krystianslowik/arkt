@@ -3,6 +3,7 @@ import Archive
 import CoreBridge
 import EngineAPI
 import EngineAPITestSupport
+import Motion
 import SidebarModel
 import XCTest
 @testable import ShellUI
@@ -564,6 +565,24 @@ final class FavoriteSplitTileTests: XCTestCase {
     tile.isHovered = true
     XCTAssertTrue(tile.closeButton.isHidden, "no loaded pane: no X")
     XCTAssertEqual(tile.plateLayer.opacity, 1, "and no plate")
+  }
+
+  /// The plate opens and closes with the X: the same time on the same curve.
+  func testThePlateFadesInStepWithTheX() throws {
+    let world = try Self.makeWorld()
+    let harness = makeHarness(world.sidebar)
+    let (split, _) = try harness.addSplit(on: world.favorite, url: Self.url("new"))
+    let tile = try harness.tile(split)
+    tile.reduceMotion = { false }
+    tile.closeButton.reducesMotion = { false }
+    tile.closeButton.presentedOpacity = 0
+    tile.isHovered = true
+
+    let plate = try XCTUnwrap(tile.plateLayer.animation(forKey: "opacity") as? CABasicAnimation)
+    let close = try XCTUnwrap(tile.closeButton.layer?.animation(forKey: "opacity") as? CABasicAnimation)
+    XCTAssertEqual(plate.timingFunction?.points, MotionCurve.strongEaseOut.timingFunction.points)
+    XCTAssertEqual(plate.timingFunction?.points, close.timingFunction?.points)
+    XCTAssertEqual(plate.duration, close.duration, accuracy: 0.001)
   }
 
   /// Increase Contrast draws the 1 pt edge on a split's tile, as on every Favorite tile.
