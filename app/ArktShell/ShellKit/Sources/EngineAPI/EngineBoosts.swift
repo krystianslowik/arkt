@@ -10,6 +10,8 @@ import CoreGraphics
 //   left out of the set;
 // - run in a world of their own (Chromium: an isolated world made for Boosts): the page's scripts cannot see the
 //   script, and it cannot see theirs. It has no extension API, no browser API and no permission the page does not have;
+//   the script does not run where the page's own scripts do not: JavaScript is off for the site, or the page is
+//   sandboxed without scripts. Styles still apply there;
 // - never run in a window `exclude(_:)` named, nor in a tab or a window opened from one, whatever its profile.
 //
 // What picking may report is the engine's to keep too; the shell cannot check it:

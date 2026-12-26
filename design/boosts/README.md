@@ -63,7 +63,10 @@ scripts." Footer: **Done**.
 
 CSS the user writes stands before the page's own sheets, as Chromium has it: where a rule of the page is as specific,
 the page wins, and `!important` turns that around. The panel's own choices (page color, font, hidden elements) always
-win.
+win, also over the user's `!important`. The pane does not say so for now.
+
+JavaScript of a Boost does not run where the page's own scripts do not: JavaScript is off for the site, or the page is
+sandboxed without scripts. Styles still apply there.
 
 ## Smallest window (`small`)
 
