@@ -48,12 +48,15 @@ public final class ArchiveListModel: ArchiveListDataSource {
   private let coordinator: ArchiveCoordinator
   private let banner: (any ArchiveBannerStoring)?
   private let archiveState: (any ArchiveStateStoring)?
+  private let keptCopyStore: (any KeptCopyStoring)?
   private let now: @MainActor () -> Date
   private let formatter: RelativeDateTimeFormatter
   private var query = ArchiveQuery()
   /// Dismissed in this session; the stored flag may still be on its way.
   private var bannerDismissed = false
   private var limit = 0
+  /// nil: not listed yet, or they could not be listed.
+  private var keptCopies: [ArchiveKeptCopy]?
   private var items: [UUID: ArchivedItem] = [:]
   /// The store's items from the last read that succeeded; a failed read lists them again with the outbox.
   private var storedItems: [ArchivedItem] = []
@@ -67,10 +70,11 @@ public final class ArchiveListModel: ArchiveListDataSource {
   private var spaceObservation: SidebarObservation?
 
   /// `banner` and `archiveState` back the education banner (its flag and the "Archive tabs after" value); without
-  /// them no banner is offered.
+  /// them no banner is offered. `keptCopies`: the copies Clear Archive names (#1087).
   public init(
     source: ModelSidebarSource, store: any ArchiveStoring, coordinator: ArchiveCoordinator,
     banner: (any ArchiveBannerStoring)? = nil, archiveState: (any ArchiveStateStoring)? = nil,
+    keptCopies: (any KeptCopyStoring)? = nil,
     now: @escaping @MainActor () -> Date = { Date() }, locale: Locale = .current
   ) {
     self.source = source
@@ -78,6 +82,7 @@ public final class ArchiveListModel: ArchiveListDataSource {
     self.coordinator = coordinator
     self.banner = banner
     self.archiveState = archiveState
+    keptCopyStore = keptCopies
     self.now = now
     formatter = RelativeDateTimeFormatter()
     formatter.locale = locale
@@ -193,6 +198,22 @@ public final class ArchiveListModel: ArchiveListDataSource {
     return true
   }
 
+  public func deleteKeptCopies(_ copies: [ArchiveKeptCopy]) async -> Bool {
+    guard let keptCopyStore else { return false }
+    do {
+      try await keptCopyStore.deleteKeptCopies(copies.map { KeptCopy(name: $0.id, date: $0.date) })
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /// nil when they could not be listed; the store logs why.
+  private func listKeptCopies() async -> [ArchiveKeptCopy]? {
+    guard let keptCopyStore else { return [] }
+    return (try? await keptCopyStore.keptCopies())?.map { ArchiveKeptCopy(id: $0.name, date: $0.date) }
+  }
+
   /// BH-089: due once an auto-archived item exists, until dismissed. Worded with the Default profile's "Archive tabs
   /// after" value.
   public func educationBanner() async -> ArchiveBanner? {
@@ -253,7 +274,8 @@ public final class ArchiveListModel: ArchiveListDataSource {
   }
 
   private var page: ArchiveListPage {
-    ArchiveListPage(rows: rows, unreadable: unreadable, mayHaveMore: mayHaveMore, total: total, matching: matching)
+    ArchiveListPage(rows: rows, unreadable: unreadable, mayHaveMore: mayHaveMore, total: total, matching: matching,
+                    keptCopies: keptCopies)
   }
 
   /// A load that a newer one overtook changes nothing and reports the current state (the newer load's, once it
@@ -261,6 +283,9 @@ public final class ArchiveListModel: ArchiveListDataSource {
   private func load(limit wanted: Int) async -> ArchiveListPage {
     generation += 1
     let current = generation
+    let kept = await listKeptCopies()
+    guard current == generation else { return page }
+    keptCopies = kept
     let filter = self.filter
     let folded = ArchiveSearch.query(filter.text)
     // Taken before the read: an entry whose write lands during it is then in the page, here, or both (never neither).

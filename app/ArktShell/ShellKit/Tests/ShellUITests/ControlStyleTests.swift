@@ -81,7 +81,7 @@ struct ControlStyleTests {
     }
   }
 
-  static let panels = [AlertTokens.dialogSurface, BrandTokens.surfaceBrand]
+  static let panels = [ShellTokens.panelSurface, BrandTokens.surfaceBrand]
 
   /// Text on each step of a panel, light and dark: at least 4.5:1, the main button's shape at least 3:1.
   @Test func contrastOnPanels() {

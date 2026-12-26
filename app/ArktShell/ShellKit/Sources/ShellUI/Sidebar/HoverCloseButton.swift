@@ -1,7 +1,10 @@
 import AppKit
+import Motion
 
 /// Fade timing of the hover close (X).
 enum HoverCloseFade {
+  static let curve = MotionCurve.strongEaseOut
+
   /// Seconds to fade from `opacity` to `target` at the speed of a full fade (0 to 1) lasting `full` seconds, so an
   /// interrupted fade covers only the distance left.
   static func duration(from opacity: CGFloat, to target: CGFloat, full: Double) -> Double {
@@ -94,7 +97,7 @@ public final class HoverCloseButton: ShellIconButton {
     animation.fromValue = NSNumber(value: Double(start))
     animation.toValue = NSNumber(value: Double(target))
     animation.duration = duration
-    animation.timingFunction = NSAnimationContext.current.timingFunction
+    animation.timingFunction = HoverCloseFade.curve.timingFunction
     CATransaction.begin()
     if let completion {
       CATransaction.setCompletionBlock { MainActor.assumeIsolated { completion() } }

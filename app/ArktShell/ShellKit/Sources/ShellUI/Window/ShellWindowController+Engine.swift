@@ -60,26 +60,23 @@ extension ShellWindowController {
       // (#300) or closed (#386) stays open without an engine window when the engine closed the emptied window
       // (`.lastTabClosed`); the next page it shows makes a new one. Every other close takes the window with it: the
       // user's (close button, Close Window), an extension's (`chrome.windows.remove`, #401) and quitting.
-      let keepsWindow = reason == .lastTabClosed && keepsWindowWithoutEngine && !isWindowCloseRequested
-      keepsWindowWithoutEngine = false
+      let effect = lifecycle.send(.engineWindowClosed(reason))
       engineWindow = nil
       engineActiveTab = nil
-      isWindowCloseRequested = false
-      stampsShownTabsOnWindowClose = false
       tabObservation = nil
       windowObservation = nil
       pendingArchives = [:]
-      expectsEngineReactivation = false
       refreshExtensions()
-      let reshow = nodeToReshow
-      nodeToReshow = nil
-      guard keepsWindow else {
+      switch effect {
+      case .closeWindow:
         window?.close()
-        return
+      case .showAgain(let node):
+        // A page opened in the closing window went with it (#386): the row still current shows it again.
+        if sidebar.node(node) != nil, sidebarController.current == nil { activate(node: node) }
+        refreshEmptyPage()                                            // #1198: nothing came back
+      case .stampShownTabs, nil:
+        refreshEmptyPage()
       }
-      // A page opened in the closing window went with it (#386): the row still current shows it again.
-      if let reshow, sidebar.node(reshow) != nil, sidebarController.current == nil { activate(node: reshow) }
-      refreshEmptyPage()                                              // #1198: nothing came back
     }
   }
 
@@ -92,8 +89,8 @@ extension ShellWindowController {
   func engineDidCreateTab(_ tab: TabID) {
     guard let snapshot = engine.snapshot(of: tab), snapshot.origin == .engine,
           snapshot.window != nil, snapshot.window == engineWindow else { return }
-    expectsEngineReactivation = false
-    guard !isWindowCloseRequested else {                  // the window is going away: no row that would outlive it
+    lifecycle.send(.reactivationEnded(generation: nil))
+    guard !isWindowCloseRequested, !isClosed else {       // the window is going away: no row that would outlive it
       engine.closeTab(tab, mode: .skipUnloadHandlers)
       return
     }
@@ -115,7 +112,7 @@ extension ShellWindowController {
   private func placeOpenedTab(_ tab: TabID) {
     guard nodeByTab[tab] == nil, peek.session?.tab != tab, let snapshot = engine.snapshot(of: tab),
           snapshot.window != nil, snapshot.window == engineWindow else { return }
-    guard !isWindowCloseRequested else {
+    guard !isWindowCloseRequested, !isClosed else {
       engine.closeTab(tab, mode: .skipUnloadHandlers)
       return
     }
@@ -165,12 +162,10 @@ extension ShellWindowController {
 
   /// Ignore the engine's next pick of an active tab other than the shell's, for `reactivationGrace`.
   func expectEngineReactivation() {
-    expectsEngineReactivation = true
-    reactivationGeneration += 1
-    let generation = reactivationGeneration
+    lifecycle.send(.reactivationExpected)
+    let generation = lifecycle.reactivationGeneration
     scheduleReactivationLapse(Self.reactivationGrace) { [weak self] in
-      guard let self, self.reactivationGeneration == generation else { return }
-      self.expectsEngineReactivation = false
+      self?.lifecycle.send(.reactivationEnded(generation: generation))
     }
   }
 
@@ -197,17 +192,17 @@ extension ShellWindowController {
       // delivery. Retire the expectation after delivery, rather than swallowing a later activation for a full grace
       // period. Duplicate reports must not reopen a page after the user selected an empty Space.
       if expectsEngineReactivation {
-        let generation = reactivationGeneration
+        let generation = lifecycle.reactivationGeneration
         DispatchQueue.main.async { [weak self] in
-          guard let self, self.reactivationGeneration == generation, self.engineActiveTab == tab else { return }
-          self.expectsEngineReactivation = false
+          guard let self, self.engineActiveTab == tab else { return }
+          self.lifecycle.send(.reactivationEnded(generation: generation))
         }
       }
       return
     }
     engineActiveTab = tab
     if expectsEngineReactivation {
-      expectsEngineReactivation = false
+      lifecycle.send(.reactivationEnded(generation: nil))
       if let frontPage { activateEngineTab(frontPage) }
       return
     }
@@ -227,7 +222,7 @@ extension ShellWindowController {
     // (in-process engines); nothing more will come.
     if expectsEngineReactivation, let engineWindow, let engineActiveTab,
        engine.latestActiveTab(in: engineWindow) == engineActiveTab {
-      expectsEngineReactivation = false
+      lifecycle.send(.reactivationEnded(generation: nil))
     }
   }
 
@@ -235,9 +230,6 @@ extension ShellWindowController {
   /// removed while the prompt was up (Delete Space, an import merge) closes now without a prompt, so no live tab is
   /// left without a row.
   func closeWasCancelled(_ tab: TabID, node: NodeID) {
-    isWindowCloseRequested = false
-    onRecoveryEligibilityChanged?()
-    stampsShownTabsOnWindowClose = false                  // the tabs stayed visible: nothing to stamp
     sidebarController.setClosing(node, false)
     forgetClose(of: node)                                           // nothing to reopen (#346)
     if splitState.reflowAfterClose?.pane == node { splitState.reflowAfterClose = nil }   // #892: the pane stayed

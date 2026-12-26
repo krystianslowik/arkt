@@ -1,0 +1,34 @@
+import AppKit
+
+/// Settings > Shortcuts > Hold a key (#561, BH-114; design/look-2027, `settings-shortcuts`): the two holds, both off by
+/// default. The search field finds them like the shortcuts below.
+extension SettingsWindowController {
+  func keyHoldBlocks() -> [SettingsBlockView] {
+    let query = shortcutsSearch.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    let holds = [
+      (label: "Open the command bar when I hold Command", symbol: "\u{2318}", caption: String?.none,
+       control: keyHoldSwitch(\.commandHoldSwitch, "holdCommand", \.opensCommandBarOnCommandHold)),
+      (label: "Search menus when I hold Control", symbol: "\u{2303}", caption: "Finds any menu command by its name.",
+       control: keyHoldSwitch(\.controlHoldSwitch, "holdControl", \.searchesMenusOnControlHold)),
+    ]
+    let rows = holds.filter { query.isEmpty || $0.label.localizedCaseInsensitiveContains(query) }.map { hold in
+      let row = SettingsRowView(label: "\(hold.label) \(hold.symbol)", caption: hold.caption, trailing: [hold.control])
+      hold.control.setAccessibilityLabelWithCell(hold.label)          // after the row, which names it with the symbol
+      return row
+    }
+    guard !rows.isEmpty else { return [] }
+    return [section("Hold a key", rows,
+                    note: "Hold the key alone for a moment. Pressing another key or clicking cancels it.")]
+  }
+
+  /// Made once and kept while the search rebuilds the rows.
+  private func keyHoldSwitch(_ stored: ReferenceWritableKeyPath<SettingsWindowController, SettingsSwitch?>,
+                             _ name: String, _ value: ReferenceWritableKeyPath<AppSettings, Bool>) -> SettingsSwitch {
+    if let existing = self[keyPath: stored] { return existing }
+    let control = toggle(.shortcuts, name, on: settings[keyPath: value]) { [weak self] on in
+      self?.settings[keyPath: value] = on
+    }
+    self[keyPath: stored] = control
+    return control
+  }
+}

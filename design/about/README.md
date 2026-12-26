@@ -63,7 +63,7 @@ the buttons get the shared 1 pt edge.
 
 ## Behavior
 
-The four points marked with (1) are the designer's choice, to be confirmed with the pictures of the built window.
+The maintainer confirmed the four points marked with (1) on 2026-12-25, with the pictures of the built window.
 
 - One window. About Arkt opens it in the middle of the screen; if it is already open, it comes to the front.
 - It is not opened again at the next launch.

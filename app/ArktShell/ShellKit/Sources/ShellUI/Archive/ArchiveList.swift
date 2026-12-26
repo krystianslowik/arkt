@@ -398,15 +398,36 @@ final class ArchiveTitleView: NSView {
 
   var naturalWidth: CGFloat { ceil((text as NSString).size(withAttributes: [.font: font]).width) }
 
-  override func draw(_ dirtyRect: NSRect) {
-    let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color.nsColor()]
-    let lineHeight = ceil(font.ascender - font.descender)
+  /// How much of the width shows the title's own letters: all of it, or up to the "..." of a cut title.
+  private var shownWidth: CGFloat {
+    guard naturalWidth > bounds.width else { return bounds.width }
+    let attributes: [NSAttributedString.Key: Any] = [.font: font]
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+    let dots = CTLineCreateWithAttributedString(NSAttributedString(string: "\u{2026}", attributes: attributes))
+    guard let cut = CTLineCreateTruncatedLine(line, bounds.width, .end, dots) else { return 0 }
+    return max(0, CTLineGetTypographicBounds(cut, nil, nil, nil) - CTLineGetTypographicBounds(dots, nil, nil, nil))
+  }
+
+  private var lineHeight: CGFloat { ceil(font.ascender - font.descender) }
+
+  /// The marks behind the matches. One on letters that a cut title does not show is left out, not put on the "...".
+  var marks: [NSRect] {
+    guard !highlights.isEmpty else { return [] }
+    let attributes: [NSAttributedString.Key: Any] = [.font: font], end = shownWidth
     let y = ((bounds.height - lineHeight) / 2).rounded()
-    for range in highlights {
+    return highlights.compactMap { range in
       let x = (String(text[..<range.lowerBound]) as NSString).size(withAttributes: attributes).width
       let width = (String(text[range]) as NSString).size(withAttributes: attributes).width
-      guard x < bounds.width else { continue }
-      let match = NSRect(x: x, y: y, width: min(width, bounds.width - x), height: lineHeight + 1)
+      // Less than a point is rounding, not a letter.
+      guard end - x >= 1 else { return nil }
+      return NSRect(x: x, y: y, width: min(width, end - x), height: lineHeight + 1)
+    }
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color.nsColor()]
+    let y = ((bounds.height - lineHeight) / 2).rounded()
+    for match in marks {
       highlight.nsColor().setFill()
       match.fill(using: .sourceOver)
       underline.nsColor().setFill()

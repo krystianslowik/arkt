@@ -84,7 +84,7 @@ enum MainMenu {
     let quit = item("Quit Arkt", #selector(AppCommands.quit(_:)), "q", target: commands)
     quit.tag = Tag.exit
     return [
-      item("About Arkt", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "", [], target: NSApp),
+      item("About Arkt", #selector(AppCommands.orderFrontStandardAboutPanel(_:)), "", [], target: commands),   // #71
       .separator(),
       // KB-066: Arkt's Settings window (#307); it keeps Cmd-, from Chromium's settings page (decision 9).
       item("Settings...", #selector(AppCommands.showSettings(_:)), ",", target: commands),
@@ -114,6 +114,7 @@ enum MainMenu {
       item("New Little Arkt Window", #selector(AppCommands.newLittleArktWindow(_:)), "n",
            [.command, .option], target: commands),
       item("Open Command Bar", #selector(ShellWindowController.openLocation(_:)), "l"),    // KB-002
+      item("Search Menus...", #selector(ShellWindowController.searchMenus(_:)), ""),       // BH-114, no default key
       .separator(),
       item("Archive Tab", #selector(ShellWindowController.closeTab(_:)), "w"),             // KB-008
       // KB-010, BH-074 (#346): also reopens a closed Peek. PARITY(NEEDS-RUNTIME-CHECK): Arc's title and place.
@@ -128,6 +129,8 @@ enum MainMenu {
       item("Back to Pinned URL", #selector(ShellWindowController.resetTab(_:)), ""),
       .separator(),
       page("Save Page As...", .savePage, "s", [.command, .shift]),                         // KB-060 (Arc's key)
+      // KB-043 (#1171), unbound in Arc; the place is ours.
+      item("Share", #selector(ShellWindowController.shareCurrentPage(_:)), ""),
       page("Print...", .print, "p"),                                                       // KB-060
       .separator(),
       item("Import Browser Data...", #selector(AppCommands.importFromArc(_:)), "", [], target: commands),   // E4c

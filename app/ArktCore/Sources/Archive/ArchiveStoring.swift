@@ -12,6 +12,27 @@ public protocol ArchiveStoring: Sendable {
   func removeAll() async throws
 }
 
+/// A copy of the data from before an update that did not load, kept until the user deletes it (#1087).
+public struct KeptCopy: Hashable, Sendable {
+  /// The file's name; `date` is read from it.
+  public let name: String
+  public let date: Date
+
+  public init(name: String, date: Date) {
+    self.name = name
+    self.date = date
+  }
+}
+
+/// Clear Archive names the kept copies and offers to delete them (#1087). `Persistence.ArchiveStore` conforms.
+public protocol KeptCopyStoring: Sendable {
+  /// Newest first.
+  func keptCopies() async throws -> [KeptCopy]
+  /// Deletes `copies` and nothing else; one that is already gone is fine. Throws when one could not be deleted, after
+  /// trying them all.
+  func deleteKeptCopies(_ copies: [KeptCopy]) async throws
+}
+
 /// The one-time auto-archive education banner (BH-089): `ArchiveState.educationBannerDismissed`.
 /// `Persistence.SettingsStore` conforms.
 public protocol ArchiveBannerStoring: Sendable {

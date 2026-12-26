@@ -12,7 +12,6 @@ extension ShellWindowController {
       return view
     }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
-    presenter.focusPageAtEdge = { [weak self] tab, edge in self?.engine.focusPage(of: tab, at: edge) }
     presenter.heightDidChange = { [weak self] in
       self?.refreshInfobarHeights()
       self?.placeSheetAgain()
@@ -30,13 +29,12 @@ extension ShellWindowController {
     }
   }
 
-  /// An F6 the page did not use puts the keyboard in that tab's infobar strip (#478); false when it shows none.
+  /// An F6 the page did not use (`MessagePresenter.focus(with:in:holding:)`).
   func focusInfobarStrip(_ event: NSEvent, in tab: TabID?) -> Bool {
-    guard InfobarPanel.isStripShortcut(event) else { return false }
-    return infobarStrips.focusStrip(of: tab, holding: window?.firstResponder)
+    messageCards.focus(with: event, in: tab, holding: window?.firstResponder)
   }
 
-  /// Dialogs and permission prompts point at the page below the infobar strip, not at the strip.
+  /// A page's dialogs point at the page below the infobar strip, not at the strip.
   func belowInfobars(_ host: AnchoredPanelHost) {
     host.topInset = { [weak self] tab in self?.infobarStrips.height(of: tab) ?? 0 }
   }

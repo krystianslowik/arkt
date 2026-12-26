@@ -73,9 +73,9 @@ final class ExtensionRemoveSheetTests: XCTestCase {
     let view = sheet.sheet.view
     XCTAssertEqual(view.titleField.stringValue, "Remove \u{201C}JSON Formatter\u{201D}?")
     XCTAssertNotNil(view.iconView, "the extension's icon tile")
-    let checkbox = try XCTUnwrap(view.checkboxButton)
-    XCTAssertEqual(checkbox.title, "Report abuse")
-    XCTAssertEqual(checkbox.state, .off)
+    let checkbox = try XCTUnwrap(view.checkbox)
+    XCTAssertEqual(view.checkboxTitleLabel?.stringValue, "Report abuse")
+    XCTAssertFalse(checkbox.isOn)
     XCTAssertEqual(view.primaryButton.title, "Remove")
     XCTAssertEqual(view.primaryButton.style, .destructive)
     XCTAssertEqual(view.cancelButton?.title, "Cancel")
@@ -109,7 +109,7 @@ final class ExtensionRemoveSheetTests: XCTestCase {
   func testRemoveCarriesTheCheckedReportAbuse() throws {
     open([action("a", name: "A")])
     let sheet = try openSheet("a")
-    try XCTUnwrap(sheet.sheet.view.checkboxButton).performClick(nil)
+    XCTAssertTrue(try XCTUnwrap(sheet.sheet.view.checkbox).accessibilityPerformPress())
     sheet.sheet.view.primaryButton.performClick(nil)
     XCTAssertEqual(engine.uninstalledExtensions, [.init(extensionID: "a", reportAbuse: true, window: window)])
   }
@@ -139,7 +139,7 @@ final class ExtensionRemoveSheetTests: XCTestCase {
   func testNoReportAbuseCheckboxForAnExtensionWithoutAReportPage() throws {
     open([ExtensionAction(id: "a", name: "A", canReportAbuse: false)])
     let sheet = try openSheet("a")
-    XCTAssertNil(sheet.sheet.view.checkboxButton)
+    XCTAssertNil(sheet.sheet.view.checkbox)
     sheet.sheet.view.primaryButton.performClick(nil)
     XCTAssertEqual(engine.uninstalledExtensions, [.init(extensionID: "a", reportAbuse: false, window: window)])
   }
@@ -152,7 +152,7 @@ final class ExtensionRemoveSheetTests: XCTestCase {
 
     button.performClick(nil)
     sheet = try openSheet("a")
-    try XCTUnwrap(sheet.sheet.view.checkboxButton).performClick(nil)
+    XCTAssertTrue(try XCTUnwrap(sheet.sheet.view.checkbox).accessibilityPerformPress())
     sheet.window?.cancelOperation(nil)                     // Escape
     XCTAssertNil(panel.removeSheet)
 
@@ -232,13 +232,13 @@ final class ExtensionRemoveSheetTests: XCTestCase {
     XCTAssertEqual(views[1].titleField.frame.height, title.frame.height)
     XCTAssertEqual(views[1].primaryButton.frame, views[0].primaryButton.frame)
     XCTAssertEqual(views[1].cancelButton?.frame, views[0].cancelButton?.frame)
-    XCTAssertLessThanOrEqual(title.frame.maxX, views[0].content.width - 20)
+    XCTAssertLessThanOrEqual(title.frame.maxX, views[0].content.width - 20 + DialogSheetView.labelTextInset)
   }
 
   /// VoiceOver: the title, then the checkbox, then the answers; Tab cycles the checkbox and the buttons.
   func testAccessibilityOrderIsTitleThenCheckbox() throws {
     let view = DialogSheetView(content: ExtensionRemoveSheet.content(for: action("a", name: "A")))
-    let checkbox = try XCTUnwrap(view.checkboxButton)
+    let checkbox = try XCTUnwrap(view.checkbox)
     let cancel = try XCTUnwrap(view.cancelButton)
     let order = view.subviews
     let titleIndex = try XCTUnwrap(order.firstIndex { $0 === view.titleField })
@@ -253,18 +253,11 @@ final class ExtensionRemoveSheetTests: XCTestCase {
     XCTAssertTrue(view.primaryButton.nextKeyView === checkbox)
   }
 
-  /// Reduce Motion: the panel goes at once for the sheet (AppKit draws the sheet's own motion, Reduce Motion
-  /// included); without it, the panel fades out while the sheet comes in.
-  func testThePanelLeavesAtOnceUnderReduceMotion() throws {
+  /// The panel fades out while the sheet comes in. A fade is all Reduce Motion leaves of a popover's motion, so it is
+  /// the same with it.
+  func testThePanelFadesOutUnderTheSheet() throws {
     open([action("a", name: "A")])
-    var panelWindow = try XCTUnwrap(panel.panel)
-    try openSheet("a")
-    XCTAssertFalse(panelWindow.isVisible, "Reduce Motion: no fade")
-    panel.closeRemoveSheet()
-
-    panel.reduceMotion = { false }
-    button.performClick(nil)
-    panelWindow = try XCTUnwrap(panel.panel)
+    let panelWindow = try XCTUnwrap(panel.panel)
     try openSheet("a")
     XCTAssertFalse(panel.isShown)
     XCTAssertTrue(panelWindow.isVisible, "the fade runs")

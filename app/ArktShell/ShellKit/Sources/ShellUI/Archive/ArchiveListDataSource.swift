@@ -114,6 +114,17 @@ public struct ArchiveRow: Equatable, Sendable {
   var line: String { isAutoArchived ? "\(origin), auto archived" : origin }
 }
 
+/// A copy from before an update that was kept (#1087): Clear Archive names it and can delete it.
+public struct ArchiveKeptCopy: Hashable, Sendable {
+  public let id: String
+  public let date: Date
+
+  public init(id: String, date: Date) {
+    self.id = id
+    self.date = date
+  }
+}
+
 /// Everything the Archive shows after a load.
 public struct ArchiveListPage: Equatable, Sendable {
   /// Every row loaded so far, newest first.
@@ -128,15 +139,18 @@ public struct ArchiveListPage: Equatable, Sendable {
   public var total: Int?
   /// The items matching the query, every page included ("3 results", "3 of 42 items"); nil when unknown.
   public var matching: Int?
+  /// Newest first; nil when they could not be listed (#1087).
+  public var keptCopies: [ArchiveKeptCopy]?
 
   public init(rows: [ArchiveRow], unreadable: Int, mayHaveMore: Bool, failed: Bool = false, total: Int? = nil,
-              matching: Int? = nil) {
+              matching: Int? = nil, keptCopies: [ArchiveKeptCopy]? = []) {
     self.rows = rows
     self.unreadable = unreadable
     self.mayHaveMore = mayHaveMore
     self.failed = failed
     self.total = total
     self.matching = matching
+    self.keptCopies = keptCopies
   }
 }
 
@@ -182,6 +196,8 @@ public protocol ArchiveListDataSource: AnyObject {
   var spaceOptions: [ArchiveSpaceOption] { get }
   /// Clear Archive (BH-087): empties the whole archive, filters notwithstanding. True when it was emptied.
   func clearArchive() async -> Bool
+  /// Deletes these kept copies and no other (#1087). True when they are gone.
+  func deleteKeptCopies(_ copies: [ArchiveKeptCopy]) async -> Bool
   /// The education banner when it is due (BH-089): an auto-archived item exists and it was never dismissed.
   func educationBanner() async -> ArchiveBanner?
   /// Got It or Open Settings: the banner is never shown again.
@@ -196,6 +212,7 @@ extension ArchiveListDataSource {
   public func setQuery(_ query: ArchiveQuery) {}
   public var spaceOptions: [ArchiveSpaceOption] { [] }
   public func clearArchive() async -> Bool { false }
+  public func deleteKeptCopies(_ copies: [ArchiveKeptCopy]) async -> Bool { false }
   public func educationBanner() async -> ArchiveBanner? { nil }
   public func dismissEducationBanner() {}
   public func favicons(for ids: Set<UUID>) async -> [UUID: Data] { [:] }

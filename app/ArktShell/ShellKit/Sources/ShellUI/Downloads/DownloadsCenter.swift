@@ -23,10 +23,13 @@ public final class DownloadsCenter {
 
   /// Makes the Library's Archive when the window is first needed; nil for a Library without one.
   private let archive: @MainActor () -> ArchiveSectionController?
+  /// Makes the Library's board of Spaces, likewise.
+  private let spaces: @MainActor () -> SpacesSectionController?
   private var builtLibrary: LibraryWindowController?
   public var library: LibraryWindowController {
     if let builtLibrary { return builtLibrary }
-    let controller = LibraryWindowController(model: model, settings: settings, archive: archive())
+    let controller = LibraryWindowController(model: model, settings: settings, archive: archive(),
+                                             spaces: spaces())
     // The controller keeps the closure, so it holds the controller weakly; a strong capture kept the Library window,
     // the model and the engine alive after the center was released (#817).
     controller.onReview = { [weak self, weak controller] id in self?.review(id, on: controller?.window) }
@@ -34,6 +37,10 @@ public final class DownloadsCenter {
     builtLibrary = controller
     return controller
   }
+
+  /// Favicons the Library's board shows too, when there is one already. Nil: the page has none any more.
+  public func faviconChanged(_ data: Data?, of node: NodeID) { builtLibrary?.spaces?.faviconChanged(data, of: node) }
+  public func setFavicons(_ batch: [NodeID: Data]) { builtLibrary?.spaces?.setFavicons(batch) }
 
   private struct Attachment {
     weak var controller: ShellWindowController?
@@ -46,10 +53,12 @@ public final class DownloadsCenter {
   private(set) var sheet: DownloadDangerSheet?
 
   public init?(engine: any EngineClient, settings: AppSettings,
-               archive: @escaping @MainActor () -> ArchiveSectionController? = { nil }) {
+               archive: @escaping @MainActor () -> ArchiveSectionController? = { nil },
+               spaces: @escaping @MainActor () -> SpacesSectionController? = { nil }) {
     guard let downloads = engine as? any EngineDownloads else { return nil }
     self.settings = settings
     self.archive = archive
+    self.spaces = spaces
     model = DownloadsModel(engine: downloads, settings: settings)
     model.onAnnouncement = { [weak self] text in self?.announce(text) }
     model.onNotice = { [weak self] text in

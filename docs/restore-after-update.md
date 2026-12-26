@@ -4,7 +4,7 @@ Use this when, right after an update, Arkt starts with an empty sidebar and says
 shows older tabs and says that it restored a backup.
 
 If the new version could not read your data, your tabs and Archive from before the update are still on your Mac. Arkt
-does not delete this copy, and Clear Archive does not change it.
+does not delete this copy on its own. Clear Archive names it and deletes it only when you say so.
 
 The steps replace what is in Arkt now with the state from before the update. What you have added since then is not
 merged; step 3 keeps it in a file of its own.
@@ -23,5 +23,6 @@ merged; step 3 keeps it in a file of its own.
 If your tabs are still missing, nothing is lost: the copy is still in its folder. Report a bug at
 <https://github.com/krystianslowik/arkt/issues>, and do not attach the file: it holds your tabs and Archive.
 
-When everything is back, you can delete the files in `Kept` yourself. They still hold the Archive entries from before
-the update, also after Clear Archive.
+When everything is back, you can delete the copy: choose Window > Clear Archive. With items in the Archive, check "Also
+delete this copy"; the Archive is cleared too. With an empty Archive, Arkt asks only about the copy. Or delete the files
+in `Kept` yourself. Until then they still hold the Archive entries from before the update.

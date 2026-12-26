@@ -195,9 +195,6 @@ struct SidebarBannerMotionTests {
       #expect(step.scale == 1)
       #expect(!step.movesRows)
     }
-    let popover = SidebarBannerMotion.popover(reduceMotion: true)
-    #expect(popover.scale == 1)
-    #expect(popover.offset == 0)
   }
 
   @Test func dismissFadesAndRowsSettle() {
@@ -205,13 +202,6 @@ struct SidebarBannerMotionTests {
     #expect(step.duration == 0.15)
     #expect(step.offset == 0)
     #expect(step.movesRows)
-  }
-
-  @Test func thePopoverScalesFromNinetySevenPercentOnFirmFast() {
-    let step = SidebarBannerMotion.popover(reduceMotion: false)
-    #expect(step.scale == 0.97)
-    #expect(step.duration == 0.22)
-    #expect(step.curve == SidebarBannerMotion.firmFast)
   }
 }
 

@@ -1,22 +1,13 @@
 import AppKit
 
-/// Draws a `DialogContent` (docs/design/alerts-sheets-toasts.md, section 3.2) on the porcelain (graphite in dark)
-/// surface, following the system appearance: icon, title, subtitle, body paragraphs, a recessed list, a checkbox, then the footer
+/// Draws a `DialogContent` (docs/design/alerts-sheets-toasts.md, section 3.2) in a panel that follows the system
+/// appearance: icon, title, subtitle, body paragraphs, a recessed list, a checkbox, then the footer
 /// link at the leading edge and the buttons at the trailing edge (`ButtonGroup`: secondary, cancel, primary). Frames
 /// are set directly; `fittingHeight` lays it out top down. The hosts (`DialogSheet`, `DialogPanel`, `DialogAlert`) size
 /// their window from it and wire the answers.
 @MainActor
 final class DialogSheetView: NSView {
-  /// Insets: 20 (16 in a panel, 24 at the top of an app-modal alert).
-  struct Insets: Equatable {
-    var top: CGFloat
-    var side: CGFloat
-
-    static let sheet = Insets(top: 20, side: 20)
-    static let panel = Insets(top: 16, side: 16)
-    static let alert = Insets(top: 24, side: 20)
-  }
-
+  static let inset: CGFloat = 20
   static let besideIconSize: CGFloat = 32
   static let stackedIconSize: CGFloat = 56
   static let iconGap: CGFloat = 12
@@ -25,12 +16,11 @@ final class DialogSheetView: NSView {
   static let stackedGap: CGFloat = 16
   static let bodyLineHeight: CGFloat = 19      // 13 pt at 1.45
   static let listMaxHeight: CGFloat = 260
-  /// How far a label draws its text inside its frame (its text container's padding); the checkbox title label sits
-  /// this much left of the button's title rect so the text lands where the button drew it.
-  static let labelTextInset: CGFloat = 2
+  static let checkboxTitleGap: CGFloat = 8
+  /// How far a label draws its text inside its frame (its text container's padding).
+  nonisolated static let labelTextInset: CGFloat = 2
 
   let content: DialogContent
-  let insets: Insets
   let iconView: DialogIconView?
   let titleField = TokenLabel(wrappingLabelWithString: "")
   let subtitleField: NSTextField?
@@ -41,10 +31,10 @@ final class DialogSheetView: NSView {
   /// The prompt's field, when the content has one.
   let inputView: DialogInputView?
   let listField: DialogListView?
-  /// The content's checkbox (Report abuse), under the body.
-  let checkboxButton: NSButton?
-  /// The checkbox's title as drawn: a `TokenLabel` over the button's own title, which is laid out (so a click on the
-  /// title toggles the box and VoiceOver reads it) but drawn clear. The box stays AppKit's own, unchanged (#711).
+  /// The content's checkbox (Report abuse), under the body. It is the import sheet's: AppKit's own box, when off, is
+  /// only about 1.2:1 against this surface.
+  let checkbox: ImportCheckbox?
+  /// The checkbox's title beside it. A click on it toggles the box (`hitTest`), and VoiceOver reads it as the box's.
   let checkboxTitleLabel: TokenLabel?
   let footerLinkButton: ArchiveLinkButton?
   let primaryButton: ArchivePillButton
@@ -54,15 +44,12 @@ final class DialogSheetView: NSView {
   var onAnswer: (@MainActor (DialogContent.Answer) -> Void)?
   /// Called when the footer link is pressed (the dialog stays).
   var onFooterLink: (@MainActor () -> Void)?
-  /// Called when Escape closes a dialog whose content `escapeDismisses`.
-  var onDismiss: (@MainActor () -> Void)?
   /// The time the input protection reads (seconds); tests inject it.
   var clock: @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
   private var protectedUntil: TimeInterval?
 
-  init(content: DialogContent, insets: Insets = .sheet) {
+  init(content: DialogContent) {
     self.content = content
-    self.insets = insets
     iconView = content.icon == .none ? nil : DialogIconView(icon: content.icon, size: content.iconPlacement == .stacked
       ? Self.stackedIconSize : Self.besideIconSize)
     subtitleField = content.subtitle.map { TokenLabel(wrappingLabelWithString: $0) }
@@ -70,20 +57,15 @@ final class DialogSheetView: NSView {
     bodyScroll = content.bodyMaxHeight == nil ? nil : NSScrollView()
     inputView = content.input.map { DialogInputView(input: $0) }
     listField = content.listItems.isEmpty ? nil : DialogListView(heading: content.listHeading, items: content.listItems)
-    checkboxButton = content.checkbox.map { box in
-      let button = NSButton(checkboxWithTitle: box.title, target: nil, action: nil)
-      button.state = box.isOn ? .on : .off
-      return button
-    }
     checkboxTitleLabel = content.checkbox.map { TokenLabel(labelWithString: $0.title) }
     footerLinkButton = content.footerLink.map {
       ArchiveLinkButton(style: content.footerLinkIsDestructive ? .destructive : .secondary, title: $0, fontSize: 13)
     }
-    primaryButton = ArchivePillButton(style: content.isDestructive ? .destructive
-                                        : content.neutralPrimary ? .neutral : .primary,
+    primaryButton = ArchivePillButton(style: content.isDestructive ? .destructive : .primary,
                                       title: content.primaryTitle, metrics: .normal)
     secondaryButton = content.secondaryTitle.map { ArchivePillButton(style: .neutral, title: $0, metrics: .normal) }
     cancelButton = content.cancelTitle.map { ArchivePillButton(style: .neutral, title: $0, metrics: .normal) }
+    checkbox = content.checkbox == nil ? nil : ImportCheckbox(style: .sheet(flavor: .light))
     super.init(frame: NSRect(x: 0, y: 0, width: content.width, height: 160))
     wantsLayer = true
     build()
@@ -94,15 +76,9 @@ final class DialogSheetView: NSView {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   override var isFlipped: Bool { true }
-  override var wantsUpdateLayer: Bool { true }
-
-  override func updateLayer() {
-    layer?.backgroundColor = AlertTokens.dialogSurface.resolve(archiveFlavor).cgColor
-  }
 
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
-    needsDisplay = true
     restyle()
   }
 
@@ -134,17 +110,18 @@ final class DialogSheetView: NSView {
     }
     if let inputView { addSubview(inputView) }
     if let listField { addSubview(listField) }
-    if let checkboxButton {
-      checkboxButton.font = ShellType.body.font
-      checkboxButton.setAccessibilityIdentifier(AXID.Dialog.checkbox)
-      addSubview(checkboxButton)
+    if let checkbox, let box = content.checkbox {
+      checkbox.set(isOn: box.isOn, isEnabled: true, animated: false)
+      checkbox.setAccessibilityLabel(box.title)
+      checkbox.setAccessibilityIdentifier(AXID.Dialog.checkbox)
+      addSubview(checkbox)
     }
     if let checkboxTitleLabel {
       checkboxTitleLabel.font = ShellType.body.font
       checkboxTitleLabel.isSelectable = false
       checkboxTitleLabel.passesMouseThrough = true
       checkboxTitleLabel.hideFromAccessibility()
-      addSubview(checkboxTitleLabel, positioned: .above, relativeTo: checkboxButton)
+      addSubview(checkboxTitleLabel)
     }
     if let footerLinkButton {
       footerLinkButton.target = self
@@ -176,7 +153,7 @@ final class DialogSheetView: NSView {
     cancelButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.cancel)
     secondaryButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.secondary)
     footerLinkButton?.setAccessibilityIdentifierWithCell(AXID.Dialog.footerLink)
-    linkKeyViews(stacked: content.stackedButtons)
+    linkKeyViews(stacked: false)
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     setAccessibilityLabel(content.title)
@@ -187,7 +164,7 @@ final class DialogSheetView: NSView {
 
   /// Tab follows what one sees.
   private func linkKeyViews(stacked: Bool) {
-    let loop: [NSView] = [inputView?.field, checkboxButton].compactMap { $0 }
+    let loop: [NSView] = [inputView?.field, checkbox].compactMap { $0 }
       + (stacked ? stackedGroup.stack : [footerLinkButton].compactMap { $0 } + buttonGroup.row)
     for (index, view) in loop.enumerated() { view.nextKeyView = loop[(index + 1) % loop.count] }
   }
@@ -219,20 +196,16 @@ final class DialogSheetView: NSView {
       text.addAttribute(.foregroundColor, value: color.nsColor(), range: NSRange(location: 0, length: text.length))
       field.attributedStringValue = text
     }
-    if let checkboxButton {
-      checkboxButton.attributedTitle = NSAttributedString(string: checkboxButton.title, attributes: [
-        .font: ShellType.body.font, .foregroundColor: NSColor.clear,
-      ])
-      checkboxTitleLabel?.textColor = ShellTokens.primaryText.resolve(flavor).nsColor()
-    }
+    checkbox?.apply(style: .sheet(flavor: flavor))
+    checkboxTitleLabel?.textColor = ShellTokens.primaryText.resolve(flavor).nsColor()
   }
 
   // MARK: - Layout
 
   /// Lays the content out for `width` and returns the height it needs.
   func layoutContent(width: CGFloat) -> CGFloat {
-    let side = insets.side
-    var y = insets.top
+    let side = Self.inset
+    var y = side
     var textX = side
     if let iconView {
       switch content.iconPlacement {
@@ -253,10 +226,11 @@ final class DialogSheetView: NSView {
       // Fields stack inside the scroll view's document; the view shows at most `maxHeight` of them.
       var inner: CGFloat = 0
       for (index, field) in paragraphFields.enumerated() {
-        inner = place(field, x: 0, y: inner + (index == 0 ? 0 : Self.paragraphGap), width: textWidth)
+        inner = place(field, x: Self.labelTextInset, y: inner + (index == 0 ? 0 : Self.paragraphGap), width: textWidth)
       }
-      bodyContainer.frame = NSRect(x: 0, y: 0, width: textWidth, height: inner)
-      bodyScroll.frame = NSRect(x: textX, y: y + 10, width: textWidth, height: min(inner, maxHeight))
+      let labels = textWidth + 2 * Self.labelTextInset
+      bodyContainer.frame = NSRect(x: 0, y: 0, width: labels, height: inner)
+      bodyScroll.frame = NSRect(x: textX - Self.labelTextInset, y: y + 10, width: labels, height: min(inner, maxHeight))
       y = bodyScroll.frame.maxY
     } else {
       for (index, field) in paragraphFields.enumerated() {
@@ -272,13 +246,9 @@ final class DialogSheetView: NSView {
       listField.frame = NSRect(x: textX, y: y + Self.paragraphGap, width: textWidth, height: height)
       y = listField.frame.maxY
     }
-    if let checkboxButton {
+    if let checkbox, let checkboxTitleLabel {
       // 12 below the text, at the text's leading edge (the prototype's `.chk`).
-      let size = checkboxButton.intrinsicContentSize
-      checkboxButton.frame = NSRect(x: textX, y: y + Self.paragraphGap, width: min(ceil(size.width), textWidth),
-                                    height: ceil(size.height))
-      y = checkboxButton.frame.maxY
-      placeCheckboxTitle(over: checkboxButton)
+      y = place(checkbox, title: checkboxTitleLabel, x: textX, y: y + Self.paragraphGap, width: textWidth)
     }
     if besideIcon, let iconView { y = max(y, iconView.frame.maxY) }
     let room = max(0, width - 2 * side)
@@ -313,29 +283,36 @@ final class DialogSheetView: NSView {
   /// Buttons that do not fit side by side stack: a label never truncates.
   func stacksButtons(in room: CGFloat) -> Bool {
     let link = footerLinkButton.map { ButtonGroup.width(of: $0) - $0.textInset + ControlStyle.gap } ?? 0
-    return content.stackedButtons || buttonGroup.rowWidth + link > room
+    return buttonGroup.rowWidth + link > room
   }
 
-  /// The title label on the button's title rect: the same origin and baseline the cell draws its title at, on the
-  /// title's leading edge in either layout direction. The dialog checkbox is never disabled (`DialogContent.Checkbox`
-  /// has no such state), so the label does not mirror `isEnabled`.
-  private func placeCheckboxTitle(over button: NSButton) {
-    guard let checkboxTitleLabel, let cell = button.cell else { return }
-    let title = button.convert(cell.titleRect(forBounds: button.bounds), to: self)
-    let frame = button.frame
-    let rightToLeft = button.userInterfaceLayoutDirection == .rightToLeft
-    // The cell's size, not `intrinsicContentSize`, which can lag the font and attributes set after creation.
-    let size = checkboxTitleLabel.cell?.cellSize ?? checkboxTitleLabel.intrinsicContentSize
-    // No wider than the button's title, plus the label's own inset on both sides of its text.
-    let room = (rightToLeft ? title.maxX - frame.minX : frame.maxX - title.minX) + 2 * Self.labelTextInset
-    let width = min(ceil(size.width), max(0, room))
-    let x = rightToLeft ? title.maxX + Self.labelTextInset - width : title.minX - Self.labelTextInset
-    checkboxTitleLabel.alignment = rightToLeft ? .right : .left
-    checkboxTitleLabel.frame = NSRect(x: x, y: (title.midY - size.height / 2).rounded(), width: width,
-                                      height: ceil(size.height))
+  /// The checkbox and its title in one line, mirrored right to left; a click anywhere on the line's box and text
+  /// toggles it. Returns the line's bottom.
+  private func place(_ checkbox: ImportCheckbox, title: TokenLabel, x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
+    let side = ImportCheckbox.side
+    let size = title.cell?.cellSize ?? title.intrinsicContentSize
+    let height = max(side, ceil(size.height))
+    let lead = side + Self.checkboxTitleGap - Self.labelTextInset
+    let titleWidth = min(ceil(size.width), max(0, width - lead))
+    let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
+    checkbox.frame = NSRect(x: rightToLeft ? x + titleWidth + lead - side : x, y: y + ((height - side) / 2).rounded(),
+                            width: side, height: side)
+    title.alignment = rightToLeft ? .right : .left
+    title.frame = NSRect(x: rightToLeft ? x : x + lead,
+                         y: y + ((height - size.height) / 2).rounded(), width: titleWidth, height: ceil(size.height))
+    checkbox.clickArea = convert(checkbox.frame.union(title.frame), to: checkbox)
+    return y + height
   }
 
+  /// The checkbox's title belongs to the checkbox.
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    if !isHidden, let checkbox, checkbox.takesClick(at: checkbox.convert(point, from: superview)) { return checkbox }
+    return super.hitTest(point)
+  }
+
+  /// The text, not the label around it, fills `x` to `x + width`.
   private func place(_ field: NSTextField, x: CGFloat, y: CGFloat, width: CGFloat, maxLines: Int = 0) -> CGFloat {
+    let x = x - Self.labelTextInset, width = width + 2 * Self.labelTextInset
     var height = ceil(field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 1000)).height ?? 18)
     if maxLines > 0 { height = min(height, Self.cellHeight(lines: maxLines, font: field.font)) }
     field.frame = NSRect(x: x, y: y, width: width, height: height)
@@ -362,7 +339,7 @@ final class DialogSheetView: NSView {
   }
 
   /// Whether the checkbox is checked now; false without one.
-  var isCheckboxOn: Bool { checkboxButton?.state == .on }
+  var isCheckboxOn: Bool { checkbox?.isOn == true }
 
   /// What the prompt's field holds now; nil without a field.
   var inputText: String? { inputView?.field.stringValue }
@@ -392,13 +369,9 @@ final class DialogSheetView: NSView {
   @objc func cancelPressed(_ sender: Any?) { if !isInputProtected { onAnswer?(.cancel) } }
   @objc func footerLinkPressed(_ sender: Any?) { onFooterLink?() }
 
-  /// Escape: closes a dialog that `escapeDismisses` without an answer; else Cancel when the dialog has one and Escape
+  /// Escape: Cancel when the dialog has one and Escape
   /// answers it. True when handled.
   func escape() -> Bool {
-    if content.escapeDismisses {
-      onDismiss?()
-      return true
-    }
     guard content.escapeAnswersCancel else { return false }
     onAnswer?(.cancel)
     return true
@@ -422,6 +395,7 @@ final class DialogInputView: NSView {
     layer?.cornerRadius = DialogMetrics.inputRadius
     layer?.cornerCurve = .continuous
     field.stringValue = input.text
+    field.placeholderString = input.placeholder
     field.isBordered = false
     field.isBezeled = false
     field.drawsBackground = false
@@ -460,9 +434,6 @@ final class DialogInputView: NSView {
 
 enum DialogMetrics {
   static let buttonHeight = ControlStyle.normal.height
-  static let sheetCornerRadius = ShellRadius.sheet
-  static let panelCornerRadius = ShellRadius.popover
-  static let alertCornerRadius = ShellRadius.sheet
   static let inputRadius = ControlStyle.fieldCorner(height: ControlStyle.normal.height)
 }
 
