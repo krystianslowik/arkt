@@ -9,8 +9,18 @@ public enum ShortcutPriority: String, CaseIterable, Sendable {
   /// The first press is the page's, a second one within `ShortcutRouter.secondPress` is Arkt's.
   case pressTwice
 
-  /// Quit stays Arkt's, so no page can keep the user from quitting by keyboard.
-  @MainActor static func canChange(_ id: ShortcutActionID) -> Bool { id != ShortcutCommands.quit }
+  var title: String {
+    switch self {
+    case .arkt: "Arkt first"
+    case .website: "Website first"
+    case .pressTwice: "Press twice for Arkt"
+    }
+  }
+
+  /// Why a command shows no choice.
+  static let fixedReason = "Always Arkt first, so no page can take it."
+  /// Why Website first is off for a key without Command.
+  static let websiteReason = "Needs a shortcut with Command."
 }
 
 /// Decides for one window whether a key press goes to the main menu before the page.
@@ -43,6 +53,27 @@ struct ShortcutRouter {
     }
     firstPress = (id, event.timestamp)
     return false
+  }
+}
+
+extension ShortcutCatalog {
+  /// Runs a key without Command that the user let the page have first and the page did not use. The engine itself
+  /// gives an unused one with Command back to the menu.
+  static func runUnused(_ event: NSEvent, in menu: NSMenu?) -> Bool {
+    guard !event.modifierFlags.contains(.command), let chosen = chosenPriority(for: event, in: menu),
+          chosen.priority != .arkt else { return false }
+    return menu?.performKeyEquivalent(with: event) ?? false
+  }
+
+  /// The toast for a page that used `event`, a command the user made no choice for (BH-195); once per command until
+  /// Arkt quits, because a page such as an editor uses the same few all day.
+  static func pageUsedToast(for event: NSEvent, in menu: NSMenu?) -> (toast: Toast, command: ShortcutActionID)? {
+    guard let model = menu.flatMap(boundModel(of:)),
+          let id = command(for: event, among: model.catalog.lazy.map(\.id), of: model),
+          model.priorities[id] == nil, model.priority(for: id) == .website, model.noteUsedByPage(id),
+          let key = keyText(for: id, in: menu) else { return nil }
+    return (Toast(text: "This page used \(key.hyphenated)", glyph: "keyboard", actionTitle: "Edit the shortcut",
+                  isPolite: true), id)
   }
 }
 

@@ -77,13 +77,20 @@ public enum ShortcutCatalog {
     guard event.type == .keyDown, let model = menu.flatMap(boundModel(of:)), !model.priorities.isEmpty else {
       return nil
     }
+    return command(for: event, among: model.priorities.keys.lazy.filter(model.canChangePriority), of: model)
+      .map { ($0, model.priority(for: $0)) }
+  }
+
+  /// The first of `ids` whose key `event` is.
+  static func command(for event: NSEvent, among ids: some Sequence<ShortcutActionID>,
+                      of model: ShortcutEditorModel) -> ShortcutActionID? {
     let typed = [event.characters(byApplyingModifiers: []), event.charactersIgnoringModifiers].compactMap { $0 }
-    return model.priorities.keys.first { id in
-      guard ShortcutPriority.canChange(id), let binding = model.binding(for: id) else { return false }
+    return ids.first { id in
+      guard let binding = model.binding(for: id) else { return false }
       return [binding, binding.canonical].contains {
         matches($0, typed: typed, keyCode: Int(event.keyCode), modifiers: event.modifierFlags)
       }
-    }.map { ($0, model.priority(for: $0)) }
+    }
   }
 
   /// Whether a key press that types `typed` (without modifiers) on `keyCode` is `binding`.

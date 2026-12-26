@@ -42,8 +42,15 @@ public final class ShellEngineHost: EngineWindowHosting {
   public func handleUnhandledKeyDown(_ event: NSEvent, in tab: TabID?) -> Bool {
     guard let controller else { return false }
     if controller.focusInfobarStrip(event, in: tab) { return true }
-    guard event.keyCode == 53 else { return false }
+    guard event.keyCode == 53 else { return ShortcutCatalog.runUnused(event, in: NSApp.mainMenu) }
     return controller.peek.handleEscape(in: tab) || controller.stopLoadingOnEscape(event, in: tab)
+  }
+
+  /// A page took a key that is also a command's: the toast that offers to change that (BH-195, #441).
+  public func keyDownUsedByPage(_ event: NSEvent, in tab: TabID?) {
+    guard let controller, let edit = controller.onEditShortcut,
+          let (toast, id) = ShortcutCatalog.pageUsedToast(for: event, in: NSApp.mainMenu) else { return }
+    controller.toasts.show(toast) { edit(id) }
   }
 
   /// A command from a menu item or key equivalent: the shell runs the commands it claims, the engine the rest.

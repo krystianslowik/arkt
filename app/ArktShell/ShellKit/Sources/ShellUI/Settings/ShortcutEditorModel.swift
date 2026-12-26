@@ -96,6 +96,9 @@ public final class ShortcutEditorModel {
   private var foreignPriorities: [String: String] = [:]
   /// Reset asks about the default key first: Use then takes the priority back too.
   private var resetsPriority = false
+  /// The engine tells every shortcut a page left, also one without Command (`EngineClient.reportsPageKeys`).
+  public var pagesReturnAllKeys = false
+  private var usedByPage: Set<ShortcutActionID> = []
   /// Saved requests that cannot currently be applied without taking a noneditable command's key.
   public private(set) var blockedOverrides: [ShortcutActionID: [ProtectedConflict]] = [:]
   public var pendingShortcut: ShortcutBinding? { pendingBinding }
@@ -166,20 +169,41 @@ public final class ShortcutEditorModel {
 
   /// Who gets the command's key first: the user's choice, else `ownPriority(of:)`.
   public func priority(for id: ShortcutActionID) -> ShortcutPriority {
-    guard ShortcutPriority.canChange(id) else { return .arkt }
-    return priorities[id] ?? ownPriority(of: id)
+    guard canChangePriority(of: id) else { return .arkt }
+    let priority = priorities[id] ?? ownPriority(of: id)
+    return priority == .website && !canPreferWebsite(id) ? .arkt : priority
   }
 
-  /// What a command has without a choice: a recorded key goes to Arkt first, a default one as `ReservedKeys` says.
-  private func ownPriority(of id: ShortcutActionID) -> ShortcutPriority {
-    if case .binding? = overrides[id] { return .arkt }
-    guard let binding = binding(for: id) else { return .arkt }
-    return ReservedKeys.arkt.contains(binding) ? .arkt : .website
+  /// A command with a reserved key, by default or now, stays Arkt's: no page can keep the user from quitting, closing
+  /// a tab or opening one.
+  public func canChangePriority(of id: ShortcutActionID) -> Bool {
+    guard let definition = catalog.first(where: { $0.id == id }) else { return false }
+    return ![definition.defaultBinding, binding(for: id)].contains { $0.map(ReservedKeys.arkt.contains) ?? false }
   }
+
+  /// Website first runs the command when the page leaves the key, which an engine may tell only for one with Command.
+  public func canPreferWebsite(_ id: ShortcutActionID) -> Bool {
+    pagesReturnAllKeys || binding(for: id)?.modifiers.contains(.command) ?? true
+  }
+
+  /// What a command has without a choice: a recorded key goes to Arkt first, a default one that is not reserved to the
+  /// page.
+  private func ownPriority(of id: ShortcutActionID) -> ShortcutPriority {
+    if case .binding? = overrides[id] { .arkt } else { .website }
+  }
+
+  /// Whether the user changed the command's key or who gets it first.
+  func isChanged(_ id: ShortcutActionID) -> Bool { overrides[id] != nil || priorities[id] != nil }
+
+  /// Whether Reset All has anything to reset.
+  var hasChanges: Bool { !overrides.isEmpty || !priorities.isEmpty }
+
+  /// True the first time.
+  func noteUsedByPage(_ id: ShortcutActionID) -> Bool { usedByPage.insert(id).inserted }
 
   /// nil, or what the command has anyway, takes the choice back.
   public func setPriority(_ priority: ShortcutPriority?, for id: ShortcutActionID) {
-    guard ShortcutPriority.canChange(id), catalog.contains(where: { $0.id == id }) else { return }
+    guard canChangePriority(of: id), priority != .website || canPreferWebsite(id) else { return }
     priorities[id] = priority == ownPriority(of: id) ? nil : priority
     foreignPriorities[id.rawValue] = nil
     persist()

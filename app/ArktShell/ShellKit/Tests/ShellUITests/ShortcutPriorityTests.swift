@@ -7,7 +7,8 @@ import Testing
 @MainActor
 struct ShortcutPriorityTests {
   private let newTab = ShortcutActionID("newTab"), quit = ShortcutCommands.quit
-  private let save = ShortcutActionID("page.savePage"), split = ShortcutActionID("addSplitPane")
+  private let save = ShortcutActionID("page.savePage"), find = ShortcutActionID("page.find")
+  private let split = ShortcutActionID("addSplitPane")
 
   @MainActor private struct Rig {
     let menu: NSMenu
@@ -32,6 +33,7 @@ struct ShortcutPriorityTests {
     _ = item("Quit", "quit:", "q", .command)
     _ = item("Add Split View", "addSplitPane:", "=", [.control, .shift])
     item("Save Page As", "commandDispatch:", "s", .command).tag = EngineCommand.savePage.rawValue
+    item("Find", "commandDispatch:", "f", .command).tag = EngineCommand.find.rawValue
     let suite = "dev.arkt.tests.priority.\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: suite))
     if let saved { defaults.set(saved, forKey: "shortcutPriorities") }
@@ -47,7 +49,7 @@ struct ShortcutPriorityTests {
   private func press(_ key: String, _ flags: NSEvent.ModifierFlags = .command, at time: TimeInterval = 0,
                      isRepeat: Bool = false) throws -> NSEvent {
     // The layout types the character from the key code.
-    let codes: [String: UInt16] = ["t": 17, "q": 12, "s": 1, "j": 38, "y": 16]
+    let codes: [String: UInt16] = ["t": 17, "q": 12, "s": 1, "j": 38, "y": 16, "f": 3]
     try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: time,
                                   windowNumber: 0, context: nil, characters: key, charactersIgnoringModifiers: key,
                                   isARepeat: isRepeat, keyCode: try #require(codes[key])))
@@ -90,14 +92,49 @@ struct ShortcutPriorityTests {
     #expect(!ReservedKeys.arkt.contains(ShortcutBinding(key: "s", modifiers: .command)))
   }
 
-  @Test func quitAlwaysStaysArktFirst() throws {
-    let rig = try makeRig(saved: ["quit": "website"])
+  /// A reserved key is Arkt's for good, also when another choice was saved by hand (Quit, New Tab, Add Split View).
+  @Test func reservedCommandsStayArktFirst() throws {
+    let rig = try makeRig(saved: ["quit": "website", "newTab": "pressTwice"])
     defer { rig.close() }
-    #expect(rig.model.priority(for: quit) == .arkt, "also when saved by hand")
-    rig.model.setPriority(.pressTwice, for: quit)
-    #expect(rig.model.priority(for: quit) == .arkt)
+    for id in [quit, newTab, split] {
+      #expect(!rig.model.canChangePriority(of: id))
+      rig.model.setPriority(.website, for: id)
+      #expect(rig.model.priority(for: id) == .arkt)
+    }
     var router = ShortcutRouter()
     #expect(menuFirst(&router, try press("q"), rig))
+    #expect(menuFirst(&router, try press("t"), rig))
+  }
+
+  /// Neither a new key for a reserved command nor a reserved key for another one opens the choice.
+  @Test func aReservedKeyIsFixedOnWhateverCommandHasIt() throws {
+    let rig = try makeRig()
+    defer { rig.close() }
+    rig.model.setPriority(.pressTwice, for: save)
+    rig.model.setBinding(ShortcutBinding(key: "j", modifiers: .command), for: newTab)
+    rig.model.setBinding(ShortcutBinding(key: "t", modifiers: .command), for: save)
+    #expect(!rig.model.canChangePriority(of: newTab) && !rig.model.canChangePriority(of: save))
+    var router = ShortcutRouter()
+    #expect(menuFirst(&router, try press("j"), rig))
+    #expect(menuFirst(&router, try press("t"), rig))
+    rig.model.setBinding(ShortcutBinding(key: "s", modifiers: .command), for: save)
+    #expect(rig.model.priority(for: save) == .pressTwice, "back with its own key")
+  }
+
+  /// Without Command only an engine that tells every unused key can give the page the first turn.
+  @Test func websiteFirstNeedsCommandUntilTheEngineReportsAllKeys() throws {
+    let rig = try makeRig()
+    defer { rig.close() }
+    rig.model.setPriority(.website, for: find)
+    rig.model.setBinding(ShortcutBinding(key: "j", modifiers: [.command, .option]), for: find)
+    rig.model.setPriority(.website, for: find)
+    rig.model.setBinding(ShortcutBinding(key: "j", modifiers: .control), for: find)
+    #expect(rig.model.priority(for: find) == .arkt, "chosen for a key with Command")
+    var router = ShortcutRouter()
+    #expect(menuFirst(&router, try press("j", .control), rig))
+    rig.model.pagesReturnAllKeys = true
+    #expect(rig.model.priority(for: find) == .website)
+    #expect(!menuFirst(&router, try press("j", .control), rig))
   }
 
   // MARK: Saving
@@ -107,12 +144,12 @@ struct ShortcutPriorityTests {
     defer { rig.close() }
     var changes = 0
     _ = rig.model.observe { changes += 1 }
-    rig.model.setPriority(.website, for: newTab)
+    rig.model.setPriority(.arkt, for: save)
     #expect(changes == 1)
     let reader = reload(rig)
-    #expect(reader.priority(for: newTab) == .website)
+    #expect(reader.priority(for: save) == .arkt)
     #expect(reader.overrides.isEmpty && rig.defaults.data(forKey: "shortcutOverrides") == nil)
-    #expect(reader.binding(for: newTab) == ShortcutBinding(key: "t", modifiers: .command))
+    #expect(reader.binding(for: save) == ShortcutBinding(key: "s", modifiers: .command))
   }
 
   /// Choosing what the command has anyway saves nothing and drops an earlier choice.
@@ -129,20 +166,21 @@ struct ShortcutPriorityTests {
 
   /// A newer build's command or mode is ignored here and survives a save.
   @Test func unknownEntriesSurviveASave() throws {
-    let rig = try makeRig(saved: ["future": "website", "newTab": "later", "page.savePage": "arkt"])
+    let rig = try makeRig(saved: ["future": "website", "hide": "later", "page.savePage": "arkt"])
     defer { rig.close() }
     #expect(rig.model.priorities == [save: .arkt])
-    rig.model.setPriority(.pressTwice, for: split)
+    rig.model.setPriority(.pressTwice, for: find)
     #expect(rig.defaults.dictionary(forKey: "shortcutPriorities") as? [String: String]
-      == ["future": "website", "newTab": "later", "page.savePage": "arkt", "addSplitPane": "pressTwice"])
+      == ["future": "website", "hide": "later", "page.savePage": "arkt", "page.find": "pressTwice"])
   }
 
   @Test func resetTakesTheChoiceBack() throws {
     let rig = try makeRig()
     defer { rig.close() }
-    rig.model.setPriority(.website, for: newTab)
+    rig.model.setPriority(.pressTwice, for: find)
     rig.model.setPriority(.arkt, for: save)
-    rig.model.reset(newTab)
+    #expect(rig.model.isChanged(find) && rig.model.hasChanges)
+    rig.model.reset(find)
     #expect(rig.model.priorities == [save: .arkt])
     rig.model.resetAll()
     #expect(reload(rig).priorities.isEmpty)
@@ -152,17 +190,17 @@ struct ShortcutPriorityTests {
   @Test func resetThatAsksChangesTheChoiceOnlyWithUse() throws {
     let rig = try makeRig()
     defer { rig.close() }
-    let command = ShortcutBinding(key: "t", modifiers: .command)
-    rig.model.setBinding(ShortcutBinding(key: "j", modifiers: .command), for: newTab)
+    let command = ShortcutBinding(key: "f", modifiers: .command)
+    rig.model.setBinding(ShortcutBinding(key: "j", modifiers: .command), for: find)
     rig.model.setBinding(command, for: save)
-    rig.model.setPriority(.website, for: newTab)
-    rig.model.reset(newTab)
+    rig.model.setPriority(.website, for: find)
+    rig.model.reset(find)
     #expect(rig.model.hasConflict)
     rig.model.keepExisting()
-    #expect(rig.model.priority(for: newTab) == .website)
-    rig.model.reset(newTab)
+    #expect(rig.model.priority(for: find) == .website)
+    rig.model.reset(find)
     rig.model.useRecordedShortcut()
-    #expect(rig.model.binding(for: newTab) == command)
+    #expect(rig.model.binding(for: find) == command)
     #expect(rig.model.priorities.isEmpty)
   }
 
@@ -180,11 +218,12 @@ struct ShortcutPriorityTests {
   @Test func aChoiceDecides() throws {
     let rig = try makeRig()
     defer { rig.close() }
-    rig.model.setPriority(.website, for: newTab)
+    rig.model.setBinding(ShortcutBinding(key: "j", modifiers: .command), for: find)
+    rig.model.setPriority(.website, for: find)
     rig.model.setPriority(.arkt, for: save)
     var router = ShortcutRouter()
-    #expect(!menuFirst(&router, try press("t", at: 1), rig))
-    #expect(!menuFirst(&router, try press("t", at: 1.2), rig), "website first is no press twice")
+    #expect(!menuFirst(&router, try press("j", at: 1), rig))
+    #expect(!menuFirst(&router, try press("j", at: 1.2), rig), "website first is no press twice")
     #expect(menuFirst(&router, try press("s"), rig))
   }
 
@@ -192,37 +231,57 @@ struct ShortcutPriorityTests {
   @Test func theChoiceFollowsTheKey() throws {
     let rig = try makeRig()
     defer { rig.close() }
-    rig.model.setPriority(.website, for: newTab)
-    rig.model.setBinding(ShortcutBinding(key: "j", modifiers: .command), for: newTab)
+    rig.model.setPriority(.pressTwice, for: find)
+    rig.model.setBinding(ShortcutBinding(key: "j", modifiers: .command), for: find)
     var router = ShortcutRouter()
     #expect(!menuFirst(&router, try press("j"), rig))
-    rig.model.setPriority(nil, for: newTab)
+    rig.model.setPriority(nil, for: find)
     #expect(menuFirst(&router, try press("j"), rig))
   }
 
   @Test func theSecondPressWithinASecondIsArkts() throws {
     let rig = try makeRig()
     defer { rig.close() }
-    rig.model.setPriority(.pressTwice, for: newTab)
+    rig.model.setPriority(.pressTwice, for: find)
     rig.model.setPriority(.pressTwice, for: save)
     var router = ShortcutRouter()
-    #expect(!menuFirst(&router, try press("t", at: 10), rig))
-    #expect(menuFirst(&router, try press("t", at: 11), rig))
-    #expect(!menuFirst(&router, try press("t", at: 11.1), rig), "a third press starts again")
-    #expect(!menuFirst(&router, try press("t", at: 12.2), rig), "too late")
+    #expect(!menuFirst(&router, try press("f", at: 10), rig))
+    #expect(menuFirst(&router, try press("f", at: 11), rig))
+    #expect(!menuFirst(&router, try press("f", at: 11.1), rig), "a third press starts again")
+    #expect(!menuFirst(&router, try press("f", at: 12.2), rig), "too late")
     #expect(!menuFirst(&router, try press("s", at: 12.3), rig), "another command")
-    #expect(!menuFirst(&router, try press("t", at: 12.4), rig), "with a key between")
+    #expect(!menuFirst(&router, try press("f", at: 12.4), rig), "with a key between")
   }
 
   /// A held key repeats, and AppKit can offer one event twice: neither is a second press.
   @Test func aHeldKeyIsOnePress() throws {
     let rig = try makeRig()
     defer { rig.close() }
-    rig.model.setPriority(.pressTwice, for: newTab)
+    rig.model.setPriority(.pressTwice, for: find)
     var router = ShortcutRouter()
-    #expect(!menuFirst(&router, try press("t", at: 10), rig))
-    #expect(!menuFirst(&router, try press("t", at: 10), rig))
-    #expect(!menuFirst(&router, try press("t", at: 10.3, isRepeat: true), rig))
-    #expect(menuFirst(&router, try press("t", at: 10.6), rig), "pressed again after the hold")
+    #expect(!menuFirst(&router, try press("f", at: 10), rig))
+    #expect(!menuFirst(&router, try press("f", at: 10), rig))
+    #expect(!menuFirst(&router, try press("f", at: 10.3, isRepeat: true), rig))
+    #expect(menuFirst(&router, try press("f", at: 10.6), rig), "pressed again after the hold")
+  }
+
+  // MARK: A page used the key (BH-195)
+
+  @Test func theToastNamesTheKeyOncePerCommand() throws {
+    let rig = try makeRig()
+    defer { rig.close() }
+    let first = try #require(ShortcutCatalog.pageUsedToast(for: try press("s"), in: rig.menu))
+    #expect(first.toast.text == "This page used Command-S" && first.toast.actionTitle == "Edit the shortcut")
+    #expect(first.command == save)
+    #expect(ShortcutCatalog.pageUsedToast(for: try press("s"), in: rig.menu) == nil)
+    #expect(ShortcutCatalog.pageUsedToast(for: try press("y"), in: rig.menu) == nil, "no command")
+  }
+
+  /// Someone who made a choice knows where to change it.
+  @Test func noToastAfterAChoice() throws {
+    let rig = try makeRig()
+    defer { rig.close() }
+    rig.model.setPriority(.pressTwice, for: save)
+    #expect(ShortcutCatalog.pageUsedToast(for: try press("s"), in: rig.menu) == nil)
   }
 }

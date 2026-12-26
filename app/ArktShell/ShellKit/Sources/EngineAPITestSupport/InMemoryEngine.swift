@@ -698,7 +698,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
 
   /// Test driver: a shortcut goes to the page of `tab`, which uses it or not (rule 40, #441).
   public func pressPageKey(_ event: NSEvent, in tab: TabID, used: Bool) {
-    guard reportsPageKeys, event.isPageShortcut, let host = snapshots[tab]?.window.flatMap({ hosts[$0] }) else { return }
+    guard reportsPageKeys, event.isPageShortcut,
+          let host = snapshots[tab]?.window.flatMap({ hosts[$0] }) else { return }
     if used {
       host.keyDownUsedByPage(event, in: tab)
     } else if event.modifierFlags.contains(.command) {

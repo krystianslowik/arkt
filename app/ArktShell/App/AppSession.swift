@@ -89,6 +89,7 @@ final class AppSession {
   init(state: LaunchState, recoveryState: RecoveryPageState, location: DatabaseLocation, engine: any EngineClient,
        faviconStore: FaviconStore?, shortcutEditor: ShortcutEditorModel, hostLookup: ShellWindowSet.HostLookup? = nil) {
     self.shortcutEditor = shortcutEditor
+    shortcutEditor.pagesReturnAllKeys = engine.reportsPageKeys                                 // #441
     self.location = location
     self.database = state.database
     self.engine = engine
@@ -255,6 +256,7 @@ final class AppSession {
     }
     window.onRemoveSpace = { [weak self] id in self?.archive.removeSpace(id) }                 // #206, decision on #86
     window.onManageExtensions = { [weak self] id in self?.showSettings(pane: .extensions, extensionID: id) } // #600
+    window.onEditShortcut = { [weak self] id in self?.editShortcut(id) }                       // BH-195, #441
     window.onTabHidden = { [weak self] id in self?.source.markInactive([id], at: .now) }       // decision 10
     window.onFaviconChanged = { [weak self] id, data in
       self?.faviconWriter?.record(data, for: id)
@@ -528,9 +530,17 @@ final class AppSession {
   /// Arkt > Settings... (Cmd-,): creates the window on first use, then fronts it, on `pane` or the last one shown.
   /// `extensionID`: Manage Extension... (#600), Extensions with that extension's details open.
   func showSettings(pane: SettingsPane? = nil, extensionID: String? = nil) {
-    let controller = settingsWindow ?? SettingsWindowController(settings: settings, services: settingsServices())
-    settingsWindow = controller
+    let controller = settingsController()
     if let extensionID { controller.show(extensionID: extensionID) } else { controller.show(pane: pane) }
+  }
+
+  private func editShortcut(_ id: ShortcutActionID) { settingsController().show(shortcut: id) }
+
+  private func settingsController() -> SettingsWindowController {
+    if let settingsWindow { return settingsWindow }
+    let controller = SettingsWindowController(settings: settings, services: settingsServices())
+    settingsWindow = controller
+    return controller
   }
 
   /// What Settings asks the app for: the default browser (LaunchServices; `ARKT_DEFAULT_BROWSER` in Debug runs), the

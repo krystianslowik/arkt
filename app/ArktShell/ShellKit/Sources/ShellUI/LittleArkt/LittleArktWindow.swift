@@ -195,6 +195,7 @@ public final class LittleArktEngineHost: EngineWindowHosting {
   public func handleUnhandledKeyDown(_ event: NSEvent, in tab: TabID?) -> Bool {
     guard let controller else { return false }
     return controller.focusInfobarStrip(event, in: tab) || controller.stopLoadingOnEscape(event, in: tab)
+      || ShortcutCatalog.runUnused(event, in: NSApp.mainMenu)
   }
 
   func dispatch(_ command: EngineCommand, disposition: EngineDisposition) {

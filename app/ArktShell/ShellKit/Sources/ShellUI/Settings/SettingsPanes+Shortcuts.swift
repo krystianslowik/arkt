@@ -71,6 +71,7 @@ extension SettingsWindowController {
                            keyEquivalent: "")
     reset.target = resetTarget
     menu.addItem(reset)
+    addPriorityItems(to: menu, for: id)
     button.menu = menu
     shortcutRecorders[id] = button
     refreshShortcutControls()
@@ -99,7 +100,8 @@ extension SettingsWindowController {
       }
       button.setAccessibilityValueWithCell(button.title)
     }
-    shortcutResetAll?.isEnabled = !editor.overrides.isEmpty
+    refreshShortcutPriorities(editor)
+    shortcutResetAll?.isEnabled = editor.hasChanges
     warnBeforeQuittingSwitch?.enclosingSettingsRow?.setCaption(quitWarningCaption)
     libraryRow?.setCaption(libraryCaption)
     showToolbarRow()

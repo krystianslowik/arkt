@@ -316,7 +316,14 @@ extension SettingsWindowController {
         if let id = entry.actionID, let editor = services.shortcutEditor,
            editor.catalog.contains(where: { $0.id == id }) {
           let button = shortcutRecorder(for: id, title: entry.displayTitle)
-          return SettingsRowView(label: entry.title, trailing: [button])
+          let isChanged = editor.isChanged(id) && editor.binding(for: id) != nil
+          let popUp = isChanged && editor.canChangePriority(of: id)
+            ? [shortcutPriorityPopUp(for: id, title: entry.displayTitle)] : []
+          let row = SettingsRowView(label: entry.title,
+                                    caption: isChanged && popUp.isEmpty ? ShortcutPriority.fixedReason : nil,
+                                    trailing: popUp + [button])
+          row.menu = button.menu
+          return row
         }
         let keys = SettingsKeycapsView(keys: entry.keys, spoken: entry.spoken)
         let row = SettingsRowView(label: entry.title, caption: entry.reason,
@@ -340,7 +347,7 @@ extension SettingsWindowController {
   }
 
   private func shortcutsFooter() -> SettingsBlockView {
-    let note = settingsLabel("App shortcuts take priority over page shortcuts.", size: 12)
+    let note = settingsLabel("Control-click a shortcut to choose who gets it first, Arkt or the website.", size: 12)
     note.textColor = ShellTokens.secondaryText.resolve(window?.contentView?.archiveFlavor ?? .light).nsColor()
     let reset = ArchiveLinkButton(style: .destructive, title: "Reset All Shortcuts...", fontSize: 13)
     let target = SettingsActionTarget { [weak self] in self?.askToResetShortcuts() }
@@ -348,7 +355,7 @@ extension SettingsWindowController {
     reset.target = target
     reset.action = #selector(SettingsActionTarget.fire(_:))
     identify(reset, .shortcuts, "resetAll")
-    reset.isEnabled = !(services.shortcutEditor?.overrides.isEmpty ?? true)
+    reset.isEnabled = services.shortcutEditor?.hasChanges ?? false
     reset.disabledOpacity = Float(SettingsTokens.disabledControlAlpha)
     shortcutResetAll = reset
     let holder = NSView()
@@ -378,7 +385,9 @@ extension SettingsWindowController {
       return
     }
     let found = ShortcutCatalog.filter(shortcutSections, query: shortcutsSearch.stringValue)
+    let focused = window?.firstResponder as? SettingsPopUpButton
     pane.setBlocks([search] + keyHoldBlocks() + shortcutSectionBlocks(found) + extensionShortcutBlocks() + [footer])
+    if let focused { keepFocus(of: focused) }
     if selectedPane == .shortcuts { layoutPane() }
     updateKeyViewLoop()
   }

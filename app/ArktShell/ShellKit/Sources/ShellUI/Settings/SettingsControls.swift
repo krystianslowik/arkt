@@ -219,6 +219,8 @@ public final class SettingsPopUpButton: NSButton {
   public private(set) var items: [String]
   public private(set) var selectedTitle: String { didSet { cell?.setAccessibilityValue(selectedTitle) } }
   var onChange: (@MainActor (String) -> Void)?
+  /// Items that cannot be chosen now, each with the reason its menu shows.
+  var unavailable: [String: String] = [:]
   static let size = ControlStyle.normal
   private let face = PickerFace()
   private var hovering = false
@@ -281,6 +283,10 @@ public final class SettingsPopUpButton: NSButton {
       let item = NSMenuItem(title: title, action: #selector(chose(_:)), keyEquivalent: "")
       item.target = self
       item.state = title == selectedTitle ? .on : .off
+      if let reason = unavailable[title] {
+        item.action = nil                                    // the menu turns it off
+        item.subtitle = reason
+      }
       menu.addItem(item)
     }
     menu.popUp(positioning: menu.items.first { $0.state == .on }, at: NSPoint(x: 0, y: bounds.height - 3), in: self)
@@ -290,7 +296,7 @@ public final class SettingsPopUpButton: NSButton {
 
   /// Chooses `title` as the menu does: a different title restyles and reports it; the current one does nothing.
   func select(_ title: String) {
-    guard show(title) else { return }
+    guard unavailable[title] == nil, show(title) else { return }
     onChange?(selectedTitle)
   }
 

@@ -65,6 +65,10 @@ Control's Ctrl-arrows, Spotlight's Cmd-Space and Cmd-Opt-Space, Cmd-Tab, the Cmd
 Ctrl-Cmd-Q), in the warning line and in the conflict notice when an Arkt item also owns the key. The list is static
 (`SystemShortcuts`), not read from the user's settings (#119).
 
+Who gets a shortcut first (BH-200, #441): "Arkt first", "Website first" or "Press twice for Arkt" (a second press within
+one second), per command. A command with a key Arkt reserves (`ReservedKeys`) is always Arkt first. Without a choice a
+recorded key goes to Arkt first and any other default key to the page. Arc's own defaults are still unknown (RT-29).
+
 ### 1.1 Tabs, windows, sidebar, navigation (global)
 
 | ID | Action | Default shortcut | Context | Rebindable action id | Evidence | Status |
