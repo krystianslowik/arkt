@@ -291,6 +291,17 @@ final class PagePromptSheetTests: XCTestCase {
     XCTAssertEqual(untouched.view.userNameField?.field.stringValue, "robin")
   }
 
+  func testASavedNameThatArrivesWhileTheSheetIsAwayFillsIt() throws {
+    let sheet = try raise(.signIn(SignInPrompt(isSecure: true)))
+    engine.setTabFullscreen(tab, true)
+    XCTAssertNil(presenter.sheet(for: tab))
+    engine.changePagePrompt(sheet.prompt.id, to: saved)
+    engine.setTabFullscreen(tab, false)
+    let back = try XCTUnwrap(presenter.sheet(for: tab))
+    XCTAssertEqual(back.view.userNameField?.field.stringValue, "robin")
+    XCTAssertEqual(back.view.passwordField?.showsSavedDots, true)
+  }
+
   // MARK: Several at once
 
   func testASecondSheetWaitsForTheFirst() throws {

@@ -58,6 +58,14 @@ struct PagePromptDraft: Equatable, PrivatelyDescribed {
     if signIn == nil { savedUserName = name } else { signIn?.setUserName(name) }
   }
 
+  /// The user name of a sign-in if it is the user's; nil while it is the engine's, which may still find another.
+  var typedName: String? {
+    guard case .signIn(let request) = prompt.request, let name = signIn?.userName, name != request.userName else {
+      return nil
+    }
+    return name
+  }
+
   mutating func setPassword(_ text: String) { signIn?.setPassword(text) }
 
   mutating func clearPassword() { signIn?.clearPassword() }

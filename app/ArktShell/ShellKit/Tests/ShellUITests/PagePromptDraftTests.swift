@@ -114,6 +114,15 @@ struct PagePromptDraftTests {
     #expect(typed.signIn?.userName == "moss" && typed.signIn?.password == .typed("moss-secret"))
   }
 
+  @Test func onlyANameTheUserChangedIsKeptForASheetThatComesBack() {
+    let named = prompt(.signIn(SignInPrompt(isSecure: true, userName: "robin", hasSavedPassword: true)))
+    var draft = PagePromptDraft(named)
+    #expect(draft.typedName == nil && PagePromptDraft(prompt(.signIn(SignInPrompt(isSecure: true)))).typedName == nil)
+    draft.setUserName("")
+    #expect(draft.typedName == "", "deleted on purpose")
+    #expect(PagePromptDraft(named, typedName: draft.typedName).signIn?.showsSavedPassword == false)
+  }
+
   @Test func theDraftPrintsNothingTyped() {
     var draft = PagePromptDraft(prompt(.signIn(SignInPrompt(isSecure: true))))
     draft.setUserName("robin-name")

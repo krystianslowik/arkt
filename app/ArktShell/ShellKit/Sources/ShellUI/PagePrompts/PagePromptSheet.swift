@@ -40,7 +40,7 @@ final class PagePromptSheet: AnchoredPanel {
     get { view.onAction }
     set { view.onAction = newValue }
   }
-  /// The sheet goes without an answer and may come back: what stood in the user name.
+  /// The sheet goes without an answer and may come back: the user name if the user changed it.
   var onSetAside: (@MainActor (String?) -> Void)?
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
   var clock: @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
@@ -206,7 +206,7 @@ final class PagePromptSheet: AnchoredPanel {
 
   /// The host takes the sheet down without an answer.
   func detach() {
-    let name = view.draft?.signIn?.userName
+    let name = view.draft?.typedName
     view.clearPassword()
     onSetAside?(name)
     onSetAside = nil
