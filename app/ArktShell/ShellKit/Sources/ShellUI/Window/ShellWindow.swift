@@ -170,7 +170,8 @@ public final class ShellWindow: NSWindow {
   /// the first responder), and it covers the FakeEngine build too.
   public override func performKeyEquivalent(with event: NSEvent) -> Bool {
     if keyEquivalentHandler?(event) == true { return true }
-    if shortcutRouter.takes(event, in: NSApp.mainMenu, reserved: reservedKeys) { return true }
+    let turn = shortcutRouter.turn(for: event, in: NSApp.mainMenu, reserved: reservedKeys)
+    if turn.takes(event, in: NSApp.mainMenu) { return true }
     return super.performKeyEquivalent(with: event)
   }
 

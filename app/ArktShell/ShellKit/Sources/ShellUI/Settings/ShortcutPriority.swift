@@ -31,6 +31,17 @@ struct ShortcutRouter {
     case page, menu
     /// The command ran already, or the key is held: neither may see it.
     case nobody
+
+    /// True when the press is done: the menu ran it, or it was a second press too many. False leaves it to the page.
+    /// Not the router's own: a command can wait in a run loop (Quit), and then the window asks its router again.
+    @MainActor
+    func takes(_ event: NSEvent, in menu: NSMenu?) -> Bool {
+      switch self {
+      case .page: false
+      case .menu: menu?.performKeyEquivalent(with: event) == true
+      case .nobody: true
+      }
+    }
   }
 
   /// How long after the first press a second one counts, in seconds.
@@ -39,16 +50,6 @@ struct ShortcutRouter {
   private var firstPress: (id: ShortcutActionID, time: TimeInterval)?
   /// The turn of the last press of a "press twice" command: its repeats follow it.
   private var held: (id: ShortcutActionID, turn: Turn)?
-
-  /// True when the press is done: the menu ran it, or it was a second press too many. False leaves it to the page.
-  @MainActor
-  mutating func takes(_ event: NSEvent, in menu: NSMenu?, reserved: ReservedKeys) -> Bool {
-    switch turn(for: event, in: menu, reserved: reserved) {
-    case .page: false
-    case .menu: menu?.performKeyEquivalent(with: event) == true
-    case .nobody: true
-    }
-  }
 
   /// Without a choice of the user: the reserved keys and the recorded ones go to the menu. Times are the events' own,
   /// so a busy main thread does not turn two presses into one.

@@ -17,7 +17,11 @@ final class ShortcutPriorityWindowTests: XCTestCase {
   /// Counts the menu's action.
   private final class Runs: NSObject {
     var count = 0
-    @objc func run(_ sender: Any?) { count += 1 }
+    var onRun: (() -> Void)?
+    @objc func run(_ sender: Any?) {
+      count += 1
+      onRun?()
+    }
   }
 
   override func setUp() async throws {
@@ -202,6 +206,26 @@ final class ShortcutPriorityWindowTests: XCTestCase {
       XCTAssertFalse(window.performKeyEquivalent(with: try key("j", .command, code: 38, at: 3, in: window)))
       XCTAssertEqual(page.runs.count, 1, "the page's turn")
       XCTAssertTrue(window.performKeyEquivalent(with: try key("j", .command, code: 38, at: 3.5, in: window)))
+      XCTAssertEqual(page.runs.count, 2)
+    }
+  }
+
+  /// A command can wait in a run loop (Quit while Arkt saves), and the window gets the next key meanwhile.
+  func testAKeyDuringACommandReachesTheWindow() throws {
+    let page = try page(.command)
+    page.model.setPriority(.arkt, for: reload)
+    let little = LittleArktWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400))
+    close.append { little.close() }
+    for window in [try XCTUnwrap(page.harness.controller.window), little] {
+      page.runs.count = 0
+      let other = try key("k", .command, code: 40, at: 1.5, in: window)
+      let again = try key("j", .command, code: 38, at: 1.6, in: window)
+      page.runs.onRun = { [runs = page.runs] in
+        runs.onRun = nil
+        XCTAssertFalse(window.performKeyEquivalent(with: other))
+        XCTAssertTrue(window.performKeyEquivalent(with: again))
+      }
+      XCTAssertTrue(window.performKeyEquivalent(with: try key("j", .command, code: 38, at: 1, in: window)))
       XCTAssertEqual(page.runs.count, 2)
     }
   }
