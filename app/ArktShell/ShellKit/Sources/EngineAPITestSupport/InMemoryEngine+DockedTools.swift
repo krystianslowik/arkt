@@ -1,0 +1,129 @@
+import AppKit
+import EngineAPI
+
+/// Docked tools with a placeholder for the tools' page. The divider follows Chromium's limits: 250 points of width or
+/// 72 of height stay for the tools, and 150 of width for the page.
+@MainActor
+public final class InMemoryDockedTools: DockedTools {
+  /// Fills the tools, records the keys it takes, and can hold the keyboard.
+  public final class Placeholder: NSView {
+    public private(set) var takenKeys: [String] = []
+    /// The keys, without modifiers, that the tools use while they have the keyboard.
+    public var usedKeys: Set<String> = []
+
+    public override var acceptsFirstResponder: Bool { true }
+    public override func draw(_ dirtyRect: NSRect) {
+      NSColor.controlBackgroundColor.setFill()
+      dirtyRect.fill()
+    }
+
+    public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+      guard window?.firstResponder === self, let key = event.charactersIgnoringModifiers?.lowercased(),
+            usedKeys.contains(key) else { return false }
+      takenKeys.append(key)
+      return true
+    }
+  }
+
+  public static let minimumWidth: CGFloat = 250
+  public static let minimumHeight: CGFloat = 72
+  public static let minimumPageWidth: CGFloat = 150
+
+  public let placeholder = Placeholder()
+  public var view: NSView { placeholder }
+  public internal(set) var side: DockedToolsSide
+  /// The tools' width beside the page, or their height below it.
+  public internal(set) var length: CGFloat
+  public internal(set) var hidesPage = false
+  /// What the engine sends instead of the layout above, for a test of a bad one.
+  public internal(set) var sentLayout: DockedToolsLayout?
+  public private(set) var focusCount = 0
+  /// How often the shell asked for the layout.
+  public private(set) var layoutCount = 0
+
+  init(side: DockedToolsSide, length: CGFloat) {
+    self.side = side
+    self.length = length
+  }
+
+  public func layout(in size: CGSize) -> DockedToolsLayout {
+    layoutCount += 1
+    if let sentLayout { return sentLayout }
+    let width = min(max(length, Self.minimumWidth), max(Self.minimumWidth, size.width - Self.minimumPageWidth))
+    let height = min(max(length, Self.minimumHeight), size.height)
+    let page = switch side {
+    case .right: CGRect(x: 0, y: 0, width: max(0, size.width - width), height: size.height)
+    case .left: CGRect(x: width, y: 0, width: max(0, size.width - width), height: size.height)
+    case .bottom: CGRect(x: 0, y: 0, width: size.width, height: max(0, size.height - height))
+    case .deviceBarOnly: CGRect(x: 0, y: 26, width: size.width, height: max(0, size.height - 26))
+    }
+    return DockedToolsLayout(page: page, hidesPage: hidesPage)
+  }
+
+  public func focus() {
+    focusCount += 1
+    view.window?.makeFirstResponder(view)
+  }
+}
+
+extension InMemoryEngine: EngineDockedTools {
+  public var dockedTools: (any EngineDockedTools)? { offersDockedTools ? self : nil }
+
+  public func dockedTools(of tab: TabID) -> (any DockedTools)? { dockedToolsByTab[tab] }
+
+  public func setDockingAllowed(_ allowed: Bool, in tab: TabID) {
+    guard snapshots[tab] != nil else { return }
+    if allowed {
+      dockingRefused.remove(tab)
+    } else {
+      dockingRefused.insert(tab)
+      undockTools(of: tab)
+    }
+  }
+
+  // MARK: Test drivers
+
+  /// The tools as the shell sees them, with what a test can read from them.
+  public func inMemoryTools(of tab: TabID) -> InMemoryDockedTools? { dockedToolsByTab[tab] }
+
+  /// The user opens the tab's tools at `side`, moves them there or drags their divider. Nothing docks where docking is
+  /// refused.
+  public func dockTools(of tab: TabID, _ side: DockedToolsSide, length: CGFloat = 300) {
+    guard snapshots[tab] != nil, !dockingRefused.contains(tab) else { return }
+    if let tools = dockedToolsByTab[tab] {
+      tools.side = side
+      tools.length = length
+    } else {
+      dockedToolsByTab[tab] = InMemoryDockedTools(side: side, length: length)
+    }
+    hub.emit(.dockedToolsChanged(tab))
+  }
+
+  /// The tools ask for all the room, or give it back.
+  public func setToolsHidePage(_ hides: Bool, in tab: TabID) {
+    guard let tools = dockedToolsByTab[tab] else { return }
+    tools.hidesPage = hides
+    hub.emit(.dockedToolsChanged(tab))
+  }
+
+  /// The engine sends `layout` whatever the size; nil: its own again.
+  public func sendToolsLayout(_ layout: DockedToolsLayout?, in tab: TabID) {
+    guard let tools = dockedToolsByTab[tab] else { return }
+    tools.sentLayout = layout
+    hub.emit(.dockedToolsChanged(tab))
+  }
+
+  /// The user closes the tools or moves them to their own window. Their view leaves the shell's before the event, as an
+  /// engine that deletes it must do.
+  public func undockTools(of tab: TabID) {
+    guard let tools = dockedToolsByTab.removeValue(forKey: tab) else { return }
+    tools.view.removeFromSuperview()
+    hub.emit(.dockedToolsChanged(tab))
+  }
+
+  /// The tab closed: its tools go with it, before its `.tabClosed`, which is the only event about it.
+  func dropDockedTools(of tab: TabID) {
+    dockingRefused.remove(tab)
+    dockedToolsByTab.removeValue(forKey: tab)?.view.removeFromSuperview()
+  }
+}

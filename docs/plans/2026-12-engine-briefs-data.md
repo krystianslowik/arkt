@@ -751,6 +751,15 @@ the two never meet. (read in source)
 3. When the pane's size changes, compute both rectangles again.
 4. When there are no docked tools any more, remove the view and give the page the whole pane.
 5. Take our controller down with the window, before its tabs go.
+6. Refuse docking where the shell says so (`setDockingAllowed`): a Peek, and a tab in Little Arkt, also one that came there with
+   docked tools. Those move to their own window at once.
+7. **Keys the tools leave.** The shell sends every key to the tools while they have the keyboard, except Quit, Close Tab, Close Window,
+   New Tab, New Window and New Incognito Window, and Control-Tab, which opens the tab switcher. Give each key they do not use to
+   the main menu, also one without Command (F12,
+   Control-1), and an unused F6 to `handleUnhandledKeyDown` with the inspected tab. For a page, `ArktBrowserWindow::HandleKeyboardEvent`
+   gives only keys with Command to the menu. Unused keys of the tools arrive there too: `DevToolsWindow::HandleKeyboardEvent` hands
+   them to the window of the inspected page, but does not say that they come from the tools. Backspace is the exception: it never
+   comes back, with any modifier. (read in source)
 
 **Facade** (additive): event `DockedDevToolsChanged` with the tab; `dockedDevToolsForTab:`, returning the view and a layout object;
 `layoutForSize:` on it, returning two rectangles and whether to hide the page.
@@ -760,7 +769,7 @@ the two never meet. (read in source)
 - **Switching tabs sends no event.** Chromium's own class notices this through its Views containers. (read in source) The shell must call
   `dockedDevToolsForTab:` each time it puts a tab into a pane, and give the page its focus back when the tools go.
 - **Little Arkt and popups:** Chromium's class allows docking only in normal windows. (read in source) There the tools open in their own
-  window, as today.
+  window, as today. A tab that moves there with docked tools is the shell's to refuse (step 6).
 - **Hide the page:** in some modes the layout asks for this. Hide the view, but do not unload it. (read in source for the flag)
 - **Two ways to look at one tab.** With Split View, the event names the tab, not the window. Each pane keeps its own tools.
 - **Coordinates:** Chromium's rectangles start at the top, AppKit's at the bottom.
@@ -772,7 +781,9 @@ the two never meet. (read in source)
 
 **Smoke:** repeat the dock matrix of #586. Then: drag the divider; switch tabs with tools docked in one; undock and dock again; Cmd-Shift-D;
 device mode, also undocked while it is on; Split View with tools in both panes; full screen; 640 by 420; close the tab, then the window, with tools docked; 20 rounds of
-docking without a leak.
+docking without a leak. Move a tab with docked tools to Little Arkt (Option-Command-click its row): the tools go to a window of their own.
+In Split View click into the tools of the other pane, then press Command-W: that pane's tab closes. In the tools, Command-Shift-C picks an
+element, and F12 and Control-2 still do what the menu says.
 
 **Shell needs:** the design comes first and has not been made. **Depends on:** the design, and the patch number.
 

@@ -37,6 +37,7 @@ All four were chosen for the build on 2026-12-26, as proposed; the maintainer ca
 
 1. **Printing (#906): accept the system print panel?** It is native, but it blocks the whole app while it is open, and nobody has
    looked yet at whether it shows a preview for our pages. Chosen: yes. It is Chromium's own path, and needs no new patch file.
+   That the open panel blocks the whole app is accepted for the first version.
 2. **Printing a selection (#906): one small new patch?** Without it, the panel always prints the whole page. Chosen: not
    now, since the plan is already one over the cap. Ship row 2, call the menu item "Print...", and keep #906 open for
    the selection until a place is free.

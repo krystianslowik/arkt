@@ -1,4 +1,5 @@
 import AppKit
+import EngineAPI
 
 /// The inset, rounded card that hosts the page. The outer view carries the shadow; `clipView` clips the
 /// page to the continuous-corner radius and draws the hairline border. A CALayer border is composited
@@ -12,6 +13,18 @@ public final class ContentCardView: NSView, PageControlsHost {
   /// Covers the page area (below the Toolbar) while set: the crashed tab view (#578). Above the page, below the
   /// Toolbar and the empty state.
   public private(set) var pageOverlayView: NSView?
+  /// The docked Developer Tools of the page (#996), behind it: they draw their divider, and the page goes to
+  /// the place they leave free. They share the card's corners and shadow with the page.
+  private(set) var dockedTools: DockedToolsView?
+  /// The page area while tools are docked in it: what lies above both the page and the tools (the infobar strip) points
+  /// at it.
+  private let areaAnchor = PageAreaAnchor()
+  var pageAreaAnchor: NSView? { areaAnchor.superview == nil ? nil : areaAnchor }
+  /// Stands for the page while its tools leave it too little room (`DockedToolsGeometry.minimumForMessages`).
+  var pageMessageAnchor: NSView? { messagesUseArea ? pageAreaAnchor : nil }
+  private var messagesUseArea = false
+  /// `pageFrames()` while a layout pass runs, so the engine is asked once in it.
+  private var framesOfThisLayout: DockedToolsGeometry.Frames?
   /// Back / Forward / Reload and the full URL at the top of the page while `showsToolbar` (KB-018, BH-032).
   /// Inside `clipView`, so the card's corners clip it; the page and the empty state sit below it.
   public let toolbar = ContentToolbarView(frame: .zero)
@@ -87,6 +100,9 @@ public final class ContentCardView: NSView, PageControlsHost {
     }
   }
   private var isHovered = false
+  /// False while docked tools leave the page no room for the close button: the pointer does not show it then, so that a
+  /// click meant for the tools never closes the pane. The keyboard and VoiceOver still reach it.
+  private var closeFits = true
   private var closeHasFocus = false
   private let metrics: ShellMetrics
 
@@ -156,14 +172,97 @@ public final class ContentCardView: NSView, PageControlsHost {
     isAccessibilitySuppressed || super.isAccessibilityHidden()
   }
 
+  /// Where the page, its tools and what lies over the page go in `clipView`. Without docked tools all of it is the page
+  /// area.
+  private func pageFrames() -> DockedToolsGeometry.Frames {
+    if let framesOfThisLayout { return framesOfThisLayout }
+    let area = contentFrame
+    guard let tools = openTools else { return DockedToolsGeometry.Frames(tools: area, page: area, messages: area) }
+    return DockedToolsGeometry.frames(in: area, below: infobarHeight, side: tools.side, layout: tools.layout(in:))
+  }
+
+  /// The docked tools, unless the engine closed them: it takes their view out first and says so later, or never when
+  /// their tab closed.
+  private var openTools: (any DockedTools)? { dockedTools.flatMap { $0.hasTools ? $0.tools : nil } }
+
+  /// The tools want all the room: the page is not shown and must not have the keyboard.
+  var toolsHidePage: Bool { openTools != nil && pageFrames().page == nil }
+
+  /// Lets go of tools that the engine closed.
+  func dropClosedTools() {
+    if dockedTools != nil, openTools == nil { setDockedTools(nil) }
+  }
+
+  /// The part of the card that what lies over the page keeps to: the page's part beside docked tools, else the whole
+  /// card (the Toolbar's strip included, as before).
+  var messageBounds: CGRect { dockedTools == nil ? bounds : pageFrames().messages }
+
+  /// The shortest this card may be dragged as a pane of a side-by-side split.
+  var minimumPaneWidth: CGFloat {
+    openTools?.side.isBeside == true ? DockedToolsGeometry.minimumPaneBeside : SplitLayout.minimumPaneLength
+  }
+
+  /// Shows `tools` behind the page, or gives the page the whole card back with nil. The page keeps its view and its
+  /// place in the views; only its frame changes, at once.
+  func setDockedTools(_ tools: (any DockedTools)?) {
+    if let tools, let shown = dockedTools, shown.toolsView === tools.view, shown.hasTools {
+      shown.tools = tools                                   // an engine may hand out a new object for the same view
+      needsLayout = true
+      return
+    }
+    if tools == nil, dockedTools == nil { return }
+    dockedTools?.release()
+    dockedTools = nil
+    areaAnchor.removeFromSuperview()
+    messagesUseArea = false
+    if let tools, contentView != nil {
+      let view = DockedToolsView(tools: tools)
+      clipView.addSubview(view, positioned: .below, relativeTo: nil)
+      areaAnchor.frame = contentFrame
+      clipView.addSubview(areaAnchor, positioned: .below, relativeTo: toolbar)
+      dockedTools = view
+    }
+    if let contentView, contentView.superview === clipView {        // a moved page may be on another card already
+      contentView.isHidden = false
+      // Beside tools the page's frame comes from them alone, never from resizing with the card.
+      contentView.autoresizingMask = dockedTools == nil ? [.width, .height] : []
+    }
+    if dockedTools != nil { layoutPage() }                  // what lies over the page is placed before the next layout
+    needsLayout = true
+    NSAccessibility.post(element: self, notification: .layoutChanged)
+  }
+
+  private func layoutPage() {
+    let frames = pageFrames()
+    if let dockedTools, dockedTools.frame != frames.tools { dockedTools.frame = frames.tools }
+    if let contentView {
+      if let dockedTools, contentView.isHidden != (frames.page == nil) {
+        // A smaller card can hide the page without a word from the engine: its keyboard goes to the tools first, or
+        // AppKit would choose who gets it.
+        if frames.page == nil, (window?.firstResponder as? NSView)?.isDescendant(of: contentView) == true {
+          dockedTools.tools.focus()
+        }
+        contentView.isHidden = frames.page == nil
+      }
+      if let page = frames.page { contentView.frame = page }
+    }
+    pageOverlayView?.isHidden = frames.page == nil
+    if let page = frames.page { pageOverlayView?.frame = page }
+    guard dockedTools != nil else { return }
+    messagesUseArea = frames.messages != frames.page
+    if areaAnchor.frame != contentFrame { areaAnchor.frame = contentFrame }
+  }
+
   /// Removes the previous content and installs `view` below the Toolbar, filling the rest of `clipView`
   /// (autoresizing, no constraints).
   public func setContent(_ view: NSView?) {
     if contentView === view { return }
     setPageOverlay(nil)                                     // it covered the page that leaves
+    setDockedTools(nil)                                     // and its tools stood behind it
     contentView?.removeFromSuperview()
     contentView = view
     guard let view else { return }
+    view.isHidden = false                                   // tools on another card may have hidden it
     view.translatesAutoresizingMaskIntoConstraints = true
     view.autoresizingMask = [.width, .height]
     view.frame = contentFrame
@@ -174,6 +273,7 @@ public final class ContentCardView: NSView, PageControlsHost {
   /// the page's view to the main window), and removing it here could take it out of that card.
   public func releaseContent() {
     setPageOverlay(nil)
+    setDockedTools(nil)
     contentView = nil
   }
 
@@ -197,8 +297,9 @@ public final class ContentCardView: NSView, PageControlsHost {
     guard let view else { return }
     view.translatesAutoresizingMaskIntoConstraints = true
     view.autoresizingMask = [.width, .height]
-    view.frame = contentFrame
+    view.frame = pageFrames().page ?? contentFrame
     clipView.addSubview(view, positioned: .below, relativeTo: toolbar)
+    needsLayout = true
   }
 
   public override func setFrameSize(_ newSize: NSSize) {
@@ -211,12 +312,13 @@ public final class ContentCardView: NSView, PageControlsHost {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     clipView.frame = bounds
-    layoutCloseButton()
     let split = split
     toolbar.frame = split.toolbarFrame
-    contentView?.frame = split.contentFrame
-    pageOverlayView?.frame = split.contentFrame
+    framesOfThisLayout = pageFrames()
+    defer { framesOfThisLayout = nil }
+    layoutPage()
     emptyStateView?.frame = clipView.bounds
+    layoutCloseButton()
     layoutFindBar()
     layoutZoomPill()
     layoutStatusPill()
@@ -299,24 +401,37 @@ public final class ContentCardView: NSView, PageControlsHost {
   }
 
   private func refreshCloseReveal(animated: Bool) {
-    closeButton?.setRevealed(allowsClose && (isHovered || closeHasFocus), animated: animated)
+    closeButton?.setRevealed(allowsClose && (isHovered && closeFits || closeHasFocus), animated: animated)
   }
 
   /// Top trailing: centered in the Toolbar strip at the Toolbar's padding when it shows, else inset from the corner of
-  /// the page, below its infobar strip.
+  /// the page, below its infobar strip and clear of docked tools and their menu. In the card's corner, not shown by the
+  /// pointer, when they leave the page no room for it.
   private func layoutCloseButton() {
     guard let closeButton else { return }
     let size = SplitPaneCloseButton.side
     let top = showsToolbar ? ((ContentToolbarView.stripHeight - size) / 2).rounded()
       : infobarHeight + SplitPaneCloseButton.inset
     let trailing = showsToolbar ? ContentToolbarView.horizontalPadding : SplitPaneCloseButton.inset
-    let frame = CGRect(x: bounds.maxX - trailing - size, y: bounds.maxY - top - size, width: size, height: size)
+    var edges = bounds
+    var fits = true
+    if !showsToolbar, dockedTools != nil {
+      let page = pageFrames().page ?? .zero
+      let room = size + 2 * SplitPaneCloseButton.inset
+      fits = page.width >= room && page.height - infobarHeight >= room
+      if fits { edges = page }
+    }
+    if fits != closeFits {
+      closeFits = fits
+      refreshCloseReveal(animated: false)
+    }
+    let frame = CGRect(x: edges.maxX - trailing - size, y: edges.maxY - top - size, width: size, height: size)
     if closeButton.frame != frame { closeButton.frame = frame }
   }
 
   /// The page area without the infobar strip over its top.
   private var openContentFrame: CGRect {
-    var frame = split.contentFrame
+    var frame = pageFrames().messages
     frame.size.height = max(0, frame.height - infobarHeight)
     return frame
   }
@@ -341,7 +456,7 @@ public final class ContentCardView: NSView, PageControlsHost {
   /// Centered, `ToastView.bottomInset` above the bottom edge, at most `ToastView.maxWidth` wide.
   private func layoutToast() {
     guard let toastView, !toastView.isHidden else { return }       // laid out again when it shows
-    toastView.frame = toastView.frame(centeredIn: bounds)
+    toastView.frame = toastView.frame(centeredIn: messageBounds)
   }
 
   // MARK: Status pill (#114)
@@ -360,8 +475,8 @@ public final class ContentCardView: NSView, PageControlsHost {
   /// Bottom corner of its side, `StatusPillGeometry.inset` in; the width follows the text and the card.
   private func layoutStatusPill() {
     guard let pill = statusPillView, !pill.isHidden else { return }
-    let width = pill.preferredWidth(maxWidth: StatusPillGeometry.maxWidth(cardWidth: bounds.width))
-    let frame = StatusPillGeometry.frame(corner: pill.corner, width: width, in: bounds)
+    let width = pill.preferredWidth(maxWidth: StatusPillGeometry.maxWidth(cardWidth: messageBounds.width))
+    let frame = StatusPillGeometry.frame(corner: pill.corner, width: width, in: messageBounds)
     if pill.frame != frame { pill.frame = frame }
   }
 

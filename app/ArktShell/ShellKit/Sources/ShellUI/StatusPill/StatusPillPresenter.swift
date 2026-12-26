@@ -217,9 +217,9 @@ public final class StatusPillPresenter {
     guard let card = entry.card, let pill = card.statusPillView, pill.isShown else { return }
     let target = cornerAvoiding(pointer, current: entry.corner, text: pill.text, pill: pill, in: card)
     guard target != entry.corner else { return }
-    let width = pill.preferredWidth(maxWidth: StatusPillGeometry.maxWidth(cardWidth: card.bounds.width))
+    let width = pill.preferredWidth(maxWidth: StatusPillGeometry.maxWidth(cardWidth: card.messageBounds.width))
     let oldMinX = pill.frame.minX
-    let newMinX = StatusPillGeometry.frame(corner: target, width: width, in: card.bounds).minX
+    let newMinX = StatusPillGeometry.frame(corner: target, width: width, in: card.messageBounds).minX
     entry.corner = target
     pill.setCorner(target, from: oldMinX, to: newMinX, animated: animated && animates(card))
     card.needsLayout = true
@@ -230,7 +230,7 @@ public final class StatusPillPresenter {
                               pill: StatusPillView, in card: ContentCardView) -> StatusPillCorner {
     let previous = pill.text
     if previous != text { pill.setText(text) }
-    let width = pill.preferredWidth(maxWidth: StatusPillGeometry.maxWidth(cardWidth: card.bounds.width))
-    return StatusPillGeometry.corner(current: current, pointer: pointer, width: width, in: card.bounds)
+    let width = pill.preferredWidth(maxWidth: StatusPillGeometry.maxWidth(cardWidth: card.messageBounds.width))
+    return StatusPillGeometry.corner(current: current, pointer: pointer, width: width, in: card.messageBounds)
   }
 }

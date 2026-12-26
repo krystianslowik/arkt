@@ -3,14 +3,17 @@ import EngineAPI
 
 extension ShellWindowController {
   /// A tab's infobars sit flush with the top of its page view while that is on screen in this window: the card's page, a
-  /// split pane's page, or the Peek's. The engine reserves the strip's height at the top of the tab's container, so the
-  /// page lies below it.
+  /// split pane's page, or the Peek's; with docked tools at the top of the whole page area. The engine reserves the
+  /// strip's height at the top of the tab's container, so the page lies below it.
   func makeInfobarPresenter() -> InfobarPresenter {
     let presenter = InfobarPresenter(engine: engine) { [weak self] tab in
       guard let self, let view = engine.contentView(for: tab), let window = view.window, window === self.window,
-            !view.isHiddenOrHasHiddenAncestor else { return nil }
-      return view
+            !(view.superview?.isHiddenOrHasHiddenAncestor ?? true) else { return nil }
+      // Over the page and its docked tools (#996), so it is never narrow, and stays when they hide the page.
+      if let area = card(showing: tab)?.pageAreaAnchor { return area }
+      return view.isHidden ? nil : view
     }
+    presenter.page = { [weak self] tab in self?.engine.contentView(for: tab) }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
     presenter.heightDidChange = { [weak self] in
       self?.refreshInfobarHeights()

@@ -6,10 +6,7 @@ extension ShellWindowController {
   /// page, or the Peek's.
   func makeJavaScriptDialogPresenter() -> JavaScriptDialogPresenter {
     let presenter = JavaScriptDialogPresenter(engine: engine) { [weak self] tab in
-      guard let view = self?.engine.contentView(for: tab), view.window != nil, !view.isHiddenOrHasHiddenAncestor else {
-        return nil
-      }
-      return view
+      self?.pageMessageAnchor(of: tab)
     }
     belowInfobars(presenter.host)
     return presenter

@@ -30,6 +30,8 @@ public final class MessagePresenter {
   var findBarShows: @MainActor (TabID) -> Bool = { _ in false }
   /// The page's dialog that is up: it lies above the cards.
   var dialogAbove: @MainActor (TabID) -> NSWindow? = { _ in nil }
+  /// The page's view where that is not what the panel points at (beside docked Developer Tools, #996).
+  var page: (@MainActor (TabID) -> NSView?)?
   public var focusPage: (@MainActor (TabID) -> Void)?
   /// Tab went past an end of the panel.
   public var focusPageAtEdge: (@MainActor (TabID, PageFocusEdge) -> Void)?
@@ -197,7 +199,7 @@ public final class MessagePresenter {
   func focusCard(of tab: TabID, at edge: PageFocusEdge) -> Bool { panel(for: tab)?.focusKeyboard(at: edge) ?? false }
 
   private func tabOfPage(_ view: NSView) -> TabID? {
-    queues.keys.first { tab in anchor(tab).map(view.isDescendant(of:)) ?? false }
+    queues.keys.first { tab in (page?(tab) ?? anchor(tab)).map(view.isDescendant(of:)) ?? false }
   }
 
   // MARK: Showing

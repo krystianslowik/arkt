@@ -295,6 +295,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     commandBar.pageAreaProvider = { [weak root] in root?.pageAreaOnScreen }
     engineHost.controller = self
     window.commandHost = engineHost
+    wireDockedToolsKeyboard(of: window)                                              // #996
     // Tab out of a page reaches its infobar strip (#930); set with the window, as Little Arkt does, not in the
     // presenter's lazy factory (#941).
     window.keyViewHandoff = { [weak self] view, reverse in
@@ -901,6 +902,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     sidebarController.visible = Set(nodes)
     for node in hidden { onTabHidden?(node) }
     peek.shownTabsDidChange()
+    refreshDockedTools()                                            // #996: before what lies over the page
     javaScriptDialogs.refresh()
     messageCards.refresh()
     infobarStrips.refresh()
@@ -941,7 +943,11 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     case .permissionRequested, .permissionEnded:
       messageCards.handle(event)
       return
+    case .dockedToolsChanged(let tab):
+      dockedToolsChanged(in: tab)                                   // #996: before the map: a private page has no row
+      return
     case .infobarsChanged, .tabFullscreenChanged:
+      refreshDockedTools()                                          // #996: none beside a page in full screen
       infobarStrips.handle(event)                                   // #581: rows hide in HTML fullscreen
       messageCards.handle(event)
       javaScriptDialogs.refresh()                                   // the panels follow the rows' height
@@ -1013,7 +1019,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       break                                                         // routed above, before the row lookup
     case .targetURLChanged:
       break                                                         // routed above, before the row lookup (#114)
-    case .tabCrashed, .tabRecovered, .pageInfoChanged:
+    case .tabCrashed, .tabRecovered, .pageInfoChanged, .dockedToolsChanged:
       break                                                         // routed above, before the row lookup (#578, #582)
     case .tabFullscreenChanged:
       break                                                         // routed above, before the row lookup (#581)
@@ -1038,6 +1044,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       shownNodes.removeAll { $0 == node }
       sidebarController.visible.remove(node)
       if wasCurrent { currentTab = nil; rootView.card.setContent(nil) }
+      for card in pageCards { card.dropClosedTools() }           // #996: a pane keeps its closed page until the end
       if wasCurrent, reason == .windowClosing {
         lifecycle.send(.currentRowLeft(node))                // #386: its page went with the emptied window
       }
@@ -1133,6 +1140,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     javaScriptDialogs.closeAll()
     messageCards.closeAll()
     infobarStrips.closeAll()
+    for card in pageCards { card.setDockedTools(nil) }           // #996
     statusPill.closeAll()
     pageLoading.closeAll()
     peek.invalidate()

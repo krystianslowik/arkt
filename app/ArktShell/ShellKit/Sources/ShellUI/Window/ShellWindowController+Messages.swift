@@ -6,10 +6,10 @@ extension ShellWindowController {
   /// page, or the Peek's. The page under a Peek waits: its card would lie over the Peek and look like the Peek's.
   func makeMessagePresenter() -> MessagePresenter {
     let presenter = MessagePresenter(engine: engine) { [weak self] tab in
-      guard let self, !peekHidesMessages(of: tab), let view = engine.contentView(for: tab), view.window != nil,
-            !view.isHiddenOrHasHiddenAncestor else { return nil }
-      return view
+      guard let self, !peekHidesMessages(of: tab) else { return nil }
+      return pageMessageAnchor(of: tab)
     }
+    presenter.page = { [weak self] tab in self?.engine.contentView(for: tab) }
     presenter.stand(below: infobarStrips)
     presenter.findBarShows = { [weak self] tab in self?.tabUnderFindBar == tab }
     presenter.dialogAbove = { [weak self] tab in self?.javaScriptDialogs.panel(for: tab)?.panel }
