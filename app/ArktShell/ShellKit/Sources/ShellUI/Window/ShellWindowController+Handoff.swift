@@ -51,15 +51,17 @@ extension ShellWindowController {
     findBar.forget(tab)                            // the engine ends its find with the move, no stop call (#134)
     zoomPill.forget(tab)                           // the pill stays with this window's page (#579)
     let dialog = javaScriptDialogs.release(tab)    // its panel goes with it; the new window shows it (#464)
+    let slot = slot(ofTab: tab)
     let wasCurrent = currentTab == tab
     let wasShown = visibleNodes.contains(node)
     if wasCurrent { currentTab = nil }
-    if tab == engineActiveTab {
-      engineActiveTab = nil
-      if !tabsByNode.isEmpty { expectEngineReactivation() }
+    let emptiedWindow = !hasPages(in: slot)
+    if tab == slot.activeTab {
+      slot.activeTab = nil
+      if !emptiedWindow { expectEngineReactivation(in: slot) }
     }
     // The engine closes a window whose last tab moved out; this window stays open without one (as after New Window).
-    if tabsByNode.isEmpty { lifecycle.send(.lastPageLeft) }
+    if emptiedWindow { lifecycle.send(.lastPageLeft, in: slot.profile) }
     sidebarController.deactivate(node: node)
     if wasShown { setShown(shownNodes.filter { $0 != node }) }
     if splitState.panes.contains(node) {

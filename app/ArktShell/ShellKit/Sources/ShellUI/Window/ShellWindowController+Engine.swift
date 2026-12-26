@@ -30,11 +30,14 @@ extension ShellWindowController {
   /// once its `.windowOpened` arrived. Tabs the engine already put in it become Today rows, and its active tab is
   /// shown. The provider's owner pairs hosts with `.windowOpened` events; the engine does not tell a host its id.
   public func adopt(engineWindow id: EngineWindowID) {
-    let slot = frontSlot
+    adopt(id, in: frontSlot)
+  }
+
+  func adopt(_ id: EngineWindowID, in slot: EngineWindowSlot) {
     guard slot.window == nil else { return }
     attach(id, to: slot)
     for tab in engine.tabIDs where nodeByTab[tab] == nil && engine.snapshot(of: tab)?.window == id {
-      engineDidCreateTab(tab)
+      engineDidCreateTab(tab, in: slot)
     }
     if currentTab == nil, let active = engine.activeTab(in: id), let node = nodeByTab[active] {
       activate(node: node)
@@ -56,7 +59,7 @@ extension ShellWindowController {
     case .windowOpened:
       break
     case .extensionActionsChanged:
-      refreshExtensions()
+      if slot === frontSlot { refreshExtensions() }
     case .windowClosed(_, let reason):
       // Its tabs reported `.tabClosed` already (contract rule 11). A window whose last page moved to another window
       // (#300) or closed (#386) stays open without an engine window when the engine closed the emptied window
@@ -64,7 +67,8 @@ extension ShellWindowController {
       // user's (close button, Close Window), an extension's (`chrome.windows.remove`, #401) and quitting.
       let effect = lifecycle.send(.engineWindowClosed(reason), in: slot.profile)
       slot.engineWindowClosed()
-      pendingArchives = [:]
+      // Its pages are gone, so no archive waits for them any more.
+      pendingArchives = pendingArchives.filter { $0.value.tabs.contains { engine.snapshot(of: $0) != nil } }
       refreshExtensions()
       switch effect {
       case .closeWindow:
@@ -82,13 +86,14 @@ extension ShellWindowController {
   // MARK: Engine tabs
 
   /// A tab the engine opened on its own in this window (`window.open`, a link with `target=_blank`,
-  /// `chrome.tabs.create`) becomes a Today tab in the current Space; in a blank or incognito window, a private page
-  /// (#559). Tabs this window created (origin `.client`) are mapped by the call that created them. A tab the sidebar
-  /// refuses is closed, so no live tab is left without a row.
-  func engineDidCreateTab(_ tab: TabID) {
+  /// `chrome.tabs.create`) becomes a Today tab in the current Space, or in the last one of the engine window's profile
+  /// when another profile is on screen (#101); in a blank or incognito window, a private page (#559). Tabs this window
+  /// created (origin `.client`) are mapped by the call that created them. A tab the sidebar refuses is closed, so no
+  /// live tab is left without a row.
+  func engineDidCreateTab(_ tab: TabID, in slot: EngineWindowSlot) {
     guard let snapshot = engine.snapshot(of: tab), snapshot.origin == .engine,
-          snapshot.window != nil, snapshot.window == engineWindow else { return }
-    lifecycle.send(.reactivationEnded(generation: nil))
+          snapshot.window != nil, snapshot.window == slot.window else { return }
+    lifecycle.send(.reactivationEnded(generation: nil), in: slot.profile)
     guard !isWindowCloseRequested, !isClosed else {       // the window is going away: no row that would outlive it
       engine.closeTab(tab, mode: .skipUnloadHandlers)
       return
@@ -100,34 +105,46 @@ extension ShellWindowController {
     if let opener = snapshot.opener, nodeByTab[opener] != nil || opener == peek.session?.tab {
       // Opened by a tab of this window (#345): a `target=_blank` link can become a Peek. Its URL and activation
       // arrive as their own events after the creation, in the same batch, so the window decides one turn later.
-      DispatchQueue.main.async { [weak self] in self?.placeOpenedTab(tab) }
+      DispatchQueue.main.async { [weak self, weak slot] in
+        if let slot { self?.placeOpenedTab(tab, in: slot) }
+      }
       return
     }
-    addTodayRow(for: tab, snapshot: snapshot)
+    addTodayRow(for: tab, snapshot: snapshot, in: slot)
   }
 
   /// An engine tab opened by another tab of this window, once its first events are in: the Peek takes it, or it
   /// becomes a Today row, selected when the engine made it the active tab.
-  private func placeOpenedTab(_ tab: TabID) {
+  private func placeOpenedTab(_ tab: TabID, in slot: EngineWindowSlot) {
     guard nodeByTab[tab] == nil, peek.session?.tab != tab, let snapshot = engine.snapshot(of: tab),
-          snapshot.window != nil, snapshot.window == engineWindow else { return }
+          snapshot.window != nil, snapshot.window == slot.window else { return }
     guard !isWindowCloseRequested, !isClosed else {
       engine.closeTab(tab, mode: .skipUnloadHandlers)
       return
     }
     if peek.adoptOpenedTab(snapshot) { return }
-    addTodayRow(for: tab, snapshot: snapshot)
-    if let node = nodeByTab[tab], let engineWindow, engine.latestActiveTab(in: engineWindow) == tab {
-      activate(node: node)
+    addTodayRow(for: tab, snapshot: snapshot, in: slot)
+    if let node = nodeByTab[tab], let window = slot.window, engine.latestActiveTab(in: window) == tab {
+      follow(node, in: slot)
     }
   }
 
-  private func addTodayRow(for tab: TabID, snapshot: TabSnapshot) {
+  /// The engine selected the page of `node`: it is shown, or, while its profile is at the back, only when its Space is
+  /// shown next (#101). A page of another profile never takes the screen on its own.
+  func follow(_ node: NodeID, in slot: EngineWindowSlot) {
+    if slot === frontSlot {
+      activate(node: node)
+    } else if let space = sidebar.spaceID(containing: node) {
+      sidebarController.select(node, whenShown: space)
+    }
+  }
+
+  private func addTodayRow(for tab: TabID, snapshot: TabSnapshot, in slot: EngineWindowSlot) {
     let url = snapshot.url ?? Self.blankPage
     let title = snapshot.title.isEmpty ? HostDisplay.savedTitle(for: url) : snapshot.title
     let node: NodeID
     do {
-      guard let space = sidebarController.currentSpace ?? createFirstSpace() else {
+      guard let space = sidebarController.space(for: slot.profile.rawValue) ?? createFirstSpace(for: slot) else {
         engine.closeTab(tab, mode: .skipUnloadHandlers)
         return
       }
@@ -149,9 +166,11 @@ extension ShellWindowController {
   /// `showEmptySpace()`, which takes the engine's latest selection as acknowledged so a late report cannot leave a
   /// Space the user picked. Here nobody picked anything: the latest selection is this batch's own tab, whose
   /// `.activeTabChanged` is still queued, and it must show the page. The acknowledgement from before is kept.
-  private func createFirstSpace() -> SpaceID? {
-    let acknowledged = engineActiveTab
-    defer { engineActiveTab = acknowledged }
+  /// Only Default gets one: a new Space has that profile.
+  private func createFirstSpace(for slot: EngineWindowSlot) -> SpaceID? {
+    guard slot.profile == .default else { return nil }
+    let acknowledged = slot.activeTab
+    defer { slot.activeTab = acknowledged }
     return createSpace()
   }
 
@@ -160,11 +179,12 @@ extension ShellWindowController {
   static let blankPage = URL(string: "about:blank")!
 
   /// Ignore the engine's next pick of an active tab other than the shell's, for `reactivationGrace`.
-  func expectEngineReactivation() {
-    lifecycle.send(.reactivationExpected)
+  func expectEngineReactivation(in slot: EngineWindowSlot? = nil) {
+    let profile = (slot ?? frontSlot).profile
+    lifecycle.send(.reactivationExpected, in: profile)
     let generation = lifecycle.reactivationGeneration
     scheduleReactivationLapse(Self.reactivationGrace) { [weak self] in
-      self?.lifecycle.send(.reactivationEnded(generation: generation))
+      self?.lifecycle.send(.reactivationEnded(generation: generation), in: profile)
     }
   }
 
@@ -177,32 +197,33 @@ extension ShellWindowController {
   /// Remember the request before calling: events can arrive synchronously. Always forward, even when a cached
   /// selection agrees; the native selection may already differ and activation also carries focus semantics.
   func activateEngineTab(_ tab: TabID) {
-    engineActiveTab = tab
+    slot(ofTab: tab).activeTab = tab
     engine.activateTab(tab)
   }
 
   /// The engine made `tab` its active tab. The shell follows (an extension's `chrome.tabs.update`, an engine tab
   /// opened in the foreground), except for the engine's own pick after the current tab closed: the shell has chosen
   /// the successor, and the engine is told again. `follow` shows the tab: its row, or a private window's page.
-  func engineDidActivate(_ tab: TabID, follow: () -> Void) {
-    guard let engineWindow, engine.latestActiveTab(in: engineWindow) == tab else { return }
-    if tab == engineActiveTab {
+  func engineDidActivate(_ tab: TabID, in slot: EngineWindowSlot, follow: () -> Void) {
+    guard let window = slot.window, engine.latestActiveTab(in: window) == tab else { return }
+    let isExpected = lifecycle.side(of: slot.profile).reactivation != nil
+    if tab == slot.activeTab {
       // An in-process engine can still report its automatic successor after this acknowledgement in the same
       // delivery. Retire the expectation after delivery, rather than swallowing a later activation for a full grace
       // period. Duplicate reports must not reopen a page after the user selected an empty Space.
-      if expectsEngineReactivation {
+      if isExpected {
         let generation = lifecycle.reactivationGeneration
-        DispatchQueue.main.async { [weak self] in
-          guard let self, self.engineActiveTab == tab else { return }
-          self.lifecycle.send(.reactivationEnded(generation: generation))
+        DispatchQueue.main.async { [weak self, weak slot] in
+          guard let self, let slot, slot.activeTab == tab else { return }
+          self.lifecycle.send(.reactivationEnded(generation: generation), in: slot.profile)
         }
       }
       return
     }
-    engineActiveTab = tab
-    if expectsEngineReactivation {
-      lifecycle.send(.reactivationEnded(generation: nil))
-      if let frontPage { activateEngineTab(frontPage) }
+    slot.activeTab = tab
+    if isExpected {
+      lifecycle.send(.reactivationEnded(generation: nil), in: slot.profile)
+      if slot === frontSlot, let frontPage { activateEngineTab(frontPage) }
       return
     }
     follow()
@@ -219,9 +240,10 @@ extension ShellWindowController {
     }
     // An unheld close of the current tab has run the engine's reactivation already when `closeTab` returns
     // (in-process engines); nothing more will come.
-    if expectsEngineReactivation, let engineWindow, let engineActiveTab,
-       engine.latestActiveTab(in: engineWindow) == engineActiveTab {
-      lifecycle.send(.reactivationEnded(generation: nil))
+    for slot in slots.values where lifecycle.side(of: slot.profile).reactivation != nil {
+      guard let window = slot.window, let active = slot.activeTab,
+            engine.latestActiveTab(in: window) == active else { continue }
+      lifecycle.send(.reactivationEnded(generation: nil), in: slot.profile)
     }
   }
 

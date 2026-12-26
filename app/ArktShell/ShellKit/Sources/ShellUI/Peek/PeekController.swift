@@ -66,8 +66,8 @@ public final class PeekController {
   var moveAccessibilityFocus: @MainActor (NSView) -> Void = { element in
     NSAccessibility.post(element: element, notification: .focusedUIElementChanged)
   }
-  private var observation: EngineObservation?
-  private var observedWindow: EngineWindowID?
+  /// Its engine windows, one per profile with an open or hidden Peek (#101).
+  private var observations: [EngineWindowID: EngineObservation] = [:]
   private var mouseMonitor: Any?
   /// The last left mouse down in the window: where a clicked link probably was.
   private var lastMouseDown: (point: CGPoint, time: TimeInterval)?
@@ -127,8 +127,7 @@ public final class PeekController {
     if animator.isRunning { animator.jump(to: animator.currentScene) }
     if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
     mouseMonitor = nil
-    observation = nil
-    observedWindow = nil
+    observations = [:]
     overlay?.restoreKeyLoop()
     showSourceInAccessibility()
     hiddenPeeks.removeAll()                                     // their tabs close with the window
@@ -949,17 +948,19 @@ public final class PeekController {
 
   // MARK: - Engine events
 
-  /// Observes the engine window while a Peek is open or hidden.
+  /// Observes the engine window of the open Peek's source while a Peek is open or hidden. The ones the engine closed
+  /// go; the others may still have a hidden Peek.
   private func observe() {
-    guard let window = shell.engineWindow, observation == nil || observedWindow != window else { return }
-    observedWindow = window
-    observation = shell.engine.observe(window: window) { [weak self] event in self?.handle(event) }
+    guard let source = session?.source, let window = shell.slot(ofTab: source).window else { return }
+    let open = shell.engineWindows
+    observations = observations.filter { open.contains($0.key) }
+    guard observations[window] == nil else { return }
+    observations[window] = shell.engine.observe(window: window) { [weak self] event in self?.handle(event) }
   }
 
   private func dropObservationIfIdle() {
     guard session == nil, hiddenPeeks.isEmpty else { return }
-    observation = nil
-    observedWindow = nil
+    observations = [:]
   }
 
   private func handle(_ event: EngineEvent) {

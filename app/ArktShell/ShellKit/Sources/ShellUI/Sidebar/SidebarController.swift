@@ -105,6 +105,8 @@ public final class SidebarController {
   private var pagedFlavors: [ThemeFlavor] = []
   /// Last active tab per Space, restored when the Space becomes current again (BH-036).
   private var lastActive: [SpaceID: NodeID] = [:]
+  /// The Space each profile showed last in this window (#101).
+  private var lastSpaces: [String: SpaceID] = [:]
   /// Decoded favicons by node; kept while the node exists in the source (its engine tab may close and reopen),
   /// dropped when the node leaves it (`.structure` and `.spaceRemoved` changes, `deactivate(node:)`).
   private(set) var favicons: [NodeID: NSImage] = [:]
@@ -355,6 +357,17 @@ public final class SidebarController {
       .lazy.compactMap { self.source.firstTab(at: $0) }.first
   }
 
+  /// Where a page of `profile` belongs in this window (#101): the current Space when it has that profile, else the one
+  /// that profile showed last, else its first. Nil when it has none, and in a blank or incognito window.
+  func space(for profile: String) -> SpaceID? {
+    guard presentation == .standard else { return nil }
+    return [currentSpace, lastSpaces[profile]].compactMap { $0 }.first { source.space($0)?.profile == profile }
+      ?? source.spaceOrder.first { source.space($0)?.profile == profile }
+  }
+
+  /// `node` became the selected tab of its Space while another Space is on screen (#101): the Space opens on it.
+  func select(_ node: NodeID, whenShown space: SpaceID) { lastActive[space] = node }
+
   private func commit(space id: SpaceID, info: SidebarSpaceInfo, index: Int) {
     guard let page = pages[id] else { return }
     let changed = currentSpace != id
@@ -369,6 +382,7 @@ public final class SidebarController {
     // The page leaving the screen ends its folder springs, so no closed folder's rows wait there for its return.
     if changed, let old = currentSpace { pages[old]?.outlineController.folderMotion.settleNow() }
     currentSpace = id
+    lastSpaces[info.profile] = id
     if changed, tabToRestore(in: id) == nil {
       previous = current
       current = nil

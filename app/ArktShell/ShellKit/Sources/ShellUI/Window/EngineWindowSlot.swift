@@ -47,6 +47,35 @@ extension ShellWindowController {
   /// The engine window this shell window shows; nil before its first page and after the engine closed it.
   public var engineWindow: EngineWindowID? { frontSlot.window }
 
+  /// Every engine window of this window, the one in front first.
+  var engineWindows: [EngineWindowID] {
+    ([frontSlot] + slots.values.filter { $0 !== frontSlot }).compactMap(\.window)
+  }
+
+  /// The slot whose engine window has `tab`; for a page that is still in another window (Little Arkt's Open in), its
+  /// row's.
+  func slot(ofTab tab: TabID) -> EngineWindowSlot {
+    guard slots.count > 1 else { return frontSlot }
+    let window = engine.snapshot(of: tab)?.window
+    if let window, let slot = slots.values.first(where: { $0.window == window }) { return slot }
+    return nodeByTab[tab].map { slot(of: engineProfile(of: $0)) } ?? frontSlot
+  }
+
+  /// Whether a row of this window has its page in `slot`.
+  func hasPages(in slot: EngineWindowSlot) -> Bool { tabsByNode.values.contains { self.slot(ofTab: $0) === slot } }
+
+  /// The slot whose host is `host`.
+  func slot(with host: any EngineWindowHosting) -> EngineWindowSlot? { slots.values.first { $0.host === host } }
+
+  /// The profile whose pages `node` opens: its Space's, or its Favorites'.
+  func engineProfile(of node: NodeID) -> EngineProfileID {
+    if let profile = sidebar.spaceID(containing: node).flatMap({ sidebar.space($0) })?.profile {
+      return EngineProfileID(profile)
+    }
+    if case .favorites(let profile)? = sidebar.section(containing: node) { return EngineProfileID(profile) }
+    return .default
+  }
+
   var tabObservation: EngineObservation? {
     get { frontSlot.tabObservation }
     set { frontSlot.tabObservation = newValue }

@@ -376,13 +376,14 @@ public final class ShellWindowSet {
   public func host(for request: EngineWindowRequest) -> any EngineWindowHosting {
     if let presentation = privatePresentation(for: request) { return makePrivate(presentation, for: request) }
     if LittleArktRouting.opensInLittleArkt(request) { return makeLittleArkt(for: request).engineHost }
+    let profile = engine.isProfileOpen(request.profile) ? request.profile : .default
     if request.opensLikeADockReopen, let reusable = controllers.first(where: { candidate in
-      candidate.engineWindow == nil && !awaitingAdoption.contains { $0 === candidate }
+      candidate.engineWindows.isEmpty && !awaitingAdoption.contains { $0 === candidate }
     }) {
       awaitingAdoption.append(reusable)
-      return reusable.engineHost
+      return reusable.slot(of: profile).host
     }
-    let space = targetSpace(for: request)
+    let space = targetSpace(for: request, profile: profile)
     let anchor = primary?.window
     let controller = make(opensFirstTab: false, origin: SessionWindowPolicy.origin(for: request))
     if let space { controller.sidebarController.showSpace(space) }
@@ -392,14 +393,14 @@ public final class ShellWindowSet {
       place(controller, near: anchor)
     }
     awaitingAdoption.append(controller)
-    return controller.engineHost
+    return controller.slot(of: profile).host
   }
 
   /// How a window built for `request` is drawn when it must stay private (#669): as its opener when that is a blank
   /// or incognito window, else incognito when the engine keeps it off the record. Nil for a normal window.
   private func privatePresentation(for request: EngineWindowRequest) -> SidebarPresentation? {
     if let opener = request.openerWindow,
-       let source = controllers.first(where: { $0.engineWindow == opener }), source.isPrivateWindow {
+       let source = controllers.first(where: { $0.engineWindows.contains(opener) }), source.isPrivateWindow {
       return source.sidebarController.presentation
     }
     return request.isOffTheRecord ? .incognito : nil
@@ -439,12 +440,12 @@ public final class ShellWindowSet {
     return controller
   }
 
-  private func targetSpace(for request: EngineWindowRequest) -> SpaceID? {
+  private func targetSpace(for request: EngineWindowRequest, profile: EngineProfileID) -> SpaceID? {
     let open = controllers
-    if let opener = request.openerWindow, let source = open.first(where: { $0.engineWindow == opener }) {
-      return source.currentSpace
+    if let opener = request.openerWindow, let source = open.first(where: { $0.engineWindows.contains(opener) }) {
+      return source.sidebarController.space(for: profile.rawValue)
     }
-    return primaryRegular?.currentSpace
+    return primaryRegular?.sidebarController.space(for: profile.rawValue)
   }
 
   private func windowOpened(_ id: EngineWindowID) {
@@ -454,9 +455,9 @@ public final class ShellWindowSet {
       return
     }
     guard let host = hostLookup?(id),
-          let index = awaitingAdoption.firstIndex(where: { $0.engineHost === host }) else { return }
+          let index = awaitingAdoption.firstIndex(where: { $0.slot(with: host) != nil }) else { return }
     let controller = awaitingAdoption.remove(at: index)
-    controller.adopt(engineWindow: id)
+    if let slot = controller.slot(with: host) { controller.adopt(id, in: slot) }
     controller.showWindow(nil)
   }
 

@@ -929,6 +929,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 
   /// Events of the tabs of `slot`'s engine window (`observe(window:)`); nil: the one in front.
   func handle(_ event: EngineEvent, in slot: EngineWindowSlot? = nil) {
+    let slot = slot ?? frontSlot
     defer { refreshEmptyPage() }                                    // #1198: once a successor is shown
     pageLoading.handle(event)                                       // #649: before the map, as a private page has no row
     switch event {
@@ -972,13 +973,13 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       break
     }
     guard let node = nodeByTab[event.tabID] else {
-      if handlePrivateTabEvent(event) { return }                    // a blank or incognito window's page (#487)
-      if handleParkedTabEvent(event) { return }                     // a closed page's copy (#346)
-      if case .tabCreated(let tab) = event { engineDidCreateTab(tab) }
+      if handlePrivateTabEvent(event, in: slot) { return }          // a blank or incognito window's page (#487)
+      if handleParkedTabEvent(event, in: slot) { return }           // a closed page's copy (#346)
+      if case .tabCreated(let tab) = event { engineDidCreateTab(tab, in: slot) }
       if case .activeTabChanged(let tab) = event {      // a tab without a row took it
-        guard let engineWindow, engine.latestActiveTab(in: engineWindow) == tab else { return }
-        engineActiveTab = tab
-        lifecycle.send(.reactivationEnded(generation: nil))
+        guard let window = slot.window, engine.latestActiveTab(in: window) == tab else { return }
+        slot.activeTab = tab
+        lifecycle.send(.reactivationEnded(generation: nil), in: slot.profile)
       }
       return
     }
@@ -998,9 +999,9 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       if tab == toolbarTab { refreshToolbarHistory() }
       refreshPaneToolbar(of: node)
     case .tabClosed(let tab, let reason):
-      tabDidClose(tab, node: node, reason: reason)
+      tabDidClose(tab, node: node, reason: reason, in: slot)
     case .activeTabChanged(let tab):
-      engineDidActivate(tab) { activate(node: node) }
+      engineDidActivate(tab, in: slot) { follow(node, in: slot) }
     case .closeCancelled(let tab):
       closeWasCancelled(tab, node: node)
     case .audibleChanged(let tab, _), .mutedChanged(let tab, _):
@@ -1027,7 +1028,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// - `.client`: as asked. A Today node waiting in `pendingArchives` is archived once its last page is gone.
   /// - `.page`, `.extension`: the page or an extension closed it; a Today row is archived, a Pinned or Favorite row
   ///   stays unloaded as after Cmd-W.
-  private func tabDidClose(_ tab: TabID, node: NodeID, reason: CloseReason) {
+  private func tabDidClose(_ tab: TabID, node: NodeID, reason: CloseReason, in slot: EngineWindowSlot) {
     tabsByNode[node] = nil
     nodeByTab[tab] = nil
     let wasCurrent = currentTab == tab
@@ -1038,22 +1039,22 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       sidebarController.visible.remove(node)
       if wasCurrent { currentTab = nil; rootView.card.setContent(nil) }
       if wasCurrent, reason == .windowClosing {
-        lifecycle.send(.currentRowLeft(node))                // #386: its page went with the emptied window
+        lifecycle.send(.currentRowLeft(node), in: slot.profile)   // #386: its page went with the emptied window
       }
       sidebarController.deactivate(node: node)
       return
     case .client, .page, .extension:
       break
     }
-    // The last page of this window closed (#386). Set once the close is handled, after a successor was opened.
-    let emptiedWindow = tabsByNode.isEmpty
-    defer { if emptiedWindow { lifecycle.send(.lastPageLeft) } }
+    // The engine window's last page closed (#386). Set once the close is handled, after a successor was opened.
+    let emptiedWindow = !hasPages(in: slot)
+    defer { if emptiedWindow { lifecycle.send(.lastPageLeft, in: slot.profile) } }
     shownNodes.removeAll { $0 == node }                     // a closed page is not hidden, it is gone
     sidebarController.visible.remove(node)
     if wasCurrent { currentTab = nil }
-    if tab == engineActiveTab {
-      engineActiveTab = nil
-      if !tabsByNode.isEmpty { expectEngineReactivation() }  // the engine picks a next active tab; the shell does
+    if tab == slot.activeTab {
+      slot.activeTab = nil
+      if !emptiedWindow { expectEngineReactivation(in: slot) }  // the engine picks a next active tab; the shell does
     }
     if splitState.panes.contains(node) {
       sidebarController.deactivate(node: node)
@@ -1110,7 +1111,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// are stamped once the first page closes, not here: a cancelled prompt leaves the stored sidebar as it was.
   public func windowShouldClose(_ sender: NSWindow) -> Bool {
     settlePendingClear()                             // #413: a Clear mid-exit archives before the session is saved
-    guard engineWindow != nil, let request = engineHost.onCloseRequested else { return true }
+    guard !engineWindows.isEmpty, let request = engineHost.onCloseRequested else { return true }
     let open = Array(tabsByNode.values)
     saveSession()                                    // #116: before the tabs close
     lifecycle.send(.closeRequested(note: closedPrivateWindowRecord))   // #746: while its pages are still there
