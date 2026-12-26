@@ -246,7 +246,9 @@ final class SettingsProfileSpacesView: SettingsBlockView {
     if apply { none?.frame = NSRect(x: 0, y: Self.padding, width: width, height: line) }
     var x: CGFloat = 0, y = Self.padding
     for chip in chips {
-      let natural = Self.swatch + Self.swatchGap + ceil(chip.label.intrinsicContentSize.width)
+      // The whole cell: a label's intrinsic width leaves out the cell's text inset, and a short name would be cut.
+      let text = chip.label.cell?.cellSize.width ?? chip.label.intrinsicContentSize.width
+      let natural = Self.swatch + Self.swatchGap + ceil(text)
       let chipWidth = min(natural, Self.maximumWidth, width)
       if x > 0, x + chipWidth > width { (x, y) = (0, y + line + Self.rowGap) }
       if apply {

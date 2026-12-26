@@ -188,6 +188,25 @@ final class ProfilesSettingsTests: XCTestCase {
     XCTAssertFalse(f.has("profileName"))
   }
 
+  /// An open profile names its Spaces in full while there is room for them.
+  func testAShortSpaceNameIsNotCut() throws {
+    let f = try make()
+    try f.press("profile.\(f.work)")
+    let content = try XCTUnwrap(f.settings.window?.contentView)
+    content.layoutSubtreeIfNeeded()
+    var views = [content], list: SettingsProfileSpacesView?
+    while let view = views.popLast(), list == nil {
+      list = view as? SettingsProfileSpacesView
+      views += view.subviews
+    }
+    let labels = try XCTUnwrap(list).subviews.compactMap { $0 as? NSTextField }
+    XCTAssertEqual(labels.map(\.stringValue), ["Office"])
+    for label in labels {
+      let cell = try XCTUnwrap(label.cell)
+      XCTAssertEqual(cell.expansionFrame(withFrame: label.bounds, in: label), .zero, "\(label.stringValue) is cut")
+    }
+  }
+
   /// A change made elsewhere shows, and the text being typed stays.
   func testTypingSurvivesAChangeFromElsewhere() throws {
     let f = try make()
