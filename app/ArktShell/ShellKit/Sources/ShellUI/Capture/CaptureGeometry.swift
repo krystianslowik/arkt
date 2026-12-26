@@ -14,7 +14,7 @@ enum CaptureGeometry {
   /// From the readout's top to the frame's top edge.
   static let readoutLift: CGFloat = 28
   static let dockGap: CGFloat = 12
-  static let dockHeight: CGFloat = 40
+  static let dockHeight = ControlStyle.barHeight
   /// What stays free between the dock or the readout and the page's edge.
   static let margin: CGFloat = 8
 

@@ -3,7 +3,7 @@ import AppKit
 /// The dock under a capture's frame (#646, design/capture): Full Page, a divider, Cancel and Capture.
 @MainActor
 final class CaptureDockView: NSView {
-  private static let padding: CGFloat = (CaptureGeometry.dockHeight - ControlStyle.normal.height) / 2
+  private static let padding = ControlStyle.barButtonPadding
   private static let dividerHeight: CGFloat = 16
 
   let fullPageButton = ArchivePillButton(style: .quiet, title: "Full Page")
@@ -32,7 +32,10 @@ final class CaptureDockView: NSView {
       layer?.addSublayer(sublayer)
     }
     surface.addSublayer(divider)
-    for button in buttons.row { addSubview(button) }
+    for button in [fullPageButton, cancelButton, captureButton] {
+      button.ringGap = ControlStyle.barRingGap
+      addSubview(button)
+    }
     setAccessibilityElement(true)
     setAccessibilityRole(.toolbar)
     setAccessibilityLabel("Capture")
@@ -120,27 +123,5 @@ enum CaptureStyle {
     }
   }
 
-  /// Fades `view` in and scales it from 0.97; Reduce Motion only fades it (design/capture, "Motion").
-  static func appear(_ view: NSView, reduceMotion: Bool) {
-    guard let layer = view.layer, view.window != nil else { return }
-    let duration = reduceMotion ? PageInfoMotion.reducedAppearDuration : PageInfoMotion.appearDuration
-    let fade = CABasicAnimation(keyPath: "opacity")
-    (fade.fromValue, fade.toValue, fade.duration) = (0, 1, duration)
-    fade.timingFunction = PageInfoMotion.firmFast
-    layer.add(fade, forKey: fadeKey)
-    guard !reduceMotion else { return }
-    // About the center, wherever AppKit put the layer's anchor.
-    let (x, y) = ((0.5 - layer.anchorPoint.x) * view.bounds.width, (0.5 - layer.anchorPoint.y) * view.bounds.height)
-    var start = CATransform3DMakeTranslation(x, y, 0)
-    start = CATransform3DScale(start, PageInfoMotion.appearScale, PageInfoMotion.appearScale, 1)
-    start = CATransform3DTranslate(start, -x, -y, 0)
-    let scale = CABasicAnimation(keyPath: "transform")
-    (scale.fromValue, scale.duration) = (NSValue(caTransform3D: start), duration)
-    scale.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-    scale.timingFunction = PageInfoMotion.firmFast
-    layer.add(scale, forKey: scaleKey)
-  }
-
   static let fadeKey = "captureFade"
-  static let scaleKey = "captureScale"
 }

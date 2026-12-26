@@ -500,13 +500,13 @@ final class CaptureTests: XCTestCase {
   func testReduceMotionOnlyFades() throws {
     controller.window?.orderFrontRegardless()
     capture.start()
-    XCTAssertNotNil(try overlay().dock.layer?.animation(forKey: CaptureStyle.scaleKey))
+    XCTAssertNotNil(try overlay().dock.layer?.animation(forKey: PopoverMotion.scaleKey))
     XCTAssertNotNil(try overlay().scrim[0].animation(forKey: CaptureStyle.fadeKey))
     capture.cancel()
     capture.reduceMotion = { true }
     capture.start()
-    XCTAssertNil(try overlay().dock.layer?.animation(forKey: CaptureStyle.scaleKey))
-    XCTAssertNotNil(try overlay().dock.layer?.animation(forKey: CaptureStyle.fadeKey))
+    XCTAssertNil(try overlay().dock.layer?.animation(forKey: PopoverMotion.scaleKey))
+    XCTAssertNotNil(try overlay().dock.layer?.animation(forKey: PopoverMotion.fadeKey))
   }
 
   // MARK: Holding Command and Shift

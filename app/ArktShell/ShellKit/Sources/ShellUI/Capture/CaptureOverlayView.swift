@@ -181,11 +181,9 @@ final class CaptureOverlayView: NSView {
     (fade.fromValue, fade.toValue, fade.duration) = (0, 1, FadeDuration.standard)
     fade.timingFunction = ArchiveMotion.easeOut
     for layer in scrim { layer.add(fade, forKey: CaptureStyle.fadeKey) }
-    if let panel {
-      CaptureStyle.appear(panel, reduceMotion: reduceMotion)
-    } else if mode == .select {
-      CaptureStyle.appear(dock, reduceMotion: reduceMotion)
-    }
+    guard let surface: NSView = panel ?? (mode == .select ? dock : nil) else { return }
+    let center = CGPoint(x: surface.bounds.midX, y: surface.bounds.midY)
+    PopoverMotion.open(surface, from: center, reduceMotion: reduceMotion)
   }
 
   // MARK: Pointer

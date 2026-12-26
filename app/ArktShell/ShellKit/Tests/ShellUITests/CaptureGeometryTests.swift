@@ -76,10 +76,10 @@ struct CaptureGeometryTests {
   @Test func theDockIsUnderTheFrameThenAboveItThenInside() {
     let middle = CGRect(x: 100, y: 100, width: 400, height: 190)
     #expect(CaptureGeometry.dockFrame(for: middle, width: 260, in: page)
-      == CGRect(x: 100, y: 302, width: 260, height: 40))
+      == CGRect(x: 100, y: 302, width: 260, height: 36))
     let low = CGRect(x: 100, y: 300, width: 400, height: 280)
     #expect(CaptureGeometry.dockFrame(for: low, width: 260, in: page).maxY == 288)
-    #expect(CaptureGeometry.dockFrame(for: page, width: 260, in: page) == CGRect(x: 8, y: 548, width: 260, height: 40))
+    #expect(CaptureGeometry.dockFrame(for: page, width: 260, in: page) == CGRect(x: 8, y: 552, width: 260, height: 36))
     let right = CGRect(x: 700, y: 100, width: 100, height: 50)
     #expect(CaptureGeometry.dockFrame(for: right, width: 260, in: page).maxX == 792, "whole inside the page")
   }
