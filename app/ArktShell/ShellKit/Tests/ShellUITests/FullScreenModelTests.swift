@@ -20,13 +20,16 @@ struct FullScreenModelTests {
     model.escapePressed(isRepeat: isRepeat, isTaken: isTaken, leavesWhenHeld: !inPage, at: now)
   }
 
+  /// `#expect` cannot take a mutating call on the model itself with CI's Swift 6.3.
+  private func advance(_ model: inout Model, to now: TimeInterval) -> Bool { model.advance(to: now) }
+
   // MARK: Hints
 
   @Test func enteringShowsTheHintForFourSeconds() {
     var model = inFullScreen(hintGone: false)
     #expect(model.hint == .window && model.deadline == 4)
-    #expect(!model.advance(to: 3.9) && model.hint == .window)
-    #expect(!model.advance(to: 4) && model.hint == nil && model.deadline == nil)
+    #expect(!advance(&model, to: 3.9) && model.hint == .window)
+    #expect(!advance(&model, to: 4) && model.hint == nil && model.deadline == nil)
   }
 
   @Test func leavingEndsTheHintAtOnce() {
@@ -79,7 +82,7 @@ struct FullScreenModelTests {
     var model = inFullScreen()
     #expect(!press(&model, at: 10))
     model.escapeReleased(at: 10.1)
-    #expect(!model.advance(to: 20) && model.hint == nil && model.deadline == nil)
+    #expect(!advance(&model, to: 20) && model.hint == nil && model.deadline == nil)
   }
 
   @Test(arguments: [(0.4, true), (0.41, false)])
@@ -107,8 +110,8 @@ struct FullScreenModelTests {
     var model = inFullScreen()
     _ = press(&model, at: 10, inPage: false)
     #expect(model.deadline == 10.5)
-    #expect(!model.advance(to: 10.5) && model.hint == .keepHolding && model.deadline == 11.5)
-    #expect(model.advance(to: 11.5) && model.hint == nil && model.deadline == nil)
+    #expect(!advance(&model, to: 10.5) && model.hint == .keepHolding && model.deadline == 11.5)
+    #expect(advance(&model, to: 11.5) && model.hint == nil && model.deadline == nil)
   }
 
   /// In a page the engine's own timer leaves: a second one at the same time would leave twice. Only when it did not a
@@ -117,8 +120,8 @@ struct FullScreenModelTests {
     var model = inFullScreen()
     _ = press(&model, at: 10)
     _ = model.advance(to: 10.5)
-    #expect(!model.advance(to: 11.5) && model.hint == .keepHolding)
-    #expect(model.advance(to: 12.5) && model.hint == nil)
+    #expect(!advance(&model, to: 11.5) && model.hint == .keepHolding)
+    #expect(advance(&model, to: 12.5) && model.hint == nil)
   }
 
   @Test func lettingGoEarlyKeepsTheHintForASecond() {
@@ -127,7 +130,7 @@ struct FullScreenModelTests {
     _ = model.advance(to: 10.5)
     model.escapeReleased(at: 11)
     #expect(model.hint == .keepHolding && model.deadline == 12)
-    #expect(!model.advance(to: 12) && model.hint == nil)
+    #expect(!advance(&model, to: 12) && model.hint == nil)
   }
 
   /// An Esc that closed a Peek, the find bar or a dialog ends only that, held or not.
@@ -153,10 +156,10 @@ struct FullScreenModelTests {
     var model = inFullScreen()
     model.accessChanged(ExclusiveAccess(kind, tab: TabID(), host: "films.example"), at: 5)
     #expect(!press(&model, at: 10, inPage: false) && !press(&model, at: 10.2, inPage: false))
-    #expect(!model.advance(to: 20), "held")
+    #expect(!advance(&model, to: 20), "held")
     // The same key, still down after the page's full screen ended, is no new press.
     model.accessChanged(ExclusiveAccess(.window), at: 20)
-    #expect(!press(&model, at: 20.1, isRepeat: true, inPage: false) && !model.advance(to: 30))
+    #expect(!press(&model, at: 20.1, isRepeat: true, inPage: false) && !advance(&model, to: 30))
   }
 
   @Test func escOutsideFullScreenDoesNothing() {
