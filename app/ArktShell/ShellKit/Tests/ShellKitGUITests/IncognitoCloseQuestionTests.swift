@@ -200,7 +200,7 @@ final class IncognitoCloseQuestionTests: XCTestCase {
     start("two.pdf", in: work)
     try pressClose(office)
     XCTAssertTrue(question.sheet?.window?.sheetParent === office.window, "home's window does not keep work's downloads")
-    XCTAssertEqual(question.sheet?.content, .closeIncognito(stoppingDownloads: 2, othersStayOpen: true))
+    XCTAssertEqual(question.sheet?.content, .closeIncognito(stoppingDownloads: 2, ofOneProfile: true))
     try XCTUnwrap(question.sheet).view.primaryButton.performClick(nil)
     XCTAssertTrue(office.isClosed)
     XCTAssertFalse(home.isClosed)

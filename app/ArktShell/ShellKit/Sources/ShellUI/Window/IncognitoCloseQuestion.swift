@@ -46,7 +46,7 @@ public final class IncognitoCloseQuestion {
     withdraw()                                        // the question of another profile's window: that one stays open
     let others = windows().contains { $0 !== controller && self.profile(of: $0).map { $0 != profile } ?? false }
     ask(controller, page: page, on: window,
-        content: .closeIncognito(stoppingDownloads: count, othersStayOpen: others))
+        content: .closeIncognito(stoppingDownloads: count, ofOneProfile: others))
     return false
   }
 
