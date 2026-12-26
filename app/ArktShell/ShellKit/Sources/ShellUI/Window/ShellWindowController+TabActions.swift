@@ -64,6 +64,7 @@ extension ShellWindowController {
     case .newTab: newTab(nil)
     case .clearToday(let space): clearToday(space)
     case .toggleMute(let id): toggleMute(id)
+    case .space(let action, let space): perform(action, on: space)
     }
   }
 

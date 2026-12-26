@@ -155,16 +155,19 @@ extension ShellWindowController {
     }
   }
 
-  // MARK: Reset Space (BH-059)
+  // MARK: Reset Pinned Tabs (BH-059)
 
-  /// Spaces > Reset Space: every loaded pinned tab of the current Space that navigated away (foldered and split
+  /// Spaces > Reset Pinned Tabs (Arc's "Reset Space"): every loaded pinned tab of the current Space that navigated away (foldered and split
   /// tabs included) returns to its pinned URL. Unloaded pins already show it.
   @objc public func resetSpace(_ sender: Any?) {
-    guard let space = currentSpace else { return }
+    if let currentSpace { resetPinnedTabs(in: currentSpace) }
+  }
+
+  func resetPinnedTabs(in space: SpaceID) {
     for node in resettablePinnedTabs(in: space) { resetPinned(node: node) }
   }
 
-  /// The current Space's loaded, navigated pinned tabs, at every depth.
+  /// The Space's loaded, navigated pinned tabs, at every depth.
   func resettablePinnedTabs(in space: SpaceID) -> [NodeID] {
     var found: [NodeID] = []
     collectNavigatedPinned(at: .pinned(space), into: &found)
