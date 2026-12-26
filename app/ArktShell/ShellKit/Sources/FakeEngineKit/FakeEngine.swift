@@ -215,6 +215,22 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
     return makeTab(url: url, window: window)
   }
 
+  public var restoresTabHistory: Bool { true }
+
+  /// WebKit takes no list, so the engine keeps it as it does for a duplicate. The page loads at once: a web view does
+  /// not tell that it is shown.
+  @discardableResult
+  public func createTab(history list: TabHistoryList, in window: EngineWindowID) -> TabID? {
+    guard list.entries.indices.contains(list.current) else { return nil }
+    let id = createTab(url: nil, in: window)
+    guard let entry = entries[id] else { return nil }
+    entry.clonedHistory = (back: Array(list.entries[..<list.current]),
+                           forward: Array(list.entries[(list.current + 1)...].reversed()))
+    syncHistory(id)
+    loadURL(list.entries[list.current].url, in: entry.webView)
+    return id
+  }
+
   private func makeTab(url: URL?, window: EngineWindowID?) -> TabID {
     let id = TabID()
     let webView = WKWebView(frame: .zero, configuration: configuration)

@@ -568,21 +568,22 @@ Only a visible tab loads ([browser_tabrestore.cc:113]) (read). A background tab 
 shows it (assumed), which also makes a restart cheap.
 
 **Leave the page state out.** `PageState` ([page_state.h:30]) holds form values and scroll positions. Chromium removes
-password data only for entries with post data (read). Saved in our database, it would be a new kind of private data on
-disk, and in backups too. Without it, Chromium builds the state from the address: Back works, pages open at the top, and
+password data only for entries with post data (read). Saved with the list, it would be a new kind of private data on
+disk. Without it, Chromium builds the state from the address: Back works, pages open at the top, and
 an entry that was a form post loads as a plain address (read).
 
 **Traps**
 
 - An index out of range makes `Restore` return without doing anything (read). Check it and the count in the facade.
-- The addresses come from our database, not from Chromium. Apply the same filter as `navigateToURL:` and drop the rest,
+- The addresses come from our own file, not from Chromium. Apply the same filter as `navigateToURL:` and drop the rest,
   correcting the index.
 - With `from_session_restore = false` and an active tab, the function activates the window (read).
 - `GetURL()` and the virtual address can differ, for example on a new tab page (read). Save what the menus show today.
 - Chromium limits a tab's list to 50 entries (`kMaxSessionHistoryEntries`) (read). Limit it on our side as well, around
   the current entry.
 
-**Shell.** Save the list with the tab's session record, off the main thread, with the existing delayed save. A restored
+**Shell.** Save the lists in a small database file of their own, off the main thread and with a delay: not in our
+database, whose backups would keep deleted addresses. Time Machine leaves the file out. A restored
 row that was never shown keeps its saved list; do not overwrite it with an empty one. Never save lists of private or
 Blank windows. Clear history must clear the saved lists too, or the menus show deleted addresses.
 

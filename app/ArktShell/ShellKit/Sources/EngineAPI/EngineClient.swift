@@ -257,6 +257,14 @@ public protocol EngineClient: AnyObject {
   func goToHistory(_ id: TabID, offset: Int)
   /// The tab's back and forward entries (nearest-first); nil once closed (#81, GS-024, GS-025, contract rule 9).
   func history(of id: TabID) -> TabHistory?
+  /// The tab's whole list, the page it shows included (#612); nil for an unknown tab and one without a page.
+  func historyList(of id: TabID) -> TabHistoryList?
+  /// Whether `createTab(history:in:)` is available (#612). While it is not, the shell saves no lists.
+  var restoresTabHistory: Bool { get }
+  /// Opens a tab with a saved list (contract rule 37, #612). It shows the current entry, loads it when it is first
+  /// shown, and loads no other entry before the user goes there. Nil, and no tab, for an index outside the list and
+  /// where `restoresTabHistory` is false.
+  @discardableResult func createTab(history: TabHistoryList, in window: EngineWindowID) -> TabID?
   /// Creates a new tab copying `id`'s current URL, title and back/forward history (#81, GS-026, BH-027, contract rule
   /// 10), in `id`'s window; nil when `id` is unknown or closed.
   @discardableResult func duplicateTab(_ id: TabID) -> TabID?

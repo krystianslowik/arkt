@@ -41,6 +41,8 @@ final class AppSession {
   private let engine: any EngineClient
   /// The pages the command bar's History group searches; nil for an engine without a history to read (#631).
   private lazy var historySuggestions = engine.browsingHistory.map { HistorySuggestions(history: $0) }
+  /// The tabs' back and forward lists (#612); nil for an engine that cannot restore them, or without their file.
+  private let tabHistories: TabHistoryKeeper?
   let importer: ArcImportCoordinator
   /// Archive and restore: the model first, then an outbox to `archiveStore` (decision 11).
   let archive: ArchiveCoordinator
@@ -89,6 +91,7 @@ final class AppSession {
   /// `hostLookup` pairs the engine's own windows with the windows built for them (`ChromiumEngine.host(of:)`); nil
   /// for an engine that never asks for a window (FakeEngine).
   init(state: LaunchState, recoveryState: RecoveryPageState, location: DatabaseLocation, engine: any EngineClient,
+       tabHistory: (store: TabHistoryStore, lists: [NodeID: SavedTabHistory])?,
        faviconStore: FaviconStore?, shortcutEditor: ShortcutEditorModel, hostLookup: ShellWindowSet.HostLookup? = nil) {
     self.shortcutEditor = shortcutEditor
     self.location = location
@@ -96,6 +99,10 @@ final class AppSession {
     self.engine = engine
     let source = ModelSidebarSource(sidebar: state.sidebar ?? SidebarModel.Sidebar())
     self.source = source
+    tabHistories = tabHistory.map { saved in
+      TabHistoryKeeper(lists: saved.lists, saving: saved.store, sidebar: { source.sidebar })
+    }
+    tabHistories?.onFailure = { Self.log.error("tab lists not saved") }
     profilesWithSpacesAtLaunch = Set(source.sidebar.spaces.values.map(\.profile))
     // Toolbar on / off is an app-level setting in the user defaults (`topBarURLEnabled`; Debug test runs use the
     // `ARKT_DEFAULTS_SUITE` suite), not in the database: see ToolbarSetting.
@@ -139,6 +146,7 @@ final class AppSession {
     source.onDidChange = { [weak self] sidebar in
       guard let self else { return }
       autosaver.scheduleSave(sidebar)                 // every model change
+      tabHistories?.sidebarChanged()                  // #612
       crashCapture.updateRedactions(from: sidebar)    // #129: the names reports must not carry
       changedSinceBackup = true
     }
@@ -264,6 +272,7 @@ final class AppSession {
       self?.faviconWriter?.record(data, for: id)
       self?.windows.downloads?.faviconChanged(data, of: id)
     }
+    window.tabHistories = tabHistories                                                          // #612
     window.isArcImportAvailable = isArcImportAvailable
     // Settings (#307): Cmd-1 ... Cmd-9 counting, and the Peek link switches read from the app's defaults suite.
     window.tabNavigationSettings = settings.tabNavigation
@@ -418,7 +427,8 @@ final class AppSession {
   /// link stays hidden until that sheet exists (#637).
   private func makeHistorySection() -> HistorySectionController? {
     guard let history = engine.browsingHistory else { return nil }
-    let section = HistorySectionController(history: history)
+    let section = HistorySectionController(
+      history: tabHistories.map { ListForgettingHistory(history, keeper: $0) } ?? history)
     section.onOpen = { [weak self] visit, inBackground in
       guard let self else { return }
       if inBackground, let window = self.windows.primaryRegular {
@@ -726,6 +736,7 @@ final class AppSession {
   var needsFlush: Bool {
     autosaver.needsFlush || archive.hasPendingWrites || (faviconWriter?.needsFlush ?? false)
       || onboardingRecords.needsFlush || recoveryPages.needsFlush || archiveSettings.hasUnsavedChanges
+      || (tabHistories?.needsFlush ?? false)
   }
 
   /// Runs before the termination flush: stops the auto-archive timer, archives the pages of the open Little Arkt
@@ -768,6 +779,7 @@ final class AppSession {
       await onboardingRecords.flush(atMost: Self.onboardingFlushTimeout)
     }
     let thresholds = Task { [archiveSettings] in await archiveSettings.flush(atMost: Self.thresholdFlushTimeout) }
+    let tabLists = Task { [tabHistories] in await tabHistories?.flush(atMost: Self.tabListFlushTimeout) }
     let archived = await archive.flush()
     littleArktQuit.entriesFlushed()                     // #1128: a clean quit's recovery list goes once they landed
     let sidebar = archived || !archive.holdsBackSidebar ? await autosaver.flush() : false
@@ -775,6 +787,7 @@ final class AppSession {
     let onboardingSaved = await onboarding.value
     let thresholdsSaved = await thresholds.value
     let recoverySaved = await recoveryPages.flush()
+    _ = await tabLists.value                            // #612: not part of the result
     if sidebar { await archive.flush() }                // #1071: last, as one that fails only stays as a duplicate
     return sidebar && archived && onboardingSaved && thresholdsSaved && recoverySaved
   }
@@ -782,9 +795,9 @@ final class AppSession {
   /// `flush()` for a quit whose main thread never runs again (#298: Chromium's SIGTERM path blocks the main thread
   /// right after the quit-start seam, then exits). The recovery pages first, as they name the entries the quit made
   /// (#1070); then the archive outbox (#213, #1138: as in `flush()`), the sidebar, the archive thresholds (#1069), the
-  /// onboarding record (#1136) and the archive entries of restored items (#1071). Each is bounded by its flush timeout
-  /// while this thread waits, the thresholds and the record by one together; favicons are skipped (the engine fetches
-  /// them again).
+  /// onboarding record (#1136), the tabs' lists (#612) and the archive entries of restored items (#1071). Each is
+  /// bounded by its flush timeout while this thread waits; the thresholds, the record and the lists share one. Favicons
+  /// are skipped (the engine fetches them again).
   func flushBlocking() -> Bool {
     let recoverySaved = recoveryPages.flushBlocking()
     let archived = archive.flushBlocking()
@@ -793,6 +806,7 @@ final class AppSession {
     let deadline = ContinuousClock.now + Self.thresholdFlushTimeout
     let thresholdsSaved = archiveSettings.flushBlocking(atMost: Self.thresholdFlushTimeout)
     let onboardingSaved = onboardingRecords.flushBlocking(atMost: max(.zero, deadline - .now))
+    _ = tabHistories?.flushBlocking(atMost: max(.zero, deadline - .now))    // #612: not part of the result
     if sidebar { archive.flushRemovalsBlocking() }      // #1071, last, as in `flush()`
     return archived && sidebar && recoverySaved && thresholdsSaved && onboardingSaved
   }
@@ -800,6 +814,7 @@ final class AppSession {
   static let faviconFlushTimeout: Duration = .seconds(1)
   static let onboardingFlushTimeout: Duration = .seconds(1)
   static let thresholdFlushTimeout: Duration = .seconds(1)
+  static let tabListFlushTimeout: Duration = .seconds(1)
 
   private static func wait(for task: Task<Void, Never>, atMost timeout: Duration) async {
     await withTaskGroup(of: Void.self) { group in

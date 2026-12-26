@@ -319,7 +319,12 @@ public struct EngineHarness {
 ///     skip a visit and add up to `count(matching:)`. `delete(_:source:)` removes the page's visits of that day and
 ///     source, `delete(matching:)` those the query lists, an interval without its end, and nothing else; observers hear
 ///     of both. Not applicable to an engine whose `browsingHistory`
-///     is nil.
+///     is nil. `visited(among:)` names the pages that still have a visit.
+///
+/// 37. A saved back and forward list (#612). `createTab(history:in:)` opens a tab on the list's current entry with the
+///     entries before and after it as its back and forward list, nearest first; Back and Forward move in it, and
+///     `historyList(of:)` reads the same list again. A list whose index is outside it opens no tab and answers nil. Not
+///     applicable to an engine whose `restoresTabHistory` is false.
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

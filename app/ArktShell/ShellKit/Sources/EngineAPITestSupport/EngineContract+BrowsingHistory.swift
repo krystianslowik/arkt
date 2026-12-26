@@ -97,6 +97,8 @@ extension EngineContract {
     let left = try requireValue(
       try await history.visits(matching: BrowsingHistoryQuery(), after: nil, limit: 10).visits.first, "the other visit")
     try require(left.url == second, "the other page stays")
+    let visited = try await history.visited(among: [first, second])
+    try require(visited == [second], "only the other page still has a visit: \(visited)")
 
     try await history.delete([left], source: .imported)
     try await history.delete(matching: BrowsingHistoryQuery(source: .imported))

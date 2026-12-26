@@ -34,6 +34,17 @@ struct MemoryBrowsingHistoryTests {
     #expect(try await history.count(matching: .init()) == 2)
   }
 
+  /// #612: after a deletion the shell asks which pages are still in the history.
+  @Test func aPageIsVisitedUntilItsLastVisitGoes() async throws {
+    let (page, other) = (try url("https://a.example/"), try url("https://b.example/"))
+    for hours in [0.0, -48] { history.record(page, at: Self.now.addingTimeInterval(hours * 3_600)) }
+    let visits = try await list()
+    try await history.delete([visits[0]], source: .all)
+    #expect(try await history.visited(among: [page, other]) == [page])
+    try await history.delete([visits[1]], source: .all)
+    #expect(try await history.visited(among: [page, other]).isEmpty)
+  }
+
   @Test func everyWordMustMatchTheTitleOrTheAddress() async throws {
     history.record(try url("https://flora.example/lichens"), title: "North coast")
     history.record(try url("https://maps.example/"), title: "North ridge")

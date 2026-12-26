@@ -852,6 +852,7 @@ public final class PeekController {
     shell.nodeByTab[tab] = node
     shell.sidebarController.markLoaded(node: node)
     if let snapshot = shell.engine.snapshot(of: tab) { shell.showAudio(of: snapshot, in: node) }   // #364
+    shell.saveTabHistory(of: node)                                                                   // #612
   }
 
   private func pageInfo(_ session: PeekSession) -> (URL, String) {

@@ -110,6 +110,9 @@ public protocol EngineBrowsingHistory: AnyObject {
   func delete(_ visits: [BrowsingVisit], source: BrowsingHistorySource) async throws
   /// Deletes every visit `visits(matching:after:limit:)` stands for, in all its pages, and nothing else.
   func delete(matching query: BrowsingHistoryQuery) async throws
+  /// The pages among `pages` that still have a visit, from any source and at any time. After a deletion the shell takes
+  /// the others out of the saved back and forward lists (#612).
+  func visited(among pages: [URL]) async throws -> Set<URL>
   /// The icons (PNG or ICO, as `TabSnapshot.faviconData`) the engine holds for pages; a page without one is left out.
   func favicons(of pages: [URL]) async -> [URL: Data]
   /// Calls `handler` after visits were added or deleted, or a visited page got its title. It says nothing about what
@@ -218,6 +221,11 @@ public final class MemoryBrowsingHistory: EngineBrowsingHistory {
   public func delete(matching query: BrowsingHistoryQuery) async throws {
     let words = BrowsingHistoryQuery.words(of: query.text)
     try remove { Self.isMatch($0, query, words) }
+  }
+
+  public func visited(among pages: [URL]) async throws -> Set<URL> {
+    guard !isUnavailable else { throw BrowsingHistoryError.unavailable }
+    return Set(records.map(\.url)).intersection(pages)
   }
 
   public func favicons(of pages: [URL]) async -> [URL: Data] {

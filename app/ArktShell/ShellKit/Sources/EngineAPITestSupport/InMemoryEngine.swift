@@ -172,6 +172,22 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     return insertTab(url: url, window: window, opener: nil, origin: .client, activate: false)
   }
 
+  /// Test hook: false for an engine that cannot open a tab with a list, as Chromium until its half of #612 exists.
+  public var restoresTabHistory = true
+
+  @discardableResult
+  public func createTab(history list: TabHistoryList, in window: EngineWindowID) -> TabID? {
+    precondition(windowIDs.contains(window), "createTab(history:in:) needs a listed window, got \(window)")
+    guard restoresTabHistory, list.entries.indices.contains(list.current) else { return nil }
+    lastActiveWindow = window
+    let page = list.entries[list.current]
+    let id = insertTab(url: nil, window: window, opener: nil, origin: .client, activate: false,
+                       history: (Array(list.entries[..<list.current]),
+                                 Array(list.entries[(list.current + 1)...].reversed())))
+    if let initial = snapshots[id] { load(id, page.url, title: page.title, previous: initial) }
+    return id
+  }
+
   public func closeTab(_ id: TabID) { closeTab(id, mode: .honourUnloadHandlers) }
 
   public func closeTab(_ id: TabID, mode: CloseMode) {

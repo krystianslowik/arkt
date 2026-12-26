@@ -46,12 +46,13 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 60)
+    #expect(names.count == 62)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
-    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...28))
+    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...28).union([37]))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
     // Rule 28: Chromium's browsing history is not in the engine yet (#631).
-    #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule)) == [28])
+    // Rule 37: nor can it open a tab with a saved list (#612).
+    #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule)) == [28, 37])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 557 }.map(\.check)
       == [.privatePagesNeverReachTheHistory])
   }

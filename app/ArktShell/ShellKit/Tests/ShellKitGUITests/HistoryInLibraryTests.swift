@@ -49,6 +49,7 @@ final class GatedHistory: EngineBrowsingHistory {
     if failsDeletions { throw BrowsingHistoryError.unavailable }
     try await memory.delete(matching: query)
   }
+  func visited(among pages: [URL]) async throws -> Set<URL> { try await memory.visited(among: pages) }
   func favicons(of pages: [URL]) async -> [URL: Data] {
     iconRequests += pages
     return await memory.favicons(of: pages)

@@ -89,7 +89,9 @@ final class AppComposition {
         let state = try await ArktLaunch.openAndLoad(location, now: .now)
         let recoveryPages = try await SettingsStore(database: state.database).loadRecoveryPages(at: .now)
         let favicons = await AppEnvironment.faviconStore(in: location)
+        let tabHistory = engine.restoresTabHistory ? await TabHistoryStore.open(in: location) : nil     // #612
         let session = AppSession(state: state, recoveryState: recoveryPages, location: location, engine: engine,
+                                 tabHistory: tabHistory,
                                  faviconStore: favicons, shortcutEditor: shortcutEditor, hostLookup: hostLookup)
         self.session = session
         // The first run's record decides whether the launch window opens on it; loaded before the window exists.
