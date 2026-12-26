@@ -197,8 +197,10 @@ final class BoostPanelView: NSView {
     typealias M = BoostMetrics
     let width = M.panelWidth - 2 * M.inset
     var y: CGFloat = 4
+    /// A label's text starts at the margin, not its frame.
     func put(_ view: NSView, height: CGFloat, gap: CGFloat = 0) {
-      if place { view.frame = NSRect(x: M.inset, y: y, width: width, height: height) }
+      let x = view is NSTextField ? M.inset - M.labelInset : M.inset
+      if place { view.frame = NSRect(x: x, y: y, width: width, height: height) }
       y += height + gap
     }
     put(colorTitle, height: M.label, gap: 10)

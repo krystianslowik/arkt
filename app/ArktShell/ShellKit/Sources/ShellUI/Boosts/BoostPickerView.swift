@@ -128,6 +128,9 @@ final class BoostPickerView: NSView {
     layoutElement()
   }
 
+  /// With the cell's own insets: a label as wide as its text alone cuts it.
+  private static func width(of label: NSTextField) -> CGFloat { ceil(label.cell?.cellSize.width ?? 0) }
+
   private func layoutBar() {
     let padding = ControlStyle.barPadding
     let buttons = ButtonGroup(extra: [undoButton], action: doneButton)
@@ -135,7 +138,7 @@ final class BoostPickerView: NSView {
     countLabel.sizeToFit()
     let count = countLabel.stringValue.isEmpty ? 0 : countLabel.frame.width + 12
     let fixed = padding + 16 + 8 + count + 12 + buttons.rowWidth + end
-    let prompt = ceil(promptLabel.intrinsicContentSize.width)
+    let prompt = Self.width(of: promptLabel)
     let width = min(max(0, bounds.width - 16), fixed + prompt)
     bar.frame = NSRect(x: ((bounds.width - width) / 2).rounded(), y: Self.barTop, width: width, height: Self.barHeight)
     glyph.frame = NSRect(x: padding, y: (Self.barHeight - 16) / 2, width: 16, height: 16)
@@ -160,7 +163,7 @@ final class BoostPickerView: NSView {
     details.isHidden = shown == nil
     guard let shown else { return }
     let button = ButtonGroup.width(of: hideButton), end = (Self.labelHeight - ControlStyle.small.height) / 2
-    let name = ceil(nameLabel.intrinsicContentSize.width), selector = ceil(selectorLabel.intrinsicContentSize.width)
+    let name = Self.width(of: nameLabel), selector = Self.width(of: selectorLabel)
     let room = max(0, min(bounds.width - 16, 420) - 12 - 8 - 10 - button - end)
     let nameWidth = min(name, max(room * 0.5, room - selector)), selectorWidth = max(0, min(selector, room - nameWidth))
     let width = 12 + nameWidth + 8 + selectorWidth + 10 + button + end

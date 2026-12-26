@@ -68,8 +68,7 @@ public struct SiteBoost: Equatable, Sendable {
     var parts = [pageColor?.title, font?.title].compactMap { $0 }
     if !hidden.isEmpty { parts.append("\(hidden.count) hidden") }
     if !css.isBlank { parts.append("CSS") }
-    if !script.isBlank { parts.append("JavaScript") }
-    if !(scriptDraft ?? "").isBlank { parts.append("JavaScript not run yet") }
+    if !shownScript.isBlank { parts.append(scriptDraft == nil ? "JavaScript" : "JavaScript not run yet") }
     return parts.isEmpty ? "No changes" : parts.joined(separator: ", ")
   }
 }

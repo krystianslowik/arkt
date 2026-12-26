@@ -255,17 +255,27 @@ final class BoostsWindowTests: XCTestCase {
     return picker
   }
 
+  /// None of them ends in an ellipsis.
+  private func assertWhole(_ labels: [NSTextField], line: UInt = #line) {
+    for label in labels {
+      let hidden = label.cell?.expansionFrame(withFrame: label.bounds, in: label)
+      XCTAssertEqual(hidden, .zero, label.stringValue, line: line)
+    }
+  }
+
   func testHideAnElementPicksOnThePageAndGivesThePanelBack() throws {
     let picker = try startPicking()
     let fake = engine.inMemoryBoosts
     XCTAssertFalse(boosts.panel.isShown)
     XCTAssertTrue(fake.isPicking(in: tab))
+    assertWhole([picker.promptLabel])
     XCTAssertEqual(said, ["Picking. Click an element to hide it"])
     XCTAssertTrue(controller.window?.firstResponder === picker.doneButton)
 
     fake.hover(banner, in: tab)
     XCTAssertFalse(picker.details.isHidden)
     XCTAssertEqual(picker.nameLabel.stringValue, "Newsletter banner")
+    assertWhole([picker.nameLabel, picker.selectorLabel])
     XCTAssertEqual(picker.outline.path?.boundingBox, banner.frame.insetBy(dx: -3, dy: -3))
     XCTAssertEqual(picker.details.frame.maxY, banner.frame.minY, "the pointer gets there without leaving the element")
 
@@ -273,6 +283,8 @@ final class BoostsWindowTests: XCTestCase {
     XCTAssertEqual(stored?.hidden, [.init(selector: "#banner", name: "Newsletter banner")])
     XCTAssertTrue(css.contains("#banner"))
     XCTAssertEqual(picker.countLabel.stringValue, "1 hidden")
+    picker.layoutSubtreeIfNeeded()
+    assertWhole([picker.promptLabel, picker.countLabel])
     XCTAssertTrue(picker.details.isHidden)
     XCTAssertTrue(controller.window?.firstResponder === picker.doneButton)
 
@@ -506,12 +518,23 @@ final class BoostsWindowTests: XCTestCase {
     XCTAssertEqual(still.layer?.animation(forKey: "opacity")?.duration, BoostCodePane.reducedDuration)
   }
 
-  func testClosingTheWindowEndsPickingAndLetsGo() throws {
-    _ = try startPicking()
-    weak let gone = controller.boosts
-    autoreleasepool { closeWindow() }
-    XCTAssertFalse(engine.inMemoryBoosts.isPicking(in: tab))
-    waitUntil("the window's Boosts are released") { gone == nil }
+  /// Nothing of the panel, the picker or the code pane keeps the closed window.
+  func testClosingTheWindowEndsAllAndLetsGo() throws {
+    for open in [startPicking, openCode, openPanel] as [() throws -> NSView] {
+      weak var gone: ShellWindowController?
+      weak var goneBoosts: WindowBoosts?
+      try autoreleasepool {                              // made in here too, or the test's own pool keeps it
+        try makeWindow()
+        _ = try open()
+        // A panel that is still fading out keeps its window until it has gone (#805).
+        waitUntil("the panel left") { boosts.panel.isShown || controller.window?.childWindows?.isEmpty != false }
+        gone = controller
+        goneBoosts = controller.boosts
+        closeWindow()
+      }
+      XCTAssertFalse(engine.inMemoryBoosts.isPicking(in: tab))
+      waitUntil("the window is released") { gone == nil && goneBoosts == nil }
+    }
   }
 }
 

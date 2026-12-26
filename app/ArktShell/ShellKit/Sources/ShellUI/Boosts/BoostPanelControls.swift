@@ -15,6 +15,8 @@ enum BoostMetrics {
   static let cellEdge: CGFloat = 1.5
   static let hiddenRow: CGFloat = 30
   static let label: CGFloat = 16
+  /// What a label's cell keeps free before its text.
+  static let labelInset: CGFloat = 2
   static let sectionGap: CGFloat = 16
   static let footerHeight: CGFloat = 57
   static let fade: CGFloat = 28
