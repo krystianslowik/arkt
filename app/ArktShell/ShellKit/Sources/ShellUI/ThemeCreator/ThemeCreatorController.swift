@@ -73,25 +73,25 @@ final class ThemeCreatorController {
 
   // MARK: - Open and close
 
-  /// Adds the popover to `host` with its arrow at `anchor` (the Space name's centre, host coordinates), its body
-  /// `gap` points right of `edge` (the sidebar's trailing edge). Focus starts on the first dot.
-  func show(in host: NSView, anchor: NSPoint, edge: CGFloat, gap: CGFloat = 12) {
-    let size = view.frame.size
-    var x = max(edge, anchor.x) + gap
-    x = min(x, max(host.bounds.width - size.width - 8, ThemeCreatorMetrics.arrowDepth))
-    let arrow = ThemeCreatorMetrics.arrowCenterY
-    var y = host.isFlipped ? anchor.y - arrow : anchor.y + arrow - size.height
-    y = min(max(y, 8), max(host.bounds.height - size.height - 8, 8))
-    view.frame = NSRect(x: x, y: y, width: size.width, height: size.height)
-    // Stays level with the Space name when the window resizes: the margin below the popover is the flexible one.
-    view.autoresizingMask = host.isFlipped ? [.maxYMargin] : [.minYMargin]
+  /// Adds the popover to `host`, its tail level with `anchor` (the Space name's centre, host coordinates) and beside
+  /// `edge` (the sidebar's trailing edge); in a window too narrow for that, below or above the name. Focus starts on
+  /// the first dot.
+  func show(in host: NSView, anchor: NSPoint, edge: CGFloat) {
+    if let window = host.window {
+      OpenPopover.willOpen(self, in: window) { [weak self] in self?.close(animated: true) }
+    }
+    let reach = max(edge - anchor.x, 0), height = SidebarMetrics.spaceTitleHeight
+    view.tail = view.placeAsPopover(at: NSRect(x: anchor.x - reach, y: anchor.y - height / 2, width: 2 * reach,
+                                               height: height),
+                                    in: host, sides: [.trailing, .below, .above], lead: ThemeCreatorMetrics.tailOffset)
     apply(animated: false)
     host.addSubview(view, positioned: .above, relativeTo: nil)
+    OpenPopover.didOpen(self, view: view) { [weak view] in view?.tail }
     view.layoutSubtreeIfNeeded()
     view.updateKeyViewLoop()
     keyboardReturn = KeyboardReturn(from: host.window)
     if let first = view.pad.dots.first { host.window?.makeFirstResponder(first) }
-    animateOpen()
+    PopoverMotion.open(view, from: view.tail.tip(size: view.bounds.size), reduceMotion: reducesMotion())
     outsideClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
       [weak self] event in
       MainActor.assumeIsolated { self?.handleOutsideClick(event) }
@@ -117,12 +117,13 @@ final class ThemeCreatorController {
     if !passesThrough { close(animated: true) }
   }
 
-  /// Closes the popover (fade out 0.12 s), keeps every change and registers one undo step for the session. The
+  /// Closes the popover (a fade), keeps every change and registers one undo step for the session. The
   /// keyboard goes back to the responder that had it before the popover opened, unless that one is inside `leaving`
   /// (the page of the Space the sidebar leaves).
   func close(animated: Bool, leaving: NSView? = nil) {
     guard !isClosed else { return }
     isClosed = true
+    OpenPopover.didClose(self)
     if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
     outsideClickMonitor = nil
     if let imagesObserver { NotificationCenter.default.removeObserver(imagesObserver) }
@@ -135,49 +136,12 @@ final class ThemeCreatorController {
     if let window, let first = window.firstResponder as? NSView, first.isDescendant(of: view) {
       keyboardReturn.give(in: window, leaving: leaving)
     }
-    guard animated, let layer = view.layer, view.window != nil else {
+    if animated {
+      PopoverMotion.close(view) { [view] in view.removeFromSuperview() }
+    } else {
       view.removeFromSuperview()
-      onClose?()
-      return
     }
-    CATransaction.begin()
-    CATransaction.setCompletionBlock { [weak self] in
-      MainActor.assumeIsolated { self?.view.removeFromSuperview() }
-    }
-    let fade = CABasicAnimation(keyPath: "opacity")
-    fade.fromValue = layer.presentation()?.opacity ?? 1
-    fade.toValue = 0
-    fade.duration = ThemeCreatorMotion.closeDuration
-    fade.timingFunction = ThemeCreatorMotion.easeOut
-    view.alphaValue = 0
-    layer.add(fade, forKey: "close")
-    CATransaction.commit()
     onClose?()
-  }
-
-  /// Scale 0.96 to 1 and fade in from the arrow on `springyFast`; Reduce Motion fades only.
-  private func animateOpen() {
-    guard let layer = view.layer else { return }
-    if reducesMotion() {
-      layer.add(ThemeDotView.fade(from: 0, to: 1, duration: ThemeCreatorMotion.stateDuration), forKey: "open")
-      return
-    }
-    let tip = view.convertToLayer(NSPoint(x: -ThemeCreatorMetrics.arrowDepth, y: ThemeCreatorMetrics.arrowCenterY))
-    let scale = ThemeCreatorMotion.openScale
-    let from = CATransform3DConcat(CATransform3DConcat(CATransform3DMakeTranslation(-tip.x, -tip.y, 0),
-                                                       CATransform3DMakeScale(scale, scale, 1)),
-                                   CATransform3DMakeTranslation(tip.x, tip.y, 0))
-    let grow = CASpringAnimation(keyPath: "transform")
-    let parameters = ThemeCreatorMotion.open
-    grow.mass = CGFloat(parameters.mass)
-    grow.stiffness = CGFloat(parameters.stiffness)
-    grow.damping = CGFloat(parameters.damping)
-    grow.fromValue = NSValue(caTransform3D: from)
-    grow.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-    grow.duration = max(parameters.settlingDuration(), grow.settlingDuration)
-    layer.add(grow, forKey: "openScale")
-    layer.add(SpringAnimationFactory.make(keyPath: "opacity", from: 0, to: 1, parameters: parameters),
-              forKey: "openFade")
   }
 
   // MARK: - Wiring

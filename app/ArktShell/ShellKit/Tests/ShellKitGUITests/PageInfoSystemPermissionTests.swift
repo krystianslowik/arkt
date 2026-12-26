@@ -22,7 +22,6 @@ final class PageInfoSystemPermissionTests: XCTestCase {
     controller.showWindow(nil)
     controller.window?.contentView?.layoutSubtreeIfNeeded()
     controller.pageInfo.reduceMotion = { true }
-    controller.pageInfo.increaseContrast = { false }
     controller.pageInfo.deniedInMacOS = { [weak self] in self?.denied ?? [:] }
   }
 

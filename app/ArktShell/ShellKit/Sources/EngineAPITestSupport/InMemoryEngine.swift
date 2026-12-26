@@ -267,6 +267,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
           windowIDs.contains(window) else { return }
     if activeTabs[source] == id { activeTabs[source] = nil }
     endFindForMove(of: id)
+    if !keepsPermissionPromptOnMove { endPermissionPrompt(of: id) }      // it asks again in the new window (rule 20)
     snapshots[id]?.window = window
     snapshots[id]?.isActive = false
     tabIDs.removeAll { $0 == id }
@@ -371,6 +372,10 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   private var pendingPermissions: [TabID: PermissionRequest] = [:]
   /// Answers the shell gave, in order: what the site's call would have been told.
   public private(set) var permissionAnswers: [(id: PermissionRequestID, choice: PermissionChoice)] = []
+
+  /// A page that moves to another window keeps its request, with its id and without an event, instead of asking again
+  /// there.
+  public var keepsPermissionPromptOnMove = false
 
   /// Test driver: the page asks for `kinds`. Replaces the tab's earlier ask. The prompt shows at once when the tab is
   /// shown (active in its window, or in none); otherwise it shows when the tab becomes active. Nil for an unknown or

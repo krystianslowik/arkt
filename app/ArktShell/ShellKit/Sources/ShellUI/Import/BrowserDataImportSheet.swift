@@ -1,21 +1,13 @@
 import AppKit
 
-/// The surface of the sheet and the host of its content: porcelain (graphite in dark) like every dialog, and it
-/// restyles the content when the appearance or an accessibility setting changes.
+/// The host of the sheet's content: it restyles it when the appearance or an accessibility setting changes.
 @MainActor
 final class ImportSheetRootView: NSView {
   var onStyleChange: (@MainActor () -> Void)?
 
   override var isFlipped: Bool { true }
-  override var wantsUpdateLayer: Bool { true }
-
-  override func updateLayer() {
-    layer?.backgroundColor = AlertTokens.dialogSurface.resolve(archiveFlavor).cgColor
-  }
-
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
-    needsDisplay = true
     onStyleChange?()
   }
 }
@@ -45,15 +37,12 @@ public final class BrowserDataImportSheet: NSWindowController {
     content = ImportContentView(source: source, style: style, primary: primary, secondary: secondary)
     lastPhase = source.state.phase
     let height = content.layoutContent(width: Self.width)
-    let window = DialogWindow(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: height),
-                              styleMask: [.titled], backing: .buffered, defer: true)
+    let window = DialogWindow(panel: DialogFrameView(content: root, size: NSSize(width: Self.width, height: height)))
     super.init(window: window)
     root.wantsLayer = true
-    root.frame = NSRect(x: 0, y: 0, width: Self.width, height: height)
     content.frame = root.bounds
     content.autoresizingMask = [.width, .height]
     root.addSubview(content)
-    window.contentView = root
     for button in [primary, secondary] {
       button.target = content
       button.action = #selector(ImportContentView.buttonPressed(_:))

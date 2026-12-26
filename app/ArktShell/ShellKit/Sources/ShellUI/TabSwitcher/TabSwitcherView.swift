@@ -28,7 +28,6 @@ public final class TabSwitcherView: NSView {
   public static let width: CGFloat = 480
   public static let padding: CGFloat = 6
   public static let rowHeight: CGFloat = 40
-  static let cornerRadius = ShellRadius.popover
   static let rowCornerRadius = ShellRadius.panelRow
   static let fadeDuration: CFTimeInterval = FadeDuration.quick
   static let fadeKey = "tabSwitcher.fade"
@@ -39,9 +38,6 @@ public final class TabSwitcherView: NSView {
 
   /// Reading Reduce Motion; the controller passes its own so tests can switch it.
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-  var reduceTransparency: @MainActor () -> Bool = {
-    NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-  }
   /// Increase Contrast (#640): the highlight's 1 pt edge takes `increasedContrastEdge`. Tests replace it.
   var increaseContrast: @MainActor () -> Bool = { IncreasedContrast.systemSetting }
 
@@ -53,8 +49,7 @@ public final class TabSwitcherView: NSView {
   private var ghostGeneration = 0
   /// Clips the rows to the panel, so a row sliding up from below the new bottom edge enters from under it.
   private let rowsClip = FlippedClipView(frame: .zero)
-  private let surface = CALayer()
-  private var dropLayers: [CALayer] = []
+  private lazy var surface = PopoverSurface(in: layer, castsShadow: true)
   let highlightLayer = CALayer()
   private(set) var flavor: ThemeFlavor = .light
 
@@ -82,16 +77,6 @@ public final class TabSwitcherView: NSView {
     wantsLayer = true
     isHidden = true
     layer?.masksToBounds = false
-    for _ in 0..<2 {
-      let drop = CALayer()
-      drop.masksToBounds = false
-      dropLayers.append(drop)
-      layer?.addSublayer(drop)
-    }
-    surface.cornerRadius = Self.cornerRadius
-    surface.cornerCurve = .continuous
-    surface.borderWidth = 0.5
-    layer?.addSublayer(surface)
     rowsClip.wantsLayer = true
     rowsClip.layer?.masksToBounds = true
     addSubview(rowsClip)
@@ -121,6 +106,7 @@ public final class TabSwitcherView: NSView {
   @objc private func displayOptionsChanged(_ note: Notification) {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
+    layoutChrome()
     applyColors()
     CATransaction.commit()
   }
@@ -330,12 +316,7 @@ public final class TabSwitcherView: NSView {
   }
 
   private func layoutChrome() {
-    let shape = ControlStyle.path(in: bounds, corner: Self.cornerRadius)
-    surface.frame = bounds
-    for drop in dropLayers {
-      drop.frame = bounds
-      drop.shadowPath = shape
-    }
+    surface.update(size: bounds.size, tail: nil, flavor: flavor, scale: window?.backingScaleFactor ?? 2)
     // Not `insetBy`: a panel that was never shown has no size, and its inset rect lies at infinity (#838).
     rowsClip.frame = NSRect(x: Self.padding, y: Self.padding, width: max(0, bounds.width - 2 * Self.padding),
                             height: max(0, bounds.height - 2 * Self.padding))
@@ -364,15 +345,6 @@ public final class TabSwitcherView: NSView {
   // MARK: Colors
 
   private func applyColors() {
-    let surfaceColor = reduceTransparency() ? ShellTokens.toolbarSurface : ShellTokens.toastSurface
-    surface.backgroundColor = surfaceColor.resolve(flavor).cgColor
-    surface.borderColor = ShellTokens.overlayEdge.resolve(flavor).cgColor
-    for (drop, shadow) in zip(dropLayers, ShellTokens.overlayShadow.drops(flavor)) {
-      drop.shadowColor = shadow.color
-      drop.shadowOpacity = shadow.opacity
-      drop.shadowRadius = shadow.radius
-      drop.shadowOffset = CGSize(width: 0, height: shadow.offsetY)        // the layer is flipped: y points down
-    }
     highlightLayer.backgroundColor = ShellTokens.sidebarItemHovered.resolve(flavor).cgColor
     IncreasedContrast.setEdge(on: highlightLayer, increased: increaseContrast(), flavor: flavor, otherwiseWidth: 1,
                               color: ShellTokens.sidebarDivider.resolve(flavor))

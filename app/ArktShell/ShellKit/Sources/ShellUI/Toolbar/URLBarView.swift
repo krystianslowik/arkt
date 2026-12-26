@@ -94,6 +94,10 @@ public final class URLBarView: NSView {
   private var isHovered = false {
     didSet { if isHovered != oldValue { needsDisplay = true } }
   }
+  /// The page info popover is open: the whole pill keeps the first step.
+  var isOpen = false {
+    didSet { if isOpen != oldValue { needsDisplay = true } }
+  }
   private var hoverArea: NSTrackingArea?
   /// Increase Contrast (#640): the sidebar pill draws the 1 pt edge. Tests replace it.
   var increaseContrast: @MainActor () -> Bool = { IncreasedContrast.systemSetting }
@@ -180,7 +184,8 @@ public final class URLBarView: NSView {
   private func applyPill() {
     guard let layer, showsPill else { return }   // the Toolbar's URL is plain text
     ControlStyle.round(layer, corner: SidebarMetrics.urlBarCornerRadius)
-    let token = isHovered ? ShellTokens.sidebarItemHovered : ShellTokens.sidebarItemBackground
+    let token = isOpen ? ShellTokens.controlFill1
+      : isHovered ? ShellTokens.sidebarItemHovered : ShellTokens.sidebarItemBackground
     layer.backgroundColor = token.resolve(flavor).cgColor
     IncreasedContrast.setEdge(on: layer, increased: increaseContrast(), flavor: flavor)
   }

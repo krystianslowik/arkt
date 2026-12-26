@@ -5,7 +5,7 @@ import EngineAPI
 
 /// The launch window's persistent, top-trailing crash recovery offer.
 @MainActor
-final class RestorePagesView: NSView {
+final class RestorePagesView: PanelView {
   let model: RestorePagesModel
   let restoreButton = ArchivePillButton(style: .primary, title: "", metrics: .normal)
   let dismissButton = ArchivePillButton(style: .neutral, title: "Dismiss", metrics: .normal)
@@ -27,8 +27,6 @@ final class RestorePagesView: NSView {
     let count = min(pages.count, 3)
     let height: CGFloat = 168 + CGFloat(count) * 40 + (pages.count > 3 ? 22 : 0)
     super.init(frame: NSRect(x: 0, y: 0, width: 340, height: height))
-    wantsLayer = true
-    ControlStyle.round(layer, corner: ShellRadius.sheet)
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     setAccessibilitySubrole(.dialog)
@@ -86,19 +84,11 @@ final class RestorePagesView: NSView {
     list.layer?.backgroundColor = ArchiveTokens.listField.resolve(flavor).cgColor
   }
 
-  @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-  override var isFlipped: Bool { true }
   private var flavor: ThemeFlavor {
     effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
   }
   override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); applyAppearance() }
   private func applyAppearance() {
-    layer?.backgroundColor = BrandTokens.surfaceBrand.resolve(flavor).cgColor
-    let shadow = ShellTokens.overlayShadow
-    layer?.shadowColor = shadow.color.resolve(flavor).cgColor
-    layer?.shadowOpacity = 1
-    layer?.shadowRadius = shadow.radius / 2
-    layer?.shadowOffset = CGSize(width: 0, height: -shadow.offsetY / 2)
     for field in subviews.compactMap({ $0 as? NSTextField })
       where field.identifier?.rawValue == "recovery.secondary" {
       field.textColor = ShellTokens.secondaryText.resolve(flavor).nsColor()

@@ -5,6 +5,46 @@ import Motion
 // anchored to the page, and an app-modal alert when no window exists. Each draws a `DialogSheetView` and reports one
 // answer.
 
+/// A dialog's window has no frame of its own: it is clear, and this draws the panel in it.
+@MainActor
+final class DialogFrameView: NSView {
+  let body: PopoverBodyView
+
+  /// `hangs`: from the page's top edge, with only the lower corners.
+  init(content: NSView, size: NSSize, hangs: Bool = false) {
+    body = PopoverBodyView(content: content)
+    super.init(frame: NSRect(origin: .zero, size: size))
+    wantsLayer = true
+    if hangs { body.overhang = PopoverMetrics.corner * 2 }
+    addSubview(body)
+    placeBody()
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  override func setFrameSize(_ newSize: NSSize) {
+    super.setFrameSize(newSize)
+    placeBody()
+  }
+
+  private func placeBody() {
+    body.frame = NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height + body.overhang)
+    body.layoutSubtreeIfNeeded()
+  }
+}
+
+extension DialogWindow {
+  /// A window that shows nothing but `frameView`'s panel, with the system's shadow around it.
+  convenience init(panel frameView: DialogFrameView, styleMask: NSWindow.StyleMask = [.borderless]) {
+    self.init(contentRect: frameView.frame, styleMask: styleMask, backing: .buffered, defer: false)
+    isOpaque = false
+    backgroundColor = .clear
+    hasShadow = true
+    contentView = frameView
+  }
+}
+
 // MARK: - Window sheet
 
 /// A dialog hung from a window as a sheet (`NSWindow.beginSheet`): Delete Space, Clear Archive. AppKit owns the slide;
@@ -20,13 +60,10 @@ public final class DialogSheet: NSWindowController {
   }
 
   public init(content: DialogContent) {
-    view = DialogSheetView(content: content, insets: .sheet)
-    let height = view.layoutContent(width: content.width)
-    let window = DialogWindow(contentRect: NSRect(x: 0, y: 0, width: content.width, height: height),
-                              styleMask: [.titled], backing: .buffered, defer: true)
+    view = DialogSheetView(content: content)
+    let size = NSSize(width: content.width, height: view.layoutContent(width: content.width))
+    let window = DialogWindow(panel: DialogFrameView(content: view, size: size))
     super.init(window: window)
-    view.frame = NSRect(x: 0, y: 0, width: content.width, height: height)
-    window.contentView = view
     window.initialFirstResponder = view.initialFocus
     window.onEscape = { [weak self] in self?.view.escape() ?? false }
     // AppKit keeps the sheet role; the subrole makes VoiceOver read an alert dialog, as `DialogAlert` does.
@@ -81,9 +118,9 @@ final class DialogWindow: NSPanel {
 
 // MARK: - App-modal alert
 
-/// A centered app-modal alert for when no window exists (the launch failure): a borderless panel with 14 pt corners and
-/// the overlay shadow, run with `NSApp.runModal(for:)`. It grows from its center on `firmFast` while it fades in
-/// (Reduce Motion: a fade). Run it from a run-loop callout, never from inside a main-actor job (week-3 Decision 3).
+/// A centered app-modal alert for when no window exists (the launch failure): a panel run with `NSApp.runModal(for:)`.
+/// It grows from its center on `firmFast` while it fades in (Reduce Motion: a fade). Run it from a run-loop callout,
+/// never from inside a main-actor job (week-3 Decision 3).
 @MainActor
 public final class DialogAlert {
   public let panel: NSPanel
@@ -100,33 +137,19 @@ public final class DialogAlert {
   private(set) var answer: DialogContent.Answer?
 
   public init(content: DialogContent) {
-    view = DialogSheetView(content: content, insets: .alert)
-    let height = view.layoutContent(width: content.width)
-    let size = NSSize(width: content.width, height: height)
-    let window = DialogWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-    window.isOpaque = false
-    window.backgroundColor = .clear
-    window.hasShadow = true
+    view = DialogSheetView(content: content)
+    let size = NSSize(width: content.width, height: view.layoutContent(width: content.width))
+    let frameView = DialogFrameView(content: view, size: size)
+    let window = DialogWindow(panel: frameView)
+    container = frameView
     window.level = .modalPanel
     window.isMovableByWindowBackground = true
     window.setAccessibilitySubrole(.dialog)
     window.setAccessibilityLabel(content.title)
-    container = NSView(frame: NSRect(origin: .zero, size: size))
-    container.wantsLayer = true
-    container.layer?.cornerRadius = DialogMetrics.alertCornerRadius
-    container.layer?.cornerCurve = .continuous
-    container.layer?.masksToBounds = true
-    container.layer?.borderWidth = 0.5
-    view.frame = container.bounds
-    view.autoresizingMask = [.width, .height]
-    container.addSubview(view)
-    window.contentView = container
     window.initialFirstResponder = view.initialFocus
     panel = window
     window.onEscape = { [weak self] in self?.view.escape() ?? false }
     view.onAnswer = { [weak self] answer in self?.finish(answer) }
-    container.layer?.borderColor = AlertTokens.overlayEdge.resolve(view.archiveFlavor).cgColor
   }
 
   public var content: DialogContent { view.content }
@@ -193,8 +216,8 @@ public final class DialogAlert {
 
 // MARK: - Anchored panel
 
-/// A non-activating child panel whose top-leading corner sits 12 pt inside `anchor` (the content card or the focused
-/// pane), or hangs from its top edge, so the prompt points at the page that asked. It never takes focus from the page
+/// A page's dialog (#584, #693): a non-activating child panel hung from the top edge of `anchor` (the page), 12 pt from
+/// its leading edge, only its lower corners rounded. It never takes focus from the page
 /// unless clicked; Escape answers Cancel only while it is key. In: scale 0.97 and 4 pt from above to rest on
 /// `firmFast` from its top-leading corner, opacity over 0.16 s; out: 0.10 s fade, instant when the keyboard answered
 /// (Reduce Motion: fades only). A page's dialog also dims the page under it (`dimmedPage`, #693): the dim fades in
@@ -203,22 +226,10 @@ public final class DialogAlert {
 public final class DialogPanel {
   public static let anchorInset: CGFloat = 12
 
-  /// Where the panel sits on its anchor.
-  public enum Attachment: Equatable, Sendable {
-    /// Its top-leading corner `anchorInset` inside the anchor, all corners rounded.
-    case inset
-    /// Hung from the anchor's top edge, `anchorInset` from its leading edge, only the bottom corners rounded: every
-    /// page dialog (#584, #693, design/extensions `surf-dialog`).
-    case topEdge
-  }
-
   public let panel: NSPanel
-  public let attachment: Attachment
   let view: DialogSheetView
   let container: NSView
   public var onAnswer: (@MainActor (DialogContent.Answer) -> Void)?
-  /// Escape closed a dialog whose content `escapeDismisses`: no answer, the panel leaves at once.
-  public var onDismiss: (@MainActor () -> Void)?
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
   /// The time the input protection reads (seconds); tests inject it.
   var clock: @MainActor () -> TimeInterval {
@@ -234,57 +245,38 @@ public final class DialogPanel {
   private var entranceEnds: TimeInterval = 0
   /// The last answer came from a key (Return, Escape): the panel leaves at once.
   private var keyboardAnswer = false
-  /// The page view the panel dims while it is up (#693); nil dims nothing (a permission prompt). Set before `show`.
+  /// The page view the panel dims while it is up (#693); nil dims nothing. Set before `show`.
   weak var dimmedPage: NSView?
   /// How long the dim takes to leave when the panel goes. Tests set 0 to end it at once.
   var dimExitDuration: CFTimeInterval = PageDimView.exitDuration
   /// The dim over the page while the panel is up (#693).
   private(set) var pageDim: PageDimView?
 
-  public init(content: DialogContent, attachment: Attachment = .inset) {
-    self.attachment = attachment
-    view = DialogSheetView(content: content, insets: .panel)
-    let height = view.layoutContent(width: content.width)
-    let size = NSSize(width: content.width, height: height)
-    let window = DialogWindow(contentRect: NSRect(origin: .zero, size: size),
-                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    window.isOpaque = false
-    window.backgroundColor = .clear
-    window.hasShadow = true
+  public init(content: DialogContent) {
+    view = DialogSheetView(content: content)
+    let size = NSSize(width: content.width, height: view.layoutContent(width: content.width))
+    let frameView = DialogFrameView(content: view, size: size, hangs: true)
+    let window = DialogWindow(panel: frameView, styleMask: [.borderless, .nonactivatingPanel])
+    container = frameView
     window.becomesKeyOnlyIfNeeded = true
     window.setAccessibilitySubrole(.dialog)
     window.setAccessibilityLabel(content.title)
-    container = NSView(frame: NSRect(origin: .zero, size: size))
-    container.wantsLayer = true
-    container.layer?.cornerRadius = DialogMetrics.panelCornerRadius
-    container.layer?.cornerCurve = .continuous
-    if attachment == .topEdge {
-      container.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]   // the bottom ones (not flipped)
-    }
-    container.layer?.masksToBounds = true
-    container.layer?.borderWidth = 0.5
-    view.frame = container.bounds
-    view.autoresizingMask = [.width, .height]
-    container.addSubview(view)
-    window.contentView = container
     panel = window
     window.onEscape = { [weak self] in
       self?.keyboardAnswer = true
       return self?.view.escape() ?? false
     }
     view.onAnswer = { [weak self] answer in self?.finish(answer) }
-    view.onDismiss = { [weak self] in self?.finishDismissed() }
-    container.layer?.borderColor = AlertTokens.overlayEdge.resolve(view.archiveFlavor).cgColor
   }
 
   public var content: DialogContent { view.content }
 
-  /// The panel's frame for `anchor` (screen coordinates): top-leading corner `anchorInset` inside it, or on its top
-  /// edge for `.topEdge`.
+  /// The panel's frame for `anchor` (screen coordinates): on its top edge, `anchorInset` from its
+  /// leading edge.
   public func frame(anchoredTo anchor: NSRect) -> NSRect {
     let size = panel.frame.size
-    let top = attachment == .topEdge ? anchor.maxY : anchor.maxY - Self.anchorInset
-    return NSRect(x: anchor.minX + Self.anchorInset, y: top - size.height, width: size.width, height: size.height)
+    return NSRect(x: anchor.minX + Self.anchorInset, y: anchor.maxY - size.height, width: size.width,
+                  height: size.height)
   }
 
   /// The text in the prompt's field; nil when the content has none.
@@ -296,11 +288,8 @@ public final class DialogPanel {
     guard width != panel.frame.width else { return }
     let size = NSSize(width: width, height: view.layoutContent(width: width))
     panel.setContentSize(size)
-    // The window's own resize may lay the sheet out at the old bounds first; set it to the new size and lay it out
-    // again, so the content matches the frame whenever the next display pass comes.
+    // At once, so the content matches the frame whenever the next display pass comes.
     container.frame = NSRect(origin: .zero, size: size)
-    view.frame = container.bounds
-    _ = view.layoutContent(width: width)
   }
 
   /// Moves the panel to `anchor` (screen coordinates) again, when the page it points at moved or resized.
@@ -410,17 +399,7 @@ public final class DialogPanel {
     keyboardAnswer = false
     let callback = onAnswer
     onAnswer = nil
-    onDismiss = nil
     close(keyboard: keyboard)
     callback?(answer)
-  }
-
-  private func finishDismissed() {
-    keyboardAnswer = false
-    let callback = onDismiss
-    onAnswer = nil
-    onDismiss = nil
-    close(keyboard: true)
-    callback?()
   }
 }
