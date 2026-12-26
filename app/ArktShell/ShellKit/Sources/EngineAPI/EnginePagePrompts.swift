@@ -62,6 +62,8 @@ public struct SignInCredentials: Equatable, Sendable, PrivatelyDescribed {
 /// A server or proxy asks for a user name and a password (HTTP authentication). The message the server sends with it is
 /// left out on purpose: nothing vouches for it.
 public struct SignInPrompt: Equatable, Sendable {
+  /// The page itself asks. False: a picture or a frame in a page that is loaded.
+  public var isForPage: Bool
   /// False: others on the network could read the password.
   public var isSecure: Bool
   /// The last answer was refused.
@@ -71,7 +73,9 @@ public struct SignInPrompt: Equatable, Sendable {
   /// The engine has the password for `userName`; `.saved` answers with it.
   public var hasSavedPassword: Bool
 
-  public init(isSecure: Bool, failedBefore: Bool = false, userName: String = "", hasSavedPassword: Bool = false) {
+  public init(isForPage: Bool = true, isSecure: Bool, failedBefore: Bool = false, userName: String = "",
+              hasSavedPassword: Bool = false) {
+    self.isForPage = isForPage
     self.isSecure = isSecure
     self.failedBefore = failedBefore
     self.userName = userName

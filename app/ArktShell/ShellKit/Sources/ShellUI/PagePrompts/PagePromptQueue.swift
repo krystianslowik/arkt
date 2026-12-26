@@ -11,6 +11,13 @@ extension PagePrompt {
     }
   }
 
+  /// One sees a page that does not respond come back, so it is not dimmed.
+  var dimsPage: Bool { if case .unresponsive = request { false } else { isSheet } }
+
+  /// The page itself asks to sign in, not a picture or frame in it: what is still loaded can be another site's page,
+  /// which must not stand under this site's question.
+  var hidesPage: Bool { if case .signIn(let signIn) = request { signIn.isForPage } else { false } }
+
   /// A private window never offers to keep a password. Chromium does not ask there; if an engine does, the shell
   /// answers `.dismiss` and shows nothing.
   func isShown(inPrivateWindow isPrivate: Bool) -> Bool {
