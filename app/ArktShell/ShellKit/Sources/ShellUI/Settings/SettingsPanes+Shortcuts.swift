@@ -93,7 +93,9 @@ extension SettingsWindowController {
       } else if let binding = editor.binding(for: id) {
         button.title = shortcutDescription(binding)
       } else {
-        button.title = "None"
+        button.title = "Set Shortcut"
+        button.setAccessibilityValueWithCell("None")
+        continue
       }
       button.setAccessibilityValueWithCell(button.title)
     }
