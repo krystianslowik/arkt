@@ -70,7 +70,7 @@ engine bridge), **out** (deliberately not offered; see section 9).
 | Shortcuts | Every menu action: view, record, reset | recorder per row | `StorableKeyBindings` (overrides only) | menu defaults | **exists** (#119, #946); read-only with a reason: numbered items (Go to Sidebar Item, Space, Split View), one row per family, and currently the six text editing commands, pending the maintainer's answer. Hidden second keys (Cmd-}, Cmd-{, Cmd-=, F12, Cmd-Left, Cmd-Right) stay when their command changes. Reset All leaves extension shortcuts alone and names the commands it did not reset | BH-198, BH-199, BH-202 |
 | Shortcuts | Hold a key: Open the command bar when I hold Command | toggle | `commandKeyShowsCommandBar` | off | planned (#561; design in `design/command-bar`, Commands) | BH-114 |
 | Shortcuts | Hold a key: Search menus when I hold Control | toggle | `controlKeyShowsTypeTravel` | off | planned (#561) | BH-114, KB-038 |
-| Shortcuts | Arkt first / Website first / Press twice for Arkt | popup per customized row and in the row's context menu | per-binding priority | Arkt first | planned | BH-200, BH-201 |
+| Shortcuts | Arkt first / Website first / Press twice for Arkt | popup per customized row and in every row's context menu | `shortcutPriorities` (choices only) | Quit, Close Tab, Close Window, New Tab, New Window and New Incognito Window: always Arkt first, with the reason in place of the choice; any other key Arkt reserves and a recorded key: Arkt first until changed; any other default key: Website first, as before | **exists** (#441). Website first needs a key with Command until the engine tells the others (`reportsPageKeys`) | BH-200, BH-201 |
 | Shortcuts | Extension Shortcuts, first row: Cycle through pinned extensions, Cmd-E | keycaps (read-only) | none | Cmd-E | **exists** (row #597, behaviour #599) | KB-047 |
 | Shortcuts | Extension Shortcuts: one group per extension, record, clear, In Arkt or All Apps | recorder or Set Shortcut pill, scope pop-up per command | Chromium `CommandService` (engine) | the extension's suggestion | **exists** (#597; suspension while recording: engine side #954) | BH-202 |
 | Extensions | Installed list: enable, pin, details (Options..., Keyboard Shortcuts..., Remove...) | toggle, pin button, row click | Chromium extension prefs | n/a | **exists** (#600; engine side #964) | 2.x extensions |
@@ -113,8 +113,8 @@ and translate exceptions (they live in the page's site controls).
   must validate false while Settings is key (the Cmd-W pattern), so the keys reach the Settings window (decision 1).
 - **Changes apply at once**; there is no Save or Cancel. Every value is observed by every window (the
   `ToolbarSetting` pattern: one shared store, weak observers).
-- **Deep links**: other surfaces open a pane directly: the "Edit the shortcut" toast (BH-195) opens Shortcuts with the
-  row selected; the extensions menu's Manage Extensions opens Extensions, and an action's Manage Extension... opens it
+- **Deep links**: other surfaces open a pane directly: the "Edit the shortcut" toast (BH-195) opens Shortcuts
+  searched for the command, with the keyboard on its recorder (#441; waits for the engine's `reportsPageKeys`); the extensions menu's Manage Extensions opens Extensions, and an action's Manage Extension... opens it
   with that extension's details (#600); the recovery toast keeps Show Files.
 
 States designed (each is a prototype hash and a screenshot pair):

@@ -11,6 +11,8 @@ final class LittleArktWindow: NSWindow {
   /// The window's own key equivalents, asked first; true when taken.
   var onKeyEquivalent: (@MainActor (NSEvent) -> Bool)?
   var reservedKeys = ReservedKeys.arkt
+  /// The user's choice per command comes before them (#441).
+  private var shortcutRouter = ShortcutRouter()
   /// Asked first when the key view loop moves on from `view` (#930): Tab past a page's last element or Shift-Tab before
   /// its first ends here (Chromium's `TakeFocus` on this window, with the page's view as the sender). True when the
   /// handler took the keyboard (into the page's infobar strip); false lets the window's key view loop run as usual.
@@ -68,8 +70,8 @@ final class LittleArktWindow: NSWindow {
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     if onKeyEquivalent?(event) == true { return true }
-    if (reservedKeys.matches(event) || ShortcutCatalog.reserves(event, in: NSApp.mainMenu)),
-       NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
+    let turn = shortcutRouter.turn(for: event, in: NSApp.mainMenu, reserved: reservedKeys)
+    if turn.takes(event, in: NSApp.mainMenu) { return true }
     return super.performKeyEquivalent(with: event)
   }
 
@@ -193,6 +195,7 @@ public final class LittleArktEngineHost: EngineWindowHosting {
   public func handleUnhandledKeyDown(_ event: NSEvent, in tab: TabID?) -> Bool {
     guard let controller else { return false }
     return controller.focusInfobarStrip(event, in: tab) || controller.stopLoadingOnEscape(event, in: tab)
+      || ShortcutCatalog.runUnused(event, in: NSApp.mainMenu)
   }
 
   func dispatch(_ command: EngineCommand, disposition: EngineDisposition) {

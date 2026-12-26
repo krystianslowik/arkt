@@ -157,6 +157,8 @@ public final class ShellWindow: NSWindow {
   /// The keys Arkt handles before the focused view. A web page takes every key equivalent first
   /// (`RenderWidgetHostViewCocoa`), so without this a page could swallow Cmd-W or Cmd-Q.
   public var reservedKeys = ReservedKeys.arkt
+  /// The user's choice per command comes before them (#441).
+  private var shortcutRouter = ShortcutRouter()
 
   /// Asked before the reserved keys and the focused view: true when the controller took the key. Keys reserved only in
   /// some states go here, because a main-menu item, even disabled, would swallow its key in the others: Cmd-E while
@@ -168,8 +170,8 @@ public final class ShellWindow: NSWindow {
   /// the first responder), and it covers the FakeEngine build too.
   public override func performKeyEquivalent(with event: NSEvent) -> Bool {
     if keyEquivalentHandler?(event) == true { return true }
-    if (reservedKeys.matches(event) || ShortcutCatalog.reserves(event, in: NSApp.mainMenu)),
-       NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
+    let turn = shortcutRouter.turn(for: event, in: NSApp.mainMenu, reserved: reservedKeys)
+    if turn.takes(event, in: NSApp.mainMenu) { return true }
     return super.performKeyEquivalent(with: event)
   }
 

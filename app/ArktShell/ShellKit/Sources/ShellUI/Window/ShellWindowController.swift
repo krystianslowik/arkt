@@ -108,6 +108,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// Manage Extensions... in the Extensions panel (nil) and an action's Manage Extension... (its extension's id): the
   /// app opens Settings, Extensions, on that extension's row when one is named (#600).
   public var onManageExtensions: (@MainActor (_ extensionID: String?) -> Void)?
+  /// "Edit the shortcut" after a page used one: the app opens Settings, Shortcuts, on that command (#441).
+  public var onEditShortcut: (@MainActor (ShortcutActionID) -> Void)?
   /// Window > Downloads (Cmd-Shift-J) and Show All History (Cmd-Y) open the Library on a section (#132); set by
   /// `DownloadsCenter.attach(to:)`. While nil the engine's own commands run.
   public var onShowLibrary: (@MainActor (LibrarySection) -> Void)?

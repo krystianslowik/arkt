@@ -55,7 +55,7 @@ enum MainMenu {
   }
 
   static func make(commands: AppCommands) -> Built {
-    let main = NSMenu()
+    let main = ShortcutMenu()                                                           // #441
     let services = NSMenu(title: "Services")
     let windows = NSMenu(title: "Window")
     let help = NSMenu(title: "Help")

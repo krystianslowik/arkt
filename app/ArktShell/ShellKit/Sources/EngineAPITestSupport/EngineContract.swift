@@ -105,6 +105,10 @@ public struct EngineHarness {
   public let crashTab: EngineTabAction?
   /// An extension the engine can uninstall, listed in the given windows (rule 27, #721). Nil: not applicable.
   public let removableExtension: RemovableExtension?
+  /// Sends a key down to the page of a tab, which uses it or not (rule 40, #441). Nil: not applicable.
+  public typealias PressPageKey = @MainActor (_ engine: any EngineClient, _ id: TabID, _ event: NSEvent,
+                                              _ used: Bool) async throws -> Void
+  public let pressPageKey: PressPageKey?
 
   public init(makeEngine: @escaping @MainActor () -> any EngineClient,
               pageURL: @escaping @MainActor (String) throws -> URL,
@@ -130,7 +134,8 @@ public struct EngineHarness {
               leaveLink: EngineTabAction? = nil,
               downloads: DownloadDrivers? = nil,
               crashTab: EngineTabAction? = nil,
-              removableExtension: RemovableExtension? = nil) {
+              removableExtension: RemovableExtension? = nil,
+              pressPageKey: PressPageKey? = nil) {
     self.makeEngine = makeEngine; self.pageURL = pageURL; self.settle = settle
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
     self.engineCreateTab = engineCreateTab; self.engineCloseTab = engineCloseTab
@@ -146,13 +151,18 @@ public struct EngineHarness {
     self.downloads = downloads
     self.crashTab = crashTab
     self.removableExtension = removableExtension
+    self.pressPageKey = pressPageKey
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
   /// present.
   public static func inMemory() -> EngineHarness {
     EngineHarness(
-      makeEngine: { InMemoryEngine() },
+      makeEngine: {
+        let engine = InMemoryEngine()
+        engine.reportsPageKeys = true
+        return engine
+      },
       pageURL: { title in URL(string: "arkt-test://page/\(title)")! },
       settle: { engine, id in
         guard let engine = engine as? InMemoryEngine, let url = engine.snapshot(of: id)?.url else { return }
@@ -205,7 +215,8 @@ public struct EngineHarness {
         let action = ExtensionAction(id: "contract-removable", name: "Contract removable")
         for window in windows { engine.setExtensionActions(engine.extensionActions(in: window) + [action], in: window) }
         return action.extensionID
-      }
+      },
+      pressPageKey: { engine, tab, event, used in try inMemory(engine).pressPageKey(event, in: tab, used: used) }
     )
   }
 
@@ -324,6 +335,12 @@ public struct EngineHarness {
 ///     text, and nil again once the user clears it by a click, a new document commits or the tab closes; another tab
 ///     keeps its own. A script that removes the selection is not covered: Chromium may go on reporting the old text.
 ///     Needs `findPage` and `selectText`. (Rules 28 to 33 belong to other open work.)
+///
+/// 40. Shortcuts in a page (#441). With `reportsPageKeys` each key down with Command or Control, and each F1 to F20,
+///     that goes to a page is told to its window's host once, with the tab: `keyDownUsedByPage` when the page used it
+///     (`preventDefault`, or an editing command of its own), else `handleUnhandledKeyDown`. An unused one with Command
+///     goes to the main menu instead. Typing is never told. Needs `pressPageKey`. Not applicable to an engine whose
+///     `reportsPageKeys` is false.
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

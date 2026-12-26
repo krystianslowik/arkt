@@ -27,6 +27,7 @@ on Chromium 160, the password prompt (#632).** Everything else uses seams Chromi
 | 9 | Pointer lock hint | #626 | 9 | S | none | #613 |
 | 10 | macOS permission states, leftovers | #133, #265 | 6.1, 6.3 | S | none | a person at a clean macOS user |
 | 11 | Docked Developer Tools | #996 | 11 | L | 1 file | design |
+| 12 | Shortcuts a page used or left | #441 | 14 | S | none expected | nothing |
 | - | Remaining Chromium windows | #122 | 12 | - | - | tracker |
 | - | Cookie banners | #636 | 13 | - | - | not in version 1 |
 
@@ -811,3 +812,29 @@ user meets without asking for anything.
 
 **Decided:** not in version 1. Chromium has no blocker for them, so it would take a filter list or a bundled extension. There is no
 engine work, and the row should not appear in Settings.
+
+## 14. Shortcuts a page used or left (#441)
+
+**Result:** Settings can give a page the first turn for a shortcut, and Arkt says so when a page takes one. The shell half is built;
+it works today for keys with Command. The engine half is contract rule 40, `reportsPageKeys`. Size S, no patch expected.
+
+1. **Left by the page:** `ArktBrowserWindow::HandleKeyboardEvent` already gives an unused key with Command to the main menu, and
+   `ForwardUnhandledKeyDown` tells the shell an unused Esc or F6. Let it also tell keys with Control, and F1 to F20. (read in our source)
+2. **Used by the page:** call `keyDownUsedByPage` for the keys of `NSEvent.isPageShortcut` that the page handled. Where Chromium tells this
+   was not read. The first place to look is `RenderWidgetHost::InputEventObserver`, which hears each acknowledged event. (assumption)
+3. **Never tell typing.** Only keys with Command or Control, and F1 to F20, leave the engine.
+4. **Not the docked Developer Tools (#1261).** A key they use is not used by the page: do not tell it, or Command-F in the tools shows
+   the toast.
+5. **Give back the same event.** The shell knows a late answer by the event's own time, so "Press twice" runs the command once.
+
+**Keys the engine keeps for itself.** Only six commands are fixed: Quit, Close Tab, Close Window, New Tab, New Window and New Incognito
+Window. The user can give every other key to the page. Chromium also reserves keys before the page sees them (`IsReservedCommandOrKey`),
+and it does not ask the shell. Check that a key the user gave away, such as Command-L or Command-D, really reaches the page, and list each
+one that does not. (assumption)
+
+Text editing keys (Command-C and the like) count as used by the page. The shell shows nothing for them, because they are not commands
+that Settings can change.
+
+**Smoke:** a page that cancels Command-S shows the toast once; a page that does not lets Save Page As open. With Press twice, the first
+Command-S goes to the page and the second within a second opens Save Page As, once. On a page that leaves the key, two quick presses
+open it once too. The same with a Control key.

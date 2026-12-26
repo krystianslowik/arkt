@@ -71,6 +71,9 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   private var undoReporter: FieldUndoReporter?
   var shortcutSections: [ShortcutCatalog.Section] = []
   var shortcutRecorders: [ShortcutActionID: NSButton] = [:]
+  /// Who gets the key first (#441): the pop-ups of the changed rows, and the same choice in each row's context menu.
+  var shortcutPriorityPopUps: [ShortcutActionID: SettingsPopUpButton] = [:]
+  var shortcutPriorityItems: [ShortcutActionID: [ShortcutPriority: NSMenuItem]] = [:]
   var shortcutResetAll: NSButton?
   var shortcutObserver: UUID?
   var shortcutConflictView: NSView?
