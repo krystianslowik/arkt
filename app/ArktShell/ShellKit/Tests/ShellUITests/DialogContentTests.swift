@@ -95,6 +95,10 @@ struct DialogContentTests {
     #expect(content.primaryTitle == "Close" && content.cancelTitle == "Keep" && content.isDestructive)
     #expect(content.defaultButton == .cancel && content.escapeAnswersCancel, "Return and Escape both keep it")
     #expect(content.primaryHelp == "Stops the downloads and closes the window")
+    let ofOneProfile = DialogContent.closeIncognito(stoppingDownloads: count, othersStayOpen: true)
+    #expect(ofOneProfile.title == title)
+    #expect(ofOneProfile.paragraphs.map(\.text)
+      == ["This is the last Incognito window of its profile. Its downloads that haven't finished will stop."])
   }
 
   // MARK: Crash report ask (#129)

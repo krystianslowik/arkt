@@ -156,7 +156,7 @@ public final class ShellWindowSet {
   public var runningDownloadCount: Int { downloads?.model.runningCount ?? 0 }
 
   private func connectIncognitoClose() {
-    incognitoClose.runningDownloads = { [weak self] in self?.downloads?.model.runningIncognitoCount ?? 0 }
+    incognitoClose.runningDownloads = { [weak self] in self?.downloads?.model.runningIncognitoCount(of: $0) ?? 0 }
     incognitoClose.windows = { [weak self] in self?.controllers ?? [] }
     incognitoClose.restart = sidebarBanner
   }

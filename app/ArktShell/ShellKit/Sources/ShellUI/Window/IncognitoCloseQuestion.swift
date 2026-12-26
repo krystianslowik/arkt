@@ -4,10 +4,11 @@ import EngineAPI
 /// The question before the last Incognito window closes while downloads started in Incognito windows run (#557):
 /// the engine ends their profile with that window, and the downloads with it. One sheet on the window, in the look of
 /// the quit question (#928). A quit or a restart takes it away and asks its own question; a logout asks nothing.
+/// Each profile has an Incognito profile of its own (#101), so windows and downloads count per profile.
 @MainActor
 public final class IncognitoCloseQuestion {
-  /// The downloads the close would stop, over all windows. The window set connects it.
-  var runningDownloads: @MainActor () -> Int = { 0 }
+  /// The downloads the close of a profile's last Incognito window would stop. The window set connects it.
+  var runningDownloads: @MainActor (EngineProfileID) -> Int = { _ in 0 }
   /// The open windows. The window set connects it.
   var windows: @MainActor () -> [ShellWindowController] = { [] }
   /// The update banner's restart question: only one of the two is open.
@@ -37,33 +38,43 @@ public final class IncognitoCloseQuestion {
   /// `page`: only this page of it closes. The window goes after it when its other pages are closing already, each
   /// perhaps still at its "Leave this page?".
   func allowsClose(of controller: ShellWindowController, page: TabID? = nil) -> Bool {
-    guard !isAnswered, let window = controller.window, endsIncognito(controller, page: page) else { return true }
-    let count = runningDownloads()
+    guard !isAnswered, let window = controller.window, let profile = self.profile(of: controller),
+          endsIncognito(of: profile, controller, page: page) else { return true }
+    let count = runningDownloads(profile)
     guard count > 0 else { return true }
     guard !isQuitAsking(), restart?.bringForward() != true, window.attachedSheet == nil else { return false }
-    ask(controller, page: page, on: window, stopping: count)
+    withdraw()                                        // the question of another profile's window: that one stays open
+    let others = windows().contains { $0 !== controller && self.profile(of: $0).map { $0 != profile } ?? false }
+    ask(controller, page: page, on: window,
+        content: .closeIncognito(stoppingDownloads: count, othersStayOpen: others))
     return false
   }
 
-  /// `controller` is the last Incognito window that keeps a page after this close. A page that is closing already does
-  /// not keep the profile, nor does a window that is.
-  private func endsIncognito(_ controller: ShellWindowController, page: TabID?) -> Bool {
-    func isOpen(_ window: ShellWindowController) -> Bool {
-      window.sidebarController.presentation == .incognito && window.engineWindow != nil
-        && window.lifecycle.phase == .open
-    }
+  /// The profile an open Incognito window belongs to; nil for any other window. The engine is asked, as a window it
+  /// opened itself keeps Default's slot.
+  private func profile(of controller: ShellWindowController) -> EngineProfileID? {
+    guard controller.sidebarController.presentation == .incognito,
+          controller.lifecycle.phase == .open else { return nil }
+    return controller.engineWindow.map { controller.engine.profile(of: $0) }
+  }
+
+  /// `controller` is the last Incognito window of `profile` that keeps a page after this close. A page that is closing
+  /// already does not keep the Incognito session, nor does a window that is.
+  private func endsIncognito(of profile: EngineProfileID, _ controller: ShellWindowController,
+                             page: TabID?) -> Bool {
     func keepsPage(_ window: ShellWindowController) -> Bool {
-      isOpen(window) && window.privatePageOrder.pages.contains {
+      self.profile(of: window) == profile && window.privatePageOrder.pages.contains {
         $0 != page && window.engine.snapshot(of: $0)?.isClosing == false
       }
     }
-    guard isOpen(controller), page == nil || !keepsPage(controller) else { return false }
+    guard page == nil || !keepsPage(controller) else { return false }
     return !windows().contains { $0 !== controller && keepsPage($0) }
   }
 
   /// The text stays as asked when downloads finish meanwhile; Close then just closes.
-  private func ask(_ controller: ShellWindowController, page: TabID?, on window: NSWindow, stopping count: Int) {
-    let sheet = DialogSheet(content: .closeIncognito(stoppingDownloads: count))
+  private func ask(_ controller: ShellWindowController, page: TabID?, on window: NSWindow,
+                   content: DialogContent) {
+    let sheet = DialogSheet(content: content)
     // Else AppKit refuses a quit while the sheet is up, before Arkt hears of it.
     sheet.window?.preventsApplicationTerminationWhenModal = false
     sheet.onAnswer = { [weak self, weak controller] answer in
