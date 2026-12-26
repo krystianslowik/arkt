@@ -405,6 +405,27 @@ final class PeekToolbarTests: XCTestCase {
     XCTAssertEqual(harness.url(source), Self.porto)
   }
 
+  /// A web search typed for a Peek is told from an address there too (#819), in a normal and in a private window.
+  func testASearchForAPeekIsToldFromAnAddress() throws {
+    for incognito in [false, true] {
+      let harness = try Harness()
+      defer { harness.controller.close() }
+      if incognito { harness.controller.makeIncognito() }
+      harness.controller.open(Self.mail, inNewTab: true)
+      let source = try XCTUnwrap(harness.controller.currentTab)
+      harness.peek.open(Self.atlas, from: source)
+      harness.settle()
+      let tab = try XCTUnwrap(harness.peek.session).tab
+      for text in ["tide tables", "atlas.example/porto"] {
+        harness.controller.openLocation(nil)
+        harness.bar.setQueryForTesting(text)
+        harness.bar.commit()
+      }
+      XCTAssertEqual(harness.engine.addressBarNavigations.map(\.tab), [tab, tab], "incognito \(incognito)")
+      XCTAssertEqual(harness.engine.addressBarNavigations.map(\.isSearch), [true, false], "incognito \(incognito)")
+    }
+  }
+
   /// Cmd-L on a Peek, then another Peek takes its place, or it hides with its source: the address opens in a new tab;
   /// neither the other Peek nor the tab shown now takes it.
   func testAnAddressForAPeekNeverGoesToAnotherPage() throws {
