@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 import XCTest
 import EngineAPI
 @testable import FakeEngineKit
@@ -49,6 +50,30 @@ final class FakeEngineContractTests: XCTestCase {
   func testHistoryAvailabilityIsReported() async throws { try await EngineContract.historyAvailabilityIsReported(harness) }
   func testHistoryEntriesAndOffsetNavigation() async throws { try await EngineContract.historyEntriesAndOffsetNavigation(harness) }
   func testDuplicateTabCopiesURLTitleAndHistory() async throws { try await EngineContract.duplicateTabCopiesURLTitleAndHistory(harness) }
+  func testATabOpensWithItsSavedList() async throws { try await EngineContract.aTabOpensWithItsSavedList(harness) }
+  func testAListWithoutACurrentEntryOpensNoTab() async throws {
+    try await EngineContract.aListWithoutACurrentEntryOpensNoTab(harness)
+  }
+
+  /// A page the page itself opens, as a link does, joins a restored list (#612).
+  func testAPageOpenedFromARestoredPageJoinsTheList() async throws {
+    let engine = FakeEngine()
+    let pages = try ["RestoredA", "RestoredB", "RestoredC"].map {
+      HistoryEntry(url: try harness.pageURL($0), title: $0)
+    }
+    let window = engine.createWindow(host: harness.makeWindowHost())
+    let id = try XCTUnwrap(engine.createTab(history: TabHistoryList(entries: pages, current: 1), in: window))
+    try await harness.settle(engine, id)
+    let next = try harness.pageURL("Linked")
+    let web = try XCTUnwrap(engine.contentView(for: id) as? WKWebView)
+    web.evaluateJavaScript("location.href = '\(next.absoluteString)'", completionHandler: nil)
+    try await EngineContract.waitUntil(timeout: .seconds(10)) { engine.history(of: id)?.back.count == 2 }
+    try await harness.settle(engine, id)
+    let list = try XCTUnwrap(engine.historyList(of: id))
+    XCTAssertEqual(list.entries.map(\.url), [pages[0].url, pages[1].url, next])
+    XCTAssertEqual(list.current, 2)
+  }
+
   // Rules 11, 12 and 15 apply; 13, 14 and 16 need engine drivers FakeEngine does not have and are skipped.
   func testWindowIsListedAndAnnounced() async throws { try await EngineContract.windowIsListedAndAnnounced(harness) }
   func testCloseWindowClosesItsTabsThenReportsWindowClosed() async throws {
