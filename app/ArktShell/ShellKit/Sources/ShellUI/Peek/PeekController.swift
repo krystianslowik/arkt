@@ -47,7 +47,13 @@ public enum PeekCloseKind: Equatable, Sendable {
 public final class PeekController {
   static let logger = Logger(subsystem: ShellSignposts.subsystem, category: "peek")
   unowned let shell: ShellWindowController
-  public private(set) var session: PeekSession?
+  public private(set) var session: PeekSession? {
+    didSet {
+      // #1197: the covered page's question waits. The end of a session refreshes once its page left (`removeOverlay`).
+      guard let session, session.tab != oldValue?.tab || session.phase != oldValue?.phase else { return }
+      shell.messageCards.refresh()
+    }
+  }
   public private(set) var overlay: PeekOverlayView?
   /// Peeks kept while their source tab is not shown, by source tab: at most one per source (#348).
   public private(set) var hiddenPeeks: [TabID: HiddenPeek] = [:]
@@ -632,6 +638,7 @@ public final class PeekController {
     overlay?.card.unmount()
     overlay?.removeFromSuperview()
     overlay = nil
+    shell.messageCards.refresh()
   }
 
   // MARK: - Across tab and Space switches (#348)

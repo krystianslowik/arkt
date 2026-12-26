@@ -47,12 +47,12 @@ extension ShellWindowController {
     infobarStrips.refresh()
     refreshInfobarHeights()
     javaScriptDialogs.refresh()
-    permissionPrompts.refresh()
+    messageCards.refresh()
     statusPill.refresh()
     placeSheetAgain()
   }
 
-  /// What a dialog or a permission question of `tab` points at: its page while that is on screen, and the whole page
+  /// What a dialog or a message card of `tab` points at: its page while that is on screen, and the whole page
   /// area of its card while docked tools leave the page too little room.
   func pageMessageAnchor(of tab: TabID) -> NSView? {
     if let anchor = card(showing: tab)?.pageMessageAnchor, anchor.window != nil, !anchor.isHiddenOrHasHiddenAncestor {
@@ -64,8 +64,8 @@ extension ShellWindowController {
     return view
   }
 
-  /// An F6 that neither the page nor the tools used: from the page to its docked tools, from there to the infobar
-  /// strip, and from the strip (which handles its own F6) or without one back to the page.
+  /// An F6 that neither the page nor the tools used: from the page to its docked tools, from there to the card or
+  /// infobar strip over the page (which handle their own F6), and without one back to the page.
   func moveKeyboardOnF6(_ event: NSEvent, in tab: TabID?) -> Bool {
     guard InfobarPanel.isStripShortcut(event), !peek.isOpen, let current = currentTab, tab == nil || tab == current,
           let tools = card(showing: current)?.dockedTools else { return focusInfobarStrip(event, in: tab) }

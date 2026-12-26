@@ -89,7 +89,7 @@ struct HintAndFocusTokensTests {
   /// Theme creator: the ring sits on the popover surface, and over the slider's track where it crosses it.
   @Test(arguments: flavors)
   func focusRingStandsOutOnTheThemeCreator(flavor: ThemeFlavor) {
-    let surface = ShellTokens.themePopoverSurface.resolve(flavor)
+    let surface = ShellTokens.panelSurface.resolve(flavor)
     let track = ShellContrastProbe.over(ShellTokens.sidebarItemHovered.resolve(flavor), surface)
     for (name, base) in [("surface", surface), ("track", track)] {
       let ratio = ShellContrastProbe.ratio(ShellTokens.focusRing.resolve(flavor), onOpaque: base)
@@ -101,7 +101,7 @@ struct HintAndFocusTokensTests {
   @Test(arguments: flavors)
   func theSelectedSwatchRingStandsOutOnThePopover(flavor: ThemeFlavor) {
     let ratio = ShellContrastProbe.ratio(ShellTokens.primaryText.resolve(flavor),
-                                         onOpaque: ShellTokens.themePopoverSurface.resolve(flavor))
+                                         onOpaque: ShellTokens.panelSurface.resolve(flavor))
     #expect(ratio >= Contrast.minimumNonText, "selected swatch \(flavor): \(ratio)")
   }
 
@@ -147,6 +147,7 @@ struct HintAndFocusTokensTests {
     let brand = BrandTokens.surfaceBrand.resolve(flavor)
     let surfaces: [(String, RGBA)] = [
       ("find bar", brand), ("library", AlertTokens.dialogSurface.resolve(flavor)),
+      ("panel", ShellTokens.panelSurface.resolve(flavor)),
       ("download row", ShellContrastProbe.over(DownloadsTokens.rowFill.resolve(flavor), brand)),
       ("current rail item", ShellContrastProbe.over(ShellTokens.tabCurrent.resolve(flavor), brand)),
       ("import list", ShellContrastProbe.over(ArchiveTokens.listField.resolve(flavor), brand)),

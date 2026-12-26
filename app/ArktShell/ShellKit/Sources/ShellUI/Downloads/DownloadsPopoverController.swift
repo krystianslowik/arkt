@@ -15,16 +15,13 @@ final class DownloadsPopoverController: NSObject {
   /// What one show owns. Dropped as a whole when the popover closes.
   @MainActor
   final class Session {
-    let panel: DialogWindow
-    let container: NSView
+    let shell: PopoverPanel
     let view: DownloadsPopoverView
     let monitor: Any?
     let observation: DownloadsObservation
 
-    init(panel: DialogWindow, container: NSView, view: DownloadsPopoverView, monitor: Any?,
-         observation: DownloadsObservation) {
-      self.panel = panel
-      self.container = container
+    init(shell: PopoverPanel, view: DownloadsPopoverView, monitor: Any?, observation: DownloadsObservation) {
+      self.shell = shell
       self.view = view
       self.monitor = monitor
       self.observation = observation
@@ -98,9 +95,10 @@ final class DownloadsPopoverController: NSObject {
     }
   }
 
-  var panel: DialogWindow? { session?.panel }
+  var shell: PopoverPanel? { session?.shell }
+  var panel: DialogWindow? { session?.shell.panel }
   var contentView: DownloadsPopoverView? { session?.view }
-  var isShown: Bool { session?.panel.isVisible == true }
+  var isShown: Bool { session?.shell.panel.isVisible == true }
 
   // MARK: Events
 
@@ -157,57 +155,31 @@ final class DownloadsPopoverController: NSObject {
     view.onClear = { [weak self] in self?.model.clearList() }
     view.showKey(ShortcutCatalog.keyText(for: ShortcutCommands.downloads))
     view.reload(model.recent(limit: DownloadsMetrics.recentLimit), canClear: canClear)
-    let size = NSSize(width: DownloadsMetrics.popoverWidth, height: view.preferredHeight)
-    view.frame = NSRect(origin: .zero, size: size)
-    let window = DialogWindow(contentRect: NSRect(origin: .zero, size: size),
-                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    window.isOpaque = false
-    window.backgroundColor = .clear
-    window.hasShadow = true
-    window.becomesKeyOnlyIfNeeded = true
-    window.setAccessibilitySubrole(.dialog)
-    window.setAccessibilityLabel("Downloads")
-    let container = NSView(frame: NSRect(origin: .zero, size: size))
-    container.wantsLayer = true
-    container.layer?.cornerRadius = DownloadsMetrics.popoverCorner
-    container.layer?.cornerCurve = .continuous
-    container.layer?.masksToBounds = true
-    container.layer?.borderWidth = 0.5
-    view.autoresizingMask = [.width, .height]
-    container.addSubview(view)
-    window.contentView = container
-    window.onEscape = { [weak self] in self?.hide(keyboard: true); return true }
-    restyle(container)
-    window.setFrame(frame(for: size, anchoredTo: button), display: false)
-    parent.addChildWindow(window, ordered: .above)
-    window.orderFront(nil)
-    if takesKey { window.makeKey() }
-    let session = Session(panel: window, container: container, view: view,
-                          monitor: installMonitor(), observation: model.addObserver { [weak self] _ in self?.modelChanged() })
-    phase = .open(session)
-    playAppearance(on: container)
+    view.frame = NSRect(x: 0, y: 0, width: DownloadsMetrics.popoverWidth, height: view.preferredHeight)
+    let shell = PopoverPanel(content: view, label: "Downloads")
+    shell.panel.onEscape = { [weak self] in self?.hide(keyboard: true); return true }
+    OpenPopover.willOpen(self, in: parent) { [weak self] in self?.hide(keyboard: false) }
+    place(shell, height: view.preferredHeight, at: button)
+    shell.follow(parent) { [weak self] in
+      guard let self, let session, let button = self.button else { return }
+      button.window?.contentView?.layoutSubtreeIfNeeded()
+      place(session.shell, height: session.view.preferredHeight, at: button)
+    }
+    shell.show(over: parent, takesKey: takesKey, reduceMotion: reduceMotion())
+    OpenPopover.didOpen(self, view: shell.body)
+    button.isOpen = true
+    phase = .open(Session(shell: shell, view: view, monitor: installMonitor(),
+                          observation: model.addObserver { [weak self] _ in self?.modelChanged() }))
   }
 
-  /// Leaves `session` and moves to `closed`: the panel fades out (at once for the keyboard or under Reduce Motion), and
-  /// with it goes the view.
+  /// Leaves `session` and moves to `closed`: the panel fades out, at once for the keyboard.
   private func close(_ session: Session, keyboard: Bool) {
     phase = .closed
-    let window = session.panel
-    let wasKey = window.isKeyWindow
+    let wasKey = session.shell.panel.isKeyWindow
     detach(session)
-    let leave = { @MainActor in
-      window.parent?.removeChildWindow(window)
-      window.orderOut(nil)
-      session.view.removeFromSuperview()
-    }
-    if keyboard || reduceMotion() || window.parent == nil {
-      leave()
-    } else {
-      NSAnimationContext.runAnimationGroup({ context in
-        context.duration = DownloadsMotion.popoverExitDuration
-        window.animator().alphaValue = 0
-      }, completionHandler: { MainActor.assumeIsolated { leave() } })
-    }
+    OpenPopover.didClose(self)
+    session.shell.leave(atOnce: keyboard)
+    button?.isOpen = false
     if wasKey || keyboard { button?.window?.makeFirstResponder(button) }
   }
 
@@ -217,14 +189,13 @@ final class DownloadsPopoverController: NSObject {
     session.observation.cancel()
   }
 
-  /// The panel's frame: left edge on the button's, `popoverGap` above it, kept inside the window.
-  private func frame(for size: NSSize, anchoredTo button: LibraryButton) -> NSRect {
-    let anchor = button.window?.convertToScreen(button.convert(button.bounds, to: nil)) ?? .zero
-    var origin = NSPoint(x: anchor.minX - 6, y: anchor.maxY + DownloadsMetrics.popoverGap)
-    if let parent = button.window?.frame {
-      origin.x = min(max(origin.x, parent.minX + 8), max(parent.minX + 8, parent.maxX - size.width - 8))
-    }
-    return NSRect(origin: origin, size: size)
+  /// Above the button, the panel's left edge on the sidebar rows', as far in as they are.
+  private func place(_ shell: PopoverPanel, height: CGFloat, at button: LibraryButton) {
+    guard let parent = button.window else { return }
+    button.superview?.layoutSubtreeIfNeeded()         // the first download brings the button in
+    let control = button.convert(button.bounds, to: nil)
+    shell.place(NSSize(width: DownloadsMetrics.popoverWidth, height: height), at: control, in: parent,
+                sides: [.above, .below], lead: control.midX - SidebarMetrics.horizontalPadding)
   }
 
   private var canClear: Bool { model.items.contains { $0.state.isFinished && !$0.dangerType.needsSheet } }
@@ -235,11 +206,7 @@ final class DownloadsPopoverController: NSObject {
     guard let session, let button else { return }
     let changed = session.view.reload(model.recent(limit: DownloadsMetrics.recentLimit), canClear: canClear)
     guard changed else { return }
-    let size = NSSize(width: DownloadsMetrics.popoverWidth, height: session.view.preferredHeight)
-    var frame = session.panel.frame
-    frame.size = size
-    frame.origin = self.frame(for: size, anchoredTo: button).origin
-    session.panel.setFrame(frame, display: true)
+    place(session.shell, height: session.view.preferredHeight, at: button)
   }
 
   private func perform(_ action: DownloadRowAction, _ id: DownloadID) {
@@ -265,43 +232,6 @@ final class DownloadsPopoverController: NSObject {
     }
   }
 
-  // MARK: Motion
-
-  private func restyle(_ container: NSView) {
-    let flavor = container.archiveFlavor
-    container.layer?.backgroundColor = AlertTokens.dialogSurface.resolve(flavor).cgColor
-    container.layer?.borderColor = AlertTokens.overlayEdge.resolve(flavor).cgColor
-  }
-
-  /// Scale 0.97 to 1 from the corner nearest the button, with a 0.22 s fade (Reduce Motion: the fade, 0.15 s).
-  private func playAppearance(on container: NSView) {
-    guard let layer = container.layer else { return }
-    layer.removeAnimation(forKey: "appear.opacity")
-    layer.removeAnimation(forKey: "appear.transform")
-    let step = DownloadsMotion.popoverAppears(reduceMotion: reduceMotion())
-    let fade = CABasicAnimation(keyPath: "opacity")
-    fade.fromValue = 0
-    fade.toValue = 1
-    fade.duration = step.duration
-    fade.timingFunction = step.curve.timingFunction
-    layer.add(fade, forKey: "appear.opacity")
-    guard step.scale != 1 else { return }
-    let bounds = layer.bounds
-    let from = DialogMotion.transform(scale: step.scale, offsetY: 0, about: CGPoint(x: 0, y: 0), bounds: bounds,
-                                      layerAnchor: layer.anchorPoint)
-    let grow = CABasicAnimation(keyPath: "transform")
-    grow.fromValue = NSValue(caTransform3D: from)
-    grow.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-    grow.duration = step.duration
-    grow.timingFunction = step.curve.timingFunction
-    layer.add(grow, forKey: "appear.transform")
-  }
-
   /// The entrance animations on the open panel's layer, for tests.
-  var entranceAnimations: [String: CABasicAnimation] {
-    guard let layer = session?.container.layer else { return [:] }
-    var found: [String: CABasicAnimation] = [:]
-    for key in layer.animationKeys() ?? [] { found[key] = layer.animation(forKey: key) as? CABasicAnimation }
-    return found
-  }
+  var entranceAnimations: [String: CABasicAnimation] { shell?.entranceAnimations ?? [:] }
 }

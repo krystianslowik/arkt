@@ -43,8 +43,9 @@ enum DockedToolsGeometry {
     let (origin, size) = (layout.page.origin, layout.page.size)
     guard [origin.x, origin.y, size.width, size.height].allSatisfy(\.isFinite) else { return area }
     guard size.width > 0, size.height > 0 else { return nil }
-    let page = CGRect(x: tools.minX + origin.x, y: tools.maxY - origin.y - size.height, width: size.width,
-                      height: size.height).intersection(area)
+    let left: CGFloat = tools.minX + origin.x
+    let bottom: CGFloat = tools.maxY - origin.y - size.height
+    let page = CGRect(x: left, y: bottom, width: size.width, height: size.height).intersection(area)
     return page.isNull || page.width < 1 || page.height < 1 ? nil : page
   }
 }

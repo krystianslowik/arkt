@@ -47,8 +47,8 @@ final class DockedToolsWindowTests: XCTestCase {
     controller.rootView.split.reduceMotion = { true }
     controller.rootView.reduceMotion = { true }
     controller.peek.reduceMotion = { true }
-    controller.permissionPrompts.reduceMotion = { true }
-    controller.permissionPrompts.isOnScreen = { true }
+    controller.messageCards.reduceMotion = { true }
+    controller.messageCards.isOnScreen = { true }
     layout(controller)
     return controller
   }
@@ -260,6 +260,69 @@ final class DockedToolsWindowTests: XCTestCase {
     try assertFits(controller.rootView.split.paneCards[1], right, "the right pane again")
   }
 
+  /// A pane dragged to the other side of the split takes its tools along.
+  func testADraggedPaneTakesItsToolsAlong() throws {
+    let controller = makeWindow(width: 1700)
+    _ = try shown(controller, world.panes[0])
+    let tab = try XCTUnwrap(controller.engineTab(of: world.panes[0]))
+    let other = try XCTUnwrap(controller.engineTab(of: world.panes[1]))
+    engine.dockTools(of: tab, .bottom)
+    let view = try XCTUnwrap(engine.inMemoryTools(of: tab)).view
+    let outline = try XCTUnwrap(controller.sidebarController.currentPage?.outlineController)
+    outline.draggingSessionWillBegin(items: [outline.item(for: world.panes[0])])
+    let overlay = try XCTUnwrap(controller.splitState.dropOverlay)
+    let right = CGPoint(x: overlay.bounds.minX + overlay.bounds.width * 0.9, y: overlay.bounds.midY)
+    XCTAssertTrue(overlay.drop(node: world.panes[0], at: right))
+    outline.draggingSessionEnded()
+    waitUntil("the moved pane is the second") { controller.splitState.panes == [world.panes[1], world.panes[0]] }
+    layout(controller)
+    let cards = controller.rootView.split.paneCards
+    XCTAssertNil(cards[0].dockedTools)
+    XCTAssertTrue(cards[0].contentView === (try page(other)))
+    try assertFits(cards[1], tab, "the moved pane")
+    XCTAssertTrue(cards[1].dockedTools?.tools.view === view)
+  }
+
+  /// The pane's X keeps to the page's part, also a narrow one, and never lies over the tools for the pointer. VoiceOver
+  /// and the keyboard still reach it.
+  func testThePanesCloseButtonNeverCoversTheTools() throws {
+    let controller = makeWindow(width: 1700)
+    controller.toolbarSetting.isVisible = false
+    _ = try shown(controller, world.panes[0])
+    let tab = try XCTUnwrap(controller.engineTab(of: world.panes[0]))
+    let card = controller.rootView.split.paneCards[0]
+    let button = try XCTUnwrap(card.closeButton)
+    button.reducesMotion = { true }
+    let window = try XCTUnwrap(controller.window)
+    func hover(_ type: NSEvent.EventType) throws {
+      let event = try XCTUnwrap(NSEvent.enterExitEvent(
+        with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+        eventNumber: 0, trackingNumber: 0, userData: nil))
+      if type == .mouseEntered { card.mouseEntered(with: event) } else { card.mouseExited(with: event) }
+    }
+    engine.dockTools(of: tab, .right, length: 5000)
+    let part = try page(tab).frame
+    XCTAssertLessThan(part.width, 240)
+    XCTAssertTrue(part.contains(button.frame), "\(button.frame) leaves the page's part \(part)")
+    try hover(.mouseEntered)
+    XCTAssertTrue(button.isRevealed)
+
+    engine.setToolsHidePage(true, in: tab)
+    XCTAssertFalse(button.isRevealed, "no room: the pointer does not show it")
+    XCTAssertNil(button.hitTest(button.frame.origin), "clicks go to the tools")
+    XCTAssertFalse(button.isHidden, "VoiceOver still finds it")
+    XCTAssertTrue(card.bounds.contains(button.frame))
+    button.onFocusChange?(true)
+    XCTAssertTrue(button.isRevealed, "keyboard focus shows it")
+    button.onFocusChange?(false)
+    XCTAssertFalse(button.isRevealed)
+
+    engine.setToolsHidePage(false, in: tab)
+    XCTAssertTrue(button.isRevealed, "the pointer is still over the pane")
+    try hover(.mouseExited)
+    XCTAssertFalse(button.isRevealed)
+  }
+
   /// A pane with tools beside its page stops at 490 when the gap is dragged; without them at 240.
   func testDraggingTheGapKeepsRoomForTheTools() throws {
     let controller = makeWindow(width: 1700)
@@ -339,7 +402,7 @@ final class DockedToolsWindowTests: XCTestCase {
     _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.notifications]))
     let window = try XCTUnwrap(controller.window)
     let card = controller.rootView.card
-    let panel = try XCTUnwrap(controller.permissionPrompts.panel(for: tab)).panel
+    let panel = try XCTUnwrap(controller.messageCards.panel(for: tab)).panel
     func onScreen(_ view: NSView) -> NSRect { window.convertToScreen(view.convert(view.bounds, to: nil)) }
     XCTAssertGreaterThanOrEqual(panel.frame.minX, onScreen(try page(tab)).minX)
     XCTAssertTrue(controller.pageMessageAnchor(of: tab) === (try page(tab)))
@@ -349,7 +412,7 @@ final class DockedToolsWindowTests: XCTestCase {
     let anchor = try XCTUnwrap(controller.pageMessageAnchor(of: tab))
     XCTAssertFalse(anchor === (try page(tab)))
     XCTAssertEqual(onScreen(anchor), onScreen(card))
-    XCTAssertNotNil(controller.permissionPrompts.panel(for: tab), "the question stays up")
+    XCTAssertNotNil(controller.messageCards.panel(for: tab), "the question stays up")
   }
 
   // MARK: Keyboard and VoiceOver
@@ -382,20 +445,40 @@ final class DockedToolsWindowTests: XCTestCase {
     XCTAssertTrue(window.firstResponder === (try page(tab)))
   }
 
-  /// Cmd-Shift-D reaches the tools while they have the keyboard, and not otherwise.
+  /// Records that the menu got Cmd-Shift-D.
+  private final class MenuTarget: NSObject {
+    var count = 0
+    @objc func chosen(_ sender: Any?) { count += 1 }
+  }
+
+  /// Cmd-Shift-D reaches the tools before the menu while they have the keyboard, also when it is reserved for the menu
+  /// (a user gave it to another command), and the menu otherwise.
   func testTheToolsGetTheirDockShortcutFirst() throws {
     let controller = makeWindow()
     let tab = try shown(controller, world.today[0])
-    let window = try XCTUnwrap(controller.window)
+    let window = try XCTUnwrap(controller.window as? ShellWindow)
+    let target = MenuTarget()
+    let menu = NSMenu(), submenu = NSMenu()
+    menu.addItem(withTitle: "View", action: nil, keyEquivalent: "").submenu = submenu
+    let item = submenu.addItem(withTitle: "Other", action: #selector(MenuTarget.chosen(_:)), keyEquivalent: "d")
+    item.keyEquivalentModifierMask = [.command, .shift]
+    item.target = target
+    let saved = NSApp.mainMenu
+    NSApp.mainMenu = menu
+    defer { NSApp.mainMenu = saved }
+    window.reservedKeys = ReservedKeys([.init(keyCode: kVK_ANSI_D, character: "d", modifiers: [.command, .shift])])
+
     engine.dockTools(of: tab, .right)
     let placeholder = try XCTUnwrap(engine.inMemoryTools(of: tab)).placeholder
     placeholder.usedKeys = ["d"]
     let shortcut = try key(kVK_ANSI_D, "d", [.command, .shift], in: window)
     XCTAssertTrue(window.performKeyEquivalent(with: shortcut))
     XCTAssertEqual(placeholder.takenKeys, ["d"])
+    XCTAssertEqual(target.count, 0)
     engine.focusPage(of: tab)
-    _ = window.performKeyEquivalent(with: shortcut)
+    XCTAssertTrue(window.performKeyEquivalent(with: shortcut))
     XCTAssertEqual(placeholder.takenKeys, ["d"])
+    XCTAssertEqual(target.count, 1)
   }
 
   func testVoiceOverReadsTheToolsAsAGroup() throws {

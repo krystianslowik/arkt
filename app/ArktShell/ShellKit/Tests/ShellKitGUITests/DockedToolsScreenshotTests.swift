@@ -74,7 +74,6 @@ final class DockedToolsScreenshotTests: XCTestCase {
       controller.showWindow(nil)
       window.setFrame(NSRect(x: 40, y: 40, width: 1240, height: 780), display: true)
       controller.toolbarSetting.isVisible = true
-      controller.permissionPrompts.isOnScreen = { true }
 
       func fill(_ tab: TabID) throws {
         _ = StandIn("Page", color: .textBackgroundColor, over: try XCTUnwrap(engine.contentView(for: tab)))
@@ -105,6 +104,14 @@ final class DockedToolsScreenshotTests: XCTestCase {
       for node in world.panes { try fill(try XCTUnwrap(controller.engineTab(of: node))) }
       try dock(try XCTUnwrap(controller.engineTab(of: world.panes[1])), .bottom, 240)
       try save(window, "split", dark: dark)
+      // A page's part under 240 with the Toolbar hidden: the X stands on the page, not over the tools.
+      controller.toolbarSetting.isVisible = false
+      try dock(try XCTUnwrap(controller.engineTab(of: world.panes[1])), .right, 340)
+      let card = controller.rootView.split.paneCards[1]
+      card.mouseEntered(with: try XCTUnwrap(NSEvent.enterExitEvent(
+        with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+        context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)))
+      try save(window, "split-narrow-page", dark: dark)
       controller.close()
     }
   }

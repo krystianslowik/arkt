@@ -98,9 +98,14 @@ public enum SplitLayout {
     let lengths = shares.map { available * CGFloat($0) }
     let start = lengths[..<index].reduce(0, +) + gap * CGFloat(index)
     let pair = lengths[index] + lengths[index + 1]
-    var (low, lowNext) = (min(minimum, pair / 2), min(minimum, pair / 2))
-    if minimums.count == count, minimums[index] + minimums[index + 1] <= pair + 1 {
-      (low, lowNext) = (max(low, minimums[index]), max(lowNext, minimums[index + 1]))
+    var low: CGFloat = min(minimum, pair / 2)
+    var lowNext: CGFloat = low
+    if minimums.count == count {
+      let needed: CGFloat = minimums[index] + minimums[index + 1]
+      if needed <= pair + 1 {
+        low = max(low, minimums[index])
+        lowNext = max(lowNext, minimums[index + 1])
+      }
     }
     let lead = min(max(position - start, low), pair - lowNext)
     shares[index] = Double(lead / available)

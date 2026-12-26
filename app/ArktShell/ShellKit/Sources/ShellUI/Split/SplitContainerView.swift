@@ -317,8 +317,10 @@ public final class SplitContainerView: NSView {
     let shortest = Array(repeating: SplitLayout.minimumPaneLength, count: paneCount)
     let wanted = paneCards.map(\.minimumPaneWidth)
     let widths = targetFrames().panes.map(\.width)
-    guard axis == .sideBySide, widths.count == paneCount, wanted.indices.contains(index + 1),
-          wanted[index] + wanted[index + 1] <= widths[index] + widths[index + 1] else { return shortest }
+    guard axis == .sideBySide, widths.count == paneCount, wanted.indices.contains(index + 1) else { return shortest }
+    let room: CGFloat = widths[index] + widths[index + 1]
+    let needed: CGFloat = wanted[index] + wanted[index + 1]
+    guard needed <= room else { return shortest }
     return zip(wanted, widths).map { max(SplitLayout.minimumPaneLength, min($0, $1)) }
   }
 

@@ -92,6 +92,9 @@ public final class ContentCardView: NSView, PageControlsHost {
     }
   }
   private var isHovered = false
+  /// False while docked tools leave the page no room for the close button: the pointer does not show it then, so that a
+  /// click meant for the tools never closes the pane. The keyboard and VoiceOver still reach it.
+  private var closeFits = true
   private var closeHasFocus = false
   private let metrics: ShellMetrics
 
@@ -369,19 +372,30 @@ public final class ContentCardView: NSView, PageControlsHost {
   }
 
   private func refreshCloseReveal(animated: Bool) {
-    closeButton?.setRevealed(allowsClose && (isHovered || closeHasFocus), animated: animated)
+    closeButton?.setRevealed(allowsClose && (isHovered && closeFits || closeHasFocus), animated: animated)
   }
 
   /// Top trailing: centered in the Toolbar strip at the Toolbar's padding when it shows, else inset from the corner of
-  /// the page, below its infobar strip.
+  /// the page, below its infobar strip and clear of docked tools and their menu. In the card's corner, not shown by the
+  /// pointer, when they leave the page no room for it.
   private func layoutCloseButton() {
     guard let closeButton else { return }
     let size = SplitPaneCloseButton.side
     let top = showsToolbar ? ((ContentToolbarView.stripHeight - size) / 2).rounded()
       : infobarHeight + SplitPaneCloseButton.inset
     let trailing = showsToolbar ? ContentToolbarView.horizontalPadding : SplitPaneCloseButton.inset
-    // In the Toolbar's strip it is the card's; without one it stands on the page, clear of docked tools and their menu.
-    let edges = showsToolbar ? bounds : messageBounds
+    var edges = bounds
+    var fits = true
+    if !showsToolbar, dockedTools != nil {
+      let page = pageFrames().page ?? .zero
+      let room = size + 2 * SplitPaneCloseButton.inset
+      fits = page.width >= room && page.height - infobarHeight >= room
+      if fits { edges = page }
+    }
+    if fits != closeFits {
+      closeFits = fits
+      refreshCloseReveal(animated: false)
+    }
     let frame = CGRect(x: edges.maxX - trailing - size, y: edges.maxY - top - size, width: size, height: size)
     if closeButton.frame != frame { closeButton.frame = frame }
   }
