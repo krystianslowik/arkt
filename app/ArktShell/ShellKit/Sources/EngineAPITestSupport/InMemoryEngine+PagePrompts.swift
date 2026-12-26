@@ -60,6 +60,14 @@ extension InMemoryEngine: EnginePagePrompts {
     for prompt in promptState.open where prompt.tab == tab { endPagePrompt(prompt.id) }
   }
 
+  /// A navigation started. The offer to save a password stays: a sign-in is followed by one.
+  func endPagePromptsOfPage(in tab: TabID) {
+    for prompt in promptState.open where prompt.tab == tab {
+      if case .savePassword = prompt.request { continue }
+      endPagePrompt(prompt.id)
+    }
+  }
+
   public func respond(toPagePrompt id: PagePromptID, _ answer: PagePromptAnswer) {
     guard let prompt = promptState.open.first(where: { $0.id == id }) else { return }
     promptState.answers.append((id, answer.fits(prompt.request) ? answer : .dismiss))

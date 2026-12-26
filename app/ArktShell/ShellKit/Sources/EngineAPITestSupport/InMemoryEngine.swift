@@ -779,7 +779,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     prepareForLoad(id)              // #576: a crashed tab recovers, HTML fullscreen ends
     endDialog(of: id)       // Chromium closes the dialog when a navigation starts
     withdrawPermission(in: id)      // and drops the site's ask
-    endPagePrompts(of: id)          // and everything else the page asks for
+    endPagePromptsOfPage(in: id)    // and everything else the page asks for
     endFindAndHover(of: id)         // and the page's find and hover go with the old document
     selections[id] = nil            // and its selection
     snapshots[id]?.url = url

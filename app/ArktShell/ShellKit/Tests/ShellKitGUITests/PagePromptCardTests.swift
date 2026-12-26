@@ -120,6 +120,17 @@ final class PagePromptCardTests: XCTestCase {
     XCTAssertNil(messages.panel(for: tab))
   }
 
+  /// A sign-in is followed by a navigation, often to another site.
+  func testTheCardStaysWhenThePageGoesOnAfterTheSignIn() throws {
+    let card = try raise(save)
+    engine.navigate(tab, to: URL(string: "https://maps.example/")!)
+    XCTAssertTrue(try self.card() === card)
+    XCTAssertEqual(card.topLabel.stringValue, "fieldguide.example")
+    card.confirmButton.performClick(nil)
+    XCTAssertEqual(answers, [.savePassword(userName: "robin")])
+    XCTAssertNil(messages.panel(for: tab))
+  }
+
   /// What was typed in a card that is over does not stay behind while the panel shows the next one.
   func testThePanelForgetsWhatWasDoneInACardThatIsOver() throws {
     let card = try raise(save)
@@ -435,7 +446,7 @@ final class PagePromptCardTests: XCTestCase {
           let frame = control.convert(control.bounds, to: card)
           XCTAssertTrue(card.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame), "\(request) at \(width): \(control)")
         }
-        engine.navigate(tab, to: URL(string: "https://fieldguide.example/\(width)")!)
+        for prompt in engine.promptState.open { engine.endPagePrompt(prompt.id) }
         prompts.fullDisk = FullDiskNotices()
       }
     }
