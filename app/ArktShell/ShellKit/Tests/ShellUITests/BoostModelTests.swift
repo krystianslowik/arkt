@@ -47,6 +47,28 @@ struct BoostModelTests {
     #expect(css.contains("color: rgb(250 249 245 / 1.0) !important"))
   }
 
+  /// At user level a declaration without `!important` loses to anything the page says.
+  @Test func everyDeclarationOfTheShellIsImportant() {
+    for color in [nil] + BoostPageColor.allCases.map(Optional.some) {
+      for font in [nil] + BoostFont.allCases.map(Optional.some) {
+        let css = BoostStyle.generatedCSS(of: boost {
+          $0.pageColor = color
+          $0.font = font
+          $0.hidden = [.init(selector: "#a", name: "A"), .init(selector: "div.b", name: "B")]
+        })
+        // Between a "{" and the "}" that follows it; what "@media" opens has another "{" first.
+        let blocks = css.split(separator: "{").dropFirst().filter { $0.contains("}") }.compactMap {
+          $0.split(separator: "}").first
+        }
+        let declarations = blocks.flatMap { $0.split(separator: ";") }.filter { !String($0).isBlank }
+        #expect(declarations.count >= 2)
+        for declaration in declarations {
+          #expect(declaration.hasSuffix("!important"), "\(declaration)")
+        }
+      }
+    }
+  }
+
   @Test func theUsersCSSIsASheetOfItsOwn() {
     let content = BoostStyle.content(of: boost {
       $0.font = .serif

@@ -61,6 +61,10 @@ host. A CSS / JavaScript segmented control, "Applied" status, a recessed editor 
 numbers in system monospace 12 pt, then one line: "Runs only on <host>. JavaScript runs apart from the page's own
 scripts." Footer: **Done**.
 
+CSS the user writes stands before the page's own sheets, as Chromium has it: where a rule of the page is as specific,
+the page wins, and `!important` turns that around. The panel's own choices (page color, font, hidden elements) always
+win.
+
 ## Smallest window (`small`)
 
 At 640 x 420 (150 pt sidebar) the panel keeps its 300 pt width, 8 pt from the window's leading edge, and caps its

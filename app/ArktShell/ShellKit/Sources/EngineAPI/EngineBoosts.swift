@@ -26,8 +26,9 @@ public struct BoostContent: Equatable, Hashable, Sendable {
   /// The shell's rules for the page color, the font and what is hidden: a sheet at user level. Each of them is
   /// `!important`, which wins there over everything the page says.
   public var generatedCSS: String
-  /// What the user wrote: a sheet of its own at author level, after the page's sheets. At user level each rule of it
-  /// without `!important` would lose to any rule of the page.
+  /// What the user wrote: a sheet of its own at author level, before the page's sheets, where Chromium puts it. A rule
+  /// without `!important` wins over a less specific one of the page and loses to one that is as specific. At user level
+  /// it would lose to every rule of the page.
   public var css: String
   /// Runs once in each page of the site, at document start; empty: none. An error in it stays in its own world.
   public var script: String
