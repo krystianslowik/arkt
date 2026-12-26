@@ -248,7 +248,6 @@ final class CommandBarCellView: NSTableCellView {
                                                                           .foregroundColor: color])
     let paragraph = NSMutableParagraphStyle()
     paragraph.lineBreakMode = .byTruncatingTail
-    paragraph.baseWritingDirection = .natural              // by its first letter that has a direction (#1001)
     attributed.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: attributed.length))
     switch result.kind {
     case _ where wording == .lookup:
