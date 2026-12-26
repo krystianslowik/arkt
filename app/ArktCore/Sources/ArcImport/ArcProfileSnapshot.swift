@@ -164,21 +164,31 @@ public struct ArcProfileSnapshot: Sendable {
     return removed
   }
 
-  /// Whether `url` is named like a scratch directory and no import can be using it. A process number that is in use
-  /// again keeps a leftover until a later launch. Earlier versions left the process out of the name: no import of
-  /// theirs runs for a day.
+  /// Whether `url` is named like a scratch directory and no import can be using it: its process ended, or
+  /// the number now belongs to one that started later, by more than a minute because the clock can be set back. Earlier
+  /// versions left the process out of the name; their copies go after a day.
   private static func isLeftover(_ url: URL, now: Date) -> Bool {
     let name = url.lastPathComponent
-    guard name.hasPrefix(directoryPrefix) else { return false }
+    guard name.hasPrefix(directoryPrefix),
+      let made = try? url.resourceValues(forKeys: [.creationDateKey]).creationDate
+    else { return false }
     let rest = name.dropFirst(directoryPrefix.count)
-    if UUID(uuidString: String(rest)) != nil {
-      guard let made = try? url.resourceValues(forKeys: [.creationDateKey]).creationDate else { return false }
-      return now.timeIntervalSince(made) > 24 * 60 * 60
-    }
+    if UUID(uuidString: String(rest)) != nil { return now.timeIntervalSince(made) > 24 * 60 * 60 }
     let parts = rest.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
     guard parts.count == 2, let process = Int32(parts[0]), process > 0, UUID(uuidString: String(parts[1])) != nil
     else { return false }
-    return kill(process, 0) != 0 && errno == ESRCH
+    if process == getpid() { return false }
+    if kill(process, 0) != 0, errno == ESRCH { return true }
+    return startDate(of: process).map { $0.timeIntervalSince(made) > 60 } ?? false
+  }
+
+  static func startDate(of process: Int32) -> Date? {
+    var query = [CTL_KERN, KERN_PROC, KERN_PROC_PID, process]
+    var info = kinfo_proc()
+    var size = MemoryLayout<kinfo_proc>.stride
+    guard sysctl(&query, UInt32(query.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
+    let start = info.kp_proc.p_un.__p_starttime
+    return Date(timeIntervalSince1970: Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000)
   }
 
   /// Deletes `url`, one of Arkt's own copies, also when files in it are locked. Whether it is gone.

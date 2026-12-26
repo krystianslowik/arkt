@@ -1,4 +1,4 @@
-import ArcImport
+@testable import ArcImport
 import CoreTestSupport
 import CryptoKit
 import Foundation
@@ -431,6 +431,26 @@ struct ArcProfileSnapshotTests {
 
     #expect(ArcProfileSnapshot.sweepStale(scratchParent: workspace.scratch, now: .distantFuture) == 0)
     #expect(scratchEntries(workspace) == [own.directory.lastPathComponent, other].sorted())
+  }
+
+  /// The number of an ended process is given to another one some day. A minute is left for a clock that was set back.
+  @Test func staleSweepRemovesACopyThatIsOlderThanTheProcessWithItsNumber() throws {
+    let workspace = try makeWorkspace()
+    defer { workspace.remove() }
+    func makeCopy(of process: Int32, beforeItsStart seconds: Double) throws -> String {
+      let name = "\(ArcProfileSnapshot.directoryPrefix)\(process)-\(UUID().uuidString)"
+      _ = try makeLeftover(name, in: workspace)
+      let start = try #require(ArcProfileSnapshot.startDate(of: process))
+      try FileManager.default.setAttributes(
+        [.creationDate: start.addingTimeInterval(-seconds)],
+        ofItemAtPath: workspace.scratch.appendingPathComponent(name).path)
+      return name
+    }
+    let kept = [try makeCopy(of: 1, beforeItsStart: 50), try makeCopy(of: getpid(), beforeItsStart: 1_000)]
+    _ = try makeCopy(of: 1, beforeItsStart: 70)
+
+    #expect(ArcProfileSnapshot.sweepStale(scratchParent: workspace.scratch) == 1)
+    #expect(scratchEntries(workspace) == kept.sorted())
   }
 
   /// Earlier versions left the process out of the name, so a new copy of theirs can be in use.
