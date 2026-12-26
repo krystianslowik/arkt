@@ -42,7 +42,8 @@ final class ShortcutPriorityWindowTests: XCTestCase {
     return model
   }
 
-  private func settings(_ appearance: NSAppearance.Name? = nil) throws -> (SettingsWindowController, ShortcutEditorModel) {
+  private func settings(_ appearance: NSAppearance.Name? = nil) throws
+    -> (SettingsWindowController, ShortcutEditorModel) {
     let menu = MainMenu.make(commands: AppCommands()).menu
     let model = try model(of: menu)
     var services = SettingsServices()
