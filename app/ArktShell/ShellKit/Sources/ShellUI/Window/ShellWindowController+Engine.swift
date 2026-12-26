@@ -19,9 +19,10 @@ struct PendingArchive {
 extension ShellWindowController {
   /// The engine window, created now when there is none yet (decision 4: on the first tab).
   func ensureEngineWindow() -> EngineWindowID {
-    if let engineWindow { return engineWindow }
-    let id = engine.createWindow(host: engineHost)
-    attach(id)
+    let slot = slot(of: .default)
+    if let window = slot.window { return window }
+    let id = engine.createWindow(host: slot.host)
+    attach(id, to: slot)
     return id
   }
 
@@ -29,8 +30,9 @@ extension ShellWindowController {
   /// once its `.windowOpened` arrived. Tabs the engine already put in it become Today rows, and its active tab is
   /// shown. The provider's owner pairs hosts with `.windowOpened` events; the engine does not tell a host its id.
   public func adopt(engineWindow id: EngineWindowID) {
-    guard engineWindow == nil else { return }
-    attach(id)
+    let slot = frontSlot
+    guard slot.window == nil else { return }
+    attach(id, to: slot)
     for tab in engine.tabIDs where nodeByTab[tab] == nil && engine.snapshot(of: tab)?.window == id {
       engineDidCreateTab(tab)
     }
@@ -39,17 +41,17 @@ extension ShellWindowController {
     }
   }
 
-  private func attach(_ id: EngineWindowID) {
-    engineWindow = id
-    tabObservation = engine.observe(window: id) { [weak self] event in self?.handle(event) }
-    windowObservation = engine.observeWindows { [weak self] event in
-      guard let self, event.windowID == self.engineWindow else { return }
-      self.handleWindow(event)
+  private func attach(_ id: EngineWindowID, to slot: EngineWindowSlot) {
+    slot.window = id
+    slot.tabObservation = engine.observe(window: id) { [weak self, weak slot] event in self?.handle(event, in: slot) }
+    slot.windowObservation = engine.observeWindows { [weak self, weak slot] event in
+      guard let self, let slot, event.windowID == slot.window else { return }
+      self.handleWindow(event, in: slot)
     }
     refreshExtensions()
   }
 
-  private func handleWindow(_ event: EngineWindowEvent) {
+  private func handleWindow(_ event: EngineWindowEvent, in slot: EngineWindowSlot) {
     switch event {
     case .windowOpened:
       break
@@ -60,11 +62,8 @@ extension ShellWindowController {
       // (#300) or closed (#386) stays open without an engine window when the engine closed the emptied window
       // (`.lastTabClosed`); the next page it shows makes a new one. Every other close takes the window with it: the
       // user's (close button, Close Window), an extension's (`chrome.windows.remove`, #401) and quitting.
-      let effect = lifecycle.send(.engineWindowClosed(reason))
-      engineWindow = nil
-      engineActiveTab = nil
-      tabObservation = nil
-      windowObservation = nil
+      let effect = lifecycle.send(.engineWindowClosed(reason), in: slot.profile)
+      slot.engineWindowClosed()
       pendingArchives = [:]
       refreshExtensions()
       switch effect {

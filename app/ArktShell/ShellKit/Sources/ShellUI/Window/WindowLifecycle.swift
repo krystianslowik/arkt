@@ -1,8 +1,8 @@
 import EngineAPI
 
-/// A main window's close, and the engine window behind it, in one value (#883). What only exists while a close is
-/// under way (the shown tabs still to stamp, a private window's noted pages, the row to show again) lives in its
-/// phase and is dropped with it. One entry point, `send(_:)`; pairs it does not list are no-ops.
+/// A main window's close, and the engine windows behind it, in one value (#883, #101). What only exists while a close
+/// is under way (the shown tabs still to stamp, a private window's noted pages, the row to show again) lives in its
+/// phase and is dropped with it. One entry point, `send(_:in:)`; pairs it does not list are no-ops.
 @MainActor
 struct WindowLifecycle {
   enum Phase: Equatable { case open, closeRequested, engineClosing, closed }
@@ -34,8 +34,8 @@ struct WindowLifecycle {
     case showAgain(NodeID)
   }
 
-  /// The engine side of a window that is not closed.
-  private struct EngineSide {
+  /// One engine window's side of a window that is not closed.
+  struct EngineSide: Equatable {
     /// The window let go of its last page (#300, #386): it stays open when the engine reports `.lastTabClosed` (#401).
     var keepsWindow = false
     /// The generation of the pending reactivation expectation.
@@ -43,16 +43,18 @@ struct WindowLifecycle {
   }
 
   private enum State {
-    case open(EngineSide)
+    case open
     /// The engine was asked, and may hold the close behind prompts. `stamps`: no page has closed yet, so a cancelled
     /// close stamps nothing (decision 10).
-    case closeRequested(EngineSide, stamps: Bool, note: ClosedPrivateWindow?)
+    case closeRequested(stamps: Bool, note: ClosedPrivateWindow?)
     /// The engine closes, or has closed, its window without a request from here, or after the last answer.
-    case engineClosing(EngineSide, reshow: NodeID?, note: ClosedPrivateWindow?)
+    case engineClosing(reshow: NodeID?, note: ClosedPrivateWindow?)
     case closed
   }
 
-  private var state = State.open(EngineSide())
+  private var state = State.open
+  /// By profile; a missing one is a fresh one.
+  private var sides: [EngineProfileID: EngineSide] = [:]
   private(set) var reactivationGeneration = 0
 
   var phase: Phase {
@@ -64,41 +66,27 @@ struct WindowLifecycle {
     }
   }
 
-  var keepsWindowWithoutEngine: Bool { side?.keepsWindow ?? false }
-  var expectsEngineReactivation: Bool { side?.reactivation != nil }
+  func side(of profile: EngineProfileID) -> EngineSide { sides[profile] ?? EngineSide() }
+  /// Every engine window let go of its last page.
+  var keepsWindowWithoutEngine: Bool { !sides.isEmpty && sides.values.allSatisfy(\.keepsWindow) }
+  /// Any engine window's own pick of an active tab is still awaited.
+  var expectsEngineReactivation: Bool { sides.values.contains { $0.reactivation != nil } }
 
   /// The current row whose page went with an engine window this window keeps going without (#386): a page opened in
   /// the closing window, such as the sibling a Cmd-W makes current. It is shown again once that window has closed.
-  var nodeToReshow: NodeID? { if case .engineClosing(_, let reshow, _) = state { reshow } else { nil } }
+  var nodeToReshow: NodeID? { if case .engineClosing(let reshow, _) = state { reshow } else { nil } }
 
   /// The pages of a closing private window, noted before they closed (#746).
   var closingPrivateWindow: ClosedPrivateWindow? {
     switch state {
-    case .closeRequested(_, _, let note), .engineClosing(_, _, let note): note
+    case .closeRequested(_, let note), .engineClosing(_, let note): note
     case .open, .closed: nil
     }
   }
 
-  private var side: EngineSide? {
-    get {
-      switch state {
-      case .open(let side), .closeRequested(let side, _, _), .engineClosing(let side, _, _): side
-      case .closed: nil
-      }
-    }
-    set {
-      guard let newValue else { return }
-      switch state {
-      case .open: state = .open(newValue)
-      case .closeRequested(_, let stamps, let note): state = .closeRequested(newValue, stamps: stamps, note: note)
-      case .engineClosing(_, let reshow, let note): state = .engineClosing(newValue, reshow: reshow, note: note)
-      case .closed: break
-      }
-    }
-  }
-
+  /// `profile`: whose engine window the event is about; the close of the whole window is about every one.
   @discardableResult
-  mutating func send(_ event: Event) -> Effect? {
+  mutating func send(_ event: Event, in profile: EngineProfileID = .default) -> Effect? {
     #if DEBUG
     let before = phase
     defer { record(from: before) }
@@ -108,31 +96,33 @@ struct WindowLifecycle {
       return nil
     case (_, .windowClosed):
       state = .closed
+      sides = [:]
     case (_, .closeRequested(let note)):
       // The engine shows each page it prompts: that is not the pick an earlier Cmd-W still waits for.
-      state = .closeRequested(EngineSide(keepsWindow: keepsWindowWithoutEngine), stamps: true,
-                              note: closingPrivateWindow ?? note)
-    case (.closeRequested(let side, _, _), .closeCancelled), (.engineClosing(let side, _, _), .closeCancelled):
-      state = .open(side)
-    case (.closeRequested(let side, let stamps, let held), .pageClosedWithWindow(let note)):
-      state = .closeRequested(side, stamps: false, note: held ?? note)
+      for profile in sides.keys { sides[profile]?.reactivation = nil }
+      state = .closeRequested(stamps: true, note: closingPrivateWindow ?? note)
+    case (.closeRequested, .closeCancelled), (.engineClosing, .closeCancelled):
+      state = .open
+    case (.closeRequested(let stamps, let held), .pageClosedWithWindow(let note)):
+      state = .closeRequested(stamps: false, note: held ?? note)
       return stamps ? .stampShownTabs : nil
-    case (.open(let side), .pageClosedWithWindow(let note)):
-      state = .engineClosing(side, reshow: nil, note: note)
-    case (.engineClosing(let side, _, let note), .currentRowLeft(let node)) where side.keepsWindow:
-      state = .engineClosing(side, reshow: node, note: note)
+    case (.open, .pageClosedWithWindow(let note)):
+      state = .engineClosing(reshow: nil, note: note)
+    case (.engineClosing(_, let note), .currentRowLeft(let node)) where side(of: profile).keepsWindow:
+      state = .engineClosing(reshow: node, note: note)
     case (_, .pageOpened):
-      side?.keepsWindow = false
+      sides[profile, default: EngineSide()].keepsWindow = false
     case (_, .lastPageLeft):
-      side?.keepsWindow = true
+      sides[profile, default: EngineSide()].keepsWindow = true
     case (_, .reactivationExpected):
       let generation = reactivationGeneration + 1
       reactivationGeneration = generation
-      side?.reactivation = generation
-    case (_, .reactivationEnded(let generation)) where generation == nil || generation == side?.reactivation:
-      side?.reactivation = nil
+      sides[profile, default: EngineSide()].reactivation = generation
+    case (_, .reactivationEnded(let generation))
+      where generation == nil || generation == side(of: profile).reactivation:
+      sides[profile]?.reactivation = nil
     case (_, .engineWindowClosed(let reason)):
-      return engineWindowClosed(reason)
+      return engineWindowClosed(reason, in: profile)
     default:
       return nil
     }
@@ -141,13 +131,15 @@ struct WindowLifecycle {
 
   /// A window emptied by its last page stays open without an engine window; the next page it shows makes a new one.
   /// Every other close takes the window with it, and so does one the user asked for.
-  private mutating func engineWindowClosed(_ reason: WindowCloseReason) -> Effect? {
-    guard reason == .lastTabClosed, keepsWindowWithoutEngine, phase != .closeRequested else {
-      state = .engineClosing(EngineSide(), reshow: nil, note: closingPrivateWindow)
+  private mutating func engineWindowClosed(_ reason: WindowCloseReason, in profile: EngineProfileID) -> Effect? {
+    let keepsWindow = side(of: profile).keepsWindow
+    sides[profile] = nil
+    guard reason == .lastTabClosed, keepsWindow, phase != .closeRequested else {
+      state = .engineClosing(reshow: nil, note: closingPrivateWindow)
       return .closeWindow
     }
-    defer { state = .open(EngineSide()) }
-    if case .engineClosing(_, let reshow?, _) = state { return .showAgain(reshow) }
+    defer { state = .open }
+    if case .engineClosing(let reshow?, _) = state { return .showAgain(reshow) }
     return nil
   }
 

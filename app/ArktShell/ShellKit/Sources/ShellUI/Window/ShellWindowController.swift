@@ -76,23 +76,21 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       saveSession()                                                      // #116
     }
   }
+  /// The engine windows this shell window hosts, one per profile (#101, `EngineWindowSlot`): each is created on the
+  /// profile's first tab (week-3 decision 4) or adopted from a host provider (`adopt(engineWindow:)`).
+  var slots: [EngineProfileID: EngineWindowSlot]
+  /// The profile whose pages are on screen.
+  var frontProfile = EngineProfileID.default
   /// What the engine sees of this window: the window, the card, the command and close seams.
-  public let engineHost: ShellEngineHost
-  /// The engine window this shell window hosts: created on the first tab (week-3 decision 4) or adopted from a host
-  /// provider (`adopt(engineWindow:)`); nil again once the engine reports it closed.
-  public internal(set) var engineWindow: EngineWindowID?
-  /// Events of this window's tabs (`observe(window:)`) and of the window itself.
-  var tabObservation: EngineObservation?
-  var windowObservation: EngineObservation?
+  public var engineHost: ShellEngineHost { slots[frontProfile]?.host ?? defaultHost }
+  private let defaultHost: ShellEngineHost
   /// Archives waiting for their tabs to close (week-3 Decision 11): the node to archive, the tabs still open, and
   /// whether it held the current tab when Cmd-W was pressed.
   var pendingArchives: [NodeID: PendingArchive] = [:]
   /// A tab came from outside this window's own UI: a link from another app, or a page the engine opened on its own.
   /// A first run that ends after one leaves the default homepage out (#809).
   var hasOutsideTab = false
-  /// The last requested or accepted engine selection, also captured when an empty Space supersedes queued events.
-  var engineActiveTab: TabID?
-  /// The window's close and its engine window's (#883); `isClosed` and the other flags read it.
+  /// The window's close and its engine windows' (#883); `isClosed` and the other flags read it.
   var lifecycle = WindowLifecycle()
   /// Runs the end of `reactivationGrace` after its delay. Tests replace it to end the grace by hand.
   var scheduleReactivationLapse: @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Void = { delay, lapse in
@@ -279,7 +277,9 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     self.toolbarSetting = toolbarSetting
     self.sidebarStateStore = sidebarStateStore
     self.sessionStore = sessionStore
-    self.engineHost = ShellEngineHost(window: window, cardView: root.card)
+    let host = ShellEngineHost(window: window, cardView: root.card)
+    self.defaultHost = host
+    self.slots = [.default: EngineWindowSlot(profile: .default, host: host)]
     super.init(window: window)
     beginPageChange()                  // #1198: until the first tab shows or none comes, no page of an empty Space
     root.onSidebarStateChange = { [weak self] in
@@ -294,8 +294,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       self?.commandBar.pageAreaDidChange()
     }
     commandBar.pageAreaProvider = { [weak root] in root?.pageAreaOnScreen }
-    engineHost.controller = self
-    window.commandHost = engineHost
+    host.controller = self
+    window.commandHost = host
     // Tab out of a page reaches its infobar strip (#930); set with the window, as Little Arkt does, not in the
     // presenter's lazy factory (#941).
     window.keyViewHandoff = { [weak self] view, reverse in
@@ -927,8 +927,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     onFaviconChanged?(node, data)
   }
 
-  /// Events of this window's tabs (`observe(window:)`).
-  func handle(_ event: EngineEvent) {
+  /// Events of the tabs of `slot`'s engine window (`observe(window:)`); nil: the one in front.
+  func handle(_ event: EngineEvent, in slot: EngineWindowSlot? = nil) {
     defer { refreshEmptyPage() }                                    // #1198: once a successor is shown
     pageLoading.handle(event)                                       // #649: before the map, as a private page has no row
     switch event {
