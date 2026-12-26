@@ -187,6 +187,8 @@ public enum SplitPaneSource: Equatable, Sendable {
 public protocol SidebarSource: AnyObject {
   var spaceOrder: [SpaceID] { get }
   func space(_ id: SpaceID) -> SidebarSpaceInfo?
+  /// What the user calls the profile (#611); nil when the source does not know it. Default: nil.
+  func profileName(_ id: String) -> String?
   func children(of location: SidebarLocation) -> [NodeID]
   func node(_ id: NodeID) -> SidebarNodeInfo?
   /// The name a split was given (#787), which its row shows instead of the pane titles; nil for a split without one,
@@ -328,6 +330,14 @@ public final class SidebarHub<Event> {
 }
 
 extension SidebarSource {
+  public func profileName(_ id: String) -> String? { nil }
+
+  /// The name of a profile in a sentence (#611).
+  func shownProfileName(_ id: String) -> String {
+    if let name = profileName(id), !name.isEmpty { return name }
+    return id == "default" ? "Default" : "other"
+  }
+
   /// Compatibility for sources that do not support node icons.
   public func nodeIcon(_ id: NodeID) -> SpaceIconInfo? { nil }
   public func setNodeIcon(_ id: NodeID, to icon: SpaceIconInfo?) {}

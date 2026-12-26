@@ -14,10 +14,12 @@ final class PageNoticeView: NSView {
     case emptySpace(name: String)
     /// A blank or incognito window.
     case privateWindow(SidebarPresentation)
+    /// The profile of the current row did not open (#101).
+    case profileFailed(name: String)
   }
 
   enum Action: Equatable {
-    case importData, newSpace, reload, closeTab, moveHere, newTab
+    case importData, newSpace, reload, closeTab, moveHere, newTab, tryAgain
 
     var title: String {
       switch self {
@@ -27,6 +29,7 @@ final class PageNoticeView: NSView {
       case .closeTab: "Close Tab"
       case .moveHere: "Move Here"
       case .newTab: "New Tab"
+      case .tryAgain: "Try Again"
       }
     }
 
@@ -38,6 +41,7 @@ final class PageNoticeView: NSView {
       case .closeTab: AXID.CrashedTab.closeTab
       case .moveHere: AXID.Handoff.moveHere
       case .newTab: AXID.EmptyPage.newTab
+      case .tryAgain: AXID.EmptyPage.tryAgain
       }
     }
   }
@@ -115,6 +119,7 @@ final class PageNoticeView: NSView {
     case .movedAway: "This tab is open in another window"
     case .emptySpace(let name): "Nothing open in \(name)"
     case .privateWindow: "Nothing open in this window"
+    case .profileFailed(let name): "The \(name) profile didn't open"
     }
   }
 
@@ -126,6 +131,7 @@ final class PageNoticeView: NSView {
       "Something went wrong while showing \(host.flatMap { $0.isEmpty ? nil : $0 } ?? "this page")."
     case .movedAway: "Move it here to keep reading."
     case .emptySpace, .privateWindow: "Open a page and it shows up here."
+    case .profileFailed: "Its pages need it for their sign-ins and cookies."
     }
   }
 
@@ -135,13 +141,14 @@ final class PageNoticeView: NSView {
     case .crashed: (.reload, .closeTab)
     case .movedAway: (.moveHere, nil)
     case .emptySpace, .privateWindow: (.newTab, nil)
+    case .profileFailed: (.tryAgain, nil)
     }
   }
 
   static func symbol(of kind: Kind) -> PageSymbolView.Symbol? {
     switch kind {
     case .welcome: nil                                // the Arkt mark
-    case .crashed: .init(name: "bandage", weight: .light)
+    case .crashed, .profileFailed: .init(name: "bandage", weight: .light)
     case .movedAway: .init(name: "macwindow.on.rectangle", weight: .regular)
     case .privateWindow(.incognito): .init(name: "eyeglasses", weight: .medium)
     case .emptySpace, .privateWindow: .init(name: "square.dashed", weight: .light)
@@ -153,7 +160,7 @@ final class PageNoticeView: NSView {
     case .welcome: AXID.EmptyState.root
     case .crashed: AXID.CrashedTab.root
     case .movedAway: AXID.Handoff.placeholder
-    case .emptySpace, .privateWindow: AXID.EmptyPage.root
+    case .emptySpace, .privateWindow, .profileFailed: AXID.EmptyPage.root
     }
   }
 

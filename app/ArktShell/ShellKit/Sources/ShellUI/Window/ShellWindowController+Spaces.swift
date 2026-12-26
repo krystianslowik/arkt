@@ -86,6 +86,7 @@ extension ShellWindowController {
 extension ShellWindowController {
   /// A Space without a restorable tab shows a blank card. Keep loaded pages and per-Space focus for the return trip.
   func showEmptySpace() {
+    profileWait = nil
     engineActiveTab = engineWindow.flatMap { engine.latestActiveTab(in: $0) }
     hideSplit()
     currentTab = nil

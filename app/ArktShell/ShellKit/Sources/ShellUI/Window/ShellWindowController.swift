@@ -122,6 +122,9 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   var onTakeOverLiveTab: (@MainActor (NodeID) -> LiveTabHandoff)?
   /// The placeholder shown where a page moved to another window (#300); made on the first handoff.
   var handoffPlaceholder: PageNoticeView?
+  /// The current row, while its profile is not open (#101), and the profiles this window asked the engine to open.
+  var profileWait: ProfileWait?
+  var openingProfiles: Set<EngineProfileID> = []
   /// Engine tabs are created lazily, when a sidebar node is first shown (`openEngineTab(for:)`).
   var tabsByNode: [NodeID: TabID] = [:]
   var nodeByTab: [TabID: NodeID] = [:]
@@ -734,6 +737,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// The handoff placeholder's row is gone (#356): the card shows nothing rather than "Move here" for a row that no
   /// longer exists.
   private func dropPlaceholderOfRemovedRow() {
+    dropProfileWaitOfRemovedRow()
     guard let node = handoffPlaceholder?.node, sidebar.node(node) == nil else { return }
     dropHandoffPlaceholder()
   }
@@ -848,6 +852,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 
   /// Shows `node` in the content area: a pane shows its whole split (`showSplit`), anything else the single card.
   func show(node: NodeID) {
+    if waitForProfile(of: node) { return }
     if case .split(let split)? = sidebar.parent(of: node) {
       showSplit(split, focus: node)
       return

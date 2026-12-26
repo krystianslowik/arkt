@@ -32,6 +32,7 @@ public final class ModelSidebarSource: SidebarSource {
   public var spaceOrder: [UUID] { sidebar.spaceOrder }
 
   public func space(_ id: UUID) -> SidebarSpaceInfo? { sidebar.spaces[id].map(BridgeMapping.spaceInfo) }
+  public func profileName(_ id: String) -> String? { sidebar.profile(id)?.name }
 
   public func children(of location: SidebarLocation) -> [UUID] {
     sidebar.children(of: BridgeMapping.location(location))
