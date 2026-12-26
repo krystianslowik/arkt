@@ -333,9 +333,10 @@ public struct EngineHarness {
 ///     `EngineExtensions` or without the `removableExtension` driver.
 ///
 /// 31. Page prompts (#122). What a page asks for is reported with `.pagePromptRequested` and is over with exactly one
-///     `.pagePromptEnded`: after one answer, before the `.tabClosed` of its tab, or with a navigation. Only the offer
-///     to save a password outlives a navigation: a sign-in is followed by one. An answer that does not fit a prompt
-///     ends it as `.dismiss`; a second one changes nothing. A tab can have several open, and each ends on its own.
+///     `.pagePromptEnded`: after one answer, before the `.tabClosed` of its tab, or with a navigation that starts after
+///     it. Only the offer to save a password outlives one: a sign-in is followed by a navigation. An answer that does
+///     not fit a prompt ends it as `.dismiss`; a second one changes nothing. A tab can have several open, and each ends
+///     on its own.
 ///     Not applicable to an engine whose `pagePrompts` is nil. Needs `raisePagePrompt`.
 ///
 /// 34. The page's selection (#568). `selectedText(of:)` is nil until text is selected in the tab's page, then that
