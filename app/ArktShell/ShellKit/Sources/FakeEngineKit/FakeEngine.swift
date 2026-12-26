@@ -11,9 +11,9 @@ import EngineAPI
 /// rules 13, 14 and 16 are not applicable, and so is rule 17's audible state (no public WebKit signal). Find in page
 /// (rule 22) selects with `window.find` and counts in page script; the hovered link (rule 23) comes from a script
 /// that posts `mouseover` and `mouseout` of links. Tab state (#576): a web content process exit is a crash and the zoom
-/// is `pageZoom`; HTML fullscreen is never reported (WebKit's element fullscreen stays off) and there is no session to
-/// recover. Page info (#582): camera and microphone per site, applied to WebKit's media capture requests
-/// (`FakeSitePermissions`); no site data counts, no reload infobar (no infobars at all) and no site settings page.
+/// is `pageZoom`; HTML fullscreen is never reported (WebKit's element fullscreen stays off) and the app sets
+/// `sessionRecovery` in UI tests only. Page info (#582): camera and microphone per site, applied to WebKit's media
+/// capture requests (`FakeSitePermissions`); no site data counts, no reload infobar (no infobars at all) and no site settings page.
 /// Nothing outside this file may import WebKit, and the import is `internal`, so the compiler
 /// rejects any WebKit type in the public surface (EngineAPI types and NSView only).
 @MainActor
@@ -171,6 +171,8 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
   public var downloadClock: @MainActor () -> Date = { Date() }
   /// Starts the downloads the engine itself begins (Retry, `startDownload(from:)`): a view no tab shows.
   lazy var downloadWebView = WKWebView(frame: .zero, configuration: configuration)
+
+  public var sessionRecovery: (any EngineSessionRecovery)?
 
   /// `downloadFolder`: where downloads go by default; the system Downloads folder when nil.
   public init(downloadFolder: URL? = nil) {
