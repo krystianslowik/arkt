@@ -19,6 +19,12 @@ struct PagePromptDraft: Equatable, PrivatelyDescribed {
     if let typedName { signIn?.setUserName(typedName) }
   }
 
+  /// `old`: what the user did before the prompt's card or sheet went away without an answer. A password is never in it.
+  init(_ prompt: PagePrompt, after old: PagePromptDraft?) {
+    self.init(prompt, typedName: old?.typedName)
+    if let chosen = old?.chosen { choose(chosen) }
+  }
+
   private mutating func start() {
     signIn = if case .signIn(let request) = prompt.request { SignInForm(request) } else { nil }
     savedUserName = if case .savePassword(let request) = prompt.request { request.userName } else { "" }
@@ -43,7 +49,7 @@ struct PagePromptDraft: Equatable, PrivatelyDescribed {
     switch prompt.request {
     case .certificate(let list): list.map(\.id)
     case .account(let account): account.accounts.map(\.id)
-    case .device(let device): device.state == .bluetoothOff ? [] : device.devices.map(\.id)
+    case .device(let device): device.state.canConnect ? device.devices.map(\.id) : []
     case .signIn, .openApp, .unresponsive, .savePassword, .lowDisk: []
     }
   }

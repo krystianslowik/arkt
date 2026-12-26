@@ -7,8 +7,16 @@ import Foundation
 struct PagePromptContent: Equatable, PrivatelyDescribed {
   struct Sentence: Equatable {
     enum Style: Equatable { case normal, secondary, alert }
+    /// A part of the text that opens a page.
+    struct Link: Equatable {
+      var title: String
+      var url: URL
+      /// In UTF-16 units of the sentence.
+      var range: Range<Int>
+    }
     var text: String
     var style: Style = .normal
+    var links: [Link] = []
   }
 
   /// One of a list to choose from.
@@ -33,6 +41,10 @@ struct PagePromptContent: Equatable, PrivatelyDescribed {
   var rows: [Row] = []
   /// Stands in the list's place while it has no rows.
   var emptyList: String?
+  /// What to do about it, below.
+  var emptyDetail: String?
+  /// Nothing can be chosen until something changes in System Settings, which the confirming button opens.
+  var needsSettings = false
   var checkbox: String?
   /// Nil: only the close button answers.
   var confirm: Confirm?
@@ -55,6 +67,11 @@ struct PagePromptContent: Equatable, PrivatelyDescribed {
 
   /// What VoiceOver calls the card or sheet.
   var spokenName: String { "\(topLine). \(title)" }
+
+  /// What VoiceOver says as soon as nothing can be chosen any more.
+  var spokenStop: String? {
+    needsSettings ? [emptyList, emptyDetail].compactMap { $0 }.joined(separator: ". ") : nil
+  }
 
   /// `tabTitle` names another tab that a reload takes along; a tab of a private window has no name there.
   init(_ prompt: PagePrompt, locale: Locale = .current, timeZone: TimeZone = .current,
@@ -100,7 +117,7 @@ struct PagePromptContent: Equatable, PrivatelyDescribed {
                 cancel: account.startedByUser ? "Cancel" : nil)
       if !account.startedByUser { title += "?" }
       if let text = account.disclosure.map({ PromptText.clean($0, limit: PromptText.sentenceLimit) }), !text.isEmpty {
-        sentences.append(Sentence(text: text, style: .secondary))
+        sentences.append(Self.disclosure(text, privacyPolicy: account.privacyPolicy, terms: account.termsOfService))
       }
     case .savePassword(let password):
       self.init(topLine: asker, title: password.isUpdate ? "Update the saved password?" : "Save this password?",
@@ -108,8 +125,9 @@ struct PagePromptContent: Equatable, PrivatelyDescribed {
                 leading: password.isUpdate ? nil : "Never for This Site")
     case .device(let device):
       self.init(topLine: "\(asker) wants to connect to", title: Self.title(of: device.kind),
-                rows: device.state == .bluetoothOff ? [] : device.devices.map(Self.row),
-                confirm: Confirm(title: "Connect"), cancel: "Cancel")
+                rows: device.state.canConnect ? device.devices.map(Self.row) : [],
+                confirm: Confirm(title: device.state.canConnect ? "Connect" : "Open System Settings"), cancel: "Cancel")
+      needsSettings = !device.state.canConnect
       switch device.state {
       case .searching: emptyList = "Looking for devices..."
       case .finished:
@@ -117,7 +135,9 @@ struct PagePromptContent: Equatable, PrivatelyDescribed {
         if rows.isEmpty { leading = "Search Again" }
       case .bluetoothOff:
         emptyList = "Bluetooth is off"
-        leading = "Open System Settings"
+      case .bluetoothBlocked:
+        emptyList = "macOS blocks Bluetooth for Arkt"
+        emptyDetail = "Turn on Arkt under Privacy & Security > Bluetooth in System Settings, then try again."
       }
     case .lowDisk(let bytes):
       let size = max(bytes, 0).formatted(.byteCount(style: .file).locale(locale))
@@ -152,6 +172,24 @@ struct PagePromptContent: Equatable, PrivatelyDescribed {
     self.confirm = confirm
     self.cancel = cancel
     self.leading = leading
+  }
+
+  /// The engine's sentence and, when the site gives them, Arkt's own with the site's links.
+  private static func disclosure(_ text: String, privacyPolicy: URL?, terms: URL?) -> Sentence {
+    var sentence = Sentence(text: text, style: .secondary)
+    let links = [("privacy policy", privacyPolicy), ("terms of service", terms)].compactMap { title, url in
+      url.flatMap { $0.scheme?.lowercased() == "https" && $0.host()?.isEmpty == false ? (title, $0) : nil }
+    }
+    guard !links.isEmpty else { return sentence }
+    sentence.text += " See this site's "
+    for (index, (title, url)) in links.enumerated() {
+      if index > 0 { sentence.text += " and " }
+      let start = sentence.text.utf16.count
+      sentence.text += title.replacing(" ", with: "\u{00A0}")               // a link stays on one line
+      sentence.links.append(Sentence.Link(title: title, url: url, range: start..<sentence.text.utf16.count))
+    }
+    sentence.text += "."
+    return sentence
   }
 
   private static func row(_ certificate: ClientCertificate, locale: Locale, timeZone: TimeZone) -> Row {
@@ -195,4 +233,9 @@ struct PagePromptContent: Equatable, PrivatelyDescribed {
       .list(type: .and).locale(Locale(identifier: "en_GB")))
     return "This also reloads: \(list)."
   }
+}
+
+extension DevicePrompt.State {
+  /// False while Bluetooth is off or macOS keeps Arkt from it.
+  var canConnect: Bool { self != .bluetoothOff && self != .bluetoothBlocked }
 }

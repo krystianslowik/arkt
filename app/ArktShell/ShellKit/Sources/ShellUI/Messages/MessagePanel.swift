@@ -47,7 +47,9 @@ final class MessagePanel: AnchoredPanel {
                          notification: .focusedUIElementChanged)
   }
 
-  init(queue: MessageQueue, width: CGFloat, statusWidth: CGFloat) {
+  /// `setAside`: what the user did in cards of these prompts that went away without an answer.
+  init(queue: MessageQueue, width: CGFloat, statusWidth: CGFloat, setAside: [PagePromptID: PagePromptDraft] = [:]) {
+    self.setAside = setAside
     self.queue = MessageQueue()
     self.width = width
     self.statusWidth = statusWidth
@@ -124,6 +126,7 @@ final class MessagePanel: AnchoredPanel {
     let next = new.cards.first
     let isNew = next?.id != oldCard?.id
     if isNew {
+      setPromptAside()
       cardBody?.removeFromSuperview()
       card = next.map(makeCard)
       cardBody = card.map { PopoverBodyView(content: $0) }
@@ -160,10 +163,20 @@ final class MessagePanel: AnchoredPanel {
       }
       return view
     case .prompt(let prompt):
-      return makePrompt(PagePromptDraft(prompt), Self.content(prompt), id: card.id)
+      return makePrompt(PagePromptDraft(prompt, after: setAside[prompt.id]), Self.content(prompt), id: card.id)
     case .systemBlock(let block):
       return makePrompt(nil, Self.content(block), id: card.id)
     }
+  }
+
+  private var setAside: [PagePromptID: PagePromptDraft]
+  /// The card of a prompt goes without an answer and may come back.
+  var onSetAside: (@MainActor (PagePromptDraft) -> Void)?
+
+  private func setPromptAside() {
+    guard let draft = prompt?.draft else { return }
+    setAside[draft.prompt.id] = draft
+    onSetAside?(draft)
   }
 
   private func makePrompt(_ draft: PagePromptDraft?, _ content: PagePromptContent,
@@ -196,6 +209,11 @@ final class MessagePanel: AnchoredPanel {
     case .systemBlock(let block): content(block).spokenName
     case .message(let infobar): infobar.message
     }
+  }
+
+  /// What VoiceOver hears as soon as nothing can be chosen in it.
+  static func spokenStop(_ card: MessageQueue.Card?) -> String? {
+    if case .prompt(let prompt)? = card { content(prompt).spokenStop } else { nil }
   }
 
   /// Escape: a question or what the page asks for goes without an answer, at once. A message stays: only the engine or
@@ -388,6 +406,8 @@ final class MessagePanel: AnchoredPanel {
   private var isMirrored: Bool { root.userInterfaceLayoutDirection == .rightToLeft }
 
   func detach() {
+    setPromptAside()
+    onSetAside = nil
     onChoice = nil
     onAction = nil
     onPromptAnswer = nil

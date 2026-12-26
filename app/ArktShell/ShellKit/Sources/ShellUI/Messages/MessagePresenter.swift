@@ -22,6 +22,11 @@ public final class MessagePresenter {
   /// What was announced; a panel made again for the same things says nothing.
   private var seen: [TabID: Set<MessageQueue.Card.ID>] = [:]
 
+  /// The last thing said about a card that nothing can be chosen in.
+  private var saidStop: [TabID: String] = [:]
+  /// What the user did in cards that went away without an answer, until their prompts are over.
+  private var setAside: [PagePromptID: PagePromptDraft] = [:]
+
   /// The page's infobar strip, which the card stands below (`stand(below:)`).
   private weak var strips: InfobarPresenter?
   /// The height of the infobar strip over a page.
@@ -94,6 +99,7 @@ public final class MessagePresenter {
     systemBlocks.told[tab]?.subtract(queue?.systemBlocks.map(\.kind) ?? [])
     seen[tab] = nil
     host.dismiss(tab)
+    forgetEnded()
     return queue?.question
   }
 
@@ -140,6 +146,13 @@ public final class MessagePresenter {
       present(tab)
       scheduleRetryIfNeeded()
     }
+    forgetEnded()
+  }
+
+  private func forgetEnded() {
+    let open = Set(queues.values.flatMap { $0.prompts.map(\.id) })
+    setAside = setAside.filter { open.contains($0.key) }
+    saidStop = saidStop.filter { queues[$0.key] != nil }
   }
 
   /// Shows the panels of pages that came on screen and moves those whose page moved.
@@ -170,6 +183,7 @@ public final class MessagePresenter {
     queues = [:]
     seen = [:]
     host.dismissAll()
+    forgetEnded()
   }
 
   // MARK: Keyboard
@@ -234,7 +248,8 @@ public final class MessagePresenter {
       panel.update(queue)
     }
     host.place(tab, maxWidth: MessageMetrics.cardWidth) { width in
-      let panel = MessagePanel(queue: queue, width: width, statusWidth: statusWidth)
+      let panel = MessagePanel(queue: queue, width: width, statusWidth: statusWidth, setAside: setAside)
+      panel.onSetAside = { [weak self] draft in self?.setAside[draft.prompt.id] = draft }
       if let reduceMotion { panel.reduceMotion = reduceMotion }
       if let clock { panel.clock = clock }
       if let isOnScreen { panel.isOnScreen = isOnScreen }
@@ -257,11 +272,17 @@ public final class MessagePresenter {
   private func announceNew(_ tab: TabID) {
     guard let panel = panel(for: tab) else { return }
     let up = panel.queue.statusLines.map(MessageQueue.Card.message) + panel.queue.cards.prefix(1)
+    let stop = MessagePanel.spokenStop(panel.queue.cards.first)
+    defer { saidStop[tab] = stop }
+    if let stop, stop != saidStop[tab], let card = panel.queue.cards.first, seen[tab]?.contains(card.id) == true {
+      announce(panel.panel, stop, .high)
+    }
     for card in up where seen[tab]?.contains(card.id) != true {
       seen[tab, default: []].insert(card.id)
       if case .prompt(let prompt) = card { onPromptShown(prompt) }
       let priority: NSAccessibilityPriorityLevel = if case .message = card { .medium } else { .high }
-      announce(panel.panel, MessagePanel.spoken(card), priority)
+      let text = [MessagePanel.spoken(card), MessagePanel.spokenStop(card)].compactMap { $0 }.joined(separator: ". ")
+      announce(panel.panel, text, priority)
     }
   }
 

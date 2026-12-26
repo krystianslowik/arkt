@@ -34,6 +34,9 @@ final class PagePromptView: NSView {
     case showCertificate(ClientCertificate.ID)
     case searchAgain
     case openBluetoothSettings
+    case openBluetoothPrivacySettings
+    /// A page the site names, in a new tab.
+    case openLink(URL)
     /// The card about what macOS blocks.
     case openSystemSettings
   }
@@ -58,6 +61,8 @@ final class PagePromptView: NSView {
   /// The corner's close button of a card without a Cancel.
   let closeButton = ShellIconButton(symbol: "xmark", label: "Close", size: ControlStyle.small)
   let list: PagePromptList?
+  /// The sentence with links; hidden without one.
+  let linkText = PagePromptLinkText()
   let checkbox: ImportCheckbox?
   let checkboxLabel = TokenLabel(wrappingLabelWithString: "")
   let leadingButton = ArchiveLinkButton(style: .secondary, title: "", fontSize: ControlStyle.normal.fontSize)
@@ -142,6 +147,11 @@ final class PagePromptView: NSView {
       }
       middle.addSubview(list)
     }
+    linkText.onOpen = { [weak self] url in
+      guard let self, !isProtected() else { return }
+      onAction?(.openLink(url))
+    }
+    middle.addSubview(linkText)
     if let checkbox {
       checkbox.onToggle = { [weak self] isOn in self?.edit { $0.remembers = isOn } }
       checkbox.setAccessibilityIdentifier(AXID.Dialog.checkbox)
@@ -173,6 +183,10 @@ final class PagePromptView: NSView {
     show()
   }
 
+  private var plainSentences: [PagePromptContent.Sentence] { content.sentences.filter(\.links.isEmpty) }
+  /// Only what an account shares has links, and it is the only sentence there.
+  private var linkedSentence: PagePromptContent.Sentence? { content.sentences.first { !$0.links.isEmpty } }
+
   private func edit(_ change: (inout PagePromptDraft) -> Void) {
     guard var changed = draft else { return }
     change(&changed)
@@ -184,12 +198,13 @@ final class PagePromptView: NSView {
     topLabel.stringValue = content.topLine
     titleLabel.stringValue = content.title
     for label in sentenceLabels { label.removeFromSuperview() }
-    sentenceLabels = content.sentences.map { _ in
+    sentenceLabels = plainSentences.map { _ in
       let label = TokenLabel(wrappingLabelWithString: "")
       label.isSelectable = false
       middle.addSubview(label)
       return label
     }
+    linkText.isHidden = linkedSentence == nil
     checkboxLabel.stringValue = content.checkbox ?? ""
     checkboxLabel.isHidden = content.checkbox == nil
     checkbox?.isHidden = content.checkbox == nil
@@ -225,8 +240,9 @@ final class PagePromptView: NSView {
       passwordLabel.stringValue = password.isUpdate ? "New password" : "Password"
     }
     checkbox?.set(isOn: draft?.remembers ?? false, isEnabled: true, animated: false)
-    list?.show(content.rows, chosen: draft?.chosen, symbol: symbol, empty: content.emptyList)
-    confirmButton.isEnabled = draft == nil || draft?.confirmation != nil
+    list?.show(content.rows, chosen: draft?.chosen, symbol: symbol, empty: content.emptyList,
+               detail: content.emptyDetail, stops: content.needsSettings)
+    confirmButton.isEnabled = settings != nil || draft?.confirmation != nil
     if case .certificate = draft?.prompt.request { leadingButton.isEnabled = draft?.chosen != nil }
     linkKeyViews()
   }
@@ -256,7 +272,7 @@ final class PagePromptView: NSView {
     let secondary = ShellTokens.secondaryText.resolve(flavor).nsColor()
     for label in [topLabel, titleLabel, checkboxLabel] { label.textColor = primary }
     for label in [userNameLabel, passwordLabel] { label.textColor = secondary }
-    for (label, sentence) in zip(sentenceLabels, content.sentences) {
+    func attributes(_ sentence: PagePromptContent.Sentence) -> [NSAttributedString.Key: Any] {
       let paragraph = NSMutableParagraphStyle()
       let line = sentence.style == .secondary ? PagePromptMetrics.secondaryLineHeight : DialogSheetView.bodyLineHeight
       paragraph.minimumLineHeight = line
@@ -266,11 +282,13 @@ final class PagePromptView: NSView {
       case .secondary: secondary
       case .alert: AlertTokens.destructiveText.resolve(flavor).nsColor()
       }
-      label.attributedStringValue = NSAttributedString(string: sentence.text, attributes: [
-        .font: (sentence.style == .secondary ? ShellType.caption : ShellType.body).font,
-        .paragraphStyle: paragraph, .foregroundColor: color,
-      ])
+      return [.font: (sentence.style == .secondary ? ShellType.caption : ShellType.body).font,
+              .paragraphStyle: paragraph, .foregroundColor: color]
     }
+    for (label, sentence) in zip(sentenceLabels, plainSentences) {
+      label.attributedStringValue = NSAttributedString(string: sentence.text, attributes: attributes(sentence))
+    }
+    if let linkedSentence { linkText.show(linkedSentence, attributes: attributes(linkedSentence)) }
     checkbox?.apply(style: .sheet(flavor: flavor))
     countField.textColor = secondary
   }
@@ -345,11 +363,11 @@ final class PagePromptView: NSView {
   /// What stands between the title and the buttons, from the top of its own view; returns its height, 0 for none.
   private func layoutMiddle(width: CGFloat, side: CGFloat, room: CGFloat) -> CGFloat {
     var y: CGFloat = 0
-    let pairs = zip(sentenceLabels, content.sentences)
+    let labels = sentenceLabels
     // With a list, what is said about the choice stands after it, directly before the buttons.
     let after = list != nil
     if !after {
-      for (label, _) in pairs { y = place(label, x: side, y: y + PagePromptMetrics.sentenceGap, width: room) }
+      for label in labels { y = place(label, x: side, y: y + PagePromptMetrics.sentenceGap, width: room) }
     }
     for (label, field) in [(userNameLabel, userNameField), (passwordLabel, passwordField)] {
       guard let field else { continue }
@@ -358,11 +376,17 @@ final class PagePromptView: NSView {
       y = field.frame.maxY
     }
     if let list {
-      list.frame = NSRect(x: side, y: y + PagePromptMetrics.listGap, width: room, height: list.fittingHeight)
+      list.frame = NSRect(x: side, y: y + PagePromptMetrics.listGap, width: room,
+                          height: list.fittingHeight(width: room))
       y = list.frame.maxY
     }
     if after {
-      for (label, _) in pairs { y = place(label, x: side, y: y + PagePromptMetrics.listGap, width: room) }
+      for label in labels { y = place(label, x: side, y: y + PagePromptMetrics.listGap, width: room) }
+    }
+    if !linkText.isHidden {
+      linkText.frame = NSRect(x: side, y: y + PagePromptMetrics.listGap, width: room,
+                              height: linkText.layoutText(width: room))
+      y = linkText.frame.maxY
     }
     if let checkbox, !checkbox.isHidden { y = placeCheckbox(checkbox, x: side, y: y, width: room) }
     return y
@@ -408,10 +432,13 @@ final class PagePromptView: NSView {
     // A card's controls are never first responders: its panel moves the keyboard through `keyboardControls`.
     guard !metrics.isCard else { return }
     var loop: [NSView] = [userNameField?.field, passwordField?.field].compactMap { $0 } + (list?.rows ?? [])
+    loop += links
     if let checkbox, !checkbox.isHidden { loop.append(checkbox) }
     loop += isStacked ? stack.stack : stack.row
     for (index, view) in loop.enumerated() { view.nextKeyView = loop[(index + 1) % loop.count] }
   }
+
+  private var links: [PagePromptLinkButton] { linkText.isHidden ? [] : linkText.links }
 
   private var isStacked: Bool { stacks(in: max(0, bounds.width - 2 * metrics.padding)) }
 
@@ -428,11 +455,22 @@ final class PagePromptView: NSView {
 
   @objc private func confirmPressed(_ sender: Any?) {
     guard !isProtected() else { return }
-    guard let draft else {
-      onAction?(.openSystemSettings)
-      return
+    if let settings {
+      onAction?(settings)
+    } else if let answer = draft?.confirmation {
+      onAnswer?(answer)
     }
-    if let answer = draft.confirmation { onAnswer?(answer) }
+  }
+
+  /// What the confirming button opens where it does not answer.
+  private var settings: Action? {
+    guard let draft else { return .openSystemSettings }
+    guard case .device(let device) = draft.prompt.request else { return nil }
+    return switch device.state {
+    case .bluetoothOff: .openBluetoothSettings
+    case .bluetoothBlocked: .openBluetoothPrivacySettings
+    case .searching, .finished: nil
+    }
   }
 
   @objc private func cancelPressed(_ sender: Any?) {
@@ -444,7 +482,7 @@ final class PagePromptView: NSView {
     switch draft?.prompt.request {
     case .certificate: if let chosen = draft?.chosen { onAction?(.showCertificate(chosen)) }
     case .savePassword: onAnswer?(.neverSavePassword)
-    case .device(let device): onAction?(device.state == .bluetoothOff ? .openBluetoothSettings : .searchAgain)
+    case .device: onAction?(.searchAgain)
     case .signIn, .openApp, .unresponsive, .account, .lowDisk, nil: break
     }
   }
@@ -475,7 +513,7 @@ extension PagePromptView: MessageCardContent {
 
   var keyboardControls: [NSButton] {
     let fields: [NSButton] = [userNameField?.editButton, userNameField?.menuButton].compactMap { $0 }
-    let all = fields + (list?.rows ?? []) + (isStacked ? stack.stack : stack.row) + [closeButton]
+    let all = fields + (list?.rows ?? []) + links + (isStacked ? stack.stack : stack.row) + [closeButton]
     return all.filter { !$0.isHidden && $0.isEnabled }
   }
 
@@ -499,6 +537,10 @@ extension PagePromptView: MessageCardContent {
     }
     for button in [leadingButton, cancelButton, confirmButton] {
       button.keyboardFocusRing.setFocused(button === control)
+    }
+    for link in links {
+      link.keyboardFocusRing.setFocused(link === control)
+      if link === control { link.scrollToVisible(link.bounds) }
     }
     for button in [closeButton, userNameField?.menuButton].compactMap({ $0 }) {
       button.keyboardFocusRing.setFocused(button === control)

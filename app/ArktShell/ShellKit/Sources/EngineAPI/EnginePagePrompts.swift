@@ -150,15 +150,22 @@ public struct AccountPrompt: Equatable, Sendable, PrivatelyDescribed {
   /// The service's host as the engine knows it; nil for the site's own saved accounts.
   public var service: PromptSite?
   public var accounts: [SignInAccount]
-  /// What the service shares with the site, in the engine's words; nil when it shares nothing new.
+  /// What the service shares with the site, in the engine's words and without a sentence about the links below, which
+  /// the shell writes; nil when it shares nothing new.
   public var disclosure: String?
+  /// The privacy policy and the terms of the site one signs in to, not of the service. The shell shows only https ones.
+  public var privacyPolicy: URL?
+  public var termsOfService: URL?
   /// The user started it on the page, which waits for the answer. False: an offer that came by itself.
   public var startedByUser: Bool
 
-  public init(service: PromptSite?, accounts: [SignInAccount], disclosure: String?, startedByUser: Bool) {
+  public init(service: PromptSite?, accounts: [SignInAccount], disclosure: String?,
+              privacyPolicy: URL? = nil, termsOfService: URL? = nil, startedByUser: Bool) {
     self.service = service
     self.accounts = accounts
     self.disclosure = disclosure
+    self.privacyPolicy = privacyPolicy
+    self.termsOfService = termsOfService
     self.startedByUser = startedByUser
   }
 
@@ -205,6 +212,8 @@ public struct DevicePrompt: Equatable, Sendable, PrivatelyDescribed {
     case searching
     case finished
     case bluetoothOff
+    /// macOS does not let Arkt use Bluetooth.
+    case bluetoothBlocked
   }
 
   public var kind: Kind
@@ -335,6 +344,8 @@ public protocol EnginePagePrompts: AnyObject {
   func openSystemSettings(for kind: PermissionKind)
   /// Opens the pane of System Settings for Bluetooth itself.
   func openBluetoothSettings()
+  /// Opens the list of apps that may use Bluetooth, under Privacy & Security in System Settings.
+  func openBluetoothPrivacySettings()
   /// The page that lists the saved passwords, to open in a tab; nil for an engine without one.
   var passwordPage: URL? { get }
 }

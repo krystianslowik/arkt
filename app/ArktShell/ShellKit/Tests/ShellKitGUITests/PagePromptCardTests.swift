@@ -200,8 +200,58 @@ final class PagePromptCardTests: XCTestCase {
     XCTAssertEqual(card.list?.emptyLabel.stringValue, "Looking for devices...")
     now += 1                                             // Search Again went away, so the card is protected again
     card.cancelButton.performClick(nil)
-    try raise(devices([], .bluetoothOff, kind: .bluetooth)).leadingButton.performClick(nil)
+    try raise(devices([], .bluetoothOff, kind: .bluetooth)).confirmButton.performClick(nil)
     XCTAssertEqual(engine.promptState.openedBluetoothSettings, 1)
+  }
+
+  func testWhatMacOSBlocksIsSaidAndOpensTheListOfAppsAndTheCardStays() throws {
+    var said: [String] = []
+    messages.announce = { _, text, _ in said.append(text) }
+    let card = try raise(devices([], kind: .bluetooth))
+    let id = try XCTUnwrap(prompts.pending(tab).first?.id)
+    engine.changePagePrompt(id, to: devices([], .bluetoothBlocked, kind: .bluetooth))
+    XCTAssertEqual(said.count, 2)
+    XCTAssertEqual(said.last?.hasPrefix("macOS blocks Bluetooth for Arkt. Turn on Arkt"), true)
+    XCTAssertEqual(card.list?.emptyDetailLabel.isHidden, false)
+    now += 1
+    card.confirmButton.performClick(nil)
+    XCTAssertEqual(engine.promptState.openedBluetoothPrivacySettings, 1)
+    XCTAssertTrue(answers.isEmpty && prompts.pending(tab).count == 1)
+    engine.changePagePrompt(id, to: devices([], kind: .bluetooth))
+    XCTAssertEqual(card.list?.emptyLabel.stringValue, "Looking for devices...")
+    XCTAssertEqual(card.confirmButton.title, "Connect")
+    XCTAssertFalse(card.confirmButton.isEnabled)
+    XCTAssertEqual(said.count, 2)
+  }
+
+  func testALinkOpensAndTheCardComesBackWithItsChoice() throws {
+    var opened: [URL] = []
+    prompts.openLink = { opened.append($0) }
+    let terms = try XCTUnwrap(URL(string: "https://fieldguide.example/terms"))
+    let accounts = ["a", "b"].map { SignInAccount(id: $0, name: $0, email: "\($0)@mail.example") }
+    let card = try raise(.account(AccountPrompt(service: nil, accounts: accounts, disclosure: "Your name is shared.",
+                                                termsOfService: terms, startedByUser: false)))
+    card.list?.rows[1].performClick(nil)
+    let link = try XCTUnwrap(card.linkText.links.first)
+    XCTAssertEqual(card.linkText.links.count, 1)
+    XCTAssertTrue(card.linkText.bounds.contains(link.frame) && link.frame.width > 40)
+    XCTAssertTrue(card.keyboardControls.contains(link))
+    link.performClick(nil)
+    XCTAssertEqual(opened, [terms])
+    XCTAssertTrue(answers.isEmpty)
+    pageIsShown = false
+    messages.refresh()
+    XCTAssertNil(messages.panel(for: tab))
+    pageIsShown = true
+    messages.refresh()
+    let back = try self.card()
+    XCTAssertEqual(back.list?.rows.map(\.isChosen), [false, true])
+    back.linkText.links.first?.performClick(nil)
+    back.confirmButton.performClick(nil)
+    XCTAssertTrue(answers.isEmpty && opened.count == 1, "protected again")
+    now += 1
+    back.confirmButton.performClick(nil)
+    XCTAssertEqual(answers, [.account("b")])
   }
 
   func testAtMostFiveRowsShow() throws {
@@ -344,7 +394,8 @@ final class PagePromptCardTests: XCTestCase {
                                 accounts: [SignInAccount(id: "a", name: String(repeating: "Long ", count: 40),
                                                          email: "a@b")],
                                 disclosure: String(repeating: "What is shared. ", count: 20), startedByUser: false)
-    for request in [save, update, devices(["a"]), devices([], .bluetoothOff, kind: .bluetooth), .account(account),
+    for request in [save, update, devices(["a"]), devices([], .bluetoothOff, kind: .bluetooth),
+                    devices([], .bluetoothBlocked, kind: .bluetooth), .account(account),
                     .lowDisk(bytes: 1)] {
       for width in [900.0, 284] {
         page.setFrameSize(NSSize(width: width, height: 600))

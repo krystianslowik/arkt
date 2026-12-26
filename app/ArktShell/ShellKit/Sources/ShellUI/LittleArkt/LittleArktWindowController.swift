@@ -94,6 +94,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   var isPrivate = false
   /// Whether a tab of any window is private; true for one no window knows. The window set answers (#122).
   var isPrivateTab: @MainActor (TabID) -> Bool = { _ in true }
+  /// Opens a link of a page prompt (#122): this window has only its one page. Set by `ShellWindowSet`.
+  var openPromptLink: @MainActor (URL) -> Void = { _ in }
   /// Names the window for the idle timer (#355).
   public let id = UUID()
   let window: LittleArktWindow

@@ -302,6 +302,31 @@ final class PagePromptSheetTests: XCTestCase {
     XCTAssertEqual(back.view.passwordField?.showsSavedDots, true)
   }
 
+  func testReturnOnALinkOpensItAndTheSheetComesBackWithItsChoice() throws {
+    var opened: [URL] = []
+    presenter.openLink = { opened.append($0) }
+    let privacy = try XCTUnwrap(URL(string: "https://fieldguide.example/privacy"))
+    let sheet = try raise(.account(AccountPrompt(
+      service: nil, accounts: [SignInAccount(id: "a", name: "Robin", email: "robin@mail.example")],
+      disclosure: "Your name is shared.", privacyPolicy: privacy, startedByUser: true)))
+    sheet.view.list?.rows[0].performClick(nil)
+    let link = try XCTUnwrap(sheet.view.linkText.links.first)
+    XCTAssertTrue(sheet.view.list?.rows[0].nextKeyView === link && link.nextKeyView === sheet.view.cancelButton)
+    XCTAssertTrue(sheet.panel.makeFirstResponder(link))
+    let key = try XCTUnwrap(NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: sheet.panel.windowNumber,
+      context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: KeyCode.returnKey))
+    XCTAssertTrue(sheet.panel.performKeyEquivalent(with: key))
+    XCTAssertEqual(opened, [privacy])
+    XCTAssertTrue(answers.isEmpty, "not Continue")
+    shown = false
+    presenter.refresh()
+    shown = true
+    presenter.refresh()
+    XCTAssertEqual(presenter.sheet(for: tab)?.view.draft?.chosen, "a")
+    XCTAssertEqual(presenter.sheet(for: tab)?.isProtected, true)
+  }
+
   // MARK: Several at once
 
   func testASecondSheetWaitsForTheFirst() throws {

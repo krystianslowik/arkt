@@ -459,8 +459,8 @@ The hard case is a page control that uses dragging itself, such as a slider at t
 
 ### 6.5 What the shell's prompts need from the engine (#122)
 
-The shell has the sheets and cards; the values are in `EnginePagePrompts.swift`, the rules in contract rule 31. Three of
-them are easy to miss:
+The shell has the sheets and cards; the values are in `EnginePagePrompts.swift`, the rules in contract rule 31. These
+are easy to miss:
 
 - **An answer that does not fit ends the prompt as `.dismiss`.** The values can change while the user answers (a device is
   gone, a new password became an update). The shell has let go of the prompt by then, so one that stayed open would leave
@@ -471,6 +471,12 @@ them are easy to miss:
   password. Likely source: the navigation's own "started by the browser" and "had a user gesture". (assumption, to be read)
 - **`SignInPrompt.isForPage`**: false for a picture or a frame. True empties the page under the sheet, since what is still
   loaded can be another site's.
+- **`AccountPrompt.privacyPolicy` and `.termsOfService`**: the links of the site one signs in to, not of the service. The
+  shell writes "See this site's ..." itself, so `disclosure` must come without that sentence, or it stands there twice.
+  Chromium has a text without links (`..._NO_PP_OR_TOS`). (read on Chromium's main, not at our version)
+- **Bluetooth**: `.bluetoothOff` and `.bluetoothBlocked` (macOS does not let Arkt use it) are two states, each with its own pane:
+  `openBluetoothSettings()` and `openBluetoothPrivacySettings()`. The prompt stays open and goes back to `.searching` when
+  Bluetooth is there.
 
 ## 7. Media (#117)
 

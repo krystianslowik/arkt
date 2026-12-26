@@ -59,6 +59,14 @@ struct PagePromptDraftTests {
     #expect(draft.chosen == nil && draft.confirmation == nil)
   }
 
+  @Test func theChoiceComesBackWithTheCardWhileItIsThere() {
+    let id = PagePromptID()
+    var old = PagePromptDraft(prompt(certificates("a", "b"), id: id))
+    old.choose("b")
+    #expect(PagePromptDraft(prompt(certificates("a", "b"), id: id), after: old).chosen == "b")
+    #expect(PagePromptDraft(prompt(certificates("a"), id: id), after: old).chosen == nil)
+  }
+
   @Test func withoutBluetoothNoDeviceCanBeConfirmed() {
     let id = PagePromptID()
     var device = DevicePrompt(kind: .bluetooth, devices: [PromptDevice(id: "d", name: "D")], state: .finished)

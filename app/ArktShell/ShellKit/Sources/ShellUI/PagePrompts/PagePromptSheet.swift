@@ -40,8 +40,8 @@ final class PagePromptSheet: AnchoredPanel {
     get { view.onAction }
     set { view.onAction = newValue }
   }
-  /// The sheet goes without an answer and may come back: the user name if the user changed it.
-  var onSetAside: (@MainActor (String?) -> Void)?
+  /// The sheet goes without an answer and may come back: what the user did, without the password.
+  var onSetAside: (@MainActor (PagePromptDraft) -> Void)?
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
   var clock: @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
   /// Whether the sheet is really visible: shown, not occluded, its parent visible. Tests inject it.
@@ -206,9 +206,8 @@ final class PagePromptSheet: AnchoredPanel {
 
   /// The host takes the sheet down without an answer.
   func detach() {
-    let name = view.draft?.typedName
     view.clearPassword()
-    onSetAside?(name)
+    if let draft = view.draft { onSetAside?(draft) }
     onSetAside = nil
     onAnswer = nil
     onAction = nil

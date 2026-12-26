@@ -95,6 +95,29 @@ struct PagePromptContentTests {
     #expect(update.changesButtons(from: new, rowsShown: 5) && !new.changesButtons(from: new, rowsShown: 5))
   }
 
+  @Test func theSitesLinksFollowWhatIsShared() {
+    let privacy = URL(string: "https://fieldguide.example/privacy")!
+    let terms = URL(string: "https://fieldguide.example/terms")!
+    func shared(_ text: String?, _ privacy: URL?, _ terms: URL?) -> PagePromptContent.Sentence? {
+      content(.account(AccountPrompt(service: nil, accounts: [], disclosure: text, privacyPolicy: privacy,
+                                     termsOfService: terms, startedByUser: true))).sentences.first
+    }
+    func plain(_ sentence: PagePromptContent.Sentence?) -> String? { sentence?.text.replacing("\u{00A0}", with: " ") }
+    let both = shared("It is shared.", privacy, terms)
+    #expect(plain(both) == "It is shared. See this site's privacy policy and terms of service.")
+    #expect(both?.links.map(\.url) == [privacy, terms])
+    #expect(both?.links.map(\.title) == ["privacy policy", "terms of service"])
+    let text = (both?.text ?? "") as NSString
+    let marked = both?.links.map { text.substring(with: NSRange(location: $0.range.lowerBound, length: $0.range.count)) }
+    #expect(marked == ["privacy\u{00A0}policy", "terms\u{00A0}of\u{00A0}service"])
+    #expect(plain(shared("It is shared.", privacy, nil)) == "It is shared. See this site's privacy policy.")
+    #expect(plain(shared("It is shared.", nil, terms)) == "It is shared. See this site's terms of service.")
+    #expect(shared("It is shared.", nil, nil)?.text == "It is shared." && shared(nil, privacy, terms) == nil)
+    for text in ["http://fieldguide.example/", "javascript:alert(1)", "file:///private", "https:"] {
+      #expect(shared("It is shared.", URL(string: text), nil)?.links.isEmpty == true, "\(text)")
+    }
+  }
+
   @Test func joinersThatBelongToTheTextStay() {
     let family = "\u{1F469}\u{200D}\u{1F467}"
     let persian = "\u{0645}\u{06CC}\u{200C}\u{0631}\u{0648}\u{0645}"
@@ -196,7 +219,12 @@ struct PagePromptContentTests {
     #expect(device([nameless], .finished).rows.map(\.title) == ["Unknown device (2341:0043)"])
     #expect(device([nameless], .finished).leading == nil)
     let off = device([nameless], .bluetoothOff)
-    #expect(off.rows.isEmpty && off.emptyList == "Bluetooth is off" && off.leading == "Open System Settings")
+    #expect(off.rows.isEmpty && off.emptyList == "Bluetooth is off" && off.leading == nil)
+    let blocked = device([nameless], .bluetoothBlocked)
+    #expect(blocked.rows.isEmpty && blocked.emptyList == "macOS blocks Bluetooth for Arkt")
+    #expect([off, blocked].allSatisfy { $0.confirm == .init(title: "Open System Settings") && $0.cancel == "Cancel" })
+    #expect(blocked.spokenStop?.hasSuffix("then try again.") == true && off.spokenStop == "Bluetooth is off")
+    #expect(device([], .searching).spokenStop == nil && blocked.changesButtons(from: off, rowsShown: 5))
   }
 
   @Test func macOSBlocksOnlyWhatHasAPane() {

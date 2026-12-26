@@ -568,6 +568,16 @@ public final class ShellWindowSet {
     let little = LittleArktWindowController(engine: engine, isPopup: isPopup, frame: frame)
     little.reduceMotion = { [weak self] in self?.littleArktReduceMotion() ?? false }
     little.isPrivateTab = { [weak self] tab in self?.isPrivate(tab) ?? true }
+    little.openPromptLink = { [weak self, weak little] url in
+      guard let self, let little else { return }
+      if little.isPrivate {
+        openPrivateWindow(url, as: .incognito, near: little.window)
+        return
+      }
+      let target = primaryRegular ?? openWindow(opensFirstTab: false)
+      target.window?.makeKeyAndOrderFront(nil)
+      target.open(url, inNewTab: true)
+    }
     little.targetSpace = { [weak self] in self?.primaryRegular?.littleArktTargetSpace }
     little.spaces = { [weak self] in
       guard let self else { return [] }

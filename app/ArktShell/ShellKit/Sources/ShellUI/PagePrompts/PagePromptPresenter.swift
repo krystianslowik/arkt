@@ -12,8 +12,8 @@ final class PagePromptPresenter {
   private let anchor: @MainActor (TabID) -> NSView?
   let host: AnchoredPanelHost
   private(set) var queues: [TabID: PagePromptQueue] = [:]
-  /// User names typed in sign-in sheets that went away without an answer, until the prompt is over.
-  private var typedNames: [PagePromptID: String] = [:]
+  /// What the user did in sheets that went away without an answer, until the prompt is over.
+  private var setAside: [PagePromptID: PagePromptDraft] = [:]
 
   /// The window's pages are private.
   var isPrivate: @MainActor () -> Bool = { false }
@@ -23,6 +23,8 @@ final class PagePromptPresenter {
   var mayTakeKeyboard: @MainActor (TabID) -> Bool = { _ in true }
   /// The name of another tab that a reload takes along; nil for one of any private window.
   var tabTitle: @MainActor (TabID) -> String? = { _ in nil }
+  /// Opens a page in a new tab in front, private from a private window.
+  var openLink: @MainActor (URL) -> Void = { _ in }
   /// Hands over the page's cards, all of them; `MessagePresenter` shows them in its queue.
   var showCards: @MainActor (TabID, [PagePrompt]) -> Void = { _, _ in }
   /// The sites that were told this Mac is almost full since Arkt started, in any normal window. A private window keeps
@@ -90,7 +92,7 @@ final class PagePromptPresenter {
     if queues[tab]?.isEmpty == true { queues[tab] = nil }
     // The sheet goes first: what it sets aside belongs to a prompt that is over.
     if sheet(for: tab)?.prompt.id == id { host.dismiss(tab, keyboard: false) }
-    typedNames[id] = nil
+    setAside[id] = nil
   }
 
   // MARK: Moving to another window
@@ -114,7 +116,7 @@ final class PagePromptPresenter {
     let prompts = queues.removeValue(forKey: tab)?.prompts ?? []
     host.dismiss(tab)
     showCards(tab, [])
-    for prompt in prompts { typedNames[prompt.id] = nil }
+    for prompt in prompts { setAside[prompt.id] = nil }
     return prompts
   }
 
@@ -133,7 +135,7 @@ final class PagePromptPresenter {
   func closeAll() {
     queues = [:]
     host.dismissAll()
-    typedNames = [:]
+    setAside = [:]
   }
 
   /// F6 goes into the sheet of the page; false when none is up.
@@ -155,7 +157,7 @@ final class PagePromptPresenter {
       if sheet.prompt.id == prompt.id { sheet.update(prompt, content: content(of: prompt)) } else { host.dismiss(tab) }
     }
     host.place(tab, maxWidth: PagePromptSheet.maxWidth) { width in
-      let sheet = PagePromptSheet(draft: PagePromptDraft(prompt, typedName: typedNames[prompt.id]),
+      let sheet = PagePromptSheet(draft: PagePromptDraft(prompt, after: setAside[prompt.id]),
                                   content: content(of: prompt), width: width)
       if let reduceMotion { sheet.reduceMotion = reduceMotion }
       if let clock { sheet.clock = clock }
@@ -165,7 +167,7 @@ final class PagePromptPresenter {
         self?.answered(tab, prompt.id, answer, hadKeyboard: hadKeyboard)
       }
       sheet.onAction = { [weak self] action in self?.perform(action, for: prompt.id) }
-      sheet.onSetAside = { [weak self] name in self?.typedNames[prompt.id] = name }
+      sheet.onSetAside = { [weak self] draft in self?.setAside[prompt.id] = draft }
       return sheet
     } show: { sheet, window, page, frame in
       sheet.show(over: window, page: page, anchoredTo: frame, takesKeyboard: hadKeyboard || takesKeyboard(prompt))
@@ -205,6 +207,8 @@ final class PagePromptPresenter {
     case .showCertificate(let certificate): engine.pagePrompts?.showCertificate(certificate, of: id)
     case .searchAgain: engine.pagePrompts?.searchDevicesAgain(id)
     case .openBluetoothSettings: engine.pagePrompts?.openBluetoothSettings()
+    case .openBluetoothPrivacySettings: engine.pagePrompts?.openBluetoothPrivacySettings()
+    case .openLink(let url): openLink(url)
     case .openSystemSettings: break                              // only the card about what macOS blocks has it
     }
   }

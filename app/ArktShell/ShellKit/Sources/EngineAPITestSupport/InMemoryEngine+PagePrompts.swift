@@ -12,6 +12,7 @@ public struct InMemoryPagePrompts {
   public fileprivate(set) var shownCertificates: [ClientCertificate.ID] = []
   public fileprivate(set) var openedSettings: [PermissionKind] = []
   public fileprivate(set) var openedBluetoothSettings = 0
+  public fileprivate(set) var openedBluetoothPrivacySettings = 0
   /// What macOS answers for each kind. Test hook.
   public var system: [(kind: PermissionKind, permission: SystemPermission)] = []
   public var passwordPage: URL? = URL(string: "arkt-test://passwords")
@@ -83,4 +84,5 @@ extension InMemoryEngine: EnginePagePrompts {
 
   public func openSystemSettings(for kind: PermissionKind) { promptState.openedSettings.append(kind) }
   public func openBluetoothSettings() { promptState.openedBluetoothSettings += 1 }
+  public func openBluetoothPrivacySettings() { promptState.openedBluetoothPrivacySettings += 1 }
 }

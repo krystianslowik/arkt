@@ -14,6 +14,7 @@ extension ShellWindowController {
     belowInfobars(presenter.host)
     presenter.isPrivate = { [weak self] in self?.isPrivateWindow ?? false }
     presenter.showCards = { [weak self] tab, cards in self?.messageCards.show(cards, of: tab) }
+    presenter.openLink = { [weak self] url in self?.open(url, inNewTab: true) }
     presenter.dialogIsUp = { [weak self] tab in self?.javaScriptDialogs.pending[tab] != nil }
     presenter.mayTakeKeyboard = { [weak self] tab in
       guard let self, let window, window.isKeyWindow, !commandBar.isVisible else { return false }

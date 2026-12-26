@@ -7,10 +7,18 @@ import EngineAPI
 final class PagePromptList: NSView {
   static let padding: CGFloat = 4
   static let shownRows = 5
+  /// Around what stands in an empty list when it needs more than one line.
+  private static let emptyPadding: CGFloat = 20
+  private static let emptyGap: CGFloat = 2
   private static let corner = ControlStyle.rowCorner
+  private static let inset: CGFloat = 8
 
   private(set) var rows: [PagePromptRow] = []
   let emptyLabel = TokenLabel(wrappingLabelWithString: "")
+  let emptyDetailLabel = TokenLabel(wrappingLabelWithString: "")
+  private var emptyDetail = ""
+  /// The empty list says why nothing can be chosen, not only that nothing is there yet.
+  private var stops = false
   private let scroll = NSScrollView()
   private let document = FlippedView()
   var onChoose: (@MainActor (String) -> Void)?
@@ -27,10 +35,11 @@ final class PagePromptList: NSView {
     scroll.scrollerStyle = .overlay
     scroll.borderType = .noBorder
     addSubview(scroll)
-    emptyLabel.font = ShellType.body.font
-    emptyLabel.alignment = .center
-    emptyLabel.isSelectable = false
-    addSubview(emptyLabel)
+    for label in [emptyLabel, emptyDetailLabel] {
+      label.alignment = .center
+      label.isSelectable = false
+      addSubview(label)
+    }
     setAccessibilityElement(true)
     setAccessibilityRole(.list)
     setAccessibilityIdentifier(AXID.PagePrompt.list)
@@ -47,7 +56,20 @@ final class PagePromptList: NSView {
     guard let layer else { return }
     layer.backgroundColor = ArchiveTokens.listField.resolve(archiveFlavor).cgColor
     IncreasedContrast.setEdge(on: layer, increased: ControlStyle.increaseContrast(), flavor: archiveFlavor)
-    emptyLabel.textColor = ShellTokens.secondaryText.resolve(archiveFlavor).nsColor()
+    styleEmpty()
+  }
+
+  private func styleEmpty() {
+    let secondary = ShellTokens.secondaryText.resolve(archiveFlavor).nsColor()
+    emptyLabel.font = (stops ? ShellType.rowTitle : ShellType.body).font
+    emptyLabel.textColor = stops ? ShellTokens.primaryText.resolve(archiveFlavor).nsColor() : secondary
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.alignment = .center
+    paragraph.minimumLineHeight = PagePromptMetrics.secondaryLineHeight
+    paragraph.maximumLineHeight = PagePromptMetrics.secondaryLineHeight
+    emptyDetailLabel.attributedStringValue = NSAttributedString(string: emptyDetail, attributes: [
+      .font: ShellType.caption.font, .foregroundColor: secondary, .paragraphStyle: paragraph,
+    ])
   }
 
   @objc private func displayOptionsChanged(_ note: Notification) { needsDisplay = true }
@@ -58,7 +80,8 @@ final class PagePromptList: NSView {
   }
 
   /// Shows `items`; a row that stays keeps its view, and with it the pointer and the keyboard.
-  func show(_ items: [PagePromptContent.Row], chosen: String?, symbol: String, empty: String?) {
+  func show(_ items: [PagePromptContent.Row], chosen: String?, symbol: String, empty: String?,
+            detail: String?, stops: Bool) {
     let kept = rows
     rows = items.map { item in kept.first { $0.item.id == item.id } ?? makeRow(item, symbol: symbol) }
     for row in kept where !rows.contains(where: { $0 === row }) { row.removeFromSuperview() }
@@ -69,9 +92,14 @@ final class PagePromptList: NSView {
       if row.superview == nil { document.addSubview(row) }
     }
     emptyLabel.stringValue = empty ?? ""
+    emptyDetail = detail ?? ""
+    self.stops = stops
+    styleEmpty()
     emptyLabel.isHidden = !items.isEmpty
+    emptyDetailLabel.isHidden = !items.isEmpty || emptyDetail.isEmpty
     scroll.isHidden = items.isEmpty
-    setAccessibilityChildren(items.isEmpty ? emptyLabel.listedAccessibilityElements
+    setAccessibilityChildren(items.isEmpty
+      ? [emptyLabel, emptyDetailLabel].filter { !$0.isHidden }.flatMap(\.listedAccessibilityElements)
       : rows.flatMap(\.listedAccessibilityElements))
     needsLayout = true
   }
@@ -90,10 +118,21 @@ final class PagePromptList: NSView {
 
   @objc private func rowPressed(_ sender: PagePromptRow) { onChoose?(sender.item.id) }
 
-  /// The height for every row up to five of them.
-  var fittingHeight: CGFloat {
+  /// The height for every row up to five of them, or for what the empty list says.
+  func fittingHeight(width: CGFloat) -> CGFloat {
+    if rows.isEmpty, !emptyDetail.isEmpty { return emptyHeight(width: width) + 2 * Self.emptyPadding }
     let heights = rows.isEmpty ? [PagePromptRow.plainHeight] : rows.prefix(Self.shownRows).map(\.fittingHeight)
     return heights.reduce(2 * Self.padding, +)
+  }
+
+  private func height(of label: TokenLabel, width: CGFloat) -> CGFloat {
+    let width = max(0, width - 2 * (Self.padding + Self.inset))
+    return ceil(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 1000)).height ?? 18)
+  }
+
+  private func emptyHeight(width: CGFloat) -> CGFloat {
+    let title = height(of: emptyLabel, width: width)
+    return emptyDetail.isEmpty ? title : title + Self.emptyGap + height(of: emptyDetailLabel, width: width)
   }
 
   override func layout() {
@@ -106,10 +145,12 @@ final class PagePromptList: NSView {
       y += row.fittingHeight
     }
     document.frame = NSRect(x: 0, y: 0, width: area.width, height: max(y, area.height))
-    let height = ceil(emptyLabel.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: area.width, height: 1000)).height
-      ?? 18)
-    emptyLabel.frame = NSRect(x: area.minX, y: ((bounds.height - height) / 2).rounded(), width: area.width,
-                              height: height)
+    var top = ((bounds.height - emptyHeight(width: bounds.width)) / 2).rounded()
+    for label in [emptyLabel, emptyDetailLabel] {
+      label.frame = NSRect(x: area.minX + Self.inset, y: top, width: max(0, area.width - 2 * Self.inset),
+                           height: height(of: label, width: bounds.width))
+      top = label.frame.maxY + Self.emptyGap
+    }
   }
 }
 
