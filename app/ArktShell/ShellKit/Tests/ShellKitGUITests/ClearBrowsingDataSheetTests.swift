@@ -379,37 +379,21 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
 
   // MARK: - Pictures
 
-  /// The Settings window as it shows, with its sheet when it has one.
+  /// The Settings window as on screen, without its shadow. A sheet over it is taken with it: macOS rounds the sheet and
+  /// dims the window, and drawing the views would miss both.
   private func picture(of window: NSWindow) throws -> Data {
-    func draw(_ window: NSWindow) throws -> NSImage {
-      let view = try XCTUnwrap(window.contentView?.superview)
-      view.layoutSubtreeIfNeeded()
-      let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-      view.cacheDisplay(in: view.bounds, to: bitmap)
-      let image = NSImage(size: view.bounds.size)
-      image.addRepresentation(bitmap)
-      return image
-    }
-    let back = try draw(window), front = try window.attachedSheet.map(draw), top: CGFloat = 52
-    // A sheet may be taller than its window, as on screen.
-    let needed = front.map { top + $0.size.height + 20 } ?? 0
-    let size = NSSize(width: back.size.width, height: max(back.size.height, needed))
-    let result = try XCTUnwrap(NSBitmapImageRep(
-      bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8,
-      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
-    result.size = size
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: result)
-    let behind = NSRect(origin: NSPoint(x: 0, y: size.height - back.size.height), size: back.size)
-    back.draw(in: behind)
-    if let front {
-      NSColor.black.withAlphaComponent(0.2).setFill()
-      behind.fill(using: .sourceAtop)
-      let x = ((size.width - front.size.width) / 2).rounded()
-      front.draw(in: NSRect(origin: NSPoint(x: x, y: size.height - top - front.size.height), size: front.size))
-    }
-    NSGraphicsContext.restoreGraphicsState()
-    return try XCTUnwrap(result.representation(using: .png, properties: [:]))
+    window.contentView?.layoutSubtreeIfNeeded()
+    window.displayIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))    // the sheet slides in
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("clear-\(UUID().uuidString).png")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let capture = Process()
+    capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), file.path]
+    try capture.run()
+    capture.waitUntilExit()
+    XCTAssertEqual(capture.terminationStatus, 0)
+    return try Data(contentsOf: file)
   }
 
   /// Writes `clear-browsing-data-<state>-<light|dark>.png` to the folder `ARKT_CLEAR_SHOTS_DIR` names; skipped without.
