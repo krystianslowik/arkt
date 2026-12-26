@@ -170,7 +170,8 @@ is Share Split View (`design/favorite-split-tile`).
 **In the menu bar** (#1171): File > **Share**, right after Save Page As... and before Print... (the place is ours). No key;
 Settings > Shortcuts lists it, so the user can give it one. It shares one thing: the page of the current tab, in a split the page of
 the pane with the focus. It is off without a page, or when the page has no http or https link. The share sheet opens at the tab's
-row or Favorite tile; when that is not on screen (sidebar hidden, scrolled away, closed folder), at the top edge of the page, in the middle. It works in a private window
+row or Favorite tile; when that is not on screen (sidebar hidden, scrolled away, closed folder), at the top edge of the page, in the middle. With an
+open Peek it shares the Peek's page, as Copy URL does, at the top edge of the Peek. It works in a private window
 too: the user asks for it, and only the link leaves the window.
 
 ## 4. Double-click behaviors
