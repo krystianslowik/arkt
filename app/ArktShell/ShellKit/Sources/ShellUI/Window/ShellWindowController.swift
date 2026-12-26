@@ -1016,6 +1016,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       break                                                         // routed above, before the row lookup (#578, #582)
     case .tabFullscreenChanged:
       break                                                         // routed above, before the row lookup (#581)
+    case .pagePromptRequested, .pagePromptChanged, .pagePromptEnded:
+      break                                                         // no view draws them yet (#122)
     }
   }
 

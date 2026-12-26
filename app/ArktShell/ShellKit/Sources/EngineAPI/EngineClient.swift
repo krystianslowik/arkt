@@ -152,6 +152,14 @@ public enum EngineEvent: Equatable, Sendable {
   /// the tab hidden or closing, the site withdrawing it). Exactly one per request, and before the `.tabClosed` of its
   /// tab (contract rule 20).
   case permissionEnded(TabID, PermissionRequestID)
+  /// A page asks for something else the shell draws (contract rule 31, #122, EnginePagePrompts.swift): saving a
+  /// password, a device, signing in. A tab can have several. Only from an engine with `pagePrompts`.
+  case pagePromptRequested(PagePrompt)
+  /// A prompt that is still open has other values (a device was found); same id, tab and kind of request.
+  case pagePromptChanged(PagePrompt)
+  /// The prompt is over, however it ended: the shell answered it, or the engine ended it (a navigation, the tab
+  /// closing, the page answering again). Exactly one per request, and before the `.tabClosed` of its tab.
+  case pagePromptEnded(TabID, PagePromptID)
   /// The tab's infobars changed (contract rule 21, #400): the whole list in the engine's order, empty when the last
   /// one went. A tab keeps its infobars while it is hidden or moved to another window (the new list follows the move).
   /// The list is empty before the tab's `.tabClosed`.
@@ -193,7 +201,7 @@ public enum EngineEvent: Equatable, Sendable {
     case .tabCreated(let id), .tabClosed(let id, _), .urlChanged(let id, _), .titleChanged(let id, _),
          .faviconChanged(let id, _), .loadingChanged(let id, _), .historyChanged(let id, _, _),
          .activeTabChanged(let id), .closeCancelled(let id), .audibleChanged(let id, _), .mutedChanged(let id, _),
-         .dialogEnded(let id, _), .permissionEnded(let id, _), .infobarsChanged(let id, _),
+         .dialogEnded(let id, _), .permissionEnded(let id, _), .pagePromptEnded(let id, _), .infobarsChanged(let id, _),
          .findResult(let id, _, _, _, _), .targetURLChanged(let id, _):
       return id
     case .tabCrashed(let id, _), .tabRecovered(let id), .zoomChanged(let id, _, _), .tabFullscreenChanged(let id, _),
@@ -203,6 +211,8 @@ public enum EngineEvent: Equatable, Sendable {
       return dialog.tab
     case .permissionRequested(let request):
       return request.tab
+    case .pagePromptRequested(let prompt), .pagePromptChanged(let prompt):
+      return prompt.tab
     }
   }
 }
@@ -305,6 +315,8 @@ public protocol EngineClient: AnyObject {
   /// request that already ended or was answered, so a click that races the engine's own end does nothing. Default: a
   /// no-op, for an engine that raises none.
   func respond(toPermission request: PermissionRequestID, choice: PermissionChoice)
+  /// Page prompts (#122, EnginePagePrompts.swift); nil for an engine that draws its own. Default: nil.
+  var pagePrompts: (any EnginePagePrompts)? { get }
   /// Acts on an infobar of a tab: a button, its link or its close button (#400, contract rule 21). The engine's
   /// delegate decides whether the infobar goes; the shell sees the next `.infobarsChanged`. A no-op for an infobar
   /// that is gone, so a click that races the engine's own removal does nothing. Default: a no-op, for an engine that

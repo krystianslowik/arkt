@@ -108,6 +108,16 @@ struct InMemoryEngineContractTests {
   @Test func uninstallRemovesTheExtensionFromEveryWindow() async throws {
     try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(harness)
   }
+  // Rule 31 (#122)
+  @Test func pagePromptIsReportedAnsweredAndEndedOnce() async throws {
+    try await EngineContract.pagePromptIsReportedAnsweredAndEndedOnce(harness)
+  }
+  @Test func pendingPagePromptEndsBeforeItsTabCloses() async throws {
+    try await EngineContract.pendingPagePromptEndsBeforeItsTabCloses(harness)
+  }
+  @Test func navigationEndsItsPagePrompts() async throws {
+    try await EngineContract.navigationEndsItsPagePrompts(harness)
+  }
 
   /// A harness without engine drivers reports rules 13, 14, 16 and 17's audible check as not applicable, never as passed.
   @Test func missingDriversAreNotApplicable() async throws {
@@ -128,6 +138,9 @@ struct InMemoryEngineContractTests {
       try await EngineContract.permissionIsReportedAnsweredAndEndedOnce(bare)
     }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.infobarIsReportedActedOnAndRemoved(bare) }
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.pagePromptIsReportedAnsweredAndEndedOnce(bare)
+    }
     await #expect(throws: ContractNotApplicable.self) {
       try await EngineContract.extensionWindowCloseReportsExtension(bare)
     }
