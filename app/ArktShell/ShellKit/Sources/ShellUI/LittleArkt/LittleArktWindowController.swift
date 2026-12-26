@@ -92,6 +92,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   /// elsewhere (#669), and the engine does not name them yet (#705). Not set by either `openLittleArkt`: they show
   /// links and tabs of normal windows.
   var isPrivate = false
+  /// Whether a tab of any window is private; true for one no window knows. The window set answers (#122).
+  var isPrivateTab: @MainActor (TabID) -> Bool = { _ in true }
   /// Names the window for the idle timer (#355).
   public let id = UUID()
   let window: LittleArktWindow
@@ -381,6 +383,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     case .dialogEnded(_, let id) where carriedDialog?.id == id:
       send(.dialogEnded(id))
     case .dialogRequested, .dialogEnded:
+      pagePrompts.makeRoom(for: event)
       javaScriptDialogs.handle(event)                         // #471
       pagePrompts.handle(event)                               // a sheet waits behind a dialog
     case .pagePromptRequested, .pagePromptChanged, .pagePromptEnded:
@@ -399,6 +402,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       refreshCrashedTab()
     case .tabClosed(let tab, _) where tab == shownTab:
       shownTab = nil
+      messageCards.handle(event)
       onRecoveryPageChanged?()
       if card.contentView?.isDescendant(of: rootView) == true { card.setContent(nil) }
       refreshCrashedTab()

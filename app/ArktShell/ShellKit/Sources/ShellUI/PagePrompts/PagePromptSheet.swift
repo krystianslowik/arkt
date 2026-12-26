@@ -69,7 +69,10 @@ final class PagePromptSheet: AnchoredPanel {
     window.setAccessibilityLabel(content.spokenName)
     panel = window
     window.dropsKeys = { [weak self] in self?.isProtected ?? false }
-    window.onEscape = { [weak self] in self?.finish(.dismiss, keyboard: true) }
+    window.onEscape = { [weak self] in
+      guard let self, !isProtected else { return }       // Command-period comes here too
+      finish(.dismiss, keyboard: true)
+    }
     view.isProtected = { [weak self] in self?.isProtected ?? false }
     view.onAnswer = { [weak self] answer in
       self?.finish(answer, keyboard: NSApp.currentEvent?.type == .keyDown)
@@ -208,7 +211,10 @@ final class PagePromptSheet: AnchoredPanel {
   }
 
   func close(keyboard: Bool) {
-    view.clearPassword()                                 // the window outlives the owner while it fades
+    // The window outlives its owner while it fades, and nothing may be pasted into it meanwhile.
+    panel.makeFirstResponder(nil)
+    for field in [view.userNameField, view.passwordField] { field?.field.isEditable = false }
+    view.clearPassword()
     protectedUntil = .infinity
     pageDim?.leave(duration: dimExitDuration)
     pageDim = nil

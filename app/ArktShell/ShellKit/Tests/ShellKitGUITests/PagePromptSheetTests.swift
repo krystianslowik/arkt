@@ -128,6 +128,7 @@ final class PagePromptSheetTests: XCTestCase {
   private func assertNoPassword(in sheet: PagePromptSheet, _ why: String = "", line: UInt = #line) {
     XCTAssertEqual(sheet.view.passwordField?.field.stringValue, "", why, line: line)
     XCTAssertEqual(sheet.view.draft?.signIn?.password, .typed(""), why, line: line)
+    XCTAssertEqual(sheet.view.passwordField?.field.isEditable, false, why, line: line)
     XCTAssertNil(sheet.panel.parent, why, line: line)
   }
 
@@ -168,7 +169,12 @@ final class PagePromptSheetTests: XCTestCase {
   }
 
   func testEscapeAndCancelDismiss() throws {
-    try raise(signIn).panel.cancelOperation(nil)
+    let sheet = try raise(signIn)
+    now -= 1
+    sheet.panel.cancelOperation(nil)
+    XCTAssertTrue(answers.isEmpty, "Command-period in the first half second")
+    now += 1
+    sheet.panel.cancelOperation(nil)
     try raise(certificates).view.cancelButton.performClick(nil)
     XCTAssertEqual(answers, [.dismiss, .dismiss])
   }
@@ -296,6 +302,40 @@ final class PagePromptSheetTests: XCTestCase {
     XCTAssertTrue(answers.isEmpty)
   }
 
+  /// The dialog takes the dim over from the sheet that was up.
+  func testADialogOverASheetKeepsThePageDimmed() throws {
+    let dialogs = JavaScriptDialogPresenter(engine: engine, anchor: { [unowned self] _ in page },
+                                            windowIsVisible: { _ in true })
+    dialogs.reduceMotion = { true }
+    presenter.dialogIsUp = { dialogs.pending[$0] != nil }
+    defer { dialogs.closeAll() }
+    observation?.cancel()
+    observation = engine.observe { [unowned self] event in          // the windows' order
+      presenter.makeRoom(for: event)
+      dialogs.handle(event)
+      presenter.handle(event)
+    }
+    let sheet = try raise(signIn)
+    let dialog = try XCTUnwrap(engine.raiseDialog(in: tab, kind: .alert, message: "Hello"))
+    XCTAssertNil(presenter.sheet(for: tab))
+    XCTAssertNil(sheet.pageDim)
+    XCTAssertEqual(PageDimView.existing(over: page)?.isLeaving, false)
+    engine.respond(to: dialog, accepted: true, userInput: nil)
+    XCTAssertNotNil(presenter.sheet(for: tab))
+    XCTAssertEqual(PageDimView.existing(over: page)?.isLeaving, false)
+  }
+
+  func testAPrivateWindowTakesNoSavedPasswordOverEither() throws {
+    let id = try XCTUnwrap(engine.raisePagePrompt(
+      in: tab, .savePassword(SavePasswordPrompt(isUpdate: false, userName: "robin"))))
+    let prompts = presenter.release(tab)
+    XCTAssertEqual(prompts.map(\.id), [id])
+    presenter.isPrivate = { true }
+    presenter.adopt(prompts)
+    XCTAssertEqual(answers, [.dismiss])
+    XCTAssertTrue(presenter.pending(tab).isEmpty)
+  }
+
   func testAPrivateWindowTurnsSavingAPasswordDown() {
     presenter.isPrivate = { true }
     _ = engine.raisePagePrompt(in: tab, .savePassword(SavePasswordPrompt(isUpdate: false, userName: "robin")))
@@ -320,7 +360,9 @@ final class PagePromptSheetTests: XCTestCase {
     presenter.secondsSinceKey = { 0.2 }
     XCTAssertTrue(try raise(.signIn(SignInPrompt(isForPage: false, isSecure: true))).panel.firstResponder is NSWindow)
     engine.navigate(tab, to: URL(string: "https://fieldguide.example/b")!)
-    let own = try raise(signIn)
+    XCTAssertTrue(try raise(signIn).panel.firstResponder is NSWindow, "the page went there by itself")
+    engine.navigate(tab, to: URL(string: "https://fieldguide.example/own")!)
+    let own = try raise(.signIn(SignInPrompt(startedByUser: true, isSecure: true, userName: "robin")))
     XCTAssertFalse(own.panel.firstResponder is NSWindow, "the address was just typed; the page is what it leads to")
     engine.navigate(tab, to: URL(string: "https://fieldguide.example/c")!)
     presenter.mayTakeKeyboard = { _ in false }
@@ -328,6 +370,34 @@ final class PagePromptSheetTests: XCTestCase {
   }
 
   // MARK: Windows
+
+  /// A blank window's page can share a process with a normal one, whose sheet must not say what it is.
+  func testAReloadNamesNoPageOfAPrivateWindow() throws {
+    let world = try EngineWorld.make()
+    let engine = InMemoryEngine()
+    let set = ShellWindowSet(engine: engine, sidebar: ModelSidebarSource(sidebar: world.sidebar,
+                                                                         now: { EngineWorld.now }))
+    defer {
+      for controller in set.controllers { controller.close() }
+      set.closeAllForTesting()
+    }
+    let normal = set.openWindow(opensFirstTab: false)
+    normal.window?.orderFront(nil)
+    normal.pagePrompts.reduceMotion = { true }
+    normal.activate(node: world.today[1])
+    let sibling = try XCTUnwrap(normal.currentTab)
+    normal.activate(node: world.today[0])
+    let tab = try XCTUnwrap(normal.currentTab)
+    let blank = set.openWindow(opensFirstTab: false)
+    blank.makeBlank()
+    blank.openPrivately(EngineWorld.url("private"))
+    let hidden = try XCTUnwrap(blank.privateTabs.last)
+    _ = engine.raisePagePrompt(in: tab, .unresponsive(UnresponsivePrompt(alsoReloads: [sibling, hidden, TabID()])))
+    let text = try XCTUnwrap(normal.pagePrompts.sheet(for: tab)?.view.content.sentences.last?.text)
+    let name = PromptText.clean(engine.snapshot(of: sibling)?.title ?? "", limit: 40)
+    XCTAssertEqual(text, "This also reloads: \(name.isEmpty ? "Untitled page" : name), "
+      + "A private page and A private page.")
+  }
 
   func testTheSheetMovesWithItsTabAndThePasswordDoesNot() throws {
     let world = try EngineWorld.make()

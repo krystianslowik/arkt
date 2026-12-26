@@ -58,6 +58,36 @@ struct PagePromptContentTests {
     #expect(PromptText.clean("\u{200D}\u{202E}") == "")
   }
 
+  /// Letters and marks that draw nothing leave no blank row behind.
+  @Test func aNameThatOnlyLooksEmptyIsEmpty() {
+    for blank in ["\u{3164}", "\u{115F}\u{1160}", "\u{2800}\u{2800}", "\u{FFA0}", "\u{0301}", "\u{034F} \u{FE0F}"] {
+      #expect(PromptText.clean(blank) == "", "\(blank.unicodeScalars.map(\.value))")
+    }
+    let device = PagePrompt.Request.device(
+      DevicePrompt(kind: .usb, devices: [PromptDevice(id: "1", name: "\u{3164}")], state: .finished))
+    #expect(content(device).rows.map(\.title) == ["Unknown device"])
+  }
+
+  @Test func aNameWrittenRightToLeftTurnsNothingAroundIt() {
+    let app = "\u{05D9}\u{05D5}\u{05DE}\u{05DF}"
+    let link = content(.openApp(OpenAppPrompt(appName: app, scheme: "notes", mayRemember: false)))
+    #expect(link.title == "Open \u{2068}\(app)\u{2069}")
+    #expect(PromptText.name(of: .extension(name: app)) == "\u{2068}\(app)\u{2069}, Extension")
+    #expect(PromptText.isolated("Field Notes") == "Field Notes")
+  }
+
+  @Test func onlyWhatMovesAButtonCounts() {
+    func devices(_ count: Int) -> PagePromptContent {
+      content(.device(DevicePrompt(kind: .usb, devices: (0..<count).map { PromptDevice(id: "\($0)", name: "\($0)") },
+                                   state: .searching)))
+    }
+    #expect(devices(2).changesButtons(from: devices(1), rowsShown: 5))
+    #expect(!devices(9).changesButtons(from: devices(5), rowsShown: 5))
+    let new = content(.savePassword(SavePasswordPrompt(isUpdate: false, userName: "r")))
+    let update = content(.savePassword(SavePasswordPrompt(isUpdate: true, userName: "r")))
+    #expect(update.changesButtons(from: new, rowsShown: 5) && !new.changesButtons(from: new, rowsShown: 5))
+  }
+
   @Test func joinersThatBelongToTheTextStay() {
     let family = "\u{1F469}\u{200D}\u{1F467}"
     let persian = "\u{0645}\u{06CC}\u{200C}\u{0631}\u{0648}\u{0645}"

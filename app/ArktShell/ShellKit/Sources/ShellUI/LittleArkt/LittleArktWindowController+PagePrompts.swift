@@ -14,7 +14,7 @@ extension LittleArktWindowController {
       return window.isKeyWindow && !(window.firstResponder is NSText)
     }
     presenter.tabTitle = { [weak self] tab in
-      guard let self, !isPrivate else { return nil }
+      guard let self, !isPrivateTab(tab) else { return nil }
       return engine.snapshot(of: tab)?.title ?? ""
     }
     return presenter

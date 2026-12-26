@@ -33,8 +33,8 @@ public final class MessagePresenter {
   /// The answer to a card of `show(_:of:)`, and what else its buttons do.
   var onPromptAnswer: @MainActor (PagePromptID, TabID, PagePromptAnswer) -> Void = { _, _, _ in }
   var onPromptAction: @MainActor (PagePromptID, PagePromptView.Action) -> Void = { _, _ in }
-  /// What each page was told macOS blocks: once, after that its page info says it.
-  private var toldBlocks: [TabID: Set<PermissionKind>] = [:]
+  /// What each page was told macOS blocks, in any window: once, after that its page info says it.
+  var systemBlocks = SystemBlockNotices.shared
   public var focusPage: (@MainActor (TabID) -> Void)?
   /// Tab went past an end of the panel.
   public var focusPageAtEdge: (@MainActor (TabID, PageFocusEdge) -> Void)?
@@ -87,10 +87,12 @@ public final class MessagePresenter {
   /// Lets go of everything of a page that moves to another window. The panel goes; nothing here answers the question.
   @discardableResult
   func release(_ tab: TabID) -> PermissionRequest? {
-    let question = queues.removeValue(forKey: tab)?.question
+    let queue = queues.removeValue(forKey: tab)
+    // A card that is still up does not go along; the other window may say it again.
+    systemBlocks.told[tab]?.subtract(queue?.systemBlocks.map(\.kind) ?? [])
     seen[tab] = nil
     host.dismiss(tab)
-    return question
+    return queue?.question
   }
 
   public func handle(_ event: EngineEvent) {
@@ -106,6 +108,8 @@ public final class MessagePresenter {
       guard queues[tab] != nil else { return }
       present(tab)
       scheduleRetryIfNeeded()
+    case .tabClosed(let tab, _):
+      systemBlocks.told[tab] = nil
     case .urlChanged(let tab, let url):
       guard let blocks = queues[tab]?.systemBlocks, blocks.contains(where: { $0.page?.host() != url?.host() }) else {
         return
@@ -272,12 +276,12 @@ public final class MessagePresenter {
   // MARK: What macOS blocks (#133)
 
   private func newBlocks(_ tab: TabID, _ request: PermissionRequest) -> [MessageQueue.SystemBlock] {
-    let told = toldBlocks[tab] ?? []
+    let told = systemBlocks.told[tab] ?? []
     let kinds = request.kinds.filter { kind in
       !told.contains(kind) && PagePromptContent(systemBlocks: kind, for: request.origin) != nil
         && engine.pagePrompts?.systemPermission(for: kind) == .blocked
     }
-    if !kinds.isEmpty { toldBlocks[tab, default: []].formUnion(kinds) }
+    if !kinds.isEmpty { systemBlocks.told[tab, default: []].formUnion(kinds) }
     let page = engine.snapshot(of: tab)?.url
     return kinds.map { MessageQueue.SystemBlock(kind: $0, origin: request.origin, page: page) }
   }
@@ -303,4 +307,11 @@ public final class MessagePresenter {
     case .question, .message: break
     }
   }
+}
+
+/// What each page was told macOS blocks since Arkt started; a page keeps it when it moves to another window.
+@MainActor
+final class SystemBlockNotices {
+  static let shared = SystemBlockNotices()
+  var told: [TabID: Set<PermissionKind>] = [:]
 }

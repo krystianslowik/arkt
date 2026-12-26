@@ -4,7 +4,7 @@ import Foundation
 /// What a page prompt says (design/page-prompts), before anything is drawn. The words are Arkt's; what comes from
 /// elsewhere went through `PromptText`. The fields for a user name and a password are not in it: they hold the exact
 /// text, from the prompt itself.
-struct PagePromptContent: Equatable {
+struct PagePromptContent: Equatable, PrivatelyDescribed {
   struct Sentence: Equatable {
     enum Style: Equatable { case normal, secondary, alert }
     var text: String
@@ -41,6 +41,17 @@ struct PagePromptContent: Equatable {
   /// The button at the leading edge.
   var leading: String?
 
+  var safeDescription: String { "prompt content" }
+
+  /// Whether going from `old` to this can move a button or change what it does, so a press meant for before must not
+  /// count. Rows past those that show at once only scroll.
+  func changesButtons(from old: PagePromptContent, rowsShown: Int) -> Bool {
+    var (new, old) = (self, old)
+    guard min(new.rows.count, rowsShown) == min(old.rows.count, rowsShown) else { return true }
+    (new.rows, old.rows) = ([], [])
+    return new != old
+  }
+
   /// What VoiceOver calls the card or sheet.
   var spokenName: String { "\(topLine). \(title)" }
 
@@ -58,7 +69,7 @@ struct PagePromptContent: Equatable {
                                   style: .alert))
       }
     case .openApp(let link):
-      let app = PromptText.clean(link.appName)
+      let app = PromptText.isolated(PromptText.clean(link.appName))
       self.init(topLine: "\(asker) wants to", title: "Open \(app.isEmpty ? "another app" : app)",
                 sentences: [Sentence(text: "This link opens in another app on this Mac.")],
                 confirm: Confirm(title: "Open"), cancel: "Cancel")
@@ -124,7 +135,7 @@ struct PagePromptContent: Equatable {
     case .geolocation: (what, block, pane) = ("your location", "location", "Location Services")
     case .notifications, .other: return nil
     }
-    let site = PromptText.clean(origin, limit: PromptText.hostLimit)
+    let site = PromptText.isolated(PromptText.clean(origin, limit: PromptText.hostLimit))
     self.init(topLine: "\(site.isEmpty ? "This page" : site) can't use \(what)",
               title: "macOS blocks \(block) for Arkt",
               sentences: [Sentence(text: "Turn on Arkt under \(pane) in System Settings, then try again.")],
@@ -145,7 +156,7 @@ struct PagePromptContent: Equatable {
   private static func row(_ certificate: ClientCertificate, locale: Locale, timeZone: TimeZone) -> Row {
     let name = PromptText.clean(certificate.name)
     var details: [String] = []
-    let issuer = PromptText.clean(certificate.issuer)
+    let issuer = PromptText.isolated(PromptText.clean(certificate.issuer))
     if !issuer.isEmpty { details.append("Issued by \(issuer)") }
     if let expires = certificate.expires {
       var style = Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale)
@@ -176,7 +187,7 @@ struct PagePromptContent: Equatable {
   private static func alsoReloads(_ titles: [String?]) -> String {
     let names = titles.prefix(3).map { title in
       let title = PromptText.clean(title ?? "A private page", limit: 40)
-      return title.isEmpty ? "Untitled page" : title
+      return title.isEmpty ? "Untitled page" : PromptText.isolated(title)
     }
     let more = titles.count - names.count
     let list = more > 0 ? "\(names.joined(separator: ", ")) and \(more) more" : names.formatted(

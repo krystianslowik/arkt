@@ -9,6 +9,7 @@ import EngineAPI
 @MainActor
 final class PagePromptPresenter {
   private let engine: any EngineClient
+  private let anchor: @MainActor (TabID) -> NSView?
   let host: AnchoredPanelHost
   private(set) var queues: [TabID: PagePromptQueue] = [:]
   /// User names typed in sign-in sheets that went away without an answer, until the prompt is over.
@@ -20,7 +21,7 @@ final class PagePromptPresenter {
   var dialogIsUp: @MainActor (TabID) -> Bool = { _ in false }
   /// The page is in front in this window, and nobody types elsewhere in it.
   var mayTakeKeyboard: @MainActor (TabID) -> Bool = { _ in true }
-  /// The name of another tab that a reload takes along; nil for one of a private window.
+  /// The name of another tab that a reload takes along; nil for one of any private window.
   var tabTitle: @MainActor (TabID) -> String? = { _ in nil }
   /// Hands over the page's cards, all of them; `MessagePresenter` shows them in its queue.
   var showCards: @MainActor (TabID, [PagePrompt]) -> Void = { _, _ in }
@@ -30,8 +31,8 @@ final class PagePromptPresenter {
   var secondsSinceKey: @MainActor () -> TimeInterval = {
     CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
   }
-  /// A page that is loaded may ask while one types in it: only this long after the last key does its sheet take the
-  /// keyboard.
+  /// A page may ask, or go on to one that asks, while one types in it: only this long after the last key does its sheet
+  /// take the keyboard. Not so where the user just went to the page that asks.
   static let typingPause: TimeInterval = 1
 
   /// Handed to each sheet. Tests set them.
@@ -43,6 +44,7 @@ final class PagePromptPresenter {
   init(engine: any EngineClient, anchor: @escaping @MainActor (TabID) -> NSView?,
        windowIsVisible: @escaping @MainActor (NSWindow) -> Bool = { $0.isVisible }) {
     self.engine = engine
+    self.anchor = anchor
     host = AnchoredPanelHost(anchor: anchor, windowIsVisible: windowIsVisible)
     host.refresh = { [weak self] in self?.refresh() }
   }
@@ -52,7 +54,7 @@ final class PagePromptPresenter {
   func handle(_ event: EngineEvent) {
     switch event {
     case .pagePromptRequested(let prompt):
-      guard prompt.isShown(inPrivateWindow: isPrivate()), fullDisk.shows(prompt) else {
+      guard prompt.isShown(inPrivateWindow: isPrivate()), !fullDisk.wasTold(prompt, isPrivate: isPrivate()) else {
         engine.pagePrompts?.respond(toPagePrompt: prompt.id, .dismiss)
         return
       }
@@ -74,6 +76,12 @@ final class PagePromptPresenter {
     }
   }
 
+  /// A dialog of the page is about to come up: the sheet goes first, so that the dialog takes the dim over and not the
+  /// other way around.
+  func makeRoom(for dialog: EngineEvent) {
+    if case .dialogRequested(let dialog) = dialog { host.dismiss(dialog.tab) }
+  }
+
   private func forget(_ id: PagePromptID, of tab: TabID) {
     queues[tab]?.remove(id)
     if queues[tab]?.isEmpty == true { queues[tab] = nil }
@@ -86,7 +94,13 @@ final class PagePromptPresenter {
 
   /// Takes the prompts of a page that moves here, before it moves.
   func adopt(_ prompts: [PagePrompt]) {
-    for prompt in prompts { queues[prompt.tab, default: PagePromptQueue()].add(prompt) }
+    for prompt in prompts {
+      if prompt.isShown(inPrivateWindow: isPrivate()) {
+        queues[prompt.tab, default: PagePromptQueue()].add(prompt)
+      } else {
+        engine.pagePrompts?.respond(toPagePrompt: prompt.id, .dismiss)
+      }
+    }
     for tab in Set(prompts.map(\.tab)) { present(tab) }
   }
 
@@ -132,7 +146,9 @@ final class PagePromptPresenter {
 
   /// `hadKeyboard`: the sheet before this one had it, so this one takes it over.
   private func present(_ tab: TabID, hadKeyboard: Bool = false) {
-    showCards(tab, queues[tab]?.cards ?? [])
+    let cards = queues[tab]?.cards ?? []
+    showCards(tab, cards)
+    if !cards.isEmpty, anchor(tab) != nil { for card in cards { fullDisk.tell(card, isPrivate: isPrivate()) } }
     guard let prompt = queues[tab]?.sheet, !dialogIsUp(tab), !isFullscreen(tab) else { return host.dismiss(tab) }
     if let sheet = sheet(for: tab) {
       if sheet.prompt.id == prompt.id { sheet.update(prompt, content: content(of: prompt)) } else { host.dismiss(tab) }
@@ -159,7 +175,8 @@ final class PagePromptPresenter {
     // Someone may still type in a page that hangs, and there is nothing to fill in.
     if case .unresponsive = prompt.request { return false }
     guard mayTakeKeyboard(prompt.tab) else { return false }
-    return prompt.hidesPage || secondsSinceKey() >= Self.typingPause
+    if case .signIn(let signIn) = prompt.request, signIn.isForPage, signIn.startedByUser { return true }
+    return secondsSinceKey() >= Self.typingPause
   }
 
   private func answered(_ tab: TabID, _ id: PagePromptID, _ answer: PagePromptAnswer, hadKeyboard: Bool) {

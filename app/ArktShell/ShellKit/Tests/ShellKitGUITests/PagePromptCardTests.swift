@@ -15,6 +15,7 @@ final class PagePromptCardTests: XCTestCase {
   private var prompts: PagePromptPresenter!
   private var observation: EngineObservation?
   private var now: TimeInterval = 100
+  private var pageIsShown = true
 
   private let save = PagePrompt.Request.savePassword(SavePasswordPrompt(isUpdate: false, userName: "robin"))
   private let update = PagePrompt.Request.savePassword(
@@ -36,13 +37,15 @@ final class PagePromptCardTests: XCTestCase {
     engine = InMemoryEngine()
     tab = engine.createTab(url: URL(string: "https://fieldguide.example/a")!,
                            in: engine.createWindow(host: StubWindowHost()))
-    messages = MessagePresenter(engine: engine, showsInfobars: true, anchor: { [unowned self] _ in page },
+    messages = MessagePresenter(engine: engine, showsInfobars: true,
+                                anchor: { [unowned self] _ in pageIsShown ? page : nil },
                                 windowIsVisible: { _ in true })
     messages.reduceMotion = { true }
     messages.clock = { [unowned self] in now }
     messages.isOnScreen = { true }
     messages.announce = { _, _, _ in }
-    prompts = PagePromptPresenter(engine: engine, anchor: { [unowned self] _ in page }, windowIsVisible: { _ in true })
+    prompts = PagePromptPresenter(engine: engine, anchor: { [unowned self] _ in pageIsShown ? page : nil },
+                                  windowIsVisible: { _ in true })
     prompts.reduceMotion = { true }
     prompts.clock = { [unowned self] in now }
     prompts.isOnScreen = { true }
@@ -121,7 +124,30 @@ final class PagePromptCardTests: XCTestCase {
     XCTAssertEqual(answers, [.savePassword(userName: "moss")])
   }
 
+  /// Save turns into Update under the pointer: a press meant for before does not count.
+  func testACardWhoseButtonsChangeIsProtectedAgain() throws {
+    let card = try raise(save)
+    let id = try XCTUnwrap(prompts.pending(tab).first?.id)
+    engine.changePagePrompt(id, to: update)
+    card.confirmButton.performClick(nil)
+    XCTAssertTrue(answers.isEmpty)
+    now += MessagePanel.inputProtection
+    card.confirmButton.performClick(nil)
+    XCTAssertEqual(answers, [.savePassword(userName: "robin")])
+  }
+
   // MARK: Devices
+
+  /// Events can come a turn late: the chosen device is gone in the engine and not yet here. The page must not wait on.
+  func testAChoiceThatIsGoneByThenDismisses() throws {
+    let card = try raise(devices(["a"]))
+    card.list?.rows[0].performClick(nil)
+    observation?.cancel()
+    engine.changePagePrompt(try XCTUnwrap(prompts.pending(tab).first?.id), to: devices([]))
+    card.confirmButton.performClick(nil)
+    XCTAssertEqual(answers, [.dismiss])
+    XCTAssertTrue(engine.promptState.open.isEmpty && prompts.pending(tab).isEmpty)
+  }
 
   func testDevicesArriveWithoutMovingTheChoice() throws {
     let card = try raise(devices([]))
@@ -192,6 +218,14 @@ final class PagePromptCardTests: XCTestCase {
     _ = engine.raisePagePrompt(in: tab, .lowDisk(bytes: 3_900_000_000))
     XCTAssertNil(messages.panel(for: tab))
     XCTAssertEqual(answers, [.dismiss, .dismiss])
+  }
+
+  func testAPageNobodySawWasNotToldThatTheDiskIsFull() throws {
+    pageIsShown = false
+    let id = try XCTUnwrap(engine.raisePagePrompt(in: tab, .lowDisk(bytes: 1)))
+    engine.endPagePrompt(id)
+    pageIsShown = true
+    try raise(.lowDisk(bytes: 1))
   }
 
   // MARK: Keyboard and protection

@@ -31,9 +31,13 @@ struct PagePromptCardQueueTests {
     func full(_ host: String) -> PagePrompt {
       PagePrompt(tab: TabID(), site: .origin(URL(string: "https://\(host)")!), request: .lowDisk(bytes: 1))
     }
-    #expect(notices.shows(full("maps.example")))
-    #expect(!notices.shows(full("maps.example")))
-    #expect(notices.shows(full("fieldguide.example")))
-    #expect(notices.shows(prompt) && notices.shows(prompt), "anything else always shows")
+    #expect(!notices.wasTold(full("maps.example"), isPrivate: false))
+    #expect(!notices.wasTold(full("maps.example"), isPrivate: false), "asking tells nobody")
+    notices.tell(full("maps.example"), isPrivate: false)
+    notices.tell(prompt, isPrivate: false)
+    #expect(notices.wasTold(full("maps.example"), isPrivate: false))
+    #expect(!notices.wasTold(full("maps.example"), isPrivate: true), "private windows count apart")
+    #expect(!notices.wasTold(full("fieldguide.example"), isPrivate: false))
+    #expect(!notices.wasTold(prompt, isPrivate: false), "anything else always shows")
   }
 }

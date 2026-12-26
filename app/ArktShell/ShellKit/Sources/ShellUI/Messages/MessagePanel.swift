@@ -131,7 +131,10 @@ final class MessagePanel: AnchoredPanel {
     } else if case .message(let infobar)? = next, let message {
       message.update(infobar)
     } else if case .prompt(let prompt)? = next, let view = self.prompt, view.draft?.prompt != prompt {
-      view.update(prompt, content: Self.content(prompt))
+      let content = Self.content(prompt)
+      let moves = content.changesButtons(from: view.content, rowsShown: PagePromptList.shownRows)
+      view.update(prompt, content: content)
+      if moves { restartProtection() }
     }
     card?.countText = new.countText
     panel.setAccessibilitySubrole(new.question == nil && prompt == nil ? .unknown : .dialog)

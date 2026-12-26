@@ -19,9 +19,9 @@ extension ShellWindowController {
       guard let self, let window, window.isKeyWindow, !commandBar.isVisible else { return false }
       return tab == peek.session?.tab ?? currentTab && !(window.firstResponder is NSText)
     }
-    // The tabs of one process belong to one profile, so only a private window has private ones to name.
+    // A blank window's pages are of the normal profile, so they can share a process with this window's.
     presenter.tabTitle = { [weak self] tab in
-      guard let self, !isPrivateWindow else { return nil }
+      guard let self, !isPrivateTab(tab) else { return nil }
       return engine.snapshot(of: tab)?.title ?? ""
     }
     return presenter

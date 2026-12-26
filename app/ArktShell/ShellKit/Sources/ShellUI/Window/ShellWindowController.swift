@@ -130,6 +130,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// A blank or incognito window (#487): its pages have no sidebar rows, so nothing it opens reaches the shared
   /// sidebar.
   var isPrivateWindow = false
+  /// Whether a tab of any window is private; true for one no window knows. The window set answers (#122).
+  var isPrivateTab: @MainActor (TabID) -> Bool = { _ in true }
   /// The pages of a blank or incognito window (#487, #559): engine tabs with no sidebar row, the command bar's page and
   /// the ones the engine opened (`target=_blank`, `window.open`). The shown one is last, the one before it is shown
   /// when it closes. Empty in a normal window.
@@ -940,6 +942,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       lifecycle.send(.closeCancelled)
       onRecoveryEligibilityChanged?()
     case .dialogRequested, .dialogEnded:
+      pagePrompts.makeRoom(for: event)
       javaScriptDialogs.handle(event)                               // #400
       pagePrompts.handle(event)                                     // a sheet waits behind a dialog
       return
@@ -967,6 +970,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     case .tabClosed(let tab, _):
       findBar.forget(tab)
       zoomPill.forget(tab)
+      messageCards.handle(event)
     case .targetURLChanged:
       statusPill.handle(event)                                      // #114: a Peek's page has no row, so before the map
       return

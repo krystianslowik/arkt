@@ -557,9 +557,17 @@ public final class ShellWindowSet {
   }
 
   /// Places, wires and records a Little Arkt window; shared by the engine's requests and the lookup's result.
+  /// Whether `tab` is in a private window; true for one no window of the set has.
+  private func isPrivate(_ tab: TabID) -> Bool {
+    guard let window = engine.snapshot(of: tab)?.window else { return true }
+    if let shell = controllers.first(where: { $0.engineWindow == window }) { return shell.isPrivateWindow }
+    return littleArktWindows.first { $0.engineWindow == window }?.isPrivate ?? true
+  }
+
   private func makeLittleArkt(isPopup: Bool, frame: CGRect) -> LittleArktWindowController {
     let little = LittleArktWindowController(engine: engine, isPopup: isPopup, frame: frame)
     little.reduceMotion = { [weak self] in self?.littleArktReduceMotion() ?? false }
+    little.isPrivateTab = { [weak self] tab in self?.isPrivate(tab) ?? true }
     little.targetSpace = { [weak self] in self?.primaryRegular?.littleArktTargetSpace }
     little.spaces = { [weak self] in
       guard let self else { return [] }
@@ -769,6 +777,7 @@ public final class ShellWindowSet {
     case .incognito: controller.makeIncognito()
     }
     controller.copyLinkEducation = copyLinkEducation
+    controller.isPrivateTab = { [weak self] tab in self?.isPrivate(tab) ?? true }
     if isRestored { sessionWindow = controller }
     if let session, controller.applySavedFrame(session, screens: screens()) { restoredFrameWindow = controller }
     controller.onNewWindow = { [weak self] in self?.openWindow(opensFirstTab: false) }

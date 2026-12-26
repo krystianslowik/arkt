@@ -17,7 +17,8 @@ enum PromptText {
     var marks = 0
     // Enough for `limit` characters of any real text, whatever the length of `text`.
     for scalar in text.unicodeScalars.prefix(limit * 8) {
-      switch scalar.properties.generalCategory {
+      let category = looksEmpty(scalar) ? .spaceSeparator : scalar.properties.generalCategory
+      switch category {
       case .control, .lineSeparator, .paragraphSeparator, .spaceSeparator:
         if let last = result.last, last != " " { result.append(" ") }
         marks = 0
@@ -28,6 +29,8 @@ enum PromptText {
         continue
       case .nonspacingMark, .enclosingMark:
         // A pile of marks draws over the lines above and below.
+        // Alone it draws nothing, or a ring that stands for a letter.
+        guard let last = result.last, last != " " else { continue }
         marks += 1
         if marks <= 4 { result.append(scalar) }
       default:
@@ -43,6 +46,22 @@ enum PromptText {
 
   private static func isJoiner(_ scalar: Unicode.Scalar) -> Bool { scalar.value == 0x200C || scalar.value == 0x200D }
 
+  /// Letters and symbols that draw nothing: the Hangul fillers and the empty Braille cell.
+  private static func looksEmpty(_ scalar: Unicode.Scalar) -> Bool {
+    [0x115F, 0x1160, 0x2800, 0x3164, 0xFFA0].contains(scalar.value)
+  }
+
+  /// `name` for a place among other words: letters that run right to left stay inside it and turn nothing around it.
+  static func isolated(_ name: String) -> String {
+    let turns = name.unicodeScalars.contains { scalar in
+      switch scalar.value {
+      case 0x0590...0x08FF, 0xFB1D...0xFDFF, 0xFE70...0xFEFF, 0x10800...0x10FFF, 0x1E800...0x1EFFF: true
+      default: false
+      }
+    }
+    return turns ? "\u{2068}\(name)\u{2069}" : name
+  }
+
   // MARK: Who asks
 
   /// The site as the prompt names it; never empty, never cut. The port shows when it is not the usual one, because
@@ -54,15 +73,15 @@ enum PromptText {
       // An IPv6 address reads apart from its port only in brackets.
       if host.contains(":"), !host.hasPrefix("[") { host = "[\(host)]" }
       let usual = switch url.scheme?.lowercased() { case "https": 443; case "http": 80; default: -1 }
-      guard let port = url.port, port != usual else { return host }
-      return "\(host):\(port)"
+      guard let port = url.port, port != usual else { return isolated(host) }
+      return "\(isolated(host)):\(port)"
     case .extension(let name):
       let name = clean(name)
-      return name.isEmpty ? "An extension" : "\(name), Extension"
+      return name.isEmpty ? "An extension" : "\(isolated(name)), Extension"
     case .localFile: return "A file on this Mac"
     case .proxy(let host):
       let host = clean(host, limit: hostLimit)
-      return host.isEmpty ? "The proxy" : "The proxy \(host)"
+      return host.isEmpty ? "The proxy" : "The proxy \(isolated(host))"
     case .unnamed: return unnamed
     }
   }
