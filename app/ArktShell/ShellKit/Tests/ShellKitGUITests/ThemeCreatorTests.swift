@@ -1,6 +1,7 @@
 import AppKit
 import CoreBridge
 import EngineAPITestSupport
+import Motion
 import SidebarModel
 import XCTest
 @testable import ShellUI
@@ -105,30 +106,52 @@ final class ThemeCreatorTests: XCTestCase {
     let harness = try Harness()
     let popover = try harness.open()
     XCTAssertTrue(popover.isDescendant(of: harness.controller.rootView))
-    XCTAssertEqual(popover.frame.size, NSSize(width: 300, height: ThemeCreatorMetrics.height))
-    // The arrow is level with the Space name, and the body clears the sidebar.
+    XCTAssertEqual(popover.frame.size, NSSize(width: 304, height: ThemeCreatorMetrics.height))
+    // The tail is level with the Space name, and the body clears the sidebar.
     let title = try XCTUnwrap(harness.page(harness.ids[0])?.titleLabel)
     let root = harness.controller.rootView
     let titleMid = title.convert(NSPoint(x: title.bounds.midX, y: title.bounds.midY), to: root)
-    let arrowY = root.isFlipped ? popover.frame.minY + ThemeCreatorMetrics.arrowCenterY
-      : popover.frame.maxY - ThemeCreatorMetrics.arrowCenterY
-    XCTAssertEqual(arrowY, titleMid.y, accuracy: 0.5)
+    let tailY = root.isFlipped ? popover.frame.minY + popover.tail.offset
+      : popover.frame.maxY - popover.tail.offset
+    XCTAssertEqual(tailY, titleMid.y, accuracy: 0.5)
     let sidebarEdge = harness.sidebarController.view.convert(harness.sidebarController.view.bounds, to: root).maxX
-    XCTAssertEqual(popover.frame.minX, sidebarEdge + 12, accuracy: 0.5)
+    XCTAssertEqual(popover.frame.minX, sidebarEdge + PopoverMetrics.distance, accuracy: 0.5)
     XCTAssertEqual(popover.titleLabel.stringValue, "Studio")
     // Focus starts on the first dot.
     XCTAssertTrue(harness.controller.window?.firstResponder === popover.pad.dots.first)
     harness.controller.close()
   }
 
+  /// While the creator is open, a tone flip cross-fades the sidebar (#410); Reduce Motion flips it at once.
+  func testAToneFlipCrossFadesTheSidebarOnTheEaseOut() throws {
+    for reduced in [false, true] {
+      let harness = try Harness()
+      defer { harness.controller.close() }
+      harness.sidebarController.themeCreatorReducesMotion = { reduced }
+      _ = try harness.open()
+      let sidebar = harness.sidebarController.view, before = sidebar.flavor
+      harness.controller.window?.displayIfNeeded()     // the sidebar has its layer once the window is drawn
+      let layer = try XCTUnwrap(sidebar.layer)
+      layer.removeAnimation(forKey: kCATransition)
+      harness.sidebarController.setChromeFlavor(before == .light ? .dark : .light)
+      XCTAssertNotEqual(sidebar.flavor, before)
+      let fade = layer.animation(forKey: kCATransition) as? CATransition
+      if reduced {
+        XCTAssertNil(fade)
+      } else {
+        XCTAssertEqual(try XCTUnwrap(fade).timingFunction?.points, MotionCurve.strongEaseOut.timingFunction.points)
+      }
+    }
+  }
+
   func testLayoutMatchesTheDesign() throws {
     let harness = try Harness()
     let popover = try harness.open()
     XCTAssertEqual(popover.pad.frame.size, NSSize(width: 272, height: 212))
-    XCTAssertEqual(popover.pad.frame.minX, 14)
+    XCTAssertEqual(popover.pad.frame.minX, 16)
     XCTAssertEqual(popover.countButton.frame.size, NSSize(width: 32, height: 24))
     XCTAssertEqual(popover.amountSlider.frame.height, 24)
-    XCTAssertEqual(popover.opacitySlider.frame.width, 264)
+    XCTAssertEqual(popover.opacitySlider.frame.width, 272, "as wide as the pad: one edge")
     XCTAssertEqual(ThemeTextureSwatchesView.width, 5 * 18 + 4 * 6)
     XCTAssertEqual(popover.swatches.frame.maxX, popover.opacitySlider.frame.maxX)
     XCTAssertEqual(popover.pad.dots.count, 2)
@@ -136,7 +159,6 @@ final class ThemeCreatorTests: XCTestCase {
     XCTAssertEqual(ThemeCreatorMetrics.dot, 26)
     XCTAssertEqual(ThemeCreatorMetrics.track, 10)
     XCTAssertEqual(ThemeCreatorMetrics.knob, 24)
-    XCTAssertEqual(ThemeCreatorMetrics.cornerRadius, 18)
     // The opacity knob sits at 80 %.
     XCTAssertEqual(popover.opacitySlider.value, 0.8, accuracy: 1e-9)
     XCTAssertEqual(popover.amountSlider.value, 0.4, accuracy: 1e-9)
@@ -406,11 +428,11 @@ final class ThemeCreatorTests: XCTestCase {
     let root = harness.controller.rootView
     var popover = try harness.open()
     let title = try XCTUnwrap(harness.page(harness.ids[0])?.titleLabel)
-    func arrowOffset() -> CGFloat {
+    func tailOffset() -> CGFloat {
       let titleMid = title.convert(NSPoint(x: title.bounds.midX, y: title.bounds.midY), to: root)
-      let arrowY = root.isFlipped ? popover.frame.minY + ThemeCreatorMetrics.arrowCenterY
-        : popover.frame.maxY - ThemeCreatorMetrics.arrowCenterY
-      return arrowY - titleMid.y
+      let tailY = root.isFlipped ? popover.frame.minY + popover.tail.offset
+        : popover.frame.maxY - popover.tail.offset
+      return tailY - titleMid.y
     }
     // Relative to the current frame: a small CI screen may already have constrained the window.
     let heightBefore = root.bounds.height
@@ -419,7 +441,7 @@ final class ThemeCreatorTests: XCTestCase {
     window.setFrame(frame, display: false)
     root.layoutSubtreeIfNeeded()
     XCTAssertEqual(root.bounds.height, heightBefore - 100, accuracy: 0.5)
-    XCTAssertEqual(arrowOffset(), 0, accuracy: 0.5)
+    XCTAssertEqual(tailOffset(), 0, accuracy: 0.5)
 
     // The options button opens the Theme submenu: a click there passes through (called directly, since a real
     // click would run the menu's tracking loop).

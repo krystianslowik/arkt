@@ -78,7 +78,7 @@ final class InkFocusRingTests: XCTestCase {
       ("find", find, find.keyboardFocusRing, 8 + 4),
       ("rail", rail, rail.keyboardFocusRing, DownloadsMetrics.rowCorner + 5),
       ("download", download, download.keyboardFocusRing, ControlStyle.small.corner + 5),
-      ("checkbox", checkbox, checkbox.keyboardFocusRing, 4.5 + 5),
+      ("checkbox", checkbox, checkbox.keyboardFocusRing, ControlStyle.corner(height: 16) + 5),
     ]
     var x: CGFloat = 20
     for (name, control, ring, radius) in cases {
