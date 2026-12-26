@@ -5,7 +5,7 @@ import AppKit
 /// Renaming and the question before Delete stay in the Library.
 extension SpacesSectionController {
   func menuState(of space: SpaceID) -> SpaceMenuState {
-    var state = browserWindow?()?.spaceMenuState(of: space, onBoard: true) ?? stateWithoutWindow(of: space)
+    var state = window(for: space)?.spaceMenuState(of: space, onBoard: true) ?? stateWithoutWindow(of: space)
     state.canResetPinned = regularWindows.contains { !$0.resettablePinnedTabs(in: space).isEmpty }
     state.canDelete = onRemoveSpace != nil && board.window?.attachedSheet == nil
     return state
@@ -32,19 +32,24 @@ extension SpacesSectionController {
     case .rename: column(of: space)?.beginRename()
     case .delete: delete(space)
     case .newTab, .newFolder, .newSpace:                      // these show their Space: a window comes to the front
-      guard let window = browserWindow?() ?? openBrowserWindow?() else { return }
+      guard menuState(of: space).canAdd, let window = window(for: space) ?? openBrowserWindow?() else { return }
       window.showWindow(nil)
       window.perform(action, on: space)
     case .clearToday: clearToday(space)
     case .resetPinnedTabs:                                    // whichever window has the page
       for window in regularWindows { window.resetPinnedTabs(in: space) }
     case .setPinnedCollapsed, .copyAllLinks, .moveLeft, .moveRight:
-      guard let window = browserWindow?() else { return performWithoutWindow(action, space) }
+      guard let window = window(for: space) else { return performWithoutWindow(action, space) }
       window.perform(action, on: space)
     }
   }
 
   private var regularWindows: [ShellWindowController] { browserWindows?() ?? [] }
+
+  /// The browser window used last, else any other, that has this Space: a window lacks the ones of other profiles.
+  private func window(for space: SpaceID) -> ShellWindowController? {
+    ([browserWindow?()].compactMap { $0 } + regularWindows).first { $0.sidebarController.spaces.contains(space) }
+  }
 
   /// With a window, that one clears: it knows which pages are on screen, play or hold their close. It also takes the
   /// Clear back, with the pages' history, while it is open; after that the Archive does.
@@ -60,7 +65,7 @@ extension SpacesSectionController {
       }
       self?.showCleared(id, tabs: gone.reduce(0) { $0 + (counts[$1] ?? 0) }, undo: undo)
     }
-    if let window = browserWindow?() {
+    if let window = window(for: space) {
       window.clearToday(space) { [weak window] batch, gone in show(batch, gone, window) }
       return
     }
@@ -69,13 +74,15 @@ extension SpacesSectionController {
     show(UUID(), order, nil)
   }
 
-  // MARK: No browser window
+  // MARK: No browser window for the Space
 
-  /// No page is open, so no pinned tab has left its address and no Today tab is on screen or plays.
+  /// None of its pages is open, so no pinned tab has left its address and no Today tab is on screen or plays.
   private func stateWithoutWindow(of space: SpaceID) -> SpaceMenuState {
     var state = SpaceMenuState()
     let today = source.children(of: .today(space))
     state.isPinnedCollapsed = nil
+    // A window opened now shows the Spaces of the default profile.
+    state.canAdd = regularWindows.isEmpty && source.space(space)?.profile == "default"
     state.hasTabs = !tabs(of: space).isEmpty
     state.canClearToday = !today.isEmpty && onArchive != nil
     state.canMoveLeft = neighbour(of: space, by: -1) != nil

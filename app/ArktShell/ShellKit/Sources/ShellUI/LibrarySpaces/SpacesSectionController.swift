@@ -17,7 +17,8 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   private(set) var drag: SpacesDrag?
   var dragged: [NodeID] { drag?.nodes ?? [] }
 
-  /// The browser window used last, never a private one; nil when none is open. The menu of a Space runs there (#1271).
+  /// The browser window used last, never a private one; nil when none is open. The menu of a Space runs there when that
+  /// window has the Space (#1271).
   var browserWindow: (@MainActor () -> ShellWindowController?)?
   /// Every open browser window but the private ones.
   var browserWindows: (@MainActor () -> [ShellWindowController])?

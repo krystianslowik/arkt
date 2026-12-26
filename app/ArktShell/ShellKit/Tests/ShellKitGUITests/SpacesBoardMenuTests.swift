@@ -31,6 +31,10 @@ final class SpacesBoardMenuTests: XCTestCase {
     pin = try sidebar.addTab(url: Self.url("pin"), title: "Pin", in: .pinned(work))
     today = try sidebar.addTab(url: Self.url("today"), title: "Today", in: .today(work))
     empty = sidebar.addSpace(title: "Empty")
+    openBoard(sidebar)
+  }
+
+  private func openBoard(_ sidebar: SidebarModel.Sidebar) {
     engine = InMemoryEngine()
     source = ModelSidebarSource(sidebar: sidebar)
     set = ShellWindowSet(engine: engine, sidebar: source, hostLookup: { [engine] in engine!.host(of: $0) })
@@ -49,10 +53,14 @@ final class SpacesBoardMenuTests: XCTestCase {
   }
 
   override func tearDown() async throws {
+    closeBoard()
+    pasteboard.releaseGlobally()
+  }
+
+  private func closeBoard() {
     if let sheet = host.attachedSheet { host.endSheet(sheet) }
     host.close()
     set.closeAllForTesting()
-    pasteboard.releaseGlobally()
     (host, set, section, source, engine) = (nil, nil, nil, nil, nil)
   }
 
@@ -243,6 +251,34 @@ final class SpacesBoardMenuTests: XCTestCase {
     XCTAssertEqual(section.toasts.current?.text, "Archived 1 tab")
     section.toasts.performAction()
     XCTAssertEqual(source.children(of: .today(work)), [today])
+  }
+
+  // MARK: Another profile
+
+  /// No window shows a Space of another profile here: what needs one is off, and the rest works all the same.
+  func testASpaceOfAnotherProfileHasNoItemWithoutEffect() throws {
+    var sidebar = SidebarModel.Sidebar()
+    let mine = sidebar.addSpace(title: "Mine")
+    let client = sidebar.addSpace(title: "Client", profile: "client")
+    let late = sidebar.addSpace(title: "Late", profile: "client")
+    let tab = try sidebar.addTab(url: Self.url("client"), title: "Client page", in: .today(client))
+    closeBoard()
+    home = mine
+    openBoard(sidebar)
+    keepArchive()
+    let window = set.openWindow(opensFirstTab: false)
+    XCTAssertEqual(window.sidebarController.spaces, [mine])
+
+    XCTAssertEqual(try disabled(client),
+                   ["New Tab", "New Folder", "New Space", "Profile", "Reset Pinned Tabs", "Move Left"])
+    try choose("Copy All Links", of: client)
+    XCTAssertEqual(pasteboard.string(forType: .string), "https://example.com/client")
+    try choose("Clear Today Tabs", of: client)
+    XCTAssertTrue(source.children(of: .today(client)).isEmpty)
+    section.toasts.performAction()
+    XCTAssertEqual(source.children(of: .today(client)), [tab])
+    try choose("Move Right", of: client)
+    XCTAssertEqual(source.spaceOrder, [mine, late, client])
   }
 
   // MARK: Two windows

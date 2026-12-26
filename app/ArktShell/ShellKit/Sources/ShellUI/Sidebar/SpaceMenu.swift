@@ -30,6 +30,8 @@ public struct SpaceMenuState: Equatable, Sendable {
   public var canMoveRight = false
   public var canDelete = false
   public var hasMoreProfiles = false
+  /// New Tab, New Folder and New Space need a window that shows this Space. Only the board can lack one.
+  public var canAdd = true
 
   public init() {}
 }
@@ -46,8 +48,9 @@ public enum SpaceMenu {
       SidebarMenuEntry(title: title, action: .space(action, space), command: state.isCurrent ? key : nil,
                        isEnabled: isEnabled)
     }
-    var items = [item("New Tab", .newTab, key: ShortcutCommands.newTab), item("New Folder", .newFolder),
-                 item("New Space", .newSpace), .separator, item("Rename", .rename)]
+    var items = [item("New Tab", .newTab, key: ShortcutCommands.newTab, isEnabled: state.canAdd),
+                 item("New Folder", .newFolder, isEnabled: state.canAdd),
+                 item("New Space", .newSpace, isEnabled: state.canAdd), .separator, item("Rename", .rename)]
     if state.hasMoreProfiles { items.append(.unavailable("Profile")) }
     items.append(.separator)
     if let isCollapsed = state.isPinnedCollapsed {
