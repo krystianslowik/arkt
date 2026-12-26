@@ -54,7 +54,7 @@ public final class ShellWindowSet {
   public var boosts: BoostsCenter?
   /// The sidebar banner (#648): every window this set builds shows its notice. Nil: no banner.
   public var sidebarBanner: SidebarBannerCenter? {
-    didSet { sidebarBanner?.activeDownloadCount = { [weak self] in self?.downloads?.model.activeItems.count ?? 0 } }
+    didSet { sidebarBanner?.runningDownloadCount = { [weak self] in self?.runningDownloadCount ?? 0 } }
   }
 
   private let hostLookup: HostLookup?
@@ -143,6 +143,16 @@ public final class ShellWindowSet {
     if let extensions = engine as? any EngineExtensions {
       extensionInstallToasts = ExtensionInstallToasts(extensions: extensions) { [weak self] in self?.primary?.toasts }
     }
+  }
+
+  /// The downloads a quit or restart would stop, over all windows (#722, #928).
+  public var runningDownloadCount: Int { downloads?.model.runningCount ?? 0 }
+
+  /// A window is open, also one in the Dock (#928): a browser window, Little Arkt, or another of `others` that can be
+  /// closed (the Library, Settings).
+  public func hasOpenWindow(others: [NSWindow]) -> Bool {
+    !controllers.isEmpty || !littleArkts.isEmpty
+      || others.contains { ($0.isVisible || $0.isMiniaturized) && $0.styleMask.contains(.closable) }
   }
 
   /// The open windows, in the order they were built (a closed window is never shown again).

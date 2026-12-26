@@ -492,6 +492,30 @@ extension ShellWindowController {
       open(url, inNewTab: true)
       return
     }
+    addPane(url, beside: target, side)
+  }
+
+  /// Open Link in Split View from the page menu (#907): the link opens in a new pane right after the page it is on,
+  /// after the call returns (the engine is never called from inside its own decision). A full split says "Cannot Add
+  /// New Pane" and opens nothing. False where the window cannot split: in a Peek, in a private window and for a tab
+  /// without a row; the engine then opens the link as Open Link in New Tab does. An Opt-Cmd-click is never a split.
+  func opensLinkInSplit(_ activation: EngineLinkActivation) -> Bool {
+    guard activation.disposition == .newSplitView, activation.modifiers.isEmpty, !isPrivateWindow,
+          let source = nodeByTab[activation.sourceTab] else { return false }
+    let url = activation.url
+    DispatchQueue.main.async { [weak self] in
+      guard let self, !self.isClosed, !self.isWindowCloseRequested else { return }  // the window goes away
+      if self.sidebar.node(source) == nil {         // the page's row went away in between
+        self.open(url, inNewTab: true)
+      } else {
+        self.addPane(url, beside: source, .afterFocus)
+      }
+    }
+    return true
+  }
+
+  /// A new tab for `url` as a pane on `side` of `target`; it gets focus. A refused edit is reported and adds nothing.
+  private func addPane(_ url: URL, beside target: NodeID, _ side: SplitPaneSide) {
     let focusIndex = split(holding: target).flatMap { sidebar.children(of: .split($0)).firstIndex(of: target) } ?? 0
     let index = side.isBeforeFocus ? focusIndex : focusIndex + 1
     do {
