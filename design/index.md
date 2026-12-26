@@ -63,7 +63,7 @@ Waiting for the maintainer. Build nothing of it.
 | Logo at app start, after an import, on the welcome page | points 2, 3 and 4 in [`logo-places`](logo-places/README.md) | A, C, A |
 | Import from other browsers ([#654](https://github.com/krystianslowik/arkt/issues/654)) | choosing the browser, bookmarks, passwords, the name | A for each |
 | Camera and microphone in use ([#117](https://github.com/krystianslowik/arkt/issues/117)) | where Arkt shows it | A |
-| Sites in Settings ([#133](https://github.com/krystianslowik/arkt/issues/133), [#629](https://github.com/krystianslowik/arkt/issues/629)) | how the list is built | A |
+| Sites in Settings ([#133](https://github.com/krystianslowik/arkt/issues/133), [#629](https://github.com/krystianslowik/arkt/issues/629)) | how the list is built; drawn in [`site-settings`](site-settings/README.md), #1236 | A |
 | Media controls ([#117](https://github.com/krystianslowik/arkt/issues/117)), loading sign in Little Arkt and Peek ([#1173](https://github.com/krystianslowik/arkt/issues/1173)) | one question each | A for each |
 | Choosing what to share | our tabs with the Mac's own picker for windows and screens (A), or everything in our list (B) | A. First step in January, before anything is built on it: try the Mac's picker without the Screen Recording permission |
 | Translating a page ([#652](https://github.com/krystianslowik/arkt/issues/652)) | a sign in the address field (A), or a card that asks (B) | A |
