@@ -92,7 +92,7 @@ Reduce Motion: opacity only, 0.15 s.
 
 ## VoiceOver
 
-The panel is a dialog "Boost for <host>". The switch is "Boost on". Colors and fonts are radio groups ("Page color",
+The panel is a dialog "Boost for <host>". The switch is "Boost". Colors and fonts are radio groups ("Page color",
 "Font"). Picking mode announces "Picking. Click an element to hide it"; the outlined element reads its label
 ("Newsletter banner"). Every hidden element is listed with Show, so picking is never the only way to undo. The code
 editor is a multi-line text field "CSS for <host>".
