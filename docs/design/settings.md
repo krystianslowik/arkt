@@ -87,7 +87,7 @@ engine bridge), **out** (deliberately not offered; see section 9).
 | Advanced | Save downloads to | popup with folder, Other... | `arc.folder` / Chromium `download.default_directory` | Downloads | engine, planned (#132) | BH-182 |
 | Advanced | Ask where to save each file | toggle | `arc.promptForDownload` / `download.prompt_for_download` | off | engine, planned (#132) | BH-182 |
 | Advanced | Open Picture in Picture when you leave a video tab | toggle | `autoPipGloballyDisabled` (inverted) | on | planned | BH-183, BH-185 |
-| Advanced | Drag the window from the top of web pages | toggle | `contentWindowDraggingEnabled` | on | planned | BH-168 |
+| Advanced | Drag the window from the top of web pages | toggle; caption "Hold Command to select text there instead." | `contentWindowDraggingEnabled` | on | **exists** (#114) | BH-168 |
 | Advanced | Import browser data | neutral pill "Import..." (same action as File > Import Browser Data...) | none | n/a | **exists** (E4c) | import |
 | Advanced | Arkt's data folder | button "Show in Finder" (same action as the recovery toast's Show Files) | none | n/a | **exists** (action) | decision 4 |
 | Advanced | Reset all settings | red text link "Reset...", confirmation sheet | all keys above (not window state or the one-time crash ask); engine-backed rows join through the bridge (#616) | n/a | **exists** (#617) | none |

@@ -350,7 +350,7 @@ final class SettingsWindowTests: XCTestCase {
       (.appearance, "light or dark websites, and sound effects."),
       (.shortcuts, nil), (.extensions, nil),
       (.privacy, "tracking protection, Safe Browsing, default site permissions and clearing browsing data."),
-      (.advanced, "Picture in Picture for videos, and dragging the window from a page."),
+      (.advanced, "Picture in Picture for videos."),
     ]
     XCTAssertEqual(lines.map(\.0), SettingsPane.allCases)
     for (pane, text) in lines {
@@ -1317,6 +1317,20 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertEqual(today.selectedTitle, "7 days")
     XCTAssertEqual(little.selectedTitle, "Never")
     XCTAssertEqual(controller.primaryActionCount(in: .spaces), 0)
+  }
+
+  /// BH-168 (#114): the row is a real switch, on until the user turns it off, and follows a later change.
+  func testDraggingTheWindowFromAPageIsARealToggleDefaultOn() throws {
+    let settings = AppSettings(defaults: defaults)
+    let controller = make(settings: settings)
+    controller.show(pane: .advanced)
+    let toggle = try find(AXID.Settings.control("advanced", "dragWindowFromPages"), in: controller,
+                          as: SettingsSwitch.self)
+    XCTAssertTrue(toggle.isOn)
+    toggle.performClick(nil)
+    XCTAssertFalse(settings.dragsWindowFromPages)
+    settings.dragsWindowFromPages = true
+    XCTAssertTrue(toggle.isOn)
   }
 
   func testAdvancedImportAndDataFolder() throws {

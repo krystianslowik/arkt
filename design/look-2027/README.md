@@ -267,7 +267,7 @@ Only rows that work. Under a pane's last group, 18 below, 12 pt `secondaryText`,
 | Spaces | profiles, and choosing where links open. |
 | Appearance | light or dark websites, and sound effects. |
 | Privacy | tracking protection, Safe Browsing, default site permissions and clearing browsing data. |
-| Advanced | Picture in Picture for videos, and dragging the window from a page. |
+| Advanced | Picture in Picture for videos. |
 
 The Spaces pane keeps its Spaces group: each row shows the icon, name and detail, without the profile menu that cannot be
 used and without the sentence about it. Profiles, once each Space really has its own (#101), are drawn in

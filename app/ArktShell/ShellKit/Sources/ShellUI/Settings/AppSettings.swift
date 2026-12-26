@@ -38,6 +38,8 @@ public final class AppSettings {
     public static let calendarPreviewEnabled = "calendarPreviewEnabled"
     /// Settings > Appearance > Haptic feedback when reordering tabs (BH-024). Stored inverted: absent means on.
     public static let tabReorderingHapticsDisabled = "tabReorderingHapticsDisabled"
+    /// Settings > Advanced > Drag the window from the top of web pages (BH-168). Arc's key.
+    public static let contentWindowDraggingEnabled = "contentWindowDraggingEnabled"
 
     /// The preferences the panes edit, the Toolbar's and the Peek switches' keys included: what Reset all settings
     /// (#617) removes. Not here: window state (`lastPane`, `windowTopLeft`, `libraryLastSection`) and the one-time
@@ -48,7 +50,8 @@ public final class AppSettings {
       excludeFavoritesInSwitchToNthTab, switchToNinthSidebarItemEnabled, globalLittleBrowserHotkeyEnabled,
       optionCommandClickLittleArcEntryPointEnabled, sendsCrashReports, shouldWarnBeforeQuitting,
       downloadsAskWhereToSave, downloadsFolder, tabReorderingHapticsDisabled,
-      commandHoldOpensCommandBar, controlHoldSearchesMenus, mailPreviewEnabled, calendarPreviewEnabled,
+      commandHoldOpensCommandBar, controlHoldSearchesMenus, contentWindowDraggingEnabled,
+      mailPreviewEnabled, calendarPreviewEnabled,
       PeekLinkSettings.crossSiteKey, PeekLinkSettings.shiftClickKey,
       ToolbarSetting.defaultsKey, ToolbarSetting.showsFullURLDefaultsKey,
     ]
@@ -101,6 +104,16 @@ public final class AppSettings {
       let disabled = !newValue
       guard disabled != bool(Key.tabReorderingHapticsDisabled, default: false) else { return }
       set(disabled, Key.tabReorderingHapticsDisabled)
+      notifyObservers()
+    }
+  }
+
+  /// Settings > Advanced > "Drag the window from the top of web pages" (BH-168, #114). On by default.
+  public var dragsWindowFromPages: Bool {
+    get { bool(Key.contentWindowDraggingEnabled, default: true) }
+    set {
+      guard newValue != dragsWindowFromPages else { return }
+      set(newValue, Key.contentWindowDraggingEnabled)
       notifyObservers()
     }
   }

@@ -151,6 +151,7 @@ struct AppSettingsTests {
     settings.sendsCrashReports = true
     settings.playsReorderHaptics = false
     for kind in SitePreviewKind.allCases { settings.setShowsSitePreviews(false, kind) }
+    settings.dragsWindowFromPages = false
     settings.downloadLocation = DownloadLocationSetting(
       asksWhereToSave: true, folder: URL(filePath: "/Volumes/Media/", directoryHint: .isDirectory))
     settings.toolbar.isVisible = true
@@ -173,6 +174,7 @@ struct AppSettingsTests {
     #expect(!settings.sendsCrashReports)
     #expect(settings.playsReorderHaptics)
     #expect(SitePreviewKind.allCases.allSatisfy(settings.showsSitePreviews))
+    #expect(settings.dragsWindowFromPages)
     #expect(settings.downloadLocation == DownloadLocationSetting())
     #expect(!settings.toolbar.isVisible)
     #expect(settings.toolbar.showsFullURL)

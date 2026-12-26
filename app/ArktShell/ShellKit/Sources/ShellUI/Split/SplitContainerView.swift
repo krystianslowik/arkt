@@ -264,7 +264,7 @@ public final class SplitContainerView: NSView {
     for (card, frame) in zip(cards, targets.panes) where card.frame != frame { card.frame = frame }
     for (index, card) in cards.enumerated() {
       let drawn = reflow != nil && index < frames.panes.count ? frames.panes[index] : nil
-      SplitReflow.present(card, in: drawn, cornerRadius: metrics.cardCornerRadius)
+      if !card.makesRoomForPeek { SplitReflow.present(card, in: drawn, cornerRadius: metrics.cardCornerRadius) }
       // A growing pane is cropped at its trailing edge: its close button moves in with that edge (layer only).
       if let layer = card.closeButton?.layer {
         let shift = drawn.map { closeButtonShift(drawn: $0, real: card.frame) } ?? 0

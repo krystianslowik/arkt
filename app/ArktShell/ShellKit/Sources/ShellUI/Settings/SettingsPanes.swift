@@ -16,7 +16,7 @@ extension SettingsWindowController {
     case .appearance: "light or dark websites, and sound effects."
     case .privacy:
       "tracking protection, Safe Browsing, default site permissions and clearing browsing data."
-    case .advanced: "Picture in Picture for videos, and dragging the window from a page."
+    case .advanced: "Picture in Picture for videos."
     case .shortcuts, .extensions: nil
     }
   }
@@ -425,7 +425,14 @@ extension SettingsWindowController {
     importButton.isEnabled = services.canImportBrowserData()
     let folderRow = row("Arkt\u{2019}s data folder", "The sidebar, the Archive and their backups.", [reveal])
     reveal.isEnabled = services.showDataFolder != nil
+    let pageDrag = toggle(.advanced, "dragWindowFromPages", on: settings.dragsWindowFromPages) { [weak self] on in
+      self?.settings.dragsWindowFromPages = on
+    }
+    pageDragSwitch = pageDrag
     return [
+      section("Pages", [
+        row("Drag the window from the top of web pages", "Hold Command to select text there instead.", [pageDrag]),
+      ]),
       section("Data", [importRow, folderRow]),
       section("Reset", [
         row("Reset all settings", "Your Spaces, tabs and the Archive stay as they are.",
