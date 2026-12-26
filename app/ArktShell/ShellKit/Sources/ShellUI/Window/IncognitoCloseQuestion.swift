@@ -1,4 +1,5 @@
 import AppKit
+import EngineAPI
 
 /// The question before the last Incognito window closes while downloads started in Incognito windows run (#557):
 /// the engine ends their profile with that window, and the downloads with it. One sheet on the window, in the look of
@@ -33,43 +34,54 @@ public final class IncognitoCloseQuestion {
   }
 
   /// Whether `controller` may close now. False: the question is open, or another one has to be answered first.
-  func allowsClose(of controller: ShellWindowController) -> Bool {
-    guard !isAnswered, let window = controller.window, endsIncognito(controller) else { return true }
+  /// `page`: only this page of it closes. The window goes after it when its other pages are closing already, each
+  /// perhaps still at its "Leave this page?".
+  func allowsClose(of controller: ShellWindowController, page: TabID? = nil) -> Bool {
+    guard !isAnswered, let window = controller.window, endsIncognito(controller, page: page) else { return true }
     let count = runningDownloads()
     guard count > 0 else { return true }
     guard !isQuitAsking(), restart?.bringForward() != true, window.attachedSheet == nil else { return false }
-    ask(controller, on: window, stopping: count)
+    ask(controller, page: page, on: window, stopping: count)
     return false
   }
 
-  /// `controller` is the last Incognito window with a page. One without a page does not keep the profile, and one
-  /// that is closing already will not either.
-  private func endsIncognito(_ controller: ShellWindowController) -> Bool {
-    func keepsProfile(_ other: ShellWindowController) -> Bool {
-      other.sidebarController.presentation == .incognito && other.engineWindow != nil && other.lifecycle.phase == .open
+  /// `controller` is the last Incognito window that keeps a page after this close. A page that is closing already does
+  /// not keep the profile, nor does a window that is.
+  private func endsIncognito(_ controller: ShellWindowController, page: TabID?) -> Bool {
+    func isOpen(_ window: ShellWindowController) -> Bool {
+      window.sidebarController.presentation == .incognito && window.engineWindow != nil
+        && window.lifecycle.phase == .open
     }
-    return keepsProfile(controller) && !windows().contains { $0 !== controller && keepsProfile($0) }
+    func keepsPage(_ window: ShellWindowController) -> Bool {
+      isOpen(window) && window.privatePageOrder.pages.contains {
+        $0 != page && window.engine.snapshot(of: $0)?.isClosing == false
+      }
+    }
+    guard isOpen(controller), page == nil || !keepsPage(controller) else { return false }
+    return !windows().contains { $0 !== controller && keepsPage($0) }
   }
 
   /// The text stays as asked when downloads finish meanwhile; Close then just closes.
-  private func ask(_ controller: ShellWindowController, on window: NSWindow, stopping count: Int) {
+  private func ask(_ controller: ShellWindowController, page: TabID?, on window: NSWindow, stopping count: Int) {
     let sheet = DialogSheet(content: .closeIncognito(stoppingDownloads: count))
     // Else AppKit refuses a quit while the sheet is up, before Arkt hears of it.
     sheet.window?.preventsApplicationTerminationWhenModal = false
     sheet.onAnswer = { [weak self, weak controller] answer in
       self?.sheet = nil
-      if answer == .primary, let controller { self?.close(controller) }
+      if answer == .primary, let controller { self?.close(controller, page: page) }
     }
     self.sheet = sheet
     if window.isMiniaturized { window.deminiaturize(nil) }
     sheet.begin(on: window)
   }
 
-  /// The close as the close button starts it: a page can still ask to stay.
-  private func close(_ controller: ShellWindowController) {
+  /// The close as the close button starts it: a page can still ask to stay. With `page` only that one closes, and the
+  /// window with it when it is the last by now.
+  private func close(_ controller: ShellWindowController, page: TabID?) {
     guard let window = controller.window else { return }
     isAnswered = true
     defer { isAnswered = false }
+    if let page, !controller.privateTabs.contains(page) || controller.closePrivatePage(page) { return }
     if controller.windowShouldClose(window) { window.close() }
   }
 

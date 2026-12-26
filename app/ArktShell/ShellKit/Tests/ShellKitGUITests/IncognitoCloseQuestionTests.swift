@@ -122,6 +122,46 @@ final class IncognitoCloseQuestionTests: XCTestCase {
     }
   }
 
+  /// One page waits at its own prompt: once it leaves, the window goes, so closing the other page asks first.
+  func testClosingThePageBesideOneThatMayLeaveAsks() throws {
+    let window = incognito()
+    let held = try XCTUnwrap(window.currentTab)
+    window.openPrivately(EngineWorld.url("second"), inNewPage: true)
+    let second = try XCTUnwrap(window.currentTab)
+    start()
+    engine.holdClose(held)
+    window.closePrivatePageFromRow(held)
+    XCTAssertNil(question.sheet, "the second page keeps the downloads")
+    XCTAssertEqual(engine.snapshot(of: held)?.isClosing, true)
+
+    window.closePrivatePageFromRow(second)
+    try XCTUnwrap(question.sheet).view.cancelButton?.performClick(nil)
+    XCTAssertEqual(window.privatePageOrder.pages, [held, second], "Keep leaves both")
+
+    window.closePrivatePageFromRow(second)
+    try XCTUnwrap(question.sheet).view.primaryButton.performClick(nil)
+    XCTAssertNil(question.sheet)
+    XCTAssertEqual(window.privatePageOrder.pages, [held], "Close takes only that page")
+    XCTAssertFalse(window.isClosed)
+  }
+
+  /// The only page of the first window waits at its prompt after Cmd-W on it alone: the window is not closing itself.
+  func testAWindowWhoseLastPageMayLeaveDoesNotCount() throws {
+    let first = incognito()
+    let held = try XCTUnwrap(first.currentTab)
+    first.openPrivately(EngineWorld.url("second"), inNewPage: true)
+    let second = incognito()
+    start()
+    engine.holdClose(held)
+    first.closePrivatePageFromRow(held)
+    first.closeTab(nil)
+    XCTAssertNil(question.sheet, "the other window keeps the downloads")
+    XCTAssertEqual(first.privatePageOrder.pages, [held])
+    XCTAssertEqual(first.lifecycle.phase, .open)
+    try pressClose(second)
+    XCTAssertTrue(question.sheet?.window?.sheetParent === second.window)
+  }
+
   /// The first window waits at its page's own prompt and may still close, so the second one asks already.
   func testAWindowThatWaitsAtItsPageDoesNotCount() throws {
     let first = incognito(), second = incognito()
