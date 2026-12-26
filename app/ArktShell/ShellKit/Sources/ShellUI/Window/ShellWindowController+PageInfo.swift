@@ -8,7 +8,6 @@ extension ShellWindowController {
     let panel = PageInfoPanelController { [weak self] in self?.engine.siteSettings }
     panel.onReturnFocus = { [weak self] in self?.returnFocusToPage() }
     panel.isReadOnly = { [weak self] in self?.isPrivateWindow ?? false }          // until #557
-    panel.favicon = { [weak self] tab in self?.engine.snapshot(of: tab)?.faviconData }
     return panel
   }
 

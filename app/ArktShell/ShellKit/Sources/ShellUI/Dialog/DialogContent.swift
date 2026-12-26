@@ -7,8 +7,8 @@ import QuartzCore
 /// engine's prompts. One content model, three hosts (`DialogSheet`, `DialogPanel`, `DialogAlert`).
 ///
 /// The checkbox is for the extension remove sheet's Report abuse (#720). The text field and the
-/// capped, scrolling body are for a page's `prompt()` and long `alert()` messages (#400); stacked buttons, a neutral
-/// primary, Escape dismissing and the input protection are for a site's permission request (#400).
+/// capped, scrolling body are for a page's `prompt()` and long `alert()` messages (#400), the input protection for its
+/// Leave site question.
 public struct DialogContent: Equatable, Sendable {
   public enum Icon: Equatable, Sendable {
     case none
@@ -59,10 +59,12 @@ public struct DialogContent: Equatable, Sendable {
     public var text: String
     /// What VoiceOver calls the field.
     public var accessibilityLabel: String
+    public var placeholder: String?
 
-    public init(text: String, accessibilityLabel: String) {
+    public init(text: String, accessibilityLabel: String, placeholder: String? = nil) {
       self.text = text
       self.accessibilityLabel = accessibilityLabel
+      self.placeholder = placeholder
     }
   }
 
@@ -96,12 +98,6 @@ public struct DialogContent: Equatable, Sendable {
   public var checkbox: Checkbox?
   /// The body (all paragraphs) scrolls inside this height when it needs more; nil: it takes the height it needs.
   public var bodyMaxHeight: CGFloat?
-  /// Full-width pills one above the other, primary first (a permission request: the answers carry equal weight).
-  public var stackedButtons: Bool
-  /// The primary is a neutral pill, not the mustard one: the dialog does not steer toward it.
-  public var neutralPrimary: Bool
-  /// Escape closes the dialog without an answer (`DialogPanel.onDismiss`), not as Cancel.
-  public var escapeDismisses: Bool
   /// Seconds after the dialog appears in which button presses and Return are ignored; 0: none.
   public var inputProtection: TimeInterval
 
@@ -111,8 +107,7 @@ public struct DialogContent: Equatable, Sendable {
               cancelTitle: String? = nil, defaultButton: DefaultButton = .primary, isDestructive: Bool = false,
               escapeAnswersCancel: Bool = true, primaryHelp: String? = nil, width: CGFloat = 420,
               input: Input? = nil, checkbox: Checkbox? = nil, titleMaxLines: Int = 0,
-              bodyMaxHeight: CGFloat? = nil, stackedButtons: Bool = false,
-              neutralPrimary: Bool = false, escapeDismisses: Bool = false, inputProtection: TimeInterval = 0) {
+              bodyMaxHeight: CGFloat? = nil, inputProtection: TimeInterval = 0) {
     self.title = title
     self.titleMaxLines = titleMaxLines
     self.icon = icon
@@ -135,9 +130,6 @@ public struct DialogContent: Equatable, Sendable {
     self.input = input
     self.checkbox = checkbox
     self.bodyMaxHeight = bodyMaxHeight
-    self.stackedButtons = stackedButtons
-    self.neutralPrimary = neutralPrimary
-    self.escapeDismisses = escapeDismisses
     self.inputProtection = inputProtection
   }
 
@@ -193,35 +185,61 @@ extension DialogContent {
     defaultButton: .primary, escapeAnswersCancel: true)
 }
 
-// MARK: - Quit warning (#487, BH-177)
+// MARK: - Quitting (#928, design/quitting)
 
 extension DialogContent {
-  /// Cmd-Q while "Warn before quitting" is on: Quit (Return) continues, Cancel (Escape) leaves the app running.
-  public static let quitWarning = DialogContent(
-    title: "Quit Arkt?", icon: .appIcon, iconPlacement: .stacked,
-    paragraphs: [.init("A window is still open.")],
-    primaryTitle: "Quit", cancelTitle: "Cancel",
-    defaultButton: .primary, escapeAnswersCancel: true)
+  /// A quit while "Warn before quitting" is on (#487, BH-177): Quit (Return) continues, Cancel (Escape) leaves the app
+  /// running.
+  public static let quitWarning = warning([.init("A window is still open.")])
+  /// The same with no window open.
+  public static let quitWarningWithoutWindow = warning([])
+
+  private static func warning(_ paragraphs: [Paragraph]) -> DialogContent {
+    DialogContent(title: "Quit Arkt?", icon: .appIcon, iconPlacement: .stacked, paragraphs: paragraphs,
+                  primaryTitle: "Quit", cancelTitle: "Cancel", defaultButton: .primary, escapeAnswersCancel: true)
+  }
 
   /// A quit while the latest changes cannot be saved (#1069): Quit Anyway loses them, so Return and Escape cancel.
-  public static let quitUnsaved = DialogContent(
-    title: "Your latest changes aren't saved. Quit anyway?", icon: .appIcon, iconPlacement: .stacked,
-    primaryTitle: "Quit Anyway", cancelTitle: "Cancel",
-    defaultButton: .cancel, isDestructive: true, escapeAnswersCancel: true)
+  public static func quitUnsaved(stoppingDownloads count: Int = 0) -> DialogContent {
+    DialogContent(title: "Your latest changes aren't saved. Quit anyway?", icon: .appIcon, iconPlacement: .stacked,
+                  paragraphs: stoppingToo(count), primaryTitle: "Quit Anyway", cancelTitle: "Cancel",
+                  defaultButton: .cancel, isDestructive: true, escapeAnswersCancel: true)
+  }
+
+  /// A quit while `count` downloads run or are paused. Quit stops them, so Return and Escape both cancel.
+  public static func quit(stoppingDownloads count: Int) -> DialogContent {
+    DialogContent(title: "Stop \(downloads(count)) and quit?", icon: .appIcon, iconPlacement: .stacked,
+                  paragraphs: [.init("Downloads that haven't finished will stop.")],
+                  primaryTitle: "Quit", cancelTitle: "Cancel", defaultButton: .cancel, isDestructive: true,
+                  escapeAnswersCancel: true, primaryHelp: "Stops the downloads and quits Arkt")
+  }
+
+  private static func downloads(_ count: Int) -> String { "\(count) \(count == 1 ? "download" : "downloads")" }
+
+  /// The line under "aren't saved" when downloads would stop as well; none without one.
+  private static func stoppingToo(_ count: Int) -> [Paragraph] {
+    guard count > 0 else { return [] }
+    return [.init("\(downloads(count)) that \(count == 1 ? "hasn't" : "haven't") finished will stop too.")]
+  }
 }
 
-// MARK: - Restart while downloads run (#722, design/restart-downloads)
+// MARK: - The update banner's Restart (#722, design/restart-downloads)
 
 extension DialogContent {
-  /// The update banner's Restart while `count` downloads run or are paused. Restart stops them, so Return and Escape
-  /// both cancel.
+  /// Restart while `count` downloads run or are paused. Restart stops them, so Return and Escape both cancel.
   public static func restart(stoppingDownloads count: Int) -> DialogContent {
-    DialogContent(title: "Stop \(count) \(count == 1 ? "download" : "downloads") and restart?",
-                  icon: .symbol(SidebarBannerView.updateSymbol),
+    DialogContent(title: "Stop \(downloads(count)) and restart?", icon: .symbol(SidebarBannerView.updateSymbol),
                   paragraphs: [.init("Arkt restarts to install the update. "
                     + "Downloads that haven't finished will stop.")],
                   primaryTitle: "Restart", cancelTitle: "Cancel", defaultButton: .cancel, isDestructive: true,
                   primaryHelp: "Stops the downloads and restarts Arkt")
+  }
+
+  /// Restart while the latest changes cannot be saved (#928).
+  public static func restartUnsaved(stoppingDownloads count: Int) -> DialogContent {
+    DialogContent(title: "Your latest changes aren't saved. Restart anyway?",
+                  icon: .symbol(SidebarBannerView.updateSymbol), paragraphs: stoppingToo(count),
+                  primaryTitle: "Restart Anyway", cancelTitle: "Cancel", defaultButton: .cancel, isDestructive: true)
   }
 }
 

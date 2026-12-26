@@ -76,4 +76,6 @@ public struct EngineDisposition: RawRepresentable, Hashable, Sendable, CustomStr
   public static let newBackgroundTab = EngineDisposition(rawValue: 4)
   /// `NEW_WINDOW`
   public static let newWindow = EngineDisposition(rawValue: 6)
+  /// `NEW_SPLIT_VIEW`: Open Link in Split View from the page menu, and Chromium's own meaning of an Opt-Cmd-click.
+  public static let newSplitView = EngineDisposition(rawValue: 12)
 }

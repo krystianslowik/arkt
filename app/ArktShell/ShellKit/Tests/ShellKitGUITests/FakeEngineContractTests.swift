@@ -157,6 +157,8 @@ final class FakeEngineContractTests: XCTestCase {
   func testHoveredLinkReportsItsTargetURL() async throws {
     try await notApplicable { try await EngineContract.hoveredLinkReportsItsTargetURL(harness) }
   }
+  // Rule 34 (#568)
+  func testSelectionIsReported() async throws { try await EngineContract.selectionIsReported(harness) }
 
   /// FakeEngine only: a tab that is not in a window has nothing to snapshot.
   func testPageImageOfAnUnshownTabIsNil() async throws {
@@ -342,6 +344,11 @@ extension EngineHarness {
       selectedText: { engine, id in
         let fake = try XCTUnwrap(engine as? FakeEngine)
         return await fake.scriptString("window.getSelection().toString()", in: id) ?? ""
+      },
+      selectText: { engine, id, selects in
+        let fake = try XCTUnwrap(engine as? FakeEngine)
+        await fake.runScript(selects ? "window.getSelection().selectAllChildren(document.querySelector('p'))"
+                               : "window.getSelection().removeAllRanges()", in: id)
       },
       hoverLink: { engine, id in
         let fake = try XCTUnwrap(engine as? FakeEngine)
