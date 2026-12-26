@@ -483,14 +483,14 @@ final class ImportBarView: NSView {
 
 // MARK: - Checkbox
 
-/// The checkbox of the import views and the dialogs: 16 pt, radius 4.5, graphite fill (ivory in dark) with an inverted
-/// check when on. Mustard is never a checkbox fill: it stays on the one primary pill. Space toggles; the system focus
-/// ring; VoiceOver reads a checkbox with the row's label ("Spaces and tabs, 213"), its value and the note as help.
+/// The checkbox of the import views and the dialogs: 16 pt, graphite fill (ivory in dark) with an inverted check when
+/// on. Mustard is never a checkbox fill: it stays on the one primary pill. Space toggles; the system focus ring;
+/// VoiceOver reads a checkbox with the row's label ("Spaces and tabs, 213"), its value and the note as help.
 @MainActor
 final class ImportCheckbox: NSView {
-  /// The box's radius; the focus ring follows it.
-  static let cornerRadius: CGFloat = 4.5
   static let side: CGFloat = 16
+  /// The box's radius; the focus ring follows it.
+  static let cornerRadius = ControlStyle.corner(height: side)
   /// Where a click toggles it, in its own coordinates, when that is more than the box: a dialog's title beside it.
   var clickArea: NSRect?
   var onToggle: (@MainActor (Bool) -> Void)?

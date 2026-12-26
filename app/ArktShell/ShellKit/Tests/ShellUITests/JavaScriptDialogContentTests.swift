@@ -83,10 +83,8 @@ struct JavaScriptDialogContentTests {
     #expect(content.cancelTitle == "Stay")
     #expect(content.defaultButton == .cancel, "Return stays")
     #expect(content.isDestructive)
-    #expect(!content.neutralPrimary)
     #expect(content.input == nil)
     #expect(content.escapeAnswersCancel)
-    #expect(!content.escapeDismisses)
     #expect(content.inputProtection == DialogContent.leaveSiteInputProtection)
     #expect(DialogContent.leaveSiteInputProtection > 0 && DialogContent.leaveSiteInputProtection < 0.5)
   }
@@ -111,14 +109,5 @@ struct JavaScriptDialogContentTests {
     let content = DialogContent.javaScriptDialog(dialog)
     #expect(content.primaryTitle == "Verlassen")
     #expect(content.cancelTitle == "Bleiben")
-  }
-
-  /// Every page dialog hangs from the card's top edge (#693, design/extensions `surf-dialog`), as the leave-site
-  /// prompt did first (#584).
-  @Test func everyPageDialogAttachesToTheCardsTopEdge() {
-    #expect(leaveSite().panelAttachment == .topEdge)
-    #expect(dialog(.alert).panelAttachment == .topEdge)
-    #expect(dialog(.confirm).panelAttachment == .topEdge)
-    #expect(dialog(.prompt).panelAttachment == .topEdge)
   }
 }

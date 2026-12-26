@@ -62,6 +62,7 @@ final class LittleArktDialogTests: XCTestCase {
       little.drivesDisplayLink = false
       little.snapshotSource = { _ in nil }
       little.javaScriptDialogs.reduceMotion = { reduceMotion }
+      Self.settle(little.messageCards)
     }
     engine.windowHostProvider = { [weak set] request in
       guard let set else { preconditionFailure("the set outlives the test") }
@@ -72,6 +73,7 @@ final class LittleArktDialogTests: XCTestCase {
     main.window?.setFrame(NSRect(x: 100, y: 100, width: 1100, height: 800), display: false)
     main.window?.contentView?.layoutSubtreeIfNeeded()
     main.javaScriptDialogs.reduceMotion = { reduceMotion }
+    Self.settle(main.messageCards)
     let request = EngineWindowRequest(kind: .page, bounds: nil, profile: EngineProfileID("default"),
                                       initialURL: popupURL, isPopup: true)
     let id = try XCTUnwrap(engine.openEngineWindow(request))
@@ -81,6 +83,14 @@ final class LittleArktDialogTests: XCTestCase {
     little.finishMotion()
     little.window.contentView?.layoutSubtreeIfNeeded()
     return Scene(set: set, engine: engine, main: main, little: little, littleWindow: id, tab: tab)
+  }
+
+  /// Cards without motion whose answers work at once: every reading of the clock is a second later.
+  private static func settle(_ cards: MessagePresenter) {
+    var now = 50.0
+    cards.reduceMotion = { true }
+    cards.clock = { now += 1; return now }
+    cards.isOnScreen = { true }
   }
 
   /// Steps the flight 120 Hz frame by frame until it has landed the page, at most 5 s of flight time.
@@ -454,5 +464,164 @@ final class LittleArktDialogTests: XCTestCase {
     XCTAssertNil(scene.little.javaScriptDialogs.pending[scene.tab])
     XCTAssertEqual(scene.little.window.childWindows?.count ?? 0, 0)
     XCTAssertTrue(scene.engine.dialogAnswers.isEmpty)
+  }
+
+  // MARK: Permission questions (#1197)
+
+  /// How the page left the small window.
+  private enum Way: CaseIterable { case flight, fade }
+
+  /// The question is on `cards`, over `window`, and its answer is the only one the engine gets.
+  private func assertAsksOnce(_ cards: MessagePresenter, over window: NSWindow?, _ scene: Scene, _ message: String,
+                              line: UInt = #line) throws {
+    let card = try XCTUnwrap(cards.panel(for: scene.tab), message, line: line)
+    let id = try XCTUnwrap(cards.pending[scene.tab]?.id, message, line: line)
+    XCTAssertTrue(card.panel.parent === window, message, line: line)
+    XCTAssertTrue(scene.engine.permissionAnswers.isEmpty, message, line: line)
+    try XCTUnwrap(card.question, message, line: line).allowButton.performClick(nil)
+    XCTAssertEqual(scene.engine.permissionAnswers.map(\.id), [id], message, line: line)
+    XCTAssertEqual(scene.engine.permissionAnswers.map(\.choice), [.allow], message, line: line)
+    XCTAssertNil(cards.pending[scene.tab], message, line: line)
+  }
+
+  private func assertNoQuestion(in cards: MessagePresenter, _ scene: Scene, _ message: String, line: UInt = #line) {
+    XCTAssertNil(cards.panel(for: scene.tab), message, line: line)
+    XCTAssertNil(cards.pending[scene.tab], message, line: line)
+  }
+
+  func testAQuestionShowsInTheLittleArktWindowAndAnswersOnce() throws {
+    let scene = try makeScene()
+    _ = try XCTUnwrap(scene.engine.askPermission(in: scene.tab, kinds: [.camera]))
+    let card = try XCTUnwrap(scene.little.messageCards.panel(for: scene.tab))
+    let page = try XCTUnwrap(scene.engine.contentView(for: scene.tab))
+    let frame = scene.little.window.convertToScreen(page.convert(page.bounds, to: nil))
+    XCTAssertTrue(frame.contains(card.panel.frame), "inside the small page")
+    assertNoQuestion(in: scene.main.messageCards, scene, "nothing in the main window")
+    try assertAsksOnce(scene.little.messageCards, over: scene.little.window, scene, "the small window")
+  }
+
+  /// F6 reaches the question, and Tab goes strip, card, page, as in a main window.
+  func testTheKeyboardReachesTheQuestion() throws {
+    let scene = try makeScene(reduceMotion: true)
+    scene.little.infobarStrips.reduceMotion = { true }
+    scene.engine.raiseInfobar(in: scene.tab, message: "One", okTitle: "OK", cancelTitle: nil, isCloseable: false)
+    _ = try XCTUnwrap(scene.engine.askPermission(in: scene.tab, kinds: [.notifications]))
+    let strip = try XCTUnwrap(scene.little.infobarStrips.strip(for: scene.tab))
+    let card = try XCTUnwrap(scene.little.messageCards.panel(for: scene.tab))
+    XCTAssertLessThan(card.panel.frame.maxY, strip.panel.frame.minY, "the card stands below the strip")
+    func key(_ code: UInt16) throws -> NSEvent {
+      try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                     context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false,
+                                     keyCode: code))
+    }
+
+    XCTAssertTrue(scene.little.engineHost.handleUnhandledKeyDown(try key(KeyCode.f6), in: scene.tab))
+    XCTAssertEqual(card.keyboardFocusedControl?.accessibilityLabel(), "Block")
+    card.root.keyDown(with: try key(KeyCode.f6))
+    XCTAssertNil(card.keyboardFocusedControl)
+
+    scene.little.window.selectNextKeyView(try XCTUnwrap(scene.engine.contentView(for: scene.tab)))
+    XCTAssertEqual(strip.keyboardFocusedControl?.accessibilityLabel(), "OK")
+    strip.stack.keyDown(with: try key(KeyCode.tab))
+    XCTAssertEqual(card.keyboardFocusedControl?.accessibilityLabel(), "Block")
+  }
+
+  /// Open in, with and without the flight, and from an engine that asks again in the new window as from one that keeps
+  /// its request: the question is asked in the main window, once.
+  func testOpenInCarriesTheQuestion() throws {
+    for way in Way.allCases {
+      for keeps in [false, true] {
+        let scene = try makeScene(reduceMotion: way == .fade), name = "\(way), keeps: \(keeps)"
+        scene.engine.keepsPermissionPromptOnMove = keeps
+        _ = try XCTUnwrap(scene.engine.askPermission(in: scene.tab, kinds: [.camera]))
+        scene.little.openIn()
+        XCTAssertNil(scene.little.messageCards.panel(for: scene.tab), "\(name): no card over a window that leaves")
+        if way == .flight { land(try XCTUnwrap(scene.little.flight)) } else { scene.little.finishMotion() }
+
+        XCTAssertEqual(scene.main.currentTab, scene.tab, name)
+        assertNoQuestion(in: scene.little.messageCards, scene, name)
+        try assertAsksOnce(scene.main.messageCards, over: scene.main.window, scene, name)
+      }
+    }
+  }
+
+  func testAQuestionAskedInTheAirIsCarried() throws {
+    let scene = try makeScene()
+    scene.engine.keepsPermissionPromptOnMove = true
+    scene.little.openIn()
+    let flight = try XCTUnwrap(scene.little.flight)
+    flight.tick(at: 0)
+    flight.tick(at: 0.1)
+    _ = try XCTUnwrap(scene.engine.askPermission(in: scene.tab, kinds: [.geolocation]))
+    XCTAssertNil(scene.little.messageCards.panel(for: scene.tab), "no card over the flying window")
+    land(flight)
+    assertNoQuestion(in: scene.little.messageCards, scene, "landed")
+    try assertAsksOnce(scene.main.messageCards, over: scene.main.window, scene, "landed")
+  }
+
+  func testAQuestionWithdrawnInTheAirIsNotCarried() throws {
+    let scene = try makeScene()
+    _ = try XCTUnwrap(scene.engine.askPermission(in: scene.tab, kinds: [.geolocation]))
+    scene.little.openIn()
+    let flight = try XCTUnwrap(scene.little.flight)
+    flight.tick(at: 0)
+    scene.engine.withdrawPermission(in: scene.tab)
+    land(flight)
+    assertNoQuestion(in: scene.main.messageCards, scene, "withdrawn")
+    assertNoQuestion(in: scene.little.messageCards, scene, "withdrawn")
+  }
+
+  /// The page stays in the small window: its question is there again.
+  func testAPageThatStaysKeepsItsQuestion() throws {
+    let refused = try makeScene(reduceMotion: true)
+    refused.little.onOpenIn = { _, _, _ in false }
+    _ = try XCTUnwrap(refused.engine.askPermission(in: refused.tab, kinds: [.camera]))
+    refused.little.openIn()
+    refused.little.finishMotion()
+    try assertAsksOnce(refused.little.messageCards, over: refused.little.window, refused, "the move was refused")
+
+    let closed = try makeScene()
+    _ = try XCTUnwrap(closed.engine.askPermission(in: closed.tab, kinds: [.camera]))
+    closed.little.openIn()
+    let flight = try XCTUnwrap(closed.little.flight)
+    flight.tick(at: 0)
+    flight.tick(at: 0.1)
+    closed.main.window?.close()
+    try assertAsksOnce(closed.little.messageCards, over: closed.little.window, closed, "the main window closed")
+  }
+
+  /// Closing the window closes the page, which ends its question without an answer.
+  func testClosingTheLittleArktWindowEndsTheQuestion() throws {
+    let scene = try makeScene()
+    _ = try XCTUnwrap(scene.engine.askPermission(in: scene.tab, kinds: [.camera]))
+    let card = try XCTUnwrap(scene.little.messageCards.panel(for: scene.tab))
+    scene.little.window.performClose(nil)
+    XCTAssertNil(card.panel.parent, "the card goes as the window starts to close")
+    scene.little.finishMotion()
+    XCTAssertTrue(scene.little.isClosed)
+    XCTAssertNil(scene.engine.snapshot(of: scene.tab), "the page is closed")
+    assertNoQuestion(in: scene.little.messageCards, scene, "the engine ended it")
+    XCTAssertTrue(scene.engine.permissionAnswers.isEmpty)
+  }
+
+  /// The other way: a page that leaves a main window for a new Little Arkt window.
+  func testAPageThatMovesToLittleArktBringsItsQuestion() throws {
+    for keeps in [false, true] {
+      let scene = try makeScene(reduceMotion: true)
+      scene.engine.keepsPermissionPromptOnMove = keeps
+      scene.little.openIn()
+      scene.little.finishMotion()
+      let node = try XCTUnwrap(scene.main.nodeByTab[scene.tab])
+      _ = try XCTUnwrap(scene.engine.askPermission(in: scene.tab, kinds: [.camera]))
+      XCTAssertNotNil(scene.main.messageCards.panel(for: scene.tab))
+
+      XCTAssertEqual(scene.main.onMoveToLittleArkt?(node, popupURL), true)
+      let little = try XCTUnwrap(scene.set.littleArkts.last)
+      little.finishMotion()
+      little.window.contentView?.layoutSubtreeIfNeeded()
+
+      assertNoQuestion(in: scene.main.messageCards, scene, "keeps: \(keeps)")
+      try assertAsksOnce(little.messageCards, over: little.window, scene, "keeps: \(keeps)")
+    }
   }
 }
