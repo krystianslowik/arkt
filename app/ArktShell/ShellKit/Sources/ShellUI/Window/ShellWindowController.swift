@@ -222,6 +222,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   private(set) lazy var permissionPrompts = makePermissionPresenter()
   /// A tab's infobars as a strip at the top of its page (#400); see `+Infobars`.
   private(set) lazy var infobarStrips = makeInfobarPresenter()
+  /// The hint and Esc in full screen, and the hidden pointer's hint (#613, #626).
+  private(set) lazy var fullScreen = makeFullScreen()
   /// The find bar's state and engine calls, and its view over the card (#134); see `+Find`.
   private(set) lazy var findBar = makeFindBar()
   /// The zoom pill's state and its view over the card (#579); see `+Zoom`.
@@ -313,6 +315,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     confirmSpaceRemoval = { [weak self] prompt, answer in self?.presentSpaceRemovalSheet(prompt, answer: answer) }
     window.contentView = root
     window.delegate = self
+    _ = fullScreen                                    // watches the window from the start (#613)
     sidebarController.onActivate = { [weak self] node in self?.show(node: node) }
     sidebarController.onEmptySpace = { [weak self] in self?.showEmptySpace() }
     sidebarController.onClose = { [weak self] node in self?.close(node: node) }       // hover X (GS-043)
@@ -1132,6 +1135,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     javaScriptDialogs.closeAll()
     permissionPrompts.closeAll()
     infobarStrips.closeAll()
+    fullScreen.close()
     statusPill.closeAll()
     pageLoading.closeAll()
     peek.invalidate()

@@ -66,6 +66,19 @@ final class LittleArktWindow: NSWindow {
     super.selectPreviousKeyView(sender)
   }
 
+  /// True while one Esc must not leave full screen (#613): AppKit leaves on the first one that no view took.
+  var keepsFullScreenOnEscape: (@MainActor () -> Bool)?
+
+  override func cancelOperation(_ sender: Any?) {
+    if keepsFullScreenOnEscape?() == true { return }
+    super.cancelOperation(sender)
+  }
+
+  override func keyDown(with event: NSEvent) {
+    if event.keyCode == 53, keepsFullScreenOnEscape?() == true { return }
+    super.keyDown(with: event)
+  }
+
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     if onKeyEquivalent?(event) == true { return true }
     if (reservedKeys.matches(event) || ShortcutCatalog.reserves(event, in: NSApp.mainMenu)),

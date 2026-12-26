@@ -128,6 +128,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   private(set) lazy var javaScriptDialogs = makeJavaScriptDialogPresenter()
   /// The page's infobars as a strip at the top of its page (#400); the engine reserves the strip's height there.
   private(set) lazy var infobarStrips = makeInfobarPresenter()
+  /// The hint and Esc in full screen, and the hidden pointer's hint (#613, #626).
+  private(set) lazy var fullScreen = makeFullScreen()
   /// The crashed tab view over the page when its process went away (#683).
   private(set) lazy var crashedTabs = makeCrashedTabPresenter()
   private let animator = LittleArktAnimator(scene: .rest)
@@ -219,6 +221,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       self?.infobarStrips.focusStrip(leaving: view, reverse: reverse) ?? false
     }
     engineHost.controller = self
+    _ = fullScreen                                             // watches the window from the start (#613)
     rootView.onLayout = { [weak self] in
       self?.javaScriptDialogs.layoutDidFinish()
       self?.infobarStrips.layoutDidFinish()
@@ -339,8 +342,12 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     lastActiveAt = now()
     tabObservation = engine.observe(window: id) { [weak self] event in self?.handle(event) }
     windowObservation = engine.observeWindows { [weak self] event in
-      guard event.windowID == id, case .windowClosed(_, let reason) = event else { return }
-      self?.send(.engineClosedWindow(reason))
+      guard event.windowID == id else { return }
+      switch event {
+      case .windowClosed(_, let reason): self?.send(.engineClosedWindow(reason))
+      case .exclusiveAccessChanged(_, let access): self?.fullScreen.accessChanged(access)      // #613, #626
+      case .windowOpened, .extensionActionsChanged: break
+      }
     }
     if let active = engine.activeTab(in: id) { mount(active) }
     phase = .open(id, heldClose: nil)
@@ -511,6 +518,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     flight?.abort(.smallWindowClosing)                        // the page lands in the main window first
     javaScriptDialogs.closeAll()                              // the engine ends the dialog; nothing answers it
     infobarStrips.closeAll()
+    fullScreen.close()
     send(.windowWillClose)
   }
 

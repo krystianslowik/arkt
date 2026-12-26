@@ -55,6 +55,8 @@ extension ShellWindowController {
       break
     case .extensionActionsChanged:
       refreshExtensions()
+    case .exclusiveAccessChanged(_, let access):
+      fullScreen.accessChanged(access)                              // #613, #626
     case .windowClosed(_, let reason):
       // Its tabs reported `.tabClosed` already (contract rule 11). A window whose last page moved to another window
       // (#300) or closed (#386) stays open without an engine window when the engine closed the emptied window
@@ -63,6 +65,7 @@ extension ShellWindowController {
       let effect = lifecycle.send(.engineWindowClosed(reason))
       engineWindow = nil
       engineActiveTab = nil
+      fullScreen.accessChanged(nil)
       tabObservation = nil
       windowObservation = nil
       pendingArchives = [:]
