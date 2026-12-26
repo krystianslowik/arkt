@@ -8,7 +8,7 @@ import AppKit
 /// the section is off screen: then the board is read again when it comes back.
 @MainActor
 public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearchFieldDelegate {
-  private let source: any SidebarSource
+  let source: any SidebarSource
   private let mover: SpacesMover
   let board = SpacesBoardView(frame: .zero)
   let searchField = ArchiveSearchField(frame: .zero)
@@ -17,6 +17,15 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   private(set) var drag: SpacesDrag?
   var dragged: [NodeID] { drag?.nodes ?? [] }
 
+  /// The browser window used last, never a private one; nil when none is open. The menu of a Space runs there (#1271).
+  var browserWindow: (@MainActor () -> ShellWindowController?)?
+  var openBrowserWindow: (@MainActor () -> ShellWindowController?)?
+  /// Archives rows while no browser window is open.
+  public var onArchive: (@MainActor ([NodeID]) -> Void)?
+  /// Removes a Space the user said yes to; its tabs go to the Archive. Nil: Delete Space is off.
+  public var onRemoveSpace: (@MainActor (SpaceID) -> Void)?
+  var spaceRemovalSheet: DialogSheet?
+  var linkPasteboard = NSPasteboard.general
   /// Shows a tab in a browser window.
   public var onShowTab: (@MainActor (NodeID) -> Void)?
   /// A moved tab arrived in Today: its idle clock restarts.
@@ -259,6 +268,13 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     guard let theme = source.space(column.id)?.theme else { return }
     view.apply(column, theme: theme, animated: animated, reduceMotion: reduceMotion)
   }
+
+  func reveal(_ column: SpacesColumnView) {
+    board.layoutSubtreeIfNeeded()
+    board.reveal(column)
+  }
+
+  func rename(_ space: SpaceID, to title: String) { source.renameSpace(space, to: title) }
 
   func column(of space: SpaceID) -> SpacesColumnView? { columns.first { $0.space == space } }
 
