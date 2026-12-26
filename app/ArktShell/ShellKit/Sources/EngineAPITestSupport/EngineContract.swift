@@ -321,8 +321,8 @@ public struct EngineHarness {
 ///     `EngineExtensions` or without the `removableExtension` driver.
 ///
 /// 31. Page prompts (#122). What a page asks for is reported with `.pagePromptRequested` and is over with exactly one
-///     `.pagePromptEnded`: after one answer that fits it, before the `.tabClosed` of its tab, or with a navigation. An
-///     answer that does not fit it changes nothing, and neither does a second one. A tab can have several open, and
+///     `.pagePromptEnded`: after one answer, before the `.tabClosed` of its tab, or with a navigation. An answer that
+///     does not fit it ends it as `.dismiss`; a second one changes nothing. A tab can have several open, and
 ///     each ends on its own. Not applicable to an engine whose `pagePrompts` is nil. Needs `raisePagePrompt`.
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except

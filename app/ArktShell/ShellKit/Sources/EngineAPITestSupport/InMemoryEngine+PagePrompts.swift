@@ -7,7 +7,7 @@ public struct InMemoryPagePrompts {
   public var isOffered = true
   /// In the order they were raised.
   public fileprivate(set) var open: [PagePrompt] = []
-  /// Answers that ended a prompt, in order.
+  /// Answers that ended a prompt, in order; `.dismiss` for one that did not fit.
   public fileprivate(set) var answers: [(id: PagePromptID, answer: PagePromptAnswer)] = []
   public fileprivate(set) var shownCertificates: [ClientCertificate.ID] = []
   public fileprivate(set) var openedSettings: [PermissionKind] = []
@@ -60,8 +60,8 @@ extension InMemoryEngine: EnginePagePrompts {
   }
 
   public func respond(toPagePrompt id: PagePromptID, _ answer: PagePromptAnswer) {
-    guard let prompt = promptState.open.first(where: { $0.id == id }), answer.fits(prompt.request) else { return }
-    promptState.answers.append((id, answer))
+    guard let prompt = promptState.open.first(where: { $0.id == id }) else { return }
+    promptState.answers.append((id, answer.fits(prompt.request) ? answer : .dismiss))
     endPagePrompt(id)
   }
 

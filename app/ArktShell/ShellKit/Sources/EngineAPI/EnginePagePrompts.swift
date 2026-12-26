@@ -61,9 +61,12 @@ public struct SignInCredentials: Equatable, Sendable, PrivatelyDescribed {
 
 /// A server or proxy asks for a user name and a password (HTTP authentication). The message the server sends with it is
 /// left out on purpose: nothing vouches for it.
-public struct SignInPrompt: Equatable, Sendable {
+public struct SignInPrompt: Equatable, Sendable, PrivatelyDescribed {
   /// The page itself asks. False: a picture or a frame in a page that is loaded.
   public var isForPage: Bool
+  /// The user started the load that asks: an address, a bookmark, a link. False when the page went on by itself, and
+  /// when the engine cannot tell.
+  public var startedByUser: Bool
   /// False: others on the network could read the password.
   public var isSecure: Bool
   /// The last answer was refused.
@@ -73,14 +76,17 @@ public struct SignInPrompt: Equatable, Sendable {
   /// The engine has the password for `userName`; `.saved` answers with it.
   public var hasSavedPassword: Bool
 
-  public init(isForPage: Bool = true, isSecure: Bool, failedBefore: Bool = false, userName: String = "",
-              hasSavedPassword: Bool = false) {
+  public init(isForPage: Bool = true, startedByUser: Bool = false, isSecure: Bool, failedBefore: Bool = false,
+              userName: String = "", hasSavedPassword: Bool = false) {
     self.isForPage = isForPage
+    self.startedByUser = startedByUser
     self.isSecure = isSecure
     self.failedBefore = failedBefore
     self.userName = userName
     self.hasSavedPassword = hasSavedPassword
   }
+
+  public var safeDescription: String { "sign-in" }
 }
 
 /// A link that opens in another app.
@@ -100,7 +106,7 @@ public struct OpenAppPrompt: Equatable, Sendable {
 }
 
 /// A certificate of the user's that the site would accept.
-public struct ClientCertificate: Equatable, Sendable, Identifiable {
+public struct ClientCertificate: Equatable, Sendable, Identifiable, PrivatelyDescribed {
   public var id: String
   public var name: String
   public var issuer: String
@@ -112,6 +118,8 @@ public struct ClientCertificate: Equatable, Sendable, Identifiable {
     self.issuer = issuer
     self.expires = expires
   }
+
+  public var safeDescription: String { "certificate" }
 }
 
 /// A page that does not respond.
@@ -123,7 +131,7 @@ public struct UnresponsivePrompt: Equatable, Sendable {
 }
 
 /// An account of a sign-in service, or a saved one of the site.
-public struct SignInAccount: Equatable, Sendable, Identifiable {
+public struct SignInAccount: Equatable, Sendable, Identifiable, PrivatelyDescribed {
   public var id: String
   public var name: String
   public var email: String
@@ -133,10 +141,12 @@ public struct SignInAccount: Equatable, Sendable, Identifiable {
     self.name = name
     self.email = email
   }
+
+  public var safeDescription: String { "account" }
 }
 
 /// Signing in with an account of another service, or with one of several saved for the site.
-public struct AccountPrompt: Equatable, Sendable {
+public struct AccountPrompt: Equatable, Sendable, PrivatelyDescribed {
   /// The service's host as the engine knows it; nil for the site's own saved accounts.
   public var service: PromptSite?
   public var accounts: [SignInAccount]
@@ -151,10 +161,12 @@ public struct AccountPrompt: Equatable, Sendable {
     self.disclosure = disclosure
     self.startedByUser = startedByUser
   }
+
+  public var safeDescription: String { "\(accounts.count) accounts" }
 }
 
 /// Saving a password the user just signed in with. Nothing about the password is in it, not even its length.
-public struct SavePasswordPrompt: Equatable, Sendable {
+public struct SavePasswordPrompt: Equatable, Sendable, PrivatelyDescribed {
   /// A saved password changes. Can turn while the prompt is open, when the user name does.
   public var isUpdate: Bool
   public var userName: String
@@ -166,6 +178,8 @@ public struct SavePasswordPrompt: Equatable, Sendable {
     self.userName = userName
     self.userNames = userNames
   }
+
+  public var safeDescription: String { isUpdate ? "update password" : "save password" }
 }
 
 /// A device the page may be connected to.
@@ -267,7 +281,7 @@ public enum PagePromptAnswer: Equatable, Sendable, PrivatelyDescribed {
   case neverSavePassword
   case device(PromptDevice.ID)
 
-  /// Whether this answers `request`; an engine drops one that does not, and the prompt stays.
+  /// Whether this answers `request`; one that does not ends the prompt as `.dismiss`.
   public func fits(_ request: PagePrompt.Request) -> Bool {
     switch (self, request) {
     case (.dismiss, _), (.reload, .unresponsive), (.savePassword, .savePassword): true
@@ -304,8 +318,8 @@ public enum SystemPermission: Equatable, Sendable { case allowed, canAsk, blocke
 /// over with `.pagePromptEnded`.
 @MainActor
 public protocol EnginePagePrompts: AnyObject {
-  /// Answers a prompt and ends it. Nothing for one that is over, and for an answer that does not fit it
-  /// (`PagePromptAnswer.fits`).
+  /// Answers a prompt and ends it. An answer that does not fit it (`PagePromptAnswer.fits`), because its values changed
+  /// meanwhile, ends it as `.dismiss`: the shell has let go of it. Nothing for a prompt that is over.
   func respond(toPagePrompt id: PagePromptID, _ answer: PagePromptAnswer)
   /// Looks for devices again; the prompt changes to `.searching`. Nothing for any other prompt.
   func searchDevicesAgain(_ id: PagePromptID)

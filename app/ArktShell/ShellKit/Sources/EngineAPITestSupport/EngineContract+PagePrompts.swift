@@ -36,13 +36,11 @@ extension EngineContract {
     let open = requested(recorder, id)
     try require(open.allSatisfy { $0.tab == id && $0.site != .unnamed } && open[0].id != open[1].id,
                 "each prompt names its tab and its site: \(open)")
-    prompts.respond(toPagePrompt: open[1].id, .reload)                      // does not fit
-    prompts.respond(toPagePrompt: open[1].id, .openApp(remember: true))     // may not be remembered
     prompts.respond(toPagePrompt: open[0].id, .dismiss)
     prompts.respond(toPagePrompt: open[0].id, .dismiss)
     try await waitUntil(timeout: .seconds(10)) { !ended(recorder, id).isEmpty }
     // Events arrive in order: another end of the first would come before the end of the second.
-    prompts.respond(toPagePrompt: open[1].id, .dismiss)
+    prompts.respond(toPagePrompt: open[1].id, .openApp(remember: true))     // may not be remembered: ends it too
     try await waitUntil(timeout: .seconds(10)) { ended(recorder, id).contains(open[1].id) }
     try require(ended(recorder, id) == open.map(\.id), "each prompt must end once: \(recorder.events(for: id))")
     engine.closeTab(id, mode: .skipUnloadHandlers)

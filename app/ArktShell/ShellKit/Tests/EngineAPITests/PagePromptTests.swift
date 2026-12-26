@@ -19,15 +19,15 @@ struct PagePromptTests {
     #expect(engine.promptState.open.first?.site == .origin(URL(string: "https://fieldguide.example")!))
   }
 
-  @Test func anUpdateRefusesNever() throws {
+  /// The shell has let go of the prompt by then, so one that stayed open would hang its page.
+  @Test func anAnswerThatDoesNotFitDismisses() throws {
     let (engine, tab, _) = make()
     let update = PagePrompt.Request.savePassword(SavePasswordPrompt(isUpdate: true, userName: "r"))
     let id = try #require(engine.raisePagePrompt(in: tab, update))
     engine.respond(toPagePrompt: id, .neverSavePassword)
-    #expect(engine.promptState.open.map(\.id) == [id] && engine.promptState.answers.isEmpty)
     engine.respond(toPagePrompt: id, .savePassword(userName: "robin"))
     #expect(engine.promptState.open.isEmpty)
-    #expect(engine.promptState.answers.map(\.answer) == [.savePassword(userName: "robin")])
+    #expect(engine.promptState.answers.map(\.answer) == [.dismiss])
   }
 
   @Test func theSavedPasswordGoesOnlyWithItsUserName() {
@@ -70,7 +70,14 @@ struct PagePromptTests {
     let prompt = PagePrompt(tab: TabID(), site: .unnamed,
                             request: .savePassword(SavePasswordPrompt(isUpdate: false, userName: "robin-name")))
     let credentials = SignInCredentials(userName: "robin-name", password: .typed("moss-secret"))
-    let values: [Any] = [answer, prompt, prompt.request, credentials, credentials.password,
+    let account = SignInAccount(id: "1", name: "robin-name", email: "robin-name@mail.example")
+    let alone: [Any] = [
+      SignInPrompt(isSecure: true, userName: "robin-name"), account,
+      SavePasswordPrompt(isUpdate: true, userName: "robin-name", userNames: ["robin-name"]),
+      AccountPrompt(service: nil, accounts: [account], disclosure: "robin-name", startedByUser: true),
+      ClientCertificate(id: "1", name: "robin-name", issuer: "CA", expires: nil),
+    ]
+    let values: [Any] = alone + [answer, prompt, prompt.request, credentials, credentials.password,
                          EngineEvent.pagePromptRequested(prompt), PagePromptAnswer.savePassword(userName: "robin-name")]
     for value in values {
       var dumped = ""
