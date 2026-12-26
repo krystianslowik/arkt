@@ -173,8 +173,8 @@ public final class PageInfoPanelController: NSObject {
       self.siteSettings()?.resetPermissions(forOrigin: origin, from: tab)
       self.reread()
     }
-    // Site Settings... and, until the data sheet has a design (#651), Cookies and site data: the engine's settings for
-    // the site.
+    // Site Settings... and, until the data sheet is built (#651), Cookies and site data: the engine's settings for the
+    // site.
     let openSettings: @MainActor () -> Void = { [weak self] in
       guard let self, let origin = self.origin, let tab = self.tab else { return }
       let settings = self.siteSettings()

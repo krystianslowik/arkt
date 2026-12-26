@@ -1,6 +1,6 @@
 import AppKit
 
-/// Reset site's question (#651, `design/site-control-center`, state `reset`): the shared dialog on a panel of its own
+/// Reset Site's question (#651, `design/site-control-center`, state `reset`): the shared dialog on a panel of its own
 /// over the dimmed page info panel, which stays where it is. It fades in, under Reduce Motion too, and leaves at once.
 /// The panel under it takes no click meanwhile.
 @MainActor

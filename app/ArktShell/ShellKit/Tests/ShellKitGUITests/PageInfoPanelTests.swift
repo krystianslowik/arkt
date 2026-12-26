@@ -226,10 +226,22 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertEqual(view.rows.count, 16)
     XCTAssertEqual(panel.shell?.bodyFrame.height, PageInfoMetrics.maxHeight)
     XCTAssertTrue(view.listScrolls)
-    XCTAssertNotNil(view.scrollView.layer?.mask, "the list fades at its bottom edge")
+    let root = try XCTUnwrap(view.layer)
+    let clip = try XCTUnwrap(view.scrollView.layer)
+    let fade = try XCTUnwrap(clip.mask as? CAGradientLayer, "the list fades while rows are below")
+    let clear = root.convert(CGPoint(x: 0, y: fade.endPoint.y * clip.bounds.height), from: clip)
+    let button = root.convert(CGPoint.zero, from: try XCTUnwrap(view.resetButton.layer))
+    let host = root.convert(CGPoint.zero, from: try XCTUnwrap(view.hostLabel.layer))
+    XCTAssertLessThan(abs(clear.y - button.y), abs(clear.y - host.y), "at the footer's edge, not the header's")
     XCTAssertFalse(view.resetButton.isHidden)
     XCTAssertEqual(view.resetButton.frame.maxY, view.bounds.height - PopoverMetrics.lineInset, accuracy: 0.5,
                    "the footer stays")
+
+    let list = try XCTUnwrap(view.scrollView.documentView)
+    view.scrollView.contentView.scroll(to: NSPoint(x: 0, y: list.frame.height - view.scrollView.frame.height))
+    XCTAssertNil(clip.mask, "the last row is whole at the end of the list")
+    view.scrollView.contentView.scroll(to: .zero)
+    XCTAssertNotNil(clip.mask)
   }
 
   func testLocalFileShowsTheNoteAndNothingElse() throws {

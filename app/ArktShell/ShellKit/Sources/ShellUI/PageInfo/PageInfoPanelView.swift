@@ -3,11 +3,11 @@ import EngineAPI
 
 /// The page info panel's content (#582), the Site Control Center (#651): the header (host, connection line), then for a
 /// site Auto Picture in Picture where the engine has it and the Cookies and site data row, the Permissions section with
-/// a pop-up per permission, and the footer (Site Settings..., Reset site); for a local file the header and one note.
+/// a pop-up per permission, and the footer (Site Settings..., Reset Site); for a local file the header and one note.
 /// Everyday chrome: no primary pill, changes apply at once.
 ///
 /// The rows sit in a scroll view, so a long list scrolls under a fixed header and footer with a faded bottom edge.
-/// Frames are set directly in `layout()`. Reset site asks first (`PageInfoResetQuestion`), over everything else here.
+/// Frames are set directly in `layout()`. Reset Site asks first (`PageInfoResetQuestion`), over everything else here.
 @MainActor
 final class PageInfoPanelView: NSView {
   private(set) var model: PageInfoModel?
@@ -24,13 +24,13 @@ final class PageInfoPanelView: NSView {
   private(set) var rows: [PageInfoPermissionRow] = []
   private var dividers: [NSView] = []
   private let footerDivider = NSView()
-  let resetButton = ArchivePillButton(style: .neutral, title: "Reset site", metrics: .small)
+  let resetButton = ArchivePillButton(style: .neutral, title: "Reset Site", metrics: .small)
   let siteSettingsButton = ArchivePillButton(style: .neutral, title: "Site Settings...", metrics: .small)
   private let fadeMask = CAGradientLayer()
-  /// Reset site's question while it is up.
+  /// Reset Site's question while it is up.
   private(set) var resetQuestion: PageInfoResetQuestion?
 
-  /// A pop-up's choice; the switch; the site data row; the footer's buttons, Reset site after its question.
+  /// A pop-up's choice; the switch; the site data row; the footer's buttons, Reset Site after its question.
   var onSetPermission: (@MainActor (SitePermissionKind, PermissionSetting) -> Void)?
   var onSetAutoPictureInPicture: (@MainActor (Bool) -> Void)?
   var onShowSiteData: (@MainActor () -> Void)?
@@ -56,6 +56,9 @@ final class PageInfoPanelView: NSView {
     scrollView.scrollerStyle = .overlay
     scrollView.documentView = list
     scrollView.wantsLayer = true
+    scrollView.contentView.postsBoundsChangedNotifications = true
+    NotificationCenter.default.addObserver(self, selector: #selector(listMoved(_:)),
+                                           name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
     addSubview(scrollView)
     autoPictureInPictureRow.toggle.onChange = { [weak self] isOn in self?.onSetAutoPictureInPicture?(isOn) }
     autoPictureInPictureRow.toggle.setAccessibilityIdentifierWithCell(AXID.PageInfo.autoPictureInPicture)
@@ -237,23 +240,25 @@ final class PageInfoPanelView: NSView {
     resetQuestion?.frame = bounds
   }
 
-  /// Whether the list scrolls: then its bottom 12 pt fade out.
+  /// Whether the list scrolls: then its bottom 12 pt fade out, until its end shows.
   var listScrolls: Bool { list.frame.height > scrollView.frame.height + 0.5 }
 
+  @objc private func listMoved(_ note: Notification) { updateFade() }
+
   private func updateFade() {
-    guard listScrolls, let layer = scrollView.layer, scrollView.bounds.height > 0 else {
-      scrollView.layer?.mask = nil
+    guard let layer = scrollView.layer else { return }
+    guard listScrolls, list.frame.height - scrollView.contentView.bounds.maxY > 0.5, layer.bounds.height > 0 else {
+      layer.mask = nil
       return
     }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     fadeMask.frame = layer.bounds
-    let fade = Double(PageInfoMetrics.fade / scrollView.bounds.height)
-    // The scroll view's layer is not flipped: the bottom edge is at location 0.
-    fadeMask.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor]
-    fadeMask.locations = [0, NSNumber(value: fade), 1]
-    fadeMask.startPoint = CGPoint(x: 0.5, y: 0)
-    fadeMask.endPoint = CGPoint(x: 0.5, y: 1)
+    fadeMask.locations = [0, NSNumber(value: max(0, 1 - Double(PageInfoMetrics.fade / layer.bounds.height))), 1]
+    // From the list's top to its bottom, in the layer's own y direction.
+    let flipped = layer.contentsAreFlipped()
+    fadeMask.startPoint = CGPoint(x: 0.5, y: flipped ? 0 : 1)
+    fadeMask.endPoint = CGPoint(x: 0.5, y: flipped ? 1 : 0)
     layer.mask = fadeMask
     CATransaction.commit()
   }
@@ -287,7 +292,7 @@ final class PageInfoPanelView: NSView {
   @objc private func showSiteData(_ sender: Any?) { onShowSiteData?() }
   @objc private func openSiteSettings(_ sender: Any?) { onSiteSettings?() }
 
-  // MARK: Reset site
+  // MARK: Reset Site
 
   @objc private func askToReset(_ sender: Any?) {
     guard resetQuestion == nil, let model, model.canResetSite else { return }
@@ -313,7 +318,7 @@ final class PageInfoPanelView: NSView {
     return true
   }
 
-  /// The focus goes back to Reset site, or to the first control when there is nothing left to reset.
+  /// The focus goes back to Reset Site, or to the first control when there is nothing left to reset.
   private func endResetQuestion() {
     guard let question = resetQuestion else { return }
     resetQuestion = nil
@@ -445,7 +450,7 @@ final class PageInfoDataRow: PageInfoRow {
     button.bezelStyle = .regularSquare
     button.title = ""
     button.setAccessibilityLabelWithCell("Cookies and site data")
-    glyph.image = NSImage(systemSymbolName: "circle.dotted", accessibilityDescription: nil)
+    glyph.image = NSImage(systemSymbolName: "cylinder.split.1x2", accessibilityDescription: nil)
     glyph.symbolConfiguration = .init(pointSize: 13, weight: .regular)
     chevron.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
     chevron.symbolConfiguration = .init(pointSize: 10, weight: .semibold)

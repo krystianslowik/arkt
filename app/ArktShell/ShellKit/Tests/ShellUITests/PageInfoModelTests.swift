@@ -189,7 +189,7 @@ struct PageInfoModelTests {
     #expect(!model.canResetSite)
   }
 
-  // MARK: Auto Picture in Picture and Reset site (#651)
+  // MARK: Auto Picture in Picture and Reset Site (#651)
 
   private func site(_ autoPictureInPicture: SiteSwitch?, host: String = "fieldguide.example") throws -> PageInfoModel {
     var page = info(.secure, host: host, permissions: [

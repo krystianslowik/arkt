@@ -24,7 +24,7 @@ enum PageInfoMetrics {
   static let footerHeight = PopoverMetrics.footerHeight + PopoverMetrics.padding
   static let readOnlyNoteHeight: CGFloat = 22
   static let noteBottom: CGFloat = 14
-  /// Reset site's question, over the dimmed panel (#651).
+  /// Reset Site's question, over the dimmed panel (#651).
   static let questionWidth: CGFloat = 290
   static let questionTop: CGFloat = 70
   static let questionMargin: CGFloat = 8
@@ -94,10 +94,10 @@ struct PageInfoModel: Equatable {
   var rows: [Row]
   /// Whether Auto Picture in Picture is on for the site (#651); nil without a row for it.
   var autoPictureInPicture: Bool?
-  /// Anything Reset site would change.
+  /// Anything Reset Site would change.
   var canResetSite: Bool
   /// A private window (Incognito, Blank): its settings are not the normal profile's and cannot be changed here yet
-  /// (#557), so the pop-ups, the switch and Reset site are off and `readOnlyNote` says why.
+  /// (#557), so the pop-ups, the switch and Reset Site are off and `readOnlyNote` says why.
   var isReadOnly: Bool
 
   var accessibilityLabel: String { "Site controls for \(host)" }
@@ -173,7 +173,7 @@ struct PageInfoModel: Equatable {
     }
   }
 
-  /// What Reset site asks (#651): it names only what the panel shows. Return presses nothing, Escape cancels.
+  /// What Reset Site asks (#651): it names only what the panel shows. Return presses nothing, Escape cancels.
   var resetQuestion: DialogContent {
     let what = autoPictureInPicture == nil ? "Permissions go" : "Permissions and Auto Picture in Picture go"
     return DialogContent(title: "Reset settings for \(Self.shortened(host))?",

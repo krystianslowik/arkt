@@ -5,7 +5,7 @@ import EngineAPITestSupport
 @testable import ShellUI
 
 /// What the Site Control Center (#651, `design/site-control-center`) adds to the page info panel: the Auto Picture in
-/// Picture switch and Reset site's question. In the shell window on InMemoryEngine; no synthetic input.
+/// Picture switch and Reset Site's question. In the shell window on InMemoryEngine; no synthetic input.
 @MainActor
 final class SiteControlCenterTests: XCTestCase {
   private static let origin = "https://fieldguide.example"
@@ -44,7 +44,7 @@ final class SiteControlCenterTests: XCTestCase {
     return try XCTUnwrap(panel.contentView)
   }
 
-  /// Opens the panel with the camera blocked and presses Reset site.
+  /// Opens the panel with the camera blocked and presses Reset Site.
   private func ask() throws -> (view: PageInfoPanelView, question: PageInfoResetQuestion) {
     let tab = try XCTUnwrap(controller.currentTab)
     engine.setPermission(.camera, to: .block, forOrigin: Self.origin, from: tab)
@@ -114,11 +114,11 @@ final class SiteControlCenterTests: XCTestCase {
     XCTAssertEqual(isOn, true, "nothing changes in a private window")
   }
 
-  // MARK: Reset site
+  // MARK: Reset Site
 
   func testResetSiteAsksInThePanelWithFocusOnCancel() throws {
     let (view, question) = try ask()
-    XCTAssertEqual(view.resetButton.title, "Reset site")
+    XCTAssertEqual(view.resetButton.title, "Reset Site")
     XCTAssertEqual(question.sheet.content.title, "Reset settings for fieldguide.example?")
     XCTAssertEqual(question.accessibilityLabel(), "Reset settings for fieldguide.example?")
     XCTAssertEqual(question.accessibilitySubrole(), .dialog)
@@ -161,7 +161,7 @@ final class SiteControlCenterTests: XCTestCase {
     XCTAssertNil(view.resetQuestion)
     XCTAssertNil(question.superview)
     XCTAssertFalse(view.resetButton.isEnabled)
-    XCTAssertTrue(panel.panel?.firstResponder === view.autoPictureInPictureRow.toggle, "Reset site is off now")
+    XCTAssertTrue(panel.panel?.firstResponder === view.autoPictureInPictureRow.toggle, "Reset Site is off now")
     XCTAssertEqual(panel.panel?.autorecalculatesKeyViewLoop, true)
   }
 
