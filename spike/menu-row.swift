@@ -26,8 +26,8 @@ setvbuf(stdout, nil, _IONBF, 0)
   func menuDidClose(_ m: NSMenu) { Log.p("close") }
   func menuHasKeyEquivalent(_ m: NSMenu, for e: NSEvent, target: AutoreleasingUnsafeMutablePointer<AnyObject?>, action: UnsafeMutablePointer<Selector?>) -> Bool { Log.p("menuHasKeyEquivalent \(e.keyCode)"); return false }
 }
-@MainActor final class Target: NSObject { @objc func hit(_ s: NSMenuItem) { Log.p("ACTION \(s.title)") } }
-@MainActor let target = Target()
+final class Target: NSObject { @MainActor @objc func hit(_ s: NSMenuItem) { Log.p("ACTION \(s.title)") } }
+let target = Target()
 let chars: [UInt16: Int] = [125: NSDownArrowFunctionKey, 126: NSUpArrowFunctionKey, 124: NSRightArrowFunctionKey, 123: NSLeftArrowFunctionKey, 36: 13, 53: 27, 49: 32]
 @MainActor func post(_ code: UInt16, _ how: String) {
   Log.p("-- key \(code) by \(how)")
