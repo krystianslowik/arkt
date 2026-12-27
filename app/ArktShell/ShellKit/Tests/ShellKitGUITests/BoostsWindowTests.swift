@@ -347,14 +347,19 @@ final class BoostsWindowTests: XCTestCase {
     XCTAssertTrue(controller.window?.firstResponder === picker.doneButton, "Escape is the picker's")
   }
 
-  func testWhatThePageAsksEndsPicking() throws {
+  func testADialogOfThePageEndsPicking() throws {
     _ = try startPicking()
-    engine.raiseDialog(in: tab, kind: .confirm, message: "Really?")
+    let dialog = try XCTUnwrap(engine.raiseDialog(in: tab, kind: .confirm, message: "Really?"))
     XCTAssertNil(boosts.picker)
-    controller.javaScriptDialogs.closeAll()
+    engine.respond(to: dialog, accepted: false, userInput: nil)
+  }
+
+  func testAPromptSheetOfThePageEndsPicking() throws {
     _ = try startPicking()
-    _ = try XCTUnwrap(engine.raisePagePrompt(in: tab, .signIn(SignInPrompt(isSecure: true, userName: "robin"))))
+    let prompt = try XCTUnwrap(
+      engine.raisePagePrompt(in: tab, .signIn(SignInPrompt(isSecure: true, userName: "robin"))))
     XCTAssertNil(boosts.picker)
+    engine.pagePrompts?.respond(toPagePrompt: prompt, .dismiss)
   }
 
   func testEscapeWhilePickingKeepsFullScreen() throws {
