@@ -119,6 +119,13 @@ struct InMemoryEngineContractTests {
   @Test func uninstallRemovesTheExtensionFromEveryWindow() async throws {
     try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(harness)
   }
+  // Rule 29 (#646)
+  @Test func fullPageCaptureHoldsTheWholePage() async throws {
+    try await EngineContract.fullPageCaptureHoldsTheWholePage(harness)
+  }
+  @Test func stoppedFullPageCaptureGivesNothing() async throws {
+    try await EngineContract.stoppedFullPageCaptureGivesNothing(harness)
+  }
   // Rule 31 (#122)
   @Test func pagePromptIsReportedAnsweredAndEndedOnce() async throws {
     try await EngineContract.pagePromptIsReportedAnsweredAndEndedOnce(harness)
@@ -204,6 +211,7 @@ struct InMemoryEngineContractTests {
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.cancelledWindowCloseKeepsTheWindow(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.audibleStateIsReported(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.pageImageFitsTheCaps(bare) }
+    await #expect(throws: ContractNotApplicable.self) { try await EngineContract.fullPageCaptureHoldsTheWholePage(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.dialogIsReportedAnsweredAndEndedOnce(bare) }
     await #expect(throws: ContractNotApplicable.self) {
       try await EngineContract.permissionIsReportedAnsweredAndEndedOnce(bare)

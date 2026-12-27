@@ -872,6 +872,31 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertEqual(control.state, .off)
   }
 
+  /// The held drag (#646) is listed only for an engine that captures pages.
+  func testTheHeldDragIsListedWhenPagesCanBeCaptured() throws {
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    for offersCapture in [false, true] {
+      var services = SettingsServices()
+      services.shortcutsMenu = { menu }
+      services.offersCapture = offersCapture
+      let controller = SettingsWindowController(settings: AppSettings(defaults: defaults), services: services)
+      defer { controller.window?.close() }
+      controller.show(pane: .shortcuts)
+      let root = try XCTUnwrap(controller.window?.contentView)
+      guard offersCapture else {
+        XCTAssertNil(Self.view("settings.shortcuts.heldDrag", in: root))
+        continue
+      }
+      let control = try find("settings.shortcuts.heldDrag", in: controller, as: SettingsSwitch.self)
+      XCTAssertEqual(control.state, .off)
+      XCTAssertEqual(control.accessibilityLabel(), "Capture when I hold Command and Shift and drag")
+      control.performClick(nil)
+      XCTAssertTrue(controller.settings.capturesOnHeldDrag)
+      controller.settings.resetToDefaults()
+      XCTAssertEqual(control.state, .off)
+    }
+  }
+
   /// The system-wide Little Arkt shortcut takes its key before the menu, so nothing else can use it while it is on.
   func testTheLittleArktHotKeyIsNamedAsTheOwnerWhileItIsOn() throws {
     let menu = MainMenu.make(commands: AppCommands()).menu

@@ -35,6 +35,7 @@ struct ControlStyleLintTests {
             "LittleArkt/LittleArktTopBar.swift": 1,               // the color swatch of 10
             "Extensions/ExtensionsPanelModel.swift": 2,           // the dot and the insertion line
             "Peek/PeekLayout.swift": 1,                           // the grabber
+            "Capture/CaptureGeometry.swift": 1,                   // the round handles of a capture's frame
             "Onboarding/Particles/ParticleFormationBuilder.swift": 1])
 
   /// A button's height with a value of its own.
@@ -158,6 +159,7 @@ struct ControlStyleLintTests {
     "ThemeCreator/ThemeCreatorControls.swift": 1,                 // the ring around a round swatch
     "Extensions/ExtensionsPanelRow.swift": 1, "Extensions/ExtensionsPanelView.swift": 1,
     "Peek/PeekOverlayView.swift": 1,
+    "Capture/CaptureAreaView.swift": 1,                           // the round handles of a capture's frame
     "Onboarding/OnboardingStage.swift": 6, "Onboarding/OnboardingThemeViews.swift": 6,
   ]
 

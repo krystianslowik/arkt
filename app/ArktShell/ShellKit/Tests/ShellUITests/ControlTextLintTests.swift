@@ -24,7 +24,7 @@ struct ControlTextLintTests {
   static let views: Set<String> = [
     "panel",
     "window", "element", "stageElement", "row", "rowView", "tile", "bar", "list", "card", "details", "hintView",
-    "editor", "emptyView", "checkbox", "header", "cell", "super",
+    "editor", "emptyView", "checkbox", "header", "cell", "super", "progressBar",
   ]
 
   static let appKitControls: Set<String> = [

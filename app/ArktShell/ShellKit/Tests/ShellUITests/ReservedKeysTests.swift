@@ -23,6 +23,7 @@ struct ReservedKeysTests {
     (kVK_ANSI_C, "c", NSEvent.ModifierFlags([.command, .shift, .control]).rawValue),   // KB-015 (#118)
     (kVK_ANSI_V, "v", NSEvent.ModifierFlags([.command, .option]).rawValue),            // KB-016 (#118)
     (kVK_ANSI_K, "k", NSEvent.ModifierFlags([.command, .shift]).rawValue),             // KB-019 (#110): clear Today
+    (kVK_ANSI_2, "2", NSEvent.ModifierFlags([.command, .shift]).rawValue),             // KB-061 (#646): Capture
   ])
   func `every reserved letter key matches`(keyCode: Int, character: String, modifiers: UInt) {
     #expect(keys.matches(keyCode: UInt16(keyCode), character: character,

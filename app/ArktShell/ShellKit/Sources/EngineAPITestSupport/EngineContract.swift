@@ -409,6 +409,13 @@ public struct EngineHarness {
 ///     is neither listed nor named. Not applicable to an engine whose `browsingHistory` is nil; the check for letters
 ///     needs `EngineImporting`.
 ///
+/// 29. Capture (#646). `captureFullPage(of:progress:)` gives an image of the whole page, at least as tall as the
+///     visible part, decodable at the size it reports; its progress only grows and ends at the last part. A closed tab
+///     gives nil, and so does a capture whose task is cancelled, also after its first part. A tab that goes to
+///     another document meanwhile gives nil too, one whose address changes within its document does not (neither is
+///     checked: when that happens is the engine's timing). Not applicable to an engine whose `pageCapture` is nil or
+///     does not capture full pages. Needs `showPage`.
+///
 /// 31. Page prompts (#122). What a page asks for is reported with `.pagePromptRequested` and is over with exactly one
 ///     `.pagePromptEnded`: after one answer, before the `.tabClosed` of its tab, or with a navigation that starts after
 ///     it. Only the offer to save a password outlives one: a sign-in is followed by a navigation. An answer that does
@@ -479,7 +486,7 @@ public struct EngineHarness {
 ///     Control-Tab, the tab switcher. A key they do not use, with or without Command, the engine gives to the main menu
 ///     (a command in no menu, as Command-E, stays out of reach), and an unused F6 to `handleUnhandledKeyDown` with the
 ///     inspected tab. Not applicable to an engine whose `dockedTools` is nil.
-///     (Rules 29, 30 and 32 belong to other open work.)
+///     (Rules 30 and 32 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

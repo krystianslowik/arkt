@@ -23,7 +23,7 @@ extension ShellWindowController {
   private var isEscapeTaken: Bool {
     let focused = window?.firstResponder
     if FullScreenPresenter.isEditing(focused) || tabSwitcher.isOpen || sidebarController.themeCreator != nil
-        || sidebarController.editPin != nil { return true }
+        || sidebarController.editPin != nil || capture.isCapturing { return true }
     if focused is SidebarOutlineView || focused is TodayClearButton { return true }
     // AppKit starts every new window's keyboard in the Favorites grid: only its cursor says that the user went there.
     if let grid = focused as? FavoritesCollectionView, grid.keyboardCursor?() != nil { return true }

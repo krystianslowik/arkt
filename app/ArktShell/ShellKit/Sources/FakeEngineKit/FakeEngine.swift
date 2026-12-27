@@ -20,7 +20,8 @@ import EngineAPI
 /// Nothing outside this file may import WebKit, and the import is `internal`, so the compiler
 /// rejects any WebKit type in the public surface (EngineAPI types and NSView only).
 @MainActor
-public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, EngineSiteSettings {
+public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, EngineSiteSettings,
+  EnginePageCapture {
   /// What `importCookies` and `importPasswords` received, deduped as the engine does (#512). No profile is written.
   public private(set) var imports = ImportRecording()
 
@@ -49,6 +50,8 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
     var observations: [NSKeyValueObservation] = []
     /// Host of the last committed navigation; a change resets the favicon (contract rule 6).
     var committedHost: String?
+    /// Counts the documents the tab has shown; an address that changes within one leaves it (contract rule 29).
+    var document = 0
     /// Identifies the pending end-of-load step; nil when none is pending.
     var pendingFinish: Int?
     var finishCounter = 0
@@ -515,6 +518,29 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
     return await PageImageEncoder.encode(frame, scale: pageScale, request)
   }
 
+  // MARK: - Capture (#646)
+
+  public var pageCapture: (any EnginePageCapture)? { self }
+  public var capturesFullPage: Bool { true }
+
+  /// WebKit writes the whole page into one tall PDF page without scrolling; each part of it is as tall as the view.
+  public func captureFullPage(of id: TabID, progress: @escaping @MainActor (FullPageProgress) -> Void) async
+    -> PageImage? {
+    guard let entry = entries[id] else { return nil }
+    let (web, document) = (entry.webView, entry.document)
+    guard web.url != nil, let window = web.window, web.bounds.height > 0,
+          let pdf = try? await web.pdf(configuration: WKPDFConfiguration()), !Task.isCancelled,
+          let pages = await FullPageRenderer.make(pdf: pdf, scale: window.backingScaleFactor,
+                                                  partHeight: web.bounds.height)
+    else { return nil }
+    for part in 1...pages.count {
+      progress(FullPageProgress(part: part, count: pages.count))
+      await pages.draw(part: part)
+      guard !Task.isCancelled, entries[id] === entry, entry.document == document else { return nil }
+    }
+    return await pages.image()
+  }
+
   public func observe(_ handler: @escaping @MainActor (EngineEvent) -> Void) -> EngineObservation { hub.add(handler) }
 
   // MARK: - Windows
@@ -771,6 +797,7 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
 
   private func didCommit(_ id: TabID) {
     guard let entry = entries[id] else { return }
+    entry.document += 1
     update(id) { $0.crash = nil } event: { .tabRecovered(id) }       // #576: the page has a process again
     // The old document's selection goes with it; the new document's script reports its own (#404). Not at the load's
     // start: the old page is still shown then, and a cancelled load (a download, a 204) keeps it.

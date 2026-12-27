@@ -20,6 +20,7 @@ final class ToastView: NSView {
   private static let trailingPadding = ControlStyle.barPadding
   private static let trailingPaddingWithAction = ControlStyle.barButtonPadding
   private static let glyphBox: CGFloat = 16
+  static let pictureSize = CaptureImage.thumbnailSize
   private static let glyphGap: CGFloat = 8
   private static let actionGap: CGFloat = 8
   static let dismissSize = ControlStyle.small.height
@@ -33,6 +34,8 @@ final class ToastView: NSView {
   static let fadeKey = "fade"
 
   let glyphView = NSImageView()
+  /// The toast's picture, in the glyph's place.
+  let pictureLayer = CALayer()
   let label = NSTextField(wrappingLabelWithString: "")
   let actionButton = ArchivePillButton(style: .neutral, title: "", metrics: .normal)
   let dismissButton = ToastDismissButton()
@@ -78,6 +81,11 @@ final class ToastView: NSView {
     glyphView.imageScaling = .scaleProportionallyDown
     glyphView.hideFromAccessibility()        // decorative: the text says it
     addSubview(glyphView)
+    ControlStyle.round(pictureLayer, corner: ControlStyle.smallestCorner)
+    pictureLayer.masksToBounds = true
+    pictureLayer.borderWidth = 0.5
+    pictureLayer.contentsGravity = .resizeAspectFill
+    layer?.addSublayer(pictureLayer)
     label.font = ShellType.rowTitle.font
     label.isSelectable = false
     label.hideFromAccessibility()
@@ -151,7 +159,12 @@ final class ToastView: NSView {
       NSImage(systemSymbolName: $0, accessibilityDescription: nil)?
         .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
     }
-    glyphView.isHidden = glyphView.image == nil
+    glyphView.isHidden = glyphView.image == nil || toast.picture != nil
+    ArchiveMotion.set {
+      pictureLayer.contents = toast.picture?.image
+      pictureLayer.isHidden = toast.picture == nil
+    }
+    actionButton.style = toast.hasQuietAction ? .quiet : .neutral
     actionButton.title = toast.actionTitle ?? ""
     actionButton.shortcut = toast.shortcut
     actionButton.isHidden = toast.actionTitle == nil
@@ -190,7 +203,10 @@ final class ToastView: NSView {
   /// The text column of a persistent toast: its one-line width up to `textColumnWidth`.
   private var textColumnWidth: CGFloat { min(naturalTextWidth, Self.textColumnWidth) }
 
-  private var glyphWidth: CGFloat { glyphView.isHidden ? 0 : Self.glyphBox + Self.glyphGap }
+  private var glyphWidth: CGFloat {
+    if !pictureLayer.isHidden { return Self.pictureSize.width + Self.glyphGap }
+    return glyphView.isHidden ? 0 : Self.glyphBox + Self.glyphGap
+  }
   private var actionWidth: CGFloat { actionButton.isHidden ? 0 : ceil(actionButton.intrinsicContentSize.width) }
 
   /// The height of the wrapped text at `width`, up to `maximumLines` lines.
@@ -237,6 +253,12 @@ final class ToastView: NSView {
       glyphView.frame = NSRect(x: x, y: ((bounds.height - Self.glyphBox) / 2).rounded(), width: Self.glyphBox,
                                height: Self.glyphBox)
       x += Self.glyphBox + Self.glyphGap
+    } else if !pictureLayer.isHidden {
+      ArchiveMotion.set {
+        pictureLayer.frame = CGRect(origin: CGPoint(x: x, y: ((bounds.height - Self.pictureSize.height) / 2).rounded()),
+                                    size: Self.pictureSize)
+      }
+      x += glyphWidth
     }
     var labelRight = bounds.width - Self.trailingPadding
     if !actionButton.isHidden {
@@ -463,6 +485,7 @@ final class ToastView: NSView {
     CATransaction.setDisableActions(true)
     layer.backgroundColor = AlertTokens.toastSurface(theme: theme, opaque: reduceTransparency()).cgColor
     layer.borderColor = AlertTokens.toastEdge.resolve(flavor).cgColor
+    pictureLayer.borderColor = AlertTokens.toastEdge.resolve(flavor).cgColor
     let shadow = AlertTokens.toastShadow
     layer.shadowColor = shadow.color.resolve(flavor).cgColor
     layer.shadowOpacity = 1

@@ -95,7 +95,7 @@ enum ShortcutCommands {
       // File
       "newTab:", "newWindow:", "newIncognitoWindow:", "newBlankWindow:", "newLittleArktWindow:", "openLocation:",
       "reopenClosedTab:", "clearTodayTabs:", "performClose:", "pinCurrentTab:", "resetTab:", "shareCurrentPage:",
-      "importFromArc:",
+      "capturePage:", "captureFullPage:", "importFromArc:",
       // Edit
       "copyCurrentURL:", "copyCurrentURLAsMarkdown:", "copyCurrentURLAsQuote:", "pasteURLAsNewTab:",
       "centerSelectionInVisibleArea:",

@@ -10,7 +10,7 @@ extension LittleArktWindowController {
     presenter.page = { [weak self] tab in self?.pageAnchor(tab) }
     presenter.isEscapeTaken = { [weak self] in
       guard let self else { return false }
-      return !Self.escapeStopsLoading(
+      return capture.isCapturing || !Self.escapeStopsLoading(
         isLoading: true,
         dialogShown: shownTab.map { javaScriptDialogs.pending[$0] != nil || pagePrompts.sheet(for: $0) != nil }
           ?? false,

@@ -246,6 +246,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   private(set) lazy var findBar = makeFindBar()
   /// The zoom pill's state and its view over the card (#579); see `+Zoom`.
   private(set) lazy var zoomPill = makeZoomPill()
+  /// Capture (#646); see `+Capture`.
+  private(set) lazy var capture = makeCapture()
   private(set) lazy var statusPill = makeStatusPillPresenter()
   /// The crashed tab view over a page whose process went away (#578).
   private(set) lazy var crashedTabs = makeCrashedTabPresenter()
@@ -316,6 +318,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       self?.messageCards.layoutDidFinish()
       self?.pagePrompts.layoutDidFinish()
       self?.infobarStrips.layoutDidFinish()
+      self?.capture.layoutDidFinish()                                                // #646
       self?.commandBar.pageAreaDidChange()
     }
     commandBar.pageAreaProvider = { [weak root] in root?.pageAreaOnScreen }
@@ -944,6 +947,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     refreshInfobarHeights()                                         // #1193: before what sits below the strip
     fullScreen.place()
     refreshPageControls()
+    capture.refresh()                                               // #646
     statusPill.refresh()
     refreshCrashedTabs()                                            // #578
     pageLoading.refresh()                                           // #649
@@ -971,6 +975,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     defer { refreshEmptyPage() }                                    // #1198: once a successor is shown
     pageLoading.handle(event)                                       // #649: before the map, as a private page has no row
     boosts?.handle(event)                                           // #645
+    capture.handle(event)                                           // #646
     switch event {
     case .closeCancelled:                                           // #883: before the map, as a Peek's page has no row
       lifecycle.send(.closeCancelled)
@@ -1197,6 +1202,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     removePaneMouseMonitor()
     extensionsPanel?.stopCycleRouting()               // #599: a Cmd-E hold and its monitor die with the window
     boosts?.closeAll()                                // #645: before the page it may be picking in goes
+    capture.cancel(returnsFocus: false)              // #646
     javaScriptDialogs.closeAll()
     pagePrompts.closeAll()
     messageCards.closeAll()
@@ -1235,6 +1241,7 @@ extension ShellWindowController: NSMenuItemValidation {
     if let enabled = validateSpaceMenuItem(menuItem) { return enabled }
     if let enabled = validateSidebarMenuItem(menuItem) { return enabled }
     if let enabled = validatePinnedMenuItem(menuItem) { return enabled }
+    if let enabled = validateCaptureMenuItem(menuItem) { return enabled }              // #646
     if menuItem.action == #selector(reopenClosedTab(_:)) { return canReopenClosedTab }
     if menuItem.action == #selector(cyclePinnedExtensions(_:)) {                       // KB-047 (#599)
       return extensionsPanel?.canCyclePinnedExtensions ?? false

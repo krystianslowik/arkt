@@ -425,6 +425,17 @@ final class FullScreenTests: XCTestCase {
     XCTAssertEqual(fixture.seam.exits, [try fixture.id])
   }
 
+  /// Esc is the frame's while one is chosen (#646).
+  func testEscapeDuringACaptureKeepsFullScreen() throws {
+    let fixture = try make()
+    enter(try fixture.window)
+    fixture.controller.capture.start()
+    XCTAssertTrue(fixture.controller.capture.isCapturing, "fixture: a frame")
+    try tapEscape(fixture, at: 5)
+    try tapEscape(fixture, at: 5.2)
+    XCTAssertEqual(fixture.seam.exits, [])
+  }
+
   func testAWindowWithoutAPageLeavesByItself() throws {
     let fixture = try make(showsPage: false)
     XCTAssertNil(fixture.controller.engineWindow, "fixture: nothing was shown yet")
