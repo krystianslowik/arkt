@@ -208,8 +208,8 @@ struct QuitWarningGateTests {
   private final class Restart: RestartQuestion {
     var isOpen = false
     private(set) var forwarded = 0
-    func bringForward() -> Bool {
-      if isOpen { forwarded += 1 }
+    func bringForward(forQuit: Bool) -> Bool {
+      if isOpen, forQuit { forwarded += 1 }
       return isOpen
     }
     func withdraw() { isOpen = false }
