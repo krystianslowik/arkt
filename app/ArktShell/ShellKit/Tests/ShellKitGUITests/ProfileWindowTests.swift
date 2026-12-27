@@ -269,6 +269,7 @@ final class ProfileWindowTests: XCTestCase {
     reload.tag = EngineCommand.reload.rawValue
     shell.commandDispatch(reload)
     f.window.sidebarController.showSpace(f.home)
+    waitUntil("Home's tab is back") { f.window.currentNode == f.homeTabs[0] }
     shell.commandDispatch(reload)
 
     XCTAssertEqual(f.engine.executedCommands.map(\.window), [f.engineWindow(f.work), f.engineWindow(.default)])
