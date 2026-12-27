@@ -318,10 +318,10 @@ struct ClearBrowsingDataStateTests {
     let defaults = try #require(UserDefaults(suiteName: name))
     defer { defaults.removePersistentDomain(forName: name) }
     let note = RunningClearingNote(defaults: defaults), hour = Self.now.addingTimeInterval(-3_600)
-    note[BrowsingDataClearers.defaultProfile] = .init(kinds: ["cache"])
+    note[.default] = .init(kinds: ["cache"])
     note[work] = .init(kinds: ["history"], since: hour)
     #expect(RunningClearingNote(defaults: defaults).all == note.all)
-    note[BrowsingDataClearers.defaultProfile] = nil
+    note[.default] = nil
     #expect(RunningClearingNote(defaults: defaults).all == [work: .init(kinds: ["history"], since: hour)])
     note[work] = nil
     #expect(defaults.object(forKey: RunningClearingNote.defaultsKey) == nil)
@@ -349,10 +349,10 @@ struct ClearBrowsingDataStateTests {
     await settle { !second.isClearing }
     #expect(told == [.init(profile: work, kinds: [.history])])
     #expect(first.isClearing && own.entries.count == 1 && other.entries.isEmpty)
-    #expect(Array(note.all.keys) == [BrowsingDataClearers.defaultProfile])
+    #expect(Array(note.all.keys) == [.default])
     held?.resume()
     await settle { !first.isClearing }
-    #expect(told.map(\.profile) == [work, BrowsingDataClearers.defaultProfile])
+    #expect(told.map(\.profile) == [work, .default])
     #expect(clearers.clearer(of: EngineProfileID("closed")) == nil)
   }
 

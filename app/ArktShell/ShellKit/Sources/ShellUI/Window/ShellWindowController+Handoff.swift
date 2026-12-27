@@ -16,15 +16,22 @@ public enum LiveTabHandoff: Equatable, Sendable {
 
 /// Two windows show the same Space, and a tab's page is loaded in one window at a time. Selecting a row whose page is
 /// live in another window moves that page here with the engine's no-reload move (`moveTab`, #314), with its history
-/// and state; the window it left shows a `PageNoticeView` where it showed the page, and selecting the row there
-/// moves it back. PARITY(BH-066): the move is Arc's Tab Handoff; the placeholder's wording and look are [I].
+/// and state (a page of another profile opens again from its address, #610); the window it left shows a
+/// `PageNoticeView` where it showed the page, and selecting the row there moves it back. PARITY(BH-066): the move is
+/// Arc's Tab Handoff; the placeholder's wording and look are [I].
 extension ShellWindowController {
   /// Maps `tab`, which another window just let go of for `node`, and moves it into this window's engine window. The
   /// caller shows it.
   func adoptHandedOffTab(_ tab: TabID, for node: NodeID, dialog: JavaScriptDialog? = nil,
-                         question: PermissionRequest? = nil) -> TabID {
-    let target = ensureEngineWindow()
-    lifecycle.send(.pageOpened)
+                         question: PermissionRequest? = nil) -> TabID? {
+    let slot = self.slot(of: engineProfile(of: node))
+    guard let target = ensureEngineWindow(in: slot), engine.canMoveTab(tab, to: target) else {
+      // #610: a page cannot change its profile. Its address opens in the row's.
+      let url = engine.snapshot(of: tab)?.url ?? Self.blankPage
+      engine.closeTab(tab, mode: .skipUnloadHandlers)
+      return openPage(url, for: node, in: slot)
+    }
+    lifecycle.send(.pageOpened, in: slot.profile)
     tabsByNode[node] = tab
     nodeByTab[tab] = node
     sidebarController.markLoaded(node: node)
@@ -33,9 +40,10 @@ extension ShellWindowController {
     if let dialog { javaScriptDialogs.adopt(dialog) }
     if let question { messageCards.adopt(question) }
     let shown = currentTab
-    engineActiveTab = tab                          // the move's own activation is this window's request
+    slot.activeTab = tab                           // the move's own activation is this window's request
     engine.moveTab(tab, to: target)
-    if let shown { activateEngineTab(shown) }      // what is active here stays the shell's choice
+    // What is active here stays the shell's choice.
+    if let shown, self.slot(ofTab: shown) === slot { activateEngineTab(shown) }
     if let snapshot = engine.snapshot(of: tab) { replay(snapshot, into: node) }
     return tab
   }
@@ -54,15 +62,17 @@ extension ShellWindowController {
     zoomPill.forget(tab)                           // the pill stays with this window's page (#579)
     let dialog = javaScriptDialogs.release(tab)    // its panel goes with it; the new window shows it (#464)
     let question = messageCards.release(tab)
+    let slot = self.slot(ofTab: tab)
     let wasCurrent = currentTab == tab
     let wasShown = visibleNodes.contains(node)
     if wasCurrent { currentTab = nil }
-    if tab == engineActiveTab {
-      engineActiveTab = nil
-      if !tabsByNode.isEmpty { expectEngineReactivation() }
+    let emptiedWindow = !hasPages(in: slot)
+    if tab == slot.activeTab {
+      slot.activeTab = nil
+      if !emptiedWindow { expectEngineReactivation(in: slot) }
     }
     // The engine closes a window whose last tab moved out; this window stays open without one (as after New Window).
-    if tabsByNode.isEmpty { lifecycle.send(.lastPageLeft) }
+    if emptiedWindow { lifecycle.send(.lastPageLeft, in: slot.profile) }
     sidebarController.deactivate(node: node)
     if wasShown { setShown(shownNodes.filter { $0 != node }) }
     if splitState.panes.contains(node) {

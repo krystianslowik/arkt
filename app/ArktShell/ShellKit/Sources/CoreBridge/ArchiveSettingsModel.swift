@@ -10,8 +10,8 @@ import os
 /// rows never overwrite each other. A failed write is tried again until it lands (#1069). Until `load()` finishes the
 /// values are the defaults (12 hours, 6 hours).
 ///
-/// Only the Default profile is edited until a profile detail pane exists; the BH-083 "all profiles or only this one"
-/// prompt needs two profiles, which #101 brings.
+/// The Archive group's row is the Default profile's. Each profile's own time is in its block (#611), where Settings
+/// asks whether a change is for all of them (BH-083).
 @MainActor
 public final class ArchiveSettingsModel {
   /// The settings in effect: the stored ones once loaded, with every change made here.
@@ -90,13 +90,25 @@ public final class ArchiveSettingsModel {
   }
 
   public func setTabThreshold(_ threshold: AutoArchiveThreshold) {
-    guard threshold != tabThreshold else { return }
-    let known = profiles()
-    change {
-      $0.setTabThreshold(
-        threshold, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile, knownProfiles: known)
-    }
+    setTabThreshold(threshold, of: ArchiveSettings.defaultProfile, scope: .thisProfile)
   }
+
+  /// One profile's time (#611, BH-083). `.thisProfile` changes no other one, also when `profile` is Default.
+  public func setTabThreshold(_ threshold: AutoArchiveThreshold, of profile: ProfileID,
+                              scope: ArchiveSettings.Scope) {
+    guard scope == .allProfiles || threshold != settings.tabThreshold(forProfile: profile) else { return }
+    let known = profiles()
+    change { $0.setTabThreshold(threshold, forProfile: profile, scope: scope, knownProfiles: known) }
+  }
+
+  /// Forgets the time of a deleted profile.
+  public func removeProfile(_ profile: ProfileID) {
+    guard settings.tabThresholdsByProfile[profile] != nil else { return }
+    change { $0.removeProfile(profile) }
+  }
+
+  /// Settings shows a time for every profile, so Reset all settings is for all of them (#611).
+  public var resetsEveryProfile: @MainActor () -> Bool = { false }
 
   public func setLittleArktThreshold(_ threshold: AutoArchiveThreshold) {
     guard threshold != littleArktThreshold else { return }
@@ -104,13 +116,16 @@ public final class ArchiveSettingsModel {
   }
 
   /// Reset all settings (#617): both rows Settings edits back to their defaults (12 hours, 6 hours) in one stored
-  /// change. Only those two: another profile's own tab threshold is not a row in Settings and stays.
+  /// change. Another profile's own tab threshold stays while it is not in Settings (`resetsEveryProfile`).
   public func resetToDefaults() {
-    guard tabThreshold != .tabsDefault || littleArktThreshold != .littleArcDefault else { return }
     let known = profiles()
+    let scope: ArchiveSettings.Scope = resetsEveryProfile() ? .allProfiles : .thisProfile
+    let changesOthers = scope == .allProfiles
+      && known.contains { settings.tabThreshold(forProfile: $0) != .tabsDefault }
+    guard tabThreshold != .tabsDefault || littleArktThreshold != .littleArcDefault || changesOthers else { return }
     change {
       $0.setTabThreshold(
-        .tabsDefault, forProfile: ArchiveSettings.defaultProfile, scope: .thisProfile, knownProfiles: known)
+        .tabsDefault, forProfile: ArchiveSettings.defaultProfile, scope: scope, knownProfiles: known)
       $0.littleArcThreshold = .littleArcDefault
     }
   }

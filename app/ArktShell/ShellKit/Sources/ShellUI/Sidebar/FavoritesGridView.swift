@@ -523,7 +523,7 @@ final class FavoritesCollectionLayout: NSCollectionViewLayout {
 @MainActor
 public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSCollectionViewDelegate, HoverResyncHost {
   public let source: any SidebarSource
-  public let profile: String
+  public private(set) var profile: String
   public let collectionView: NSCollectionView = FavoritesCollectionView(frame: .zero)
   public private(set) var nodeIDs: [NodeID]
   public var flavor: ThemeFlavor = .light { didSet { if flavor != oldValue { recolorVisibleTiles() } } }
@@ -1090,6 +1090,22 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
     guard let index = nodeIDs.firstIndex(of: tileID),
           let item = collectionView.item(at: IndexPath(item: index, section: 0)) as? FavoriteTileItem else { return }
     configure(item, id: tileID)
+  }
+
+  /// The Favorites of another profile (#101), at once: no tile moves from one profile's to the other's. Returns true
+  /// when the grid height changed.
+  func show(profile new: String) -> Bool {
+    guard new != profile else { return false }
+    let oldHeight = preferredHeight
+    columnMotion.settleNow()
+    setSelectionFade(1, for: nil)
+    profile = new
+    nodeIDs = source.children(of: .favorites(profile: new))
+    columns = FavoritesLayout.columns(itemCount: nodeIDs.count, contentWidth: columnsWidth ?? Self.defaultContentWidth)
+    keyboardFocusID = nil
+    lastKeyboardFocusID = nil
+    collectionView.reloadData()
+    return preferredHeight != oldHeight
   }
 
   /// Targeted update for a `.favorites` structure change. Returns true when the grid height changed. The columns

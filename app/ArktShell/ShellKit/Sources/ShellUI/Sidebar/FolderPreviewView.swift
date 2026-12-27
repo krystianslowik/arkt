@@ -41,7 +41,7 @@ final class FolderPreviewView: NSView {
   private let separator = CALayer()
   private let scrollView = NSScrollView()
   private let list = FolderPreviewListView()
-  private let emptyField = NSTextField(labelWithString: "No Matching Tabs")
+  private let emptyField = NSTextField(labelWithString: "No results")
   private lazy var surface = PopoverSurface(in: layer, castsShadow: true)
   private let highlightLayer = CALayer()
   private(set) var rowViews: [FolderPreviewRowView] = []

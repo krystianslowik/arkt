@@ -40,15 +40,20 @@ covers it.
 ## Search
 
 Matches titles and addresses across every day, imported included; results keep their day headers. A word matches the
-start of a word, accents count: "lich" finds "lichen", "chen" does not. The matched text is
+start of a word: "lich" finds "lichen", "chen" does not. In titles letters compare as in every other search, so "lodz"
+finds "Łódź"; in addresses accents count, so a look-alike host is not found by its plain name. The matched text is
 tinted with a mustard fill at 35 % (`accent` 0.35, radius 3). It is a fill, never a stroke or text color.
 
 ## Delete
 
-- Delete (the key) removes the selected rows.
+- Delete (the key) removes the selected rows: every visit to those pages on that day, also one made after the list was
+  read, because the user named the page.
 - Nothing goes that the search or the Show filter hides (decided 2026-12-26). Under Imported, a visit to the same page
   made on this Mac stays; Delete Day during a search removes the day's results only, and its sheet counts those and adds
   "Pages that the current search or filter hides stay."
+- Delete Day takes what the list showed when it was asked for. A visit made after the list was read, in another window
+  say, is not counted and stays. One limit: on a day with a visit dated in the future, from a clock that was wrong,
+  such a new visit goes too when it was made before Delete Day was confirmed.
 - **Delete Day...**: pointing at a day header shows "Delete Day..." at its trailing end (12 pt, `destructive`); the
   header takes `fill`. It is also in the header's context menu. It opens a window sheet: "Delete Today's history?" /
   "<n> pages visited on <date> are removed from History. Your Spaces, sidebar tabs and Archive stay as they are."

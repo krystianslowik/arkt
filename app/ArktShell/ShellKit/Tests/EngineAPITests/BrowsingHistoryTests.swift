@@ -68,7 +68,7 @@ struct MemoryBrowsingHistoryTests {
     #expect(try await list(.init(text: "  ")).count == 2)
   }
 
-  @Test func aWordMatchesTheStartOfAWordAndAccentsCount() async throws {
+  @Test func aWordMatchesTheStartOfAWordAndAccentsCountInAnAddress() async throws {
     history.record(try url("https://a.example/caf%C3%A9"), title: "Field guide to lichens")
     for text in ["lich", "LICHENS", "gui fie", "a.exam", "caf\u{E9}", "cafe\u{301}"] {
       #expect(try await list(.init(text: text)).count == 1, "\(text)")
@@ -78,10 +78,46 @@ struct MemoryBrowsingHistoryTests {
     }
   }
 
+  @Test func aTitleIsFoundByPlainLettersAndAnAddressIsNot() async throws {
+    history.record(try url("https://a.example/"), title: "Trams of \u{141}\u{F3}d\u{17A}")
+    history.record(try url("https://lodz.example/"), title: "City")
+    history.record(try url("https://b.example/%C5%82%C3%B3d%C5%BA"), title: "Map")
+    history.record(try url("https://c.example/"), title: "\u{17C}\u{F3}\u{142}w")
+    let trams = "Trams of \u{141}\u{F3}d\u{17A}"
+    for (text, titles) in [
+      ("lodz", ["City", trams]), ("L\u{D3}DZ", [trams]), ("\u{142}\u{F3}d\u{17A}", ["Map", trams]), ("odz", []),
+      ("zolw", ["\u{17C}\u{F3}\u{142}w"]), ("olw", []), ("trams lodz", [trams]),
+    ] {
+      #expect(try await list(.init(text: text)).map(\.title).sorted() == titles, "\(text)")
+    }
+  }
+
+  @Test func theListTimeSparesLaterVisits() async throws {
+    let page = try url("https://a.example/")
+    let listedAt = Self.now.addingTimeInterval(-60)
+    for seconds in [-120.0, -60, -30, 600] { history.record(page, at: Self.now.addingTimeInterval(seconds)) }
+    history.record(try url("https://b.example/"), at: Self.now.addingTimeInterval(-90))
+    try await history.delete(matching: .init(text: "a.example"), listedAt: listedAt)
+    #expect(try await list().map(\.visited) == [600, -90].map(Self.now.addingTimeInterval))
+    #expect(try await history.count(matching: .init(interval: DateInterval(start: .distantPast, end: listedAt))) == 1)
+    try await history.delete(matching: .init(text: "a.example"), listedAt: nil)
+    #expect(try await list().map(\.url.absoluteString) == ["https://b.example/"], "one dated in the future goes too")
+  }
+
   @Test func theMarksAreWhereWordsMatch() {
     func marks(_ query: String, _ text: String) -> [String] {
-      BrowsingHistoryQuery(text: query).matches(in: text).map { String(text[$0]) }
+      BrowsingHistoryQuery(text: query).matches(inTitle: text).map { String(text[$0]) }
     }
+    func addressMarks(_ query: String, _ text: String) -> [String] {
+      BrowsingHistoryQuery(text: query).matches(inAddress: text).map { String(text[$0]) }
+    }
+    #expect(marks("lodz", "Trams of \u{141}\u{F3}d\u{17A}, \u{141}odzer") == ["\u{141}\u{F3}d\u{17A}", "\u{141}odz"])
+    #expect(marks("\u{142}\u{F3}", "Lodz") == ["Lo"])
+    #expect(marks("a", "\u{C6}on") == ["\u{C6}"] && marks("aeo", "\u{C6}on") == ["\u{C6}o"], "a whole letter")
+    #expect(marks("aeons", "\u{C6}on").isEmpty)
+    #expect(addressMarks("lodz", "\u{142}\u{F3}d\u{17A}.example").isEmpty)
+    #expect(addressMarks("LODZ", "lodz.example") == ["lodz"])
+    #expect(addressMarks("docs.ex", "docs.example") == ["docs", "ex"])
     #expect(marks("lich", "Lichens and a cliché of lichen") == ["Lich", "lich"])
     #expect(marks("l lich", "lichen, light") == ["lich", "l"], "the longest match of a word")
     #expect(marks("docs.ex", "docs.example") == ["docs", "ex"])
@@ -101,9 +137,9 @@ struct MemoryBrowsingHistoryTests {
     #expect(try await list(.init(source: .imported)).map(\.url.absoluteString) == ["https://b.example/"])
     #expect(try await list(.init(source: .local)).map(\.url.absoluteString) == [page], "the visit made here stays")
     #expect(try await history.count(matching: .init()) == 2)
-    try await history.delete(matching: .init(text: "b.example", source: .local))
+    try await history.delete(matching: .init(text: "b.example", source: .local), listedAt: nil)
     #expect(try await history.count(matching: .init()) == 2)
-    try await history.delete(matching: .init(text: "b.example"))
+    try await history.delete(matching: .init(text: "b.example"), listedAt: nil)
     #expect(try await list().map(\.url.absoluteString) == [page])
   }
 
@@ -114,7 +150,7 @@ struct MemoryBrowsingHistoryTests {
     history.record(page, at: midnight.addingTimeInterval(-1))
     let yesterday = DateInterval(start: midnight.addingTimeInterval(-86_400), end: midnight)
     #expect(try await history.count(matching: .init(interval: yesterday)) == 1)
-    try await history.delete(matching: .init(interval: yesterday))
+    try await history.delete(matching: .init(interval: yesterday), listedAt: nil)
     #expect(try await list().map(\.visited) == [midnight])
   }
 
@@ -183,6 +219,12 @@ struct InMemoryBrowsingHistoryTests {
   }
   @Test func aRedirectIsNeitherListedNorNamed() async throws {
     try await EngineContract.aRedirectIsNeitherListedNorNamed(harness)
+  }
+  @Test func deletingLeavesWhatCameAfterTheList() async throws {
+    try await EngineContract.deletingLeavesWhatCameAfterTheList(harness)
+  }
+  @Test func titlesAreFoundByPlainLetters() async throws {
+    try await EngineContract.titlesAreFoundByPlainLetters(harness)
   }
 
   @Test func anEngineOffersNoHistoryUnlessATestAsks() {

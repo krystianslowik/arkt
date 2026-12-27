@@ -32,6 +32,7 @@ public final class ModelSidebarSource: SidebarSource {
   public var spaceOrder: [UUID] { sidebar.spaceOrder }
 
   public func space(_ id: UUID) -> SidebarSpaceInfo? { sidebar.spaces[id].map(BridgeMapping.spaceInfo) }
+  public func profileName(_ id: String) -> String? { sidebar.profile(id)?.name }
 
   public func children(of location: SidebarLocation) -> [UUID] {
     sidebar.children(of: BridgeMapping.location(location))
@@ -59,10 +60,10 @@ public final class ModelSidebarSource: SidebarSource {
   /// `index` is the position in the location's child order, clamped; nil appends.
   @discardableResult
   public func addTab(url: URL, title: String, in location: SidebarLocation, at index: Int? = nil) throws -> UUID {
-    let createdAt = now()
+    let (createdAt, place) = try (now(), self.place(location))
     return try mutate {
       try $0.addTab(
-        url: url, title: title, lastActiveAt: createdAt, in: BridgeMapping.location(location), at: index,
+        url: url, title: title, lastActiveAt: createdAt, in: place, at: index,
         createdAt: createdAt)
     }
   }
@@ -102,6 +103,21 @@ public final class ModelSidebarSource: SidebarSource {
     mutate { $0.setTheme(id, to: theme.map(BridgeMapping.modelTheme)) }
   }
 
+  @discardableResult
+  public func setProfile(_ id: UUID, to profile: String) -> Bool {
+    guard sidebar.spaces[id] != nil else { return false }
+    return (try? mutate { try $0.setProfile(id, to: profile) }) != nil
+  }
+
+  /// The model's place for `location`. The Favorites of a deleted profile are gone (#611): the model alone would make a
+  /// profile of that id again, for an Undo of an older move or a late write. They are refused instead.
+  private func place(_ location: SidebarLocation) throws -> SidebarModel.Location {
+    if case .favorites(let profile) = location, !sidebar.hasProfile(profile) {
+      throw SidebarError.invalidDestination(.favorites(profile: profile))
+    }
+    return BridgeMapping.location(location)
+  }
+
   /// Engine-driven title / URL changes. Unknown or non-tab ids are ignored, like `StubSidebar`.
   public func updateTab(_ id: UUID, url: URL?, title: String?) {
     _ = try? mutate { try $0.updateTab(id, url: url, title: title) }
@@ -131,9 +147,9 @@ public final class ModelSidebarSource: SidebarSource {
   /// New Folder (KB-040, BH-094), created now.
   @discardableResult
   public func addFolder(title: String, in location: SidebarLocation, at index: Int?) throws -> UUID {
-    let createdAt = now()
+    let (createdAt, place) = try (now(), self.place(location))
     return try mutate {
-      try $0.addFolder(title: title, in: BridgeMapping.location(location), at: index, createdAt: createdAt)
+      try $0.addFolder(title: title, in: place, at: index, createdAt: createdAt)
     }
   }
 
@@ -150,17 +166,21 @@ public final class ModelSidebarSource: SidebarSource {
   /// never leaves a one-pane split behind (#104).
   public func moveNode(_ id: UUID, to location: SidebarLocation, at index: Int) throws {
     try mapMoveErrors {
+      let place = try self.place(location)
       if case .split = location {
-        try mutate { try $0.move(id, to: BridgeMapping.location(location), at: index) }
+        try mutate { try $0.move(id, to: place, at: index) }
       } else {
-        try mutate { try $0.moveNodes([id], to: BridgeMapping.location(location), at: index) }
+        try mutate { try $0.moveNodes([id], to: place, at: index) }
       }
     }
   }
 
   /// The model's `moveNodes` (#104) as one mutation: one diff, one `onDidChange`.
   public func moveNodes(_ ids: [UUID], to location: SidebarLocation, at index: Int) throws {
-    try mapMoveErrors { try mutate { try $0.moveNodes(ids, to: BridgeMapping.location(location), at: index) } }
+    try mapMoveErrors {
+      let place = try self.place(location)
+      try mutate { try $0.moveNodes(ids, to: place, at: index) }
+    }
   }
 
   private func mapMoveErrors(_ body: () throws -> Void) throws {
@@ -331,6 +351,16 @@ public final class ModelSidebarSource: SidebarSource {
   ) -> [ArchivedItem] {
     archiving.emit(sidebar.children(of: .pinned(id)) + sidebar.children(of: .today(id)))
     return mutate({ Archiver.removeSpace(id, from: &$0, at: date) }, beforeDidChange: beforeDidChange)
+  }
+
+  /// Deletes profile `id` through `Archiver.removeProfile` in one mutation: its Favorites are archived. Returns the
+  /// entries. Throws `ProfileError` for Default and for a profile that a Space uses. Internal, as `removeSpace` is.
+  func removeProfile(
+    _ id: ProfileID, at date: Date, beforeDidChange: ([ArchivedItem]) -> Void = { _ in }
+  ) throws -> [ArchivedItem] {
+    try sidebar.checkRemovable(id)
+    archiving.emit(sidebar.children(of: .favorites(profile: id)))
+    return try mutate({ try Archiver.removeProfile(id, from: &$0, at: date) }, beforeDidChange: beforeDidChange)
   }
 
   /// Puts `item` back through `Archiver.restore` (its placement rules and fresh ids when an id is taken). Throws the

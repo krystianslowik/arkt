@@ -179,9 +179,25 @@ import Testing
     keeper.openPages = { [Self.page("a"), Self.page("today")] }
     let library = ListForgettingHistory(engineHistory, keeper: keeper)
     let day = try #require(engineHistory.calendar.dateInterval(of: .day, for: days[1]))
-    try await library.delete(matching: BrowsingHistoryQuery(interval: day))
+    try await library.delete(matching: BrowsingHistoryQuery(interval: day), listedAt: nil)
     let node = try world.tab("a")
     keeper.listChanged(list(["a", "today", "c"], at: 2), of: node)
+    #expect(keeper.flushBlocking(atMost: nil))
+    #expect(names(world.store.lists[node]) == ["a", "c"])
+  }
+
+  /// The deletion spares visits made after the user saw the list, so their pages stay in the saved lists too.
+  @Test func aPageVisitedAfterTheListWasReadStays() async throws {
+    let world = World()
+    let node = try world.tab("c")
+    let keeper = world.keeper()
+    let memory = MemoryBrowsingHistory()
+    let listedAt = Date()
+    for name in ["a", "b"] { memory.record(Self.page(name), at: listedAt.addingTimeInterval(-60)) }
+    keeper.listChanged(list(["a", "b", "c"], at: 2), of: node)
+    memory.record(Self.page("a"), at: listedAt.addingTimeInterval(60))
+    let library = ListForgettingHistory(memory, keeper: keeper)
+    try await library.delete(matching: BrowsingHistoryQuery(), listedAt: listedAt)
     #expect(keeper.flushBlocking(atMost: nil))
     #expect(names(world.store.lists[node]) == ["a", "c"])
   }
@@ -216,7 +232,7 @@ import Testing
     keeper.follow(engineHistory)
     keeper.listChanged(list(["both", "today", "a"], at: 2), of: open)
     let day = try #require(engineHistory.calendar.dateInterval(of: .day, for: days[1]))
-    try await engineHistory.delete(matching: BrowsingHistoryQuery(interval: day))
+    try await engineHistory.delete(matching: BrowsingHistoryQuery(interval: day), listedAt: nil)
     keeper.forgetLists(changedSince: nil)
     await eventually { keeper.savedList(of: open, openingAt: Self.page("a"))?.entries.count == 2 }
     #expect(keeper.flushBlocking(atMost: nil))
@@ -234,8 +250,8 @@ import Testing
     private var held: CheckedContinuation<Void, Never>?
     var isWaiting: Bool { held != nil }
 
-    init(note: RunningClearingNote = .ephemeral(), of profile: EngineProfileID = BrowsingDataClearers.defaultProfile) {
-      if profile == BrowsingDataClearers.defaultProfile { engine.dataClearing = data } else {
+    init(note: RunningClearingNote = .ephemeral(), of profile: EngineProfileID = .default) {
+      if profile == .default { engine.dataClearing = data } else {
         engine.dataClearing = InMemoryDataClearing()
         engine.dataClearingOfProfiles[profile] = data
       }
@@ -243,12 +259,12 @@ import Testing
       data.beforeAnswer = { [unowned self] call in
         await withCheckedContinuation { held = $0 }
         guard case .clear(let kinds, _) = call, kinds.subtracting(data.failing).contains(.history) else { return }
-        try? await engine.pageHistory.delete(matching: BrowsingHistoryQuery())
+        try? await engine.pageHistory.delete(matching: BrowsingHistoryQuery(), listedAt: nil)
       }
     }
 
     func start(_ kinds: Set<ClearableData>, since: Date? = nil,
-               of profile: EngineProfileID = BrowsingDataClearers.defaultProfile) {
+               of profile: EngineProfileID = .default) {
       let request = BrowsingDataClearer.Request(kinds: kinds, range: since == nil ? .allTime : .lastHour, since: since)
       clearers.clearer(of: profile)?.clear(request) { _ in }
     }
@@ -367,7 +383,7 @@ import Testing
     late.isHolding = true
     memory.record(Self.page("b"))                                        // visited again, and asked for
     await eventually { late.held.count == 1 }
-    try await memory.delete(matching: BrowsingHistoryQuery())            // and deleted again
+    try await memory.delete(matching: BrowsingHistoryQuery(), listedAt: nil)        // and deleted again
     keeper.forget([Self.page("b")])
     late.isHolding = false
     late.release()
@@ -444,7 +460,7 @@ import Testing
     let (engineHistory, days) = history()
     let library = ListForgettingHistory(engineHistory, keeper: keeper)
     let day = try #require(engineHistory.calendar.dateInterval(of: .day, for: days[1]))
-    try await library.delete(matching: BrowsingHistoryQuery(interval: day))
+    try await library.delete(matching: BrowsingHistoryQuery(interval: day), listedAt: nil)
     #expect(keeper.addresses == [Self.page("a"), Self.page("both")])
   }
 
@@ -469,7 +485,7 @@ import Testing
     let (engineHistory, _) = history()
     let library = ListForgettingHistory(HalfDeletion(engineHistory, deletes: Self.page("today")), keeper: keeper)
     await #expect(throws: BrowsingHistoryError.unavailable) {
-      try await library.delete(matching: BrowsingHistoryQuery())
+      try await library.delete(matching: BrowsingHistoryQuery(), listedAt: nil)
     }
     #expect(keeper.addresses == [Self.page("a"), Self.page("both")])
   }
@@ -495,7 +511,7 @@ private final class HalfDeletion: EngineBrowsingHistory {
   private let page: URL
   init(_ history: MemoryBrowsingHistory, deletes page: URL) { self.history = history; self.page = page }
 
-  func delete(matching query: BrowsingHistoryQuery) async throws {
+  func delete(matching query: BrowsingHistoryQuery, listedAt: Date?) async throws {
     let all = try await history.visits(matching: query, after: nil, limit: 100).visits
     try await history.delete(all.filter { $0.url == page }, source: .all)
     throw BrowsingHistoryError.unavailable
@@ -532,7 +548,9 @@ private final class LateAnswers: EngineBrowsingHistory {
     answers += 1
     return found
   }
-  func delete(matching query: BrowsingHistoryQuery) async throws { try await history.delete(matching: query) }
+  func delete(matching query: BrowsingHistoryQuery, listedAt: Date?) async throws {
+    try await history.delete(matching: query, listedAt: listedAt)
+  }
   func delete(_ visits: [BrowsingVisit], source: BrowsingHistorySource) async throws {
     try await history.delete(visits, source: source)
   }

@@ -18,6 +18,7 @@ extension ShellWindowController {
       case .newSpace: onNewSpace?()
       case .newTab: commandBar.toggle(.newTab)
       case .moveHere: if let node = view?.node { activate(node: node) }
+      case .tryAgain: if let node = profileWait?.node { activate(node: node) }
       case .reload, .closeTab: break                       // the crashed tab presenter's
       }
     }
@@ -31,6 +32,7 @@ extension ShellWindowController {
     guard !isShowingEmptyState, currentTab == nil, rootView.card.contentView == nil, splitState.split == nil,
           lifecycle.nodeToReshow == nil, !isClosed, !isWindowCloseRequested else { return nil }
     if isPrivateWindow { return .privateWindow(sidebarController.presentation) }
+    if let profileWait { return profileWait.hasFailed ? profileFailure(of: profileWait) : nil }      // #101
     let space = currentSpace.flatMap { sidebar.space($0) }
     if let firstPage, !firstPage.state.rows.isEmpty {
       return space.map { .firstPage(space: $0.title, isFinished: firstPage.state.isFinished) }

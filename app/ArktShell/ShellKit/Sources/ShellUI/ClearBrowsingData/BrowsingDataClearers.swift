@@ -5,8 +5,6 @@ import EngineAPI
 /// and says of itself how it ended.
 @MainActor
 public final class BrowsingDataClearers {
-  public static let defaultProfile = EngineProfileID("default")
-
   /// What was cleared, or was being cleared when the app quit.
   public struct Cleared: Equatable {
     public var profile: EngineProfileID
@@ -27,7 +25,7 @@ public final class BrowsingDataClearers {
   }
 
   /// The clearer of `profile`, the same each time; nil while the engine cannot clear it: every way in is hidden then.
-  public func clearer(of profile: EngineProfileID = defaultProfile) -> BrowsingDataClearer? {
+  public func clearer(of profile: EngineProfileID = .default) -> BrowsingDataClearer? {
     guard let clearing = engine.dataClearing(of: profile) else { return nil }
     if let known = clearers[profile], known.isClearing || known.engine === clearing { return known }
     let clearer = BrowsingDataClearer(clearing, profile: profile, note: note)
@@ -38,7 +36,7 @@ public final class BrowsingDataClearers {
 
   /// The engine profile that holds the data of `profile`: Default for one the engine does not keep apart.
   public func owner(of profile: EngineProfileID) -> EngineProfileID {
-    engine.dataClearing(of: profile) == nil ? Self.defaultProfile : profile
+    engine.dataClearing(of: profile) == nil ? .default : profile
   }
 
   /// For the launch, before any tab is restored: when a quit or a crash cut a clearing off, `forget` gets it, so what
@@ -57,7 +55,7 @@ extension HistorySectionController {
   public func clearBrowsingData(with clearers: BrowsingDataClearers) {
     guard clearers.clearer() != nil else { return }
     clearBrowsingData = { window, profile in
-      let id = profile.map { EngineProfileID($0.id) } ?? BrowsingDataClearers.defaultProfile
+      let id = profile.map { EngineProfileID($0.id) } ?? .default
       clearers.clearer(of: id)?.showSheet(on: window, profileName: profile?.name)
     }
   }

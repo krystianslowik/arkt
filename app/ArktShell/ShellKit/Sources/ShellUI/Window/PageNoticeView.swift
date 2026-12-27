@@ -15,12 +15,14 @@ final class PageNoticeView: NSView {
     case emptySpace(name: String)
     /// A blank or incognito window.
     case privateWindow(SidebarPresentation)
+    /// The profile of the current row did not open (#101).
+    case profileFailed(name: String)
     /// After setup: the steps left (`showSteps`). A card too small for them shows the empty Space's page.
     case firstPage(space: String, isFinished: Bool)
   }
 
   enum Action: Equatable {
-    case importData, newSpace, reload, closeTab, moveHere, newTab
+    case importData, newSpace, reload, closeTab, moveHere, newTab, tryAgain
 
     var title: String {
       switch self {
@@ -30,6 +32,7 @@ final class PageNoticeView: NSView {
       case .closeTab: "Close Tab"
       case .moveHere: "Move Here"
       case .newTab: "New Tab"
+      case .tryAgain: "Try Again"
       }
     }
 
@@ -41,6 +44,7 @@ final class PageNoticeView: NSView {
       case .closeTab: AXID.CrashedTab.closeTab
       case .moveHere: AXID.Handoff.moveHere
       case .newTab: AXID.EmptyPage.newTab
+      case .tryAgain: AXID.EmptyPage.tryAgain
       }
     }
   }
@@ -124,6 +128,7 @@ final class PageNoticeView: NSView {
     case .movedAway: "This tab is open in another window"
     case .emptySpace(let name): "Nothing open in \(name)"
     case .privateWindow: "Nothing open in this window"
+    case .profileFailed(let name): "The \(name) profile didn't open"
     case .firstPage(_, let isFinished): isFinished ? FirstPageCopy.finishedTitle : FirstPageCopy.title
     }
   }
@@ -136,6 +141,7 @@ final class PageNoticeView: NSView {
       "Something went wrong while showing \(host.flatMap { $0.isEmpty ? nil : $0 } ?? "this page")."
     case .movedAway: "Move it here to keep reading."
     case .emptySpace, .privateWindow: "Open a page and it shows up here."
+    case .profileFailed: "Its pages need it for their sign-ins and cookies."
     case .firstPage(_, let isFinished): isFinished ? FirstPageCopy.finishedSentence : FirstPageCopy.sentence
     }
   }
@@ -146,6 +152,7 @@ final class PageNoticeView: NSView {
     case .crashed: (.reload, .closeTab)
     case .movedAway: (.moveHere, nil)
     case .emptySpace, .privateWindow, .firstPage: (.newTab, nil)
+    case .profileFailed: (.tryAgain, nil)
     }
   }
 
@@ -153,7 +160,7 @@ final class PageNoticeView: NSView {
     switch kind {
     case .welcome: nil                                // the Arkt mark
     case .firstPage: nil                              // no picture: the list is the page
-    case .crashed: .init(name: "bandage", weight: .light)
+    case .crashed, .profileFailed: .init(name: "bandage", weight: .light)
     case .movedAway: .init(name: "macwindow.on.rectangle", weight: .regular)
     case .privateWindow(.incognito): .init(name: "eyeglasses", weight: .medium)
     case .emptySpace, .privateWindow: .init(name: "square.dashed", weight: .light)
@@ -165,7 +172,7 @@ final class PageNoticeView: NSView {
     case .welcome: AXID.EmptyState.root
     case .crashed: AXID.CrashedTab.root
     case .movedAway: AXID.Handoff.placeholder
-    case .emptySpace, .privateWindow: AXID.EmptyPage.root
+    case .emptySpace, .privateWindow, .profileFailed: AXID.EmptyPage.root
     case .firstPage: AXID.FirstPage.root
     }
   }
@@ -414,13 +421,14 @@ final class PageNoticeView: NSView {
   // MARK: Keys and clicks
 
   /// The window's focus is on `card`'s page or on nothing in particular: no responder, the window itself, or a view
-  /// inside the card that is not text. Anything else (the sidebar, the Favorites grid, a field) keeps its keys.
+  /// inside the card that is not text. Anything else (the sidebar, the Favorites grid, a field, docked Developer Tools)
+  /// keeps its keys.
   static func focusIsOnPage(of card: NSView, in window: NSWindow) -> Bool {
     switch window.firstResponder {
     case nil: return true
     case let responder? where responder === window: return true
     case is NSText: return false                          // the view has no text: typing is elsewhere
-    case let view as NSView: return view.isDescendant(of: card)
+    case let view as NSView: return view.isDescendant(of: card) && !DockedToolsView.contains(view)
     default: return false
     }
   }

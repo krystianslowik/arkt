@@ -58,6 +58,9 @@ haven't finished will stop.", **Keep** and Close (red title). Keep, Return and E
 
 - An Incognito window without a page does not count as open here, nor does a page that waits at "Leave this page?": it may still go.
   So closing the last other page asks as well, and Close then closes only that page. Blank windows ask nothing; their downloads go on.
+- With profiles (#101) each profile has its own Incognito session, so windows and downloads count per profile. While another profile
+  has an Incognito window open, the sheet says "This is the last Incognito window of this profile. Its Incognito downloads that
+  haven't finished will stop." Only one of these sheets is open: a newer one takes the older one away, and that window stays open.
 - A quit or Restart takes the sheet away and asks only its own question. At a logout it goes without an answer.
 - **Known gap in the Engine build:** a quit from the Dock goes to Chromium first. Its own downloads alert can open over this sheet or the
   restart question, and the sheet is still there when the user chooses to wait. That ends with the engine's quit handling (#975).

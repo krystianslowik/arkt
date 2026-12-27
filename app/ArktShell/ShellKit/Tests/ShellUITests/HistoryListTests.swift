@@ -134,7 +134,7 @@ struct HistorySuggestionsTests {
     history.record(try url("b"), title: "B")
     await suggestions.pendingRead?.value
     #expect(Set(suggestions.current().map(\.title)) == ["A", "B"])
-    try await history.delete(matching: .init(text: "a.example"))
+    try await history.delete(matching: .init(text: "a.example"), listedAt: nil)
     await suggestions.pendingRead?.value
     #expect(suggestions.current().map(\.title) == ["B"], "a deleted page is not suggested again")
   }
