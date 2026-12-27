@@ -200,7 +200,10 @@ public final class ShellRootView: NSView {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     if card.frame != cardTarget { card.frame = cardTarget }
-    SplitReflow.present(card, in: cardReflow == nil ? nil : presentedCardFrame, cornerRadius: metrics.cardCornerRadius)
+    if !card.makesRoomForPeek {
+      SplitReflow.present(card, in: cardReflow == nil ? nil : presentedCardFrame,
+                          cornerRadius: metrics.cardCornerRadius)
+    }
     CATransaction.commit()
   }
 

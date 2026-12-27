@@ -146,6 +146,8 @@ struct AppSettingsTests {
     settings.opensLittleArktWithHotKey = true
     settings.opensLittleArktOnOptionCommandClick = false
     settings.warnsBeforeQuitting = true
+    settings.opensCommandBarOnCommandHold = true
+    settings.searchesMenusOnControlHold = true
     settings.sendsCrashReports = true
     settings.playsReorderHaptics = false
     settings.downloadLocation = DownloadLocationSetting(
@@ -166,6 +168,7 @@ struct AppSettingsTests {
     #expect(!settings.opensLittleArktWithHotKey)
     #expect(settings.opensLittleArktOnOptionCommandClick)
     #expect(!settings.warnsBeforeQuitting)
+    #expect(!settings.opensCommandBarOnCommandHold && !settings.searchesMenusOnControlHold)
     #expect(!settings.sendsCrashReports)
     #expect(settings.playsReorderHaptics)
     #expect(settings.downloadLocation == DownloadLocationSetting())

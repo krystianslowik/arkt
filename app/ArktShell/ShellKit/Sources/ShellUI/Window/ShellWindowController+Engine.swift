@@ -60,26 +60,23 @@ extension ShellWindowController {
       // (#300) or closed (#386) stays open without an engine window when the engine closed the emptied window
       // (`.lastTabClosed`); the next page it shows makes a new one. Every other close takes the window with it: the
       // user's (close button, Close Window), an extension's (`chrome.windows.remove`, #401) and quitting.
-      let keepsWindow = reason == .lastTabClosed && keepsWindowWithoutEngine && !isWindowCloseRequested
-      keepsWindowWithoutEngine = false
+      let effect = lifecycle.send(.engineWindowClosed(reason))
       engineWindow = nil
       engineActiveTab = nil
-      isWindowCloseRequested = false
-      stampsShownTabsOnWindowClose = false
       tabObservation = nil
       windowObservation = nil
       pendingArchives = [:]
-      expectsEngineReactivation = false
       refreshExtensions()
-      let reshow = nodeToReshow
-      nodeToReshow = nil
-      guard keepsWindow else {
+      switch effect {
+      case .closeWindow:
         window?.close()
-        return
+      case .showAgain(let node):
+        // A page opened in the closing window went with it (#386): the row still current shows it again.
+        if sidebar.node(node) != nil, sidebarController.current == nil { activate(node: node) }
+        refreshEmptyPage()                                            // #1198: nothing came back
+      case .stampShownTabs, nil:
+        refreshEmptyPage()
       }
-      // A page opened in the closing window went with it (#386): the row still current shows it again.
-      if let reshow, sidebar.node(reshow) != nil, sidebarController.current == nil { activate(node: reshow) }
-      refreshEmptyPage()                                              // #1198: nothing came back
     }
   }
 
@@ -92,8 +89,8 @@ extension ShellWindowController {
   func engineDidCreateTab(_ tab: TabID) {
     guard let snapshot = engine.snapshot(of: tab), snapshot.origin == .engine,
           snapshot.window != nil, snapshot.window == engineWindow else { return }
-    expectsEngineReactivation = false
-    guard !isWindowCloseRequested else {                  // the window is going away: no row that would outlive it
+    lifecycle.send(.reactivationEnded(generation: nil))
+    guard !isWindowCloseRequested, !isClosed else {       // the window is going away: no row that would outlive it
       engine.closeTab(tab, mode: .skipUnloadHandlers)
       return
     }
@@ -115,7 +112,7 @@ extension ShellWindowController {
   private func placeOpenedTab(_ tab: TabID) {
     guard nodeByTab[tab] == nil, peek.session?.tab != tab, let snapshot = engine.snapshot(of: tab),
           snapshot.window != nil, snapshot.window == engineWindow else { return }
-    guard !isWindowCloseRequested else {
+    guard !isWindowCloseRequested, !isClosed else {
       engine.closeTab(tab, mode: .skipUnloadHandlers)
       return
     }
@@ -165,12 +162,10 @@ extension ShellWindowController {
 
   /// Ignore the engine's next pick of an active tab other than the shell's, for `reactivationGrace`.
   func expectEngineReactivation() {
-    expectsEngineReactivation = true
-    reactivationGeneration += 1
-    let generation = reactivationGeneration
+    lifecycle.send(.reactivationExpected)
+    let generation = lifecycle.reactivationGeneration
     scheduleReactivationLapse(Self.reactivationGrace) { [weak self] in
-      guard let self, self.reactivationGeneration == generation else { return }
-      self.expectsEngineReactivation = false
+      self?.lifecycle.send(.reactivationEnded(generation: generation))
     }
   }
 
@@ -187,6 +182,16 @@ extension ShellWindowController {
     engine.activateTab(tab)
   }
 
+  /// Shows the page a hidden Peek belongs to, a row's or a private window's; the Peek comes back over it (#117). An
+  /// open Peek over a split's other pane makes way first.
+  func showPage(ofHiddenPeek source: TabID) {
+    beginPageChange()
+    defer { endPageChange() }                         // #1046: the page and its Peek come as one change
+    peek.makeWay(for: source)
+    if let node = nodeByTab[source] { activate(node: node) } else { selectPrivatePage(source) }
+    peek.shownTabsDidChange()
+  }
+
   /// The engine made `tab` its active tab. The shell follows (an extension's `chrome.tabs.update`, an engine tab
   /// opened in the foreground), except for the engine's own pick after the current tab closed: the shell has chosen
   /// the successor, and the engine is told again. `follow` shows the tab: its row, or a private window's page.
@@ -197,17 +202,17 @@ extension ShellWindowController {
       // delivery. Retire the expectation after delivery, rather than swallowing a later activation for a full grace
       // period. Duplicate reports must not reopen a page after the user selected an empty Space.
       if expectsEngineReactivation {
-        let generation = reactivationGeneration
+        let generation = lifecycle.reactivationGeneration
         DispatchQueue.main.async { [weak self] in
-          guard let self, self.reactivationGeneration == generation, self.engineActiveTab == tab else { return }
-          self.expectsEngineReactivation = false
+          guard let self, self.engineActiveTab == tab else { return }
+          self.lifecycle.send(.reactivationEnded(generation: generation))
         }
       }
       return
     }
     engineActiveTab = tab
     if expectsEngineReactivation {
-      expectsEngineReactivation = false
+      lifecycle.send(.reactivationEnded(generation: nil))
       if let frontPage { activateEngineTab(frontPage) }
       return
     }
@@ -227,7 +232,7 @@ extension ShellWindowController {
     // (in-process engines); nothing more will come.
     if expectsEngineReactivation, let engineWindow, let engineActiveTab,
        engine.latestActiveTab(in: engineWindow) == engineActiveTab {
-      expectsEngineReactivation = false
+      lifecycle.send(.reactivationEnded(generation: nil))
     }
   }
 
@@ -235,9 +240,6 @@ extension ShellWindowController {
   /// removed while the prompt was up (Delete Space, an import merge) closes now without a prompt, so no live tab is
   /// left without a row.
   func closeWasCancelled(_ tab: TabID, node: NodeID) {
-    isWindowCloseRequested = false
-    onRecoveryEligibilityChanged?()
-    stampsShownTabsOnWindowClose = false                  // the tabs stayed visible: nothing to stamp
     sidebarController.setClosing(node, false)
     forgetClose(of: node)                                           // nothing to reopen (#346)
     if splitState.reflowAfterClose?.pane == node { splitState.reflowAfterClose = nil }   // #892: the pane stayed
@@ -277,8 +279,8 @@ extension ShellWindowController {
     return result
   }
 
-  /// Loaded tabs whose page plays media, and the split a playing pane belongs to (BH-076). Same rule as Clear
-  /// (`pagePlaysMedia`): the engine snapshot's `isAudible`, which stays true for a muted page that still plays.
+  /// Loaded tabs whose page or hidden Peek plays media, and the split a playing pane belongs to (BH-076). Same rule as
+  /// Clear (`pagePlaysMedia`): the engine snapshot's `isAudible`, which stays true for a muted page that still plays.
   /// Mute alone does not count. A page that is not loaded has no snapshot, so it is never exempt.
   var nodesPlayingMedia: Set<NodeID> {
     var result: Set<NodeID> = []
@@ -346,6 +348,9 @@ extension ShellWindowController {
     panel.onRemove = { [weak panel] action in panel?.presentRemoveSheet(for: action) }    // #720
     panel.cycleAnchor = { [weak self] in self?.extensionCycleAnchor }                    // #599
     panel.cycleAllowed = { [weak self] in self?.onboarding == nil }
+    panel.isPrivateWindow = { [weak self] in                                             // #917; not a blank window
+      self?.isPrivateWindow == true && self?.sidebarController.presentation == .incognito
+    }
     panel.startCycleRouting()
     (window as? ShellWindow)?.keyEquivalentHandler = { [weak self] event in self?.takeCycleKey(event) ?? false }
     extensionsButton = button
@@ -384,6 +389,11 @@ extension ShellWindowController {
 
   /// Opens `url` in a new tab, as Cmd-T would: Settings > Extensions' Open Chrome Web Store (#600).
   public func openInNewTab(_ url: URL) { open(url, inNewTab: true) }
+
+  /// Adds `url` as a Today tab without showing it: Cmd-click on Open in the Library's History (#631).
+  public func openInBackgroundTab(_ url: URL, title: String) {
+    openHistoryEntryInBackgroundTab(HistoryEntry(url: url, title: title))
+  }
 
   /// The window's actions changed, or the engine window came or went: the open panel follows.
   func refreshExtensions() {

@@ -179,7 +179,7 @@ it shows 12 whole rows (`commands-long-*.png`).
 
 Hold Control alone, type the name of a menu command, press Return. The maintainer picked a group in the ordinary bar on
 2026-12-25, from three directions (the others: a list of its own, and holding the key until the command runs). The words
-"Type Travel" are not shown to people; the app says "Search Menus".
+"Type Travel" are not shown to people; the app says "Search Menus...".
 
 ### Two ways to open the bar
 
@@ -195,6 +195,7 @@ Hold Control alone, type the name of a menu command, press Return. The maintaine
 
 - **Nothing selected**, in the menu search with an empty field: Return and Opt-Return do nothing (a beep), never the first row. Down and
   Tab select the first row, Up the last, Shift-Tab does nothing. Deleting the text brings this state back.
+  Moving the pointer onto a row selects it, as in every list here; Return then runs it.
 - **After Cmd-T or Cmd-L, Return never runs a command that the user did not select.** When only commands match, the Search for
   row is selected although a command is above it: Return still searches, and Up from there goes to the command.
 - A typed address keeps its Go row on top, selected, however the bar was opened.
@@ -213,7 +214,8 @@ Hold Control alone, type the name of a menu command, press Return. The maintaine
   before the bar opened, not for the bar's own field, so it is read before that field takes the focus. It is asked again just before
   the command runs: one that cannot be used any more (Stop, when the page has loaded) beeps and does nothing. The bar closes and gives the focus back first; then the command runs,
   exactly as from the menu, with its own question if it has one.
-- **Matching**: every typed word starts a word of the name, ignoring case and diacritics. The names of menus do not match.
+- **Matching**: every typed word starts a word of the name, ignoring case and diacritics, and "zolw" finds "żółw" (#1262: ł, ø, đ, ħ, ı, æ, œ and ß count as l, o, d, h, i, ae, oe
+  and ss; never in an address). The names of menus do not match.
 - **Order**: names that begin with the text, then names last used, then the order in the menu bar.
 - **At most 3 rows.** Further matches are not shown and nothing says so: one more word is faster than a longer list, as in every other group.
 - **Row**: the `command` symbol, the name with the match in 600, the menus it is in as secondary text, and its shortcut in 12
@@ -239,8 +241,9 @@ The shortcut always wins over the hold, and a mistake runs nothing. A shortcut p
 | Control | a letter, digit, Space or punctuation mark, no other modifier | text in the field, also N and P. Someone who types while still holding loses nothing |
 | Control | Return, Esc, Delete or an arrow, no other modifier | works as without Control. With nothing selected, Return still runs nothing. A key that macOS takes for itself, such as Control with an arrow for Mission Control, never reaches the bar |
 | Control | Tab, a click, or a key with a further modifier | the bar closes, then the shortcut or click does what it always does |
-| Command | T or L | the bar stays open, as Cmd-T or Cmd-L opens it. It opens once and never closes by itself: repeats of a held T or L are ignored |
-| Command | any other shortcut, or a click | the bar closes, then the shortcut or click does what it always does |
+| Command | T or L | the bar stays open, as Cmd-T or Cmd-L opens it. It opens once and never closes by itself: repeats of a held T or L are ignored. |
+| Command, after that T or L | any shortcut, or a click | as in an ordinary bar, also while Command is still down: V, C, X, A, Z and Shift-Z act on the bar's field |
+| Command, no T or L yet | any other shortcut, or a click | the bar closes, then the shortcut or click does what it always does: a slow Command-V pastes into the page |
 
 After the key was let go once, the table under Keyboard holds: Ctrl-N and Ctrl-P move the selection, and the field's own Control keys work.
 
@@ -256,7 +259,7 @@ After the key was let go once, the table under Keyboard holds: Ctrl-N and Ctrl-P
 
 Settings > Shortcuts, `settings-shortcuts` in [`design/look-2027`](../look-2027/README.md): a first group **Hold a key** with "Open the command bar
 when I hold Command ⌘" and "Search menus when I hold Control ⌃" ("Finds any menu command by its name."). Below it: "Hold the key alone
-for a moment. Pressing another key or clicking cancels it." The menu item is a normal row in the File section, **Search Menus**, with
+for a moment. Pressing another key or clicking cancels it." The menu item is a normal row in the File section, **Search Menus...**, with
 Set Shortcut. The search field finds all three.
 
 ## Keyboard
@@ -360,7 +363,9 @@ Settled while building, where this document was silent:
 - **Removed with the hybrid.** The search-suggestion privacy notice (BH-113) and its dismissed setting, decided in the
   build for the maintainer to confirm: nothing is sent to a search engine yet. The notice returns with a real
   suggestion fetcher.
-- **Right to left.** The row layout does not mirror yet (#1001); CJK truncates correctly.
+- **Right to left** (#1001). In a right-to-left interface the whole bar mirrors: the field row, the rows, the group
+  headers, the scroller and Little Arkt's lookup. An address always reads from left to right. A right-to-left title in
+  a left-to-right interface moves nothing and is cut at its own end. Built: `screens/built-rtl-*`.
 - **History times.** "Now", "12 min", "3 h" today, then "Yesterday", the weekday within the last week, then a short date
   (decided in the review of #1000).
 - **Reload row and remove button** (decided in the review of #1000): Cmd-L leads with a Reload row instead of a hidden

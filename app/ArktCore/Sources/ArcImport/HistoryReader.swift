@@ -196,20 +196,21 @@ public enum HistoryReader {
 
   // MARK: - SQLite
 
-  private final class Database {
+  /// Internal, not private, for the test that counts the closes.
+  final class Database {
     private var handle: OpaquePointer?
+    private let close: (OpaquePointer?) -> Int32
 
-    init(_ url: URL) throws {
+    init(_ url: URL, close: @escaping (OpaquePointer?) -> Int32 = sqlite3_close) throws {
+      self.close = close
       let code = sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY, nil)
-      guard code == SQLITE_OK else {
-        sqlite3_close(handle)
-        throw ReadError.cannotOpen(code: code)
-      }
+      // `deinit` closes the connection of a failed open, as in `ChromiumDatabase`: never close it here as well (#1083).
+      guard code == SQLITE_OK else { throw ReadError.cannotOpen(code: code) }
     }
 
-    deinit { sqlite3_close(handle) }
+    deinit { _ = close(handle) }
 
-    func prepare(_ sql: String) throws -> Statement {
+    fileprivate func prepare(_ sql: String) throws -> Statement {
       var statement: OpaquePointer?
       let code = sqlite3_prepare_v2(handle, sql, -1, &statement, nil)
       guard code == SQLITE_OK, let statement else { throw ReadError.queryFailed(code: code) }
@@ -228,7 +229,7 @@ public enum HistoryReader {
     }
   }
 
-  private final class Statement {
+  fileprivate final class Statement {
     private let handle: OpaquePointer
     private let owner: Database
 

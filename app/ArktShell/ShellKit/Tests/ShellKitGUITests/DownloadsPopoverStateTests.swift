@@ -49,7 +49,10 @@ final class DownloadsPopoverStateTests: XCTestCase {
     return controller
   }
 
-  private func popoverViews(in container: NSView) -> Int { container.subviews.filter { $0 is DownloadsPopoverView }.count }
+  /// How many popover views lie anywhere under `container`.
+  private func popoverViews(in container: NSView) -> Int {
+    container.subviews.reduce(0) { $0 + ($1 is DownloadsPopoverView ? 1 : popoverViews(in: $1)) }
+  }
 
   /// The download rows VoiceOver reaches from the panel's content view, walking the accessibility tree.
   private func accessibleRows(in container: NSView) -> Int {
@@ -117,7 +120,7 @@ final class DownloadsPopoverStateTests: XCTestCase {
       defer { popover.hide(keyboard: true) }
       let view = try XCTUnwrap(popover.contentView)
       view.layoutSubtreeIfNeeded()
-      let labels = view.subviews.compactMap { $0 as? NSTextField }.filter { !$0.isHidden }
+      let labels = view.subviews.compactMap { $0 as? NSTextField }.filter { !$0.isHidden && $0 !== view.titleLabel }
       XCTAssertLessThanOrEqual(labels.count, 1)
       if let label = labels.first { XCTAssertLessThan(label.frame.maxX, view.clearButton.frame.minX) }
       return labels.first?.stringValue

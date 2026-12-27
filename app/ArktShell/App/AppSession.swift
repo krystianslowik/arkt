@@ -39,6 +39,8 @@ final class AppSession {
   let settingsStore: SettingsStore
   /// The engine, for the import's writes (`EngineImporting`) next to what `windows` does with it.
   private let engine: any EngineClient
+  /// The pages the command bar's History group searches; nil for an engine without a history to read (#631).
+  private lazy var historySuggestions = engine.browsingHistory.map { HistorySuggestions(history: $0) }
   let importer: ArcImportCoordinator
   /// Archive and restore: the model first, then an outbox to `archiveStore` (decision 11).
   let archive: ArchiveCoordinator
@@ -63,7 +65,9 @@ final class AppSession {
   /// The availability check in flight; at most one at a time.
   private var availabilityCheck: Task<Void, Never>?
   /// The import sheet's model while the sheet shows (#514); one at a time.
-  private var browserDataImport: BrowserDataImportModel?
+  private var browserDataImport: BrowserDataImportModel? {
+    didSet { for window in windows.controllers { window.browserDataImportRuns(browserDataImport != nil) } }
+  }
   private var profileImporterStorage: (any ProfileImporting)?
   /// nil when the favicon folder was refused (it never is for Arkt's own data folder).
   private let faviconStore: FaviconStore?
@@ -149,9 +153,13 @@ final class AppSession {
     windows.onLittleArktTakeBack = { [weak archive] id in archive?.takeBackLittleArkt(id) ?? false }
     // Downloads (#132) and the Archive (#1199): the Library button, popover and window, for an engine that has
     // downloads.
-    windows.downloads = DownloadsCenter(engine: engine, settings: settings) { [weak self] in
+    windows.downloads = DownloadsCenter(engine: engine, settings: settings, archive: { [weak self] in
       self?.makeArchiveSection()
-    }
+    }, spaces: { [weak self] in
+      self?.makeSpacesSection()
+    }, history: { [weak self] in
+      self?.makeHistorySection()
+    })
     windows.downloads?.onChangeLocation = { [weak self] in self?.showSettings(pane: .general) }
     // #648: the sidebar banner. The updater (#126) will be its notice source; until then a Debug build shows the
     // sample notice `ARKT_SIDEBAR_NOTICE` names, and an action withdraws it.
@@ -187,6 +195,7 @@ final class AppSession {
     refreshArcImportAvailability()
     refreshCanClearArchive()
     syncLittleArktHotKey()                            // #354: off by default, so usually nothing is registered
+    windows.applyKeyHolds(settings)                   // #561: off by default, so usually nothing listens
     switch outcome {
     case .opened, .restoredFromBackup: backUp()
     case .created, .recreatedEmpty: break           // nothing to back up; never seed (decision 3)
@@ -212,7 +221,7 @@ final class AppSession {
     let window = opensWindow ? windows.openWindow() : windows.primary
     let homepage = opensWindow ? AppEnvironment.homepage : nil
     if let window {
-      presentOnboardingIfNeeded(on: window, homepage: homepage)
+      presentOnboardingIfNeeded(on: window)
     }
     windows.openLaunchPages(links: links, homepage: homepage)
     askAboutCrashIfNeeded()
@@ -243,6 +252,10 @@ final class AppSession {
   private func wire(_ window: ShellWindowController) {
     presentLaunchNotice(on: window)
     window.onImportFromArc = { [weak self] in self?.importFromArc() }
+    window.onImportFromFirstPage = { [weak self, weak window] in self?.importFromArc(firstPageOf: window) }     // #1050
+    window.isSetupShowingAnywhere = { [weak self] in
+      self?.windows.controllers.contains(where: \.isShowingOnboarding) ?? false
+    }
     window.onArchive = { [weak self] ids in self?.archive.archive(ids, reason: .manual) }      // Cmd-W, BH-071
     window.onReopenArchived = { [weak self, weak window] rows in                              // Cmd-Shift-T, BH-074
       guard let self else { return [:] }
@@ -253,13 +266,19 @@ final class AppSession {
     window.onRemoveSpace = { [weak self] id in self?.archive.removeSpace(id) }                 // #206, decision on #86
     window.onManageExtensions = { [weak self] id in self?.showSettings(pane: .extensions, extensionID: id) } // #600
     window.onTabHidden = { [weak self] id in self?.source.markInactive([id], at: .now) }       // decision 10
-    window.onFaviconChanged = { [weak self] id, data in self?.faviconWriter?.record(data, for: id) }
+    window.onFaviconChanged = { [weak self] id, data in
+      self?.faviconWriter?.record(data, for: id)
+      self?.windows.downloads?.faviconChanged(data, of: id)
+    }
     window.isArcImportAvailable = isArcImportAvailable
     // Settings (#307): Cmd-1 ... Cmd-9 counting, and the Peek link switches read from the app's defaults suite.
     window.tabNavigationSettings = settings.tabNavigation
     window.peek.linkSettings = { [weak self] in self?.settings.peekLinks ?? PeekLinkSettings() }
     window.opensLittleArktOnOptionCommandClick = { [weak self] in                                // #356, BH-132
       self?.settings.opensLittleArktOnOptionCommandClick ?? true
+    }
+    if let historySuggestions {                                                                 // #993, #631
+      window.commandBar.historyProvider = { historySuggestions.current() }
     }
     guard let writer = faviconWriter else { return }
     let load = writer.loadStored(Set(source.sidebar.nodes.keys))
@@ -273,9 +292,10 @@ final class AppSession {
   /// only (Chromium sends a `.reopen` window request instead): fronts the primary window, or builds a new one.
   func reopenWindow() { windows.reopen() }
 
-  /// Every open window shows `batch` (imported or restored favicons).
+  /// Every open window and the Library's board show `batch` (imported or restored favicons).
   private func setFavicons(_ batch: [NodeID: Data]) {
     for window in windows.controllers { window.sidebarController.setFavicons(batch) }
+    windows.downloads?.setFavicons(batch)
   }
 
   /// The browser window for app-level feedback (the import summary, restore and import toasts): the primary one, built
@@ -392,6 +412,30 @@ final class AppSession {
     return section
   }
 
+  /// The Library's board of Spaces (#635), made with its window.
+  private func makeSpacesSection() -> SpacesSectionController {
+    let section = windows.makeSpacesSection()
+    section.onTabEnteredToday = { [weak self] id in self?.source.markInactive([id], at: .now) }
+    section.storedFavicons = { [weak self] ids in await self?.faviconWriter?.loadStored(ids).value ?? [:] }
+    return section
+  }
+
+  /// The Library's History (#631), made with its window; nil for an engine without one to read. Its Clear browsing data
+  /// link stays hidden until that sheet exists (#637).
+  private func makeHistorySection() -> HistorySectionController? {
+    guard let history = engine.browsingHistory else { return nil }
+    let section = HistorySectionController(history: history)
+    section.onOpen = { [weak self] visit, inBackground in
+      guard let self else { return }
+      if inBackground, let window = self.windows.primaryRegular {
+        window.openInBackgroundTab(visit.url, title: visit.title)
+      } else {
+        self.openInBrowserTab(visit.url)
+      }
+    }
+    return section
+  }
+
   /// Window > Clear Archive... (BH-087): shows the Archive and asks there once its count is loaded, so the
   /// question, the empty list and the cleared toast are seen in one place (design open question 3).
   func clearArchive() {
@@ -463,7 +507,7 @@ final class AppSession {
     let bar = LittleArktLookupController()
     bar.onOpen = { [weak self] url in self?.windows.openLittleArkt(url: url) }
     bar.onSwitch = { [weak self] node in self?.windows.showInRegularWindow(node) }
-    // Open tabs as suggestions, from the window the result would switch to.
+    // Open tabs as suggestions, from the window used last. One that another window shows opens there.
     bar.openTabsProvider = { [weak self] in
       guard let self, let window = self.windows.primaryRegular, let space = window.currentSpace else { return [] }
       return CommandBarResults.openTabs(in: window.sidebar, space: space)
@@ -546,9 +590,9 @@ final class AppSession {
     return services
   }
 
-  /// Settings' links into a browser window (#600): a new tab of the most recent regular window (never a blank or
-  /// incognito one), or of a new window (no blank first tab) when none is open.
-  private func openInBrowserTab(_ url: URL) {
+  /// The links of Settings (#600) and About (#71) into a browser window: a new tab of the most recent regular window
+  /// (never a blank or incognito one), or of a new window (no blank first tab) when none is open.
+  func openInBrowserTab(_ url: URL) {
     let window = windows.primaryRegular ?? windows.openWindow(opensFirstTab: false)
     window.showWindow(nil)
     window.openInNewTab(url)
@@ -571,24 +615,33 @@ final class AppSession {
       let available = await arcFiles.isAvailable()
       guard let self else { return }
       self.availabilityCheck = nil
-      if self.isArcImportAvailable != available {
-        self.isArcImportAvailable = available
-        for window in self.windows.controllers { window.isArcImportAvailable = available }
-      }
+      self.arcImportAvailabilityFound(available)
     }
   }
 
+  /// A look at Arc's sidebar file ended: here, or in the first run and on its first page (#1050).
+  func arcImportAvailabilityFound(_ available: Bool) {
+    guard isArcImportAvailable != available else { return }
+    isArcImportAvailable = available
+    for window in windows.controllers { window.isArcImportAvailable = available }
+  }
+
   /// File > Import Browser Data... and the empty state's button: the consent, progress and result sheet (#514) on the
-  /// window the user is in. Arc's folder is read only after the user chose what to import.
-  func importFromArc() {
+  /// window the user is in, or on `firstPageWindow`, whose first page asked (#1050). Arc's folder is read only after
+  /// the user chose what to import.
+  func importFromArc(firstPageOf firstPageWindow: ShellWindowController? = nil) {
     guard canImportFromArc else { return }
     let model = makeBrowserDataImport()
     browserDataImport = model
-    model.onFinish = { [weak self] outcome in
+    model.onFinish = { [weak self, weak firstPageWindow] outcome in
+      // The result first: when the page hears that no import runs, its row is done and the focus goes on (#1050).
+      for window in self?.windows.controllers ?? [] {
+        window.browserDataImportEnded(outcome, startedHere: window === firstPageWindow)
+      }
       self?.browserDataImport = nil
       Self.log.notice("browser data import finished imported \(outcome.importedAnything, privacy: .public)")
     }
-    let window = windows.primaryRegular ?? windows.openWindow()
+    let window = firstPageWindow ?? windows.primaryRegular ?? windows.openWindow()
     if window.presentBrowserDataImport(source: model) == nil { browserDataImport = nil }
   }
 
@@ -621,7 +674,8 @@ final class AppSession {
     let made: any ProfileImporting
     if let importing = engine as? any EngineImporting {
       made = ProfileImportCoordinator(engine: importing, importRecord: settingsStore,
-                                      keyProvider: KeychainSafeStorageKeyProvider())
+                                      keyProvider: KeychainSafeStorageKeyProvider(),
+                                      configuration: .init(scratchParent: AppEnvironment.scratchDirectory))
     } else {
       made = UnavailableProfileImporter()
     }
@@ -857,6 +911,7 @@ extension AppSession: AppSettingsObserver {
   /// A Settings change reaches every browser window at once (the Toolbar has its own observer).
   func appSettingsDidChange(_ settings: AppSettings) {
     for window in windows.controllers { window.tabNavigationSettings = settings.tabNavigation }
+    windows.applyKeyHolds(settings)                   // #561: Settings > Shortcuts > Hold a key
     syncLittleArktHotKey()                            // #354: the Links switch turns the system-wide hotkey on
     crashCapture.settingsDidChange()                  // #129: the Privacy switch gates what is kept
   }

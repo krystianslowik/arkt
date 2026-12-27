@@ -62,7 +62,7 @@ struct CommandBarGroupedResultsTests {
     #expect(rows.count == 16)
     #expect(rows.first?.kind == .open(URL(string: "https://layout.example")!))
     #expect(rows.first?.group == nil, "the Go row has no header")
-    for group in CommandBarResults.Group.allCases {
+    for group in CommandBarResults.Group.allCases where group != .commands {    // none given here (#561)
       #expect(rows.count { $0.group == group } == 3)
     }
   }

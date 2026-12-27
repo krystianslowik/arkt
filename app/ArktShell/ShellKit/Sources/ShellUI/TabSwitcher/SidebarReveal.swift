@@ -229,6 +229,7 @@ public final class SidebarOverflowPill: NSView {
       fade.fromValue = 0
       fade.toValue = 1
       fade.duration = Self.fadeOutDuration
+      fade.timingFunction = TabSwitcherView.easeOut
       layer?.add(fade, forKey: "pill.fade")
       return
     }

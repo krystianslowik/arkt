@@ -49,6 +49,18 @@ enum SplitReflow {
     return CATransform3DMakeTranslation(drawn.minX - real.minX, dy, 0)
   }
 
+  /// How far a pane's close button moves in with the trailing edge a mask crops: never outwards.
+  static func closeButtonShift(drawn: CGRect, real: CGRect) -> CGFloat { min(0, drawn.width - real.width) }
+
+  /// Keeps `card`'s close button at the edge it is drawn with (layer only), or at rest when `drawn` is nil.
+  @MainActor
+  static func presentCloseButton(of card: ContentCardView, drawnIn drawn: CGRect?) {
+    guard let layer = card.closeButton?.layer else { return }
+    let shift = drawn.map { closeButtonShift(drawn: $0, real: card.frame) } ?? 0
+    let transform = CATransform3DMakeTranslation(shift, 0, 0)
+    if !CATransform3DEqualToTransform(layer.transform, transform) { layer.transform = transform }
+  }
+
   /// Draws `view` (real frame `real`) in `drawn`, or at rest when `drawn` is nil: translation and rounded mask set,
   /// or cleared. Only layer properties change; the caller disables implicit actions.
   @MainActor

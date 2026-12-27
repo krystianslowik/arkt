@@ -161,8 +161,13 @@ objects with the component build in `out/Spike`. Branding comes from the GN arg 
 
 The two codec args build FFmpeg with the AAC and H.264 decoders and let the media stack use them (#806: Unity web
 games ship their audio as AAC and fail without it). Both are needed: `ffmpeg_branding` compiles the decoders in,
-`proprietary_codecs` adds them to the run-time allow lists. The maintainer accepted shipping these decoders on
-2026-11-09; patent licensing is the maintainer's call. They do not set `is_chrome_branded`.
+`proprietary_codecs` adds them to the run-time allow lists. On macOS `proprietary_codecs` also turns on, among
+other things, OpenH264 (a software H.264 encoder built from source, for WebRTC and the media library), HEVC decoding
+through VideoToolbox and Chromium's HLS demuxer. Dolby audio (AC-3,
+E-AC-3) and Dolby Vision stay off on macOS. The maintainer accepted shipping all of this on 2026-11-09
+([decision](https://github.com/krystianslowik/arkt/issues/806#issuecomment-6745706444),
+[addendum](https://github.com/krystianslowik/arkt/issues/806#issuecomment-6745750916)); patent licensing is the
+maintainer's call. The args do not set `is_chrome_branded`.
 
 Generate and confirm the branding and the codecs took (expect `branding_file_path = "//arkt/branding/BRANDING"`,
 `proprietary_codecs = true`, `ffmpeg_branding = "Chrome"`):
@@ -171,7 +176,7 @@ Generate and confirm the branding and the codecs took (expect `branding_file_pat
     gn args out/Arkt --list=proprietary_codecs --short && gn args out/Arkt --list=ffmpeg_branding --short
 
 After building, `engine/tools/audio-decode` (a loopback `decodeAudioData` page, usage in its header) must exit `0` on
-the bundle.
+the bundle; `1` means a fixture did not decode, `2` that the page sent no usable result.
 
 Before the build, and every hour while it runs: the Chromium disk needs at least 40 GB free; the internal disk (it
 holds swap) needs at least 8 GiB free. Record the swap use each time. Below about 4 GiB free on `/`, stop the build by

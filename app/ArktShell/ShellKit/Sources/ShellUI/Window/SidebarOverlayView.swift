@@ -35,6 +35,8 @@ public final class SidebarOverlayView: NSView {
   public let sidebar: SidebarContainerView
   /// Clips the backdrop and the sidebar to the overlay's rounded corners and draws its hairline border.
   let clip = NSView(frame: .zero)
+  /// The panel under the backdrop: only its shadow shows.
+  private(set) lazy var panel = PopoverSurface(in: layer, castsShadow: true)
   /// The Space theme behind the overlay; the root's theme background mirrors into it.
   let backdrop = ThemeBackgroundView(frame: .zero)
 
@@ -142,7 +144,7 @@ public final class SidebarOverlayView: NSView {
     clip.frame = bounds
     backdrop.frame = clip.bounds
     sidebar.frame = clip.bounds
-    layer?.shadowPath = ControlStyle.path(in: bounds, corner: cornerRadius)
+    updatePanel()
     // A concealed overlay stays fully off the window whatever its new size.
     if !isDocked, !isRevealed, !driver.isRunning { offset = concealedOffset }
     present()
@@ -153,7 +155,7 @@ public final class SidebarOverlayView: NSView {
     needsLayout = true
   }
 
-  private var cornerRadius: CGFloat { isDocked ? 0 : ShellMetrics.standard.cardCornerRadius }
+  private var cornerRadius: CGFloat { isDocked ? 0 : PopoverMetrics.corner }
 
   public override func updateLayer() {
     if !isHiddenOrHasHiddenAncestor { wasDrawn = true }
@@ -165,22 +167,27 @@ public final class SidebarOverlayView: NSView {
     needsDisplay = true
   }
 
-  /// Docked: nothing of its own. Undocked: backdrop, rounded clip, hairline border (the card's) and a shadow.
+  /// Docked: nothing of its own. Undocked: a panel (design/look-2027) that shows the backdrop.
   private func applyChrome() {
-    guard let layer, let clipLayer = clip.layer else { return }
+    guard let clipLayer = clip.layer else { return }
     let flavor = ThemeFlavor(appearance: effectiveAppearance)
     let floating = !isDocked
     backdrop.isHidden = !floating
     clipLayer.cornerRadius = cornerRadius
     clipLayer.cornerCurve = .continuous
     clipLayer.masksToBounds = floating
-    clipLayer.borderWidth = floating ? 1 / max(window?.backingScaleFactor ?? 2, 1) : 0
-    clipLayer.borderColor = ShellTokens.cardBorder.resolve(flavor).cgColor
-    layer.shadowOpacity = floating ? 1 : 0
-    layer.shadowColor = ShellTokens.sidebarOverlayLiftShadow.color.resolve(flavor).cgColor
-    layer.shadowRadius = ShellTokens.sidebarOverlayLiftShadow.radius
-    layer.shadowOffset = ShellTokens.sidebarOverlayLiftShadow.flippedOffset   // this view is flipped
-    layer.shadowPath = ControlStyle.path(in: bounds, corner: cornerRadius)
+    let contrast = ControlStyle.increaseContrast()
+    clipLayer.borderWidth = !floating ? 0 : contrast ? 1 : 0.5
+    clipLayer.borderColor = (contrast ? ShellTokens.increasedContrastEdge : ShellTokens.overlayEdge)
+      .resolve(flavor).cgColor
+    updatePanel()
+  }
+
+  private func updatePanel() {
+    panel.isHidden = isDocked
+    guard !isDocked else { return }
+    panel.update(size: bounds.size, tail: nil, flavor: ThemeFlavor(appearance: effectiveAppearance),
+                 scale: window?.backingScaleFactor ?? 2)
   }
 
   // MARK: Pointer (GS-018)

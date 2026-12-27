@@ -48,7 +48,7 @@ engine bridge), **out** (deliberately not offered; see section 9).
 |---|---|---|---|---|---|---|
 | General | Arkt is (not) your default browser | button "Make Default" / "Default" seal | none (LaunchServices) | n/a | planned | onboarding #303 |
 | General | When Arkt opens | popup: Restore last windows / Open a new window | `windowRestorationSetting` | Restore last windows | planned | BH-173, RT-30 |
-| General | Warn before quitting | toggle | `shouldWarnBeforeQuitting` | off | **exists**: the Quit Arkt? dialog asks, whatever key Quit has (#487, #560) | BH-177, RT-30 |
+| General | Warn before quitting | toggle | `shouldWarnBeforeQuitting` | off | **exists**: the Quit Arkt? dialog asks, unless another question comes first (#487, #560, #928) | BH-177, RT-30 |
 | General | Open a Peek window when clicking on links to other sites (note "Only affects Favorites and pinned tabs") | toggle | `modalEnabled` | on | **exists** (#348) | BH-144, BH-056 |
 | General | Open a Peek window when clicking on links with Shift held | toggle | `disableShiftClickToOpenLinksInModal` (inverted) | on | **exists** (#348) | BH-145 |
 | General | Open Little Arkt when clicking on links with ⌥⌘ held (also a sidebar tab) | toggle | `optionCommandClickLittleArcEntryPointEnabled` | on | **exists** (#356) | BH-132, GS-028 |

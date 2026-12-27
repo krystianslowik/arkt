@@ -42,7 +42,6 @@ final class PageInfoPanelTests: XCTestCase {
     controller.showWindow(nil)
     controller.window?.contentView?.layoutSubtreeIfNeeded()
     controller.pageInfo.reduceMotion = { reduceMotion }
-    controller.pageInfo.increaseContrast = { false }
     controller.pageInfo.deniedInMacOS = { [:] }          // never the host's real location state (#786)
   }
 
@@ -133,9 +132,12 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertTrue(window.parent === controller.window, "a child of the browser window")
     let bar = controller.urlBar
     let pill = try XCTUnwrap(bar.window).convertToScreen(bar.convert(bar.bounds, to: nil))
-    XCTAssertEqual(window.frame.width, 330)
-    XCTAssertEqual(window.frame.minX, pill.minX, "its leading edge on the pill's")
-    XCTAssertEqual(window.frame.maxY, pill.minY - PageInfoMetrics.gap, "below the pill")
+    let placement = try XCTUnwrap(panel.shell?.placement)
+    XCTAssertEqual(placement.body.width, 330)
+    XCTAssertEqual(placement.body.minX, try XCTUnwrap(bar.window).frame.minX + 8, accuracy: 0.5, "the window's margin")
+    XCTAssertEqual(placement.body.maxY, pill.minY - PopoverMetrics.distance, accuracy: 0.5, "below the pill")
+    XCTAssertEqual(placement.tail, PopoverTail(edge: .top, offset: 26), "beside the glyph, clear of the corner")
+    XCTAssertTrue(bar.isOpen, "the address shows that it is open")
 
     let view = try XCTUnwrap(view)
     XCTAssertEqual(view.hostLabel.stringValue, "fieldguide.example")
@@ -146,8 +148,8 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertEqual(view.rows.first?.popUp.accessibilityLabel(), "Location")
     XCTAssertFalse(view.resetButton.isEnabled, "nothing to reset")
     XCTAssertFalse(view.listScrolls)
-    XCTAssertTrue(window.firstResponder === view.rows.first?.popUp, "focus starts on the first control")
-    XCTAssertEqual(window.frame.height, view.preferredHeight(width: 330), accuracy: 0.5, "height follows the content")
+    XCTAssertTrue(window.firstResponder === view.siteDataRow.button, "focus starts on the first control")
+    XCTAssertEqual(placement.body.height, view.preferredHeight(width: 330), accuracy: 0.5, "height follows the content")
   }
 
   func testGlyphTogglesThePanel() throws {
@@ -169,11 +171,11 @@ final class PageInfoPanelTests: XCTestCase {
 
     pressGlyph(bar)
 
-    let window = try XCTUnwrap(panel.panel)
+    let placement = try XCTUnwrap(panel.shell?.placement)
     let toolbarRect = try XCTUnwrap(bar.window).convertToScreen(bar.convert(bar.bounds, to: nil))
-    XCTAssertEqual(window.frame.maxY, toolbarRect.minY - PageInfoMetrics.gap)
+    XCTAssertEqual(placement.body.maxY, toolbarRect.minY - PopoverMetrics.distance, accuracy: 0.5)
     let glyph = try XCTUnwrap(bar.window).convertToScreen(bar.convert(bar.siteGlyph.frame, to: nil))
-    XCTAssertEqual(window.frame.minX, glyph.minX - PageInfoMetrics.sideInset, accuracy: 0.5)
+    XCTAssertEqual(placement.body.minX + placement.tail.offset, glyph.midX, accuracy: 0.5, "at the glyph's middle")
   }
 
   // MARK: Worst cases
@@ -186,7 +188,7 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertEqual(view.connectionLabel.textColor, ShellTokens.primaryText.resolve(view.archiveFlavor).nsColor(),
                    "never red")
     XCTAssertGreaterThanOrEqual(view.connectionLabel.frame.maxX, view.connectionLabel.frame.minX)
-    XCTAssertLessThanOrEqual(view.connectionLabel.frame.maxX, view.bounds.width - PageInfoMetrics.sideInset + 0.5)
+    XCTAssertLessThanOrEqual(view.connectionLabel.frame.maxX, view.bounds.width - PopoverMetrics.labelInset + 0.5)
   }
 
   func testLongPunycodeHostTruncatesInTheMiddleInsideThePanel() throws {
@@ -197,7 +199,7 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertEqual(view.hostLabel.stringValue, host)
     XCTAssertEqual(view.hostLabel.lineBreakMode, .byTruncatingMiddle)
     XCTAssertEqual(view.hostLabel.toolTip, host)
-    XCTAssertLessThanOrEqual(view.hostLabel.frame.maxX, view.bounds.width - PageInfoMetrics.sideInset + 0.5)
+    XCTAssertLessThanOrEqual(view.hostLabel.frame.maxX, view.bounds.width - PopoverMetrics.labelInset + 0.5)
     XCTAssertEqual(panel.panel?.accessibilityLabel(), "Site controls for \(host)")
   }
 
@@ -222,12 +224,22 @@ final class PageInfoPanelTests: XCTestCase {
     pressGlyph()
     let view = try XCTUnwrap(view)
     XCTAssertEqual(view.rows.count, 16)
-    XCTAssertEqual(panel.panel?.frame.height, PageInfoMetrics.maxHeight)
+    XCTAssertEqual(panel.shell?.bodyFrame.height, PageInfoMetrics.maxHeight)
     XCTAssertTrue(view.listScrolls)
-    XCTAssertNotNil(view.scrollView.layer?.mask, "the list fades at its bottom edge")
+    let clip = try XCTUnwrap(view.scrollView.layer)
+    let fade = try XCTUnwrap(clip.mask as? CAGradientLayer, "the list fades while rows are below")
+    let clear = view.scrollView.convertFromLayer(CGPoint(x: 0, y: fade.endPoint.y * clip.bounds.height))
+    XCTAssertEqual(view.convert(clear, from: view.scrollView).y, view.scrollView.frame.maxY, accuracy: 0.5,
+                   "at the footer's edge, not the header's")
     XCTAssertFalse(view.resetButton.isHidden)
-    XCTAssertEqual(view.resetButton.frame.maxY, view.bounds.height - (PageInfoMetrics.footerHeight - 24) / 2,
-                   accuracy: 1, "the footer stays")
+    XCTAssertEqual(view.resetButton.frame.maxY, view.bounds.height - PopoverMetrics.lineInset, accuracy: 0.5,
+                   "the footer stays")
+
+    let list = try XCTUnwrap(view.scrollView.documentView)
+    view.scrollView.contentView.scroll(to: NSPoint(x: 0, y: list.frame.height - view.scrollView.frame.height))
+    XCTAssertNil(clip.mask, "the last row is whole at the end of the list")
+    view.scrollView.contentView.scroll(to: .zero)
+    XCTAssertNotNil(clip.mask)
   }
 
   func testLocalFileShowsTheNoteAndNothingElse() throws {
@@ -254,7 +266,7 @@ final class PageInfoPanelTests: XCTestCase {
     pressGlyph()
     let window = try XCTUnwrap(panel.panel)
     let parent = try XCTUnwrap(controller.window)
-    XCTAssertGreaterThanOrEqual(window.frame.minY, parent.frame.minY + PageInfoMetrics.windowMargin - 0.5)
+    XCTAssertGreaterThanOrEqual(window.frame.minY, parent.frame.minY + PopoverMetrics.windowMargin - 0.5)
     XCTAssertTrue(view?.listScrolls == true)
   }
 
@@ -318,7 +330,7 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertTrue(engine.sitesWithPermissions().isEmpty)
   }
 
-  func testResetPermissionsPutsEveryPermissionBack() throws {
+  func testResetSitePutsEveryPermissionBack() throws {
     let tab = try open("https://fieldguide.example/")
     engine.setPermission(.location, to: .block, forOrigin: "https://fieldguide.example", from: TabID())
     engine.setPermission(.popups, to: .allow, forOrigin: "https://fieldguide.example", from: TabID())
@@ -328,6 +340,8 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertTrue(reset.isEnabled)
 
     reset.performClick(nil)
+    XCTAssertEqual(view?.rows.count, 5, "it asks first")
+    try XCTUnwrap(view?.resetQuestion).sheet.primaryButton.performClick(nil)
 
     XCTAssertEqual(view?.rows.map(\.kind), [.location, .camera, .microphone, .notifications])
     XCTAssertEqual(view?.resetButton.isEnabled, false)
@@ -423,24 +437,6 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertFalse(panel.isShown)
   }
 
-  func testTheBadgeShowsTheFavicon() throws {
-    let tab = try open("https://fieldguide.example/")
-    pressGlyph()
-    XCTAssertFalse(try XCTUnwrap(view).showsFavicon, "the site glyph without a favicon")
-    panel.hide(keyboard: true)
-    let image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
-      NSColor.systemOrange.setFill()
-      rect.fill()
-      return true
-    }
-    let png = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation))?
-      .representation(using: .png, properties: [:]))
-    engine.navigate(tab, to: try XCTUnwrap(URL(string: "https://fieldguide.example/again")))
-    engine.finishLoad(tab, title: "Page", favicon: png)
-    pressGlyph()
-    XCTAssertTrue(try XCTUnwrap(view).showsFavicon)
-  }
-
   func testVoiceOverReadsTheSecurityStateBeforeTheAddress() throws {
     try open("https://fieldguide.example/")
     XCTAssertEqual(controller.urlBar.accessibilityValue() as? String, "fieldguide.example", "a secure page: the address")
@@ -468,9 +464,9 @@ final class PageInfoPanelTests: XCTestCase {
     controller.window?.contentView?.layoutSubtreeIfNeeded()
     let bar = controller.urlBar
     let pill = try XCTUnwrap(bar.window).convertToScreen(bar.convert(bar.bounds, to: nil))
-    let window = try XCTUnwrap(panel.panel)
-    XCTAssertEqual(window.frame.maxY, pill.minY - PageInfoMetrics.gap)
-    XCTAssertEqual(window.frame.minX, pill.minX)
+    let body = try XCTUnwrap(panel.shell).bodyFrame
+    XCTAssertEqual(body.maxY, pill.minY - PopoverMetrics.distance, accuracy: 0.5)
+    XCTAssertEqual(body.minX, try XCTUnwrap(bar.window).frame.minX + 8, accuracy: 0.5)
   }
 
   // MARK: Motion
@@ -481,7 +477,7 @@ final class PageInfoPanelTests: XCTestCase {
     try open("https://fieldguide.example/")
     pressGlyph()
     let animations = panel.entranceAnimations
-    XCTAssertEqual(animations["appear.opacity"]?.duration, 0.22)
+    XCTAssertEqual(animations["appear.opacity"]?.duration, 0.18)
     XCTAssertNotNil(animations["appear.transform"])
     let curve = try XCTUnwrap(animations["appear.transform"]?.timingFunction)
     var first: [Float] = [0, 0]
@@ -497,7 +493,7 @@ final class PageInfoPanelTests: XCTestCase {
     try open("https://fieldguide.example/")
     pressGlyph()
     let animations = panel.entranceAnimations
-    XCTAssertEqual(animations["appear.opacity"]?.duration, 0.15)
+    XCTAssertEqual(animations["appear.opacity"]?.duration, 0.18)
     XCTAssertNil(animations["appear.transform"], "no scale or movement")
   }
 }

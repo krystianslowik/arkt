@@ -19,16 +19,18 @@ public enum ChromiumReadError: Error, Equatable, Sendable {
 /// A read-only SQLite connection to a scratch copy of a Chromium database. Internal: only the readers use it.
 final class ChromiumDatabase {
   private var handle: OpaquePointer?
+  private let close: (OpaquePointer?) -> Int32
 
-  init(url: URL) throws {
+  /// `close` is for tests that count the closes.
+  init(url: URL, close: @escaping (OpaquePointer?) -> Int32 = sqlite3_close) throws {
+    self.close = close
     let code = sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY, nil)
-    guard code == SQLITE_OK else {
-      sqlite3_close(handle)
-      throw ChromiumReadError.cannotOpen(code)
-    }
+    // A failed open leaves a connection too. Every property is set here, so `deinit` runs after the throw and closes
+    // it; a second close could hit another thread's new connection at the same address (#1083).
+    guard code == SQLITE_OK else { throw ChromiumReadError.cannotOpen(code) }
   }
 
-  deinit { sqlite3_close(handle) }
+  deinit { _ = close(handle) }
 
   /// Column names of `table`. Throws `tableMissing` when it has none.
   func columns(of table: String) throws -> Set<String> {
@@ -64,6 +66,15 @@ final class ChromiumDatabase {
     let statement = try prepare("SELECT \(columns.joined(separator: ", ")) FROM \(table)")
     var index: [String: Int32] = [:]
     for (position, name) in columns.enumerated() { index[name] = Int32(position) }
+    return ChromiumCursor(database: self, statement: statement, index: index)
+  }
+
+  /// A cursor over the rows of `sql`, whose result columns are `columns` in order; `values` are bound to `?1`, `?2` and
+  /// so on. The text must be fixed in the caller, never from file content or input.
+  func query(_ sql: String, columns: [String], values: [Int64] = []) throws -> ChromiumCursor {
+    let statement = try prepare(sql)
+    for (position, value) in values.enumerated() { sqlite3_bind_int64(statement, Int32(position + 1), value) }
+    let index = Dictionary(uniqueKeysWithValues: columns.enumerated().map { ($1, Int32($0)) })
     return ChromiumCursor(database: self, statement: statement, index: index)
   }
 

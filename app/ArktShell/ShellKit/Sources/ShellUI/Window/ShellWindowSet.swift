@@ -29,6 +29,18 @@ public final class ShellWindowSet {
   /// The connected screens a saved frame is placed on; tests replace it.
   public var screens: @MainActor () -> [ScreenGeometry] = { ScreenGeometry.current() }
   public let commandBarSettings: CommandBarSettings
+  /// Holding Command or Control alone (#561).
+  private(set) lazy var keyHolds = KeyHolds { [weak self] in
+    self?.controllers.first { $0.window === NSApp.keyWindow && !$0.isShowingOnboarding }
+  }
+
+  /// Settings > Shortcuts > Hold a key.
+  public func applyKeyHolds(_ settings: AppSettings) {
+    var keys: Set<KeyHolds.Key> = []
+    if settings.opensCommandBarOnCommandHold { keys.insert(.command) }
+    if settings.searchesMenusOnControlHold { keys.insert(.control) }
+    keyHolds.enabled = keys
+  }
   /// The one-off Copy URL tip's state (BH-196, #404), shared by every window; the app sets its stored one.
   public var copyLinkEducation: CopyLinkEducation = .ephemeral()
   /// The app's hooks on a new window (archive, stamps, favicons, import); runs before the window is shown.
@@ -40,7 +52,15 @@ public final class ShellWindowSet {
   }
   /// The sidebar banner (#648): every window this set builds shows its notice. Nil: no banner.
   public var sidebarBanner: SidebarBannerCenter? {
-    didSet { sidebarBanner?.activeDownloadCount = { [weak self] in self?.downloads?.model.activeItems.count ?? 0 } }
+    didSet {
+      sidebarBanner?.runningDownloadCount = { [weak self] in self?.runningDownloadCount ?? 0 }
+      sidebarBanner?.withdrawCloseQuestion = { [weak self] in self?.incognitoClose.withdraw() }
+      incognitoClose.restart = sidebarBanner
+    }
+  }
+  /// The question before the last Incognito window stops downloads (#557).
+  public var incognitoClose = IncognitoCloseQuestion() {
+    didSet { connectIncognitoClose() }
   }
 
   private let hostLookup: HostLookup?
@@ -122,6 +142,7 @@ public final class ShellWindowSet {
     self.recoveryPageSource = recoveryPageSource
     self.priorRecoveryPages = recoveryPageSource?.pages ?? []
     self.preservingUnansweredRecovery = engine.sessionRecovery?.lastSessionCrashed == true
+    connectIncognitoClose()
     windowObservation = engine.observeWindows { [weak self] event in
       guard case .windowOpened(let id) = event else { return }
       self?.windowOpened(id)
@@ -129,6 +150,22 @@ public final class ShellWindowSet {
     if let extensions = engine as? any EngineExtensions {
       extensionInstallToasts = ExtensionInstallToasts(extensions: extensions) { [weak self] in self?.primary?.toasts }
     }
+  }
+
+  /// The downloads a quit or restart would stop, over all windows (#722, #928).
+  public var runningDownloadCount: Int { downloads?.model.runningCount ?? 0 }
+
+  private func connectIncognitoClose() {
+    incognitoClose.runningDownloads = { [weak self] in self?.downloads?.model.runningIncognitoCount ?? 0 }
+    incognitoClose.windows = { [weak self] in self?.controllers ?? [] }
+    incognitoClose.restart = sidebarBanner
+  }
+
+  /// A window is open, also one in the Dock (#928): a browser window, Little Arkt, or another of `others` that can be
+  /// closed (the Library, Settings).
+  public func hasOpenWindow(others: [NSWindow]) -> Bool {
+    !controllers.isEmpty || !littleArkts.isEmpty
+      || others.contains { ($0.isVisible || $0.isMiniaturized) && $0.styleMask.contains(.closable) }
   }
 
   /// The open windows, in the order they were built (a closed window is never shown again).
@@ -163,12 +200,16 @@ public final class ShellWindowSet {
     return open.first
   }
 
-  /// Shows the tab `node` in the most recent regular window, or in a new one when none is open. Nothing for a row that
-  /// is gone, or one whose page is live in a private window: a private page never moves out.
+  /// Shows the tab `node` in the regular window that shows it already, else in the most recent one, or in a new one
+  /// when none is open. Nothing for a row that is gone, or one whose page is live in a private window: a private page
+  /// never moves out.
   public func showInRegularWindow(_ node: NodeID) {
     guard sidebar.node(node) != nil,
           !controllers.contains(where: { $0.isPrivateWindow && $0.tabsByNode[node] != nil }) else { return }
-    let window = primaryRegular ?? openWindow(opensFirstTab: false)
+    let recent = primaryRegular
+    let shows = recent?.visibleNodes.contains(node) == true ? recent
+      : controllers.first { !$0.isPrivateWindow && $0.visibleNodes.contains(node) }
+    let window = shows ?? recent ?? openWindow(opensFirstTab: false)
     window.showWindow(nil)
     window.activate(node: node)
   }
@@ -498,13 +539,15 @@ public final class ShellWindowSet {
   }
 
   /// Opt-Cmd-click on a Today tab (#356, BH-132): a new Little Arkt window takes `tab`, a page another window let go
-  /// of, with its history and state (`moveTab`, no reload); its pending dialog comes with it.
+  /// of, with its history and state (`moveTab`, no reload); its pending dialog and question come with it.
   @discardableResult
-  func openLittleArkt(moving tab: TabID, dialog: JavaScriptDialog?) -> LittleArktWindowController {
+  func openLittleArkt(moving tab: TabID, dialog: JavaScriptDialog?,
+                      question: PermissionRequest? = nil) -> LittleArktWindowController {
     let little = makeLittleArkt(isPopup: false, frame: nextLittleArktFrame())
     let id = engine.createWindow(host: little.engineHost)
     little.adopt(engineWindow: id)
     if let dialog { little.javaScriptDialogs.adopt(dialog) }
+    if let question { little.messageCards.adopt(question) }
     engine.moveTab(tab, to: id)
     little.showMovedTab(tab)                    // when the engine's activation did not mount it already
     return little
@@ -518,8 +561,8 @@ public final class ShellWindowSet {
     switch releaseLiveTab(of: node, for: nil) {
     case .held:
       return false
-    case .released(let tab, let dialog):
-      openLittleArkt(moving: tab, dialog: dialog)
+    case .released(let tab, let dialog, let question):
+      openLittleArkt(moving: tab, dialog: dialog, question: question)
     case .notLive:
       openLittleArkt(url: url)
     }
@@ -545,15 +588,17 @@ public final class ShellWindowSet {
       guard let self else { return [] }
       return self.sidebar.spaceOrder.compactMap { self.sidebar.space($0) }
     }
-    little.onOpenIn = { [weak self] tab, space, dialog in
+    // The page's question stays with `little` until the page has moved, so a refused move keeps it there.
+    little.onOpenIn = { [weak self, weak little] tab, space, dialog in
       guard let self else { return false }
       let target = self.primaryRegular ?? self.openWindow(opensFirstTab: false)
-      return target.receiveMovedTab(tab, in: space, dialog: dialog)
+      return target.receiveMovedTab(tab, in: space, dialog: dialog, question: little?.messageCards.pending[tab])
     }
-    little.onOpenInNewWindow = { [weak self] tab, dialog in             // the chooser's Open in New Window (#356)
+    little.onOpenInNewWindow = { [weak self, weak little] tab, dialog in    // the chooser's Open in New Window (#356)
       guard let self else { return false }
       let opened = self.openWindow(opensFirstTab: false)
-      guard opened.receiveMovedTab(tab, in: nil, dialog: dialog) else {
+      let question = little?.messageCards.pending[tab]
+      guard opened.receiveMovedTab(tab, in: nil, dialog: dialog, question: question) else {
         opened.window?.performClose(nil)                               // no empty window left behind
         return false
       }
@@ -745,6 +790,7 @@ public final class ShellWindowSet {
     case .incognito: controller.makeIncognito()
     }
     controller.copyLinkEducation = copyLinkEducation
+    controller.incognitoClose = incognitoClose
     if isRestored { sessionWindow = controller }
     if let session, controller.applySavedFrame(session, screens: screens()) { restoredFrameWindow = controller }
     controller.onNewWindow = { [weak self] in self?.openWindow(opensFirstTab: false) }

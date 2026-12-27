@@ -14,6 +14,7 @@ final class ExtensionsPanelView: NSView {
   /// The empty state's title and body.
   static let emptyTitleFontSize: CGFloat = 14
   static let emptyBodyFontSize: CGFloat = 12.5
+  let titleLabel = NSTextField(labelWithString: "Extensions")
   let scrollView = NSScrollView(frame: .zero)
   let list = ExtensionsListView(frame: .zero)
   private let pinnedHeader = ExtensionsPanelView.header("Pinned")
@@ -56,6 +57,9 @@ final class ExtensionsPanelView: NSView {
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
     wantsLayer = true
+    titleLabel.font = ShellType.dialogTitle.font
+    titleLabel.hideFromAccessibility()            // the panel has the name
+    addSubview(titleLabel)
     scrollView.drawsBackground = false
     scrollView.hasVerticalScroller = true
     scrollView.autohidesScrollers = true
@@ -151,9 +155,7 @@ final class ExtensionsPanelView: NSView {
 
   /// The height the panel needs for its content at `width`, before the window caps it.
   func preferredHeight(width: CGFloat) -> CGFloat {
-    let m = ExtensionsPanelMetrics.self
-    let body = model.state == .empty ? emptyContentHeight(width: width) : listHeight(width: width)
-    return m.padding + body + m.footerHeight
+    PopoverLayout.height(list: model.state == .empty ? emptyContentHeight(width: width) : listHeight(width: width))
   }
 
   /// Shows `model`: rows for new actions, updates in place for the others, gone ones removed.
@@ -173,7 +175,7 @@ final class ExtensionsPanelView: NSView {
     for (index, action) in shown.enumerated() {
       let place = action.isPinned ? (index: index, count: model.pinned.count) : nil
       if let row = rows[action.id] {
-        row.apply(action, place: place)
+        apply(action, to: row, place: place)
       } else {
         let row = makeRow(action, place: place)
         rows[action.id] = row
@@ -194,9 +196,16 @@ final class ExtensionsPanelView: NSView {
     }
   }
 
+  private func apply(_ action: ExtensionAction, to row: ExtensionsPanelRow, place: (index: Int, count: Int)?) {
+    let id = action.extensionID
+    row.apply(action, place: place,
+              moves: (model.moveTarget(of: id, by: -1) != nil, model.moveTarget(of: id, by: 1) != nil),
+              lock: model.pinLock(of: action))
+  }
+
   private func makeRow(_ action: ExtensionAction, place: (index: Int, count: Int)?) -> ExtensionsPanelRow {
     let row = ExtensionsPanelRow(action: action)
-    row.apply(action, place: place)
+    apply(action, to: row, place: place)
     row.onRun = { [weak self] row in self?.onRun?(row.action, row) }
     row.onTogglePin = { [weak self] row in self?.onSetPinned?(row.action.extensionID, !row.action.isPinned) }
     row.onMove = { [weak self] row, step in self?.move(row, by: step) ?? false }
@@ -208,7 +217,7 @@ final class ExtensionsPanelView: NSView {
     return row
   }
 
-  /// Move Up (-1) or Move Down (1) of a pinned row; false at the end it moves towards.
+  /// Move Up (-1) or Move Down (1) of a pinned row; false where it cannot move further that way.
   @discardableResult
   func move(_ row: ExtensionsPanelRow, by step: Int) -> Bool {
     guard let target = model.moveTarget(of: row.action.extensionID, by: step) else { return false }
@@ -219,6 +228,7 @@ final class ExtensionsPanelView: NSView {
   // MARK: Keyboard
 
   /// Cmd-Option-Up or Left: Move Up; Cmd-Option-Down or Right: Move Down, for the pinned row holding the focus.
+  /// It takes the key where it cannot move too: the menu would switch the Space behind the panel.
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     guard flags == [.command, .option], let step = Self.moveStep(keyCode: event.keyCode),
@@ -226,7 +236,9 @@ final class ExtensionsPanelView: NSView {
           let row = rows.values.first(where: { focused.isDescendant(of: $0) }) else {
       return super.performKeyEquivalent(with: event)
     }
-    return move(row, by: step)
+    guard row.isPinned else { return super.performKeyEquivalent(with: event) }
+    move(row, by: step)
+    return true
   }
 
   private static func moveStep(keyCode: UInt16) -> Int? {
@@ -270,9 +282,10 @@ final class ExtensionsPanelView: NSView {
   /// A dropped row waits for the engine's order.
   var isAwaitingDrop: Bool { pendingSettle != nil }
 
-  /// Lifts a pinned row; `point` is in the list's coordinates.
+  /// Lifts a pinned row that may move; `point` is in the list's coordinates.
   func beginDrag(_ row: ExtensionsPanelRow, at point: NSPoint) {
-    guard drag == nil, pendingSettle == nil, let from = pinnedRows.firstIndex(where: { $0 === row }) else { return }
+    guard drag == nil, pendingSettle == nil, model.pinLock(of: row.action) == nil,
+          let from = pinnedRows.firstIndex(where: { $0 === row }) else { return }
     let drag = Drag(row: row, from: from, startY: point.y, reduceMotion: reduceMotion(), gap: from)
     self.drag = drag
     row.setLifted(true)
@@ -290,7 +303,8 @@ final class ExtensionsPanelView: NSView {
     drag.offset = min(max(point.y - drag.startY, low), high)
     let middles = pinned.map(\.frame.midY)
     let pointer = drag.row.frame.midY + (point.y - drag.startY)
-    drag.gap = ExtensionsPanelModel.insertionGap(pointerY: pointer, rowMiddles: middles)
+    drag.gap = model.dropGap(ExtensionsPanelModel.insertionGap(pointerY: pointer, rowMiddles: middles),
+                             from: drag.from)
     self.drag = drag
     setTransform(of: drag.row, offset: drag.offset, scaled: !drag.reduceMotion)
     if ExtensionsPanelModel.dropIndex(from: drag.from, gap: drag.gap) == nil {
@@ -396,16 +410,17 @@ final class ExtensionsPanelView: NSView {
   private func layoutContent() {
     let m = ExtensionsPanelMetrics.self
     let width = bounds.width
-    let inner = max(0, width - 2 * m.padding)
-    let footerTop = bounds.height - m.footerHeight
-    scrollView.frame = NSRect(x: m.padding, y: m.padding, width: inner, height: max(0, footerTop - m.padding))
+    let parts = PopoverLayout(size: bounds.size)
+    let inner = parts.list.width, headerX = PopoverMetrics.labelInset - PopoverMetrics.padding
+    titleLabel.frame = parts.title
+    scrollView.frame = parts.list
     listHeight = listHeight(width: inner)
     list.frame = NSRect(x: 0, y: 0, width: inner, height: listHeight)
     var y: CGFloat = 0
-    pinnedHeader.frame = NSRect(x: 8, y: y + 8, width: inner - 16, height: 16)
+    pinnedHeader.frame = NSRect(x: headerX, y: y + 6, width: inner - 2 * headerX, height: 16)
     y += m.headerHeight
     if model.state == .nonePinned {
-      hintView.frame = NSRect(x: 2, y: y, width: inner - 4, height: m.hintHeight)
+      hintView.frame = NSRect(x: 4, y: y, width: inner - 8, height: m.hintHeight)
       hintGlyph.frame = NSRect(x: 12, y: (m.hintHeight - 16) / 2, width: 16, height: 16)
       hintLabel.frame = NSRect(x: 38, y: 8, width: hintView.frame.width - 50, height: m.hintHeight - 16)
       y += m.hintHeight + 4
@@ -415,7 +430,7 @@ final class ExtensionsPanelView: NSView {
       y += m.rowHeight
     }
     if !model.unpinned.isEmpty {
-      unpinnedHeader.frame = NSRect(x: 8, y: y + 8, width: inner - 16, height: 16)
+      unpinnedHeader.frame = NSRect(x: headerX, y: y + 6, width: inner - 2 * headerX, height: 16)
       y += m.headerHeight
       for action in model.unpinned {
         rows[action.id]?.frame = NSRect(x: 0, y: y, width: inner, height: m.rowHeight)
@@ -425,7 +440,7 @@ final class ExtensionsPanelView: NSView {
     for row in rows.values { row.layoutSubtreeIfNeeded() }
 
     // The empty state.
-    emptyView.frame = NSRect(x: m.padding, y: m.padding, width: inner, height: max(0, footerTop - m.padding))
+    emptyView.frame = parts.list
     let bodyHeight = emptyBodyHeight(width: inner)
     let textWidth = min(250, inner - 44)
     var top: CGFloat = 26
@@ -444,11 +459,9 @@ final class ExtensionsPanelView: NSView {
     // The footer: Manage Extensions... ("Manage..." when the window narrows the panel).
     manageButton.title = width < ExtensionsPanelMetrics.width ? ExtensionsPanelCopy.manageShort
       : ExtensionsPanelCopy.manage
-    manageButton.sizeToFit()
-    manageButton.frame.origin = NSPoint(x: m.padding + 4,
-                                        y: (footerTop + (m.footerHeight - manageButton.frame.height) / 2).rounded())
+    ButtonGroup(extra: [manageButton]).placeRow(in: parts.footer, at: .leading)
     ArchiveMotion.set {
-      footerDivider.frame = CGRect(x: m.padding + 2, y: footerTop, width: width - 2 * (m.padding + 2), height: 1)
+      footerDivider.frame = parts.hairline
       let visible = scrollView.frame.height
       if listHeight > visible + 0.5, visible > 0 {
         fade.frame = scrollView.bounds
@@ -472,6 +485,7 @@ final class ExtensionsPanelView: NSView {
     pinnedHeader.textColor = secondary
     unpinnedHeader.textColor = secondary
     hintLabel.textColor = secondary
+    titleLabel.textColor = ShellTokens.primaryText.resolve(flavor).nsColor()
     emptyTitle.textColor = ShellTokens.primaryText.resolve(flavor).nsColor()
     emptyBody.textColor = secondary
     hintGlyph.image = SymbolImageCache.shared.symbol("pin", box: 14, color: ShellTokens.sidebarForeground.resolve(flavor),
