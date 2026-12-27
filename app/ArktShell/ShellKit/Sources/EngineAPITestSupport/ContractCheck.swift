@@ -1,7 +1,7 @@
 import EngineAPI
 
-/// Every check of the shared engine contract (rules 1-29 and 34), so the XCTest and Swift Testing suites and the in-app
-/// runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it complete.
+/// Every check of the shared engine contract (rules 1-29, 34 and 39), so the XCTest and Swift Testing suites and the
+/// in-app runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it complete.
 public enum ContractCheck: String, CaseIterable, Sendable {
   // Rules 1-10
   case createdTabIsListedAndAnnounced, navigateReportsURLLoadingAndTitle, titleChangedAfterLoadIsReported
@@ -43,13 +43,16 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case uninstallRemovesTheExtensionFromEveryWindow
   // Rule 28 (#631)
   case loadedPagesAreListedNewestFirst, privatePagesNeverReachTheHistory, deletingTakesOnlyWhatWasNamed
+  case deletingLeavesWhatCameAfterTheList, titlesAreFoundByPlainLetters
   // Rule 29 (#646)
   case fullPageCaptureHoldsTheWholePage, stoppedFullPageCaptureGivesNothing
   // Rule 34 (#568)
   case selectionIsReported
+  // Rule 39 (#996)
+  case dockedToolsFollowTheirTab, dockedToolsMoveAndCloseWithTheirTab
 
   /// The rules the Chromium engine does not run yet, each with the issue that adds it here.
-  public static let chromiumDeferredRules: [Int: Int] = [28: 631, 29: 646, 34: 568]
+  public static let chromiumDeferredRules: [Int: Int] = [28: 631, 29: 646, 34: 568, 39: 996]
   /// Single checks it does not run yet, whatever their rule. The private page: until Incognito windows have a profile
   /// of their own (#557) and the pages of Blank windows, which stay on the normal one, are kept out of its history.
   static let chromiumDeferredChecks: [ContractCheck: Int] = [.privatePagesNeverReachTheHistory: 557]
@@ -64,7 +67,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     allCases.compactMap { check in check.chromiumIssue.map { (check, $0) } }
   }
 
-  /// The contract rule (1-29, 34) the check belongs to, as numbered in `EngineContract`'s documentation.
+  /// The contract rule (1-29, 34, 39) the check belongs to, as numbered in `EngineContract`'s documentation.
   public var rule: Int {
     switch self {
     case .createdTabIsListedAndAnnounced, .tabIDsKeepCreationOrder: 1
@@ -103,9 +106,11 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .pageInfoNamesTheSiteItShows, .permissionChangeIsReadBackAndResetRestoresTheDefault,
          .permissionChangeRaisesTheReloadInfobarOnce: 26
     case .uninstallRemovesTheExtensionFromEveryWindow: 27
-    case .loadedPagesAreListedNewestFirst, .privatePagesNeverReachTheHistory, .deletingTakesOnlyWhatWasNamed: 28
+    case .loadedPagesAreListedNewestFirst, .privatePagesNeverReachTheHistory, .deletingTakesOnlyWhatWasNamed,
+         .deletingLeavesWhatCameAfterTheList, .titlesAreFoundByPlainLetters: 28
     case .fullPageCaptureHoldsTheWholePage, .stoppedFullPageCaptureGivesNothing: 29
     case .selectionIsReported: 34
+    case .dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab: 39
     }
   }
 
@@ -182,9 +187,13 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .loadedPagesAreListedNewestFirst: try await EngineContract.loadedPagesAreListedNewestFirst(h)
     case .privatePagesNeverReachTheHistory: try await EngineContract.privatePagesNeverReachTheHistory(h)
     case .deletingTakesOnlyWhatWasNamed: try await EngineContract.deletingTakesOnlyWhatWasNamed(h)
+    case .deletingLeavesWhatCameAfterTheList: try await EngineContract.deletingLeavesWhatCameAfterTheList(h)
+    case .titlesAreFoundByPlainLetters: try await EngineContract.titlesAreFoundByPlainLetters(h)
     case .fullPageCaptureHoldsTheWholePage: try await EngineContract.fullPageCaptureHoldsTheWholePage(h)
     case .stoppedFullPageCaptureGivesNothing: try await EngineContract.stoppedFullPageCaptureGivesNothing(h)
     case .selectionIsReported: try await EngineContract.selectionIsReported(h)
+    case .dockedToolsFollowTheirTab: try await EngineContract.dockedToolsFollowTheirTab(h)
+    case .dockedToolsMoveAndCloseWithTheirTab: try await EngineContract.dockedToolsMoveAndCloseWithTheirTab(h)
     }
   }
 }

@@ -90,6 +90,23 @@ final class RestartWithDownloadsTests: XCTestCase {
     XCTAssertTrue(source.performed.isEmpty)
   }
 
+  /// The question appears without taking the front from another app; a quit that waits for its answer brings it there.
+  func testTheQuestionComesForwardOnlyForAQuit() throws {
+    var activations = 0
+    center.activate = { activations += 1 }
+    let window = openWindow()
+    start("one.pdf")
+    pressRestart(in: window)
+    _ = try question()
+    XCTAssertTrue(center.bringForward(forQuit: false))
+    XCTAssertEqual(activations, 0)
+
+    let gate = QuitWarningGate(powerOff: NotificationCenter())
+    gate.restart = center
+    XCTAssertEqual(gate.begin(.init(warns: true)), .stop)
+    XCTAssertEqual(activations, 1)
+  }
+
   func testSeveralDownloadsAreCountedWithThePausedOnes() throws {
     let window = openWindow()
     start("one.pdf")
@@ -315,6 +332,27 @@ final class RestartWithDownloadsTests: XCTestCase {
     XCTAssertEqual(save.declined, 0)
   }
 
+  /// A quit that comes while the save still runs waits for the question, so the question then comes forward. Another
+  /// click on Restart asks for nothing new.
+  func testAQuitDuringTheSaveBringsTheQuestionForward() throws {
+    var activations = 0
+    center.activate = { activations += 1 }
+    let window = openWindow(), save = connectSave()
+    pressRestart(in: window)
+    pressRestart(in: window)
+    XCTAssertTrue(center.bringForward(forQuit: false), "as the last Incognito window asks when it closes (#557)")
+    save.done[0](true)
+    XCTAssertEqual(activations, 0)
+    try XCTUnwrap(question().view.cancelButton).performClick(nil)
+
+    pressRestart(in: window)
+    XCTAssertTrue(center.bringForward(forQuit: true))
+    XCTAssertEqual(activations, 0, "nothing to show yet")
+    save.done[1](true)
+    _ = try question()
+    XCTAssertEqual(activations, 1)
+  }
+
   func testCancelAndAWithdrawnUpdateTakeBackWhatTheSavePrepared() throws {
     let window = openWindow(), save = connectSave()
     pressRestart(in: window)
@@ -362,7 +400,7 @@ final class RestartWithDownloadsTests: XCTestCase {
   func testNothingRestartsWhenTheSaveEndsAfterALogoutOrAClosedWindow() {
     let window = openWindow(), save = connectSave()
     pressRestart(in: window)
-    XCTAssertTrue(center.bringForward(), "a quit meanwhile waits for what Restart asks")
+    XCTAssertTrue(center.bringForward(forQuit: true), "a quit meanwhile waits for what Restart asks")
     powerOff.post(name: NSWorkspace.willPowerOffNotification, object: nil)
     save.done[0](false)
     pressRestart(in: window)

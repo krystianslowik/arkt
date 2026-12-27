@@ -24,7 +24,7 @@ Reload (`changed`), raised when a change needs a reload.
 |---|---|
 | Panel | 330 pt wide, radius 12, `surfaceBrand`, `overlayShadow`; anchored 12 pt from the sidebar's leading edge, below the address pill |
 | Height | 300 to 552 pt, then the list scrolls with a 12 pt fade at the bottom edge |
-| Header | 30 pt badge (radius 8, `sidebarItemBackground`) with the site glyph; host 13 semibold (truncates in the middle); connection line 12 secondary with a lock or warning glyph; padding 12 / 14 / 10 |
+| Header | 30 pt badge (radius 8, `sidebarItemBackground`) with the site glyph; host 13 semibold (a long one loses whole labels from its start; its domain stays, see `SiteText`); connection line 12 secondary with a lock or warning glyph; padding 12 / 14 / 10 |
 | Sections | 1 pt `sidebarDivider` above each; section title 11 semibold secondary |
 | Rows | 32 pt, padding 0 / 14, 16 pt glyph in `sidebarForeground`, label, trailing control |
 | Site section | Auto Picture in Picture (switch, 32 x 20); Cookies and site data (count and size, chevron, opens the data sheet) |

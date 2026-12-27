@@ -382,6 +382,12 @@ public final class ShellWindowSet {
     return controller
   }
 
+  /// New Window, from the menu bar or the Dock menu. The Dock menu opens over any app, so Arkt comes forward with it.
+  public func openNewWindow() {
+    openWindow(opensFirstTab: false)
+    NSApp.comeForward()
+  }
+
   /// Dock reopen without an engine that asks for windows (FakeEngine; #241): the primary window comes back, or a new
   /// one when every window closed.
   @discardableResult
@@ -774,13 +780,14 @@ public final class ShellWindowSet {
   }
 
   /// What auto-archive skips this pass: every window's visible tabs, the tabs that would hold their close,
-  /// loaded tabs the engine reports as audible (BH-076), including a muted page that still plays, and the rows whose
-  /// name is being typed (#1153).
+  /// loaded tabs the engine reports as audible (BH-076), including a muted page that still plays, tabs with open
+  /// Developer Tools (#996), and the rows whose name is being typed (#1153).
   public var autoArchiveExempt: Set<NodeID> {
     controllers.reduce(into: []) { result, controller in
       result.formUnion(controller.sidebarController.resolver.visible)
       result.formUnion(controller.nodesHoldingClose)
       result.formUnion(controller.nodesPlayingMedia)
+      result.formUnion(controller.nodesWithOpenTools)
       result.formUnion(controller.sidebarController.renamingNodes)
     }
   }
