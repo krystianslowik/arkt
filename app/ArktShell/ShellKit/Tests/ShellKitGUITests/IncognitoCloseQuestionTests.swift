@@ -241,7 +241,7 @@ final class IncognitoCloseQuestionTests: XCTestCase {
                                    dismissals: .ephemeral()) { _, _ in }
     model.reduceMotion = { true }
     let center = SidebarBannerCenter(model: model, powerOff: powerOff)
-    center.activate = {}
+    center.activate = { XCTFail("only a quit takes the front") }
     windows.sidebarBanner = center
     defer { center.withdraw() }
     let normal = windows.openWindow(), window = incognito()
