@@ -228,7 +228,7 @@ final class RecoveryPageSourceTests: XCTestCase {
     world.engine.finishOpening(world.work, succeeds: false)
     await suspendUntil("the notice") { world.host.toasts.current?.text == "The Work profile didn't open" }
     XCTAssertEqual(world.set.littleArkts.map(\.profile), [.default], "they never open in another profile")
-    XCTAssertEqual(world.records.pages.map(\.title), ["Plain"])
+    XCTAssertEqual(world.records.pages.map(\.url.path), ["/plain"])
     XCTAssertEqual(archived.values.sorted(), ["Little", "peek"], "as closed Little Arkt windows are")
     XCTAssertTrue(world.set.canReopenClosedLittleArkt)
     world.set.reopenClosedLittleArkt()

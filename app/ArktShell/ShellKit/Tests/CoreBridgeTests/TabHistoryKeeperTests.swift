@@ -323,7 +323,7 @@ import Testing
     try await ListForgettingHistory(memory, keeper: keeper)
       .delete(matching: BrowsingHistoryQuery(text: "b"), listedAt: nil)
     #expect(keeper.addresses() == [Self.page("a"), Self.page("c")])
-    keeper.listChanged(list(["a", "b", "c"], at: 1), of: node)
+    keeper.listChanged(list(["a", "b", "c"], at: 2), of: node)
     #expect(keeper.addresses() == [Self.page("a"), Self.page("c")], "an open tab does not bring it back")
     memory.record(Self.page("b"))
     await eventually { keeper.addresses().contains(Self.page("b")) }
