@@ -142,6 +142,13 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public var holdsCommits = false
   /// The loads that have not committed: the tab as it was before.
   private var heldLoads: [TabID: (before: TabSnapshot, history: (back: [HistoryEntry], forward: [HistoryEntry]))] = [:]
+  /// Clearing browsing data (#637): nil until a test sets an `InMemoryDataClearing`.
+  public var dataClearing: (any EngineDataClearing)?
+  /// The data of the profiles beside Default.
+  public var dataClearingOfProfiles: [EngineProfileID: any EngineDataClearing] = [:]
+  public func dataClearing(of profile: EngineProfileID) -> (any EngineDataClearing)? {
+    profile == .default ? dataClearing : dataClearingOfProfiles[profile]
+  }
   /// The histories of the other open profiles, each made on first use (`pageHistory(of:)`).
   var profileHistories: [EngineProfileID: MemoryBrowsingHistory] = [:]
   /// Tabs whose page info panel is open, from `pageInfoDidOpen(tab:)` until `pageInfoDidClose(tab:)` (#782).

@@ -1,11 +1,13 @@
 import CoreTestSupport
 import EngineAPI
+import EngineAPITestSupport
 import Foundation
 import SidebarModel
 import Synchronization
 import Testing
 
 @testable import CoreBridge
+@testable import ShellUI
 
 /// The lists `TabHistoryKeeper` keeps, forgets and writes (#612). No wall-clock waits: the delay is a `ManualSleeper`.
 @MainActor
@@ -236,6 +238,137 @@ import Testing
     #expect(keeper.flushBlocking(atMost: nil))
     #expect(names(world.store.lists[open]) == ["both", "a"])
     #expect(world.store.lists[closed] == nil)
+  }
+
+  // MARK: Clear browsing data (#637)
+
+  /// An engine whose clearing takes the history it keeps, once `end` is called.
+  @MainActor private final class Clearing {
+    let engine = InMemoryEngine()
+    let data = InMemoryDataClearing([.init(.history, at: .now), .init(.cookies, at: .now)])
+    let clearers: BrowsingDataClearers
+    private var held: CheckedContinuation<Void, Never>?
+    var isWaiting: Bool { held != nil }
+
+    init(note: RunningClearingNote = .ephemeral(), of profile: EngineProfileID = .default) {
+      if profile == .default { engine.dataClearing = data } else {
+        engine.dataClearing = InMemoryDataClearing()
+        engine.dataClearingOfProfiles[profile] = data
+      }
+      clearers = BrowsingDataClearers(engine: engine, note: note)
+      data.beforeAnswer = { [unowned self] call in
+        await withCheckedContinuation { held = $0 }
+        guard case .clear(let kinds, _) = call, kinds.subtracting(data.failing).contains(.history) else { return }
+        try? await engine.pageHistory.delete(matching: BrowsingHistoryQuery(), listedAt: nil)
+      }
+    }
+
+    func start(_ kinds: Set<ClearableData>, since: Date? = nil,
+               of profile: EngineProfileID = .default) {
+      let request = BrowsingDataClearer.Request(kinds: kinds, range: since == nil ? .allTime : .lastHour, since: since)
+      clearers.clearer(of: profile)?.clear(request) { _ in }
+    }
+    func end() { held?.resume(); held = nil }
+  }
+
+  /// The history first: asked before the engine is done, it would still list what is about to go, and the open tab's
+  /// list would be saved again.
+  @Test func everythingClearedLeavesNoSavedList() async throws {
+    let world = World(), clearing = Clearing()
+    let (open, closed) = (try world.tab("a"), try world.tab("x"))
+    let stored = [closed: try saved(["x", "y"], at: 0)]
+    world.store.state.withLock { $0.lists = stored }
+    let keeper = world.keeper(stored)
+    for name in ["a", "b", "x", "y"] { clearing.engine.pageHistory.record(Self.page(name), at: world.now) }
+    keeper.follow(clearing.engine.pageHistory)
+    keeper.follow(clearing.clearers, atMost: nil)
+    keeper.listChanged(list(["a", "b"], at: 1), of: open)
+    #expect(keeper.flushBlocking(atMost: nil))
+    clearing.start([.history, .cookies, .cache, .downloads])
+    await eventually { clearing.isWaiting }
+    #expect(world.store.lists.count == 2, "nothing goes before the engine is done")
+    clearing.end()
+    await eventually { clearing.clearers.clearer()?.isClearing == false }
+    #expect(keeper.flushBlocking(atMost: nil))
+    #expect(world.store.lists.isEmpty)
+    for _ in 0..<100 { await Task.yield() }
+    #expect(keeper.addresses().isEmpty, "and none comes back from the open tab")
+  }
+
+  @Test(arguments: [true, false])
+  func theListsStayWhenTheHistoryDoes(_ isAsked: Bool) async throws {
+    let world = World(), clearing = Clearing()
+    let node = try world.tab("a")
+    let keeper = world.keeper([node: try saved(["a", "b"], at: 0)])
+    keeper.follow(clearing.clearers, atMost: nil)
+    if isAsked { clearing.data.failing = [.history] }
+    clearing.start(isAsked ? [.history, .cookies] : [.cookies])
+    await eventually { clearing.isWaiting }
+    clearing.end()
+    await eventually { clearing.clearers.clearer()?.isClearing == false }
+    #expect(keeper.addresses() == [Self.page("a"), Self.page("b")])
+    #expect(!keeper.needsFlush)
+  }
+
+  /// The app quits while the engine clears the last hour; the next launch has the lists on disk and no engine to ask.
+  @Test func aClearingCutOffByAQuitTakesItsListsAtTheNextLaunch() async throws {
+    let world = World(), note = RunningClearingNote.ephemeral(), clearing = Clearing(note: note)
+    let (old, new) = (try world.tab("a"), try world.tab("x"))
+    let keeper = world.keeper()
+    keeper.follow(clearing.clearers, atMost: nil)
+    keeper.listChanged(list(["a", "b"], at: 1), of: old)
+    world.now += 3_600
+    let hour = world.now
+    keeper.listChanged(list(["x", "y"], at: 1), of: new)
+    clearing.start([.history], since: hour)
+    await eventually { clearing.isWaiting }
+    #expect(keeper.flushBlocking(atMost: nil))
+    #expect(Set(world.store.lists.keys) == [old, new], "the quit saved both")
+
+    world.store.state.withLock { $0.fails = true }
+    let refused = world.keeper(world.store.lists)
+    refused.follow(BrowsingDataClearers(engine: InMemoryEngine(), note: note), atMost: nil)
+    world.store.state.withLock { $0.fails = false }
+    #expect(Set(world.store.lists.keys) == [old, new], "the disk refused")
+
+    let next = world.keeper(world.store.lists)
+    next.follow(BrowsingDataClearers(engine: InMemoryEngine(), note: note), atMost: nil)
+    #expect(Set(world.store.lists.keys) == [old], "on disk before a tab is restored")
+    #expect(next.savedList(of: new, openingAt: Self.page("y")) == nil)
+
+    next.listChanged(list(["x", "z"], at: 1), of: new)
+    let batches = world.store.batches.count
+    world.keeper(world.store.lists).follow(BrowsingDataClearers(engine: InMemoryEngine(), note: note), atMost: nil)
+    #expect(world.store.batches.count == batches, "only once")
+    clearing.end()
+    await eventually { clearing.clearers.clearer()?.isClearing == false }
+  }
+
+  /// With an engine that offers profiles each has its own lists; without, as today, all their pages are in Default.
+  @Test(arguments: [("work", true, ["default"]), ("default", true, ["work"]), ("default", false, [])]
+        as [(String, Bool, Set<String>)])
+  func onlyTheListsOfTheClearedProfileGo(_ profile: String, offersProfiles: Bool, left: Set<String>) async throws {
+    let world = World(), id = EngineProfileID(profile)
+    var nodes: [String: NodeID] = [:]
+    for name in ["default", "work"] {
+      let space = world.sidebar.addSpace(title: name, profile: name)
+      nodes[name] = try world.sidebar.addTab(url: Self.page(name), title: name, in: .today(space))
+    }
+    var lists: [NodeID: SavedTabHistory] = [:]
+    for (name, node) in nodes { lists[node] = try saved([name, "\(name)-2"], at: 0) }
+    let stored = lists
+    world.store.state.withLock { $0.lists = stored }
+    let clearing = Clearing(of: id), engine = clearing.engine
+    engine.offersProfiles = offersProfiles
+    let keeper = world.keeper(stored)
+    keeper.owner = { engine.dataProfile(of: EngineProfileID($0)).rawValue }
+    keeper.follow(clearing.clearers, atMost: nil)
+    clearing.start([.history], of: id)
+    await eventually { clearing.isWaiting }
+    clearing.end()
+    await eventually { clearing.clearers.clearer(of: id)?.isClearing == false }
+    #expect(keeper.flushBlocking(atMost: nil))
+    #expect(Set(nodes.filter { world.store.lists[$0.value] != nil }.keys) == left)
   }
 
   /// The history answers from before a deletion, and the answer comes after it: it names the page that is gone.

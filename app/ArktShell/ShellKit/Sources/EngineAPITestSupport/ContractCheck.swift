@@ -1,6 +1,6 @@
 import EngineAPI
 
-/// Every check of the shared engine contract (rules 1-29, 31-39, 41-45), so the XCTest and Swift Testing suites
+/// Every check of the shared engine contract (rules 1-39, 41-45), so the XCTest and Swift Testing suites
 /// and the in-app runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it
 /// complete.
 public enum ContractCheck: String, CaseIterable, Sendable {
@@ -48,6 +48,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case aRedirectIsNeitherListedNorNamed
   // Rule 29 (#646)
   case fullPageCaptureHoldsTheWholePage, stoppedFullPageCaptureGivesNothing
+  // Rule 30 (#637)
+  case clearingRemovesOnlyTheKindsAsked
   // Rule 31 (#122)
   case pagePromptIsReportedAnsweredAndEndedOnce, pendingPagePromptEndsBeforeItsTabCloses
   case navigationEndsItsPagePrompts
@@ -83,8 +85,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
 
   /// The rules the Chromium engine does not run yet, each with the issue that adds it here.
   public static let chromiumDeferredRules: [Int: Int] = [
-    28: 631, 29: 646, 31: 122, 32: 616, 33: 613, 34: 568, 35: 639, 36: 645, 37: 612, 38: 627, 39: 996, 41: 101, 42: 101,
-    43: 629, 44: 630, 45: 117,
+    28: 631, 29: 646, 30: 637, 31: 122, 32: 616, 33: 613, 34: 568, 35: 639, 36: 645, 37: 612, 38: 627, 39: 996, 41: 101,
+    42: 101, 43: 629, 44: 630, 45: 117,
   ]
   /// Single checks it does not run yet, whatever their rule. The private page: until Incognito windows have a profile
   /// of their own (#557) and the pages of Blank windows, which stay on the normal one, are kept out of its history.
@@ -102,7 +104,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     allCases.compactMap { check in check.chromiumIssue.map { (check, $0) } }
   }
 
-  /// The contract rule (1-29, 31-39, 41-45) the check belongs to, as numbered in `EngineContract`'s documentation.
+  /// The contract rule (1-39, 41-45) the check belongs to, as numbered in `EngineContract`'s documentation.
   public var rule: Int {
     switch self {
     case .createdTabIsListedAndAnnounced, .tabIDsKeepCreationOrder: 1
@@ -145,6 +147,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
          .deletingLeavesWhatCameAfterTheList, .titlesAreFoundByPlainLetters,
          .aRedirectIsNeitherListedNorNamed: 28
     case .fullPageCaptureHoldsTheWholePage, .stoppedFullPageCaptureGivesNothing: 29
+    case .clearingRemovesOnlyTheKindsAsked: 30
     case .pagePromptIsReportedAnsweredAndEndedOnce, .pendingPagePromptEndsBeforeItsTabCloses,
          .navigationEndsItsPagePrompts: 31
     case .cookieBlockingIsReadBackAndResetForgetsTheChoice, .safeBrowsingIsReadBackAndResetForgetsTheChoice,
@@ -247,6 +250,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .aRedirectIsNeitherListedNorNamed: try await EngineContract.aRedirectIsNeitherListedNorNamed(h)
     case .fullPageCaptureHoldsTheWholePage: try await EngineContract.fullPageCaptureHoldsTheWholePage(h)
     case .stoppedFullPageCaptureGivesNothing: try await EngineContract.stoppedFullPageCaptureGivesNothing(h)
+    case .clearingRemovesOnlyTheKindsAsked: try await EngineContract.clearingRemovesOnlyTheKindsAsked(h)
     case .pagePromptIsReportedAnsweredAndEndedOnce:
       try await EngineContract.pagePromptIsReportedAnsweredAndEndedOnce(h)
     case .pendingPagePromptEndsBeforeItsTabCloses:

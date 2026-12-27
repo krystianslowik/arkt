@@ -164,6 +164,9 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
   /// a restart.
   public var offersBrowsingHistory = false
   public var browsingHistory: (any EngineBrowsingHistory)? { offersBrowsingHistory ? pageHistory : nil }
+  /// Clearing browsing data (#637): not available. The app can run on this engine, and it must not offer to clear what
+  /// it does not clear; a test sets a stand-in.
+  public var dataClearing: (any EngineDataClearing)?
   let hub = EngineEventHub()
   public private(set) var windowIDs: [EngineWindowID] = []
   private var hosts: [EngineWindowID: any EngineWindowHosting] = [:]

@@ -928,10 +928,31 @@ final class HistoryInLibraryTests: XCTestCase {
     await open()
     XCTAssertTrue(section.clearLink.isHidden)
     var asked: NSWindow?
-    section.clearBrowsingData = { asked = $0 }
+    section.clearBrowsingData = { window, _ in asked = window }
     XCTAssertFalse(section.clearLink.isHidden)
     section.clearLink.performClick(nil)
     XCTAssertTrue(asked === library.window)
+  }
+
+  /// With one profile the sheet names none.
+  func testTheLinkClearsTheOnlyProfile() async throws {
+    visit("a")
+    await open()
+    section.clearBrowsingData(with: BrowsingDataClearers(engine: InMemoryEngine()))
+    XCTAssertTrue(section.clearLink.isHidden, "the engine cannot clear")
+
+    let engine = InMemoryEngine(), data = InMemoryDataClearing([.init(.history, at: .now)])
+    engine.dataClearing = data
+    section.clearBrowsingData(with: BrowsingDataClearers(engine: engine))
+    XCTAssertFalse(section.clearLink.isHidden)
+    section.clearLink.performClick(nil)
+    let window = try XCTUnwrap(library.window)
+    let sheet = try XCTUnwrap(window.attachedSheet?.windowController as? ClearBrowsingDataSheet)
+    XCTAssertNil(sheet.content.profileLabel)
+    await browserDataImportUntil("the count") { sheet.model.state.estimate != nil }
+    sheet.content.clearButton.performClick(nil)
+    await browserDataImportUntil("the sheet closing") { window.attachedSheet == nil }
+    XCTAssertTrue(data.entries.isEmpty)
   }
 
   // MARK: Many pages
@@ -1013,7 +1034,7 @@ final class HistoryInLibraryTests: XCTestCase {
   func testNothingOverlapsInTheSmallestWindow() async throws {
     visit("a", title: String(repeating: "A long title ", count: 20))
     await open()
-    section.clearBrowsingData = { _ in }
+    section.clearBrowsingData = { _, _ in }
     let window = try XCTUnwrap(library.window)
     window.setContentSize(NSSize(width: 640, height: 420))
     section.tableView.selectRowIndexes([1], byExtendingSelection: false)

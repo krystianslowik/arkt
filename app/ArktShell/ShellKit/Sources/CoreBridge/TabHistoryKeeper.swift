@@ -187,6 +187,20 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
     write()
   }
 
+  /// Follows Clear browsing data (#637), so no saved list names a page that was cleared: after each clearing, and now,
+  /// for one that a quit cut off. Call it before any tab is restored. `timeout`: how long the launch waits for that.
+  public func follow(_ clearers: BrowsingDataClearers, atMost timeout: Duration?) {
+    let forget = { @MainActor [weak self] (cleared: BrowsingDataClearers.Cleared) in
+      guard cleared.kinds.contains(.history) else { return }
+      self?.forgetLists(of: cleared.profile.rawValue, changedSince: cleared.since)
+    }
+    clearers.onCleared = forget
+    clearers.finishCutOff { cleared in
+      forget(cleared)
+      return flushBlocking(atMost: timeout)
+    }
+  }
+
   /// Clear browsing data with History chosen: every list of `profile` that changed since `date` goes, on disk at once;
   /// nil: all. That can be more than was visited since then, and leaves nothing of it; what the history still lists is
   /// saved again from the tabs that are open. Call it only after the engine has cleared the history: until then that

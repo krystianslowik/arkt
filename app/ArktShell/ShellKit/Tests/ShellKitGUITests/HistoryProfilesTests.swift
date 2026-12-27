@@ -395,4 +395,29 @@ final class HistoryProfilesTests: XCTestCase {
     XCTAssertEqual(pages, ["home", "shared"])
     XCTAssertEqual(section.shownProfile?.id, .default)
   }
+
+  // MARK: Clear browsing data (#637)
+
+  /// The link clears the profile whose history shows, and the sheet names it.
+  func testTheLinkClearsTheProfileShown() async throws {
+    let engine = InMemoryEngine()
+    let data = [EngineProfileID.default, work].map { _ in InMemoryDataClearing([.init(.history, at: .now)]) }
+    engine.dataClearing = data[0]
+    engine.dataClearingOfProfiles[work] = data[1]
+    front = work
+    try await open()
+    section.clearBrowsingData(with: BrowsingDataClearers(engine: engine))
+    let window = try XCTUnwrap(library.window)
+    for (index, name) in [(1, "Work"), (0, "Default")] {
+      if index == 0 { await pick(0) }
+      section.clearLink.performClick(nil)
+      let sheet = try XCTUnwrap(window.attachedSheet?.windowController as? ClearBrowsingDataSheet)
+      XCTAssertEqual(sheet.content.profileLabel?.stringValue, "Profile: \(name)")
+      await browserDataImportUntil("the count") { sheet.model.state.estimate != nil }
+      XCTAssertEqual(data[0].entries.count, 1, "not cleared by the other profile's sheet")
+      sheet.content.clearButton.performClick(nil)
+      await browserDataImportUntil("the sheet closing") { window.attachedSheet == nil }
+      XCTAssertTrue(data[index].entries.isEmpty)
+    }
+  }
 }

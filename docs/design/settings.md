@@ -78,7 +78,7 @@ engine bridge), **out** (deliberately not offered; see section 9).
 | Privacy | Block third-party cookies | toggle | Chromium cookie controls (the engine keeps the value and the default), for every profile | on | built in the shell (#616), hidden until the engine offers it | none (Chromium) |
 | Privacy | Block cookie banners | toggle | not identified in Arc | off | planned | BH-212 |
 | Privacy | Safe Browsing | popup: Enhanced / Standard / No protection, only the levels that work in the build | Chromium `safebrowsing.*` (kept by the engine), for every profile | Standard protection | built in the shell (#616), hidden until the engine offers it; whether a public build may carry the key it needs is open (pages brief, section 4.2) | none (Chromium) |
-| Privacy | Clear browsing data | button "Clear..." (opens a sheet: time range + kinds) | Chromium browsing data remover | n/a | engine, planned | none |
+| Privacy | Clear browsing data | button "Clear..." (opens a sheet: time range + kinds) | Chromium browsing data remover | n/a | shell side built (#637), hidden until the engine can clear | none |
 | Privacy | Send crash reports | toggle (Crash reports section) | `crashReportsEnabled` | off | built (#129); engine crashes follow in #447 | section 5 of the design plan |
 | Privacy | Send a crash report | pill "Send Crash Report", enabled while the switch is on and a report is kept; opens a prefilled GitHub issue in the browser | local reports in `<data folder>/CrashReports` | n/a | built (#129) | section 5 of the design plan |
 | Sites | When a site has no setting of its own: Location, Camera, Microphone, Notifications, Pop-ups and redirects | popup Ask / Block, Pop-ups: Allow / Block; an Allow stored elsewhere is shown, but not offered | Chromium default content settings (kept by the engine), for every profile | Ask (Pop-ups: Block) | built in the shell (#629), hidden until the engine offers them | none (Chromium) |
@@ -163,8 +163,10 @@ Default browser: "Make Default" calls `NSWorkspace.setDefaultApplication(at:toOp
 then shows its own confirmation, which Arkt does not draw. The row updates when the app becomes active again
 (`NSApplication.didBecomeActiveNotification`), not on a timer.
 
-Clear browsing data and Reset all settings open a sheet on the Settings window, built from the shared dialog sheet
-in `docs/design/alerts-sheets-toasts.md` (destructive button: "Clear Data" / "Reset Settings").
+Reset all settings opens the shared dialog sheet of `docs/design/alerts-sheets-toasts.md` on the Settings window
+(destructive button: "Reset Settings"). Clear browsing data opens a sheet of its own
+(`design/clear-browsing-data/README.md`; destructive button: "Clear Data"). Its row, in the group "Data", shows only
+while the engine can clear (`EngineClient.dataClearing`); until then the pane's last line says it is coming.
 
 ## 4. Layout spec (pt)
 

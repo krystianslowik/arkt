@@ -10,13 +10,14 @@ extension SettingsWindowController {
 
   /// Without "profiles" once the engine has them (#611).
   private func comingLaterText(in pane: SettingsPane) -> String? {
-    pane == .spaces && offeredProfiles != nil
-      ? "choosing where links open." : Self.comingLater(in: pane, shown: shownEngineRows)
+    if pane == .spaces, offeredProfiles != nil { return "choosing where links open." }
+    return Self.comingLater(in: pane, shown: shownEngineRows, canClearBrowsingData: services.browsingDataClearer != nil)
   }
 
   /// What `pane` does not have yet. When a feature arrives, its row appears and its words leave the line; nil: no line.
   /// `shown`: the rows the engine offers already.
-  static func comingLater(in pane: SettingsPane, shown: Set<EngineRow> = []) -> String? {
+  static func comingLater(in pane: SettingsPane, shown: Set<EngineRow> = [],
+                          canClearBrowsingData: Bool = false) -> String? {
     switch pane {
     case .general: "choosing what opens at launch, and automatic updates."
     case .spaces: "profiles, and choosing where links open."
@@ -24,16 +25,18 @@ extension SettingsWindowController {
     case .privacy:
       sentence([shown.contains(.thirdPartyCookies) ? nil : "tracking protection",
                 shown.contains(.safeBrowsing) ? nil : "Safe Browsing",
-                shown.contains(.defaultPermissions) ? nil : "default site permissions", "clearing browsing data"])
+                shown.contains(.defaultPermissions) ? nil : "default site permissions",
+                canClearBrowsingData ? nil : "clearing browsing data"])
     case .advanced: "Picture in Picture for videos, and dragging the window from a page."
     case .shortcuts, .extensions, .sites: nil
     }
   }
 
-  /// "a, b and c."
-  private static func sentence(_ parts: [String?]) -> String {
+  /// "a, b and c."; nil when nothing is left to name.
+  private static func sentence(_ parts: [String?]) -> String? {
     let words = parts.compactMap(\.self)
-    guard let last = words.last, words.count > 1 else { return (words.last ?? "") + "." }
+    guard let last = words.last else { return nil }
+    guard words.count > 1 else { return last + "." }
     return words.dropLast().joined(separator: ", ") + " and " + last + "."
   }
 
@@ -93,7 +96,7 @@ extension SettingsWindowController {
     return button
   }
 
-  private func destructive(_ pane: SettingsPane, _ setting: String, _ title: String,
+  func destructive(_ pane: SettingsPane, _ setting: String, _ title: String,
                            action: (@MainActor () -> Void)? = nil) -> ArchivePillButton {
     let button = ArchivePillButton(style: .destructive, title: title)
     if let action {
@@ -200,6 +203,7 @@ extension SettingsWindowController {
     refreshDefaultBrowserRow()
     importButton?.isEnabled = services.canImportBrowserData()
     refreshEnginePreferences()
+    refreshClearBrowsingDataRow()
   }
 
   // MARK: Spaces and Profiles
@@ -416,7 +420,7 @@ extension SettingsWindowController {
   // MARK: Privacy and Security
 
   private func privacyBlocks() -> [SettingsBlockView] {
-    [passwordsSection()].compactMap { $0 } + trackingBlocks() + [crashReportsSection()]
+    [passwordsSection()].compactMap { $0 } + trackingBlocks() + clearBrowsingDataBlocks() + [crashReportsSection()]
   }
 
   /// The list opens in a tab, where macOS asks before it shows a password (#632).

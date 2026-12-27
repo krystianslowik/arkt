@@ -107,6 +107,8 @@ final class EnginePreferenceRowsTests: XCTestCase {
     let controller = make(InMemoryPreferences())
     XCTAssertEqual(sections(controller), ["Tracking", "Crash reports"])
     XCTAssertEqual(comingLater(controller, .privacy), "Coming later: clearing browsing data.")
+    XCTAssertNil(SettingsWindowController.comingLater(in: .privacy, shown: Set(SettingsWindowController.EngineRow.allCases),
+                                                      canClearBrowsingData: true), "nothing is left to come")
   }
 
   /// Sites holds two parts that come on their own: the defaults, then the list. With neither there is no pane.

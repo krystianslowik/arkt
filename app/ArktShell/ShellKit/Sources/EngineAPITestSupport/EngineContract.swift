@@ -444,6 +444,10 @@ public struct EngineHarness {
 ///     checked: when that happens is the engine's timing). Not applicable to an engine whose `pageCapture` is nil or
 ///     does not capture full pages. Needs `showPage`.
 ///
+/// 30. Clearing browsing data (#637). `clear` removes the kinds it is asked for and no other, and has removed them when
+///     it returns: the next estimate counts none. What is older than the start date stays. It names the kinds it could
+///     not remove. Open tabs stay. Not applicable to an engine whose `dataClearing` is nil.
+///
 /// 31. Page prompts (#122). What a page asks for is reported with `.pagePromptRequested` and is over with exactly one
 ///     `.pagePromptEnded`: after one answer, before the `.tabClosed` of its tab, or with a navigation that starts after
 ///     it. Only the offer to save a password outlives one: a sign-in is followed by a navigation. An answer that does
@@ -565,7 +569,7 @@ public struct EngineHarness {
 ///     with `.playbackChanged`; a page without a player ignores the commands. A muted page keeps
 ///     its state and can be paused. Needs `useMedia`, `playVideo` (one video with sound, over 5 seconds) and
 ///     `crashTab`; the commands are not applicable to an engine whose `media` is nil.
-///     (Rules 30, 40 and 42 belong to other open work.)
+///     (Rule 40 belongs to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

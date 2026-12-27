@@ -137,6 +137,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   var siteChangesOnNextTurn: (@MainActor (@escaping @MainActor () -> Void) -> Void)?
   /// A reset's question while it shows (#617: all settings, all shortcuts; #629: one site).
   var resetSheet: DialogSheet?
+  /// Clear browsing data (#637), while the engine can clear.
+  var clearBrowsingDataRow: SettingsRowView?
   /// Settings > Extensions (#600): the engine's observation while the window is open, the extension whose details
   /// show, what the pane shows (it rebuilds only when that changes), the developer mode switch, the remove sheet and
   /// the load error while they show, and the unpacked load in flight (tests await it).

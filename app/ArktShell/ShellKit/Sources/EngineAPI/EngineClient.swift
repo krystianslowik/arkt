@@ -423,6 +423,17 @@ public protocol EngineClient: AnyObject {
   /// answer: nil for every profile but Default.
   func browsingHistory(of profile: EngineProfileID) -> (any EngineBrowsingHistory)?
 
+  // MARK: Clearing browsing data (#637, EngineDataClearing.swift)
+
+  /// Counts and clears browsing data; nil for an engine that cannot, so the shell offers no Clear browsing data.
+  /// Default: nil.
+  var dataClearing: (any EngineDataClearing)? { get }
+
+  /// The same for `profile`: for Default the object of `dataClearing`, for another profile one of its own, which leaves
+  /// the others alone, also their downloads (`DownloadItem.profile`). Nil while the engine has no data of
+  /// that profile to clear. Default: nil for all but Default.
+  func dataClearing(of profile: EngineProfileID) -> (any EngineDataClearing)?
+
   // MARK: Bookmarks (#639, EngineBookmarks.swift)
 
   /// At most `limit` bookmarks of Default in which every word of `text` starts a word of the title, the address or

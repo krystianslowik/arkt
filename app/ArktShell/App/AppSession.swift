@@ -43,6 +43,8 @@ final class AppSession {
   private lazy var historySuggestions = ProfileHistorySuggestions(engine: engine)
   /// The tabs' back and forward lists (#612); nil for an engine that cannot restore them, or without their file.
   private let tabHistories: TabHistoryKeeper?
+  /// Clears browsing data, per profile (#637).
+  private let browsingDataClearers: BrowsingDataClearers
   let importer: ArcImportCoordinator
   /// Archive and restore: the model first, then an outbox to `archiveStore` (decision 11).
   let archive: ArchiveCoordinator
@@ -128,6 +130,10 @@ final class AppSession {
     tabHistories?.owner = { [engine] in engine.dataProfile(of: EngineProfileID($0)).rawValue }   // #101
     tabHistories?.openPages = { [weak windows] in windows?.openPages(of: EngineProfileID($0)) ?? [] }   // #612
     if let history = engine.browsingHistory { tabHistories?.follow(history) }
+    let browsingDataClearers = BrowsingDataClearers(
+      engine: engine, note: RunningClearingNote(defaults: AppEnvironment.userDefaults))
+    self.browsingDataClearers = browsingDataClearers
+    tabHistories?.follow(browsingDataClearers, atMost: Self.tabListFlushTimeout)                // #637
     let archiveStore = ArchiveStore(database: state.database)
     let settingsStore = SettingsStore(database: state.database)
     self.archiveStore = archiveStore
@@ -455,7 +461,7 @@ final class AppSession {
   }
 
   /// The Library's History (#631), made with its window; nil for an engine without one to read. Its Clear browsing data
-  /// link stays hidden until that sheet exists (#637).
+  /// link clears the profile shown (#637); it is hidden while the engine cannot clear.
   private func makeHistorySection() -> HistorySectionController? {
     guard let history = engine.browsingHistory else { return nil }
     let section = HistorySectionController(
@@ -469,6 +475,7 @@ final class AppSession {
       if !isBehind { window.showWindow(nil) }
       window.openFromHistory(visit.url, title: visit.title, of: section?.shownProfile?.id, inBackground: isBehind)
     }
+    section.clearBrowsingData(with: browsingDataClearers)
     return section
   }
 
@@ -617,6 +624,7 @@ final class AppSession {
     services.passwordPage = { [engine] in engine.pagePrompts?.passwordPage }               // #632
     services.spaces = { [weak self] in self.map { SettingsSpaceSummary.list(from: $0.source) } ?? [] }
     services.archiveRows = archiveSettings.settingsRows                                // #448
+    services.browsingDataClearer = browsingDataClearers.clearer()                       // #637
     services.profiles = profiles                                                       // #611
     services.enginePreferences = engine.preferences                                    // #616, #628, #629
     return services
