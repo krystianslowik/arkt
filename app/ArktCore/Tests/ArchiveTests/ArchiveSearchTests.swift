@@ -17,9 +17,11 @@ struct ArchiveSearchTests {
     ("CAFÉ", "cafe"),
     ("ｆｕｌｌ", "full"),
     ("Mixed Case", "mixed case"),
+    ("\u{17B}\u{F3}\u{141}w", "zolw"),
+    ("\u{C6}sir, Stra\u{DF}e", "aesir, strasse"),
   ])
   func foldIgnoresCaseDiacriticsAndWidth(_ input: String, _ folded: String) {
-    #expect(ArchiveSearch.fold(input) == folded)
+    #expect(SearchFold.name(input) == folded)
   }
 
   @Test func queryTrimsWhitespaceAndFolds() {
@@ -41,6 +43,13 @@ struct ArchiveSearchTests {
                  "deep.example"] {
       #expect(text.contains(part), "\(part)")
     }
+  }
+
+  /// #1262: a title is found by plain letters, an address with such a letter is not.
+  @Test func anAddressKeepsItsLetters() {
+    #expect(SearchFold.address("https://\u{141}\u{D3}dz.example") == "https://\u{142}odz.example")
+    let text = ArchiveSearch.searchText(of: Self.tab("\u{141}\u{F3}d\u{17A}", "https://map.example", custom: "\u{D8}l"))
+    #expect(text == "ol\nlodz\nhttps://map.example")
   }
 
   @Test func matchesAreFoldedSubstrings() throws {
