@@ -111,6 +111,31 @@ final class ProfileWindowTests: XCTestCase {
     waitUntil("Home's tab is back") { f.window.currentNode == f.homeTabs[0] }
   }
 
+  /// The media tray lists what plays or records at the back, and a press brings its Space with its profile (#117).
+  func testTheMediaTrayReachesThePagesOfTheOtherProfile() throws {
+    let f = try makeFixture()
+    f.window.peek.reduceMotion = { true }
+    let song = try f.load(f.officeTabs[1]), source = try f.load(f.officeTabs[0])
+    f.window.peek.open(EngineWorld.url("peek"), from: source)
+    let peek = try XCTUnwrap(f.window.peek.session).tab
+    try f.load(f.homeTabs[0])
+    f.engine.setPlayback(song, TabPlayback(state: .playing))
+    f.engine.setMediaUse(peek, .microphone)
+    let tray = f.window.sidebarController.view.mediaTray
+    XCTAssertEqual(tray.rows.map(\.tab), [peek, song])
+
+    tray.onPress?(peek)
+    waitUntil("the call's Peek is back") { f.window.peek.tabInFront == peek }
+    XCTAssertEqual(f.window.currentTab, source)
+    XCTAssertTrue(f.engine.isInFront(try XCTUnwrap(f.engineWindow(f.work))))
+    XCTAssertEqual(tray.rows.map(\.tab), [song])
+
+    try f.load(f.homeTabs[0])
+    tray.onPress?(song)
+    waitUntil("the song's page is shown") { f.window.currentTab == song }
+    XCTAssertEqual(tray.rows.map(\.tab), [peek])
+  }
+
   /// A page at the back that holds the pointer neither shows its hint nor takes Escape until it is in front (#626).
   func testTheHintOfASiteBelongsToTheProfileInFront() throws {
     let f = try makeFixture()

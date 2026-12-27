@@ -85,7 +85,7 @@ extension ShellWindowController {
     if let node = nodeByTab[tab] {
       activateByKeyboard(node)                                      // and its row scrolls into view
     } else if let source = hiddenPeekSource(of: tab) {
-      showPage(ofHiddenPeek: source)
+      showPage(ofHiddenPeek: source, in: frontSlot)                 // asked for here: its Space comes now (#101)
     }
   }
 
