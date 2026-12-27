@@ -126,6 +126,34 @@ final class ArchiveSearchWindowTests: XCTestCase {
     XCTAssertTrue(field.window?.firstResponder === editor)
   }
 
+  /// AppKit changes the text on Undo and Redo without telling the field: the x follows it all the same.
+  func testTheClearButtonFollowsUndoAndRedo() throws {
+    let field = shownField(""), button = field.clearButton
+    let window = try XCTUnwrap(field.window)
+    window.makeFirstResponder(field)
+    // Typed without ending the step, as by hand: the clearing must not join it.
+    let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+    for character in "fern" {
+      editor.insertText(String(character), replacementRange: NSRange(location: editor.string.utf16.count, length: 0))
+    }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    button.performClick(nil)
+    XCTAssertEqual(field.stringValue, "")
+    XCTAssertTrue(button.isHidden)
+
+    window.sendEdit("undo:")
+    XCTAssertEqual(field.stringValue, "fern", "one Undo takes back the clearing, not the typing before it")
+    XCTAssertFalse(button.isHidden)
+    window.sendEdit("redo:")
+    XCTAssertEqual(field.stringValue, "")
+    XCTAssertTrue(button.isHidden)
+
+    window.sendEdit("undo:")
+    window.sendEdit("undo:")
+    XCTAssertEqual(field.stringValue, "", "the typing is taken back too")
+    XCTAssertTrue(button.isHidden)
+  }
+
   private static func row(_ title: String, kind: ArchiveRowKind = .tab(URL(string: "https://a.example")),
                           children: [ArchiveChildRow] = []) -> ArchiveRow {
     .sample(title, kind: kind, children: children)

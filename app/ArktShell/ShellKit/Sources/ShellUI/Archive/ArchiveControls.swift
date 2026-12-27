@@ -399,6 +399,9 @@ final class ArchiveSearchField: NSSearchField {
     clearButton.isHidden = true
     clearButton.frame = ArchiveSearchFieldCell.clearRect(in: bounds)
     addSubview(clearButton)
+    for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+      NotificationCenter.default.addObserver(self, selector: #selector(undoneOrRedone(_:)), name: name, object: nil)
+    }
     restyle()
   }
 
@@ -407,13 +410,22 @@ final class ArchiveSearchField: NSSearchField {
 
   override var mouseDownCanMoveWindow: Bool { false }
 
-  override var stringValue: String { didSet { clearButton.isHidden = stringValue.isEmpty } }
+  override var stringValue: String { didSet { showClearButtonWithText() } }
   override var isEnabled: Bool { didSet { clearButton.isEnabled = isEnabled } }
 
   override func textDidChange(_ notification: Notification) {
     super.textDidChange(notification)
-    clearButton.isHidden = stringValue.isEmpty
+    showClearButtonWithText()
   }
+
+  /// AppKit changes the text on Undo and Redo without `textDidChange`. Every undo manager reports here: only the one
+  /// of this field's editor counts.
+  @objc private func undoneOrRedone(_ notification: Notification) {
+    guard let manager = currentEditor()?.undoManager, manager === notification.object as? UndoManager else { return }
+    showClearButtonWithText()
+  }
+
+  private func showClearButtonWithText() { clearButton.isHidden = stringValue.isEmpty }
 
   override func setFrameSize(_ newSize: NSSize) {
     super.setFrameSize(newSize)
@@ -424,6 +436,8 @@ final class ArchiveSearchField: NSSearchField {
   @objc private func clearPressed(_ sender: Any?) {
     if currentEditor() == nil { window?.makeFirstResponder(self) }
     guard let editor = currentEditor() as? NSTextView else { return }
+    // Its own step: Undo brings the text back instead of taking the typing with it.
+    editor.breakUndoCoalescing()
     editor.insertText("", replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
   }
 
