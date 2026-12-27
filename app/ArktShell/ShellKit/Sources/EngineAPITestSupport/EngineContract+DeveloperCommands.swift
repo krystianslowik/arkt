@@ -139,10 +139,11 @@ extension EngineContract {
     guard let commands = engine.developerCommands else { throw ContractNotApplicable(driver: "developerCommands") }
     guard let service = engine.dockedTools else { throw ContractNotApplicable(driver: "dockedTools") }
     let window = engine.createWindow(host: h.makeWindowHost())
-    let id = engine.createTab(url: try h.pageURL("Inspected"), in: window)
-    try await h.settle(engine, id)
     let other = engine.createTab(url: try h.pageURL("Other"), in: window)
     try await h.settle(engine, other)
+    // Created last, so the active one: the shell asks for no other.
+    let id = engine.createTab(url: try h.pageURL("Inspected"), in: window)
+    try await h.settle(engine, id)
     commands.openNetworkInspector(id)
     try await wait("the tools") { service.hasOpenTools(id) }
     try require(!service.hasOpenTools(other), "another tab gets no tools")
