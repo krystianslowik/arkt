@@ -42,7 +42,7 @@ final class TabKeyboardNavigationTests: XCTestCase {
   }
 
   override func tearDown() async throws {
-    controller.window?.orderOut(nil)
+    controller.close()
     controller = nil
   }
 

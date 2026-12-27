@@ -180,6 +180,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   var canReopenClosed: @MainActor () -> Bool = { false }
   /// The clock `lastActiveAt` reads (tests set it).
   var now: @MainActor () -> Date = { Date() }
+  /// Makes Arkt the active app for a row of the Dock menu. Tests replace it.
+  var activateApp: @MainActor () -> Void = { NSApp.comeForward() }
   /// Where Copy Link writes; tests replace it.
   var pasteboard: NSPasteboard = .general
   /// The open main window Open in flies to; nil takes today's path (which opens one).
@@ -616,17 +618,15 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   func bringForward() {
     guard isOpen else { return }
     window.makeKeyAndOrderFront(nil)
-    NSApp.activate()
+    activateApp()
   }
 
   /// Close Little Arkt Windows: the same close as Cmd-W, so the page goes to the Archive and Cmd-Shift-T brings it
   /// back (#355). A hidden window closes without the motion (it would run where nobody sees it), unless its page asks
-  /// before leaving: then it comes forward first, so the prompt is never on a hidden window. `send` decides what a
-  /// window that is not open does, as for Cmd-W: one stuck handed off closes too (#902).
+  /// before leaving: then the window and Arkt come forward first, so the prompt is never hidden or behind another app.
+  /// `send` decides what a window that is not open does, as for Cmd-W: one stuck handed off closes too (#902).
   func closeFromMenu() {
-    if isOpen, !window.isVisible, let shownTab, engine.snapshot(of: shownTab)?.wouldHoldClose == true {
-      window.orderFront(nil)
-    }
+    if let shownTab, engine.snapshot(of: shownTab)?.wouldHoldClose == true { bringForward() }
     requestClose(withMotion: window.isVisible)
   }
 
