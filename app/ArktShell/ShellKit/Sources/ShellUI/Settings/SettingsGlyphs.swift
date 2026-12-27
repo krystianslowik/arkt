@@ -10,8 +10,9 @@ final class SettingsSpaceSwatch: NSView {
   private let gradient = CAGradientLayer()
   private let icon = CATextLayer()
 
-  init(colors: [RGBA], icon spaceIcon: SpaceIconInfo?) {
-    super.init(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+  /// `size`: the side it is drawn at; the emoji follows it.
+  init(colors: [RGBA], icon spaceIcon: SpaceIconInfo?, size: CGFloat = 20) {
+    super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
     wantsLayer = true
     gradient.cornerRadius = SettingsMetrics.swatchRadius
     gradient.cornerCurve = .continuous
@@ -23,7 +24,7 @@ final class SettingsSpaceSwatch: NSView {
     layer?.addSublayer(gradient)
     if case .emoji(let text)? = spaceIcon {
       icon.string = text
-      icon.fontSize = 11
+      icon.fontSize = size > 16 ? 11 : 9
       icon.alignmentMode = .center
       gradient.addSublayer(icon)
     }
@@ -38,7 +39,7 @@ final class SettingsSpaceSwatch: NSView {
     ArchiveMotion.set {
       gradient.frame = bounds
       gradient.borderColor = RGBA.black(0.12).cgColor
-      icon.frame = CGRect(x: 0, y: 3, width: bounds.width, height: 14)
+      icon.frame = CGRect(x: 0, y: (bounds.height - 14) / 2, width: bounds.width, height: 14)
       icon.contentsScale = window?.backingScaleFactor ?? 2
     }
   }

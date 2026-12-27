@@ -53,6 +53,8 @@ final class AppSession {
   /// The archive thresholds Settings edits (#448): each change reaches `autoArchive` at once and is stored. Little
   /// Arkt reads its threshold here (`littleArktThreshold`, 6 hours by default).
   let archiveSettings: ArchiveSettingsModel
+  /// The profiles in Settings (#611).
+  let profiles: ProfilesModel
   /// The archive held an item, or a copy from before an update was kept (#1087), at the last check (Window > Clear
   /// Archive... is enabled then); refreshed off the main actor each time the menu is validated, like
   /// `isArcImportAvailable`.
@@ -153,6 +155,7 @@ final class AppSession {
       state: settingsStore, profiles: { source.sidebar.profiles.map(\.id) })
     archiveSettings.onChange = { [weak autoArchive] in autoArchive?.apply($0) }
     self.archiveSettings = archiveSettings
+    profiles = ProfilesModel(source: source, archive: archive, times: archiveSettings, engine: engine, windows: windows)
     self.faviconStore = faviconStore
     source.onDidChange = { [weak self] sidebar in
       guard let self else { return }
@@ -615,6 +618,7 @@ final class AppSession {
     services.passwordPage = { [engine] in engine.pagePrompts?.passwordPage }               // #632
     services.spaces = { [weak self] in self.map { SettingsSpaceSummary.list(from: $0.source) } ?? [] }
     services.archiveRows = archiveSettings.settingsRows                                // #448
+    services.profiles = profiles                                                       // #611
     return services
   }
 

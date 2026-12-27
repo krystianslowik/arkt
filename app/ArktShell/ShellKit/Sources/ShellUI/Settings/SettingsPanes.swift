@@ -5,7 +5,12 @@ import AppKit
 /// group 5). There is no ad and tracker blocking row (decision 3), and no user-facing "Arc".
 extension SettingsWindowController {
   func blocks(for pane: SettingsPane) -> [SettingsBlockView] {
-    groups(for: pane) + (Self.comingLater(in: pane).map { [SettingsComingLaterView($0)] } ?? [])
+    groups(for: pane) + (comingLaterText(in: pane).map { [SettingsComingLaterView($0)] } ?? [])
+  }
+
+  /// Without "profiles" once the engine has them (#611).
+  private func comingLaterText(in pane: SettingsPane) -> String? {
+    pane == .spaces && offeredProfiles != nil ? "choosing where links open." : Self.comingLater(in: pane)
   }
 
   /// What `pane` does not have yet. When a feature arrives, its row appears and its words leave the line; nil: no line.
@@ -187,6 +192,7 @@ extension SettingsWindowController {
   // MARK: Spaces and Profiles
 
   private func spacesBlocks() -> [SettingsBlockView] {
+    if let profiles = offeredProfiles { return profilesBlocks(profiles) }        // #611
     let spaces = services.spaces()
     let spaceRows: [SettingsBlockView] = spaces.map { space in
       let row = SettingsRowView(label: space.title, caption: space.detail,
@@ -210,17 +216,19 @@ extension SettingsWindowController {
   public static let archiveAfterTitles = ["1 hour", "6 hours", "12 hours", "24 hours", "7 days", "30 days", "Never"]
 
   /// "Archive Today tabs after" (the Default profile, BH-080, BH-081) and "Archive Little Arkt windows after"
-  /// (BH-137). Each choice applies at once.
-  private func archiveRows(_ rows: SettingsArchiveRows) -> [SettingsBlockView] {
+  /// (BH-137). Each choice applies at once. `showsTabs`: the first row; with several profiles each has its own (#611).
+  func archiveRows(_ rows: SettingsArchiveRows, showsTabs: Bool = true) -> [SettingsBlockView] {
     let tabs = popUp(.spaces, "archiveTodayAfter", Self.archiveAfterTitles, rows.tabsAfter())
     tabs.onChange = { title in rows.setTabsAfter(title) }
     let littleArkt = popUp(.spaces, "archiveLittleArktAfter", Self.archiveAfterTitles, rows.littleArktAfter())
     littleArkt.onChange = { title in rows.setLittleArktAfter(title) }
     archiveTabsPopUp = tabs
     archiveLittleArktPopUp = littleArkt
+    let littleArktRow = row("Archive Little Arkt windows after", nil, [littleArkt])
+    guard showsTabs else { return [littleArktRow] }
     return [
       row("Archive Today tabs after", "Tabs you haven\u{2019}t looked at for this long move to the Archive.", [tabs]),
-      row("Archive Little Arkt windows after", nil, [littleArkt]),
+      littleArktRow,
     ]
   }
 

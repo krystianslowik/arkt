@@ -397,7 +397,6 @@ public struct EngineHarness {
 ///     of every window that listed it, announced with `.extensionActionsChanged` on each; with Report abuse off it
 ///     opens no tab. An id the engine does not have changes nothing. Not applicable to an engine without
 ///     `EngineExtensions` or without the `removableExtension` driver.
-///
 /// 28. Browsing history (#631). A page that loaded is listed by `browsingHistory` with its address and title, newest
 ///     first and once a day; a page of a window whose host is private never is, nor does it change the title or the
 ///     icon of a visit. Text matches the starts of words of titles and addresses; in a title "lodz" and "\u{141}\u{F3}d\u{17A}"
@@ -486,6 +485,12 @@ public struct EngineHarness {
 ///     Control-Tab, the tab switcher. A key they do not use, with or without Command, the engine gives to the main menu
 ///     (a command in no menu, as Command-E, stays out of reach), and an unused F6 to `handleUnhandledKeyDown` with the
 ///     inspected tab. Not applicable to an engine whose `dockedTools` is nil.
+///
+/// 41. Deleting a profile (#101, #611). `deleteProfile` is false, and changes nothing, for Default and while a window
+///     of the profile is open. Once its windows are closed it is true, and the profile is not open any more. Not
+///     applicable while `offersProfiles` is false. An engine that offers profiles names the profile of the page that
+///     started a download in `DownloadItem.profile` (needs the `startIn` download driver): Settings does not delete a
+///     profile with a running one.
 ///     (Rules 30 and 32 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except

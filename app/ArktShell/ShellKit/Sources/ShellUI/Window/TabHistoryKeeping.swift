@@ -14,10 +14,11 @@ public protocol TabHistoryKeeping: AnyObject {
 }
 
 extension ShellWindowController {
-  /// The page of `node` with its saved list. Nil without one, in a private window, and when the engine refuses it.
-  func openSavedPage(of node: NodeID, at url: URL) -> TabID? {
+  /// The page of `node` with its saved list, in `window`, the engine window of its profile (#101). Nil
+  /// without a list, in a private window, and when the engine refuses it.
+  func openSavedPage(of node: NodeID, at url: URL, in window: EngineWindowID) -> TabID? {
     guard !isPrivateWindow, let list = tabHistories?.savedList(of: node, openingAt: url) else { return nil }
-    return engine.createTab(history: list, in: ensureEngineWindow())
+    return engine.createTab(history: list, in: window)
   }
 
   func saveTabHistory(of node: NodeID) {

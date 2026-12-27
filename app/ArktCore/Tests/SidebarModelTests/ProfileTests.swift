@@ -100,6 +100,17 @@ struct ProfileTests {
     #expect(sidebar.profiles == [.default])
   }
 
+  /// #129, #611: a crash report carries none of these. "Default" is a word of many symbols, not the user's.
+  @Test func theNamesACrashReportMustNotCarry() throws {
+    var sidebar = Sidebar()
+    let work = try sidebar.addProfile(name: "Client X")
+    sidebar.addSpace(title: "Home")
+    sidebar.addSpace(title: "Office", profile: work)
+    #expect(Set(sidebar.namesToRedact) == ["Home", "Office", "Client X", work])
+    try sidebar.renameProfile(Profile.defaultID, to: "Jo")
+    #expect(Set(sidebar.namesToRedact) == ["Home", "Office", "Client X", work, "Jo"])
+  }
+
   /// Callers that name a profile without adding it first, such as a document before version 7, lose nothing.
   @Test func aNamedProfileAlwaysHasAnEntry() throws {
     var sidebar = Sidebar()

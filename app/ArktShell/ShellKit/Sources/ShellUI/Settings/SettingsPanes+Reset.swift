@@ -38,6 +38,7 @@ extension SettingsWindowController {
     rows.reset()
     archiveTabsPopUp?.show(rows.tabsAfter())
     archiveLittleArktPopUp?.show(rows.littleArktAfter())
+    refreshProfilesPane()                         // each profile's own time (#611)
   }
 
   /// Settings > Shortcuts > Reset All Shortcuts... (maintainer decision 2026-11-16): asks first on the same sheet;

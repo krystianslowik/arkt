@@ -151,7 +151,7 @@ final class WebNotificationRouter: WebNotificationShell {
 
   private func noteWindow(of tab: TabID) {
     guard wasPrivate[tab] != true, let windows, let id = windows.engine.snapshot(of: tab)?.window else { return }
-    if let window = windows.controllers.first(where: { $0.engineWindow == id }) {
+    if let window = windows.controllers.first(where: { $0.engineWindows.contains(id) }) {
       wasPrivate[tab] = window.isPrivateWindow
     } else if let little = windows.littleArkts.first(where: { $0.engineWindow == id }) {
       wasPrivate[tab] = little.isPrivate
