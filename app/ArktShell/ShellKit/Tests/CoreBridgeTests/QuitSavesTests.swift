@@ -65,7 +65,8 @@ struct QuitSavesTests {
       try await stores.write(.onboarding)
     }
     var sidebar = Sidebar()
-    let url = try #require(URL(string: "https://fieldguide.example/"))
+    let first = try #require(URL(string: "https://fieldguide.example/"))
+    let url = try #require(URL(string: "https://fieldguide.example/birds"))
     let node = try sidebar.addTab(url: url, title: "Page", in: .today(sidebar.addSpace(title: "Work")))
     let model = sidebar
     let tabLists = TabHistoryKeeper(lists: [:], saving: stores, sidebar: { model }, sleep: never)
@@ -73,8 +74,13 @@ struct QuitSavesTests {
     thresholds.setLittleArktThreshold(.never)
     boosts.changed("fieldguide.example", to: SiteBoost(site: "fieldguide.example"))
     onboarding.markCompleted()
-    tabLists.listChanged(TabHistoryList(entries: [HistoryEntry(url: url, title: "Page")], current: 0), of: node)
-    #expect(thresholds.hasUnsavedChanges && boosts.hasUnsavedChanges && onboarding.needsFlush && tabLists.needsFlush)
+    let entries = [HistoryEntry(url: first, title: "Start"), HistoryEntry(url: url, title: "Page")]
+    tabLists.listChanged(TabHistoryList(entries: entries, current: 1), of: node)     // one page alone is not saved
+    // Required: with one of them saved already, a slow save would hold the main actor until the bound.
+    try #require(thresholds.hasUnsavedChanges)
+    try #require(boosts.hasUnsavedChanges)
+    try #require(onboarding.needsFlush)
+    try #require(tabLists.needsFlush)
     return QuitSaves(thresholds: thresholds, boosts: boosts, onboarding: onboarding, tabLists: tabLists)
   }
 
@@ -83,7 +89,7 @@ struct QuitSavesTests {
   func aSlowSaveDoesNotKeepTheOthersFromLanding(_ slow: Save) throws {
     let stores = Stores(slow: slow)
     let saves = try unsaved(stores)
-    #expect(saves.flushBlocking(atMost: .seconds(60)))
+    #expect(saves.flushBlocking(atMost: .seconds(10)))
     #expect(Set(stores.landed) == Set(Save.allCases))
     #expect(stores.landed.last == slow)
   }
@@ -93,7 +99,7 @@ struct QuitSavesTests {
   func aSaveThatFailsCountsExceptTheTabLists(_ failing: Save) throws {
     let stores = Stores(failing: failing)
     let saves = try unsaved(stores)
-    #expect(saves.flushBlocking(atMost: .seconds(60)) == (failing == .tabLists))
+    #expect(saves.flushBlocking(atMost: .seconds(10)) == (failing == .tabLists))
     #expect(Set(stores.landed) == Set(Save.allCases).subtracting([failing]))
   }
 
