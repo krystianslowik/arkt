@@ -13,6 +13,7 @@ struct EngineProfileTests {
   private final class SharedHost: EngineWindowHosting {
     let window: NSWindow
     let cardView = NSView()
+    let isPrivate = false
     var forward: EngineCommandForwarding?
     var onCloseRequested: (@MainActor () -> Void)?
     init(_ window: NSWindow) { self.window = window }
