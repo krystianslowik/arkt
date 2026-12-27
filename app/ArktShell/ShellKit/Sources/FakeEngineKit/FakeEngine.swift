@@ -48,8 +48,13 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
     /// Identifies the pending end-of-load step; nil when none is pending.
     var pendingFinish: Int?
     var finishCounter = 0
-    /// Cloned history stacks (nearest last) when this tab was created by `duplicateTab(_:)` (#81, BH-027).
+    /// Cloned history stacks (nearest last) when this tab was created by `duplicateTab(_:)` (#81, BH-027) or
+    /// `createTab(history:in:)` (#612).
     var clonedHistory: (back: [HistoryEntry], forward: [HistoryEntry])?
+    /// The page between the cloned stacks, once it committed, and whether the engine asked for the load under way. A
+    /// page that commits otherwise was opened by the page itself, a link for example, and gets an entry.
+    var clonedPage: HistoryEntry?
+    var isClonedLoad = false
     /// The text and case of the running find, nil when none runs; replies of an ended find are dropped by `findEpoch`.
     var findText: String?
     var findMatchCase = false
@@ -218,6 +223,23 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
     return makeTab(url: url, window: window)
   }
 
+  public var restoresTabHistory: Bool { true }
+
+  /// WebKit takes no list, so the engine keeps it as it does for a duplicate. The page loads at once: a web view does
+  /// not tell that it is shown.
+  @discardableResult
+  public func createTab(history list: TabHistoryList, in window: EngineWindowID) -> TabID? {
+    guard list.entries.indices.contains(list.current) else { return nil }
+    let id = createTab(url: nil, in: window)
+    guard let entry = entries[id] else { return nil }
+    entry.isClonedLoad = true
+    entry.clonedHistory = (back: Array(list.entries[..<list.current]),
+                           forward: Array(list.entries[(list.current + 1)...].reversed()))
+    syncHistory(id)
+    loadURL(list.entries[list.current].url, in: entry.webView)
+    return id
+  }
+
   private func makeTab(url: URL?, window: EngineWindowID?) -> TabID {
     let id = TabID()
     let webView = WKWebView(frame: .zero, configuration: configuration)
@@ -306,6 +328,7 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
     if entry.clonedHistory != nil, let current = entry.snapshot.url, current != url {
       entry.clonedHistory?.back.append(HistoryEntry(url: current, title: entry.snapshot.title))
       entry.clonedHistory?.forward.removeAll()
+      entry.isClonedLoad = true
     }
     loadURL(url, in: entry.webView)
   }
@@ -426,6 +449,7 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
         target = popped
       }
       entry.clonedHistory = stack
+      entry.isClonedLoad = true
       syncHistory(id)
       loadURL(target.url, in: entry.webView)
       return
@@ -453,6 +477,7 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
     guard let sourceEntry = entries[id], let sourceHistory = history(of: id) else { return nil }
     let copy = makeTab(url: nil, window: sourceEntry.snapshot.window)
     guard let copyEntry = entries[copy] else { return nil }
+    copyEntry.isClonedLoad = true
     copyEntry.clonedHistory = (
       back: Array(sourceHistory.back.reversed()),
       forward: Array(sourceHistory.forward.reversed())
@@ -748,10 +773,22 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
     // start: the old page is still shown then, and a cancelled load (a download, a 204) keeps it.
     entry.selectedText = nil
     if reachesHistory(id), let url = entry.webView.url { pageHistory.record(url) }
+    noteClonedCommit(id, entry)
     let host = entry.webView.url?.host()
     guard host != entry.committedHost else { return }
     entry.committedHost = host
     update(id) { $0.faviconData = nil } event: { .faviconChanged(id, nil) }
+  }
+
+  private func noteClonedCommit(_ id: TabID, _ entry: Entry) {
+    guard entry.clonedHistory != nil, let url = entry.webView.url else { return }
+    if !entry.isClonedLoad, let left = entry.clonedPage, left.url != url {
+      entry.clonedHistory?.back.append(left)
+      entry.clonedHistory?.forward.removeAll()
+    }
+    entry.isClonedLoad = false
+    if entry.clonedPage?.url != url { entry.clonedPage = HistoryEntry(url: url) }
+    syncHistory(id)
   }
 
   /// Not a page of a private window (rule 28).
@@ -792,6 +829,8 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
     let title = documentTitle ?? entry.webView.title ?? ""
     update(id) { $0.url = url } event: { .urlChanged(id, url) }
     update(id) { $0.title = title } event: { .titleChanged(id, title) }
+    entry.clonedPage?.title = title
+    entry.isClonedLoad = false
     noteInHistory(id, title: title)
     syncHistory(id)
     update(id) { $0.isLoading = false } event: { .loadingChanged(id, isLoading: false) }

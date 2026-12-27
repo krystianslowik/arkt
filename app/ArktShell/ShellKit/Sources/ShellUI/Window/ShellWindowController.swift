@@ -135,6 +135,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   var handoffPlaceholder: PageNoticeView?
   /// Engine tabs are created lazily, when a sidebar node is first shown (`openEngineTab(for:)`).
   var tabsByNode: [NodeID: TabID] = [:]
+  /// The saved back and forward lists (#612); nil when the engine cannot restore them.
+  public weak var tabHistories: (any TabHistoryKeeping)?
   var nodeByTab: [TabID: NodeID] = [:]
   /// A blank or incognito window (#487): its pages have no sidebar rows, so nothing it opens reaches the shared
   /// sidebar.
@@ -888,7 +890,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     case .held: return nil
     case .notLive: break
     }
-    let tab = engine.createTab(url: url, in: ensureEngineWindow())
+    let tab = openSavedPage(of: node, at: url) ?? engine.createTab(url: url, in: ensureEngineWindow())
     lifecycle.send(.pageOpened)
     tabsByNode[node] = tab
     nodeByTab[tab] = node
@@ -935,6 +937,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     if newURL != nil || newTitle != nil { sidebar.updateTab(node, url: newURL, title: newTitle) }
     if let favicon = snapshot.faviconData { faviconChanged(favicon, for: node) }
     showAudio(of: snapshot, in: node)                               // #364
+    saveTabHistory(of: node)                                        // #612
   }
 
   private func faviconChanged(_ data: Data?, for node: NodeID) {
@@ -1002,6 +1005,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       }
       return
     }
+    saveTabHistory(after: event, of: node)                          // #612
     switch event {
     case .titleChanged(_, let title) where !title.isEmpty:
       sidebar.updateTab(node, url: nil, title: title)
@@ -1063,7 +1067,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       sidebarController.deactivate(node: node)
       return
     case .client, .page, .extension:
-      break
+      if !isPrivateWindow { tabHistories?.pageClosed(of: node) }    // #612
     }
     // The last page of this window closed (#386). Set once the close is handled, after a successor was opened.
     let emptiedWindow = tabsByNode.isEmpty

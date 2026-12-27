@@ -19,6 +19,10 @@ struct InMemoryEngineContractTests {
   @Test func hostChangeClearsFavicon() async throws { try await EngineContract.hostChangeClearsFavicon(harness) }
   @Test func historyMovesBackAndForward() async throws { try await EngineContract.historyMovesBackAndForward(harness) }
   @Test func historyAvailabilityIsReported() async throws { try await EngineContract.historyAvailabilityIsReported(harness) }
+  @Test func aTabOpensWithItsSavedList() async throws { try await EngineContract.aTabOpensWithItsSavedList(harness) }
+  @Test func aListWithoutACurrentEntryOpensNoTab() async throws {
+    try await EngineContract.aListWithoutACurrentEntryOpensNoTab(harness)
+  }
   @Test func historyEntriesAndOffsetNavigation() async throws { try await EngineContract.historyEntriesAndOffsetNavigation(harness) }
   @Test func duplicateTabCopiesURLTitleAndHistory() async throws { try await EngineContract.duplicateTabCopiesURLTitleAndHistory(harness) }
   // Rules 11-16

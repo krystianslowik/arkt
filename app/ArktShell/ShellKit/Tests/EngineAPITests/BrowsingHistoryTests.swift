@@ -34,6 +34,31 @@ struct MemoryBrowsingHistoryTests {
     #expect(try await history.count(matching: .init()) == 2)
   }
 
+  /// #612: after a deletion the shell asks which pages are still in the history.
+  @Test func aPageIsVisitedUntilItsLastVisitGoes() async throws {
+    let (page, other) = (try url("https://a.example/"), try url("https://b.example/"))
+    for hours in [0.0, -48] { history.record(page, at: Self.now.addingTimeInterval(hours * 3_600)) }
+    let visits = try await list()
+    try await history.delete([visits[0]], source: .all)
+    #expect(try await history.visited(among: [page, other]) == [page])
+    try await history.delete([visits[1]], source: .all)
+    #expect(try await history.visited(among: [page, other]).isEmpty)
+  }
+
+  /// #612: a page whose listed visits are deleted is gone, also when a redirect through it is still stored.
+  @Test func aRedirectDoesNotKeepADeletedPage() async throws {
+    let page = try url("https://a.example/")
+    history.record(page, at: Self.now.addingTimeInterval(-48 * 3_600), isListed: false)
+    #expect(try await history.visited(among: [page]).isEmpty)
+    history.record(page)
+    let visits = try await list()
+    #expect(visits.map(\.visited) == [Self.now])
+    #expect(try await history.count(matching: .init()) == 1)
+    #expect(try await history.visited(among: [page]) == [page])
+    try await history.delete(visits, source: .all)
+    #expect(try await history.visited(among: [page]).isEmpty)
+  }
+
   @Test func everyWordMustMatchTheTitleOrTheAddress() async throws {
     history.record(try url("https://flora.example/lichens"), title: "North coast")
     history.record(try url("https://maps.example/"), title: "North ridge")
@@ -155,6 +180,9 @@ struct InMemoryBrowsingHistoryTests {
   }
   @Test func deletingTakesOnlyWhatWasNamed() async throws {
     try await EngineContract.deletingTakesOnlyWhatWasNamed(harness)
+  }
+  @Test func aRedirectIsNeitherListedNorNamed() async throws {
+    try await EngineContract.aRedirectIsNeitherListedNorNamed(harness)
   }
 
   @Test func anEngineOffersNoHistoryUnlessATestAsks() {

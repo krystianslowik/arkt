@@ -46,6 +46,7 @@ public struct EngineHarness {
   /// A page with `occurrences` copies of `EngineContract.findWord` in its text and one link, with the text
   /// `EngineContract.findLinkText`, to `link` (rules 22, 23).
   public typealias FindPage = @MainActor (_ occurrences: Int, _ link: URL) throws -> URL
+  public typealias RedirectingPage = @MainActor (_ engine: any EngineClient, _ target: URL) throws -> URL
   /// The text selected in the page of `id` (`window.getSelection().toString()`).
   public typealias SelectedText = @MainActor (_ engine: any EngineClient, _ id: TabID) async throws -> String
   /// Selects the paragraph of a `findPage` page, or with `selects` false removes the page's selection (rule 34).
@@ -105,6 +106,8 @@ public struct EngineHarness {
   public let crashTab: EngineTabAction?
   /// An extension the engine can uninstall, listed in the given windows (rule 27, #721). Nil: not applicable.
   public let removableExtension: RemovableExtension?
+  /// An address that sends the browser on to `target` (rule 28, #612). Nil: not applicable.
+  public let redirectingPage: RedirectingPage?
 
   public init(makeEngine: @escaping @MainActor () -> any EngineClient,
               pageURL: @escaping @MainActor (String) throws -> URL,
@@ -130,7 +133,8 @@ public struct EngineHarness {
               leaveLink: EngineTabAction? = nil,
               downloads: DownloadDrivers? = nil,
               crashTab: EngineTabAction? = nil,
-              removableExtension: RemovableExtension? = nil) {
+              removableExtension: RemovableExtension? = nil,
+              redirectingPage: RedirectingPage? = nil) {
     self.makeEngine = makeEngine; self.pageURL = pageURL; self.settle = settle
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
     self.engineCreateTab = engineCreateTab; self.engineCloseTab = engineCloseTab
@@ -146,6 +150,7 @@ public struct EngineHarness {
     self.downloads = downloads
     self.crashTab = crashTab
     self.removableExtension = removableExtension
+    self.redirectingPage = redirectingPage
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
@@ -210,6 +215,11 @@ public struct EngineHarness {
         let action = ExtensionAction(id: "contract-removable", name: "Contract removable")
         for window in windows { engine.setExtensionActions(engine.extensionActions(in: window) + [action], in: window) }
         return action.extensionID
+      },
+      redirectingPage: { engine, target in
+        let url = URL(string: "arkt-test://redirect.test/Redirect")!
+        try inMemory(engine).redirects[url] = target
+        return url
       }
     )
   }
@@ -330,8 +340,8 @@ public struct EngineHarness {
 ///     icon of a visit. Text matches the starts of words of titles and addresses. Pages of a list neither repeat nor
 ///     skip a visit and add up to `count(matching:)`. `delete(_:source:)` removes the page's visits of that day and
 ///     source, `delete(matching:)` those the query lists, an interval without its end, and nothing else; observers hear
-///     of both. Not applicable to an engine whose `browsingHistory`
-///     is nil.
+///     of both. `visited(among:)` names the pages a list still shows: a page that only redirected to another one is
+///     neither listed nor named. Not applicable to an engine whose `browsingHistory` is nil.
 ///
 /// 30. Clearing browsing data (#637). `clear` removes the kinds it is asked for and no other, and has removed them when
 ///     it returns: the next estimate counts none. What is older than the start date stays. It names the kinds it could
@@ -340,7 +350,12 @@ public struct EngineHarness {
 /// 34. The page's selection (#568). `selectedText(of:)` is nil until text is selected in the tab's page, then that
 ///     text, and nil again once the user clears it by a click, a new document commits or the tab closes; another tab
 ///     keeps its own. A script that removes the selection is not covered: Chromium may go on reporting the old text.
-///     Needs `findPage` and `selectText`. (Rules 29 and 31 to 33 belong to other open work.)
+///     Needs `findPage` and `selectText`. (Rules 29, 31 to 33, 35 and 36 belong to other work.)
+///
+/// 37. A saved back and forward list (#612). `createTab(history:in:)` opens a tab on the list's current entry with the
+///     entries before and after it as its back and forward list, nearest first; Back and Forward move in it, and
+///     `historyList(of:)` reads the same list again. A list whose index is outside it opens no tab and answers nil. Not
+///     applicable to an engine whose `restoresTabHistory` is false.
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.
