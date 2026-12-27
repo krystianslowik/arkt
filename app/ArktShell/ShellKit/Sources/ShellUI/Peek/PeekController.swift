@@ -506,6 +506,7 @@ public final class PeekController {
     guard let session, let toolbar = overlay?.card.toolbar else { return }
     let snapshot = shell.engine.snapshot(of: session.tab)
     toolbar.urlBar.url = snapshot?.url ?? session.url
+    toolbar.urlBar.mediaUse = snapshot?.mediaUse ?? []
     toolbar.setHistory(canGoBack: snapshot?.canGoBack ?? false, canGoForward: snapshot?.canGoForward ?? false)
   }
 

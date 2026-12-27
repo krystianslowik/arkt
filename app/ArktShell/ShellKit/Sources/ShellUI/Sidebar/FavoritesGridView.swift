@@ -1,4 +1,5 @@
 import AppKit
+import EngineAPI
 
 /// One favorite tile: rounded fill (resting / hovered / current) with a centered 20 pt favicon, and the hover close
 /// (X) in the top trailing corner while a loaded tile is hovered (#82). Frames set in `layout()`; no constraints.
@@ -34,6 +35,13 @@ public final class FavoriteTileView: NSView {
   }
   /// Whether the Favorite's page is loaded in this window; the grid sets it with the `loaded` / `unloaded` value.
   var isLoaded = false
+  /// The Favorite's page uses a camera, a microphone or a shared screen (#117): a green dot in the leading top corner,
+  /// across from the X. The tile has no room for the glyphs; VoiceOver says which.
+  var mediaUse: TabMediaUse = [] {
+    didSet { if mediaUse != oldValue { needsDisplay = true } }
+  }
+  let mediaDot = MediaUseSign.makeDot()
+  static let mediaDotInset: CGFloat = 7
   /// Testing seam: receives every accessibility notification this tile posts. Nil (the default) records nothing.
   var postedNotificationsForTesting: (@MainActor (NSAccessibility.Notification) -> Void)?
 
@@ -146,6 +154,9 @@ public final class FavoriteTileView: NSView {
     layer.backgroundColor = nil
     layer.shadowOpacity = 0
     layer.shadowPath = nil
+    if mediaDot.superlayer !== layer { layer.insertSublayer(mediaDot, above: stackLayer) }
+    mediaDot.isHidden = mediaUse.isEmpty
+    mediaDot.fillColor = MediaUseSign.dotColor.resolve(flavor).cgColor
     CATransaction.commit()
     applyFill()
   }
@@ -197,6 +208,8 @@ public final class FavoriteTileView: NSView {
     CATransaction.setDisableActions(true)
     fillLayer.frame = bounds
     updateFillShadowPath()
+    let dot = MediaUseSign.dotSize
+    mediaDot.frame = CGRect(x: Self.mediaDotInset, y: bounds.height - Self.mediaDotInset - dot, width: dot, height: dot)
     CATransaction.commit()
     let size = SidebarMetrics.favoriteFaviconSize
     faviconView.frame = NSRect(x: ((bounds.width - size) / 2).rounded(), y: ((bounds.height - size) / 2).rounded(),
@@ -332,6 +345,7 @@ public final class FavoriteTileView: NSView {
     isKeyboardFocused = false
     nodeID = nil
     isLoaded = false
+    mediaUse = []
     setSplitStack(nil)                                 // a reused tile never cross-fades from another Favorite
     setCloseAction(nil)
     setCloseButtonShown(false, animated: false)        // no fade on a reused tile
@@ -348,8 +362,8 @@ public final class FavoriteTileView: NSView {
   /// tests read, and VoiceOver does not speak "selected" on a button. "Favorites, current"; "Favorites, loaded";
   /// "Favorites" for a Favorite with no page open.
   public override func accessibilityValueDescription() -> String? {
-    if isCurrent { return "Favorites, current" }
-    return isLoaded ? "Favorites, loaded" : "Favorites"
+    let state = isCurrent ? "Favorites, current" : isLoaded ? "Favorites, loaded" : "Favorites"
+    return mediaUse.spoken.map { "\(state), \($0)" } ?? state
   }
 
   public override func accessibilityPerformPress() -> Bool {
@@ -551,6 +565,8 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
   public var onClose: (@MainActor (NodeID) -> Void)?
   /// Whether the Favorite's page is loaded in this window; only a loaded tile shows the X and the close action.
   public var pageLoadedProvider: (@MainActor (NodeID) -> Bool)?
+  /// What a tab's page uses now (#117).
+  var mediaUseProvider: (@MainActor (NodeID) -> TabMediaUse)?
   /// The address a tab's open page shows, nil without one; the menu's Share goes by it (#362).
   var pageURLProvider: (@MainActor (NodeID) -> URL?)?
   /// A Favorite tile's context menu action (design 3.3); the window runs it.
@@ -796,6 +812,7 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
     tile.nodeID = id
     let isLoaded = hasLoadedPage(id)
     tile.isLoaded = isLoaded
+    tile.mediaUse = (splitPanes(of: id) ?? [id]).reduce(into: []) { $0.formUnion(mediaUseProvider?($1) ?? []) }
     tile.setAccessibilityValue(isLoaded ? AXID.Favorites.loaded : AXID.Favorites.unloaded)
     let action = isLoaded ? RowCloseAction.resolve(id, in: source) : nil
     tile.closeButton.target = self
@@ -808,6 +825,10 @@ public final class FavoritesGridView: NSView, NSCollectionViewDataSource, NSColl
       guard let self, let tile else { return }
       self.accessibilityShowMenu(id, on: tile)
     }
+  }
+
+  private func splitPanes(of id: NodeID) -> [NodeID]? {
+    if case .split? = source.node(id) { source.children(of: .split(id)) } else { nil }
   }
 
   /// A tab's favicon, else its letter tile (the host's first letter) at `size`: a page loading or without a favicon.

@@ -49,7 +49,8 @@ extension ShellWindowController {
     if case .split? = sidebar.parent(of: node) { isPane = true }
     return TabSwitcherRow(node: node, title: HostDisplay.title(title, for: url), favicon: favicon,
                           spaceTitle: spaceInfo?.title,
-                          spaceColor: spaceInfo?.theme.chipColor, isSplitPane: isPane)
+                          spaceColor: spaceInfo?.theme.chipColor, isSplitPane: isPane,
+                          mediaUse: mediaUse(of: engineTab(of: node)))
   }
 
   /// A tab chosen by a keyboard command becomes current and is revealed in the sidebar (BH-018).

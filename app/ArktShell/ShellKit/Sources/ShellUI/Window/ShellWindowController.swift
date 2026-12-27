@@ -237,6 +237,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// The zoom pill's state and its view over the card (#579); see `+Zoom`.
   private(set) lazy var zoomPill = makeZoomPill()
   private(set) lazy var statusPill = makeStatusPillPresenter()
+  private(set) lazy var mediaTray = makeMediaTray()                 // #117; see `+Media`
   /// The crashed tab view over a page whose process went away (#578).
   private(set) lazy var crashedTabs = makeCrashedTabPresenter()
   /// The loading line on the cards (#649); see `+PageLoading`.
@@ -944,7 +945,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 
   /// Events of this window's tabs (`observe(window:)`).
   func handle(_ event: EngineEvent) {
-    defer { refreshEmptyPage() }                                    // #1198: once a successor is shown
+    defer { refreshEmptyPage(); refreshMediaTray() }        // #1198: once a successor is shown
     pageLoading.handle(event)                                       // #649: before the map, as a private page has no row
     switch event {
     case .closeCancelled:                                           // #883: before the map, as a Peek's page has no row
@@ -1187,6 +1188,7 @@ extension ShellWindowController: NSMenuItemValidation {
        [#selector(newSpace(_:)), #selector(newFolder(_:))].contains(action) { return false }          // #1203
     if let enabled = validateCopyLinkMenuItem(menuItem) { return enabled }
     if let enabled = validateShareMenuItem(menuItem) { return enabled }                 // #1171
+    if let enabled = validateMediaMenuItem(menuItem) { return enabled }                 // #117
     if let enabled = validateSplitMenuItem(menuItem) { return enabled }
     if let enabled = validateSpaceMenuItem(menuItem) { return enabled }
     if let enabled = validateSidebarMenuItem(menuItem) { return enabled }

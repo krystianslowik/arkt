@@ -64,6 +64,7 @@ final class PrivatePageRowView: NSView {
   }()
   let muteButton = PrivatePageRowButton()
   let closeButton = PrivatePageRowButton()
+  let mediaSign = MediaUseSign()
   private let background = CALayer()
   var onPress: (@MainActor (TabID) -> Void)?
   var onClose: (@MainActor (TabID) -> Void)?
@@ -101,6 +102,7 @@ final class PrivatePageRowView: NSView {
     closeButton.alphaValue = 0
     closeButton.respondsOnlyWhenVisible = true
     addSubview(closeButton)
+    addSubview(mediaSign)
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
     setAccessibilityIdentifier(AXID.PrivatePages.row)
@@ -123,6 +125,8 @@ final class PrivatePageRowView: NSView {
     titleLabel.stringValue = title
     setAccessibilityLabel(title)
     setAccessibilitySelected(content.isShown)
+    setAccessibilityValue(content.mediaUse.spoken)
+    mediaSign.use = content.mediaUse
     muteButton.isHidden = content.audio == .silent
     muteButton.symbolName = content.audio.symbolName
     muteButton.isLit = content.audio == .muted
@@ -170,6 +174,7 @@ final class PrivatePageRowView: NSView {
     titleLabel.textColor = ShellTokens.primaryText.resolve(flavor).nsColor()
     muteButton.iconFlavor = flavor
     closeButton.iconFlavor = flavor
+    mediaSign.flavor = flavor
     applyFavicon()
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -207,6 +212,7 @@ final class PrivatePageRowView: NSView {
     }
     if isHovered, muteButton.isHidden { trailing = closeButton.frame.minX - SidebarMetrics.closeButtonTitleGap }
     if trailing == bounds.width - Self.buttonTrailing { trailing = bounds.width - Self.padding }
+    if !mediaSign.use.isEmpty { trailing = mediaSign.place(maxX: trailing, midY: bounds.midY) - MediaUseSign.gap }
     let titleX = faviconView.frame.maxX + Self.gap
     let titleHeight = ceil(titleLabel.intrinsicContentSize.height)
     titleLabel.frame = NSRect(x: titleX, y: ((bounds.height - titleHeight) / 2).rounded(),

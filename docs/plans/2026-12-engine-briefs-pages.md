@@ -471,8 +471,10 @@ The hard case is a page control that uses dragging itself, such as a slider at t
   `StopMediaCapturing` with `kDisplayMedia` ends only the sharing. (read in source)
 - `IsBeingMirrored` is the other direction: this tab is what is being shared. (read in source)
 
-**Facade:** event `CaptureStateChanged`, and `isUsingCamera`, `isUsingMicrophone` and `sharedSurface` (none, tab, window, display) on
-the tab.
+**Facade:** event 42, `MediaUseChanged`, and `mediaUse` on the tab: camera, microphone and screen, any of them together.
+"Screen" is one value for a tab, a window and a display, because the shell draws one sign for all three. Report the whole
+value on each change, only when it differs from the last, and nothing after the tab closed. The shell's side is contract
+rule 45 (`EngineContract+Media.swift`), which the in-memory engine passes.
 
 **Traps:** the observer list checks at shutdown that it is empty, so remove ours before that. (read in source) Callbacks may name a
 `WebContents` without a tab handle, such as a DevTools window or a page inside another: ignore it or map it to its tab.
@@ -481,6 +483,27 @@ the tab.
 **Smoke:** `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`, a page that starts and stops each
 device, and closing the tab while both are on. Share a tab, a window and a display once each, stop from the page and by closing the
 tab. The first share needs a person, because macOS asks for screen recording.
+
+### 7.1a Player state and commands (BH-183, BH-184)
+
+The media tray and the Picture in Picture menu items need three things from each tab. None of this was looked up in Chromium
+yet, so every name here is an assumption.
+
+- **State:** nothing to play, playing or paused, for the player that a media key would act on. Sound is not enough: a video
+  without sound can be paused, and a paused one is silent. `content::MediaSession` with its observer is the first place to
+  look. (assumption)
+- **Commands:** play and pause, as the media key does. `MediaSession` has `Resume` and `Suspend`. (assumption)
+- **Picture in Picture:** whether the page has a video that can leave it, whether that video is out now, and a command for
+  both directions. The command comes from a menu, so the page must see a user action. (assumption)
+
+**Facade:** event `PlaybackChanged` (43 is a placeholder until the number is confirmed), `playback` on the tab with both
+values, `setPlaying:` and `setPictureInPicture:`. A command that does not fit the state does nothing. Each change comes back
+as the event, also one the page or Chromium's own window made. Contract rule 45 covers it.
+
+**Until then** the engine offers no `media` object. The shell then hides the menu bar item, and has no tray and no signs.
+
+**Smoke:** a page with a video: play, pause and end it from the page and through the facade; move it out and back both ways;
+close the tab while it is out.
 
 ### 7.2 Auto Picture in Picture (BH-183, BH-185 to BH-188)
 
@@ -515,8 +538,8 @@ the result back; do not write our own trigger without a decision.
 - **Keys:** Space and the arrow keys are handled by Chromium's own window (KB-087). (read in source) The hardware play
   key (KB-088) was not checked.
 
-**Facade:** `autoPictureInPictureEnabled` on the engine, a per-site value in the site settings, event
-`PictureInPictureChanged`.
+**Facade:** `autoPictureInPictureEnabled` on the engine, a per-site value in the site settings, the
+Picture in Picture state of section 7.1a.
 
 **Traps**
 
@@ -535,8 +558,8 @@ the result back; do not write our own trigger without a decision.
 **Smoke:** the first step above as a repeatable case, a call page with fake devices, a site set to Block, and "back to
 tab" from another Space.
 
-**Shell:** the setting, the per-site switch, the indicators in the sidebar and tab switcher. The media tray (BH-184)
-still needs a design.
+**Shell:** the setting and the per-site switch. The signs, the media tray (BH-184) and the menu commands are built and wait
+for sections 7.1 and 7.1a.
 
 Two more assumptions: that the feature works on our windows at all, and that a muted tab is excluded.
 

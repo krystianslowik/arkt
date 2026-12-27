@@ -266,6 +266,7 @@ extension ShellWindowController {
     let snapshot = tab.flatMap { engine.snapshot(of: $0) }
     toolbar.urlBar.url = snapshot?.url
     refreshSiteGlyph(of: toolbar.urlBar, tab: tab)
+    toolbar.urlBar.mediaUse = snapshot?.mediaUse ?? []
     toolbar.setHistory(canGoBack: snapshot?.canGoBack ?? false, canGoForward: snapshot?.canGoForward ?? false)
   }
 

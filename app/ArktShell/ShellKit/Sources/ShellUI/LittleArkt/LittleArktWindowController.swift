@@ -363,6 +363,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     case .urlChanged(let tab, _) where tab == shownTab:
       refreshTopBar()
       onRecoveryPageChanged?()
+    case .mediaUseChanged(let tab, _) where tab == shownTab:
+      refreshTopBar()                                         // #117
     case .pageInfoChanged(let tab) where tab == shownTab:
       refreshTopBar()                                         // #1115: the lock follows the connection
     case .closeCancelled(let tab) where tab == shownTab:
@@ -888,6 +890,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     topBar.configure(host: LittleArktCopy.host(of: url), fullURL: LittleArktCopy.fullAddress(of: url),
                      secure: info?.connection == .secure,
                      securityNote: PageInfoModel.pill(for: info)?.description,
+                     mediaUse: shownTab.flatMap { engine.snapshot(of: $0)?.mediaUse } ?? [],
                      openLabel: LittleArktCopy.openLabel(isPopup: isPopup, spaceName: target?.title),
                      openHelp: LittleArktCopy.openHelp(isPopup: isPopup, spaceName: target?.title),
                      accent: !isPopup, swatch: target?.theme.baseColors ?? [])
@@ -910,7 +913,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   /// Open and showing its page: the idle timer may consider it.
   var isOpenForIdle: Bool { isOpen }
 
-  /// The page plays sound (BH-076), uses a camera, a microphone or a shared screen (#117), or would ask before it leaves: the idle timer leaves the window open.
+  /// The page plays sound (BH-076), uses a camera, a microphone or a shared screen (#117), or would ask before it
+  /// leaves: the idle timer leaves the window open.
   var pageKeepsWindowOpen: Bool {
     guard let shownTab, let page = engine.snapshot(of: shownTab) else { return false }
     return page.isPlayingOrRecording || page.wouldHoldClose

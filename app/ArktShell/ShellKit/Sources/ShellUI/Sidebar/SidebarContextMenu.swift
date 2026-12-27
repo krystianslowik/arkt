@@ -50,6 +50,8 @@ public enum SidebarMenuAction: Hashable, Sendable {
   case clearToday(SpaceID)
   /// Mute / Unmute (BH-126, #364): the tab's page is muted or unmuted.
   case toggleMute(NodeID)
+  /// Enter / Exit Picture in Picture (BH-183, #117) for the tab's video.
+  case togglePictureInPicture(NodeID)
 }
 
 /// One context menu item, separator or submenu, as a value. `title` is "" for a separator.
@@ -102,6 +104,8 @@ public struct SidebarMenuContext: Sendable {
   public var audio: [NodeID: TabAudio]
   /// The address each open page of the target's tabs shows, which Share goes by; a tab without a page is missing.
   public var pageURLs: [NodeID: URL] = [:]
+  /// Tabs with a video that can go into its own window; true: it is there (#117).
+  var pictureInPicture: [NodeID: Bool] = [:]
 
   public init(spaces: [(id: SpaceID, title: String)] = [], navigatedPins: Set<NodeID> = [],
               clipboardHasURL: Bool = false, loadedTabs: Set<NodeID> = [], audio: [NodeID: TabAudio] = [:]) {
@@ -341,7 +345,7 @@ public enum SidebarContextMenu {
                            _ context: SidebarMenuContext) -> [SidebarMenuEntry] {
     let panes = source.children(of: .split(split))
     let below = panes.firstIndex(of: id).map { panes.count - $0 - 1 } ?? 0
-    return [muteItem(id, context),
+    return [muteItem(id, context)] + pictureInPictureItem(id, context) + [
             SidebarMenuEntry(title: "Duplicate Split View", action: .duplicateSplit(split)),
             SidebarMenuEntry(title: "Archive Below", action: .archiveBelow(id), isEnabled: below > 0),
             share([id], source, context),
@@ -399,11 +403,19 @@ public enum SidebarContextMenu {
                             isEnabled: audio != .silent || context.loadedTabs.contains(id))
   }
 
-  /// A tab row's Mute group, only while its page plays or is muted: the design's tab menus have no Mute item
-  /// (BH-126 confirms it for panes only), so a silent tab keeps the designed menu (#364).
+  private static func pictureInPictureItem(_ id: NodeID, _ context: SidebarMenuContext) -> [SidebarMenuEntry] {
+    context.pictureInPicture[id].map {
+      [SidebarMenuEntry(title: MediaCopy.pictureInPicture(isActive: $0), action: .togglePictureInPicture(id))]
+    } ?? []
+  }
+
+  /// A tab row's Mute group, only while its page plays or is muted: the design's tab menus have no Mute item (BH-126
+  /// confirms it for panes only), so a silent tab keeps the designed menu (#364). A page with a video that can go into
+  /// its own window has Picture in Picture here too (#117).
   private static func soundGroup(_ id: NodeID, _ context: SidebarMenuContext) -> [SidebarMenuEntry] {
-    guard let audio = context.audio[id], audio != .silent else { return [] }
-    return [muteItem(id, context), .separator]
+    var items = pictureInPictureItem(id, context)
+    if let audio = context.audio[id], audio != .silent { items.insert(muteItem(id, context), at: 0) }
+    return items.isEmpty ? [] : items + [.separator]
   }
 
   @MainActor

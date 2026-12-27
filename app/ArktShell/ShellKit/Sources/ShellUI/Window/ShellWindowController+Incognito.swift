@@ -207,7 +207,8 @@ extension ShellWindowController {
       guard let snapshot = engine.snapshot(of: tab) else { return nil }
       return PrivatePageRowContent(tab: tab, title: snapshot.title, url: snapshot.url, favicon: snapshot.faviconData,
                                    isShown: tab == currentTab,
-                                   audio: TabAudio(isAudible: snapshot.isAudible, isMuted: snapshot.isMuted))
+                                   audio: TabAudio(isAudible: snapshot.isAudible, isMuted: snapshot.isMuted),
+                                   mediaUse: snapshot.mediaUse)
     }
     sidebarController.view.privatePages.setPages(rows)
     privatePageURLs = rows.reduce(into: [:]) { urls, row in urls[row.tab] = row.url }    // #746

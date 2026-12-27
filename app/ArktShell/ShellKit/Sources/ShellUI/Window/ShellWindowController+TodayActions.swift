@@ -129,7 +129,8 @@ extension ShellWindowController {
   }
 
   /// Whether a page plays media now (BH-076): the engine's audible state, which Chromium also reports for a muted
-  /// page that plays, or its camera, microphone or shared screen (#117: a quiet call makes no sound). A page that is not loaded cannot play, so a row without one is never exempt.
+  /// page that plays, or its camera, microphone or shared screen (#117: a quiet call makes no sound). A page that is
+  /// not loaded cannot play, so a row without one is never exempt.
   func pagePlaysMedia(_ node: NodeID) -> Bool {
     tabsByNode[node].map(playsMedia) ?? false
   }
