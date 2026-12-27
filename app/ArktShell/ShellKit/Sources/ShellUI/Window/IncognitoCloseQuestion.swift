@@ -40,7 +40,7 @@ public final class IncognitoCloseQuestion {
     guard !isAnswered, let window = controller.window, endsIncognito(controller, page: page) else { return true }
     let count = runningDownloads()
     guard count > 0 else { return true }
-    guard !isQuitAsking(), restart?.bringForward() != true, window.attachedSheet == nil else { return false }
+    guard !isQuitAsking(), restart?.bringForward(forQuit: false) != true, window.attachedSheet == nil else { return false }
     ask(controller, page: page, on: window, stopping: count)
     return false
   }

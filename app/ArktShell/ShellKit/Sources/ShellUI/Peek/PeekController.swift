@@ -266,6 +266,7 @@ public final class PeekController {
     shell.beginPageChange()
     defer { shell.endPageChange() }
     if hiddenPeeks[source] != nil { closeHidden(of: source, withSource: false) }   // one Peek per source
+    shell.engine.dockedTools?.setDockingAllowed(false, in: tab)    // #996: a Peek's tools have their own window
     let overlay = makeOverlay()
     overlay.card.mount(page)
     let geometry = overlay.geometry ?? PeekLayout.compute(content: shell.rootView.card.frame)

@@ -43,6 +43,10 @@ public struct EngineHarness {
   public typealias RemovableExtension = @MainActor (_ engine: any EngineClient, _ windows: [EngineWindowID])
     async throws -> String
 
+  /// Opens the tab's Developer Tools docked at a side, or moves them there (rule 39).
+  public typealias DockTools = @MainActor (_ engine: any EngineClient, _ id: TabID, _ side: DockedToolsSide)
+    async throws -> Void
+
   /// A page with `occurrences` copies of `EngineContract.findWord` in its text and one link, with the text
   /// `EngineContract.findLinkText`, to `link` (rules 22, 23).
   public typealias FindPage = @MainActor (_ occurrences: Int, _ link: URL) throws -> URL
@@ -108,6 +112,8 @@ public struct EngineHarness {
   public let removableExtension: RemovableExtension?
   /// An address that sends the browser on to `target` (rule 28, #612). Nil: not applicable.
   public let redirectingPage: RedirectingPage?
+  /// Docks the tab's Developer Tools (rule 39, #996). Nil: not applicable.
+  public let dockTools: DockTools?
 
   public init(makeEngine: @escaping @MainActor () -> any EngineClient,
               pageURL: @escaping @MainActor (String) throws -> URL,
@@ -134,7 +140,8 @@ public struct EngineHarness {
               downloads: DownloadDrivers? = nil,
               crashTab: EngineTabAction? = nil,
               removableExtension: RemovableExtension? = nil,
-              redirectingPage: RedirectingPage? = nil) {
+              redirectingPage: RedirectingPage? = nil,
+              dockTools: DockTools? = nil) {
     self.makeEngine = makeEngine; self.pageURL = pageURL; self.settle = settle
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
     self.engineCreateTab = engineCreateTab; self.engineCloseTab = engineCloseTab
@@ -151,6 +158,7 @@ public struct EngineHarness {
     self.crashTab = crashTab
     self.removableExtension = removableExtension
     self.redirectingPage = redirectingPage
+    self.dockTools = dockTools
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
@@ -219,7 +227,8 @@ public struct EngineHarness {
         let url = URL(string: "arkt-test://redirect.test/Redirect")!
         try inMemory(engine).redirects[url] = target
         return url
-      }
+      },
+      dockTools: { engine, id, side in try inMemory(engine).dockTools(of: id, side) }
     )
   }
 
@@ -345,12 +354,32 @@ public struct EngineHarness {
 /// 34. The page's selection (#568). `selectedText(of:)` is nil until text is selected in the tab's page, then that
 ///     text, and nil again once the user clears it by a click, a new document commits or the tab closes; another tab
 ///     keeps its own. A script that removes the selection is not covered: Chromium may go on reporting the old text.
-///     Needs `findPage` and `selectText`. (Rules 29 to 33, 35 and 36 belong to other work.)
+///     Needs `findPage` and `selectText`.
 ///
 /// 37. A saved back and forward list (#612). `createTab(history:in:)` opens a tab on the list's current entry with the
 ///     entries before and after it as its back and forward list, nearest first; Back and Forward move in it, and
 ///     `historyList(of:)` reads the same list again. A list whose index is outside it opens no tab and answers nil. Not
 ///     applicable to an engine whose `restoresTabHistory` is false.
+///
+/// 39. Docked Developer Tools (#996). `dockedTools(of:)` is nil until the tab's tools dock, then has the same view for
+///     as long as they stay docked, on whatever side; each change is one or more `.dockedToolsChanged` of that tab and
+///     no other. The page's rectangle lies inside the tools; it is the last one the tools measured in their mounted
+///     view, so a new size brings a new one with an event, and before the first the page has all the room. While
+///     `dockedTools(of:)` is not nil, the engine keeps no height free for infobars in that tab's page; the shell places
+///     the page below its strip. Before docked tools go (closed, undocked, docking refused), the engine takes their
+///     view out of its superview, and only then announces it. A tab moved to another window takes them along with
+///     their view, or closes them, announced. A closed tab has none, and `.tabClosed` stays its last event.
+///     The shell refuses docking for a tab in a Peek and in Little Arkt, and allows it again on a window's own card;
+///     the engine only follows. Refused tools go on in a window of their own, and a try to dock them leaves them there;
+///     those that opened while it was refused may stay there until they are opened again. `hasOpenTools(_:)` is true
+///     for docked and undocked tools alike, and false without any and for a closed tab. Undocked tools leave a view for
+///     the bar of device mode, also while device mode is off and the page covers it; it is another view than the docked
+///     one, and its side is `.deviceBarOnly`. Keys: the tools get every key while they have the keyboard, except
+///     extensions' shortcuts, Quit, Close Tab, Close Window, New Tab, New Window and New Incognito Window, and
+///     Control-Tab, the tab switcher. A key they do not use, with or without Command, the engine gives to the main menu
+///     (a command in no menu, as Command-E, stays out of reach), and an unused F6 to `handleUnhandledKeyDown` with the
+///     inspected tab. Not applicable to an engine whose `dockedTools` is nil.
+///     (Rules 29 to 33, 35, 36 and 38 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

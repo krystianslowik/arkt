@@ -16,7 +16,7 @@ final class ExtensionInstallToastWindowTests: XCTestCase {
   }
 
   override func tearDown() async throws {
-    for controller in set?.controllers ?? [] { controller.window?.orderOut(nil) }
+    for controller in set?.controllers ?? [] { controller.close() }
     set = nil
   }
 
