@@ -518,10 +518,10 @@ public final class PeekController {
   /// Return on an address after Cmd-L: navigates the Peek Cmd-L was pressed for. If that Peek is no longer the open one
   /// (closed, replaced, or hidden with its source), the address opens in a new tab, so no other page takes it. False:
   /// Cmd-L was pressed for the current tab, or the Peek has become it.
-  func openFromAddressBar(_ url: URL) -> Bool {
+  func openFromAddressBar(_ url: URL, isSearch: Bool = false) -> Bool {
     guard let tab = takeAddressedPeek() else { return false }
     if isOpenPeek(tab) {
-      shell.engine.navigateFromAddressBar(tab, to: url)
+      shell.engine.navigateFromAddressBar(tab, to: url, isSearch: isSearch)
     } else {
       shell.open(url, inNewTab: true)
     }
