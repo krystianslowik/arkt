@@ -199,7 +199,7 @@ public final class ShellWindow: NSWindow {
   public override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
     switch item.action {
     case #selector(commandDispatch(_:)), #selector(commandDispatchUsingKeyModifiers(_:)):
-      guard let host = commandHost else { return false }
+      guard attachedSheet == nil, let host = commandHost else { return false }    // as `validateMenuItem`
       return host.validate(EngineCommand(rawValue: item.tag))
     default:
       return super.validateUserInterfaceItem(item)

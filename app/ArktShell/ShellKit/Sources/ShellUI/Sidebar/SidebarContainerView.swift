@@ -511,7 +511,7 @@ public final class SidebarContainerView: NSView {
       addSubview(view)
     }
     windowKindLabel.autoresizingMask = []
-    windowKindLabel.textColor = ShellTokens.sidebarForeground.resolve(flavor).nsColor()
+    windowKindLabel.textColor = ShellTokens.secondaryText.resolve(flavor).nsColor()
     addSubview(windowKindLabel)
     privatePages.autoresizingMask = []
     addSubview(privatePages)
@@ -657,7 +657,7 @@ public final class SidebarContainerView: NSView {
   /// on a flip and before any of them is shown; a hidden one costs nothing.
   func recolorShownNotices() {
     if !banner.isHidden { banner.flavor = flavor }
-    if !windowKindLabel.isHidden { windowKindLabel.textColor = ShellTokens.sidebarForeground.resolve(flavor).nsColor() }
+    if !windowKindLabel.isHidden { windowKindLabel.textColor = ShellTokens.secondaryText.resolve(flavor).nsColor() }
     if !privatePages.isHidden { privatePages.flavor = flavor }
   }
 

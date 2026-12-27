@@ -83,9 +83,11 @@ public enum DownloadsFormat {
     }
   }
 
-  /// The Library row's second line, with the speed while active and the host when finished.
-  public static func libraryLine(_ item: DownloadItem, locale: Locale = .current) -> String {
-    let host = host(of: item.url)
+  /// The Library row's second line, with the speed while active and the host when finished. `shownHost`: the host as
+  /// the row has room for it.
+  public static func libraryLine(_ item: DownloadItem, shownHost: String? = nil,
+                                 locale: Locale = .current) -> String {
+    let host = shownHost ?? host(of: item.url)
     var parts: [String] = []
     if item.dangerType.needsSheet {
       parts = ["Blocked", blockedReason(item.dangerType)]

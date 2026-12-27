@@ -212,11 +212,23 @@ final class DownloadRowView: NSView {
     nameField.frame = NSRect(x: textX, y: y, width: textWidth, height: nameHeight)
     y += nameHeight + gap
     statusField.frame = NSRect(x: textX, y: y, width: textWidth, height: statusHeight)
+    fitStatus(width: textWidth)
     y += statusHeight + 5
     // Under the text, not under the label around it.
     let textInset = DialogSheetView.labelTextInset
     bar.frame = NSRect(x: textX + textInset, y: y, width: max(0, textWidth - 2 * textInset),
                        height: DownloadsMetrics.barHeight)
+  }
+
+  /// Shortens the host in a Library row's line by the shell's rule for site names (`SiteText`).
+  private func fitStatus(width: CGFloat) {
+    guard style == .library, width > 0 else { return }
+    let host = DownloadsFormat.host(of: item.url), item = item, font = statusFont
+    let shown = SiteText(host: host).fitted {
+      SiteText.width(of: DownloadsFormat.libraryLine(item, shownHost: $0), font: font) <= width
+    }
+    let line = DownloadsFormat.libraryLine(item, shownHost: shown)
+    if statusField.stringValue != line { statusField.stringValue = line }
   }
 
   // MARK: Hover

@@ -16,6 +16,8 @@ public final class SidebarBannerCenter {
   public var onRestartDeclined: @MainActor () -> Void = {}
   /// A quit is being decided: its question is the one open question, so Restart asks nothing.
   public var isQuitAsking: @MainActor () -> Bool = { false }
+  /// Restart asks its own question, so the one about the last Incognito window goes (#557).
+  var withdrawCloseQuestion: @MainActor () -> Void = {}
   /// Brings Arkt to the front with the question. Tests replace it.
   var activate: @MainActor () -> Void = { NSApp.activate() }
   /// The question before a restart; one for the whole app.
@@ -69,6 +71,7 @@ public final class SidebarBannerCenter {
   /// Restart in `window`'s banner: at once, or after one question when changes cannot be saved or downloads run.
   private func restart(from window: NSWindow) {
     guard !bringForward(), !isQuitAsking(), let notice = model.current else { return }
+    withdrawCloseQuestion()
     guard hasUnsavedChanges() else { return decide(notice, isUnsaved: false, on: window) }
     let id = UUID()
     saving = (id, ObjectIdentifier(window))
