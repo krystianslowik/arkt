@@ -265,14 +265,32 @@ What `ReplaceHost` does not do yet:
    `~ArktModalDialogHost` sends `OnHostDestroying`, which closes the dialogs (read). So today a swap closes a tab dialog
    that is up. Keep the hosts of tabs that stay in the browser, and only tell them that their position changed. Do this
    first, with its test; it decides whether the design holds.
-5. Nothing handles a page in full screen. The engine ends it in the swap, before the hosts change, as it does when
-   another tab of the same browser is shown (assumed). Only the page's full screen ends: a window the user put in full
-   screen stays there. The shell cannot do this: a change of Space makes no full screen call there today, the swap runs
-   in one turn, and `EngineFullScreen.exitFullScreen(in:)` (#613) leaves in a later turn and takes the user's own full
-   screen with it. Smoke: a video in full screen, then a Space of another profile, with the window in full screen
-   before and not.
+5. Nothing handles a page in full screen. **The swap has to end it itself**, on the old browser, before its host changes:
+   `ExclusiveAccessManager::From(browser)->OnTabDeactivated(browser->GetTabStripModel()->GetActiveWebContents())`,
+   skipped without an active tab. Chromium makes this call when the active tab of a browser changes (read, 156 and 160:
+   `Browser::OnTabStripModelChanged`); a swap changes no tab, and hiding the page does not end it (read in the browser
+   process only).
+   - **What it ends:** the page's full screen, and its pointer or keyboard lock. A window the user put in full screen
+     stays there (read, `FullscreenController::ExitFullscreenModeForTab`). A page whose tab is being captured is left
+     alone, as at a tab change. Not `ExitExclusiveAccess()`: without a page in full screen it ends the user's own.
+   - **Tell both browsers afterwards.** `UnbindHost()` removes the full screen observers, and leaving is an animation
+     that ends after the swap, so the old browser would stay "in transition". Once both hosts are bound, call
+     `ArktBrowserWindow::OnFullscreenChanged()` on each browser whose `IsFullscreen()` changed, and always on the old one
+     if its page was in full screen or about to be.
+   - **A page that is just entering.** The call does nothing to the window then, and the real window would go on into
+     full screen. Before the swap, `IsWindowFullscreenForTabOrPending()` is true and `IsFullscreen()` false: leave full
+     screen once the window has entered. When AppKit sets the style bit was not checked.
+   - **Hand over `bounds_before_fullscreen_`** when the user's window stays in full screen, or the new browser's
+     `GetRestoredBounds()` answers the full screen size.
+   - Leaving can destroy the page: hold it by a weak pointer.
+   - The shell cannot do any of this: the swap runs in one turn, and `EngineFullScreen.exitFullScreen(in:)` (#613) leaves
+     in a later one and takes the user's own full screen with it.
+   - **Smoke:** a video in full screen, then a Space of another profile, with the window in full screen before and not;
+     the same during the animation into full screen; go back and start full screen again in the first profile. Where the
+     user's window was in full screen, it stays, and View > Exit Full Screen works in the new Space.
 
-Order of a swap: old browser to its stand-in, new browser to the real host, then the shell mounts the tab view. All of
+Order of a swap: end the page's full screen, old browser to its stand-in, new browser to the real host, tell both about
+full screen, then the shell mounts the tab view. All of
 it happens in one main-thread turn, outside a notification (`CheckNotInNotification`).
 
 **Data that is already there.** Nothing has to be moved. Every Space is in Default today: the Arc import puts all Spaces
