@@ -240,6 +240,10 @@ public final class ShellWindowSet {
   private var waitingRecoveryPages: [(page: ShellRecoveryPage, profile: EngineProfileID)] = []
   /// The Peeks a restore opened: the next one may take their place on screen.
   private var recoveredPeeks: Set<TabID> = []
+  private weak var waitingRecoveryHost: ShellWindowController?
+  /// Between a quit that was asked for and its cancellation; what the engine said about those profiles meanwhile.
+  private var isQuitPending = false
+  private var heldRecoveryAnswers: [(profile: EngineProfileID, isOpen: Bool)] = []
 
   /// Starts the launch decision once, including when the engine has not supplied a window yet.
   public func beginSessionRecovery(_ recovery: (any EngineSessionRecovery)?) {
@@ -320,43 +324,54 @@ public final class ShellWindowSet {
     let routes = pages.map { (page: $0, profile: profile(of: $0)) }
     let isReady = { [engine] (profile: EngineProfileID) in profile == .default || engine.isProfileOpen(profile) }
     guard restoreRecoveryPages(routes.filter { isReady($0.profile) }.map(\.page), in: host) else { return false }
+    waitingRecoveryHost = host
     waitingRecoveryPages = routes.filter { !isReady($0.profile) }.map { route in
       var page = route.page
       page.archiveEntry = nil                       // of the last quit, and not in the Archive: else it was not offered
       return (page, route.profile)
     }
     for profile in Set(waitingRecoveryPages.map(\.profile)).sorted(by: { $0.rawValue < $1.rawValue }) {
-      openProfile(profile, onFailure: { [weak self] in
-        // Reopen Closed Tab brings them back, and tries the profile again.
-        self?.endWaiting(for: profile) { self?.keepAsClosed($0, of: profile) }
-      }, then: { [weak self, weak host] in
-        self?.endWaiting(for: profile) { page in
-          guard let self else { return }
-          // A page Peek has no place for is not lost: it gets a window of its own. So does one whose row went to
-          // another profile meanwhile: it would open with other sign-ins there.
-          if let host, page.kind == .littleArkt || self.profile(of: page) == profile {
-            if page.kind == .peek { self.hideRecoveredPeeks() }
-            if self.restoreRecoveryPages([page], in: host) { return }
-          }
-          if self.openLittleArkt(url: page.url, profile: profile) == nil { self.keepAsClosed(page, of: profile) }
-        }
-      })
+      openProfile(profile, onFailure: { [weak self] in self?.recoveryProfileAnswered(profile, isOpen: false) },
+                  then: { [weak self] in self?.recoveryProfileAnswered(profile, isOpen: true) })
     }
     return true
   }
 
-  private func hideRecoveredPeeks() {
-    for window in controllers {
-      if let tab = window.peek.session?.tab, recoveredPeeks.contains(tab) { window.peek.hideRecoveryTab(tab) }
+  /// Not during a quit, which a leave-site question can hold for long: the pages are in the Archive by then, and
+  /// would be lost if they came back and the quit went on. A cancelled quit goes on here.
+  private func recoveryProfileAnswered(_ profile: EngineProfileID, isOpen: Bool) {
+    guard !isQuitPending else {
+      heldRecoveryAnswers.append((profile, isOpen))
+      return
     }
+    endWaiting(for: profile) { page in
+      if isOpen {
+        // A page Peek has no place for is not lost: it gets a window of its own. So does one whose row went to
+        // another profile meanwhile: it would open with other sign-ins there.
+        if let host = waitingRecoveryHost, page.kind == .littleArkt || self.profile(of: page) == profile {
+          hideRecoveredPeek(before: page, in: host)
+          if restoreRecoveryPages([page], in: host) { return }
+        }
+        if openLittleArkt(url: page.url, profile: profile) != nil { return }
+      }
+      keepAsClosed(page, of: profile)       // Reopen Closed Tab brings it back, and tries the profile again
+    }
+  }
+
+  /// Only in the window that takes `page`.
+  private func hideRecoveredPeek(before page: ShellRecoveryPage, in host: ShellWindowController) {
+    guard page.kind == .peek, let node = page.sourceNode else { return }
+    let window = recoveryWindow(for: node, or: host)
+    if let tab = window.peek.session?.tab, recoveredPeeks.contains(tab) { window.peek.hideRecoveryTab(tab) }
+  }
+
+  private func recoveryWindow(for node: NodeID, or host: ShellWindowController) -> ShellWindowController {
+    controllers.first { !$0.isPrivateWindow && !$0.isWindowCloseRequested && $0.visibleNodes.contains(node) } ?? host
   }
 
   /// `body` for each page that waited for `profile`. They leave the list last: a crash in between still finds them.
   private func endWaiting(for profile: EngineProfileID, _ body: (ShellRecoveryPage) -> Void) {
-    for waiting in waitingRecoveryPages where waiting.profile == profile {
-      if let entry = waiting.page.archiveEntry { _ = onLittleArktTakeBack?(entry) }
-      body(waiting.page)
-    }
+    for waiting in waitingRecoveryPages where waiting.profile == profile { body(waiting.page) }
     waitingRecoveryPages.removeAll { $0.profile == profile }
     recordRecoveryPages()
   }
@@ -378,13 +393,12 @@ public final class ShellWindowSet {
 
   private func restoreRecoveryPages(_ pages: [ShellRecoveryPage], in host: ShellWindowController) -> Bool {
     guard !host.isClosed, !host.isWindowCloseRequested, !host.isPrivateWindow else { return false }
-    let eligible = controllers.filter { !$0.isPrivateWindow && !$0.isWindowCloseRequested }
     var routes: [(ShellRecoveryPage, ShellWindowController, NodeID)] = []
     for page in pages where page.kind == .peek {
       guard let node = page.sourceNode, case .tab? = sidebar.node(node), sidebar.parent(of: node) != nil else {
         return false
       }
-      let target = eligible.first(where: { $0.visibleNodes.contains(node) }) ?? host
+      let target = recoveryWindow(for: node, or: host)
       // Handoff must not close a hidden Peek belonging to this source in another window.
       guard !controllers.contains(where: { window in
         guard let tab = window.engineTab(of: node) else { return false }
@@ -811,6 +825,7 @@ public final class ShellWindowSet {
   /// logout never reports them. A page keeps the entry it has, unless it went to another address meanwhile. The
   /// recovery list names the entries, so call this before its writes are suspended.
   public func archiveLittleArktsForTermination() {
+    isQuitPending = true
     for little in littleArkts {
       if little.phaseName == .flying { takeBackQuitEntry(of: little.id) }      // it has its Today row already
       guard let page = little.pageLostByQuit, quitEntries[little.id]?.url != page.url else { continue }
@@ -837,6 +852,10 @@ public final class ShellWindowSet {
       if let entry = waitingRecoveryPages[index].page.archiveEntry { _ = onLittleArktTakeBack?(entry) }
       waitingRecoveryPages[index].page.archiveEntry = nil
     }
+    isQuitPending = false
+    let answers = heldRecoveryAnswers
+    heldRecoveryAnswers = []
+    for answer in answers { recoveryProfileAnswered(answer.profile, isOpen: answer.isOpen) }
   }
 
   private func takeBackQuitEntry(of window: UUID) {
