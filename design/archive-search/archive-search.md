@@ -217,7 +217,7 @@ one this issue designs. See open question 5.
 |---|---|---|
 | Window | 600 x 480 content, min 360 x 240 (unchanged); `surfaceBrand` background | `ArchiveWindowController.contentSize`, BrandTokens |
 | Title bar | unified, 52 high, transparent, full-size content view; traffic lights at their standard inset; title "Archive" 13 semibold `primaryText`, 12 after the lights, 8 before the field; no hairline below | new |
-| Search field | 32 high, radius 9, `sidebarItemBackground` fill, no edge; magnifier 14 pt `sidebarForeground` at 10 leading; text and placeholder 13 (`primaryText` / `secondaryText`); clear button 14 x 14 `sidebarForeground` | the sidebar URL pill's shape |
+| Search field | 32 high, radius 9, `sidebarItemBackground` fill, no edge; magnifier 14 pt `sidebarForeground` at 10 leading; text and placeholder 13 (`primaryText` / `secondaryText`); clear button: a plain x, shown while there is text, 24 x 24 like every small icon button and 4 from the field's end, with the shared hover and pressed steps ("Clear Search") | the sidebar URL pill's shape |
 | Filter button | 32 x 32, radius 9, glyph 16 pt `sidebarForeground`, hover `sidebarItemBackground`; active: `sidebarItemHovered` fill, glyph `primaryText`; 10 from the window's trailing edge | new |
 | Focus ring | buttons: `ShellTokens.focusRing`, 3 pt outside the control (`KeyboardFocusRingView`, #642); the search field: the system focus ring; never mustard | `ShellTokens.focusRing` |
 | Filter menu | native `NSMenu`: section headers via `NSMenuItem.sectionHeader`, 10 pt circle images in the Space color, system checkmarks and highlight | AppKit |

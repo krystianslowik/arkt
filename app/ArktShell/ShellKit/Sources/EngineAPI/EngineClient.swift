@@ -188,6 +188,13 @@ public enum EngineEvent: Equatable, Sendable {
   /// the connection's state changed without a navigation (mixed content appeared), or the site data count arrived.
   case pageInfoChanged(TabID)
 
+  // MARK: Docked Developer Tools (#996, EngineDockedTools.swift)
+
+  /// The tab's docked tools came, went, changed sides or moved their divider: the shell reads `dockedTools(of:)` again.
+  /// Before tools go, the engine takes their view out of its superview (contract rule 39). Nothing announces a tab
+  /// switch.
+  case dockedToolsChanged(TabID)
+
   public var tabID: TabID {
     switch self {
     case .tabCreated(let id), .tabClosed(let id, _), .urlChanged(let id, _), .titleChanged(let id, _),
@@ -197,7 +204,7 @@ public enum EngineEvent: Equatable, Sendable {
          .findResult(let id, _, _, _, _), .targetURLChanged(let id, _):
       return id
     case .tabCrashed(let id, _), .tabRecovered(let id), .zoomChanged(let id, _, _), .tabFullscreenChanged(let id, _),
-         .pageInfoChanged(let id):
+         .pageInfoChanged(let id), .dockedToolsChanged(let id):
       return id
     case .dialogRequested(let dialog):
       return dialog.tab
@@ -346,6 +353,12 @@ public protocol EngineClient: AnyObject {
   /// The profile's history; nil for an engine whose history the shell cannot read: the Library's History section then
   /// shows its placeholder. Default: nil.
   var browsingHistory: (any EngineBrowsingHistory)? { get }
+
+  // MARK: Docked Developer Tools (#996, EngineDockedTools.swift)
+
+  /// Developer Tools docked in the page's card; nil for an engine whose tools are always in their own window. Default:
+  /// nil.
+  var dockedTools: (any EngineDockedTools)? { get }
 
   /// Ordered, main-thread delivery of every event. Delivery is synchronous, except that an
   /// event emitted from inside a handler is queued behind the event being delivered, so it
