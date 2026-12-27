@@ -77,8 +77,11 @@ final class RestorePagesTests: ArktUITestCase {
   /// The panel comes with the launch window, so once the pinned row shows it would be there.
   private func expectNoOffer(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
     XCTAssertTrue(waitFor(pinnedAlpha(app), file: file, line: line), "the sidebar is back", file: file, line: line)
-    XCTAssertFalse(offer(app).exists, "no panel", file: file, line: line)
     let toast = Shell.element(app, AXID.Toast.root)
+    Waits.stays("no panel and no quit toast", file: file, line: line) {
+      !self.offer(app).exists && !(toast.exists && toast.label.hasPrefix("Arkt quit unexpectedly"))
+    }
+    XCTAssertFalse(offer(app).exists, "no panel", file: file, line: line)
     XCTAssertFalse(toast.exists && toast.label.hasPrefix("Arkt quit unexpectedly"), file: file, line: line)
   }
 
@@ -91,6 +94,9 @@ final class RestorePagesTests: ArktUITestCase {
     let relaunched = try launch(sandbox)
     activate(relaunched)
     expectOffer(relaunched)
+    Waits.stays("nothing opened before the answer") {
+      !self.littleArkt(relaunched).exists && !relaunched.dialogs[AXID.Peek.card].exists
+    }
     XCTAssertFalse(littleArkt(relaunched).exists, "nothing opens before the answer")
     offer(relaunched).buttons["Restore 2 pages"].click()
     XCTAssertTrue(waitUntilGone(offer(relaunched)))
@@ -117,6 +123,9 @@ final class RestorePagesTests: ArktUITestCase {
     expectOffer(dismissed)
     offer(dismissed).buttons["Dismiss"].click()
     XCTAssertTrue(waitUntilGone(offer(dismissed)))
+    Waits.stays("nothing opened after Dismiss") {
+      !self.littleArkt(dismissed).exists && !dismissed.dialogs[AXID.Peek.card].exists
+    }
     XCTAssertFalse(littleArkt(dismissed).exists)
     XCTAssertFalse(dismissed.dialogs[AXID.Peek.card].exists)
     quit(dismissed)
