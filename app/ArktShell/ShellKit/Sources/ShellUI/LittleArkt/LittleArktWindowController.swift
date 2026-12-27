@@ -172,6 +172,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   var canReopenClosed: @MainActor () -> Bool = { false }
   /// The clock `lastActiveAt` reads (tests set it).
   var now: @MainActor () -> Date = { Date() }
+  /// Makes Arkt the active app for a row of the Dock menu. Tests replace it.
+  var activateApp: @MainActor () -> Void = { NSApp.comeForward() }
   /// Where Copy Link writes; tests replace it.
   var pasteboard: NSPasteboard = .general
   /// The open main window Open in flies to; nil takes today's path (which opens one).
@@ -452,10 +454,17 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     mount(tab)
   }
 
+  /// Puts the page on the card. Developer Tools never dock here (#996): a tab that comes with docked ones gets them in
+  /// a window of their own.
+  private func place(_ page: NSView, of tab: TabID) {
+    engine.dockedTools?.setDockingAllowed(false, in: tab)
+    card.setContent(page)
+  }
+
   private func mount(_ tab: TabID) {
     guard let view = engine.contentView(for: tab) else { return }
     shownTab = tab
-    card.setContent(view)
+    place(view, of: tab)
     window.title = engine.snapshot(of: tab)?.title ?? ""
     refreshTopBar()
     refreshCrashedTab()
@@ -608,17 +617,15 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   func bringForward() {
     guard isOpen else { return }
     window.makeKeyAndOrderFront(nil)
-    NSApp.activate()
+    activateApp()
   }
 
   /// Close Little Arkt Windows: the same close as Cmd-W, so the page goes to the Archive and Cmd-Shift-T brings it
   /// back (#355). A hidden window closes without the motion (it would run where nobody sees it), unless its page asks
-  /// before leaving: then it comes forward first, so the prompt is never on a hidden window. `send` decides what a
-  /// window that is not open does, as for Cmd-W: one stuck handed off closes too (#902).
+  /// before leaving: then the window and Arkt come forward first, so the prompt is never hidden or behind another app.
+  /// `send` decides what a window that is not open does, as for Cmd-W: one stuck handed off closes too (#902).
   func closeFromMenu() {
-    if isOpen, !window.isVisible, let shownTab, engine.snapshot(of: shownTab)?.wouldHoldClose == true {
-      window.orderFront(nil)
-    }
+    if let shownTab, engine.snapshot(of: shownTab)?.wouldHoldClose == true { bringForward() }
     requestClose(withMotion: window.isVisible)
   }
 
@@ -663,7 +670,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       return
     }
     phase = .open(id, heldClose: heldClose)                 // a close held at a leave-site prompt still holds
-    if let view = engine.contentView(for: tab) { card.setContent(view) }
+    if let view = engine.contentView(for: tab) { place(view, of: tab) }
     refreshCrashedTab()                                     // #683: a crash during the handoff
     if let dialog { javaScriptDialogs.adopt(dialog) }       // the page stays, so its dialog comes back here
     run(.appear) { _ in }
@@ -791,7 +798,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     }
     phase = .open(id, heldClose: nil)
     window.ignoresMouseEvents = false
-    if let view = engine.contentView(for: landing.tab) { card.setContent(view) }
+    if let view = engine.contentView(for: landing.tab) { place(view, of: landing.tab) }
     refreshCrashedTab()                                     // #683: a crash during the flight
     if let dialog { javaScriptDialogs.adopt(dialog) }       // the page stays, so its dialog comes back here
     run(.appear) { _ in }

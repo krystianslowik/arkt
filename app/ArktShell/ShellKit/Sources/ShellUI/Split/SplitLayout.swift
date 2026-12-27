@@ -84,9 +84,11 @@ public enum SplitLayout {
   /// leading edge of `bounds`). Only panes `index` and `index + 1` change; the other entries are returned unchanged.
   /// Each of the two keeps at least `minimum` when together they are at least `2 * minimum` long; otherwise (a window
   /// shrank after uneven shares) both get half their total, since a drag never takes length from other panes.
-  /// When `bounds` cannot fit every pane at `minimum`, all shares are equal.
+  /// When `bounds` cannot fit every pane at `minimum`, all shares are equal. `minimums` gives single panes a longer
+  /// minimum (#996); it counts only while the two dragged panes together have room for both of theirs.
   public static func factors(dragging index: Int, to position: CGFloat, in bounds: CGRect, axis: SplitAxis,
-                             factors: [Double], gap: CGFloat, minimum: CGFloat) -> [Double] {
+                             factors: [Double], gap: CGFloat, minimum: CGFloat,
+                             minimums: [CGFloat] = []) -> [Double] {
     var shares = normalized(factors, count: factors.count)
     let count = shares.count
     guard count >= 2, (0..<(count - 1)).contains(index) else { return shares }
@@ -96,8 +98,16 @@ public enum SplitLayout {
     let lengths = shares.map { available * CGFloat($0) }
     let start = lengths[..<index].reduce(0, +) + gap * CGFloat(index)
     let pair = lengths[index] + lengths[index + 1]
-    let low = min(minimum, pair / 2)
-    let lead = min(max(position - start, low), pair - low)
+    var low: CGFloat = min(minimum, pair / 2)
+    var lowNext: CGFloat = low
+    if minimums.count == count {
+      let needed: CGFloat = minimums[index] + minimums[index + 1]
+      if needed <= pair + 1 {
+        low = max(low, minimums[index])
+        lowNext = max(lowNext, minimums[index + 1])
+      }
+    }
+    let lead = min(max(position - start, low), pair - lowNext)
     shares[index] = Double(lead / available)
     shares[index + 1] = Double((pair - lead) / available)
     return shares

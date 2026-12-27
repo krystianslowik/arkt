@@ -512,7 +512,38 @@ final class BoostsWindowTests: XCTestCase {
       XCTAssertFalse(view.isHidden, name)
       XCTAssertLessThanOrEqual(view.frame.maxX, left, name)
     }
-    XCTAssertLessThanOrEqual(StatusPillGeometry.frame(corner: .trailing, width: 200, in: card.pageBounds).maxX, left)
+    XCTAssertLessThanOrEqual(StatusPillGeometry.frame(corner: .trailing, width: 200, in: card.messageBounds).maxX, left)
+  }
+
+  func testDockedToolsAndTheCodePaneShareTheCard() throws {
+    let card = controller.rootView.card, page = try XCTUnwrap(engine.contentView(for: tab))
+    let whole = page.frame, pane = try openCode()
+    engine.dockTools(of: tab, .right, length: 260)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    let tools = try XCTUnwrap(card.dockedTools)
+    XCTAssertEqual(pane.frame.width, BoostCodePane.width)
+    XCTAssertEqual(tools.frame.maxX, pane.frame.minX, "the tools end where the code starts")
+    XCTAssertEqual(page.frame.width, whole.width - BoostCodePane.width - 260)
+    XCTAssertLessThanOrEqual(card.messageBounds.maxX, pane.frame.minX)
+    pane.doneButton.performClick(nil)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertEqual(tools.frame.maxX, whole.maxX, "the tools take the code's place")
+    XCTAssertEqual(page.frame.width, whole.width - 260)
+  }
+
+  func testThePickerCoversOnlyThePageBesideDockedTools() throws {
+    let card = controller.rootView.card, page = try XCTUnwrap(engine.contentView(for: tab))
+    engine.dockTools(of: tab, .bottom, length: 200)
+    let picker = try startPicking()
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertTrue(card.pageToolView === picker)
+    XCTAssertEqual(picker.frame, page.frame)
+    engine.setToolsHidePage(true, in: tab)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertTrue(picker.isHidden)
+    engine.setToolsHidePage(false, in: tab)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    XCTAssertFalse(picker.isHidden)
   }
 
   func testCSSAppliesWhileTyping() throws {

@@ -112,6 +112,7 @@ extension ShellWindowController {
   /// The rows a Clear takes, in Today order (BH-075, BH-076, BH-078, #429). A row showing in this window (the current
   /// tab, both panes of a shown Split View) or in another window stays, whatever the scope. A row counts as selected when it or any tab
   /// inside it is (a selected tab in a folder keeps the folder), and as playing when any of its pages plays media.
+  /// A row with open Developer Tools stays like a playing one (#996).
   /// The row holding the current tab always reads as selected (as `SidebarSelection` seeds it), so Clear unselected
   /// never archives the shown page, nor tears its Split View apart, even after a Cmd-click deselected it.
   func todayRows(of space: SpaceID, scope: TodayClearPolicy.Scope, limit: Int = .max) -> [NodeID] {
@@ -124,7 +125,7 @@ extension ShellWindowController {
         Self.holdsSelection([row], selected, tabs: { self.tabs(in: $0) })
           || current.map(self.tabs(in: row).contains) == true
       },
-      playsMedia: { row in self.tabs(in: row).contains { self.pagePlaysMedia($0) } },
+      playsMedia: { row in self.tabs(in: row).contains { self.pagePlaysMedia($0) || self.pageHasOpenTools($0) } },
       isShown: { row in self.tabs(in: row).contains(where: shown.contains) })
   }
 
