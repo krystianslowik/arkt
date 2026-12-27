@@ -297,7 +297,7 @@ struct ShortcutOwnershipTests {
 
   @Test func anExtensionTurnedOnAgainKeepsAKeyThatIsStillItsOwn() throws {
     let rig = try Rig()
-    let key = ExtensionShortcut(key: .digit(.two), modifiers: [.command, .shift])
+    let key = ExtensionShortcut(key: .digit(.seven), modifiers: [.command, .shift])
     rig.installClip(key)
     rig.turnClip(on: false)
     rig.turnClip(on: true)
@@ -307,9 +307,9 @@ struct ShortcutOwnershipTests {
   /// Arkt's command recorded while the extension was off, on the layout's own character for the key.
   @Test func aShiftedKeyArktTookMeanwhileStaysArkts() throws {
     let rig = try Rig()
-    rig.installClip(ExtensionShortcut(key: .digit(.two), modifiers: [.command, .shift]))
+    rig.installClip(ExtensionShortcut(key: .digit(.seven), modifiers: [.command, .shift]))
     rig.turnClip(on: false)
-    let at = Key(characters: "@", flags: [.command, .shift], code: kVK_ANSI_2)
+    let at = Key(characters: "&", flags: [.command, .shift], code: kVK_ANSI_7)
     try rig.record(at, for: copyURL, use: true)
     rig.turnClip(on: true)
     #expect(rig.editor.binding(for: copyURL) == at.binding)
