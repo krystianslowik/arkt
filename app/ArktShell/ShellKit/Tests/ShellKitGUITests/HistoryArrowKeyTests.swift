@@ -48,6 +48,7 @@ final class HistoryArrowKeyTests: XCTestCase {
     let host = ShellEngineHost(window: window, cardView: NSView())
     host.forward = EngineCommandForwarding(validate: { _ in true },
                                            execute: { [weak self] command, _ in self?.executed.append(command) })
+    host.hasPageInFront = { true }
     window.commandHost = host
     hosts.append(host)
     let page = PageView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))

@@ -225,6 +225,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       self?.messageCards.focus(leaving: view, reverse: reverse) ?? false
     }
     engineHost.controller = self
+    engineHost.hasPageInFront = { [weak self] in self?.commandPage != nil }
     rootView.onLayout = { [weak self] in
       self?.javaScriptDialogs.layoutDidFinish()
       self?.infobarStrips.layoutDidFinish()
