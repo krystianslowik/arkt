@@ -326,11 +326,13 @@ public struct EngineHarness {
 ///
 /// 28. Browsing history (#631). A page that loaded is listed by `browsingHistory` with its address and title, newest
 ///     first and once a day; a page of a window whose host is private never is, nor does it change the title or the
-///     icon of a visit. Text matches the starts of words of titles and addresses. Pages of a list neither repeat nor
-///     skip a visit and add up to `count(matching:)`. `delete(_:source:)` removes the page's visits of that day and
-///     source, `delete(matching:)` those the query lists, an interval without its end, and nothing else; observers hear
-///     of both. Not applicable to an engine whose `browsingHistory`
-///     is nil.
+///     icon of a visit. Text matches the starts of words of titles and addresses; in a title "lodz" and "\u{141}\u{F3}d\u{17A}"
+///     are the same word (`SearchText.fold`). Pages of a list neither repeat nor skip a visit and add up to
+///     `count(matching:)`. `delete(_:source:)` removes the page's visits of that day and source,
+///     `delete(matching:listedAt:)` those the query lists, an interval without its end, and nothing else. Visits from
+///     `listedAt` on stay: a page visited before and after it on one day is then listed at the later visit. Observers
+///     hear of both. Not applicable to an engine whose `browsingHistory` is nil; the check for letters needs
+///     `EngineImporting`.
 ///
 /// 34. The page's selection (#568). `selectedText(of:)` is nil until text is selected in the tab's page, then that
 ///     text, and nil again once the user clears it by a click, a new document commits or the tab closes; another tab
