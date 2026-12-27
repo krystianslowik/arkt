@@ -83,6 +83,7 @@ final class FullPagePanelView: NSView {
     self.progress = progress
     let start = progress.map { "Part \($0.part) of \($0.count). " } ?? ""
     detailField.stringValue = start + "Scroll stays where it is; the page is copied as it loads."
+    needsLayout = true                                // the text can take a line more than before
     let done = progress.map { Double($0.part - 1) / Double(max(1, $0.count)) } ?? 0
     progressBar.setFraction(done)
     ArchiveMotion.set {

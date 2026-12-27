@@ -43,6 +43,17 @@ final class CaptureScreenshotTests: XCTestCase {
     XCTAssertEqual(shot.terminationStatus, 0)
   }
 
+  private func world() throws -> (SidebarModel.Sidebar, UUID, UUID) {
+    var sidebar = SidebarModel.Sidebar()
+    let space = sidebar.addSpace(title: "Work")
+    let nodes = try ["Field guide", "Recipes", "Train times"].map { title in
+      let host = title.lowercased().replacingOccurrences(of: " ", with: "")
+      let url = try XCTUnwrap(URL(string: "https://\(host).example/"))
+      return try sidebar.addTab(url: url, title: title, in: .today(space))
+    }
+    return (sidebar, space, nodes[0])
+  }
+
   private func prepare(_ capture: CaptureController) {
     capture.folder = CaptureFolder(url: folder)
     capture.reveal = { _ in }
@@ -63,13 +74,19 @@ final class CaptureScreenshotTests: XCTestCase {
         let engine = InMemoryEngine()
         engine.holdsFullPageParts = true
         engine.fullPageParts = 7
-        let harness = EngineHarnessWindow(try EngineWorld.make().sidebar, engine: engine)
+        let (sidebar, space, node) = try world()
+        let harness = EngineHarnessWindow(sidebar, engine: engine)
+        let family = SpaceThemeCatalog.defaultFamily
+        harness.source.setTheme(space, to: dark ? family.dark : family.light)
+        harness.controller.activate(node: node)
         let window = try XCTUnwrap(harness.controller.window)
         window.appearance = appearance
         window.setFrame(NSRect(x: 80, y: 80, width: size.width, height: size.height), display: true)
         window.makeKeyAndOrderFront(nil)
         window.contentView?.layoutSubtreeIfNeeded()
-        let page = try XCTUnwrap(engine.contentView(for: try XCTUnwrap(harness.controller.currentTab)))
+        let tab = try XCTUnwrap(harness.controller.currentTab)
+        engine.finishLoad(tab, title: "Field guide")
+        let page = try XCTUnwrap(engine.contentView(for: tab))
         fill(page, dark: dark)
         let capture = harness.controller.capture
         prepare(capture)

@@ -336,11 +336,18 @@ final class CaptureTests: XCTestCase {
     capture.start()
     try overlay().dock.fullPageButton.performClick(nil)
     let panel = try XCTUnwrap(overlay().panel)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    let before = panel.detailField.frame.height
     await suspendUntil("the first part") { panel.progress == FullPageProgress(part: 1, count: 3) }
     engine.finishFullPagePart()
     await suspendUntil("the second part") { panel.progress == FullPageProgress(part: 2, count: 3) }
     XCTAssertEqual(panel.detailField.stringValue,
                    "Part 2 of 3. Scroll stays where it is; the page is copied as it loads.")
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    let room = NSRect(x: 0, y: 0, width: panel.detailField.frame.width, height: 400)
+    let needed = try XCTUnwrap(panel.detailField.cell).cellSize(forBounds: room).height
+    XCTAssertGreaterThanOrEqual(panel.detailField.frame.height, needed, "the whole sentence shows")
+    XCTAssertGreaterThan(panel.detailField.frame.height, before, "a line more than before the first part")
     XCTAssertEqual(panel.progressBar.fraction ?? 0, 1.0 / 3, accuracy: 0.001)
     engine.holdsFullPageParts = false
     engine.finishFullPagePart()
@@ -460,7 +467,6 @@ final class CaptureTests: XCTestCase {
     let small = try self.overlay()
     let panel = try XCTUnwrap(small.panel)
     panel.show(FullPageProgress(part: 12, count: 30))
-    panel.needsLayout = true
     panel.layoutSubtreeIfNeeded()
     XCTAssertFalse(panel.showsStrip)
     XCTAssertTrue(small.bounds.contains(panel.frame), "\(panel.frame)")
