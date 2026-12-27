@@ -20,7 +20,7 @@ final class ShellWindowSetTests: XCTestCase {
   }
 
   override func tearDown() async throws {
-    for set in sets { for controller in set.controllers { controller.window?.orderOut(nil) } }
+    for set in sets { for controller in set.controllers { controller.close() } }
     sets = []
   }
 
@@ -256,5 +256,23 @@ final class ShellWindowSetTests: XCTestCase {
     XCTAssertFalse(exempt.contains(world.panes[1]), "a silent pane is not exempt")
     XCTAssertTrue(exempt.contains(world.split), "a playing pane protects its split")
     XCTAssertFalse(exempt.contains(world.pinned), "a tab that was never loaded is not exempt")
+  }
+
+  /// #117: a hidden Peek closes with its source, so its sound spares the source too.
+  func testATabWhoseHiddenPeekPlaysIsExemptFromAutoArchive() throws {
+    let (set, engine, _, world) = try makeSet()
+    let window = set.openWindow(opensFirstTab: false)
+    window.activate(node: world.today[1])
+    let source = try XCTUnwrap(window.currentTab)
+    window.peek.open(EngineWorld.url("peek"), from: source)
+    let peek = try XCTUnwrap(window.peek.session).tab
+    window.activate(node: world.today[0])
+    XCTAssertEqual(window.peek.hiddenPeeks[source]?.tab, peek)
+    XCTAssertFalse(set.autoArchiveExempt.contains(world.today[1]), "a silent Peek spares nothing")
+
+    engine.setAudible(peek, true)
+    XCTAssertTrue(set.autoArchiveExempt.contains(world.today[1]))
+    engine.setAudible(peek, false)
+    XCTAssertFalse(set.autoArchiveExempt.contains(world.today[1]))
   }
 }

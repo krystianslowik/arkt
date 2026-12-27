@@ -266,6 +266,7 @@ public final class PeekController {
     shell.beginPageChange()
     defer { shell.endPageChange() }
     if hiddenPeeks[source] != nil { closeHidden(of: source, withSource: false) }   // one Peek per source
+    shell.engine.dockedTools?.setDockingAllowed(false, in: tab)    // #996: a Peek's tools have their own window
     let overlay = makeOverlay()
     overlay.card.mount(page)
     let geometry = overlay.geometry ?? PeekLayout.compute(content: shell.rootView.card.frame)
@@ -518,10 +519,10 @@ public final class PeekController {
   /// Return on an address after Cmd-L: navigates the Peek Cmd-L was pressed for. If that Peek is no longer the open one
   /// (closed, replaced, or hidden with its source), the address opens in a new tab, so no other page takes it. False:
   /// Cmd-L was pressed for the current tab, or the Peek has become it.
-  func openFromAddressBar(_ url: URL) -> Bool {
+  func openFromAddressBar(_ url: URL, isSearch: Bool = false) -> Bool {
     guard let tab = takeAddressedPeek() else { return false }
     if isOpenPeek(tab) {
-      shell.engine.navigateFromAddressBar(tab, to: url)
+      shell.engine.navigateFromAddressBar(tab, to: url, isSearch: isSearch)
     } else {
       shell.open(url, inNewTab: true)
     }
@@ -718,6 +719,13 @@ public final class PeekController {
     removeOverlay()
     if let current = shell.currentTab { shell.activateEngineTab(current) }
     shell.refreshAddress()
+  }
+
+  /// An open Peek of another source than `source` hides, or finishes its close. One on its way into a tab or a pane
+  /// goes on.
+  func makeWay(for source: TabID) {
+    guard let session, session.source != source, session.phase != .expanding else { return }
+    if session.phase == .closing { teardown(closingTab: true, remember: true) } else { hide() }
   }
 
   /// Brings back the hidden Peek of a shown tab, the current tab's first, with the open motion (a fade under Reduce

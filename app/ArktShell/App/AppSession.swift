@@ -39,6 +39,8 @@ final class AppSession {
   let settingsStore: SettingsStore
   /// The engine, for the import's writes (`EngineImporting`) next to what `windows` does with it.
   private let engine: any EngineClient
+  /// The pages the command bar's History group searches; nil for an engine without a history to read (#631).
+  private lazy var historySuggestions = engine.browsingHistory.map { HistorySuggestions(history: $0) }
   let importer: ArcImportCoordinator
   /// Archive and restore: the model first, then an outbox to `archiveStore` (decision 11).
   let archive: ArchiveCoordinator
@@ -63,7 +65,9 @@ final class AppSession {
   /// The availability check in flight; at most one at a time.
   private var availabilityCheck: Task<Void, Never>?
   /// The import sheet's model while the sheet shows (#514); one at a time.
-  private var browserDataImport: BrowserDataImportModel?
+  private var browserDataImport: BrowserDataImportModel? {
+    didSet { for window in windows.controllers { window.browserDataImportRuns(browserDataImport != nil) } }
+  }
   private var profileImporterStorage: (any ProfileImporting)?
   /// nil when the favicon folder was refused (it never is for Arkt's own data folder).
   private let faviconStore: FaviconStore?
@@ -153,6 +157,8 @@ final class AppSession {
       self?.makeArchiveSection()
     }, spaces: { [weak self] in
       self?.makeSpacesSection()
+    }, history: { [weak self] in
+      self?.makeHistorySection()
     })
     windows.downloads?.onChangeLocation = { [weak self] in self?.showSettings(pane: .general) }
     // #648: the sidebar banner. The updater (#126) will be its notice source; until then a Debug build shows the
@@ -218,7 +224,7 @@ final class AppSession {
     let window = opensWindow ? windows.openWindow() : windows.primary
     let homepage = opensWindow ? AppEnvironment.homepage : nil
     if let window {
-      presentOnboardingIfNeeded(on: window, homepage: homepage)
+      presentOnboardingIfNeeded(on: window)
     }
     windows.openLaunchPages(links: links, homepage: homepage)
     askAboutCrashIfNeeded()
@@ -249,6 +255,10 @@ final class AppSession {
   private func wire(_ window: ShellWindowController) {
     presentLaunchNotice(on: window)
     window.onImportFromArc = { [weak self] in self?.importFromArc() }
+    window.onImportFromFirstPage = { [weak self, weak window] in self?.importFromArc(firstPageOf: window) }     // #1050
+    window.isSetupShowingAnywhere = { [weak self] in
+      self?.windows.controllers.contains(where: \.isShowingOnboarding) ?? false
+    }
     window.onArchive = { [weak self] ids in self?.archive.archive(ids, reason: .manual) }      // Cmd-W, BH-071
     window.onReopenArchived = { [weak self, weak window] rows in                              // Cmd-Shift-T, BH-074
       guard let self else { return [:] }
@@ -269,6 +279,9 @@ final class AppSession {
     window.peek.linkSettings = { [weak self] in self?.settings.peekLinks ?? PeekLinkSettings() }
     window.opensLittleArktOnOptionCommandClick = { [weak self] in                                // #356, BH-132
       self?.settings.opensLittleArktOnOptionCommandClick ?? true
+    }
+    if let historySuggestions {                                                                 // #993, #631
+      window.commandBar.historyProvider = { historySuggestions.current() }
     }
     guard let writer = faviconWriter else { return }
     let load = writer.loadStored(Set(source.sidebar.nodes.keys))
@@ -407,6 +420,22 @@ final class AppSession {
     let section = windows.makeSpacesSection()
     section.onTabEnteredToday = { [weak self] id in self?.source.markInactive([id], at: .now) }
     section.storedFavicons = { [weak self] ids in await self?.faviconWriter?.loadStored(ids).value ?? [:] }
+    return section
+  }
+
+  /// The Library's History (#631), made with its window; nil for an engine without one to read. Its Clear browsing data
+  /// link stays hidden until that sheet exists (#637).
+  private func makeHistorySection() -> HistorySectionController? {
+    guard let history = engine.browsingHistory else { return nil }
+    let section = HistorySectionController(history: history)
+    section.onOpen = { [weak self] visit, inBackground in
+      guard let self else { return }
+      if inBackground, let window = self.windows.primaryRegular {
+        window.openInBackgroundTab(visit.url, title: visit.title)
+      } else {
+        self.openInBrowserTab(visit.url)
+      }
+    }
     return section
   }
 
@@ -587,24 +616,33 @@ final class AppSession {
       let available = await arcFiles.isAvailable()
       guard let self else { return }
       self.availabilityCheck = nil
-      if self.isArcImportAvailable != available {
-        self.isArcImportAvailable = available
-        for window in self.windows.controllers { window.isArcImportAvailable = available }
-      }
+      self.arcImportAvailabilityFound(available)
     }
   }
 
+  /// A look at Arc's sidebar file ended: here, or in the first run and on its first page (#1050).
+  func arcImportAvailabilityFound(_ available: Bool) {
+    guard isArcImportAvailable != available else { return }
+    isArcImportAvailable = available
+    for window in windows.controllers { window.isArcImportAvailable = available }
+  }
+
   /// File > Import Browser Data... and the empty state's button: the consent, progress and result sheet (#514) on the
-  /// window the user is in. Arc's folder is read only after the user chose what to import.
-  func importFromArc() {
+  /// window the user is in, or on `firstPageWindow`, whose first page asked (#1050). Arc's folder is read only after
+  /// the user chose what to import.
+  func importFromArc(firstPageOf firstPageWindow: ShellWindowController? = nil) {
     guard canImportFromArc else { return }
     let model = makeBrowserDataImport()
     browserDataImport = model
-    model.onFinish = { [weak self] outcome in
+    model.onFinish = { [weak self, weak firstPageWindow] outcome in
+      // The result first: when the page hears that no import runs, its row is done and the focus goes on (#1050).
+      for window in self?.windows.controllers ?? [] {
+        window.browserDataImportEnded(outcome, startedHere: window === firstPageWindow)
+      }
       self?.browserDataImport = nil
       Self.log.notice("browser data import finished imported \(outcome.importedAnything, privacy: .public)")
     }
-    let window = windows.primaryRegular ?? windows.openWindow()
+    let window = firstPageWindow ?? windows.primaryRegular ?? windows.openWindow()
     if window.presentBrowserDataImport(source: model) == nil { browserDataImport = nil }
   }
 
@@ -637,7 +675,8 @@ final class AppSession {
     let made: any ProfileImporting
     if let importing = engine as? any EngineImporting {
       made = ProfileImportCoordinator(engine: importing, importRecord: settingsStore,
-                                      keyProvider: KeychainSafeStorageKeyProvider())
+                                      keyProvider: KeychainSafeStorageKeyProvider(),
+                                      configuration: .init(scratchParent: AppEnvironment.scratchDirectory))
     } else {
       made = UnavailableProfileImporter()
     }

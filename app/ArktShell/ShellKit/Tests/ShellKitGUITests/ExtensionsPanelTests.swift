@@ -32,7 +32,7 @@ final class ExtensionsPanelTests: XCTestCase {
     // fading panels outlived the class (#868). Wait for the fades to end; the panel leaves its window when they do.
     let parent = harness.controller.window
     waitUntil("the panel faded out") { !(parent?.childWindows ?? []).contains { $0 is DialogWindow } }
-    parent?.orderOut(nil)
+    harness.controller.close()
     harness = nil
   }
 
@@ -41,9 +41,9 @@ final class ExtensionsPanelTests: XCTestCase {
   private var view: ExtensionsPanelView { panel.contentView! }
 
   private func action(_ id: String, name: String? = nil, pinned: Bool = false, icon: Bool = false,
-                      access: ExtensionSiteAccess = .onThisSite) -> ExtensionAction {
+                      access: ExtensionSiteAccess = .onThisSite, canChangePin: Bool = true) -> ExtensionAction {
     ExtensionAction(id: id, name: name ?? id.uppercased(), iconPNG: icon ? Self.png : nil, isPinned: pinned,
-                    siteAccess: access)
+                    siteAccess: access, canChangePin: canChangePin)
   }
 
   private static let png: Data = {
@@ -369,7 +369,7 @@ final class ExtensionsPanelTests: XCTestCase {
     XCTAssertTrue(view.performKeyEquivalent(with: key(0x7E)))                 // Up: Move Up
     XCTAssertEqual(engine.pinnedExtensionIDs, ["b", "a", "c"])
     XCTAssertTrue(window.firstResponder === b.runButton, "focus stays on the moved row")
-    XCTAssertFalse(view.performKeyEquivalent(with: key(0x7B)), "already first")  // Left: nothing to do
+    XCTAssertTrue(view.performKeyEquivalent(with: key(0x7B)), "already first")   // Left: taken, nothing to do
     XCTAssertTrue(view.performKeyEquivalent(with: key(0x7C)))                 // Right: Move Down
     XCTAssertTrue(view.performKeyEquivalent(with: key(0x7D)))                 // Down: Move Down
     XCTAssertEqual(engine.pinnedExtensionIDs, ["a", "c", "b"])
@@ -531,6 +531,177 @@ final class ExtensionsPanelTests: XCTestCase {
     XCTAssertNil(view.dragGap)
   }
 
+  // MARK: Pins the user cannot change (#917, design/extensions, "An extension pinned by a policy")
+
+  /// "a" and "b", then "staff" held by a policy, then "c", all pinned; "d" is not.
+  private func openWithAPolicyPin() {
+    open([action("a", pinned: true), action("b", pinned: true), action("staff", pinned: true, canChangePin: false),
+          action("c", pinned: true), action("d")])
+  }
+
+  private func menuItems(_ id: String) throws -> [String: Bool] {
+    let click = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [],
+                                                 timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0,
+                                                 clickCount: 1, pressure: 1))
+    let items = try XCTUnwrap(try row(id).menu(for: click)).items.filter { ["Pin", "Unpin", "Move Up", "Move Down"]
+      .contains($0.title) }
+    return Dictionary(uniqueKeysWithValues: items.map { ($0.title, $0.isEnabled) })
+  }
+
+  func testAPolicyPinnedRowHasNoGripAndItsPinButtonSaysWhy() throws {
+    openWithAPolicyPin()
+    let staff = try row("staff"), a = try row("a")
+    view.layoutSubtreeIfNeeded()
+    XCTAssertTrue(staff.grip.isHidden)
+    XCTAssertFalse(a.grip.isHidden)
+    XCTAssertEqual(staff.nameLabel.frame.minX, a.nameLabel.frame.minX, "the grip's room stays")
+    XCTAssertFalse(staff.pinToggle.isEnabled)
+    XCTAssertEqual(staff.pinToggle.toolTip, "Pinned by your organization")
+    XCTAssertEqual(staff.pinToggle.accessibilityLabel(), "Pin STAFF")
+    XCTAssertEqual(staff.pinToggle.accessibilityValue() as? Bool, true)
+    XCTAssertEqual(staff.pinToggle.accessibilityHelp(), "Pinned by your organization")
+    XCTAssertEqual(staff.pinToggle.cell?.accessibilityHelp(), "Pinned by your organization")
+    XCTAssertFalse(staff.pinToggle.canBecomeKeyView, "Tab passes a button that is off")
+    let pressed = try XCTUnwrap(a.pinToggle.displayedFill), dimmed = try XCTUnwrap(staff.pinToggle.displayedFill)
+    XCTAssertEqual(dimmed.alpha, pressed.alpha * 0.38, accuracy: 1e-6, "pressed, dimmed")
+
+    staff.pinToggle.performClick(nil)
+    XCTAssertEqual(engine.pinnedExtensionIDs, ["a", "b", "staff", "c"])
+    staff.runButton.performClick(nil)
+    XCTAssertEqual(engine.ranExtensionActions.map(\.id), ["staff"], "the rest of the row works")
+    XCTAssertTrue(a.pinToggle.isEnabled)
+    XCTAssertEqual(a.pinToggle.toolTip, "Unpin")
+    XCTAssertNotEqual(a.pinToggle.accessibilityHelp(), "Pinned by your organization")
+  }
+
+  func testNoStepTakesAPolicyPinnedRowsPlace() throws {
+    openWithAPolicyPin()
+    XCTAssertEqual(try row("a").accessibilityCustomActions()?.map(\.name), ["Move Down"])
+    XCTAssertEqual(try row("b").accessibilityCustomActions()?.map(\.name), ["Move Up"])
+    XCTAssertEqual(try row("staff").accessibilityCustomActions()?.map(\.name) ?? [], [])
+    XCTAssertEqual(try row("c").accessibilityCustomActions()?.map(\.name) ?? [], [])
+    XCTAssertEqual(try menuItems("a"), ["Unpin": true, "Move Up": false, "Move Down": true])
+    XCTAssertEqual(try menuItems("b"), ["Unpin": true, "Move Up": true, "Move Down": false])
+    XCTAssertEqual(try menuItems("staff"), ["Unpin": false, "Move Up": false, "Move Down": false])
+    XCTAssertEqual(try menuItems("c"), ["Unpin": true, "Move Up": false, "Move Down": false])
+
+    let window = try XCTUnwrap(panel.panel)
+    for (id, codes) in [("b", [UInt16(0x7D), 0x7C]), ("staff", [0x7E, 0x7B, 0x7D, 0x7C]), ("c", [0x7E, 0x7B])] {
+      XCTAssertTrue(window.makeFirstResponder(try row(id).runButton))
+      for code in codes {
+        XCTAssertTrue(view.performKeyEquivalent(with: key(code)), "\(id) \(code): not left to Next Space")
+      }
+    }
+    XCTAssertTrue(window.makeFirstResponder(try row("d").runButton))
+    XCTAssertFalse(view.performKeyEquivalent(with: key(0x7C)), "a row that is not pinned has no place to move")
+    XCTAssertEqual(engine.pinnedExtensionIDs, ["a", "b", "staff", "c"])
+  }
+
+  func testADragStopsAtAPolicyPinnedRowWhileTheRowFollowsThePointer() throws {
+    openWithAPolicyPin()
+    var moves: [Int] = []
+    let send = view.onMove
+    view.onMove = { id, index in moves.append(index); send?(id, index) }
+    let a = try row("a"), staff = try row("staff"), c = try row("c")
+    let start = a.frame.midY
+    view.beginDrag(a, at: NSPoint(x: 8, y: start))
+    view.continueDrag(to: NSPoint(x: 8, y: c.frame.midY - 10))
+    XCTAssertEqual(view.dragGap, 2)
+    XCTAssertFalse(view.insertionLine.isHidden)
+    XCTAssertEqual(view.insertionLine.frame.midY, staff.frame.minY, accuracy: 1.5, "the line stops above it")
+    XCTAssertEqual(a.layer?.transform.m42 ?? 0, c.frame.midY - 10 - start, accuracy: 1, "the row does not")
+    view.endDrag()
+    XCTAssertEqual(moves, [1])
+    XCTAssertEqual(engine.pinnedExtensionIDs, ["b", "a", "staff", "c"])
+
+    view.beginDrag(c, at: NSPoint(x: 8, y: c.frame.midY))
+    view.continueDrag(to: NSPoint(x: 8, y: staff.frame.midY - 10))
+    XCTAssertTrue(view.insertionLine.isHidden, "c is right below it already")
+    view.endDrag()
+    XCTAssertEqual(moves, [1], "no move the engine would have to answer")
+    XCTAssertFalse(view.isAwaitingDrop)
+
+    view.beginDrag(staff, at: NSPoint(x: 8, y: staff.frame.midY))
+    XCTAssertNil(view.dragGap, "a policy-pinned row is not lifted")
+
+    view.beginDrag(a, at: NSPoint(x: 8, y: a.frame.midY))        // on beyond it, to the end
+    view.continueDrag(to: NSPoint(x: 8, y: c.frame.maxY + 4))
+    XCTAssertEqual(view.dragGap, 4)
+    view.endDrag()
+    XCTAssertEqual(moves, [1, 3])
+    XCTAssertEqual(engine.pinnedExtensionIDs, ["b", "staff", "c", "a"])
+  }
+
+  func testTheOpenPanelFollowsAPolicyThatComesAndGoes() throws {
+    open([action("a", pinned: true), action("b", pinned: true)])
+    engine.setExtensionActions([action("a", pinned: true, canChangePin: false), action("b", pinned: true)], in: window)
+    XCTAssertTrue(try row("a").grip.isHidden)
+    XCTAssertFalse(try row("a").pinToggle.isEnabled)
+    engine.setExtensionActions([action("a", pinned: true), action("b", pinned: true)], in: window)
+    XCTAssertFalse(try row("a").grip.isHidden)
+    XCTAssertTrue(try row("a").pinToggle.isEnabled)
+    XCTAssertEqual(try row("a").pinToggle.toolTip, "Unpin")
+  }
+
+  func testInAnIncognitoWindowNoPinChanges() throws {
+    harness.controller.makeIncognito()
+    open([action("a", pinned: true), action("b", pinned: true), action("d")])
+    for id in ["a", "b", "d"] {
+      let row = try row(id)
+      XCTAssertTrue(row.grip.isHidden, id)
+      XCTAssertFalse(row.pinToggle.isEnabled, id)
+      XCTAssertEqual(row.pinToggle.toolTip, "Pins can't be changed in a private window", id)
+      XCTAssertEqual(row.accessibilityCustomActions()?.count ?? 0, 0, id)
+      XCTAssertFalse(try menuItems(id).values.contains(true), id)
+    }
+    view.beginDrag(try row("a"), at: NSPoint(x: 8, y: try row("a").frame.midY))
+    XCTAssertNil(view.dragGap)
+  }
+
+  /// Pictures of the panel with a policy pin, during a drag towards it, and in an incognito window. Skipped unless
+  /// `ARKT_EXTENSIONS_SHOTS_DIR` names a folder. Synthetic data only.
+  func testLockedPinPictures() throws {
+    guard let path = ProcessInfo.processInfo.environment["ARKT_EXTENSIONS_SHOTS_DIR"], !path.isEmpty else {
+      throw XCTSkip("set ARKT_EXTENSIONS_SHOTS_DIR to write the pictures")
+    }
+    let actions = [action("q", name: "Quiet Reader", pinned: true), action("n", name: "Tab Notes", pinned: true),
+                   action("s", name: "Staff Sign-In", pinned: true, canChangePin: false),
+                   action("c", name: "Color Picker", pinned: true),
+                   action("p", name: "Page Ruler with a name that is much too long")]
+    func save(_ name: String) throws {
+      let window = try XCTUnwrap(panel.panel)
+      window.displayIfNeeded()
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+      let capture = Process()
+      capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+      capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), "\(path)/\(name).png"]
+      try capture.run()
+      capture.waitUntilExit()
+      XCTAssertEqual(capture.terminationStatus, 0)
+    }
+    for (look, name) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+      button.window?.appearance = NSAppearance(named: name)
+      open(actions)
+      try save("policy-\(look)")
+      let quiet = try row("q")
+      view.beginDrag(quiet, at: NSPoint(x: 8, y: quiet.frame.midY))
+      view.continueDrag(to: NSPoint(x: 8, y: try row("c").frame.midY - 10))
+      try save("policy-drag-\(look)")
+      panel.hide(keyboard: true)
+    }
+    harness.controller.makeIncognito()
+    open(actions)
+    try save("incognito")
+  }
+
+  /// A blank window's pages are the profile's, so its pins change as everywhere.
+  func testInABlankWindowPinsChange() throws {
+    harness.controller.makeBlank()
+    open([action("a", pinned: true), action("b", pinned: true)])
+    XCTAssertFalse(try row("a").grip.isHidden)
+    XCTAssertTrue(try row("a").pinToggle.isEnabled)
+  }
+
   // MARK: Worst cases
 
   func testThirtyExtensionsWithLongNamesAndNoIconsScrollInsideTheWindow() throws {
@@ -588,20 +759,31 @@ final class ExtensionsPanelTests: XCTestCase {
   @MainActor
   private final class OpenMenu: NSObject {
     private(set) var hasRun = false
-    private(set) var gaveUp = false
+    /// What the app looked like when nothing had closed the menu in time; nil when it closed.
+    private(set) var stuck: String?
+    private var timer: Timer?
     private let step: () -> Void
     private var menu: NSMenu?
 
     init(_ step: @escaping () -> Void) { self.step = step }
 
+    /// Handles what earlier tests left in the event queue: they turn the run loop, which reads no events, so the menu
+    /// would be the first to read them. An old deactivation closes it, and an old key press moves its highlight.
+    private func handleOldEvents() {
+      while let event = NSApp.nextEvent(matching: .any, until: Date(timeIntervalSinceNow: 0.05), inMode: .default,
+                                        dequeue: true) {
+        if event.type == .appKitDefined { NSApp.sendEvent(event) }
+      }
+    }
+
     func run(_ show: () -> Void) {
+      handleOldEvents()
       let center = NotificationCenter.default
       center.addObserver(self, selector: #selector(opened), name: NSMenu.didBeginTrackingNotification, object: nil)
-      // Only for a menu that nothing closes: it would block the test for good.
-      let timer = Timer(timeInterval: 5, target: self, selector: #selector(giveUp), userInfo: nil, repeats: false)
-      RunLoop.main.add(timer, forMode: .common)
+      giveUp(after: 30)                                     // a menu whose step never runs
       show()
-      timer.invalidate()
+      timer?.invalidate()
+      timer = nil
       center.removeObserver(self)
       menu = nil
       NSApp.discardEvents(matching: .keyDown, before: nil)
@@ -615,10 +797,25 @@ final class ExtensionsPanelTests: XCTestCase {
     @objc private func runStep() {
       hasRun = true
       step()
+      giveUp(after: 5)                                      // from here on: a menu may be slow to open
     }
 
-    @objc private func giveUp() {
-      gaveUp = true
+    /// Only for a menu that nothing closes: it would block the test for good.
+    private func giveUp(after seconds: TimeInterval) {
+      timer?.invalidate()
+      let timer = Timer(timeInterval: seconds, target: self, selector: #selector(closeMenu), userInfo: nil,
+                        repeats: false)
+      RunLoop.main.add(timer, forMode: .common)
+      self.timer = timer
+    }
+
+    @objc private func closeMenu() {
+      let keyWaits = NSApp.nextEvent(matching: .keyDown, until: .distantPast, inMode: .eventTracking,
+                                     dequeue: false) != nil
+      let keyWindow = NSApp.keyWindow.map { String(describing: type(of: $0)) } ?? "none"
+      stuck = "highlighted item: \(menu?.highlightedItem?.title ?? "none"), key press still queued: \(keyWaits), "
+        + "app active: \(NSApp.isActive), key window: \(keyWindow), "
+        + "app in front: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "none")"
       menu?.cancelTrackingWithoutAnimation()
     }
   }
@@ -630,7 +827,7 @@ final class ExtensionsPanelTests: XCTestCase {
     let open = OpenMenu(step)
     autoreleasepool { open.run { row.showMenu() } }
     XCTAssertTrue(open.hasRun, "the menu was open")
-    XCTAssertFalse(open.gaveUp, "the menu closed")
+    if let stuck = open.stuck { XCTFail("the menu did not close by itself; \(stuck)") }
     waitUntil("the menu's windows to go") {
       autoreleasepool { WindowLeakGuard.leftOpen(before: before, after: NSApp.windows).isEmpty }
     }
@@ -645,17 +842,21 @@ final class ExtensionsPanelTests: XCTestCase {
 
   func testTheOpenMenuOfAnotherExtensionStaysAndWorks() throws {
     open([action("a", pinned: true), action("b")])
-    // Backed by system events, as the keyboard's are; posted to this app only.
-    let keys = try [kVK_DownArrow, kVK_Return].map { code in
-      try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: true)
-        .flatMap(NSEvent.init(cgEvent:)))
+    // Backed by system events, as the keyboard's are; posted to this app only. The letter picks Unpin wherever the
+    // highlight is; an arrow key would go on from there, and Return on the item below Unpin opens a submenu. Without
+    // a source an event takes over the modifier keys held on the Mac at that moment.
+    let keys = try [(kVK_ANSI_U, "u"), (kVK_Return, "\r")].map { code, character in
+      let event = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: true))
+      event.flags = []
+      event.keyboardSetUnicodeString(stringLength: 1, unicodeString: Array(character.utf16))
+      return try XCTUnwrap(NSEvent(cgEvent: event))
     }
     try whileTheMenuIsOpen(of: "a") { [engine] in
       engine.uninstallExtension("b", reportAbuse: false)
       for key in keys { NSApp.postEvent(key, atStart: false) }
     }
     XCTAssertEqual(engine.performedExtensionContextCommands.map(\.0), [ExtensionContextCommand.togglePin],
-                   "the first enabled item, Unpin")
+                   "Unpin")
   }
 
   /// A menu item chosen just as the extension goes away.

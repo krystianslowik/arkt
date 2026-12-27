@@ -1,4 +1,5 @@
 import AppKit
+import EngineAPI
 
 /// Settings > Shortcuts > Hold a key (#561, BH-114; design/look-2027, `settings-shortcuts`): the two holds, both off by
 /// default. The search field finds them like the shortcuts below.
@@ -11,7 +12,8 @@ extension SettingsWindowController {
       (label: "Search menus when I hold Control", symbol: "\u{2303}", caption: "Finds any menu command by its name.",
        control: keyHoldSwitch(\.controlHoldSwitch, "holdControl", \.searchesMenusOnControlHold)),
     ]
-    let rows = holds.filter { query.isEmpty || $0.label.localizedCaseInsensitiveContains(query) }.map { hold in
+    let name = SearchText.fold(query)
+    let rows = holds.filter { name.isEmpty || SearchText.fold($0.label).contains(name) }.map { hold in
       let row = SettingsRowView(label: "\(hold.label) \(hold.symbol)", caption: hold.caption, trailing: [hold.control])
       hold.control.setAccessibilityLabelWithCell(hold.label)          // after the row, which names it with the symbol
       return row
