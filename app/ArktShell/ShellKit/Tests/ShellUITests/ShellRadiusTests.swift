@@ -53,6 +53,8 @@ struct ShellRadiusTests {
   @Test func recessedFieldsFollowTheFieldToken() {
     #expect(SettingsMetrics.groupRadius == ShellRadius.field)
     #expect(ArchiveMetrics.bannerRadius == ShellRadius.field)
+    #expect(PagePromptList.corner == ShellRadius.field)
+    #expect(PagePromptRow.corner == 8)
   }
 
   @Test func cardsPanelsAndSheetsFollowTheirTokens() {

@@ -178,7 +178,7 @@ final class SettingsProfileNameField: NSView, NSTextFieldDelegate {
   override func layout() {
     super.layout()
     let height = ceil(field.intrinsicContentSize.height)
-    field.frame = NSRect(x: 7, y: ((bounds.height - height) / 2).rounded(), width: max(0, bounds.width - 14),
+    field.frame = NSRect(x: 10, y: ((bounds.height - height) / 2).rounded(), width: max(0, bounds.width - 20),
                          height: height)                           // AppKit draws the text 2 inside
   }
 

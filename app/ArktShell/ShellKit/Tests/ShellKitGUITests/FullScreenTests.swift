@@ -315,6 +315,13 @@ final class FullScreenTests: XCTestCase {
     XCTAssertEqual(hint.preferredSize(in: 500).width, 452)
   }
 
+  func testTheKeyIsAsWideAsEveryKeyCap() {
+    let hint = FullScreenHintView(hint: .keepHolding)
+    hint.setFrameSize(hint.preferredSize(in: 1600))
+    hint.layoutSubtreeIfNeeded()
+    XCTAssertEqual(hint.keyLayer.frame.size, KeyCapLayer.size(of: "esc"))
+  }
+
   /// In a window as narrow as Little Arkt may be, the words get shorter before the site's name goes.
   func testANarrowPointerHintKeepsItsSite() throws {
     let hint = FullScreenHintView(hint: .pointer(host: "games.example"))
