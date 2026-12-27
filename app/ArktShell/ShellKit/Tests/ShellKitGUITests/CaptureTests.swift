@@ -599,6 +599,14 @@ final class CaptureTests: XCTestCase {
     let probe = ClickProbe(frame: page.bounds)
     page.addSubview(probe)
     let point = CGPoint(x: page.bounds.midX, y: page.bounds.midY)
+    // The app's current event keeps the held keys after this test, and a later one would read them.
+    defer {
+      if let plain = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
+                                        windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) {
+        NSApp.postEvent(plain, atStart: true)
+        _ = NSApp.nextEvent(matching: .applicationDefined, until: .distantPast, inMode: .default, dequeue: true)
+      }
+    }
     NSApp.sendEvent(try mouse(.leftMouseDown, point, in: page, flags: held))
     XCTAssertEqual(probe.presses, 0, "it waits for a drag")
     NSApp.sendEvent(try mouse(.leftMouseUp, point, in: page, flags: held))
