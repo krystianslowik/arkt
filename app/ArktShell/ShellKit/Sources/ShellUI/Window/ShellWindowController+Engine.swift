@@ -440,9 +440,16 @@ extension ShellWindowController {
   /// Opens `url` in a new tab, as Cmd-T would: Settings > Extensions' Open Chrome Web Store (#600).
   public func openInNewTab(_ url: URL) { open(url, inNewTab: true) }
 
-  /// Adds `url` as a Today tab without showing it: Cmd-click on Open in the Library's History (#631).
-  public func openInBackgroundTab(_ url: URL, title: String) {
-    openHistoryEntryInBackgroundTab(HistoryEntry(url: url, title: title))
+  /// Opens a page of the Library's History (#631) with the sign-ins it was visited with: in the Space of `profile`
+  /// that is in front, else the one shown last, else its first. The Space in front when that profile has none, or for
+  /// nil, while there is only one profile (#101).
+  public func openFromHistory(_ url: URL, title: String, of profile: EngineProfileID?, inBackground: Bool) {
+    let space = profile.flatMap { sidebarController.space(for: $0.rawValue) }
+    if inBackground {
+      openHistoryEntryInBackgroundTab(HistoryEntry(url: url, title: title), in: space)
+    } else {
+      open(url, inNewTab: true, in: space)
+    }
   }
 
   /// The window's actions changed, or the engine window came or went: the open panel follows.

@@ -265,9 +265,32 @@ What `ReplaceHost` does not do yet:
    `~ArktModalDialogHost` sends `OnHostDestroying`, which closes the dialogs (read). So today a swap closes a tab dialog
    that is up. Keep the hosts of tabs that stay in the browser, and only tell them that their position changed. Do this
    first, with its test; it decides whether the design holds.
-5. Nothing handles a page in full screen. Leave full screen before the swap.
+5. Nothing handles a page in full screen. **The swap has to end it itself**, on the old browser, before its host changes:
+   `ExclusiveAccessManager::From(browser)->OnTabDeactivated(browser->GetTabStripModel()->GetActiveWebContents())`,
+   skipped without an active tab. Chromium makes this call when the active tab of a browser changes (read, 156 and 160:
+   `Browser::OnTabStripModelChanged`); a swap changes no tab, and hiding the page does not end it (read in the browser
+   process only).
+   - **What it ends:** the page's full screen, and its pointer or keyboard lock. A window the user put in full screen
+     stays there (read, `FullscreenController::ExitFullscreenModeForTab`). A page whose tab is being captured is left
+     alone, as at a tab change. Not `ExitExclusiveAccess()`: without a page in full screen it ends the user's own.
+   - **Tell both browsers afterwards.** `UnbindHost()` removes the full screen observers, and leaving is an animation
+     that ends after the swap, so the old browser would stay "in transition". Once both hosts are bound, call
+     `ArktBrowserWindow::OnFullscreenChanged()` on each browser whose `IsFullscreen()` changed, and always on the old one
+     if its page was in full screen or about to be.
+   - **A page that is just entering.** The call does nothing to the window then, and the real window would go on into
+     full screen. Before the swap, `IsWindowFullscreenForTabOrPending()` is true and `IsFullscreen()` false: leave full
+     screen once the window has entered. When AppKit sets the style bit was not checked.
+   - **Hand over `bounds_before_fullscreen_`** when the user's window stays in full screen, or the new browser's
+     `GetRestoredBounds()` answers the full screen size.
+   - Leaving can destroy the page: hold it by a weak pointer.
+   - The shell cannot do any of this: the swap runs in one turn, and `EngineFullScreen.exitFullScreen(in:)` (#613) leaves
+     in a later one and takes the user's own full screen with it.
+   - **Smoke:** a video in full screen, then a Space of another profile, with the window in full screen before and not;
+     the same during the animation into full screen; go back and start full screen again in the first profile. Where the
+     user's window was in full screen, it stays, and View > Exit Full Screen works in the new Space.
 
-Order of a swap: old browser to its stand-in, new browser to the real host, then the shell mounts the tab view. All of
+Order of a swap: end the page's full screen, old browser to its stand-in, new browser to the real host, tell both about
+full screen, then the shell mounts the tab view. All of
 it happens in one main-thread turn, outside a notification (`CheckNotInNotification`).
 
 **Data that is already there.** Nothing has to be moved. Every Space is in Default today: the Arc import puts all Spaces
@@ -464,16 +487,25 @@ panels at a change of profile is acceptable; keeping them open would need them p
 
 #### Browsing history of each profile
 
-Not built yet. `EngineClient.browsingHistory` (#631) is the history of Default only, and the command bar's suggestions and
-the Library's History section use it for every Space. Pages of another profile would be missing there. This has to be
-done, in a pull request of its own, before `offersProfiles` is true:
+The shell's half is built: `EngineClient.browsingHistory(of:)`, contract rule 42. The engine's half has to follow before
+`offersProfiles` is true. `EngineClient.browsingHistory` (#631) stays the history of Default.
 
 - **Engine.** One history for each open profile. A visit is listed only in the profile of its window; an Incognito or
   Blank window writes none.
 - **Suggestions.** The command bar searches the history of the profile whose Space is in front.
-- **Library.** It shows one profile at a time, picked left of the search field (section 10, question 10).
+- **Library.** It shows one profile at a time, picked left of the search field (section 10, question 10). A page opens in
+  a Space of its profile (question 11).
 - **Delete.** A visit, a day or everything goes in the shown profile only, with the saved back and forward lists of that
   profile (#612). The other profiles keep theirs.
+
+#### Before `offersProfiles` becomes true
+
+- **Extension shortcuts.** `extensionCommands` and `setExtensionCommandShortcut` name no profile, so Settings lists and
+  changes those of one profile only (`ExtensionShortcutsModel`). They need the profile, and a key has to be checked
+  against every open profile: the same key can belong to an extension in each.
+- **Archive entries of Little Arkt.** `ArchiveCoordinator.archiveLittleArkt` keeps no profile, so a page of Work that is
+  restored from the Archive opens with the sign-ins of the Space it goes to. Reopen Closed Tab does know the profile.
+- **Bookmarks.** The command bar must ask for those of the profile in front (#639).
 
 ### 4.5 Part 2: smoke
 
@@ -758,6 +790,7 @@ held. **Assumed:** the same with no window open. The bug itself was inferred in 
 | 8 | Does a Blank window stay on the normal profile? | Yes: its sign-ins, but no visit is written (#631). |
 | 9 | Import: keep Arc's profiles apart, or all in Default as today? | Offer it once #101 is done (part 3). |
 | 10 | How does the Library choose whose history it shows? | Decided 2026-12-27: one profile at a time, with a picker left of the search field. |
+| 11 | A page opened from the history of another profile than the Space in front has: where? | Open; built as recommended: in the Space of the picked profile that was shown last, and in the Space in front only when that profile has none. Otherwise the page has the wrong sign-ins and is written to the other history. |
 
 **Decided, no answer needed:** several browsers per window (4.2), from the picked design of 2026-12-25. The risk that is
 left: the swap has not been tried. If it fails, the design has to be picked again (end of 4.4). Questions 1, 7

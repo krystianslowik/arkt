@@ -128,7 +128,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public var offersSiteSettings = true
   /// Engine settings (#616, #628, #629): nil until a test sets an `InMemoryPreferences`.
   public var preferences: (any EnginePreferences)?
-  /// The history (#631, contract rule 28); a test may seed it and set its clock.
+  /// Default's history (#631, contract rule 28); a test may seed it and set its clock.
   public let pageHistory = MemoryBrowsingHistory()
   /// Test hook: true for an engine whose history the shell can read. Off, as in Chromium until its half exists (#631).
   public var offersBrowsingHistory = false
@@ -142,6 +142,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public var holdsCommits = false
   /// The loads that have not committed: the tab as it was before.
   private var heldLoads: [TabID: (before: TabSnapshot, history: (back: [HistoryEntry], forward: [HistoryEntry]))] = [:]
+  /// The histories of the other open profiles, each made on first use (`pageHistory(of:)`).
+  var profileHistories: [EngineProfileID: MemoryBrowsingHistory] = [:]
   /// Tabs whose page info panel is open, from `pageInfoDidOpen(tab:)` until `pageInfoDidClose(tab:)` (#782).
   public internal(set) var openPageInfoPanels: Set<TabID> = []
   /// Docked tools (#996, InMemoryEngine+DockedTools.swift): the tools of the tabs that have them, and the tabs whose
@@ -296,7 +298,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public func navigate(_ id: TabID, to url: URL) {
     guard let previous = snapshots[id] else { return }
     if let target = redirects[url] {
-      if reachesHistory(id) { pageHistory.record(url, isListed: false) }
+      history(ofPageIn: id)?.record(url, isListed: false)
       return navigate(id, to: target)
     }
     holdLoad(id)
@@ -777,7 +779,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Test hook (`holdsCommits`): the page that was loading is the tab's page now.
   public func commitLoad(_ id: TabID) {
     guard heldLoads.removeValue(forKey: id) != nil else { return }
-    if reachesHistory(id), let current = snapshots[id], let url = current.url { pageHistory.record(url, title: "") }
+    if let url = snapshots[id]?.url { history(ofPageIn: id)?.record(url, title: "") }
     pageReplaced(id)
   }
 
@@ -1008,7 +1010,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     snapshots[id]?.url = url
     if let title, !title.isEmpty { snapshots[id]?.title = title }
     snapshots[id]?.isLoading = true
-    if isVisit, reachesHistory(id), heldLoads[id] == nil { pageHistory.record(url, title: title ?? "") }
+    if isVisit, heldLoads[id] == nil { history(ofPageIn: id)?.record(url, title: title ?? "") }
     hub.emit(.urlChanged(id, url))
     if !previous.isLoading { hub.emit(.loadingChanged(id, isLoading: true)) }
     if previous.url?.host() != url.host(), previous.faviconData != nil {
@@ -1019,16 +1021,17 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     pageReplaced(id)
   }
 
-  /// Not a page of a private window (rule 28).
-  private func reachesHistory(_ id: TabID) -> Bool {
-    snapshots[id]?.window.flatMap { hosts[$0] }?.isPrivate == false
+  /// The history of its window's profile (rule 42); nil for a page of a private window (rule 28).
+  private func history(ofPageIn id: TabID) -> MemoryBrowsingHistory? {
+    guard let window = snapshots[id]?.window, hosts[window]?.isPrivate == false else { return nil }
+    return pageHistory(of: profile(of: window))
   }
 
   /// The page's title or icon for its visits.
   private func noteInHistory(_ id: TabID, title: String? = nil, favicon: Data? = nil) {
-    guard reachesHistory(id), let url = snapshots[id]?.url else { return }
-    if let title { pageHistory.setTitle(title, of: url) }
-    if let favicon { pageHistory.setFavicon(favicon, of: url) }
+    guard let history = history(ofPageIn: id), let url = snapshots[id]?.url else { return }
+    if let title { history.setTitle(title, of: url) }
+    if let favicon { history.setFavicon(favicon, of: url) }
   }
 
   /// Syncs `canGoBack` / `canGoForward` with the history and emits `.historyChanged` only on a change (rule 8).

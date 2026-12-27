@@ -16,6 +16,7 @@ public final class ModelSidebarSource: SidebarSource {
   public let defaultProfile: String
   private let hub = SidebarChangeHub()
   private let archiving = SidebarHub<[UUID]>()
+  private let profileChanges = SidebarHub<Void>()
   private let now: @MainActor () -> Date
 
   public init(
@@ -52,6 +53,11 @@ public final class ModelSidebarSource: SidebarSource {
 
   public func observeArchiving(_ handler: @escaping @MainActor ([UUID]) -> Void) -> SidebarObservation {
     archiving.observe(handler)
+  }
+
+  /// A profile was added, renamed or deleted. No `SidebarChange` says so: no Space or tab need have changed.
+  func observeProfiles(_ handler: @escaping @MainActor () -> Void) -> SidebarObservation {
+    profileChanges.observe { _ in handler() }
   }
 
   // MARK: - SidebarSource (writes)
@@ -434,6 +440,7 @@ public final class ModelSidebarSource: SidebarSource {
     let old = sidebar
     sidebar = copy
     for change in SidebarDiff.changes(from: old, to: copy) { hub.emit(change) }
+    if old.profiles != copy.profiles { profileChanges.emit(()) }
     beforeDidChange(result)
     onDidChange?(sidebar)                          // not `copy`: an observer may have changed it since (#1152)
     return result

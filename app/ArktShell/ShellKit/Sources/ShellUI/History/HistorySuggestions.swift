@@ -9,7 +9,7 @@ public final class HistorySuggestions {
   nonisolated static let readVisits = 2_000
   nonisolated static let keptPages = 500
 
-  private let history: any EngineBrowsingHistory
+  let history: any EngineBrowsingHistory
   private var observation: EngineObservation?
   private var pages: [CommandBarResults.HistoryVisit] = []
   private var isStale = true

@@ -1,3 +1,4 @@
+import EngineAPI
 import Foundation
 import Persistence
 import ShellUI
@@ -18,7 +19,7 @@ final class RecoveryPages: RecoveryPageSource {
     pages = state.pages.map {
       ShellRecoveryPage(title: $0.title, url: $0.url,
                         kind: $0.kind == .peek ? .peek : .littleArkt, sourceNode: $0.sourceNode,
-                        archiveEntry: $0.archiveEntry)
+                        archiveEntry: $0.archiveEntry, profile: $0.profile.map { EngineProfileID($0) } ?? .default)
     }
     writer = RecoveryPageWriter(store: store, initial: state)
     writer.onFailure = { AppSession.log.error("recovery pages not saved") }
@@ -43,7 +44,7 @@ final class RecoveryPages: RecoveryPageSource {
     RecoveryPageState(pages: pages.map {
       RecoveryPageRecord(title: $0.title, url: $0.url,
                          kind: $0.kind == .peek ? .peek : .littleArkt, sourceNode: $0.sourceNode,
-                         archiveEntry: $0.archiveEntry)
+                         archiveEntry: $0.archiveEntry, profile: $0.profile.rawValue)
     })
   }
 }

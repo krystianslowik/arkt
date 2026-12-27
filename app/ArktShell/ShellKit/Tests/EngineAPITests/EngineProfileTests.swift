@@ -36,6 +36,13 @@ struct EngineProfileTests {
     #expect(engine.profile(of: EngineWindowID()) == .default)
   }
 
+  @Test func anEngineWithOneProfileHasAllDataInDefault() {
+    let engine = InMemoryEngine()
+    #expect(engine.dataProfile(of: work) == .default)
+    engine.offersProfiles = true
+    #expect(engine.dataProfile(of: work) == work && engine.dataProfile(of: .default) == .default)
+  }
+
   @Test func aWindowOfAProfileThatIsNotOpenIsNil() {
     let engine = InMemoryEngine()
     let recorder = EventRecorder(engine)

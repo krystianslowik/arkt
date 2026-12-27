@@ -43,6 +43,7 @@ extension InMemoryEngine {
   public func deleteProfile(_ profile: EngineProfileID) async -> Bool {
     guard profile != .default, !keepsProfiles, !windowProfiles.values.contains(profile) else { return false }
     openProfiles.remove(profile)
+    profileHistories[profile] = nil
     deletedProfiles.append(profile)
     return true
   }
@@ -60,6 +61,20 @@ extension InMemoryEngine {
   public func createWindow(host: any EngineWindowHosting, profile: EngineProfileID) -> EngineWindowID? {
     onClientCall?(.createWindow(profile))
     return openProfiles.contains(profile) ? insertWindow(host: host, profile: profile) : nil
+  }
+
+  /// The history the pages of `profile` are recorded in; nil while it is not open. A test may seed it.
+  public func pageHistory(of profile: EngineProfileID) -> MemoryBrowsingHistory? {
+    guard profile != .default else { return pageHistory }
+    guard openProfiles.contains(profile) else { return nil }
+    if let history = profileHistories[profile] { return history }
+    let history = MemoryBrowsingHistory()
+    profileHistories[profile] = history
+    return history
+  }
+
+  public func browsingHistory(of profile: EngineProfileID) -> (any EngineBrowsingHistory)? {
+    offersBrowsingHistory ? pageHistory(of: profile) : nil
   }
 
   public func profile(of window: EngineWindowID) -> EngineProfileID { windowProfiles[window] ?? .default }

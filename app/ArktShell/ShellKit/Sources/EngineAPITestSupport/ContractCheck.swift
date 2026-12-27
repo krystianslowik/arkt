@@ -1,6 +1,6 @@
 import EngineAPI
 
-/// Every check of the shared engine contract (rules 1-29, 31-39, 41 and 43-45), so the XCTest and Swift Testing suites
+/// Every check of the shared engine contract (rules 1-29, 31-39, 41-45), so the XCTest and Swift Testing suites
 /// and the in-app runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it
 /// complete.
 public enum ContractCheck: String, CaseIterable, Sendable {
@@ -70,6 +70,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case dockedToolsFollowTheirTab, dockedToolsMoveAndCloseWithTheirTab
   // Rule 41 (#101, #611)
   case profileIsDeletedOnceItsWindowsAreClosed, downloadNamesTheProfileOfItsPage
+  // Rule 42 (#101, #631)
+  case historyOfAProfileIsThereWhileItIsOpen, visitIsListedOnlyInItsProfile
   // Rule 43 (#629)
   case siteChangesWithoutATab, siteResetWithoutATabLeavesTheList, anyChoiceEndsAPause, autoPictureInPictureWithoutATab
   // Rule 44 (#630)
@@ -81,8 +83,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
 
   /// The rules the Chromium engine does not run yet, each with the issue that adds it here.
   public static let chromiumDeferredRules: [Int: Int] = [
-    28: 631, 29: 646, 31: 122, 32: 616, 33: 613, 34: 568, 35: 639, 36: 645, 37: 612, 38: 627, 39: 996, 41: 101, 43: 629,
-    44: 630, 45: 117,
+    28: 631, 29: 646, 31: 122, 32: 616, 33: 613, 34: 568, 35: 639, 36: 645, 37: 612, 38: 627, 39: 996, 41: 101, 42: 101,
+    43: 629, 44: 630, 45: 117,
   ]
   /// Single checks it does not run yet, whatever their rule. The private page: until Incognito windows have a profile
   /// of their own (#557) and the pages of Blank windows, which stay on the normal one, are kept out of its history.
@@ -100,7 +102,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     allCases.compactMap { check in check.chromiumIssue.map { (check, $0) } }
   }
 
-  /// The contract rule (1-29, 31-39, 41, 43-45) the check belongs to, as numbered in `EngineContract`'s documentation.
+  /// The contract rule (1-29, 31-39, 41-45) the check belongs to, as numbered in `EngineContract`'s documentation.
   public var rule: Int {
     switch self {
     case .createdTabIsListedAndAnnounced, .tabIDsKeepCreationOrder: 1
@@ -156,6 +158,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
          .notificationKeepsItsPrivateMark: 38
     case .dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab: 39
     case .profileIsDeletedOnceItsWindowsAreClosed, .downloadNamesTheProfileOfItsPage: 41
+    case .historyOfAProfileIsThereWhileItIsOpen, .visitIsListedOnlyInItsProfile: 42
     case .siteChangesWithoutATab, .siteResetWithoutATabLeavesTheList, .anyChoiceEndsAPause,
          .autoPictureInPictureWithoutATab: 43
     case .clearTakesOneKindOfOneSite, .clearKeepsPrivateAndNormalDataApart, .clearKeepsProfilesApart,
@@ -273,6 +276,9 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .profileIsDeletedOnceItsWindowsAreClosed:
       try await EngineContract.profileIsDeletedOnceItsWindowsAreClosed(h)
     case .downloadNamesTheProfileOfItsPage: try await EngineContract.downloadNamesTheProfileOfItsPage(h)
+    case .historyOfAProfileIsThereWhileItIsOpen:
+      try await EngineContract.historyOfAProfileIsThereWhileItIsOpen(h)
+    case .visitIsListedOnlyInItsProfile: try await EngineContract.visitIsListedOnlyInItsProfile(h)
     case .siteChangesWithoutATab: try await EngineContract.siteChangesWithoutATab(h)
     case .siteResetWithoutATabLeavesTheList: try await EngineContract.siteResetWithoutATabLeavesTheList(h)
     case .anyChoiceEndsAPause: try await EngineContract.anyChoiceEndsAPause(h)

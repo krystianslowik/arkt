@@ -225,6 +225,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
   public func show(section requested: LibrarySection? = nil) {
     let wasOpen = window.map { $0.isVisible || $0.isMiniaturized } ?? false
     let isNew = !wasOpen || (requested ?? section) != section
+    if !wasOpen { history?.forgetProfile() }
     if let requested, requested != section || !keepsItsState(requested) { switchTo(requested) }
     showWindow(nil)
     window?.makeKeyAndOrderFront(nil)
@@ -405,6 +406,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     for view in spacesViews { view.isHidden = !isSpaces }
     for view in historyViews { view.isHidden = !isHistory }
     for view in boostsViews { view.isHidden = !isBoosts }
+    showProfilePicker()
     searchField.isEnabled = isDownloads
     searchField.placeholder = isDownloads ? "Search downloads" : "Search history"
     searchField.setAccessibilityLabelWithCell(searchField.placeholder)
@@ -437,6 +439,15 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
   private var archiveViews: [NSView] { archive.map { [$0.view, $0.searchField, $0.filterButton] } ?? [] }
 
   private var spacesViews: [NSView] { spaces.map { [$0.view, $0.searchField] } ?? [] }
+
+  /// The History's profile picker, while there is a profile to choose (#101).
+  private func showProfilePicker() {
+    guard let history else { return }
+    let hadFocus = window?.firstResponder === history.profilePopUp
+    history.profilePopUp.isHidden = section != .history || history.shownProfile == nil
+    content.needsLayout = true
+    if hadFocus, history.profilePopUp.isHidden { window?.makeFirstResponder(firstView) }
+  }
 
   private var historyViews: [NSView] { history.map { [$0.view, $0.searchField] } ?? [] }
   private var boostsViews: [NSView] { boosts.map { [$0.view, $0.searchField] } ?? [] }
@@ -541,6 +552,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
       content.addSubview(view)
     }
     for view in archiveViews + spacesViews + historyViews + boostsViews { content.addSubview(view) }
+    if let history { content.addSubview(history.profilePopUp) }
     for view in railItems { content.addSubview(view) }
     archive?.onCountChange = { [weak self] in self?.updateRailCounts() }
     archive?.onKeyViewsChange = { [weak self] in self?.updateKeyViewLoop() }
@@ -548,6 +560,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     history?.onKeyViewsChange = { [weak self] in self?.updateKeyViewLoop() }
     boosts?.onCountChange = { [weak self] in self?.updateRailCounts() }
     boosts?.onKeyViewsChange = { [weak self] in self?.updateKeyViewLoop() }
+    history?.onProfileChange = { [weak self] in self?.showProfilePicker() }
     window.contentView = content
     window.autorecalculatesKeyViewLoop = false
     updateKeyViewLoop()
@@ -567,7 +580,7 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
       bar = [shownSearchField]
       views = spaces?.keyViews ?? []
     case .history where history != nil:
-      bar = [shownSearchField]
+      bar = history.map { [$0.profilePopUp, $0.searchField] } ?? []
       views = history?.keyViews ?? []
     case .boosts:
       bar = [shownSearchField]
@@ -631,6 +644,10 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
     }
     if let history {
       history.searchField.frame = field
+      let picker = history.profilePopUp.intrinsicContentSize
+      let width = min(picker.width, HistoryMetrics.profileWidth)
+      history.profilePopUp.frame = NSRect(x: field.minX - ArchiveMetrics.fieldToFilterButton - width,
+                                          y: ((bar - picker.height) / 2).rounded(), width: width, height: picker.height)
       history.view.frame = NSRect(x: mainX, y: bar, width: bounds.width - mainX, height: max(0, bounds.height - bar))
     }
     if let boosts {

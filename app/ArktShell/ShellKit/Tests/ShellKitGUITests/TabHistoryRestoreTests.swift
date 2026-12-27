@@ -51,7 +51,7 @@ final class TabHistoryRestoreTests: XCTestCase {
     }
     set.configure = { $0.tabHistories = keeper }
     set.littleArktReduceMotion = { true }
-    keeper.openPages = { [weak set] in set?.openPages ?? [] }
+    keeper.openPages = { [weak set] in set?.openPages(of: EngineProfileID($0)) ?? [] }
     if let history = engine.browsingHistory { keeper.follow(history) }
     sets.append(set)
     return Run(set: set, source: source, engine: engine, keeper: keeper)
@@ -211,7 +211,7 @@ final class TabHistoryRestoreTests: XCTestCase {
       run.engine.navigate(tab, to: page("secret-2"))
       XCTAssertEqual(run.engine.history(of: tab)?.back.map(\.url), [page("secret")])
       XCTAssertFalse(run.keeper.needsFlush)
-      XCTAssertTrue(run.keeper.addresses.isEmpty)
+      XCTAssertTrue(run.keeper.addresses().isEmpty)
     }
   }
 
@@ -270,7 +270,7 @@ final class TabHistoryRestoreTests: XCTestCase {
     let peek = try XCTUnwrap(window.peek.session?.tab)
     run.engine.navigate(peek, to: page("peeked-2"))
     XCTAssertFalse(run.keeper.needsFlush)
-    XCTAssertTrue(run.keeper.addresses.isSuperset(of: [page("peeked"), page("peeked-2")]), "a deletion reaches them")
+    XCTAssertTrue(run.keeper.addresses().isSuperset(of: [page("peeked"), page("peeked-2")]), "a deletion reaches them")
   }
 
   func testATabKeepsItsListInAnotherWindow() throws {

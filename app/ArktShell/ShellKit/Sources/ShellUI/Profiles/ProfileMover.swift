@@ -233,9 +233,23 @@ public final class ProfileMover {
     Task {
       let isOpen = await engine.openProfile(profile)
       if isOpen { body() } else { onFailure() }
-      let others = opening[profile, default: 1] - 1
-      opening[profile] = others > 0 ? others : nil
+      openingDidEnd(of: profile)
     }
+  }
+
+  /// The same for a reader without a row or a Space. False when it does not open, is being deleted or is gone: the
+  /// engine would make it again, empty.
+  func open(_ profile: EngineProfileID) async -> Bool {
+    guard exists(profile) else { return false }
+    if profile == .default || engine.isProfileOpen(profile) { return true }
+    opening[profile, default: 0] += 1
+    defer { openingDidEnd(of: profile) }
+    return await engine.openProfile(profile)
+  }
+
+  private func openingDidEnd(of profile: EngineProfileID) {
+    let others = opening[profile, default: 1] - 1
+    opening[profile] = others > 0 ? others : nil
   }
 
   /// False while a change, or a row of a window, waits for `profile` to open: it would come back empty.

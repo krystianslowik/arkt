@@ -174,7 +174,7 @@ import Testing
     let keeper = world.keeper()
     let (engineHistory, days) = history()
     keeper.follow(engineHistory)
-    keeper.openPages = { [Self.page("a"), Self.page("today")] }
+    keeper.openPages = { _ in [Self.page("a"), Self.page("today")] }
     let library = ListForgettingHistory(engineHistory, keeper: keeper)
     let day = try #require(engineHistory.calendar.dateInterval(of: .day, for: days[1]))
     try await library.delete(matching: BrowsingHistoryQuery(interval: day), listedAt: nil)
@@ -303,9 +303,61 @@ import Testing
     func visit(_ day: Int) -> BrowsingVisit { BrowsingVisit(url: Self.page("both"), title: "", visited: days[day]) }
 
     try await library.delete([visit(1)], source: .all)
-    #expect(keeper.addresses.contains(Self.page("both")), "the visit of the other day is left")
+    #expect(keeper.addresses().contains(Self.page("both")), "the visit of the other day is left")
     try await library.delete([visit(0)], source: .all)
-    #expect(keeper.addresses == [Self.page("a"), Self.page("today")])
+    #expect(keeper.addresses() == [Self.page("a"), Self.page("today")])
+  }
+
+  /// The sidebar can have profiles the engine does not: their pages are in Default's history, so what is deleted there
+  /// leaves their lists too (#101).
+  @Test func aDeletionReachesTheProfilesTheEngineKeepsInDefault() async throws {
+    let world = World()
+    let space = world.sidebar.addSpace(title: "Office", profile: "office")
+    let node = try world.sidebar.addTab(url: Self.page("a"), title: "a", in: .today(space))
+    let keeper = world.keeper()
+    keeper.owner = { _ in Profile.defaultID }               // `EngineClient.dataProfile(of:)` with one profile
+    let memory = MemoryBrowsingHistory()
+    for name in ["a", "b", "c"] { memory.record(Self.page(name)) }
+    keeper.follow(memory)
+    keeper.listChanged(list(["a", "b", "c"], at: 0), of: node)
+    try await ListForgettingHistory(memory, keeper: keeper)
+      .delete(matching: BrowsingHistoryQuery(text: "b"), listedAt: nil)
+    #expect(keeper.addresses() == [Self.page("a"), Self.page("c")])
+    keeper.listChanged(list(["a", "b", "c"], at: 2), of: node)
+    #expect(keeper.addresses() == [Self.page("a"), Self.page("c")], "an open tab does not bring it back")
+    memory.record(Self.page("b"))
+    await eventually { keeper.addresses().contains(Self.page("b")) }
+    keeper.forgetLists(changedSince: nil)
+    #expect(keeper.savedList(of: node, openingAt: Self.page("a")) == nil)
+  }
+
+  /// Two profiles visited the same page: deleted in one, it stays in the other's lists (#101).
+  @Test func aDeletionTakesOnlyTheListsOfItsProfile() async throws {
+    let world = World()
+    let office = try world.sidebar.addProfile(name: "Office")
+    let space = world.sidebar.addSpace(title: "Office", profile: office)
+    let mine = try world.tab("a")
+    let theirs = try world.sidebar.addTab(url: Self.page("a"), title: "a", in: .today(space))
+    let keeper = world.keeper()
+    let (own, other) = (MemoryBrowsingHistory(), MemoryBrowsingHistory())
+    for history in [own, other] { for name in ["a", "b", "c"] { history.record(Self.page(name)) } }
+    keeper.follow(own)
+    for node in [mine, theirs] { keeper.listChanged(list(["a", "b", "c"], at: 0), of: node) }
+    let library = ListForgettingHistory(other, keeper: keeper, profile: office)
+    try await library.delete(matching: BrowsingHistoryQuery(text: "b"), listedAt: nil)
+    #expect(keeper.addresses(of: office) == [Self.page("a"), Self.page("c")])
+    #expect(keeper.addresses() == [Self.page("a"), Self.page("b"), Self.page("c")])
+
+    keeper.listChanged(list(["a", "b", "c"], at: 1), of: mine)
+    keeper.listChanged(list(["a", "b", "c"], at: 0), of: theirs)
+    #expect(keeper.addresses(of: office) == [Self.page("a"), Self.page("c")], "an open tab does not bring it back")
+    other.record(Self.page("b"))
+    await eventually { keeper.addresses(of: office).contains(Self.page("b")) }
+
+    keeper.forgetLists(of: office, changedSince: nil)
+    #expect(keeper.savedList(of: mine, openingAt: Self.page("b")) != nil)
+    #expect(keeper.flushBlocking(atMost: nil))
+    #expect(names(world.store.lists[mine]) == ["a", "b", "c"])
   }
 
   /// "today" was also a redirect the day before, which the Library does not show, and "hop" was never anything else.
@@ -318,7 +370,7 @@ import Testing
     let library = ListForgettingHistory(engineHistory, keeper: keeper)
     let visit = BrowsingVisit(url: Self.page("today"), title: "", visited: days[1])
     try await library.delete([visit], source: .all)
-    #expect(keeper.addresses == [Self.page("a"), Self.page("hop")])
+    #expect(keeper.addresses() == [Self.page("a"), Self.page("hop")])
   }
 
   @Test func aDayDeletedInTheLibraryTakesItsPagesFromTheLists() async throws {
@@ -329,7 +381,7 @@ import Testing
     let library = ListForgettingHistory(engineHistory, keeper: keeper)
     let day = try #require(engineHistory.calendar.dateInterval(of: .day, for: days[1]))
     try await library.delete(matching: BrowsingHistoryQuery(interval: day), listedAt: nil)
-    #expect(keeper.addresses == [Self.page("a"), Self.page("both")])
+    #expect(keeper.addresses() == [Self.page("a"), Self.page("both")])
   }
 
   @Test func aDeletionThatFailsLeavesTheLists() async throws {
@@ -341,7 +393,7 @@ import Testing
     let library = ListForgettingHistory(engineHistory, keeper: keeper)
     let visit = BrowsingVisit(url: Self.page("today"), title: "", visited: days[1])
     await #expect(throws: BrowsingHistoryError.unavailable) { try await library.delete([visit], source: .all) }
-    #expect(keeper.addresses.contains(Self.page("today")))
+    #expect(keeper.addresses().contains(Self.page("today")))
     #expect(!keeper.needsFlush)
   }
 
@@ -355,7 +407,7 @@ import Testing
     await #expect(throws: BrowsingHistoryError.unavailable) {
       try await library.delete(matching: BrowsingHistoryQuery(), listedAt: nil)
     }
-    #expect(keeper.addresses == [Self.page("a"), Self.page("both")])
+    #expect(keeper.addresses() == [Self.page("a"), Self.page("both")])
   }
 
   private func saved(_ names: [String], at current: Int) throws -> SavedTabHistory {
