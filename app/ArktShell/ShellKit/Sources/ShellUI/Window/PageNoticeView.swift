@@ -3,7 +3,8 @@ import EngineAPI
 
 /// What the card shows where there is no page (design/look-2027/README.md, group 6): a large title and one sentence at
 /// the bottom of a card in the Space's color, one or two buttons, and one large symbol. One view for all of them: no
-/// Space yet, a page that quit, a tab shown in another window, an empty Space, a private window without a page.
+/// Space yet, a page that quit, a tab shown in another window, an empty Space, a private window without a page, and the
+/// first page after setup (#1050), which has a list of steps in place of the buttons.
 @MainActor
 final class PageNoticeView: NSView {
   enum Kind: Equatable {
@@ -14,6 +15,8 @@ final class PageNoticeView: NSView {
     case emptySpace(name: String)
     /// A blank or incognito window.
     case privateWindow(SidebarPresentation)
+    /// After setup: the steps left (`showSteps`). A card too small for them shows the empty Space's page.
+    case firstPage(space: String, isFinished: Bool)
   }
 
   enum Action: Equatable {
@@ -52,6 +55,8 @@ final class PageNoticeView: NSView {
   /// frame's own surface, and no main button, because "Open in" is that window's.
   private(set) var theme: SpaceThemeInfo?
   var onAction: (@MainActor (Action) -> Void)?
+  /// A button on the first page's list.
+  var onStep: (@MainActor (FirstPageState.Step) -> Void)?
   /// The tab whose page quit.
   var tab: TabID?
   /// The row whose page is in another window.
@@ -66,6 +71,10 @@ final class PageNoticeView: NSView {
   let mainButton: ArchivePillButton
   /// Made for the pages that have one.
   private(set) lazy var secondButton = makeSecondButton()
+  /// Made for the first page only.
+  private(set) var stepList: FirstPageListView?
+  /// The first page's list has the room it needs.
+  private var fitsSteps = true
   /// Increase Contrast; tests replace it.
   var increaseContrast: @MainActor () -> Bool = { IncreasedContrast.systemSetting } { didSet { contrastChanged() } }
 
@@ -115,6 +124,7 @@ final class PageNoticeView: NSView {
     case .movedAway: "This tab is open in another window"
     case .emptySpace(let name): "Nothing open in \(name)"
     case .privateWindow: "Nothing open in this window"
+    case .firstPage(_, let isFinished): isFinished ? FirstPageCopy.finishedTitle : FirstPageCopy.title
     }
   }
 
@@ -126,6 +136,7 @@ final class PageNoticeView: NSView {
       "Something went wrong while showing \(host.flatMap { $0.isEmpty ? nil : $0 } ?? "this page")."
     case .movedAway: "Move it here to keep reading."
     case .emptySpace, .privateWindow: "Open a page and it shows up here."
+    case .firstPage(_, let isFinished): isFinished ? FirstPageCopy.finishedSentence : FirstPageCopy.sentence
     }
   }
 
@@ -134,13 +145,14 @@ final class PageNoticeView: NSView {
     case .welcome(let canImport): canImport ? (.importData, .newSpace) : (.newSpace, nil)
     case .crashed: (.reload, .closeTab)
     case .movedAway: (.moveHere, nil)
-    case .emptySpace, .privateWindow: (.newTab, nil)
+    case .emptySpace, .privateWindow, .firstPage: (.newTab, nil)
     }
   }
 
   static func symbol(of kind: Kind) -> PageSymbolView.Symbol? {
     switch kind {
     case .welcome: nil                                // the Arkt mark
+    case .firstPage: nil                              // no picture: the list is the page
     case .crashed: .init(name: "bandage", weight: .light)
     case .movedAway: .init(name: "macwindow.on.rectangle", weight: .regular)
     case .privateWindow(.incognito): .init(name: "eyeglasses", weight: .medium)
@@ -154,10 +166,38 @@ final class PageNoticeView: NSView {
     case .crashed: AXID.CrashedTab.root
     case .movedAway: AXID.Handoff.placeholder
     case .emptySpace, .privateWindow: AXID.EmptyPage.root
+    case .firstPage: AXID.FirstPage.root
     }
   }
 
+  /// `kind`, or what a card shows that is too small for the steps.
+  var shownKind: Kind {
+    guard case .firstPage(let space, _) = kind, !fitsSteps else { return kind }
+    return .emptySpace(name: space)
+  }
+
+  private var showsSteps: Bool { if case .firstPage = shownKind { true } else { false } }
+
+  /// The first page's rows, after `kind`. `animated`: rows that are on screen change with their fade.
+  func showSteps(_ state: FirstPageState, canImport: Bool, animated: Bool) {
+    let list = stepList ?? makeStepList()
+    list.show(state, canImport: canImport, animated: animated)
+    needsLayout = true
+  }
+
+  private func makeStepList() -> FirstPageListView {
+    let list = FirstPageListView(frame: .zero)
+    list.onPress = { [weak self] step in self?.onStep?(step) }
+    list.tone = tone
+    list.increaseContrast = increaseContrast()
+    list.isHidden = !showsSteps
+    addSubview(list, positioned: .below, relativeTo: mainButton)
+    stepList = list
+    return list
+  }
+
   private func applyKind() {
+    let kind = shownKind
     let actions = Self.actions(of: kind)
     show(actions.main, on: mainButton)
     if let second = actions.second {
@@ -166,6 +206,12 @@ final class PageNoticeView: NSView {
     } else if hasSecondButton {
       secondButton.isHidden = true
     }
+    if case .firstPage = self.kind {} else {
+      stepList?.removeFromSuperview()
+      stepList = nil
+    }
+    stepList?.isHidden = !showsSteps
+    mainButton.isHidden = showsSteps
     symbolView.symbol = Self.symbol(of: kind)
     if case .welcome = kind {
       if markView == nil {
@@ -226,18 +272,23 @@ final class PageNoticeView: NSView {
   private func applyText() {
     guard isSetUp else { return }
     let color = ShellTokens.primaryText.resolve(tone).nsColor()
-    let paragraph = NSMutableParagraphStyle()
-    paragraph.minimumLineHeight = Self.titleLineHeight
-    paragraph.maximumLineHeight = Self.titleLineHeight
-    titleLabel.attributedStringValue = NSAttributedString(string: Self.title(of: kind), attributes: [
-      .font: Self.titleFont, .kern: Self.titleTracking, .foregroundColor: color, .paragraphStyle: paragraph,
-    ])
-    sentenceLabel.stringValue = Self.sentence(of: kind)
+    titleLabel.attributedStringValue = Self.styledTitle(of: shownKind, color: color)
+    sentenceLabel.stringValue = Self.sentence(of: shownKind)
     sentenceLabel.textColor = color
     symbolView.tone = tone
+    stepList?.tone = tone
     if theme == nil {
       ArchiveMotion.set { layer?.backgroundColor = BrandTokens.surfaceBrand.resolve(tone).cgColor }
     }
+  }
+
+  private static func styledTitle(of kind: Kind, color: NSColor) -> NSAttributedString {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.minimumLineHeight = titleLineHeight
+    paragraph.maximumLineHeight = titleLineHeight
+    return NSAttributedString(string: title(of: kind), attributes: [
+      .font: titleFont, .kern: titleTracking, .foregroundColor: color, .paragraphStyle: paragraph,
+    ])
   }
 
   override func viewDidChangeEffectiveAppearance() {
@@ -249,6 +300,7 @@ final class PageNoticeView: NSView {
 
   private func contrastChanged() {
     applyTheme(crossfade: false)
+    stepList?.increaseContrast = increaseContrast()
     needsLayout = true
   }
 
@@ -302,16 +354,45 @@ final class PageNoticeView: NSView {
     return hit is NSButton ? hit : self
   }
 
+  /// Whether the steps fit now. Switches between them and the empty Space's page when that changed.
+  private func fitSteps(textWidth: CGFloat) {
+    guard case .firstPage = kind, let stepList else { return }
+    // Not on the label itself: it may show the other title now, and a new text asks for one more layout.
+    let title = NSTextField(wrappingLabelWithString: "")
+    title.attributedStringValue = Self.styledTitle(of: kind, color: .labelColor)
+    let fits = PageNoticeLayout.fitsSteps(
+      size: bounds.size, titleHeight: Self.height(of: title, width: textWidth),
+      sentenceHeight: Self.height(of: sentenceLabel, width: textWidth),
+      listHeight: FirstPageListView.height(rows: stepList.rowViews.count))
+    guard fits != fitsSteps else { return }
+    fitsSteps = fits
+    applyKind()
+  }
+
   override func layout() {
     super.layout()
     let mirrored = userInterfaceLayoutDirection == .rightToLeft
     let textWidth = PageNoticeLayout.textWidth(width: bounds.width)
+    fitSteps(textWidth: textWidth)
+    let steps = showsSteps ? stepList : nil
+    let titleHeight = Self.height(of: titleLabel, width: textWidth)
     let placed = PageNoticeLayout.compute(
-      size: bounds.size, titleHeight: Self.height(of: titleLabel, width: textWidth),
-      sentenceHeight: Self.height(of: sentenceLabel, width: textWidth), buttonHeight: mainButton.metrics.height,
-      picture: markView.map { _ in .mark } ?? (increaseContrast() ? .none : .symbol), mirrored: mirrored)
+      size: bounds.size, titleHeight: titleHeight,
+      sentenceHeight: Self.height(of: sentenceLabel, width: textWidth),
+      buttonHeight: steps.map { FirstPageListView.height(rows: $0.rowViews.count) } ?? mainButton.metrics.height,
+      picture: markView.map { _ in .mark } ?? (steps != nil || increaseContrast() ? .none : .symbol),
+      mirrored: mirrored)
     background?.frame = bounds
-    titleLabel.frame = placed.title.insetBy(dx: -Self.labelInset, dy: 0)
+    var title = placed.title
+    titleLabel.alignment = steps == nil ? .natural : mirrored ? .right : .left
+    sentenceLabel.alignment = titleLabel.alignment
+    if steps != nil {
+      title.size.width = PageNoticeLayout.balancedWidth(textWidth) { Self.height(of: titleLabel, width: $0) }
+      if mirrored { title.origin.x = placed.title.maxX - title.width }
+      stepList?.frame = NSRect(x: placed.title.minX, y: placed.buttons.minY, width: textWidth,
+                               height: placed.buttons.height)
+    }
+    titleLabel.frame = title.insetBy(dx: -Self.labelInset, dy: 0)
     sentenceLabel.frame = placed.sentence.insetBy(dx: -Self.labelInset, dy: 0)
     ButtonGroup(extra: hasSecondButton ? [secondButton] : [], action: mainButton)
       .placeRow(in: placed.buttons, at: .leading)
@@ -349,7 +430,7 @@ final class PageNoticeView: NSView {
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function])
-    guard isDefault, event.type == .keyDown, modifiers.isEmpty,
+    guard isDefault, !showsSteps, event.type == .keyDown, modifiers.isEmpty,
           event.charactersIgnoringModifiers == "\r" || event.charactersIgnoringModifiers == "\u{3}",
           !isHiddenOrHasHiddenAncestor, !keyboardIsElsewhere(), let window, let card,
           Self.focusIsOnPage(of: card, in: window) else {
@@ -360,7 +441,7 @@ final class PageNoticeView: NSView {
   }
 
   @objc private func pressed(_ sender: NSButton) {
-    let actions = Self.actions(of: kind)
+    let actions = Self.actions(of: shownKind)
     guard let action = sender === mainButton ? actions.main : actions.second else { return }
     onAction?(action)
   }

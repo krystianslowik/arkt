@@ -233,7 +233,7 @@ final class ArchiveLoadRaceTests: XCTestCase {
   // MARK: - A change during the first page
 
   /// A change reported while the first page is read must not overtake it. Its own read fails here, so whatever the
-  /// first page left on screen stays: the archive, not "No Archived Tabs".
+  /// first page left on screen stays: the archive, not "No archived tabs".
   func testAChangeDuringTheFirstOpeningKeepsTheFirstPage() async throws {
     let harness = try made()
     harness.store.holdsReads = true

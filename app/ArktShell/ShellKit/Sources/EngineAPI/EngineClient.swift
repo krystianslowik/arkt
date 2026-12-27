@@ -247,6 +247,10 @@ public protocol EngineClient: AnyObject {
   /// Browser debug URLs (`chrome://gpucrash` and the like) stay unreachable unless the engine runs with
   /// `--arkt-engine-test-api`. Default: `navigate(_:to:)`, for an engine with no address-bar transition.
   func navigateFromAddressBar(_ id: TabID, to url: URL)
+  /// `navigateFromAddressBar(_:to:)`, telling a web search from a typed address (#819). `isSearch`: the user typed
+  /// words or picked a suggestion and `url` is the search made from them, which Chrome's omnibox records as generated,
+  /// not as an address the user typed. Default: the call without the flag.
+  func navigateFromAddressBar(_ id: TabID, to url: URL, isSearch: Bool)
   func reload(_ id: TabID)
   /// Moves one entry back in the tab's history (Toolbar Back); no-op when there is none (contract rule 7).
   func goBack(_ id: TabID)
@@ -346,8 +350,8 @@ public protocol EngineClient: AnyObject {
   // MARK: Bookmarks (#639, EngineBookmarks.swift)
 
   /// At most `limit` bookmarks of the profile in which every word of `text` starts a word of the title, the address or
-  /// a folder's name, the engine's best first (contract rule 35). Titles and folders are compared as in
-  /// every search (`SearchText.fold`); in an address only case is ignored. The name of the import's own folder,
+  /// a folder's name, the engine's best first (contract rule 35). Titles and folders are compared by
+  /// `SearchText.fold`; in an address only case is ignored. The name of the import's own folder,
   /// `BookmarkMatch.importFolder`, is not searched. None for a text without a word, and none while the bookmarks are
   /// still being read: it never waits for them. A private window asks the same; reading writes nothing. Default: none.
   func bookmarks(matching text: String, limit: Int) async -> [BookmarkMatch]
@@ -387,6 +391,7 @@ public protocol EngineClient: AnyObject {
 
 extension EngineClient {
   public func navigateFromAddressBar(_ id: TabID, to url: URL) { navigate(id, to: url) }
+  public func navigateFromAddressBar(_ id: TabID, to url: URL, isSearch: Bool) { navigateFromAddressBar(id, to: url) }
 
   public func focusPage(of id: TabID) {
     guard let view = contentView(for: id) else { return }

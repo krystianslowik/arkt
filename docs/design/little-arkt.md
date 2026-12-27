@@ -165,7 +165,8 @@ Decided for #123 (maintainer, 2026-10-25). A page's `window.open` with window fe
   window's display only if it is visible there, else it uses the no-flight path above.
 - Extensions, Capture and full-screen video work in Little Arkt (BH-141): the extensions menu is in the window's
   context menu; full-screen video leaves the small window and returns to it.
-- Very long hosts truncate in the middle; the full URL is in the tooltip and in Cmd-L.
+- Very long hosts lose labels from the start, so the registrable domain stays whole ("…example.com"); the full URL is
+  in the tooltip and in Cmd-L.
 - Dragging the window: anywhere on the top bar and the frame.
 
 ## Motion

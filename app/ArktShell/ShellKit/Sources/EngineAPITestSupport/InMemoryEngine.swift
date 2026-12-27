@@ -81,6 +81,9 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Page info (#582, InMemoryEngine+PageInfo.swift): each origin's permission exceptions, the connections and site
   /// data tests set, and each `openSiteSettings` call.
   var siteExceptions: [String: [SitePermissionKind: PermissionSetting]] = [:]
+  /// Test hook: the browser's default for Auto Picture in Picture (#651); nil for an engine without that setting.
+  public var defaultAutoPictureInPicture: Bool?
+  var autoPictureInPictureExceptions: [String: Bool] = [:]
   var connectionOverrides: [TabID: (connection: PageConnection, certificate: CertificateSummary?)] = [:]
   var siteDataByOrigin: [String: SiteData?] = [:]
   /// Tabs whose page info changed a setting since their panel last closed: each gets the reload infobar on close.
@@ -199,14 +202,18 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   }
 
   /// Address-bar navigations (#784), in order.
-  public private(set) var addressBarNavigations: [(tab: TabID, url: URL)] = []
+  public private(set) var addressBarNavigations: [(tab: TabID, url: URL, isSearch: Bool)] = []
 
   /// Loads as `navigate(_:to:)` does and records the call in `addressBarNavigations`. This engine has no history
   /// service and no debug URLs, so the transition changes nothing else: the same URL leaves the history alone either
   /// way (Chromium replaces the entry), a new one drops the forward list.
   public func navigateFromAddressBar(_ id: TabID, to url: URL) {
+    navigateFromAddressBar(id, to: url, isSearch: false)
+  }
+
+  public func navigateFromAddressBar(_ id: TabID, to url: URL, isSearch: Bool) {
     guard snapshots[id] != nil else { return }
-    addressBarNavigations.append((id, url))
+    addressBarNavigations.append((id, url, isSearch))
     navigate(id, to: url)
   }
 

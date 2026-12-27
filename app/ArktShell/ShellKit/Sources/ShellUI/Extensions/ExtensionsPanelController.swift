@@ -45,6 +45,9 @@ public final class ExtensionsPanelController: NSObject {
   /// Whether the window lets Cmd-E through at all; the window sets it (not while the first run covers it).
   var cycleAllowed: @MainActor () -> Bool = { true }
 
+  /// Whether the browser window is incognito, where no pin can change (#917); the window sets it.
+  var isPrivateWindow: @MainActor () -> Bool = { false }
+
   public var isShown: Bool { panel?.isVisible == true }
 
   init(extensions: any EngineExtensions, button: ExtensionsButton,
@@ -67,6 +70,8 @@ public final class ExtensionsPanelController: NSObject {
     guard let extensions, let window = engineWindow() else { return [] }
     return extensions.extensionActions(in: window)
   }
+
+  private var model: ExtensionsPanelModel { ExtensionsPanelModel(actions: actions, isPrivate: isPrivateWindow()) }
 
   // MARK: Cmd-E (KB-047, #599)
 
@@ -177,7 +182,7 @@ public final class ExtensionsPanelController: NSObject {
     }
     wire(view)
     contentView = view
-    view.reload(ExtensionsPanelModel(actions: actions))
+    view.reload(model)
     let shell = PopoverPanel(content: view, label: "Extensions")
     let window = shell.panel
     window.becomesKeyOnlyIfNeeded = false
@@ -219,7 +224,7 @@ public final class ExtensionsPanelController: NSObject {
     closeContextMenuIfGone()
     guard let view = contentView, let shell, let button, let parent = button.window else { return }
     guard engineWindow() != nil else { hide(keyboard: false); return }
-    view.reload(ExtensionsPanelModel(actions: actions))
+    view.reload(model)
     place(shell, view: view, in: parent, anchoredTo: button)
   }
 
@@ -321,8 +326,13 @@ public final class ExtensionsPanelController: NSObject {
       if self.onRemove == nil {
         for item in menu?.items ?? [] where item.tag == ExtensionContextCommand.remove.rawValue { item.isEnabled = false }
       }
+      let extensionID = self.actions.first { $0.id == id }?.extensionID
+      let disabled = extensionID.map(self.model.disabledPinCommands(of:)) ?? []
+      for item in menu?.items ?? [] where disabled.contains(where: { $0.rawValue == item.tag }) {
+        item.isEnabled = false
+      }
       self.contextMenu = menu
-      self.contextMenuExtensionID = self.actions.first { $0.id == id }?.extensionID
+      self.contextMenuExtensionID = extensionID
       return menu
     }
   }
