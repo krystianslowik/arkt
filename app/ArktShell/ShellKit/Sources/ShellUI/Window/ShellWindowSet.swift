@@ -369,6 +369,12 @@ public final class ShellWindowSet {
     return controller
   }
 
+  /// New Window, from the menu bar or the Dock menu. The Dock menu opens over any app, so Arkt comes forward with it.
+  public func openNewWindow() {
+    openWindow(opensFirstTab: false)
+    NSApp.comeForward()
+  }
+
   /// Dock reopen without an engine that asks for windows (FakeEngine; #241): the primary window comes back, or a new
   /// one when every window closed.
   @discardableResult

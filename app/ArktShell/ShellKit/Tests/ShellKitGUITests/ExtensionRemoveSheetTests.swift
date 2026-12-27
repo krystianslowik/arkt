@@ -26,7 +26,7 @@ final class ExtensionRemoveSheetTests: XCTestCase {
   override func tearDown() async throws {
     panel.closeRemoveSheet()
     panel.hide(keyboard: true)
-    harness.controller.window?.orderOut(nil)
+    harness.controller.close()
     harness = nil
   }
 

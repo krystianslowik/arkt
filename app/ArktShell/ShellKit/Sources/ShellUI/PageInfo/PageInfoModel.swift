@@ -183,11 +183,9 @@ struct PageInfoModel: Equatable {
                          width: PageInfoMetrics.questionWidth)
   }
 
-  /// A very long host without its middle, as the header shows it: the question has to fit in the panel.
+  /// A very long host by the shell's rule for site names, as the header shows it: the question has to fit in the panel.
   static func shortened(_ host: String) -> String {
-    let limit = PageInfoMetrics.questionHostLimit
-    guard host.count > limit else { return host }
-    return "\(host.prefix(limit / 2))\u{2026}\(host.suffix(limit / 2))"
+    SiteText(hostOrAddress: host).fitted { $0.count <= PageInfoMetrics.questionHostLimit }
   }
 
   /// "14 cookies, 2.4 MB"; either part alone when the other is zero; "None" when both are.
