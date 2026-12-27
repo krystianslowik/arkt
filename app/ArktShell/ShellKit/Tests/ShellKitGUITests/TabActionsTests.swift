@@ -1098,16 +1098,18 @@ final class TabActionsTests: XCTestCase {
     harness.controller.close()
   }
 
-  /// #117: Clear leaves a tab that uses the microphone where it is, as one that plays.
+  /// #117: Clear leaves a tab that uses the microphone where it is, as one that plays. Another tab is current: Clear
+  /// leaves the current one anyway.
   func testClearTodayTabsKeepsATabOnACall() throws {
     let world = try Self.makeWorld()
     let harness = Harness(world.sidebar)
     harness.controller.activate(node: world.today[1])
     harness.engine.setMediaUse(try XCTUnwrap(harness.tab(world.today[1])), .microphone)
+    harness.controller.activate(node: world.today[0])
 
     try harness.choose("Clear Today Tabs", on: nil)
 
-    XCTAssertEqual(harness.children(.today(world.work)), [world.today[1]])
+    XCTAssertEqual(harness.children(.today(world.work)), [world.today[0], world.today[1]])
     harness.controller.close()
   }
 
