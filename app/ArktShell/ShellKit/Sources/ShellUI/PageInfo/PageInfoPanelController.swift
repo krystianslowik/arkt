@@ -83,9 +83,13 @@ public final class PageInfoPanelController: NSObject {
     let window = shell.panel
     window.becomesKeyOnlyIfNeeded = false
     window.autorecalculatesKeyViewLoop = true
-    window.onEscape = { [weak self] in self?.hide(keyboard: true); return true }
+    window.onEscape = { [weak self, weak view] in
+      if view?.cancelReset() != true { self?.hide(keyboard: true) }        // the question first, then the panel
+      return true
+    }
     OpenPopover.willOpen(self, in: parent) { [weak self] in self?.hide(keyboard: false) }
     self.shell = shell
+    view.onQuestion = { [weak shell] fade in shell?.body.dimTail(fade) }
     view.reload(model)
     place(shell, view: view, in: parent, anchoredTo: anchor)
     shell.show(over: parent, takesKey: true, reduceMotion: reduceMotion())
@@ -160,12 +164,17 @@ public final class PageInfoPanelController: NSObject {
       self.siteSettings()?.setPermission(kind, to: setting, forOrigin: origin, from: tab)
       self.reread()
     }
-    view.onResetPermissions = { [weak self] in
+    view.onSetAutoPictureInPicture = { [weak self] isOn in
+      guard let self, let origin = self.origin, let tab = self.tab, !self.isReadOnly() else { return }
+      self.siteSettings()?.setAutoPictureInPicture(isOn, forOrigin: origin, from: tab)
+      self.reread()
+    }
+    view.onResetSite = { [weak self] in
       guard let self, let origin = self.origin, let tab = self.tab, !self.isReadOnly() else { return }
       self.siteSettings()?.resetPermissions(forOrigin: origin, from: tab)
       self.reread()
     }
-    // Site Settings... and, until #651 brings the data sheet, Cookies and site data: the engine's settings for the
+    // Site Settings... and, until the data sheet is built (#651), Cookies and site data: the engine's settings for the
     // site.
     let openSettings: @MainActor () -> Void = { [weak self] in
       guard let self, let origin = self.origin, let tab = self.tab else { return }
