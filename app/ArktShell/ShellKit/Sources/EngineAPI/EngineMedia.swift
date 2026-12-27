@@ -55,6 +55,12 @@ public protocol EngineMedia: AnyObject {
   func setPictureInPicture(_ id: TabID, _ isActive: Bool)
 }
 
+extension TabSnapshot {
+  /// Whether closing the page unasked would cut off a sound, a call or a recording: it plays sound (BH-076) or uses
+  /// the camera, the microphone or a shared screen (#117).
+  public var isPlayingOrRecording: Bool { isAudible || !mediaUse.isEmpty }
+}
+
 extension EngineClient {
   public var media: (any EngineMedia)? { nil }
 }

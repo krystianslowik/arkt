@@ -910,10 +910,10 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   /// Open and showing its page: the idle timer may consider it.
   var isOpenForIdle: Bool { isOpen }
 
-  /// The page plays sound (BH-076) or would ask before it leaves: the idle timer leaves the window open.
+  /// The page plays sound (BH-076), uses a camera, a microphone or a shared screen (#117), or would ask before it leaves: the idle timer leaves the window open.
   var pageKeepsWindowOpen: Bool {
     guard let shownTab, let page = engine.snapshot(of: shownTab) else { return false }
-    return page.isAudible || page.wouldHoldClose
+    return page.isPlayingOrRecording || page.wouldHoldClose
   }
 
   public func windowDidEndLiveResize(_ notification: Notification) {

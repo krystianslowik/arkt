@@ -480,13 +480,15 @@ final class LittleArktArchiveTests: XCTestCase {
     let (inUse, _, _) = try openPopup(engine, set)
     let (audible, _, audibleTab) = try openPopup(engine, set)
     let (holding, _, holdingTab) = try openPopup(engine, set)
+    let (calling, _, callingTab) = try openPopup(engine, set)
     let (idle, _, _) = try openPopup(engine, set)
     set.littleArktIsInUse = { $0 === inUse }
     engine.setAudible(audibleTab, true)
     engine.holdClose(holdingTab)
+    engine.setMediaUse(callingTab, .microphone)                 // #117: a quiet call
 
     XCTAssertEqual(set.littleArktIdleCandidates().map(\.id), [idle.id])
-    _ = (audible, holding)
+    _ = (audible, holding, calling)
   }
 
   func testIdleTimeStartsAgainWhenAPageStopsPlaying() throws {  // not closed the moment the sound ends
