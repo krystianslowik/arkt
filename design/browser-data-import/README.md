@@ -192,7 +192,9 @@ The same sheet and the same step of the first run, with a list on top. Not picke
 - **First run**: the Import step shows bookmarks in the large number and pages under it; the list is in the consent.
   The step is skipped, as before, when no browser with readable files is on the Mac.
 - **Name**: the list is the one place that names the browser with Spaces (`BrowserDataSources.sidebarBrowser`).
-- **Bookmarks** have no folder in the sidebar; they are found through the command bar (#639).
+- **Bookmarks** have no folder in the sidebar; they are found through the command bar (#639). Until that works, they
+  are not offered (`BrowserDataSources.offersBookmarks`): the sheet has the History row alone, "Bookmarks file..." is
+  not in the list, Safari's steps name only History, and the first run shows the pages as the large number.
 
 Screens, light and dark, with invented counts: `ARKT_IMPORT_SHOTS_DIR=<folder> swift test --filter
 BrowserDataImportScreenshotTests`. The app shows each browser's own icon in the list.

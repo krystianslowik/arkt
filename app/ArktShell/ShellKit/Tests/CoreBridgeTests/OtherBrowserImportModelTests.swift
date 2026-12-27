@@ -66,9 +66,11 @@ struct OtherBrowserImportModelTests {
     let outcomes = Box()
     @MainActor final class Box { var all: [BrowserDataImportOutcome] = [] }
 
-    init(_ subject: OtherBrowserImportModel.Subject = .profile(OtherBrowserImportModelTests.profile)) {
+    init(_ subject: OtherBrowserImportModel.Subject = .profile(OtherBrowserImportModelTests.profile),
+         offersBookmarks: Bool = true) {
       model = OtherBrowserImportModel(
-        engine: engine, subject: subject, bookmarksPerBatch: 2, locale: Locale(identifier: "en_US"), read: reading.read)
+        engine: engine, subject: subject, offersBookmarks: offersBookmarks, bookmarksPerBatch: 2,
+        locale: Locale(identifier: "en_US"), read: reading.read)
       let outcomes = outcomes
       model.onFinish = { outcomes.all.append($0) }
     }
@@ -143,6 +145,33 @@ struct OtherBrowserImportModelTests {
     await rig.start(BrowserDataFound())
     #expect(rig.state.title == "Nothing to import")
     #expect(!rig.state.canImport)
+  }
+
+  // MARK: Without bookmarks
+
+  /// As the app ships until the command bar finds bookmarks (#639): no word about them, and none is written.
+  @Test func bookmarksThatAreNotOfferedAreNeitherShownNorWritten() async {
+    #expect(!BrowserDataSources.offersBookmarks)
+    let rig = Rig(offersBookmarks: false)
+    var found = Self.found()
+    found.bookmarks.problem = .keptChanging
+    await rig.start(found)
+    #expect(rig.state.groups.flatMap(\.rows).map(\.title) == ["History, last 90 days"])
+    #expect(rig.state.notes.isEmpty)
+    rig.model.beginImport()
+    await rig.untilResult()
+    #expect(rig.engine.calls == ["history", "history"])
+    #expect(rig.state.subtitle == "Everything you chose came over.")
+  }
+
+  @Test func safarisStepDoesNotNameBookmarksThatAreNotOffered() async {
+    let rig = Rig(.safari, offersBookmarks: false)
+    rig.model.start()
+    rig.model.chooseFile(Self.file)
+    await rig.reading.answer(.failure(BrowserReadProblem.unknownFormat))
+    #expect(await settle { !rig.state.isReading })
+    #expect(rig.state.file?.steps[1] == "2. Choose History, and save the file.")
+    #expect(rig.state.file?.problemText == "This isn't a file from Safari's export, or it has no history.")
   }
 
   // MARK: Problems
@@ -284,7 +313,8 @@ struct OtherBrowserImportModelTests {
 
   @Test func anEngineThatCannotWriteFailsWithoutRetry() async {
     let reading = ScriptedReading()
-    let model = OtherBrowserImportModel(engine: nil, subject: .profile(Self.profile), read: reading.read)
+    let model = OtherBrowserImportModel(
+      engine: nil, subject: .profile(Self.profile), offersBookmarks: true, read: reading.read)
     model.start()
     model.beginImport()
     await reading.answer(.success(Self.found()))

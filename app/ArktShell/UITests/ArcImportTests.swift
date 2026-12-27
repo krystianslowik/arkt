@@ -92,8 +92,8 @@ final class ArcImportTests: ArktUITestCase {
     XCTAssertTrue(Waits.until("the leftover copy to go") { !FileManager.default.fileExists(atPath: leftover.path) })
   }
 
-  /// Without a browser on this Mac the empty state offers no import, but the menu does: Safari's exported file and a
-  /// bookmarks file can always be chosen (#654). The sheet opens on the step that asks for the file; no panel opens.
+  /// Without a browser on this Mac the empty state offers no import, but the menu does: Safari's exported file
+  /// can always be chosen (#654). The sheet opens on the step that asks for the file; no panel opens.
   func test_E_importMenuAsksForAFileWithoutAnotherBrowser() throws {
     let sandbox = try Sandbox()
     let app = try launch(sandbox)

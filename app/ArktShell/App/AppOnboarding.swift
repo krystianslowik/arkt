@@ -113,15 +113,17 @@ final class AppOnboardingServices: OnboardingServices {
   /// Reads the bookmarks and the recent history, keeps them for the import and shows how many there are.
   private func count(_ profile: BrowserProfile) -> AsyncThrowingStream<OnboardingCounts, any Error> {
     let read = OtherBrowserImportModel.reading(scratchParent: AppEnvironment.scratchDirectory)
+    let offersBookmarks = BrowserDataSources.offersBookmarks
     return AsyncThrowingStream { continuation in
       let task = Task {
-        continuation.yield(OnboardingCounts(bookmarks: 0, visits: 0))
+        continuation.yield(OnboardingCounts(bookmarks: offersBookmarks ? 0 : nil, visits: 0))
         do {
           let found = try await read(.profile(profile))
-          if found.bookmarks.value.isEmpty, found.visits == 0,
-             let problem = found.bookmarks.problem ?? found.history.problem { throw problem }
+          if found.visits == 0, !offersBookmarks || found.bookmarks.value.isEmpty,
+             let problem = found.history.problem ?? (offersBookmarks ? found.bookmarks.problem : nil) { throw problem }
           known = KnownBrowserData(origin: .profile(profile), found: found)
-          continuation.yield(OnboardingCounts(bookmarks: found.bookmarks.value.count, visits: found.visits))
+          continuation.yield(OnboardingCounts(
+            bookmarks: offersBookmarks ? found.bookmarks.value.count : nil, visits: found.visits))
           continuation.finish()
         } catch {
           AppSession.log.error("onboarding count failed \(String(describing: type(of: error)), privacy: .public)")

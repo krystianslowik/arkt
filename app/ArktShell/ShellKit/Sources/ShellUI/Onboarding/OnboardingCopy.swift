@@ -22,11 +22,11 @@ public struct OnboardingCounts: Equatable, Sendable {
     self.spaces = spaces; self.pinnedTabs = pinnedTabs; self.favorites = favorites; self.folders = folders
   }
 
-  /// The counts of a browser without Spaces.
-  public init(bookmarks: Int, visits: Int) {
+  /// The counts of a browser without Spaces; `bookmarks` nil: they are not offered.
+  public init(bookmarks: Int?, visits: Int) {
     self.init()
-    kinds = [.bookmarks, .visits]
-    self.bookmarks = bookmarks; self.visits = visits
+    kinds = bookmarks == nil ? [.visits] : [.bookmarks, .visits]
+    self.bookmarks = bookmarks ?? 0; self.visits = visits
   }
 
   public subscript(kind: Kind) -> Int {
@@ -244,6 +244,7 @@ public enum OnboardingCopy {
     func part(_ kind: OnboardingCounts.Kind) -> String {
       "\(counts[kind].formatted()) \(countLabel(kind, counts[kind]))"
     }
+    if counts.kinds == [.visits] { return "Found \(part(.visits))." }
     if counts.kinds.contains(.visits) { return "Found \(part(.bookmarks)) and \(part(.visits))." }
     return "Found \(part(.spaces)), \(part(.pinnedTabs)), \(part(.favorites)) and \(part(.folders))."
   }

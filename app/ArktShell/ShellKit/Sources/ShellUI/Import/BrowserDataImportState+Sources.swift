@@ -71,9 +71,13 @@ public struct BrowserDataFileStep: Equatable, Sendable {
   public enum Problem: Equatable, Sendable { case wrongFile, damaged, tooLarge, refused, couldNotOpen, couldNotRead }
 
   public var kind: BrowserDataSource.Kind
+  /// Safari's step names bookmarks only when they come over.
+  public var offersBookmarks: Bool
   public var problem: Problem?
 
-  public init(kind: BrowserDataSource.Kind, problem: Problem? = nil) { self.kind = kind; self.problem = problem }
+  public init(kind: BrowserDataSource.Kind, offersBookmarks: Bool = true, problem: Problem? = nil) {
+    self.kind = kind; self.offersBookmarks = offersBookmarks; self.problem = problem
+  }
 
   public var title: String { kind == .safari ? "Import from Safari" : "Import a bookmarks file" }
   public var subtitle: String {
@@ -83,7 +87,7 @@ public struct BrowserDataFileStep: Equatable, Sendable {
   public var steps: [String] {
     kind == .safari
       ? ["1. In Safari, choose File > Export Browsing Data to File.",
-         "2. Choose Bookmarks and History, and save the file.",
+         "2. Choose \(offersBookmarks ? "Bookmarks and History" : "History"), and save the file.",
          "3. Drop the file here, or choose it."]
       : ["1. In the other browser, export the bookmarks to an HTML file.", "2. Drop the file here, or choose it."]
   }
@@ -92,8 +96,10 @@ public struct BrowserDataFileStep: Equatable, Sendable {
     switch problem {
     case nil: nil
     case .wrongFile:
-      kind == .safari ? "This isn't a file from Safari's export, or it has no bookmarks and no history."
-        : "This isn't a bookmarks file."
+      if kind != .safari { "This isn't a bookmarks file." } else {
+        "This isn't a file from Safari's export, "
+          + "or it has no \(offersBookmarks ? "bookmarks and no history" : "history")."
+      }
     case .damaged: "The file is damaged."
     case .tooLarge: "The file is too large."
     case .refused: "macOS didn't let Arkt read the file."

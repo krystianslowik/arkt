@@ -593,7 +593,7 @@ final class AppSession {
 
   // MARK: - Arc import (E4c)
 
-  /// Safari's file and a bookmarks file can always be chosen, so it needs no browser on this Mac (#654).
+  /// Safari's file can always be chosen, so it needs no browser on this Mac (#654).
   /// Off while a first run covers a window: it runs its own import, and a second one would collide with it.
   var canImportFromArc: Bool {
     !importer.isRunning && browserDataImport == nil

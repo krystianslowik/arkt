@@ -35,8 +35,8 @@ public final class OtherBrowserImportModel: BrowserDataImportSource {
 
   /// `engine` nil: an engine that cannot write into its profile; every type then fails.
   public init(
-    engine: (any EngineImporting)?, subject: Subject, bookmarksPerBatch: Int = 500, locale: Locale = .current,
-    read: @escaping Reading
+    engine: (any EngineImporting)?, subject: Subject, offersBookmarks: Bool = BrowserDataSources.offersBookmarks,
+    bookmarksPerBatch: Int = 500, locale: Locale = .current, read: @escaping Reading
   ) {
     self.engine = engine
     self.subject = subject
@@ -44,7 +44,7 @@ public final class OtherBrowserImportModel: BrowserDataImportSource {
     self.read = read
     var state = BrowserDataImportState()
     state.locale = locale
-    state.kinds = subject == .bookmarksFile ? [.bookmarks] : [.bookmarks, .history]
+    state.kinds = subject == .bookmarksFile ? [.bookmarks] : offersBookmarks ? [.bookmarks, .history] : [.history]
     self.state = state
   }
 
@@ -70,7 +70,8 @@ public final class OtherBrowserImportModel: BrowserDataImportSource {
       self.state = state
       startReading(.profile(profile))
     case .safari, .bookmarksFile:
-      state.file = BrowserDataFileStep(kind: subject == .safari ? .safari : .bookmarksFile)
+      state.file = BrowserDataFileStep(
+        kind: subject == .safari ? .safari : .bookmarksFile, offersBookmarks: state.kinds?.contains(.bookmarks) == true)
       state.phase = .file
       self.state = state
     }
@@ -170,7 +171,8 @@ public final class OtherBrowserImportModel: BrowserDataImportSource {
     var state = state
     state.isReading = false
     switch result {
-    case .success(let found):
+    case .success(var found):
+      if state.kinds?.contains(.bookmarks) != true { found.bookmarks = .init([]) }       // not offered, not kept
       self.found = found
       state.counts = BrowserDataCounts(items: [.bookmarks: found.bookmarks.value.count, .history: found.visits])
       state.notes[.bookmarks] = found.bookmarks.problem.map {

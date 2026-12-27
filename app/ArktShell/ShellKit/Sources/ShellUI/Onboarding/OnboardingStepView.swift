@@ -401,7 +401,8 @@ final class CountsView: NSView {
 
   /// Height of the whole block: the large number, its label, the row of numbers and their labels.
   var blockHeight: CGFloat {
-    (largeStyle.lineHeight ?? 0) + 12 + 18 + 12 + (rowStyle.lineHeight ?? 0) + 10 + 15
+    let row = values.kinds.count > 1 ? 12 + (rowStyle.lineHeight ?? 0) + 10 + 15 : 0
+    return (largeStyle.lineHeight ?? 0) + 12 + 18 + row
   }
 
   /// The numbers' glyph boxes in this view's coordinates, for the particle stage.
@@ -415,12 +416,15 @@ final class CountsView: NSView {
   }
 
   func update(_ counts: OnboardingCounts, state: OnboardingCopy.CountState, failed: Bool) {
+    if counts.kinds != values.kinds { superview?.needsLayout = true }         // the block's height follows the kinds
     values = counts
     self.state = state
     self.failed = failed
     for kind in OnboardingCounts.Kind.allCases {
       numbers[kind]?.text = counts[kind].formatted()
-      let isCounted = counts.kinds.contains(kind)
+      let isCounted = counts.kinds.contains(kind), isLarge = kind == counts.kinds.first
+      numbers[kind]?.role = isLarge ? .countLarge : .countRow
+      labels[kind]?.role = isLarge ? .countLabelLarge : .countLabel
       for view in [numbers[kind], labels[kind], elements[kind]] as [NSView?] { view?.isHidden = !isCounted }
       labels[kind]?.text = OnboardingCopy.countLabel(kind, counts[kind])
       let element = elements[kind]

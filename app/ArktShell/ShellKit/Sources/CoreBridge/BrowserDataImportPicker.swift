@@ -50,7 +50,8 @@ public final class BrowserDataImportPicker: BrowserDataImportSource {
     self.locale = locale
     var state = BrowserDataImportState()
     state.locale = locale
-    state.kinds = [.bookmarks, .history]              // what most sources have, until one is shown
+    // What most sources have, until one is shown.
+    state.kinds = BrowserDataSources.offersBookmarks ? [.bookmarks, .history] : [.history]
     self.state = state
   }
 
@@ -142,6 +143,10 @@ public final class BrowserDataImportPicker: BrowserDataImportSource {
 
 /// The From list of this Mac.
 public enum BrowserDataSources {
+  /// Whether bookmarks are offered. Off until the command bar can find them (#639): nobody imports what they can't
+  /// see. Turning it on brings back the Bookmarks row, the first run's count and the bookmarks file.
+  public static let offersBookmarks = false
+
   /// The browser with Spaces. Its name stands only in this list.
   public static let sidebarBrowser = BrowserDataSource(
     id: "sidebar-browser", title: "Arc", bundleIdentifier: "company.thebrowser.Browser")
@@ -151,7 +156,9 @@ public enum BrowserDataSources {
     id: "bookmarks-file", title: "Bookmarks file", kind: .bookmarksFile)
 
   /// The list in its order: the browsers that were found, the one with Spaces, then what hands over a file.
-  public static func list(_ profiles: [BrowserProfile], hasSidebarBrowser: Bool) -> [BrowserDataSource] {
+  public static func list(
+    _ profiles: [BrowserProfile], hasSidebarBrowser: Bool, offersBookmarks: Bool = BrowserDataSources.offersBookmarks
+  ) -> [BrowserDataSource] {
     let counts = Dictionary(grouping: profiles, by: \.browser).mapValues(\.count)
     let browsers = profiles.map { profile in
       BrowserDataSource(
@@ -159,7 +166,8 @@ public enum BrowserDataSources {
         title: counts[profile.browser] == 1 ? profile.browser.name : "\(profile.browser.name), \(profile.name)",
         bundleIdentifier: profile.browser.bundleIdentifier)
     }
-    return browsers + (hasSidebarBrowser ? [sidebarBrowser] : []) + [safari, bookmarksFile]
+    return browsers + (hasSidebarBrowser ? [sidebarBrowser] : []) + [safari]
+      + (offersBookmarks ? [bookmarksFile] : [])
   }
 
   public static func id(of profile: BrowserProfile) -> BrowserDataSource.ID {

@@ -73,7 +73,7 @@ final class BrowserDataImportScreenshotTests: XCTestCase {
   }
 
   private enum SourceShot: String, CaseIterable {
-    case counting, found, problems, encrypted, safari, wrongfile, result
+    case counting, found, problems, safari, wrongfile, result
   }
 
   /// The From list and what it leads to (#654). The icons are plain symbols: no picture shows another maker's logo.
@@ -81,28 +81,25 @@ final class BrowserDataImportScreenshotTests: XCTestCase {
     let chrome = BrowserDataSource(id: "a", title: "Google Chrome, Work")
     let safari = BrowserDataSource(id: "b", title: "Safari", kind: .safari)
     var state = BrowserDataImportState(
-      phase: .consent, counts: BrowserDataCounts(items: [.bookmarks: 248, .history: 18_400]),
-      selection: [.bookmarks, .history], locale: Locale(identifier: "en_US"))
-    state.kinds = [.bookmarks, .history]
+      phase: .consent, counts: BrowserDataCounts(items: [.history: 18_400]), selection: [.history],
+      locale: Locale(identifier: "en_US"))
+    state.kinds = [.history]
     state.sources = [chrome, safari]
     state.sourceID = chrome.id
     switch shot {
     case .counting: state.isReading = true
     case .found: break
     case .problems:
-      state.counts.items[.bookmarks] = nil
-      state.notes[.bookmarks] = .quitBrowser("Google Chrome")
-    case .encrypted:
-      state.counts.items[.bookmarks] = nil
-      state.notes[.bookmarks] = .encrypted
+      state.counts.items[.history] = nil
+      state.notes[.history] = .quitBrowser("Google Chrome")
     case .safari, .wrongfile:
       state.sourceID = safari.id
       state.phase = .file
-      state.file = BrowserDataFileStep(kind: .safari)
+      state.file = BrowserDataFileStep(kind: .safari, offersBookmarks: false)
       if shot == .wrongfile { state.file?.problem = .wrongFile }
     case .result:
       state.phase = .result
-      state.rows = [.bookmarks: .imported(count: 248, failed: 0), .history: .imported(count: 18_400, failed: 0)]
+      state.rows = [.history: .imported(count: 18_400, failed: 0)]
     }
     return state
   }
@@ -160,7 +157,7 @@ final class BrowserDataImportScreenshotTests: XCTestCase {
                        secondary: .init(title: OnboardingCopy.startFresh, identifier: "secondary"),
                        primary: .init(title: OnboardingCopy.importButton, identifier: "primary")),
         appearance: appearance, compact: false)
-      step.countsView?.update(OnboardingCounts(bookmarks: 248, visits: 18_400), state: .ready, failed: false)
+      step.countsView?.update(OnboardingCounts(bookmarks: nil, visits: 18_400), state: .ready, failed: false)
       let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760), styleMask: [.titled],
                           backing: .buffered, defer: true)
       host.isReleasedWhenClosed = false

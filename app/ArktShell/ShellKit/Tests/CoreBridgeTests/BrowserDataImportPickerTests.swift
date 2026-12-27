@@ -116,12 +116,14 @@ struct BrowserDataImportPickerTests {
   @Test func aProfileIsNamedOnlyWhereThereAreSeveral() {
     let list = BrowserDataSources.list(
       [Self.profile(.chrome, "Personal"), Self.profile(.chrome, "Work"), Self.profile(.edge, "Profile 1")],
-      hasSidebarBrowser: true)
+      hasSidebarBrowser: true, offersBookmarks: true)
     #expect(list.map(\.title) == [
       "Google Chrome, Personal", "Google Chrome, Work", "Microsoft Edge", "Arc", "Safari", "Bookmarks file",
     ])
     #expect(list.map(\.menuTitle).suffix(2) == ["Safari...", "Bookmarks file..."])
     #expect(Set(list.map(\.id)).count == list.count)
+    let shipped = BrowserDataSources.list([], hasSidebarBrowser: false)
+    #expect(shipped == [BrowserDataSources.safari], "no bookmarks file while bookmarks are not offered")
   }
 
   @Test func theDefaultBrowserIsPreferred() {

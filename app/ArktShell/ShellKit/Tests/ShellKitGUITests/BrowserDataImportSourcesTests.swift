@@ -40,7 +40,7 @@ final class BrowserDataImportSourcesTests: XCTestCase {
       let profiles = ["Personal", "Work"].map {
         BrowserProfile(browser: .chrome, name: $0, directory: URL(fileURLWithPath: "/nonexistent/chrome/\($0)"))
       }
-      let sources = BrowserDataSources.list(profiles, hasSidebarBrowser: false)
+      let sources = BrowserDataSources.list(profiles, hasSidebarBrowser: false, offersBookmarks: true)
       let choices = sources.map { [engine, reading] source in
         BrowserDataImportPicker.Choice(source) {
           let subject: OtherBrowserImportModel.Subject = switch source.kind {
@@ -48,7 +48,7 @@ final class BrowserDataImportSourcesTests: XCTestCase {
           case .bookmarksFile: .bookmarksFile
           case .browser: .profile(profiles.first { BrowserDataSources.id(of: $0) == source.id } ?? profiles[0])
           }
-          return OtherBrowserImportModel(engine: engine, subject: subject, read: reading.read)
+          return OtherBrowserImportModel(engine: engine, subject: subject, offersBookmarks: true, read: reading.read)
         }
       }
       picker = BrowserDataImportPicker(locale: Locale(identifier: "en_US")) { .init(choices, preferred: sources[1].id) }

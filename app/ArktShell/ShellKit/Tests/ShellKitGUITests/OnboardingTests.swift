@@ -443,6 +443,18 @@ final class OnboardingTests: XCTestCase {
                    ["248 bookmarks", "1 page from the last 90 days"])
     let shown = counts.subviews.compactMap { $0 as? BrandLabel }.filter { !$0.isHidden }.map(\.text)
     XCTAssertEqual(Set(shown), ["248", "bookmarks", "1", "page from the last 90 days"])
+
+    // Without bookmarks (#639) the pages are the large number, and nothing else is there.
+    let large = counts.numberFrames()[0].size
+    counts.update(OnboardingCounts(bookmarks: nil, visits: 7), state: .ready, failed: false)
+    XCTAssertEqual(counts.numberFrames().map(\.text), ["7"])
+    XCTAssertEqual(counts.numberFrames()[0].size, large)
+    let step = try stepView(onboarding)
+    step.layoutSubtreeIfNeeded()
+    XCTAssertEqual(counts.frame.height, counts.blockHeight, accuracy: 1, "no gap where the second row was")
+    XCTAssertEqual(counts.accessibilityOrder.map { $0.accessibilityLabel() }, ["7 pages from the last 90 days"])
+    XCTAssertEqual(OnboardingCopy.foundAnnouncement(OnboardingCounts(bookmarks: nil, visits: 7)),
+                   "Found 7 pages from the last 90 days.")
     window.close()
   }
 
