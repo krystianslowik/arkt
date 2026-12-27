@@ -111,6 +111,47 @@ final class ProfileWindowTests: XCTestCase {
     waitUntil("Home's tab is back") { f.window.currentNode == f.homeTabs[0] }
   }
 
+  /// The command bar searches the history of the Space's profile, also before that profile has a page (#631).
+  func testTheCommandBarSuggestsPagesOfTheProfileInFront() async throws {
+    let f = try makeFixture()
+    f.engine.offersBrowsingHistory = true
+    let suggestions = try XCTUnwrap(ProfileHistorySuggestions(engine: f.engine))
+    f.window.suggestHistory(from: suggestions)
+    f.engine.pageHistory.record(EngineWorld.url("private"), title: "Seen at home")
+    f.engine.pageHistory(of: f.work)?.record(EngineWorld.url("report"), title: "Seen at work")
+    func suggested() async -> [String] {
+      _ = f.window.commandBar.historyProvider()
+      for each in suggestions.byProfile.values { await each.pendingRead?.value }
+      return f.window.commandBar.historyProvider().map(\.title)
+    }
+    f.window.sidebarController.showSpace(f.home)
+    let atHome = await suggested()
+    XCTAssertEqual(atHome, ["Seen at home"])
+    f.window.sidebarController.showSpace(f.empty)
+    let atWork = await suggested()
+    XCTAssertEqual(atWork, ["Seen at work"])
+    f.window.sidebarController.showSpace(f.home)
+    let back = await suggested()
+    XCTAssertEqual(back, ["Seen at home"])
+  }
+
+  /// An Incognito window the engine opened in Work keeps Default's slot, but suggests Work's pages.
+  func testAnIncognitoWindowSuggestsPagesOfItsOwnProfile() async throws {
+    let f = try makeFixture()
+    f.engine.offersBrowsingHistory = true
+    let suggestions = try XCTUnwrap(ProfileHistorySuggestions(engine: f.engine))
+    f.engine.pageHistory.record(EngineWorld.url("private"), title: "Seen at home")
+    f.engine.pageHistory(of: f.work)?.record(EngineWorld.url("report"), title: "Seen at work")
+    f.engine.windowHostProvider = { [unowned set = f.set] in set.host(for: $0) }
+    let id = try XCTUnwrap(f.engine.openEngineWindow(EngineWindowRequest(
+      kind: .extension, profile: f.work, initialURL: EngineWorld.url("private"), isOffTheRecord: true)))
+    let incognito = try XCTUnwrap(f.set.controllers.first { $0.engineWindow == id })
+    incognito.suggestHistory(from: suggestions)
+    _ = incognito.commandBar.historyProvider()
+    for each in suggestions.byProfile.values { await each.pendingRead?.value }
+    XCTAssertEqual(incognito.commandBar.historyProvider().map(\.title), ["Seen at work"])
+  }
+
   func testCommandsAndNewPagesReachTheProfileInFront() throws {
     let f = try makeFixture()
     try f.load(f.homeTabs[0])

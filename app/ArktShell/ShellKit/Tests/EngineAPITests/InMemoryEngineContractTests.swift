@@ -122,11 +122,26 @@ struct InMemoryEngineContractTests {
     }
   }
 
-  /// The same harness for an engine that offers profiles.
+  // Rule 42 (#101, #631)
+  @Test func historyOfAProfileIsThereWhileItIsOpen() async throws {
+    try await EngineContract.historyOfAProfileIsThereWhileItIsOpen(offering)
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.historyOfAProfileIsThereWhileItIsOpen(harness)
+    }
+  }
+  @Test func visitIsListedOnlyInItsProfile() async throws {
+    try await EngineContract.visitIsListedOnlyInItsProfile(offering)
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.visitIsListedOnlyInItsProfile(harness)
+    }
+  }
+
+  /// The same harness for an engine that offers profiles, and a history of each.
   private var offering: EngineHarness {
     EngineHarness(makeEngine: {
       let engine = InMemoryEngine()
       engine.offersProfiles = true
+      engine.offersBrowsingHistory = true
       return engine
     }, pageURL: harness.pageURL, settle: harness.settle, retitle: harness.retitle,
                   pagesOnTwoHosts: harness.pagesOnTwoHosts, downloads: .inMemory())

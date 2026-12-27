@@ -23,6 +23,10 @@ extension EngineClient {
 
   public func profile(of window: EngineWindowID) -> EngineProfileID { .default }
 
+  public func browsingHistory(of profile: EngineProfileID) -> (any EngineBrowsingHistory)? {
+    profile == .default ? browsingHistory : nil
+  }
+
   public func canMoveTab(_ id: TabID, to window: EngineWindowID) -> Bool { true }
 
   public func bringToFront(_ window: EngineWindowID) {}

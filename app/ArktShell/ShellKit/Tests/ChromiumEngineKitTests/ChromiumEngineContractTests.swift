@@ -47,16 +47,18 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 63)
+    #expect(names.count == 65)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
-    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...28).union([34, 41]))
+    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...28).union([34, 41, 42]))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
-    // Rule 28: Chromium's browsing history is not in the engine yet (#631). Rule 34 joins with #568, rule 41 with #101.
-    #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule)) == [28, 34, 41])
+    // Rule 28: Chromium's browsing history is not in the engine yet (#631). Rule 34 joins with #568, rules 41
+    // and 42 with #101.
+    #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule)) == [28, 34, 41, 42])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 557 }.map(\.check)
       == [.privatePagesNeverReachTheHistory])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 568 }.map(\.check) == [.selectionIsReported])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 101 }.map(\.check)
-      == [.profileIsDeletedOnceItsWindowsAreClosed, .downloadNamesTheProfileOfItsPage])
+      == [.profileIsDeletedOnceItsWindowsAreClosed, .downloadNamesTheProfileOfItsPage,
+          .historyOfAProfileIsThereWhileItIsOpen, .visitIsListedOnlyInItsProfile])
   }
 }

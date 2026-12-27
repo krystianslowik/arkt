@@ -47,9 +47,11 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case selectionIsReported
   // Rule 41 (#101, #611)
   case profileIsDeletedOnceItsWindowsAreClosed, downloadNamesTheProfileOfItsPage
+  // Rule 42 (#101, #631)
+  case historyOfAProfileIsThereWhileItIsOpen, visitIsListedOnlyInItsProfile
 
   /// The rules the Chromium engine does not run yet, each with the issue that adds it here.
-  public static let chromiumDeferredRules: [Int: Int] = [28: 631, 34: 568, 41: 101]
+  public static let chromiumDeferredRules: [Int: Int] = [28: 631, 34: 568, 41: 101, 42: 101]
   /// Single checks it does not run yet, whatever their rule. The private page: until Incognito windows have a profile
   /// of their own (#557) and the pages of Blank windows, which stay on the normal one, are kept out of its history.
   static let chromiumDeferredChecks: [ContractCheck: Int] = [.privatePagesNeverReachTheHistory: 557]
@@ -106,6 +108,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .loadedPagesAreListedNewestFirst, .privatePagesNeverReachTheHistory, .deletingTakesOnlyWhatWasNamed: 28
     case .selectionIsReported: 34
     case .profileIsDeletedOnceItsWindowsAreClosed, .downloadNamesTheProfileOfItsPage: 41
+    case .historyOfAProfileIsThereWhileItIsOpen, .visitIsListedOnlyInItsProfile: 42
     }
   }
 
@@ -186,6 +189,9 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .profileIsDeletedOnceItsWindowsAreClosed:
       try await EngineContract.profileIsDeletedOnceItsWindowsAreClosed(h)
     case .downloadNamesTheProfileOfItsPage: try await EngineContract.downloadNamesTheProfileOfItsPage(h)
+    case .historyOfAProfileIsThereWhileItIsOpen:
+      try await EngineContract.historyOfAProfileIsThereWhileItIsOpen(h)
+    case .visitIsListedOnlyInItsProfile: try await EngineContract.visitIsListedOnlyInItsProfile(h)
     }
   }
 }

@@ -10,7 +10,7 @@ extension EngineContract {
   }
 
   /// The engine's history without the pages of earlier checks: the app's runner has one profile for all of them.
-  private static func emptyHistory(_ engine: any EngineClient) async throws -> any EngineBrowsingHistory {
+  static func emptyHistory(_ engine: any EngineClient) async throws -> any EngineBrowsingHistory {
     let history = try browsingHistory(engine)
     guard try await history.count(matching: BrowsingHistoryQuery()) > 0 else { return history }
     var changes = 0
@@ -23,7 +23,7 @@ extension EngineContract {
   }
 
   /// Waits until the history lists `count` pages: a real engine writes them on a thread of its own.
-  private static func waitForVisits(_ count: Int, in history: any EngineBrowsingHistory) async throws {
+  static func waitForVisits(_ count: Int, in history: any EngineBrowsingHistory) async throws {
     let deadline = ContinuousClock.now + .seconds(10)
     while try await history.count(matching: BrowsingHistoryQuery()) != count {
       if ContinuousClock.now > deadline {

@@ -111,11 +111,13 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public internal(set) var openedSiteSettings: [(origin: String, tab: TabID)] = []
   /// Test hook: false for an engine without page info, whose `siteSettings` is nil.
   public var offersSiteSettings = true
-  /// The history (#631, contract rule 28); a test may seed it and set its clock.
+  /// Default's history (#631, contract rule 28); a test may seed it and set its clock.
   public let pageHistory = MemoryBrowsingHistory()
   /// Test hook: true for an engine whose history the shell can read. Off, as in Chromium until its half exists (#631).
   public var offersBrowsingHistory = false
   public var browsingHistory: (any EngineBrowsingHistory)? { offersBrowsingHistory ? pageHistory : nil }
+  /// The histories of the other open profiles, each made on first use (`pageHistory(of:)`).
+  var profileHistories: [EngineProfileID: MemoryBrowsingHistory] = [:]
   /// Tabs whose page info panel is open, from `pageInfoDidOpen(tab:)` until `pageInfoDidClose(tab:)` (#782).
   public internal(set) var openPageInfoPanels: Set<TabID> = []
 
@@ -878,7 +880,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     snapshots[id]?.url = url
     if let title, !title.isEmpty { snapshots[id]?.title = title }
     snapshots[id]?.isLoading = true
-    if reachesHistory(id) { pageHistory.record(url, title: title ?? "") }
+    history(ofPageIn: id)?.record(url, title: title ?? "")
     hub.emit(.urlChanged(id, url))
     if !previous.isLoading { hub.emit(.loadingChanged(id, isLoading: true)) }
     if previous.url?.host() != url.host(), previous.faviconData != nil {
@@ -888,16 +890,17 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     reportHistory(id)
   }
 
-  /// Not a page of a private window (rule 28).
-  private func reachesHistory(_ id: TabID) -> Bool {
-    snapshots[id]?.window.flatMap { hosts[$0] }?.isPrivate == false
+  /// The history of its window's profile (rule 42); nil for a page of a private window (rule 28).
+  private func history(ofPageIn id: TabID) -> MemoryBrowsingHistory? {
+    guard let window = snapshots[id]?.window, hosts[window]?.isPrivate == false else { return nil }
+    return pageHistory(of: profile(of: window))
   }
 
   /// The page's title or icon for its visits.
   private func noteInHistory(_ id: TabID, title: String? = nil, favicon: Data? = nil) {
-    guard reachesHistory(id), let url = snapshots[id]?.url else { return }
-    if let title { pageHistory.setTitle(title, of: url) }
-    if let favicon { pageHistory.setFavicon(favicon, of: url) }
+    guard let history = history(ofPageIn: id), let url = snapshots[id]?.url else { return }
+    if let title { history.setTitle(title, of: url) }
+    if let favicon { history.setFavicon(favicon, of: url) }
   }
 
   /// Syncs `canGoBack` / `canGoForward` with the history and emits `.historyChanged` only on a change (rule 8).

@@ -1,4 +1,5 @@
 import EngineAPI
+import EngineAPITestSupport
 import Foundation
 import Testing
 @testable import ShellUI
@@ -137,6 +138,29 @@ struct HistorySuggestionsTests {
     try await history.delete(matching: .init(text: "a.example"))
     await suggestions.pendingRead?.value
     #expect(suggestions.current().map(\.title) == ["B"], "a deleted page is not suggested again")
+  }
+
+  /// Each profile is searched on its own, a closed one not at all, and a deleted one leaves nothing here (#101).
+  @Test func eachProfileHasItsOwnPages() async throws {
+    let engine = InMemoryEngine()
+    #expect(ProfileHistorySuggestions(engine: engine) == nil, "no history to read")
+    engine.offersBrowsingHistory = true
+    engine.pageHistory.record(try url("a"), title: "A")
+    let suggestions = try #require(ProfileHistorySuggestions(engine: engine)), work = EngineProfileID("work")
+    #expect(suggestions.current(in: work).isEmpty)
+    #expect(suggestions.byProfile.keys.sorted { $0.rawValue < $1.rawValue } == [.default], "not opened by asking")
+
+    #expect(await engine.openProfile(work))
+    engine.pageHistory(of: work)?.record(try url("b"), title: "B")
+    _ = suggestions.current(in: work)
+    for each in suggestions.byProfile.values { await each.pendingRead?.value }
+    #expect(suggestions.current(in: work).map(\.title) == ["B"])
+    #expect(suggestions.current(in: .default).map(\.title) == ["A"])
+
+    #expect(await engine.deleteProfile(work))
+    #expect(suggestions.current(in: .default).map(\.title) == ["A"])
+    #expect(suggestions.byProfile[work] == nil)
+    #expect(suggestions.current(in: work).isEmpty)
   }
 
   @Test func whatCannotBeReadIsNotSuggested() async throws {

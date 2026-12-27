@@ -39,8 +39,8 @@ final class AppSession {
   let settingsStore: SettingsStore
   /// The engine, for the import's writes (`EngineImporting`) next to what `windows` does with it.
   private let engine: any EngineClient
-  /// The pages the command bar's History group searches; nil for an engine without a history to read (#631).
-  private lazy var historySuggestions = engine.browsingHistory.map { HistorySuggestions(history: $0) }
+  /// The pages the command bar's History group searches, by profile; nil for an engine without a history (#631).
+  private lazy var historySuggestions = ProfileHistorySuggestions(engine: engine)
   let importer: ArcImportCoordinator
   /// Archive and restore: the model first, then an outbox to `archiveStore` (decision 11).
   let archive: ArchiveCoordinator
@@ -280,9 +280,7 @@ final class AppSession {
     window.opensLittleArktOnOptionCommandClick = { [weak self] in                                // #356, BH-132
       self?.settings.opensLittleArktOnOptionCommandClick ?? true
     }
-    if let historySuggestions {                                                                 // #993, #631
-      window.commandBar.historyProvider = { historySuggestions.current() }
-    }
+    if let historySuggestions { window.suggestHistory(from: historySuggestions) }              // #993, #631
     guard let writer = faviconWriter else { return }
     let load = writer.loadStored(Set(source.sidebar.nodes.keys))
     Task { [weak window] in
@@ -423,8 +421,9 @@ final class AppSession {
     return section
   }
 
-  /// The Library's History (#631), made with its window; nil for an engine without one to read. Its Clear browsing data
-  /// link stays hidden until that sheet exists (#637).
+  /// The Library's History (#631), made with its window; nil for an engine without one to read. It shows Default's
+  /// until a profile can be chosen there (#101). Its Clear browsing data link stays hidden until that sheet exists
+  /// (#637).
   private func makeHistorySection() -> HistorySectionController? {
     guard let history = engine.browsingHistory else { return nil }
     let section = HistorySectionController(history: history)

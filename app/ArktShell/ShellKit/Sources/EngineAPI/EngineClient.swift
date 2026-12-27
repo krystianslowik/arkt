@@ -347,9 +347,13 @@ public protocol EngineClient: AnyObject {
 
   // MARK: Browsing history (#631, EngineBrowsingHistory.swift)
 
-  /// The profile's history; nil for an engine whose history the shell cannot read: the Library's History section then
+  /// Default's history; nil for an engine whose history the shell cannot read: the Library's History section then
   /// shows its placeholder. Default: nil.
   var browsingHistory: (any EngineBrowsingHistory)? { get }
+  /// The history of `profile` (contract rule 42): for Default the object of `browsingHistory`, for another profile one
+  /// of its own, the same each time while it is open. Nil while the profile is not open: this never opens one. Default
+  /// answer: nil for every profile but Default.
+  func browsingHistory(of profile: EngineProfileID) -> (any EngineBrowsingHistory)?
 
   /// Ordered, main-thread delivery of every event. Delivery is synchronous, except that an
   /// event emitted from inside a handler is queued behind the event being delivered, so it
