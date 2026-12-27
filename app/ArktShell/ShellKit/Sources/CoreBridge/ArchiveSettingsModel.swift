@@ -152,9 +152,15 @@ public final class ArchiveSettingsModel {
   /// write, after the store call in flight; blocks the calling thread until it is done or `timeout` passed. The changes
   /// stay queued: after a cancelled quit they are written once more, which leaves the stored values as they are.
   public func flushBlocking(atMost timeout: Duration) -> Bool {
-    guard hasUnsavedChanges else { return true }
+    guard let call = startFlush() else { return true }
+    return BlockingFlush.run(timeout: timeout) { await call.value } ?? false
+  }
+
+  /// Starts the write of `flushBlocking` and does not wait; nil when nothing is unsaved.
+  func startFlush() -> Task<Bool, Never>? {
+    guard hasUnsavedChanges else { return nil }
     let call = submit(pendingEdits, at: now())
-    return BlockingFlush.run(timeout: timeout) { await call.value != nil } ?? false
+    return Task.detached { await call.value != nil }
   }
 
   nonisolated private static func realSleep(_ duration: Duration) async throws { try await Task.sleep(for: duration) }

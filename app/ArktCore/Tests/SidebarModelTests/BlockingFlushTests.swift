@@ -39,4 +39,22 @@ struct BlockingFlushTests {
     }
     #expect(outcome == true)
   }
+
+  // MARK: Several at once
+
+  @Test func answersInTheOrderOfTheCallsAndTrueForNothingToWrite() {
+    let calls: [Task<Bool, Never>?] = [Task.detached { false }, nil, Task.detached { true }]
+    #expect(BlockingFlush.wait(for: calls, atMost: .seconds(60)) == [false, true, true])
+    #expect(BlockingFlush.wait(for: [], atMost: .zero) == [])
+  }
+
+  @Test func aCallThatHangsCountsAsNotLanded() {
+    let gate = UncancellableSleeper()
+    let hangs = Task.detached { () -> Bool in
+      await gate.park()
+      return true
+    }
+    #expect(BlockingFlush.wait(for: [hangs, nil], atMost: .milliseconds(100)) == [false, true])
+    gate.resumeAll()
+  }
 }

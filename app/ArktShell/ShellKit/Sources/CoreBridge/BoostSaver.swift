@@ -91,9 +91,15 @@ public final class BoostSaver {
   /// `flush()` for a quit whose main thread never runs a main-actor job again (SIGTERM, #298): blocks the calling
   /// thread until everything is written or `timeout` passed.
   public func flushBlocking(atMost timeout: Duration?) -> Bool {
-    guard hasUnsavedChanges else { return true }
+    guard let call = startFlush() else { return true }
+    return BlockingFlush.run(timeout: timeout) { await call.value } ?? false
+  }
+
+  /// Starts the write of `flushBlocking` and does not wait; nil when nothing is unsaved.
+  func startFlush() -> Task<Bool, Never>? {
+    guard hasUnsavedChanges else { return nil }
     let sites = Set(waiting.keys), call = submit(waiting, at: now())
-    return BlockingFlush.run(timeout: timeout) { await call.value == sites } ?? false
+    return Task.detached { await call.value == sites }
   }
 
   private func writeLoop() async {

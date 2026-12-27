@@ -250,9 +250,12 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
 
   /// `flush` for a quit whose main thread never runs again (#298).
   public func flushBlocking(atMost timeout: Duration?) -> Bool {
-    guard needsFlush, let call = write() else { return true }
+    guard let call = startFlush() else { return true }
     return BlockingFlush.run(timeout: timeout) { await call.value } ?? false
   }
+
+  /// Starts the write of `flushBlocking` and does not wait; nil when nothing is unsaved.
+  func startFlush() -> Task<Bool, Never>? { needsFlush ? write() : nil }
 }
 
 /// The history the Library deletes from (#612): what is deleted there leaves the saved back and forward lists too, once
