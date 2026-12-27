@@ -201,7 +201,8 @@ Lowest contrast on the panel, all steps: normal text 9.77 light, 5.55 dark; red 
   footer has small filled buttons, one at each end.
 - One popover at a time. Escape, a click outside or a second click on its button closes it; focus returns to the button.
 - With no room on its side the panel flips; the tail stays on the control. A long list scrolls between title and footer.
-- Long names truncate at the end, hosts in the middle.
+- Long names truncate at the end. A host loses whole labels from its start, so its domain stays; a domain too long on
+  its own loses the end of its own label ("accounts-sign....com"). The tooltip and VoiceOver have the full host.
 - The tail is for a popover opened from a control. Without a tail: menus, the tab switcher, the command bar, the lookup,
   and hover previews, which nobody opened.
 - Opens in 0.18 s: opacity and scale 0.97 to 1 from the tail. Closes with opacity in 0.10 s. Reduce Motion: opacity only.
