@@ -63,9 +63,11 @@ struct FakeSitePermissions {
   }
 
   func sites() -> [SitePermissions] {
-    exceptions.map { origin, settings in
-      SitePermissions(origin: origin, host: Self.host(ofOrigin: origin),
-                      permissions: Self.kinds.filter { settings[$0] != nil }.map { permission($0, origin: origin) })
+    withoutAutoPictureInPicture.union(exceptions.keys).map { origin in
+      let video = autoPictureInPicture(origin: origin)
+      return SitePermissions(origin: origin, host: Self.host(ofOrigin: origin),
+                             permissions: Self.kinds.map { permission($0, origin: origin) }.filter { !$0.isDefault },
+                             autoPictureInPicture: video.isDefault ? nil : video)
     }.sorted { ($0.host, $0.origin) < ($1.host, $1.origin) }
   }
 

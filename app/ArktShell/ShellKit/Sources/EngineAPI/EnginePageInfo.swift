@@ -116,12 +116,20 @@ public struct SitePermission: Equatable, Sendable, Identifiable {
   public var isDefault: Bool
   /// What the pop-up offers, in the engine's order. Always contains `setting`.
   public var options: [PermissionSetting]
+  /// The engine blocks it by itself for a week, because the site's question was closed or left unanswered too often:
+  /// nobody chose Block. `setting` is Block then, and `isDefault` says what it would say without the pause. Any choice
+  /// ends it, Block too, which then lasts; so does a reset. It ends by itself without an event.
+  public var isBlockedAfterUnansweredQuestions: Bool
 
   public var id: SitePermissionKind { kind }
+  /// A reset of the site changes it.
+  public var hasSomethingToReset: Bool { !isDefault || isBlockedAfterUnansweredQuestions }
 
   public init(kind: SitePermissionKind, title: String, setting: PermissionSetting, isDefault: Bool,
-              options: [PermissionSetting] = PermissionSetting.allCases) {
+              options: [PermissionSetting] = PermissionSetting.allCases,
+              isBlockedAfterUnansweredQuestions: Bool = false) {
     self.kind = kind; self.title = title; self.setting = setting; self.isDefault = isDefault; self.options = options
+    self.isBlockedAfterUnansweredQuestions = isBlockedAfterUnansweredQuestions
   }
 }
 
@@ -190,22 +198,28 @@ public struct PageInfo: Equatable, Sendable {
   }
 }
 
-/// A site with at least one permission that is not the browser's default: a row of Settings' per-site list (#133).
+/// A site with at least one setting that is not the browser's default, or that is paused: a row of Settings'
+/// per-site list (#133).
 public struct SitePermissions: Equatable, Sendable, Identifiable {
   /// Scheme, host and port: each combination is a site of its own.
   public var origin: String
   /// Without the port, so several sites can have the same.
   public var host: String
-  /// Only the permissions that are not at the default.
+  /// Only the permissions that are not at the default, and the paused ones
+  /// (`SitePermission.isBlockedAfterUnansweredQuestions`). Empty for a site that is listed for something below.
   public var permissions: [SitePermission]
+  /// Auto Picture in Picture (#651); nil at the default and for an engine without it.
+  public var autoPictureInPicture: SiteSwitch?
   /// The site keeps something that has no `SitePermissionKind` (local network access, a chosen USB device).
   /// `permissions` may be empty then. `resetPermissions(forOrigin:)` takes it back.
   public var hasOtherPermissions: Bool
 
   public var id: String { origin }
 
-  public init(origin: String, host: String, permissions: [SitePermission], hasOtherPermissions: Bool = false) {
+  public init(origin: String, host: String, permissions: [SitePermission], autoPictureInPicture: SiteSwitch? = nil,
+              hasOtherPermissions: Bool = false) {
     self.origin = origin; self.host = host; self.permissions = permissions
+    self.autoPictureInPicture = autoPictureInPicture
     self.hasOtherPermissions = hasOtherPermissions
   }
 }
@@ -219,11 +233,12 @@ public struct SitePermissions: Equatable, Sendable, Identifiable {
 public protocol EngineSiteSettings: AnyObject {
   /// The page info of the tab's current page; nil for an unknown or closed tab, or a tab without a page.
   func pageInfo(of tab: TabID) -> PageInfo?
-  /// Every site of the normal profile with a permission that is not at the default, sorted by host.
+  /// Every site of the normal profile with something of its own (`SitePermissions`), sorted by host.
   func sitesWithPermissions() -> [SitePermissions]
   /// Sets one permission of the site in the profile of `tab`. A setting the permission does not offer, or the one it
-  /// already has, changes nothing and announces nothing; a change is announced with `.pageInfoChanged` on every tab of
-  /// the site in that profile.
+  /// already has, changes nothing and announces nothing, unless it ends a pause
+  /// (`SitePermission.isBlockedAfterUnansweredQuestions`); a change is announced with `.pageInfoChanged` on every tab
+  /// of the site in that profile.
   func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String,
                      from tab: TabID)
   /// Turns Auto Picture in Picture on or off for the site in the profile of `tab` (#651). The value it already has
@@ -234,13 +249,14 @@ public protocol EngineSiteSettings: AnyObject {
   /// Chromium the origin-scoped ones; a broader `[*.]host` exception stays, as with its page info). Cookies and site
   /// data stay.
   func resetPermissions(forOrigin origin: String, from tab: TabID)
-  /// Whether the two calls below do anything. While false, Settings has no list of sites.
+  /// Whether the three calls below do anything. While false, Settings has no list of sites.
   var changesSitesWithoutTab: Bool { get }
-  /// The two calls above for Settings' list of sites (#133, #629), in the normal profile, whether the site is open in
+  /// The calls above for Settings' list of sites (#133, #629), in the normal profile, whether the site is open in
   /// a tab or not. No reload is offered for them: that belongs to a change from a tab's page info panel. Call them
   /// outside a menu's or an alert's run loop when the list is read right after: the Chromium engine puts off a change
   /// made inside one.
   func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String)
+  func setAutoPictureInPicture(_ isOn: Bool, forOrigin origin: String)
   func resetPermissions(forOrigin origin: String)
   /// The page info panel of `tab` opened (#782). Until `pageInfoDidClose(tab:)` or the tab closing, the engine counts
   /// the site's data for this tab's reads, and announces `.pageInfoChanged` when a new count differs from the one it
@@ -258,6 +274,7 @@ extension EngineSiteSettings {
   /// An engine that cannot change a site without a tab yet (#629) says so and changes nothing.
   public var changesSitesWithoutTab: Bool { false }
   public func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String) {}
+  public func setAutoPictureInPicture(_ isOn: Bool, forOrigin origin: String) {}
   public func resetPermissions(forOrigin origin: String) {}
   /// An engine whose site data count costs nothing to keep current ignores the signal.
   public func pageInfoDidOpen(tab: TabID) {}

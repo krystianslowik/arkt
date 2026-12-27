@@ -655,6 +655,10 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
   }
 
   public func setAutoPictureInPicture(_ isOn: Bool, forOrigin origin: String, from tab: TabID) {
+    setAutoPictureInPicture(isOn, forOrigin: origin)
+  }
+
+  public func setAutoPictureInPicture(_ isOn: Bool, forOrigin origin: String) {
     if sitePermissions.setAutoPictureInPicture(isOn, forOrigin: origin) { announcePageInfo(forOrigin: origin) }
   }
 

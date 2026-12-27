@@ -73,6 +73,8 @@ struct FakeEnginePageInfoTests {
 
     let changed = table.setAutoPictureInPicture(false, forOrigin: origin)
     let again = table.setAutoPictureInPicture(false, forOrigin: origin)
+    #expect(table.sites() == [SitePermissions(origin: origin, host: "alpha.example", permissions: [],
+                                              autoPictureInPicture: SiteSwitch(isOn: false, isDefault: false))])
     #expect(changed && !again)
     #expect(value("https://alpha.example/b", table) == SiteSwitch(isOn: false, isDefault: false))
     #expect(value("https://beta.example/", table)?.isOn == true)

@@ -78,6 +78,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Page info (#582, InMemoryEngine+PageInfo.swift): each origin's permission exceptions, the connections and site
   /// data tests set, and each `openSiteSettings` call.
   var siteExceptions: [String: [SitePermissionKind: PermissionSetting]] = [:]
+  /// Permissions the engine blocks for a week (`pausePermission(_:forOrigin:)`).
+  var pausedPermissions: [String: Set<SitePermissionKind>] = [:]
   /// Test hook: the browser's default for Auto Picture in Picture (#651); nil for an engine without that setting.
   public var defaultAutoPictureInPicture: Bool?
   var autoPictureInPictureExceptions: [String: Bool] = [:]
@@ -90,6 +92,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public internal(set) var openedSiteSettings: [(origin: String, tab: TabID)] = []
   /// Test hook: false for an engine without page info, whose `siteSettings` is nil.
   public var offersSiteSettings = true
+  /// Engine settings (#616, #628, #629): nil until a test sets an `InMemoryPreferences`.
+  public var preferences: (any EnginePreferences)?
   /// The history (#631, contract rule 28); a test may seed it and set its clock.
   public let pageHistory = MemoryBrowsingHistory()
   /// Test hook: true for an engine whose history the shell can read. Off, as in Chromium until its half exists (#631).

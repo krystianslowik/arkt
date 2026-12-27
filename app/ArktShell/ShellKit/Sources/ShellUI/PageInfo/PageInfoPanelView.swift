@@ -542,15 +542,17 @@ final class PageInfoPermissionRow: PageInfoRow {
     glyph.image = NSImage(systemSymbolName: model.symbol, accessibilityDescription: nil)
       ?? NSImage(systemSymbolName: "circle", accessibilityDescription: nil)
     title.stringValue = model.title
-    note.stringValue = model.systemNote ?? ""
-    note.isHidden = model.systemNote == nil
+    note.stringValue = model.note ?? ""
+    note.isHidden = model.note == nil
+    toolTip = model.noteHelp
     height = model.height
     popUp.removeAllItems()
     for option in model.options {
       popUp.addItem(withTitle: option.title)
       popUp.lastItem?.representedObject = option.setting.rawValue
     }
-    popUp.selectItem(at: model.options.firstIndex { $0.setting == model.setting } ?? 0)
+    popUp.unselectedTitle = model.isPaused ? PageInfoModel.pausedTitle : ""
+    popUp.selectItem(at: model.isPaused ? -1 : model.options.firstIndex { $0.setting == model.setting } ?? 0)
     popUp.setAccessibilityLabelWithCell(model.accessibilityLabel)
     needsLayout = true
   }

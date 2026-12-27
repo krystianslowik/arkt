@@ -19,6 +19,8 @@ extension ChromiumEngine {
 
   public var sessionRecovery: (any EngineSessionRecovery)? { chromiumSessionRecovery }
 
+  // `preferences` (#616, #628, #629) keeps its default, nil: the facade has none yet, so the shell shows no row for it.
+
   static func zoom(of handle: any ArktTabHandle) -> TabZoom {
     TabZoom(percent: handle.zoomPercent, isDefault: handle.zoomIsDefault)
   }

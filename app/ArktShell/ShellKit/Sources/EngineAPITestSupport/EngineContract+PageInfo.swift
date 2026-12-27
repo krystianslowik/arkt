@@ -169,6 +169,57 @@ extension EngineContract {
     try require(reloadInfobars(recorder, a).isEmpty, "no reload is offered")
   }
 
+  /// Every choice ends a pause, Block too: it then lasts.
+  public static func anyChoiceEndsAPause(_ h: EngineHarness) async throws {
+    let engine = h.makeEngine()
+    let site = try siteSettingsWithoutTab(engine)
+    guard let pausePermission = h.pausePermission else { throw ContractNotApplicable(driver: "pausePermission") }
+    let origin = "https://paused.example"
+    defer { site.resetPermissions(forOrigin: origin) }
+    func camera() -> SitePermission? {
+      site.sitesWithPermissions().first { $0.origin == origin }?.permissions.first { $0.kind == .camera }
+    }
+    for choice in [PermissionSetting.allow, .ask, .block, nil] {
+      try await pausePermission(engine, .camera, origin)
+      let paused = try requireValue(camera(), "the paused permission on the list")
+      try require(paused.setting == .block && paused.isBlockedAfterUnansweredQuestions, "the list says it is paused")
+      if let choice {
+        site.setPermission(.camera, to: choice, forOrigin: origin)
+      } else {
+        site.resetPermissions(forOrigin: origin)
+      }
+      try require(camera()?.isBlockedAfterUnansweredQuestions != true, "\(String(describing: choice)) ends the pause")
+      let expected = choice == .ask ? nil : choice
+      try require(camera()?.setting == expected, "the list reads \(String(describing: expected))")
+    }
+  }
+
+  public static func autoPictureInPictureWithoutATab(_ h: EngineHarness) async throws {
+    let engine = h.makeEngine()
+    let site = try siteSettingsWithoutTab(engine)
+    let (a, _) = try await twoSites(h, engine)
+    let info = try requireValue(site.pageInfo(of: a), "page info of \(a)")
+    guard let start = info.autoPictureInPicture else { throw ContractNotApplicable(driver: "autoPictureInPicture") }
+    defer { site.resetPermissions(forOrigin: info.origin) }
+    func listed() -> SitePermissions? { site.sitesWithPermissions().first { $0.origin == info.origin } }
+    try require(listed()?.autoPictureInPicture == nil, "the default is not on the list")
+    let recorder = EventRecorder(engine)
+    for resets in [false, true] {
+      site.setAutoPictureInPicture(!start.isOn, forOrigin: info.origin)
+      try require(listed()?.autoPictureInPicture == SiteSwitch(isOn: !start.isOn, isDefault: false),
+                  "a site is on the list for it alone")
+      if resets {
+        site.resetPermissions(forOrigin: info.origin)
+      } else {
+        site.setAutoPictureInPicture(start.isOn, forOrigin: info.origin)
+      }
+      try require(listed() == nil, "back at the default, the site leaves the list")
+    }
+    try await wait("the announcement on \(a)") { recorder.events(for: a).contains(.pageInfoChanged(a)) }
+    try require(site.pageInfo(of: a)?.autoPictureInPicture == start, "the open tab reads the default")
+    try require(reloadInfobars(recorder, a).isEmpty, "no reload is offered")
+  }
+
   /// Lets an engine that delivers one main-actor turn later report what it still holds.
   private static func settleEvents(_ engine: any EngineClient) async throws {
     for _ in 0..<3 { await Task.yield() }

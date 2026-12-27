@@ -35,10 +35,11 @@ final class SiteDisclosureView: NSView {
   }
 }
 
-/// An open site's permissions, each with its pop-up, and Reset Site...
+/// An open site's permissions, each with its pop-up, Auto Picture in Picture, and Reset Site...
 @MainActor
 final class SiteDetailsView: SettingsBlockView {
   let rows: [SitePermissionSettingRow]
+  let switchRow: SiteSwitchSettingRow?
   /// For what the site keeps and the list has no row for.
   let othersRow: SettingsRowView?
   /// Under the button: a page that is open may still work with the old settings.
@@ -48,6 +49,7 @@ final class SiteDetailsView: SettingsBlockView {
   let keptLabel = settingsLabel(SiteDetailsView.keptText, size: 12, wraps: false)
   static let keptText = "A wider setting still applies, such as one for the whole domain."
   var onChoose: (@MainActor (SitePermissionKind, PermissionSetting) -> Void)?
+  var onSwitch: (@MainActor (Bool) -> Void)?
   var onReset: (@MainActor () -> Void)?
 
   private static let resetAbove: CGFloat = 8
@@ -58,13 +60,15 @@ final class SiteDetailsView: SettingsBlockView {
 
   init(site: SiteSettingsModel.Site) {
     rows = site.permissions.map { SitePermissionSettingRow($0, site: site.name) }
+    switchRow = site.autoPictureInPicture.map { SiteSwitchSettingRow(isOn: $0.isOn, site: site.name) }
     othersRow = site.hasOtherPermissions
       ? SettingsRowView(label: "Other permissions",
                         caption: "This site has permissions that Arkt can't show here yet. Reset Site removes them.",
                         hoverable: false)
       : nil
     super.init(frame: .zero)
-    rows.forEach(addSubview)
+    settingRows.forEach(addSubview)
+    switchRow?.toggle.onChange = { [weak self] isOn in self?.onSwitch?(isOn) }
     if let othersRow { addSubview(othersRow) }
     for row in rows { row.onChoose = { [weak self] kind, setting in self?.onChoose?(kind, setting) } }
     resetButton.target = self
@@ -82,9 +86,12 @@ final class SiteDetailsView: SettingsBlockView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+  private var settingRows: [SiteSettingRow] { rows + (switchRow.map { [$0] } ?? []) }
+
   /// The same permissions with other settings.
   func show(_ site: SiteSettingsModel.Site) {
-    for (row, permission) in zip(rows, site.permissions) { row.show(permission.setting) }
+    for (row, permission) in zip(rows, site.permissions) { row.show(permission) }
+    if let video = site.autoPictureInPicture { switchRow?.toggle.setOn(video.isOn, animated: true) }
     resetButton.isEnabled = site.canReset
     keptLabel.isHidden = !site.isKept
   }
@@ -103,7 +110,7 @@ final class SiteDetailsView: SettingsBlockView {
   @objc private func resetPressed(_ sender: Any?) { onReset?() }
 
   override func fittingHeight(width: CGFloat) -> CGFloat {
-    CGFloat(rows.count) * SitePermissionSettingRow.lineHeight + othersHeight(width: width) + Self.resetAbove
+    settingRows.reduce(0) { $0 + $1.height } + othersHeight(width: width) + Self.resetAbove
       + resetButton.intrinsicContentSize.height + Self.reloadAbove + ceil(reloadLabel.intrinsicContentSize.height)
       + Self.bottom
   }
@@ -117,11 +124,12 @@ final class SiteDetailsView: SettingsBlockView {
 
   override func layout() {
     super.layout()
-    let line = SitePermissionSettingRow.lineHeight
-    for (index, row) in rows.enumerated() {
-      row.frame = NSRect(x: 0, y: CGFloat(index) * line, width: bounds.width, height: line)
+    var end: CGFloat = 0
+    for row in settingRows {
+      row.frame = NSRect(x: 0, y: end, width: bounds.width, height: row.height)
+      end += row.height
     }
-    let others = othersHeight(width: bounds.width), end = CGFloat(rows.count) * line
+    let others = othersHeight(width: bounds.width)
     othersRow?.frame = NSRect(x: Self.othersX, y: end, width: bounds.width - Self.othersX, height: others)
     let size = resetButton.intrinsicContentSize
     resetButton.frame = NSRect(x: Self.textX, y: end + others + Self.resetAbove, width: size.width,
@@ -135,37 +143,32 @@ final class SiteDetailsView: SettingsBlockView {
   }
 }
 
-/// One permission of the open site: its symbol, the engine's name for it and what the site may do.
+/// One setting of the open site: its symbol, its name, a note under it when there is one, and its control.
 @MainActor
-final class SitePermissionSettingRow: NSView {
+class SiteSettingRow: NSView {
   static let lineHeight: CGFloat = 34
   private static let glyphBox: CGFloat = 16
   private static let glyphGap: CGFloat = 10
+  private static let noteBelowTitle: CGFloat = 1
 
-  let kind: SitePermissionKind
   private let symbol: String
   private let title: NSTextField
-  let popUp: SettingsPopUpButton
-  var onChoose: (@MainActor (SitePermissionKind, PermissionSetting) -> Void)?
+  let note: NSTextField?
+  private let control: NSControl
 
-  init(_ permission: SitePermission, site: String) {
-    kind = permission.kind
-    symbol = PageInfoModel.symbol(for: permission.kind)
-    title = settingsLabel(permission.title, size: 13, wraps: false)
-    popUp = SettingsPopUpButton(items: permission.options.map(PageInfoModel.title(of:)),
-                                selected: PageInfoModel.title(of: permission.setting), size: ControlStyle.small)
+  init(symbol: String, title text: String, note noteText: String? = nil, control: NSControl, site: String) {
+    self.symbol = symbol
+    self.control = control
+    title = settingsLabel(text, size: 13, wraps: false)
+    note = noteText.map { settingsLabel($0, size: 12, wraps: false) }
     super.init(frame: .zero)
-    popUp.setAccessibilityLabelWithCell("\(permission.title) for \(site)")
-    popUp.setAccessibilityIdentifierWithCell(SiteSettingsView.identifier("permission.\(permission.kind.rawValue)"))
-    title.hideFromAccessibility()              // the pop-up says it
-    addSubview(title)
-    addSubview(popUp)
-    let options = permission.options
-    popUp.onChange = { [weak self] chosen in
-      guard let self, let setting = options.first(where: { PageInfoModel.title(of: $0) == chosen }) else { return }
-      self.needsLayout = true
-      self.onChoose?(self.kind, setting)
+    control.setAccessibilityLabelWithCell("\(text) for \(site)")
+    control.setAccessibilityHelpWithCell(noteText)
+    for label in [title, note].compactMap(\.self) {
+      label.hideFromAccessibility()              // the control says it
+      addSubview(label)
     }
+    addSubview(control)
     restyle()
   }
 
@@ -174,19 +177,22 @@ final class SitePermissionSettingRow: NSView {
 
   override var isFlipped: Bool { true }
 
-  func show(_ setting: PermissionSetting) {
-    if popUp.show(PageInfoModel.title(of: setting)) { needsLayout = true }
+  var height: CGFloat {
+    note.map { Self.lineHeight + ceil($0.intrinsicContentSize.height) + Self.noteBelowTitle } ?? Self.lineHeight
   }
 
   override func layout() {
     super.layout()
-    let size = popUp.intrinsicContentSize
-    popUp.frame = NSRect(x: bounds.width - SettingsMetrics.rowPaddingTrailing - size.width,
-                         y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
+    let size = control.intrinsicContentSize
+    control.frame = NSRect(x: bounds.width - SettingsMetrics.rowPaddingTrailing - size.width,
+                           y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
     let x = SiteDetailsView.textX + Self.glyphBox + Self.glyphGap
-    let height = ceil(title.intrinsicContentSize.height)
-    title.frame = NSRect(x: x, y: ((bounds.height - height) / 2).rounded(),
-                         width: max(0, popUp.frame.minX - SettingsMetrics.rowGapToControl - x), height: height)
+    let width = max(0, control.frame.minX - SettingsMetrics.rowGapToControl - x)
+    let line = ceil(title.intrinsicContentSize.height)
+    let below = note.map { ceil($0.intrinsicContentSize.height) + Self.noteBelowTitle } ?? 0
+    title.frame = NSRect(x: x, y: ((bounds.height - line - below) / 2).rounded(), width: width, height: line)
+    note?.frame = NSRect(x: x, y: title.frame.maxY + Self.noteBelowTitle, width: width,
+                         height: below - Self.noteBelowTitle)
   }
 
   override func draw(_ dirtyRect: NSRect) {
@@ -199,12 +205,59 @@ final class SitePermissionSettingRow: NSView {
 
   private func restyle() {
     title.textColor = ShellTokens.primaryText.resolve(archiveFlavor).nsColor()
+    note?.textColor = ShellTokens.secondaryText.resolve(archiveFlavor).nsColor()
     needsDisplay = true
   }
 
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
     restyle()
+  }
+}
+
+/// A permission: the engine's name for it and what the site may do. One the engine blocks for a week says so, and its
+/// pop-up reads "Paused" with none of the choices marked.
+@MainActor
+final class SitePermissionSettingRow: SiteSettingRow {
+  let kind: SitePermissionKind
+  let popUp: SettingsPopUpButton
+  var onChoose: (@MainActor (SitePermissionKind, PermissionSetting) -> Void)?
+
+  init(_ permission: SitePermission, site: String) {
+    kind = permission.kind
+    let options = permission.options
+    popUp = SettingsPopUpButton(items: options.map(PageInfoModel.title(of:)), selected: Self.shown(permission),
+                                size: ControlStyle.small)
+    super.init(symbol: PageInfoModel.symbol(for: permission.kind), title: permission.title,
+               note: permission.isBlockedAfterUnansweredQuestions ? PageInfoModel.pausedNote : nil, control: popUp,
+               site: site)
+    popUp.setAccessibilityIdentifierWithCell(SiteSettingsView.identifier("permission.\(permission.kind.rawValue)"))
+    popUp.onChange = { [weak self] chosen in
+      guard let self, let setting = options.first(where: { PageInfoModel.title(of: $0) == chosen }) else { return }
+      self.needsLayout = true
+      self.onChoose?(self.kind, setting)
+    }
+  }
+
+  private static func shown(_ permission: SitePermission) -> String {
+    permission.isBlockedAfterUnansweredQuestions
+      ? PageInfoModel.pausedTitle : PageInfoModel.title(of: permission.setting)
+  }
+
+  func show(_ permission: SitePermission) {
+    if popUp.showCurrent(Self.shown(permission)) { needsLayout = true }
+  }
+}
+
+/// Auto Picture in Picture (#651), only for a site where it differs from the default.
+@MainActor
+final class SiteSwitchSettingRow: SiteSettingRow {
+  let toggle = SettingsSwitch(frame: .zero)
+
+  init(isOn: Bool, site: String) {
+    super.init(symbol: "pip", title: "Auto Picture in Picture", control: toggle, site: site)
+    toggle.setAccessibilityIdentifierWithCell(SiteSettingsView.identifier("autoPictureInPicture"))
+    toggle.setOn(isOn, animated: false)
   }
 }
 

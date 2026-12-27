@@ -42,6 +42,8 @@ public struct EngineHarness {
   /// Makes every window of `windows` list an extension the user may uninstall, and returns its extension id (rule 27).
   public typealias RemovableExtension = @MainActor (_ engine: any EngineClient, _ windows: [EngineWindowID])
     async throws -> String
+  public typealias PausePermission = @MainActor (_ engine: any EngineClient, _ kind: SitePermissionKind,
+                                                  _ origin: String) async throws -> Void
 
   /// A page with `occurrences` copies of `EngineContract.findWord` in its text and one link, with the text
   /// `EngineContract.findLinkText`, to `link` (rules 22, 23).
@@ -105,6 +107,8 @@ public struct EngineHarness {
   public let crashTab: EngineTabAction?
   /// An extension the engine can uninstall, listed in the given windows (rule 27, #721). Nil: not applicable.
   public let removableExtension: RemovableExtension?
+  /// Makes the engine block a permission of a site by itself, as after questions nobody answered (rule 43).
+  public let pausePermission: PausePermission?
 
   public init(makeEngine: @escaping @MainActor () -> any EngineClient,
               pageURL: @escaping @MainActor (String) throws -> URL,
@@ -130,7 +134,8 @@ public struct EngineHarness {
               leaveLink: EngineTabAction? = nil,
               downloads: DownloadDrivers? = nil,
               crashTab: EngineTabAction? = nil,
-              removableExtension: RemovableExtension? = nil) {
+              removableExtension: RemovableExtension? = nil,
+              pausePermission: PausePermission? = nil) {
     self.makeEngine = makeEngine; self.pageURL = pageURL; self.settle = settle
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
     self.engineCreateTab = engineCreateTab; self.engineCloseTab = engineCloseTab
@@ -146,6 +151,7 @@ public struct EngineHarness {
     self.downloads = downloads
     self.crashTab = crashTab
     self.removableExtension = removableExtension
+    self.pausePermission = pausePermission
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
@@ -155,6 +161,8 @@ public struct EngineHarness {
       makeEngine: {
         let engine = InMemoryEngine()
         engine.offersBrowsingHistory = true
+        engine.preferences = InMemoryPreferences()
+        engine.defaultAutoPictureInPicture = true
         return engine
       },
       pageURL: { title in URL(string: "arkt-test://page/\(title)")! },
@@ -209,7 +217,8 @@ public struct EngineHarness {
         let action = ExtensionAction(id: "contract-removable", name: "Contract removable")
         for window in windows { engine.setExtensionActions(engine.extensionActions(in: window) + [action], in: window) }
         return action.extensionID
-      }
+      },
+      pausePermission: { engine, kind, origin in try inMemory(engine).pausePermission(kind, forOrigin: origin) }
     )
   }
 
@@ -332,10 +341,15 @@ public struct EngineHarness {
 ///     of both. Not applicable to an engine whose `browsingHistory`
 ///     is nil.
 ///
+/// 32. Engine settings (#616, #629). Third-party cookies are blocked until the user allows them; Safe Browsing is
+///     standard until the user chooses and takes only the levels it offers; each default permission reads back what was
+///     set and refuses what the user may not choose (Allow, for all but pop-ups). A reset forgets the choice. Not
+///     applicable to an engine whose `preferences` is nil, and each check without its setting.
+///
 /// 34. The page's selection (#568). `selectedText(of:)` is nil until text is selected in the tab's page, then that
 ///     text, and nil again once the user clears it by a click, a new document commits or the tab closes; another tab
 ///     keeps its own. A script that removes the selection is not covered: Chromium may go on reporting the old text.
-///     Needs `findPage` and `selectText`. (Rules 29 to 33 and 35 to 42 belong to other open work.)
+///     Needs `findPage` and `selectText`. (Rules 29 to 31, 33 and 35 to 42 belong to other open work.)
 ///
 /// 43. A site's permissions without a tab (#629), for Settings' list of sites. `setPermission(_:to:forOrigin:)` and
 ///     `resetPermissions(forOrigin:)` change the normal profile, whether the site is open or not. Called
@@ -349,8 +363,11 @@ public struct EngineHarness {
 ///     is neither listed nor reset. The list is that of the engine's own profile, never a private one; whether an open
 ///     private tab follows a change is up to the engine.
 ///     An open tab of the site in the normal profile hears of it with `.pageInfoChanged`, another site's tab does not.
-///     These calls alone lead to no reload infobar, not even when a page info panel closes. Not applicable
-///     to an engine whose `changesSitesWithoutTab` is false.
+///     A permission the engine blocks for a week by itself is on the list as Block with
+///     `isBlockedAfterUnansweredQuestions`. Any choice ends that, Block too, which then lasts; so does a reset. Where
+///     the engine has Auto Picture in Picture, a site that differs from the default is on the list for it alone, and
+///     `setAutoPictureInPicture(_:forOrigin:)` and the reset change it. These calls alone lead to no reload infobar,
+///     not even when a page info panel closes. Not applicable to an engine whose `changesSitesWithoutTab` is false.
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

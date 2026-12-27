@@ -46,6 +46,9 @@ final class SiteSettingsView: SettingsBlockView {
       isEmpty == other.isEmpty && open == other.open && sites.map(\.name) == other.sites.map(\.name)
         && sites.map(\.origin) == other.sites.map(\.origin) && !sites.isEmpty
         && openSite?.hasOtherPermissions == other.openSite?.hasOtherPermissions
+        && (openSite?.autoPictureInPicture == nil) == (other.openSite?.autoPictureInPicture == nil)
+        && openSite?.permissions.map(\.isBlockedAfterUnansweredQuestions)
+          == other.openSite?.permissions.map(\.isBlockedAfterUnansweredQuestions)
         && openSite?.permissions.map(\.kind) == other.openSite?.permissions.map(\.kind)
         && openSite?.permissions.map(\.options) == other.openSite?.permissions.map(\.options)
     }
@@ -125,6 +128,7 @@ final class SiteSettingsView: SettingsBlockView {
       guard site.origin == now.open else { return closedRow(site) }
       let details = SiteDetailsView(site: site)
       details.onChoose = { [weak self] kind, setting in self?.choose(kind, setting, of: site.origin) }
+      details.onSwitch = { [weak self] isOn in self?.setAutoPictureInPicture(isOn, of: site.origin) }
       details.onReset = { [weak self] in self?.onResetSite?(site) }
       openDetails = details
       return SettingsOpenBlockView(row: makeRow(site, open: true), details: details)
@@ -144,7 +148,7 @@ final class SiteSettingsView: SettingsBlockView {
   private func makeRow(_ site: SiteSettingsModel.Site, open: Bool) -> SettingsRowView {
     let row = SettingsRowView(label: site.name, caption: open ? nil : site.summary,
                               leading: ExtensionLetterTile(letter: site.letter),
-                              trailing: [SiteDisclosureView(open: open)], singleLine: !open, cutsLabelAtStart: true,
+                              trailing: [SiteDisclosureView(open: open)], singleLine: !open, isSiteName: true,
                               open: open)
     row.toolTip = open ? nil : site.name
     let button = SettingsRowButton(label: site.name)
@@ -166,11 +170,19 @@ final class SiteSettingsView: SettingsBlockView {
     update(.rowsOpenedOrClosed)
   }
 
-  /// The pop-up shows the choice already; the list is read once the engine has it.
   private func choose(_ kind: SitePermissionKind, _ setting: PermissionSetting, of origin: String) {
+    change { $0.set(kind, to: setting, of: origin) }
+  }
+
+  private func setAutoPictureInPicture(_ isOn: Bool, of origin: String) {
+    change { $0.setAutoPictureInPicture(isOn, of: origin) }
+  }
+
+  /// The control shows the choice already; the list is read once the engine has it.
+  private func change(_ work: @escaping @MainActor (SiteSettingsModel) -> Void) {
     onNextTurn { [weak self] in
       guard let self else { return }
-      self.model.set(kind, to: setting, of: origin)
+      work(self.model)
       self.update(.rowsOpenedOrClosed)
       if let site = self.drawn?.openSite { self.openDetails?.show(site) }      // the engine may have refused the choice
     }

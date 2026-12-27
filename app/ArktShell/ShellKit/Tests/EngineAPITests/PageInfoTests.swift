@@ -306,6 +306,35 @@ struct PageInfoTests {
     #expect(recorder.events(for: id) == [.pageInfoChanged(id)], "the first reset is announced, the second is not")
   }
 
+  // MARK: A permission the engine blocks for a week
+
+  /// Block during the week is a choice like any other: it is announced, offers the reload and stays after the week.
+  @Test func blockDuringAPauseIsAChoice() throws {
+    let engine = InMemoryEngine()
+    let id = try tab(engine, "https://alpha.example/")
+    let site = try settings(engine)
+    engine.pausePermission(.sound, forOrigin: "https://alpha.example")
+    let paused = try #require(site.pageInfo(of: id)?.permissions.last)
+    #expect(paused.kind == .sound && paused.setting == .block && paused.isDefault && paused.hasSomethingToReset)
+    let recorder = EventRecorder(engine)
+
+    site.setPermission(.sound, to: .block, forOrigin: "https://alpha.example", from: id)
+
+    #expect(recorder.events(for: id) == [.pageInfoChanged(id)])
+    let blocked = try #require(site.pageInfo(of: id)?.permissions.last)
+    #expect(blocked.setting == .block && !blocked.isDefault && !blocked.isBlockedAfterUnansweredQuestions)
+    site.setPermission(.sound, to: .block, forOrigin: "https://alpha.example", from: id)
+    #expect(recorder.events(for: id).count == 1, "the second time it is what it has")
+  }
+
+  @Test func aPauseEndsByItselfWithoutATrace() throws {
+    let engine = InMemoryEngine()
+    engine.pausePermission(.camera, forOrigin: "https://alpha.example")
+    #expect(engine.sitesWithPermissions().map(\.origin) == ["https://alpha.example"])
+    engine.endPause(ofPermission: .camera, forOrigin: "https://alpha.example")
+    #expect(engine.sitesWithPermissions().isEmpty)
+  }
+
   @Test func connectionAndSiteDataChangesAreAnnounced() throws {
     let engine = InMemoryEngine()
     let id = try tab(engine, "https://alpha.example/")
@@ -385,5 +414,9 @@ struct InMemoryPageInfoContractTests {
   }
   @Test func siteResetWithoutATabLeavesTheList() async throws {
     try await EngineContract.siteResetWithoutATabLeavesTheList(harness)
+  }
+  @Test func anyChoiceEndsAPause() async throws { try await EngineContract.anyChoiceEndsAPause(harness) }
+  @Test func autoPictureInPictureWithoutATab() async throws {
+    try await EngineContract.autoPictureInPictureWithoutATab(harness)
   }
 }

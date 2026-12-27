@@ -47,17 +47,21 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 63)
+    #expect(names.count == 69)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
-    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...28).union([34, 43]))
+    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...28).union([32, 34, 43]))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
     // Rule 28: Chromium's browsing history is not in the engine yet (#631). Rule 34 joins with #568, rule 43 with
     // the engine half of #629.
-    #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule)) == [28, 34, 43])
+    #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule)) == [28, 32, 34, 43])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 557 }.map(\.check)
       == [.privatePagesNeverReachTheHistory])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 568 }.map(\.check) == [.selectionIsReported])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 629 }.map(\.check)
-      == [.siteChangesWithoutATab, .siteResetWithoutATabLeavesTheList])
+      == [.siteChangesWithoutATab, .siteResetWithoutATabLeavesTheList, .anyChoiceEndsAPause,
+          .autoPictureInPictureWithoutATab])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 616 }.map(\.check)
+      == [.cookieBlockingIsReadBackAndResetForgetsTheChoice, .safeBrowsingIsReadBackAndResetForgetsTheChoice,
+          .defaultPermissionsAreReadBackAndRefuseAllow])
   }
 }

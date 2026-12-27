@@ -17,6 +17,8 @@ final class SiteSettingsModel {
     /// "Camera and microphone allowed, location blocked".
     var summary: String
     var permissions: [SitePermission]
+    /// Only where it is, or was when the site opened, not at the default.
+    var autoPictureInPicture: SiteSwitch?
     /// The last reset left it on the list: a wider setting (a whole domain, a policy) still applies.
     var isKept = false
     /// The site keeps something this list has no row for.
@@ -24,7 +26,10 @@ final class SiteSettingsModel {
 
     var id: String { origin }
     /// Anything Reset Site would change.
-    var canReset: Bool { hasOtherPermissions || permissions.contains { !$0.isDefault } }
+    var canReset: Bool {
+      hasOtherPermissions || autoPictureInPicture?.isDefault == false
+        || permissions.contains(where: \.hasSomethingToReset)
+    }
     /// The tile's letter; none for an address that starts with a sign.
     var letter: String {
       let name = host.hasPrefix("www.") ? host.dropFirst(4) : host[...]
@@ -45,6 +50,7 @@ final class SiteSettingsModel {
   private(set) var openOrigin: String?
   /// The open site's permissions that were put back to their default since it opened.
   private var putBack: [SitePermissionKind: SitePermission] = [:]
+  private var putBackSwitch: SiteSwitch?
   /// The open site was reset and is still listed.
   private var isOpenSiteKept = false
 
@@ -86,14 +92,18 @@ final class SiteSettingsModel {
       let before = sites.first { $0.origin == openOrigin }
       let now = index.map { list[$0].permissions } ?? []
       for permission in now { putBack[permission.kind] = nil }
-      if let before, !(now.isEmpty && putBack.isEmpty) {
+      let video = index.flatMap { list[$0].autoPictureInPicture }
+      if video != nil { putBackSwitch = nil }
+      if let before, !(now.isEmpty && putBack.isEmpty && video == nil && putBackSwitch == nil) {
         // The open site keeps its rows in place; what it gained comes last.
         let known = before.permissions.compactMap { old in now.first { $0.kind == old.kind } ?? putBack[old.kind] }
         let merged = known + now.filter { new in !known.contains { $0.kind == new.kind } }
         if let index {
           list[index].permissions = merged
+          list[index].autoPictureInPicture = video ?? putBackSwitch
         } else {
-          let site = SitePermissions(origin: openOrigin, host: before.host, permissions: merged)
+          let site = SitePermissions(origin: openOrigin, host: before.host, permissions: merged,
+                                     autoPictureInPicture: putBackSwitch)
           // After the nearest site before it that is still there.
           let place = sites.prefix { $0.origin != openOrigin }.reversed().lazy.compactMap { earlier in
             list.firstIndex { $0.origin == earlier.origin }
@@ -108,8 +118,10 @@ final class SiteSettingsModel {
     sites = list.map { site in
       let shared = (hosts[site.host]?.count ?? 0) > 1
       return Site(origin: site.origin, name: Self.name(of: site, hostIsShared: shared), host: site.host,
-                  summary: Self.summary(site.permissions, others: site.hasOtherPermissions),
-                  permissions: site.permissions, isKept: isOpenSiteKept && site.origin == openOrigin,
+                  summary: Self.summary(site.permissions, autoPictureInPicture: site.autoPictureInPicture,
+                                        others: site.hasOtherPermissions),
+                  permissions: site.permissions, autoPictureInPicture: site.autoPictureInPicture,
+                  isKept: isOpenSiteKept && site.origin == openOrigin,
                   hasOtherPermissions: site.hasOtherPermissions)
     }
     if let filter, !filters.contains(where: { $0.kind == filter }) { self.filter = nil }
@@ -130,6 +142,7 @@ final class SiteSettingsModel {
   private func close() {
     openOrigin = nil
     putBack = [:]
+    putBackSwitch = nil
     isOpenSiteKept = false
   }
 
@@ -140,6 +153,7 @@ final class SiteSettingsModel {
        var permission = site.permissions.first(where: { $0.kind == kind }) {
       permission.setting = setting
       permission.isDefault = true
+      permission.isBlockedAfterUnansweredQuestions = false
       // `refresh` drops it again when the engine lists the permission. One that was put back before and still is not
       // listed did not take this choice: it stays at the default it had.
       putBack[kind] = putBack[kind] ?? permission
@@ -147,14 +161,20 @@ final class SiteSettingsModel {
     refresh()
   }
 
-  /// Every permission of one site back to its default. The list decides whether the site leaves: a wider setting, for
+  func setAutoPictureInPicture(_ isOn: Bool, of origin: String) {
+    engine.setAutoPictureInPicture(isOn, forOrigin: origin)
+    if origin == openOrigin { putBackSwitch = putBackSwitch ?? SiteSwitch(isOn: isOn, isDefault: true) }
+    refresh()
+  }
+
+  /// Every setting of one site back to its default. The list decides whether the site leaves: a wider setting, for
   /// a whole domain or from a policy, stays. False when the site is still listed; an open one then stays open.
   @discardableResult
   func reset(_ origin: String) -> Bool {
     engine.resetPermissions(forOrigin: origin)
     let isGone = !engine.sitesWithPermissions().contains { $0.origin == origin }
     if openOrigin == origin {
-      if isGone { close() } else { putBack = [:] }
+      if isGone { close() } else { (putBack, putBackSwitch) = ([:], nil) }
       isOpenSiteKept = !isGone
     }
     refresh()
@@ -173,36 +193,22 @@ final class SiteSettingsModel {
     return (scheme == "https://" && !hostIsShared ? "" : scheme) + HostDisplay.text(forHost: host) + port
   }
 
-  /// A name for a line it is too long for: labels go from the start of the host, because its end says whose site it is.
-  /// The scheme stays before the dots and the port at the end ("http://...tram.example:8443"). A label is cut only when
-  /// the last two do not fit: "...google.com" must not also stand for "not-google.com".
-  static func shortened(_ name: String, fits: (String) -> Bool) -> String {
-    if fits(name) { return name }
-    let scheme = name.range(of: "://").map { String(name[..<$0.upperBound]) } ?? ""
-    let host = name.dropFirst(scheme.count)
-    let labels = host.split(separator: ".", omittingEmptySubsequences: false)
-    for count in stride(from: labels.count - 1, through: 2, by: -1) {
-      let short = scheme + "\u{2026}" + labels.suffix(count).joined(separator: ".")
-      if fits(short) { return short }
-    }
-    var end = labels.count > 2 ? Substring(labels.suffix(2).joined(separator: ".")) : host
-    while end.count > 1, !fits(scheme + "\u{2026}" + end) { end = end.dropFirst() }
-    return scheme + "\u{2026}" + end
-  }
-
   /// The permissions by what the site may do, each group in the engine's order: "Camera and microphone allowed,
-  /// location blocked". A permission at its default is left out.
-  static func summary(_ permissions: [SitePermission], others: Bool = false) -> String {
-    var groups: [String] = [PermissionSetting.allow, .ask, .block].compactMap { setting in
-      let group = permissions.filter { $0.setting == setting && !$0.isDefault }
-      guard !group.isEmpty else { return nil }
-      let names = group.map(name(inSentence:))
-      let list = names.count == 1 ? names[0] : names.dropLast().joined(separator: ", ") + " and " + (names.last ?? "")
-      return switch setting {
-      case .allow: "\(list) allowed"
-      case .ask: "\(list) set to ask"
-      case .block: "\(list) blocked"
-      }
+  /// location blocked". A permission at its default is left out. A pause comes after what the user chose.
+  static func summary(_ permissions: [SitePermission], autoPictureInPicture: SiteSwitch? = nil,
+                      others: Bool = false) -> String {
+    func group(_ words: String, _ belongs: (SitePermission) -> Bool) -> String? {
+      let names = permissions.filter(belongs).map(name(inSentence:))
+      guard let last = names.last else { return nil }
+      return (names.count == 1 ? last : names.dropLast().joined(separator: ", ") + " and " + last) + " " + words
+    }
+    func chosen(_ setting: PermissionSetting) -> (SitePermission) -> Bool {
+      { $0.setting == setting && !$0.isDefault && !$0.isBlockedAfterUnansweredQuestions }
+    }
+    var groups = [group("allowed", chosen(.allow)), group("set to ask", chosen(.ask)), group("blocked", chosen(.block)),
+                  group("blocked for a week", \.isBlockedAfterUnansweredQuestions)].compactMap(\.self)
+    if let video = autoPictureInPicture, !video.isDefault {
+      groups.append("Auto Picture in Picture \(video.isOn ? "on" : "off")")
     }
     if others { groups.append("other permissions") }
     let text = groups.joined(separator: ", ")

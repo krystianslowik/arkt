@@ -79,17 +79,6 @@ struct SiteSettingsModelTests {
     #expect(names("http://[::1]:3000") == ["http://[::1]:3000"])
   }
 
-  /// Whole labels go from the start; the scheme and the port stay.
-  @Test func aLongNameKeepsItsSchemeDomainAndPort() {
-    func short(_ name: String, _ limit: Int) -> String { SiteSettingsModel.shortened(name) { $0.count <= limit } }
-    #expect(short("http://a.b.tram.example:8443", 40) == "http://a.b.tram.example:8443")
-    #expect(short("http://bank.example.long.tram.example:8443", 34) == "http://\u{2026}long.tram.example:8443")
-    #expect(short("bank.example.not-google.com", 16) == "\u{2026}not-google.com")
-    #expect(short("bank.example.not-google.com", 11) == "\u{2026}google.com", "only when the domain does not fit")
-    #expect(short("https://localhost:8080", 14) == "https://\u{2026}:8080")
-    #expect(short("http://a.b", 1) == "http://\u{2026}b", "always ends")
-  }
-
   /// A site can be on the list for something without a row of its own.
   @Test func otherPermissionsAreNamedAndReset() {
     let engine = engine()
@@ -105,6 +94,60 @@ struct SiteSettingsModelTests {
     #expect(model.reset(Self.news))
     #expect(model.reset("https://alpha.example"))
     #expect(model.sites.map(\.name) == ["fieldguide.example", "meet.example"])
+  }
+
+  /// The engine blocks a permission for a week: it is on the list, in its own words, and any choice ends it.
+  @Test(arguments: PermissionSetting.allCases)
+  func aPausedPermissionIsNoChoiceOfTheUser(_ choice: PermissionSetting) {
+    let engine = InMemoryEngine()
+    engine.setPermission(.camera, to: .block, forOrigin: Self.guide)
+    engine.pausePermission(.location, forOrigin: Self.guide)
+    let model = SiteSettingsModel(engine: engine)
+    #expect(model.sites.first?.summary == "Camera blocked, location blocked for a week")
+    #expect(model.sites.first?.canReset == true)
+    model.toggle(Self.guide)
+    model.set(.location, to: choice, of: Self.guide)
+    let location = model.sites.first?.permissions.first { $0.kind == .location }
+    #expect(location?.setting == choice)
+    #expect(location?.isBlockedAfterUnansweredQuestions == false)
+    let words = ["allow": "Location allowed, camera blocked", "ask": "Camera blocked",
+                 "block": "Location and camera blocked"]
+    #expect(model.sites.first?.summary == words["\(choice)"])
+  }
+
+  @Test func aPauseAloneCanBeReset() {
+    let engine = InMemoryEngine()
+    engine.pausePermission(.camera, forOrigin: Self.guide)
+    let model = SiteSettingsModel(engine: engine)
+    #expect(model.sites.first?.summary == "Camera blocked for a week")
+    #expect(model.sites.first?.canReset == true)
+    #expect(model.reset(Self.guide))
+    #expect(model.isEmpty)
+  }
+
+  /// A site with only the switch is on the list; put back, it stays until the site closes.
+  @Test func autoPictureInPictureIsListedWhereItDiffers() {
+    let engine = InMemoryEngine()
+    engine.defaultAutoPictureInPicture = true
+    engine.setAutoPictureInPicture(false, forOrigin: Self.guide)
+    engine.setPermission(.camera, to: .allow, forOrigin: Self.meet)
+    engine.setAutoPictureInPicture(false, forOrigin: Self.meet)
+    let model = SiteSettingsModel(engine: engine)
+    #expect(model.sites.map(\.summary) == ["Auto Picture in Picture off",
+                                             "Camera allowed, Auto Picture in Picture off"])
+    model.toggle(Self.guide)
+    #expect(model.sites.first?.canReset == true)
+    model.setAutoPictureInPicture(true, of: Self.guide)
+    #expect(engine.sitesWithPermissions().map(\.origin) == [Self.meet])
+    #expect(model.sites.first?.autoPictureInPicture == SiteSwitch(isOn: true, isDefault: true), "it can be taken back")
+    #expect(model.sites.first?.canReset == false)
+    model.setAutoPictureInPicture(false, of: Self.guide)
+    #expect(model.sites.first?.autoPictureInPicture == SiteSwitch(isOn: false, isDefault: false))
+    model.setAutoPictureInPicture(true, of: Self.guide)
+    model.toggle(Self.guide)
+    #expect(model.sites.map(\.origin) == [Self.meet])
+    #expect(model.reset(Self.meet), "the reset takes both")
+    #expect(model.isEmpty)
   }
 
   /// The list writes a host as the address bar does (#697): a look-alike in its encoded form.

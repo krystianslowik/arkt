@@ -1,3 +1,4 @@
+import EngineAPI
 import Foundation
 
 /// The app-level settings the Settings window edits (#307, docs/design/settings.md, section 8): one shared store,
@@ -35,6 +36,8 @@ public final class AppSettings {
     public static let controlHoldSearchesMenus = "controlHoldSearchesMenus"
     /// Settings > Appearance > Haptic feedback when reordering tabs (BH-024). Stored inverted: absent means on.
     public static let tabReorderingHapticsDisabled = "tabReorderingHapticsDisabled"
+    /// Settings > Appearance > Websites use (#628, BH-204): a `PageColorScheme`; absent means Automatic.
+    public static let websiteColorScheme = "websiteColorScheme"
 
     /// The preferences the panes edit, the Toolbar's and the Peek switches' keys included: what Reset all settings
     /// (#617) removes. Not here: window state (`lastPane`, `windowTopLeft`, `libraryLastSection`) and the one-time
@@ -45,7 +48,7 @@ public final class AppSettings {
       excludeFavoritesInSwitchToNthTab, switchToNinthSidebarItemEnabled, globalLittleBrowserHotkeyEnabled,
       optionCommandClickLittleArcEntryPointEnabled, sendsCrashReports, shouldWarnBeforeQuitting,
       downloadsAskWhereToSave, downloadsFolder, tabReorderingHapticsDisabled,
-      commandHoldOpensCommandBar, controlHoldSearchesMenus,
+      commandHoldOpensCommandBar, controlHoldSearchesMenus, websiteColorScheme,
       PeekLinkSettings.crossSiteKey, PeekLinkSettings.shiftClickKey,
       ToolbarSetting.defaultsKey, ToolbarSetting.showsFullURLDefaultsKey,
     ]
@@ -98,6 +101,16 @@ public final class AppSettings {
       let disabled = !newValue
       guard disabled != bool(Key.tabReorderingHapticsDisabled, default: false) else { return }
       set(disabled, Key.tabReorderingHapticsDisabled)
+      notifyObservers()
+    }
+  }
+
+  /// Settings > Appearance > "Websites use" (#628, BH-204). The app gives it to the engine at each start and change.
+  public var websiteColorScheme: PageColorScheme {
+    get { string(Key.websiteColorScheme).flatMap(PageColorScheme.init(rawValue:)) ?? .automatic }
+    set {
+      guard newValue != websiteColorScheme else { return }
+      set(newValue.rawValue, Key.websiteColorScheme)
       notifyObservers()
     }
   }

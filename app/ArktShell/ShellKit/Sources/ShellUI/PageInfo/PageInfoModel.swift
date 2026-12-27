@@ -61,12 +61,18 @@ struct PageInfoModel: Equatable {
     var systemBlock: SystemPermissionBlock?
     /// "Turned off in macOS" or "Location Services off", under the title; nil without a block.
     var systemNote: String? { systemBlock?.note }
+    /// The engine blocks it for a week (`SitePermission.isBlockedAfterUnansweredQuestions`): the pop-up says "Paused".
+    var isPaused: Bool
+    /// The one line under the title: what macOS says comes first.
+    var note: String? { systemNote ?? (isPaused ? PageInfoModel.pausedShortNote : nil) }
+    /// The whole text of a note that is shortened for the panel.
+    var noteHelp: String? { systemBlock == nil && isPaused ? PageInfoModel.pausedNote : nil }
     /// VoiceOver reads the pop-up as "Location, turned off in macOS, Allow, pop-up button".
     var accessibilityLabel: String {
-      guard let systemBlock else { return title }
-      return "\(title), \(systemBlock.spokenNote)"
+      if let systemBlock { return "\(title), \(systemBlock.spokenNote)" }
+      return isPaused ? "\(title), \(PageInfoModel.pausedNote.lowercased())" : title
     }
-    var height: CGFloat { systemNote == nil ? PageInfoMetrics.rowHeight : PageInfoMetrics.notedRowHeight }
+    var height: CGFloat { note == nil ? PageInfoMetrics.rowHeight : PageInfoMetrics.notedRowHeight }
 
     init(_ permission: SitePermission, deniedInMacOS: SystemPermissionBlock? = nil) {
       kind = permission.kind
@@ -75,6 +81,7 @@ struct PageInfoModel: Equatable {
       setting = permission.setting
       options = permission.options.map { Option(setting: $0, title: PageInfoModel.title(of: $0)) }
       systemBlock = deniedInMacOS
+      isPaused = permission.isBlockedAfterUnansweredQuestions
     }
   }
 
@@ -153,7 +160,7 @@ struct PageInfoModel: Equatable {
     rows = info.permissions.map { Row($0, deniedInMacOS: deniedInMacOS[$0.kind]) }
     autoPictureInPicture = info.autoPictureInPicture?.isOn
     canResetSite = !isReadOnly
-      && (info.permissions.contains { !$0.isDefault } || info.autoPictureInPicture?.isDefault == false)
+      && (info.permissions.contains(where: \.hasSomethingToReset) || info.autoPictureInPicture?.isDefault == false)
   }
 
   /// The address pill's glyph and its spoken security state for a page: nil for a page of the browser itself, whose
@@ -173,12 +180,25 @@ struct PageInfoModel: Equatable {
     }
   }
 
-  /// What Reset Site asks (#651): it names only what the panel shows. Return presses nothing, Escape cancels.
+  /// A permission the engine blocks for a week: the pop-up's word, never one of its choices, and the reason. The
+  /// panel's row has no room for all of it.
+  static let pausedTitle = "Paused"
+  static let pausedNote = "Blocked for a week after several unanswered questions"
+  static let pausedShortNote = "Blocked for a week"
+
+  /// What Reset Site does, here and in Settings (#629). It promises only what is shown there, and says what stays: a
+  /// reset does not reach a setting for a whole domain.
+  static func resetText(hasAutoPictureInPicture: Bool) -> String {
+    let what = hasAutoPictureInPicture ? "The permissions and Auto Picture in Picture" : "The permissions"
+    return "\(what) shown here go back to their defaults. A wider setting still applies, such as one for the whole "
+      + "domain. Cookies and site data stay."
+  }
+
+  /// What Reset Site asks (#651). Return presses nothing, Escape cancels.
   var resetQuestion: DialogContent {
-    let what = autoPictureInPicture == nil ? "Permissions go" : "Permissions and Auto Picture in Picture go"
+    let text = Self.resetText(hasAutoPictureInPicture: autoPictureInPicture != nil)
     return DialogContent(title: "Reset settings for \(Self.shortened(host))?",
-                         paragraphs: [.init("\(what) back to their defaults. Cookies and site data stay.",
-                                            secondary: true)],
+                         paragraphs: [.init(text, secondary: true)],
                          primaryTitle: "Reset Site", cancelTitle: "Cancel", isDestructive: true,
                          width: PageInfoMetrics.questionWidth)
   }

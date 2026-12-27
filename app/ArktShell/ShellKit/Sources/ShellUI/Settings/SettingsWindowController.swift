@@ -69,6 +69,11 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   var crashReportsSwitch: SettingsSwitch?
   var sendCrashReportButton: ArchivePillButton?
   var sendCrashReportRow: SettingsRowView?
+  /// The rows the engine keeps or applies (#616, #628, #629), once built.
+  var websiteColorsControl: SettingsSegmentedControl?
+  var thirdPartyCookiesSwitch: SettingsSwitch?
+  var safeBrowsingPopUp: SettingsPopUpButton?
+  var defaultPermissionPopUps: [SitePermissionKind: SettingsPopUpButton] = [:]
   let shortcutsSearch = ArchiveSearchField(frame: .zero)
   private var undoReporter: FieldUndoReporter?
   var shortcutSections: [ShortcutCatalog.Section] = []
@@ -156,7 +161,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   public init(settings: AppSettings, services: SettingsServices) {
     self.settings = settings
     self.services = services
-    let panes = SettingsPane.offered(sites: services.siteSettings?.changesSitesWithoutTab ?? false)
+    let panes = SettingsPane.offered(sites: Self.offersSites(services))
     self.panes = panes
     selectedPane = panes.contains(settings.lastPane) ? settings.lastPane : .general
     let size = SettingsMetrics.paneItemSize(count: panes.count)
@@ -534,6 +539,7 @@ extension SettingsWindowController: AppSettingsObserver {
     crashReportsSwitch?.setOn(settings.sendsCrashReports, animated: true)
     applySendCrashReportState()                     // #129
     applyDownloadLocation()                         // #132
+    websiteColorsControl?.select(PageColorScheme.allCases.firstIndex(of: settings.websiteColorScheme) ?? 0)   // #628
   }
 }
 

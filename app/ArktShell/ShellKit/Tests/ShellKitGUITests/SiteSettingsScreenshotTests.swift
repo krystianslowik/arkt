@@ -4,7 +4,8 @@ import EngineAPITestSupport
 import XCTest
 @testable import ShellUI
 
-/// Settings > Sites (#629) at true size in light and dark. Skipped unless `ARKT_SITES_SHOTS_DIR` names a folder; writes
+/// Settings > Sites (#629) and the rows the engine keeps in Privacy and Appearance (#616, #628) at true size in light and
+/// dark. Skipped unless `ARKT_SITES_SHOTS_DIR` names a folder; writes
 /// `sites-<state>-<light|dark>.png` there. Synthetic data only.
 @MainActor
 final class SiteSettingsScreenshotTests: XCTestCase {
@@ -67,8 +68,32 @@ final class SiteSettingsScreenshotTests: XCTestCase {
     return engine
   }
 
+  private static func paused() -> InMemoryEngine {
+    let engine = InMemoryEngine()
+    engine.defaultAutoPictureInPicture = true
+    engine.setPermission(.camera, to: .allow, forOrigin: "https://fieldguide.example")
+    engine.pausePermission(.location, forOrigin: "https://fieldguide.example")
+    engine.setAutoPictureInPicture(false, forOrigin: "https://fieldguide.example")
+    engine.setAutoPictureInPicture(false, forOrigin: "https://videos.example")
+    engine.pausePermission(.notifications, forOrigin: "https://news.example")
+    return engine
+  }
+
+  /// `preferences` is what the engine offers; the two last states show other panes.
   func testShots() throws {
+    let managed = InMemoryPreferences()
+    managed.managedCookieBlocking = true
+    managed.managedPermissions[.camera] = .block
     let states: [(String, InMemoryEngine, (SettingsWindowController) -> Void)] = [
+      ("paused", Self.paused(), { Self.press("row.https://fieldguide.example", in: $0) }),
+      ("paused-question", Self.paused(), {
+        Self.press("row.https://fieldguide.example", in: $0)
+        Self.press("reset", in: $0)
+      }),
+      ("managed", Self.engine(), { _ in }),
+      ("privacy", Self.engine(), { $0.show(pane: .privacy) }),
+      ("privacy-managed", Self.engine(), { $0.show(pane: .privacy) }),
+      ("appearance", Self.engine(), { $0.show(pane: .appearance) }),
       ("list", Self.engine(), { _ in }),
       ("open", Self.engine(), { Self.press("row.https://fieldguide.example", in: $0) }),
       ("open-long", Self.engine(), { Self.press("row.\(Self.long)", in: $0) }),
@@ -98,6 +123,7 @@ final class SiteSettingsScreenshotTests: XCTestCase {
       for (name, engine, act) in states {
         var services = SettingsServices()
         services.siteSettings = engine
+        services.enginePreferences = name.hasSuffix("managed") ? managed : InMemoryPreferences()
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         let controller = SettingsWindowController(settings: AppSettings(defaults: defaults), services: services)
         self.controller = controller

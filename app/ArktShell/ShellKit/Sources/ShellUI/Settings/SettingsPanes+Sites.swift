@@ -1,12 +1,18 @@
 import AppKit
 import EngineAPI
 
-/// Settings > Sites (#133, #629; `design/site-settings`): the list of sites with permissions of their own. The view
-/// knows nothing of its place; this file puts it into its pane. The pane shows only while the engine can change a site
-/// that is not open in a tab (`EngineSiteSettings.changesSitesWithoutTab`).
+/// Settings > Sites (#133, #629; `design/site-settings`, direction A, which is a proposal): what a site may do when it
+/// has no setting of its own, then the list of sites that have one. The two know nothing of their place; this file puts
+/// them into the pane. Each shows only while the engine offers it, and the pane only with at least one of them.
 extension SettingsWindowController {
-  func sitesBlocks() -> [SettingsBlockView] {
-    guard let engine = services.siteSettings else { return [] }
+  static func offersSites(_ services: SettingsServices) -> Bool {
+    services.siteSettings?.changesSitesWithoutTab == true || offersDefaultPermissions(services)
+  }
+
+  func sitesBlocks() -> [SettingsBlockView] { defaultPermissionBlocks() + siteListBlocks() }
+
+  private func siteListBlocks() -> [SettingsBlockView] {
+    guard let engine = services.siteSettings, engine.changesSitesWithoutTab else { return [] }
     let view = SiteSettingsView(engine: engine)
     view.onChange = { [weak self, weak view] change in
       guard let self, view?.enclosingPane === self.paneContainer.subviews.first else { return }
@@ -32,15 +38,15 @@ extension SettingsWindowController {
     siteSettingsView?.setSearch(host)
   }
 
-  /// What Reset Site asks, in the words of the site panel's question (#651, #1252).
-  /// TODO(#1252): take the panel's own text once it is in main; it also names Auto Picture in Picture.
-  /// A very long name loses its start: the end says whose site it is ("bank.example.long.evil.example").
-  static func resetSiteContent(name: String) -> DialogContent {
-    let limit = 80
-    let shown = SiteSettingsModel.shortened(name) { $0.count <= limit }
-    return DialogContent(title: "Reset settings for \(shown)?",
-                         paragraphs: [.init("Permissions go back to their defaults. Cookies and site data stay.",
-                                            secondary: true)],
+  /// What Reset Site asks, in the words of the site panel's question (#651). A very long name keeps its domain
+  /// (`SiteText`), its scheme and its port.
+  static func resetSiteContent(for site: SiteSettingsModel.Site) -> DialogContent {
+    let name = SiteText(hostOrAddress: site.name).fitted(keepsScheme: true) {
+      $0.count <= PageInfoMetrics.questionHostLimit
+    }
+    let text = PageInfoModel.resetText(hasAutoPictureInPicture: site.autoPictureInPicture != nil)
+    return DialogContent(title: "Reset settings for \(name)?",
+                         paragraphs: [.init(text, secondary: true)],
                          primaryTitle: "Reset Site", cancelTitle: "Cancel", defaultButton: .none, isDestructive: true,
                          width: resetSettingsWidth)
   }
@@ -48,7 +54,7 @@ extension SettingsWindowController {
   /// Reset Site...: asks on the Settings window. Focus starts on Cancel, and Return resets nothing.
   func askToResetSite(_ site: SiteSettingsModel.Site) {
     guard resetSheet == nil, let window, let view = siteSettingsView else { return }
-    let sheet = DialogSheet(content: Self.resetSiteContent(name: site.name))
+    let sheet = DialogSheet(content: Self.resetSiteContent(for: site))
     sheet.view.primaryButton.setAccessibilityIdentifierWithCell(AXID.Settings.resetSiteConfirm)
     sheet.onAnswer = { [weak self, weak view] answer in
       self?.resetSheet = nil

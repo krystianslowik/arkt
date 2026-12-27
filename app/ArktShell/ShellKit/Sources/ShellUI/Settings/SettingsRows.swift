@@ -60,26 +60,24 @@ final class SettingsRowView: SettingsBlockView {
   var isLabelSecondary = false { didSet { if isLabelSecondary != oldValue { restyle() } } }
 
   /// `singleLine`: the label and the caption take one line each and truncate (an extension's long name, #600).
-  /// `cutsLabelAtStart`: a label too long for its line loses its start, not its end (a site's name, #629:
-  /// `SiteSettingsModel.shortened`). The row's button then says the whole name.
+  /// `isSiteName`: the label is a site's name (#629), so one too long for its line keeps its domain (`SiteText`), its
+  /// scheme and its port. The row's button then says the whole name.
   /// `open`: they wrap, and the icon and controls stay where the closed row has them (#970).
   init(label text: String, caption captionText: String? = nil, captionAccessory: NSView? = nil,
        leading: NSView? = nil, leadingSize: NSSize = NSSize(width: 20, height: 20), trailing: [NSView] = [],
-       hoverable: Bool = true, singleLine: Bool = false, cutsLabelAtStart: Bool = false,
+       hoverable: Bool = true, singleLine: Bool = false, isSiteName: Bool = false,
        open: Bool = false) {
     isOpen = open
     labelText = text
-    shortensSiteName = singleLine && cutsLabelAtStart
+    shortensSiteName = singleLine && isSiteName
     self.leading = leading
     self.leadingSize = leadingSize
     self.captionAccessory = captionAccessory
     self.trailing = trailing
     self.hoverable = hoverable && !open
     label = settingsLabel(text, size: 13, weight: .medium, wraps: !singleLine)
-    if shortensSiteName {
-      label.lineBreakMode = .byTruncatingHead
-      label.hideFromAccessibility()
-    }
+    if isSiteName { label.baseWritingDirection = .leftToRight }
+    if shortensSiteName { label.hideFromAccessibility() }
     let full = captionText ?? ""
     caption = full.isEmpty ? nil : settingsLabel(full, size: 12, wraps: !singleLine)
     super.init(frame: .zero)
@@ -100,7 +98,10 @@ final class SettingsRowView: SettingsBlockView {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   var shownLabel: String { label.stringValue }
-  var labelLineBreak: NSLineBreakMode { label.lineBreakMode }
+  /// AppKit cuts nothing off the label, for tests.
+  var labelFits: Bool {
+    label.cell.map { $0.expansionFrame(withFrame: label.bounds, in: label).isEmpty } ?? true
+  }
   var captionText: String { caption?.stringValue ?? "" }
   var labelColor: RGBA {
     let secondary = isDimmed || isLabelSecondary
@@ -270,10 +271,7 @@ final class SettingsRowView: SettingsBlockView {
                              width: leadingSize.width, height: leadingSize.height)
     }
     if shortensSiteName, let font = label.font {
-      let room = textWidth(width) - 4               // the cell's inset
-      let short = SiteSettingsModel.shortened(labelText) {
-        ceil(($0 as NSString).size(withAttributes: [.font: font]).width) <= room
-      }
+      let short = SiteText(hostOrAddress: labelText).fitted(width: textWidth(width), font: font, keepsScheme: true)
       if label.stringValue != short { label.stringValue = short }
     }
     let block = textBlockHeight(width: width)

@@ -295,7 +295,8 @@ final class SiteSettingsWindowTests: XCTestCase {
     XCTAssertTrue(controller.window?.attachedSheet === sheet.window)
     XCTAssertEqual(sheet.view.titleField.stringValue, "Reset settings for fieldguide.example?")
     XCTAssertEqual(sheet.view.paragraphFields.map(\.stringValue),
-                   ["Permissions go back to their defaults. Cookies and site data stay."])
+                   ["The permissions shown here go back to their defaults. A wider setting still applies, such as one "
+                     + "for the whole domain. Cookies and site data stay."])
     XCTAssertEqual(sheet.view.primaryButton.title, "Reset Site")
     XCTAssertEqual(sheet.view.primaryButton.style, .destructive)
     XCTAssertEqual(sheet.view.primaryButton.keyEquivalent, "", "Return resets nothing")
@@ -406,7 +407,6 @@ final class SiteSettingsWindowTests: XCTestCase {
     let engine = InMemoryEngine()
     engine.setPermission(.camera, to: .allow, forOrigin: "https://\(host)")
     let controller = open(engine)
-    XCTAssertEqual(try row("https://\(host)", in: controller).labelLineBreak, .byTruncatingHead)
     let button = try find("row.https://\(host)", in: controller, as: NSButton.self)
     XCTAssertEqual(button.cell?.accessibilityLabel(), host)
     controller.window?.contentView?.layoutSubtreeIfNeeded()
@@ -421,6 +421,92 @@ final class SiteSettingsWindowTests: XCTestCase {
     XCTAssertTrue(title.hasPrefix("Reset settings for \u{2026}"), title)
     XCTAssertTrue(title.hasSuffix("long-label.other.example?"), title)
     XCTAssertFalse(title.contains("bank.example"), title)
+  }
+
+  /// One name without a dot loses its end, in the row and in the question: what is left never reads as another site.
+  /// The text fits, so AppKit cuts nothing more and shows no expansion tip.
+  func testAVeryLongSingleNameNeverShowsItsEnd() throws {
+    let name = String(repeating: "a-very-long-machine-name-", count: 5) + "google"
+    let engine = InMemoryEngine()
+    let origins = ["https://\(name)", "http://\(name)1", "https://\(name)2:8443", "http://\(name)3:8443"]
+    for origin in origins { engine.setPermission(.camera, to: .allow, forOrigin: origin) }
+    let controller = open(engine)
+    for origin in origins {
+      controller.window?.contentView?.layoutSubtreeIfNeeded()
+      let row = try row(origin, in: controller)
+      let start = origin.hasPrefix("http://") ? "http://a-very" : "a-very"
+      let end = origin.hasSuffix(":8443") ? "\u{2026}:8443" : "\u{2026}"
+      XCTAssertTrue(row.shownLabel.hasPrefix(start) && row.shownLabel.hasSuffix(end), row.shownLabel)
+      XCTAssertTrue(row.labelFits, row.shownLabel)
+      try press("row.\(origin)", in: controller)
+      try press("reset", in: controller)
+      let sheet = try XCTUnwrap(controller.resetSheet)
+      let title = sheet.view.titleField.stringValue
+      XCTAssertTrue(title.hasPrefix("Reset settings for \(start)") && title.hasSuffix("\(end)?"), title)
+      try XCTUnwrap(sheet.view.cancelButton).performClick(nil)
+      try press("row.\(origin)", in: controller)
+    }
+  }
+
+  // MARK: Paused, and Auto Picture in Picture
+
+  /// Blocked by the engine for a week: the pop-up says "Paused" with no choice marked, a note says why, and Block is a
+  /// choice like the others. The focus stays on the pop-up although its row loses the note.
+  func testAPausedPermissionSaysSoUntilTheUserChooses() throws {
+    let engine = InMemoryEngine()
+    engine.pausePermission(.location, forOrigin: Self.guide)
+    let controller = open(engine)
+    let window = try XCTUnwrap(controller.window)
+    XCTAssertEqual(try row(Self.guide, in: controller).captionText, "Location blocked for a week")
+    try press("row.\(Self.guide)", in: controller)
+    let location = try popUp(.location, in: controller)
+    XCTAssertEqual(location.selectedTitle, "Paused")
+    XCTAssertEqual(location.items, ["Allow", "Ask", "Block"])
+    XCTAssertEqual(location.cell?.accessibilityHelp(), "Blocked for a week after several unanswered questions")
+    let details = try XCTUnwrap(controller.siteSettingsView?.openDetails)
+    window.contentView?.layoutSubtreeIfNeeded()
+    let line = try XCTUnwrap(details.rows.first), note = try XCTUnwrap(line.note)
+    XCTAssertGreaterThanOrEqual(note.frame.width, note.intrinsicContentSize.width, "the whole reason fits")
+    XCTAssertTrue(line.bounds.contains(note.frame))
+    XCTAssertTrue(details.resetButton.isEnabled)
+    XCTAssertTrue(window.makeFirstResponder(location))
+
+    location.select("Block")
+    let after = try popUp(.location, in: controller)
+    XCTAssertEqual(after.selectedTitle, "Block")
+    XCTAssertTrue(window.firstResponder === after)
+    XCTAssertNil(controller.siteSettingsView?.openDetails?.rows.first?.note)
+    XCTAssertEqual(setting(.location, of: Self.guide, in: engine), .block)
+    XCTAssertEqual(engine.sitesWithPermissions().first?.permissions.first?.isDefault, false, "it lasts")
+  }
+
+  func testAutoPictureInPictureHasASwitchUnderThePermissions() throws {
+    let engine = engine()
+    engine.defaultAutoPictureInPicture = true
+    engine.setAutoPictureInPicture(false, forOrigin: Self.guide)
+    let controller = open(engine)
+    try press("row.\(Self.guide)", in: controller)
+    let details = try XCTUnwrap(controller.siteSettingsView?.openDetails)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    let line = try XCTUnwrap(details.switchRow)
+    XCTAssertEqual(line.frame.minY, details.rows.last?.frame.maxY)
+    XCTAssertLessThanOrEqual(line.frame.maxY, details.resetButton.frame.minY)
+    let toggle = try find("autoPictureInPicture", in: controller, as: SettingsSwitch.self)
+    XCTAssertEqual(toggle.cell?.accessibilityLabel(), "Auto Picture in Picture for fieldguide.example")
+    XCTAssertFalse(toggle.isOn)
+    toggle.performClick(nil)
+    XCTAssertNil(engine.sitesWithPermissions().first?.autoPictureInPicture)
+    XCTAssertTrue(try find("autoPictureInPicture", in: controller) === toggle, "it stays until the site closes")
+    toggle.performClick(nil)
+    XCTAssertEqual(engine.sitesWithPermissions().first?.autoPictureInPicture?.isOn, false)
+    try press("reset", in: controller)
+    let sheet = try XCTUnwrap(controller.resetSheet)
+    XCTAssertEqual(sheet.view.paragraphFields.map(\.stringValue),
+                   [PageInfoModel.resetText(hasAutoPictureInPicture: true)], "the words of the site panel")
+    sheet.view.primaryButton.performClick(nil)
+    XCTAssertFalse(engine.sitesWithPermissions().contains { $0.origin == Self.guide })
+    try press("row.\(Self.meet)", in: controller)
+    XCTAssertNil(controller.siteSettingsView?.openDetails?.switchRow, "at the default there is no row")
   }
 
   // MARK: Keyboard

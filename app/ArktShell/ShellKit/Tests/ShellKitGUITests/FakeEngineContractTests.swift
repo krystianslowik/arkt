@@ -141,6 +141,9 @@ final class FakeEngineContractTests: XCTestCase {
   func testSiteResetWithoutATabLeavesTheList() async throws {
     try await EngineContract.siteResetWithoutATabLeavesTheList(harness)
   }
+  func testAutoPictureInPictureWithoutATab() async throws {
+    try await EngineContract.autoPictureInPictureWithoutATab(harness)
+  }
 
   /// FakeEngine only: a tab that is not in a window has nothing to snapshot.
   func testPageImageOfAnUnshownTabIsNil() async throws {
