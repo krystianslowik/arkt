@@ -26,6 +26,13 @@ import Testing
     #expect(tray.update([page(a, .paused)]) == [], "a new player that never played here; the other page closed")
   }
 
+  @Test func aPageWithoutATitleGoesByItsAddress() throws {
+    let url = try #require(URL(string: "https://example.com/call"))
+    #expect(MediaTrayRowContent.shownTitle("Call", at: url) == "Call")
+    #expect(MediaTrayRowContent.shownTitle("", at: url) == "example.com")
+    #expect(MediaTrayRowContent.shownTitle("", at: nil) == "Untitled")
+  }
+
   @Test func recordingComesFirstThenTheOrderOfAppearance() {
     var tray = MediaTray()
     #expect(tray.update([page(a, .playing)]) == [a])

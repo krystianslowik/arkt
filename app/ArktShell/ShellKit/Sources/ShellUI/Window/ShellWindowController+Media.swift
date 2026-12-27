@@ -66,7 +66,7 @@ extension ShellWindowController {
     let favicon = node.flatMap { sidebarController.favicons[$0] }
       ?? SidebarGlyphs.letter(for: title, url: url, flavor: sidebarController.view.flavor,
                               size: SidebarMetrics.faviconSize, scale: window?.backingScaleFactor ?? 2)
-    return (MediaTrayRowContent(tab: tab, title: url.map { HostDisplay.title(title, for: $0) } ?? title,
+    return (MediaTrayRowContent(tab: tab, title: MediaTrayRowContent.shownTitle(title, at: url),
                                 use: page.mediaUse, playback: page.playback, isMuted: page.isMuted), favicon)
   }
 

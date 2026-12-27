@@ -141,6 +141,7 @@ final class MediaTrayTests: XCTestCase {
     XCTAssertFalse(tray(window).isUp, "the open Peek is in sight")
     controller.activate(node: world.today[1])
     XCTAssertEqual(tray(window).rows.map(\.tab), [peek])
+    XCTAssertFalse(titles(window)[0].isEmpty)
     tray(window).rows[0].onPress?()
     XCTAssertEqual(controller.peek.tabInFront, peek)
     XCTAssertEqual(controller.currentTab, source)

@@ -15,8 +15,9 @@ public struct TabMediaUse: OptionSet, Hashable, Sendable {
   public static let screen = TabMediaUse(rawValue: 1 << 2)
 }
 
-/// The page's main player (BH-184): the one a media key would act on. `TabSnapshot.isAudible` says whether sound comes
-/// out; this says whether there is something to pause or to go on with.
+/// The page's main player (BH-184): the one a media key would act on. Muting the page changes
+/// nothing here. `TabSnapshot.isAudible` says whether sound comes out; this says whether there is something to
+/// pause or to go on with.
 public struct TabPlayback: Hashable, Sendable {
   public enum State: Hashable, Sendable {
     /// Nothing that can be paused or continued.
@@ -56,9 +57,9 @@ public protocol EngineMedia: AnyObject {
 }
 
 extension TabSnapshot {
-  /// Whether closing the page unasked would cut off a sound, a call or a recording: it plays sound (BH-076) or uses
-  /// the camera, the microphone or a shared screen (#117).
-  public var isPlayingOrRecording: Bool { isAudible || !mediaUse.isEmpty }
+  /// Whether closing the page unasked would cut off a sound, a call, a recording or a video: it plays sound (BH-076),
+  /// uses the camera, the microphone or a shared screen, or has its video in its own window (#117).
+  public var isPlayingOrRecording: Bool { isAudible || !mediaUse.isEmpty || playback.pictureInPicture == .active }
 }
 
 extension EngineClient {

@@ -289,5 +289,9 @@ final class ShellWindowSetTests: XCTestCase {
       engine.setMediaUse(call, [])
       XCTAssertFalse(set.autoArchiveExempt.contains(world.today[1]))
     }
+    engine.setPlayback(call, TabPlayback(state: .paused, pictureInPicture: .active))
+    XCTAssertTrue(set.autoArchiveExempt.contains(world.today[1]), "its video is on screen in its own window")
+    engine.setPlayback(call, TabPlayback(state: .paused, pictureInPicture: .available))
+    XCTAssertFalse(set.autoArchiveExempt.contains(world.today[1]))
   }
 }

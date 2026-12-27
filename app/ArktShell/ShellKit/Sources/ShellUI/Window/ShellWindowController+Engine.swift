@@ -280,8 +280,9 @@ extension ShellWindowController {
   }
 
   /// Loaded tabs whose page or hidden Peek plays media, and the split a playing pane belongs to (BH-076). Same rule as
-  /// Clear (`pagePlaysMedia`): the engine snapshot's `isAudible`, which stays true for a muted page that still plays.
-  /// Mute alone does not count. A page that is not loaded has no snapshot, so it is never exempt.
+  /// Clear (`pagePlaysMedia`): sound, also of a muted page that still plays, a camera, microphone or shared screen,
+  /// or a video in its own window (#117). Mute alone does not count. A page that is not loaded has no snapshot,
+  /// so it is never exempt.
   var nodesPlayingMedia: Set<NodeID> {
     var result: Set<NodeID> = []
     for node in tabsByNode.keys where pagePlaysMedia(node) {

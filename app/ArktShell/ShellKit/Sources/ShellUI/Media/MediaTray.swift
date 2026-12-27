@@ -85,6 +85,12 @@ struct MediaTrayRowContent: Equatable {
   var isRecording: Bool { !use.isEmpty }
   var isPlaying: Bool { playback.state == .playing }
 
+  /// A page without a title goes by its host or address, as in the Pages list.
+  static func shownTitle(_ title: String, at url: URL?) -> String {
+    guard let url else { return title.isEmpty ? "Untitled" : title }
+    return title.isEmpty ? HostDisplay.hostOrAddress(url) : HostDisplay.title(title, for: url)
+  }
+
   /// "playing", "paused, muted", "camera in use".
   var spoken: String {
     [use.spoken, isRecording ? nil : isPlaying ? "playing" : "paused", isMuted ? "muted" : nil]

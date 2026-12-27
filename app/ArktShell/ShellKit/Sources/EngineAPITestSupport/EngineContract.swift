@@ -382,10 +382,12 @@ public struct EngineHarness {
 ///     inspected tab. Not applicable to an engine whose `dockedTools` is nil.
 ///
 /// 45. Media (#117). A page that starts or stops using the camera, the microphone or a shared screen is reported once
-///     with `.mediaUseChanged` carrying all it uses now, also in `mediaUse`; a new document uses and plays nothing.
+///     with `.mediaUseChanged` carrying all it uses now, also in `mediaUse`; a new document and a crashed
+///     page use and play nothing.
 ///     `media` pauses and continues the page's player and moves its video into its own window and back, each reported
-///     with `.playbackChanged`; a page without a player ignores the commands. Needs `useMedia` and `playVideo`; the
-///     commands are not applicable to an engine whose `media` is nil.
+///     with `.playbackChanged`; a page without a player ignores the commands. A muted page keeps
+///     its state and can be paused. Needs `useMedia`, `playVideo` (one video with sound, over 5 seconds) and
+///     `crashTab`; the commands are not applicable to an engine whose `media` is nil.
 ///     (Rules 29 to 33, 35 to 38 and 40 to 44 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except

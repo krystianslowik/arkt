@@ -24,7 +24,7 @@ extension InMemoryEngine {
 
   // MARK: Test drivers
 
-  /// Test hook: the page's process went away. A load in progress ends and HTML fullscreen is left first; nothing is
+  /// Test hook: the page's process went away. A load in progress, media and HTML fullscreen end first; nothing is
   /// reported for a tab that is already crashed.
   public func crash(_ id: TabID, status: TabTerminationStatus) {
     guard let current = snapshots[id], current.crash == nil else { return }
@@ -33,6 +33,7 @@ extension InMemoryEngine {
       hub.emit(.loadingChanged(id, isLoading: false))
     }
     setTabFullscreen(id, false)
+    endMedia(id)
     snapshots[id]?.crash = status
     hub.emit(.tabCrashed(id, status))
   }

@@ -487,15 +487,34 @@ tab. The first share needs a person, because macOS asks for screen recording.
 
 ### 7.1a Player state and commands (BH-183, BH-184)
 
-The media tray and the Picture in Picture menu items need three things from each tab. None of this was looked up in Chromium
-yet, so every name here is an assumption.
+The media tray and the Picture in Picture menu items need three things from each tab. `content::MediaSession` gives part of
+them. It does not know every player, so follow the players as well.
 
-- **State:** nothing to play, playing or paused, for the player that a media key would act on. Sound is not enough: a video
-  without sound can be paused, and a paused one is silent. `content::MediaSession` with its observer is the first place to
-  look. (assumption)
-- **Commands:** play and pause, as the media key does. `MediaSession` has `Resume` and `Suspend`. (assumption)
-- **Picture in Picture:** whether the page has a video that can leave it, whether that video is out now, and a command for
-  both directions. The command comes from a menu, so the page must see a user action. (assumption)
+- **Who has a session:** a player gets one only while it plays with sound in a page that is
+  [not muted](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_controller.cc#273), or while the page has a video in Picture in
+  Picture, or during remote playback. Muting the page takes its players out of the session. (read in source) So a muted
+  page and a video without sound are missing there.
+- **State:** nothing to play, playing or paused. Follow the players with `MediaStartedPlaying` and `MediaStoppedPlaying` of
+  [`WebContentsObserver`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/web_contents_observer.h#928). (read in source) A muted page that plays still
+  counts as playing, so our own code keeps its player while the session has none. In the session's info read `state` first: inactive means nothing from the session, suspended means
+  paused. [`playback_state`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#1155) alone is not enough, it also says
+  paused for an inactive session. (read in source)
+- **Commands:** play and pause. `Resume` and [`Suspend`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#739) of the session
+  with `SuspendType::kUI` go to the page's own play or pause handler if it has one, otherwise to the players. `Suspend` does
+  nothing without an active session. (read in source) So a muted page needs another way to pause. Chromium's session pauses
+  a player through `RequestPause` of the player's own interface, inside `content/`. (read in source) Reaching it probably
+  needs a small patch. (assumption)
+- **Picture in Picture:** "active" is `picture_in_picture_state` of the session's info, which also counts a document in
+  Picture in Picture. "Available" needs [exactly one normal player](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#2116) in
+  the session, so a page with two videos reports unavailable. (read in source) The command comes from a menu, and the page
+  must see a user action. (assumption)
+- **Short sounds:** a player of [5 seconds or less](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/media/base/media_content_type.cc#12) is transient. A session with only such players is not
+  controllable. (read in source) Leave them out of the tray, and give the contract driver `playVideo` one video with
+  sound that is longer than 5 seconds.
+- **Crash:** a crashed page uses and plays nothing. Report both events.
+- **Sleeping tabs:** Chromium's own rule for putting tabs to sleep already
+  [spares](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/performance_manager/policies/discard_eligibility_policy.cc#287)
+  pages with sound, capture or Picture in Picture. (read in source) Add nothing for it.
 
 **Facade:** event 44, `MediaPlaybackChanged`, `playback` on the tab with both values, `setPlaying:` and
 `setPictureInPicture:`. A command that does not fit the state does nothing. Each change comes back as the event, also one
@@ -504,7 +523,8 @@ them counts as "none" and "unavailable".
 
 **Until then** the engine offers no `media` object. The shell then hides the menu bar item, and has no tray and no signs.
 
-**Smoke:** a page with a video: play, pause and end it from the page and through the facade; move it out and back both ways;
+**Smoke:** a page with a video: play, pause and end it from the page and through the facade, also while the page is
+muted; move it out and back both ways;
 close the tab while it is out.
 
 ### 7.2 Auto Picture in Picture (BH-183, BH-185 to BH-188)

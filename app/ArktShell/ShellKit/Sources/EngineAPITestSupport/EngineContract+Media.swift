@@ -35,6 +35,17 @@ extension EngineContract {
     try await waitUntil(timeout: .seconds(10)) {
       engine.snapshot(of: id).map { $0.mediaUse.isEmpty && $0.playback.state == .none } ?? false
     }
+
+    let crash = try driver(h.crashTab, "crashTab")
+    try await use(engine, id, .camera)
+    try await play(engine, id)
+    try await waitUntil(timeout: .seconds(10)) {
+      engine.snapshot(of: id).map { $0.mediaUse == .camera && $0.playback.state == .playing } ?? false
+    }
+    try await crash(engine, id)
+    try await waitUntil(timeout: .seconds(10)) {
+      engine.snapshot(of: id).map { $0.crash != nil && $0.mediaUse.isEmpty && $0.playback == .none } ?? false
+    }
   }
 
   public static func playerFollowsItsCommands(_ h: EngineHarness) async throws {
@@ -58,6 +69,16 @@ extension EngineContract {
     media.setPlaying(id, false)
     try await reach(.paused, .available)
     media.setPlaying(id, true)
+    try await reach(.playing, .available)
+    engine.setMuted(id, muted: true)
+    try await waitUntil(timeout: .seconds(10)) { engine.snapshot(of: id)?.isMuted == true }
+    try await Task.sleep(for: .milliseconds(100))
+    try require(engine.snapshot(of: id)?.playback.state == .playing, "a muted page still plays")
+    media.setPlaying(id, false)
+    try await waitUntil(timeout: .seconds(10)) { engine.snapshot(of: id)?.playback.state == .paused }
+    media.setPlaying(id, true)
+    try await waitUntil(timeout: .seconds(10)) { engine.snapshot(of: id)?.playback.state == .playing }
+    engine.setMuted(id, muted: false)
     try await reach(.playing, .available)
     media.setPictureInPicture(id, true)
     try await reach(.playing, .active)

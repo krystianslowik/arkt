@@ -72,6 +72,27 @@ final class FavoritesUnloadTests: XCTestCase {
     harness.controller.close()
   }
 
+  /// A page that records or has its video in its own window is not closed unasked (#117), nor is one whose hidden
+  /// Peek records: the next oldest goes.
+  func testAFavoriteInUseStaysLoadedAndTheNextOneUnloads() throws {
+    let limit = FavoritesUnloadPolicy.maximumLoadedFavorites
+    let world = try Self.makeWorld(favorites: limit + 2)
+    let harness = Harness(world.sidebar)
+    harness.activate(world.favorites[0])
+    harness.engine.setMediaUse(try XCTUnwrap(harness.tab(of: world.favorites[0])), .microphone)
+    harness.activate(world.favorites[1])
+    let source = try XCTUnwrap(harness.tab(of: world.favorites[1]))
+    harness.controller.peek.open(URL(string: "https://example.com/peek")!, from: source)
+    harness.engine.setMediaUse(try XCTUnwrap(harness.controller.peek.session).tab, .camera)
+    harness.activate(world.favorites[2])
+    harness.engine.setPlayback(try XCTUnwrap(harness.tab(of: world.favorites[2])),
+                               TabPlayback(state: .paused, pictureInPicture: .active))
+    for favorite in world.favorites.dropFirst(3) { harness.activate(favorite) }
+    let loaded = world.favorites.filter { harness.tab(of: $0) != nil }
+    XCTAssertEqual(loaded, world.favorites.prefix(3) + world.favorites.suffix(limit - 3))
+    harness.controller.close()
+  }
+
   /// Re-activating a Favorite makes it the most recently used: the next eviction skips it.
   func testReactivatingRefreshesRecency() throws {
     let limit = FavoritesUnloadPolicy.maximumLoadedFavorites

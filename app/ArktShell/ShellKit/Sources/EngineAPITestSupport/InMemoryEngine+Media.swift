@@ -32,7 +32,7 @@ extension InMemoryEngine: EngineMedia {
     hub.emit(.playbackChanged(id, playback))
   }
 
-  /// A new document uses and plays nothing.
+  /// A new document and a crashed page use and play nothing.
   func endMedia(_ id: TabID) {
     setMediaUse(id, [])
     setPlayback(id, .none)
