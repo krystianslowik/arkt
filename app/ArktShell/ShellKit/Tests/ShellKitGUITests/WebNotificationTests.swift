@@ -391,11 +391,12 @@ final class WebNotificationTests: XCTestCase {
     let work = EngineProfileID("second")
     fixture.engine.heldProfiles = [work]
     XCTAssertTrue(try fixture.shellTakesClick(EngineWorld.url("p"), profile: "second"))
-    XCTAssertEqual(window.currentNode, second.tab)
-    XCTAssertNil(window.currentTab)
+    XCTAssertEqual(window.sidebarController.current, second.tab, "its row is selected")
+    XCTAssertNil(window.currentTab, "and has no page yet")
     waitUntil("the profile is asked for") { fixture.engine.waitingOpens(of: work) == 1 }
     fixture.engine.finishOpening(work)
     waitUntil("the page is there") { window.currentTab != nil }
+    XCTAssertEqual(window.currentNode, second.tab)
     XCTAssertEqual(try profile(ofPage: second.tab, in: window, fixture), "second")
   }
 
