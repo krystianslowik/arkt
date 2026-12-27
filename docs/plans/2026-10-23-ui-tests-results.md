@@ -1063,9 +1063,9 @@ run ends with a result.
 | Ending the app | 0 min 49 s |
 
 There are no retries. Two waits are fixed on purpose: a persistent toast must stay for 2 s, and (not in these runs yet)
-a drag rests at the Library's edge for 15 s while the board scrolls. The hidden one was in the shared wait: an `XCTNSPredicateExpectation` looks for the first time after one second, also when the
-condition already holds. Steps without such a wait follow the app being idle after 0.01 s, steps with one after 1.03 s
-(medians).
+a drag rests at the Library's edge for 15 s while the board scrolls. The hidden one was in the shared wait: an
+`XCTNSPredicateExpectation` looks for the first time after one second, also when the condition already holds.
+Steps without such a wait follow the app being idle after 0.01 s, steps with one after 1.03 s (medians).
 
 The slowest ten, with the seconds of each that were such pauses:
 
@@ -1084,17 +1084,35 @@ The slowest ten, with the seconds of each that were such pauses:
 
 **What changed.**
 
-- `Waits.until` looks once before it starts the expectation. **Estimate, not measured:** at most 16 min a run (917 first
-  looks, 983 s). Waits whose condition does not hold yet at the first look still take their second, and the log cannot
-  say how many those are.
+- `Waits.until` looks once before it starts the expectation. Waits whose condition does not hold yet at the first look
+  still take their second.
 - Checks that something did not happen (no tab added, no second request, Back stays disabled) had relied on that second.
-  Each now has `Waits.stays` before it, which watches for a second on purpose; the old assertions are unchanged. Costs
-  about 45 s a run (estimate). No test was dropped.
+  Each now has `Waits.stays` before it, which watches for a second on purpose; the old assertions are unchanged. Its
+  cost is inside the measured times below. No test was dropped.
 - Three one-time reads of a "loaded" or "current" value after a wait are now waits for the same value.
 - Not changed: the build. The job builds once and its test step uses that build; the app job runs on another machine, and
   handing its product over would save at most the 3 min above and make this job wait for that one.
-- Not changed: looking more often than once a second after the first look. It would save part of what is left, but asks
-  the app more often. Decide after a full run shows how many waits still take their second.
+- Not changed: looking more often than once a second after the first look. It would save part of the 3 min 31 s below,
+  but asks the app more often.
+
+**Measured** in run 52173254881 on 2026-12-27 (`764d32efb`), against run 51796136563:
+
+| | 51796136563 | 52173254881 |
+|---|---:|---:|
+| Tests, skipped, failed | 71, 2, 0 | 78, 1, 0 |
+| All tests together | 29 min 18 s | 18 min 21 s |
+| The 69 tests in both | 28 min 45 s | 15 min 48 s |
+| `xcodebuild test`, with packages and build | 32 min 47 s | 21 min 41 s |
+| Job | 33 min 26 s | 22 min 24 s |
+| Pauses of about a second before a look | 16 min 57 s (949) | 3 min 31 s (192) |
+| Rows passing, deferred, not covered | 47, 25, 274 | 50, 20, 276 |
+
+- One run on each side, on GitHub's shared machines. `main` also moved between them, so not every second is this change.
+- The pauses that are left include the ones `Waits.stays` makes on purpose.
+- The suite is still over the plan's 20 minutes, by less than two.
+- Skipped now: only the swipe probe (`test_twoFingerSwipeMovesSpace`, before `test_GS001_twoFingerSwipeMovesSpace`).
+  `test_BH087_archiveSearchFiltersRows` was skipped before and passes now. No test that ran before is skipped or gone;
+  `test_BH032_backForwardEnabledFollowsHistory` has its new name.
 
 **Four deferred rows, checked against the code:**
 
