@@ -260,7 +260,9 @@ import Testing
   @Test func everythingClearedLeavesNoSavedList() async throws {
     let world = World(), clearing = Clearing()
     let (open, closed) = (try world.tab("a"), try world.tab("x"))
-    let keeper = world.keeper([closed: try saved(["x", "y"], at: 0)])
+    let stored = [closed: try saved(["x", "y"], at: 0)]
+    world.store.state.withLock { $0.lists = stored }
+    let keeper = world.keeper(stored)
     for name in ["a", "b", "x", "y"] { clearing.engine.pageHistory.record(Self.page(name), at: world.now) }
     keeper.follow(clearing.engine.pageHistory)
     keeper.follow(clearing.clearers, atMost: nil)
