@@ -94,6 +94,15 @@ public enum BrowserFinder {
       .appendingPathComponent("Library/Application Support", isDirectory: true)
   }
 
+  /// Whether one of the browsers keeps a folder under `root`. It opens nothing.
+  public static func hasBrowser(in root: URL) -> Bool {
+    OtherBrowser.allCases.contains {
+      var isFolder: ObjCBool = false
+      return FileManager.default.fileExists(atPath: root.appendingPathComponent($0.folder).path, isDirectory: &isFolder)
+        && isFolder.boolValue
+    }
+  }
+
   /// Every profile under `root`, by browser in the order of `OtherBrowser`, then by folder name (Firefox: in the order
   /// of its list). `scratchParent` takes the short-lived copies of the databases that hold Firefox's profile names.
   public static func profiles(

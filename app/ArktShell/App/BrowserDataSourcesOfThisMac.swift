@@ -4,7 +4,7 @@ import EngineAPI
 import Foundation
 import ShellUI
 
-/// Which browsers the import offers on this Mac (#654). Looking for them reads the names of their profiles and
+/// Which browsers the import offers on this Mac (#654). The list reads the names of their profiles and
 /// nothing else; bookmarks and history are read for the one that is shown.
 extension AppSession {
   /// The other browsers' profiles; none in a development build without its own folder for them.
@@ -12,6 +12,13 @@ extension AppSession {
   static func otherBrowserProfiles() async -> [BrowserProfile] {
     guard let root = AppEnvironment.otherBrowsersDirectory else { return [] }
     return BrowserFinder.profiles(in: root, scratchParent: AppEnvironment.scratchDirectory)
+  }
+
+  /// Whether a browser to import from is on this Mac: existence only, for what is checked without being asked.
+  @concurrent
+  static func hasBrowser(_ sidebarBrowser: ArcSourceFiles) async -> Bool {
+    if await sidebarBrowser.isAvailable() { return true }
+    return AppEnvironment.otherBrowsersDirectory.map { BrowserFinder.hasBrowser(in: $0) } ?? false
   }
 
   struct FoundBrowsers {

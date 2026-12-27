@@ -58,9 +58,9 @@ final class AppSession {
   private var archiveCountCheck: Task<Void, Never>?
   /// Arc's folder; read only when the user asks for an import.
   let arcFiles = ArcSourceFiles(directory: AppEnvironment.arcDirectory)
-  /// A browser to import from was there at the last check (names only, off the main actor): at launch and again each
-  /// time the File menu is validated (`refreshArcImportAvailability`). It decides what offers the import by itself:
-  /// the empty state, the first page and the first run.
+  /// A browser to import from was there at the last check (existence only, off the main actor): at launch and again
+  /// each time the File menu is validated (`refreshArcImportAvailability`). It decides what offers the import by
+  /// itself: the empty state, the first page and the first run.
   private(set) var isArcImportAvailable = false
   /// The availability check in flight; at most one at a time.
   private var availabilityCheck: Task<Void, Never>?
@@ -604,9 +604,9 @@ final class AppSession {
   /// running. The menu validation calls it; the empty state's button follows right away.
   func refreshArcImportAvailability() {
     guard availabilityCheck == nil else { return }
-    availabilityCheck = Task { [weak self] in
-      guard let browsers = await self?.findBrowsers(), let self else { return }
-      let available = !browsers.isEmpty
+    availabilityCheck = Task { [weak self, arcFiles] in
+      let available = await Self.hasBrowser(arcFiles)
+      guard let self else { return }
       self.availabilityCheck = nil
       self.arcImportAvailabilityFound(available)
     }
