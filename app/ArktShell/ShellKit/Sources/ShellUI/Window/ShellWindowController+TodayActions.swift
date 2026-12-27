@@ -97,14 +97,14 @@ extension ShellWindowController {
   /// True when a Clear would take a row: the menu bar item's enabled rule.
   var canClearToday: Bool {
     guard let space = currentSpace else { return false }
-    return !todayRows(of: space, scope: .all).isEmpty
+    return !todayRows(of: space, scope: .all, limit: 1).isEmpty   // asked at every Cmd-T (#561)
   }
 
   /// True when the menu's second item would clear something: a Today row is selected, and at least one row would go
   /// (unselected and not playing media).
   var canClearUnselectedToday: Bool {
     guard let space = currentSpace else { return false }
-    return !todayRows(of: space, scope: .unselected).isEmpty
+    return !todayRows(of: space, scope: .unselected, limit: 1).isEmpty
       && Self.holdsSelection(sidebar.children(of: .today(space)), Set(sidebarController.selectedNodes),
                              tabs: { self.tabs(in: $0) })
   }
@@ -114,12 +114,12 @@ extension ShellWindowController {
   /// inside it is (a selected tab in a folder keeps the folder), and as playing when any of its pages plays media.
   /// The row holding the current tab always reads as selected (as `SidebarSelection` seeds it), so Clear unselected
   /// never archives the shown page, nor tears its Split View apart, even after a Cmd-click deselected it.
-  func todayRows(of space: SpaceID, scope: TodayClearPolicy.Scope) -> [NodeID] {
-    let selected = Set(sidebarController.selectedNodes)
+  func todayRows(of space: SpaceID, scope: TodayClearPolicy.Scope, limit: Int = .max) -> [NodeID] {
+    let selected = scope == .all ? [] : Set(sidebarController.selectedNodes)
     let current = currentNode
     let shown = visibleNodes.union(current.map { [$0] } ?? []).union(otherWindowsVisibleNodes?() ?? [])
     return TodayClearPolicy.rows(
-      sidebar.children(of: .today(space)), scope: scope,
+      sidebar.children(of: .today(space)), scope: scope, limit: limit,
       isSelected: { row in
         Self.holdsSelection([row], selected, tabs: { self.tabs(in: $0) })
           || current.map(self.tabs(in: row).contains) == true
@@ -131,8 +131,13 @@ extension ShellWindowController {
   /// Whether a page plays media now (BH-076): the engine's audible state, which Chromium also reports for a muted
   /// page that plays. A page that is not loaded cannot play, so a row without one is never exempt.
   func pagePlaysMedia(_ node: NodeID) -> Bool {
-    guard let tab = tabsByNode[node], let snapshot = engine.snapshot(of: tab) else { return false }
-    return snapshot.isAudible
+    tabsByNode[node].map(playsMedia) ?? false
+  }
+
+  /// Whether the page of `tab` plays media, or the Peek it keeps hidden does: closing the page closes that Peek too
+  /// (#117). Auto-archive, Clear and Close Oldest all ask this.
+  func playsMedia(_ tab: TabID) -> Bool {
+    [tab, peek.hiddenPeeks[tab]?.tab].contains { $0.flatMap(engine.snapshot(of:))?.isAudible == true }
   }
 
   /// Whether `rows` hold any of `selected`: a row itself, or a tab inside it (`tabs` answers for a row).

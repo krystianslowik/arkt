@@ -567,6 +567,11 @@ class HistoryBarrier : public history::HistoryDBTask {
 // written twice (#754). A visit that appears twice in the batch counts as held
 // the second time. Like HistoryBarrier, a task destroyed without having
 // answered answers `reached` false from its destructor.
+//
+// The lookup and the write after it are two steps, not one transaction: two
+// batches in flight at once could both find a visit missing and both write it.
+// Nothing here prevents that. The import coordinator does: it sends a batch
+// only after the one before it answered, and runs one import at a time.
 class HistoryLookup : public history::HistoryDBTask {
  public:
   using Reply = base::OnceCallback<void(bool reached, std::vector<bool> held)>;

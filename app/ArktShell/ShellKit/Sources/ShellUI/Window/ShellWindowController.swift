@@ -21,6 +21,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   public let sidebar: any SidebarSource
   public let sidebarController: SidebarController
   public let commandBar: CommandBarController
+  /// The menu bar whose commands the command bar offers (#561); tests replace it.
+  var menuProvider: @MainActor () -> NSMenu? = { NSApp.mainMenu }
   /// Non-blocking notices over the bottom of the content card.
   public let toasts: ToastPresenter
   /// Shown in the content card while this window's profile has no Space (decision 3). Made on first use, as nearly
@@ -35,10 +37,17 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   private(set) var madeEmptyState: PageNoticeView?
   /// Another browser's data was found (existence check only); shows Import in the empty state.
   public var isArcImportAvailable = false {
-    didSet { madeEmptyState?.kind = .welcome(canImport: isArcImportAvailable) }
+    didSet {
+      madeEmptyState?.kind = .welcome(canImport: isArcImportAvailable)
+      firstPage?.isDataAvailable = isArcImportAvailable
+    }
   }
   /// Import in the empty state.
   public var onImportFromArc: (@MainActor () -> Void)?
+  /// Import... on the first page after setup (#1050). The app answers with `browserDataImportEnded(_:startedHere:)`.
+  public var onImportFromFirstPage: (@MainActor () -> Void)?
+  /// Setup covers a window of the app, this one or another: no import can start then.
+  public var isSetupShowingAnywhere: (@MainActor () -> Bool)?
   /// "New Space" in the empty state. Default: `newSpace(_:)` ("Space N" after the current Space, title open).
   public var onNewSpace: (@MainActor () -> Void)?
   /// Base of the "Space N" name given to a Space created by New Space or by Cmd-T with no Space (decision on #106).
@@ -86,33 +95,21 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// whether it held the current tab when Cmd-W was pressed.
   var pendingArchives: [NodeID: PendingArchive] = [:]
   /// A tab came from outside this window's own UI: a link from another app, or a page the engine opened on its own.
-  /// A first run that ends after one leaves the default homepage out (#809).
+  /// A first run that ends after one ends on a blank tab instead of the first page (#1050).
   var hasOutsideTab = false
   /// The last requested or accepted engine selection, also captured when an empty Space supersedes queued events.
   var engineActiveTab: TabID?
-  /// The engine's active tab closed while the window still had tabs: the engine's own pick of the next active tab is
-  /// not followed (the shell picks the successor), it is answered with the shell's current tab. In-process engines
-  /// report their pick after the shell's own activation, Chromium one task later, and none when the pick is already
-  /// the active tab, so the expectation also lapses after `reactivationGrace` (`expectEngineReactivation()`).
-  var expectsEngineReactivation = false
-  var reactivationGeneration = 0
+  /// The window's close and its engine window's (#883); `isClosed` and the other flags read it.
+  var lifecycle = WindowLifecycle()
   /// Runs the end of `reactivationGrace` after its delay. Tests replace it to end the grace by hand.
   var scheduleReactivationLapse: @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Void = { delay, lapse in
     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { lapse() }
   }
-  /// A close was requested for the whole window and is held behind a prompt: tabs the engine opens in it meanwhile get
-  /// no row (they would outlive the window in the sidebar).
-  var isWindowCloseRequested = false
-  /// The close button asked the engine to close the window and the shown tabs are not stamped yet: they are stamped
-  /// when the first page actually closes (`.tabClosed(reason: .windowClosing)`), so a close the user cancels at a
-  /// leave-site prompt stamps nothing (decision 10; PR #274 review).
-  var stampsShownTabsOnWindowClose = false
-  /// The window closed. A closed controller is not shown again (its command bar and pager released their display
-  /// links); the app builds a new window instead (#241: Dock reopen).
-  public private(set) var isClosed = false
   public var onRecoveryWindowClosed: (@MainActor () -> Void)?
   var onRecoveryEligibilityChanged: (@MainActor () -> Void)?
   var onBecomingPrivate: (@MainActor () -> Void)?
+  /// Asks before the last Incognito window stops downloads (#557); one for all windows of the set.
+  var incognitoClose: IncognitoCloseQuestion?
   /// Shown in the sidebar when the engine runs extensions (`EngineExtensions`).
   public internal(set) var extensionsButton: ExtensionsButton?
   /// The Extensions panel the button opens (#595); nil with the button.
@@ -136,15 +133,10 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   var onTakeOverLiveTab: (@MainActor (NodeID) -> LiveTabHandoff)?
   /// The placeholder shown where a page moved to another window (#300); made on the first handoff.
   var handoffPlaceholder: PageNoticeView?
-  /// This window let go of its last page: it moved to another window (#300), or it closed (#386; Chromium closes a
-  /// `Browser` with its last tab). The engine may close the emptied engine window; when it reports that close as
-  /// `.lastTabClosed`, this window stays open without one, and the next page it shows makes a new one (#401).
-  var keepsWindowWithoutEngine = false
-  /// The current row whose page went with an engine window this window keeps going without (#386): a page opened in
-  /// the closing window, such as the sibling a Cmd-W makes current. It is shown again once that window has closed.
-  var nodeToReshow: NodeID?
   /// Engine tabs are created lazily, when a sidebar node is first shown (`openEngineTab(for:)`).
   var tabsByNode: [NodeID: TabID] = [:]
+  /// The saved back and forward lists (#612); nil when the engine cannot restore them.
+  public weak var tabHistories: (any TabHistoryKeeping)?
   var nodeByTab: [TabID: NodeID] = [:]
   /// A blank or incognito window (#487): its pages have no sidebar rows, so nothing it opens reaches the shared
   /// sidebar.
@@ -160,7 +152,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   var privatePageOrder = PrivatePageOrder()
   /// Where Copy Link writes and Paste URL as New Tab reads (#105); tests use a private pasteboard.
   var linkPasteboard: NSPasteboard = .general
-  /// Opens the share sheet for Share in the sidebar menus (#362); tests replace it.
+  /// Opens the share sheet for Share in the sidebar menus (#362) and the File menu (#1171); tests replace it.
   var showSharePicker: @MainActor (SidebarShareRequest) -> Void = SystemSharePicker().show
   /// Closes the engine tabs of nodes that left the sidebar, whatever removed them.
   private var sidebarObservation: SidebarObservation?
@@ -201,8 +193,6 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// This blank or incognito window closed with pages (#746): the window set keeps them in memory, never on disk, for
   /// Reopen Closed Tab in another private window.
   var onPrivateWindowClosed: (@MainActor (ClosedPrivateWindow) -> Void)?
-  /// The private window's pages as its close began; handed over when the window closes, dropped when it stays.
-  var closingPrivateWindow: ClosedPrivateWindow?
   /// The last URL of each private page, as the Pages list last showed it: the engine forgets a closing page's URL
   /// before it reports the close, so a window the engine closes on its own is noted from here (#746).
   var privatePageURLs: [TabID: URL] = [:]
@@ -234,13 +224,14 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   public let toolbarSetting: ToolbarSetting
   /// The first run (or Help > Welcome to Arkt) while it covers this window (`presentOnboarding`).
   public internal(set) var onboarding: OnboardingController?
+  /// The first page after setup (#1050), until a page opens in this window.
+  var firstPage: FirstPageController?
   /// Peek (#313): link activations, the Peek over the source tab and its closes, Open as Tab and Add to Split View.
   public private(set) lazy var peek = PeekController(shell: self)
   /// A page's `alert()`, `confirm()` and `prompt()` as panels over the page (#400); see `+JavaScriptDialogs`.
   private(set) lazy var javaScriptDialogs = makeJavaScriptDialogPresenter()
-  /// A site's camera, microphone, location or notifications request as a panel over the page (#400); see
-  /// `+Permissions`.
-  private(set) lazy var permissionPrompts = makePermissionPresenter()
+  /// What a page's site or the browser asks and says, as cards over the page (#1197); see `+Messages`.
+  private(set) lazy var messageCards = makeMessagePresenter()
   /// A tab's infobars as a strip at the top of its page (#400); see `+Infobars`.
   private(set) lazy var infobarStrips = makeInfobarPresenter()
   /// The find bar's state and engine calls, and its view over the card (#134); see `+Find`.
@@ -310,7 +301,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     }
     root.onLayout = { [weak self] in
       self?.javaScriptDialogs.layoutDidFinish()                                      // #400
-      self?.permissionPrompts.layoutDidFinish()
+      self?.messageCards.layoutDidFinish()
       self?.infobarStrips.layoutDidFinish()
       self?.commandBar.pageAreaDidChange()
     }
@@ -320,7 +311,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     // Tab out of a page reaches its infobar strip (#930); set with the window, as Little Arkt does, not in the
     // presenter's lazy factory (#941).
     window.keyViewHandoff = { [weak self] view, reverse in
-      self?.infobarStrips.focusStrip(leaving: view, reverse: reverse) ?? false
+      self?.messageCards.focus(leaving: view, reverse: reverse) ?? false
     }
     let toastView = ToastView(frame: .zero)
     toastView.presenter = toasts
@@ -343,13 +334,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     sidebarController.onOpenInLittleArkt = { [weak self] node in self?.moveToLittleArkt(node) ?? false }   // #356
     wirePinned()                                      // pin/unpin, reset, Replace Pin, Separate, the favicon click
     wireTabActions()                                  // the row context menus, multi-selection, empty-area click
-    commandBar.onOpen = { [weak self] url, target in
-      switch target {
-      case .currentTab where self?.peek.openFromAddressBar(url) == true: break            // #347
-      case .currentTab, .newTab: self?.open(url, inNewTab: target == .newTab)
-      case .newSplitPane: self?.openInNewSplitPane(url)                                 // KB-070, BH-117
-      }
-    }
+    commandBar.onOpen = { [weak self] url, target in self?.openFromCommandBar(url, target, isSearch: false) }
+    commandBar.onSearch = { [weak self] url, target in self?.openFromCommandBar(url, target, isSearch: true) }   // #819
     commandBar.onReload = { [weak self] in                                                // KB-004, BH-102
       guard let self, !self.peek.reloadFromAddressBar(), let tab = self.currentTab else { return }
       self.engine.reload(tab)
@@ -364,6 +350,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     commandBar.extensionsProvider = { [weak self] in self?.commandBarExtensions() ?? [] }
     // #993: "Include search engine suggestions", Paste and Go (BH-108, GS-035) and the Space-switch refresh (BH-111).
     commandBar.settings = commandBarSettings
+    wireMenuCommands()                                                                              // BH-114
     commandBar.clipboardURLProvider = { CommandBarController.pasteboardURL(NSPasteboard.general) }
     sidebarController.onCurrentSpaceChanged = { [weak self] _ in self?.commandBar.refreshSuggestions() }
     sidebarController.clipboardURLProvider = { CommandBarController.pasteboardURL(NSPasteboard.general) }
@@ -591,7 +578,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 
   /// GS-025, BH-165: Cmd-click or middle-click on Back / Forward opens that history entry in a new background Today
   /// tab in the current Space without changing the active tab (#81).
-  private func openHistoryEntryInBackgroundTab(_ entry: HistoryEntry) {
+  func openHistoryEntryInBackgroundTab(_ entry: HistoryEntry) {
     if isPrivateWindow { return openPrivatelyInBackground(entry.url) }      // #1203: never a row on the shared sidebar
     guard let space = sidebarController.currentSpace ?? createSpace() else { return }
     let title = entry.title.isEmpty ? HostDisplay.savedTitle(for: entry.url) : entry.title
@@ -665,6 +652,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// implemented). In a blank or incognito window Cmd-W closes the shown page and the page shown before it comes
   /// back; on the last page it closes the window (#668).
   @objc public func closeTab(_ sender: Any?) {
+    guard window?.attachedSheet == nil else { return }              // the sheet is answered first
     if peek.isOpen { peek.close(.keyboard); return }                // KB-078: Cmd-W closes the Peek
     if closeSelection() { return }                                  // BH-072: a multi-selection closes at once
     if closeShownPrivatePage() { return }                           // #668: a private page, unless it is the last
@@ -771,12 +759,20 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     commandBar.toggle(.currentTab(peekURL ?? currentTab.flatMap { engine.snapshot(of: $0)?.url }))
   }
 
+  private func openFromCommandBar(_ url: URL, _ target: CommandBarController.OpenTarget, isSearch: Bool) {
+    switch target {
+    case .currentTab where peek.openFromAddressBar(url, isSearch: isSearch): break                          // #347
+    case .currentTab, .newTab: open(url, inNewTab: target == .newTab, isSearch: isSearch)
+    case .newSplitPane: openInNewSplitPane(url)                                                    // KB-070, BH-117
+    }
+  }
+
   /// Cmd-T: new Today tab in the current Space (BH-100). Cmd-L: navigate the current tab (BH-101), as the address bar
   /// does (#784). A blank or incognito window opens it in a private page instead, never a row on the shared sidebar
-  /// (#559).
-  func open(_ url: URL, inNewTab: Bool) {
+  /// (#559). `isSearch`: `url` is a web search, not an address; only a navigation can say so, a new tab cannot (#819).
+  func open(_ url: URL, inNewTab: Bool, isSearch: Bool = false) {
     if isPrivateWindow {
-      openPrivately(url, inNewPage: inNewTab, fromAddressBar: !inNewTab)
+      openPrivately(url, inNewPage: inNewTab, fromAddressBar: !inNewTab, isSearch: isSearch)
       return
     }
     if inNewTab || currentTab == nil {
@@ -791,7 +787,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
         onError?(.addTab, error)
       }
     } else if let tab = currentTab {
-      engine.navigateFromAddressBar(tab, to: url)
+      engine.navigateFromAddressBar(tab, to: url, isSearch: isSearch)
     }
   }
 
@@ -889,12 +885,13 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     if let existing = tabsByNode[node] { return existing }
     guard case .tab(_, let url, _)? = sidebar.node(node) else { return nil }
     switch onTakeOverLiveTab?(node) ?? .notLive {                  // one loaded copy (BH-066)
-    case .released(let tab, let dialog): return adoptHandedOffTab(tab, for: node, dialog: dialog)
+    case .released(let tab, let dialog, let question):
+      return adoptHandedOffTab(tab, for: node, dialog: dialog, question: question)
     case .held: return nil
     case .notLive: break
     }
-    let tab = engine.createTab(url: url, in: ensureEngineWindow())
-    keepsWindowWithoutEngine = false
+    let tab = openSavedPage(of: node, at: url) ?? engine.createTab(url: url, in: ensureEngineWindow())
+    lifecycle.send(.pageOpened)
     tabsByNode[node] = tab
     nodeByTab[tab] = node
     sidebarController.markLoaded(node: node)
@@ -922,7 +919,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     for node in hidden { onTabHidden?(node) }
     peek.shownTabsDidChange()
     javaScriptDialogs.refresh()
-    permissionPrompts.refresh()
+    messageCards.refresh()
     infobarStrips.refresh()
     refreshInfobarHeights()                                         // #1193: before what sits below the strip
     refreshPageControls()
@@ -940,6 +937,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     if newURL != nil || newTitle != nil { sidebar.updateTab(node, url: newURL, title: newTitle) }
     if let favicon = snapshot.faviconData { faviconChanged(favicon, for: node) }
     showAudio(of: snapshot, in: node)                               // #364
+    saveTabHistory(of: node)                                        // #612
   }
 
   private func faviconChanged(_ data: Data?, for node: NodeID) {
@@ -952,16 +950,20 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     defer { refreshEmptyPage() }                                    // #1198: once a successor is shown
     pageLoading.handle(event)                                       // #649: before the map, as a private page has no row
     switch event {
+    case .closeCancelled:                                           // #883: before the map, as a Peek's page has no row
+      lifecycle.send(.closeCancelled)
+      onRecoveryEligibilityChanged?()
     case .dialogRequested, .dialogEnded:
       javaScriptDialogs.handle(event)                               // #400
       return
     case .permissionRequested, .permissionEnded:
-      permissionPrompts.handle(event)
+      messageCards.handle(event)
       return
     case .infobarsChanged, .tabFullscreenChanged:
       infobarStrips.handle(event)                                   // #581: rows hide in HTML fullscreen
+      messageCards.handle(event)
       javaScriptDialogs.refresh()                                   // the panels follow the rows' height
-      permissionPrompts.refresh()
+      messageCards.refresh()
       return
     case .findResult:
       findBar.handle(event)                                         // #134: before the map, as a Peek has no row
@@ -993,12 +995,17 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       if handleParkedTabEvent(event) { return }                     // a closed page's copy (#346)
       if case .tabCreated(let tab) = event { engineDidCreateTab(tab) }
       if case .activeTabChanged(let tab) = event {      // a tab without a row took it
+        if let source = peek.hiddenPeeks.first(where: { $0.value.tab == tab })?.key {
+          engineDidActivate(tab) { showPage(ofHiddenPeek: source) }    // #117: an extension activated it
+          return
+        }
         guard let engineWindow, engine.latestActiveTab(in: engineWindow) == tab else { return }
         engineActiveTab = tab
-        expectsEngineReactivation = false
+        lifecycle.send(.reactivationEnded(generation: nil))
       }
       return
     }
+    saveTabHistory(after: event, of: node)                          // #612
     switch event {
     case .titleChanged(_, let title) where !title.isEmpty:
       sidebar.updateTab(node, url: nil, title: title)
@@ -1050,24 +1057,21 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     let wasCurrent = currentTab == tab
     switch reason {
     case .windowClosing, .appTerminating:
-      if reason == .windowClosing, stampsShownTabsOnWindowClose {
-        stampsShownTabsOnWindowClose = false
-        for shown in shownNodes { onTabHidden?(shown) }      // decision 10, before the first page leaves
-      }
+      if reason == .windowClosing { pageClosedWithWindow() }     // decision 10, before the first page leaves
       shownNodes.removeAll { $0 == node }
       sidebarController.visible.remove(node)
       if wasCurrent { currentTab = nil; rootView.card.setContent(nil) }
-      if wasCurrent, reason == .windowClosing, keepsWindowWithoutEngine, !isWindowCloseRequested {
-        nodeToReshow = node                                  // #386: its page went with the emptied window
+      if wasCurrent, reason == .windowClosing {
+        lifecycle.send(.currentRowLeft(node))                // #386: its page went with the emptied window
       }
       sidebarController.deactivate(node: node)
       return
     case .client, .page, .extension:
-      break
+      if !isPrivateWindow { tabHistories?.pageClosed(of: node) }    // #612
     }
     // The last page of this window closed (#386). Set once the close is handled, after a successor was opened.
     let emptiedWindow = tabsByNode.isEmpty
-    defer { if emptiedWindow { keepsWindowWithoutEngine = true } }
+    defer { if emptiedWindow { lifecycle.send(.lastPageLeft) } }
     shownNodes.removeAll { $0 == node }                     // a closed page is not hidden, it is gone
     sidebarController.visible.remove(node)
     if wasCurrent { currentTab = nil }
@@ -1129,13 +1133,12 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// cancelled prompt keeps it open. Without one (no tab was ever shown) the window closes as before. The shown tabs
   /// are stamped once the first page closes, not here: a cancelled prompt leaves the stored sidebar as it was.
   public func windowShouldClose(_ sender: NSWindow) -> Bool {
+    guard incognitoClose?.allowsClose(of: self) != false else { return false }      // #557
     settlePendingClear()                             // #413: a Clear mid-exit archives before the session is saved
     guard engineWindow != nil, let request = engineHost.onCloseRequested else { return true }
     let open = Array(tabsByNode.values)
     saveSession()                                    // #116: before the tabs close
-    holdClosingPrivateWindow()                       // #746: while its pages are still there
-    isWindowCloseRequested = true
-    stampsShownTabsOnWindowClose = true
+    lifecycle.send(.closeRequested(note: closedPrivateWindowRecord))   // #746: while its pages are still there
     request()
     markHeldCloses(open)
     return false
@@ -1144,15 +1147,16 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// The shown tabs, every pane of a split, stop being visible (decision 10). The command bar's display link retains
   /// its controller; release it with the window.
   public func windowWillClose(_ notification: Notification) {
+    incognitoClose?.windowWillClose(window)          // #557
     settlePendingClear()                             // #413: a window closed without `windowShouldClose`
     handOverClosedPrivateWindow()                    // #746
-    isClosed = true
+    lifecycle.send(.windowClosed)
     onRecoveryWindowClosed?()
     for node in shownNodes { onTabHidden?(node) }
     removePaneMouseMonitor()
     extensionsPanel?.stopCycleRouting()               // #599: a Cmd-E hold and its monitor die with the window
     javaScriptDialogs.closeAll()
-    permissionPrompts.closeAll()
+    messageCards.closeAll()
     infobarStrips.closeAll()
     statusPill.closeAll()
     pageLoading.closeAll()
@@ -1169,11 +1173,19 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 extension ShellWindowController: NSMenuItemValidation {
   /// Titles the Toggle Toolbar and Show / Hide Sidebar items for the current state (KB-018, KB-017) and validates the Split View items (S5) and Delete
   /// Space (#206). Every other item stays enabled, as it was before this controller validated menu items.
+  ///
+  /// While a sheet is open every item is off: AppKit sends an action the sheet does not take to this window behind it.
   public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
     if onboarding != nil { return false }               // the first run covers the browser
+    let isEnabled = isMenuItemEnabled(menuItem)         // sets the titles too
+    return isEnabled && window?.attachedSheet == nil
+  }
+
+  private func isMenuItemEnabled(_ menuItem: NSMenuItem) -> Bool {
     if isPrivateWindow, let action = menuItem.action,
        [#selector(newSpace(_:)), #selector(newFolder(_:))].contains(action) { return false }          // #1203
     if let enabled = validateCopyLinkMenuItem(menuItem) { return enabled }
+    if let enabled = validateShareMenuItem(menuItem) { return enabled }                 // #1171
     if let enabled = validateSplitMenuItem(menuItem) { return enabled }
     if let enabled = validateSpaceMenuItem(menuItem) { return enabled }
     if let enabled = validateSidebarMenuItem(menuItem) { return enabled }

@@ -1,15 +1,17 @@
 # Clear browsing data design
 
-The Clear browsing data sheet, from Settings, Privacy and Security, "Clear..." (#637). Picked direction: **A, the
+The Clear browsing data sheet, from Settings, Privacy and Security, "Clear...", and from the Library's History, "Clear
+Browsing Data..." (#637). Picked direction: **A, the
 compact sheet, with B's summary line** (maintainer, 2026-11-05). Prototype: [`prototype.html`](prototype.html), states
 by hash `#<default|alltime|clearing|nothing>[&dark][&shot]`. Screens:
-`screens/clear-browsing-data-<state>-<light|dark>.png` (2x). Synthetic data only.
+`screens/clear-browsing-data-<state>-<light|dark>.png` (2x), taken from the built sheet; `long`, `empty` and `failed`
+are not in this prototype but under "More states" below. Synthetic data only.
 
 Everyday chrome: system font, shell tokens. No main button: the only action that does something is destructive.
 
 ## The sheet
 
-- A window sheet on Settings, 440 pt wide, padding 20, `surfaceBrand`, square top corners.
+- A window sheet on Settings or the Library, 440 pt wide, padding 20, `surfaceBrand`, with the corners macOS gives it.
 - **Title**: "Clear browsing data", 15 pt semibold.
 - **Range row** (14 pt below): "Time range" and a pop-up (Last hour, Today, 7 days, 4 weeks, All time); "Profile:
   <name>" trailing in 12 pt `textSecondary`.
@@ -56,13 +58,17 @@ Settings row shows "Cleared just now".
 | `alltime` | All time with cookies; the sign-out warning; the full summary |
 | `clearing` | clearing in progress |
 | `nothing` | nothing checked; Clear Data disabled |
+| `empty` | nothing to clear in the time range |
+| `long` | still clearing after 10 s; Close works |
+| `failed` | cookies could not be removed, the rest was |
 
 ## Built, not drawn
 
 Working choices of the first build (#637), for the maintainer to confirm. The other states are in "More states" below.
 
 - **Cookies** follow the range (on for All time, off below it) until the user sets the checkbox; then it stays as set.
-- **Profile** is not named while the engine has one profile.
+- **Profile** is not named while the engine has one profile. From the Library's History the sheet clears the profile
+  whose history shows (its picker, #101) and names it; each profile clears on its own, also at the same time.
 - "Cleared just now" gives way to the row's caption after a minute, the next time the pane shows or Arkt becomes active.
 - A sheet that comes back to the front after more than a minute counts its range again, from then.
 - A sheet opened while a clearing runs shows that clearing, and can be closed at once.
@@ -94,7 +100,7 @@ an older picture here shows a pill, this one counts. Layout, order and copy of t
   most 4 pt. VoiceOver reads the new line once.
 - **Where the state lives**: outside the sheet and the Settings window, so both can close while the engine works.
 - **Quitting** during a clearing asks nothing and does not wait. What is gone stays gone, the rest may stay. The next launch
-  shows the ordinary caption: neither "Cleared just now" nor an error. A note on disk (the kinds and the start time) tells
+  shows the ordinary caption: neither "Cleared just now" nor an error. A note on disk (the profile, the kinds and the start time) tells
   that launch to forget the saved tab lists of a cut-off history clearing before it restores a tab (#612).
 - **After Close during a long wait**: the Settings row's caption says "Clearing..." and Clear... is disabled, then "Cleared
   just now". If something stayed, the caption says "Could not remove cookies." until the next try or until Arkt quits.

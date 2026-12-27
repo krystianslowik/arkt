@@ -404,7 +404,7 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertFalse(control.isOn)
     XCTAssertEqual(control.alphaValue, 1, accuracy: 0.001)
     let row = try XCTUnwrap(control.enclosingSettingsRow)
-    XCTAssertEqual(row.captionText, "Command-Q asks before Arkt quits.")
+    XCTAssertEqual(row.captionText, "Asks before Arkt quits.")
 
     control.performClick(nil)
     XCTAssertTrue(settings.warnsBeforeQuitting)
@@ -537,7 +537,8 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertNil(Self.view(identifier, in: root), "clearing removes the row from its old key search")
     controller.setShortcutSearch("Sidebar")
     XCTAssertNotNil(Self.view(identifier, in: root), "an unbound action remains searchable by title")
-    XCTAssertEqual(recorder.title, "None")
+    XCTAssertEqual(recorder.title, "Set Shortcut")
+    XCTAssertEqual(recorder.accessibilityValue() as? String, "None")
 
     controller.setShortcutSearch("Command-S")
     XCTAssertNil(Self.view(identifier, in: root), "a cleared action does not match its default")
@@ -836,7 +837,39 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertEqual(notice.stringValue, "Command W is already used by Archive Tab.")
     try find("settings.shortcuts.conflict.use", in: controller, as: NSButton.self).performClick(nil)
     XCTAssertEqual(item.keyEquivalent, "")
-    XCTAssertEqual(try find("settings.shortcuts.record.closeTab", in: controller, as: NSButton.self).title, "None")
+    XCTAssertEqual(try find("settings.shortcuts.record.closeTab", in: controller, as: NSButton.self).title,
+                   "Set Shortcut")
+  }
+
+  /// Settings > Shortcuts > Hold a key (#561): off by default, applied at once, named without the symbols, and found by
+  /// the search field with Search Menus.
+  func testHoldAKeyAndSearchMenus() throws {
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
+    ShortcutCatalog.bind(model: model, to: menu)
+    defer { ShortcutCatalog.unbind(from: menu) }
+    let controller = make(menu: menu, editor: model)
+    controller.show(pane: .shortcuts)
+    let root = try XCTUnwrap(controller.window?.contentView)
+    let command = try find("settings.shortcuts.holdCommand", in: controller, as: SettingsSwitch.self)
+    let control = try find("settings.shortcuts.holdControl", in: controller, as: SettingsSwitch.self)
+    XCTAssertEqual([command.state, control.state], [.off, .off])
+    XCTAssertEqual(command.accessibilityLabel(), "Open the command bar when I hold Command")
+    XCTAssertEqual(control.accessibilityLabel(), "Search menus when I hold Control")
+    control.performClick(nil)
+    XCTAssertTrue(controller.settings.searchesMenusOnControlHold)
+    XCTAssertFalse(controller.settings.opensCommandBarOnCommandHold)
+
+    controller.setShortcutSearch("search menus")
+    XCTAssertNil(Self.view("settings.shortcuts.holdCommand", in: root))
+    XCTAssertNotNil(Self.view("settings.shortcuts.holdControl", in: root))
+    XCTAssertEqual(controller.visibleShortcutTitles, ["Search Menus..."])
+    let recorder = try find("settings.shortcuts.record.searchMenus", in: controller, as: NSButton.self)
+    XCTAssertEqual(recorder.title, "Set Shortcut")
+    controller.setShortcutSearch("command bar")
+    XCTAssertNotNil(Self.view("settings.shortcuts.holdCommand", in: root))
+    controller.settings.resetToDefaults()
+    XCTAssertEqual(control.state, .off)
   }
 
   /// The system-wide Little Arkt shortcut takes its key before the menu, so nothing else can use it while it is on.
@@ -872,27 +905,6 @@ final class SettingsWindowTests: XCTestCase {
     XCTAssertNil(model.binding(for: sidebar), "turning it on makes the saved key Unavailable")
     XCTAssertEqual(try find("settings.shortcuts.record.toggleSidebarVisibility", in: controller, as: NSButton.self).title,
                    "Unavailable")
-  }
-
-  func testTheQuitWarningNamesQuitsCurrentKey() throws {
-    let menu = MainMenu.make(commands: AppCommands()).menu
-    let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
-    let controller = make(menu: menu, editor: model)
-    controller.show(pane: .general)
-    let row = try XCTUnwrap(try find(AXID.Settings.control("general", "warnBeforeQuitting"), in: controller,
-                                     as: SettingsSwitch.self).enclosingSettingsRow)
-    XCTAssertEqual(row.captionText, "Command-Q asks before Arkt quits.")
-    model.setBinding(ShortcutBinding(key: "y", modifiers: [.command, .option]), for: ShortcutActionID("quit"))
-    XCTAssertEqual(row.captionText, "Option-Command-Y asks before Arkt quits.")
-    // The key names of the notices (`ShortcutCatalog.words`), hyphenated.
-    for (key, name) in [(",", "Comma"), ("[", "Left Bracket"), ("=", "Equals")] {
-      let binding = ShortcutBinding(key: key, modifiers: [.command, .option])
-      model.setBinding(binding, for: ShortcutActionID("quit"))
-      XCTAssertEqual(ShortcutCatalog.words(for: binding), "Option Command \(name)")
-      XCTAssertEqual(row.captionText, "Option-Command-\(name) asks before Arkt quits.")
-    }
-    model.setBinding(nil, for: ShortcutActionID("quit"))
-    XCTAssertEqual(row.captionText, "Arkt asks before it quits.")
   }
 
   // MARK: Texts that name a key (#1021)

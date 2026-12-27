@@ -4,17 +4,17 @@ import EngineAPITestSupport
 import XCTest
 @testable import ShellUI
 
-/// A site's permission requests as panels over its page (#400): shown only while the tab is on screen, one per tab,
-/// answered once, protected from an early press for 0.5 s on an injected clock, and taken down with no answer when the
-/// engine ends them.
+/// A site's permission questions as cards over its page (#400, #1197): shown only while the tab is on screen, one per
+/// tab, answered once, protected from an early press for 0.5 s on an injected clock, and taken down with no answer when
+/// the engine ends them.
 @MainActor
-final class PermissionPresenterTests: XCTestCase {
+final class MessagePresenterTests: XCTestCase {
   private var window: NSWindow!
   private var page: NSView!
   private var engine: InMemoryEngine!
   private var tab: TabID!
   private var engineWindow: EngineWindowID!
-  private var presenter: PermissionPresenter!
+  private var presenter: MessagePresenter!
   private var observation: EngineObservation?
   private var shown = true
   private var windowVisible = true
@@ -37,7 +37,7 @@ final class PermissionPresenterTests: XCTestCase {
     engineWindow = engine.createWindow(host: StubWindowHost())
     tab = engine.createTab(url: URL(string: "arkt-test://example.com/Permission")!, in: engineWindow)
     engine.activateTab(tab)
-    presenter = PermissionPresenter(engine: engine, anchor: { [unowned self] _ in anchorOverride ?? (shown ? page : nil) },
+    presenter = MessagePresenter(engine: engine, anchor: { [unowned self] _ in anchorOverride ?? (shown ? page : nil) },
                                     windowIsVisible: { [unowned self] _ in windowVisible })
     presenter.reduceMotion = { true }
     presenter.clock = { [unowned self] in now }
@@ -57,7 +57,8 @@ final class PermissionPresenterTests: XCTestCase {
     engine = nil
   }
 
-  private func panel() throws -> DialogPanel { try XCTUnwrap(presenter.panel(for: tab)) }
+  private func panel() throws -> MessagePanel { try XCTUnwrap(presenter.panel(for: tab)) }
+  private func card() throws -> QuestionCardView { try XCTUnwrap(try panel().question) }
 
   func testAnAskShowsAPanelAnchoredAtThePagesTopLeadingCornerWithTheEnginesStrings() throws {
     let id = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation]))
@@ -66,10 +67,12 @@ final class PermissionPresenterTests: XCTestCase {
     XCTAssertTrue(window.childWindows?.contains(panel.panel) == true)
     let anchor = window.convertToScreen(page.convert(page.bounds, to: nil))
     XCTAssertEqual(panel.panel.frame, panel.frame(anchoredTo: anchor))
-    XCTAssertNil(panel.pageDim, "a permission prompt leaves the page undimmed (#693)")
-    XCTAssertEqual(panel.content.title, "example.com wants to")
-    XCTAssertEqual(panel.content.listItems, ["Know your location"])
-    XCTAssertEqual(panel.view.primaryButton.title, "Allow while visiting the site")
+    XCTAssertEqual(panel.panel.frame.minX, anchor.minX + 12)
+    XCTAssertEqual(panel.panel.frame.maxY, anchor.maxY - 12)
+    let card = try card()
+    XCTAssertEqual(card.titleField.stringValue, "example.com wants to")
+    XCTAssertEqual(card.wantFields.map(\.stringValue), ["Know your location"])
+    XCTAssertEqual(card.allowButton.title, "Allow while visiting the site")
   }
 
   /// The panel width the design gives a page `anchorWidth` wide: 320 pt, narrower in a narrow page, never under 260.
@@ -80,7 +83,7 @@ final class PermissionPresenterTests: XCTestCase {
     for width: CGFloat in [900, 300, 150, 700, 450] {
       window.setContentSize(NSSize(width: width, height: 500))
       let anchor = window.convertToScreen(page.convert(page.bounds, to: nil))
-      let expected = min(320, max(260, anchor.width - 2 * DialogPanel.anchorInset))
+      let expected = min(320, max(260, anchor.width - 2 * MessageMetrics.inset))
       XCTAssertEqual(panel.panel.frame.width, expected, "the panel follows the page at \(width)")
       XCTAssertEqual(panel.panel.frame, panel.frame(anchoredTo: anchor), "and stays at the page's corner")
       XCTAssertEqual(presenter.panel(for: tab) === panel, true, "resizing keeps the same panel and its protection")
@@ -93,10 +96,10 @@ final class PermissionPresenterTests: XCTestCase {
   }
 
   func testEachAnswerReachesTheEngineOnceAndTakesThePanelDown() throws {
-    let cases: [(String, (DialogPanel) -> Void, PermissionChoice)] = [
-      ("allow", { $0.view.primaryButton.performClick(nil) }, .allow),
-      ("allow this time", { $0.view.secondaryButton?.performClick(nil) }, .allowThisTime),
-      ("block", { $0.view.cancelButton?.performClick(nil) }, .block),
+    let cases: [(String, (MessagePanel) -> Void, PermissionChoice)] = [
+      ("allow", { $0.question?.allowButton.performClick(nil) }, .allow),
+      ("allow this time", { $0.question?.allowThisTimeButton?.performClick(nil) }, .allowThisTime),
+      ("block", { $0.question?.blockButton.performClick(nil) }, .block),
     ]
     for (name, press, choice) in cases {
       let id = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.microphone]))
@@ -112,7 +115,7 @@ final class PermissionPresenterTests: XCTestCase {
 
   func testEscapeDismissesWithoutChoosing() throws {
     _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.notifications]))
-    XCTAssertTrue(try panel().view.escape())
+    XCTAssertTrue(try panel().dismissQuestion())
     XCTAssertEqual(engine.permissionAnswers.map(\.choice), [.dismiss])
     XCTAssertNil(presenter.panel(for: tab))
   }
@@ -122,24 +125,25 @@ final class PermissionPresenterTests: XCTestCase {
   func testPressesAreIgnoredForHalfASecondAndWorkAfter() throws {
     let id = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation]))
     let panel = try panel()
-    for press in [{ panel.view.primaryButton.performClick(nil) }, { panel.view.secondaryButton?.performClick(nil) },
-                  { panel.view.cancelButton?.performClick(nil) }] {
+    for press in [{ panel.question?.allowButton.performClick(nil) },
+                  { panel.question?.allowThisTimeButton?.performClick(nil) },
+                  { panel.question?.blockButton.performClick(nil) }] {
       press()
     }
     XCTAssertTrue(engine.permissionAnswers.isEmpty, "a press at 0 s answers nothing")
     now += 0.49
-    panel.view.primaryButton.performClick(nil)
+    panel.question?.allowButton.performClick(nil)
     XCTAssertTrue(engine.permissionAnswers.isEmpty, "a press at 0.49 s answers nothing")
     XCTAssertNotNil(presenter.panel(for: tab))
     now += 0.02
-    panel.view.primaryButton.performClick(nil)
+    panel.question?.allowButton.performClick(nil)
     XCTAssertEqual(engine.permissionAnswers.map(\.id), [id], "a press at 0.51 s answers")
   }
 
   func testReturnIsIgnoredDuringTheProtectionAndPressesNothingAfter() throws {
     _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation]))
-    let view = try panel().view
-    for button in [view.primaryButton, view.secondaryButton, view.cancelButton].compactMap({ $0 }) {
+    let view = try card()
+    for button in [view.allowButton, view.allowThisTimeButton, view.blockButton].compactMap({ $0 }) {
       XCTAssertEqual(button.keyEquivalent, "", "no button is the Return default")
     }
     XCTAssertFalse(view.performKeyEquivalent(with: key("\r")), "Return does nothing, protected or not")
@@ -150,7 +154,7 @@ final class PermissionPresenterTests: XCTestCase {
 
   func testEscapeIsNotHeldBackByTheProtection() throws {
     _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation]))
-    XCTAssertTrue(try panel().view.escape())
+    XCTAssertTrue(try panel().dismissQuestion())
     XCTAssertEqual(engine.permissionAnswers.map(\.choice), [.dismiss])
   }
 
@@ -158,10 +162,10 @@ final class PermissionPresenterTests: XCTestCase {
     _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation]))
     now += 1
     _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.camera]))             // a later ask replaces the panel
-    try panel().view.primaryButton.performClick(nil)
+    try card().allowButton.performClick(nil)
     XCTAssertTrue(engine.permissionAnswers.isEmpty, "the second panel is protected from its own start")
     now += 0.6
-    try panel().view.primaryButton.performClick(nil)
+    try card().allowButton.performClick(nil)
     XCTAssertEqual(engine.permissionAnswers.count, 1)
   }
 
@@ -174,36 +178,36 @@ final class PermissionPresenterTests: XCTestCase {
     now += 5                                                              // the layout arrives late
     fresh.frame = NSRect(x: 0, y: 0, width: 400, height: 300)            // the page view's own frame change
     let panel = try panel()
-    panel.view.primaryButton.performClick(nil)
+    panel.question?.allowButton.performClick(nil)
     XCTAssertTrue(engine.permissionAnswers.isEmpty, "a click at the moment it shows answers nothing")
     now += 0.49
-    panel.view.primaryButton.performClick(nil)
+    panel.question?.allowButton.performClick(nil)
     XCTAssertTrue(engine.permissionAnswers.isEmpty, "a click 0.49 s after it shows answers nothing")
     now += 0.02
-    panel.view.primaryButton.performClick(nil)
+    panel.question?.allowButton.performClick(nil)
     XCTAssertEqual(engine.permissionAnswers.count, 1)
   }
 
   func testAPanelPlacedWithEmptyBoundsHoldsItsProtectionUntilItIsLaidOut() throws {
-    let panel = DialogPanel(content: .permissionRequest(
-      PermissionRequest(id: PermissionRequestID(), tab: tab, origin: "example.com", kinds: [.camera],
-                        title: "example.com wants to", items: ["Use your camera"], allowTitle: "Allow",
-                        allowThisTimeTitle: nil, blockTitle: "Block")))
+    let request = PermissionRequest(id: PermissionRequestID(), tab: tab, origin: "example.com", kinds: [.camera],
+                                    title: "example.com wants to", items: ["Use your camera"], allowTitle: "Allow",
+                                    allowThisTimeTitle: nil, blockTitle: "Block")
+    let panel = MessagePanel(queue: MessageQueue(question: request), width: 320, statusWidth: 560)
     panel.reduceMotion = { true }
     panel.clock = { [unowned self] in now }
     panel.isOnScreen = { true }
     var answers = 0
-    panel.onAnswer = { _ in answers += 1 }
+    panel.onChoice = { _, _ in answers += 1 }
     panel.show(over: window, anchoredTo: .zero)
     defer { panel.close(keyboard: true) }
     now += 5
-    panel.view.primaryButton.performClick(nil)
+    panel.question?.allowButton.performClick(nil)
     XCTAssertEqual(answers, 0, "empty bounds: not on screen, so protected however long it waits")
     panel.reposition(anchoredTo: window.frame)
-    panel.view.primaryButton.performClick(nil)
+    panel.question?.allowButton.performClick(nil)
     XCTAssertEqual(answers, 0, "just laid out")
     now += 0.51
-    panel.view.primaryButton.performClick(nil)
+    panel.question?.allowButton.performClick(nil)
     XCTAssertEqual(answers, 1)
   }
 
@@ -212,10 +216,10 @@ final class PermissionPresenterTests: XCTestCase {
     _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation]))
     let panel = try panel()
     now += 0.6                                                            // past 0.5 s, inside 0.16 + 0.5 s
-    panel.view.primaryButton.performClick(nil)
+    panel.question?.allowButton.performClick(nil)
     XCTAssertTrue(engine.permissionAnswers.isEmpty, "the 0.16 s entrance is not part of the 0.5 s")
     now += 0.1
-    panel.view.primaryButton.performClick(nil)
+    panel.question?.allowButton.performClick(nil)
     XCTAssertEqual(engine.permissionAnswers.count, 1)
     // The answer fades the panel out over 0.10 s; the fade's completion holds the panel until it ends, so the test
     // lets it end rather than leave the panel to a later class (#817).
@@ -227,11 +231,11 @@ final class PermissionPresenterTests: XCTestCase {
     let id = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation]))
     let panel = try panel()
     now += 5                                                              // shown long after it was placed
-    panel.view.primaryButton.performClick(nil)
+    panel.question?.allowButton.performClick(nil)
     XCTAssertTrue(engine.permissionAnswers.isEmpty, "occluded: nothing answers")
     onScreen = true
     presenter.refresh()
-    panel.view.primaryButton.performClick(nil)
+    panel.question?.allowButton.performClick(nil)
     XCTAssertTrue(engine.permissionAnswers.isEmpty, "a click right after it becomes visible is ignored")
     now += 0.2
     onScreen = false                                                      // another Space, then back
@@ -239,10 +243,10 @@ final class PermissionPresenterTests: XCTestCase {
     now += 5
     onScreen = true
     presenter.refresh()
-    panel.view.primaryButton.performClick(nil)
+    panel.question?.allowButton.performClick(nil)
     XCTAssertTrue(engine.permissionAnswers.isEmpty, "every return to visible restarts the protection")
     now += 0.51
-    panel.view.primaryButton.performClick(nil)
+    panel.question?.allowButton.performClick(nil)
     XCTAssertEqual(engine.permissionAnswers.map(\.id), [id])
   }
 
@@ -322,39 +326,46 @@ final class PermissionPresenterTests: XCTestCase {
     presenter.handle(.permissionRequested(request))
     let panel = try panel()
     XCTAssertEqual(panel.panel.frame.width, 276, "the narrow page: width minus the 12 pt inset on each side")
-    for button in [panel.view.primaryButton, panel.view.secondaryButton, panel.view.cancelButton].compactMap({ $0 }) {
-      XCTAssertLessThanOrEqual(button.frame.maxX, panel.view.bounds.width)
-      XCTAssertLessThanOrEqual(button.frame.maxY, panel.view.bounds.height)
-      XCTAssertGreaterThan(button.frame.width, 200, "stacked buttons are full width")
+    let card = try card()
+    for button in [card.allowButton, card.allowThisTimeButton, card.blockButton].compactMap({ $0 }) {
+      XCTAssertLessThanOrEqual(button.frame.maxX, card.bounds.width - 16)
+      XCTAssertLessThanOrEqual(button.frame.maxY, card.bounds.height - 16)
+      XCTAssertEqual(button.frame.width, card.bounds.width - 32, "stacked buttons are full width")
     }
-    XCTAssertLessThan(panel.view.primaryButton.frame.minY, panel.view.secondaryButton?.frame.minY ?? 0)
-    XCTAssertLessThan(panel.view.secondaryButton?.frame.minY ?? 0, panel.view.cancelButton?.frame.minY ?? 0)
+    let once = try XCTUnwrap(card.allowThisTimeButton)
+    XCTAssertEqual(once.frame.minY, card.allowButton.frame.maxY + 8)
+    XCTAssertEqual(card.blockButton.frame.minY, once.frame.maxY + 8)
+    let line = try XCTUnwrap(card.titleField.font).boundingRectForFont.height
+    XCTAssertLessThanOrEqual(card.titleField.frame.height, 2 * ceil(line) + 1, "the title takes two lines at most")
+    XCTAssertEqual(card.titleField.toolTip, request.title)
+    for (above, below) in zip(card.wantFields, card.wantFields.dropFirst()) {
+      XCTAssertGreaterThanOrEqual(below.frame.minY, above.frame.maxY)
+    }
   }
 
   func testReduceMotionPanelFadesWithoutTravel() throws {
     presenter.reduceMotion = { false }
     _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation]))
-    let moving = try panel().container.layer
-    XCTAssertNotNil(moving?.animation(forKey: "dialogFade"))
-    XCTAssertNotNil(moving?.animation(forKey: "dialogTransform"), "the usual entrance travels")
+    let moving = try panel().root.layer
+    XCTAssertNotNil(moving?.animation(forKey: PopoverMotion.fadeKey))
+    XCTAssertNotNil(moving?.animation(forKey: PopoverMotion.scaleKey), "the usual entrance travels")
     presenter.closeAll()
     engine.withdrawPermission(in: tab)
 
     presenter.reduceMotion = { true }
     _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation]))
-    let still = try panel().container.layer
-    XCTAssertNotNil(still?.animation(forKey: "dialogFade"), "Reduce Motion keeps the fade")
-    XCTAssertNil(still?.animation(forKey: "dialogTransform"), "Reduce Motion has no travel")
+    let still = try panel().root.layer
+    XCTAssertNotNil(still?.animation(forKey: PopoverMotion.fadeKey), "Reduce Motion keeps the fade")
+    XCTAssertNil(still?.animation(forKey: PopoverMotion.scaleKey), "Reduce Motion has no travel")
   }
 
   func testLightAndDarkResolveDifferentColors() throws {
     _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation]))
-    let view = try panel().view
+    let view = try card()
     var colors: [NSColor] = []
     for name in [NSAppearance.Name.aqua, .darkAqua] {
       view.appearance = NSAppearance(named: name)
       view.viewDidChangeEffectiveAppearance()
-      view.updateLayer()
       colors.append(view.titleField.textColor ?? .clear)
     }
     XCTAssertNotEqual(colors[0], colors[1], "the title follows the appearance")
@@ -363,13 +374,15 @@ final class PermissionPresenterTests: XCTestCase {
   func testVoiceOverHearsTheTitleTheWantsAndEveryAnswer() throws {
     _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.camera, .microphone]))
     let panel = try panel()
-    XCTAssertEqual(panel.content.announcement, "example.com wants to: Use your camera, Use your microphone")
+    let card = try card()
+    XCTAssertEqual(QuestionCardView.spoken(card.request),
+                   "example.com wants to: Use your camera, Use your microphone")
     XCTAssertEqual(panel.panel.accessibilitySubrole(), .dialog)
     XCTAssertEqual(panel.panel.accessibilityLabel(), "example.com wants to")
-    XCTAssertEqual(panel.view.accessibilityLabel(), "example.com wants to")
-    XCTAssertEqual(panel.view.accessibilityHelp(), "Use your camera, Use your microphone")
-    XCTAssertEqual(panel.view.primaryButton.accessibilityLabel(), "Allow while visiting the site")
-    XCTAssertEqual(panel.view.secondaryButton?.accessibilityLabel(), "Allow this time")
-    XCTAssertEqual(panel.view.cancelButton?.accessibilityLabel(), "Never allow")
+    XCTAssertEqual(card.accessibilityLabel(), "example.com wants to")
+    XCTAssertEqual(card.accessibilityHelp(), "Use your camera, Use your microphone")
+    XCTAssertEqual(card.allowButton.accessibilityLabel(), "Allow while visiting the site")
+    XCTAssertEqual(card.allowThisTimeButton?.accessibilityLabel(), "Allow this time")
+    XCTAssertEqual(card.blockButton.accessibilityLabel(), "Never allow")
   }
 }

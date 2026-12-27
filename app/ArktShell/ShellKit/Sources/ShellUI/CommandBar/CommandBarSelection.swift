@@ -17,9 +17,10 @@ enum CommandBarSelection {
   }
 
   /// Tab and Shift-Tab: the first row of the next or previous group. The literal row (no group) is a group of its
-  /// own. Nil past the first or last group.
+  /// own. Nil past the first or last group. From no selection (-1), Tab picks the first row and Shift-Tab nothing.
   static func groupJump<G: Equatable>(from current: Int, forward: Bool, groups: [G?]) -> Int? {
     guard !groups.isEmpty else { return nil }
+    if current < 0 { return forward ? 0 : nil }
     var starts: [Int] = []
     for index in groups.indices where index == 0 || groups[index] != groups[index - 1] { starts.append(index) }
     let current = min(max(current, 0), groups.count - 1)

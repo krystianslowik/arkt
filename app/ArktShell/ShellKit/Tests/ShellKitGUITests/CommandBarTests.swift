@@ -66,6 +66,8 @@ final class CommandBarTests: XCTestCase {
   ///   Under load the numbers are printed and attached, and only that assertion is skipped.
   /// The absolute numbers are always printed.
   func testAppearsUnder16ms() async throws {
+    let menu = MainMenu.make(commands: AppCommands()).menu           // each show asks what can be used now (#561)
+    bar.commandsProvider = { [unowned self] in MenuCommands.available(in: menu, from: shell.window) }
     var samples: [Double] = []
     var cpu: [Double] = []
     var wall: [Double] = []
@@ -114,6 +116,42 @@ final class CommandBarTests: XCTestCase {
     } else {
       XCTAssertLessThanOrEqual(p95, bound, "panel missed its earliest possible frame")
     }
+  }
+
+  /// What asking for the usable menu commands adds to a show, with 1,000 Today tabs (#561): main-thread CPU time of
+  /// show(), median of 20 without them, with them, and with them while every Today tab is selected, printed. The
+  /// second is asserted like the show's own budget; the selection is an extreme that sits close to it.
+  func testMenuCommandsKeepTheShowInBudgetWithABigSidebar() throws {
+    let space = try XCTUnwrap(shell.sidebar.spaceOrder.first)
+    for index in 0..<1000 {
+      _ = try shell.sidebar.addTab(url: XCTUnwrap(URL(string: "https://example.com/\(index)")), title: "Page \(index)",
+                                   in: .today(space))
+    }
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    func median(_ commands: @escaping () -> [CommandBarResults.Command]) -> Double {
+      bar.commandsProvider = commands
+      let times = (0..<20).map { _ in
+        bar.show(.newTab)
+        bar.hide()
+        return bar.lastShowCPUTime
+      }
+      return times.sorted()[10]
+    }
+    let without = median { [] }
+    let with = median { [unowned self] in MenuCommands.available(in: menu, from: shell.window) }
+    XCTAssertFalse(MenuCommands.available(in: menu, from: shell.window).isEmpty)
+    let outline = try XCTUnwrap(shell.sidebarController.currentPage?.outlineController)
+    let today = shell.sidebar.children(of: .today(space))
+    for (id, flag) in [(today.first, NSEvent.ModifierFlags.command), (today.last, .shift)] {
+      outline.handleClick(row: outline.row(for: try XCTUnwrap(id)), modifiers: flag)
+    }
+    XCTAssertEqual(outline.selectedNodes, today, "many selected rows, in display order")
+    let selected = median { [unowned self] in MenuCommands.available(in: menu, from: shell.window) }
+    print(String(format: "commandbar.menucommands.ms without=%.3f with=%.3f selected=%.3f", without * 1000,
+                 with * 1000, selected * 1000))
+    _ = PacingEnvironment.checkCPUGate("commandbar.menucommands", [
+      .init(label: "show-median", seconds: with, budget: 0.004, failure: "show() with menu commands over budget"),
+    ], gate: Self.self, in: self)
   }
 
   func testGeometryAndFollowsTheWindowAppearance() async throws {

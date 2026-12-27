@@ -22,7 +22,7 @@ Everyday chrome: system font, shell tokens, one primary pill (Open on the select
 - **Rows**: 44 pt, radius 9: 22 pt site tile, title (one line, truncates at the end), host under it (11.5 pt
   `textSecondary`), time trailing (12 pt `textSecondary`, tabular figures). The selected row takes `fillHover` and shows
   **Open** (the main button, small, Return).
-- **Footer** (44 pt): "Clear browsing data..." (quiet link, opens the Clear browsing data sheet, `design/clear-browsing-data`)
+- **Footer** (44 pt): "Clear Browsing Data..." (quiet link, opens the Clear browsing data sheet, `design/clear-browsing-data`)
   and the total visit count trailing.
 
 ## Library window rail
@@ -39,17 +39,20 @@ covers it.
 
 ## Search
 
-Matches titles and addresses across every day, imported included; results keep their day headers. The matched text is
+Matches titles and addresses across every day, imported included; results keep their day headers. A word matches the
+start of a word, accents count: "lich" finds "lichen", "chen" does not. The matched text is
 tinted with a mustard fill at 35 % (`accent` 0.35, radius 3). It is a fill, never a stroke or text color.
 
 ## Delete
 
 - Delete (the key) removes the selected rows.
+- Nothing goes that the search or the Show filter hides (decided 2026-12-26). Under Imported, a visit to the same page
+  made on this Mac stays; Delete Day during a search removes the day's results only, and its sheet counts those and adds
+  "Pages that the current search or filter hides stay."
 - **Delete Day...**: pointing at a day header shows "Delete Day..." at its trailing end (12 pt, `destructive`); the
   header takes `fill`. It is also in the header's context menu. It opens a window sheet: "Delete Today's history?" /
   "<n> pages visited on <date> are removed from History. Your Spaces, sidebar tabs and Archive stay as they are."
-  Cancel (neutral, Return default) and **Delete Day** (neutral pill, red title, never the main button, never the Return
-  default).
+  Cancel (neutral) and **Delete Day** (neutral pill, red title, never the main button). Neither answers to Return.
 
 ## Motion
 
@@ -65,7 +68,7 @@ tinted with a mustard fill at 35 % (`accent` 0.35, radius 3). It is a fill, neve
 - The list is a table; each day header is a group heading.
 - Row label: "<title>, <host>, <time>"; imported rows read the same.
 - Day header button: "Delete <day>", hint "Deletes every page visited on <date>".
-- Show pop-up: "Show: <source>".
+- Show pop-up: label "Show", value "<source>".
 
 ## States
 

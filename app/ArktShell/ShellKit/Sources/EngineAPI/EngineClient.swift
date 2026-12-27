@@ -247,6 +247,10 @@ public protocol EngineClient: AnyObject {
   /// Browser debug URLs (`chrome://gpucrash` and the like) stay unreachable unless the engine runs with
   /// `--arkt-engine-test-api`. Default: `navigate(_:to:)`, for an engine with no address-bar transition.
   func navigateFromAddressBar(_ id: TabID, to url: URL)
+  /// `navigateFromAddressBar(_:to:)`, telling a web search from a typed address (#819). `isSearch`: the user typed
+  /// words or picked a suggestion and `url` is the search made from them, which Chrome's omnibox records as generated,
+  /// not as an address the user typed. Default: the call without the flag.
+  func navigateFromAddressBar(_ id: TabID, to url: URL, isSearch: Bool)
   func reload(_ id: TabID)
   /// Moves one entry back in the tab's history (Toolbar Back); no-op when there is none (contract rule 7).
   func goBack(_ id: TabID)
@@ -257,6 +261,14 @@ public protocol EngineClient: AnyObject {
   func goToHistory(_ id: TabID, offset: Int)
   /// The tab's back and forward entries (nearest-first); nil once closed (#81, GS-024, GS-025, contract rule 9).
   func history(of id: TabID) -> TabHistory?
+  /// The tab's whole list, the page it shows included (#612); nil for an unknown tab and one without a page.
+  func historyList(of id: TabID) -> TabHistoryList?
+  /// Whether `createTab(history:in:)` is available (#612). While it is not, the shell saves no lists.
+  var restoresTabHistory: Bool { get }
+  /// Opens a tab with a saved list (contract rule 37, #612). It shows the current entry, loads it when it is first
+  /// shown, and loads no other entry before the user goes there. Nil, and no tab, for an index outside the list and
+  /// where `restoresTabHistory` is false.
+  @discardableResult func createTab(history: TabHistoryList, in window: EngineWindowID) -> TabID?
   /// Creates a new tab copying `id`'s current URL, title and back/forward history (#81, GS-026, BH-027, contract rule
   /// 10), in `id`'s window; nil when `id` is unknown or closed.
   @discardableResult func duplicateTab(_ id: TabID) -> TabID?
@@ -337,11 +349,21 @@ public protocol EngineClient: AnyObject {
   /// panel. Default: nil.
   var siteSettings: (any EngineSiteSettings)? { get }
 
+  // MARK: Browsing history (#631, EngineBrowsingHistory.swift)
+
+  /// The profile's history; nil for an engine whose history the shell cannot read: the Library's History section then
+  /// shows its placeholder. Default: nil.
+  var browsingHistory: (any EngineBrowsingHistory)? { get }
+
   // MARK: Clearing browsing data (#637, EngineDataClearing.swift)
 
   /// Counts and clears browsing data; nil for an engine that cannot, so the shell offers no Clear browsing data.
   /// Default: nil.
   var dataClearing: (any EngineDataClearing)? { get }
+
+  /// The same for `profile`: for Default the object of `dataClearing`, for another profile one of its own, which leaves
+  /// the others alone. Nil while the engine has no data of that profile to clear. Default: nil for all but Default.
+  func dataClearing(of profile: EngineProfileID) -> (any EngineDataClearing)?
 
   /// Ordered, main-thread delivery of every event. Delivery is synchronous, except that an
   /// event emitted from inside a handler is queued behind the event being delivered, so it
@@ -378,6 +400,7 @@ public protocol EngineClient: AnyObject {
 
 extension EngineClient {
   public func navigateFromAddressBar(_ id: TabID, to url: URL) { navigate(id, to: url) }
+  public func navigateFromAddressBar(_ id: TabID, to url: URL, isSearch: Bool) { navigateFromAddressBar(id, to: url) }
 
   public func focusPage(of id: TabID) {
     guard let view = contentView(for: id) else { return }

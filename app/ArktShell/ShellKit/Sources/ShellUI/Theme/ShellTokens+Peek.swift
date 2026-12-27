@@ -18,6 +18,9 @@ extension ShadowToken {
               contactColor: TokenPair(light: .black(0), dark: .black(0)), contactRadius: 0, contactOffsetY: 0)
   }
 
+  /// The blur for `CGContext.setShadow`, which spreads half as far as a layer's `shadowRadius` of the same number.
+  var contextBlur: CGFloat { 2 * radius }
+
   /// The `shadowOffset` for a layer whose y axis points up (AppKit's default), where down is negative.
   var unflippedOffset: CGSize { CGSize(width: 0, height: -offsetY) }
 

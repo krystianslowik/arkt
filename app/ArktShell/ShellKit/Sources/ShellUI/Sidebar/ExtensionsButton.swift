@@ -8,12 +8,6 @@ import AppKit
 public final class ExtensionsButton: SidebarBarButton {
   static let symbolName = "puzzlepiece.extension"
 
-  /// The panel is open.
-  public var isOpen: Bool {
-    get { isLit }
-    set { isLit = newValue }
-  }
-
   /// The chrome's flavor, set by the sidebar; nil follows the appearance.
   var flavor: ThemeFlavor? {
     get { iconFlavor }

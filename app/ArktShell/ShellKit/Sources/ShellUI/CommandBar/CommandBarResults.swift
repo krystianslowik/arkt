@@ -1,11 +1,13 @@
 #if DEBUG
 import Synchronization
 #endif
+import EngineAPI
 import Foundation
 
 /// The command bar's rows (design/command-bar/README.md, "Row order and what each group searches"): an optional
-/// literal row (Paste and Go, or Go to a typed address), then up to five groups in a fixed order, Tabs, Folders,
-/// History, Extensions and Search, at most three rows each. Filled synchronously from in-memory lists on every
+/// literal row (Paste and Go, or Go to a typed address), then up to six groups in a fixed order, Tabs, Folders,
+/// History, Extensions, Commands and Search, at most three rows each; opened to search the menus, Commands comes first
+/// (#561). Filled synchronously from in-memory lists on every
 /// keystroke; search suggestions are the only part that arrives later, and they go at the bottom.
 ///
 /// Little Arkt's quick lookup reuses the row type with its own plain list (`make(query:openTabs:)`).
@@ -36,17 +38,17 @@ public enum CommandBarResults {
 
   /// A page's title and address as the matching reads them, folded once: the title and the address as stored
   /// (without the scheme; an internationalized host in its `xn--` form) with case and diacritics folded, and the host as
-  /// the rows show it (`HostDisplay`, #732) with case folded only, when it reads differently.
+  /// the rows show it (`HostDisplay`, #732) with case folded only, when it reads differently. Only the title is a name.
   struct MatchText: Sendable, Equatable {
     let title: WordStartMatch.Text
     let address: WordStartMatch.Text
     let shownHost: WordStartMatch.Text?
     init(title: String, url: URL) {
       self.title = WordStartMatch.Text(title)
-      address = WordStartMatch.Text(CommandBarTitleMatch.displayURL(url.absoluteString))
+      address = WordStartMatch.Text(CommandBarTitleMatch.displayURL(url.absoluteString), .address)
       let raw = url.host()
       let shown = raw.flatMap { $0.range(of: "xn--", options: .caseInsensitive) != nil ? HostDisplay.host(of: url) : nil }
-      shownHost = shown == raw ? nil : shown.map { WordStartMatch.Text($0, foldsDiacritics: false) }
+      shownHost = shown == raw ? nil : shown.map { WordStartMatch.Text($0, .shownHost) }
     }
   }
 
@@ -76,6 +78,25 @@ public enum CommandBarResults {
     }
   }
 
+  /// A menu command that can be used now, for the Commands group (#561). `id` is its id in Settings, Shortcuts.
+  public struct Command: Sendable, Equatable {
+    public let id: ShortcutActionID
+    public let title: String
+    /// The menus it is in: "View > Split View".
+    public let menus: String
+    /// Its key as the menu bar draws it, empty for none.
+    public let shortcut: String
+    /// The key in words: "Control Shift Equals".
+    public let spokenShortcut: String
+    let matchText: WordStartMatch.Text
+    public init(id: ShortcutActionID, title: String, menus: String, shortcut: String = "",
+                spokenShortcut: String = "") {
+      self.id = id; self.title = title; self.menus = menus
+      self.shortcut = shortcut; self.spokenShortcut = spokenShortcut
+      matchText = WordStartMatch.Text(title)
+    }
+  }
+
   /// A page the history provider remembers, in the provider's (frecency) order. There is no history store yet: the
   /// app passes none, and tests pass synthetic visits. `openTab` is set when that page is already an open tab, which
   /// keeps it out of the History group.
@@ -93,7 +114,7 @@ public enum CommandBarResults {
 
   /// The groups, in the order the list shows them. Each row of a group carries it; the literal row carries none.
   public enum Group: Sendable, Equatable, CaseIterable {
-    case tabs, folders, history, extensions, search
+    case tabs, folders, history, extensions, commands, search
 
     public var title: String {
       switch self {
@@ -101,6 +122,7 @@ public enum CommandBarResults {
       case .folders: "Folders"
       case .history: "History"
       case .extensions: "Extensions"
+      case .commands: "Commands"
       case .search: "Search"
       }
     }
@@ -114,6 +136,12 @@ public enum CommandBarResults {
     public var folders: [Folder] = []
     public var history: [HistoryVisit] = []
     public var extensions: [Extension] = []
+    /// The menu commands that can be used now, in the menu bar's order (#561).
+    public var commands: [Command] = []
+    /// The commands last run from the bar, the newest first.
+    public var recentCommands: [ShortcutActionID] = []
+    /// The bar was opened to search the menus: Commands comes first, and the empty field lists the last ones used.
+    public var searchesMenus = false
     /// The search engine's suggestions for the query, as they arrived (`CommandBarController`).
     public var suggestions: [String] = []
     /// "Include search engine suggestions" (#562): off shows no suggestions. The Search for row stays.
@@ -147,6 +175,8 @@ public enum CommandBarResults {
     case folder(NodeID)
     /// BH-104: open this extension action's popup, as a toolbar click would.
     case extensionAction(String)
+    /// #561, BH-114: run this menu command.
+    case command(ShortcutActionID)
 
     public var name: String {
       switch self {
@@ -159,6 +189,7 @@ public enum CommandBarResults {
       case .history: "history"
       case .folder: "folder"
       case .extensionAction: "extension"
+      case .command: "command"
       }
     }
   }
@@ -178,6 +209,11 @@ public enum CommandBarResults {
     public var timeText: String?
     /// An extension's own icon, PNG.
     public var iconPNG: Data?
+    /// A menu command's key, as drawn and in words; empty for none.
+    public var shortcut = ""
+    public var spokenShortcut = ""
+
+    var isCommand: Bool { group == .commands }
 
     public init(kind: Kind, title: String, subtitle: String, trailingHint: String?, removalID: String?) {
       self.kind = kind; self.title = title; self.subtitle = subtitle; self.trailingHint = trailingHint
@@ -195,6 +231,7 @@ public enum CommandBarResults {
       case .history: "Open"
       case .folder: "Show Folder"
       case .extensionAction: "Open Extension"
+      case .command: "Run"
       }
     }
   }
@@ -233,8 +270,53 @@ public enum CommandBarResults {
     return query.isEmpty ? emptyField(input) : typed(query: query, input: input)
   }
 
+  /// Nothing is selected when the bar opens to search the menus (nil), so Return cannot run the command used last.
+  /// After Cmd-T and Cmd-L, a command is never the selected row by itself (#561).
+  static func initialSelection(of results: [Result], isEmptyField: Bool, searchesMenus: Bool) -> Int? {
+    if searchesMenus { return isEmptyField || results.isEmpty ? nil : 0 }
+    return results.firstIndex { !$0.isCommand }
+  }
+
+  /// The selection after a change behind the user's back (suggestions, another Space, a removed row): the same place in
+  /// the list, but never on a command that was not selected before (#561). -1 stands for no selection.
+  static func keptSelection(_ previous: Int, of old: [Result], in fresh: [Result], initial: Int?) -> Int? {
+    guard previous >= 0, !fresh.isEmpty else { return initial }
+    if old.indices.contains(previous), old[previous].isCommand,
+       let same = fresh.firstIndex(where: { $0.kind == old[previous].kind }) { return same }
+    let place = min(previous, fresh.count - 1)
+    return fresh[place].isCommand ? fresh[..<place].lastIndex { !$0.isCommand } ?? initial : place
+  }
+
+  /// After Cmd-T and Cmd-L, commands are listed from this many typed characters on.
+  static let commandQueryLength = 2
+
+  private static func commandRow(_ command: Command) -> Result {
+    var row = Result(kind: .command(command.id), title: command.title, subtitle: command.menus, trailingHint: nil,
+                     removalID: nil)
+    row.group = .commands
+    row.shortcut = command.shortcut
+    row.spokenShortcut = command.spokenShortcut
+    return row
+  }
+
+  /// Names that begin with the text, then those used last, then the menu bar's order.
+  private static func commandRows(_ match: WordStartMatch, _ input: Input) -> [Result] {
+    let found = input.commands.enumerated().compactMap { index, command in
+      match.command(command.matchText).map { begins in
+        (begins: begins, used: input.recentCommands.firstIndex(of: command.id) ?? .max, index: index, command: command)
+      }
+    }
+    return topThree(found) { a, b in
+      a.begins != b.begins ? a.begins : (a.used, a.index) < (b.used, b.index)
+    }.map { commandRow($0.command) }
+  }
+
   private static func emptyField(_ input: Input) -> [Result] {
     var rows: [Result] = []
+    if input.searchesMenus {
+      let used = input.recentCommands.lazy.compactMap { id in input.commands.first { $0.id == id } }
+      rows += used.prefix(maxRowsPerGroup).map(commandRow)
+    }
     if let url = input.reloadURL {
       rows.append(Result(kind: .reload(url), title: reloadTitle, subtitle: HostDisplay.hostOrAddress(url),
                          trailingHint: nil, removalID: nil))
@@ -265,6 +347,8 @@ public enum CommandBarResults {
       rows.append(Result(kind: .open(url), title: query, subtitle: "", trailingHint: nil, removalID: nil))
     }
     let match = WordStartMatch(query)
+    let commands = input.searchesMenus || query.count >= commandQueryLength ? commandRows(match, input) : []
+    if input.searchesMenus { rows += commands }
 
     // Tabs: match quality, then most recently viewed. Only the best three are kept, by index, and rows are built for
     // those alone (#606, #839).
@@ -323,6 +407,8 @@ public enum CommandBarResults {
       row.iconPNG = entry.item.iconPNG
       rows.append(row)
     }
+
+    if !input.searchesMenus { rows += commands }
 
     // Search: the exact text, then up to two suggestions below it.
     var search = Result(kind: .search(URLInputParser.searchURL(for: query)), title: query,
@@ -417,9 +503,9 @@ public enum CommandBarResults {
       let subtitle = url.absoluteString == query ? "" : HostDisplay.address(url)
       results.append(Result(kind: .open(url), title: query, subtitle: subtitle, trailingHint: nil, removalID: nil))
     }
-    let match = StandardMatch(query)
+    let name = WordStartMatch.Text(query), address = SearchText.address(query)
     let matching = openTabs.filter { tab in
-      match.found(in: tab.title) || match.found(in: tab.url.host() ?? "") // not shown
+      tab.matchText.title.contains(name) || SearchText.address(tab.url.host() ?? "").contains(address) // not shown
         || shownHost(of: tab.url, contains: query)
     }
     results += matching.prefix(maxSwitchResults).map(lookupTabRow)
@@ -437,31 +523,17 @@ public enum CommandBarResults {
            removalID: nil)
   }
 
-  /// `localizedStandardContains` with the current locale fetched once per pass (#606): case- and
-  /// diacritic-insensitive and nonliteral, in the current locale. Little Arkt's lookup matching.
-  struct StandardMatch {
-    private let query: CFString
-    private let locale = CFLocaleCopyCurrent()
-    init(_ query: String) { self.query = query as CFString }
-    func found(in text: String) -> Bool {
-      let text = text as CFString
-      return CFStringFindWithOptionsAndLocale(text, query, CFRange(location: 0, length: CFStringGetLength(text)),
-                                              [.compareCaseInsensitive, .compareDiacriticInsensitive, .compareNonliteral],
-                                              locale, nil)
-    }
-  }
-
   /// Whether the host the rows show for `url` (`HostDisplay`, #732) holds `query`, so a host typed in Unicode finds it
   /// as well as the encoded form. Case is folded, diacritics are not. Little Arkt's lookup matching.
   static func shownHost(of url: URL, contains query: String) -> Bool {
     guard let raw = url.host(), raw.range(of: "xn--", options: .caseInsensitive) != nil,
           let shown = HostDisplay.host(of: url), shown != raw else { return false }
-    return shown.range(of: query, options: .caseInsensitive) != nil
+    return SearchText.shownHost(shown).contains(SearchText.shownHost(query))
   }
 }
 
-/// The command bar's matching (design, "Row order"): every word of the query starts a word of the text, ignoring
-/// case and diacritics. A word starts at the beginning, after a character that is not a letter or digit, or anywhere
+/// The command bar's matching (design, "Row order"): every word of the query starts a word of the text, folded
+/// (`SearchText`). A word starts at the beginning, after a character that is not a letter or digit, or anywhere
 /// in text written without spaces (Han, kana, Hangul). `quality` ranks a match: 0 when the title starts with the
 /// query's first word, 1 when every word is found in the title, 2 when some are found only in the detail (host and
 /// path, a description) or in a shown host, which folds case but not diacritics. Nil when a word is found in none.
@@ -470,39 +542,66 @@ public enum CommandBarResults {
 struct WordStartMatch {
   /// A text folded for matching, as UTF-8.
   struct Text: Sendable, Equatable {
+    enum Kind {
+      /// A title or another name.
+      case name
+      /// An address as stored: case and diacritics, but not the other letters of `SearchText`.
+      case address
+      /// A host as the rows show it: case only.
+      case shownHost
+    }
     let bytes: [UInt8]
-    init(_ string: String, foldsDiacritics: Bool = true) {
-      let options: String.CompareOptions = foldsDiacritics ? [.caseInsensitive, .diacriticInsensitive] : .caseInsensitive
-      bytes = Array(string.folding(options: options, locale: nil).utf8)
+    init(_ string: String, _ kind: Kind = .name) {
+      let folded = switch kind {
+      case .name: SearchText.fold(string)
+      case .address: SearchText.address(string)
+      case .shownHost: SearchText.shownHost(string)
+      }
+      bytes = Array(folded.utf8)
+    }
+
+    /// Whether `other` occurs anywhere in it.
+    func contains(_ other: Text) -> Bool {
+      bytes.withUnsafeBytes { text in
+        other.bytes.withUnsafeBytes { memmem(text.baseAddress, text.count, $0.baseAddress, $0.count) != nil }
+      }
     }
   }
 
   private let words: [[UInt8]]
+  private let addressWords: [[UInt8]]
   /// The words folded for case only, for a shown host.
   private let caseWords: [[UInt8]]
 
   init(_ query: String) {
     let split = query.split(whereSeparator: \.isWhitespace).map(String.init)
     words = split.map { Text($0).bytes }
-    caseWords = split.map { Text($0, foldsDiacritics: false).bytes }
+    addressWords = split.map { Text($0, .address).bytes }
+    caseWords = split.map { Text($0, .shownHost).bytes }
   }
 
   /// A folder name, or an extension's name and description.
   func quality(title: String, detail: String?) -> Int? {
-    quality(title: Text(title), detail: detail.map { Text($0) }, shownHost: nil)
+    quality(title: Text(title), detail: detail.map { Text($0) }, detailWords: words, shownHost: nil)
   }
 
   /// A tab or a history visit.
   func quality(_ text: CommandBarResults.MatchText) -> Int? {
-    quality(title: text.title, detail: text.address, shownHost: text.shownHost)
+    quality(title: text.title, detail: text.address, detailWords: addressWords, shownHost: text.shownHost)
   }
 
-  private func quality(title: Text, detail: Text?, shownHost: Text?) -> Int? {
+  /// A menu command: whether its name begins with the whole text; nil when a word starts no word of it.
+  func command(_ title: Text) -> Bool? {
+    guard !words.isEmpty, words.allSatisfy({ Self.startsWord($0, in: title.bytes) }) else { return nil }
+    return title.bytes.starts(with: words.joined(separator: Array(" ".utf8)))
+  }
+
+  private func quality(title: Text, detail: Text?, detailWords: [[UInt8]], shownHost: Text?) -> Int? {
     guard !words.isEmpty else { return nil }
     var inTitle = true
     for index in words.indices {
       if Self.startsWord(words[index], in: title.bytes) { continue }
-      if let detail, Self.startsWord(words[index], in: detail.bytes) {
+      if let detail, Self.startsWord(detailWords[index], in: detail.bytes) {
         inTitle = false
       } else if let shownHost, Self.startsWord(caseWords[index], in: shownHost.bytes) {
         inTitle = false

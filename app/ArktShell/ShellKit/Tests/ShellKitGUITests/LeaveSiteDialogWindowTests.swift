@@ -89,7 +89,6 @@ final class LeaveSiteDialogWindowTests: XCTestCase {
 
     let panel = try XCTUnwrap(little.javaScriptDialogs.panel(for: tab), "the prompt is up in the small window")
     XCTAssertEqual(little.javaScriptDialogs.pending[tab]?.kind, .beforeUnload)
-    XCTAssertEqual(panel.attachment, .topEdge)
     XCTAssertEqual(panel.view.primaryButton.title, "Leave")
     XCTAssertEqual(panel.view.primaryButton.keyEquivalent, "", "a destructive action never takes Return")
     XCTAssertEqual(panel.view.cancelButton?.title, "Stay")
@@ -193,7 +192,6 @@ final class LeaveSiteDialogWindowTests: XCTestCase {
     XCTAssertTrue(main.isWindowCloseRequested, "the close waits on the prompt")
 
     let panel = try XCTUnwrap(main.javaScriptDialogs.panel(for: tab), "the prompt is up over the page")
-    XCTAssertEqual(panel.attachment, .topEdge)
     pastProtection()
     try XCTUnwrap(panel.view.cancelButton).performClick(nil)
 

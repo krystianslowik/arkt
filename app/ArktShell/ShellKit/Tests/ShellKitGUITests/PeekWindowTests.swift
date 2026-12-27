@@ -398,6 +398,131 @@ final class PeekWindowTests: XCTestCase {
     harness.controller.close()
   }
 
+  /// #117: the engine brings a hidden Peek's tab forward (an extension's `chrome.tabs.update`): its source shows, the
+  /// Peek over it.
+  func testAHiddenPeekTheEngineActivatesComesBackOverItsSource() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    let session = try openPeek(harness, world)
+    harness.settle()
+    harness.controller.activate(node: world.today[0])
+    XCTAssertEqual(harness.peek.hiddenPeeks[session.source]?.tab, session.tab)
+
+    harness.engine.engineActivate(session.tab)
+    harness.settle()
+    XCTAssertEqual(harness.controller.currentTab, session.source)
+    XCTAssertEqual(harness.peek.session?.tab, session.tab)
+    XCTAssertTrue(harness.peek.hiddenPeeks.isEmpty)
+    XCTAssertEqual(harness.engine.activeTab(in: try XCTUnwrap(harness.controller.engineWindow)), session.tab)
+    harness.controller.close()
+  }
+
+  /// Both rows in a split, each with a Peek: one is open, the other waits hidden.
+  private func splitWithTwoPeeks(_ world: World) throws -> (Harness, open: PeekSession, source: TabID, hidden: TabID) {
+    let harness = Harness(world.sidebar, width: 1720, steppedMotion: true)
+    for node in world.today {
+      harness.controller.activate(node: node)
+      harness.peek.open(Self.atlas, from: try XCTUnwrap(harness.tab(node)))
+      harness.settle()
+    }
+    harness.controller.openInSplitView(world.today)
+    harness.layout()
+    harness.settle()
+    let open = try XCTUnwrap(harness.peek.session)
+    let hidden = try XCTUnwrap(harness.peek.hiddenPeeks.first)
+    XCTAssertEqual(harness.peek.hiddenPeeks.count, 1)
+    return (harness, open, hidden.key, hidden.value.tab)
+  }
+
+  /// The same in a split where the other pane has its Peek open: that one hides, and only that one.
+  func testAHiddenPeekTheEngineActivatesTakesTheOtherPanesPlace() throws {
+    let (harness, open, source, hidden) = try splitWithTwoPeeks(try Self.makeWorld())
+    harness.engine.engineActivate(hidden)
+    harness.settle()
+    XCTAssertEqual(harness.peek.session?.tab, hidden)
+    XCTAssertEqual(harness.controller.currentTab, source)
+    XCTAssertEqual(harness.peek.hiddenPeeks.mapValues(\.tab), [open.source: open.tab])
+    XCTAssertEqual(harness.engine.activeTab(in: try XCTUnwrap(harness.controller.engineWindow)), hidden)
+    harness.controller.close()
+  }
+
+  /// The other pane's Peek was closing: its close ends at once, onto the reopen stack, and it does not come back.
+  func testAHiddenPeekTheEngineActivatesEndsTheOtherPanesClose() throws {
+    let (harness, open, source, hidden) = try splitWithTwoPeeks(try Self.makeWorld())
+    let openSource = harness.controller.nodeByTab[open.source]
+    harness.peek.close(.control)
+    XCTAssertEqual(harness.peek.session?.phase, .closing)
+
+    harness.engine.engineActivate(hidden)
+    XCTAssertNil(harness.engine.snapshot(of: open.tab), "closed before its motion ended")
+    guard case .peek(let closed)? = harness.controller.reopenStack.items.last else {
+      return XCTFail("the closed Peek is on the reopen stack")
+    }
+    XCTAssertEqual(closed.sourceNode, openSource)
+    harness.settle()
+    XCTAssertEqual(harness.peek.session?.tab, hidden)
+    XCTAssertEqual(harness.controller.currentTab, source)
+    XCTAssertTrue(harness.peek.hiddenPeeks.isEmpty)
+    harness.controller.close()
+  }
+
+  /// The other pane's Peek was on its way into a tab: it gets there, and the hidden one stays hidden.
+  func testAHiddenPeekTheEngineActivatesLetsAnExpandFinish() throws {
+    let (harness, open, source, hidden) = try splitWithTwoPeeks(try Self.makeWorld())
+    harness.peek.openAsTab()
+    XCTAssertEqual(harness.peek.session?.phase, .expanding)
+
+    harness.engine.engineActivate(hidden)
+    XCTAssertEqual(harness.peek.session?.tab, open.tab)
+    XCTAssertEqual(harness.peek.session?.phase, .expanding)
+    harness.settle()
+    XCTAssertNil(harness.peek.session)
+    XCTAssertEqual(harness.controller.currentTab, open.tab, "the Peek became the tab in front")
+    XCTAssertNotNil(harness.controller.nodeByTab[open.tab])
+    XCTAssertEqual(harness.peek.hiddenPeeks.mapValues(\.tab), [source: hidden])
+    harness.controller.close()
+  }
+
+  /// After a close the engine may pick a hidden Peek's page as the next one: the shell's own page stays in front.
+  func testAHiddenPeekTheEnginePicksAfterACloseStaysHidden() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    let controller = harness.controller
+    controller.scheduleReactivationLapse = { _, _ in }
+    let session = try openPeek(harness, world)
+    harness.settle()
+    controller.activate(node: world.today[0])
+    controller.expectEngineReactivation()
+
+    harness.engine.engineActivate(session.tab)
+    XCTAssertEqual(controller.currentNode, world.today[0])
+    XCTAssertNil(harness.peek.session)
+    XCTAssertEqual(harness.peek.hiddenPeeks[session.source]?.tab, session.tab)
+    XCTAssertEqual(harness.engine.activeTab(in: try XCTUnwrap(controller.engineWindow)), controller.currentTab)
+    controller.close()
+  }
+
+  /// The same in a private window, whose pages have no rows.
+  func testAHiddenPrivatePeekTheEngineActivatesComesBackOverItsPage() throws {
+    let harness = Harness(try Self.makeWorld().sidebar)
+    let controller = harness.controller
+    controller.makeIncognito()
+    controller.openPrivately(Self.mail, inNewPage: true)
+    let source = try XCTUnwrap(controller.currentTab)
+    harness.peek.open(Self.atlas, from: source)
+    harness.settle()
+    let peek = try XCTUnwrap(harness.peek.session).tab
+    controller.openPrivately(Self.mail, inNewPage: true)
+    XCTAssertEqual(harness.peek.hiddenPeeks[source]?.tab, peek)
+
+    harness.engine.engineActivate(peek)
+    harness.settle()
+    XCTAssertEqual(controller.currentTab, source)
+    XCTAssertEqual(harness.peek.session?.tab, peek)
+    XCTAssertEqual(harness.engine.activeTab(in: try XCTUnwrap(controller.engineWindow)), peek)
+    controller.close()
+  }
+
   /// One hidden Peek per source tab; each comes back over its own source only.
   func testEachSourceKeepsItsOwnHiddenPeek() throws {
     let world = try Self.makeWorld()
@@ -603,6 +728,196 @@ final class PeekWindowTests: XCTestCase {
     XCTAssertEqual(harness.tab(panes[1]), session.tab, "the Peek's own tab is the right pane")
     XCTAssertEqual(harness.controller.currentTab, session.tab)
     XCTAssertFalse(harness.controller.rootView.split.isHidden)
+    harness.controller.close()
+  }
+
+  /// Where `card` is drawn, in the root view: its mask, moved by its layer's translation. The frame without a mask.
+  private func drawn(_ card: NSView, in root: NSView) throws -> CGRect {
+    let layer = try XCTUnwrap(card.layer)
+    guard let mask = layer.mask else { return root.convert(card.bounds, from: card) }
+    let parent = try XCTUnwrap(card.superview)
+    return root.convert(card.convert(mask.frame, to: parent).offsetBy(dx: layer.transform.m41, dy: layer.transform.m42),
+                        from: parent)
+  }
+
+  /// One frame of the motion, by hand: `expand` of the way, everything else as at the end.
+  private func showSlide(_ harness: Harness, _ expand: Double) {
+    harness.peek.animator.onFrame?(PeekScene([.expand: expand, .recede: 1, .scrim: 0, .controls: 0, .grabber: 0]))
+  }
+
+  /// #563: the source goes into the left pane while the Peek goes into the right one. Only layers move; both pages keep
+  /// their size until the split shows.
+  func testTheSourceSlidesIntoItsPaneTogetherWithThePeek() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar, steppedMotion: true)
+    let session = try openPeek(harness, world)
+    harness.settle()
+    let root = harness.controller.rootView
+    let card = root.card.frame
+    let pages = try [session.source, session.tab].map { try XCTUnwrap(harness.engine.contentView(for: $0)) }
+    let sizes = pages.map(\.frame.size)
+    harness.peek.addToSplitView()
+    XCTAssertEqual(try drawn(root.card, in: root).width, card.width, accuracy: 0.5, "starts where it is")
+
+    showSlide(harness, 0.5)
+    let half = try drawn(root.card, in: root)
+    XCTAssertEqual(half.minX, card.minX, accuracy: 0.5)
+    XCTAssertGreaterThan(half.width, card.width / 2)
+    XCTAssertLessThan(half.width, card.width)
+    harness.controller.rootView.needsLayout = true
+    harness.layout()
+    XCTAssertEqual(try drawn(root.card, in: root), half, "a layout pass on the way changes nothing")
+
+    showSlide(harness, 1)
+    let left = try drawn(root.card, in: root)
+    let right = try XCTUnwrap(harness.peek.overlay).card.frame
+    XCTAssertEqual(right.minX - left.maxX, root.split.gap, accuracy: 1)
+    XCTAssertEqual(pages.map(\.frame.size), sizes, "no page was resized on the way")
+
+    harness.settle()
+    harness.layout()
+    let panes = root.split.paneCards.map { root.convert($0.frame, from: root.split) }
+    XCTAssertEqual(panes[0].width, left.width, accuracy: 1, "the split shows where the cards arrived")
+    XCTAssertEqual(panes[1].minX, right.minX, accuracy: 1)
+    XCTAssertNil(root.card.layer?.mask)
+    XCTAssertTrue(CATransform3DIsIdentity(try XCTUnwrap(root.card.layer?.transform)))
+    harness.controller.close()
+  }
+
+  /// In a split every pane makes room: the ones before the new pane and the ones after it.
+  func testEveryPaneOfASplitMakesRoom() throws {
+    let (world, nodes) = try splitWorld()
+    let harness = Harness(world.sidebar, width: 1720, steppedMotion: true)
+    harness.controller.activate(node: nodes[0])
+    harness.layout()
+    try harness.click(Self.atlas, in: nodes[0], modifiers: .shift, disposition: .newWindow)
+    harness.settle()
+    let root = harness.controller.rootView
+    harness.peek.addToSplitView()
+    showSlide(harness, 1)
+    let left = try drawn(root.split.paneCards[0], in: root), right = try drawn(root.split.paneCards[1], in: root)
+    let middle = try XCTUnwrap(harness.peek.overlay).card.frame
+    XCTAssertEqual(middle.minX - left.maxX, root.split.gap, accuracy: 1)
+    XCTAssertEqual(right.minX - middle.maxX, root.split.gap, accuracy: 1)
+    root.split.needsLayout = true
+    harness.layout()
+    for card in root.split.paneCards {
+      let shift = try XCTUnwrap(card.closeButton?.layer).transform.m41
+      XCTAssertLessThan(shift, -1)
+      XCTAssertEqual(shift, try drawn(card, in: root).width - card.frame.width, accuracy: 1, "at the cropped edge")
+    }
+    harness.settle()
+    harness.layout()
+    for card in root.split.paneCards { XCTAssertEqual(try XCTUnwrap(card.closeButton?.layer).transform.m41, 0) }
+    XCTAssertEqual(root.split.paneCards.count, 3)
+    for card in root.split.paneCards { XCTAssertNil(card.layer?.mask) }
+    harness.controller.close()
+  }
+
+  /// Esc on the way turns both cards around: the Peek is open again, nothing was added, and it can be added after.
+  func testEscapeOnTheWayBringsThePeekBack() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar, steppedMotion: true)
+    let session = try openPeek(harness, world)
+    harness.settle()
+    let root = harness.controller.rootView
+    let overlay = try XCTUnwrap(harness.peek.overlay)
+    let rest = overlay.card.frame
+    harness.peek.addToSplitView()
+    showSlide(harness, 0.5)
+
+    XCTAssertTrue(harness.peek.handleEscape(in: session.tab))
+    XCTAssertEqual(harness.peek.session?.phase, .opening)
+    harness.settle()
+
+    XCTAssertEqual(harness.peek.session?.phase, .open)
+    XCTAssertEqual(overlay.card.frame, rest)
+    XCTAssertEqual(overlay.card.page?.frame.size, rest.size)
+    XCTAssertNil(overlay.card.surface.layer?.mask)
+    XCTAssertNil(root.card.layer?.mask, "the source is whole again")
+    XCTAssertTrue(root.split.isHidden)
+    XCTAssertEqual(try XCTUnwrap(root.card.layer?.transform).m11, 0.985, accuracy: 1e-6, "and set back under the Peek")
+
+    harness.peek.addToSplitView()
+    harness.settle()
+    XCTAssertFalse(root.split.isHidden)
+    harness.controller.close()
+  }
+
+  /// The same for Open as Tab: the Peek is open again and no row was added.
+  func testEscapeOnTheWayIntoATabBringsThePeekBack() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar, steppedMotion: true)
+    let session = try openPeek(harness, world)
+    harness.settle()
+    let overlay = try XCTUnwrap(harness.peek.overlay)
+    let rest = overlay.card.frame
+    let rows = harness.source.children(of: .today(world.space))
+    harness.peek.openAsTab()
+
+    XCTAssertTrue(harness.peek.handleEscape(in: session.tab))
+    harness.settle()
+
+    XCTAssertEqual(harness.peek.session?.phase, .open)
+    XCTAssertEqual(overlay.card.frame, rest)
+    XCTAssertNil(overlay.card.surface.layer?.mask)
+    XCTAssertEqual(harness.source.children(of: .today(world.space)), rows)
+    harness.controller.close()
+  }
+
+  /// While an expand turns back, the other command and a drag wait for the open Peek; the same command takes over.
+  func testWhileAnExpandTurnsBackOnlyTheSameCommandTakesOver() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar, steppedMotion: true)
+    let session = try openPeek(harness, world)
+    harness.settle()
+    let handle = try XCTUnwrap(harness.peek.overlay).dragHandle
+    harness.peek.addToSplitView()
+    XCTAssertTrue(harness.peek.handleEscape(in: session.tab))
+
+    harness.peek.openAsTab()
+    XCTAssertEqual(harness.peek.session?.phase, .opening, "the other command is ignored")
+    handle.onBegan?()
+    XCTAssertEqual(harness.peek.session?.phase, .opening, "and so is a drag")
+    harness.peek.addToSplitView()
+    XCTAssertEqual(harness.peek.session?.phase, .expanding, "the same command turns it around again")
+
+    XCTAssertTrue(harness.peek.handleEscape(in: session.tab))
+    harness.settle()
+    harness.peek.openAsTab()
+    XCTAssertEqual(harness.peek.session?.phase, .expanding, "at rest the other command works")
+    harness.controller.close()
+  }
+
+  /// The source's page closes on the way: no mask and no transform stay on the card.
+  func testTheSourceClosingOnTheWayLeavesAWholeCard() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar, steppedMotion: true)
+    let session = try openPeek(harness, world)
+    harness.settle()
+    harness.peek.addToSplitView()
+    showSlide(harness, 0.5)
+    harness.engine.closeTab(session.source)
+    XCTAssertNil(harness.peek.session)
+    let card = harness.controller.rootView.card
+    XCTAssertNil(card.layer?.mask)
+    XCTAssertTrue(CATransform3DIsIdentity(try XCTUnwrap(card.layer?.transform)))
+    harness.controller.close()
+  }
+
+  /// Reduce Motion: nothing slides; the Peek fades out, and the split fades in with both pages.
+  func testWithReduceMotionNothingSlidesIntoTheSplit() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar, reduceMotion: true, steppedMotion: true)
+    _ = try openPeek(harness, world)
+    harness.settle()
+    let root = harness.controller.rootView
+    harness.peek.addToSplitView()
+    showSlide(harness, 0.5)
+    XCTAssertNil(root.card.layer?.mask)
+    harness.settle()
+    XCTAssertFalse(root.split.isHidden)
+    XCTAssertNotNil(root.split.layer?.animation(forKey: "peekFadeIn"))
     harness.controller.close()
   }
 

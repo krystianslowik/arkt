@@ -5,6 +5,13 @@ import Testing
 @testable import Persistence
 
 struct RecoveryPageStateTests {
+  /// #612: as for the sidebar's tabs.
+  @Test func aUserNameAndPasswordAreNotRecorded() throws {
+    let url = try #require(URL(string: "https://someone:secret@example.invalid/a"))
+    let record = RecoveryPageRecord(title: "Peek", url: url, kind: .peek)
+    #expect(record.url.absoluteString == "https://example.invalid/a")
+  }
+
   @Test func recordsSurviveDatabaseReopenAndCleanQuitClearing() async throws {
     try await withTemporaryDirectory { directory in
       let url = directory.appendingPathComponent("Arkt.sqlite")

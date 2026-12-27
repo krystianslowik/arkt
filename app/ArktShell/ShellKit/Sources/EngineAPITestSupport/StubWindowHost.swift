@@ -16,6 +16,8 @@ public final class StubWindowHost: EngineWindowHosting {
   public var claims: [EngineCommand: CommandClaim] = [:]
   public private(set) var performed: [(EngineCommand, EngineDisposition)] = []
 
+  public var isPrivate = false
+
   public init() {}
 
   public func claim(_ command: EngineCommand) -> CommandClaim? { claims[command] }

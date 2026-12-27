@@ -51,6 +51,14 @@ struct TodayClearPolicyTests {
                                   playsMedia: { _ in false }) == [c, a, b])
   }
 
+  /// Whether there is anything to clear is asked at every Cmd-T (#561), so it must not go through a long Today list.
+  @Test func aLimitAsksNoRowAfterTheLastOneItTakes() {
+    var asked: [NodeID] = []
+    #expect(TodayClearPolicy.rows([a, b, c], scope: .all, limit: 1, isSelected: { _ in false },
+                                  playsMedia: { asked.append($0); return $0 == a }) == [b])
+    #expect(asked == [a, b])
+  }
+
   @Test func noRowsStayNoRows() {
     #expect(TodayClearPolicy.rows([], scope: .all, isSelected: { _ in false },
                                   playsMedia: { _ in false }).isEmpty)
