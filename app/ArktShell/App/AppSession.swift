@@ -820,9 +820,9 @@ final class AppSession {
 
   /// Writes what is pending: the archive outbox first (#213: the on-disk sidebar never gets ahead of the archive
   /// store; a Little Arkt entry that is slow or fails does not hold it back, #1138), then the sidebar, each bounded by
-  /// its own flush timeout (1 s, decision 11); favicons, the onboarding record, the archive thresholds and Boosts flush
-  /// concurrently, each with its own bound (#344, #1069). Last, and not part of the result, the entries of restored
-  /// items the sidebar now has leave the archive (#1071).
+  /// its own flush timeout (1 s, decision 11); favicons, the onboarding record, the archive thresholds, Boosts and the
+  /// tabs' lists flush concurrently, each with its own bound (#344, #1069, #612). Not part of the result: the favicons,
+  /// the tabs' lists and, last, the entries of restored items the sidebar now has, which leave the archive (#1071).
   func flush() async -> Bool {
     let favicons = Task { [faviconWriter] in
       if let faviconWriter { await faviconWriter.flush() }
@@ -851,19 +851,16 @@ final class AppSession {
   /// (#1070); then the archive outbox (#213, #1138: as in `flush()`), the sidebar, the archive thresholds (#1069), the
   /// Boosts (#645), the onboarding record (#1136), the tabs' lists (#612) and the archive entries of restored items
   /// (#1071). Each is bounded by its flush timeout while this thread waits; the thresholds, Boosts, the record and the
-  /// lists share one. Favicons are skipped (the engine fetches them again).
+  /// lists are written side by side and share one (`QuitSaves`). Favicons are skipped (the engine fetches them again).
   func flushBlocking() -> Bool {
     let recoverySaved = recoveryPages.flushBlocking()
     let archived = archive.flushBlocking()
     let sidebar = archived || !archive.holdsBackSidebar ? autosaver.flushBlocking() : false
-    // One second for all four: they do not depend on each other, and a logout does not wait for long.
-    let deadline = ContinuousClock.now + Self.thresholdFlushTimeout
-    let thresholdsSaved = archiveSettings.flushBlocking(atMost: Self.thresholdFlushTimeout)
-    let boostsSaved = boostSaver.flushBlocking(atMost: max(.zero, deadline - .now))
-    let onboardingSaved = onboardingRecords.flushBlocking(atMost: max(.zero, deadline - .now))
-    _ = tabHistories?.flushBlocking(atMost: max(.zero, deadline - .now))    // #612: not part of the result
+    // One second for all four: a logout does not wait for long.
+    let smallSaved = QuitSaves(thresholds: archiveSettings, boosts: boostSaver, onboarding: onboardingRecords,
+                               tabLists: tabHistories).flushBlocking(atMost: Self.thresholdFlushTimeout)
     if sidebar { archive.flushRemovalsBlocking() }      // #1071, last, as in `flush()`
-    return archived && sidebar && recoverySaved && thresholdsSaved && boostsSaved && onboardingSaved
+    return archived && sidebar && recoverySaved && smallSaved
   }
 
   static let faviconFlushTimeout: Duration = .seconds(1)
