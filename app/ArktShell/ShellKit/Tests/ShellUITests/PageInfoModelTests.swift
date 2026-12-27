@@ -228,12 +228,16 @@ struct PageInfoModelTests {
     ])
   }
 
-  @Test func resetQuestionShortensAVeryLongHostInTheMiddle() throws {
-    let host = String(repeating: "trail.", count: 38) + "fieldguide.example"
+  @Test func resetQuestionKeepsTheDomainOfAVeryLongHost() throws {
+    let host = "bank.example." + String(repeating: "trail.", count: 36) + "fieldguide.example"
     let title = try site(nil, host: host).resetQuestion.title
-    #expect(title.hasPrefix("Reset settings for trail.trail."))
+    #expect(title.hasPrefix("Reset settings for \u{2026}trail.trail."))
+    #expect(!title.contains("bank"))
     #expect(title.hasSuffix("fieldguide.example?"), "the end of the host says whose site it is")
     #expect(title.count < 110)
+    let longest = String(repeating: "abcdefg-", count: 7) + "google"
+    #expect(try site(nil, host: "www.\(longest).example").resetQuestion.title
+      == "Reset settings for \u{2026}\(longest).example?", "the longest label a domain can have fits")
   }
 
   // MARK: Words

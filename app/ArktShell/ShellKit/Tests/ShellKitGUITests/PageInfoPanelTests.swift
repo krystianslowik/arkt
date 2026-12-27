@@ -191,16 +191,52 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertLessThanOrEqual(view.connectionLabel.frame.maxX, view.bounds.width - PopoverMetrics.labelInset + 0.5)
   }
 
-  func testLongPunycodeHostTruncatesInTheMiddleInsideThePanel() throws {
-    let host = "xn--bergfhrer-verband-kartenarchiv-q9b-sektion-nordwest-archiv.example"
-    try open("https://\(host)/karten")
-    pressGlyph()
-    let view = try XCTUnwrap(view)
-    XCTAssertEqual(view.hostLabel.stringValue, host)
-    XCTAssertEqual(view.hostLabel.lineBreakMode, .byTruncatingMiddle)
+  /// A host too long for the panel loses labels from its start: its domain says whose site it is.
+  func testALongHostKeepsItsDomain() throws {
+    let host = "bank.example.sign-in.accounts-and-payments.customers.evil-login.example"
+    let view = try openPanel("https://\(host)/karten"), shown = view.hostLabel.stringValue
+    XCTAssertTrue(shown.hasPrefix("\u{2026}") && shown.hasSuffix(".evil-login.example"), shown)
+    XCTAssertFalse(shown.contains("bank"), shown)
+    try assertWholeInThePanel(view)
     XCTAssertEqual(view.hostLabel.toolTip, host)
-    XCTAssertLessThanOrEqual(view.hostLabel.frame.maxX, view.bounds.width - PopoverMetrics.labelInset + 0.5)
+    XCTAssertEqual(view.hostLabel.cell?.accessibilityValue() as? String, host)
+    XCTAssertEqual(view.hostLabel.baseWritingDirection, .leftToRight)
     XCTAssertEqual(panel.panel?.accessibilityLabel(), "Site controls for \(host)")
+
+    XCTAssertEqual(try openPanel("https://fieldguide.example/").hostLabel.stringValue, "fieldguide.example", "the next page starts from its own host")
+  }
+
+  /// A domain too long on its own loses the end of its own label, never its start, and keeps its suffix and port.
+  func testADomainTooLongForThePanelKeepsItsStartAndSuffix() throws {
+    let longest = String(repeating: "abcdefg-", count: 7) + "google"
+    XCTAssertLessThanOrEqual(longest.count, 63, "a label's limit")
+    let cases = [
+      ("accounts-sign-in-to-continue-with-your-google.example", "accounts-sign-in", "\u{2026}.example"),
+      ("\(longest).example", "abcdefg-", "\u{2026}.example"),
+      ("www.\(longest).example:8443", "abcdefg-", "\u{2026}.example:8443"),
+      ("xn--bergfhrer-verband-kartenarchiv-q9b-sektion-nordwest-archiv.example", "xn--bergf", "\u{2026}.example"),
+    ]
+    for (host, start, end) in cases {
+      let view = try openPanel("https://\(host)/"), shown = view.hostLabel.stringValue
+      XCTAssertTrue(shown.hasPrefix(start) && shown.hasSuffix(end), shown)
+      XCTAssertFalse(shown.contains("google"), shown)
+      try assertWholeInThePanel(view)
+    }
+  }
+
+  /// The panel on `address`, whether the last page's panel is still up or not.
+  private func openPanel(_ address: String) throws -> PageInfoPanelView {
+    try open(address)
+    if view == nil { pressGlyph() }
+    return try XCTUnwrap(view)
+  }
+
+  /// The label ends inside the panel and AppKit cuts nothing more from it.
+  private func assertWholeInThePanel(_ view: PageInfoPanelView, line: UInt = #line) throws {
+    let label = view.hostLabel
+    XCTAssertLessThanOrEqual(label.frame.maxX, view.bounds.width - PopoverMetrics.labelInset + 0.5, line: line)
+    let whole = try XCTUnwrap(label.cell).expansionFrame(withFrame: label.bounds, in: label)
+    XCTAssertTrue(whole.isEmpty, "cut once more: \(label.stringValue)", line: line)
   }
 
   func testTenPermissionsFitAndMoreScrollUnderAFixedFooter() throws {
