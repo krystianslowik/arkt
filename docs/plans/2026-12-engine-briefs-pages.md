@@ -283,7 +283,7 @@ while Settings is the only writer. (proposal)
 **Smoke:** a page on `127.0.0.1` embeds a frame from `localhost` that sets a `SameSite=None; Secure` cookie (over https,
 or it is refused for another reason). Expect it missing with the switch on and present after switching off, with no
 relaunch. Restart with the same profile and read the value back. Then load a second profile and create a third: both follow the
-switch. Contract rule 32 covers the values and both clears of section 3.
+switch. Contract rule 32 covers the values, not the clears of section 3.
 
 **Shell:** one row in Settings > Privacy, joining "Reset all settings" (#617). This also creates the engine preferences
 bridge of `docs/design/settings.md`, section 8, which brief 7 reuses. The maintainer's real `args.gn` and environment
