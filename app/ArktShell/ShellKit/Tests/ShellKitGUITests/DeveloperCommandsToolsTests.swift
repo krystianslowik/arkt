@@ -123,13 +123,30 @@ final class DeveloperCommandsToolsTests: DockedToolsTestCase {
     XCTAssertTrue(engine.hasOpenTools(tab))
   }
 
-  /// A sheet on the window is answered first.
-  func testASheetOnLittleArktTurnsTheCommandsOff() throws {
-    let (little, _) = try openLittleArkt()
-    defer { little.window.close() }
+  private func makeSheet() -> NSWindow {
     let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: .titled,
                          backing: .buffered, defer: true)
     sheet.isReleasedWhenClosed = false
+    return sheet
+  }
+
+  /// A sheet on the window is answered first.
+  func testASheetOnABrowserWindowTurnsTheCommandsOff() throws {
+    let controller = makeWindow()
+    let tab = try shown(controller, world.today[0])
+    engine.navigate(tab, to: try XCTUnwrap(URL(string: "https://fieldguide.example/")))
+    let window = try XCTUnwrap(controller.window), sheet = makeSheet()
+    XCTAssertEqual(Self.items.map(controller.validateMenuItem), [true, true, true])
+    window.beginSheet(sheet)
+    XCTAssertEqual(Self.items.map(controller.validateMenuItem), [false, false, false])
+    window.endSheet(sheet)
+    XCTAssertEqual(Self.items.map(controller.validateMenuItem), [true, true, true])
+  }
+
+  func testASheetOnLittleArktTurnsTheCommandsOff() throws {
+    let (little, _) = try openLittleArkt()
+    defer { little.window.close() }
+    let sheet = makeSheet()
     little.window.beginSheet(sheet)
     XCTAssertEqual(Self.items.map(little.validateMenuItem), [false, false, false])
     little.window.endSheet(sheet)
