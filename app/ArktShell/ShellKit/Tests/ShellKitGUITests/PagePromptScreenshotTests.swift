@@ -80,6 +80,8 @@ final class PagePromptScreenshotTests: XCTestCase {
     controller.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     controller.window?.setFrame(NSRect(x: 80, y: 80, width: stacked ? 900 : 1080, height: stacked ? 560 : 720),
                                 display: true)
+    controller.window?.stayUnderTheDesktop()
+    controller.pagePrompts.secondsSinceKey = { 0 }     // a sheet leaves the keyboard where it is
     controller.showWindow(nil)
     controller.activate(node: node)
     controller.rootView.layoutSubtreeIfNeeded()
@@ -91,14 +93,7 @@ final class PagePromptScreenshotTests: XCTestCase {
 
   /// The window with its child windows.
   private func save(_ controller: ShellWindowController, _ name: String) throws {
-    let window = try XCTUnwrap(controller.window), folder = try XCTUnwrap(folder)
-    let capture = Process()
-    capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-    capture.arguments = ["-x", "-o", "-l", String(window.windowNumber),
-                         folder.appendingPathComponent("\(name).png").path]
-    try capture.run()
-    capture.waitUntilExit()
-    XCTAssertEqual(capture.terminationStatus, 0)
+    try XCTUnwrap(controller.window).writePicture(to: XCTUnwrap(folder).appendingPathComponent("\(name).png"))
   }
 
   func testPagePromptShots() throws {
@@ -113,7 +108,6 @@ final class PagePromptScreenshotTests: XCTestCase {
         settle(1.2)
         if shot.focusesLink {
           let sheet = try XCTUnwrap(controller.pagePrompts.sheet(for: tab))
-          sheet.panel.makeKey()
           sheet.panel.makeFirstResponder(try XCTUnwrap(sheet.view.linkText.links.first))
           settle(0.3)
         }

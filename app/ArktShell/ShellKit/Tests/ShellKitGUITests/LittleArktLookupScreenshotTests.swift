@@ -16,45 +16,48 @@ final class LittleArktLookupScreenshotTests: XCTestCase {
     try FileManager.default.createDirectory(at: URL(fileURLWithPath: path), withIntermediateDirectories: true)
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    NSApp.activate()
   }
 
   private func settle(_ seconds: TimeInterval = 0.6) {
     RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
   }
 
-  /// The window as on screen (no shadow margin), through `screencapture -l`.
   private func save(_ window: NSWindow, _ name: String) throws {
-    let folder = try XCTUnwrap(folder)
-    let file = folder.appendingPathComponent("\(name).png")
-    let capture = Process()
-    capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-    capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), file.path]
-    try capture.run()
-    capture.waitUntilExit()
-    XCTAssertEqual(capture.terminationStatus, 0)
+    settle()
+    try window.writePicture(to: XCTUnwrap(folder).appendingPathComponent("\(name).png"))
   }
 
+  private static let tabs = [
+    ("Git - Branches in a Nutshell", "git-scm.com/book/en/v2"), ("acme/atlas: pull requests", "github.com/acme/atlas"),
+    ("Layout and typography research for the redesign of the long reading view", "docs.example.com/git/layout"),
+    ("\u{30EC}\u{30A4}\u{30A2}\u{30A6}\u{30C8}\u{8CC7}\u{6599} git", "layout.example.jp/git"),
+    ("Release checklist", "git.example.com/acme/release"), ("Train times", "tram.example/lines"),
+  ]
+
+  /// The bar without `show`, which would take the keyboard and stand over everything. So its field has no caret.
   func testLookupBarShots() throws {
-    let bar = LittleArktLookupController()
-    let hosts = ["git-scm.com/book/en/v2", "github.com/acme/atlas", "docs.example.com/git", "linear.app/acme/git",
-                 "mail.example.com/git", "maps.example.com/git"]
-    bar.openTabsProvider = {
-      hosts.map { .init(node: NodeID(), title: "Notes on \($0)", url: URL(string: "https://\($0)")!) }
-    }
-    for (name, solid) in [("light", false), ("dark", false), ("solid", true)] {
-      bar.appearance = { NSAppearance(named: name == "dark" ? .darkAqua : .aqua)! }
+    let screen = try XCTUnwrap(NSScreen.main)
+    for (name, solid) in [("light", false), ("dark", false), ("solid-light", true), ("solid-dark", true)] {
+      let bar = LittleArktLookupController()
+      bar.openTabsProvider = {
+        Self.tabs.map { .init(node: NodeID(), title: $0.0, url: URL(string: "https://\($0.1)")!) }
+      }
+      let flavor = name.hasSuffix("dark") ? ThemeFlavor.dark : .light
+      bar.panel.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
       bar.barView.reduceTransparency = { solid }
-      bar.show(on: NSScreen.main)
-      settle()
-      try save(bar.panel, "lookup-empty-\(name)")
-      bar.setQueryForTesting("git")
-      settle()
-      try save(bar.panel, "lookup-results-\(name)")
-      bar.setQueryForTesting("git-scm.com/book")
-      settle()
-      try save(bar.panel, "lookup-address-\(name)")
-      bar.hide()
+      bar.barView.apply(flavor: flavor)
+      bar.panel.stayUnderTheDesktop()
+      bar.panel.isPresented = true
+      for (state, query) in [("empty", ""), ("results", "git"), ("address", "git-scm.com/book"),
+                             ("nothing", "sourdough")] {
+        bar.setQueryForTesting(query)
+        bar.panel.setFrame(LittleArktLookup.frame(in: screen.visibleFrame, rowCount: bar.results.count), display: true)
+        bar.barView.needsLayout = true
+        bar.panel.orderFrontRegardless()
+        try save(bar.panel, "lookup-\(state)-\(name)")
+      }
+      bar.panel.isPresented = false
+      bar.panel.orderOut(nil)
     }
   }
 
@@ -64,14 +67,17 @@ final class LittleArktLookupScreenshotTests: XCTestCase {
     let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
     defer { UserDefaults().removePersistentDomain(forName: name) }
     let settings = AppSettings(defaults: defaults)
-    let controller = SettingsWindowController(settings: settings, services: SettingsServices())
-    controller.show(pane: .general)
-    settle()
-    let window = try XCTUnwrap(controller.window)
-    try save(window, "settings-links")
-    settings.applyLittleArktHotKeyState(.taken)
-    settle()
-    try save(window, "settings-links-conflict")
-    controller.close()
+    for flavor in ["light", "dark"] {
+      let controller = SettingsWindowController(settings: settings, services: SettingsServices())
+      let window = try XCTUnwrap(controller.window)
+      window.appearance = NSAppearance(named: flavor == "dark" ? .darkAqua : .aqua)
+      window.stayUnderTheDesktop()
+      settings.applyLittleArktHotKeyState(.off)
+      controller.show(pane: .general)
+      try save(window, "settings-links-\(flavor)")
+      settings.applyLittleArktHotKeyState(.taken)
+      try save(window, "settings-links-conflict-\(flavor)")
+      controller.close()
+    }
   }
 }
