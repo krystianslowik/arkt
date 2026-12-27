@@ -469,6 +469,7 @@ The hard case is a page control that uses dragging itself, such as a slider at t
   ([`OnIsCapturingWindowChanged`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/media/webrtc/media_stream_capture_indicator.h#64) and its two neighbors), and
   `IsCapturingTab`, `IsCapturingWindow` and `IsCapturingDisplay` give the state. "Window" also stands for shared desktop sound.
   `StopMediaCapturing` with `kDisplayMedia` ends only the sharing. (read in source)
+- An extension that records a tab is not reported here. (read in source by the engine lane)
 - `IsBeingMirrored` is the other direction: this tab is what is being shared. (read in source)
 
 **Facade:** event 42, `MediaUseChanged`, and `mediaUse` on the tab: camera, microphone and screen, any of them together.
@@ -496,9 +497,10 @@ yet, so every name here is an assumption.
 - **Picture in Picture:** whether the page has a video that can leave it, whether that video is out now, and a command for
   both directions. The command comes from a menu, so the page must see a user action. (assumption)
 
-**Facade:** event `PlaybackChanged` (43 is a placeholder until the number is confirmed), `playback` on the tab with both
-values, `setPlaying:` and `setPictureInPicture:`. A command that does not fit the state does nothing. Each change comes back
-as the event, also one the page or Chromium's own window made. Contract rule 45 covers it.
+**Facade:** event 44, `MediaPlaybackChanged`, `playback` on the tab with both values, `setPlaying:` and
+`setPictureInPicture:`. A command that does not fit the state does nothing. Each change comes back as the event, also one
+the page or Chromium's own window made. Contract rule 45 covers it. Make the new header members optional: an engine without
+them counts as "none" and "unavailable".
 
 **Until then** the engine offers no `media` object. The shell then hides the menu bar item, and has no tray and no signs.
 
