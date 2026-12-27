@@ -241,10 +241,11 @@ public protocol EngineSiteSettings: AnyObject {
   func pageInfo(of tab: TabID) -> PageInfo?
   /// Every site of the normal profile with something of its own (`SitePermissions`), sorted by host.
   func sitesWithPermissions() -> [SitePermissions]
-  /// Sets one permission of the site in the profile of `tab`. A setting the permission does not offer, or the one it
-  /// already has, or any setting of a managed permission (`SitePermission.isManaged`), changes nothing and announces
-  /// nothing, unless it ends a pause (`SitePermission.isBlockedAfterUnansweredQuestions`); a change is announced with
-  /// `.pageInfoChanged` on every tab of the site in that profile.
+  /// Sets one permission of the site in the profile of `tab`. A setting the permission does not offer changes nothing
+  /// and announces nothing, and neither does any setting of a managed permission (`SitePermission.isManaged`): what
+  /// lies under the policy stays, a pause too. The setting it already has changes nothing either, unless it ends a
+  /// pause (`SitePermission.isBlockedAfterUnansweredQuestions`). A change is announced with `.pageInfoChanged` on every
+  /// tab of the site in that profile.
   func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String,
                      from tab: TabID)
   /// Turns Auto Picture in Picture on or off for the site in the profile of `tab` (#651). The value it already has

@@ -134,7 +134,7 @@ extension InMemoryEngine: EngineSiteSettings {
 
   public func sitesWithPermissions() -> [SitePermissions] {
     let origins = otherPermissionOrigins.union(siteExceptions.keys).union(managedPermissions.keys)
-      .union(pausedPermissions.keys)
+      .union(pausedPermissions.keys.filter { !ownKinds($0).isEmpty })
       .union(defaultAutoPictureInPicture == nil ? [] : Array(autoPictureInPictureExceptions.keys))
     return origins.map { origin in
       SitePermissions(origin: origin, host: Self.host(ofOrigin: origin),

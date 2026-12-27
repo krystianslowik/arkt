@@ -52,8 +52,14 @@ public struct SiteDataDrivers {
         guard let engine = engine as? InMemoryEngine else { return nil }
         if engine.windowHostProvider == nil { engine.windowHostProvider = { _ in StubWindowHost() } }
         let profile = owner == .otherProfile ? EngineProfileID("other") : InMemoryDataOwner.normal.profile
-        return engine.openEngineWindow(EngineWindowRequest(kind: .page, profile: profile,
-                                                           isOffTheRecord: owner == .privateWindow))
+        // A window of a profile that is not open would be one of Default.
+        guard await engine.openProfile(profile) else { return nil }
+        let window = engine.openEngineWindow(EngineWindowRequest(kind: .page, profile: profile,
+                                                                 isOffTheRecord: owner == .privateWindow))
+        if let window, engine.profile(of: window) != profile {
+          throw ContractViolation(description: "the window for \(owner) is not in the profile \(profile.rawValue)")
+        }
+        return window
       },
       page: { host in URL(string: "https://\(host)/")! },
       store: { engine, kind, hosts, window in try commands(engine).setHosts(hosts, with: kind, in: window) },

@@ -966,7 +966,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     if request.isOffTheRecord || request.openerWindow.map(inMemoryBoosts.excludedWindows.contains) == true {
       inMemoryBoosts.exclude(window)
     }
-    dataOwners[window] = InMemoryDataOwner(profile: request.profile, isPrivate: request.isOffTheRecord)
+    dataOwners[window] = InMemoryDataOwner(profile: profile, isPrivate: request.isOffTheRecord)
     if let url = request.initialURL {
       insertTab(url: url, window: window, opener: nil, origin: .engine, activate: true)
     }

@@ -502,6 +502,16 @@ final class SiteSettingsWindowTests: XCTestCase {
     XCTAssertNil(controller.siteSettingsView?.openDetails?.rows.first?.note)
   }
 
+  /// An engine that reports a policy and a pause: the row shows the policy's setting, not "Paused".
+  func testAManagedPermissionIsNotShownAsPaused() {
+    let camera = SitePermission(kind: .camera, title: "Camera", setting: .allow, isDefault: false, isManaged: true,
+                                isBlockedAfterUnansweredQuestions: true)
+    let row = SitePermissionSettingRow(camera, site: "fieldguide.example")
+    XCTAssertEqual(row.popUp.selectedTitle, "Allow")
+    XCTAssertEqual(row.note?.stringValue, PageInfoModel.managedNote)
+    XCTAssertFalse(row.popUp.isEnabled)
+  }
+
   func testAutoPictureInPictureHasASwitchUnderThePermissions() throws {
     let engine = engine()
     engine.defaultAutoPictureInPicture = true

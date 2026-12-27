@@ -232,6 +232,15 @@ struct PageInfoModelTests {
     #expect(denied.accessibilityLabel == "Location, turned off in macOS")
   }
 
+  /// An engine that reports both: the policy decides, so the row is not a paused one.
+  @Test func aManagedPermissionIsNeverPaused() throws {
+    let camera = SitePermission(kind: .camera, title: "Camera", setting: .allow, isDefault: false, isManaged: true,
+                                isBlockedAfterUnansweredQuestions: true)
+    let row = try #require(PageInfoModel(info(.secure, permissions: [camera]))?.rows.first)
+    #expect(!row.isPaused && row.setting == .allow)
+    #expect(row.note == PageInfoModel.managedNote && row.noteHelp == nil)
+  }
+
   @Test func resetQuestionNamesWhatThePanelShows() throws {
     let question = try site(SiteSwitch(isOn: true, isDefault: true)).resetQuestion
     #expect(question.title == "Reset settings for fieldguide.example?")

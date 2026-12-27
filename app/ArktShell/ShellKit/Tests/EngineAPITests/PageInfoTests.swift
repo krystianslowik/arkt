@@ -450,6 +450,15 @@ struct PageInfoTests {
 
   /// A managed setting wins over a pause (#629), and neither a choice nor a reset without a tab changes it. The pause is
   /// back once the setting is the user's again.
+  /// A pause counts only while the setting would be Ask: alone on another permission it does not list the site.
+  @Test func aPauseThatDoesNotCountListsNoSite() {
+    let engine = InMemoryEngine()
+    engine.pausePermission(.sound, forOrigin: "https://alpha.example")
+    #expect(engine.sitesWithPermissions().isEmpty)
+    engine.pausePermission(.camera, forOrigin: "https://beta.example")
+    #expect(engine.sitesWithPermissions().map(\.origin) == ["https://beta.example"])
+  }
+
   @Test func aManagedSettingWinsOverAPause() throws {
     let engine = InMemoryEngine()
     let origin = "https://fieldguide.example"

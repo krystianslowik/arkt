@@ -86,7 +86,7 @@ struct PageInfoModel: Equatable {
       options = permission.options.map { Option(setting: $0, title: PageInfoModel.title(of: $0)) }
       systemBlock = deniedInMacOS
       isManaged = permission.isManaged
-      isPaused = permission.isBlockedAfterUnansweredQuestions
+      isPaused = permission.isBlockedAfterUnansweredQuestions && !permission.isManaged
     }
   }
 
