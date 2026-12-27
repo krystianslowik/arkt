@@ -188,6 +188,13 @@ public enum EngineEvent: Equatable, Sendable {
   /// the connection's state changed without a navigation (mixed content appeared), or the site data count arrived.
   case pageInfoChanged(TabID)
 
+  // MARK: Docked Developer Tools (#996, EngineDockedTools.swift)
+
+  /// The tab's docked tools came, went, changed sides or moved their divider: the shell reads `dockedTools(of:)` again.
+  /// Before tools go, the engine takes their view out of its superview (contract rule 39). Nothing announces a tab
+  /// switch.
+  case dockedToolsChanged(TabID)
+
   public var tabID: TabID {
     switch self {
     case .tabCreated(let id), .tabClosed(let id, _), .urlChanged(let id, _), .titleChanged(let id, _),
@@ -197,7 +204,7 @@ public enum EngineEvent: Equatable, Sendable {
          .findResult(let id, _, _, _, _), .targetURLChanged(let id, _):
       return id
     case .tabCrashed(let id, _), .tabRecovered(let id), .zoomChanged(let id, _, _), .tabFullscreenChanged(let id, _),
-         .pageInfoChanged(let id):
+         .pageInfoChanged(let id), .dockedToolsChanged(let id):
       return id
     case .dialogRequested(let dialog):
       return dialog.tab
@@ -261,6 +268,14 @@ public protocol EngineClient: AnyObject {
   func goToHistory(_ id: TabID, offset: Int)
   /// The tab's back and forward entries (nearest-first); nil once closed (#81, GS-024, GS-025, contract rule 9).
   func history(of id: TabID) -> TabHistory?
+  /// The tab's whole list, the page it shows included (#612); nil for an unknown tab and one without a page.
+  func historyList(of id: TabID) -> TabHistoryList?
+  /// Whether `createTab(history:in:)` is available (#612). While it is not, the shell saves no lists.
+  var restoresTabHistory: Bool { get }
+  /// Opens a tab with a saved list (contract rule 37, #612). It shows the current entry, loads it when it is first
+  /// shown, and loads no other entry before the user goes there. Nil, and no tab, for an index outside the list and
+  /// where `restoresTabHistory` is false.
+  @discardableResult func createTab(history: TabHistoryList, in window: EngineWindowID) -> TabID?
   /// Creates a new tab copying `id`'s current URL, title and back/forward history (#81, GS-026, BH-027, contract rule
   /// 10), in `id`'s window; nil when `id` is unknown or closed.
   @discardableResult func duplicateTab(_ id: TabID) -> TabID?
@@ -354,6 +369,12 @@ public protocol EngineClient: AnyObject {
   /// of its own, the same each time while it is open. Nil while the profile is not open: this never opens one. Default
   /// answer: nil for every profile but Default.
   func browsingHistory(of profile: EngineProfileID) -> (any EngineBrowsingHistory)?
+
+  // MARK: Docked Developer Tools (#996, EngineDockedTools.swift)
+
+  /// Developer Tools docked in the page's card; nil for an engine whose tools are always in their own window. Default:
+  /// nil.
+  var dockedTools: (any EngineDockedTools)? { get }
 
   /// Ordered, main-thread delivery of every event. Delivery is synchronous, except that an
   /// event emitted from inside a handler is queued behind the event being delivered, so it

@@ -9,6 +9,10 @@ extension EngineProfileID {
 
 /// The answers of an engine with one profile: Default is open, no other can be, and every window is in front.
 extension EngineClient {
+  /// The engine profile that has the data of the sidebar's `profile`: Default for every one while the engine has no
+  /// other (#101).
+  public func dataProfile(of profile: EngineProfileID) -> EngineProfileID { offersProfiles ? profile : .default }
+
   public func isProfileOpen(_ profile: EngineProfileID) -> Bool { profile == .default }
 
   public func openProfile(_ profile: EngineProfileID) async -> Bool { isProfileOpen(profile) }

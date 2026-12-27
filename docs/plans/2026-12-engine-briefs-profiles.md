@@ -584,23 +584,37 @@ Only a visible tab loads ([browser_tabrestore.cc:113]) (read). A background tab 
 shows it (assumed), which also makes a restart cheap.
 
 **Leave the page state out.** `PageState` ([page_state.h:30]) holds form values and scroll positions. Chromium removes
-password data only for entries with post data (read). Saved in our database, it would be a new kind of private data on
-disk, and in backups too. Without it, Chromium builds the state from the address: Back works, pages open at the top, and
+password data only for entries with post data (read). Saved with the list, it would be a new kind of private data on
+disk. Without it, Chromium builds the state from the address: Back works, pages open at the top, and
 an entry that was a form post loads as a plain address (read).
 
 **Traps**
 
 - An index out of range makes `Restore` return without doing anything (read). Check it and the count in the facade.
-- The addresses come from our database, not from Chromium. Apply the same filter as `navigateToURL:` and drop the rest,
+- The addresses come from our own file, not from Chromium. Apply the same filter as `navigateToURL:` and drop the rest,
   correcting the index.
 - With `from_session_restore = false` and an active tab, the function activates the window (read).
 - `GetURL()` and the virtual address can differ, for example on a new tab page (read). Save what the menus show today.
 - Chromium limits a tab's list to 50 entries (`kMaxSessionHistoryEntries`) (read). Limit it on our side as well, around
   the current entry.
 
-**Shell.** Save the list with the tab's session record, off the main thread, with the existing delayed save. A restored
+**Shell.** Save the lists in a small database file of their own, off the main thread and with a delay: not in our
+database, whose backups would keep deleted addresses. Time Machine leaves the file out. A restored
 row that was never shown keeps its saved list; do not overwrite it with an empty one. Never save lists of private or
 Blank windows. Clear history must clear the saved lists too, or the menus show deleted addresses.
+
+**Deletions the shell does not make.** The shell takes a page out of the saved lists when it is deleted in the Library.
+An extension can delete from the history too (`chrome.history`), and Chromium itself drops old visits. Rows that are not
+open would keep such a page. The engine must report deletions (`HistoryServiceObserver::OnHistoryDeletions`), and say
+which are only visits that got too old: those stay in the lists. A deletion of all history names no addresses.
+
+**Entries without a time.** `NavigationEntryRemover` takes deleted pages out of the lists of open tabs, but never the
+page shown (read). For a time range it compares the time of each entry. Our lists store none, and a restored
+entry has none until it loads (read), so it stays in the Back menu after a deletion by time. The engine has to take such
+entries out itself.
+
+**Addresses with a user name and password.** The saved lists hold them without. `visited(among:)` should name a page
+whether or not its address in the history has them.
 
 **Test.** Contract check for both fakes: create with five entries at index 2; back has two, forward has two. Smoke:
 visit four loopback pages, go back one, quit, start; both menus are right; Back loads the page; the server log shows no

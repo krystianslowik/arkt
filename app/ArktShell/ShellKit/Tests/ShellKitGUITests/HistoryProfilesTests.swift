@@ -288,9 +288,10 @@ final class HistoryProfilesTests: XCTestCase {
     XCTAssertNil(section.shownProfile)
     XCTAssertTrue(section.profilePopUp.isHidden)
 
-    window.orderFront(nil)
     NotificationCenter.default.post(name: NSWindow.didDeminiaturizeNotification, object: NSWindow())
-    XCTAssertTrue(pages.isEmpty, "another window came back")
+    XCTAssertEqual(section.load.phase, .firstPage(changed: false), "another window came back: nothing is read")
+    XCTAssertTrue(pages.isEmpty)
+    window.orderFront(nil)
     NotificationCenter.default.post(name: NSWindow.didDeminiaturizeNotification, object: window)
     await section.pendingLoad?.value
     XCTAssertEqual(pages, ["home", "shared"])
@@ -314,17 +315,31 @@ final class HistoryProfilesTests: XCTestCase {
     XCTAssertTrue(section.emptyState.isHidden, "and no word about a failure")
   }
 
-  func testAMinimizedLibraryReadsWhatChangedMeanwhile() async throws {
+  /// The same after the app was hidden.
+  func testAMinimizedOrHiddenLibraryReadsWhatChangedMeanwhile() async throws {
     try await open()
     let window = try XCTUnwrap(library.window)
-    window.orderOut(nil)
-    visit("new", in: .default, hoursAgo: 0)
-    await section.pendingLoad?.value
-    XCTAssertEqual(pages, ["home", "shared"])
-    window.orderFront(nil)
-    NotificationCenter.default.post(name: NSWindow.didDeminiaturizeNotification, object: window)
-    await section.pendingLoad?.value
-    XCTAssertEqual(pages, ["new", "home", "shared"])
+    var expected = ["home", "shared"]
+    for (index, back) in [NSWindow.didDeminiaturizeNotification, NSApplication.didUnhideNotification].enumerated() {
+      window.orderOut(nil)
+      visit("new\(index)", in: .default, hoursAgo: 0.5 - Double(index) / 10)
+      await section.pendingLoad?.value
+      XCTAssertEqual(pages, expected)
+      window.orderFront(nil)
+      NotificationCenter.default.post(name: back, object: nil)
+      await section.pendingLoad?.value
+      expected.insert("new\(index)", at: 0)
+      XCTAssertEqual(pages, expected)
+    }
+  }
+
+  /// Another profile's list was read at another time (#631): its Delete Day must not go by the old one.
+  func testTheTimeOfTheReadGoesWithTheProfile() async throws {
+    try await open()
+    XCTAssertNotNil(section.listRead)
+    holdsOpening = true
+    await pick(1)
+    XCTAssertNil(section.listRead)
   }
 
   /// A read of the old profile that comes back late.

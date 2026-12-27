@@ -245,9 +245,9 @@ final class HistoryRowCellView: NSTableCellView, LibraryRowCell {
     let title = HistoryText.title(of: visit)
     let host = HistoryText.host(of: visit.url)
     let secondary = ShellTokens.secondaryText.resolve(flavor)
-    titleView.show(title, marks: query.matches(in: title), font: ShellType.rowTitle.font,
+    titleView.show(title, marks: query.matches(inTitle: title), font: ShellType.rowTitle.font,
                    color: ShellTokens.primaryText.resolve(flavor), flavor: flavor)
-    hostView.show(host, marks: query.matches(in: host), font: ShellType.caption.font, color: secondary,
+    hostView.show(host, marks: query.matches(inAddress: host), font: ShellType.caption.font, color: secondary,
                   flavor: flavor)
     timeWidth = clock.width
     timeField.stringValue = clock.time(visit.visited)

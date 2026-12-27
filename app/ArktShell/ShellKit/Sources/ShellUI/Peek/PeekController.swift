@@ -266,6 +266,7 @@ public final class PeekController {
     shell.beginPageChange()
     defer { shell.endPageChange() }
     if hiddenPeeks[source] != nil { closeHidden(of: source, withSource: false) }   // one Peek per source
+    shell.engine.dockedTools?.setDockingAllowed(false, in: tab)    // #996: a Peek's tools have their own window
     let overlay = makeOverlay()
     overlay.card.mount(page)
     let geometry = overlay.geometry ?? PeekLayout.compute(content: shell.rootView.card.frame)
@@ -944,6 +945,7 @@ public final class PeekController {
     shell.nodeByTab[tab] = node
     shell.sidebarController.markLoaded(node: node)
     if let snapshot = shell.engine.snapshot(of: tab) { shell.showAudio(of: snapshot, in: node) }   // #364
+    shell.saveTabHistory(of: node)                                                                   // #612
   }
 
   private func pageInfo(_ session: PeekSession) -> (URL, String) {

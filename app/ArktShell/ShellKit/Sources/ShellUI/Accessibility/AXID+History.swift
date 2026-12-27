@@ -11,7 +11,7 @@ extension AXID {
     /// Open on the selected row.
     public static let open = "history.open"
     public static let search = "history.search"
-    /// The Show pop-up. Label: "Show: All history".
+    /// The Show pop-up. Label: "Show"; value: "All history".
     public static let source = "history.source"
     /// The profile picker beside the search field. Label: "Profile: Work".
     public static let profile = "history.profile"

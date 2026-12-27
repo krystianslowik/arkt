@@ -27,7 +27,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   /// "3 results", beside the pop-up.
   let resultsLabel = TokenLabel(labelWithString: "")
   let openPill = ArchivePillButton(style: .primary, title: "Open", metrics: .small)
-  let clearLink = ArchiveLinkButton(style: .secondary, title: "Clear browsing data...", fontSize: 13)
+  let clearLink = ArchiveLinkButton(style: .secondary, title: "Clear Browsing Data...", fontSize: 13)
   let footerLabel = TokenLabel(labelWithString: "")
   let emptyState = ArchiveEmptyStateView(frame: .zero)
   let tryAgainPill = ArchivePillButton(style: .neutral, title: "Try Again")
@@ -104,6 +104,8 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   private var waitingRefresh: Int?
   /// What the rows on screen are the answer to: `query`, except until a new one is read. Delete goes by this one.
   private var shownQuery = BrowsingHistoryQuery()
+  /// When the first page of that list was asked for, and when it came.
+  private(set) var listRead: (asked: Date, came: Date)?
   private var failed = false
   /// Every page of the history, the ones that match the query, and the imported ones; nil until counted.
   private(set) var total: Int?
@@ -160,12 +162,11 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
         [weak self] _ in MainActor.assumeIsolated { self?.clockDidChange() }
       })
     }
-    clockObservers.append(NotificationCenter.default.addObserver(
-      forName: NSWindow.didDeminiaturizeNotification, object: nil, queue: .main
-    ) { [weak self] notification in
-      let window = (notification.object as? NSWindow).map(ObjectIdentifier.init)
-      MainActor.assumeIsolated { self?.windowDidComeBack(window) }
-    })
+    for name in [NSWindow.didDeminiaturizeNotification, NSApplication.didUnhideNotification] {
+      clockObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) {
+        [weak self] _ in MainActor.assumeIsolated { self?.windowMayBeBack() }
+      })
+    }
   }
 
   isolated deinit { clockObservers.forEach(NotificationCenter.default.removeObserver) }
@@ -221,16 +222,19 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
 
   private func readFirstPage(generation: Int, isNewQuery: Bool) async {
     guard load.accepts(generation: generation) else { return }
+    var asked = now()
     var page = await read(after: nil, limit: HistoryMetrics.pageSize)
     // The history changed while the page was read: read it again before the load ends.
     while load.accepts(generation: generation), load.phase == .firstPage(changed: true) {
       load.send(.readingChange)
+      asked = now()
       page = await read(after: nil, limit: HistoryMetrics.pageSize)
     }
     guard load.accepts(generation: generation) else { return }
     load.send(.landed(generation: generation, failed: page == nil))
     if isNewQuery { crossfade() }
     shownQuery = query
+    listRead = (asked, came: now())
     // Rows of another query are no answer to this one, so a failure does not leave them there.
     show(page ?? BrowsingHistoryPage(), failed: page == nil)
     if isNewQuery { table.scrollRowToVisible(0) }
@@ -283,6 +287,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   private func refresh(generation: Int) async {
     if waitingRefresh == generation { waitingRefresh = nil }
     guard load.accepts(generation: generation) else { return }
+    let asked = now()
     let page = await read(after: nil, limit: max(HistoryMetrics.pageSize, visits.count))
     guard load.accepts(generation: generation) else { return }
     load.send(.refreshed(failed: page == nil))
@@ -290,6 +295,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     if runningRemovals > 0 || !deletions.isEmpty {
       refreshIsDue = true
     } else if let page {
+      listRead = (asked, came: now())
       show(page, failed: false)
     } else {
       endFade()
@@ -374,7 +380,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     profileID = next
     history = nil
     observation = nil
-    (deletions, refreshIsDue) = ([:], false)
+    (deletions, refreshIsDue, listRead) = ([:], false, nil)
     deleteDaySheet?.sheet.dismiss()                  // it asks about the profile that goes
     deleteDaySheet = nil
     (favicons, requestedFavicons) = ([:], [])
@@ -393,9 +399,9 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     isStale = true
   }
 
-  /// The Library comes back from the Dock: nothing was read while it was there.
-  private func windowDidComeBack(_ window: ObjectIdentifier?) {
-    guard isStale, isOnScreen, window == self.window.map(ObjectIdentifier.init) else { return }
+  /// A window came back from the Dock, or the app from being hidden: nothing was read while the Library was away.
+  private func windowMayBeBack() {
+    guard isStale, isOnScreen else { return }
     isStale = false
     if history == nil { startOver(isNewQuery: true) } else { historyDidChange() }
   }
@@ -481,7 +487,8 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   }
 
   private func sourceDidChange() {
-    sourcePopUp.setAccessibilityLabelWithCell("Show: \(HistoryText.source(query.source))")
+    // Set, because macOS 26 adds the item's badge to it ("Imported, 1").
+    sourcePopUp.setAccessibilityValueWithCell(sourcePopUp.titleOfSelectedItem)
     sourcePopUp.invalidateIntrinsicContentSize()
     sourcePopUp.needsLayout = true
     view.needsLayout = true
@@ -575,6 +582,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     var isReadingAnew = false                        // no word about a new search before its answer
     if case .firstPage = load.phase { isReadingAnew = true }
     let empty = visits.isEmpty && !mayHaveMore && load.phase != .nextPage && !isReadingAnew
+    let listHadKeyboard = window?.firstResponder === tableView
     emptyState.isHidden = !empty
     scrollView.isHidden = empty
     let hadRetry = !tryAgainPill.isHidden
@@ -593,7 +601,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
         emptyState.show(title: "No history yet", detail: "Pages you visit will be listed here.",
                         symbol: "clock.arrow.circlepath")
       }
-      if window?.firstResponder === tableView { window?.makeFirstResponder(nil) }
+      if listHadKeyboard { window?.makeFirstResponder(searchField) }
     }
     if hadRetry == tryAgainPill.isHidden { onKeyViewsChange?() }
     updateCounts()
@@ -700,11 +708,16 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   }
 
   /// Delete Day...: asks first, with the number of pages that go: the day's, as far as the search and the filter show
-  /// them.
+  /// them. A visit made after the list was read is not on it: it is not counted and stays, also when a new list comes
+  /// while the sheet asks.
   func askToDelete(_ day: HistoryDay) {
     guard deleteDaySheet == nil, window != nil, let history else { return }
     var gone = shownQuery
     gone.interval = day.interval
+    let listedAt = self.listedAt(for: day)
+    if let listedAt, listedAt < day.interval.end {
+      gone.interval = DateInterval(start: day.interval.start, end: listedAt)
+    }
     let isFiltered = shownQuery != BrowsingHistoryQuery()
     pendingCount = Task { [weak self] in
       let count = try? await history.count(matching: gone)
@@ -717,20 +730,33 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
         guard let self else { return }
         self.deleteDaySheet = nil
         // The profile it asked about may have been deleted meanwhile: nothing goes from the one shown now.
-        if confirmed, self.history === history { self.deleteDay(matching: gone, count: count) }
+        if confirmed, self.history === history {
+          self.deleteDay(matching: gone, listedAt: listedAt, count: count)
+        }
       }
       self.deleteDaySheet = sheet
       sheet.begin(on: window)
     }
   }
 
+  /// Visits from this time on are not on the list. Nil for a day with a visit dated later than the list came, by a
+  /// clock that was wrong: such a visit cannot be told from a new one, and the user asked to delete it. A visit made
+  /// after the list was read then goes too.
+  private func listedAt(for day: HistoryDay) -> Date? {
+    guard let listRead, listRead.asked > day.interval.start else { return nil }
+    let newest = visits.first { $0.visited >= day.interval.start && $0.visited < day.interval.end }
+    return newest.map { $0.visited > listRead.came } ?? false ? nil : listRead.asked
+  }
+
   /// `count`: the pages that go, also those not listed yet; nil when they could not be counted.
-  private func deleteDay(matching query: BrowsingHistoryQuery, count: Int?) {
+  private func deleteDay(matching query: BrowsingHistoryQuery, listedAt: Date?, count: Int?) {
     endFade()
     // Another list may have come while the sheet asked: what stays in that one keeps its row.
     let gone = IndexSet(visits.indices.filter { covers(.matching(query), visits[$0]) })
     delete(.matching(query), rows: gone, selecting: nil,
-           saying: "\(count.map(HistoryText.pages) ?? "Pages") deleted") { try await $0.delete(matching: query) }
+           saying: "\(count.map(HistoryText.pages) ?? "Pages") deleted") {
+      try await $0.delete(matching: query, listedAt: listedAt)
+    }
   }
 
   /// Takes the rows off the list and has the engine delete them. When it cannot, the list is read again with them.
@@ -1069,6 +1095,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     sourcePopUp.target = self
     sourcePopUp.action = #selector(sourceChosen(_:))
     sourcePopUp.setAccessibilityIdentifierWithCell(AXID.History.source)
+    sourcePopUp.setAccessibilityLabelWithCell("Show")          // its value is the choice
     sourceDidChange()
 
     profilePopUp.titlePrefix = "Profile: "

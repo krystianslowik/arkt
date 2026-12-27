@@ -421,13 +421,14 @@ final class PageNoticeView: NSView {
   // MARK: Keys and clicks
 
   /// The window's focus is on `card`'s page or on nothing in particular: no responder, the window itself, or a view
-  /// inside the card that is not text. Anything else (the sidebar, the Favorites grid, a field) keeps its keys.
+  /// inside the card that is not text. Anything else (the sidebar, the Favorites grid, a field, docked Developer Tools)
+  /// keeps its keys.
   static func focusIsOnPage(of card: NSView, in window: NSWindow) -> Bool {
     switch window.firstResponder {
     case nil: return true
     case let responder? where responder === window: return true
     case is NSText: return false                          // the view has no text: typing is elsewhere
-    case let view as NSView: return view.isDescendant(of: card)
+    case let view as NSView: return view.isDescendant(of: card) && !DockedToolsView.contains(view)
     default: return false
     }
   }

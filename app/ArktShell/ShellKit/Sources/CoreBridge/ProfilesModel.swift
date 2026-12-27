@@ -39,8 +39,9 @@ public final class ProfilesModel: SettingsProfiles {
     }
   }
 
-  /// The profiles for the Library's History (#631); none to choose while the engine offers only Default.
-  public var forHistory: HistoryProfiles {
+  /// The profiles for the Library's History (#631); none to choose while the engine offers only Default. What is
+  /// deleted there leaves the profile's back and forward lists in `lists` too (#612).
+  public func forHistory(lists: TabHistoryKeeper? = nil) -> HistoryProfiles {
     HistoryProfiles(
       all: { [weak self] in
         guard let self, self.isOffered else { return [] }
@@ -48,7 +49,9 @@ public final class ProfilesModel: SettingsProfiles {
       },
       front: { [weak windows] in windows?.profileInFront ?? .default },
       history: { [engine, weak windows] profile in
-        await windows?.openProfile(profile) == true ? engine.browsingHistory(of: profile) : nil
+        guard await windows?.openProfile(profile) == true,
+              let history = engine.browsingHistory(of: profile) else { return nil }
+        return lists.map { ListForgettingHistory(history, keeper: $0, profile: profile.rawValue) } ?? history
       },
       observe: { [source] handler in source.observeProfiles(handler) })
   }

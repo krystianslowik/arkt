@@ -92,7 +92,7 @@ extension EngineContract {
     let listed = try await ofDefault.visits(matching: BrowsingHistoryQuery(), after: nil, limit: 10).visits
     try require(listed.map(\.url) == [second], "Default lists its own page: \(listed.map(\.url))")
 
-    try await history.delete(matching: BrowsingHistoryQuery())       // the page both have seen, too
+    try await history.delete(matching: BrowsingHistoryQuery(), listedAt: nil)       // the page both have seen, too
     try await waitForVisits(0, in: history)
     try await waitForVisits(1, in: ofDefault)
   }
