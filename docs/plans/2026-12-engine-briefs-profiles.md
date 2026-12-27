@@ -468,10 +468,10 @@ Not built yet. `EngineClient.browsingHistory` (#631) is the history of Default o
 the Library's History section use it for every Space. Pages of another profile would be missing there. This has to be
 done, in a pull request of its own, before `offersProfiles` is true:
 
-- **Engine.** One history for each open profile. A visit is listed only in the profile of its window; a private window
-  writes none.
+- **Engine.** One history for each open profile. A visit is listed only in the profile of its window; an Incognito or
+  Blank window writes none.
 - **Suggestions.** The command bar searches the history of the profile whose Space is in front.
-- **Library.** It shows one profile at a time. How the user picks it is open (section 10, question 10).
+- **Library.** It shows one profile at a time, picked left of the search field (section 10, question 10).
 - **Delete.** A visit, a day or everything goes in the shown profile only, with the saved back and forward lists of that
   profile (#612). The other profiles keep theirs.
 
@@ -737,13 +737,13 @@ held. **Assumed:** the same with no window open. The bug itself was inferred in 
 | 1 | Text before a move to another profile: say that Back and Forward are lost too? | Yes, a few words more. |
 | 2 | Private windows of one profile share logins until the last closes? | Yes, as Chrome; else no extensions. |
 | 3 | Which profile does a new private window belong to? | The profile of the Space in front. |
-| 4 | Forget closed private windows when the last private window closes? | Yes (section 8). The answer in #746 (2026-11-07) is no: "for as long as the app runs". |
+| 4 | Forget closed private windows when the last private window closes? | Open; recommendation: yes (section 8). The answer in #746 (2026-11-07) is no: "for as long as the app runs". |
 | 5 | Ask before closing the last private window cancels a download? | Yes, in the shell (#1268). |
 | 6 | Restore only addresses and titles, without scroll position and form text? | Yes (section 6). |
 | 7 | An extension closes "its" window: only the pages of its profile go? | Yes; the window stays (4.4). |
-| 8 | Does a Blank window stay on the normal profile? | Yes, as today. |
+| 8 | Does a Blank window stay on the normal profile? | Yes: its sign-ins, but no visit is written (#631). |
 | 9 | Import: keep Arc's profiles apart, or all in Default as today? | Offer it once #101 is done (part 3). |
-| 10 | How does the Library choose whose history it shows? | One profile at a time, with a picker; the look is not drawn yet. |
+| 10 | How does the Library choose whose history it shows? | Decided 2026-12-27: one profile at a time, with a picker left of the search field. |
 
 **Decided, no answer needed:** several browsers per window (4.2), from the picked design of 2026-12-25. The risk that is
 left: the swap has not been tried. If it fails, the design has to be picked again (end of 4.4). Questions 1, 7
