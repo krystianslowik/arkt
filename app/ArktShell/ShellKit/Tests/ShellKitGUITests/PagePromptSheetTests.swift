@@ -199,6 +199,26 @@ final class PagePromptSheetTests: XCTestCase {
     assertNoPassword(in: sheet)
   }
 
+  /// No prompt leaves a window behind: ours go with their sheets, and macOS uses its one password window again.
+  func testTenPasswordPromptsLeaveNoWindowEach() throws {
+    let before = autoreleasepool { Set(NSApp.windows.map(ObjectIdentifier.init)) }
+    for _ in 0..<10 {
+      try autoreleasepool {
+        let sheet = try raise(signIn)
+        sheet.panel.makeKey()
+        XCTAssertTrue(sheet.panel.makeFirstResponder(sheet.view.passwordField?.field))
+        for _ in 0..<5 { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
+        sheet.view.cancelButton.performClick(nil)
+        XCTAssertNil(presenter.sheet(for: tab))
+      }
+    }
+    waitUntil("the sheets' windows to go") {
+      autoreleasepool { WindowLeakGuard.leftOpen(before: before, after: NSApp.windows).isEmpty }
+    }
+    let new = NSApp.windows.filter { !before.contains(ObjectIdentifier($0)) }
+    XCTAssertLessThanOrEqual(new.filter { "\(type(of: $0))" == "SPRoundedWindow" }.count, 1, WindowLeakGuard.kinds(new))
+  }
+
   private func assertNoPassword(in sheet: PagePromptSheet, _ why: String = "", line: UInt = #line) {
     XCTAssertEqual(sheet.view.passwordField?.field.stringValue, "", why, line: line)
     XCTAssertEqual(sheet.view.draft?.signIn?.password, .typed(""), why, line: line)

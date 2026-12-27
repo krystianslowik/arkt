@@ -18,8 +18,10 @@ import XCTest
 /// `AAWindowLeakGuardTests` runs unguarded.
 @MainActor
 final class WindowLeakGuard {
-  /// Windows the system opens on its own (the text input window); never a test's leak.
-  static let systemWindowTypes: Set<String> = ["TUINSWindow"]
+  /// Windows the system opens on its own, by their exact class; never a test's leak. `TUINSWindow` is the text input
+  /// window. `SPRoundedWindow` is the password AutoFill's (SafariPlatformSupport): macOS makes it when a password field
+  /// takes the keyboard and keeps it hidden after (#122).
+  static let systemWindowTypes: Set<String> = ["TUINSWindow", "SPRoundedWindow"]
 
   /// Test classes whose windows outlive the test although `tearDown` closes them and clears its properties: something
   /// outside the test still holds them. Each entry names the issue that tracks its fix. Keep it short.
