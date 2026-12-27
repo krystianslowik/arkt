@@ -44,6 +44,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case uninstallRemovesTheExtensionFromEveryWindow
   // Rule 28 (#631)
   case loadedPagesAreListedNewestFirst, privatePagesNeverReachTheHistory, deletingTakesOnlyWhatWasNamed
+  case deletingLeavesWhatCameAfterTheList, titlesAreFoundByPlainLetters
   // Rule 34 (#568)
   case selectionIsReported
   // Rule 39 (#996)
@@ -106,7 +107,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .pageInfoNamesTheSiteItShows, .permissionChangeIsReadBackAndResetRestoresTheDefault,
          .permissionChangeRaisesTheReloadInfobarOnce: 26
     case .uninstallRemovesTheExtensionFromEveryWindow: 27
-    case .loadedPagesAreListedNewestFirst, .privatePagesNeverReachTheHistory, .deletingTakesOnlyWhatWasNamed: 28
+    case .loadedPagesAreListedNewestFirst, .privatePagesNeverReachTheHistory, .deletingTakesOnlyWhatWasNamed,
+         .deletingLeavesWhatCameAfterTheList, .titlesAreFoundByPlainLetters: 28
     case .selectionIsReported: 34
     case .dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab: 39
     case .mediaUseIsReportedOnce, .aNewDocumentUsesAndPlaysNothing, .playerFollowsItsCommands: 45
@@ -186,6 +188,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .loadedPagesAreListedNewestFirst: try await EngineContract.loadedPagesAreListedNewestFirst(h)
     case .privatePagesNeverReachTheHistory: try await EngineContract.privatePagesNeverReachTheHistory(h)
     case .deletingTakesOnlyWhatWasNamed: try await EngineContract.deletingTakesOnlyWhatWasNamed(h)
+    case .deletingLeavesWhatCameAfterTheList: try await EngineContract.deletingLeavesWhatCameAfterTheList(h)
+    case .titlesAreFoundByPlainLetters: try await EngineContract.titlesAreFoundByPlainLetters(h)
     case .selectionIsReported: try await EngineContract.selectionIsReported(h)
     case .dockedToolsFollowTheirTab: try await EngineContract.dockedToolsFollowTheirTab(h)
     case .dockedToolsMoveAndCloseWithTheirTab: try await EngineContract.dockedToolsMoveAndCloseWithTheirTab(h)
