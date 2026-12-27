@@ -691,6 +691,23 @@ final class CaptureTests: XCTestCase {
     XCTAssertFalse(little.capture.isCapturing)
   }
 
+  func testACrashEndsItInLittleArkt() throws {
+    let engine = InMemoryEngine()
+    let source = ModelSidebarSource(sidebar: try EngineWorld.make().sidebar, now: { EngineWorld.now })
+    let set = ShellWindowSet(engine: engine, sidebar: source)
+    self.set = set
+    set.littleArktReduceMotion = { true }
+    set.littleArktConfigure = { little in little.drivesDisplayLink = false }
+    let little = set.openLittleArkt(url: EngineWorld.url("little"))
+    little.finishMotion()
+    little.window.contentView?.layoutSubtreeIfNeeded()
+    prepare(little.capture)
+    little.capture.start()
+    XCTAssertTrue(little.capture.isCapturing)
+    engine.crash(try XCTUnwrap(little.shownTab), status: .crashed)
+    XCTAssertFalse(little.capture.isCapturing)
+  }
+
   func testAPrivateLittleArktOffersNoFullPage() throws {
     let source = ModelSidebarSource(sidebar: try EngineWorld.make().sidebar, now: { EngineWorld.now })
     let set = ShellWindowSet(engine: InMemoryEngine(), sidebar: source)
