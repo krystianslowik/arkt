@@ -58,7 +58,8 @@ final class MediaScreenshotTests: XCTestCase {
       },
       Scene(name: "small", size: NSSize(width: 640, height: 420)) { controller, engine, tabs in
         controller.rootView.sidebarWidth = ShellMetrics.standard.sidebarMinWidth
-        engine.setMediaUse(tabs[2], .microphone)
+        engine.setMediaUse(tabs[2], [.camera, .microphone])
+        engine.setMediaUse(tabs[0], [.camera, .microphone])
         play(engine, tabs[1...1])
         play(engine, tabs[3...5])
       },

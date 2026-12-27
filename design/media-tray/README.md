@@ -27,6 +27,12 @@ by `MediaScreenshotTests`.
 A green dot, then a camera, a microphone, a screen, each only while in use. They stand at the end of the tab row, in the
 address, in the tab switcher, in a private window's Pages list and in Little Arkt. A Favorite tile has the dot alone.
 
+- In tab rows the sign ends where the speaker does, in every row: the close button has its place after it.
+- When room is short, the dot and one glyph stay: the camera, else the screen, else the microphone. The tooltip and
+  VoiceOver have all of them.
+- The address never cuts the site's domain for the sign. Glyphs go first, then the start of a long host. In the narrowest
+  sidebar the dot sits on the corner of the lock.
+
 ## Motion
 
 The tray fades in and out. Rows slide 0.20 s when their order changes, and a new row fades in. With Reduce Motion rows

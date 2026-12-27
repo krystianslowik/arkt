@@ -42,15 +42,19 @@ final class MediaUseSignTests: XCTestCase {
     let row = try cell(world.today[0], in: window)
     XCTAssertNil(row.mediaSign, "most rows never make one")
     let end = row.titleField.frame.maxX
+    row.setAudio(.playing, animated: false)
+    let glyphEnd = row.audioButton.frame.midX + MediaUseSign.glyphSize / 2
+    row.setAudio(.silent, animated: false)
 
     window.engine.setMediaUse(tab, .microphone)
     let sign = try XCTUnwrap(row.mediaSign)
     XCTAssertFalse(sign.isHidden)
-    XCTAssertEqual(sign.frame.maxX, end, "at the row's end")
+    XCTAssertEqual(sign.frame.maxX, glyphEnd, "on one line with the speaker of other rows")
     XCTAssertLessThan(row.titleField.frame.maxX, sign.frame.minX)
 
     row.setCloseButtonShown(true, animated: false)
-    XCTAssertLessThan(sign.frame.maxX, row.closeButton.frame.minX, "the X never covers it")
+    XCTAssertEqual(sign.frame.maxX, glyphEnd, "the X has its own place")
+    XCTAssertLessThan(sign.frame.maxX, row.closeButton.frame.minX)
     window.engine.setAudible(tab, true)
     XCTAssertLessThan(sign.frame.maxX, row.audioButton.frame.minX)
     window.engine.setAudible(tab, false)
@@ -107,6 +111,44 @@ final class MediaUseSignTests: XCTestCase {
     controller.activate(node: world.today[1])
     XCTAssertEqual(controller.urlBar.mediaUse, [], "another page's address")
     XCTAssertTrue(controller.urlBar.mediaSign.isHidden)
+  }
+
+  /// Glyphs give way, then the start of a long host; the domain stays whole down to the narrowest sidebar.
+  func testTheDomainIsNeverCutForTheSign() throws {
+    func bar(_ address: String, width: CGFloat, use: TabMediaUse) throws -> URLBarView {
+      let bar = URLBarView(style: .host)
+      bar.url = try XCTUnwrap(URL(string: address))
+      bar.siteSymbol = "lock"
+      bar.mediaUse = use
+      bar.frame = NSRect(x: 0, y: 0, width: width, height: 34)
+      bar.layoutSubtreeIfNeeded()
+      return bar
+    }
+    let all: TabMediaUse = [.camera, .microphone, .screen]
+    let wide = try bar("https://example.com/a", width: 300, use: all)
+    XCTAssertEqual(wide.mediaSign.detail, .all)
+    let usual = try bar("https://example.com/a", width: 174, use: all)
+    XCTAssertEqual(usual.mediaSign.detail, .foremost)
+    XCTAssertEqual(usual.mediaSign.frame.width, MediaUseSign.width(of: .camera))
+    XCTAssertEqual(usual.toolTip?.hasSuffix("\nCamera in use, microphone in use, screen shared"), true)
+    let narrow = try bar("https://example.com/a", width: 134, use: all)
+    XCTAssertEqual(narrow.mediaSign.detail, .dot)
+    for bar in [wide, usual, narrow] {
+      XCTAssertEqual(bar.label.stringValue, "example.com")
+      let font = try XCTUnwrap(bar.label.font)
+      XCTAssertGreaterThanOrEqual(bar.label.frame.width, SiteText.width(of: "example.com", font: font))
+      XCTAssertFalse(bar.mediaSign.frame.intersects(bar.label.frame))
+      XCTAssertTrue(bar.bounds.contains(bar.mediaSign.frame))
+    }
+    let long = try bar("https://meetings.example.com/a", width: 174, use: all)
+    XCTAssertEqual(long.label.stringValue, "\u{2026}example.com")
+  }
+
+  func testTheForemostUseIsTheCameraThenTheScreen() {
+    XCTAssertEqual(TabMediaUse([.camera, .microphone, .screen]).foremost, .camera)
+    XCTAssertEqual(TabMediaUse([.microphone, .screen]).foremost, .screen)
+    XCTAssertEqual(TabMediaUse.microphone.foremost, .microphone)
+    XCTAssertEqual(TabMediaUse([]).foremost, [])
   }
 
   /// The sidebar's bar shows an open Peek's address, so it shows the Peek's sign too, and its own page's again after.

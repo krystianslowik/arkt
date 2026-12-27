@@ -68,6 +68,7 @@ public final class URLBarView: NSView {
     didSet {
       guard mediaUse != oldValue else { return }
       mediaSign.use = mediaUse
+      refreshToolTip()
       refreshAccessibilityValue()
       needsLayout = true
     }
@@ -179,8 +180,13 @@ public final class URLBarView: NSView {
     site = url?.isFileURL == true && style == .host ? SiteText(plain: text) : SiteText(hostOrAddress: text)
     for label in labels { label.stringValue = text }
     needsLayout = true                                 // the text is shortened there; the Toolbar's glyph sits before it
-    toolTip = AddressText.full(url)
+    refreshToolTip()
     refreshAccessibilityValue()
+  }
+
+  /// The whole address, and below it all that the page uses: the sign may have room for less.
+  private func refreshToolTip() {
+    toolTip = [AddressText.full(url), mediaUse.tooltip].compactMap { $0 }.joined(separator: "\n")
   }
 
   /// "Not secure, example.com" while the site glyph shows, "example.com, camera in use" while the page uses it; the
@@ -223,9 +229,10 @@ public final class URLBarView: NSView {
     let inset = showsPill ? SidebarMetrics.urlBarTextInset : 0
     let height = Self.labelHeight(showsPill: showsPill)
     let y = ((bounds.height - height) / 2).rounded()
-    let sign = mediaUse.isEmpty ? 0 : MediaUseSign.width(of: mediaUse) + Self.mediaSignGap
+    let detail = signDetail(room: bounds.width - 2 * inset)
+    let sign = detail.map { MediaUseSign.width(of: mediaUse, $0) + Self.mediaSignGap } ?? 0
     let available = max(0, bounds.width - 2 * inset - sign)
-    guard !siteGlyph.isHidden || sign > 0 else {
+    guard !siteGlyph.isHidden || detail != nil else {
       fitShownText(width: available)
       for label in labels { label.frame = NSRect(x: inset, y: y, width: available, height: height) }
       return
@@ -242,9 +249,21 @@ public final class URLBarView: NSView {
       label.frame = NSRect(x: labelX, y: y, width: showsPill ? max(0, bounds.width - inset - sign - labelX) : textWidth,
                            height: height)
     }
-    if sign > 0 {
-      mediaSign.place(maxX: showsPill ? bounds.width - inset : labelX + textWidth + sign, midY: bounds.midY)
+    if let detail {
+      mediaSign.place(maxX: showsPill ? bounds.width - inset : labelX + textWidth + sign, midY: bounds.midY, detail)
+    } else if !mediaUse.isEmpty {
+      mediaSign.place(maxX: siteGlyph.frame.maxX + Self.siteGlyphGap / 2, midY: siteGlyph.frame.minY, .dot)
     }
+  }
+
+  /// The domain is never cut to make room for the sign: glyphs go first, then the start of a long host. Nil: no sign,
+  /// or no room for even the dot, which then sits on the site glyph's corner. Without a glyph the dot stays beside.
+  private func signDetail(room: CGFloat) -> MediaUseSign.Detail? {
+    guard !mediaUse.isEmpty else { return nil }
+    let name = site.nameWidths(font: Self.font(showsPill: showsPill))
+    let lead = (siteGlyph.isHidden ? 0 : Self.siteGlyphSize + Self.siteGlyphGap) + centeredInset
+    return MediaUseSign.detail(of: mediaUse, room: room - lead, space: Self.mediaSignGap, whole: name.whole,
+                               least: name.least) ?? (siteGlyph.isHidden ? .dot : nil)
   }
 
   /// Where a click opens the page info panel: the glyph and the bar's height around it, up to the text.

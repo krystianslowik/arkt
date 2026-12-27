@@ -10,7 +10,8 @@ final class MediaTrayRowView: NSView {
   static let faviconX: CGFloat = 9
   static let titleX: CGFloat = 34
   static let trailing: CGFloat = 5
-  static let signTrailing: CGFloat = 9
+  /// The sign ends where the glyph of play or pause does.
+  static let signTrailing = trailing + (ControlStyle.small.height - MediaUseSign.glyphSize) / 2
   static let titleGap: CGFloat = 4
   static let scrollKey = "mediaTitleScroll"
   /// Points a second of the long title under the pointer, after a pause at each end.
@@ -119,7 +120,7 @@ final class MediaTrayRowView: NSView {
     let y = ((bounds.height - size) / 2).rounded()
     var end = bounds.width - Self.trailing
     if !sign.use.isEmpty {
-      end = sign.place(maxX: bounds.width - Self.signTrailing, midY: bounds.midY) - Self.titleGap
+      end = sign.place(inRowFrom: Self.titleX, maxX: bounds.width - Self.signTrailing, midY: bounds.midY)
     } else {
       playButton.frame = NSRect(x: end - size, y: y, width: size, height: size)
       end = playButton.frame.minX

@@ -321,7 +321,8 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
   }
 
   /// The title ends before the audio button while there is one, else before the X while it is shown, else at the
-  /// usual trailing inset; the sign of a page that uses a camera or a microphone (#117) sits between.
+  /// usual trailing inset. The sign of a page that uses a camera or a microphone (#117) ends where the audio button's
+  /// glyph does, in every row and under the pointer too: the X has its place after it.
   private func layoutTitle() {
     let titleHeight = ceil(titleField.intrinsicContentSize.height)
     let titleX = SidebarMetrics.titleLeading
@@ -334,7 +335,10 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
       bounds.width - SidebarMetrics.titleTrailing
     }
     if let mediaSign, !mediaSign.use.isEmpty {
-      end = mediaSign.place(maxX: end, midY: bounds.midY) - MediaUseSign.gap
+      if audio == .silent {
+        end = closeStart - SidebarMetrics.audioButtonGap - (SidebarMetrics.audioButtonSize - MediaUseSign.glyphSize) / 2
+      }
+      end = mediaSign.place(inRowFrom: titleX, maxX: end, midY: bounds.midY)
     }
     titleField.frame = NSRect(x: titleX, y: ((bounds.height - titleHeight) / 2).rounded(),
                               width: max(0, end - titleX), height: titleHeight)

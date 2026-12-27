@@ -212,8 +212,14 @@ final class PrivatePageRowView: NSView {
     }
     if isHovered, muteButton.isHidden { trailing = closeButton.frame.minX - SidebarMetrics.closeButtonTitleGap }
     if trailing == bounds.width - Self.buttonTrailing { trailing = bounds.width - Self.padding }
-    if !mediaSign.use.isEmpty { trailing = mediaSign.place(maxX: trailing, midY: bounds.midY) - MediaUseSign.gap }
     let titleX = faviconView.frame.maxX + Self.gap
+    if !mediaSign.use.isEmpty {
+      // Alone it ends where the mute button's glyph would.
+      if !isHovered, muteButton.isHidden {
+        trailing = bounds.width - Self.buttonTrailing - (size - MediaUseSign.glyphSize) / 2
+      }
+      trailing = mediaSign.place(inRowFrom: titleX, maxX: trailing, midY: bounds.midY)
+    }
     let titleHeight = ceil(titleLabel.intrinsicContentSize.height)
     titleLabel.frame = NSRect(x: titleX, y: ((bounds.height - titleHeight) / 2).rounded(),
                               width: max(0, trailing - titleX), height: titleHeight)

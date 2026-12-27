@@ -114,7 +114,12 @@ final class LittleArktTopBar: WindowDragView {
     let labelX = lockView.isHidden ? Self.hostX : lockView.frame.maxX + 7
     let labelHeight = ceil(hostLabel.intrinsicContentSize.height)
     var labelEnd = copyButton.frame.minX - 8
-    if !mediaSign.use.isEmpty { labelEnd = mediaSign.place(maxX: labelEnd, midY: height / 2) - 8 }
+    if !mediaSign.use.isEmpty {
+      let name = site.nameWidths(font: ShellType.bodyEmphasis.font)
+      let detail = MediaUseSign.detail(of: mediaSign.use, room: labelEnd - labelX, space: 8, whole: name.whole,
+                                       least: name.least) ?? .dot
+      labelEnd = mediaSign.place(maxX: labelEnd, midY: height / 2, detail) - 8
+    }
     let labelWidth = max(0, labelEnd - labelX)
     hostLabel.frame = CGRect(x: labelX, y: ((height - labelHeight) / 2).rounded(), width: labelWidth,
                              height: labelHeight)
