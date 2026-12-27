@@ -51,8 +51,10 @@ public final class QuitWarningGate {
 
   /// The update banner's restart question: the same one question, although it is a sheet (`SidebarBannerCenter`).
   public weak var restart: (any RestartQuestion)?
+  /// Takes away the question about the last Incognito window (#557): a quit asks its own, or nothing.
+  public var withdrawCloseQuestion: @MainActor () -> Void = {}
   /// Arkt comes to the front before it asks, so a quit from the Dock never waits behind another app. Tests replace it.
-  var activate: @MainActor () -> Void = { NSApp.activate() }
+  var activate: @MainActor () -> Void = { NSApp.comeForward() }
   /// A quit that was answered still waits for an open menu to close (`QuitRunner.isWaiting`): nothing is asked again.
   public var isQuitWaiting: @MainActor () -> Bool = { false }
   /// The quit running now was answered already (`quitToRestart`).
@@ -108,6 +110,7 @@ public final class QuitWarningGate {
   /// system's answers it instead: while the save runs, its quit event may come before `willPowerOffNotification`.
   /// While the alert is up AppKit refuses that event, and only the notification closes the alert.
   public func begin(_ facts: Facts) -> Decision {
+    withdrawCloseQuestion()
     if isAsking {
       if facts.isSystem { answerForTheSystem() } else { bringForward() }
       return .wait
@@ -118,7 +121,7 @@ public final class QuitWarningGate {
     }
     if isQuitWaiting() { return .wait }
     if isAnswered { return .proceed }
-    if restart?.bringForward() == true { return .stop }
+    if restart?.bringForward(forQuit: true) == true { return .stop }
     if facts.hasUnsaved {
       isAsking = true
       return .save
@@ -204,8 +207,9 @@ public final class QuitWarningGate {
 /// The question before a restart, as a quit sees it (#928).
 @MainActor
 public protocol RestartQuestion: AnyObject {
-  /// Brings the open question to the front; false when there is none.
-  func bringForward() -> Bool
+  /// Brings the open question to the front; false when there is none. Only `forQuit` takes the front from another app:
+  /// a quit cannot go on without the answer.
+  func bringForward(forQuit: Bool) -> Bool
   /// Takes it away without an answer: the Mac logs out. Arkt then does not start again.
   func withdraw()
 }

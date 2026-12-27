@@ -20,7 +20,7 @@ final class PrivatePagesTests: XCTestCase {
   }
 
   override func tearDown() async throws {
-    for set in sets { for controller in set.controllers { controller.window?.orderOut(nil) } }
+    for set in sets { for controller in set.controllers { controller.close() } }
     sets = []
   }
 
@@ -306,6 +306,23 @@ final class PrivatePagesTests: XCTestCase {
     window.commandBar.commit()
     XCTAssertEqual(window.currentTab, shown, "a command-bar visit navigates the shown page, which the cap allows")
     XCTAssertTrue(f.engine.snapshot(of: shown)?.url?.absoluteString.contains("navigate-at-cap.example") ?? false)
+    window.window?.performClose(nil)
+  }
+
+  /// #117: a page whose hidden Peek plays is spared as well, because the Peek would close with it.
+  func testCloseOldestSparesAPageWhoseHiddenPeekPlays() throws {
+    let f = try makeFixture()
+    let window = try privateWindow(f)
+    let source = try XCTUnwrap(window.currentTab)
+    window.peek.open(EngineWorld.url("peek"), from: source)
+    let peek = try XCTUnwrap(window.peek.session).tab
+    fill(window, to: 20)
+    let order = window.privatePageOrder.pages
+    XCTAssertEqual(order[0], source)
+    XCTAssertEqual(window.peek.hiddenPeeks[source]?.tab, peek)
+    XCTAssertEqual(window.privatePageToCloseOldest, source)
+    f.engine.setAudible(peek, true)
+    XCTAssertEqual(window.privatePageToCloseOldest, order[1])
     window.window?.performClose(nil)
   }
 

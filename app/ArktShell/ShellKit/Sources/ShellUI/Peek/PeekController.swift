@@ -266,6 +266,7 @@ public final class PeekController {
     shell.beginPageChange()
     defer { shell.endPageChange() }
     if hiddenPeeks[source] != nil { closeHidden(of: source, withSource: false) }   // one Peek per source
+    shell.engine.dockedTools?.setDockingAllowed(false, in: tab)    // #996: a Peek's tools have their own window
     let overlay = makeOverlay()
     overlay.card.mount(page)
     let geometry = overlay.geometry ?? PeekLayout.compute(content: shell.rootView.card.frame)
@@ -718,6 +719,13 @@ public final class PeekController {
     removeOverlay()
     if let current = shell.currentTab { shell.activateEngineTab(current) }
     shell.refreshAddress()
+  }
+
+  /// An open Peek of another source than `source` hides, or finishes its close. One on its way into a tab or a pane
+  /// goes on.
+  func makeWay(for source: TabID) {
+    guard let session, session.source != source, session.phase != .expanding else { return }
+    if session.phase == .closing { teardown(closingTab: true, remember: true) } else { hide() }
   }
 
   /// Brings back the hidden Peek of a shown tab, the current tab's first, with the open motion (a fade under Reduce

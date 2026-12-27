@@ -11,9 +11,12 @@ import EngineAPI
 /// rules 13, 14 and 16 are not applicable, and so is rule 17's audible state (no public WebKit signal). Find in page
 /// (rule 22) selects with `window.find` and counts in page script; the hovered link (rule 23) comes from a script
 /// that posts `mouseover` and `mouseout` of links. Tab state (#576): a web content process exit is a crash and the zoom
-/// is `pageZoom`; HTML fullscreen is never reported (WebKit's element fullscreen stays off) and there is no session to
-/// recover. Page info (#582): camera and microphone per site, applied to WebKit's media capture requests
-/// (`FakeSitePermissions`); no site data counts, no reload infobar (no infobars at all) and no site settings page.
+/// is `pageZoom`; HTML fullscreen is never reported (WebKit's element fullscreen stays off) and the app sets
+/// `sessionRecovery` in UI tests only. Page info (#582): camera and microphone per site, applied to WebKit's media
+/// capture requests (`FakeSitePermissions`); no site data counts, no reload infobar (no infobars at all) and no site
+/// settings page.
+/// Browsing history (#631): the pages that commit and the imported visits, in memory until the engine goes; a change of
+/// address without a load (`history.pushState`) is not a visit here.
 /// Nothing outside this file may import WebKit, and the import is `internal`, so the compiler
 /// rejects any WebKit type in the public surface (EngineAPI types and NSView only).
 @MainActor
@@ -24,7 +27,10 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
   public func importCookies(_ batch: [ArcCookie]) async -> ImportWriteResult { imports.record(batch) }
   public func importPasswords(_ batch: [ArcLogin]) async -> ImportWriteResult { imports.record(batch) }
   public func importHistory(_ batch: [ImportedHistoryEntry], after watermark: Date?) async -> ImportWriteResult {
-    imports.record(batch, after: watermark)
+    let held = imports.visits.count
+    let result = imports.record(batch, after: watermark)
+    pageHistory.record(imports.visits[held...])
+    return result
   }
   public func importBookmarks(_ batch: [BookmarkRecord]) async -> ImportWriteResult { imports.record(batch) }
   /// Pretend Web Store ids the stub reports as "not available from the Web Store" (#513).
@@ -141,6 +147,12 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
   private let mediaCapture = MediaCaptureDecider()
   /// Camera and microphone per site (#582).
   var sitePermissions = FakeSitePermissions()
+  /// The history (#631, contract rule 28).
+  public let pageHistory = MemoryBrowsingHistory()
+  /// Test hook: true to keep a history and offer it. Off in the app, so the Library never shows one that is gone after
+  /// a restart.
+  public var offersBrowsingHistory = false
+  public var browsingHistory: (any EngineBrowsingHistory)? { offersBrowsingHistory ? pageHistory : nil }
   let hub = EngineEventHub()
   public private(set) var windowIDs: [EngineWindowID] = []
   private var hosts: [EngineWindowID: any EngineWindowHosting] = [:]
@@ -171,6 +183,8 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
   public var downloadClock: @MainActor () -> Date = { Date() }
   /// Starts the downloads the engine itself begins (Retry, `startDownload(from:)`): a view no tab shows.
   lazy var downloadWebView = WKWebView(frame: .zero, configuration: configuration)
+
+  public var sessionRecovery: (any EngineSessionRecovery)?
 
   /// `downloadFolder`: where downloads go by default; the system Downloads folder when nil.
   public init(downloadFolder: URL? = nil) {
@@ -234,6 +248,7 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
         MainActor.assumeIsolated {
           let title = web.title ?? ""
           self?.update(id) { $0.title = title } event: { .titleChanged(id, title) }
+          self?.noteInHistory(id, title: title)
         }
       },
       webView.observe(\.isLoading, options: [.new]) { [weak self] web, _ in
@@ -642,6 +657,10 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
     if sitePermissions.set(kind, to: setting, forOrigin: origin) { announcePageInfo(forOrigin: origin) }
   }
 
+  public func setAutoPictureInPicture(_ isOn: Bool, forOrigin origin: String, from tab: TabID) {
+    if sitePermissions.setAutoPictureInPicture(isOn, forOrigin: origin) { announcePageInfo(forOrigin: origin) }
+  }
+
   public func resetPermissions(forOrigin origin: String, from tab: TabID) {
     if sitePermissions.reset(forOrigin: origin) { announcePageInfo(forOrigin: origin) }
   }
@@ -728,10 +747,23 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
     // The old document's selection goes with it; the new document's script reports its own (#404). Not at the load's
     // start: the old page is still shown then, and a cancelled load (a download, a 204) keeps it.
     entry.selectedText = nil
+    if reachesHistory(id), let url = entry.webView.url { pageHistory.record(url) }
     let host = entry.webView.url?.host()
     guard host != entry.committedHost else { return }
     entry.committedHost = host
     update(id) { $0.faviconData = nil } event: { .faviconChanged(id, nil) }
+  }
+
+  /// Not a page of a private window (rule 28).
+  private func reachesHistory(_ id: TabID) -> Bool {
+    offersBrowsingHistory && entries[id]?.snapshot.window.flatMap { hosts[$0] }?.isPrivate == false
+  }
+
+  /// The page's title or icon for its visits. WebKit's title is empty between two documents.
+  private func noteInHistory(_ id: TabID, title: String = "", favicon: Data? = nil) {
+    guard reachesHistory(id), let url = entries[id]?.webView.url else { return }
+    if !title.isEmpty { pageHistory.setTitle(title, of: url) }
+    if let favicon { pageHistory.setFavicon(favicon, of: url) }
   }
 
   /// WKWebView reports the end of a load (isLoading KVO and even didFinish) before its title KVO
@@ -760,6 +792,7 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
     let title = documentTitle ?? entry.webView.title ?? ""
     update(id) { $0.url = url } event: { .urlChanged(id, url) }
     update(id) { $0.title = title } event: { .titleChanged(id, title) }
+    noteInHistory(id, title: title)
     syncHistory(id)
     update(id) { $0.isLoading = false } event: { .loadingChanged(id, isLoading: false) }
     fetchFavicon(id)
@@ -952,6 +985,7 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
         return
       }
       self?.update(id) { $0.faviconData = favicon } event: { .faviconChanged(id, favicon) }
+      self?.noteInHistory(id, favicon: favicon)
       self?.finishFaviconFetch(id)
     }
   }

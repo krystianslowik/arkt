@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import EngineAPI
 import ObjectiveC
 
 /// Settings > Shortcuts: the main menu's commands and their key equivalents by top-level menu, what the shortcut editor
@@ -96,6 +97,19 @@ public enum ShortcutCatalog {
     ]
     return Dictionary(uniqueKeysWithValues: keys)
   }()
+
+  /// Whether `event` is the key of a command that no page and no Developer Tools may take
+  /// (`ShortcutCommands.alwaysArktFirst`), as `menu` has it now, so a key the user recorded counts too.
+  static func isAlwaysArktFirst(_ event: NSEvent, in menu: NSMenu?) -> Bool {
+    guard let menu, event.type == .keyDown else { return false }
+    let typed = [event.characters(byApplyingModifiers: []), event.charactersIgnoringModifiers].compactMap { $0 }
+    return items(in: menu).contains { item in
+      guard !key(of: item).isEmpty, let id = ShortcutCommands.command(for: item)?.id,
+            ShortcutCommands.alwaysArktFirst.contains(id) else { return false }
+      let binding = ShortcutBinding(key: item.keyEquivalent, modifiers: item.keyEquivalentModifierMask)
+      return matches(binding, typed: typed, keyCode: Int(event.keyCode), modifiers: event.modifierFlags)
+    }
+  }
 
   /// Keys Arkt owns outside the main menu, and Space 1 ... 9's Ctrl-digits, which the Spaces menu lists only for the
   /// main shell window (none while Settings is main). Recording one opens the protected conflict notice; a saved one
@@ -349,20 +363,20 @@ public enum ShortcutCatalog {
   }
 
   /// Entries whose title, spoken keys ("Command-E" and "command e" match "Command E") or keycaps ("⌘E") contain
-  /// `query`, case-insensitively; sections without a match are dropped. A blank query keeps everything.
+  /// `query`, folded (`SearchText`); sections without a match are dropped. A blank query keeps everything.
   ///
   /// A query that spells a whole shortcut ("Command-E", "shift command d", "\u{2318}E") matches exactly that
   /// combination, so Command-T does not also find Shift-Command-T.
   public static func filter(_ sections: [Section], query: String) -> [Section] {
     let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     guard !trimmed.isEmpty else { return sections }
-    let combination = Combination(query: trimmed)
+    let combination = Combination(query: trimmed), name = SearchText.fold(trimmed)
     return sections.compactMap { section in
       let entries = section.entries.filter { entry in
         let names = entry.members.isEmpty ? [Entry.Member(title: entry.title, spoken: entry.spoken)] : entry.members
         if let combination, names.contains(where: { combination == Combination(spoken: $0.spoken) }) { return true }
         // "command bar" still finds Open Command Bar
-        return entry.title.lowercased().contains(trimmed) || names.contains { $0.title.lowercased().contains(trimmed) }
+        return ([entry.title] + names.map(\.title)).contains { SearchText.fold($0).contains(name) }
       }
       return entries.isEmpty ? nil : Section(title: section.title, entries: entries)
     }
