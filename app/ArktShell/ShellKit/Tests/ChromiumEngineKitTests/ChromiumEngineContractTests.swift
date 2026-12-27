@@ -48,13 +48,14 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 91)
+    #expect(names.count == 98)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
-    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...29).union([31, 41, 44]).union(33...39))
+    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...29).union([41, 43, 44]).union(31...39))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
     // Rule 28: Chromium's browsing history is not in the engine yet (#631).
     // Rule 29: full page captures join with #646.
     // Rule 31: page prompts join with #122.
+    // Rule 32: the engine's own preferences join with #616.
     // Rule 33: full screen joins with #613.
     // Rule 34: the page's selection joins with #568.
     // Rule 35: bookmarks by text join with #639.
@@ -63,9 +64,10 @@ struct ChromiumEngineContractTests {
     // Rule 38: web notifications join with #627.
     // Rule 39: docked Developer Tools join with #996.
     // Rule 41: other profiles join with #101.
+    // Rule 43: a site's permissions without a tab join with the engine half of #629.
     // Rule 44: the developer commands on a site join with #630.
     #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule))
-      == [28, 29, 31, 33, 34, 35, 36, 37, 38, 39, 41, 44])
+      == [28, 29, 31, 32, 33, 34, 35, 36, 37, 38, 39, 41, 43, 44])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 557 }.map(\.check)
       == [.privatePagesNeverReachTheHistory, .clearKeepsPrivateAndNormalDataApart])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 122 }.allSatisfy { $0.check.rule == 31 })
@@ -78,6 +80,12 @@ struct ChromiumEngineContractTests {
       == [.notificationNamesItsSiteAndLeavesOnce, .notificationClickIsTheShellsFirst, .notificationKeepsItsPrivateMark])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 645 }.map(\.check)
       == [.boostsNameTheSiteOfAPage, .noBoostInAWindowAnExcludedOneOpens, .pickingEndsOnceWithItsPage])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 629 }.map(\.check)
+      == [.siteChangesWithoutATab, .siteResetWithoutATabLeavesTheList, .anyChoiceEndsAPause,
+          .autoPictureInPictureWithoutATab])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 616 }.map(\.check)
+      == [.cookieBlockingIsReadBackAndResetForgetsTheChoice, .safeBrowsingIsReadBackAndResetForgetsTheChoice,
+          .defaultPermissionsAreReadBackAndRefuseAllow])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 996 }.map(\.check)
       == [.dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 101 }.map(\.check)

@@ -1,6 +1,6 @@
 import EngineAPI
 
-/// Every check of the shared engine contract (rules 1-29, 31, 33-39, 41 and 44), so the XCTest and Swift Testing suites
+/// Every check of the shared engine contract (rules 1-29, 31-39, 41, 43 and 44), so the XCTest and Swift Testing suites
 /// and the in-app runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it
 /// complete.
 public enum ContractCheck: String, CaseIterable, Sendable {
@@ -51,6 +51,9 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   // Rule 31 (#122)
   case pagePromptIsReportedAnsweredAndEndedOnce, pendingPagePromptEndsBeforeItsTabCloses
   case navigationEndsItsPagePrompts
+  // Rule 32 (#616, #629)
+  case cookieBlockingIsReadBackAndResetForgetsTheChoice, safeBrowsingIsReadBackAndResetForgetsTheChoice
+  case defaultPermissionsAreReadBackAndRefuseAllow
   // Rule 33 (#613, #626)
   case fullScreenIsReportedAndLeftOnce
   // Rule 34 (#568)
@@ -67,6 +70,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case dockedToolsFollowTheirTab, dockedToolsMoveAndCloseWithTheirTab
   // Rule 41 (#101, #611)
   case profileIsDeletedOnceItsWindowsAreClosed, downloadNamesTheProfileOfItsPage
+  // Rule 43 (#629)
+  case siteChangesWithoutATab, siteResetWithoutATabLeavesTheList, anyChoiceEndsAPause, autoPictureInPictureWithoutATab
   // Rule 44 (#630)
   case clearTakesOneKindOfOneSite, clearKeepsPrivateAndNormalDataApart, clearKeepsProfilesApart
   case clearDoesNotReloadATabThatMovedOn, clearRefusesAPageThatIsNoWebsite
@@ -74,7 +79,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
 
   /// The rules the Chromium engine does not run yet, each with the issue that adds it here.
   public static let chromiumDeferredRules: [Int: Int] = [
-    28: 631, 29: 646, 31: 122, 33: 613, 34: 568, 35: 639, 36: 645, 37: 612, 38: 627, 39: 996, 41: 101, 44: 630,
+    28: 631, 29: 646, 31: 122, 32: 616, 33: 613, 34: 568, 35: 639, 36: 645, 37: 612, 38: 627, 39: 996, 41: 101, 43: 629,
+    44: 630,
   ]
   /// Single checks it does not run yet, whatever their rule. The private page: until Incognito windows have a profile
   /// of their own (#557) and the pages of Blank windows, which stay on the normal one, are kept out of its history.
@@ -92,7 +98,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     allCases.compactMap { check in check.chromiumIssue.map { (check, $0) } }
   }
 
-  /// The contract rule (1-29, 31, 33-39, 41, 44) the check belongs to, as numbered in `EngineContract`'s documentation.
+  /// The contract rule (1-29, 31-39, 41, 43, 44) the check belongs to, as numbered in `EngineContract`'s documentation.
   public var rule: Int {
     switch self {
     case .createdTabIsListedAndAnnounced, .tabIDsKeepCreationOrder: 1
@@ -137,6 +143,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .fullPageCaptureHoldsTheWholePage, .stoppedFullPageCaptureGivesNothing: 29
     case .pagePromptIsReportedAnsweredAndEndedOnce, .pendingPagePromptEndsBeforeItsTabCloses,
          .navigationEndsItsPagePrompts: 31
+    case .cookieBlockingIsReadBackAndResetForgetsTheChoice, .safeBrowsingIsReadBackAndResetForgetsTheChoice,
+         .defaultPermissionsAreReadBackAndRefuseAllow: 32
     case .fullScreenIsReportedAndLeftOnce: 33
     case .selectionIsReported: 34
     case .bookmarksAreFoundByWordStarts, .bookmarksNameTheirFoldersAndKeepTheLimit: 35
@@ -146,6 +154,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
          .notificationKeepsItsPrivateMark: 38
     case .dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab: 39
     case .profileIsDeletedOnceItsWindowsAreClosed, .downloadNamesTheProfileOfItsPage: 41
+    case .siteChangesWithoutATab, .siteResetWithoutATabLeavesTheList, .anyChoiceEndsAPause,
+         .autoPictureInPictureWithoutATab: 43
     case .clearTakesOneKindOfOneSite, .clearKeepsPrivateAndNormalDataApart, .clearKeepsProfilesApart,
          .clearDoesNotReloadATabThatMovedOn, .clearRefusesAPageThatIsNoWebsite, .networkInspectorOpensTheTabsTools,
          .networkInspectorFollowsRefusedDocking: 44
@@ -235,6 +245,12 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .pendingPagePromptEndsBeforeItsTabCloses:
       try await EngineContract.pendingPagePromptEndsBeforeItsTabCloses(h)
     case .navigationEndsItsPagePrompts: try await EngineContract.navigationEndsItsPagePrompts(h)
+    case .cookieBlockingIsReadBackAndResetForgetsTheChoice:
+      try await EngineContract.cookieBlockingIsReadBackAndResetForgetsTheChoice(h)
+    case .safeBrowsingIsReadBackAndResetForgetsTheChoice:
+      try await EngineContract.safeBrowsingIsReadBackAndResetForgetsTheChoice(h)
+    case .defaultPermissionsAreReadBackAndRefuseAllow:
+      try await EngineContract.defaultPermissionsAreReadBackAndRefuseAllow(h)
     case .fullScreenIsReportedAndLeftOnce: try await EngineContract.fullScreenIsReportedAndLeftOnce(h)
     case .selectionIsReported: try await EngineContract.selectionIsReported(h)
     case .bookmarksAreFoundByWordStarts: try await EngineContract.bookmarksAreFoundByWordStarts(h)
@@ -254,6 +270,10 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .profileIsDeletedOnceItsWindowsAreClosed:
       try await EngineContract.profileIsDeletedOnceItsWindowsAreClosed(h)
     case .downloadNamesTheProfileOfItsPage: try await EngineContract.downloadNamesTheProfileOfItsPage(h)
+    case .siteChangesWithoutATab: try await EngineContract.siteChangesWithoutATab(h)
+    case .siteResetWithoutATabLeavesTheList: try await EngineContract.siteResetWithoutATabLeavesTheList(h)
+    case .anyChoiceEndsAPause: try await EngineContract.anyChoiceEndsAPause(h)
+    case .autoPictureInPictureWithoutATab: try await EngineContract.autoPictureInPictureWithoutATab(h)
     case .clearTakesOneKindOfOneSite: try await EngineContract.clearTakesOneKindOfOneSite(h)
     case .clearKeepsPrivateAndNormalDataApart: try await EngineContract.clearKeepsPrivateAndNormalDataApart(h)
     case .clearKeepsProfilesApart: try await EngineContract.clearKeepsProfilesApart(h)

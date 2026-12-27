@@ -306,6 +306,56 @@ struct PageInfoTests {
     #expect(recorder.events(for: id) == [.pageInfoChanged(id)], "the first reset is announced, the second is not")
   }
 
+  // MARK: A permission the engine blocks for a week
+
+  /// Block during the week is a choice like any other: it is announced, offers the reload and stays after the week.
+  @Test func blockDuringAPauseIsAChoice() throws {
+    let engine = InMemoryEngine()
+    let id = try tab(engine, "https://alpha.example/")
+    let site = try settings(engine)
+    engine.pausePermission(.clipboard, forOrigin: "https://alpha.example")
+    let paused = try #require(site.pageInfo(of: id)?.permissions.last)
+    #expect(paused.kind == .clipboard && paused.setting == .block && paused.isDefault && paused.hasSomethingToReset)
+    let recorder = EventRecorder(engine)
+
+    site.setPermission(.clipboard, to: .block, forOrigin: "https://alpha.example", from: id)
+
+    #expect(recorder.events(for: id) == [.pageInfoChanged(id)])
+    let blocked = try #require(site.pageInfo(of: id)?.permissions.last)
+    #expect(blocked.setting == .block && !blocked.isDefault && !blocked.isBlockedAfterUnansweredQuestions)
+    site.setPermission(.clipboard, to: .block, forOrigin: "https://alpha.example", from: id)
+    #expect(recorder.events(for: id).count == 1, "the second time it is what it has")
+  }
+
+  /// An Allow or a Block of the user's wins over a pause, as in Chromium.
+  @Test(arguments: [PermissionSetting.allow, .block])
+  func aPauseCountsOnlyWhileTheSettingIsAsk(_ choice: PermissionSetting) throws {
+    let engine = InMemoryEngine()
+    let origin = "https://alpha.example"
+    engine.setPermission(.camera, to: choice, forOrigin: origin)
+    engine.pausePermission(.camera, forOrigin: origin)
+    let camera = try #require(engine.sitesWithPermissions().first?.permissions.first)
+    #expect(camera.setting == choice && !camera.isBlockedAfterUnansweredQuestions)
+    engine.resetPermissions(forOrigin: origin)
+    #expect(engine.sitesWithPermissions().isEmpty)
+  }
+
+  /// The contract runner's pages have a port already; two ports would be no address at all.
+  @Test func theContractsNeighborHasOnePort() {
+    #expect(EngineContract.anotherPort("http://127.0.0.1:1234") == "http://127.0.0.1:8443")
+    #expect(EngineContract.anotherPort("https://alpha.example") == "https://alpha.example:8443")
+    #expect(EngineContract.anotherPort("http://[::1]:8443") == "http://[::1]:8444")
+    #expect(EngineContract.anotherPort("no address") == nil)
+  }
+
+  @Test func aPauseEndsByItselfWithoutATrace() throws {
+    let engine = InMemoryEngine()
+    engine.pausePermission(.camera, forOrigin: "https://alpha.example")
+    #expect(engine.sitesWithPermissions().map(\.origin) == ["https://alpha.example"])
+    engine.endPause(ofPermission: .camera, forOrigin: "https://alpha.example")
+    #expect(engine.sitesWithPermissions().isEmpty)
+  }
+
   @Test func connectionAndSiteDataChangesAreAnnounced() throws {
     let engine = InMemoryEngine()
     let id = try tab(engine, "https://alpha.example/")
@@ -333,6 +383,27 @@ struct PageInfoTests {
     #expect(list.map(\.host) == ["alpha.example", "zeta.example"])
     #expect(list.first?.permissions.map(\.kind) == [.camera, .sound])
     #expect(list.first?.permissions.allSatisfy { !$0.isDefault } == true)
+  }
+
+  /// Settings' list of sites (#629): a site changes without a tab, once, and its open panel offers no reload for it.
+  @Test func aSiteChangesWithoutATab() throws {
+    let engine = InMemoryEngine()
+    let id = try tab(engine, "https://alpha.example/")
+    let site = try settings(engine)
+    let recorder = EventRecorder(engine)
+    #expect(site.changesSitesWithoutTab)
+    site.setPermission(.camera, to: .block, forOrigin: "https://zeta.example")
+    #expect(site.sitesWithPermissions().map(\.host) == ["zeta.example"])
+    #expect(recorder.log.isEmpty)
+    site.setPermission(.camera, to: .block, forOrigin: "https://alpha.example")
+    site.setPermission(.camera, to: .block, forOrigin: "https://alpha.example")
+    #expect(recorder.events(for: id) == [.pageInfoChanged(id)], "the same setting again changes nothing")
+    site.pageInfoDidClose(tab: id)
+    site.resetPermissions(forOrigin: "https://alpha.example")
+    site.resetPermissions(forOrigin: "https://alpha.example")
+    site.resetPermissions(forOrigin: "https://zeta.example")
+    #expect(recorder.events(for: id) == [.pageInfoChanged(id), .pageInfoChanged(id)])
+    #expect(site.sitesWithPermissions().isEmpty)
   }
 
   @Test func openSiteSettingsIsRecorded() throws {
@@ -377,6 +448,26 @@ struct PageInfoTests {
     #expect(try permission(.camera).setting == .allow, "the site's own setting is back")
   }
 
+  /// A managed setting wins over a pause (#629), and neither a choice nor a reset without a tab changes it. The pause is
+  /// back once the setting is the user's again.
+  @Test func aManagedSettingWinsOverAPause() throws {
+    let engine = InMemoryEngine()
+    let origin = "https://fieldguide.example"
+    func camera() -> SitePermission? {
+      engine.sitesWithPermissions().first { $0.origin == origin }?.permissions.first { $0.kind == .camera }
+    }
+    engine.pausePermission(.camera, forOrigin: origin)
+    #expect(camera()?.isBlockedAfterUnansweredQuestions == true && camera()?.hasSomethingToReset == true)
+    engine.setManagedPermission(.camera, to: .allow, forOrigin: origin)
+    engine.setPermission(.camera, to: .block, forOrigin: origin)
+    engine.resetPermissions(forOrigin: origin)
+    let managed = try #require(camera())
+    #expect(managed.isManaged && managed.setting == .allow)
+    #expect(!managed.isBlockedAfterUnansweredQuestions && !managed.hasSomethingToReset)
+    engine.setManagedPermission(.camera, to: nil, forOrigin: origin)
+    #expect(camera()?.isBlockedAfterUnansweredQuestions == true)
+  }
+
   /// Reset Site beside a managed setting: Auto Picture in Picture (#651) goes back without a reload, the managed
   /// setting stays, and the user's own one below it is kept.
   @Test func aResetBesideAManagedSettingTakesOnlyTheSwitch() throws {
@@ -404,7 +495,7 @@ struct PageInfoTests {
   }
 }
 
-/// Rule 26 of the shared contract on InMemoryEngine.
+/// Rules 26 and 43 of the shared contract on InMemoryEngine.
 @MainActor
 struct InMemoryPageInfoContractTests {
   let harness = EngineHarness.inMemory()
@@ -417,5 +508,15 @@ struct InMemoryPageInfoContractTests {
   }
   @Test func permissionChangeRaisesTheReloadInfobarOnce() async throws {
     try await EngineContract.permissionChangeRaisesTheReloadInfobarOnce(harness)
+  }
+  @Test func siteChangesWithoutATab() async throws {
+    try await EngineContract.siteChangesWithoutATab(harness)
+  }
+  @Test func siteResetWithoutATabLeavesTheList() async throws {
+    try await EngineContract.siteResetWithoutATabLeavesTheList(harness)
+  }
+  @Test func anyChoiceEndsAPause() async throws { try await EngineContract.anyChoiceEndsAPause(harness) }
+  @Test func autoPictureInPictureWithoutATab() async throws {
+    try await EngineContract.autoPictureInPictureWithoutATab(harness)
   }
 }

@@ -708,14 +708,28 @@ public final class FakeEngine: EngineClient, EngineImporting, EngineDownloads, E
   /// request, so no reload is needed and closing the panel raises nothing.
   public func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String,
                             from tab: TabID) {
-    if sitePermissions.set(kind, to: setting, forOrigin: origin) { announcePageInfo(forOrigin: origin) }
+    setPermission(kind, to: setting, forOrigin: origin)
   }
 
   public func setAutoPictureInPicture(_ isOn: Bool, forOrigin origin: String, from tab: TabID) {
+    setAutoPictureInPicture(isOn, forOrigin: origin)
+  }
+
+  public func setAutoPictureInPicture(_ isOn: Bool, forOrigin origin: String) {
     if sitePermissions.setAutoPictureInPicture(isOn, forOrigin: origin) { announcePageInfo(forOrigin: origin) }
   }
 
   public func resetPermissions(forOrigin origin: String, from tab: TabID) {
+    resetPermissions(forOrigin: origin)
+  }
+
+  public var changesSitesWithoutTab: Bool { true }
+
+  public func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String) {
+    if sitePermissions.set(kind, to: setting, forOrigin: origin) { announcePageInfo(forOrigin: origin) }
+  }
+
+  public func resetPermissions(forOrigin origin: String) {
     if sitePermissions.reset(forOrigin: origin) { announcePageInfo(forOrigin: origin) }
   }
 

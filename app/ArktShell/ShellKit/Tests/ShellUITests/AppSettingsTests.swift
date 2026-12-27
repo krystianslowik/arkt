@@ -1,3 +1,4 @@
+import EngineAPI
 import Foundation
 import Testing
 @testable import ShellUI
@@ -31,6 +32,23 @@ struct AppSettingsTests {
     #expect(settings.toolbar.showsFullURL)
     #expect(!settings.warnsBeforeQuitting)
     #expect(settings.playsReorderHaptics)
+    #expect(settings.websiteColorScheme == .automatic)
+  }
+
+  /// Websites use (#628): kept by name, told once, and a value this version does not know reads as Automatic.
+  @Test func websiteColorSchemePersistsAndNotifiesOnce() throws {
+    let suite = try Suite()
+    let settings = AppSettings(defaults: suite.defaults)
+    let recorder = Recorder()
+    settings.addObserver(recorder)
+    settings.websiteColorScheme = .automatic
+    #expect(recorder.count == 0)
+    settings.websiteColorScheme = .dark
+    #expect(recorder.count == 1)
+    #expect(suite.defaults.string(forKey: AppSettings.Key.websiteColorScheme) == "dark")
+    #expect(AppSettings(defaults: suite.defaults).websiteColorScheme == .dark)
+    suite.defaults.set("sepia", forKey: AppSettings.Key.websiteColorScheme)
+    #expect(settings.websiteColorScheme == .automatic)
   }
 
   /// Arc's key names: Count Favorites is stored inverted (`excludeFavoritesInSwitchToNthTab`).
@@ -151,6 +169,7 @@ struct AppSettingsTests {
     settings.capturesOnHeldDrag = true
     settings.sendsCrashReports = true
     settings.playsReorderHaptics = false
+    settings.websiteColorScheme = .dark
     settings.downloadLocation = DownloadLocationSetting(
       asksWhereToSave: true, folder: URL(filePath: "/Volumes/Media/", directoryHint: .isDirectory))
     settings.toolbar.isVisible = true
@@ -173,6 +192,7 @@ struct AppSettingsTests {
     #expect(!settings.capturesOnHeldDrag)
     #expect(!settings.sendsCrashReports)
     #expect(settings.playsReorderHaptics)
+    #expect(settings.websiteColorScheme == .automatic)
     #expect(settings.downloadLocation == DownloadLocationSetting())
     #expect(!settings.toolbar.isVisible)
     #expect(settings.toolbar.showsFullURL)
@@ -288,25 +308,25 @@ struct AppSettingsTests {
   }
 }
 
-/// The seven panes, their order (Cmd-1 to Cmd-7), names and symbols (docs/design/settings.md, sections 3 and 4).
+/// The panes, their order (Cmd-1 to Cmd-8), names and symbols (docs/design/settings.md, sections 3 and 4).
 struct SettingsPaneTests {
   @Test func panesInOrder() {
     #expect(SettingsPane.allCases.map(\.rawValue) ==
-      ["general", "spaces", "appearance", "shortcuts", "extensions", "privacy", "advanced"])
+      ["general", "spaces", "appearance", "shortcuts", "extensions", "privacy", "sites", "advanced"])
     #expect(SettingsPane.allCases.map(\.label) ==
-      ["General", "Spaces", "Appearance", "Shortcuts", "Extensions", "Privacy", "Advanced"])
+      ["General", "Spaces", "Appearance", "Shortcuts", "Extensions", "Privacy", "Sites", "Advanced"])
     #expect(SettingsPane.spaces.title == "Spaces and Profiles")
     #expect(SettingsPane.privacy.title == "Privacy and Security")
     #expect(SettingsPane.general.title == "General")
     #expect(SettingsPane.allCases.map(\.symbolName) == ["gearshape", "square.on.square", "circle.lefthalf.filled",
-      "command", "puzzlepiece.extension", "checkmark.shield", "slider.horizontal.3"])
+      "command", "puzzlepiece.extension", "checkmark.shield", "globe", "slider.horizontal.3"])
   }
 
-  @Test func commandNumbers() {
-    #expect(SettingsPane(commandNumber: 1) == .general)
-    #expect(SettingsPane(commandNumber: 7) == .advanced)
-    #expect(SettingsPane(commandNumber: 8) == nil)
-    #expect(SettingsPane(commandNumber: 0) == nil)
+  /// Sites comes with an engine that can change a site without a tab (#629); the others keep their places.
+  @Test func sitesIsOfferedOnlyWithTheEngine() {
+    #expect(SettingsPane.offered(sites: true) == SettingsPane.allCases)
+    #expect(SettingsPane.offered(sites: false).map(\.rawValue) ==
+      ["general", "spaces", "appearance", "shortcuts", "extensions", "privacy", "advanced"])
   }
 }
 

@@ -141,7 +141,7 @@ final class ExtensionsSettingsTests: XCTestCase {
                                  + "Remove it from its details."))
     XCTAssertTrue(texts.contains("Get more extensions"))
     XCTAssertTrue(texts.contains("Developer mode"))
-    XCTAssertFalse(texts.contains("No Extensions Yet"))
+    XCTAssertFalse(texts.contains("No extensions yet"))
     XCTAssertEqual(controller.primaryActionCount(in: .extensions), 0, "the Web Store pill is neutral with a list")
     let store = try find(id("openWebStore"), in: controller, as: ArchivePillButton.self)
     XCTAssertEqual(store.style, .neutral)
@@ -749,7 +749,7 @@ final class ExtensionsSettingsTests: XCTestCase {
   func testNoExtensionsShowsTheEmptyStateWithTheOnePrimary() throws {
     let controller = open(engine([]))
     let texts = controller.visibleTexts()
-    XCTAssertTrue(texts.contains("No Extensions Yet"))
+    XCTAssertTrue(texts.contains("No extensions yet"))
     XCTAssertTrue(texts.contains("Arkt runs extensions from the Chrome Web Store. The ones you add show up here and "
                                  + "in the sidebar\u{2019}s extensions menu."))
     XCTAssertFalse(texts.contains("Installed"), "the empty state has no section title")
@@ -767,10 +767,10 @@ final class ExtensionsSettingsTests: XCTestCase {
     let emptyHeight = controller.paneContentHeight(.extensions)
     engine.installExtension(InstalledExtension(id: "reader", name: "Quiet Reader"))
     XCTAssertEqual(controller.shownExtensionIDs, ["reader"])
-    XCTAssertFalse(controller.visibleTexts().contains("No Extensions Yet"))
+    XCTAssertFalse(controller.visibleTexts().contains("No extensions yet"))
     engine.uninstallExtension("reader", reportAbuse: false)
     XCTAssertTrue(controller.shownExtensionIDs.isEmpty)
-    XCTAssertTrue(controller.visibleTexts().contains("No Extensions Yet"))
+    XCTAssertTrue(controller.visibleTexts().contains("No extensions yet"))
     XCTAssertEqual(controller.paneContentHeight(.extensions), emptyHeight)
   }
 
@@ -865,7 +865,7 @@ final class ExtensionsSettingsTests: XCTestCase {
 
   func testAnEngineWithoutExtensionsShowsTheEmptyStateWithoutDeveloperMode() throws {
     let controller = open(nil)
-    XCTAssertTrue(controller.visibleTexts().contains("No Extensions Yet"))
+    XCTAssertTrue(controller.visibleTexts().contains("No extensions yet"))
     XCTAssertFalse(controller.visibleTexts().contains("Developer mode"))
   }
 

@@ -32,7 +32,7 @@ struct FakeSitePermissions {
 
   private static func host(ofOrigin origin: String) -> String {
     let afterScheme = origin.range(of: "://").map { String(origin[$0.upperBound...]) } ?? origin
-    return afterScheme.split(separator: ":").first.map(String.init) ?? afterScheme
+    return afterScheme.replacingOccurrences(of: #":\d+$"#, with: "", options: .regularExpression)
   }
 
   private func permission(_ kind: SitePermissionKind, origin: String) -> SitePermission {
@@ -63,10 +63,12 @@ struct FakeSitePermissions {
   }
 
   func sites() -> [SitePermissions] {
-    exceptions.map { origin, settings in
-      SitePermissions(origin: origin, host: Self.host(ofOrigin: origin),
-                      permissions: Self.kinds.filter { settings[$0] != nil }.map { permission($0, origin: origin) })
-    }.sorted { $0.host < $1.host }
+    withoutAutoPictureInPicture.union(exceptions.keys).map { origin in
+      let video = autoPictureInPicture(origin: origin)
+      return SitePermissions(origin: origin, host: Self.host(ofOrigin: origin),
+                             permissions: Self.kinds.map { permission($0, origin: origin) }.filter { !$0.isDefault },
+                             autoPictureInPicture: video.isDefault ? nil : video)
+    }.sorted { ($0.host, $0.origin) < ($1.host, $1.origin) }
   }
 
   /// Whether anything changed: a kind WebKit cannot decide, or the setting it already has, changes nothing.

@@ -106,9 +106,13 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   var siteExceptions: [String: [SitePermissionKind: PermissionSetting]] = [:]
   /// Settings a policy or an extension decides, per origin (#781). They win over `siteExceptions`.
   var managedPermissions: [String: [SitePermissionKind: PermissionSetting]] = [:]
+  /// Permissions the engine blocks for a week (`pausePermission(_:forOrigin:)`).
+  var pausedPermissions: [String: Set<SitePermissionKind>] = [:]
   /// Test hook: the browser's default for Auto Picture in Picture (#651); nil for an engine without that setting.
   public var defaultAutoPictureInPicture: Bool?
   var autoPictureInPictureExceptions: [String: Bool] = [:]
+  /// Sites with something that has no `SitePermissionKind` (`setOtherPermissions(forOrigin:)`).
+  var otherPermissionOrigins: Set<String> = []
   var connectionOverrides: [TabID: (connection: PageConnection, certificate: CertificateSummary?)] = [:]
   var siteDataByOrigin: [String: SiteData?] = [:]
   /// Tabs whose page info changed a setting since their panel last closed: each gets the reload infobar on close.
@@ -120,6 +124,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public var webNotifications: (any EngineWebNotifications)?
   /// Test hook: false for an engine without page info, whose `siteSettings` is nil.
   public var offersSiteSettings = true
+  /// Engine settings (#616, #628, #629): nil until a test sets an `InMemoryPreferences`.
+  public var preferences: (any EnginePreferences)?
   /// The history (#631, contract rule 28); a test may seed it and set its clock.
   public let pageHistory = MemoryBrowsingHistory()
   /// Test hook: true for an engine whose history the shell can read. Off, as in Chromium until its half exists (#631).

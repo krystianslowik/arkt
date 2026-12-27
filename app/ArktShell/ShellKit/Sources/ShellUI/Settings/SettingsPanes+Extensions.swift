@@ -14,7 +14,7 @@ import EngineAPI
 extension SettingsWindowController {
   static let extensionsNote = "Click an extension for its details, options and keyboard shortcuts. Remove it from "
     + "its details."
-  static let extensionsEmptyTitle = "No Extensions Yet"
+  static let extensionsEmptyTitle = "No extensions yet"
   static let extensionsEmptyDetail = "Arkt runs extensions from the Chrome Web Store. The ones you add show up here "
     + "and in the sidebar\u{2019}s extensions menu."
   static let openWebStoreTitle = "Open Chrome Web Store"
@@ -217,7 +217,7 @@ extension SettingsWindowController {
         continue
       }
       let details = extensionDetails(info, hasCommands: state.withCommands.contains(info.id))
-      rows.append(SettingsOpenExtensionView(row: row, details: details))
+      rows.append(SettingsOpenBlockView(row: row, details: details))
     }
     return [
       SettingsSectionView(title: "Installed", body: SettingsGroupView(rows), note: Self.extensionsNote),

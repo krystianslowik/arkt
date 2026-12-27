@@ -390,6 +390,11 @@ public protocol EngineClient: AnyObject {
   /// Notifications of pages (#627, EngineWebNotifications.swift); nil for an engine that reports none. Default: nil.
   var webNotifications: (any EngineWebNotifications)? { get }
 
+  // MARK: Settings (#616, #628, #629, EnginePreferences.swift)
+
+  /// The engine settings the Settings window edits; nil for an engine that has none. Default: nil.
+  var preferences: (any EnginePreferences)? { get }
+
   // MARK: Browsing history (#631, EngineBrowsingHistory.swift)
 
   /// The profile's history; nil for an engine whose history the shell cannot read: the Library's History section then

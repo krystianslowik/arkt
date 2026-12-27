@@ -119,14 +119,22 @@ deletion while one runs. (read in source) The public
 9. **Delete never removes what the filter hides.** (decided) With "Imported" on, only imported visits go; with "This
    Mac" on, imported ones stay.
    - **Filter "All":** [`ExpireHistory`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_service.h#536) with one
-     [`ExpireHistoryArgs`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#730) per row, its address, and `SetTimeRangeForOneDay`. It
-     removes every visit to that address on that local day, from every source. (read in source)
+     [`ExpireHistoryArgs`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#730) per day: the addresses of all rows of
+     that day, and the day's start and end. It removes every visit to those addresses on that local day, from every source. (read in
+     source) Not one per row: each one reads the whole day and sends its own change signal, which goes through every tab. (read in
+     source)
    - **Another filter:** Chromium's delete calls take no source. In our own task, collect the visits to that address on that day,
      keep those with the right source, and pass them to
      [`HistoryBackend::RemoveVisits`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_backend.h#743) with `DeletionInfo::Reason::kOther`. The
      method is public and also sends the change signal. (read in source; never tried)
-   - Pass all visits of one delete in a single call. Each call sends its own change signal and runs the clean-up again. (read
-     in source) It runs on the history thread, so a large filtered delete holds up other history requests: measure it.
+   - Delete in chunks of about 1,000 visits, one `RemoveVisits` call each, and let other history work run in between. One call for
+     everything would hold up the command bar's history for as long as it takes. Read the visits of a chunk again right before its
+     call: a visit that is gone already would be counted off its address a second time. (read in source) Each call sends its own
+     change signal, so merge them into one event (step 12).
+   - At the end commit at once: `RemoveVisits` leaves that for up to ten seconds, and `HistoryBackend::ExpireHistory` with an empty
+     list does nothing else. (read in source) Then read back, in a later step of the task, whether the visits are gone. Chromium's
+     delete calls report no failure, so only this makes the answer "deleted" true.
+   - Ask `prefs::kAllowDeletingBrowserHistory` first and answer "not deleted" when a policy forbids it. (read in source)
    - `RemoveVisits` also removes the visits that redirected to the ones passed. (read in source) Our import writes visits
      without a referrer, so they have no such link. (read in source)
 10. **Delete a day or everything:** without filter and text,
@@ -196,8 +204,9 @@ a small limit. Ranking by frequency is not in this API; Chromium's own ranking i
 - `ServiceAccessType::EXPLICIT_ACCESS`: [components/keyed_service/core/service_access_type.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/keyed_service/core/service_access_type.h#25)
 - `RunOnDBThread`: [components/history/core/browser/history_db_task.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_db_task.h#28)
 - `KEEP_ALL_DUPLICATES`: [components/history/core/browser/history_types.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#408)
-- `SetTimeRangeForOneDay`: [components/history/core/browser/history_types.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#737)
 - `DeletionInfo::Reason::kOther`: [components/history/core/browser/history_types.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#799)
+- `HistoryBackend::ExpireHistory`: [components/history/core/browser/history_backend.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_backend.h#822)
+- `prefs::kAllowDeletingBrowserHistory`: [components/history/core/common/pref_names.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/common/pref_names.h#15)
 - `matching_algorithm`: [components/history/core/browser/history_types.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#418)
 - `DoneRunOnMainThread`: [components/history/core/browser/history_db_task.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_db_task.h#33)
 - `HistoryServiceBeingDeleted`: [components/history/core/browser/history_service_observer.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_service_observer.h#79)
@@ -302,7 +311,15 @@ two calls. Spec: "Scope" in `design/site-control-center/README.md` (#1230).
    and a filter in delete mode, created with
    [`OriginMatchingMode::kOriginAndThirdParty`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#63), and
    [`AddRegisterableDomain`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#90). It takes a registrable domain, an internal host
-   name or an IP address, the same three cases as the scope. (read in source)
+   name or an IP address, the same three cases as the scope. (read in source) Take these out of the mask, because the sheet says that
+   settings and permissions stay:
+   - `DATA_TYPE_PERSISTENT_PERMISSION`: it resets the site's lasting storage permission.
+   - `DATA_TYPE_EMBEDDER_DOM_STORAGE`, a part of `DATA_TYPE_DOM_STORAGE`: the remover adds the one above again for it.
+   - `DATA_TYPE_SITE_USAGE_DATA`: it also forgets which permissions Chromium took back from the site.
+
+   `DATA_TYPE_EXTERNAL_PROTOCOL_DATA` can stay: with a filter for one site it does nothing.
+   `DATA_TYPE_COOKIES` also forgets what the user chose for signing in with another site's account there; that cannot be left out.
+   (read in source)
 4. Use the remover and model of the right profile: the tab's own from page info, the normal one from Settings.
 
 **Facade** (additive): `siteDataForSite:completion:` and `clearSiteDataForSite:completion:` on the engine, for the normal profile, and
@@ -331,6 +348,7 @@ second domain's own data is still there.
 - `CountSiteData`: `engine/arkt/api/arkt_page_info.cc`
 - `Matches`: [components/browsing_data/content/browsing_data_model.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/browsing_data/content/browsing_data_model.h#114)
 - `DATA_TYPE_SITE_DATA`: [chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h#56)
+- `DATA_TYPE_COOKIES`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#88)
 
 </details>
 
@@ -489,9 +507,11 @@ ask again: the shell shows the way to System Settings, and nothing hangs. This n
 **Result:** each row reads and writes Chromium's default. No patch. Size S.
 
 1. Read with [`GetDefaultContentSetting`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#114), write with
-   [`SetDefaultContentSetting`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#208), on the normal profile's
-   `HostContentSettingsMap`. (read in source)
-2. Send one event when the map's observer reports a change.
+   [`SetDefaultContentSetting`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#208), on the profile's
+   `HostContentSettingsMap`. (read in source) **Every profile (decided):** a default counts for all profiles, also for ones created
+   later. Keep the choice once for the browser and give it to each profile, as for third-party cookies (pages brief, section 4.1).
+   Private windows follow their profile by themselves. (read in source)
+2. No event is needed: only Settings shows these values, and it reads them again when it comes forward. (decided)
 
 | Row | Choices Chromium accepts |
 |---|---|
@@ -514,11 +534,13 @@ guards the write. (read in source) The facade refuses Allow for all four. `docs/
   permission without asking. (proposal)
 - A default does not change sites that already have their own choice. The per-site list uses the API of #583. (built before)
 
-**Facade** (additive): `defaultPermissionForKind:`, `setDefaultPermission:forKind:` (returns whether it was accepted), and event
-`DefaultPermissionsChanged`.
+**Facade** (additive): `defaultPermissionForKind:` with whether a policy or an extension sets it, `setDefaultPermission:forKind:`
+(returns whether it was accepted), and `resetDefaultPermissionForKind:` for "Reset all settings", which writes
+`CONTENT_SETTING_DEFAULT`: that deletes the user's choice, also one that lies under a policy. (read in source) No event.
 
 **Smoke:** for each row, set each choice and load a page that asks. Set notifications to Block and check a private window. Restart and
-check that the choice stayed. Try to set each of the four to Allow: it is refused, without a crash.
+check that the choice stayed. Try to set each of the four to Allow: it is refused, without a crash. A second profile and one created
+afterwards have the same defaults.
 
 ### 6.3 Left over from the prompt work (#265)
 
@@ -544,17 +566,37 @@ Settings lists sites through `sitesWithPermissions`, which needs no tab. (built 
 same two calls on the engine, for the profile it started with: `setPermission:toSetting:forOrigin:` and `resetPermissionsForOrigin:`.
 No patch. Size S.
 
-- Share the code with the tab's calls, so patterns and embargoes are handled the same way.
-- The "reload this page" bar belongs to a tab's open panel. A change from Settings does not show it.
-- Send `PageInfoChanged` to open tabs of that site, as today, and `DefaultPermissionsChanged` only for defaults.
+Contract rule 43 says what the shell expects; the traps are where today's code for a tab does something else.
 
-**Smoke:** without any tab of the site, set camera to Block and reset it. With a tab open, its page info follows.
+- Share the writing code with the tab's calls, but not its checks as they are: `SetPermission` drops a setting the permission already
+  reads. During an embargo it reads Block, so choosing Block does nothing. (built before) Block must then be stored and the embargo
+  removed, with and without a tab.
+- **Paused** (additive value for the list and for page info): the setting is Ask and `PermissionDecisionAutoBlocker` has an embargo.
+  Say so beside the setting, which reads Block. An Allow or a Block of the user's wins over an embargo. The end of the week sends
+  no event.
+- The list reads stored exceptions only, and leaves out what is at its default, so a site that is only paused is missing. (built before)
+  Add the origins of `GetEmbargoedOrigins`.
+- **Auto Picture in Picture:** a site that differs from the default is on the list for it alone. Add
+  `setAutoPictureInPicture:forOrigin:`; the reset clears it too.
+- Leave out a permission given for one visit: it is gone with the page.
+- The list and the reset cover every permission our own prompts can store, and the devices a user gave the site (USB, serial, HID,
+  Bluetooth). What has no row in the shell sets `hasOtherPermissions`. Files and folders are a known gap.
+- An address that names another port, or another scheme, is another site. An address that is not valid changes nothing.
+- `changesSitesWithoutTab` answers true only when all three calls, the complete list and the complete reset are there. Until then Settings
+  shows no list.
+- The "reload this page" bar belongs to a tab's open panel. A change from Settings does not show it.
+- Send `PageInfoChanged` to open tabs of that site, as today.
+
+**Smoke:** without any tab of the site, set camera to Block and reset it. With a tab open, its page info follows. Leave a site's
+camera question unanswered until Chromium stops asking: the site is on the list as paused, Block makes it last, and a reset removes it.
+Turn Auto Picture in Picture off for a site with nothing else: it is on the list, and a reset removes it.
 
 <details><summary>Files</summary>
 
 - `HostContentSettingsMap`: [components/content_settings/core/browser/host_content_settings_map.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#76)
 - `GEOLOCATION_WITH_OPTIONS`: [components/content_settings/core/common/content_settings_types.mojom](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/common/content_settings_types.mojom#43)
 - `sitesWithPermissions`: `engine/arkt/api/arkt_engine.h`
+- What a tab's calls do today: `engine/arkt/api/arkt_page_info.cc`
 
 </details>
 
@@ -669,7 +711,8 @@ as `xn--`, as in the address field.
    [updates its page](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/web_contents/web_contents_impl.cc#12919) when it changes, and our window works out its
    colors anew each time it is asked. (read in source) A change of macOS appearance takes the same path, so Automatic should already
    work live. (assumption: never tested in Arkt)
-3. The shell stores the choice and sets it again at each start, before the first tab opens.
+3. The shell stores the choice and sets it again at each start, before the first window and before `embedderReady`. Keep a value that
+   comes too early and apply it as soon as the native theme exists.
 
 **Why not Chrome's own setting:**
 [`SetBrowserColorScheme`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/themes/theme_service.h#198) belongs to one profile, our window does not read it, and private pages

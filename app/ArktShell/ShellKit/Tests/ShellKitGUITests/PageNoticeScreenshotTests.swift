@@ -114,7 +114,7 @@ final class PageNoticeScreenshotTests: XCTestCase {
       let controller = SettingsWindowController(settings: AppSettings(defaults: defaults), services: SettingsServices())
       windows.append(controller)
       try dress(controller, dark: dark)
-      for pane in SettingsPane.allCases {
+      for pane in controller.panes {
         controller.show(pane: pane)
         try save(controller.window, "settings-\(pane)", dark: dark)
       }

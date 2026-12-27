@@ -48,6 +48,8 @@ public struct EngineHarness {
   /// Makes every window of `windows` list an extension the user may uninstall, and returns its extension id (rule 27).
   public typealias RemovableExtension = @MainActor (_ engine: any EngineClient, _ windows: [EngineWindowID])
     async throws -> String
+  public typealias PausePermission = @MainActor (_ engine: any EngineClient, _ kind: SitePermissionKind,
+                                                  _ origin: String) async throws -> Void
 
   /// Opens the tab's Developer Tools docked at a side, or moves them there (rule 39).
   public typealias DockTools = @MainActor (_ engine: any EngineClient, _ id: TabID, _ side: DockedToolsSide)
@@ -120,6 +122,8 @@ public struct EngineHarness {
   public let redirectingPage: RedirectingPage?
   /// Makes the engine open a window from another one (rule 36, #645). Nil: not applicable.
   public let engineOpenWindow: EngineOpenWindow?
+  /// Makes the engine block a permission of a site by itself, as after questions nobody answered (rule 43).
+  public let pausePermission: PausePermission?
   /// Docks the tab's Developer Tools (rule 39, #996). Nil: not applicable.
   public let dockTools: DockTools?
   /// Makes the page of `id` take the screen, as `requestFullscreen()` with a user gesture does (rule 33, #613). Nil:
@@ -160,6 +164,7 @@ public struct EngineHarness {
               removableExtension: RemovableExtension? = nil,
               redirectingPage: RedirectingPage? = nil,
               engineOpenWindow: EngineOpenWindow? = nil,
+              pausePermission: PausePermission? = nil,
               dockTools: DockTools? = nil,
               enterFullScreen: EngineTabAction? = nil,
               notifications: NotificationDrivers? = nil,
@@ -182,6 +187,7 @@ public struct EngineHarness {
     self.removableExtension = removableExtension
     self.redirectingPage = redirectingPage
     self.engineOpenWindow = engineOpenWindow
+    self.pausePermission = pausePermission
     self.dockTools = dockTools
     self.enterFullScreen = enterFullScreen
     self.notifications = notifications
@@ -199,6 +205,8 @@ public struct EngineHarness {
         engine.fullScreen = InMemoryFullScreen(of: engine)
         engine.webNotifications = InMemoryWebNotifications(of: engine)
         engine.developerCommands = InMemoryDeveloperCommands(engine: engine)
+        engine.preferences = InMemoryPreferences()
+        engine.defaultAutoPictureInPicture = true
         prepare(engine)
         return engine
       },
@@ -270,6 +278,7 @@ public struct EngineHarness {
         }
         return tab
       },
+      pausePermission: { engine, kind, origin in try inMemory(engine).pausePermission(kind, forOrigin: origin) },
       dockTools: { engine, id, side in try inMemory(engine).dockTools(of: id, side) },
       enterFullScreen: { engine, id in (try inMemory(engine).fullScreen as? InMemoryFullScreen)?.enter(id) },
       notifications: NotificationDrivers(
@@ -428,6 +437,11 @@ public struct EngineHarness {
 ///     on its own.
 ///     Not applicable to an engine whose `pagePrompts` is nil. Needs `raisePagePrompt`.
 ///
+/// 32. Engine settings (#616, #629). Third-party cookies are blocked until the user allows them; Safe Browsing is
+///     standard until the user chooses and takes only the levels it offers; each default permission reads back what was
+///     set and refuses what the user may not choose (Allow, for all but pop-ups). A reset forgets the choice. Not
+///     applicable to an engine whose `preferences` is nil, and each check without its setting.
+///
 /// 33. Full screen (#613, #626). A page that takes the screen is reported on its window, and on no other, with
 ///     `.exclusiveAccessChanged`, naming the tab and its site's host. `exitFullScreen(in:)` returns before anything is
 ///     left; then the window reports nil. For a window that is not in full screen, or not the engine's, it reports
@@ -498,13 +512,31 @@ public struct EngineHarness {
 ///     started a download in `DownloadItem.profile` (needs the `startIn` download driver): Settings does not delete a
 ///     profile with a running one.
 ///
+/// 43. A site's permissions without a tab (#629), for Settings' list of sites. `setPermission(_:to:forOrigin:)` and
+///     `resetPermissions(forOrigin:)` change the normal profile, whether the site is open or not. Called
+///     outside a nested run loop (an open menu, a modal alert), `sitesWithPermissions()` reads a setting that is not
+///     the default right away; inside one an engine may make the change a turn later. A reset takes away what was set
+///     for exactly that origin, so the site leaves the list unless a wider setting (a whole domain, a policy) holds.
+///     Only this scheme, host and port change; its neighbors keep what they have. A permission given for one visit is
+///     not on the list. The list and the reset cover every permission the engine's own prompts can store for a site,
+///     devices the user gave it (USB, serial, HID, Bluetooth) among them: until then the engine answers false. What has
+///     no `SitePermissionKind` shows as `hasOtherPermissions`. Known gap: access to files and folders that a site keeps
+///     is neither listed nor reset. The list is that of the engine's own profile, never a private one; whether an open
+///     private tab follows a change is up to the engine.
+///     An open tab of the site in the normal profile hears of it with `.pageInfoChanged`, another site's tab does not.
+///     A permission the engine blocks for a week by itself is on the list as Block with
+///     `isBlockedAfterUnansweredQuestions`. Any choice ends that, Block too, which then lasts; so does a reset. Where
+///     the engine has Auto Picture in Picture, a site that differs from the default is on the list for it alone, and
+///     `setAutoPictureInPicture(_:forOrigin:)` and the reset change it. These calls alone lead to no reload infobar,
+///     not even when a page info panel closes. Not applicable to an engine whose `changesSitesWithoutTab` is false.
+///
 /// 44. Developer commands (#630). The two clears take one kind of data of one site with every host under it, from the
 ///     tab's own profile or private windows only, and reload the tab unless it shows another site by then. A tab
 ///     without an http or https page is refused, with nothing removed. They need the `siteData` driver.
 ///     `openNetworkInspector` opens that tab's tools, in a window of their own where docking is refused, and leaves
 ///     open ones as and where they are; a closed tab opens nothing. That needs `dockedTools`, and which panel is shown
 ///     is for a check by hand. Not applicable to an engine whose `developerCommands` is nil.
-///     (Rules 30, 32, 40, 42 and 43 belong to other open work.)
+///     (Rules 30, 40 and 42 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

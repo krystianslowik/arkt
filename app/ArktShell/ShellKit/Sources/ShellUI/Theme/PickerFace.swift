@@ -90,7 +90,9 @@ final class ShellPopUpButton: NSPopUpButton {
   private var tracking: NSTrackingArea?
   /// Written before the choice on the button, never in the menu: "Show: ".
   var titlePrefix = "" { didSet { invalidateIntrinsicContentSize(); needsLayout = true } }
-  private var shownTitle: String { titlePrefix + (titleOfSelectedItem ?? "") }
+  /// Shown while no item is chosen: a value that is not among the choices.
+  var unselectedTitle = "" { didSet { invalidateIntrinsicContentSize(); needsLayout = true } }
+  private var shownTitle: String { titlePrefix + (titleOfSelectedItem ?? unselectedTitle) }
   private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self, radius: size.corner)
 
   init(size: ControlStyle.Size) {
@@ -190,6 +192,11 @@ final class ShellPopUpCell: NSPopUpButtonCell {
 
   override var isHighlighted: Bool {
     didSet { onHighlight?(isHighlighted) }
+  }
+
+  override func accessibilityValue() -> Any? {
+    let button = controlView as? ShellPopUpButton
+    return button?.indexOfSelectedItem == -1 ? button?.unselectedTitle : super.accessibilityValue()
   }
 
   /// AppKit's own tracking and `NSButton.highlight(_:)` go past the property.

@@ -23,6 +23,9 @@ struct ChromiumTabStateTests {
     return (engine, id, tab)
   }
 
+  /// Settings then shows none of its rows (#616, #628, #629).
+  @Test func engineSettingsAreNotAvailable() { #expect(makeEngine().0.preferences == nil) }
+
   // MARK: Crash and recovery
 
   @Test func aCrashEndsTheLoadThenIsReportedOnceAndAReloadRecoversIt() throws {

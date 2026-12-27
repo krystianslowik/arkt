@@ -213,18 +213,39 @@ struct PageInfoModelTests {
     #expect(try site(SiteSwitch(isOn: false, isDefault: false)).canResetSite)
   }
 
+  /// A permission the engine blocks for a week: no choice is marked, macOS's own block comes first, and it can be
+  /// reset.
+  @Test func aPausedPermissionSaysWhyAndCanBeReset() throws {
+    let location = SitePermission(kind: .location, title: "Location", setting: .block, isDefault: true,
+                                  isBlockedAfterUnansweredQuestions: true)
+    let page = info(.secure, permissions: [location])
+    let model = try #require(PageInfoModel(page))
+    let row = try #require(model.rows.first)
+    #expect(model.canResetSite)
+    #expect(row.isPaused && row.note == "Blocked for a week")
+    #expect(row.noteHelp == "Blocked for a week after several unanswered questions")
+    #expect(row.accessibilityLabel == "Location, blocked for a week after several unanswered questions")
+    #expect(row.height == PageInfoMetrics.notedRowHeight)
+    #expect(row.options.map(\.title) == ["Allow", "Ask", "Block"])
+    let denied = try #require(PageInfoModel(page, deniedInMacOS: [.location: .appAccess])?.rows.first)
+    #expect(denied.note == "Turned off in macOS" && denied.noteHelp == nil)
+    #expect(denied.accessibilityLabel == "Location, turned off in macOS")
+  }
+
   @Test func resetQuestionNamesWhatThePanelShows() throws {
     let question = try site(SiteSwitch(isOn: true, isDefault: true)).resetQuestion
     #expect(question.title == "Reset settings for fieldguide.example?")
     #expect(question.paragraphs.map(\.text) == [
-      "Permissions and Auto Picture in Picture go back to their defaults. Cookies and site data stay.",
+      "The permissions and Auto Picture in Picture shown here go back to their defaults. Cookies, site data and "
+        + "any settings for the whole domain stay.",
     ])
     #expect(question.primaryTitle == "Reset Site")
     #expect(question.cancelTitle == "Cancel")
     #expect(question.isDestructive)
     #expect(question.defaultButton == .none, "Return resets nothing")
     #expect(try site(nil).resetQuestion.paragraphs.map(\.text) == [
-      "Permissions go back to their defaults. Cookies and site data stay.",
+      "The permissions shown here go back to their defaults. Cookies, site data and any settings for the whole domain "
+        + "stay.",
     ])
   }
 

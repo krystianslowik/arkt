@@ -1,13 +1,15 @@
 import AppKit
 
 /// How the shell shortens a site's name where the name tells people whom they trust: the address bars, Little Arkt's
-/// top bar, the link status pill, permission questions and download rows. The registrable domain stays whole for as
-/// long as it fits, because it says who runs the site.
+/// top bar, the link status pill, permission questions, download rows, the site panel and the panel behind its lock
+/// with their reset question, and Settings' list of sites. The registrable domain stays whole for as long as it fits,
+/// because it says who runs the site.
 ///
 /// What goes, in this order:
 /// 1. The path, query and fragment, from their middle. Their first character stays before the ellipsis
 ///    ("example.com/…"), so the ellipsis never reads as more of the host.
-/// 2. The scheme and any user info ("bank.example@").
+/// 2. The scheme and any user info ("bank.example@"). With `keepsScheme` only the user info goes: a list of sites tells
+///    "http://" from "https://".
 /// 3. Whole labels from the start of the host ("…example.com"). A label is never cut there: "…google.com" would
 ///    otherwise also stand for "not-google.com".
 /// 4. Only when the domain alone is too wide: the end of its own label ("accounts-sign….com"). Its public suffix and
@@ -79,8 +81,8 @@ struct SiteText: Equatable {
   var text: String { prefix + host + port + rest }
 
   /// The longest form that `width` holds in a one-line label with `font`.
-  func fitted(width: CGFloat, font: NSFont) -> String {
-    fitted { Self.width(of: $0, font: font) <= width }
+  func fitted(width: CGFloat, font: NSFont, keepsScheme: Bool = false) -> String {
+    fitted(keepsScheme: keepsScheme) { Self.width(of: $0, font: font) <= width }
   }
 
   /// The width a one-line label needs for `text`, with the cell's 2 pt inset per side.
@@ -89,7 +91,7 @@ struct SiteText: Equatable {
   }
 
   /// The longest form that `fits`. A form shorter than one that fits must fit too.
-  func fitted(_ fits: (String) -> Bool) -> String {
+  func fitted(keepsScheme: Bool = false, _ fits: (String) -> Bool) -> String {
     guard !fits(text) else { return text }
     let characters = Array(rest)
     guard !host.isEmpty else {
@@ -107,12 +109,13 @@ struct SiteText: Equatable {
     // From here on the path is gone; its mark stays where there is room for it.
     let mark = characters.count > 1 ? String(characters[0]) + Self.ellipsis : ""
     func marked(_ name: String) -> String { fits(name + mark) ? name + mark : name }
-    if prefix.isEmpty, fits(host + port) { return marked(host + port) }
+    let scheme = keepsScheme ? prefix.range(of: "://").map { String(prefix[..<$0.upperBound]) } ?? "" : ""
+    if prefix == scheme, fits(scheme + host + port) { return marked(scheme + host + port) }
 
     let labels = host.split(separator: ".", omittingEmptySubsequences: false)
     let domain = PeekRouting.registrableDomain(host).split(separator: ".").count + (host.hasSuffix(".") ? 1 : 0)
-    func name(_ count: Int) -> String { Self.ellipsis + labels.suffix(count).joined(separator: ".") + port }
-    let most = prefix.isEmpty ? labels.count - 1 : labels.count
+    func name(_ count: Int) -> String { scheme + Self.ellipsis + labels.suffix(count).joined(separator: ".") + port }
+    let most = prefix == scheme ? labels.count - 1 : labels.count
     if let count = Self.largest(from: domain, through: most, where: { fits(name($0)) }) { return marked(name(count)) }
 
     // An IP address has no suffix of its own; it loses its end.
@@ -120,9 +123,9 @@ struct SiteText: Equatable {
     let own = isAddress ? host : String(labels[labels.count - domain])
     let suffix = isAddress ? port : labels.suffix(domain - 1).map { "." + $0 }.joined() + port
     guard let count = Self.largest(from: 1, through: own.count - 1, where: {
-      fits(own.prefix($0) + Self.ellipsis + suffix)
+      fits(scheme + own.prefix($0) + Self.ellipsis + suffix)
     }) else { return Self.ellipsis }
-    return own.prefix(count) + Self.ellipsis + suffix
+    return scheme + own.prefix(count) + Self.ellipsis + suffix
   }
 
   /// Whether the last letter belongs to a right-to-left script.

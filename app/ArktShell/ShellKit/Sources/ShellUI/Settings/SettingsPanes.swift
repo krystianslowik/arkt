@@ -10,20 +10,31 @@ extension SettingsWindowController {
 
   /// Without "profiles" once the engine has them (#611).
   private func comingLaterText(in pane: SettingsPane) -> String? {
-    pane == .spaces && offeredProfiles != nil ? "choosing where links open." : Self.comingLater(in: pane)
+    pane == .spaces && offeredProfiles != nil
+      ? "choosing where links open." : Self.comingLater(in: pane, shown: shownEngineRows)
   }
 
   /// What `pane` does not have yet. When a feature arrives, its row appears and its words leave the line; nil: no line.
-  static func comingLater(in pane: SettingsPane) -> String? {
+  /// `shown`: the rows the engine offers already.
+  static func comingLater(in pane: SettingsPane, shown: Set<EngineRow> = []) -> String? {
     switch pane {
     case .general: "choosing what opens at launch, and automatic updates."
     case .spaces: "profiles, and choosing where links open."
-    case .appearance: "light or dark websites, and sound effects."
+    case .appearance: shown.contains(.websiteColors) ? "sound effects." : "light or dark websites, and sound effects."
     case .privacy:
-      "tracking protection, Safe Browsing, default site permissions and clearing browsing data."
+      sentence([shown.contains(.thirdPartyCookies) ? nil : "tracking protection",
+                shown.contains(.safeBrowsing) ? nil : "Safe Browsing",
+                shown.contains(.defaultPermissions) ? nil : "default site permissions", "clearing browsing data"])
     case .advanced: "Picture in Picture for videos, and dragging the window from a page."
-    case .shortcuts, .extensions: nil
+    case .shortcuts, .extensions, .sites: nil
     }
+  }
+
+  /// "a, b and c."
+  private static func sentence(_ parts: [String?]) -> String {
+    let words = parts.compactMap(\.self)
+    guard let last = words.last, words.count > 1 else { return (words.last ?? "") + "." }
+    return words.dropLast().joined(separator: ", ") + " and " + last + "."
   }
 
   private func groups(for pane: SettingsPane) -> [SettingsBlockView] {
@@ -34,6 +45,7 @@ extension SettingsWindowController {
     case .shortcuts: shortcutsBlocks()
     case .extensions: extensionsBlocks()
     case .privacy: privacyBlocks()
+    case .sites: sitesBlocks()
     case .advanced: advancedBlocks()
     }
   }
@@ -187,6 +199,7 @@ extension SettingsWindowController {
   func refreshLiveRows() {
     refreshDefaultBrowserRow()
     importButton?.isEnabled = services.canImportBrowserData()
+    refreshEnginePreferences()
   }
 
   // MARK: Spaces and Profiles
@@ -268,6 +281,7 @@ extension SettingsWindowController {
     applyToolbarSetting(animated: false)
     return [
       SettingsSectionView(title: nil, body: SettingsGroupView([preview])),
+    ] + websitesBlocks() + [
       section("Toolbar", [toolbarRow, fullURLRow]),
       section("Sidebar", [
         row("Count Favorites in Command-1 to Command-8", nil, [favorites]),
@@ -402,7 +416,7 @@ extension SettingsWindowController {
   // MARK: Privacy and Security
 
   private func privacyBlocks() -> [SettingsBlockView] {
-    [passwordsSection(), crashReportsSection()].compactMap { $0 }
+    [passwordsSection()].compactMap { $0 } + trackingBlocks() + [crashReportsSection()]
   }
 
   /// The list opens in a tab, where macOS asks before it shows a password (#632).
@@ -466,7 +480,7 @@ extension SettingsWindowController {
       }
       return texts.filter { !$0.isEmpty } + view.subviews.flatMap(collect)
     }
-    return collect(paneContainer) + SettingsPane.allCases.map(\.label) + [titleLabel.stringValue]
+    return collect(paneContainer) + panes.map(\.label) + [titleLabel.stringValue]
   }
 
   /// The Appearance preview shows the Toolbar strip.

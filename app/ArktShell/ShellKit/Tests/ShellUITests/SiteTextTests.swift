@@ -49,6 +49,29 @@ struct SiteTextTests {
     #expect(cut(SiteText(host: "a-very-long-name.example.com."), to: 11) == "examp….com.")
   }
 
+  /// Settings' list of sites: "http://" says which site it is, so only the user info goes.
+  @Test func `with keepsScheme the scheme stays to the end`() {
+    func short(_ address: String, _ room: Int) -> String {
+      SiteText(hostOrAddress: address).fitted(keepsScheme: true) { $0.count <= room }
+    }
+    #expect(short("http://a.b.tram.example:8443", 40) == "http://a.b.tram.example:8443")
+    #expect(short("http://bank.example.long.tram.example:8443", 34) == "http://…long.tram.example:8443")
+    #expect(short("http://user@tram.example:8443", 26) == "http://…tram.example:8443")
+    #expect(short("http://tram.example/path", 20) == "http://tram.example")
+    #expect(short("http://accounts-sign-in-to-google.com:8443", 31) == "http://accounts-sign-….com:8443")
+    #expect(short("bank.example.not-google.com", 16) == "…not-google.com")
+    #expect(short("bank.example.not-google.com", 11) == "not-go….com", "the start of the label, never its end")
+    #expect(short("http://[::1]:3000", 40) == "http://[::1]:3000")
+    let name = String(repeating: "a", count: 57) + "google"
+    for address in [name, "\(name):8443", "http://\(name)", "http://\(name):8443"] {
+      for room in 0..<70 {
+        let shown = short(address, room)
+        #expect(shown == address || !shown.contains("google"), "\(address) in \(room)")
+        #expect(shown.count <= max(room, 1))
+      }
+    }
+  }
+
   /// At any width, what stands after the last ellipsis is the site's own domain with whole labels before it, or only
   /// the ending of a cut domain (".com"). It never reads as another domain.
   @Test(arguments: [

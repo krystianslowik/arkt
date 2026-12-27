@@ -1,3 +1,4 @@
+import EngineAPI
 import Foundation
 
 /// The app-level settings the Settings window edits (#307, docs/design/settings.md, section 8): one shared store,
@@ -36,6 +37,8 @@ public final class AppSettings {
     public static let heldDragCaptures = "heldDragCaptures"
     /// Settings > Appearance > Haptic feedback when reordering tabs (BH-024). Stored inverted: absent means on.
     public static let tabReorderingHapticsDisabled = "tabReorderingHapticsDisabled"
+    /// Settings > Appearance > Websites use (#628, BH-204): a `PageColorScheme`; absent means Automatic.
+    public static let websiteColorScheme = "websiteColorScheme"
 
     /// The preferences the panes edit, the Toolbar's and the Peek switches' keys included: what Reset all settings
     /// (#617) removes. Not here: window state (`lastPane`, `windowTopLeft`, `libraryLastSection`) and the one-time
@@ -46,7 +49,7 @@ public final class AppSettings {
       excludeFavoritesInSwitchToNthTab, switchToNinthSidebarItemEnabled, globalLittleBrowserHotkeyEnabled,
       optionCommandClickLittleArcEntryPointEnabled, sendsCrashReports, shouldWarnBeforeQuitting,
       downloadsAskWhereToSave, downloadsFolder, tabReorderingHapticsDisabled,
-      commandHoldOpensCommandBar, controlHoldSearchesMenus, heldDragCaptures,
+      commandHoldOpensCommandBar, controlHoldSearchesMenus, heldDragCaptures, websiteColorScheme,
       PeekLinkSettings.crossSiteKey, PeekLinkSettings.shiftClickKey,
       ToolbarSetting.defaultsKey, ToolbarSetting.showsFullURLDefaultsKey,
     ]
@@ -99,6 +102,16 @@ public final class AppSettings {
       let disabled = !newValue
       guard disabled != bool(Key.tabReorderingHapticsDisabled, default: false) else { return }
       set(disabled, Key.tabReorderingHapticsDisabled)
+      notifyObservers()
+    }
+  }
+
+  /// Settings > Appearance > "Websites use" (#628, BH-204). The app gives it to the engine at each start and change.
+  public var websiteColorScheme: PageColorScheme {
+    get { string(Key.websiteColorScheme).flatMap(PageColorScheme.init(rawValue:)) ?? .automatic }
+    set {
+      guard newValue != websiteColorScheme else { return }
+      set(newValue.rawValue, Key.websiteColorScheme)
       notifyObservers()
     }
   }
@@ -312,9 +325,12 @@ public protocol AppSettingsObserver: AnyObject {
   func appSettingsDidChange(_ settings: AppSettings)
 }
 
-/// The seven panes, in toolbar order: Cmd-1 to Cmd-7 (decision 1).
+/// The panes, in toolbar order: Cmd-1 to Cmd-8 (decision 1). `sites` shows only while the engine offers it (#629), so a
+/// window asks `offered(sites:)` for its own.
 public enum SettingsPane: String, CaseIterable, Sendable {
-  case general, spaces, appearance, shortcuts, extensions, privacy, advanced
+  case general, spaces, appearance, shortcuts, extensions, privacy, sites, advanced
+
+  static func offered(sites: Bool) -> [SettingsPane] { allCases.filter { $0 != .sites || sites } }
 
   /// The pane item's short name.
   public var label: String {
@@ -325,6 +341,7 @@ public enum SettingsPane: String, CaseIterable, Sendable {
     case .shortcuts: "Shortcuts"
     case .extensions: "Extensions"
     case .privacy: "Privacy"
+    case .sites: "Sites"
     case .advanced: "Advanced"
     }
   }
@@ -346,13 +363,8 @@ public enum SettingsPane: String, CaseIterable, Sendable {
     case .shortcuts: "command"
     case .extensions: "puzzlepiece.extension"
     case .privacy: "checkmark.shield"
+    case .sites: "globe"
     case .advanced: "slider.horizontal.3"
     }
-  }
-
-  /// Cmd-1 is General, Cmd-7 Advanced.
-  public init?(commandNumber: Int) {
-    guard (1...Self.allCases.count).contains(commandNumber) else { return nil }
-    self = Self.allCases[commandNumber - 1]
   }
 }

@@ -221,15 +221,16 @@ public final class SettingsPopUpButton: NSButton {
   var onChange: (@MainActor (String) -> Void)?
   /// A longer title ends in an ellipsis; the owner sets a tooltip then.
   var maximumWidth = CGFloat.greatestFiniteMagnitude
-  static let size = ControlStyle.normal
+  private let size: ControlStyle.Size
   private let face = PickerFace()
   private var hovering = false
   private var tracking: NSTrackingArea?
   /// `ShellTokens.focusRing` around the button while it has keyboard focus (#642).
-  private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self, radius: Self.size.corner)
+  private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self, radius: size.corner)
 
-  init(items: [String], selected: String) {
+  init(items: [String], selected: String, size: ControlStyle.Size = ControlStyle.normal) {
     self.items = items
+    self.size = size
     selectedTitle = selected
     super.init(frame: .zero)
     let cell = SettingsHighlightCell()
@@ -274,7 +275,7 @@ public final class SettingsPopUpButton: NSButton {
   }
 
   override public var intrinsicContentSize: NSSize {
-    NSSize(width: min(maximumWidth, PickerFace.width(of: selectedTitle, size: Self.size)), height: Self.size.height)
+    NSSize(width: min(maximumWidth, PickerFace.width(of: selectedTitle, size: size)), height: size.height)
   }
 
   @objc private func pressed(_ sender: Any?) {
@@ -296,10 +297,23 @@ public final class SettingsPopUpButton: NSButton {
     onChange?(selectedTitle)
   }
 
+  /// Offers `titles` instead, without reporting it (the sites' permission filter, #629).
+  func setItems(_ titles: [String], selected: String) {
+    items = titles
+    show(selected)
+  }
+
   /// Shows `title` without reporting it: the value changed elsewhere (Reset all settings). True when it changed.
   @discardableResult
   func show(_ title: String) -> Bool {
-    guard title != selectedTitle, items.contains(title) else { return false }
+    items.contains(title) && showCurrent(title)
+  }
+
+  /// As `show`, also for a value that is not among the choices ("Paused", or a stored Allow, #629): the menu then marks
+  /// none.
+  @discardableResult
+  func showCurrent(_ title: String) -> Bool {
+    guard title != selectedTitle else { return false }
     selectedTitle = title
     restyle()
     invalidateIntrinsicContentSize()
@@ -308,7 +322,7 @@ public final class SettingsPopUpButton: NSButton {
 
   /// The row dims a control that is off, so its fill only stays at rest.
   private func restyle(fading: Bool = false) {
-    face.show(selectedTitle, size: Self.size, in: bounds, hovering: hovering, pressing: isHighlighted,
+    face.show(selectedTitle, size: size, in: bounds, hovering: hovering, pressing: isHighlighted,
               enabled: isEnabled, fading: fading && window != nil, flavor: archiveFlavor, scale: shellBackingScale)
   }
 

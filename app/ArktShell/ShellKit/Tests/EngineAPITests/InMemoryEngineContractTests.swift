@@ -52,6 +52,16 @@ struct InMemoryEngineContractTests {
   // Rule 18
   @Test func pageImageFitsTheCaps() async throws { try await EngineContract.pageImageFitsTheCaps(harness) }
   @Test func pageImageOfAClosedTabIsNil() async throws { try await EngineContract.pageImageOfAClosedTabIsNil(harness) }
+  // Rule 32
+  @Test func cookieBlockingIsReadBackAndResetForgetsTheChoice() async throws {
+    try await EngineContract.cookieBlockingIsReadBackAndResetForgetsTheChoice(harness)
+  }
+  @Test func safeBrowsingIsReadBackAndResetForgetsTheChoice() async throws {
+    try await EngineContract.safeBrowsingIsReadBackAndResetForgetsTheChoice(harness)
+  }
+  @Test func defaultPermissionsAreReadBackAndRefuseAllow() async throws {
+    try await EngineContract.defaultPermissionsAreReadBackAndRefuseAllow(harness)
+  }
   // Rule 19
   @Test func dialogIsReportedAnsweredAndEndedOnce() async throws {
     try await EngineContract.dialogIsReportedAnsweredAndEndedOnce(harness)

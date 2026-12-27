@@ -84,6 +84,10 @@ Links and names are at our pin, 156.0.8078.48. The engine moves to 160.0.8195.45
 
 The other linked names still exist on 160. That they behave the same was not checked.
 
+**Check when moving to 160: the tab sharing bar.** `arkt_infobars.mm` casts the bar's delegate to `TabSharingInfoBarDelegate`. On 160
+the feature parameter `kMigratedTabSharing` (`chrome/browser/infobars/infobar_features.h`) moves this bar to a new shared framework, and
+the cast would then be wrong. It is off by default. (read in source) Check that it is still off, or test the delegate's type first.
+
 <details><summary>Files</summary>
 
 - `InstalledExtensionsChanged = 33`: `engine/arkt/api/arkt_engine.h`
@@ -197,8 +201,18 @@ gets the three selectors, it does not do so by itself. Contract rule 44; its che
   [`CookieControlsMode`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/cookie_settings.h#41)`::kBlockThirdParty` (1), allow is
   `kIncognitoOnly` (2). (read in source)
 - Chromium's default is `kIncognitoOnly`; the design wants block. (read in source)
-- Set our default with `SetDefaultPrefValue` in `ArktBrowserMainExtraParts::PostProfileInit`. A user's own choice still
-  wins, and reset is `ClearPref`. (assumption; the same call on local state in `PreProfileInit` was built before)
+- **Every profile (decided):** the switch counts for all profiles, also for ones created later. The pref is one per profile, so:
+  - Set our default with `SetDefaultPrefValue` in `ArktBrowserMainExtraParts::PostProfileInit`, for each profile and not only the
+    initial one. Chromium calls it for every loaded profile and for each one added later. (read in source) Else another profile
+    allows third-party cookies while Settings says they are blocked.
+  - Keep the user's choice once for the browser, in local state. A change writes it there and to every loaded profile, and
+    `PostProfileInit` gives it to the profile that comes. (proposal)
+  - A different choice made on Chromium's own settings page is replaced at the next start, once the user has chosen or reset in Arkt.
+    Without that the profile's own value stays. (proposal)
+  - Reading: the browser's choice, or the default when there is none. Managed: as the normal profile has it. (proposal)
+- Reset removes the choice from local state and from every profile with `ClearPref`, also while a policy decides: it removes the user's
+  value whatever the policy says, so the old choice does not come back when the policy goes. (read in source) A profile that is
+  not loaded then loses its value in `PostProfileInit`. (proposal)
 - `CookieSettings` observes the pref, so a change applies without a relaunch. Private windows block third-party cookies
   whatever the switch says. (read in source)
 - Per-site exceptions exist when a design asks for them:
@@ -301,7 +315,8 @@ while Settings is the only writer. (proposal)
 
 **Smoke:** a page on `127.0.0.1` embeds a frame from `localhost` that sets a `SameSite=None; Secure` cookie (over https,
 or it is refused for another reason). Expect it missing with the switch on and present after switching off, with no
-relaunch. Restart with the same profile and read the value back.
+relaunch. Restart with the same profile and read the value back. Then load a second profile and create a third: both follow the
+switch. Contract rule 32 covers the values, not the clears of section 3.
 
 **Shell:** one row in Settings > Privacy, joining "Reset all settings" (#617). This also creates the engine preferences
 bridge of `docs/design/settings.md`, section 8, which brief 7 reuses. The maintainer's real `args.gn` and environment
@@ -313,14 +328,13 @@ were not checked for a key.
 - `kIncognitoOnly`: [components/content_settings/core/browser/cookie_settings.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/cookie_settings.h#42)
 - `SetDefaultPrefValue`: [components/prefs/pref_service.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/prefs/pref_service.h#312)
 - `ArktBrowserMainExtraParts::PostProfileInit`: `engine/arkt/browser/arkt_browser_main_extra_parts.mm`
+- `PostProfileInit`: `engine/arkt/browser/arkt_browser_main_extra_parts.mm`
 - `ClearPref`: [components/prefs/pref_service.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/prefs/pref_service.h#261)
-- `PreProfileInit`: `engine/arkt/browser/arkt_browser_main_extra_parts.mm`
 - `CookieSettings`: [components/content_settings/core/browser/cookie_settings.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/cookie_settings.h#55)
 - `ResetThirdPartyCookieSetting`: [components/content_settings/core/browser/cookie_settings.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/cookie_settings.h#141)
 - `google_api_key`: [google_apis/BUILD.gn](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/google_apis/BUILD.gn#25)
 - `GOOGLE_API_KEY`: [google_apis/google_api_keys.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/google_apis/google_api_keys.h#5)
 - `downloadPromptsForLocation`: `engine/arkt/api/arkt_engine.h`
-- `PostProfileInit`: `engine/arkt/browser/arkt_browser_main_extra_parts.mm`
 
 </details>
 
@@ -375,7 +389,8 @@ Still open: holding an Esc that closed Peek or the find bar, see "Traps".
    letting go early in window full screen
    [reports nothing](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/fullscreen_controller.cc#487). (read in source) Send `EscapeHoldChanged`
    from `ArktBrowserWindow::PreHandleKeyboardEvent`: "held" on the first key-down without a modifier, "let go" on the key-up. The
-   shell shows the text after 0.5 s.
+   shell shows the text after 0.5 s. Also send "let go" when the window stops being key and when full screen ends: the key-up
+   can go elsewhere then, and the text would stay. (corrected 2026-12-26)
 5. **New windows.** The shell enters full screen for a window created from a full screen one (BH-171).
 
 **Facade:** event `ExclusiveAccessChanged` with the kind (none, window full screen, page full screen, pointer lock,

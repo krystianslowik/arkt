@@ -272,6 +272,14 @@ struct ChromiumPageInfoTests {
     #expect(facade.siteSettings.openedSiteSettings.isEmpty)
   }
 
+  /// Until the engine half of #629: Settings has no list of sites, and the two calls change nothing.
+  @Test func aSiteCannotChangeWithoutATabYet() {
+    let (engine, _, _) = makeEngine()
+    #expect(!engine.changesSitesWithoutTab)
+    engine.setPermission(.camera, to: .block, forOrigin: "https://elsewhere.example")
+    #expect(engine.sitesWithPermissions().isEmpty)
+  }
+
   @Test func sitesWithPermissionsCarriesEverySite() {
     let (engine, _, _) = makeEngine()
     facade.siteSettings.exceptions = ["https://b.example": [.camera: .allow],
