@@ -80,7 +80,8 @@ final class CommandBarRowView: NSTableRowView {
 
 /// One result, by the README's row anatomy: an icon of 16 (favicon, letter tile, extension icon or symbol), the title
 /// with the query match in semibold, the secondary text that truncates first and is dropped under 48 pt, and the
-/// trailing group: the selected row's verb and Return key cap, or an unselected history row's time. A row that starts a
+/// trailing group: the selected row's verb and Return key cap, or an unselected history row's time or bookmark row's
+/// folders. A row that starts a
 /// group carries the group header above its content. Little Arkt's lookup shows the same rows in its own words
 /// (`Wording.lookup`).
 @MainActor
@@ -101,7 +102,8 @@ final class CommandBarCellView: NSTableCellView {
   let icon = NSImageView()
   let title = NSTextField(labelWithString: "")
   let subtitle = CommandBarCellView.label(ShellType.body)
-  /// The verb (selected), the time (an unselected history row) or a menu command's shortcut (always, #561).
+  /// The verb (selected), the time (an unselected history row), the folders (an unselected bookmark row, #639) or a
+  /// menu command's shortcut (always, #561).
   let trailingText = CommandBarCellView.label(ShellType.caption)
   let returnKey = CommandBarKeyCapView(frame: .zero)
   /// A history row's remove button, shown while the pointer is over the row (BH-109): removes it from history.
@@ -275,14 +277,21 @@ final class CommandBarCellView: NSTableCellView {
       returnKey.configure(flavor: flavor)
       returnKey.isHidden = false
     } else {
-      let time = result.group == .history ? result.timeText : nil
-      trailingText.stringValue = (wording == .lookup ? result.trailingHint : nil) ?? time ?? result.shortcut
+      let detail: String? = switch result.group {
+      case .history: result.timeText
+      case .bookmarks: result.folderPath
+      default: nil
+      }
+      trailingText.stringValue = (wording == .lookup ? result.trailingHint : nil) ?? detail ?? result.shortcut
       trailingText.textColor = tertiaryColor
       returnKey.isHidden = true
     }
     // A key made of signs only keeps the menu bar's order in a right-to-left interface.
     let direction: NSWritingDirection = result.isCommand ? .leftToRight : .natural
     if trailingText.baseWritingDirection != direction { trailingText.baseWritingDirection = direction }
+    // Of a path that is too long the inner folder stays.
+    let truncation: NSLineBreakMode = result.group == .bookmarks ? .byTruncatingHead : .byTruncatingTail
+    if trailingText.lineBreakMode != truncation { trailingText.lineBreakMode = truncation }
     trailingText.isHidden = trailingText.stringValue.isEmpty
     needsLayout = true
   }
@@ -311,7 +320,8 @@ final class CommandBarCellView: NSTableCellView {
       if !trailingText.isHidden { end -= g.partGap }
     }
     if !trailingText.isHidden {
-      let width = Self.textWidth(trailingText)
+      let isFolderPath = result?.group == .bookmarks && !isRowSelected
+      let width = min(Self.textWidth(trailingText), isFolderPath ? g.maximumFolderPathWidth : .infinity)
       placeInRow(trailingText, x: end - width, width: width)
       end -= width
     }
@@ -349,10 +359,13 @@ final class CommandBarCellView: NSTableCellView {
   }
 
   private var startAlignment: NSTextAlignment { userInterfaceLayoutDirection == .rightToLeft ? .right : .left }
+  private var endAlignment: NSTextAlignment { userInterfaceLayoutDirection == .rightToLeft ? .left : .right }
 
   /// The secondary text's box is wider than what it holds: the text stands next to the title, in both directions. An
-  /// address always reads from left to right.
+  /// address always reads from left to right. What a folder path that was cut leaves of its box is on the inside: every
+  /// row ends at the same edge.
   private func applyDirection() {
+    if trailingText.alignment != endAlignment { trailingText.alignment = endAlignment }
     if subtitle.alignment != startAlignment { subtitle.alignment = startAlignment }
     let direction: NSWritingDirection = result?.secondaryTextIsAddress == true ? .leftToRight : .natural
     if subtitle.baseWritingDirection != direction { subtitle.baseWritingDirection = direction }

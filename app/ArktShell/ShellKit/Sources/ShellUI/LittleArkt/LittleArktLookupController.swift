@@ -179,7 +179,8 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
   private func commit(row: Int) {
     guard results.indices.contains(row) else { hide(); return }
     switch results[row].kind {
-    case .open(let url), .search(let url), .suggestion(let url), .pasteAndGo(let url), .history(let url):
+    case .open(let url), .search(let url), .suggestion(let url), .pasteAndGo(let url), .history(let url),
+         .bookmark(let url):
       hide()
       onOpen?(url)
       activateApp()                                 // after the window is key, so macOS shows that one's desktop

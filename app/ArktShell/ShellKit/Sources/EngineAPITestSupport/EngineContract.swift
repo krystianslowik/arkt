@@ -389,6 +389,13 @@ public struct EngineHarness {
 ///     keeps its own. A script that removes the selection is not covered: Chromium may go on reporting the old text.
 ///     Needs `findPage` and `selectText`.
 ///
+/// 35. Bookmarks by text (#639). `bookmarks(matching:limit:)` finds a bookmark when every word of the text starts a
+///     word of its title, its address or the name of a folder around it; the middle of a word finds nothing, and
+///     neither does a text without a word. Titles and folder names are compared by `SearchText.fold`, addresses only
+///     without case. Never more than the limit. Each has its address, its own title and its folders, the outermost
+///     first, an imported one under `BookmarkMatch.importFolder`. The name of that folder is not searched, and what
+///     matches only by it does not count for the limit. Needs `EngineImporting`.
+///
 /// 37. A saved back and forward list (#612). `createTab(history:in:)` opens a tab on the list's current entry with the
 ///     entries before and after it as its back and forward list, nearest first; Back and Forward move in it, and
 ///     `historyList(of:)` reads the same list again. A list whose index is outside it opens no tab and answers nil. Not
@@ -425,7 +432,7 @@ public struct EngineHarness {
 ///     Control-Tab, the tab switcher. A key they do not use, with or without Command, the engine gives to the main menu
 ///     (a command in no menu, as Command-E, stays out of reach), and an unused F6 to `handleUnhandledKeyDown` with the
 ///     inspected tab. Not applicable to an engine whose `dockedTools` is nil.
-///     (Rules 29 to 32, 35 and 36 belong to other open work.)
+///     (Rules 29 to 32 and 36 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

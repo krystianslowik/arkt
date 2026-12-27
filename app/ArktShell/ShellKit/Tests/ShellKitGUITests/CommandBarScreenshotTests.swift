@@ -45,6 +45,10 @@ final class CommandBarScreenshotTests: XCTestCase {
     .init(title: title, url: URL(string: "https://\(url)")!, visited: now.addingTimeInterval(-3600 * hours))
   }
 
+  private func mark(_ title: String, _ url: String, _ folders: [String]) -> CommandBarResults.Bookmark {
+    .init(url: URL(string: "https://\(url)")!, title: title, folders: folders)
+  }
+
   private lazy var lin = tab("Cycle 42 \u{00B7} Linear", "linear.app/acme/cycle/42", 2)
   private lazy var gh = tab("acme/atlas \u{00B7} Pull requests", "github.com/acme/atlas/pulls", 12)
   private lazy var road = tab("Q4 roadmap", "docs.example.com/q4-roadmap", 60)
@@ -67,6 +71,7 @@ final class CommandBarScreenshotTests: XCTestCase {
     var folders: [CommandBarResults.Folder] = []
     var history: [CommandBarResults.HistoryVisit] = []
     var extensions: [CommandBarResults.Extension] = []
+    var bookmarks: [CommandBarResults.Bookmark] = []
     var suggestions: [String] = []
     var clipboard: URL?
   }
@@ -81,6 +86,18 @@ final class CommandBarScreenshotTests: XCTestCase {
                    history: [hbook, cheat],
                    extensions: [.init(id: "pilot", name: "Git Pilot", description: "Pull request shortcuts in your toolbar")],
                    suggestions: ["git rebase onto", "git stash pop"])
+    case "bookmarks", "bookmarks-rtl":                                // #639
+      return State(query: "git", tabs: [git, gh], history: [hbook, cheat],
+                   extensions: [.init(id: "pilot", name: "Git Pilot", description: "Pull request shortcuts")],
+                   bookmarks: [mark("Git flow, and when not to use it", "branching.example.com/git-flow",
+                                    ["Imported", "Reading", "Later"]),
+                               mark("Release checklist", "git.example.com/acme/atlas/wiki/release", ["Imported"]),
+                               mark(Self.longTitle, "git." + Self.longURL,
+                                    ["Imported", "Work", "Research for the redesign", "Long reading view"])],
+                   suggestions: ["git rebase onto", "git stash pop"])
+    case "bookmarks-only":
+      return State(query: "sourdough", bookmarks: [mark("Sourdough for beginners", "bread.example.com/sourdough",
+                                                        ["Imported", "Kitchen"])])
     case "rtl", "rtl-titles":                                         // #1001
       let recipe = "\u{0648}\u{0635}\u{0641}\u{0629} \u{062D}\u{0633}\u{0627}\u{0621} "
         + "\u{0627}\u{0644}\u{0639}\u{062F}\u{0633}"
@@ -133,7 +150,7 @@ final class CommandBarScreenshotTests: XCTestCase {
     for flavor in [ThemeFlavor.light, .dark] {
       for name in ["empty", "search", "url", "worst", "no-results", "small-window", "commands-empty", "commands",
                    "newtab-commands", "newtab-only-command", "commands-long", "small-commands",
-                   "small-newtab-commands", "rtl", "rtl-titles"] {
+                   "small-newtab-commands", "rtl", "rtl-titles", "bookmarks", "bookmarks-only", "bookmarks-rtl"] {
         try await render(name, flavor)
       }
     }
@@ -195,6 +212,7 @@ final class CommandBarScreenshotTests: XCTestCase {
     bar.historyProvider = { data.history }
     bar.extensionsProvider = { data.extensions }
     bar.clipboardURLProvider = { data.clipboard }
+    bar.bookmarksProvider = { _, _ in data.bookmarks }
     let suggestions = data.suggestions
     bar.suggestionsProvider = { _ in suggestions }
     let searchesMenus = name.hasPrefix("commands") || name == "small-commands"
@@ -215,11 +233,14 @@ final class CommandBarScreenshotTests: XCTestCase {
       }
       for id in ["duplicateSelectedTabs", "toggleToolbar", "newTab"] { bar.settings.noteCommandUsed(.init(id)) }
     }
-    if name == "rtl" { bar.barView.userInterfaceLayoutDirection = .rightToLeft }
+    if name == "rtl" || name == "bookmarks-rtl" { bar.barView.userInterfaceLayoutDirection = .rightToLeft }
     bar.prewarm()
     searchesMenus ? bar.toggleMenuSearch() : bar.toggle(.newTab)
     if !data.query.isEmpty { bar.setQueryForTesting(data.query) }
     for _ in 0..<200 where !suggestions.isEmpty && !bar.results.contains(where: { $0.kind.name == "suggestion" }) {
+      await Task.yield()
+    }
+    for _ in 0..<200 where !data.bookmarks.isEmpty && !bar.results.contains(where: { $0.group == .bookmarks }) {
       await Task.yield()
     }
     bar.barView.field.currentEditor()?.selectedRange = NSRange(location: data.query.utf16.count, length: 0)

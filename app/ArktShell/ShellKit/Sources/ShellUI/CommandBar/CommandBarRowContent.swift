@@ -14,6 +14,7 @@ extension CommandBarResults.Result {
     case .switchTo: "square.on.square"
     case .search, .suggestion: "magnifyingglass"
     case .history: "clock"
+    case .bookmark: "bookmark"
     case .pasteAndGo: "doc.on.clipboard"
     case .reload: "arrow.clockwise"
     case .open: "globe"
@@ -23,11 +24,11 @@ extension CommandBarResults.Result {
     }
   }
 
-  /// The text after the title: host and path (tabs, history, Paste and Go), "<n> tabs" (folders), the description
-  /// (extensions), the menus (commands). Go, Search for and suggestion rows have none.
+  /// The text after the title: host and path (tabs, history, bookmarks, Paste and Go), "<n> tabs" (folders), the
+  /// description (extensions), the menus (commands). Go, Search for and suggestion rows have none.
   public var secondaryText: String {
     switch kind {
-    case .switchTo, .history, .pasteAndGo, .reload, .folder, .extensionAction, .command: subtitle
+    case .switchTo, .history, .bookmark, .pasteAndGo, .reload, .folder, .extensionAction, .command: subtitle
     case .open, .search, .suggestion: ""
     }
   }
@@ -35,7 +36,7 @@ extension CommandBarResults.Result {
   /// The text after the title is an address, which reads from left to right in every language (#1001).
   var secondaryTextIsAddress: Bool {
     switch kind {
-    case .switchTo, .history, .pasteAndGo, .reload, .open: true
+    case .switchTo, .history, .bookmark, .pasteAndGo, .reload, .open: true
     case .folder, .extensionAction, .command, .search, .suggestion: false
     }
   }
@@ -46,7 +47,7 @@ extension CommandBarResults.Result {
     switch kind {
     case .switchTo: "Switch to Tab"
     case .folder: "Show Folder"
-    case .history: "Open"
+    case .history, .bookmark: "Open"
     case .extensionAction: "Open Extension"
     case .open, .pasteAndGo: "Go"
     case .reload: CommandBarResults.reloadTitle
@@ -56,10 +57,10 @@ extension CommandBarResults.Result {
   }
 
   /// What a screen reader says for a command bar row (design, Accessibility): "<title>, <secondary text>, <kind>,
-  /// <k> of <n>" (k from 1); a command's key in words after its menus.
+  /// <k> of <n>" (k from 1); a command's key in words after its menus, a bookmark's folders after its address.
   public func commandBarLabel(position: Int, of count: Int) -> String {
-    [displayTitle, secondaryText, spokenShortcut, accessibilityKind, "\(position) of \(count)"].filter { !$0.isEmpty }
-      .joined(separator: ", ")
+    [displayTitle, secondaryText, spokenShortcut, folderPath, accessibilityKind, "\(position) of \(count)"]
+      .filter { !$0.isEmpty }.joined(separator: ", ")
   }
 
   /// What a screen reader says for a row of Little Arkt's quick lookup, worded as before #993: "<title>, <host or
@@ -72,6 +73,7 @@ extension CommandBarResults.Result {
     case .reload: (subtitle, "reload")
     case .search, .suggestion: ("", "search suggestion")
     case .history: (subtitle, "history")
+    case .bookmark: (subtitle, "bookmark")
     case .folder: (subtitle, "folder")
     case .extensionAction: (subtitle, "extension")
     case .command: (subtitle, "menu command")
@@ -84,6 +86,7 @@ extension CommandBarResults.Result {
     case .switchTo: "open tab"
     case .folder: "folder"
     case .history: "history"
+    case .bookmark: "bookmark"
     case .extensionAction: "extension"
     case .command: "menu command"
     case .suggestion: "search suggestion"
