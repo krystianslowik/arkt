@@ -125,7 +125,7 @@ inserts above the selection. The one exception, bookmarks, keeps the selected ro
 Why this order. Tabs and Folders come first because they are the user's own sidebar: live, nearest, and the usual
 target of Cmd-L/Cmd-T typing. History is the past, and bookmarks are pages kept from it. Extensions and commands are rare targets, so they sit just above Search, where
 a miss costs little scrolling. Search is last on purpose: its suggestions arrive late, and a group at the bottom can
-grow without moving anything above it. Because selection starts on the first row that is not a command, that is the best match among the
+grow without moving anything above it. Because selection starts on the first row that is neither a command nor a bookmark, that is the best match among the
 user's own things, and Cmd-Return is the one key for "no, search the web".
 
 Consequences worth stating: there is no "no results" dead end, because the Search row is always there; an address

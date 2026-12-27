@@ -20,7 +20,7 @@ on Chromium 160, the password prompt (#632).** Everything else uses seams Chromi
 | 2 | History: list, search, delete | #631 | 3 | M | none | nothing |
 | 3 | Light and dark for pages | #628 | 8 | S | none | nothing |
 | 4 | Default permissions | #629 | 6.2 | S | none | nothing |
-| 5 | Bookmarks in the command bar | #639 | 10 | S | none | nothing |
+| 5 | Bookmarks in the command bar | #639 | 10 | M | none | nothing |
 | 6 | Notifications: delivery check | #627 | 7.1 | S | none, unless macOS refuses | a Distribution build |
 | 7 | Password page, save prompt, suggestions | #632 | 5 | M to L | none at our pin, 1 file on 160 | design of the prompt, decision 5 |
 | 8 | Notifications: click | #627 | 7.2 | S | 1 file | row 6, decision 3 |
@@ -687,31 +687,30 @@ hint is over that pane. Lock in full screen: one hint. Close the tab while locke
 
 **Decided:** imported bookmarks are only command bar results. No folder, no section.
 
-**Result:** one call that returns matches. No patch. Size S.
+**Result:** one call that returns matches. No patch. Size M: the engine half has a search of its own.
 
 1. Get the model with [`BookmarkModelFactory::GetForBrowserContext`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/bookmarks/bookmark_model_factory.h#23). (built
    before, in the import)
-2. Call [`GetBookmarksMatching`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/bookmarks/browser/bookmark_model.h#400) with the text, a limit and `ALWAYS_PREFIX_SEARCH`, the
-   same rule as for history. It searches in memory and answers at once. (read in source)
+2. Go through the model's bookmarks and compare them by contract rule 35: every word starts a word of the title, a folder's
+   name or the address. Fold each title and folder name once, as `SearchText.fold` does, keep the result, and update it when the
+   model changes. Chromium's own `GetBookmarksMatching` cannot do this: it compares titles, folders and the typed text only
+   without case, so "zolw" never brings back a title with the Polish crossed l, and a folder's name alone finds nothing.
+   Filtering its answer cannot add what it left out. (read in source, `titled_url_index.cc`, 156.0.8078.48)
 3. Return title, address and folder path. Merge equal addresses in the shell, also with history rows.
 
 **Facade** (additive): `bookmarksMatching:limit:completion:`. The completion is posted, as everywhere.
 
 **Traps**
 
-- A folder's name counts only for a bookmark that another word already finds. **A folder name alone finds nothing** in Chromium's
-  search (read in source), but contract rule 35 wants "work" to find what is in a folder "Work". So the engine half looks through the
-  folders itself, and the row shows the folder path so the match makes sense.
+- A folder's name alone finds what is in it: "work" finds the bookmarks of a folder "Work" (rule 35). The row shows the folder
+  path so the match makes sense.
 - Every import is in the folder "Imported", so looking through that one too would answer "imp" with all of them. **Proposed on #639:** it
   is not searched (rule 35), and the shell leaves out what matches only by it. Do so before the limit is applied, or 50 such matches
   fill the answer and push out the better ones. A folder of the user's own inside it that is also called "Imported" does count.
-- Accents count in Chromium's search: "cafe" does not find a title with an accent on the e. Rule 35 ignores them in titles and folder
-  names, as the shell's own search does, so the engine half folds them itself. In an address they count: "paypal" must not find a
-  look-alike host. In titles and folder names the letters of `SearchFold` (#1262) are plain ones too: "zolw" finds a title
-  with the Polish crossed l.
-- It looks at 1000 candidates at most, and only when every word also matches some folder's name. They come from titles and addresses, so
-  the folder "Imported" does not use them up. Beyond 1000, a bookmark that matches one word by its title and another by a folder can be
-  missed. (read in source)
+- Accents do not count in titles and folder names, and the letters of `SearchFold` (#1262) are plain ones too. In an address
+  only case is ignored: "paypal" must not find a look-alike host.
+- The search walks every bookmark on each key press. Measure it with 10,000 (smoke below) before the limit or the kept texts are
+  changed for speed.
 - Until the model has loaded, answer with an empty list, never wait. In private windows use the same call; reading leaves
 no trace. (assumption)
 
@@ -719,12 +718,6 @@ no trace. (assumption)
 and record the time per key press.
 
 **Depends on:** nothing. #993 consumes it.
-
-<details><summary>Files</summary>
-
-- `ALWAYS_PREFIX_SEARCH`: [components/query_parser/query_parser.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/query_parser/query_parser.h#34)
-
-</details>
 
 ## 11. Docked Developer Tools (#996)
 
