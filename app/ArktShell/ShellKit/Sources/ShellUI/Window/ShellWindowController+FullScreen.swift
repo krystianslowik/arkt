@@ -30,7 +30,8 @@ extension ShellWindowController {
     let tab = engineWindow.flatMap { engine.latestActiveTab(in: $0) }
     return !Self.escapeStopsLoading(
       isLoading: true, peekOpen: peek.session != nil, findBarOpen: tab.map(findBar.isOpen) ?? false,
-      commandBarVisible: commandBar.isVisible, dialogShown: tab.map { javaScriptDialogs.pending[$0] != nil } ?? false,
+      commandBarVisible: commandBar.isVisible,
+      dialogShown: tab.map { javaScriptDialogs.pending[$0] != nil || pagePrompts.sheet(for: $0) != nil } ?? false,
       tabFullscreen: tab.flatMap { engine.snapshot(of: $0)?.isTabFullscreen } ?? false,
       sheetAttached: !(window?.sheets.isEmpty ?? true), windowFullScreen: false)
   }

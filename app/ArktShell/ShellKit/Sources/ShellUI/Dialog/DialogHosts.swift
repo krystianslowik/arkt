@@ -114,6 +114,10 @@ final class DialogWindow: NSPanel {
   override func cancelOperation(_ sender: Any?) {
     if onEscape?() != true { super.cancelOperation(sender) }
   }
+  override func orderOut(_ sender: Any?) {
+    tellClicksEnd()
+    super.orderOut(sender)
+  }
 }
 
 // MARK: - App-modal alert

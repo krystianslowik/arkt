@@ -11,7 +11,8 @@ final class MessageRootView: MessageKeyView {
 /// The messages over one page (#1197, design/look-2027/README.md, group 4) in a clear child window at the page's top
 /// leading corner: the status lines, and below them one card with the edge of the next behind it. It takes no focus
 /// from the page unless F6 or Tab put the keyboard in it. A card's buttons are off for half a second whenever it takes
-/// the place of another, comes into sight or moves them, so that no click meant for something else answers it.
+/// the place of another, comes into sight, moves them or was covered, so that no click meant for something else answers
+/// it. Unless the card is new in sight, what only dismisses it goes on working.
 @MainActor
 final class MessagePanel: AnchoredPanel {
   /// Chrome's input protection: a key or click meant for the page must not grant a permission.
@@ -33,6 +34,8 @@ final class MessagePanel: AnchoredPanel {
 
   var onChoice: (@MainActor (PermissionRequest, PermissionChoice) -> Void)?
   var onAction: (@MainActor (Infobar, InfobarAction) -> Void)?
+  var onPromptAnswer: (@MainActor (MessageQueue.Card.ID, PagePromptAnswer) -> Void)?
+  var onPromptAction: (@MainActor (MessageQueue.Card.ID, PagePromptView.Action) -> Void)?
   /// The keyboard left: Tab went past an end, or the page gets its own focus back (nil).
   var onKeyboardExit: (@MainActor (PageFocusEdge?) -> Void)?
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
@@ -45,7 +48,9 @@ final class MessagePanel: AnchoredPanel {
                          notification: .focusedUIElementChanged)
   }
 
-  init(queue: MessageQueue, width: CGFloat, statusWidth: CGFloat) {
+  /// `setAside`: what the user did in cards of these prompts that went away without an answer.
+  init(queue: MessageQueue, width: CGFloat, statusWidth: CGFloat, setAside: [PagePromptID: PagePromptDraft] = [:]) {
+    self.setAside = setAside
     self.queue = MessageQueue()
     self.width = width
     self.statusWidth = statusWidth
@@ -59,6 +64,7 @@ final class MessagePanel: AnchoredPanel {
     root.wantsLayer = true
     cardHost.wantsLayer = true
     window.contentView = root
+    window.initialFirstResponder = root                  // else AppKit starts editing a card's field as it comes up
     behind.hideFromAccessibility()
     root.addSubview(behind)
     root.addSubview(cardHost)
@@ -70,6 +76,7 @@ final class MessagePanel: AnchoredPanel {
 
   var question: QuestionCardView? { card as? QuestionCardView }
   var message: MessageCardView? { card as? MessageCardView }
+  var prompt: PagePromptView? { card as? PagePromptView }
 
   // MARK: Content
 
@@ -120,16 +127,24 @@ final class MessagePanel: AnchoredPanel {
     let next = new.cards.first
     let isNew = next?.id != oldCard?.id
     if isNew {
+      setPromptAside()
       cardBody?.removeFromSuperview()
       card = next.map(makeCard)
       cardBody = card.map { PopoverBodyView(content: $0) }
       if let cardBody { cardHost.addSubview(cardBody) }
-      restartProtection()
+      appear()
     } else if case .message(let infobar)? = next, let message {
       message.update(infobar)
+    } else if case .prompt(let prompt)? = next, let view = self.prompt, view.draft?.prompt != prompt {
+      let content = Self.content(prompt)
+      let moves = content.changesButtons(from: view.content, rowsShown: PagePromptList.shownRows)
+      view.update(prompt, content: content)
+      if moves { restartProtection() }
     }
+    let open = Set(new.prompts.map(\.id))
+    setAside = setAside.filter { open.contains($0.key) }
     card?.countText = new.countText
-    panel.setAccessibilitySubrole(new.question == nil ? .unknown : .dialog)
+    panel.setAccessibilitySubrole(new.question == nil && prompt == nil ? .unknown : .dialog)
     panel.setAccessibilityLabel(new.question?.title ?? next.map(Self.spoken) ?? lines.first?.message)
     return isNew
   }
@@ -146,24 +161,73 @@ final class MessagePanel: AnchoredPanel {
     case .message(let infobar):
       let view = MessageCardView(infobar: infobar)
       view.onAction = { [weak self, weak view] action in
-        guard let self, let view, !isProtected else { return }
+        guard let self, let view, action == .close ? !isAppearing : !isProtected else { return }
         onAction?(view.infobar, action)
       }
       return view
+    case .prompt(let prompt):
+      return makePrompt(PagePromptDraft(prompt, after: setAside[prompt.id]), Self.content(prompt), id: card.id)
+    case .systemBlock(let block):
+      return makePrompt(nil, Self.content(block), id: card.id)
     }
+  }
+
+  private(set) var setAside: [PagePromptID: PagePromptDraft]
+  /// The card of a prompt goes without an answer and may come back.
+  var onSetAside: (@MainActor (PagePromptDraft) -> Void)?
+
+  private func setPromptAside() {
+    guard let draft = prompt?.draft else { return }
+    setAside[draft.prompt.id] = draft
+    onSetAside?(draft)
+  }
+
+  private func makePrompt(_ draft: PagePromptDraft?, _ content: PagePromptContent,
+                          id: MessageQueue.Card.ID) -> PagePromptView {
+    let view = PagePromptView(draft: draft, content: content, metrics: .card)
+    view.isProtected = { [weak self] in self?.isProtected ?? true }
+    view.isAppearing = { [weak self] in self?.isAppearing ?? true }
+    view.onAnswer = { [weak self] answer in self?.onPromptAnswer?(id, answer) }
+    view.onAction = { [weak self] action in self?.onPromptAction?(id, action) }
+    view.onLeaveField = { [weak self] control in self?.takeKeyboard(on: control) }
+    return view
+  }
+
+  /// No card names another tab; only the sheet of a page that does not respond does.
+  private static func content(_ prompt: PagePrompt) -> PagePromptContent {
+    PagePromptContent(prompt, tabTitle: { _ in nil })
+  }
+
+  private static func content(_ block: MessageQueue.SystemBlock) -> PagePromptContent {
+    guard let content = PagePromptContent(systemBlocks: block.kind, for: block.origin) else {
+      preconditionFailure("the presenter queues only kinds that have words")
+    }
+    return content
   }
 
   /// What VoiceOver hears of a card as it comes up.
   static func spoken(_ card: MessageQueue.Card) -> String {
     switch card {
     case .question(let request): QuestionCardView.spoken(request)
+    case .prompt(let prompt): content(prompt).spokenName
+    case .systemBlock(let block): content(block).spokenName
     case .message(let infobar): infobar.message
     }
   }
 
-  /// Escape: the question goes without an answer, at once. A message stays: only the engine or its buttons end it.
+  /// What VoiceOver hears as soon as nothing can be chosen in it.
+  static func spokenStop(_ card: MessageQueue.Card?) -> String? {
+    if case .prompt(let prompt)? = card { content(prompt).spokenStop } else { nil }
+  }
+
+  /// Escape: a question or what the page asks for goes without an answer, at once. A message stays: only the engine or
+  /// its buttons end it.
   @discardableResult
   func dismissQuestion() -> Bool {
+    if let prompt {
+      prompt.onAnswer?(.dismiss)
+      return true
+    }
     guard let question else { return false }
     onChoice?(question.request, .dismiss)
     return true
@@ -231,6 +295,10 @@ final class MessagePanel: AnchoredPanel {
 
   // MARK: Input protection
 
+  /// A card came into sight: until then it takes nothing at all.
+  private var appearsUntil = TimeInterval.infinity
+  /// Until then nothing says yes or gives something away, but what only dismisses the card works, however often this
+  /// starts again.
   private var protectedUntil = TimeInterval.infinity
   private var wasOnScreen = false
   private var anchorIsUsable = false
@@ -239,6 +307,12 @@ final class MessagePanel: AnchoredPanel {
   private var entranceEnds: TimeInterval = 0
 
   var isProtected: Bool { clock() < protectedUntil }
+  var isAppearing: Bool { clock() < appearsUntil }
+
+  private func appear() {
+    restartProtection()
+    appearsUntil = protectedUntil
+  }
 
   private func restartProtection() {
     protectedUntil = wasOnScreen ? max(clock(), entranceEnds) + Self.inputProtection : .infinity
@@ -254,10 +328,15 @@ final class MessagePanel: AnchoredPanel {
     let visible = anchorIsUsable && !isCovered && (isOnScreen?() ?? panelIsOnScreen)
     guard visible != wasOnScreen else { return }
     wasOnScreen = visible
-    restartProtection()
+    appear()
   }
 
-  // MARK: Under a popover
+  // MARK: Under another window
+
+  private var coverWatch: CoverWatch?
+
+  /// The card on the screen.
+  private var cardPlace: NSRect { panel.convertToScreen(cardHost.convert(cardHost.bounds, to: nil)) }
 
   /// The popover the user opened lies over the card.
   private(set) var isCovered = false
@@ -269,7 +348,6 @@ final class MessagePanel: AnchoredPanel {
     guard isShown, let parent = panel.parent, let popover = OpenPopover.shape(in: parent),
           let window = popover.view.window else { return cut(nil, covered: false) }
     let body = window.convertToScreen(popover.view.convert(popover.view.bounds, to: nil))
-    let place = panel.convertToScreen(cardHost.convert(cardHost.bounds, to: nil))
     var rest: CGPath?
     if window === parent {
       var toRoot = CGAffineTransform(translationX: body.minX - panel.frame.minX, y: panel.frame.maxY - body.maxY)
@@ -278,7 +356,7 @@ final class MessagePanel: AnchoredPanel {
         rest = CGPath(rect: root.bounds, transform: nil).subtracting(hole)
       }
     }
-    cut(rest, covered: card != nil && body.intersects(place))
+    cut(rest, covered: card != nil && body.intersects(cardPlace))
   }
 
   /// Shows only `rest` of the panel, all of it when nil.
@@ -307,7 +385,7 @@ final class MessagePanel: AnchoredPanel {
   /// again: the pointer may now be on another one. A window that moves takes them along.
   private func followAnswers() {
     guard let parent = panel.parent, let card else { return }
-    let place = card.keyboardControls.map { control in
+    let place = card.answerButtons.map { control in
       panel.convertToScreen(control.convert(control.bounds, to: nil))
         .offsetBy(dx: -parent.frame.minX, dy: -parent.frame.maxY)
     }
@@ -335,6 +413,8 @@ final class MessagePanel: AnchoredPanel {
       parent.addChildWindow(child, ordered: .above)
     }
     isShown = true
+    coverWatch = CoverWatch(over: panel, place: { [weak self] in self?.card == nil ? nil : self?.cardPlace },
+                            onUncover: { [weak self] in self?.restartProtection() })
     let reduced = reduceMotion()
     entranceEnds = clock() + (reduced ? 0 : MessageMetrics.openDuration)
     updateVisibility()
@@ -346,17 +426,28 @@ final class MessagePanel: AnchoredPanel {
   private var isMirrored: Bool { root.userInterfaceLayoutDirection == .rightToLeft }
 
   func detach() {
+    setPromptAside()
+    onSetAside = nil
     onChoice = nil
     onAction = nil
+    onPromptAnswer = nil
+    onPromptAction = nil
   }
 
   /// Takes the panel down: a 0.10 s fade, or at once when `keyboard`. The page gets the keyboard
   /// back when the panel held it.
   func close(keyboard: Bool) {
+    // A click into a card's field took the keyboard without F6.
+    if keyboardFocusedControl == nil, panel.isKeyWindow {
+      panel.parent?.makeKey()
+      onKeyboardExit?(nil)
+    }
     endKeyboard(returningToPage: true)
     onKeyboardExit = nil
     isShown = false
+    coverWatch = nil
     protectedUntil = .infinity
+    appearsUntil = .infinity
     // The window, not `self`: the owner lets go of this object, and the fade must still take the window down.
     let window = panel
     let remove: @MainActor () -> Void = {
@@ -383,13 +474,17 @@ final class MessagePanel: AnchoredPanel {
     case nil: (reachable.last { $0 === card } ?? reachable.first).map { $0.keyboardControls[$0.keyboardStart] }
     }
     guard let control else { return false }
+    takeKeyboard(on: control)
+    return true
+  }
+
+  private func takeKeyboard(on control: NSButton) {
     keyboardFocusedControl = control
     root.keyHandler = { [weak self] event in self?.handleKey(event) ?? false }
     root.focusedControl = control
     panel.makeKey()
     panel.makeFirstResponder(root)
     showKeyboardFocus()
-    return true
   }
 
   func endKeyboard(returningToPage: Bool, at edge: PageFocusEdge? = nil) {
@@ -428,8 +523,8 @@ final class MessagePanel: AnchoredPanel {
   }
 
   /// Tab and Shift-Tab go through every control and past either end to the page; the arrows go along one card or line
-  /// (around); Return, Enter and Space press; Escape ends the question the keyboard is in, else goes back to the page;
-  /// F6 goes back.
+  /// (around); Return, Enter and Space press; Escape ends the question or prompt the keyboard is in, else goes back to
+  /// the page; F6 goes back.
   private func handleKey(_ event: NSEvent) -> Bool {
     guard let control = keyboardFocusedControl else { return false }
     let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
@@ -437,7 +532,7 @@ final class MessagePanel: AnchoredPanel {
     let item = items.first { $0.keyboardControls.contains { $0 === control } }
     switch event.keyCode {
     case KeyCode.escape:
-      if item == nil || item !== question || !dismissQuestion() { endKeyboard(returningToPage: true) }
+      if item == nil || item !== card || !dismissQuestion() { endKeyboard(returningToPage: true) }
       return true
     case KeyCode.f6:
       endKeyboard(returningToPage: true)

@@ -393,7 +393,19 @@ extension SettingsWindowController {
 
   // MARK: Privacy and Security
 
-  private func privacyBlocks() -> [SettingsBlockView] { [crashReportsSection()] }
+  private func privacyBlocks() -> [SettingsBlockView] {
+    [passwordsSection(), crashReportsSection()].compactMap { $0 }
+  }
+
+  /// The list opens in a tab, where macOS asks before it shows a password (#632).
+  private func passwordsSection() -> SettingsSectionView? {
+    guard let page = services.passwordPage(), let openInBrowser = services.openInBrowser else { return nil }
+    let open = pill(.privacy, "savedPasswords", "Open") { openInBrowser(page) }
+    open.setAccessibilityLabelWithCell("Open saved passwords")
+    return section("Passwords", [
+      row("Saved passwords", "Opens the list in a tab. macOS asks before a password is shown.", [open]),
+    ])
+  }
 
   // MARK: Advanced
 

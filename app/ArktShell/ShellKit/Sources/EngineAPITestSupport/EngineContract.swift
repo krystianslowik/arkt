@@ -32,6 +32,8 @@ public struct EngineHarness {
                                              _ message: String, _ defaultText: String?) async throws -> Void
 
   /// Makes the page of `id` ask for `kinds`.
+  public typealias RaisePagePrompt = @MainActor (_ engine: any EngineClient, _ id: TabID,
+                                                 _ request: PagePrompt.Request) async throws -> Void
   public typealias RaisePermission = @MainActor (_ engine: any EngineClient, _ id: TabID, _ kinds: [PermissionKind])
     async throws -> Void
 
@@ -119,6 +121,9 @@ public struct EngineHarness {
   public let enterFullScreen: EngineTabAction?
   /// Makes pages show notifications and the user click them (rule 38, #627). Nil: not applicable.
   public let notifications: NotificationDrivers?
+  /// Makes the page of `id` ask for something (rule 31, #122), with the request's own values: a `mayRemember` that is
+  /// not kept would let the check open an app. Nil: not applicable.
+  public let raisePagePrompt: RaisePagePrompt?
 
   public init(makeEngine: @escaping @MainActor () -> any EngineClient,
               pageURL: @escaping @MainActor (String) throws -> URL,
@@ -148,7 +153,8 @@ public struct EngineHarness {
               redirectingPage: RedirectingPage? = nil,
               dockTools: DockTools? = nil,
               enterFullScreen: EngineTabAction? = nil,
-              notifications: NotificationDrivers? = nil) {
+              notifications: NotificationDrivers? = nil,
+              raisePagePrompt: RaisePagePrompt? = nil) {
     self.makeEngine = makeEngine; self.pageURL = pageURL; self.settle = settle
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
     self.engineCreateTab = engineCreateTab; self.engineCloseTab = engineCloseTab
@@ -168,6 +174,7 @@ public struct EngineHarness {
     self.dockTools = dockTools
     self.enterFullScreen = enterFullScreen
     self.notifications = notifications
+    self.raisePagePrompt = raisePagePrompt
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
@@ -253,7 +260,12 @@ public struct EngineHarness {
         click: { engine, id in (try inMemory(engine).webNotifications as? InMemoryWebNotifications)?.click(id) },
         pageClicks: { engine, tab in
           (engine.webNotifications as? InMemoryWebNotifications)?.clicksInPage.count { $0.tab == tab } ?? 0
-        })
+        }),
+      raisePagePrompt: { engine, id, request in
+        guard try inMemory(engine).raisePagePrompt(in: id, request) != nil else {
+          throw ContractViolation(description: "no page prompt raised in \(id)")
+        }
+      }
     )
   }
 
@@ -379,6 +391,13 @@ public struct EngineHarness {
 ///     is neither listed nor named. Not applicable to an engine whose `browsingHistory` is nil; the check for letters
 ///     needs `EngineImporting`.
 ///
+/// 31. Page prompts (#122). What a page asks for is reported with `.pagePromptRequested` and is over with exactly one
+///     `.pagePromptEnded`: after one answer, before the `.tabClosed` of its tab, or with a navigation that starts after
+///     it. Only the offer to save a password outlives one: a sign-in is followed by a navigation. An answer that does
+///     not fit a prompt ends it as `.dismiss`; a second one changes nothing. A tab can have several open, and each ends
+///     on its own.
+///     Not applicable to an engine whose `pagePrompts` is nil. Needs `raisePagePrompt`.
+///
 /// 33. Full screen (#613, #626). A page that takes the screen is reported on its window, and on no other, with
 ///     `.exclusiveAccessChanged`, naming the tab and its site's host. `exitFullScreen(in:)` returns before anything is
 ///     left; then the window reports nil. For a window that is not in full screen, or not the engine's, it reports
@@ -432,7 +451,7 @@ public struct EngineHarness {
 ///     Control-Tab, the tab switcher. A key they do not use, with or without Command, the engine gives to the main menu
 ///     (a command in no menu, as Command-E, stays out of reach), and an unused F6 to `handleUnhandledKeyDown` with the
 ///     inspected tab. Not applicable to an engine whose `dockedTools` is nil.
-///     (Rules 29 to 32 and 36 belong to other open work.)
+///     (Rules 29, 30, 32 and 36 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

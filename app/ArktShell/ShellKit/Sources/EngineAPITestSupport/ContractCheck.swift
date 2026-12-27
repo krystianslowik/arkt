@@ -1,7 +1,7 @@
 import EngineAPI
 
-/// Every check of the shared engine contract (rules 1-28, 33-35 and 37-39), so the XCTest and Swift Testing suites and
-/// the in-app runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it
+/// Every check of the shared engine contract (rules 1-28, 31, 33-35 and 37-39), so the XCTest and Swift Testing suites
+/// and the in-app runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it
 /// complete.
 public enum ContractCheck: String, CaseIterable, Sendable {
   // Rules 1-10
@@ -46,6 +46,9 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case loadedPagesAreListedNewestFirst, privatePagesNeverReachTheHistory, deletingTakesOnlyWhatWasNamed
   case deletingLeavesWhatCameAfterTheList, titlesAreFoundByPlainLetters
   case aRedirectIsNeitherListedNorNamed
+  // Rule 31 (#122)
+  case pagePromptIsReportedAnsweredAndEndedOnce, pendingPagePromptEndsBeforeItsTabCloses
+  case navigationEndsItsPagePrompts
   // Rule 33 (#613, #626)
   case fullScreenIsReportedAndLeftOnce
   // Rule 34 (#568)
@@ -60,7 +63,9 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case dockedToolsFollowTheirTab, dockedToolsMoveAndCloseWithTheirTab
 
   /// The rules the Chromium engine does not run yet, each with the issue that adds it here.
-  public static let chromiumDeferredRules: [Int: Int] = [28: 631, 33: 613, 34: 568, 35: 639, 37: 612, 38: 627, 39: 996]
+  public static let chromiumDeferredRules: [Int: Int] = [
+    28: 631, 31: 122, 33: 613, 34: 568, 35: 639, 37: 612, 38: 627, 39: 996,
+  ]
   /// Single checks it does not run yet, whatever their rule. The private page: until Incognito windows have a profile
   /// of their own (#557) and the pages of Blank windows, which stay on the normal one, are kept out of its history.
   static let chromiumDeferredChecks: [ContractCheck: Int] = [.privatePagesNeverReachTheHistory: 557]
@@ -75,7 +80,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     allCases.compactMap { check in check.chromiumIssue.map { (check, $0) } }
   }
 
-  /// The contract rule (1-28, 33-35, 37-39) the check belongs to, as numbered in `EngineContract`'s documentation.
+  /// The contract rule (1-28, 31, 33-35, 37-39) the check belongs to, as numbered in `EngineContract`'s documentation.
   public var rule: Int {
     switch self {
     case .createdTabIsListedAndAnnounced, .tabIDsKeepCreationOrder: 1
@@ -117,6 +122,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .loadedPagesAreListedNewestFirst, .privatePagesNeverReachTheHistory, .deletingTakesOnlyWhatWasNamed,
          .deletingLeavesWhatCameAfterTheList, .titlesAreFoundByPlainLetters,
          .aRedirectIsNeitherListedNorNamed: 28
+    case .pagePromptIsReportedAnsweredAndEndedOnce, .pendingPagePromptEndsBeforeItsTabCloses,
+         .navigationEndsItsPagePrompts: 31
     case .fullScreenIsReportedAndLeftOnce: 33
     case .selectionIsReported: 34
     case .bookmarksAreFoundByWordStarts, .bookmarksNameTheirFoldersAndKeepTheLimit: 35
@@ -203,6 +210,11 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .deletingLeavesWhatCameAfterTheList: try await EngineContract.deletingLeavesWhatCameAfterTheList(h)
     case .titlesAreFoundByPlainLetters: try await EngineContract.titlesAreFoundByPlainLetters(h)
     case .aRedirectIsNeitherListedNorNamed: try await EngineContract.aRedirectIsNeitherListedNorNamed(h)
+    case .pagePromptIsReportedAnsweredAndEndedOnce:
+      try await EngineContract.pagePromptIsReportedAnsweredAndEndedOnce(h)
+    case .pendingPagePromptEndsBeforeItsTabCloses:
+      try await EngineContract.pendingPagePromptEndsBeforeItsTabCloses(h)
+    case .navigationEndsItsPagePrompts: try await EngineContract.navigationEndsItsPagePrompts(h)
     case .fullScreenIsReportedAndLeftOnce: try await EngineContract.fullScreenIsReportedAndLeftOnce(h)
     case .selectionIsReported: try await EngineContract.selectionIsReported(h)
     case .bookmarksAreFoundByWordStarts: try await EngineContract.bookmarksAreFoundByWordStarts(h)

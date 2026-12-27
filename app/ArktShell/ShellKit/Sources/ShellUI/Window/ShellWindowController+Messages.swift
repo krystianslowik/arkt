@@ -14,7 +14,10 @@ extension ShellWindowController {
     presenter.stripHeight = { [weak self] tab in self?.infobarHeight(overPageOf: tab) ?? 0 }
     presenter.isSiteHintUp = { [weak self] in self?.fullScreen.namesSite ?? false }
     presenter.findBarShows = { [weak self] tab in self?.tabUnderFindBar == tab }
-    presenter.dialogAbove = { [weak self] tab in self?.javaScriptDialogs.panel(for: tab)?.panel }
+    presenter.dialogAbove = { [weak self] tab in self?.dialogWindow(over: tab) }
+    presenter.onPromptAnswer = { [weak self] id, tab, answer in self?.pagePrompts.answerCard(id, of: tab, answer) }
+    presenter.onPromptAction = { [weak self] id, action in self?.pagePrompts.perform(action, for: id) }
+    presenter.onPromptShown = { [weak self] prompt in self?.pagePrompts.cardIsUp(prompt) }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
     return presenter
   }

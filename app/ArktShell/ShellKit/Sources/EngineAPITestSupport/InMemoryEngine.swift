@@ -113,6 +113,9 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Test hook: false for an engine whose tools never dock, whose `dockedTools` is nil.
   public var offersDockedTools = true
 
+  /// Page prompts (#122, InMemoryEngine+PagePrompts.swift): what is open, what was answered, and what tests set.
+  public var promptState = InMemoryPagePrompts()
+
   /// Whether a closed active tab's successor is already active when the close is reported. Activating it then changes
   /// nothing and reports nothing, as Chromium does when its own pick and the client's agree. Off: the successor is
   /// activated, and reported, after the close.
@@ -831,6 +834,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     prepareForLoad(id)              // #576: a crashed tab recovers, HTML fullscreen ends
     endDialog(of: id)       // Chromium closes the dialog when a navigation starts
     withdrawPermission(in: id)      // and drops the site's ask
+    endPagePromptsOfPage(in: id)    // and everything else the page asks for
     endFindAndHover(of: id)         // and the page's find and hover go with the old document
     selections[id] = nil            // and its selection
     snapshots[id]?.url = url
@@ -913,6 +917,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     dropDockedTools(of: id)
     endDialog(of: id)
     withdrawPermission(in: id)
+    endPagePrompts(of: id)
     dropInfobars(of: id)
     finds[id] = nil
     pageSelections[id] = nil

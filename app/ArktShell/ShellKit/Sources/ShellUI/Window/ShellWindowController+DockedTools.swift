@@ -140,6 +140,7 @@ extension ShellWindowController {
     infobarStrips.refresh()
     refreshInfobarHeights()
     javaScriptDialogs.refresh()
+    pagePrompts.refresh()
     messageCards.refresh()
     statusPill.refresh()
     placeSheetAgain()

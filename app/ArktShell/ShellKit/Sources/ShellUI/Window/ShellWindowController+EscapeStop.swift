@@ -36,7 +36,7 @@ extension ShellWindowController {
     let stops = Self.escapeStopsLoading(
       isLoading: snapshot.isLoading, peekOpen: peek.session != nil, findBarOpen: findBar.isOpen(tab),
       commandBarVisible: commandBar.isVisible,
-      dialogShown: javaScriptDialogs.pending[tab] != nil,
+      dialogShown: javaScriptDialogs.pending[tab] != nil || pagePrompts.sheet(for: tab) != nil,
       tabFullscreen: snapshot.isTabFullscreen, sheetAttached: !(window?.sheets.isEmpty ?? true),
       windowFullScreen: fullScreen.ownsEscape)
     guard stops, engineHost.validate(.stop) else { return false }

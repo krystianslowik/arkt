@@ -22,6 +22,11 @@ public final class ShellWindow: NSWindow {
     setAccessibilityIdentifier(AXID.Shell.window)
   }
 
+  public override func removeChildWindow(_ child: NSWindow) {
+    super.removeChildWindow(child)
+    child.tellClicksEnd()                           // ordering a child out ends here too, and AppKit tells nobody else
+  }
+
   /// Where the traffic lights sit (#102): in the docked sidebar's top strip, in the hover-revealed overlay's, or nowhere
   /// while the sidebar is hidden, so no buttons float over the page.
   /// PARITY(NEEDS-RUNTIME-CHECK RT-10): that Arc hides them with the sidebar.
