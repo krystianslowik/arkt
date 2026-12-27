@@ -1,3 +1,4 @@
+import EngineAPI
 import Foundation
 import Testing
 @testable import ShellUI
@@ -18,5 +19,15 @@ struct RecoveryPageEligibilityTests {
     let last = ShellRecoveryPage(title: "Last", url: url, kind: .peek, sourceNode: live)
     #expect(eligibleRecoveryPages([old, missing, noSource, window, last], sidebar: sidebar) == [window, last])
     #expect(eligibleRecoveryPages([missing, noSource], sidebar: sidebar).isEmpty)
+  }
+
+  @Test func leavesOutThePageOfADeletedProfile() {
+    let sidebar = StubSidebar()
+    sidebar.profileNames = ["default": "Default", "work": "Work"]
+    let pages = ["default", "work", "gone"].map {
+      ShellRecoveryPage(title: $0, url: URL(string: "https://example.invalid/")!, kind: .littleArkt,
+                        profile: EngineProfileID($0))
+    }
+    #expect(eligibleRecoveryPages(pages, sidebar: sidebar).map(\.title) == ["default", "work"])
   }
 }
