@@ -129,6 +129,7 @@ final class OnboardingTests: ArktUITestCase {
     XCTAssertTrue(waitFor(Shell.element(app, AXID.FirstPage.root)), "the steps that were skipped (#1050)")
     XCTAssertTrue(Shell.element(app, AXID.FirstPage.defaultButton).exists)
     XCTAssertFalse(Shell.element(app, AXID.FirstPage.importRow).exists, "the import finished")
+    Waits.stays("no tab added") { !Shell.todayRow(app, label: "New Tab").exists }
     XCTAssertFalse(Shell.todayRow(app, label: "New Tab").exists, "no tab is added")
     XCTAssertTrue(try checksums.unchanged(in: sandbox.arcDirectory), "the Arc copy is only read")
   }

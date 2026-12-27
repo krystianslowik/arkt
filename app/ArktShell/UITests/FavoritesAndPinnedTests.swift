@@ -142,7 +142,8 @@ final class FavoritesAndPinnedTests: ArktUITestCase {
 
   // MARK: - Pinned
 
-  /// Beta's pinned tab, from one read of the outline. No wait on the rows: none at all is the #269 gap.
+  /// Beta's pinned tab, from one read of the outline. The wait for the first row cannot fail: none at all is the #269
+  /// gap.
   private func pinnedWiki(in app: XCUIApplication, server: FixtureServer, urlBar: XCUIElement) throws -> XCUIElement {
     let dot = Shell.spaceDots(app).element(boundBy: 1)
     XCTAssertTrue(waitFor(dot))
@@ -152,6 +153,7 @@ final class FavoritesAndPinnedTests: ArktUITestCase {
     XCTAssertTrue(waitForSelected(spacePage(app, title: "Beta")))
 
     let rows = app.outlineRows.matching(identifier: AXID.Sidebar.rowPinned)
+    _ = rows.firstMatch.waitForExistence(timeout: Waits.scaled(5))
     let count = rows.count
     guard count > 0 else {
       throw XCTSkip("#269: sidebar.row.pinned is not in the out-of-process tree")

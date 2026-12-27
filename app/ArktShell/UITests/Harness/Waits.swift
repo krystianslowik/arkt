@@ -56,7 +56,8 @@ enum Waits {
 
   /// Watches that `condition` still holds after a second, for checks that something did not happen (no tab added, no
   /// second request, a control that stays disabled). An absence has no event to wait for, so the pass is an inverted
-  /// expectation that runs out; it looks after one second.
+  /// expectation that runs out; it looks after one second. On a busy machine that look can come too late to count, so
+  /// there is one more at the end.
   @discardableResult
   static func stays(
     _ what: @autoclosure () -> String,
@@ -68,7 +69,7 @@ enum Waits {
     let predicate = NSPredicate { _, _ in MainActor.assumeIsolated { !condition() } }
     let broken = XCTNSPredicateExpectation(predicate: predicate, object: nil)
     broken.isInverted = true
-    guard XCTWaiter().wait(for: [broken], timeout: 1.5) == .completed else {
+    guard XCTWaiter().wait(for: [broken], timeout: 1.5) == .completed, condition() else {
       XCTFail("did not stay: \(what())", file: file, line: line)
       return false
     }
