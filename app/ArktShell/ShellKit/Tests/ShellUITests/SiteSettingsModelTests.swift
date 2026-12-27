@@ -216,17 +216,17 @@ struct SiteSettingsModelTests {
     #expect(model.sites.first?.summary == "Microphone allowed, location and camera blocked")
   }
 
-  /// What was put back belongs to the site that was open then: the next one loses a row that a page takes away.
-  @Test func aPermissionPutBackStaysOutOfTheNextSite() {
+  /// What was put back belongs to the site that was open then: the next one leaves with its last setting.
+  @Test func aPermissionPutBackDoesNotHoldTheNextSite() {
     let engine = engine()
     let model = SiteSettingsModel(engine: engine)
     model.toggle(Self.guide)
     model.set(.camera, to: .ask, of: Self.guide)
-    model.toggle(Self.meet)
-    #expect(model.sites.first { $0.origin == Self.meet }?.permissions.contains { $0.kind == .camera } == true)
-    engine.setPermission(.camera, to: .ask, forOrigin: Self.meet)
+    model.toggle(Self.news)
+    engine.setPermission(.notifications, to: .ask, forOrigin: Self.news)
     model.refresh()
-    #expect(model.sites.first { $0.origin == Self.meet }?.permissions.contains { $0.kind == .camera } == false)
+    #expect(model.sites.map(\.origin) == [Self.guide, Self.meet])
+    #expect(model.openOrigin == nil)
   }
 
   /// A permission put back to the default stays in the open site, in its place, so the choice can be taken back.
