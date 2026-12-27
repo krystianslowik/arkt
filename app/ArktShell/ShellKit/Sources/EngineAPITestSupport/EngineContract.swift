@@ -24,6 +24,10 @@ public struct EngineHarness {
   /// Makes an extension close `window` on its own (`chrome.windows.remove`).
   public typealias EngineWindowAction = @MainActor (_ engine: any EngineClient, _ window: EngineWindowID) async throws
     -> Void
+  /// Makes a page in `opener` open a window of its own on `url` (`window.open` with window features), and returns
+  /// its tab once it is listed.
+  public typealias EngineOpenWindow = @MainActor (_ engine: any EngineClient, _ opener: EngineWindowID, _ url: URL)
+    async throws -> TabID
   /// Answers the pending leave-site dialog of `id`: stay (`false`) or leave (`true`).
   public typealias AnswerDialog = @MainActor (_ engine: any EngineClient, _ id: TabID, _ accept: Bool) async throws
     -> Void
@@ -114,6 +118,8 @@ public struct EngineHarness {
   public let removableExtension: RemovableExtension?
   /// An address that sends the browser on to `target` (rule 28, #612). Nil: not applicable.
   public let redirectingPage: RedirectingPage?
+  /// Makes the engine open a window from another one (rule 36, #645). Nil: not applicable.
+  public let engineOpenWindow: EngineOpenWindow?
   /// Docks the tab's Developer Tools (rule 39, #996). Nil: not applicable.
   public let dockTools: DockTools?
   /// Makes the page of `id` take the screen, as `requestFullscreen()` with a user gesture does (rule 33, #613). Nil:
@@ -151,6 +157,7 @@ public struct EngineHarness {
               crashTab: EngineTabAction? = nil,
               removableExtension: RemovableExtension? = nil,
               redirectingPage: RedirectingPage? = nil,
+              engineOpenWindow: EngineOpenWindow? = nil,
               dockTools: DockTools? = nil,
               enterFullScreen: EngineTabAction? = nil,
               notifications: NotificationDrivers? = nil,
@@ -171,6 +178,7 @@ public struct EngineHarness {
     self.crashTab = crashTab
     self.removableExtension = removableExtension
     self.redirectingPage = redirectingPage
+    self.engineOpenWindow = engineOpenWindow
     self.dockTools = dockTools
     self.enterFullScreen = enterFullScreen
     self.notifications = notifications
@@ -246,6 +254,16 @@ public struct EngineHarness {
         let url = URL(string: "arkt-test://redirect.test/Redirect")!
         try inMemory(engine).redirects[url] = target
         return url
+      },
+      engineOpenWindow: { engine, opener, url in
+        let engine = try inMemory(engine)
+        engine.windowHostProvider = engine.windowHostProvider ?? { _ in StubWindowHost() }
+        let request = EngineWindowRequest(kind: .page, openerWindow: opener, profile: EngineProfileID("Default"),
+                                          initialURL: url, isPopup: true)
+        guard let window = engine.openEngineWindow(request), let tab = engine.activeTab(in: window) else {
+          throw ContractViolation(description: "no window opened from \(opener)")
+        }
+        return tab
       },
       dockTools: { engine, id, side in try inMemory(engine).dockTools(of: id, side) },
       enterFullScreen: { engine, id in (try inMemory(engine).fullScreen as? InMemoryFullScreen)?.enter(id) },
@@ -415,6 +433,16 @@ public struct EngineHarness {
 ///     first, an imported one under `BookmarkMatch.importFolder`. The name of that folder is not searched, and what
 ///     matches only by it does not count for the limit. Needs `EngineImporting`.
 ///
+/// 36. Boosts (#645). Every settled page on a host has that host's one site name, another host another; an unknown or
+///     closed tab has none, and neither has a tab of an excluded window, where picking does not start, nor a tab of a
+///     window the engine opens from one. The site is that of the page on screen, not of one that loads: `.pageReplaced`
+///     comes when another document takes its place, also after a reload and for a page out of the back/forward cache;
+///     by then `site(of:)` names that page or a later one. A move inside the document (a fragment, `pushState`) sends
+///     nothing. What an old script did to a cached page may still be there; that is the engine's to avoid. Picking
+///     starts only on a site's page, and `.ended` comes once when that page leaves, never after `stopPicking(in:)`. No
+///     check covers a load that leaves the page (a download, a 204, a cancelled one): it sends no `.pageReplaced` and
+///     ends no picking. Not applicable to an engine whose `boosts` is nil.
+///
 /// 37. A saved back and forward list (#612). `createTab(history:in:)` opens a tab on the list's current entry with the
 ///     entries before and after it as its back and forward list, nearest first; Back and Forward move in it, and
 ///     `historyList(of:)` reads the same list again. A list whose index is outside it opens no tab and answers nil. Not
@@ -451,7 +479,7 @@ public struct EngineHarness {
 ///     Control-Tab, the tab switcher. A key they do not use, with or without Command, the engine gives to the main menu
 ///     (a command in no menu, as Command-E, stays out of reach), and an unused F6 to `handleUnhandledKeyDown` with the
 ///     inspected tab. Not applicable to an engine whose `dockedTools` is nil.
-///     (Rules 29, 30, 32 and 36 belong to other open work.)
+///     (Rules 29, 30 and 32 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

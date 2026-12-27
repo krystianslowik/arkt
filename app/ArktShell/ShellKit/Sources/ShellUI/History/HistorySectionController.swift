@@ -81,8 +81,8 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   /// The read or the search started last; tests await it.
   private(set) var pendingLoad: Task<Void, Never>?
   private var searchTask: Task<Void, Never>?
-  /// The generation of a refresh that is scheduled and has not begun to read: it reads later changes too.
-  private var waitingRefresh: Int?
+  /// The refresh of the list on screen, scheduled or reading, and whether the history changed since its last read began.
+  private var refreshing: (generation: Int, isDue: Bool)?
   /// What the rows on screen are the answer to: `query`, except until a new one is read. Delete goes by this one.
   private var shownQuery = BrowsingHistoryQuery()
   /// When the first page of that list was asked for, and when it came.
@@ -100,6 +100,8 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   /// What was deleted here and is not gone from the engine yet: a page of the list read meanwhile leaves it out.
   private var deletions: [Int: Deletion] = [:]
   private var nextDeletion = 0
+  /// A page read before one of them ended may still hold what it took.
+  private var endedDeletions = 0
   /// The engine's answers to the deletions; tests await them.
   private(set) var pendingDeletions: [Int: Task<Void, Never>] = [:]
   /// Rows that fade out before they leave the table (Reduce Motion): what the list becomes after that.
@@ -190,15 +192,20 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
 
   private func readFirstPage(generation: Int, isNewQuery: Bool) async {
     guard load.accepts(generation: generation) else { return }
-    var asked = now()
-    var page = await read(after: nil, limit: HistoryMetrics.pageSize)
-    // The history changed while the page was read: read it again before the load ends.
-    while load.accepts(generation: generation), load.phase == .firstPage(changed: true) {
+    var page: BrowsingHistoryPage?
+    var ended: Int
+    var asked: Date
+    // Read again only when a deletion ended meanwhile: what it took would come back for a moment. Any other change waits
+    // until the page is on screen. An import changes the history all the time.
+    repeat {
       load.send(.readingChange)
+      ended = endedDeletions
       asked = now()
       page = await read(after: nil, limit: HistoryMetrics.pageSize)
-    }
-    guard load.accepts(generation: generation) else { return }
+      guard load.accepts(generation: generation) else { return }
+    } while ended != endedDeletions
+    // This load refreshes too, once it has counted: a change until then starts no refresh beside it.
+    refreshing = (generation, isDue: load.phase == .firstPage(changed: true))
     load.send(.landed(generation: generation, failed: page == nil))
     if isNewQuery { crossfade() }
     shownQuery = query
@@ -210,6 +217,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     if !query.text.isEmpty, load.accepts(generation: generation) {
       say(resultsLabel.stringValue, from: resultsLabel)
     }
+    await refreshWhileDue(generation: generation)
   }
 
   private func readNextPage(generation: Int) async {
@@ -235,7 +243,8 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   }
 
   /// The history changed: on screen, read the list again at the loaded depth; otherwise nothing, `open(startsOver:)`
-  /// reads it. Changes in one turn are read once, and none while rows leave or a deletion is on its way.
+  /// reads it. One refresh at a time: what changes while it reads and counts is read once more after it. None while rows
+  /// leave or a deletion is on its way.
   private func historyDidChange() {
     guard isOnScreen else { return }
     if case .firstPage = load.phase { return load.send(.changed) }
@@ -244,14 +253,26 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
       return
     }
     let generation = load.generation
-    guard waitingRefresh != generation else { return }
-    waitingRefresh = generation
-    pendingLoad = Task { [weak self] in await self?.refresh(generation: generation) }
+    let isRunning = refreshing?.generation == generation
+    refreshing = (generation, isDue: true)
+    if isRunning { return }
+    pendingLoad = Task { [weak self] in await self?.refreshWhileDue(generation: generation) }
+  }
+
+  private func refreshWhileDue(generation: Int) async {
+    while let next = refreshing, next.generation == generation, next.isDue, load.accepts(generation: generation) {
+      refreshing = (generation, isDue: false)
+      await refresh(generation: generation)
+    }
+    if refreshing?.generation == generation { refreshing = nil }
   }
 
   private func refresh(generation: Int) async {
-    if waitingRefresh == generation { waitingRefresh = nil }
-    guard load.accepts(generation: generation) else { return }
+    guard runningRemovals == 0, deletions.isEmpty else {
+      refreshIsDue = true
+      return
+    }
+    let ended = endedDeletions
     let asked = now()
     let page = await read(after: nil, limit: max(HistoryMetrics.pageSize, visits.count))
     guard load.accepts(generation: generation) else { return }
@@ -259,6 +280,9 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     // Rows began to leave meanwhile: what was read is of before that.
     if runningRemovals > 0 || !deletions.isEmpty {
       refreshIsDue = true
+    } else if ended != endedDeletions {
+      refreshing = (generation, isDue: true)
+      return
     } else if let page {
       listRead = (asked, came: now())
       show(page, failed: false)
@@ -639,6 +663,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
       guard let self else { return }
       self.deletions[key] = nil
       self.pendingDeletions[key] = nil
+      self.endedDeletions += 1
       if isDone {
         self.say(text, from: self.tableView)
       } else {

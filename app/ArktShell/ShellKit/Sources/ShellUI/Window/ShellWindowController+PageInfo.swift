@@ -22,6 +22,7 @@ extension ShellWindowController {
     }
     refreshPaneSiteGlyphs()                                         // #698: inert while a Peek shows, as these are
     pageInfo.pageDidChange(currentTab: info == nil ? nil : currentTab)
+    refreshBoosts()                                                 // #645: the same page, the same Peek
   }
 
   /// The glyph of `bar` was pressed: the panel for the current tab opens below it, or closes.

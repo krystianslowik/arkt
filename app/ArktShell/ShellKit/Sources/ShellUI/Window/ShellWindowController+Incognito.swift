@@ -24,6 +24,7 @@ extension ShellWindowController {
   /// under the Peek must not change unseen. A tab the engine opens here (`engineDidCreateTab`) is one too (#559).
   private func keepVisitsOutOfTheSharedSidebar() {
     isPrivateWindow = true
+    if let engineWindow { engine.boosts?.exclude(engineWindow) }
     onBecomingPrivate?()
     commandBar.onOpen = { [weak self] url, target in self?.openPrivatelyFromCommandBar(url, target, isSearch: false) }
     commandBar.onSearch = { [weak self] url, target in self?.openPrivatelyFromCommandBar(url, target, isSearch: true) }

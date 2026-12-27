@@ -196,6 +196,15 @@ public enum EngineEvent: Equatable, Sendable {
   /// the connection's state changed without a navigation (mixed content appeared), or the site data count arrived.
   case pageInfoChanged(TabID)
 
+  // MARK: Boosts (#645, EngineBoosts.swift)
+
+  /// Another document is the tab's page now, also after a reload or out of the back/forward cache (contract rule 36).
+  /// `EngineBoosts.site(of:)` and `scheme(of:)` name it already, or a later one: read them when this arrives. It comes
+  /// when a load commits: `.urlChanged` and `.loadingChanged(true)` come when it starts, and a load that ends as a
+  /// download, without an answer (204) or cancelled leaves the page and never sends this. Nor does a move inside the
+  /// document (a fragment, `pushState`). Only an engine with `boosts` has to send it.
+  case pageReplaced(TabID)
+
   // MARK: Docked Developer Tools (#996, EngineDockedTools.swift)
 
   /// The tab's docked tools came, went, changed sides or moved their divider: the shell reads `dockedTools(of:)` again.
@@ -212,7 +221,7 @@ public enum EngineEvent: Equatable, Sendable {
          .findResult(let id, _, _, _, _), .targetURLChanged(let id, _):
       return id
     case .tabCrashed(let id, _), .tabRecovered(let id), .zoomChanged(let id, _, _), .tabFullscreenChanged(let id, _),
-         .pageInfoChanged(let id), .dockedToolsChanged(let id):
+         .pageInfoChanged(let id), .pageReplaced(let id), .dockedToolsChanged(let id):
       return id
     case .dialogRequested(let dialog):
       return dialog.tab
@@ -388,6 +397,11 @@ public protocol EngineClient: AnyObject {
   /// `BookmarkMatch.importFolder`, is not searched. None for a text without a word, and none while the bookmarks are
   /// still being read: it never waits for them. A private window asks the same; reading writes nothing. Default: none.
   func bookmarks(matching text: String, limit: Int) async -> [BookmarkMatch]
+
+  // MARK: Boosts (#645, EngineBoosts.swift)
+
+  /// The user's changes to sites; nil for an engine that cannot apply them, so the shell offers none. Default: nil.
+  var boosts: (any EngineBoosts)? { get }
 
   // MARK: Docked Developer Tools (#996, EngineDockedTools.swift)
 

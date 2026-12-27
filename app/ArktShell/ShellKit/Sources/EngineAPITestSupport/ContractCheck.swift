@@ -1,6 +1,6 @@
 import EngineAPI
 
-/// Every check of the shared engine contract (rules 1-28, 31, 33-35 and 37-39), so the XCTest and Swift Testing suites
+/// Every check of the shared engine contract (rules 1-28, 31 and 33-39), so the XCTest and Swift Testing suites
 /// and the in-app runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it
 /// complete.
 public enum ContractCheck: String, CaseIterable, Sendable {
@@ -55,6 +55,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case selectionIsReported
   // Rule 35 (#639)
   case bookmarksAreFoundByWordStarts, bookmarksNameTheirFoldersAndKeepTheLimit
+  // Rule 36 (#645)
+  case boostsNameTheSiteOfAPage, noBoostInAWindowAnExcludedOneOpens, pickingEndsOnceWithItsPage
   // Rule 37 (#612)
   case aTabOpensWithItsSavedList, aListWithoutACurrentEntryOpensNoTab
   // Rule 38 (#627)
@@ -64,7 +66,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
 
   /// The rules the Chromium engine does not run yet, each with the issue that adds it here.
   public static let chromiumDeferredRules: [Int: Int] = [
-    28: 631, 31: 122, 33: 613, 34: 568, 35: 639, 37: 612, 38: 627, 39: 996,
+    28: 631, 31: 122, 33: 613, 34: 568, 35: 639, 36: 645, 37: 612, 38: 627, 39: 996,
   ]
   /// Single checks it does not run yet, whatever their rule. The private page: until Incognito windows have a profile
   /// of their own (#557) and the pages of Blank windows, which stay on the normal one, are kept out of its history.
@@ -80,7 +82,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     allCases.compactMap { check in check.chromiumIssue.map { (check, $0) } }
   }
 
-  /// The contract rule (1-28, 31, 33-35, 37-39) the check belongs to, as numbered in `EngineContract`'s documentation.
+  /// The contract rule (1-28, 31, 33-39) the check belongs to, as numbered in `EngineContract`'s documentation.
   public var rule: Int {
     switch self {
     case .createdTabIsListedAndAnnounced, .tabIDsKeepCreationOrder: 1
@@ -127,6 +129,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .fullScreenIsReportedAndLeftOnce: 33
     case .selectionIsReported: 34
     case .bookmarksAreFoundByWordStarts, .bookmarksNameTheirFoldersAndKeepTheLimit: 35
+    case .boostsNameTheSiteOfAPage, .noBoostInAWindowAnExcludedOneOpens, .pickingEndsOnceWithItsPage: 36
     case .aTabOpensWithItsSavedList, .aListWithoutACurrentEntryOpensNoTab: 37
     case .notificationNamesItsSiteAndLeavesOnce, .notificationClickIsTheShellsFirst,
          .notificationKeepsItsPrivateMark: 38
@@ -220,6 +223,9 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .bookmarksAreFoundByWordStarts: try await EngineContract.bookmarksAreFoundByWordStarts(h)
     case .bookmarksNameTheirFoldersAndKeepTheLimit:
       try await EngineContract.bookmarksNameTheirFoldersAndKeepTheLimit(h)
+    case .boostsNameTheSiteOfAPage: try await EngineContract.boostsNameTheSiteOfAPage(h)
+    case .noBoostInAWindowAnExcludedOneOpens: try await EngineContract.noBoostInAWindowAnExcludedOneOpens(h)
+    case .pickingEndsOnceWithItsPage: try await EngineContract.pickingEndsOnceWithItsPage(h)
     case .aTabOpensWithItsSavedList: try await EngineContract.aTabOpensWithItsSavedList(h)
     case .aListWithoutACurrentEntryOpensNoTab: try await EngineContract.aListWithoutACurrentEntryOpensNoTab(h)
     case .notificationNamesItsSiteAndLeavesOnce:

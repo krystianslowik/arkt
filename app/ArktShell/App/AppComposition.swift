@@ -143,13 +143,15 @@ final class AppComposition {
         let location = try await AppEnvironment.databaseLocation()
         let state = try await ArktLaunch.openAndLoad(location, now: .now)
         let recoveryPages = try await SettingsStore(database: state.database).loadRecoveryPages(at: .now)
+        let boosts = await BoostSaver.load(from: BoostStore(database: state.database))    // #645: before a page loads
         let favicons = await AppEnvironment.faviconStore(in: location)
         // #612. An engine that restores no lists must not leave older ones on disk, where no deletion reaches them.
         let tabHistory = engine.restoresTabHistory ? await TabHistoryStore.open(in: location) : nil
         if !engine.restoresTabHistory { await TabHistoryStore.remove(in: location) }
         let session = AppSession(state: state, recoveryState: recoveryPages, location: location, engine: engine,
                                  tabHistory: tabHistory,
-                                 faviconStore: favicons, shortcutEditor: shortcutEditor, hostLookup: hostLookup)
+                                 faviconStore: favicons, shortcutEditor: shortcutEditor, boosts: boosts,
+                                 hostLookup: hostLookup)
         self.session = session
         connectRestart(to: session)
         // The first run's record decides whether the launch window opens on it; loaded before the window exists.

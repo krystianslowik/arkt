@@ -59,6 +59,13 @@ public final class ContentCardView: NSView, PageControlsHost {
   var zoomPillView: ZoomPillView? {
     didSet { hostPageControl(zoomPillView, instead: oldValue, above: findBarView ?? closeButton ?? clipView) }
   }
+  /// A pane beside the page, inside the card's corners, that takes its width from the page area: the Boost code pane
+  /// (#645). Below the Toolbar, at the trailing edge.
+  var sidePaneView: NSView? { didSet { hostInClip(sidePaneView, instead: oldValue) } }
+  /// Covers the page area while the user works on the page itself: the Boost picker (#645).
+  var pageToolView: NSView? { didSet { hostInClip(pageToolView, instead: oldValue) } }
+  /// Docked tools are about to hide the page under `pageToolView`, which may still have the keyboard: take it off.
+  var onPageToolLosesPage: (@MainActor () -> Void)?
   /// The link status pill (#114), above the page at a bottom corner; created on first use.
   private(set) var statusPillView: StatusPillView?
   /// The loading line on the card's top edge (#649); created on first use.
@@ -136,12 +143,43 @@ public final class ContentCardView: NSView, PageControlsHost {
 
   @objc private func displayOptionsChanged(_ note: Notification) { needsDisplay = true }
 
-  /// Where the page goes in `clipView`: everything below the Toolbar when it shows.
+  /// Where the page goes in `clipView`, with its docked tools: everything below the Toolbar when it shows, without a
+  /// side pane.
   private var contentFrame: CGRect { split.contentFrame }
 
   private var split: CardToolbarLayout {
-    CardToolbarLayout.compute(bounds: clipView.bounds, toolbarVisible: showsToolbar,
-                              toolbarHeight: ContentToolbarView.height)
+    var split = CardToolbarLayout.compute(bounds: clipView.bounds, toolbarVisible: showsToolbar,
+                                          toolbarHeight: ContentToolbarView.height)
+    if sidePaneView != nil {
+      let width = BoostCodePane.width(in: split.contentFrame.width)
+      split.contentFrame.size.width -= width
+      if userInterfaceLayoutDirection == .rightToLeft { split.contentFrame.origin.x += width }
+    }
+    return split
+  }
+
+  /// The card without a side pane, for what lies over the page and keeps its place as the Toolbar comes and goes.
+  private var pageBounds: CGRect {
+    guard sidePaneView != nil else { return bounds }
+    let page = split.contentFrame
+    return CGRect(x: page.minX, y: bounds.minY, width: page.width, height: bounds.height)
+  }
+
+  /// The side pane's place: what the page left of the area below the Toolbar.
+  private var sidePaneFrame: CGRect {
+    let page = split.contentFrame
+    return CGRect(x: page.minX > 0 ? 0 : page.maxX, y: page.minY, width: clipView.bounds.width - page.width,
+                  height: page.height)
+  }
+
+  private func hostInClip(_ view: NSView?, instead old: NSView?) {
+    guard view !== old else { return }
+    old?.removeFromSuperview()
+    if let view {
+      view.autoresizingMask = []
+      clipView.addSubview(view, positioned: .below, relativeTo: toolbar)
+    }
+    needsLayout = true
   }
 
   @available(*, unavailable)
@@ -216,9 +254,9 @@ public final class ContentCardView: NSView, PageControlsHost {
     if dockedTools != nil, openTools == nil { setDockedTools(nil) }
   }
 
-  /// The part of the card that what lies over the page keeps to: the page's part beside docked tools, else the whole
-  /// card (the Toolbar's strip included, as before).
-  var messageBounds: CGRect { dockedTools == nil ? bounds : pageFrames().messages }
+  /// The part of the card that what lies over the page keeps to: the page's part beside docked tools, else the card
+  /// without a side pane (the Toolbar's strip included, as before).
+  var messageBounds: CGRect { dockedTools == nil ? pageBounds : pageFrames().messages }
 
   /// The shortest this card may be dragged as a pane of a side-by-side split.
   var minimumPaneWidth: CGFloat {
@@ -257,6 +295,7 @@ public final class ContentCardView: NSView, PageControlsHost {
 
   private func layoutPage() {
     let frames = pageFrames()
+    if frames.page == nil, pageToolView != nil { onPageToolLosesPage?() }
     if let dockedTools, dockedTools.frame != frames.tools { dockedTools.frame = frames.tools }
     if let contentView {
       if let dockedTools, contentView.isHidden != (frames.page == nil) {
@@ -271,7 +310,10 @@ public final class ContentCardView: NSView, PageControlsHost {
       if let page = frames.page { contentView.frame = page }
     }
     pageOverlayView?.isHidden = frames.page == nil
-    if let page = frames.page { pageOverlayView?.frame = page }
+    if let page = frames.page {
+      pageOverlayView?.frame = page
+      pageToolView?.frame = page
+    }
     guard let dockedTools else { return }
     let covered = pageCoversTools
     if dockedTools.isAccessibilityHidden() != covered { dockedTools.setAccessibilityHidden(covered) }
@@ -340,6 +382,7 @@ public final class ContentCardView: NSView, PageControlsHost {
     clipView.frame = bounds
     let split = split
     toolbar.frame = split.toolbarFrame
+    if let sidePaneView { sidePaneView.frame = sidePaneFrame }
     framesOfThisLayout = pageFrames()
     defer { framesOfThisLayout = nil }
     layoutPage()
