@@ -229,9 +229,8 @@ public protocol EngineSiteSettings: AnyObject {
   /// changes nothing and announces nothing; a change is announced as a permission's is. It needs no reload.
   func setAutoPictureInPicture(_ isOn: Bool, forOrigin origin: String, from tab: TabID)
   /// Puts every permission of the site in the profile of `tab`, and its Auto Picture in Picture where the engine has
-  /// that, back to the default: the site's own exceptions go (in
-  /// Chromium the origin-scoped ones; a broader `[*.]host` exception stays, as with its page info). Managed
-  /// permissions, cookies and site data stay.
+  /// that, back to the default: the site's own exceptions go (in Chromium the origin-scoped ones; a broader `[*.]host`
+  /// exception stays, as with its page info). Managed permissions, cookies and site data stay.
   func resetPermissions(forOrigin origin: String, from tab: TabID)
   /// The page info panel of `tab` opened (#782). Until `pageInfoDidClose(tab:)` or the tab closing, the engine counts
   /// the site's data for this tab's reads, and announces `.pageInfoChanged` when a new count differs from the one it
