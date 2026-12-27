@@ -65,7 +65,7 @@ final class FullScreenHintView: NSView {
 
   private static let textFont = ShellType.body.font
   private static let siteFont = ShellType.bodyEmphasis.font
-  private static let keyFont = NSFont.systemFont(ofSize: ControlStyle.keyCapFontSize, weight: .medium)
+  private static let keyFont = KeyCapLayer.font
 
   private static func width(_ text: String, _ font: NSFont) -> CGFloat {
     ceil((text as NSString).size(withAttributes: [.font: font]).width)
@@ -87,7 +87,7 @@ final class FullScreenHintView: NSView {
     return short
   }
 
-  private var keyWidth: CGFloat { Self.width("esc", Self.keyFont) + 2 * ControlStyle.small.iconPadding }
+  private var keyWidth: CGFloat { KeyCapLayer.size(of: "esc").width }
 
   func preferredSize(in available: CGFloat) -> CGSize {
     let limit = max(0, min(Self.maxWidth, available - 2 * Self.sideMargin))

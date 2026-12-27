@@ -73,7 +73,7 @@ final class BoostCodePane: NSView, NSTextViewDelegate {
     languagePicker?.setAccessibilityLabelWithCell("Language")
     languagePicker?.onChange = { [weak self] in self?.show(BoostLanguage(rawValue: $0) ?? .css) }
     well.wantsLayer = true
-    ControlStyle.round(well.layer, corner: ShellRadius.card)
+    ControlStyle.round(well.layer, corner: ShellRadius.field)
     well.layer?.masksToBounds = true
     edge.wantsLayer = true
     editor.setUp()

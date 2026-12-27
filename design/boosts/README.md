@@ -57,7 +57,7 @@ label rides on it with the element's name, its selector in monospace and a Hide 
 ## Code pane (`code`)
 
 "Code..." opens a 300 pt pane at the card's trailing edge; the page reflows to its left. Header: code glyph, "Code",
-host. A CSS / JavaScript segmented control, "Applied" status, a recessed editor (`listField`, radius 10) with line
+host. A CSS / JavaScript segmented control, "Applied" status, a recessed editor (`listField`, radius 12) with line
 numbers in system monospace 12 pt, then one line: "Runs only on <host>. JavaScript runs apart from the page's own
 scripts." Footer: **Done**.
 

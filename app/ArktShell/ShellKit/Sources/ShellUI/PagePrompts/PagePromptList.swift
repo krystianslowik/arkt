@@ -10,7 +10,7 @@ final class PagePromptList: NSView {
   /// Around what stands in an empty list when it needs more than one line.
   private static let emptyPadding: CGFloat = 20
   private static let emptyGap: CGFloat = 2
-  private static let corner = ControlStyle.rowCorner
+  static let corner = ShellRadius.field
   private static let inset: CGFloat = 8
 
   private(set) var rows: [PagePromptRow] = []
@@ -159,7 +159,8 @@ final class PagePromptList: NSView {
 final class PagePromptRow: NSButton {
   static let plainHeight = ControlStyle.large.height
   static let detailHeight: CGFloat = 44
-  private static let corner = ControlStyle.smallCorner
+  /// Parallel to the list around it.
+  static let corner = PagePromptList.corner - PagePromptList.padding
   private static let inset: CGFloat = 8
   private static let gap: CGFloat = 10
   private static let glyph = ControlStyle.large.icon
