@@ -984,6 +984,9 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       if tab == currentTab { refreshPageInfo() }                    // #582: before the map, as a private page has no row
       if let node = nodeByTab[tab] { refreshPaneToolbar(of: node) } // #698: a pane's own Toolbar glyph
       return
+    case .mediaUseChanged(let tab, _), .playbackChanged(let tab, _):
+      mediaChanged(tab)                                             // #117: before the map: Peeks, private pages
+      return
     default:
       break
     }
@@ -1036,6 +1039,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       break                                                         // routed above, before the row lookup (#578, #582)
     case .tabFullscreenChanged:
       break                                                         // routed above, before the row lookup (#581)
+    case .mediaUseChanged, .playbackChanged:
+      break                                                         // routed above, before the row lookup (#117)
     }
   }
 

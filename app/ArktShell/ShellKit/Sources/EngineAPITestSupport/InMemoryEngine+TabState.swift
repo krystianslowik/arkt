@@ -60,6 +60,7 @@ extension InMemoryEngine {
       hub.emit(.tabRecovered(id))
     }
     setTabFullscreen(id, false)
+    endMedia(id)
   }
 }
 

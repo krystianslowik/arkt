@@ -21,6 +21,8 @@ public struct EngineHarness {
                                                  _ opener: TabID?, _ active: Bool) async throws -> TabID
   /// Makes the engine (the page or an extension) close `id` on its own.
   public typealias EngineTabAction = @MainActor (_ engine: any EngineClient, _ id: TabID) async throws -> Void
+  public typealias UseMedia = @MainActor (_ engine: any EngineClient, _ id: TabID, _ use: TabMediaUse) async throws
+    -> Void
   /// Makes an extension close `window` on its own (`chrome.windows.remove`).
   public typealias EngineWindowAction = @MainActor (_ engine: any EngineClient, _ window: EngineWindowID) async throws
     -> Void
@@ -74,6 +76,11 @@ public struct EngineHarness {
   public let answerDialog: AnswerDialog?
   /// Makes the page of `id` play sound (rule 17), for example `EngineContract.toneScript` run with a user gesture.
   public let makeAudible: EngineTabAction?
+  /// Makes the page of `id` use exactly these (rule 45). Nil for an engine that cannot (a real engine needs a
+  /// permission and a device for tests).
+  public let useMedia: UseMedia?
+  /// Makes the page of `id` play a video that can go into its own window (rule 45). Nil: not applicable.
+  public let playVideo: EngineTabAction?
   /// Makes an extension close the window (rule 11, #401).
   public let engineCloseWindow: EngineWindowAction?
   /// Shows the page of `id` on screen at a real size, as the shell mounts a window's active tab (rule 18). An engine
@@ -130,7 +137,9 @@ public struct EngineHarness {
               leaveLink: EngineTabAction? = nil,
               downloads: DownloadDrivers? = nil,
               crashTab: EngineTabAction? = nil,
-              removableExtension: RemovableExtension? = nil) {
+              removableExtension: RemovableExtension? = nil,
+              useMedia: UseMedia? = nil,
+              playVideo: EngineTabAction? = nil) {
     self.makeEngine = makeEngine; self.pageURL = pageURL; self.settle = settle
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
     self.engineCreateTab = engineCreateTab; self.engineCloseTab = engineCloseTab
@@ -146,6 +155,7 @@ public struct EngineHarness {
     self.downloads = downloads
     self.crashTab = crashTab
     self.removableExtension = removableExtension
+    self.useMedia = useMedia; self.playVideo = playVideo
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
@@ -209,6 +219,10 @@ public struct EngineHarness {
         let action = ExtensionAction(id: "contract-removable", name: "Contract removable")
         for window in windows { engine.setExtensionActions(engine.extensionActions(in: window) + [action], in: window) }
         return action.extensionID
+      },
+      useMedia: { engine, id, use in try inMemory(engine).setMediaUse(id, use) },
+      playVideo: { engine, id in
+        try inMemory(engine).setPlayback(id, TabPlayback(state: .playing, pictureInPicture: .available))
       }
     )
   }
@@ -336,6 +350,12 @@ public struct EngineHarness {
 ///     text, and nil again once the user clears it by a click, a new document commits or the tab closes; another tab
 ///     keeps its own. A script that removes the selection is not covered: Chromium may go on reporting the old text.
 ///     Needs `findPage` and `selectText`. (Rules 29 to 33 belong to other open work.)
+///
+/// 45. Media (#117). A page that starts or stops using the camera, the microphone or a shared screen is reported once
+///     with `.mediaUseChanged` carrying all it uses now, also in `mediaUse`; a new document uses and plays nothing.
+///     `media` pauses and continues the page's player and moves its video into its own window and back, each reported
+///     with `.playbackChanged`; a page without a player ignores the commands. Needs `useMedia` and `playVideo`; the
+///     commands are not applicable to an engine whose `media` is nil. (Rules 35 to 44 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

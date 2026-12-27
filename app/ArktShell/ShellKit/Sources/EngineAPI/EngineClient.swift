@@ -82,18 +82,25 @@ public struct TabSnapshot: Equatable, Sendable {
   public var zoom: TabZoom
   /// An element of the page fills the screen (HTML `requestFullscreen`, not the window's own full screen).
   public var isTabFullscreen: Bool
+  /// What the page uses now (#117): the camera, the microphone, a shared screen. A quiet call plays nothing, so
+  /// `isAudible` says nothing about it.
+  public var mediaUse: TabMediaUse
+  /// The page's player and its Picture in Picture window (#117).
+  public var playback: TabPlayback
 
   public init(id: TabID, url: URL? = nil, title: String = "", faviconData: Data? = nil, isLoading: Bool = false,
               canGoBack: Bool = false, canGoForward: Bool = false, window: EngineWindowID? = nil,
               opener: TabID? = nil, origin: TabOrigin = .client, isActive: Bool = false, isClosing: Bool = false,
               wouldHoldClose: Bool = false, isAudible: Bool = false, isMuted: Bool = false,
-              crash: TabTerminationStatus? = nil, zoom: TabZoom = .default, isTabFullscreen: Bool = false) {
+              crash: TabTerminationStatus? = nil, zoom: TabZoom = .default, isTabFullscreen: Bool = false,
+              mediaUse: TabMediaUse = [], playback: TabPlayback = .none) {
     self.id = id; self.url = url; self.title = title; self.faviconData = faviconData; self.isLoading = isLoading
     self.canGoBack = canGoBack; self.canGoForward = canGoForward
     self.window = window; self.opener = opener; self.origin = origin; self.isActive = isActive
     self.isClosing = isClosing; self.wouldHoldClose = wouldHoldClose
     self.isAudible = isAudible; self.isMuted = isMuted
     self.crash = crash; self.zoom = zoom; self.isTabFullscreen = isTabFullscreen
+    self.mediaUse = mediaUse; self.playback = playback
   }
 }
 
@@ -138,6 +145,11 @@ public enum EngineEvent: Equatable, Sendable {
   case audibleChanged(TabID, isAudible: Bool)
   /// The tab was muted or unmuted (contract rule 17).
   case mutedChanged(TabID, isMuted: Bool)
+  /// The page started or stopped using the camera, the microphone or a shared screen (contract rule 45): all of what
+  /// it uses now. A page that starts two at once may report twice.
+  case mediaUseChanged(TabID, TabMediaUse)
+  /// The page's player started, paused or went away, or its video entered or left its own window (contract rule 45).
+  case playbackChanged(TabID, TabPlayback)
   /// The page raised an `alert()`, `confirm()` or `prompt()` (contract rule 19). At most one is pending per tab; a
   /// later one ends the earlier first.
   case dialogRequested(JavaScriptDialog)
@@ -193,6 +205,7 @@ public enum EngineEvent: Equatable, Sendable {
     case .tabCreated(let id), .tabClosed(let id, _), .urlChanged(let id, _), .titleChanged(let id, _),
          .faviconChanged(let id, _), .loadingChanged(let id, _), .historyChanged(let id, _, _),
          .activeTabChanged(let id), .closeCancelled(let id), .audibleChanged(let id, _), .mutedChanged(let id, _),
+         .mediaUseChanged(let id, _), .playbackChanged(let id, _),
          .dialogEnded(let id, _), .permissionEnded(let id, _), .infobarsChanged(let id, _),
          .findResult(let id, _, _, _, _), .targetURLChanged(let id, _):
       return id
@@ -340,6 +353,11 @@ public protocol EngineClient: AnyObject {
   /// Page info and per-site permissions; nil for an engine that offers neither, so the shell shows no page info
   /// panel. Default: nil.
   var siteSettings: (any EngineSiteSettings)? { get }
+
+  // MARK: Media (#117, EngineMedia.swift)
+
+  /// Commands for the players of pages; nil for an engine that reports none, so the shell offers none. Default: nil.
+  var media: (any EngineMedia)? { get }
 
   // MARK: Browsing history (#631, EngineBrowsingHistory.swift)
 

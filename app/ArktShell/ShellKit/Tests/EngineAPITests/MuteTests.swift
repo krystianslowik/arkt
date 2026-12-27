@@ -85,9 +85,33 @@ struct MuteTests {
     #expect(!snapshot.isMuted && !snapshot.isAudible)
   }
 
+  /// What a page uses and plays (#117) is reported the same way, and a copy of the tab starts with nothing.
+  @Test func mediaIsReportedOnceAndNotCopied() throws {
+    let engine = InMemoryEngine()
+    let tab = engine.createTab(url: page, in: engine.createWindow(host: StubWindowHost()))
+    let playing = TabPlayback(state: .playing)
+    let recorder = EventRecorder(engine)
+    for _ in 0..<2 {
+      engine.setMediaUse(tab, [.camera, .microphone])
+      engine.setPlayback(tab, playing)
+    }
+    #expect(recorder.events(for: tab)
+            == [.mediaUseChanged(tab, [.camera, .microphone]), .playbackChanged(tab, playing)])
+    let copy = try #require(engine.duplicateTab(tab).flatMap(engine.snapshot(of:)))
+    #expect(copy.mediaUse.isEmpty && copy.playback == .none)
+  }
+
+  @Test func anEngineWithoutMediaOffersNoCommands() {
+    let engine = InMemoryEngine()
+    engine.offersMedia = false
+    #expect(engine.media == nil)
+  }
+
   @Test func muteEventsCarryTheirTabID() {
     let tab = TabID()
     #expect(EngineEvent.mutedChanged(tab, isMuted: true).tabID == tab)
     #expect(EngineEvent.audibleChanged(tab, isAudible: false).tabID == tab)
+    #expect(EngineEvent.mediaUseChanged(tab, .screen).tabID == tab)
+    #expect(EngineEvent.playbackChanged(tab, .none).tabID == tab)
   }
 }

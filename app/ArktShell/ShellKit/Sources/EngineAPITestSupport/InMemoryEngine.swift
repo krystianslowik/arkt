@@ -80,6 +80,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   var siteExceptions: [String: [SitePermissionKind: PermissionSetting]] = [:]
   /// Test hook: the browser's default for Auto Picture in Picture (#651); nil for an engine without that setting.
   public var defaultAutoPictureInPicture: Bool?
+  /// Whether `media` is there (#117); false stands in for an engine without it.
+  public var offersMedia = true
   var autoPictureInPictureExceptions: [String: Bool] = [:]
   var connectionOverrides: [TabID: (connection: PageConnection, certificate: CertificateSummary?)] = [:]
   var siteDataByOrigin: [String: SiteData?] = [:]
