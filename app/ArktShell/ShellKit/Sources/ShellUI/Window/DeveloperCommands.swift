@@ -1,17 +1,23 @@
 import AppKit
 import EngineAPI
 
-/// View > Developer's three commands on a site (#630), for a browser window and Little Arkt. They act on the tab the
-/// engine has active in the window, as Reload does: with a Peek open, the Peek's page.
+/// View > Developer's three commands on a site (#630), for a browser window and Little Arkt. They act on the page
+/// in front, with a Peek open the Peek's.
 @MainActor
 struct DeveloperCommands {
   let engine: any EngineClient
   let window: EngineWindowID?
+  /// The page the shell shows in front. The engine keeps its last tab active where the shell shows none, as in an empty
+  /// Space, and a clear must not reach a page the user cannot see.
+  let front: TabID?
   /// Private windows are on the normal profile until #557, and Blank ones stay there: a clear would sign the user out
   /// everywhere, so the two clears are off in them.
   var isPrivate = false
 
-  private var tab: TabID? { window.flatMap { engine.latestActiveTab(in: $0) } }
+  private var tab: TabID? {
+    guard let window, let front, engine.latestActiveTab(in: window) == front else { return nil }
+    return front
+  }
 
   /// Whether `item` is enabled; nil for any other item. The clears need a website, the inspector any page.
   func validate(_ item: NSMenuItem) -> Bool? {
@@ -51,7 +57,7 @@ struct DeveloperCommands {
 
 extension ShellWindowController {
   var developerCommands: DeveloperCommands {
-    DeveloperCommands(engine: engine, window: engineWindow, isPrivate: isPrivateWindow)
+    DeveloperCommands(engine: engine, window: engineWindow, front: frontPage, isPrivate: isPrivateWindow)
   }
 
   @objc public func clearSiteCookiesAndReload(_ sender: Any?) { developerCommands.clearCookies() }
@@ -61,7 +67,7 @@ extension ShellWindowController {
 
 extension LittleArktWindowController {
   var developerCommands: DeveloperCommands {
-    DeveloperCommands(engine: engine, window: engineWindow, isPrivate: isPrivate)
+    DeveloperCommands(engine: engine, window: engineWindow, front: shownTab, isPrivate: isPrivate)
   }
 
   @objc public func clearSiteCookiesAndReload(_ sender: Any?) { developerCommands.clearCookies() }

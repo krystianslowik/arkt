@@ -105,6 +105,36 @@ final class DeveloperCommandsTests: XCTestCase {
     XCTAssertEqual((engine.developerCommands as? InMemoryDeveloperCommands)?.calls, [])
   }
 
+  /// An empty Space shows no page, while the engine keeps the last one active: a clear would sign the user out of a
+  /// site that is nowhere to be seen.
+  func testInAnEmptySpaceNothingIsEnabled() throws {
+    let engine = InMemoryEngine(), sidebar = StubSidebar()
+    let space = sidebar.addSpace(title: "Work"), empty = sidebar.addSpace(title: "Empty")
+    let url = try XCTUnwrap(URL(string: "https://fieldguide.example/"))
+    let node = sidebar.addTab(url: url, title: "Page", in: .today(space))
+    let controller = ShellWindowController(engine: engine, sidebar: sidebar)
+    controllers.append(controller)
+    let commands = InMemoryDeveloperCommands(engine: engine)
+    engine.developerCommands = commands
+    let items = try developerMenu(true).items.suffix(3)
+    controller.activate(node: node)
+    let tab = try XCTUnwrap(controller.engineTab(of: node)), window = try XCTUnwrap(controller.engineWindow)
+    XCTAssertEqual(items.map(controller.validateMenuItem), [true, true, true])
+
+    controller.sidebarController.showSpace(empty)
+    XCTAssertNil(controller.currentTab, "fixture: no page is shown")
+    XCTAssertEqual(engine.latestActiveTab(in: window), tab, "fixture: the engine keeps its page")
+    XCTAssertEqual(items.map(controller.validateMenuItem), [false, false, false])
+    XCTAssertNil(controller.developerCommands.clearCookies())
+    XCTAssertNil(controller.developerCommands.clearCache())
+    controller.openNetworkInspector(nil)
+    XCTAssertEqual(commands.calls, [])
+
+    controller.sidebarController.showSpace(space)
+    controller.activate(node: node)
+    XCTAssertEqual(items.map(controller.validateMenuItem), [true, true, true])
+  }
+
   // MARK: Run
 
   func testEachCommandRunsOnTheActiveTabAndTheClearReloadsIt() async throws {

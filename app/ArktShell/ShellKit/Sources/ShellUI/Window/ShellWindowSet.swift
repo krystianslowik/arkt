@@ -717,8 +717,8 @@ public final class ShellWindowSet {
   }
 
   /// The open Little Arkt windows the idle timer may close (BH-137), with the last time the user was in each. A window
-  /// the user is in, a page playing sound (BH-076) and a page that would ask before leaving count as active now: they
-  /// are left out, and their idle time starts again when that ends.
+  /// the user is in, a page playing sound (BH-076), a page that would ask before leaving and one with open Developer
+  /// Tools (#996) count as active now: they are left out, and their idle time starts again when that ends.
   public func littleArktIdleCandidates() -> [(id: UUID, lastActiveAt: Date)] {
     littleArkts.compactMap { little in
       guard little.isOpenForIdle else { return nil }

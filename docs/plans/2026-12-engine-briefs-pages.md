@@ -158,10 +158,14 @@ it, and a cookie of a second host still present. For the cache, count server hit
 6. In an Incognito and in a Blank window both clears are gray and Network Inspector works. After #557: offered in Incognito, and a clear there
    leaves the site signed in in a normal window, and the other way round.
 7. Close the tab, and quit, right after choosing Clear Cache and Refresh on a large cache: no crash.
+8. After launch the three items are in View > Developer once, a shortcut changed in Settings still works, the Window menu lists the
+   windows and Services is filled: the menu is installed a second time when the engine turns out to have the commands.
+9. With a page open, change to an empty Space: all three items are gray.
 
 **Shell (built, hidden until the engine has it):** three items under View > Developer, the clears enabled only on http(s) pages of windows that are
-not private, Network Inspector on every page. They appear once `EngineClient.developerCommands` is not nil, in `ChromiumEngine` once the facade answers the
-three selectors. Contract rule 44; its checks for this engine wait for #630 in `ContractCheck.chromiumDeferredRules`.
+not private, Network Inspector on every page. In an empty Space all three are off: the engine keeps its
+last tab active there, and nobody sees it. They appear once `EngineClient.developerCommands` is not nil: `ChromiumEngine` has to answer it when the facade
+gets the three selectors, it does not do so by itself. Contract rule 44; its checks for this engine wait for #630 in `ContractCheck.chromiumDeferredRules`.
 
 <details><summary>Files</summary>
 
