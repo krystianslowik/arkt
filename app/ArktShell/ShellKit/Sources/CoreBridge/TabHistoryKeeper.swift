@@ -291,11 +291,11 @@ public final class ListForgettingHistory: EngineBrowsingHistory {
 
   /// Which of the lists' pages the history has is asked before and after: a page that is gone was just deleted, one it
   /// never listed stays. Without an answer nothing is deleted.
-  public func delete(matching query: BrowsingHistoryQuery) async throws {
+  public func delete(matching query: BrowsingHistoryQuery, listedAt: Date?) async throws {
     let held = keeper.addresses
     var pages: Set<URL> = []
     if !held.isEmpty { pages = try await history.visited(among: Array(held)) }
-    try await forgetting(pages) { try await history.delete(matching: query) }
+    try await forgetting(pages) { try await history.delete(matching: query, listedAt: listedAt) }
   }
 
   /// `pages` leave the lists unless the history still lists them. When it cannot tell, all of them go; but after a

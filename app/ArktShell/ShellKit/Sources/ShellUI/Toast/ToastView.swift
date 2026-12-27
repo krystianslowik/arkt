@@ -221,7 +221,7 @@ final class ToastView: NSView {
   /// wide. The single content card and the split container both place the toast this way.
   func frame(centeredIn bounds: CGRect) -> NSRect {
     let size = preferredSize(maxWidth: max(0, bounds.width - 2 * Self.bottomInset))
-    return NSRect(x: ((bounds.width - size.width) / 2).rounded(), y: Self.bottomInset,
+    return NSRect(x: bounds.minX + ((bounds.width - size.width) / 2).rounded(), y: bounds.minY + Self.bottomInset,
                   width: size.width, height: size.height)
   }
 

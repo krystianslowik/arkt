@@ -23,8 +23,8 @@ final class FindBarWindowTests: XCTestCase {
   }
 
   override func tearDown() async throws {
-    for harness in harnesses { harness.controller.window?.orderOut(nil) }
-    for set in sets { for controller in set.controllers { controller.window?.orderOut(nil) } }
+    for harness in harnesses { harness.controller.close() }
+    for set in sets { for controller in set.controllers { controller.close() } }
     harnesses = []
     sets = []
   }

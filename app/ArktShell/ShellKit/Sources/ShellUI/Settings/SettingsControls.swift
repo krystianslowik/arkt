@@ -219,6 +219,8 @@ public final class SettingsPopUpButton: NSButton {
   public private(set) var items: [String]
   public private(set) var selectedTitle: String { didSet { cell?.setAccessibilityValue(selectedTitle) } }
   var onChange: (@MainActor (String) -> Void)?
+  /// A longer title ends in an ellipsis; the owner sets a tooltip then.
+  var maximumWidth = CGFloat.greatestFiniteMagnitude
   static let size = ControlStyle.normal
   private let face = PickerFace()
   private var hovering = false
@@ -272,7 +274,7 @@ public final class SettingsPopUpButton: NSButton {
   }
 
   override public var intrinsicContentSize: NSSize {
-    NSSize(width: PickerFace.width(of: selectedTitle, size: Self.size), height: Self.size.height)
+    NSSize(width: min(maximumWidth, PickerFace.width(of: selectedTitle, size: Self.size)), height: Self.size.height)
   }
 
   @objc private func pressed(_ sender: Any?) {

@@ -1,7 +1,7 @@
 import AppKit
 @testable import CoreBridge
 import EngineAPI
-import EngineAPITestSupport
+@testable import EngineAPITestSupport
 import SidebarModel
 import Synchronization
 import XCTest
@@ -94,6 +94,55 @@ final class TabHistoryRestoreTests: XCTestCase {
     XCTAssertEqual(history.forward.map(\.url), [page("d")])
     second.engine.goBack(restored)
     XCTAssertEqual(second.engine.snapshot(of: restored)?.url, page("b"))
+  }
+
+  /// "Home" uses Default, "Office" the profile Work (#101).
+  private func twoProfiles() throws -> (SidebarModel.Sidebar, home: UUID, office: UUID, EngineProfileID) {
+    var sidebar = SidebarModel.Sidebar()
+    let work = try sidebar.addProfile(name: "Work")
+    let home = sidebar.addSpace(title: "Home"), office = sidebar.addSpace(title: "Office", profile: work)
+    return (sidebar, home, office, EngineProfileID(work))
+  }
+
+  /// The list opens in the engine window of the row's profile, with that one's sign-ins, not in Default's (#101).
+  func testASavedListOpensInTheProfileOfItsRow() throws {
+    let (spaces, home, office, work) = try twoProfiles()
+    var stored = spaces
+    let front = try stored.addTab(url: page("home"), title: "Home", in: .today(home))
+    let node = try stored.addTab(url: page("a"), title: "A", in: .today(office))
+    let first = launch(stored)
+    first.engine.openProfiles.insert(work)
+    _ = try visit(["b"], in: node, first.set.openWindow(opensFirstTab: false), first.engine)
+    XCTAssertTrue(first.keeper.flushBlocking(atMost: nil))
+
+    let second = launch(first.source.sidebar)
+    second.engine.openProfiles.insert(work)
+    let window = second.set.openWindow(opensFirstTab: false)
+    window.activate(node: front)
+    window.activate(node: node)
+    let tab = try XCTUnwrap(window.engineTab(of: node))
+    XCTAssertEqual(second.engine.history(of: tab)?.back.map(\.url), [page("a")])
+    XCTAssertEqual(second.engine.profile(of: try XCTUnwrap(second.engine.snapshot(of: tab)?.window)), work)
+  }
+
+  /// A row that goes to another profile takes its address along, not its list (#101).
+  func testARowThatChangesItsProfileOpensWithoutItsList() throws {
+    let (spaces, home, office, work) = try twoProfiles()
+    var stored = spaces
+    let node = try stored.addTab(url: page("a"), title: "A", in: .today(home))
+    let run = launch(stored)
+    run.engine.openProfiles.insert(work)
+    let window = run.set.openWindow(opensFirstTab: false)
+    _ = try visit(["b"], in: node, window, run.engine)
+    XCTAssertTrue(run.set.profileMover.exchange([node]) {
+      (try? run.source.moveNode(node, to: .today(office), at: 0)) != nil
+    })
+    let tab = try XCTUnwrap(window.engineTab(of: node))
+    XCTAssertEqual(run.engine.snapshot(of: tab)?.url, page("b"))
+    XCTAssertEqual(run.engine.history(of: tab)?.back.map(\.url), [])
+    XCTAssertEqual(run.engine.profile(of: try XCTUnwrap(run.engine.snapshot(of: tab)?.window)), work)
+    XCTAssertTrue(run.keeper.flushBlocking(atMost: nil))
+    XCTAssertEqual(store.lists.withLock { $0[node]?.entries.map(\.url) } ?? [page("b")], [page("b")])
   }
 
   /// A row that is not opened in the next run keeps its list for the one after.

@@ -175,11 +175,40 @@ struct ModelSidebarSourceTests {
 
   @Test func favoritesAreScopedByProfile() throws {
     let source = ModelSidebarSource()
+    source.mutate { $0.addProfile(id: "work", name: "Work") }
     let work = try source.addTab(url: Self.url, title: "W", in: .favorites(profile: "work"))
     let home = try source.addTab(url: Self.url, title: "D", in: .favorites(profile: "default"))
     #expect(source.children(of: .favorites(profile: "default")) == [home])
     #expect(source.children(of: .favorites(profile: "work")) == [work])
     #expect(source.parent(of: work) == .favorites(profile: "work"))
+  }
+
+  /// #611: an Undo of an older move, or a late write, must not make a deleted profile again.
+  @Test func aDeletedProfilesFavoritesTakeNothing() throws {
+    let source = ModelSidebarSource()
+    let space = try source.addSpace(title: "S")
+    let id = try source.mutate { try $0.addProfile(name: "Old") }
+    let row = try source.addTab(url: Self.url, title: "T", in: .today(space))
+    try source.mutate { _ = try $0.removeProfile(id) }
+
+    #expect(throws: (any Error).self) { try source.moveNode(row, to: .favorites(profile: id), at: 0) }
+    #expect(throws: (any Error).self) { try source.moveNodes([row], to: .favorites(profile: id), at: 0) }
+    #expect(throws: (any Error).self) { try source.addTab(url: Self.url, title: "N", in: .favorites(profile: id)) }
+    #expect(throws: (any Error).self) { try source.addFolder(title: "F", in: .favorites(profile: id), at: nil) }
+
+    #expect(source.sidebar.profiles.map(\.id) == ["default"])
+    #expect(source.children(of: .today(space)) == [row])
+  }
+
+  @Test func aSpaceGetsAnotherKnownProfile() throws {
+    let source = ModelSidebarSource()
+    let space = try source.addSpace(title: "S")
+    let id = try source.mutate { try $0.addProfile(name: "Work") }
+    #expect(source.setProfile(space, to: id))
+    #expect(source.space(space)?.profile == id)
+    #expect(!source.setProfile(space, to: "gone"))
+    #expect(!source.setProfile(UUID(), to: id))
+    #expect(source.space(space)?.profile == id)
   }
 
   @Test func splitMapsToSplitAndPanesToTabs() throws {

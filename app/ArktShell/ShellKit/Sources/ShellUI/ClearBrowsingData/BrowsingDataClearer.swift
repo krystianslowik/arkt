@@ -49,7 +49,7 @@ public final class BrowsingDataClearer {
     self.init(engine)
   }
 
-  init(_ engine: any EngineDataClearing, profile: EngineProfileID = BrowsingDataClearers.defaultProfile,
+  init(_ engine: any EngineDataClearing, profile: EngineProfileID = .default,
        note: RunningClearingNote = .ephemeral(), now: @escaping @MainActor () -> Date = { Date() }) {
     self.engine = engine
     self.profile = profile

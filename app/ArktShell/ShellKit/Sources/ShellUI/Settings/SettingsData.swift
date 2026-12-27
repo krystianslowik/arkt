@@ -45,6 +45,8 @@ public struct SettingsServices {
   public var archiveRows: SettingsArchiveRows?
   /// Settings > Privacy and Security > Clear browsing data (#637); no row while nil: the engine cannot clear.
   public var browsingDataClearer: BrowsingDataClearer?
+  /// Settings > Spaces and Profiles > Profiles (#611); nothing about profiles while nil or not offered.
+  public var profiles: (any SettingsProfiles)?
 
   public init() {}
 }
@@ -83,6 +85,8 @@ public struct SettingsSpaceSummary: Equatable, Sendable {
   public var icon: SpaceIconInfo?
   public var pinned: Int
   public var today: Int
+  /// The id of its profile (#611).
+  public var profile = "default"
 
   /// "6 pinned, 4 in Today".
   public var detail: String { "\(pinned) pinned, \(today) in Today" }
@@ -94,7 +98,7 @@ public struct SettingsSpaceSummary: Equatable, Sendable {
       return SettingsSpaceSummary(id: id, title: space.title,
                                   gradient: space.theme.baseColors, icon: space.icon,
                                   pinned: source.children(of: .pinned(id)).count,
-                                  today: source.children(of: .today(id)).count)
+                                  today: source.children(of: .today(id)).count, profile: space.profile)
     }
   }
 }

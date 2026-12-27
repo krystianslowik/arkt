@@ -120,7 +120,8 @@ pages is open. Names stand in the title and text, where they wrap, never on a bu
 ### A tab moves to a Space with another profile (`move`, BH-042)
 
 Asked for every way a user moves a tab to a Space: a drag, "Move To", the Library. Not asked when a move is undone: the
-page reloads once more, and text typed since the move is lost, which is accepted. Not asked either when an item comes
+page reloads once more. A page that asks before it closes does so then too; when the user stays on it, or it waits for an
+answer already, nothing moves and the move can still be undone. Not asked either when an item comes
 back from the Archive, also when its Space is gone and it goes to another one: it has no open page. The tab stays where
 it is until the answer. Several tabs, a split or a folder with tabs are one question, with the number of tabs. An empty
 folder does not ask. A tab without an open page asks too, because it will open with other sign-ins.
@@ -159,11 +160,11 @@ Default again.
 | Note under Spaces | Pick the profile each Space uses. Its name, icon and theme are in its header in the sidebar. |
 | Same, one profile | Change a Space's name, icon and theme from its header in the sidebar. |
 | Note under Profiles | Each profile keeps its own Favorites, history, cookies, passwords and extensions. |
-| Name taken | Another profile is called "Work". |
+| Name taken | Another profile is called “Work”. |
 | Name empty | A profile needs a name. |
-| Move, one tab | **Move this tab to Personal?** Personal uses the Default profile. The page reloads there, with the Default profile's sign-ins and cookies. Text you typed in it is lost. Cancel, **Move** |
-| Move, several | **Move 12 tabs to Personal?** Personal uses the Default profile. The pages reload there, with that profile's sign-ins and cookies. Text you typed in them is lost. Cancel, **Move** |
-| Space | **Use the Work profile in Reading?** Its pages reload with the Work profile's sign-ins and cookies. Text you typed in them is lost. Reading then shows the Work profile's Favorites. Cancel, **Use Profile** |
+| Move, one tab | **Move this tab to Personal?** Personal uses the Default profile. The page reloads there, with the Default profile's sign-ins and cookies. Text you typed in it is lost. Back and forward start again. Cancel, **Move** |
+| Move, several | **Move 12 tabs to Personal?** Personal uses the Default profile. The pages reload there, with that profile's sign-ins and cookies. Text you typed in them is lost. Back and forward start again. Cancel, **Move** |
+| Space | **Use the Work profile in Reading?** Its pages reload with the Work profile's sign-ins and cookies. Text you typed in them is lost. Back and forward start again. Reading then shows the Work profile's Favorites. Cancel, **Use Profile** |
 | Same, no page open | Its tabs open with the Work profile's sign-ins and cookies. Reading then shows the Work profile's Favorites. |
 | Added, last Space of a profile with an open Favorite | Open pages of the Default profile's Favorites close, and text you typed in them is lost. |
 | Move, no page open | **Move this tab to Personal?** Personal uses the Default profile. The page opens there with the Default profile's sign-ins and cookies. (Several: "The pages open there with that profile's ...") Cancel, **Move** |

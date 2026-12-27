@@ -14,7 +14,10 @@ extension ShellWindowController {
       guard let self else { return false }
       let dragged = self.sidebarController.dragNodes
       let nodes = dragged.contains(node) ? Self.moveTargets(dragged, in: self.sidebar) : [node]
-      return self.move(nodes, to: location, at: self.sidebar.children(of: location).count)
+      return self.movingAcrossProfiles(nodes, to: location) { [weak self] in
+        guard let self else { return false }
+        return self.move(nodes, to: location, at: self.sidebar.children(of: location).count)
+      }
     }
     sidebarController.onFavoriteUnload = { [weak self] node in self?.close(node: node) }
   }
