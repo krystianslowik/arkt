@@ -356,6 +356,11 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     commandBar.currentTabProvider = { [weak self] in self?.currentNode }
     commandBar.foldersProvider = { [weak self] in self?.commandBarFolders() ?? [] }
     commandBar.extensionsProvider = { [weak self] in self?.commandBarExtensions() ?? [] }
+    commandBar.bookmarksProvider = { [weak self] text, limit in                                      // #639
+      guard let self else { return [] }
+      return await self.engine.bookmarks(matching: text, limit: limit, of: self.profileToSearch)
+        .map(CommandBarResults.Bookmark.init)
+    }
     // #993: "Include search engine suggestions", Paste and Go (BH-108, GS-035) and the Space-switch refresh (BH-111).
     commandBar.settings = commandBarSettings
     wireMenuCommands()                                                                              // BH-114

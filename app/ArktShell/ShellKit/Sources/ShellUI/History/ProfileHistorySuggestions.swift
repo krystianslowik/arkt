@@ -32,12 +32,12 @@ extension ShellWindowSet {
 extension ShellWindowController {
   /// The command bar suggests pages from the history of this window's profile (#993).
   public func suggestHistory(from suggestions: ProfileHistorySuggestions) {
-    commandBar.historyProvider = { [weak self] in self.map { suggestions.current(in: $0.historyProfile) } ?? [] }
+    commandBar.historyProvider = { [weak self] in self.map { suggestions.current(in: $0.profileToSearch) } ?? [] }
   }
 
-  /// The profile of the current Space. The engine is asked about an Incognito window: one it opened itself keeps
-  /// Default's slot.
-  private var historyProfile: EngineProfileID {
+  /// The profile whose history and bookmarks the command bar searches: the current Space's. The engine is asked about
+  /// an Incognito window: one it opened itself keeps Default's slot.
+  var profileToSearch: EngineProfileID {
     guard sidebarController.presentation == .incognito, let engineWindow else { return frontProfile }
     return engine.profile(of: engineWindow)
   }

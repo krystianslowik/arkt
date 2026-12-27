@@ -3,6 +3,7 @@ const ICO = {
   search: '<svg class="ico" viewBox=".2 .2 16 16"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5 14 14"/></svg>',
   clock: '<svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.5"/></svg>',
   go: '<svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M2.4 8h11.2M8 2.2c2 1.7 2.9 3.6 2.9 5.8S10 12.1 8 13.8M8 2.2C6 3.9 5.1 5.8 5.1 8S6 12.1 8 13.8"/></svg>',
+  mark: '<svg class="ico" viewBox="0 0 16 16"><path d="M4 3.6c0-.6.5-1.1 1.1-1.1h5.8c.6 0 1.1.5 1.1 1.1v10L8 10.6l-4 3z"/></svg>',
   clip: '<svg class="ico" viewBox="0 0 16 16"><rect x="3.5" y="3" width="9" height="10.5" rx="1.8"/><path d="M6 3V2.4h4V3M6 7.5h4M6 10h2.5"/></svg>',
   folder: '<svg class="ico" viewBox="0 0 16 16"><path d="M2 4.6c0-.9.7-1.6 1.6-1.6h2.6l1.4 1.5h4.8c.9 0 1.6.7 1.6 1.6v5.3c0 .9-.7 1.6-1.6 1.6H3.6c-.9 0-1.6-.7-1.6-1.6z"/></svg>',
   puzzle: '<svg class="ico" viewBox="-.25 -.5 16 16"><path d="M6.2 3.4a1.3 1.3 0 0 1 2.6 0V4.5h2.6c.6 0 1.1.5 1.1 1.1v1.7h-1a1.3 1.3 0 0 0 0 2.6h1v1.8c0 .6-.5 1.1-1.1 1.1H9.3v-1a1.3 1.3 0 0 0-2.6 0v1H4.1c-.6 0-1.1-.5-1.1-1.1V5.6c0-.6.5-1.1 1.1-1.1h2.1z"/></svg>',
@@ -18,7 +19,7 @@ const hl = (t, q) => {
   return i < 0 ? esc(t) : esc(t.slice(0, i)) + '<b>' + esc(t.slice(i, i + q.length)) + '</b>' + esc(t.slice(i + q.length));
 };
 
-/* Row: k = tab | fold | hist | ext | sugg | lit | url | paste, ic = slot html, t, u (secondary), w (when) */
+/* Row: k = tab | fold | hist | mark | ext | sugg | lit | url | paste, ic = slot html, t, u (secondary), w (when, a bookmark's folders) */
 const R = {
   lin:  { k: 'tab', ic: fav('f-lin', 'L'), t: 'Cycle 42 · Linear', u: 'linear.app/acme/cycle/42', w: '2 min' },
   gh:   { k: 'tab', ic: fav('f-gh', 'G'), t: 'acme/atlas · Pull requests', u: 'github.com/acme/atlas/pulls', w: '12 min' },
@@ -80,6 +81,10 @@ const STATES = {
           ['Search', [LIT(ADDR), ...WORST.filter(r => r.k === 'sugg')]]] },
   none:   { q: 'zqxv wplk', top: [], g: [['Search', [LIT('zqxv wplk')]]] },
 };
+/* Bookmarks (#639): never selected by themselves, so with only a bookmark the Search for row is (first: 1). */
+const MARKS = [W('mark', ICO.mark, 'Git flow, and when not to use it', 'branching.example.com/git-flow', 'Reading > Later'), W('mark', ICO.mark, 'Release checklist', 'git.example.com/acme/atlas/wiki/release', '')];
+STATES.bookmarks = { q: 'git', top: [], g: [['Tabs', [R.git, R.gh]], ['History', [R.hbook, R.cheat]], ['Bookmarks', MARKS], ['Extensions', [R.ext]], ['Search', [LIT('git'), R.s1, R.s2]]] };
+STATES['bookmarks-only'] = { q: 'sourdough', first: 1, top: [], g: [['Bookmarks', [W('mark', ICO.mark, 'Sourdough for beginners', 'bread.example.com/sourdough', 'Kitchen')]], ['Search', [LIT('sourdough')]]] };
 STATES.field = { q: '', top: [], g: [] };
 STATES.small = STATES.worst;
 STATES['small-search'] = STATES.search;

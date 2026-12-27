@@ -59,6 +59,7 @@ extension ShellWindowController {
       engine.sendToBack(old)
     }
     refreshExtensions()
+    commandBar.searchOtherBookmarks()
   }
 
   /// The slot whose pages are on screen. Default's is made with the window.

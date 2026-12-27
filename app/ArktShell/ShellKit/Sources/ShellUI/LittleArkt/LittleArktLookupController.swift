@@ -157,7 +157,7 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
     case .switchTo(let node):
       hide(returningActivation: false)
       onSwitch?(node)
-    case .history(let url):
+    case .history(let url), .bookmark(let url):
       hide(returningActivation: false)
       onOpen?(url)
     case .folder, .extensionAction, .command, .reload:
