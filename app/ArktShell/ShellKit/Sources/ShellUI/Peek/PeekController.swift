@@ -720,6 +720,13 @@ public final class PeekController {
     shell.refreshAddress()
   }
 
+  /// An open Peek of another source than `source` hides, or finishes its close. One on its way into a tab or a pane
+  /// goes on.
+  func makeWay(for source: TabID) {
+    guard let session, session.source != source, session.phase != .expanding else { return }
+    if session.phase == .closing { teardown(closingTab: true, remember: true) } else { hide() }
+  }
+
   /// Brings back the hidden Peek of a shown tab, the current tab's first, with the open motion (a fade under Reduce
   /// Motion). One Peek shows at a time; another shown pane's hidden Peek waits for its pane to become the only one.
   private func restoreShownPeek() {
