@@ -454,6 +454,19 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertEqual(f.engine.snapshot(of: page)?.isClosing, false)
   }
 
+  /// What the page was asking goes back to it unanswered.
+  func testAPagesQuestionSurvivesARefusedMove() throws {
+    let f = try makeFixture()
+    let page = try f.load(f.homeTabs[0])
+    let id = try XCTUnwrap(f.engine.raisePagePrompt(
+      in: page, .savePassword(SavePasswordPrompt(isUpdate: false, userName: "robin"))))
+    XCTAssertEqual(f.window.pagePrompts.pending(page).map(\.id), [id], "fixture")
+    XCTAssertFalse(f.set.profileMover.exchange([f.homeTabs[0]]) { false })
+    XCTAssertEqual(f.window.engineTab(of: f.homeTabs[0]), page)
+    XCTAssertEqual(f.window.pagePrompts.pending(page).map(\.id), [id])
+    XCTAssertTrue(f.engine.promptState.answers.isEmpty)
+  }
+
   func testAMoveInsideAProfileIsNotAsked() throws {
     let f = try makeFixture()
     let old = try f.load(f.officeTabs[0])
@@ -943,6 +956,22 @@ final class ProfileWindowTests: XCTestCase {
     _ = f.dropOnto(f.office, [f.homeTabs[0]])
     XCTAssertEqual(hidden.currentTab, page, "a move leaves it alone")
     XCTAssertEqual(f.engine.snapshot(of: page)?.window, engineWindow)
+  }
+
+  /// A normal page of the profile at the back is no private one: its late notification stays (#627).
+  func testANotificationOfAPageAtTheBackIsNotTakenForPrivate() throws {
+    let f = try makeFixture()
+    let page = try f.load(f.officeTabs[0])
+    try f.load(f.homeTabs[0])
+    XCTAssertFalse(f.engine.isInFront(try XCTUnwrap(f.engineWindow(f.work))), "fixture: at the back")
+    let seam = InMemoryWebNotifications(of: f.engine)
+    f.engine.webNotifications = seam
+    f.set.startWebNotifications()
+    seam.holdsReports = true
+    let id = try XCTUnwrap(seam.send(from: page, title: "Late", profile: f.work))
+    f.engine.closeTab(page, mode: .skipUnloadHandlers)
+    seam.holdsReports = false
+    XCTAssertEqual(seam.shown.map(\.id), [id])
   }
 
   func testAPageGoesToAnotherWindowInsideItsProfile() throws {
