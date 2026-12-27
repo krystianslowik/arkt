@@ -158,24 +158,28 @@ final class RecoveryPageSourceTests: XCTestCase {
     let engine: InMemoryEngine
     let work = EngineProfileID("work")
     let records: RecordingRecoveryPages, set: ShellWindowSet, host: ShellWindowController
+    let sidebar: StubSidebar, home: SpaceID
     let row: NodeID, little: ShellRecoveryPage, peek: ShellRecoveryPage
   }
 
   /// After a crash: a Little Arkt page of Work, a Peek of a row in Work and a Little Arkt page of Default. Work opens
-  /// only when `finishOpening` says so.
-  private func crashedWithProfiles() throws -> ProfileWorld {
+  /// only when `finishOpening` says so. `morePeeks`: also one of another row in Work and one of a row in Default.
+  private func crashedWithProfiles(morePeeks: Bool = false) throws -> ProfileWorld {
     _ = NSApplication.shared
     let sidebar = StubSidebar()
     sidebar.profileNames = ["default": "Default", "work": "Work"]
     let home = sidebar.addSpace(title: "Home")
-    _ = sidebar.addTab(url: URL(string: "https://example.invalid/home")!, title: "Home", in: .today(home))
+    let plainRow = sidebar.addTab(url: URL(string: "https://example.invalid/home")!, title: "Home", in: .today(home))
     let office = sidebar.addSpace(title: "Office", profile: "work", theme: StubSidebar.defaultTheme)
     let row = sidebar.addTab(url: URL(string: "https://example.invalid/row")!, title: "Row", in: .today(office))
+    let secondRow = sidebar.addTab(url: URL(string: "https://example.invalid/second")!, title: "Second",
+                                   in: .today(office))
     let little = ShellRecoveryPage(title: "Little", url: URL(string: "https://example.invalid/little")!,
                                    kind: .littleArkt, profile: EngineProfileID("work"))
     let peek = page("peek", source: row)
     let records = RecordingRecoveryPages([little, peek, ShellRecoveryPage(
-      title: "Plain", url: URL(string: "https://example.invalid/plain")!, kind: .littleArkt)])
+      title: "Plain", url: URL(string: "https://example.invalid/plain")!, kind: .littleArkt)]
+      + (morePeeks ? [page("peek-second", source: secondRow), page("peek-home", source: plainRow)] : []))
     let engine = InMemoryEngine()
     engine.heldProfiles = [EngineProfileID("work")]
     engine.crashedSession.simulateCrashedExit()
@@ -186,7 +190,8 @@ final class RecoveryPageSourceTests: XCTestCase {
     host.peek.animator.drivesDisplayLink = false
     set.beginSessionRecovery(engine.crashedSession)
     try XCTUnwrap(host.rootView.subviews.compactMap { $0 as? RestorePagesView }.first).restorePressed()
-    return ProfileWorld(engine: engine, records: records, set: set, host: host, row: row, little: little, peek: peek)
+    return ProfileWorld(engine: engine, records: records, set: set, host: host, sidebar: sidebar, home: home, row: row,
+                        little: little, peek: peek)
   }
 
   private func close(_ world: ProfileWorld) {
@@ -216,15 +221,83 @@ final class RecoveryPageSourceTests: XCTestCase {
   func testPagesOfAProfileThatDoesNotOpenCanBeReopened() async throws {
     let world = try crashedWithProfiles()
     defer { close(world) }
+    var archived: [UUID: String] = [:]
+    world.set.onLittleArktArchive = { let id = UUID(); archived[id] = $0.title; return id }
+    world.set.onLittleArktTakeBack = { archived.removeValue(forKey: $0) != nil }
     await suspendUntil("the question to the engine") { world.engine.waitingOpens(of: world.work) > 0 }
     world.engine.finishOpening(world.work, succeeds: false)
     await suspendUntil("the notice") { world.host.toasts.current?.text == "The Work profile didn't open" }
     XCTAssertEqual(world.set.littleArkts.map(\.profile), [.default], "they never open in another profile")
     XCTAssertEqual(world.records.pages.map(\.title), ["Plain"])
+    XCTAssertEqual(archived.values.sorted(), ["Little", "peek"], "as closed Little Arkt windows are")
     XCTAssertTrue(world.set.canReopenClosedLittleArkt)
     world.set.reopenClosedLittleArkt()
     await suspendUntil("the window") { world.set.littleArkts.count == 2 }
     XCTAssertEqual(world.set.littleArkts.last?.profile, world.work)
+    XCTAssertEqual(archived.count, 1, "its entry goes")
+  }
+
+  /// Each takes the place of the one before, and none becomes a window; one the user opened stays.
+  func testEveryPeekOfAnotherProfileComesBackAsAPeek() async throws {
+    let world = try crashedWithProfiles(morePeeks: true)
+    defer { close(world) }
+    XCTAssertEqual(world.host.peek.recoveryTabs.count, 1, "Default's")
+    await suspendUntil("the question to the engine") { world.engine.waitingOpens(of: world.work) > 0 }
+    world.engine.finishOpening(world.work)
+    await suspendUntil("the pages") { world.records.pages.count == 5 && world.set.littleArkts.count == 2 }
+    XCTAssertEqual(world.host.peek.recoveryTabs.count, 3)
+    XCTAssertEqual(world.set.littleArkts.count, 2, "the two Little Arkt pages")
+  }
+
+  func testAPeekTheUserOpenedMeanwhileStays() async throws {
+    let world = try crashedWithProfiles()
+    defer { close(world) }
+    await suspendUntil("the question to the engine") { world.engine.waitingOpens(of: world.work) > 0 }
+    world.host.peek.open(URL(string: "https://example.invalid/mine")!, from: try XCTUnwrap(world.host.currentTab))
+    let mine = try XCTUnwrap(world.host.peek.session)
+    world.engine.finishOpening(world.work)
+    await suspendUntil("the pages") { world.set.littleArkts.count == 3 }
+    XCTAssertEqual(world.host.peek.session, mine)
+    XCTAssertEqual(world.set.littleArkts.filter { $0.profile == world.work }.count, 2)
+  }
+
+  /// The row went to a Space of Default while Work opened: the page keeps Work's sign-ins, in a window of its own.
+  func testAPeekWhoseRowChangedItsProfileKeepsItsOwn() async throws {
+    let world = try crashedWithProfiles()
+    defer { close(world) }
+    await suspendUntil("the question to the engine") { world.engine.waitingOpens(of: world.work) > 0 }
+    world.sidebar.moveNode(world.row, to: .today(world.home), at: 0)
+    world.engine.finishOpening(world.work)
+    await suspendUntil("the pages") { world.set.littleArkts.count == 3 }
+    XCTAssertNil(world.host.peek.session)
+    let urls = world.set.littleArkts.filter { $0.profile == world.work }.compactMap(\.shownTab)
+      .compactMap { world.engine.snapshot(of: $0)?.url }
+    XCTAssertEqual(Set(urls), [world.little.url, world.peek.url])
+  }
+
+  /// A quit while Work still opens: its pages go to the Archive, as the page of an open Little Arkt window does.
+  func testAQuitArchivesPagesThatWaitForTheirProfile() async throws {
+    let world = try crashedWithProfiles()
+    defer { close(world) }
+    var archived: [UUID: String] = [:]
+    world.set.onLittleArktArchive = { let id = UUID(); archived[id] = $0.title; return id }
+    world.set.onLittleArktTakeBack = { archived.removeValue(forKey: $0) != nil }
+    await suspendUntil("the question to the engine") { world.engine.waitingOpens(of: world.work) > 0 }
+    XCTAssertTrue(world.set.hasPagesLostByQuit)
+    world.set.archiveLittleArktsForTermination()
+    world.set.archiveLittleArktsForTermination()
+    XCTAssertTrue(Set(archived.values).isSuperset(of: ["Little", "peek"]))
+    XCTAssertEqual(archived.count, 3, "once each")
+    let waiting = world.records.pages.filter { $0.url == world.little.url || $0.url == world.peek.url }
+    XCTAssertEqual(Set(waiting.map { $0.archiveEntry.flatMap { archived[$0] } }), ["Little", "peek"],
+                   "the saved list names the entries, so that a launch does not offer them twice")
+
+    world.set.takeBackLittleArktsAfterCancelledQuit()
+    XCTAssertTrue(archived.isEmpty)
+    world.set.archiveLittleArktsForTermination()
+    world.engine.finishOpening(world.work)
+    await suspendUntil("the pages") { world.set.littleArkts.count == 2 && world.host.peek.session != nil }
+    await suspendUntil("their entries") { archived.count == 1 }
   }
 
   func testRecordsOpenNavigationTitleAndCloseButNotPrivatePages() throws {

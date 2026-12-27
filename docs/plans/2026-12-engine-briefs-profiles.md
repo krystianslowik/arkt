@@ -503,6 +503,8 @@ The shell's half is built: `EngineClient.browsingHistory(of:)`, contract rule 42
 - **Extension shortcuts.** `extensionCommands` and `setExtensionCommandShortcut` name no profile, so Settings lists and
   changes those of one profile only (`ExtensionShortcutsModel`). They need the profile, and a key has to be checked
   against every open profile: the same key can belong to an extension in each.
+- **Archive entries of Little Arkt.** `ArchiveCoordinator.archiveLittleArkt` keeps no profile, so a page of Work that is
+  restored from the Archive opens with the sign-ins of the Space it goes to. Reopen Closed Tab does know the profile.
 - **Bookmarks.** The command bar must ask for those of the profile in front (#639).
 
 ### 4.5 Part 2: smoke
