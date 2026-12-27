@@ -277,6 +277,28 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertEqual(try f.profile(ofPage: f.officeTabs[0]), f.work)
   }
 
+  /// The page commands ask for a page in front (#1293), in the engine window of each profile.
+  func testPageCommandsAreOnInTheSpacesOfEachProfileAndOffWithoutAPage() throws {
+    let f = try makeFixture()
+    let shell = try XCTUnwrap(f.window.window as? ShellWindow)
+    let reload = NSMenuItem(title: "Reload", action: #selector(ShellWindow.commandDispatch(_:)), keyEquivalent: "")
+    reload.tag = EngineCommand.reload.rawValue
+    try f.load(f.homeTabs[0])
+    XCTAssertTrue(shell.validateUserInterfaceItem(reload))
+
+    let page = try f.load(f.officeTabs[0])
+    XCTAssertEqual(f.window.commandPage, page)
+    XCTAssertTrue(shell.validateUserInterfaceItem(reload))
+    shell.commandDispatch(reload)
+    XCTAssertEqual(f.engine.executedCommands.map(\.window), [f.engineWindow(f.work)])
+
+    f.window.sidebarController.showSpace(f.empty)
+    XCTAssertNil(f.window.commandPage)
+    XCTAssertFalse(shell.validateUserInterfaceItem(reload))
+    shell.commandDispatch(reload)
+    XCTAssertEqual(f.engine.executedCommands.count, 1, "nothing runs on the page of the Space before")
+  }
+
   func testAPageOpenedAtTheBackGetsARowInItsProfileAndDoesNotTakeTheScreen() throws {
     let f = try makeFixture()
     try f.load(f.officeTabs[0])

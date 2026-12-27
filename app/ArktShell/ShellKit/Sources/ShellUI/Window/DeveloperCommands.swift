@@ -6,18 +6,11 @@ import EngineAPI
 @MainActor
 struct DeveloperCommands {
   let engine: any EngineClient
-  let window: EngineWindowID?
-  /// The page the shell shows in front. The engine keeps its last tab active where the shell shows none, as in an empty
-  /// Space, and a clear must not reach a page the user cannot see.
-  let front: TabID?
+  /// The page the window's page commands act on (`PageCommands`); nil while it shows none.
+  let tab: TabID?
   /// Private windows are on the normal profile until #557, and Blank ones stay there: a clear would sign the user out
   /// everywhere, so the two clears are off in them.
   var isPrivate = false
-
-  private var tab: TabID? {
-    guard let window, let front, engine.latestActiveTab(in: window) == front else { return nil }
-    return front
-  }
 
   /// Whether `item` is enabled; nil for any other item. The clears need a website, the inspector any page.
   func validate(_ item: NSMenuItem) -> Bool? {
@@ -57,7 +50,7 @@ struct DeveloperCommands {
 
 extension ShellWindowController {
   var developerCommands: DeveloperCommands {
-    DeveloperCommands(engine: engine, window: engineWindow, front: frontPage, isPrivate: isPrivateWindow)
+    DeveloperCommands(engine: engine, tab: commandPage, isPrivate: isPrivateWindow)
   }
 
   @objc public func clearSiteCookiesAndReload(_ sender: Any?) { developerCommands.clearCookies() }
@@ -67,7 +60,7 @@ extension ShellWindowController {
 
 extension LittleArktWindowController {
   var developerCommands: DeveloperCommands {
-    DeveloperCommands(engine: engine, window: engineWindow, front: shownTab, isPrivate: isPrivate)
+    DeveloperCommands(engine: engine, tab: commandPage, isPrivate: isPrivate)
   }
 
   @objc public func clearSiteCookiesAndReload(_ sender: Any?) { developerCommands.clearCookies() }

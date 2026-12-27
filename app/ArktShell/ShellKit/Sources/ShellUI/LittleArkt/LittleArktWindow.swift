@@ -196,6 +196,8 @@ public final class LittleArktEngineHost: EngineWindowHosting {
   public var forward: EngineCommandForwarding?
   public var onCloseRequested: (@MainActor () -> Void)?
   weak var controller: LittleArktWindowController?
+  /// As in `ShellEngineHost`.
+  var hasPageInFront: @MainActor () -> Bool = { false }
 
   init(window: NSWindow, cardView: NSView) {
     self.window = window
@@ -233,13 +235,14 @@ public final class LittleArktEngineHost: EngineWindowHosting {
   func dispatch(_ command: EngineCommand, disposition: EngineDisposition) {
     if claim(command) != nil {
       _ = perform(command, disposition: disposition)
-    } else {
+    } else if !PageCommands.needsPage(command) || hasPageInFront() {
       forward?.execute(command, disposition)
     }
   }
 
   func validate(_ command: EngineCommand) -> Bool {
     if let claim = claim(command) { return claim.isEnabled }
+    guard !PageCommands.needsPage(command) || hasPageInFront() else { return false }
     return forward?.validate(command) ?? false
   }
 }

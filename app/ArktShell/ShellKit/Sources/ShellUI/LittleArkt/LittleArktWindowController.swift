@@ -246,6 +246,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       self?.messageCards.focus(leaving: view, reverse: reverse) ?? false
     }
     engineHost.controller = self
+    engineHost.hasPageInFront = { [weak self] in self?.commandPage != nil }
     _ = fullScreen                                             // watches the window from the start (#613)
     rootView.onLayout = { [weak self] in
       self?.javaScriptDialogs.layoutDidFinish()
