@@ -16,7 +16,8 @@ public enum ChromiumReadError: Error, Equatable, Sendable {
   case queryFailed(Int32)
 }
 
-/// A read-only SQLite connection to a scratch copy of a Chromium database. Internal: only the readers use it.
+/// A SQLite connection to a scratch copy of a Chromium database, read-only unless the browser left a half-finished
+/// write: SQLite has to undo that in the copy before it can read it. Internal: only the readers use it.
 final class ChromiumDatabase {
   private var handle: OpaquePointer?
   private let close: (OpaquePointer?) -> Int32
@@ -24,7 +25,8 @@ final class ChromiumDatabase {
   /// `close` is for tests that count the closes.
   init(url: URL, close: @escaping (OpaquePointer?) -> Int32 = sqlite3_close) throws {
     self.close = close
-    let code = sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY, nil)
+    let isHalfWritten = FileManager.default.fileExists(atPath: url.path + "-journal")
+    let code = sqlite3_open_v2(url.path, &handle, isHalfWritten ? SQLITE_OPEN_READWRITE : SQLITE_OPEN_READONLY, nil)
     // A failed open leaves a connection too. Every property is set here, so `deinit` runs after the throw and closes
     // it; a second close could hit another thread's new connection at the same address (#1083).
     guard code == SQLITE_OK else { throw ChromiumReadError.cannotOpen(code) }

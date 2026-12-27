@@ -101,8 +101,12 @@ public final class BrowserDataImportModel: BrowserDataImportSource {
   private var sidebarCounting: Task<SpacesAndTabsCount?, Never>?
   private var cancelRequested = false
   private var didFinish = false
+  private var previous: BrowserDataImportModel?
 
-  public init(coordinator: any ProfileImporting, root: URL, spaces: SpacesAndTabsStep?, locale: Locale = .current) {
+  /// `previous` used the same coordinator, which takes one run at a time: this one starts when that run is over.
+  public init(coordinator: any ProfileImporting, root: URL, spaces: SpacesAndTabsStep?, locale: Locale = .current,
+              after previous: BrowserDataImportModel? = nil) {
+    self.previous = previous
     self.coordinator = coordinator
     self.root = root
     self.spaces = spaces
@@ -115,7 +119,11 @@ public final class BrowserDataImportModel: BrowserDataImportSource {
 
   public func start() {
     guard runTask == nil, state.phase == .counting else { return }
-    runTask = Task { [weak self] in await self?.runFlow() }
+    runTask = Task { [weak self, previous] in
+      await previous?.ended()
+      await self?.runFlow()
+    }
+    previous = nil
   }
 
   public func setSelected(_ kind: BrowserDataKind, _ isOn: Bool) {
@@ -175,6 +183,7 @@ public final class BrowserDataImportModel: BrowserDataImportSource {
   // MARK: - The run
 
   private func runFlow() async {
+    guard !cancelRequested else { return }                                // closed while it waited for the other run
     let counting = Task { [spaces] in await spaces?.count() }
     sidebarCounting = counting
     let stream: AsyncStream<ProfileImportEvent>

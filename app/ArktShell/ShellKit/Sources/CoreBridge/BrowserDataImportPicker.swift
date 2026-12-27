@@ -147,6 +147,11 @@ public enum BrowserDataSources {
   /// see. Turning it on brings back the Bookmarks row, the first run's count and the bookmarks file.
   public static let offersBookmarks = false
 
+  /// Whether the first run reads the history (and bookmarks) of a browser without Spaces to show numbers before the
+  /// user chose Import. Off: the step names the browser, and reading starts after the click. The sheet from the File
+  /// menu counts at once either way; it was opened for that.
+  public static let countsBeforeImport = false
+
   /// The browser with Spaces. Its name stands only in this list.
   public static let sidebarBrowser = BrowserDataSource(
     id: "sidebar-browser", title: "Arc", bundleIdentifier: "company.thebrowser.Browser")

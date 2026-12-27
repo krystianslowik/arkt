@@ -6,18 +6,21 @@ import UniformTypeIdentifiers
 /// The icons of the From list: the installed browser's own, or a plain symbol.
 @MainActor
 enum ImportSourceIcon {
-  static let size: CGFloat = 18
-  /// Finds an app's icon by bundle identifier; tests replace it, so that no picture depends on what is installed.
-  static var find: @MainActor (String) -> NSImage? = { bundle in
-    NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle)
-      .map { NSWorkspace.shared.icon(forFile: $0.path) }
+  nonisolated static let size: CGFloat = 18
+  /// Finds an app's icon by bundle identifier, off the main actor: it reads the app from the disk. Tests replace it, so
+  /// that no picture depends on what is installed.
+  static var find: @Sendable (String) async -> NSImage? = { await installed($0) }
+
+  @concurrent
+  private static func installed(_ bundle: String) async -> NSImage? {
+    guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle),
+          let icon = NSWorkspace.shared.icon(forFile: app.path).copy() as? NSImage else { return nil }
+    icon.size = NSSize(width: size, height: size)
+    return icon
   }
 
-  static func image(for source: BrowserDataSource) -> NSImage? {
-    if let icon = source.bundleIdentifier.flatMap(find), let copy = icon.copy() as? NSImage {
-      copy.size = NSSize(width: size, height: size)
-      return copy
-    }
+  /// What stands there until the icon is found, and for what has none.
+  static func symbol(for source: BrowserDataSource) -> NSImage? {
     let name = source.kind == .bookmarksFile ? "doc" : "globe"
     return NSImage(systemSymbolName: name, accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
@@ -31,6 +34,7 @@ final class ImportSourceRow: NSView {
   let list: ShellPopUpButton
   var onChoose: (@MainActor (BrowserDataSource.ID) -> Void)?
   private var sources: [BrowserDataSource] = []
+  private var iconSearch: Task<Void, Never>?
 
   init(style: ImportViewStyle) {
     label = ImportText(role: .subtitle, style: style)
@@ -67,15 +71,29 @@ final class ImportSourceRow: NSView {
         if source.kind == .bookmarksFile { menu.addItem(.separator()) }
         let item = NSMenuItem(title: source.menuTitle, action: nil, keyEquivalent: "")
         item.representedObject = source.id
-        item.image = ImportSourceIcon.image(for: source)
+        item.image = ImportSourceIcon.symbol(for: source)
         menu.addItem(item)
       }
       list.menu = menu
+      findIcons(new)
     }
     let index = list.indexOfItem(withRepresentedObject: chosen)
     if index >= 0, index != list.indexOfSelectedItem { list.selectItem(at: index) }
     list.shownTitle = new.first { $0.id == chosen }?.title
     needsLayout = true
+  }
+
+  private func findIcons(_ sources: [BrowserDataSource]) {
+    iconSearch?.cancel()
+    iconSearch = Task { [weak self] in
+      for source in sources {
+        guard let bundle = source.bundleIdentifier, let icon = await ImportSourceIcon.find(bundle) else { continue }
+        guard let self, !Task.isCancelled else { return }
+        let index = list.indexOfItem(withRepresentedObject: source.id)
+        if index >= 0 { list.item(at: index)?.image = icon }
+        list.needsLayout = true
+      }
+    }
   }
 
   @objc private func chosen(_ sender: NSPopUpButton) {

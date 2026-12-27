@@ -208,7 +208,7 @@ final class OnboardingStepView: NSView {
       y += 2
       stageRect = CGRect(x: midX - stageSize.width / 2, y: y, width: stageSize.width, height: countsView.blockHeight)
       y = place(countsView, y: y, size: NSSize(width: 640, height: countsView.blockHeight))
-      y += compact ? 22 : 30
+      if countsView.blockHeight > 0 { y += compact ? 22 : 30 }
       y = place(title, y: y, size: title.textSize)
       y += 12
       y = place(ledeLabel, y: y, size: ledeLabel.textSize)
@@ -401,6 +401,7 @@ final class CountsView: NSView {
 
   /// Height of the whole block: the large number, its label, the row of numbers and their labels.
   var blockHeight: CGFloat {
+    guard !values.kinds.isEmpty else { return 0 }
     let row = values.kinds.count > 1 ? 12 + (rowStyle.lineHeight ?? 0) + 10 + 15 : 0
     return (largeStyle.lineHeight ?? 0) + 12 + 18 + row
   }

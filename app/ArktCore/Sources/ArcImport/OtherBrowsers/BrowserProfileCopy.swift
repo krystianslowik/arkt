@@ -117,14 +117,14 @@ public struct BrowserProfileCopy: Sendable {
 }
 
 extension BookmarksReader.Result {
-  /// Only pages, and no user name or password in an address; what is left out is counted.
+  /// Only pages, no date in the future, and no user name or password in an address; what is left out is counted.
   func cleaned() -> Self {
     var result = self
     result.bookmarks = bookmarks.compactMap { bookmark in
       guard let url = ImportedAddress.cleaned(bookmark.url) else { return nil }
       return BookmarkRecord(
         root: bookmark.root, folderPath: bookmark.folderPath, title: bookmark.title, url: url, guid: bookmark.guid,
-        dateAdded: bookmark.dateAdded)
+        dateAdded: ImportedDate.checked(bookmark.dateAdded))
     }
     result.skippedNodes += bookmarks.count - result.bookmarks.count
     return result

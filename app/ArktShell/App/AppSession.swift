@@ -655,10 +655,15 @@ final class AppSession {
         }
         return SpacesAndTabsResult(outcome.summary, importedSpaces: outcome.importedSpaces)
       })
-    return BrowserDataImportModel(
+    let model = BrowserDataImportModel(
       coordinator: profileImporter, root: arcFiles.directory.appendingPathComponent("User Data", isDirectory: true),
-      spaces: spaces)
+      spaces: spaces, after: lastSidebarImport)
+    lastSidebarImport = model
+    return model
   }
+
+  /// Alive as long as its run is, also after its sheet closed.
+  private weak var lastSidebarImport: BrowserDataImportModel?
 
   /// One coordinator for the session: a second run is refused while one is going.
   private var profileImporter: any ProfileImporting {

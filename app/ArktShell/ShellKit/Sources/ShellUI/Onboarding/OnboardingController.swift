@@ -13,10 +13,14 @@ public enum OnboardingImportResult: Equatable, Sendable {
 /// files.
 @MainActor
 public protocol OnboardingServices: AnyObject {
-  /// Whether Arc's sidebar file exists (existence only).
+  /// The first run's look for browsers with data to import. It may read their profiles' names, no more.
   func checkArc() async -> Bool
+  /// Whether a browser to import from is there: existence only. The first page asks each time Arkt becomes active.
+  func hasBrowserData() async -> Bool
   /// The read-only count pass: cumulative counts as it walks the data.
   func countArcData() -> AsyncThrowingStream<OnboardingCounts, any Error>
+  /// The run moved on from the Import step, or has not come to it: what was read for its numbers is not needed.
+  func importStepLeft()
   /// The browser data import the Import step hands off to (#514): Import opens its consent in place of the step, and
   /// finishing returns to the step's Imported state. nil: the step imports at once through `importArcData`.
   func makeBrowserDataImport() -> (any BrowserDataImportSource)?
@@ -34,6 +38,7 @@ public protocol OnboardingServices: AnyObject {
 }
 
 extension OnboardingServices {
+  public func importStepLeft() {}
   public func makeBrowserDataImport() -> (any BrowserDataImportSource)? { nil }
 }
 
@@ -250,7 +255,7 @@ public final class OnboardingController {
     }
     view.stage.show(formation(for: stepView), appearance: view.appearanceModel, animated: animated || firstReveal)
     view.setWash(flow.step == .theme ? theme.map(drawn) : nil, animated: animated)
-    if flow.step == .importData { startCountingIfNeeded() }
+    if flow.step == .importData { startCountingIfNeeded() } else { services.importStepLeft() }
     // Welcome too: a link can make the profile's first Space under it, and without saved progress the first run would
     // not come back after a quit (#1098).
     saveProgress()
@@ -310,7 +315,8 @@ public final class OnboardingController {
       default: B(title: C.startFresh, identifier: AXID.Onboarding.startFresh, isEnabled: phase != .importing)
       }
       return .init(step: step, eyebrow: C.importEyebrow(phase, mode: options.mode), title: C.importTitle(phase),
-                   titleRole: .importTitle, lede: C.importNote(phase, mode: options.mode), ledeRole: .note,
+                   titleRole: .importTitle,
+                   lede: C.importNote(phase, mode: options.mode, browser: counts.browser), ledeRole: .note,
                    extra: .counts, secondary: secondary,
                    primary: B(title: C.importPrimaryTitle(phase), identifier: primaryID,
                               isEnabled: phase != .counting && phase != .importing))

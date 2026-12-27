@@ -147,25 +147,28 @@ final class BrowserDataImportScreenshotTests: XCTestCase {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    for dark in [false, true] {
+    let shots = [("counts", OnboardingCounts(bookmarks: nil, visits: 18_400)),
+                 ("named", OnboardingCounts(browser: "Google Chrome"))]
+    for (name, counts) in shots { for dark in [false, true] {
       let look = NSAppearance(named: dark ? .darkAqua : .aqua)
       let appearance = OnboardingAppearance(flavor: dark ? .dark : .light, reduceMotion: true)
       let step = OnboardingStepView(
         content: .init(step: .importData, eyebrow: OnboardingCopy.importEyebrow(.ready, mode: .firstRun),
                        title: OnboardingCopy.importTitle(.ready), titleRole: .importTitle,
-                       lede: OnboardingCopy.importNote(.ready, mode: .firstRun), ledeRole: .note, extra: .counts,
+                       lede: OnboardingCopy.importNote(.ready, mode: .firstRun, browser: counts.browser),
+                       ledeRole: .note, extra: .counts,
                        secondary: .init(title: OnboardingCopy.startFresh, identifier: "secondary"),
                        primary: .init(title: OnboardingCopy.importButton, identifier: "primary")),
         appearance: appearance, compact: false)
-      step.countsView?.update(OnboardingCounts(bookmarks: nil, visits: 18_400), state: .ready, failed: false)
+      step.countsView?.update(counts, state: .ready, failed: false)
       let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760), styleMask: [.titled],
                           backing: .buffered, defer: true)
       host.isReleasedWhenClosed = false
       host.appearance = look
       host.backgroundColor = dark ? NSColor(white: 0.1, alpha: 1) : NSColor(white: 0.97, alpha: 1)
       host.contentView = step
-      try save(host, to: folder.appendingPathComponent("first-run-counts-\(dark ? "dark" : "light").png"))
-    }
+      try save(host, to: folder.appendingPathComponent("first-run-\(name)-\(dark ? "dark" : "light").png"))
+    } }
   }
 
   private func save(_ window: NSWindow, to file: URL) throws {

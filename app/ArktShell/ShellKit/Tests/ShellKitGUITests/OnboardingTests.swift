@@ -55,6 +55,16 @@ final class FakeOnboardingServices: OnboardingServices {
   }
 
 
+  /// The existence check of the first page.
+  private(set) var browserChecks = 0
+  func hasBrowserData() async -> Bool {
+    browserChecks += 1
+    return arcFound
+  }
+
+  private(set) var importStepLefts = 0
+  func importStepLeft() { importStepLefts += 1 }
+
   func countArcData() -> AsyncThrowingStream<OnboardingCounts, any Error> {
     let updates = countsToSend, fails = countFails
     return AsyncThrowingStream { continuation in
@@ -455,6 +465,32 @@ final class OnboardingTests: XCTestCase {
     XCTAssertEqual(counts.accessibilityOrder.map { $0.accessibilityLabel() }, ["7 pages from the last 90 days"])
     XCTAssertEqual(OnboardingCopy.foundAnnouncement(OnboardingCounts(bookmarks: nil, visits: 7)),
                    "Found 7 pages from the last 90 days.")
+    window.close()
+  }
+
+  /// Nothing of it is read before Import: the step names the browser instead of showing numbers.
+  func testABrowserThatWasNotReadIsNamedWithoutNumbers() throws {
+    let stub = StubSidebar()
+    let window = makeWindow(stub)
+    let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+    services.countsToSend = [OnboardingCounts(browser: "Google Chrome")]
+    let onboarding = present(window, services)
+    onboarding.performPrimary()                                           // Get started
+    XCTAssertTrue(spin { onboarding.flow.importPhase == .ready })
+    let step = try stepView(onboarding), counts = try XCTUnwrap(step.countsView)
+    step.layoutSubtreeIfNeeded()
+    XCTAssertEqual(step.content.lede, "From Google Chrome. It stays as it is.")
+    XCTAssertTrue(step.primaryButton?.isEnabled == true)
+    XCTAssertTrue(counts.numberFrames().isEmpty && counts.accessibilityOrder.isEmpty)
+    XCTAssertEqual(counts.subviews.filter { !$0.isHidden }.count, 0)
+    XCTAssertEqual(counts.frame.height, 0)
+    XCTAssertEqual(OnboardingCopy.foundAnnouncement(onboarding.counts), "Found Google Chrome.")
+    XCTAssertEqual(OnboardingCopy.importNote(.ready, mode: .reentry, browser: "Google Chrome"),
+                   "From Google Chrome. Arkt adds what's new.")
+    let left = services.importStepLefts
+    step.secondaryButton?.onPress?()                                      // Start fresh
+    XCTAssertTrue(spin { onboarding.flow.step == .theme })
+    XCTAssertEqual(services.importStepLefts, left + 1, "what was read for the numbers is let go")
     window.close()
   }
 

@@ -189,12 +189,19 @@ The same sheet and the same step of the first run, with a list on top. Not picke
 - **Safari** asks for the file that Safari exports: three steps, an area to drop it, Choose File..., and "The file is
   not encrypted. Delete it when the import is done." A wrong file says so and the step stays. The list stays too, so
   there is no Back. Several Safari profiles are one History row, "From 2 profiles".
-- **First run**: the Import step shows bookmarks in the large number and pages under it; the list is in the consent.
-  The step is skipped, as before, when no browser with readable files is on the Mac.
+- **First run**: the Import step names the browser it found ("From Google Chrome. It stays as it is.") and shows no
+  numbers: history and bookmarks are read only after the click on Import, which opens the consent with the list. With
+  `BrowserDataSources.countsBeforeImport` on, they are read before it and the step shows bookmarks in the large number
+  and pages under it. The count of Spaces and tabs stays as it was. The step is skipped, as before, when no browser
+  with readable files is on the Mac.
+- **When Arkt becomes active**, the first page only looks whether a browser's folder is there. Profile names are read
+  when the first run starts and when the sheet opens.
+- **Left out**: visits and bookmark dates more than a day in the future, and a Safari export of more than 512 MB.
 - **Name**: the list is the one place that names the browser with Spaces (`BrowserDataSources.sidebarBrowser`).
 - **Bookmarks** have no folder in the sidebar; they are found through the command bar (#639). Until that works, they
   are not offered (`BrowserDataSources.offersBookmarks`): the sheet has the History row alone, "Bookmarks file..." is
-  not in the list, Safari's steps name only History, and the first run shows the pages as the large number.
+  not in the list, Safari's steps name only History, and the first run, where it counts, shows the pages as the large
+  number.
 
 Screens, light and dark, with invented counts: `ARKT_IMPORT_SHOTS_DIR=<folder> swift test --filter
 BrowserDataImportScreenshotTests`. The app shows each browser's own icon in the list.

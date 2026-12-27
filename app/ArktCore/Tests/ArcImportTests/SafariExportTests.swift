@@ -187,6 +187,45 @@ struct SafariExportTests {
     #expect(try with(broken) { url in problem { try SafariExport(file: url) } } == .damaged)
   }
 
+  @Test func datesFromTheFutureAreLeftOut() throws {
+    var zip = ZipWriter()
+    try zip.add(
+      "Bookmarks.html",
+      "<DL>" + ["3704067200", "inf", "1e300", "nan", "-5", "1704067200"].map {
+        "<DT><A HREF=\"https://a.example/\" ADD_DATE=\"\($0)\">A</A>"
+      }.joined() + "</DL>")
+    try zip.add(
+      "History.json",
+      Self.history(
+        """
+        {"url": "https://a.example/", "time_usec": 1704067200000000},
+        {"url": "https://b.example/", "time_usec": 3704067200000000},
+        {"url": "https://c.example/", "time_usec": \(Int64.max)}
+        """))
+    try with(zip.finished()) { url in
+      let export = try SafariExport(file: url)
+      let dates = try export.bookmarks().bookmarks.map(\.dateAdded)
+      #expect(dates == [nil, nil, nil, nil, nil, ReaderTestSupport.fixtureBase])
+      var urls: [String] = []
+      let summary = try export.history(0, since: .distantPast) { urls += $0.map(\.url) }
+      #expect(urls == ["https://a.example/"])
+      #expect(summary == .init(addresses: 1, visits: 1, skipped: 2))
+    }
+  }
+
+  /// Each file is within its limit, all together are not: everything is kept in memory at once.
+  @Test func allFilesTogetherHaveALimit() throws {
+    var zip = ZipWriter()
+    try zip.add("Bookmarks.html", "<DL></DL>", statedSize: SafariExport.maxFileSize)
+    try zip.add("History.json", Self.history(""), statedSize: SafariExport.maxTotalSize - SafariExport.maxFileSize)
+    try with(zip.finished()) { url in
+      let histories = try SafariExport(file: url).histories
+      #expect(histories == ["History"])
+    }
+    try zip.add("History - Work.json", Self.history(""))
+    try with(zip.finished()) { url in #expect(problem { try SafariExport(file: url) } == .tooLarge) }
+  }
+
   @Test func onlySoManyFilesAreLookedInto() throws {
     var zip = ZipWriter()
     for index in 0...SafariExport.maxJSONFiles { try zip.add("Verlauf \(index).json", Self.history("")) }

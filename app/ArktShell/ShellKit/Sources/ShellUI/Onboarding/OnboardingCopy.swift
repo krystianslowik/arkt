@@ -17,6 +17,8 @@ public struct OnboardingCounts: Equatable, Sendable {
   public var folders: Int
   public var bookmarks = 0
   public var visits = 0
+  /// The browser without Spaces that was found and not read: its name stands in the step instead of numbers (#654).
+  public private(set) var browser: String?
 
   public init(spaces: Int = 0, pinnedTabs: Int = 0, favorites: Int = 0, folders: Int = 0) {
     self.spaces = spaces; self.pinnedTabs = pinnedTabs; self.favorites = favorites; self.folders = folders
@@ -27,6 +29,13 @@ public struct OnboardingCounts: Equatable, Sendable {
     self.init()
     kinds = bookmarks == nil ? [.visits] : [.bookmarks, .visits]
     self.bookmarks = bookmarks ?? 0; self.visits = visits
+  }
+
+  /// A browser without Spaces that was found; nothing of it is read before Import.
+  public init(browser: String) {
+    self.init()
+    kinds = []
+    self.browser = browser
   }
 
   public subscript(kind: Kind) -> Int {
@@ -84,11 +93,18 @@ public enum OnboardingCopy {
   }
 
   /// Re-entry (section 12): "Arkt adds what's new." before the import; Imported and Failed read as on the first run.
-  public static func importNote(_ phase: OnboardingImportPhase, mode: OnboardingMode) -> String {
+  /// `browser`: the one that was found, when the step has no numbers to show.
+  public static func importNote(
+    _ phase: OnboardingImportPhase, mode: OnboardingMode, browser: String? = nil
+  ) -> String {
     switch phase {
     case .counting, .ready, .importing:
-      mode == .reentry ? "Arkt adds what's new. Spaces already in Arkt stay as they are."
-        : "Your other browser stays as it is."
+      if let browser {
+        mode == .reentry ? "From \(browser). Arkt adds what's new." : "From \(browser). It stays as it is."
+      } else {
+        mode == .reentry ? "Arkt adds what's new. Spaces already in Arkt stay as they are."
+          : "Your other browser stays as it is."
+      }
     case .imported(let skipped, let isPartial): importedNote(skipped: skipped, isPartial: isPartial)
     case .failed: "Arkt couldn't read it. Try again, or import later from File > Import Browser Data."
     }
@@ -244,6 +260,7 @@ public enum OnboardingCopy {
     func part(_ kind: OnboardingCounts.Kind) -> String {
       "\(counts[kind].formatted()) \(countLabel(kind, counts[kind]))"
     }
+    if let browser = counts.browser { return "Found \(browser)." }
     if counts.kinds == [.visits] { return "Found \(part(.visits))." }
     if counts.kinds.contains(.visits) { return "Found \(part(.bookmarks)) and \(part(.visits))." }
     return "Found \(part(.spaces)), \(part(.pinnedTabs)), \(part(.favorites)) and \(part(.folders))."

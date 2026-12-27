@@ -130,6 +130,21 @@ final class BrowserDataImportSourcesTests: XCTestCase {
       }]), visits: visits, histories: 1)
   }
 
+  /// Finding an app's icon reads the disk: the list is there first, and the icons follow.
+  func testTheIconsFollowTheList() async throws {
+    let icon = NSImage(size: NSSize(width: 18, height: 18))
+    let gate = AsyncStream<Void>.makeStream()
+    ImportSourceIcon.find = { _ in
+      for await _ in gate.stream { break }
+      return icon
+    }
+    let rig = await open()
+    let item = try XCTUnwrap(rig.list.item(at: 0))
+    XCTAssertTrue(item.image?.isTemplate == true, "a symbol until the icon is there")
+    gate.continuation.finish()
+    await browserDataImportUntil("the icon") { item.image === icon }
+  }
+
   func testTheListNamesTheChosenProfileAndAnotherChoiceReadsThatOne() async throws {
     let rig = await open()
     XCTAssertFalse(rig.content.sourceRow.isHidden)

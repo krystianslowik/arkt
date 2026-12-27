@@ -65,6 +65,33 @@ struct BrowserProfileCopyTests {
     }
   }
 
+  /// A browser that crashed in the middle of a write leaves a half-written database and, next to it, what undoes that.
+  @Test func aHalfFinishedWriteIsUndoneInTheCopy() async throws {
+    try await OtherBrowserFolder.with { folder in
+      try folder.database(
+        "P/History",
+        Schema.chromium + """
+          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)
+          INSERT INTO urls (id, url, title) SELECT i, 'https://kept.example/' || i, 'Kept' FROM n;
+          INSERT INTO visits (url, visit_time, transition) VALUES (1, \(Schema.chromium(5)), 0);
+          """)
+      var browser: OpaquePointer?
+      defer { sqlite3_close(browser) }
+      let database = folder.root.appendingPathComponent("P/History")
+      #expect(sqlite3_open(database.path, &browser) == SQLITE_OK)
+      let sql = """
+        PRAGMA cache_size = 1; PRAGMA cache_spill = 1; BEGIN;
+        UPDATE urls SET url = 'https://half.example/' || id;
+        """
+      #expect(sqlite3_exec(browser, sql, nil, nil, nil) == SQLITE_OK)
+      let half = Data("https://half.example/1Kept".utf8)
+      #expect(try Data(contentsOf: database).range(of: half) != nil, "a part of the write is in the file")
+      let before = try folder.state()
+      #expect(try folder.copy(.chrome, "P").allHistory().entries.map(\.url) == ["https://kept.example/1"])
+      #expect(try folder.state() == before)
+    }
+  }
+
   /// Some people keep their bookmarks elsewhere and link to them.
   @Test func aLinkedFileIsCopiedNotTheLink() async throws {
     try await OtherBrowserFolder.with { folder in
@@ -341,6 +368,37 @@ struct BrowserProfileCopyTests {
             ]),
         ])
       #expect(summary == .init(addresses: 2, visits: 3, tooOld: 2, skipped: 3))
+    }
+  }
+
+  /// A wrong clock wrote them. The engine clears by age, so such a visit would stay for decades.
+  @Test func visitsFromTheFutureAreLeftOut() async throws {
+    let future: Int64 = 2_000_000_000                                     // 2087
+    try await OtherBrowserFolder.with { folder in
+      try folder.database(
+        "C/History",
+        Schema.chromium + """
+          INSERT INTO urls VALUES (1, 'https://a.example/', 'A', 2, 0, 0, 0),
+            (2, 'https://b.example/', 'B', 1, 0, 0, 0);
+          INSERT INTO visits (url, visit_time, transition) VALUES (1, \(Schema.chromium(5)), 0),
+            (1, \(Schema.chromium(future)), 0), (2, \(Schema.chromium(future)), 0), (2, \(Int64.max), 0);
+          """)
+      try folder.database(
+        "F/places.sqlite",
+        Schema.firefox + """
+          INSERT INTO moz_places VALUES (1, 'https://a.example/', 'A', 2, 0, 0, 0, 'a');
+          INSERT INTO moz_historyvisits (place_id, visit_date, visit_type) VALUES (1, \(Schema.firefox(5)), 1),
+            (1, \(Schema.firefox(future)), 1);
+          INSERT INTO moz_bookmarks VALUES (10, 1, 1, 3, 0, 'A', \(Schema.firefox(future)), 0, 'bmA_________');
+          """)
+      let chrome = try folder.copy(.chrome, "C").allHistory()
+      #expect(chrome.entries.map(\.lastVisit) == [Schema.date(5)])
+      #expect(chrome.summary == .init(addresses: 1, visits: 1, skipped: 3))
+      let firefox = try folder.copy(.firefox, "F")
+      let history = try firefox.allHistory()
+      #expect(history.entries.flatMap(\.visits).map(\.time) == [Schema.date(5)])
+      #expect(history.summary == .init(addresses: 1, visits: 1, skipped: 1))
+      #expect(try firefox.bookmarks().found.bookmarks.map(\.dateAdded) == [nil])
     }
   }
 

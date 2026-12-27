@@ -213,6 +213,31 @@ struct BrowserDataImportModelTests {
     #expect(rig.state.phase == .dismissed)
   }
 
+  /// A sheet opened right after another one closed: the coordinator is still busy with the first one's run.
+  @Test(arguments: [false, true]) func aRunStartsWhenTheOneBeforeItIsOver(_ closesWhileWaiting: Bool) async {
+    let importer = FakeProfileImporter()
+    func model(after previous: BrowserDataImportModel?) -> BrowserDataImportModel {
+      BrowserDataImportModel(coordinator: importer, root: URL(fileURLWithPath: "/nonexistent"), spaces: nil,
+                             after: previous)
+    }
+    let first = model(after: nil)
+    first.start()
+    #expect(await settle { importer.runs == 1 })
+    first.cancel()
+    let second = model(after: first)
+    second.start()
+    for _ in 0..<50 { await Task.yield() }
+    #expect(importer.runs == 1 && second.state.phase == .counting)
+    if closesWhileWaiting { second.cancel() }
+    importer.finish(Self.summary([:], cancelled: true))
+    if closesWhileWaiting {
+      await second.ended()
+      #expect(importer.runs == 1 && second.state.phase == .dismissed)
+    } else {
+      #expect(await settle { importer.runs == 2 })
+    }
+  }
+
   @Test func startingTwiceStartsOneRun() async {
     let rig = Rig()
     rig.model.start()

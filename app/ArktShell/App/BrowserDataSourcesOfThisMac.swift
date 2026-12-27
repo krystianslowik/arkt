@@ -24,21 +24,25 @@ extension AppSession {
   struct FoundBrowsers {
     var profiles: [BrowserProfile]
     var hasSidebarBrowser: Bool
+    /// The default browser's bundle identifier.
+    var defaultBrowser: String?
     var isEmpty: Bool { profiles.isEmpty && !hasSidebarBrowser }
 
     /// The profile the import shows first; nil: the browser with Spaces, or none.
-    @MainActor var preferredProfile: BrowserProfile? {
+    var preferredProfile: BrowserProfile? {
       // Safari and a bookmarks file have nothing to show before a file is chosen.
       let sources = BrowserDataSources.list(profiles, hasSidebarBrowser: hasSidebarBrowser)
         .filter { $0.kind == .browser }
-      let id = BrowserDataSources.preferred(in: sources, defaultBrowser: DefaultBrowser.bundleIdentifier)
+      let id = BrowserDataSources.preferred(in: sources, defaultBrowser: defaultBrowser)
       return profiles.first { BrowserDataSources.id(of: $0) == id }
     }
   }
 
   func findBrowsers() async -> FoundBrowsers {
     async let sidebar = arcFiles.isAvailable()
-    return await FoundBrowsers(profiles: Self.otherBrowserProfiles(), hasSidebarBrowser: sidebar)
+    async let defaultBrowser = DefaultBrowser.bundleIdentifier()
+    return await FoundBrowsers(
+      profiles: Self.otherBrowserProfiles(), hasSidebarBrowser: sidebar, defaultBrowser: defaultBrowser)
   }
 
   /// The import with its From list. `knownSidebar` and `known` are what the first run has counted already, so nothing
@@ -53,7 +57,7 @@ extension AppSession {
       let preferred = isFirstRun
         ? browsers.preferredProfile.map(BrowserDataSources.id(of:))
           ?? (browsers.hasSidebarBrowser ? BrowserDataSources.sidebarBrowser.id : nil)
-        : BrowserDataSources.preferred(in: sources, defaultBrowser: DefaultBrowser.bundleIdentifier)
+        : BrowserDataSources.preferred(in: sources, defaultBrowser: browsers.defaultBrowser)
       return .init(sources.map { source in
         .init(source) { [weak self] in
           self?.importFlow(of: source, in: browsers.profiles, knownSidebar: knownSidebar, known: known)
