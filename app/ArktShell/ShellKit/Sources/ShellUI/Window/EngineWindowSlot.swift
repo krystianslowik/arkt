@@ -39,7 +39,6 @@ extension ShellWindowController {
     if let slot = slots[profile] { return slot }
     let host = ShellEngineHost(window: engineHost.window, cardView: engineHost.cardView)
     host.controller = self
-    host.hasPageInFront = { [weak self] in self?.commandPage != nil }
     let slot = EngineWindowSlot(profile: profile, host: host)
     slots[profile] = slot
     return slot

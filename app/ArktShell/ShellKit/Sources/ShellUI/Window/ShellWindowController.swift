@@ -329,7 +329,6 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     }
     commandBar.pageAreaProvider = { [weak root] in root?.pageAreaOnScreen }
     host.controller = self
-    host.hasPageInFront = { [weak self] in self?.commandPage != nil }
     window.commandHost = host
     wireDockedToolsKeyboard(of: window)                                              // #996
     // Tab out of a page reaches its infobar strip (#930); set with the window, as Little Arkt does, not in the
