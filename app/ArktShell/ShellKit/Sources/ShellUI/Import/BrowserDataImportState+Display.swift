@@ -25,6 +25,8 @@ public struct BrowserDataImportRow: Equatable, Sendable, Identifiable {
   public var accessibilityLabel: String
   /// Read as the checkbox's description.
   public var accessibilityDescription: String?
+  /// "Try Again" in place of the value, for data that could not be read.
+  public var action: String?
 
   public var id: BrowserDataKind { kind }
 }
@@ -44,7 +46,7 @@ public struct BrowserDataImportGroup: Equatable, Sendable {
 }
 
 public struct BrowserDataImportButton: Equatable, Sendable {
-  public enum Action: Equatable, Sendable { case importData, cancel, done, retry }
+  public enum Action: Equatable, Sendable { case importData, cancel, done, retry, chooseFile }
   public var action: Action
   public var title: String
   public var isEnabled: Bool
@@ -62,13 +64,16 @@ extension BrowserDataImportState {
   // MARK: - Facts
 
   /// The kinds the user may tick: the ones with something in them.
-  public var availableKinds: [BrowserDataKind] { BrowserDataKind.allCases.filter { counts[$0] > 0 } }
+  public var availableKinds: [BrowserDataKind] {
+    if isReading, let kinds { return kinds }
+    return BrowserDataKind.allCases.filter { counts[$0] > 0 }
+  }
 
-  /// Every type counted zero.
-  public var isNothingToImport: Bool { availableKinds.isEmpty }
+  /// Every type counted zero, and all of them could be read.
+  public var isNothingToImport: Bool { availableKinds.isEmpty && !notes.values.contains(where: \.isFailure) }
 
   /// What Import would run.
-  public var effectiveSelection: Set<BrowserDataKind> { selection.filter { counts[$0] > 0 } }
+  public var effectiveSelection: Set<BrowserDataKind> { selection.intersection(availableKinds) }
 
   public var canImport: Bool { phase == .consent && !effectiveSelection.isEmpty }
 
@@ -102,11 +107,14 @@ extension BrowserDataImportState {
   }
 
   private var importedKinds: [BrowserDataKind] {
-    BrowserDataKind.allCases.filter { if case .imported = status($0) { true } else { false } }
+    orderedKinds.filter { if case .imported = status($0) { true } else { false } }
   }
 
+  /// In the order of the rows.
+  private var orderedKinds: [BrowserDataKind] { kinds ?? BrowserDataKind.allCases }
+
   private var notImportedKinds: [BrowserDataKind] {
-    BrowserDataKind.allCases.filter {
+    orderedKinds.filter {
       switch status($0) {
       case .notImported, .stopped: true
       default: false
@@ -116,10 +124,10 @@ extension BrowserDataImportState {
 
   /// A type failed or was stopped, or some of its items were refused: nothing may say that all of it came over.
   public var isIncomplete: Bool {
-    rows.values.contains {
-      switch $0 {
+    rows.contains { kind, status in
+      switch status {
       case .notImported, .stopped: true
-      case .imported(_, let failed, _): failed > 0
+      case .imported(_, let failed, _): failed > 0 || notes[kind] == .partly
       default: false
       }
     }
@@ -138,6 +146,7 @@ extension BrowserDataImportState {
   public var title: String {
     switch phase {
     case .counting: "Import browser data"
+    case .file: file?.title ?? "Import browser data"
     case .consent: isNothingToImport ? "Nothing to import" : "Import browser data"
     case .progress: "Importing your browser data"
     case .result, .dismissed:
@@ -149,9 +158,10 @@ extension BrowserDataImportState {
   public var subtitle: String {
     switch phase {
     case .counting: "Checking what your other browser has."
+    case .file: file?.subtitle ?? ""
     case .consent:
       isNothingToImport ? "Your other browser has nothing Arkt can bring over."
-        : "Choose what to bring into Arkt. \(Self.stays)"
+        : kinds != nil ? Self.stays : "Choose what to bring into Arkt. \(Self.stays)"
     case .progress: isStopping ? "Stopping after the batch being written." : Self.stays
     case .result, .dismissed:
       if result.couldNotRead { "Arkt couldn't read your other browser's data." }
@@ -167,6 +177,7 @@ extension BrowserDataImportState {
   public var heroTitle: String {
     switch phase {
     case .counting: "Looking it over."
+    case .file: "\(title)."
     case .consent: isNothingToImport ? "Nothing to import." : "Choose what comes over."
     case .progress: "Bringing it over."
     case .result, .dismissed:
@@ -181,6 +192,7 @@ extension BrowserDataImportState {
   public var heroLede: String {
     switch phase {
     case .counting: "Checking what your other browser has."
+    case .file: subtitle
     case .consent: isNothingToImport ? "Your other browser has nothing Arkt can bring over." : Self.stays
     default: Self.stays
     }
@@ -189,7 +201,7 @@ extension BrowserDataImportState {
   /// The small line over the Hero headline.
   public var heroEyebrow: String {
     switch phase {
-    case .counting, .consent: "Your browser data"
+    case .counting, .file, .consent: "Your browser data"
     case .progress: "Importing"
     case .result, .dismissed: result.couldNotRead ? "Not imported" : "Imported"
     }
@@ -198,7 +210,11 @@ extension BrowserDataImportState {
   // MARK: - Groups
 
   public var groups: [BrowserDataImportGroup] {
-    switch phase {
+    if let kinds, phase == .counting || phase == .consent || phase == .progress {
+      return [BrowserDataImportGroup(heading: "What to import", rows: kinds.map(row), notice: nil)]
+    }
+    return switch phase {
+    case .file: []
     case .counting, .consent: tierGroups(headings: ("Ready to import", "Needs your Mac password"))
     case .progress: tierGroups(headings: ("No password needed", "Needs your Mac password"))
     case .result, .dismissed: resultGroups
@@ -255,7 +271,10 @@ extension BrowserDataImportState {
 
   private func row(_ kind: BrowserDataKind) -> BrowserDataImportRow {
     let count = counts[kind]
-    let countText = BrowserDataNumberFormat.text(count, locale: locale)
+    let countText = isReading ? "Counting..." : BrowserDataNumberFormat.text(count, locale: locale)
+    let title = rowTitle(kind)
+    let readNote = notes[kind]
+    var action: String?
     let note = kind.needsPassword ? "Needs your Mac password" : nil
     var detail = kind == .spacesAndTabs && counts.spaces > 0 ? "in \(BrowserDataNumberFormat.spaces(counts.spaces, locale: locale))" : nil
     let status = status(kind)
@@ -268,42 +287,52 @@ extension BrowserDataImportState {
 
     switch (phase, status) {
     case (.counting, _), (.consent, _):
-      let isOn = selection.contains(kind) && count > 0
-      leading = .checkbox(isOn: isOn, isEnabled: count > 0 && phase == .consent)
+      let isAvailable = availableKinds.contains(kind)
+      leading = .checkbox(isOn: selection.contains(kind) && isAvailable, isEnabled: isAvailable && phase == .consent)
       value = phase == .counting ? "" : countText
       dimmed = count == 0 || phase == .counting
-      label = phase == .counting ? kind.title : "\(kind.title), \(countText)"
+      label = phase == .counting ? title : "\(title), \(countText)"
       description = note
+      if let readNote, !isReading {
+        detail = readNote.text
+        description = readNote.text
+        if readNote.isFailure {
+          value = ""
+          label = title
+        }
+        action = readNote.offersTryAgain ? "Try Again" : nil
+      }
     default:
       switch status {
       case .idle, .waiting:
         leading = .waiting; value = "Waiting"; dimmed = true
-        label = "\(kind.title), waiting"
+        label = "\(title), waiting"
       case .waitingForMac:
         leading = .waiting; value = "Waiting for macOS"; dimmed = true
-        label = "\(kind.title), waiting for macOS"
+        label = "\(title), waiting for macOS"
       case .working(let done, let total):
         leading = .working
         value = total > 0 ? BrowserDataNumberFormat.progress(done: done, total: total, locale: locale) : "Starting"
         bar = total > 0 ? min(1, max(0, Double(done) / Double(total))) : 0
-        label = "\(kind.title), \(value)"
+        label = "\(title), \(value)"
       case .imported(let imported, let failed, let tooOld):
         leading = .done
         value = BrowserDataNumberFormat.text(imported, locale: locale)
         var notes: [String] = []
         if failed > 0 { notes.append("\(BrowserDataNumberFormat.text(failed, locale: locale)) couldn't be imported") }
         if tooOld > 0 { notes.append(tooOldNote(tooOld)) }
+        if readNote == .partly { notes.append(BrowserDataRowNote.partly.text) }
         if !notes.isEmpty { detail = ([detail].compactMap { $0 } + notes).joined(separator: ", ") }
-        label = (["\(kind.title), \(value), imported"] + notes).joined(separator: ", ")
+        label = (["\(title), \(value), imported"] + notes).joined(separator: ", ")
       case .skipped:
         leading = .skipped; value = "Skipped"; dimmed = true
-        label = "\(kind.title), skipped"
+        label = "\(title), skipped"
       case .stopped:
         leading = .skipped; value = "Skipped"; dimmed = true
-        label = "\(kind.title), skipped"
+        label = "\(title), skipped"
       case .notImported(let reason):
         leading = .notImported; value = "Not imported"; dimmed = true
-        label = "\(kind.title), not imported"
+        label = "\(title), not imported"
         if kind == .archive {
           let note = "Couldn't be read or saved"
           detail = note
@@ -321,9 +350,9 @@ extension BrowserDataImportState {
         }
       }
     }
-    return BrowserDataImportRow(kind: kind, title: kind.title, detail: detail, value: value, leading: leading,
+    return BrowserDataImportRow(kind: kind, title: title, detail: detail, value: value, leading: leading,
                                 isDimmed: dimmed, barFraction: bar, accessibilityLabel: label,
-                                accessibilityDescription: description)
+                                accessibilityDescription: description, action: action)
   }
 
   /// The window is `ImportRecording.historyRetention` (90 days), which ShellUI cannot see; `BrowserDataImportModelTests`
@@ -335,7 +364,7 @@ extension BrowserDataImportState {
   // MARK: - Progress
 
   public var overall: BrowserDataImportOverall {
-    let chosen = BrowserDataKind.allCases.filter { selection.contains($0) }
+    let chosen = orderedKinds.filter { selection.contains($0) }
     let finished = chosen.filter { isTerminal(status($0)) }.count
     var sum = 0.0
     var current: String?
@@ -356,9 +385,11 @@ extension BrowserDataImportState {
       fraction: chosen.isEmpty ? 0 : sum / Double(chosen.count))
   }
 
-  /// "Cancel keeps what has already come over." under the rows while importing.
+  /// "Cancel keeps what has already come over." under the rows while importing; before and after, what to know about
+  /// the chosen file.
   public var footnote: String? {
-    phase == .progress ? (isStopping ? "Stopping after the batch being written." : "Cancel keeps what has already come over.") : nil
+    guard phase == .progress else { return phase == .counting ? nil : file?.warning }
+    return isStopping ? "Stopping after the batch being written." : "Cancel keeps what has already come over."
   }
 
   // MARK: - Buttons
@@ -367,6 +398,7 @@ extension BrowserDataImportState {
   public var primaryButton: BrowserDataImportButton? {
     switch phase {
     case .counting: BrowserDataImportButton(action: .importData, title: "Import", isEnabled: false)
+    case .file: BrowserDataImportButton(action: .chooseFile, title: "Choose File...", isEnabled: !isReading)
     case .consent: BrowserDataImportButton(action: .importData, title: "Import", isEnabled: canImport)
     case .progress, .dismissed: nil
     case .result:
@@ -379,7 +411,8 @@ extension BrowserDataImportState {
   /// "Continue".
   public func secondaryButton(hero: Bool = false) -> BrowserDataImportButton? {
     switch phase {
-    case .counting, .consent: BrowserDataImportButton(action: .cancel, title: hero ? "Not now" : "Cancel", isEnabled: true)
+    case .counting, .file, .consent:
+      BrowserDataImportButton(action: .cancel, title: hero ? "Not now" : "Cancel", isEnabled: true)
     case .progress: BrowserDataImportButton(action: .cancel, title: "Cancel", isEnabled: !isStopping)
     case .result: result.canRetry ? BrowserDataImportButton(action: .done, title: hero ? "Continue" : "Done", isEnabled: true) : nil
     case .dismissed: nil
@@ -395,12 +428,20 @@ extension BrowserDataImportState {
 
   // MARK: - VoiceOver
 
+  /// "Bookmarks, 248. History, last 90 days, 18,400": the counts of a source that came late.
+  private var countsAnnouncement: String {
+    (kinds ?? []).map(row).map { row in
+      [row.accessibilityLabel, row.accessibilityDescription].compactMap { $0 }.joined(separator: ", ")
+    }.joined(separator: ". ")
+  }
+
   /// What VoiceOver announces for the change from `old` to `self`: the phase, a type finishing, or the Keychain wait.
   /// Never one per count.
   public func announcement(after old: BrowserDataImportState?) -> String? {
     if old?.phase != phase {
       switch phase {
       case .counting, .dismissed: return nil
+      case .file: return title
       case .consent: return isNothingToImport ? "Nothing to import" : "Choose what to import"
       case .progress: return "Importing your browser data"
       case .result:
@@ -408,6 +449,8 @@ extension BrowserDataImportState {
         return ["\(title).", subtitle, notice].compactMap { $0 }.joined(separator: " ")
       }
     }
+    if phase == .file, let problem = file?.problemText, old?.file?.problem != file?.problem { return problem }
+    if phase == .consent, old?.isReading == true, !isReading { return countsAnnouncement }
     guard phase == .progress, let old else { return nil }
     func isImported(_ status: BrowserDataRowStatus?) -> Bool {
       if case .imported? = status { true } else { false }
@@ -443,6 +486,18 @@ public protocol BrowserDataImportSource: AnyObject {
   func retry()
   /// Done or Continue: closes the result.
   func finish()
+  /// Another entry of the From list. Nothing once the import runs.
+  func chooseSource(_ id: BrowserDataSource.ID)
+  /// The file the source asked for.
+  func chooseFile(_ url: URL)
+  /// Try Again in a row that could not be read.
+  func readAgain()
+}
+
+extension BrowserDataImportSource {
+  public func chooseSource(_ id: BrowserDataSource.ID) {}
+  public func chooseFile(_ url: URL) {}
+  public func readAgain() {}
 }
 
 /// How a flow ended, for the first run: whether anything came over, and the Spaces of the import.

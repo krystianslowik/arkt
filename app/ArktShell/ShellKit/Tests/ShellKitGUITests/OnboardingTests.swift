@@ -427,6 +427,25 @@ final class OnboardingTests: XCTestCase {
     window.close()
   }
 
+  /// A browser without Spaces (#654): bookmarks in the large number, visits under them, and no line about Spaces.
+  func testABrowserWithoutSpacesCountsBookmarksAndPages() throws {
+    let stub = StubSidebar()
+    let window = makeWindow(stub)
+    let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+    services.countsToSend = [OnboardingCounts(bookmarks: 0, visits: 0), OnboardingCounts(bookmarks: 248, visits: 1)]
+    let onboarding = present(window, services)
+    onboarding.performPrimary()                                           // Get started
+    XCTAssertTrue(spin { onboarding.flow.importPhase == .ready })
+    let counts = try XCTUnwrap(try stepView(onboarding).countsView)
+    XCTAssertEqual(counts.numberFrames().map(\.text), ["248", "1"])
+    XCTAssertGreaterThan(counts.numberFrames()[0].size, counts.numberFrames()[1].size)
+    XCTAssertEqual(counts.accessibilityOrder.map { $0.accessibilityLabel() },
+                   ["248 bookmarks", "1 page from the last 90 days"])
+    let shown = counts.subviews.compactMap { $0 as? BrandLabel }.filter { !$0.isHidden }.map(\.text)
+    XCTAssertEqual(Set(shown), ["248", "bookmarks", "1", "page from the last 90 days"])
+    window.close()
+  }
+
   // MARK: - Import hands off to the browser data import (#514)
 
   /// Import now opens the consent in place of the step, in the Hero style; Not now returns to the step untouched; a
@@ -465,7 +484,7 @@ final class OnboardingTests: XCTestCase {
     XCTAssertEqual(hero.secondaryButton.title, "Not now")
     XCTAssertEqual(hero.primaryButton.frame.height, 40)
     // 52 pt rows, 44 pt in a window under 700 pt (the runner's screen decides): the layout's own constant.
-    XCTAssertEqual(hero.content.rowViews[.history]?.preferredHeight, hero.content.style.rowHeight)
+    XCTAssertEqual(hero.content.rowViews[.history]?.preferredHeight(width: 600), hero.content.style.rowHeight)
     XCTAssertTrue([44, 52].contains(hero.content.style.rowHeight))
     XCTAssertEqual(hero.content.rowViews[.history]?.valueText.text, "48,210")
     XCTAssertNotNil(hero.content.groupViews[1].noticeView, "the Keychain line, inside the second group")

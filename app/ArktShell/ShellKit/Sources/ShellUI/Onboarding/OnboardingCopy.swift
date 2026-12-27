@@ -4,15 +4,29 @@ import Foundation
 public struct OnboardingCounts: Equatable, Sendable {
   public enum Kind: CaseIterable, Sendable {
     case pinnedTabs, spaces, favorites, folders
+    /// Of a browser without Spaces (#654).
+    case bookmarks, visits
   }
+
+  /// What is counted, the large number first.
+  public private(set) var kinds: [Kind] = [.pinnedTabs, .spaces, .favorites, .folders]
 
   public var spaces: Int
   public var pinnedTabs: Int
   public var favorites: Int
   public var folders: Int
+  public var bookmarks = 0
+  public var visits = 0
 
   public init(spaces: Int = 0, pinnedTabs: Int = 0, favorites: Int = 0, folders: Int = 0) {
     self.spaces = spaces; self.pinnedTabs = pinnedTabs; self.favorites = favorites; self.folders = folders
+  }
+
+  /// The counts of a browser without Spaces.
+  public init(bookmarks: Int, visits: Int) {
+    self.init()
+    kinds = [.bookmarks, .visits]
+    self.bookmarks = bookmarks; self.visits = visits
   }
 
   public subscript(kind: Kind) -> Int {
@@ -21,6 +35,8 @@ public struct OnboardingCounts: Equatable, Sendable {
     case .spaces: spaces
     case .favorites: favorites
     case .folders: folders
+    case .bookmarks: bookmarks
+    case .visits: visits
     }
   }
 }
@@ -110,6 +126,8 @@ public enum OnboardingCopy {
     case .spaces: one ? "Space" : "Spaces"
     case .favorites: one ? "Favorite" : "Favorites"
     case .folders: one ? "folder" : "folders"
+    case .bookmarks: one ? "bookmark" : "bookmarks"
+    case .visits: one ? "page from the last 90 days" : "pages from the last 90 days"
     }
   }
 
@@ -121,8 +139,8 @@ public enum OnboardingCopy {
     case .counting:
       let label = countLabel(kind, 2)
       return label.prefix(1).uppercased() + label.dropFirst() + ", counting"
-    case .ready: return "\(value) \(countLabel(kind, value))"
-    case .imported: return "\(value) \(countLabel(kind, value)), imported"
+    case .ready: return "\(value.formatted()) \(countLabel(kind, value))"
+    case .imported: return "\(value.formatted()) \(countLabel(kind, value)), imported"
     }
   }
 
@@ -223,7 +241,10 @@ public enum OnboardingCopy {
   // MARK: Announcements (section 11)
 
   public static func foundAnnouncement(_ counts: OnboardingCounts) -> String {
-    func part(_ kind: OnboardingCounts.Kind) -> String { "\(counts[kind]) \(countLabel(kind, counts[kind]))" }
+    func part(_ kind: OnboardingCounts.Kind) -> String {
+      "\(counts[kind].formatted()) \(countLabel(kind, counts[kind]))"
+    }
+    if counts.kinds.contains(.visits) { return "Found \(part(.bookmarks)) and \(part(.visits))." }
     return "Found \(part(.spaces)), \(part(.pinnedTabs)), \(part(.favorites)) and \(part(.folders))."
   }
 

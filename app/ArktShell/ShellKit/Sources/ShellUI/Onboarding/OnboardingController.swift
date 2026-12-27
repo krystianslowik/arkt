@@ -918,7 +918,7 @@ public final class OnboardingController {
   private func endImportForSkip() {
     guard lock.skipsWhenImportEnds, let importSource else { return }
     switch importSource.state.phase {
-    case .counting, .consent: importSource.cancel()
+    case .counting, .file, .consent: importSource.cancel()
     case .result: importSource.finish()
     case .progress, .dismissed: break
     }

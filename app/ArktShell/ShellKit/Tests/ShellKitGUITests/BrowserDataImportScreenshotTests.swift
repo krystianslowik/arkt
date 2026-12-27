@@ -72,6 +72,105 @@ final class BrowserDataImportScreenshotTests: XCTestCase {
     }
   }
 
+  private enum SourceShot: String, CaseIterable {
+    case counting, found, problems, encrypted, safari, wrongfile, result
+  }
+
+  /// The From list and what it leads to (#654). The icons are plain symbols: no picture shows another maker's logo.
+  private static func state(_ shot: SourceShot) -> BrowserDataImportState {
+    let chrome = BrowserDataSource(id: "a", title: "Google Chrome, Work")
+    let safari = BrowserDataSource(id: "b", title: "Safari", kind: .safari)
+    var state = BrowserDataImportState(
+      phase: .consent, counts: BrowserDataCounts(items: [.bookmarks: 248, .history: 18_400]),
+      selection: [.bookmarks, .history], locale: Locale(identifier: "en_US"))
+    state.kinds = [.bookmarks, .history]
+    state.sources = [chrome, safari]
+    state.sourceID = chrome.id
+    switch shot {
+    case .counting: state.isReading = true
+    case .found: break
+    case .problems:
+      state.counts.items[.bookmarks] = nil
+      state.notes[.bookmarks] = .quitBrowser("Google Chrome")
+    case .encrypted:
+      state.counts.items[.bookmarks] = nil
+      state.notes[.bookmarks] = .encrypted
+    case .safari, .wrongfile:
+      state.sourceID = safari.id
+      state.phase = .file
+      state.file = BrowserDataFileStep(kind: .safari)
+      if shot == .wrongfile { state.file?.problem = .wrongFile }
+    case .result:
+      state.phase = .result
+      state.rows = [.bookmarks: .imported(count: 248, failed: 0), .history: .imported(count: 18_400, failed: 0)]
+    }
+    return state
+  }
+
+  func testImportSourceShots() throws {
+    guard let path = ProcessInfo.processInfo.environment["ARKT_IMPORT_SHOTS_DIR"], !path.isEmpty else {
+      throw XCTSkip("set ARKT_IMPORT_SHOTS_DIR to write the screenshots of the From list")
+    }
+    let folder = URL(fileURLWithPath: path, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    let find = ImportSourceIcon.find
+    defer { ImportSourceIcon.find = find }
+    ImportSourceIcon.find = { _ in nil }
+    for dark in [false, true] {
+      let look = NSAppearance(named: dark ? .darkAqua : .aqua)
+      for shot in SourceShot.allCases {
+        let name = "\(shot.rawValue)-\(dark ? "dark" : "light")"
+        let sheet = BrowserDataImportSheet(source: Source(Self.state(shot)), reduceMotion: true)
+        let window = try XCTUnwrap(sheet.window)
+        window.appearance = look
+        try save(window, to: folder.appendingPathComponent("source-sheet-\(name).png"))
+        guard [.found, .safari].contains(shot) else { continue }
+        let hero = ImportHeroView(source: Source(Self.state(shot)),
+                                  appearance: OnboardingAppearance(flavor: dark ? .dark : .light, reduceMotion: true),
+                                  compact: false)
+        let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760), styleMask: [.titled],
+                            backing: .buffered, defer: true)
+        host.isReleasedWhenClosed = false
+        host.appearance = look
+        host.backgroundColor = dark ? NSColor(white: 0.1, alpha: 1) : NSColor(white: 0.97, alpha: 1)
+        host.contentView = hero
+        try save(host, to: folder.appendingPathComponent("source-hero-\(name).png"))
+      }
+    }
+  }
+
+  /// The first run's Import step with what a browser without Spaces has (#654).
+  func testFirstRunCountShots() throws {
+    guard let path = ProcessInfo.processInfo.environment["ARKT_IMPORT_SHOTS_DIR"], !path.isEmpty else {
+      throw XCTSkip("set ARKT_IMPORT_SHOTS_DIR to write the screenshots of the first run's counts")
+    }
+    let folder = URL(fileURLWithPath: path, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    for dark in [false, true] {
+      let look = NSAppearance(named: dark ? .darkAqua : .aqua)
+      let appearance = OnboardingAppearance(flavor: dark ? .dark : .light, reduceMotion: true)
+      let step = OnboardingStepView(
+        content: .init(step: .importData, eyebrow: OnboardingCopy.importEyebrow(.ready, mode: .firstRun),
+                       title: OnboardingCopy.importTitle(.ready), titleRole: .importTitle,
+                       lede: OnboardingCopy.importNote(.ready, mode: .firstRun), ledeRole: .note, extra: .counts,
+                       secondary: .init(title: OnboardingCopy.startFresh, identifier: "secondary"),
+                       primary: .init(title: OnboardingCopy.importButton, identifier: "primary")),
+        appearance: appearance, compact: false)
+      step.countsView?.update(OnboardingCounts(bookmarks: 248, visits: 18_400), state: .ready, failed: false)
+      let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760), styleMask: [.titled],
+                          backing: .buffered, defer: true)
+      host.isReleasedWhenClosed = false
+      host.appearance = look
+      host.backgroundColor = dark ? NSColor(white: 0.1, alpha: 1) : NSColor(white: 0.97, alpha: 1)
+      host.contentView = step
+      try save(host, to: folder.appendingPathComponent("first-run-counts-\(dark ? "dark" : "light").png"))
+    }
+  }
+
   private func save(_ window: NSWindow, to file: URL) throws {
     let view = try XCTUnwrap(window.contentView)
     window.orderFront(nil)

@@ -141,7 +141,9 @@ struct ZipFile: Sendable {
     var data = Data()
     try reading {
       try handle.seek(toOffset: UInt64(offset))
-      while data.count < count, let part = try handle.read(upToCount: count - data.count), !part.isEmpty { data += part }
+      while data.count < count, let part = try handle.read(upToCount: count - data.count), !part.isEmpty {
+        data += part
+      }
     }
     guard data.count == count else { throw BrowserReadProblem.damaged }
     return Array(data)

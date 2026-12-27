@@ -38,7 +38,7 @@ final class AppSession {
   let archiveStore: ArchiveStore
   let settingsStore: SettingsStore
   /// The engine, for the import's writes (`EngineImporting`) next to what `windows` does with it.
-  private let engine: any EngineClient
+  let engine: any EngineClient
   /// The pages the command bar's History group searches; nil for an engine without a history to read (#631).
   private lazy var historySuggestions = engine.browsingHistory.map { HistorySuggestions(history: $0) }
   let importer: ArcImportCoordinator
@@ -58,14 +58,14 @@ final class AppSession {
   private var archiveCountCheck: Task<Void, Never>?
   /// Arc's folder; read only when the user asks for an import.
   let arcFiles = ArcSourceFiles(directory: AppEnvironment.arcDirectory)
-  /// Arc's sidebar file existed at the last check (existence only, off the main actor): at launch and again each
-  /// time the File menu is validated (`refreshArcImportAvailability`), so Arc installed or removed while Arkt runs
-  /// shows up the next time the menu opens.
+  /// A browser to import from was there at the last check (names only, off the main actor): at launch and again each
+  /// time the File menu is validated (`refreshArcImportAvailability`). It decides what offers the import by itself:
+  /// the empty state, the first page and the first run.
   private(set) var isArcImportAvailable = false
   /// The availability check in flight; at most one at a time.
   private var availabilityCheck: Task<Void, Never>?
   /// The import sheet's model while the sheet shows (#514); one at a time.
-  private var browserDataImport: BrowserDataImportModel? {
+  private var browserDataImport: BrowserDataImportPicker? {
     didSet { for window in windows.controllers { window.browserDataImportRuns(browserDataImport != nil) } }
   }
   private var profileImporterStorage: (any ProfileImporting)?
@@ -573,10 +573,7 @@ final class AppSession {
     services.openLibrary = { [weak self] in self?.showLibrary() }                     // #132
     services.isDefaultBrowser = { DefaultBrowser.isDefault() }
     services.makeDefaultBrowser = { await DefaultBrowser.makeDefault() }
-    services.canImportBrowserData = { [weak self] in
-      self?.refreshArcImportAvailability()            // off main; applies from the next check
-      return self?.canImportFromArc ?? false
-    }
+    services.canImportBrowserData = { [weak self] in self?.canImportFromArc ?? false }
     services.importBrowserData = { [weak self] in self?.importFromArc() }
     services.showDataFolder = { [location] in NSWorkspace.shared.activateFileViewerSelecting([location.directory]) }
     services.crashReportCount = { [weak self] in self?.crashCapture.storedCount ?? 0 }     // #129
@@ -596,26 +593,26 @@ final class AppSession {
 
   // MARK: - Arc import (E4c)
 
+  /// Safari's file and a bookmarks file can always be chosen, so it needs no browser on this Mac (#654).
   /// Off while a first run covers a window: it runs its own import, and a second one would collide with it.
   var canImportFromArc: Bool {
-    isArcImportAvailable && !importer.isRunning && browserDataImport == nil
+    !importer.isRunning && browserDataImport == nil
       && !windows.controllers.contains(where: \.isShowingOnboarding)
   }
 
-  /// Re-checks whether Arc's sidebar file exists, off the main actor, unless a check is already running. The menu
-  /// validation that calls it returns the cached answer; the fresh one applies from the next validation and updates
-  /// the empty state's button right away.
+  /// Re-checks whether a browser to import from is on this Mac, off the main actor, unless a check is already
+  /// running. The menu validation calls it; the empty state's button follows right away.
   func refreshArcImportAvailability() {
     guard availabilityCheck == nil else { return }
-    availabilityCheck = Task { [weak self, arcFiles] in
-      let available = await arcFiles.isAvailable()
-      guard let self else { return }
+    availabilityCheck = Task { [weak self] in
+      guard let browsers = await self?.findBrowsers(), let self else { return }
+      let available = !browsers.isEmpty
       self.availabilityCheck = nil
       self.arcImportAvailabilityFound(available)
     }
   }
 
-  /// A look at Arc's sidebar file ended: here, or in the first run and on its first page (#1050).
+  /// A look for browsers ended: here, or in the first run and on its first page (#1050).
   func arcImportAvailabilityFound(_ available: Bool) {
     guard isArcImportAvailable != available else { return }
     isArcImportAvailable = available
@@ -623,8 +620,7 @@ final class AppSession {
   }
 
   /// File > Import Browser Data... and the empty state's button: the consent, progress and result sheet (#514) on the
-  /// window the user is in, or on `firstPageWindow`, whose first page asked (#1050). Arc's folder is read only after
-  /// the user chose what to import.
+  /// window the user is in, or on `firstPageWindow`, whose first page asked (#1050).
   func importFromArc(firstPageOf firstPageWindow: ShellWindowController? = nil) {
     guard canImportFromArc else { return }
     let model = makeBrowserDataImport()
@@ -641,11 +637,11 @@ final class AppSession {
     if window.presentBrowserDataImport(source: model) == nil { browserDataImport = nil }
   }
 
-  /// The import behind the sheet and the first run's Import step: the sidebar part (Spaces, tabs, Favorites) through
+  /// The import from the browser with Spaces: the sidebar part (Spaces, tabs, Favorites) through
   /// the existing coordinator, the rest (history, bookmarks, cookies, passwords, extensions) through the one
   /// `ProfileImportCoordinator`. `knownSidebar` is a count the caller already has (the first run's), so the sidebar
   /// file is counted once.
-  func makeBrowserDataImport(knownSidebar: SpacesAndTabsCount? = nil) -> BrowserDataImportModel {
+  func makeSidebarBrowserImport(knownSidebar: SpacesAndTabsCount? = nil) -> BrowserDataImportModel {
     let spaces = SpacesAndTabsStep(
       count: { [arcFiles] in
         if let knownSidebar { return knownSidebar }

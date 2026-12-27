@@ -335,7 +335,7 @@ final class CountsView: NSView {
     wantsLayer = true
     layer?.masksToBounds = false
     for kind in OnboardingCounts.Kind.allCases {
-      let large = kind == .pinnedTabs
+      let large = kind == .pinnedTabs || kind == .bookmarks
       let number = BrandLabel(text: "0", role: large ? .countLarge : .countRow, color: appearance.textPrimary)
       number.compact = compact
       number.hideFromAccessibility()
@@ -368,10 +368,12 @@ final class CountsView: NSView {
     case .spaces: AXID.Onboarding.countSpaces
     case .favorites: AXID.Onboarding.countFavorites
     case .folders: AXID.Onboarding.countFolders
+    case .bookmarks: AXID.Onboarding.countBookmarks
+    case .visits: AXID.Onboarding.countVisits
     }
   }
 
-  var accessibilityOrder: [NSView] { OnboardingCounts.Kind.allCases.compactMap { elements[$0] } }
+  var accessibilityOrder: [NSView] { values.kinds.compactMap { elements[$0] } }
 
   private static func tickLayer(appearance: OnboardingAppearance) -> CALayer {
     let tick = CALayer()
@@ -405,9 +407,9 @@ final class CountsView: NSView {
   /// The numbers' glyph boxes in this view's coordinates, for the particle stage.
   func numberFrames() -> [(kind: OnboardingCounts.Kind, text: String, frame: CGRect, size: CGFloat)] {
     layoutSubtreeIfNeeded()
-    return OnboardingCounts.Kind.allCases.compactMap { kind in
+    return values.kinds.compactMap { kind in
       guard let number = numbers[kind] else { return nil }
-      let size = kind == .pinnedTabs ? largeStyle.size : rowStyle.size
+      let size = kind == values.kinds.first ? largeStyle.size : rowStyle.size
       return (kind, number.text, number.frame, size)
     }
   }
@@ -417,7 +419,9 @@ final class CountsView: NSView {
     self.state = state
     self.failed = failed
     for kind in OnboardingCounts.Kind.allCases {
-      numbers[kind]?.text = String(counts[kind])
+      numbers[kind]?.text = counts[kind].formatted()
+      let isCounted = counts.kinds.contains(kind)
+      for view in [numbers[kind], labels[kind], elements[kind]] as [NSView?] { view?.isHidden = !isCounted }
       labels[kind]?.text = OnboardingCopy.countLabel(kind, counts[kind])
       let element = elements[kind]
       element?.setAccessibilityLabel(OnboardingCopy.countAccessibility(kind, value: counts[kind], state: state))
@@ -462,14 +466,14 @@ final class CountsView: NSView {
       view.frame = NSRect(x: (x - size.width / 2).rounded(), y: y.rounded(), width: ceil(size.width),
                           height: ceil(height ?? size.height))
     }
-    guard let pinned = numbers[.pinnedTabs], let pinnedLabel = labels[.pinnedTabs] else { return }
+    guard let first = values.kinds.first, let pinned = numbers[first], let pinnedLabel = labels[first] else { return }
     let largeLine = largeStyle.lineHeight ?? largeStyle.size
     center(pinned, x: midX, y: y, height: largeLine)
     y += largeLine + 12
     center(pinnedLabel, x: midX, y: y)
-    elements[.pinnedTabs]?.frame = pinned.frame.union(pinnedLabel.frame)
+    elements[first]?.frame = pinned.frame.union(pinnedLabel.frame)
     y += 18 + 12
-    let row: [OnboardingCounts.Kind] = [.spaces, .favorites, .folders]
+    let row = values.kinds.dropFirst()
     let rowLine = rowStyle.lineHeight ?? rowStyle.size
     let widths = row.map { kind in max(numbers[kind]?.textSize.width ?? 0, labelWidth(kind)) }
     let total = widths.reduce(0, +) + Self.rowGap * CGFloat(row.count - 1)

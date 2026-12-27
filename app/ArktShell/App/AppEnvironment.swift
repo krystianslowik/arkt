@@ -1,3 +1,4 @@
+import ArcImport
 import CoreBridge
 import EngineAPI
 import Foundation
@@ -38,6 +39,16 @@ enum AppEnvironment {
     #endif
     return FileManager.default.homeDirectoryForCurrentUser
       .appendingPathComponent("Library/Application Support/Arc", isDirectory: true)
+  }
+
+  /// The folder with the other browsers' data (#654). A build that takes overrides looks only where
+  /// `ARKT_BROWSERS_DIR` says, and finds no browser without it: a test or development run never reads a real one.
+  static var otherBrowsersDirectory: URL? {
+    #if DEBUG || ARKT_SMOKE_BUILD || ARKT_TEST_SWITCHES
+    return overrides.browsersDirectory
+    #else
+    return BrowserFinder.defaultRoot()
+    #endif
   }
 
   /// Where an import keeps its copies, and where a launch looks for those of an import that was cut short. A UI test

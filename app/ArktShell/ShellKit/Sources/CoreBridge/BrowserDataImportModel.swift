@@ -144,7 +144,7 @@ public final class BrowserDataImportModel: BrowserDataImportSource {
       cancelRequested = true
       state.isStopping = true
       coordinator.cancel()
-    case .result, .dismissed:
+    case .file, .result, .dismissed:
       break
     }
   }
@@ -168,6 +168,9 @@ public final class BrowserDataImportModel: BrowserDataImportSource {
     guard state.phase == .result else { return }
     dismiss()
   }
+
+  /// Returns when nothing of this flow runs any more: its coordinator takes one run at a time (#654).
+  func ended() async { await runTask?.value }
 
   // MARK: - The run
 

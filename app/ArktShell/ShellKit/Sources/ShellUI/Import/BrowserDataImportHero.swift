@@ -84,8 +84,8 @@ final class ImportHeroView: NSView {
   func focusFirstControl() {
     guard let window else { return }
     let target: NSView? = switch source.state.phase {
-    case .consent: content.keyViews.first
-    case .result: content.primaryButton.isHidden ? content.secondaryButton : content.primaryButton
+    case .consent: content.firstCheckbox ?? content.keyViews.first
+    case .file, .result: content.primaryButton.isHidden ? content.secondaryButton : content.primaryButton
     default: content.secondaryButton.isHidden ? nil : content.secondaryButton
     }
     if let target { window.makeFirstResponder(target) }

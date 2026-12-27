@@ -5,7 +5,8 @@ import Testing
 /// Reading all that one source has for Arkt, in one go (#654).
 struct BrowserDataFoundTests {
   private static func bookmark(_ address: String) -> String {
-    #"{"roots": {"other": {"type": "folder", "name": "Other", "children": [{"type": "url", "name": "A", "url": "\#(address)"}]}}}"#
+    #"{"roots": {"other": {"type": "folder", "name": "Other", "children": "#
+      + #"[{"type": "url", "name": "A", "url": "\#(address)"}]}}}"#
   }
 
   /// Three visits of two addresses inside the window, one before it.
