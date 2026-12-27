@@ -19,6 +19,7 @@ extension ShellWindowController {
     presenter.heightDidChange = { [weak self] in
       self?.refreshInfobarHeights()
       self?.placeSheetAgain()
+      self?.fullScreen.place()
     }
     return presenter
   }

@@ -114,6 +114,11 @@ public struct EngineHarness {
   public let redirectingPage: RedirectingPage?
   /// Docks the tab's Developer Tools (rule 39, #996). Nil: not applicable.
   public let dockTools: DockTools?
+  /// Makes the page of `id` take the screen, as `requestFullscreen()` with a user gesture does (rule 33, #613). Nil:
+  /// not applicable (a real engine needs a real screen for it).
+  public let enterFullScreen: EngineTabAction?
+  /// Makes pages show notifications and the user click them (rule 38, #627). Nil: not applicable.
+  public let notifications: NotificationDrivers?
 
   public init(makeEngine: @escaping @MainActor () -> any EngineClient,
               pageURL: @escaping @MainActor (String) throws -> URL,
@@ -141,7 +146,9 @@ public struct EngineHarness {
               crashTab: EngineTabAction? = nil,
               removableExtension: RemovableExtension? = nil,
               redirectingPage: RedirectingPage? = nil,
-              dockTools: DockTools? = nil) {
+              dockTools: DockTools? = nil,
+              enterFullScreen: EngineTabAction? = nil,
+              notifications: NotificationDrivers? = nil) {
     self.makeEngine = makeEngine; self.pageURL = pageURL; self.settle = settle
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
     self.engineCreateTab = engineCreateTab; self.engineCloseTab = engineCloseTab
@@ -159,15 +166,20 @@ public struct EngineHarness {
     self.removableExtension = removableExtension
     self.redirectingPage = redirectingPage
     self.dockTools = dockTools
+    self.enterFullScreen = enterFullScreen
+    self.notifications = notifications
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
-  /// present.
-  public static func inMemory() -> EngineHarness {
+  /// present. `prepare` gets each engine before its check, for what an earlier one left behind.
+  public static func inMemory(prepare: @escaping @MainActor (InMemoryEngine) -> Void = { _ in }) -> EngineHarness {
     EngineHarness(
       makeEngine: {
         let engine = InMemoryEngine()
         engine.offersBrowsingHistory = true
+        engine.fullScreen = InMemoryFullScreen(of: engine)
+        engine.webNotifications = InMemoryWebNotifications(of: engine)
+        prepare(engine)
         return engine
       },
       pageURL: { title in URL(string: "arkt-test://page/\(title)")! },
@@ -228,7 +240,20 @@ public struct EngineHarness {
         try inMemory(engine).redirects[url] = target
         return url
       },
-      dockTools: { engine, id, side in try inMemory(engine).dockTools(of: id, side) }
+      dockTools: { engine, id, side in try inMemory(engine).dockTools(of: id, side) },
+      enterFullScreen: { engine, id in (try inMemory(engine).fullScreen as? InMemoryFullScreen)?.enter(id) },
+      notifications: NotificationDrivers(
+        send: { engine, tab, title, tag in
+          guard let id = (try inMemory(engine).webNotifications as? InMemoryWebNotifications)?
+            .send(from: tab, title: title, tag: tag) else {
+            throw ContractViolation(description: "no notification shown by \(tab)")
+          }
+          return id
+        },
+        click: { engine, id in (try inMemory(engine).webNotifications as? InMemoryWebNotifications)?.click(id) },
+        pageClicks: { engine, tab in
+          (engine.webNotifications as? InMemoryWebNotifications)?.clicksInPage.count { $0.tab == tab } ?? 0
+        })
     )
   }
 
@@ -354,6 +379,11 @@ public struct EngineHarness {
 ///     is neither listed nor named. Not applicable to an engine whose `browsingHistory` is nil; the check for letters
 ///     needs `EngineImporting`.
 ///
+/// 33. Full screen (#613, #626). A page that takes the screen is reported on its window, and on no other, with
+///     `.exclusiveAccessChanged`, naming the tab and its site's host. `exitFullScreen(in:)` returns before anything is
+///     left; then the window reports nil. For a window that is not in full screen, or not the engine's, it reports
+///     nothing. Needs `enterFullScreen`. Not applicable to an engine whose `fullScreen` is nil.
+///
 /// 34. The page's selection (#568). `selectedText(of:)` is nil until text is selected in the tab's page, then that
 ///     text, and nil again once the user clears it by a click, a new document commits or the tab closes; another tab
 ///     keeps its own. A script that removes the selection is not covered: Chromium may go on reporting the old text.
@@ -363,6 +393,19 @@ public struct EngineHarness {
 ///     entries before and after it as its back and forward list, nearest first; Back and Forward move in it, and
 ///     `historyList(of:)` reads the same list again. A list whose index is outside it opens no tab and answers nil. Not
 ///     applicable to an engine whose `restoresTabHistory` is false.
+///
+/// 38. Web notifications (#627). A page's notification is listed in `shown` and reported to the `shell` with the
+///     tab and the host of the origin that asked, whatever text the page wrote. The same tag on one site replaces, on
+///     another site it does not. `close(_:)` takes one away and reports it once. A click waits until there is a
+///     `shell`, goes to it before the page gets it, and takes the notification away; when the page is gone the engine
+///     opens the site only if the shell answered false. Each carries the profile, which also keeps two profiles with
+///     one tag apart, and the private mark: `isPrivate` of the window's host, taken when the tab is made, stored with
+///     the notification, also on disk, and nil when it is not known. The shell withdraws a private window's
+///     notifications with `close(_:)` when that window closes, and any it cannot prove normal. The same holds for what
+///     service workers show: with the page's tab and mark when a page asked. One the worker shows by itself is private
+///     if the worker served a private page since it last started, or if only private pages ever registered or used it;
+///     the first use by a normal page clears that second, stored part. Needs `notifications`; the mark also needs a
+///     `StubWindowHost`. Workers are not checked here. Not applicable to an engine whose `webNotifications` is nil.
 ///
 /// 39. Docked Developer Tools (#996). `dockedTools(of:)` is nil until the tab's tools dock, then has the same view for
 ///     as long as they stay docked, on whatever side; each change is one or more `.dockedToolsChanged` of that tab and
@@ -382,7 +425,7 @@ public struct EngineHarness {
 ///     Control-Tab, the tab switcher. A key they do not use, with or without Command, the engine gives to the main menu
 ///     (a command in no menu, as Command-E, stays out of reach), and an unused F6 to `handleUnhandledKeyDown` with the
 ///     inspected tab. Not applicable to an engine whose `dockedTools` is nil.
-///     (Rules 29 to 33, 35, 36 and 38 belong to other open work.)
+///     (Rules 29 to 32, 35 and 36 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

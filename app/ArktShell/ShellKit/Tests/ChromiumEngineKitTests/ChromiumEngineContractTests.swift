@@ -47,18 +47,24 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 68)
+    #expect(names.count == 72)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
-    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...28).union([34, 37, 39]))
+    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...28).union([33, 34, 37, 38, 39]))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
     // Rule 28: Chromium's browsing history is not in the engine yet (#631).
+    // Rule 33: full screen joins with #613.
     // Rule 34: the page's selection joins with #568.
     // Rule 37: it cannot open a tab with a saved list (#612).
+    // Rule 38: web notifications join with #627.
     // Rule 39: docked Developer Tools join with #996.
-    #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule)) == [28, 34, 37, 39])
+    #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule)) == [28, 33, 34, 37, 38, 39])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 557 }.map(\.check)
       == [.privatePagesNeverReachTheHistory])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 568 }.map(\.check) == [.selectionIsReported])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 613 }.map(\.check)
+      == [.fullScreenIsReportedAndLeftOnce])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 627 }.map(\.check)
+      == [.notificationNamesItsSiteAndLeavesOnce, .notificationClickIsTheShellsFirst, .notificationKeepsItsPrivateMark])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 996 }.map(\.check)
       == [.dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab])
   }

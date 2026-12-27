@@ -295,6 +295,24 @@ were not checked for a key.
 
 **Result:** no patch. Holding Esc is already in Chromium and on by default. The issue is smaller than planned.
 
+**Changed (2026-12-26): the engine no longer has to detect the double Esc or report the hold.** Points 2 and 4 below and the event
+`EscapeHoldChanged` are optional. The shell's window sees each key before the page and passes every one on, so the page and Chromium still
+get every Esc. The shell counts the double press and times "Keep holding". This was not tried with a Chromium build. If it fails there, the
+engine event is the second source, and the shell would then need code for it.
+
+The engine half still needs:
+
+- `ExclusiveAccessChanged` with the kind, the tab and the site's host. The shell knows four kinds: window (also for an extension), page,
+  page that takes the Esc key, and pointer. A page in full screen that also hides the pointer is reported as page.
+- `exitFullScreen()` for a window. The shell calls it for a double press, and for a hold when the page has no focus.
+- Chromium's own exits as they are: a hold of 1.5 s with the page focused, and one Esc for a page's full screen or a hidden pointer.
+
+**Trap:** the shell leaves through AppKit when the engine has not started to leave 0.5 s after `exitFullScreen()`. When Chromium's
+own hold did not end it, the shell calls `exitFullScreen()` 1 s later. An exit that the engine posts must therefore check, when it runs, that the window is still in full screen
+and not already leaving. Else it could enter full screen again.
+
+Still open: holding an Esc that closed Peek or the find bar, see "Traps".
+
 **What Chromium does today**
 
 - `BrowserWebContentsDelegate::PreHandleKeyboardEvent` hands page keys to
@@ -353,7 +371,8 @@ again. (read in source)
 **Smoke:** with real key events on a page that logs `keydown`: one Esc (page logs it, still full screen), hold 2 s
 (exits), two quick presses (exits, page logs both), the same on a page that calls `preventDefault()`, one Esc in video
 full screen (exits the video only), one tap for each Esc owner followed by 2 s of waiting (still full screen), and Esc held for 2 s while Peek or the find bar is
-open (closes only that, still full screen; the next hold exits).
+open (closes only that, still full screen; the next hold exits). Also a page that hides the pointer or fills the screen and then calls
+`alert()`: does its dialog end the pointer lock or full screen first? If not, look whether the dialog covers the hint.
 
 **Shell:** the hint as a toast with a Reduce Motion variant, Fn-F, the owner order above, and new windows.
 

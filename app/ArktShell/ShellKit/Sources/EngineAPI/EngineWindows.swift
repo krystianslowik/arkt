@@ -41,10 +41,13 @@ public enum EngineWindowEvent: Equatable, Sendable {
   case windowClosed(EngineWindowID, reason: WindowCloseReason)
   /// The extension action list of the window changed (`EngineExtensions`).
   case extensionActionsChanged(EngineWindowID)
+  /// What holds the window's screen or pointer changed (`EngineFullScreen`, #613, #626); nil when nothing does.
+  case exclusiveAccessChanged(EngineWindowID, ExclusiveAccess?)
 
   public var windowID: EngineWindowID {
     switch self {
-    case .windowOpened(let id), .windowClosed(let id, _), .extensionActionsChanged(let id): id
+    case .windowOpened(let id), .windowClosed(let id, _), .extensionActionsChanged(let id),
+         .exclusiveAccessChanged(let id, _): id
     }
   }
 }

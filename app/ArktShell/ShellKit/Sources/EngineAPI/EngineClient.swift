@@ -355,6 +355,12 @@ public protocol EngineClient: AnyObject {
   /// Page info and per-site permissions; nil for an engine that offers neither, so the shell shows no page info
   /// panel. Default: nil.
   var siteSettings: (any EngineSiteSettings)? { get }
+  /// Hints and leaving for full screen and hidden pointers (#613, #626); nil when the engine reports none of it, and
+  /// then the shell shows no hint and leaves Esc as it is. Default (`EngineFullScreen.swift`): nil.
+  var fullScreen: (any EngineFullScreen)? { get }
+
+  /// Notifications of pages (#627, EngineWebNotifications.swift); nil for an engine that reports none. Default: nil.
+  var webNotifications: (any EngineWebNotifications)? { get }
 
   // MARK: Browsing history (#631, EngineBrowsingHistory.swift)
 
@@ -394,7 +400,7 @@ public protocol EngineClient: AnyObject {
   /// adopts tabs or emits events. Nil for an unknown window, no active tab, or a live tab not mapped by this client.
   /// Batched engines override this query; `activeTab(in:)` and snapshots retain their event-consistent semantics.
   func latestActiveTab(in window: EngineWindowID) -> TabID?
-  /// Window events (`.windowOpened`, `.windowClosed`, `.extensionActionsChanged`), through the same FIFO as `observe`.
+  /// Window events (`EngineWindowEvent`), through the same FIFO as `observe`.
   func observeWindows(_ handler: @escaping @MainActor (EngineWindowEvent) -> Void) -> EngineObservation
   /// Per-window routing: only the events of tabs that were in `window` when the event was emitted, including their
   /// `.tabCreated` (engine-origin ones too) and `.tabClosed`. Events of window-less tabs reach only `observe`.

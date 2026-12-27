@@ -98,6 +98,11 @@ public final class PeekController {
     if let session { tabs.append((session.tab, sourceNode)) }
     return tabs
   }
+  /// The page the Peek `tab` belongs to, whether that Peek is open or hidden; nil when `tab` is no Peek.
+  func source(ofPeek tab: TabID) -> TabID? {
+    session?.tab == tab ? session?.source : hiddenPeeks.first { $0.value.tab == tab }?.key
+  }
+
   /// The cards that make room while the Peek moves into its pane (#563), each with its pane in its superview.
   private struct Room {
     var card: ContentCardView
