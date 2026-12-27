@@ -138,6 +138,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   lazy var profileMover = ProfileMover(source: sidebar, engine: engine) { [weak self] in self.map { [$0] } ?? [] }
   /// Engine tabs are created lazily, when a sidebar node is first shown (`openEngineTab(for:)`).
   var tabsByNode: [NodeID: TabID] = [:]
+  /// The saved back and forward lists (#612); nil when the engine cannot restore them.
+  public weak var tabHistories: (any TabHistoryKeeping)?
   var nodeByTab: [TabID: NodeID] = [:]
   /// A blank or incognito window (#487): its pages have no sidebar rows, so nothing it opens reaches the shared
   /// sidebar.
@@ -311,6 +313,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     commandBar.pageAreaProvider = { [weak root] in root?.pageAreaOnScreen }
     host.controller = self
     window.commandHost = host
+    wireDockedToolsKeyboard(of: window)                                              // #996
     // Tab out of a page reaches its infobar strip (#930); set with the window, as Little Arkt does, not in the
     // presenter's lazy factory (#941).
     window.keyViewHandoff = { [weak self] view, reverse in
@@ -909,10 +912,10 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     return openPage(profileMover.takeAddress(of: node) ?? url, for: node, in: slot)
   }
 
-  /// Loads `url` as the page of `node`, a row of `slot`'s profile.
+  /// Loads `url` as the page of `node`, a row of `slot`'s profile, with its saved list (#612).
   func openPage(_ url: URL, for node: NodeID, in slot: EngineWindowSlot) -> TabID? {
     guard let window = ensureEngineWindow(in: slot) else { return nil }
-    let tab = engine.createTab(url: url, in: window)
+    let tab = openSavedPage(of: node, at: url, in: window) ?? engine.createTab(url: url, in: window)
     lifecycle.send(.pageOpened, in: slot.profile)
     tabsByNode[node] = tab
     nodeByTab[tab] = node
@@ -940,6 +943,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     sidebarController.visible = Set(nodes)
     for node in hidden { onTabHidden?(node) }
     peek.shownTabsDidChange()
+    refreshDockedTools()                                            // #996: before what lies over the page
     javaScriptDialogs.refresh()
     messageCards.refresh()
     infobarStrips.refresh()
@@ -959,6 +963,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     if newURL != nil || newTitle != nil { sidebar.updateTab(node, url: newURL, title: newTitle) }
     if let favicon = snapshot.faviconData { faviconChanged(favicon, for: node) }
     showAudio(of: snapshot, in: node)                               // #364
+    saveTabHistory(of: node)                                        // #612
   }
 
   private func faviconChanged(_ data: Data?, for node: NodeID) {
@@ -982,7 +987,11 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     case .permissionRequested, .permissionEnded:
       messageCards.handle(event)
       return
+    case .dockedToolsChanged(let tab):
+      dockedToolsChanged(in: tab)                                   // #996: before the map: a private page has no row
+      return
     case .infobarsChanged, .tabFullscreenChanged:
+      refreshDockedTools()                                          // #996: none beside a page in full screen
       infobarStrips.handle(event)                                   // #581: rows hide in HTML fullscreen
       messageCards.handle(event)
       javaScriptDialogs.refresh()                                   // the panels follow the rows' height
@@ -1029,6 +1038,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       }
       return
     }
+    saveTabHistory(after: event, of: node)                          // #612
     switch event {
     case .titleChanged(_, let title) where !title.isEmpty:
       sidebar.updateTab(node, url: nil, title: title)
@@ -1059,7 +1069,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       break                                                         // routed above, before the row lookup
     case .targetURLChanged:
       break                                                         // routed above, before the row lookup (#114)
-    case .tabCrashed, .tabRecovered, .pageInfoChanged:
+    case .tabCrashed, .tabRecovered, .pageInfoChanged, .dockedToolsChanged:
       break                                                         // routed above, before the row lookup (#578, #582)
     case .tabFullscreenChanged:
       break                                                         // routed above, before the row lookup (#581)
@@ -1084,13 +1094,14 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       shownNodes.removeAll { $0 == node }
       sidebarController.visible.remove(node)
       if wasCurrent { currentTab = nil; rootView.card.setContent(nil) }
+      for card in pageCards { card.dropClosedTools() }           // #996: a pane keeps its closed page until the end
       if wasCurrent, reason == .windowClosing {
         lifecycle.send(.currentRowLeft(node), in: slot.profile)   // #386: its page went with the emptied window
       }
       sidebarController.deactivate(node: node)
       return
     case .client, .page, .extension:
-      break
+      if !isPrivateWindow { tabHistories?.pageClosed(of: node) }    // #612
     }
     // The engine window's last page closed (#386). Set once the close is handled, after a successor was opened.
     let emptiedWindow = !hasPages(in: slot)
@@ -1180,6 +1191,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     javaScriptDialogs.closeAll()
     messageCards.closeAll()
     infobarStrips.closeAll()
+    for card in pageCards { card.setDockedTools(nil) }           // #996
     statusPill.closeAll()
     pageLoading.closeAll()
     peek.invalidate()

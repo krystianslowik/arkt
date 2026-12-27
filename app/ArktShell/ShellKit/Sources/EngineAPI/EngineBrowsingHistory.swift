@@ -31,9 +31,11 @@ public enum BrowsingHistorySource: CaseIterable, Sendable {
 /// Which visits a list or a count is about.
 public struct BrowsingHistoryQuery: Hashable, Sendable {
   /// Every word must start a word of the title or the address, as in Chromium's history: "lich" finds "lichen", "chen"
-  /// does not. Case is ignored, accents count. Without a word: every visit.
+  /// does not. Case is ignored. In a title letters are compared as `SearchText.fold` writes them, so "lodz" and
+  /// "\u{141}\u{F3}d\u{17A}" find the same page; in an address accents count, so a look-alike host is not found by its
+  /// plain name. Without a word: every visit.
   /// What a word is, is the engine's: here a run of letters and digits. Chromium keeps "don't" whole and splits Chinese
-  /// and Japanese text, so its list can differ from the marks of `matches(in:)`.
+  /// and Japanese text, so its list can differ from the marks of `matches(inTitle:)`.
   public var text: String
   public var source: BrowsingHistorySource
   /// Only visits from the interval's start up to, and not including, its end; nil: any time.
@@ -43,19 +45,43 @@ public struct BrowsingHistoryQuery: Hashable, Sendable {
     self.text = text; self.source = source; self.interval = interval
   }
 
-  /// Where `words` of the query start a word of `string`, in its order: what a list marks.
-  public func matches(in string: String) -> [Range<String.Index>] {
-    let words = Self.words(of: text)
+  /// Where words of the query start a word of a title, in its order: what a list marks. A match in a part of a letter
+  /// ("\u{E6}" is "ae") marks the whole letter.
+  public func matches(inTitle title: String) -> [Range<String.Index>] {
+    let words = Self.words(of: text).map { SearchText.fold(String($0)) }
+    return Self.marks(in: title, of: words, by: Self.start(ofTitleWord:matching:))
+  }
+
+  /// The same in an address or a part of one.
+  public func matches(inAddress address: String) -> [Range<String.Index>] {
+    Self.marks(in: address, of: Self.words(of: text), by: Self.start(ofAddressWord:matching:))
+  }
+
+  private static func marks<Word>(in string: String, of words: [Word],
+                                  by start: (Substring, Word) -> Range<String.Index>?) -> [Range<String.Index>] {
     guard !words.isEmpty else { return [] }
-    return Self.wordRanges(of: string).compactMap { word in
-      words.compactMap { Self.start(of: string[word], matching: $0) }.max { $0.upperBound < $1.upperBound }
+    return wordRanges(of: string).compactMap { range in
+      words.compactMap { start(string[range], $0) }.max { $0.upperBound < $1.upperBound }
     }
   }
 
   static func words(of string: String) -> [Substring] { wordRanges(of: string).map { string[$0] } }
 
-  /// The range of `word` when `string` starts with it.
-  static func start(of string: Substring, matching word: Substring) -> Range<String.Index>? {
+  /// The start of `string` that `word` stands for, or nil. `word` is folded, `string` is not.
+  static func start(ofTitleWord string: Substring, matching word: String) -> Range<String.Index>? {
+    var left = word.utf8[...]
+    for index in string.indices {
+      for byte in SearchText.fold(String(string[index])).utf8 {
+        guard let next = left.first else { break }
+        guard byte == next else { return nil }
+        left.removeFirst()
+      }
+      if left.isEmpty { return string.startIndex..<string.index(after: index) }
+    }
+    return nil
+  }
+
+  static func start(ofAddressWord string: Substring, matching word: Substring) -> Range<String.Index>? {
     string.range(of: word, options: [.caseInsensitive, .anchored])
   }
 
@@ -109,7 +135,14 @@ public protocol EngineBrowsingHistory: AnyObject {
   /// to the page is left.
   func delete(_ visits: [BrowsingVisit], source: BrowsingHistorySource) async throws
   /// Deletes every visit `visits(matching:after:limit:)` stands for, in all its pages, and nothing else.
-  func delete(matching query: BrowsingHistoryQuery) async throws
+  /// `listedAt`: when the list the user saw was asked for. Visits from then on stay, also those to a page that is
+  /// listed at an earlier time. Nil: no end besides the query's interval, so visits dated in the future go too; one
+  /// made after the call may stay.
+  func delete(matching query: BrowsingHistoryQuery, listedAt: Date?) async throws
+  /// The pages among `pages` that a list without a filter still shows. A visit no list shows, such as a redirect on the
+  /// way to another page, does not count: for the user a page is gone once its last line is. After a deletion the shell
+  /// asks about the pages it deleted, and takes those not named here out of the saved back and forward lists (#612).
+  func visited(among pages: [URL]) async throws -> Set<URL>
   /// The icons (PNG or ICO, as `TabSnapshot.faviconData`) the engine holds for pages; a page without one is left out.
   func favicons(of pages: [URL]) async -> [URL: Data]
   /// Calls `handler` after visits were added or deleted, or a visited page got its title. It says nothing about what
@@ -130,6 +163,7 @@ public final class MemoryBrowsingHistory: EngineBrowsingHistory {
     var title: String
     var time: Date
     var isImported: Bool
+    var isListed = true
   }
 
   private struct Key: Hashable {
@@ -162,10 +196,11 @@ public final class MemoryBrowsingHistory: EngineBrowsingHistory {
 
   // MARK: Writing
 
-  /// A page was visited; `time` nil: now. An address the history does not keep is left out.
-  public func record(_ url: URL, title: String = "", at time: Date? = nil) {
+  /// A page was visited; `time` nil: now. An address the history does not keep is left out. `isListed` false: a visit
+  /// no list shows, as Chromium keeps of a redirect.
+  public func record(_ url: URL, title: String = "", at time: Date? = nil, isListed: Bool = true) {
     guard Self.keeps(url) else { return }
-    records.append(Record(url: url, title: title, time: time ?? now(), isImported: false))
+    records.append(Record(url: url, title: title, time: time ?? now(), isImported: false, isListed: isListed))
     changed()
   }
 
@@ -215,9 +250,16 @@ public final class MemoryBrowsingHistory: EngineBrowsingHistory {
     }
   }
 
-  public func delete(matching query: BrowsingHistoryQuery) async throws {
-    let words = BrowsingHistoryQuery.words(of: query.text)
-    try remove { Self.isMatch($0, query, words) }
+  public func delete(matching query: BrowsingHistoryQuery, listedAt: Date?) async throws {
+    let words = Self.words(of: query)
+    try remove { record in
+      listedAt.map { record.time < $0 } ?? true && Self.isMatch(record, query, words)
+    }
+  }
+
+  public func visited(among pages: [URL]) async throws -> Set<URL> {
+    guard !isUnavailable else { throw BrowsingHistoryError.unavailable }
+    return Set(records.filter(\.isListed).map(\.url)).intersection(pages)
   }
 
   public func favicons(of pages: [URL]) async -> [URL: Data] {
@@ -252,14 +294,24 @@ public final class MemoryBrowsingHistory: EngineBrowsingHistory {
     }
   }
 
+  /// A word of a query as typed, for addresses, and folded, for titles.
+  private typealias Word = (typed: Substring, folded: String)
+
+  private static func words(of query: BrowsingHistoryQuery) -> [Word] {
+    BrowsingHistoryQuery.words(of: query.text).map { ($0, SearchText.fold(String($0))) }
+  }
+
   /// `words`: the query's, split once for all records.
-  private static func isMatch(_ record: Record, _ query: BrowsingHistoryQuery, _ words: [Substring]) -> Bool {
+  private static func isMatch(_ record: Record, _ query: BrowsingHistoryQuery, _ words: [Word]) -> Bool {
     guard isFrom(query.source, record), query.interval.map({ holds($0, record.time) }) ?? true else { return false }
     guard !words.isEmpty else { return true }
     let address = record.url.absoluteString
-    let found = BrowsingHistoryQuery.words(of: record.title)
-      + BrowsingHistoryQuery.words(of: address.removingPercentEncoding ?? address)
-    return words.allSatisfy { word in found.contains { BrowsingHistoryQuery.start(of: $0, matching: word) != nil } }
+    let inTitle = BrowsingHistoryQuery.words(of: record.title)
+    let inAddress = BrowsingHistoryQuery.words(of: address.removingPercentEncoding ?? address)
+    return words.allSatisfy { word in
+      inTitle.contains { BrowsingHistoryQuery.start(ofTitleWord: $0, matching: word.folded) != nil }
+        || inAddress.contains { BrowsingHistoryQuery.start(ofAddressWord: $0, matching: word.typed) != nil }
+    }
   }
 
   /// Newest first; visits of the same moment by address.
@@ -271,12 +323,12 @@ public final class MemoryBrowsingHistory: EngineBrowsingHistory {
   private func list(_ query: BrowsingHistoryQuery) throws -> [BrowsingVisit] {
     guard !isUnavailable else { throw BrowsingHistoryError.unavailable }
     if let listed, listed.query == query { return listed.visits }
-    let words = BrowsingHistoryQuery.words(of: query.text)
+    let words = Self.words(of: query)
     var latest: [Key: BrowsingVisit] = [:]
     // Neighbouring visits are mostly of one day, so the calendar is asked once a day and not once a visit.
     var day: DateInterval?
     for record in records {
-      guard Self.isMatch(record, query, words) else { continue }
+      guard record.isListed, Self.isMatch(record, query, words) else { continue }
       if day.map({ !Self.holds($0, record.time) }) ?? true { day = calendar.dateInterval(of: .day, for: record.time) }
       let key = Key(url: record.url, day: day?.start ?? record.time)
       if let known = latest[key], known.visited >= record.time { continue }

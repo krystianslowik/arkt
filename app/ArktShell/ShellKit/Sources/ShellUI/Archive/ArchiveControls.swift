@@ -373,10 +373,14 @@ final class ArchiveFilterButton: ShellIconButton {
 final class ArchiveSearchField: NSSearchField {
   /// The placeholder text.
   var placeholder = "Search Archive" { didSet { restyle() } }
+  /// The x: a button of ours in place of the system's, so it lights up under the pointer and while pressed like every
+  /// other close button. Shown while there is text. Esc does the same from the keyboard, so Tab passes it.
+  let clearButton = ShellIconButton(symbol: "xmark", label: "Clear Search", size: ArchiveSearchFieldCell.clear)
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
     let cell = ArchiveSearchFieldCell(textCell: "")
+    cell.cancelButtonCell = nil
     cell.isEditable = true
     cell.isScrollable = true
     cell.usesSingleLineMode = true
@@ -389,6 +393,15 @@ final class ArchiveSearchField: NSSearchField {
     drawsBackground = false
     focusRingType = .default
     font = ShellType.body.font
+    clearButton.refusesFirstResponder = true
+    clearButton.target = self
+    clearButton.action = #selector(clearPressed(_:))
+    clearButton.isHidden = true
+    clearButton.frame = ArchiveSearchFieldCell.clearRect(in: bounds)
+    addSubview(clearButton)
+    for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+      NotificationCenter.default.addObserver(self, selector: #selector(undoneOrRedone(_:)), name: name, object: nil)
+    }
     restyle()
   }
 
@@ -396,6 +409,37 @@ final class ArchiveSearchField: NSSearchField {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   override var mouseDownCanMoveWindow: Bool { false }
+
+  override var stringValue: String { didSet { showClearButtonWithText() } }
+  override var isEnabled: Bool { didSet { clearButton.isEnabled = isEnabled } }
+
+  override func textDidChange(_ notification: Notification) {
+    super.textDidChange(notification)
+    showClearButtonWithText()
+  }
+
+  /// AppKit changes the text on Undo and Redo without `textDidChange`. Every undo manager reports here: only the one
+  /// of this field's editor counts.
+  @objc private func undoneOrRedone(_ notification: Notification) {
+    guard let manager = currentEditor()?.undoManager, manager === notification.object as? UndoManager else { return }
+    showClearButtonWithText()
+  }
+
+  private func showClearButtonWithText() { clearButton.isHidden = stringValue.isEmpty }
+
+  override func setFrameSize(_ newSize: NSSize) {
+    super.setFrameSize(newSize)
+    clearButton.frame = ArchiveSearchFieldCell.clearRect(in: bounds)
+  }
+
+  /// Empties the field as typing would: the delegate hears of it, Undo brings the text back, and the field has focus.
+  @objc private func clearPressed(_ sender: Any?) {
+    if currentEditor() == nil { window?.makeFirstResponder(self) }
+    guard let editor = currentEditor() as? NSTextView else { return }
+    // Its own step: Undo brings the text back instead of taking the typing with it.
+    editor.breakUndoCoalescing()
+    editor.insertText("", replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
+  }
 
   func restyle() {
     let flavor = archiveFlavor
@@ -411,11 +455,7 @@ final class ArchiveSearchField: NSSearchField {
     cell.searchButtonCell?.image = SymbolImageCache.shared.symbol(
       "magnifyingglass", box: 14, color: ShellTokens.controlIcon.resolve(flavor), scale: scale)
     cell.searchButtonCell?.alternateImage = nil
-    // A plain x: the cache draws a symbol in one color, and "xmark.circle.fill" is then a dot.
-    cell.cancelButtonCell?.image = SymbolImageCache.shared.symbol(
-      "xmark", box: ControlStyle.glyphBox("xmark", icon: 14), weight: .medium,
-      color: ShellTokens.controlIcon.resolve(flavor), scale: scale)
-    cell.cancelButtonCell?.alternateImage = nil
+    clearButton.restyle()
     needsDisplay = true
   }
 
@@ -436,8 +476,17 @@ final class ArchiveSearchFieldCell: NSSearchFieldCell {
   private static let leading: CGFloat = 10
   private static let glyph: CGFloat = 14
   private static let glyphToText: CGFloat = 7
-  private static let trailing: CGFloat = 8
-  private static let cancel: CGFloat = 16
+  /// The x: 24 high like every small icon button, as far from the field's end as from its top.
+  static let clear: ControlStyle.Size = {
+    var size = ControlStyle.small
+    size.icon = glyph
+    return size
+  }()
+
+  static func clearRect(in rect: NSRect) -> NSRect {
+    let side = clear.height, inset = ((rect.height - side) / 2).rounded()
+    return NSRect(x: rect.maxX - inset - side, y: rect.minY + inset, width: side, height: side)
+  }
 
   /// Increase Contrast: a 1 pt edge around the field.
   var edge: RGBA?
@@ -466,21 +515,26 @@ final class ArchiveSearchFieldCell: NSSearchFieldCell {
            width: Self.glyph, height: Self.glyph)
   }
 
-  override func cancelButtonRect(forBounds rect: NSRect) -> NSRect {
-    NSRect(x: rect.maxX - Self.trailing - Self.cancel, y: rect.minY + ((rect.height - Self.cancel) / 2).rounded(),
-           width: Self.cancel, height: Self.cancel)
-  }
-
   /// One text line, vertically centered between the magnifier and the clear button.
   override func searchTextRect(forBounds rect: NSRect) -> NSRect {
     let x = rect.minX + Self.leading + Self.glyph + Self.glyphToText
     let lineHeight = ceil((font ?? ShellType.body.font).boundingRectForFont.height)
     let height = min(rect.height, lineHeight)
     return NSRect(x: x, y: rect.minY + ((rect.height - height) / 2).rounded(),
-                  width: max(0, rect.maxX - Self.trailing - Self.cancel - 4 - x), height: height)
+                  width: max(0, Self.clearRect(in: rect).minX - x), height: height)
   }
 
   override func drawingRect(forBounds rect: NSRect) -> NSRect { searchTextRect(forBounds: rect) }
+
+  /// VoiceOver reads a field by its cell, which knows nothing of a view inside the field: the x is named here.
+  override func accessibilityClearButton() -> Any? {
+    guard let button = (controlView as? ArchiveSearchField)?.clearButton, !button.isHidden else { return nil }
+    return NSAccessibility.unignoredDescendant(of: button)
+  }
+
+  override func accessibilityChildren() -> [Any]? {
+    (super.accessibilityChildren() ?? []) + [accessibilityClearButton()].compactMap { $0 }
+  }
 
   /// The field editor sits where the text is drawn, between the magnifier and the clear button.
   override func edit(withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?,
