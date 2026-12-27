@@ -146,6 +146,15 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public private(set) var contentViewCount = 0
   /// Test hook: false for an engine whose tools never dock, whose `dockedTools` is nil.
   public var offersDockedTools = true
+  /// View > Developer's site commands (#630): nil until a test sets an `InMemoryDeveloperCommands`.
+  public var developerCommands: (any EngineDeveloperCommands)?
+  /// Whose site data a window from `openEngineWindow` uses; every other window has the normal profile's.
+  /// Not to be read from a host that says it is private: a Blank window is, and stays on the normal profile. A window
+  /// from `createWindow` follows the engine's off-the-record flag once it has one (#557).
+  private var dataOwners: [EngineWindowID: InMemoryDataOwner] = [:]
+  public func dataOwner(of window: EngineWindowID) -> InMemoryDataOwner {
+    dataOwners[window] ?? InMemoryDataOwner(profile: windowProfiles[window] ?? .default)
+  }
 
   /// Page prompts (#122, InMemoryEngine+PagePrompts.swift): what is open, what was answered, and what tests set.
   public var promptState = InMemoryPagePrompts()
@@ -947,6 +956,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     if request.isOffTheRecord || request.openerWindow.map(inMemoryBoosts.excludedWindows.contains) == true {
       inMemoryBoosts.exclude(window)
     }
+    dataOwners[window] = InMemoryDataOwner(profile: request.profile, isPrivate: request.isOffTheRecord)
     if let url = request.initialURL {
       insertTab(url: url, window: window, opener: nil, origin: .engine, activate: true)
     }
@@ -1117,6 +1127,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     actions[id] = nil
     windowProfiles[id] = nil
     backWindows.remove(id)
+    dataOwners[id] = nil
     if let host = hosts.removeValue(forKey: id) {
       host.onCloseRequested = nil
       host.forward = nil

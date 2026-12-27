@@ -972,10 +972,11 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   /// Open and showing its page: the idle timer may consider it.
   var isOpenForIdle: Bool { isOpen }
 
-  /// The page plays sound (BH-076) or would ask before it leaves: the idle timer leaves the window open.
+  /// The page plays sound (BH-076), would ask before it leaves, or has open Developer Tools, whose console would go
+  /// with it (#996): the idle timer leaves the window open.
   var pageKeepsWindowOpen: Bool {
     guard let shownTab, let page = engine.snapshot(of: shownTab) else { return false }
-    return page.isAudible || page.wouldHoldClose
+    return page.isAudible || page.wouldHoldClose || engine.dockedTools?.hasOpenTools(shownTab) == true
   }
 
   public func windowDidEndLiveResize(_ notification: Notification) {
@@ -1010,6 +1011,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
 
 extension LittleArktWindowController: NSMenuItemValidation {
   public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    if let enabled = developerCommands.validate(menuItem) { return enabled && window.attachedSheet == nil }    // #630
     switch menuItem.action {
     case #selector(reopenClosedTab(_:)): return canReopenClosed()
     case #selector(capturePage(_:)): return capture.canStart

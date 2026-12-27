@@ -122,7 +122,8 @@ run).
 - Cmd-W or the red light closes the window; the page goes to the Archive under the Little Arkt filter (BH-138,
   KB-080, BH-088).
 - A Little Arkt window idle for the "Archive Little Arkts after:" time (6 hours by default) closes and is archived
-  the same way (BH-137).
+  the same way (BH-137). Not while its page plays sound (BH-076), would ask before it leaves, or has open Developer
+  Tools, whose console would go with it (#996).
 - Quitting Arkt archives the page of every open Little Arkt window (#1070), before any question about the quit: when an
   entry cannot be written, Arkt asks before it quits (#1128). A cancelled quit takes the entries back.
   After a crash during the quit, a page is offered again only if the Archive does not have it.

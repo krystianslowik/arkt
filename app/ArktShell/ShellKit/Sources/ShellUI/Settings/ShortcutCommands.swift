@@ -103,6 +103,7 @@ enum ShortcutCommands {
       "toggleSidebarVisibility:", "toggleToolbar:", "addSplitPane:", "closeSplitPane:", "separatePageFromSplit:",
       "expandCurrentSplit:", "convertSplitOrientation:", "addSplitRight:", "addSplitLeft:", "addSplitTop:",
       "addSplitBottom:", "nextSplitPane:", "previousSplitPane:", "toggleFullScreen:",
+      "clearSiteCookiesAndReload:", "clearSiteCacheAndReload:", "openNetworkInspector:",
       // Spaces
       "newSpace:", "renameSpace:", "moveSpaceLeft:", "moveSpaceRight:", "resetSpace:", "togglePinnedSection:",
       "nextSpace:", "previousSpace:", "deleteSpace:",

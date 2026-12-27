@@ -130,6 +130,8 @@ public struct EngineHarness {
   /// Makes the page of `id` ask for something (rule 31, #122), with the request's own values: a `mayRemember` that is
   /// not kept would let the check open an app. Nil: not applicable.
   public let raisePagePrompt: RaisePagePrompt?
+  /// Site data to clear (rule 44, #630). Nil: not applicable.
+  public let siteData: SiteDataDrivers?
 
   public init(makeEngine: @escaping @MainActor () -> any EngineClient,
               pageURL: @escaping @MainActor (String) throws -> URL,
@@ -161,7 +163,8 @@ public struct EngineHarness {
               dockTools: DockTools? = nil,
               enterFullScreen: EngineTabAction? = nil,
               notifications: NotificationDrivers? = nil,
-              raisePagePrompt: RaisePagePrompt? = nil) {
+              raisePagePrompt: RaisePagePrompt? = nil,
+              siteData: SiteDataDrivers? = nil) {
     self.makeEngine = makeEngine; self.pageURL = pageURL; self.settle = settle
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
     self.engineCreateTab = engineCreateTab; self.engineCloseTab = engineCloseTab
@@ -183,6 +186,7 @@ public struct EngineHarness {
     self.enterFullScreen = enterFullScreen
     self.notifications = notifications
     self.raisePagePrompt = raisePagePrompt
+    self.siteData = siteData
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
@@ -194,6 +198,7 @@ public struct EngineHarness {
         engine.offersBrowsingHistory = true
         engine.fullScreen = InMemoryFullScreen(of: engine)
         engine.webNotifications = InMemoryWebNotifications(of: engine)
+        engine.developerCommands = InMemoryDeveloperCommands(engine: engine)
         prepare(engine)
         return engine
       },
@@ -283,7 +288,8 @@ public struct EngineHarness {
         guard try inMemory(engine).raisePagePrompt(in: id, request) != nil else {
           throw ContractViolation(description: "no page prompt raised in \(id)")
         }
-      }
+      },
+      siteData: .inMemory()
     )
   }
 
@@ -491,7 +497,14 @@ public struct EngineHarness {
 ///     applicable while `offersProfiles` is false. An engine that offers profiles names the profile of the page that
 ///     started a download in `DownloadItem.profile` (needs the `startIn` download driver): Settings does not delete a
 ///     profile with a running one.
-///     (Rules 30 and 32 belong to other open work.)
+///
+/// 44. Developer commands (#630). The two clears take one kind of data of one site with every host under it, from the
+///     tab's own profile or private windows only, and reload the tab unless it shows another site by then. A tab
+///     without an http or https page is refused, with nothing removed. They need the `siteData` driver.
+///     `openNetworkInspector` opens that tab's tools, in a window of their own where docking is refused, and leaves
+///     open ones as and where they are; a closed tab opens nothing. That needs `dockedTools`, and which panel is shown
+///     is for a check by hand. Not applicable to an engine whose `developerCommands` is nil.
+///     (Rules 30, 32, 40, 42 and 43 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

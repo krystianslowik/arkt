@@ -215,6 +215,29 @@ struct InMemoryEngineContractTests {
     try await EngineContract.dockedToolsMoveAndCloseWithTheirTab(harness)
   }
 
+  // Rule 44 (#630)
+  @Test func clearTakesOneKindOfOneSite() async throws {
+    try await EngineContract.clearTakesOneKindOfOneSite(harness)
+  }
+  @Test func clearKeepsPrivateAndNormalDataApart() async throws {
+    try await EngineContract.clearKeepsPrivateAndNormalDataApart(harness)
+  }
+  @Test func clearKeepsProfilesApart() async throws {
+    try await EngineContract.clearKeepsProfilesApart(harness)
+  }
+  @Test func clearDoesNotReloadATabThatMovedOn() async throws {
+    try await EngineContract.clearDoesNotReloadATabThatMovedOn(harness)
+  }
+  @Test func clearRefusesAPageThatIsNoWebsite() async throws {
+    try await EngineContract.clearRefusesAPageThatIsNoWebsite(harness)
+  }
+  @Test func networkInspectorOpensTheTabsTools() async throws {
+    try await EngineContract.networkInspectorOpensTheTabsTools(harness)
+  }
+  @Test func networkInspectorFollowsRefusedDocking() async throws {
+    try await EngineContract.networkInspectorFollowsRefusedDocking(harness)
+  }
+
   /// A harness without engine drivers reports rules 13, 14, 16 and 17's audible check as not applicable, never as passed.
   @Test func missingDriversAreNotApplicable() async throws {
     let bare = EngineHarness(makeEngine: harness.makeEngine, pageURL: harness.pageURL, settle: harness.settle,
@@ -251,6 +274,7 @@ struct InMemoryEngineContractTests {
     }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.dangerousDownloadIsHeldUntilDecided(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.dockedToolsFollowTheirTab(bare) }
+    await #expect(throws: ContractNotApplicable.self) { try await EngineContract.clearTakesOneKindOfOneSite(bare) }
   }
 }
 

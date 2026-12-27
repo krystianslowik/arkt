@@ -99,24 +99,33 @@ The other linked names still exist on 160. That they behave the same was not che
 
 **Clear cookies or cache, then reload**
 
-- Get the remover with `BrowserContext::GetBrowsingDataRemover()` and call
+- Get the remover with `BrowserContext::GetBrowsingDataRemover()`, on the context of the tab's own `WebContents` and never on the normal
+  profile: that keeps private and normal data apart once Incognito has a profile of
+  its own (#557). Until then Incognito is on the normal profile, and Blank windows stay on it for good, so a clear there would sign the user
+  out everywhere: the shell offers no clear in private windows. Incognito can have them back with #557, Blank not. Call
   [`BrowsingDataRemover::RemoveWithFilterAndReply`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#240). (read in source)
-- Filter with [`BrowsingDataFilterBuilder::Create`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#69)`(Mode::kDelete)`
+- Filter with [`BrowsingDataFilterBuilder::Create`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#69)`(Mode::kDelete,
+  OriginMatchingMode::kOriginAndThirdParty)`; the default mode leaves what the site stored inside other sites (read in source),
   and [`AddRegisterableDomain`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#90). `AddOrigin` does not work for
   cookies. Use the registrable domain, or the host itself for localhost and IP addresses. (read in source)
 - Cookies: `DATA_TYPE_COOKIES`, with `DATA_TYPE_AVOID_CLOSING_CONNECTIONS` so other tabs keep their connections. (read in source)
 - Cache: `DATA_TYPE_CACHE`, plus `DATA_TYPE_CACHE_STORAGE` if a service worker's cache should go too. (read in source)
 - Origin type: `ORIGIN_TYPE_UNPROTECTED_WEB`. (read in source)
 - The call takes a `BrowsingDataRemover::Observer`, not a callback. Add our observer first, keep it alive until
-  `OnBrowsingDataRemoverDone`, then remove it. (read in source)
+  `OnBrowsingDataRemoverDone`, then remove it. (read in source) The observer must not belong to the tab, which may close
+  first. Answer the completion exactly once in every case: false for a page that is no website, for a failure Chromium reports, and when
+  the profile goes first. In the last two a part may be gone already.
 - Reload when it is done: `ReloadType::NORMAL` after cookies, `ReloadType::BYPASSING_CACHE` after cache. (read in source)
+  Pass true for `check_for_repost`, so a page that came from a form asks before it is sent again.
 
 **Network panel**
 
 - Call the [`DevToolsWindow::OpenDevToolsWindow`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_window.h#154) overload that takes
   `DevToolsOptions`, with `DevToolsOptions("network")`. The value becomes `&panel=network` in the
-  [DevTools address](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_window.cc#1463). (read in source; that `network` is the panel's id
-  is an assumption)
+  [DevTools address](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_window.cc#1463). (read in source) `network` is
+  [the panel's id](https://chromium.googlesource.com/devtools/devtools-frontend/+/bdaddeea1247953d5fea726d2e7a6af5e8c423ea/front_end/panels/network/network-meta.ts#229) on 160. (read in source)
+- The tools dock or open their own window by the same rules as any others (brief data, section 11). Where docking is refused they
+  open in a window of their own. Use the overload with a profile and pass null: it then takes the tab's own. (read in source)
 
 **Facade:** `clearSiteCookiesAndReload(completion:)`, `clearSiteCacheAndReload(completion:)` and
 `openNetworkInspector()` on the tab. No event.
@@ -124,21 +133,45 @@ The other linked names still exist on 160. That they behave the same was not che
 **Traps**
 
 - The panel applies only when the DevTools window is created. If DevTools is already open for the tab, it stays on its
-  current panel. (read in source) Accept this in the first version.
+  current panel, comes forward and takes the keyboard. (read in source) Accept this in the first version.
+- `OpenDevToolsWindow` also makes the inspected tab its window's active one, from a posted task. (read in source) The shell calls it only
+  for the active tab.
+- Cookies in frames of other sites on the page belong to those sites and stay. Partitioned cookies of the site go on every
+  page that embeds it, because the filter sets no partition. (read in source)
+- When a policy forbids the tools, Chromium 160 shows a dialog of its own on the tab. (read in source) How it looks over
+  Arkt's window was not checked.
 - The remover works for the whole site: cookies on `a.example.com` and `b.example.com` both go. (read in source) The menu
   text should say "site".
 - The tab may have moved to another site before the reply. Reload only if the registrable domain is still the same.
 - Decline on `chrome://`, extension and `file:` pages.
+- The data is gone before the reload. A page that asks before it is left can keep its old state; nothing brings the data back.
 
 **Smoke:** a loopback page sets a cookie and logs the `Cookie` header it receives. Clear, then expect the reload without
 it, and a cookie of a second host still present. For the cache, count server hits on a resource with a long
-`max-age`. For the panel, check that the DevTools address contains `panel=network`.
+`max-age`. For the panel, check that the DevTools address contains `panel=network`. Then:
 
-**Shell:** three items under View > Developer, enabled only on http(s) pages (Network Inspector everywhere).
+1. Network Inspector with no tools open, at the side used last: the Network panel shows, and typing goes to the tools.
+2. Again with the tools at Elements: they stay there and get the keyboard. Again with the tools in their own window: it comes forward.
+3. In a Peek and in Little Arkt: a window of its own, on the Network panel.
+4. Both clears with tools docked: the tools stay, their console says that the page was loaded again, and Network lists the new requests.
+5. Clear cookies while the page stands at a breakpoint: the page goes on or loads again, and nothing hangs.
+6. In an Incognito and in a Blank window both clears are gray and Network Inspector works. After #557: offered in Incognito, and a clear there
+   leaves the site signed in in a normal window, and the other way round.
+7. Close the tab, and quit, right after choosing Clear Cache and Refresh on a large cache: no crash.
+8. After launch the three items are in View > Developer once, a shortcut changed in Settings still works, the Window menu lists the
+   windows and Services is filled: the menu is installed a second time when the engine turns out to have the commands.
+9. With a page open, change to an empty Space: all three items are gray.
+
+**Shell (built, hidden until the engine has it):** three items under View > Developer, the clears enabled only on http(s) pages of windows that are
+not private, Network Inspector on every page. In an empty Space all three are off: the engine keeps its
+last tab active there, and nobody sees it. They appear once `EngineClient.developerCommands` is not nil: `ChromiumEngine` has to answer it when the facade
+gets the three selectors, it does not do so by itself. Contract rule 44; its checks for this engine wait for #630 in `ContractCheck.chromiumDeferredRules`.
 
 <details><summary>Files</summary>
 
 - `BrowserContext::GetBrowsingDataRemover()`: [content/public/browser/browser_context.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browser_context.h#149)
+- `WebContents`: [content/public/browser/web_contents.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/web_contents.h#179)
+- `check_for_repost`: [content/public/browser/navigation_controller.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/160.0.8195.45/content/public/browser/navigation_controller.h#703)
 - `AddOrigin`: [content/public/browser/browsing_data_filter_builder.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#82)
 - `DATA_TYPE_COOKIES`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#88)
 - `DATA_TYPE_AVOID_CLOSING_CONNECTIONS`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#101)

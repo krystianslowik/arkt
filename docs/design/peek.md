@@ -181,7 +181,7 @@ with the Peek over the whole content area.
   (pausing it would need the page). PARITY(NEEDS-RUNTIME-CHECK).
 - The source tab closing or archived while its Peek is hidden closes the Peek too; Cmd-Shift-T brings both back
   together. While the hidden page plays, muted as it is, auto-archive, Clear and Close Oldest spare the source, as if it
-  played itself (BH-076, #117). An extension that activates the hidden page shows its source with the Peek over it.
+  played itself (BH-076, #117). They spare it as well while the hidden page has open Developer Tools (#996). An extension that activates the hidden page shows its source with the Peek over it.
 - Tab Handoff (#300) moving the source's page to another window closes its Peek, shown or hidden, in the window it
   was in, onto that window's reopen stack; the Peek does not move with the page.
 - Window resize while a Peek is open: the Peek frame follows the layout directly, without animation.

@@ -416,6 +416,11 @@ public protocol EngineClient: AnyObject {
   /// nil.
   var dockedTools: (any EngineDockedTools)? { get }
 
+  // MARK: Developer commands (#630, EngineDeveloperCommands.swift)
+
+  /// View > Developer's site commands; nil for an engine that has none, so the menu does not list them. Default: nil.
+  var developerCommands: (any EngineDeveloperCommands)? { get }
+
   /// Ordered, main-thread delivery of every event. Delivery is synchronous, except that an
   /// event emitted from inside a handler is queued behind the event being delivered, so it
   /// arrives after the call that caused it returns. During queued delivery `snapshot(of:)`

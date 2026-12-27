@@ -214,9 +214,10 @@ extension ShellWindowController {
     privatePageURLs = rows.reduce(into: [:]) { urls, row in urls[row.tab] = row.url }    // #746
   }
 
-  /// The page Close Oldest would close now: the earliest-opened page that is neither shown nor playing sound.
+  /// The page Close Oldest would close now: the earliest-opened page that is neither shown nor playing sound, and has
+  /// no open Developer Tools (#996).
   var privatePageToCloseOldest: TabID? {
-    privatePageOrder.oldestClosable(shown: currentTab, isPlaying: playsMedia)
+    privatePageOrder.oldestClosable(shown: currentTab, isSpared: { self.playsMedia($0) || self.hasOpenTools($0) })
   }
 
   /// The toast for a page refused at the cap, with Close Oldest while a page can be closed. Close Oldest picks again
