@@ -73,6 +73,9 @@ final class ArcImportTests: ArktUITestCase {
     // The result shows after the import applied, so the counts read after it are the final ones.
     completeImportSheet(in: app, expectsNothingNew: true)
 
+    Waits.stays("no Space or favorite added") {
+      dots.count == ArcFixture.expected.spaces && tiles.count == ArcFixture.expected.favorites
+    }
     XCTAssertEqual(dots.count, ArcFixture.expected.spaces)
     XCTAssertEqual(tiles.count, ArcFixture.expected.favorites)
     showArchive(in: app)
@@ -98,6 +101,7 @@ final class ArcImportTests: ArktUITestCase {
     let sandbox = try Sandbox()
     let app = try launch(sandbox)
     XCTAssertTrue(waitFor(app.buttons[AXID.EmptyState.newSpace]))
+    Waits.stays("no import button") { !app.buttons[AXID.EmptyState.importFromArc].exists }
     XCTAssertFalse(app.buttons[AXID.EmptyState.importFromArc].exists, "an import button without a browser")
 
     let item = openImportMenuItem(in: app)

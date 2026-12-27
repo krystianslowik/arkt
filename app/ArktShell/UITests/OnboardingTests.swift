@@ -129,6 +129,7 @@ final class OnboardingTests: ArktUITestCase {
     XCTAssertTrue(waitFor(Shell.element(app, AXID.FirstPage.root)), "the steps that were skipped (#1050)")
     XCTAssertTrue(Shell.element(app, AXID.FirstPage.defaultButton).exists)
     XCTAssertFalse(Shell.element(app, AXID.FirstPage.importRow).exists, "the import finished")
+    Waits.stays("no tab added") { !Shell.todayRow(app, label: "New Tab").exists }
     XCTAssertFalse(Shell.todayRow(app, label: "New Tab").exists, "no tab is added")
     XCTAssertTrue(try checksums.unchanged(in: sandbox.arcDirectory), "the Arc copy is only read")
   }
@@ -179,6 +180,7 @@ final class OnboardingTests: ArktUITestCase {
     XCTAssertTrue(waitUntilGone(Shell.element(app, ID.root)))
     let dots = Shell.spaceDots(app)
     XCTAssertTrue(Waits.until("one Space dot") { dots.count == 1 })
+    Waits.stays("one Space") { dots.count == 1 }
     XCTAssertEqual(dots.firstMatch.label, "Space 1", "the Space Make it yours created, no second one")
   }
 
@@ -200,6 +202,7 @@ final class OnboardingTests: ArktUITestCase {
     XCTAssertTrue(waitUntilGone(Shell.element(app, ID.root)))
     let dots = Shell.spaceDots(app)
     XCTAssertTrue(Waits.until("\(ArcFixture.expected.spaces) Space dots") { dots.count == ArcFixture.expected.spaces })
+    Waits.stays("no Space added") { dots.count == ArcFixture.expected.spaces }
   }
 
   // MARK: - Help > Welcome to Arkt
@@ -216,6 +219,7 @@ final class OnboardingTests: ArktUITestCase {
 
     app = try launch(sandbox)
     XCTAssertTrue(Waits.until("one Space dot") { Shell.spaceDots(app).count == 1 })
+    Waits.stays("no first run") { !Shell.element(app, ID.root).exists }
     XCTAssertFalse(Shell.element(app, ID.root).exists, "a finished first run does not show again")
     app.menuBars.menuBarItems["Help"].click()
     app.menuBars.menuItems["Welcome to Arkt"].click()

@@ -81,6 +81,7 @@ final class ArchiveTests: ArktUITestCase {
     app.typeKey("w", modifierFlags: .command)
     let alpha = Shell.todayRow(app, label: FixtureServer.title(ofPage: "alpha"))
     XCTAssertTrue(waitForOutlineRows("alpha removed") { !alpha.exists })
+    Waits.stays("no empty state after the last tab") { !Shell.element(app, AXID.EmptyState.root).exists }
     XCTAssertTrue(shellWindow(of: app).exists)
     XCTAssertEqual(Shell.spaceDots(app).count, 1)
     XCTAssertFalse(Shell.element(app, AXID.EmptyState.root).exists)
@@ -164,6 +165,7 @@ final class ArchiveTests: ArktUITestCase {
     try foreground(app)
     library.buttons[AXID.Dialog.cancel].click()
     XCTAssertTrue(waitUntilGone(confirm))
+    Waits.stays("every archived item after Cancel") { self.rowLabels(library).count == ArcFixture.expected.archive }
     XCTAssertEqual(rowLabels(library).count, ArcFixture.expected.archive, "Cancel keeps every item")
 
     try foreground(app)

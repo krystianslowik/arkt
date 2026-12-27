@@ -62,6 +62,7 @@ final class SpaceNameFieldShortcutTests: ArktUITestCase {
     pressShortcut("w", modifiers: .command, in: app)
 
     XCTAssertTrue(waitUntilGone(row), "Cmd-W archives the current tab while the name field is focused")
+    Waits.stays("the typed name") { self.titleText(app) == typedTitle }
     XCTAssertEqual(titleText(app), typedTitle, "the field editor never receives the Cmd-W as a typed character")
   }
 
@@ -75,6 +76,7 @@ final class SpaceNameFieldShortcutTests: ArktUITestCase {
       .element(matching: NSPredicate(format: "label == %@", FixtureServer.title(ofPage: "alpha")))
     XCTAssertTrue(waitFor(pinned), "Cmd-D pins the current tab while the name field is focused")
     XCTAssertTrue(waitUntilGone(row), "the pinned tab leaves Today")
+    Waits.stays("the typed name") { self.titleText(app) == typedTitle }
     XCTAssertEqual(titleText(app), typedTitle, "the field editor never receives the Cmd-D as a typed character")
   }
 }

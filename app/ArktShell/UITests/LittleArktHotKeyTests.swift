@@ -90,6 +90,9 @@ final class LittleArktHotKeyTests: ArktUITestCase {
   }
 
   private func assertOnlyTheBarIsInFront(_ app: XCUIApplication, line: UInt = #line) {
+    Waits.stays("Arkt behind the other app", line: line) {
+      app.state == .runningBackground && self.ownerOfFrontWindow() == Self.otherBundleID
+    }
     XCTAssertEqual(app.state, .runningBackground, "Arkt is not the active app", line: line)
     XCTAssertEqual(ownerOfFrontWindow(), Self.otherBundleID, "Arkt's own windows stay where they were", line: line)
   }
