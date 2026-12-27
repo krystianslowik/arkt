@@ -236,7 +236,7 @@ struct PageInfoModelTests {
     #expect(title.hasSuffix("fieldguide.example?"), "the end of the host says whose site it is")
     #expect(title.count < 110)
     let longest = String(repeating: "abcdefg-", count: 7) + "google"
-    #expect(try site(nil, host: "www.\(longest).example").resetQuestion.title
+    #expect(try site(nil, host: "bank.example.sign-in.\(longest).example").resetQuestion.title
       == "Reset settings for \u{2026}\(longest).example?", "the longest label a domain can have fits")
   }
 

@@ -203,7 +203,8 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertEqual(view.hostLabel.baseWritingDirection, .leftToRight)
     XCTAssertEqual(panel.panel?.accessibilityLabel(), "Site controls for \(host)")
 
-    XCTAssertEqual(try openPanel("https://fieldguide.example/").hostLabel.stringValue, "fieldguide.example", "the next page starts from its own host")
+    let next = try openPanel("https://fieldguide.example/").hostLabel.stringValue
+    XCTAssertEqual(next, "fieldguide.example", "the next page starts from its own host")
   }
 
   /// A domain too long on its own loses the end of its own label, never its start, and keeps its suffix and port.
