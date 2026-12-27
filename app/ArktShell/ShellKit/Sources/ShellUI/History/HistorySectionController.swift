@@ -85,6 +85,8 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   private var waitingRefresh: Int?
   /// What the rows on screen are the answer to: `query`, except until a new one is read. Delete goes by this one.
   private var shownQuery = BrowsingHistoryQuery()
+  /// When the first page of that list was asked for, and when it came.
+  private var listRead: (asked: Date, came: Date)?
   private var failed = false
   /// Every page of the history, the ones that match the query, and the imported ones; nil until counted.
   private(set) var total: Int?
@@ -188,16 +190,19 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
 
   private func readFirstPage(generation: Int, isNewQuery: Bool) async {
     guard load.accepts(generation: generation) else { return }
+    var asked = now()
     var page = await read(after: nil, limit: HistoryMetrics.pageSize)
     // The history changed while the page was read: read it again before the load ends.
     while load.accepts(generation: generation), load.phase == .firstPage(changed: true) {
       load.send(.readingChange)
+      asked = now()
       page = await read(after: nil, limit: HistoryMetrics.pageSize)
     }
     guard load.accepts(generation: generation) else { return }
     load.send(.landed(generation: generation, failed: page == nil))
     if isNewQuery { crossfade() }
     shownQuery = query
+    listRead = (asked, came: now())
     // Rows of another query are no answer to this one, so a failure does not leave them there.
     show(page ?? BrowsingHistoryPage(), failed: page == nil)
     if isNewQuery { table.scrollRowToVisible(0) }
@@ -247,6 +252,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   private func refresh(generation: Int) async {
     if waitingRefresh == generation { waitingRefresh = nil }
     guard load.accepts(generation: generation) else { return }
+    let asked = now()
     let page = await read(after: nil, limit: max(HistoryMetrics.pageSize, visits.count))
     guard load.accepts(generation: generation) else { return }
     load.send(.refreshed(failed: page == nil))
@@ -254,6 +260,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     if runningRemovals > 0 || !deletions.isEmpty {
       refreshIsDue = true
     } else if let page {
+      listRead = (asked, came: now())
       show(page, failed: false)
     } else {
       endFade()
@@ -571,11 +578,16 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   }
 
   /// Delete Day...: asks first, with the number of pages that go: the day's, as far as the search and the filter show
-  /// them.
+  /// them. A visit made after the list was read is not on it: it is not counted and stays, also when a new list comes
+  /// while the sheet asks.
   func askToDelete(_ day: HistoryDay) {
     guard deleteDaySheet == nil, window != nil else { return }
     var gone = shownQuery
     gone.interval = day.interval
+    let listedAt = self.listedAt(for: day)
+    if let listedAt, listedAt < day.interval.end {
+      gone.interval = DateInterval(start: day.interval.start, end: listedAt)
+    }
     let isFiltered = shownQuery != BrowsingHistoryQuery()
     pendingCount = Task { [weak self, history] in
       let count = try? await history.count(matching: gone)
@@ -585,20 +597,31 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
         count: count, isFiltered: isFiltered))
       sheet.onFinish = { [weak self] confirmed in
         self?.deleteDaySheet = nil
-        if confirmed { self?.deleteDay(matching: gone, count: count) }
+        if confirmed { self?.deleteDay(matching: gone, listedAt: listedAt, count: count) }
       }
       self.deleteDaySheet = sheet
       sheet.begin(on: window)
     }
   }
 
+  /// Visits from this time on are not on the list. Nil for a day with a visit dated later than the list came, by a
+  /// clock that was wrong: such a visit cannot be told from a new one, and the user asked to delete it. A visit made
+  /// after the list was read then goes too.
+  private func listedAt(for day: HistoryDay) -> Date? {
+    guard let listRead, listRead.asked > day.interval.start else { return nil }
+    let newest = visits.first { $0.visited >= day.interval.start && $0.visited < day.interval.end }
+    return newest.map { $0.visited > listRead.came } ?? false ? nil : listRead.asked
+  }
+
   /// `count`: the pages that go, also those not listed yet; nil when they could not be counted.
-  private func deleteDay(matching query: BrowsingHistoryQuery, count: Int?) {
+  private func deleteDay(matching query: BrowsingHistoryQuery, listedAt: Date?, count: Int?) {
     endFade()
     // Another list may have come while the sheet asked: what stays in that one keeps its row.
     let gone = IndexSet(visits.indices.filter { covers(.matching(query), visits[$0]) })
     delete(.matching(query), rows: gone, selecting: nil,
-           saying: "\(count.map(HistoryText.pages) ?? "Pages") deleted") { try await $0.delete(matching: query) }
+           saying: "\(count.map(HistoryText.pages) ?? "Pages") deleted") {
+      try await $0.delete(matching: query, listedAt: listedAt)
+    }
   }
 
   /// Takes the rows off the list and has the engine delete them. When it cannot, the list is read again with them.
