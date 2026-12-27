@@ -210,7 +210,7 @@ final class HistoryProfilesTests: XCTestCase {
     section.tableView.selectRowIndexes([2], byExtendingSelection: false)
     section.deleteSelected()
     let deletions = Array(section.pendingDeletions.values)
-    waitUntil("the engine deletes") { !history.held.isEmpty }
+    await suspendUntil("the engine deletes") { !history.held.isEmpty }
     await pick(0)
     XCTAssertEqual(pages, ["home", "shared"])
     history.release()
@@ -241,7 +241,7 @@ final class HistoryProfilesTests: XCTestCase {
     let history = try XCTUnwrap(histories[.default])
     history.holdsReads = true
     section.setSearchText("shared")
-    waitUntil("the search reads") { !history.held.isEmpty }
+    await suspendUntil("the search reads") { !history.held.isEmpty }
     let late = section.pendingLoad
     await pick(1)
     history.holdsReads = false
@@ -272,12 +272,13 @@ final class HistoryProfilesTests: XCTestCase {
     try await open()
     holdsOpening = true
     await pick(1)
-    waitUntil("the profile opens") { self.waiting.count == 1 }
+    await suspendUntil("the profile opens") { self.waiting.count == 1 }
     XCTAssertTrue(pages.isEmpty, "no rows of the old profile under the new name")
     XCTAssertTrue(section.emptyState.isHidden, "and no word before the answer")
     let late = section.pendingLoad
     await pick(0)
-    waitUntil("Default is asked for") { self.waiting.count == 2 }
+    await suspendUntil("Default is asked for") { self.waiting.count == 2 }
+    guard waiting.count == 2 else { return }
     waiting.removeFirst().resume()                   // Work, which nobody waits for any more
     await late?.value
     XCTAssertTrue(pages.isEmpty)

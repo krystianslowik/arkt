@@ -48,7 +48,7 @@ public final class ProfilesModel: SettingsProfiles {
       },
       front: { [weak windows] in windows?.profileInFront ?? .default },
       history: { [engine] profile in await engine.openProfile(profile) ? engine.browsingHistory(of: profile) : nil },
-      observe: { [source] handler in source.observe { _ in handler() } })
+      observe: { [source] handler in source.observeProfiles(handler) })
   }
 
   private var downloads: (any EngineDownloads)? { engine as? any EngineDownloads }

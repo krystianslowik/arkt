@@ -152,7 +152,7 @@ final class ProfilesSettingsTests: XCTestCase {
 
   /// What the Library's History chooses from (#631): the profiles in the order here, each with its own history.
   func testTheHistoryGetsTheProfilesOfTheEngine() async throws {
-    let f = try makeFixture()
+    let f = try make()
     f.engine.offersBrowsingHistory = true
     let profiles = f.model.forHistory, work = EngineProfileID(f.work)
     XCTAssertEqual(profiles.all().map(\.name), ["Default", "Work", "Old"])
@@ -168,8 +168,12 @@ final class ProfilesSettingsTests: XCTestCase {
     var changes = 0
     let observation = profiles.observe { changes += 1 }
     f.model.rename(f.work, to: "Client")
-    XCTAssertGreaterThan(changes, 0)
+    XCTAssertEqual(changes, 1)
     XCTAssertEqual(profiles.all().map(\.name), ["Default", "Client", "Old"])
+    let isDeleted = await f.model.delete(f.old).value
+    XCTAssertTrue(isDeleted)
+    XCTAssertEqual(changes, 2)
+    XCTAssertEqual(profiles.all().map(\.name), ["Default", "Client"])
     observation.cancel()
 
     f.engine.offersProfiles = false

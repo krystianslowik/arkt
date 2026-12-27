@@ -428,9 +428,9 @@ public final class LibraryWindowController: NSWindowController, NSSearchFieldDel
   /// The History's profile picker, while there is a profile to choose (#101).
   private func showProfilePicker() {
     guard let history else { return }
+    let hadFocus = window?.firstResponder === history.profilePopUp
     history.profilePopUp.isHidden = section != .history || history.shownProfile == nil
     content.needsLayout = true
-    let hadFocus = window?.firstResponder === history.profilePopUp
     if hadFocus, history.profilePopUp.isHidden { window?.makeFirstResponder(firstView) }
   }
 
