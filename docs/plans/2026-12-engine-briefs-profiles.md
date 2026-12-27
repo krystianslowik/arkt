@@ -462,6 +462,19 @@ have been necessary. Step 6 would have to be undone, and the design picked again
 **Read:** the shell files named here, `InMemoryEngine`, #1223, `browser_close_manager.cc`. **Assumed:** closing the
 panels at a change of profile is acceptable; keeping them open would need them per slot.
 
+#### Browsing history of each profile
+
+Not built yet. `EngineClient.browsingHistory` (#631) is the history of Default only, and the command bar's suggestions and
+the Library's History section use it for every Space. Pages of another profile would be missing there. This has to be
+done, in a pull request of its own, before `offersProfiles` is true:
+
+- **Engine.** One history for each open profile. A visit is listed only in the profile of its window; a private window
+  writes none.
+- **Suggestions.** The command bar searches the history of the profile whose Space is in front.
+- **Library.** It shows one profile at a time. How the user picks it is open (section 10, question 10).
+- **Delete.** A visit, a day or everything goes in the shown profile only, with the saved back and forward lists of that
+  profile (#612). The other profiles keep theirs.
+
 ### 4.5 Part 2: smoke
 
 Swap 50 times between two browsers in one window with a page dialog, a permission question and an extension popup open;
@@ -728,6 +741,7 @@ held. **Assumed:** the same with no window open. The bug itself was inferred in 
 | 7 | An extension closes "its" window: only the pages of its profile go? | Yes; the window stays (4.4). |
 | 8 | Does a Blank window stay on the normal profile? | Yes, as today. |
 | 9 | Import: keep Arc's profiles apart, or all in Default as today? | Offer it once #101 is done (part 3). |
+| 10 | How does the Library choose whose history it shows? | One profile at a time, with a picker; the look is not drawn yet. |
 
 **Decided, no answer needed:** several browsers per window (4.2), from the picked design of 2026-12-25. The risk that is
 left: the swap has not been tried. If it fails, the design has to be picked again (end of 4.4). Questions 1, 7
