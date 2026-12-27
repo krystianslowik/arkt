@@ -294,10 +294,31 @@ final class RecoveryPageSourceTests: XCTestCase {
 
     world.set.takeBackLittleArktsAfterCancelledQuit()
     XCTAssertTrue(archived.isEmpty)
+
+    // Work opens while a leave-site question holds the quit: the pages wait until it is cancelled.
     world.set.archiveLittleArktsForTermination()
     world.engine.finishOpening(world.work)
-    await suspendUntil("the pages") { world.set.littleArkts.count == 2 && world.host.peek.session != nil }
-    await suspendUntil("their entries") { archived.count == 1 }
+    for _ in 0..<100 { await Task.yield() }
+    XCTAssertEqual(archived.count, 3)
+    XCTAssertEqual(world.set.littleArkts.count, 1)
+    XCTAssertNil(world.host.peek.session)
+    world.set.takeBackLittleArktsAfterCancelledQuit()
+    XCTAssertTrue(archived.isEmpty)
+    XCTAssertEqual(world.set.littleArkts.count, 2)
+    XCTAssertNotNil(world.host.peek.session)
+  }
+
+  /// A restored Peek the user is closing is not kept behind its row.
+  func testAClosingPeekMakesWayByClosing() async throws {
+    let world = try crashedWithProfiles(morePeeks: true)
+    defer { close(world) }
+    let first = try XCTUnwrap(world.host.peek.session?.tab)
+    world.host.peek.animator.settleNow()
+    world.host.peek.close(.control)
+    XCTAssertTrue(world.host.peek.isClosing)
+    world.host.peek.hideRecoveryTab(first)
+    XCTAssertNil(world.host.peek.session)
+    XCTAssertTrue(world.host.peek.hiddenPeeks.isEmpty)
   }
 
   func testRecordsOpenNavigationTitleAndCloseButNotPrivatePages() throws {

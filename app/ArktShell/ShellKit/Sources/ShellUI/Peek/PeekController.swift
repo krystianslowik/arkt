@@ -630,7 +630,7 @@ public final class PeekController {
   }
 
   func hideRecoveryTab(_ tab: TabID) {
-    if session?.tab == tab { hide() }
+    if session?.tab == tab { makeWay() }
   }
 
   func removeRecoveryTab(_ tab: TabID) {
@@ -732,7 +732,11 @@ public final class PeekController {
   /// An open Peek of another source than `source` hides, or finishes its close. One on its way into a tab or a pane
   /// goes on.
   func makeWay(for source: TabID) {
-    guard let session, session.source != source, session.phase != .expanding else { return }
+    if session?.source != source { makeWay() }
+  }
+
+  private func makeWay() {
+    guard let session, session.phase != .expanding else { return }
     if session.phase == .closing { teardown(closingTab: true, remember: true) } else { hide() }
   }
 
