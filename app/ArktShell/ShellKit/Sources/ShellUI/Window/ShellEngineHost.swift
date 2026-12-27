@@ -16,9 +16,11 @@ public final class ShellEngineHost: EngineWindowHosting {
   /// Set by the engine; the close button and Close Window call it, and the shell never closes its window itself.
   public var onCloseRequested: (@MainActor () -> Void)?
   weak var controller: ShellWindowController?
-  /// Whether a page is in front that the engine's active tab is too; set by the controller. The commands that need one
-  /// are off without it (`PageCommands`).
-  var hasPageInFront: @MainActor () -> Bool = { false }
+  /// Whether the controller shows a page that is the engine's active tab too. The commands that need one are off
+  /// without it (`PageCommands`), and so without a controller.
+  private var hasPageInFront: Bool { hasPageInFrontForTesting ?? (controller?.commandPage != nil) }
+  /// For a host without a controller.
+  var hasPageInFrontForTesting: Bool?
 
   init(window: NSWindow, cardView: NSView) {
     self.window = window
@@ -60,7 +62,7 @@ public final class ShellEngineHost: EngineWindowHosting {
   func dispatch(_ command: EngineCommand, disposition: EngineDisposition) {
     if claim(command) != nil {
       _ = perform(command, disposition: disposition)
-    } else if !PageCommands.needsPage(command) || hasPageInFront() {
+    } else if !PageCommands.needsPage(command) || hasPageInFront {
       forward?.execute(command, disposition)
     }
   }
@@ -69,7 +71,7 @@ public final class ShellEngineHost: EngineWindowHosting {
   /// the page it needs.
   func validate(_ command: EngineCommand) -> Bool {
     if let claim = claim(command) { return claim.isEnabled }
-    guard !PageCommands.needsPage(command) || hasPageInFront() else { return false }
+    guard !PageCommands.needsPage(command) || hasPageInFront else { return false }
     return forward?.validate(command) ?? false
   }
 }
