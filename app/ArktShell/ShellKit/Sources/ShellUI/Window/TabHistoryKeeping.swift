@@ -22,9 +22,8 @@ extension ShellWindowController {
   }
 
   func saveTabHistory(of node: NodeID) {
-    guard let tabHistories, !isPrivateWindow, let tab = tabsByNode[node], let list = engine.historyList(of: tab) else {
-      return
-    }
+    guard let tabHistories, !isPrivateWindow, let tab = tabsByNode[node], hasPageOfItsProfile(node, tab),
+          let list = engine.historyList(of: tab) else { return }          // #101: not a page its row has left behind
     tabHistories.listChanged(list, of: node)
   }
 
