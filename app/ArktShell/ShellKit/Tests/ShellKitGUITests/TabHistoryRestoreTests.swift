@@ -145,6 +145,22 @@ final class TabHistoryRestoreTests: XCTestCase {
     XCTAssertEqual(store.lists.withLock { $0[node]?.entries.map(\.url) } ?? [page("b")], [page("b")])
   }
 
+  /// The row is in Work already and its old page still in Default: that page's list is not saved for Work.
+  func testThePageARowLeftBehindSavesNoList() throws {
+    let (spaces, home, office, work) = try twoProfiles()
+    var stored = spaces
+    let node = try stored.addTab(url: page("a"), title: "A", in: .today(home))
+    let run = launch(stored)
+    run.engine.openProfiles.insert(work)
+    let window = run.set.openWindow(opensFirstTab: false)
+    _ = try visit(["b"], in: node, window, run.engine)
+    let old = try XCTUnwrap(window.engineTab(of: node))
+    try run.source.moveNode(node, to: .today(office), at: 0)
+    run.engine.navigate(old, to: page("c"))
+    XCTAssertTrue(run.keeper.flushBlocking(atMost: nil))
+    XCTAssertNil(store.lists.withLock { $0[node] })
+  }
+
   /// A row that is not opened in the next run keeps its list for the one after.
   func testARowThatWasNotOpenedKeepsItsList() throws {
     let (stored, node) = try sidebar()

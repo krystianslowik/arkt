@@ -1,8 +1,8 @@
 import EngineAPI
 
-/// Every check of the shared engine contract (rules 1-28, 34, 37, 39, 41 and 42), so the XCTest and Swift Testing suites
-/// and the in-app runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it
-/// complete.
+/// Every check of the shared engine contract (rules 1-28, 34, 37, 39, 41 and 42), so the XCTest and Swift Testing
+/// suites and the in-app runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed`
+/// keeps it complete.
 public enum ContractCheck: String, CaseIterable, Sendable {
   // Rules 1-10
   case createdTabIsListedAndAnnounced, navigateReportsURLLoadingAndTitle, titleChangedAfterLoadIsReported
@@ -75,7 +75,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     allCases.compactMap { check in check.chromiumIssue.map { (check, $0) } }
   }
 
-  /// The contract rule (1-28, 30, 34, 37, 39, 41, 42) the check belongs to, as `EngineContract` numbers them.
+  /// The contract rule (1-28, 30, 34, 37, 39, 41, 42) the check belongs to, as numbered in `EngineContract`'s
+  /// documentation.
   public var rule: Int {
     switch self {
     case .createdTabIsListedAndAnnounced, .tabIDsKeepCreationOrder: 1

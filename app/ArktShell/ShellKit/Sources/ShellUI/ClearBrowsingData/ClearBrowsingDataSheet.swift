@@ -25,15 +25,12 @@ final class ClearBrowsingDataSheet: NSWindowController, NSWindowDelegate {
     self.model = model
     content = ClearBrowsingDataView(state: model.state, profileName: profileName, reduceMotion: reduceMotion)
     let height = content.layoutContent(width: Self.width)
-    let window = DialogWindow(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: height),
-                              styleMask: [.titled], backing: .buffered, defer: true)
+    let window = DialogWindow(panel: DialogFrameView(content: root, size: NSSize(width: Self.width, height: height)))
     super.init(window: window)
     root.wantsLayer = true
-    root.frame = NSRect(x: 0, y: 0, width: Self.width, height: height)
     content.frame = root.bounds
     content.autoresizingMask = [.width, .height]
     root.addSubview(content)
-    window.contentView = root
     window.setAccessibilityLabel(ClearBrowsingDataState.title)
     window.setAccessibilityIdentifier(AXID.ClearBrowsingData.sheet)
     // Arkt can quit under it: an engine that does not answer must not keep it running.
