@@ -115,6 +115,13 @@ struct SiteSettingsModelTests {
     #expect(model.sites.first?.summary == words["\(choice)"])
   }
 
+  /// The engine may report a pause over a choice of the user's. It is said once, as the pause.
+  @Test func aPauseOverAChoiceIsSaidOnce() {
+    let camera = SitePermission(kind: .camera, title: "Camera", setting: .block, isDefault: false,
+                                isBlockedAfterUnansweredQuestions: true)
+    #expect(SiteSettingsModel.summary([camera]) == "Camera blocked for a week")
+  }
+
   @Test func aPauseAloneCanBeReset() {
     let engine = InMemoryEngine()
     engine.pausePermission(.camera, forOrigin: Self.guide)
@@ -207,6 +214,19 @@ struct SiteSettingsModelTests {
     model.set(.camera, to: .block, of: Self.guide)
     #expect(engine.sitesWithPermissions().first?.permissions.first { $0.kind == .camera }?.setting == .block)
     #expect(model.sites.first?.summary == "Microphone allowed, location and camera blocked")
+  }
+
+  /// What was put back belongs to the site that was open then: the next one loses a row that a page takes away.
+  @Test func aPermissionPutBackStaysOutOfTheNextSite() {
+    let engine = engine()
+    let model = SiteSettingsModel(engine: engine)
+    model.toggle(Self.guide)
+    model.set(.camera, to: .ask, of: Self.guide)
+    model.toggle(Self.meet)
+    #expect(model.sites.first { $0.origin == Self.meet }?.permissions.contains { $0.kind == .camera } == true)
+    engine.setPermission(.camera, to: .ask, forOrigin: Self.meet)
+    model.refresh()
+    #expect(model.sites.first { $0.origin == Self.meet }?.permissions.contains { $0.kind == .camera } == false)
   }
 
   /// A permission put back to the default stays in the open site, in its place, so the choice can be taken back.
