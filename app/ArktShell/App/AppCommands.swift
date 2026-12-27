@@ -86,7 +86,7 @@ extension AppCommands: NSMenuItemValidation {
     guard let session else { return false }
     switch menuItem.action {
     case #selector(importFromArc(_:)):
-      session.refreshArcImportAvailability()           // off main; applies from the next validation
+      session.refreshArcImportAvailability()           // off main, for the empty state and the first page
       return session.canImportFromArc
     case #selector(showSettings(_:)):
       return true

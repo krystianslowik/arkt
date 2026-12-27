@@ -19,6 +19,7 @@ final class FirstPageController {
   private var observers: [any NSObjectProtocol] = []
   /// The look for browser data under way.
   private var dataCheck: Task<Void, Never>?
+  var isCheckingData: Bool { dataCheck != nil }
 
   init(shell: ShellWindowController, steps: Set<FirstPageState.Step>, services: any OnboardingServices,
        webStoreURL: URL) {
@@ -93,7 +94,7 @@ final class FirstPageController {
     if state.phase(of: .defaultBrowser) != nil { send(.defaultChecked(isDefault: services.isDefaultBrowser())) }
     guard state.phase(of: .importData) == .offered, dataCheck == nil else { return }
     dataCheck = Task { [weak self, services] in
-      let found = await services.checkArc()
+      let found = await services.hasBrowserData()
       guard let self, !Task.isCancelled else { return }
       dataCheck = nil
       isDataAvailable = found

@@ -1,4 +1,5 @@
 import AppKit
+import ArcImport
 import CoreBridge
 import Persistence
 import ShellUI
@@ -24,6 +25,17 @@ enum DefaultBrowser {
     return handler.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL
   }
 
+  /// The default browser's bundle identifier, for the import's first choice; nil when a run says what the check
+  /// answers. It reads the browser's app from the disk, so not on the main actor.
+  @concurrent
+  nonisolated static func bundleIdentifier() async -> String? {
+    #if DEBUG
+    if override != nil { return nil }
+    #endif
+    return URL(string: "https://example.com").flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) }
+      .flatMap { Bundle(url: $0)?.bundleIdentifier }
+  }
+
   /// Asks for http, then https; returns when the system prompt closed, whatever the answer.
   static func makeDefault() async {
     #if DEBUG
@@ -40,7 +52,7 @@ enum DefaultBrowser {
   }
 
   #if DEBUG
-  private static var override: EnvironmentOverrides.DefaultBrowser? {
+  private nonisolated static var override: EnvironmentOverrides.DefaultBrowser? {
     EnvironmentOverrides(environment: ProcessInfo.processInfo.environment).defaultBrowser
   }
   #endif
@@ -61,15 +73,42 @@ final class AppOnboardingServices: OnboardingServices {
 
   func checkArc() async -> Bool {
     guard let session else { return false }
-    let available = await session.arcFiles.isAvailable()
-    session.arcImportAvailabilityFound(available)
-    return available
+    let browsers = await session.findBrowsers()
+    session.arcImportAvailabilityFound(!browsers.isEmpty)
+    countedProfile = browsers.preferredProfile
+    return !browsers.isEmpty
   }
+
+  func hasBrowserData() async -> Bool {
+    guard let session else { return false }
+    let found = await AppSession.hasBrowser(session.arcFiles)
+    session.arcImportAvailabilityFound(found)
+    return found
+  }
+
+  func importStepLeft() {
+    known = nil
+    keepsWhatItReads = false
+  }
+
+  /// The browser without Spaces whose data the Import step counts; nil: the one with Spaces (#654).
+  private var countedProfile: BrowserProfile?
+  private var known: KnownBrowserData?
+  private var keepsWhatItReads = false
 
   /// The sidebar count the Import step already shows, so the consent reuses it instead of counting again (#514).
   private var knownCounts: OnboardingCounts?
 
   func countArcData() -> AsyncThrowingStream<OnboardingCounts, any Error> {
+    if let countedProfile {
+      guard BrowserDataSources.countsBeforeImport else {
+        return AsyncThrowingStream { continuation in
+          continuation.yield(OnboardingCounts(browser: countedProfile.browser.name))
+          continuation.finish()
+        }
+      }
+      return count(countedProfile)
+    }
     guard let files = session?.arcFiles else {
       return AsyncThrowingStream { $0.finish(throwing: CancellationError()) }
     }
@@ -93,9 +132,34 @@ final class AppOnboardingServices: OnboardingServices {
     }
   }
 
+  /// Reads the bookmarks and the recent history, keeps them for the import and shows how many there are.
+  private func count(_ profile: BrowserProfile) -> AsyncThrowingStream<OnboardingCounts, any Error> {
+    let read = OtherBrowserImportModel.reading(scratchParent: AppEnvironment.scratchDirectory)
+    let offersBookmarks = BrowserDataSources.offersBookmarks
+    keepsWhatItReads = true
+    return AsyncThrowingStream { continuation in
+      let task = Task {
+        continuation.yield(OnboardingCounts(bookmarks: offersBookmarks ? 0 : nil, visits: 0))
+        do {
+          let found = try await read(.profile(profile))
+          if found.visits == 0, !offersBookmarks || found.bookmarks.value.isEmpty,
+             let problem = found.history.problem ?? (offersBookmarks ? found.bookmarks.problem : nil) { throw problem }
+          if keepsWhatItReads { known = KnownBrowserData(origin: .profile(profile), found: found) }
+          continuation.yield(OnboardingCounts(
+            bookmarks: offersBookmarks ? found.bookmarks.value.count : nil, visits: found.visits))
+          continuation.finish()
+        } catch {
+          AppSession.log.error("onboarding count failed \(String(describing: type(of: error)), privacy: .public)")
+          continuation.finish(throwing: error)
+        }
+      }
+      continuation.onTermination = { _ in task.cancel() }
+    }
+  }
+
   func makeBrowserDataImport() -> (any BrowserDataImportSource)? {
-    let known = knownCounts.map { SpacesAndTabsCount(items: $0.pinnedTabs + $0.favorites, spaces: $0.spaces) }
-    return session?.makeBrowserDataImport(knownSidebar: known)
+    let sidebar = knownCounts.map { SpacesAndTabsCount(items: $0.pinnedTabs + $0.favorites, spaces: $0.spaces) }
+    return session?.makeBrowserDataImport(knownSidebar: sidebar, known: known, isFirstRun: true)
   }
 
   func importArcData() async -> OnboardingImportResult {
@@ -110,7 +174,10 @@ final class AppOnboardingServices: OnboardingServices {
 
   func saveProgress(_ snapshot: OnboardingFlow.Snapshot) { records.saveProgress(snapshot) }
 
-  func markCompleted() { records.markCompleted() }
+  func markCompleted() {
+    importStepLeft()                                    // the first page keeps this object
+    records.markCompleted()
+  }
 }
 
 // MARK: - Presenting

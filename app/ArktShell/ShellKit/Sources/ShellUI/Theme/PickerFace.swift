@@ -7,9 +7,13 @@ import AppKit
 final class PickerFace: CALayer {
   private let label = ControlLabelLayer()
   private let arrows = CALayer()
+  private let picture = CALayer()
   static let symbol = "chevron.up.chevron.down"
   static let arrowBox: CGFloat = 12
   static let arrowGap: CGFloat = 6
+  /// A picture before the choice, and the gap after it.
+  static let pictureBox: CGFloat = 18
+  static let pictureGap: CGFloat = 8
 
   nonisolated override init() {
     super.init()
@@ -17,6 +21,7 @@ final class PickerFace: CALayer {
       cornerCurve = .continuous
       addSublayer(label)
       addSublayer(arrows)
+      addSublayer(picture)
     }
   }
 
@@ -38,7 +43,7 @@ final class PickerFace: CALayer {
 
   /// Draws the picker in `bounds` of its button.
   func show(_ title: String, size: ControlStyle.Size, in bounds: CGRect, hovering: Bool, pressing: Bool, enabled: Bool,
-            fading: Bool, flavor: ThemeFlavor, scale: CGFloat) {
+            fading: Bool, flavor: ThemeFlavor, scale: CGFloat, image: NSImage? = nil) {
     let fill = Self.fill(hovering: hovering, pressing: pressing, enabled: enabled).resolve(flavor).cgColor
     if fading {
       ArchiveMotion.animate(self, "backgroundColor", to: fill, duration: ControlStyle.hoverDuration)
@@ -59,7 +64,13 @@ final class PickerFace: CALayer {
       self.bounds = CGRect(origin: .zero, size: bounds.size)
       position = CGPoint(x: bounds.midX, y: bounds.midY)
       let arrowX = bounds.width - size.arrowPadding - Self.arrowBox
-      label.show(text, in: CGSize(width: max(0, arrowX - Self.arrowGap), height: bounds.height), x: size.padding,
+      let textX = size.padding + (image == nil ? 0 : Self.pictureBox + Self.pictureGap)
+      picture.contents = image.map { Self.drawn($0, flavor: flavor, scale: scale) } ?? nil
+      picture.contentsScale = scale
+      picture.contentsGravity = .resizeAspect
+      picture.frame = CGRect(x: size.padding, y: ((bounds.height - Self.pictureBox) / 2 * scale).rounded() / scale,
+                             width: Self.pictureBox, height: Self.pictureBox)
+      label.show(text, in: CGSize(width: max(0, arrowX - Self.arrowGap), height: bounds.height), x: textX,
                  inset: 0,
                  baseline: ControlStyle.baseline(height: bounds.height, capHeight: font.capHeight, scale: scale),
                  scale: scale)
@@ -69,6 +80,19 @@ final class PickerFace: CALayer {
       arrows.frame = CGRect(x: arrowX, y: ((bounds.height - Self.arrowBox) / 2 * scale).rounded() / scale,
                             width: Self.arrowBox, height: Self.arrowBox)
     }
+  }
+
+  /// A symbol takes the color of the other glyphs; an app's icon keeps its own.
+  private static func drawn(_ image: NSImage, flavor: ThemeFlavor, scale: CGFloat) -> Any? {
+    guard image.isTemplate else { return image.layerContents(forContentsScale: scale) }
+    let color = ShellTokens.controlIcon.resolve(flavor).nsColor()
+    let tinted = NSImage(size: image.size, flipped: false) { rect in
+      image.draw(in: rect)
+      color.set()
+      rect.fill(using: .sourceIn)
+      return true
+    }
+    return tinted.layerContents(forContentsScale: scale)
   }
 
   /// The pressed scale, as a text button's.
@@ -92,7 +116,12 @@ final class ShellPopUpButton: NSPopUpButton {
   var titlePrefix = "" { didSet { invalidateIntrinsicContentSize(); needsLayout = true } }
   /// Shown while no item is chosen: a value that is not among the choices.
   var unselectedTitle = "" { didSet { invalidateIntrinsicContentSize(); needsLayout = true } }
-  private var shownTitle: String { titlePrefix + (titleOfSelectedItem ?? unselectedTitle) }
+  /// The text on the button when it differs from the menu's ("Safari", not "Safari..."); nil: the choice's title.
+  var shownTitle: String? { didSet { invalidateIntrinsicContentSize(); needsLayout = true } }
+  /// The choice's picture stands on the button too.
+  var showsImage = false { didSet { invalidateIntrinsicContentSize(); needsLayout = true } }
+  private var drawnTitle: String { titlePrefix + (shownTitle ?? titleOfSelectedItem ?? unselectedTitle) }
+  private var drawnImage: NSImage? { showsImage ? selectedItem?.image : nil }
   private(set) lazy var keyboardFocusRing = KeyboardFocusRingView.attach(outside: self, radius: size.corner)
 
   init(size: ControlStyle.Size) {
@@ -118,7 +147,8 @@ final class ShellPopUpButton: NSPopUpButton {
   override var isEnabled: Bool { didSet { restyle() } }
 
   override var intrinsicContentSize: NSSize {
-    NSSize(width: PickerFace.width(of: shownTitle, size: size), height: size.height)
+    NSSize(width: PickerFace.width(of: drawnTitle, size: size)
+             + (drawnImage == nil ? 0 : PickerFace.pictureBox + PickerFace.pictureGap), height: size.height)
   }
 
   /// The fill drawn now, for tests.
@@ -127,8 +157,9 @@ final class ShellPopUpButton: NSPopUpButton {
   }
 
   func restyle(fading: Bool = false) {
-    face.show(shownTitle, size: size, in: bounds, hovering: hovering, pressing: pressing,
-              enabled: isEnabled, fading: fading && window != nil, flavor: archiveFlavor, scale: shellBackingScale)
+    face.show(drawnTitle, size: size, in: bounds, hovering: hovering, pressing: pressing,
+              enabled: isEnabled, fading: fading && window != nil, flavor: archiveFlavor, scale: shellBackingScale,
+              image: drawnImage)
     ArchiveMotion.set { layer?.opacity = isEnabled ? 1 : ControlStyle.offOpacity }
   }
 

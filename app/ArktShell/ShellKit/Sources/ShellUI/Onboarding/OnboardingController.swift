@@ -13,10 +13,14 @@ public enum OnboardingImportResult: Equatable, Sendable {
 /// files.
 @MainActor
 public protocol OnboardingServices: AnyObject {
-  /// Whether Arc's sidebar file exists (existence only).
+  /// The first run's look for browsers with data to import. It may read their profiles' names, no more.
   func checkArc() async -> Bool
+  /// Whether a browser to import from is there: existence only. The first page asks each time Arkt becomes active.
+  func hasBrowserData() async -> Bool
   /// The read-only count pass: cumulative counts as it walks the data.
   func countArcData() -> AsyncThrowingStream<OnboardingCounts, any Error>
+  /// The run moved on from the Import step, or has not come to it: what was read for its numbers is not needed.
+  func importStepLeft()
   /// The browser data import the Import step hands off to (#514): Import opens its consent in place of the step, and
   /// finishing returns to the step's Imported state. nil: the step imports at once through `importArcData`.
   func makeBrowserDataImport() -> (any BrowserDataImportSource)?
@@ -34,6 +38,7 @@ public protocol OnboardingServices: AnyObject {
 }
 
 extension OnboardingServices {
+  public func importStepLeft() {}
   public func makeBrowserDataImport() -> (any BrowserDataImportSource)? { nil }
 }
 
@@ -99,6 +104,9 @@ public final class OnboardingController {
   private var themeOpened: OnboardingTheme?
   private var countTask: Task<Void, Never>?
   private var pendingCounts: OnboardingCounts?
+  private var hasCounts = false
+  /// Nothing is known yet, not even what will be counted: no zeros, and room for the numbers or the mark.
+  private var awaitsCounts: Bool { flow.importPhase == .counting && !hasCounts }
   private var countTimer: Timer?
   private var lastCountApply: TimeInterval = 0
   private var landed: Set<OnboardingCounts.Kind> = []
@@ -250,7 +258,7 @@ public final class OnboardingController {
     }
     view.stage.show(formation(for: stepView), appearance: view.appearanceModel, animated: animated || firstReveal)
     view.setWash(flow.step == .theme ? theme.map(drawn) : nil, animated: animated)
-    if flow.step == .importData { startCountingIfNeeded() }
+    if flow.step == .importData { startCountingIfNeeded() } else { services.importStepLeft() }
     // Welcome too: a link can make the profile's first Space under it, and without saved progress the first run would
     // not come back after a quit (#1098).
     saveProgress()
@@ -310,10 +318,12 @@ public final class OnboardingController {
       default: B(title: C.startFresh, identifier: AXID.Onboarding.startFresh, isEnabled: phase != .importing)
       }
       return .init(step: step, eyebrow: C.importEyebrow(phase, mode: options.mode), title: C.importTitle(phase),
-                   titleRole: .importTitle, lede: C.importNote(phase, mode: options.mode), ledeRole: .note,
+                   titleRole: .importTitle,
+                   lede: C.importNote(phase, mode: options.mode, browser: counts.browser), ledeRole: .note,
                    extra: .counts, secondary: secondary,
                    primary: B(title: C.importPrimaryTitle(phase), identifier: primaryID,
-                              isEnabled: phase != .counting && phase != .importing))
+                              isEnabled: phase != .counting && phase != .importing),
+                   stageLabel: counts.kinds.isEmpty ? C.markLabel : nil)
     case .theme:
       let lede = importedSpace != nil ? C.themeLedeImported : C.themeLedeFresh
       return .init(step: step, eyebrow: C.themeEyebrow, title: theme?.resolvedName ?? "", titleRole: .nameField,
@@ -353,7 +363,7 @@ public final class OnboardingController {
     stepView.secondaryButton?.onPress = { [weak self] in self?.secondary() }
     if let countsView = stepView.countsView {
       countsView.drawsDigits = !view.stage.drawsCounts
-      countsView.update(counts, state: countState, failed: flow.importPhase == .failed)
+      countsView.update(counts, state: countState, hidesNumbers: flow.importPhase == .failed || awaitsCounts)
       if case .imported = flow.importPhase { countsView.landAll() } else { countsView.land(landed, reduceMotion: true) }
     }
     if stepView.nameField != nil { configureTheme(stepView) }
@@ -378,7 +388,7 @@ public final class OnboardingController {
     case .welcome:
       return .welcome(mark: CGRect(x: rect.minX + rect.width * 0.04, y: rect.minY + rect.height * 0.04,
                                    width: rect.width * 0.92, height: rect.height * 0.92))
-    case .importData: return .counts(countFormation(stepView))
+    case .importData: return counts.kinds.isEmpty ? .welcome(mark: mark(150)) : .counts(countFormation(stepView))
     case .theme:
       let preview = stepView.preview.map { stepView.convert($0.frame, to: view) } ?? rect
       return .theme(preview: preview, theme: theme?.resolvedTheme ?? SpaceThemeCatalog.defaultFamily.light,
@@ -391,7 +401,7 @@ public final class OnboardingController {
   }
 
   private func countFormation(_ stepView: OnboardingStepView) -> OnboardingCountFormation {
-    let numbers = stepView.countsView?.numberFrames().map { item in
+    let numbers = awaitsCounts ? [] : stepView.countsView?.numberFrames().map { item in
       OnboardingCountFormation.Number(kind: item.kind, text: item.text,
                                       frame: stepView.countsView.map { $0.convert(item.frame, to: view) } ?? item.frame,
                                       fontSize: item.size)
@@ -509,13 +519,15 @@ public final class OnboardingController {
     pendingCounts = nil
     lastCountApply = ProcessInfo.processInfo.systemUptime
     counts = pending
+    hasCounts = true
     refreshCounts()
   }
 
   private func refreshCounts() {
     guard flow.step == .importData, let stepView = view.stepView, let countsView = stepView.countsView else { return }
-    countsView.update(counts, state: countState, failed: flow.importPhase == .failed)
-    view.stage.show(.counts(countFormation(stepView)), appearance: view.appearanceModel, animated: true)
+    countsView.update(counts, state: countState, hidesNumbers: flow.importPhase == .failed || awaitsCounts)
+    stepView.layoutSubtreeIfNeeded()
+    view.stage.show(formation(for: stepView), appearance: view.appearanceModel, animated: true)
   }
 
   private func countingFinished(failed: Bool) {
@@ -918,7 +930,7 @@ public final class OnboardingController {
   private func endImportForSkip() {
     guard lock.skipsWhenImportEnds, let importSource else { return }
     switch importSource.state.phase {
-    case .counting, .consent: importSource.cancel()
+    case .counting, .file, .consent: importSource.cancel()
     case .result: importSource.finish()
     case .progress, .dismissed: break
     }

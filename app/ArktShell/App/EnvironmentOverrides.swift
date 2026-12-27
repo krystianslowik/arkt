@@ -8,6 +8,7 @@ import Foundation
 struct EnvironmentOverrides {
   static let dataDirectoryKey = "ARKT_DATA_DIR"
   static let arcDirectoryKey = "ARKT_ARC_DIR"
+  static let browsersDirectoryKey = "ARKT_BROWSERS_DIR"
   static let defaultsSuiteKey = "ARKT_DEFAULTS_SUITE"
   static let autosaveDelayKey = "ARKT_AUTOSAVE_DELAY_MS"
   /// Accepted `ARKT_AUTOSAVE_DELAY_MS` values; anything else keeps the default delay.
@@ -17,6 +18,11 @@ struct EnvironmentOverrides {
 
   /// The `ARKT_DEFAULTS_SUITE` name; nil when unset or empty. Check it with `isUsableSuiteName` before use.
   var defaultsSuiteName: String? { value(Self.defaultsSuiteKey) }
+
+  /// `ARKT_BROWSERS_DIR`: the folder that holds the other browsers' data; nil: none, never the real one.
+  var browsersDirectory: URL? {
+    value(Self.browsersDirectoryKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
+  }
 
   /// `ARKT_AUTOSAVE_DELAY_MS` as a delay; nil when unset, not an integer or out of range.
   var autosaveDelay: Duration? {

@@ -7,11 +7,17 @@ public enum BookmarksFile {
 
   /// The bookmarks that are pages, without user names and passwords in their addresses. All are under the root `other`,
   /// with the page's folders. The file is only read. Throws `BrowserReadProblem`: `damaged` when it is no bookmarks
-  /// page. Reading blocks on disk: call it off the main actor.
+  /// page, `couldNotCopy` when it is gone. Reading blocks on disk: call it off the main actor.
   public static func read(_ file: URL) throws -> BookmarksReader.Result {
-    do { return try BookmarksPage.read(LimitedFile.read(file, limit: maxSize)).cleaned() } catch {
-      throw BrowserReadProblem(error)
-    }
+    try read(file, open: FileHandle.init(forReadingFrom:))
+  }
+
+  static func read(_ file: URL, open: FileOpening) throws -> BookmarksReader.Result {
+    do {
+      return try BookmarksPage.read(LimitedFile.read(file, limit: maxSize, open: open)).cleaned()
+    } catch BrowserReadProblem.missing {
+      throw BrowserReadProblem.couldNotCopy                 // the user chose it, so no browser failed to save it
+    } catch { throw BrowserReadProblem(error) }
   }
 }
 
