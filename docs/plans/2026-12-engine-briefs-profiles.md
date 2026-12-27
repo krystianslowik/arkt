@@ -265,7 +265,12 @@ What `ReplaceHost` does not do yet:
    `~ArktModalDialogHost` sends `OnHostDestroying`, which closes the dialogs (read). So today a swap closes a tab dialog
    that is up. Keep the hosts of tabs that stay in the browser, and only tell them that their position changed. Do this
    first, with its test; it decides whether the design holds.
-5. Nothing handles a page in full screen. Leave full screen before the swap.
+5. Nothing handles a page in full screen. The engine ends it in the swap, before the hosts change, as it does when
+   another tab of the same browser is shown (assumed). Only the page's full screen ends: a window the user put in full
+   screen stays there. The shell cannot do this: a change of Space makes no full screen call there today, the swap runs
+   in one turn, and `EngineFullScreen.exitFullScreen(in:)` (#613) leaves in a later turn and takes the user's own full
+   screen with it. Smoke: a video in full screen, then a Space of another profile, with the window in full screen
+   before and not.
 
 Order of a swap: old browser to its stand-in, new browser to the real host, then the shell mounts the tab view. All of
 it happens in one main-thread turn, outside a notification (`CheckNotInNotification`).
@@ -474,6 +479,13 @@ The shell's half is built: `EngineClient.browsingHistory(of:)`, contract rule 42
   a Space of its profile (question 11).
 - **Delete.** A visit, a day or everything goes in the shown profile only, with the saved back and forward lists of that
   profile (#612). The other profiles keep theirs.
+
+#### Before `offersProfiles` becomes true
+
+- **Extension shortcuts.** `extensionCommands` and `setExtensionCommandShortcut` name no profile, so Settings lists and
+  changes those of one profile only (`ExtensionShortcutsModel`). They need the profile, and a key has to be checked
+  against every open profile: the same key can belong to an extension in each.
+- **Bookmarks.** The command bar must ask for those of the profile in front (#639).
 
 ### 4.5 Part 2: smoke
 

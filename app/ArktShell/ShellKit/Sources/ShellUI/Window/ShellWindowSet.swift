@@ -235,6 +235,8 @@ public final class ShellWindowSet {
   private var recoveryStarted = false
   private var pendingRecovery: RestorePagesModel?
   private weak var recoveryWindow: ShellWindowController?
+  /// Restored pages whose profile is still opening (#101); they stay in the saved list until then.
+  private var waitingRecoveryPages: [(page: ShellRecoveryPage, profile: EngineProfileID)] = []
 
   /// Starts the launch decision once, including when the engine has not supplied a window yet.
   public func beginSessionRecovery(_ recovery: (any EngineSessionRecovery)?) {
@@ -287,28 +289,69 @@ public final class ShellWindowSet {
     guard !recoveryRecordingStopped, !preservingUnansweredRecovery, let source = recoveryPageSource else { return }
     var live: [TabID: ShellRecoveryPage] = [:]
     var discovered: [TabID] = []
-    func add(_ tab: TabID, kind: ShellRecoveryPage.Kind, node: NodeID? = nil, entry: UUID? = nil) {
+    func add(_ tab: TabID, kind: ShellRecoveryPage.Kind, node: NodeID? = nil, entry: UUID? = nil,
+             profile: EngineProfileID = .default) {
       guard let snapshot = engine.snapshot(of: tab), let url = snapshot.url else { return }
       if live[tab] == nil { discovered.append(tab) }
       live[tab] = ShellRecoveryPage(title: snapshot.title, url: url, kind: kind, sourceNode: node,
-                                    archiveEntry: entry)
+                                    archiveEntry: entry, profile: profile)
     }
     for window in windows where !window.isClosed && !window.isPrivateWindow {
       for (tab, node) in window.peek.recoveryTabs { add(tab, kind: .peek, node: node) }
     }
     for little in littleArktWindows where !little.isClosed && !little.isPrivate {
       if let tab = little.shownTab, let window = little.engineWindow, engine.snapshot(of: tab)?.window == window {
-        add(tab, kind: .littleArkt, entry: recoveryEntries[little.id])
+        add(tab, kind: .littleArkt, entry: recoveryEntries[little.id], profile: engine.profile(of: window))
       }
     }
     recoveryTabOrder.removeAll { live[$0] == nil }
     for tab in discovered where !recoveryTabOrder.contains(tab) { recoveryTabOrder.append(tab) }
-    let pages = recoveryTabOrder.compactMap { live[$0] }
+    let pages = waitingRecoveryPages.map(\.page) + recoveryTabOrder.compactMap { live[$0] }
     if pages != source.pages { source.pages = pages }
   }
 
+  /// The pages whose profile is open come back at once, or none of them does. The others follow when their profile
+  /// has opened (#101).
   private func restoreRecoveryPages(_ pages: [ShellRecoveryPage]) -> Bool {
-    guard let host = recoveryWindow, !host.isWindowCloseRequested, !host.isPrivateWindow else { return false }
+    guard let host = recoveryWindow else { return false }
+    let routes = pages.map { (page: $0, profile: profile(of: $0)) }
+    let isReady = { [engine] (profile: EngineProfileID) in profile == .default || engine.isProfileOpen(profile) }
+    guard restoreRecoveryPages(routes.filter { isReady($0.profile) }.map(\.page), in: host) else { return false }
+    waitingRecoveryPages = routes.filter { !isReady($0.profile) }
+    for profile in Set(waitingRecoveryPages.map(\.profile)) {
+      openProfile(profile, onFailure: { [weak self] in
+        // Reopen Closed Tab brings them back, and tries the profile again.
+        self?.endWaiting(for: profile) { self?.keepAsClosed($0, of: profile) }
+      }, then: { [weak self, weak host] in
+        self?.endWaiting(for: profile) { page in
+          // A page Peek has no place for is not lost: it gets a window of its own.
+          guard let self, host.map({ self.restoreRecoveryPages([page], in: $0) }) != true else { return }
+          if self.openLittleArkt(url: page.url, profile: profile) == nil { self.keepAsClosed(page, of: profile) }
+        }
+      })
+    }
+    return true
+  }
+
+  /// `body` for each page that waited for `profile`. They leave the list last: a crash in between still finds them.
+  private func endWaiting(for profile: EngineProfileID, _ body: (ShellRecoveryPage) -> Void) {
+    for waiting in waitingRecoveryPages where waiting.profile == profile { body(waiting.page) }
+    waitingRecoveryPages.removeAll { $0.profile == profile }
+    recordRecoveryPages()
+  }
+
+  private func profile(of page: ShellRecoveryPage) -> EngineProfileID {
+    guard page.kind == .peek else { return page.profile }
+    return page.sourceNode.flatMap { sidebar.profile(of: $0) }.map { EngineProfileID($0) } ?? .default
+  }
+
+  private func keepAsClosed(_ page: ShellRecoveryPage, of profile: EngineProfileID) {
+    let closed = LittleArktClosedWindow(url: page.url, title: page.title, frame: nextLittleArktFrame(), isIdle: false)
+    closedLittleArkts.append((closed, nil, profile))
+  }
+
+  private func restoreRecoveryPages(_ pages: [ShellRecoveryPage], in host: ShellWindowController) -> Bool {
+    guard !host.isClosed, !host.isWindowCloseRequested, !host.isPrivateWindow else { return false }
     let eligible = controllers.filter { !$0.isPrivateWindow && !$0.isWindowCloseRequested }
     var routes: [(ShellRecoveryPage, ShellWindowController, NodeID)] = []
     for page in pages where page.kind == .peek {
@@ -341,7 +384,9 @@ public final class ShellWindowSet {
       }
       created.append((target, tab))
     }
-    for page in pages where page.kind == .littleArkt { openLittleArkt(url: page.url) }
+    for page in pages where page.kind == .littleArkt && openLittleArkt(url: page.url, profile: page.profile) == nil {
+      keepAsClosed(page, of: page.profile)
+    }
     return true
   }
 
