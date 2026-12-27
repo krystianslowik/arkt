@@ -130,7 +130,7 @@ public final class OtherBrowserImportModel: BrowserDataImportSource {
 
   public func retry() {
     guard state.phase == .result, state.result.canRetry, let origin else { return }
-    let kinds = (state.kinds ?? []).filter { if case .notImported? = state.rows[$0] { true } else { false } }
+    let kinds = (self.state.kinds ?? []).filter { if case .notImported? = self.state.rows[$0] { true } else { false } }
     guard !kinds.isEmpty else { return }
     cancelRequested = false
     var state = state
