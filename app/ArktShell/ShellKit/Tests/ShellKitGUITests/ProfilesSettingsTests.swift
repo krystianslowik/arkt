@@ -558,6 +558,42 @@ final class ProfilesSettingsTests: XCTestCase {
     XCTAssertEqual(f.engine.profileRequests, [], "the engine was not asked to open it again")
   }
 
+  /// The Library opens a profile to read its history: deleted meanwhile, it would come back empty.
+  func testAProfileTheHistoryOpensIsNotDeleted() async throws {
+    let f = try make()
+    let old = EngineProfileID(f.old)
+    f.engine.offersBrowsingHistory = true
+    f.engine.openProfiles = [.default]
+    f.engine.heldProfiles = [old]
+    let profiles = f.model.forHistory
+    let reading = Task { await profiles.history(old) != nil }
+    await suspendUntil("the profile is asked for") { f.engine.waitingOpens(of: old) == 1 }
+    let isRefused = await f.model.delete(f.old).value
+    XCTAssertFalse(isRefused)
+    XCTAssertTrue(f.engine.deletedProfiles.isEmpty)
+    f.engine.finishOpening(old)
+    let isRead = await reading.value
+    XCTAssertTrue(isRead)
+    let isGone = await f.model.delete(f.old).value
+    XCTAssertTrue(isGone, "nothing waits for it any more")
+  }
+
+  func testTheHistoryDoesNotOpenAProfileThatIsBeingDeletedOrGone() async throws {
+    let f = try make()
+    let old = EngineProfileID(f.old)
+    f.engine.offersBrowsingHistory = true
+    f.engine.openProfiles = [.default]
+    let profiles = f.model.forHistory
+    let deletion = f.model.delete(f.old)
+    var history = await profiles.history(old)
+    XCTAssertNil(history)
+    let isGone = await deletion.value
+    XCTAssertTrue(isGone)
+    history = await profiles.history(old)
+    XCTAssertNil(history)
+    XCTAssertEqual(f.engine.profileRequests, [], "the engine would make it again")
+  }
+
   /// A download that started while the question was open.
   func testTheAnswerIsCheckedAgain() throws {
     let f = try make()

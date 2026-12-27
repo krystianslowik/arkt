@@ -427,13 +427,13 @@ final class AppSession {
     guard let history = engine.browsingHistory else { return nil }
     let section = HistorySectionController(history: history)
     section.profiles = profiles.forHistory                                             // #101
-    section.onOpen = { [weak self] visit, inBackground in
+    section.onOpen = { [weak self, weak section] visit, inBackground in
       guard let self else { return }
-      if inBackground, let window = self.windows.primaryRegular {
-        window.openInBackgroundTab(visit.url, title: visit.title)
-      } else {
-        self.openInBrowserTab(visit.url)
-      }
+      let open = self.windows.primaryRegular
+      let window = open ?? self.windows.openWindow(opensFirstTab: false)
+      let isBehind = inBackground && open != nil                 // a new window shows its page
+      if !isBehind { window.showWindow(nil) }
+      window.openFromHistory(visit.url, title: visit.title, of: section?.shownProfile?.id, inBackground: isBehind)
     }
     return section
   }

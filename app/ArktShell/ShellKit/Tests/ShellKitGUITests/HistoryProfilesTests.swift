@@ -16,6 +16,7 @@ final class HistoryProfilesTests: XCTestCase {
   private var opensNothing: Set<EngineProfileID> = []
   private var waiting: [CheckedContinuation<Void, Never>] = []
   private var holdsOpening = false
+  private var spoken: [String] = []
   private var library: LibraryWindowController!
   private var section: HistorySectionController!
 
@@ -64,7 +65,7 @@ final class HistoryProfilesTests: XCTestCase {
       motion.duration = 0
       return motion
     }
-    section.announce = { _, _ in }
+    section.announce = { [unowned self] text, _ in spoken.append(text) }
     section.profiles = HistoryProfiles(
       all: { [unowned self] in listed }, front: { [unowned self] in front },
       history: { [unowned self] profile in
@@ -217,7 +218,43 @@ final class HistoryProfilesTests: XCTestCase {
     for deletion in deletions { await deletion.value }
     await section.pendingLoad?.value
     XCTAssertEqual(pages, ["home", "shared"])
-    XCTAssertEqual(section.toasts.current?.text, "History could not be deleted.")
+    XCTAssertEqual(section.toasts.current?.text, "History in Work could not be deleted.")
+  }
+
+  /// The end of a deletion names its profile when another one shows, and says nothing about one that is gone.
+  func testTheEndOfADeletionNamesTheProfileThatIsNotShown() async throws {
+    front = work
+    try await open()
+    let history = try XCTUnwrap(histories[work])
+    func deleteTheFirst() async -> [Task<Void, Never>] {
+      section.tableView.selectRowIndexes([1], byExtendingSelection: false)
+      section.deleteSelected()
+      let deletions = Array(section.pendingDeletions.values)
+      await suspendUntil("the engine deletes") { !history.held.isEmpty }
+      return deletions
+    }
+    history.holdsDeletions = true
+    var deletions = await deleteTheFirst()
+    history.release()
+    for deletion in deletions { await deletion.value }
+    await section.pendingLoad?.value
+    XCTAssertEqual(spoken, ["1 page deleted"])
+
+    deletions = await deleteTheFirst()
+    await pick(0)
+    history.release()
+    for deletion in deletions { await deletion.value }
+    await section.pendingLoad?.value
+    XCTAssertEqual(spoken, ["1 page deleted", "1 page deleted in Work"])
+
+    await pick(1)
+    deletions = await deleteTheFirst()
+    listed.removeLast()
+    changed?()
+    history.release()
+    for deletion in deletions { await deletion.value }
+    await section.pendingLoad?.value
+    XCTAssertEqual(spoken.count, 2, "nothing about a profile that is gone")
   }
 
   func testTheDeleteDayQuestionOfADeletedProfileDeletesNothing() async throws {
@@ -229,10 +266,65 @@ final class HistoryProfilesTests: XCTestCase {
     let sheet = try XCTUnwrap(section.deleteDaySheet)
     listed.removeLast()
     changed?()
+    XCTAssertNil(section.deleteDaySheet, "the question goes with its profile")
+    XCTAssertNil(library.window?.attachedSheet)
     await section.pendingLoad?.value
     sheet.onFinish?(true)
     XCTAssertTrue(section.pendingDeletions.isEmpty)
     XCTAssertEqual(pages, ["home", "shared"])
+  }
+
+  // MARK: A minimized Library
+
+  /// Ordered out here, which is as little visible as in the Dock, without the system's animation.
+  func testAMinimizedLibraryLetsGoOfADeletedProfileAndReadsWhenItIsBack() async throws {
+    front = work
+    try await open()
+    let window = try XCTUnwrap(library.window)
+    window.orderOut(nil)
+    listed.removeLast()
+    changed?()
+    XCTAssertTrue(pages.isEmpty, "nothing of the deleted profile stays")
+    XCTAssertNil(section.shownProfile)
+    XCTAssertTrue(section.profilePopUp.isHidden)
+
+    window.orderFront(nil)
+    NotificationCenter.default.post(name: NSWindow.didDeminiaturizeNotification, object: NSWindow())
+    XCTAssertTrue(pages.isEmpty, "another window came back")
+    NotificationCenter.default.post(name: NSWindow.didDeminiaturizeNotification, object: window)
+    await section.pendingLoad?.value
+    XCTAssertEqual(pages, ["home", "shared"])
+  }
+
+  func testALateListDoesNotComeBackInAMinimizedLibrary() async throws {
+    front = work
+    try await open()
+    let history = try XCTUnwrap(histories[work])
+    history.holdsReads = true
+    section.setSearchText("shared")
+    await suspendUntil("the search reads") { !history.held.isEmpty }
+    let late = section.pendingLoad
+    library.window?.orderOut(nil)
+    listed.removeLast()
+    changed?()
+    history.holdsReads = false
+    history.release()
+    await late?.value
+    XCTAssertTrue(pages.isEmpty)
+    XCTAssertTrue(section.emptyState.isHidden, "and no word about a failure")
+  }
+
+  func testAMinimizedLibraryReadsWhatChangedMeanwhile() async throws {
+    try await open()
+    let window = try XCTUnwrap(library.window)
+    window.orderOut(nil)
+    visit("new", in: .default, hoursAgo: 0)
+    await section.pendingLoad?.value
+    XCTAssertEqual(pages, ["home", "shared"])
+    window.orderFront(nil)
+    NotificationCenter.default.post(name: NSWindow.didDeminiaturizeNotification, object: window)
+    await section.pendingLoad?.value
+    XCTAssertEqual(pages, ["new", "home", "shared"])
   }
 
   /// A read of the old profile that comes back late.

@@ -124,6 +124,8 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   /// Row removals on screen now; a refresh waits for them, or it would cut them short.
   private var runningRemovals = 0
   private var refreshIsDue = false
+  /// The history or the profile changed while the section was not on screen, as in a minimized window.
+  private var isStale = false
 
   private var favicons: [URL: NSImage] = [:]
   private let faviconLoader = FaviconImageLoader<URL>()
@@ -158,6 +160,12 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
         [weak self] _ in MainActor.assumeIsolated { self?.clockDidChange() }
       })
     }
+    clockObservers.append(NotificationCenter.default.addObserver(
+      forName: NSWindow.didDeminiaturizeNotification, object: nil, queue: .main
+    ) { [weak self] notification in
+      let window = (notification.object as? NSWindow).map(ObjectIdentifier.init)
+      MainActor.assumeIsolated { self?.windowDidComeBack(window) }
+    })
   }
 
   isolated deinit { clockObservers.forEach(NotificationCenter.default.removeObserver) }
@@ -205,6 +213,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
 
   /// Reads the first page of the list `query` stands for. A read overtaken by a newer one is dropped.
   private func startOver(isNewQuery: Bool = false) {
+    isStale = false
     load.send(.startOver)
     let generation = load.generation
     pendingLoad = Task { [weak self] in await self?.readFirstPage(generation: generation, isNewQuery: isNewQuery) }
@@ -256,7 +265,10 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   /// The history changed: on screen, read the list again at the loaded depth; otherwise nothing, `open(startsOver:)`
   /// reads it. Changes in one turn are read once, and none while rows leave or a deletion is on its way.
   private func historyDidChange() {
-    guard isOnScreen else { return }
+    guard isOnScreen else {
+      isStale = true
+      return
+    }
     if case .firstPage = load.phase { return load.send(.changed) }
     guard runningRemovals == 0, deletions.isEmpty else {
       refreshIsDue = true
@@ -363,6 +375,8 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     history = nil
     observation = nil
     (deletions, refreshIsDue) = ([:], false)
+    deleteDaySheet?.sheet.dismiss()                  // it asks about the profile that goes
+    deleteDaySheet = nil
     (favicons, requestedFavicons) = ([:], [])
     countGeneration += 1
     (total, matching, importedCount) = (nil, nil, nil)
@@ -370,10 +384,20 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     updateCounts()
   }
 
-  /// A profile was added, renamed or deleted. While another section shows, `open(startsOver:)` sees to it.
+  /// A profile was added, renamed or deleted. Off screen the rows of a deleted one go as well; the next one is
+  /// read when the section shows again.
   private func profilesDidChange() {
-    guard isOnScreen else { return }
-    if updateProfiles(showing: profileID) { startOver(isNewQuery: true) }
+    guard updateProfiles(showing: profileID) else { return }
+    if isOnScreen { return startOver(isNewQuery: true) }
+    load.send(.startOver)                            // a read on its way does not bring the old rows back
+    isStale = true
+  }
+
+  /// The Library comes back from the Dock: nothing was read while it was there.
+  private func windowDidComeBack(_ window: ObjectIdentifier?) {
+    guard isStale, isOnScreen, window == self.window.map(ObjectIdentifier.init) else { return }
+    isStale = false
+    if history == nil { startOver(isNewQuery: true) } else { historyDidChange() }
   }
 
   @objc private func profileChosen(_ sender: Any?) {
@@ -714,6 +738,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
                       _ run: @escaping @MainActor (any EngineBrowsingHistory) async throws -> Void) {
     guard let history else { return }
     let key = nextDeletion
+    let profile = profileID
     nextDeletion += 1
     deletions[key] = deletion
     removeRows(gone, selecting: next)
@@ -723,10 +748,16 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
       guard let self else { return }
       self.deletions[key] = nil
       self.pendingDeletions[key] = nil
-      if isDone {
-        self.say(text, from: self.tableView)
-      } else {
-        self.toasts.show(Toast(text: "History could not be deleted.", kind: .error))
+      // Another profile may show by now: then the text names the one it is about, or says nothing when that is gone.
+      let name = self.listedProfiles.first { $0.id == profile }?.name
+      if profile == self.profileID || name != nil {
+        let other = profile == self.profileID ? nil : name
+        if isDone {
+          self.say(other.map { "\(text) in \($0)" } ?? text, from: self.tableView)
+        } else {
+          let failure = other.map { "History in \($0) could not be deleted." } ?? "History could not be deleted."
+          self.toasts.show(Toast(text: failure, kind: .error))
+        }
       }
       self.refreshIsDue = true                  // the counts, and the rows again when they are not gone
       self.refreshIfDue()

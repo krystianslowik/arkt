@@ -152,6 +152,48 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertEqual(incognito.commandBar.historyProvider().map(\.title), ["Seen at work"])
   }
 
+  /// A page of Work's history opens with Work's sign-ins, whatever Space is in front: in Work's Space shown last.
+  func testAPageOfTheHistoryOpensInASpaceOfItsProfile() throws {
+    let f = try makeFixture()
+    func today(_ space: SpaceID) -> [NodeID] { f.source.children(of: .today(space)) }
+    func open(_ page: String, of profile: EngineProfileID?, inBackground: Bool = false) {
+      f.window.openFromHistory(EngineWorld.url(page), title: page, of: profile, inBackground: inBackground)
+    }
+    try f.load(f.homeTabs[0])
+    open("first", of: f.work)
+    XCTAssertEqual(f.window.sidebarController.currentSpace, f.office, "Work's first Space, as none was shown yet")
+    XCTAssertEqual(today(f.office).count, 3)
+    XCTAssertEqual(try f.profile(ofPage: XCTUnwrap(f.window.currentNode)), f.work)
+
+    f.window.sidebarController.showSpace(f.empty)
+    open("here", of: f.work)
+    XCTAssertEqual(f.window.sidebarController.currentSpace, f.empty, "the one in front has the profile")
+    XCTAssertEqual(today(f.empty).count, 1)
+
+    f.window.sidebarController.showSpace(f.home)
+    open("behind", of: f.work, inBackground: true)
+    XCTAssertEqual(f.window.sidebarController.currentSpace, f.home, "in the background nothing is shown")
+    XCTAssertEqual([today(f.home), today(f.office), today(f.empty)].map(\.count), [3, 3, 2])
+
+    open("last", of: f.work)
+    XCTAssertEqual(f.window.sidebarController.currentSpace, f.empty, "Work's Space shown last")
+    XCTAssertEqual(today(f.empty).count, 3)
+  }
+
+  /// Without a Space of its profile, or with one profile only, the page opens in the Space in front.
+  func testAPageOfTheHistoryOpensInFrontWhenItsProfileHasNoSpace() throws {
+    let f = try makeFixture()
+    try f.load(f.homeTabs[0])
+    let idle = try f.source.mutate { try $0.addProfile(name: "Idle") }
+    for profile in [EngineProfileID(idle), nil] {
+      let before = f.source.children(of: .today(f.home)).count
+      f.window.openFromHistory(EngineWorld.url("page"), title: "Page", of: profile, inBackground: false)
+      XCTAssertEqual(f.window.sidebarController.currentSpace, f.home)
+      XCTAssertEqual(f.source.children(of: .today(f.home)).count, before + 1)
+      XCTAssertEqual(try f.profile(ofPage: XCTUnwrap(f.window.currentNode)), .default)
+    }
+  }
+
   func testCommandsAndNewPagesReachTheProfileInFront() throws {
     let f = try makeFixture()
     try f.load(f.homeTabs[0])

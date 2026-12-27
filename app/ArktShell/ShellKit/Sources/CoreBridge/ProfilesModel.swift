@@ -47,7 +47,9 @@ public final class ProfilesModel: SettingsProfiles {
         return self.profiles.map { HistoryProfile(id: EngineProfileID($0.id), name: $0.name) }
       },
       front: { [weak windows] in windows?.profileInFront ?? .default },
-      history: { [engine] profile in await engine.openProfile(profile) ? engine.browsingHistory(of: profile) : nil },
+      history: { [engine, weak windows] profile in
+        await windows?.openProfile(profile) == true ? engine.browsingHistory(of: profile) : nil
+      },
       observe: { [source] handler in source.observeProfiles(handler) })
   }
 
