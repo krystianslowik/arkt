@@ -231,7 +231,8 @@ struct BrowserDataImportModelTests {
     if closesWhileWaiting { second.cancel() }
     importer.finish(Self.summary([:], cancelled: true))
     if closesWhileWaiting {
-      await second.ended()
+      await first.ended()
+      for _ in 0..<50 { await Task.yield() }
       #expect(importer.runs == 1 && second.state.phase == .dismissed)
     } else {
       #expect(await settle { importer.runs == 2 })
