@@ -33,7 +33,7 @@ final class MediaUseSign: NSView {
   static let dotSize: CGFloat = 7
   static let glyphSize: CGFloat = 12
   static let gap: CGFloat = 5
-  /// What a row's title keeps beside all glyphs; beside one it may have half.
+  /// What a row's title keeps beside glyphs, about seven letters; with less the row has the dot alone.
   static let titleWidth: CGFloat = 48
   /// The green of the system's own camera sign.
   static let dotColor = TokenPair(light: RGBA(red: 0x28 / 255, green: 0xA7 / 255, blue: 0x45 / 255, alpha: 1),
@@ -112,11 +112,11 @@ final class MediaUseSign: NSView {
     return frame.minX
   }
 
-  /// In a row whose title starts at `titleX`: glyphs give way before the title has room for a few letters only. Returns
+  /// In a row whose title starts at `titleX`: glyphs give way before the title gets too short to read. Returns
   /// where the title ends.
   func place(inRowFrom titleX: CGFloat, maxX: CGFloat, midY: CGFloat) -> CGFloat {
     let detail = Self.detail(of: use, room: maxX - titleX, space: Self.gap, whole: Self.titleWidth,
-                             least: Self.titleWidth / 2) ?? .dot
+                             least: Self.titleWidth) ?? .dot
     return place(maxX: maxX, midY: midY, detail) - Self.gap
   }
 

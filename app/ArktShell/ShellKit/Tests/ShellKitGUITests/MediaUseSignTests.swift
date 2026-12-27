@@ -65,6 +65,18 @@ final class MediaUseSignTests: XCTestCase {
     XCTAssertEqual(row.titleField.frame.maxX, end)
   }
 
+  func testTheNarrowestRowKeepsItsTitleAndOnlyTheDot() {
+    let row = SidebarTabCellView(frame: NSRect(x: 0, y: 0, width: 134, height: 34))
+    row.setMediaUse([.camera, .microphone])
+    row.layoutSubtreeIfNeeded()
+    XCTAssertEqual(row.mediaSign?.detail, .dot)
+    XCTAssertEqual(row.mediaSign?.toolTip, "Camera in use, microphone in use")
+    XCTAssertGreaterThan(row.titleField.frame.width, 40)
+    row.frame.size.width = 174
+    row.layoutSubtreeIfNeeded()
+    XCTAssertEqual(row.mediaSign?.detail, .all)
+  }
+
   func testClosingThePageClearsTheSign() throws {
     let world = try EngineWorld.make()
     let window = EngineHarnessWindow(world.sidebar)
