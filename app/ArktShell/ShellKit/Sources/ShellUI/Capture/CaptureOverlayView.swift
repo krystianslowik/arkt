@@ -166,8 +166,10 @@ final class CaptureOverlayView: NSView {
       readout.frame = CaptureGeometry.readoutFrame(for: area, width: readout.width, in: bounds)
     }
     if mode == .select {
+      // Asked first: a button that goes hands the keyboard to the next one.
+      let hadKeyboard = window?.firstResponder === dock.fullPageButton
       dock.fit(bounds.width - 2 * CaptureGeometry.margin)
-      if dock.fullPageButton.isHidden, window?.firstResponder === dock.fullPageButton {
+      if hadKeyboard, dock.fullPageButton.isHidden {
         window?.makeFirstResponder(areaView)
       }
       dock.frame = area.map { CaptureGeometry.dockFrame(for: $0, width: dock.width, in: bounds) }

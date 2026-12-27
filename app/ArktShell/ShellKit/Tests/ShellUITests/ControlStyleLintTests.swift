@@ -158,6 +158,7 @@ struct ControlStyleLintTests {
     "ThemeCreator/ThemeCreatorControls.swift": 1,                 // the ring around a round swatch
     "Extensions/ExtensionsPanelRow.swift": 1, "Extensions/ExtensionsPanelView.swift": 1,
     "Peek/PeekOverlayView.swift": 1,
+    "Capture/CaptureAreaView.swift": 1,                           // the round handles of a capture's frame
     "Onboarding/OnboardingStage.swift": 6, "Onboarding/OnboardingThemeViews.swift": 6,
   ]
 

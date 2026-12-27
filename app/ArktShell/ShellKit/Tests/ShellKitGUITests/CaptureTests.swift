@@ -557,7 +557,7 @@ final class CaptureTests: XCTestCase {
     let space = sidebar.addSpace(title: "Work")
     let split = try sidebar.addSplit(orientation: .horizontal, widthFactors: [0.5, 0.5], in: .today(space))
     let panes = try ["a", "b"].map { try sidebar.addTab(url: EngineWorld.url($0), title: $0, in: .split(split)) }
-    // Monitors run in the order they were added: this one before the window's, as after a launch with the setting on.
+    // This monitor and the window's own run in any order: AppKit keeps none. Either way the click ends in the pane.
     weak var shown: ShellWindowController?
     let drag = CaptureDrag { event in
       shown.flatMap { window in window.captureTab(at: event.locationInWindow).map { (window.capture, $0) } }
@@ -578,7 +578,6 @@ final class CaptureTests: XCTestCase {
     let point = CGPoint(x: page.bounds.midX, y: page.bounds.midY)
     NSApp.sendEvent(try mouse(.leftMouseDown, point, in: page, flags: held))
     XCTAssertEqual(probe.presses, 0, "it waits for a drag")
-    XCTAssertEqual(window.currentTab, window.engineTab(of: panes[0]))
     NSApp.sendEvent(try mouse(.leftMouseUp, point, in: page, flags: held))
     for _ in 0..<2 {
       let next = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp], until: .distantPast, inMode: .default,
