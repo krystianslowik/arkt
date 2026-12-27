@@ -531,19 +531,52 @@ final class BoostsWindowTests: XCTestCase {
     XCTAssertEqual(page.frame.width, whole.width - 260)
   }
 
-  func testThePickerCoversOnlyThePageBesideDockedTools() throws {
+  func testThePickerCoversOnlyThePageBesideDockedToolsAndEscapeEndsIt() throws {
     let card = controller.rootView.card, page = try XCTUnwrap(engine.contentView(for: tab))
     engine.dockTools(of: tab, .bottom, length: 200)
     let picker = try startPicking()
     controller.window?.contentView?.layoutSubtreeIfNeeded()
     XCTAssertTrue(card.pageToolView === picker)
     XCTAssertEqual(picker.frame, page.frame)
+    let holder = try XCTUnwrap(controller.window?.firstResponder)
+    XCTAssertTrue(holder === picker.doneButton)
+    XCTAssertTrue(holder.tryToPerform(#selector(NSResponder.cancelOperation(_:)), with: nil))
+    XCTAssertNil(boosts.picker)
+    XCTAssertFalse(engine.inMemoryBoosts.isPicking(in: tab))
+  }
+
+  func testPickingEndsWhenDockedToolsHideThePage() throws {
+    let card = controller.rootView.card
+    engine.dockTools(of: tab, .bottom, length: 200)
+    _ = try startPicking()
     engine.setToolsHidePage(true, in: tab)
     controller.window?.contentView?.layoutSubtreeIfNeeded()
-    XCTAssertTrue(picker.isHidden)
+    XCTAssertNil(boosts.picker)
+    XCTAssertNil(card.pageToolView)
+    XCTAssertFalse(engine.inMemoryBoosts.isPicking(in: tab))
+    XCTAssertEqual(card.dockedTools?.holdsKeyboard, true, "the tools get the picker's keyboard")
+    boosts.startPicking()
+    XCTAssertNil(boosts.picker, "there is no page to pick on")
     engine.setToolsHidePage(false, in: tab)
     controller.window?.contentView?.layoutSubtreeIfNeeded()
-    XCTAssertFalse(picker.isHidden)
+    XCTAssertNil(boosts.picker, "it does not come back with the page")
+    _ = try startPicking()
+  }
+
+  func testPickingEndsWhenTheCardGetsTooNarrowForThePage() throws {
+    let card = controller.rootView.card
+    engine.dockTools(of: tab, .right, length: 300)
+    _ = try startPicking()
+    var width = card.frame.width
+    while !card.toolsHidePage, width > 200 {
+      width -= 20
+      card.setFrameSize(NSSize(width: width, height: card.frame.height))
+      card.layoutSubtreeIfNeeded()
+    }
+    XCTAssertTrue(card.toolsHidePage, "the card never got too narrow for the page")
+    XCTAssertNil(boosts.picker)
+    XCTAssertFalse(engine.inMemoryBoosts.isPicking(in: tab))
+    XCTAssertEqual(card.dockedTools?.holdsKeyboard, true)
   }
 
   func testCSSAppliesWhileTyping() throws {

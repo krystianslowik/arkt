@@ -64,6 +64,8 @@ public final class ContentCardView: NSView, PageControlsHost {
   var sidePaneView: NSView? { didSet { hostInClip(sidePaneView, instead: oldValue) } }
   /// Covers the page area while the user works on the page itself: the Boost picker (#645).
   var pageToolView: NSView? { didSet { hostInClip(pageToolView, instead: oldValue) } }
+  /// Docked tools are about to hide the page under `pageToolView`, which may still have the keyboard: take it off.
+  var onPageToolLosesPage: (@MainActor () -> Void)?
   /// The link status pill (#114), above the page at a bottom corner; created on first use.
   private(set) var statusPillView: StatusPillView?
   /// The loading line on the card's top edge (#649); created on first use.
@@ -293,6 +295,7 @@ public final class ContentCardView: NSView, PageControlsHost {
 
   private func layoutPage() {
     let frames = pageFrames()
+    if frames.page == nil, pageToolView != nil { onPageToolLosesPage?() }
     if let dockedTools, dockedTools.frame != frames.tools { dockedTools.frame = frames.tools }
     if let contentView {
       if let dockedTools, contentView.isHidden != (frames.page == nil) {
@@ -307,7 +310,6 @@ public final class ContentCardView: NSView, PageControlsHost {
       if let page = frames.page { contentView.frame = page }
     }
     pageOverlayView?.isHidden = frames.page == nil
-    pageToolView?.isHidden = frames.page == nil
     if let page = frames.page {
       pageOverlayView?.frame = page
       pageToolView?.frame = page

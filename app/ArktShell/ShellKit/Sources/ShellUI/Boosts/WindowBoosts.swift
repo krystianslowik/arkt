@@ -153,11 +153,10 @@ final class WindowBoosts {
 
   // MARK: Picking
 
-  /// The user pressed Hide an Element.
+  /// The user pressed Hide an Element. Not while docked tools hide the page: there is nothing to pick.
   func startPicking() {
-    guard let owner, let site, let tab = owner.currentTab, let card = owner.pageControlsHost as? ContentCardView else {
-      return
-    }
+    guard let owner, let site, let tab = owner.currentTab, let card = owner.pageControlsHost as? ContentCardView,
+          !card.toolsHidePage else { return }
     panel.hide(keyboard: false)
     closeCode(keyboard: false)
     stopPicking(reopens: false)
@@ -171,6 +170,7 @@ final class WindowBoosts {
     place = (tab, site)
     picked = []
     card.pageToolView = view
+    card.onPageToolLosesPage = { [weak self] in self?.stopPicking(reopens: false) }
     card.layoutSubtreeIfNeeded()
     owner.window?.makeFirstResponder(view.doneButton)      // Escape and Return reach the bar, not the page
     announce("Picking. Click an element to hide it")
@@ -182,7 +182,10 @@ final class WindowBoosts {
     picker = nil
     if let place { center.engine.stopPicking(in: place.tab) }
     place = nil
-    view.owningCard?.pageToolView = nil
+    if let card = view.owningCard {
+      card.onPageToolLosesPage = nil
+      card.pageToolView = nil
+    }
     if reopens { reopenPanel() } else if hadFocus { owner?.returnFocusToPage() }
   }
 
