@@ -150,6 +150,36 @@ final class ProfilesSettingsTests: XCTestCase {
 
   // MARK: What shows
 
+  /// What the Library's History chooses from (#631): the profiles in the order here, each with its own history.
+  func testTheHistoryGetsTheProfilesOfTheEngine() async throws {
+    let f = try make()
+    f.engine.offersBrowsingHistory = true
+    let profiles = f.model.forHistory(), work = EngineProfileID(f.work)
+    XCTAssertEqual(profiles.all().map(\.name), ["Default", "Work", "Old"])
+    XCTAssertEqual(profiles.front(), .default, "no window")
+    let window = f.set.openWindow(opensFirstTab: false)
+    window.sidebarController.showSpace(f.office)
+    XCTAssertEqual(profiles.front(), work)
+
+    f.engine.openProfiles = [.default]
+    let history = await profiles.history(work)
+    XCTAssertTrue(f.engine.isProfileOpen(work), "opened for it")
+    XCTAssertTrue(history === f.engine.browsingHistory(of: work))
+    var changes = 0
+    let observation = profiles.observe { changes += 1 }
+    f.model.rename(f.work, to: "Client")
+    XCTAssertEqual(changes, 1)
+    XCTAssertEqual(profiles.all().map(\.name), ["Default", "Client", "Old"])
+    let isDeleted = await f.model.delete(f.old).value
+    XCTAssertTrue(isDeleted)
+    XCTAssertEqual(changes, 2)
+    XCTAssertEqual(profiles.all().map(\.name), ["Default", "Client"])
+    observation.cancel()
+
+    f.engine.offersProfiles = false
+    XCTAssertTrue(profiles.all().isEmpty, "nothing about profiles while the engine has one")
+  }
+
   func testNothingAboutProfilesWhileTheEngineHasOne() throws {
     let f = try make(offers: false)
     XCTAssertFalse(f.has("newProfile"))
@@ -526,6 +556,64 @@ final class ProfilesSettingsTests: XCTestCase {
     XCTAssertTrue(isGone)
     XCTAssertEqual([f.home, empty].map { f.source.space($0)?.profile }, ["default", "default"])
     XCTAssertEqual(f.engine.profileRequests, [], "the engine was not asked to open it again")
+  }
+
+  /// The Library opens a profile to read its history: deleted meanwhile, it would come back empty.
+  func testAProfileTheHistoryOpensIsNotDeleted() async throws {
+    let f = try make()
+    let old = EngineProfileID(f.old)
+    f.engine.offersBrowsingHistory = true
+    f.engine.openProfiles = [.default]
+    f.engine.heldProfiles = [old]
+    let profiles = f.model.forHistory()
+    let reading = Task { await profiles.history(old) != nil }
+    await suspendUntil("the profile is asked for") { f.engine.waitingOpens(of: old) == 1 }
+    let isRefused = await f.model.delete(f.old).value
+    XCTAssertFalse(isRefused)
+    XCTAssertTrue(f.engine.deletedProfiles.isEmpty)
+    f.engine.finishOpening(old)
+    let isRead = await reading.value
+    XCTAssertTrue(isRead)
+    let isGone = await f.model.delete(f.old).value
+    XCTAssertTrue(isGone, "nothing waits for it any more")
+  }
+
+  /// What the Library deletes in a profile leaves the saved lists of that profile only (#612).
+  func testADeletionInTheHistoryOfAProfileLeavesItsSavedLists() async throws {
+    let f = try make()
+    f.engine.offersBrowsingHistory = true
+    let work = EngineProfileID(f.work), page = EngineWorld.url("shared")
+    let keeper = TabHistoryKeeper(lists: [:], saving: NoSaving(), sidebar: { [source = f.source] in source.sidebar })
+    let list = TabHistoryList(entries: [HistoryEntry(url: page, title: "Shared"),
+                                        HistoryEntry(url: EngineWorld.url("last"), title: "Last")], current: 1)
+    for space in [f.home, f.office] {
+      keeper.listChanged(list, of: try f.source.addTab(url: page, title: "Shared", in: .today(space)))
+    }
+    for profile in [.default, work] { f.engine.pageHistory(of: profile)?.record(page, title: "Shared") }
+    let history = await f.model.forHistory(lists: keeper).history(work)
+    try await XCTUnwrap(history).delete(matching: BrowsingHistoryQuery(), listedAt: nil)
+    XCTAssertFalse(keeper.addresses(of: f.work).contains(page))
+    XCTAssertTrue(keeper.addresses().contains(page))
+  }
+
+  private struct NoSaving: TabHistorySaving {
+    func save(_ changes: [SidebarModel.NodeID: SavedTabHistory?]) async throws {}
+  }
+
+  func testTheHistoryDoesNotOpenAProfileThatIsBeingDeletedOrGone() async throws {
+    let f = try make()
+    let old = EngineProfileID(f.old)
+    f.engine.offersBrowsingHistory = true
+    f.engine.openProfiles = [.default]
+    let profiles = f.model.forHistory()
+    let deletion = f.model.delete(f.old)
+    var history = await profiles.history(old)
+    XCTAssertNil(history)
+    let isGone = await deletion.value
+    XCTAssertTrue(isGone)
+    history = await profiles.history(old)
+    XCTAssertNil(history)
+    XCTAssertEqual(f.engine.profileRequests, [], "the engine would make it again")
   }
 
   /// A download that started while the question was open.

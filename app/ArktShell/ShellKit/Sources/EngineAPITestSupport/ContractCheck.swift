@@ -1,6 +1,6 @@
 import EngineAPI
 
-/// Every check of the shared engine contract (rules 1-28, 34, 37, 39 and 41), so the XCTest and Swift Testing suites
+/// Every check of the shared engine contract (rules 1-28, 34, 37, 39, 41 and 42), so the XCTest and Swift Testing suites
 /// and the in-app runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it
 /// complete.
 public enum ContractCheck: String, CaseIterable, Sendable {
@@ -56,9 +56,11 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case dockedToolsFollowTheirTab, dockedToolsMoveAndCloseWithTheirTab
   // Rule 41 (#101, #611)
   case profileIsDeletedOnceItsWindowsAreClosed, downloadNamesTheProfileOfItsPage
+  // Rule 42 (#101, #631)
+  case historyOfAProfileIsThereWhileItIsOpen, visitIsListedOnlyInItsProfile
 
   /// The rules the Chromium engine does not run yet, each with the issue that adds it here.
-  public static let chromiumDeferredRules: [Int: Int] = [28: 631, 30: 637, 34: 568, 37: 612, 39: 996, 41: 101]
+  public static let chromiumDeferredRules: [Int: Int] = [28: 631, 30: 637, 34: 568, 37: 612, 39: 996, 41: 101, 42: 101]
   /// Single checks it does not run yet, whatever their rule. The private page: until Incognito windows have a profile
   /// of their own (#557) and the pages of Blank windows, which stay on the normal one, are kept out of its history.
   static let chromiumDeferredChecks: [ContractCheck: Int] = [.privatePagesNeverReachTheHistory: 557]
@@ -73,7 +75,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     allCases.compactMap { check in check.chromiumIssue.map { (check, $0) } }
   }
 
-  /// The contract rule (1-28, 30, 34, 37, 39, 41) the check belongs to, as numbered in `EngineContract`'s documentation.
+  /// The contract rule (1-28, 30, 34, 37, 39, 41, 42) the check belongs to, as `EngineContract` numbers them.
   public var rule: Int {
     switch self {
     case .createdTabIsListedAndAnnounced, .tabIDsKeepCreationOrder: 1
@@ -120,6 +122,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .aTabOpensWithItsSavedList, .aListWithoutACurrentEntryOpensNoTab: 37
     case .dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab: 39
     case .profileIsDeletedOnceItsWindowsAreClosed, .downloadNamesTheProfileOfItsPage: 41
+    case .historyOfAProfileIsThereWhileItIsOpen, .visitIsListedOnlyInItsProfile: 42
     }
   }
 
@@ -208,6 +211,9 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .profileIsDeletedOnceItsWindowsAreClosed:
       try await EngineContract.profileIsDeletedOnceItsWindowsAreClosed(h)
     case .downloadNamesTheProfileOfItsPage: try await EngineContract.downloadNamesTheProfileOfItsPage(h)
+    case .historyOfAProfileIsThereWhileItIsOpen:
+      try await EngineContract.historyOfAProfileIsThereWhileItIsOpen(h)
+    case .visitIsListedOnlyInItsProfile: try await EngineContract.visitIsListedOnlyInItsProfile(h)
     }
   }
 }

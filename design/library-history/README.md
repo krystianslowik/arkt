@@ -37,6 +37,28 @@ only once that is decided. `design/library-spaces` and `design/boosts` use this 
 Merged into the same list by date, with no per-row mark. The Show pop-up filters it (This Mac or Imported), and search
 covers it.
 
+## Profiles
+
+Picked by the maintainer on 2026-12-27: the picker is in the top bar. For [`design/profiles`](../profiles), #101.
+
+- **One profile at a time**, never all together. History opens with the profile of the Space in front.
+- **The picker** stands left of the search field, 8 from it, where the Archive has its filter button. It is the shared picker, 28
+  high: "Profile: Work", at most 208 wide; a longer name ends in "...", and its tooltip and VoiceOver give all of it. The menu
+  lists the profiles in the order of Settings, Default first.
+- **With one profile there is no picker**, and History looks as before.
+- **Keyboard and VoiceOver:** Tab reaches the picker right before the search field. VoiceOver: "Profile: Work". When the
+  picker goes while it has the keyboard, the list gets it.
+- **Everything acts on the shown profile only**: the list, the search, Show, Delete, Delete Day... and the count in the footer.
+- Another profile keeps the search text and the Show filter; the list starts at its top with nothing selected. (1)
+- The choice lasts until the Library closes. A Space that comes to the front meanwhile does not change it. (1)
+- **Open** shows the page in a Space of the shown profile: the one in front when it has that profile, else the one shown last. The
+  Space in front takes it only when the profile has no Space. (1)
+- **A deleted profile** leaves the list at once, also in a minimized window, with an open Delete Day question. Default shows then. (1)
+- **A deletion that ends after another profile was picked** names its own: "3 pages deleted in Work", "History in Work could not be
+  deleted." (1)
+
+(1) is a proposal, not the maintainer's pick.
+
 ## Search
 
 Matches titles and addresses across every day, imported included; results keep their day headers. A word matches the

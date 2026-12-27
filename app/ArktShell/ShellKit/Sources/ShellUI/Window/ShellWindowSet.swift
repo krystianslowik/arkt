@@ -154,12 +154,14 @@ public final class ShellWindowSet {
 
   /// Every address in the back and forward lists of the engine's tabs (#612), with or without a sidebar row, but for
   /// those in private windows: what a deletion from History must reach.
-  public var openPages: Set<URL> {
+  public func openPages(of profile: EngineProfileID) -> Set<URL> {
     let hidden = Set(windows.filter(\.isPrivateWindow).compactMap(\.engineWindow)
       + littleArktWindows.filter(\.isPrivate).compactMap(\.engineWindow))
     var pages: Set<URL> = []
     for tab in engine.tabIDs {
-      if let window = engine.snapshot(of: tab)?.window, hidden.contains(window) { continue }
+      let window = engine.snapshot(of: tab)?.window
+      if let window, hidden.contains(window) { continue }
+      guard engine.dataProfile(of: window.map(engine.profile(of:)) ?? .default) == profile else { continue }
       for entry in engine.historyList(of: tab)?.entries ?? [] { pages.insert(entry.url) }
     }
     return pages

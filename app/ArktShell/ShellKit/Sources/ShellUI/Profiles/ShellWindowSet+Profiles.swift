@@ -35,6 +35,10 @@ extension ShellWindowSet {
     profileMover.movePage(to: target, on: little.window) { go(target.id) }
   }
 
+  /// Opens `profile` to read its data, as the Library's History does (#631). It is not deleted meanwhile; false when it
+  /// does not open, is being deleted or is gone.
+  public func openProfile(_ profile: EngineProfileID) async -> Bool { await profileMover.open(profile) }
+
   // MARK: Deleting a profile
 
   /// The profiles the engine is deleting now.

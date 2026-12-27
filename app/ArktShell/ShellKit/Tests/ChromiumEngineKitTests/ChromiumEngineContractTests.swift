@@ -47,24 +47,25 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 71)
+    #expect(names.count == 73)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
-    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...28).union([30, 34, 37, 39, 41]))
+    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...28).union([30, 34, 37, 39, 41, 42]))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
     // Rule 28: Chromium's browsing history is not in the engine yet (#631).
     // Rule 30: it cannot clear browsing data (#637).
     // Rule 34: the page's selection joins with #568.
     // Rule 37: it cannot open a tab with a saved list (#612).
     // Rule 39: docked Developer Tools join with #996.
-    // Rule 41: other profiles join with #101.
-    #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule)) == [28, 30, 34, 37, 39, 41])
+    // Rules 41 and 42: other profiles join with #101.
+    #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule)) == [28, 30, 34, 37, 39, 41, 42])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 557 }.map(\.check)
       == [.privatePagesNeverReachTheHistory])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 568 }.map(\.check) == [.selectionIsReported])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 996 }.map(\.check)
       == [.dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 101 }.map(\.check)
-      == [.profileIsDeletedOnceItsWindowsAreClosed, .downloadNamesTheProfileOfItsPage])
+      == [.profileIsDeletedOnceItsWindowsAreClosed, .downloadNamesTheProfileOfItsPage,
+          .historyOfAProfileIsThereWhileItIsOpen, .visitIsListedOnlyInItsProfile])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 637 }.map(\.check)
       == [.clearingRemovesOnlyTheKindsAsked])
   }
