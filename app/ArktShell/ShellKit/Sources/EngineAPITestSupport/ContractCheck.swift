@@ -1,6 +1,6 @@
 import EngineAPI
 
-/// Every check of the shared engine contract (rules 1-29, 31-39, 41, 43 and 44), so the XCTest and Swift Testing suites
+/// Every check of the shared engine contract (rules 1-29, 31-39, 41 and 43-45), so the XCTest and Swift Testing suites
 /// and the in-app runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it
 /// complete.
 public enum ContractCheck: String, CaseIterable, Sendable {
@@ -76,11 +76,13 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case clearTakesOneKindOfOneSite, clearKeepsPrivateAndNormalDataApart, clearKeepsProfilesApart
   case clearDoesNotReloadATabThatMovedOn, clearRefusesAPageThatIsNoWebsite
   case networkInspectorOpensTheTabsTools, networkInspectorFollowsRefusedDocking
+  // Rule 45 (#117)
+  case mediaUseIsReportedOnce, aNewDocumentUsesAndPlaysNothing, playerFollowsItsCommands
 
   /// The rules the Chromium engine does not run yet, each with the issue that adds it here.
   public static let chromiumDeferredRules: [Int: Int] = [
     28: 631, 29: 646, 31: 122, 32: 616, 33: 613, 34: 568, 35: 639, 36: 645, 37: 612, 38: 627, 39: 996, 41: 101, 43: 629,
-    44: 630,
+    44: 630, 45: 117,
   ]
   /// Single checks it does not run yet, whatever their rule. The private page: until Incognito windows have a profile
   /// of their own (#557) and the pages of Blank windows, which stay on the normal one, are kept out of its history.
@@ -98,7 +100,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     allCases.compactMap { check in check.chromiumIssue.map { (check, $0) } }
   }
 
-  /// The contract rule (1-29, 31-39, 41, 43, 44) the check belongs to, as numbered in `EngineContract`'s documentation.
+  /// The contract rule (1-29, 31-39, 41, 43-45) the check belongs to, as numbered in `EngineContract`'s documentation.
   public var rule: Int {
     switch self {
     case .createdTabIsListedAndAnnounced, .tabIDsKeepCreationOrder: 1
@@ -159,6 +161,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .clearTakesOneKindOfOneSite, .clearKeepsPrivateAndNormalDataApart, .clearKeepsProfilesApart,
          .clearDoesNotReloadATabThatMovedOn, .clearRefusesAPageThatIsNoWebsite, .networkInspectorOpensTheTabsTools,
          .networkInspectorFollowsRefusedDocking: 44
+    case .mediaUseIsReportedOnce, .aNewDocumentUsesAndPlaysNothing, .playerFollowsItsCommands: 45
     }
   }
 
@@ -281,6 +284,9 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .clearRefusesAPageThatIsNoWebsite: try await EngineContract.clearRefusesAPageThatIsNoWebsite(h)
     case .networkInspectorOpensTheTabsTools: try await EngineContract.networkInspectorOpensTheTabsTools(h)
     case .networkInspectorFollowsRefusedDocking: try await EngineContract.networkInspectorFollowsRefusedDocking(h)
+    case .mediaUseIsReportedOnce: try await EngineContract.mediaUseIsReportedOnce(h)
+    case .aNewDocumentUsesAndPlaysNothing: try await EngineContract.aNewDocumentUsesAndPlaysNothing(h)
+    case .playerFollowsItsCommands: try await EngineContract.playerFollowsItsCommands(h)
     }
   }
 }

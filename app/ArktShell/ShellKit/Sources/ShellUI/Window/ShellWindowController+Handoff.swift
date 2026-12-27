@@ -84,6 +84,7 @@ extension ShellWindowController {
       hiddenPaneDidClose(node)
     }
     if wasShown, currentTab == nil { showHandoffPlaceholder(for: node) }
+    refreshMediaTray()                             // its row goes with the page (#117)
     return .released(tab, dialog: dialog, question: question, prompts: prompts)
   }
 

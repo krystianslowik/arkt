@@ -27,6 +27,8 @@ extension ShellWindowController {
   }
 
   func showAudio(of snapshot: TabSnapshot, in node: NodeID) {
+    sidebarController.setMediaUse(snapshot.mediaUse, for: node)       // #117
+    trackMedia(snapshot.id)
     sidebarController.setAudio(TabAudio(isAudible: snapshot.isAudible, isMuted: snapshot.isMuted), for: node)
   }
 }

@@ -14,8 +14,9 @@ enum FacadeScript: String, CaseIterable, Sendable {
 
 /// The shared contract against `ChromiumEngine` over the scripted facade, in plain `swift test` (no Chromium). Every
 /// harness driver of a rule it runs is present, so no rule is reported as not applicable.
-/// Rule 28 waits for #631, rule 29 for #646, rule 31 for #122, rule 33 for #613, rule 34 for #568, rule 35 for #639,
-/// rule 36 for #645, rule 37 for #612, rule 38 for #627, rule 39 for #996, rule 41 for #101, rule 44 for #630.
+/// Rule 28 waits for #631, rule 29 for #646, rule 31 for #122, rule 32 for #616, rule 33 for #613, rule 34 for #568,
+/// rule 35 for #639, rule 36 for #645, rule 37 for #612, rule 38 for #627, rule 39 for #996, rule 41 for #101,
+/// rule 43 for #629, rule 44 for #630, rule 45 for #117.
 @MainActor
 struct ChromiumEngineContractTests {
   @Test(arguments: ContractCheck.chromiumChecks, FacadeScript.allCases)
@@ -48,9 +49,9 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 98)
+    #expect(names.count == 101)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
-    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...29).union([41, 43, 44]).union(31...39))
+    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...29).union([41, 43, 44, 45]).union(31...39))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
     // Rule 28: Chromium's browsing history is not in the engine yet (#631).
     // Rule 29: full page captures join with #646.
@@ -66,8 +67,9 @@ struct ChromiumEngineContractTests {
     // Rule 41: other profiles join with #101.
     // Rule 43: a site's permissions without a tab join with the engine half of #629.
     // Rule 44: the developer commands on a site join with #630.
+    // Rule 45: what a page uses and plays joins with #117.
     #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule))
-      == [28, 29, 31, 32, 33, 34, 35, 36, 37, 38, 39, 41, 43, 44])
+      == [28, 29, 31, 32, 33, 34, 35, 36, 37, 38, 39, 41, 43, 44, 45])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 557 }.map(\.check)
       == [.privatePagesNeverReachTheHistory, .clearKeepsPrivateAndNormalDataApart])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 122 }.allSatisfy { $0.check.rule == 31 })

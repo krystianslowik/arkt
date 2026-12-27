@@ -214,6 +214,9 @@ enum MainMenu {
       page("Zoom Out", .zoomOut, "-"),
       .separator(),
       item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),   // KB-051
+      // #117, BH-183: the window shows it once the engine reports a page's video.
+      hidden(item(MediaCopy.pictureInPicture(isActive: false),
+                  #selector(ShellWindowController.togglePictureInPicture(_:)), "")),
       .separator(),
       developer,
       // KB-047 (#599): hidden, as Settings, Shortcuts lists it in its own row, and keyless (the window takes Cmd-E

@@ -564,10 +564,13 @@ are easy to miss:
   ([`OnIsCapturingWindowChanged`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/media/webrtc/media_stream_capture_indicator.h#64) and its two neighbors), and
   `IsCapturingTab`, `IsCapturingWindow` and `IsCapturingDisplay` give the state. "Window" also stands for shared desktop sound.
   `StopMediaCapturing` with `kDisplayMedia` ends only the sharing. (read in source)
+- An extension that records a tab is not reported here. (read in source by the engine lane)
 - `IsBeingMirrored` is the other direction: this tab is what is being shared. (read in source)
 
-**Facade:** event `CaptureStateChanged`, and `isUsingCamera`, `isUsingMicrophone` and `sharedSurface` (none, tab, window, display) on
-the tab.
+**Facade:** event 42, `MediaUseChanged`, and `mediaUse` on the tab: camera, microphone and screen, any of them together.
+"Screen" is one value for a tab, a window and a display, because the shell draws one sign for all three. Report the whole
+value on each change, only when it differs from the last, and nothing after the tab closed. The shell's side is contract
+rule 45 (`EngineContract+Media.swift`), which the in-memory engine passes.
 
 **Traps:** the observer list checks at shutdown that it is empty, so remove ours before that. (read in source) Callbacks may name a
 `WebContents` without a tab handle, such as a DevTools window or a page inside another: ignore it or map it to its tab.
@@ -576,6 +579,55 @@ the tab.
 **Smoke:** `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`, a page that starts and stops each
 device, and closing the tab while both are on. Share a tab, a window and a display once each, stop from the page and by closing the
 tab. The first share needs a person, because macOS asks for screen recording.
+
+### 7.1a Player state and commands (BH-183, BH-184)
+
+The media tray and the Picture in Picture menu items need three things from each tab. `content::MediaSession` gives part of
+them. It does not know every player, so follow the players as well.
+
+- **Who has a session:** a player gets one only while it plays with sound in a page that is
+  [not muted](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_controller.cc#273), or while the page has a video in Picture in
+  Picture, or during remote playback. Muting the page takes its players out of the session. (read in source) So a muted
+  page and a video without sound are missing there.
+- **State:** nothing to play, playing or paused. Follow the players with `MediaStartedPlaying` and `MediaStoppedPlaying` of
+  [`WebContentsObserver`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/web_contents_observer.h#928). (read in source) A muted page that plays still
+  counts as playing, so our own code keeps its player while the session has none. In the session's info read `state` first: inactive means nothing from the session, suspended means
+  paused. [`playback_state`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#1155) alone is not enough, it also says
+  paused for an inactive session. (read in source)
+- **Paused or gone:** `MediaStoppedPlaying` comes for a pause, at the end and when the player goes away. Its reason only
+  tells the end of the stream from everything else. (read in source) For a muted page our code must find out which it was,
+  or a removed player leaves a "paused" row in the tray.
+- **Which silent players count:** `MediaStartedPlaying` also comes for players without sound, so a looping background video
+  would give its page a row. Count a player that has sound (`has_audio`), or whose video is in Picture in Picture.
+  (suggestion) The comment on `MediaPlayerInfo` says `has_audio` can be false for a muted player. (read in source) Check it
+  first with a page that we muted ourselves.
+- **Commands:** play and pause. `Resume` and [`Suspend`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#739) of the session
+  with `SuspendType::kUI` go to the page's own play or pause handler if it has one, otherwise to the players. `Suspend` does
+  nothing without an active session. (read in source) So a muted page needs another way to pause. Chromium's session pauses
+  a player through `RequestPause` of the player's own interface, inside `content/`. (read in source) Reaching it probably
+  needs a small patch. (assumption)
+- **Picture in Picture:** "active" is `picture_in_picture_state` of the session's info, which also counts a document in
+  Picture in Picture. "Available" needs [exactly one normal player](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#2116) in
+  the session, so a page with two videos reports unavailable. (read in source) The command comes from a menu, and the page
+  must see a user action. (assumption)
+- **Short sounds:** a player of [5 seconds or less](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/media/base/media_content_type.cc#12) is transient. A session with only such players is not
+  controllable. (read in source) Leave them out of the tray, and give the contract driver `playVideo` one video with
+  sound that is longer than 5 seconds.
+- **Crash:** a crashed page uses and plays nothing. Report both events.
+- **Sleeping tabs:** Chromium's own rule for putting tabs to sleep already
+  [spares](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/performance_manager/policies/discard_eligibility_policy.cc#287)
+  pages with sound, capture or Picture in Picture. (read in source) Add nothing for it.
+
+**Facade:** event 44, `MediaPlaybackChanged`, `playback` on the tab with both values, `setPlaying:` and
+`setPictureInPicture:`. A command that does not fit the state does nothing. Each change comes back as the event, also one
+the page or Chromium's own window made. Contract rule 45 covers it. Make the new header members optional: an engine without
+them counts as "none" and "unavailable".
+
+**Until then** the engine offers no `media` object. The shell then hides the menu bar item, and has no tray and no signs.
+
+**Smoke:** a page with a video: play, pause and end it from the page and through the facade, also while the page is
+muted; move it out and back both ways;
+close the tab while it is out.
 
 ### 7.2 Auto Picture in Picture (BH-183, BH-185 to BH-188)
 
@@ -610,8 +662,8 @@ the result back; do not write our own trigger without a decision.
 - **Keys:** Space and the arrow keys are handled by Chromium's own window (KB-087). (read in source) The hardware play
   key (KB-088) was not checked.
 
-**Facade:** `autoPictureInPictureEnabled` on the engine, a per-site value in the site settings, event
-`PictureInPictureChanged`.
+**Facade:** `autoPictureInPictureEnabled` on the engine, a per-site value in the site settings, the
+Picture in Picture state of section 7.1a.
 
 **Traps**
 
@@ -630,8 +682,8 @@ the result back; do not write our own trigger without a decision.
 **Smoke:** the first step above as a repeatable case, a call page with fake devices, a site set to Block, and "back to
 tab" from another Space.
 
-**Shell:** the setting, the per-site switch, the indicators in the sidebar and tab switcher. The media tray (BH-184)
-still needs a design.
+**Shell:** the setting and the per-site switch. The signs, the media tray (BH-184) and the menu commands are built and wait
+for sections 7.1 and 7.1a.
 
 Two more assumptions: that the feature works on our windows at all, and that a muted tab is excluded.
 

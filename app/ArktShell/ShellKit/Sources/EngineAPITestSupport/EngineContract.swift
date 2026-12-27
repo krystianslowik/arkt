@@ -21,6 +21,8 @@ public struct EngineHarness {
                                                  _ opener: TabID?, _ active: Bool) async throws -> TabID
   /// Makes the engine (the page or an extension) close `id` on its own.
   public typealias EngineTabAction = @MainActor (_ engine: any EngineClient, _ id: TabID) async throws -> Void
+  public typealias UseMedia = @MainActor (_ engine: any EngineClient, _ id: TabID, _ use: TabMediaUse) async throws
+    -> Void
   /// Makes an extension close `window` on its own (`chrome.windows.remove`).
   public typealias EngineWindowAction = @MainActor (_ engine: any EngineClient, _ window: EngineWindowID) async throws
     -> Void
@@ -87,6 +89,11 @@ public struct EngineHarness {
   public let answerDialog: AnswerDialog?
   /// Makes the page of `id` play sound (rule 17), for example `EngineContract.toneScript` run with a user gesture.
   public let makeAudible: EngineTabAction?
+  /// Makes the page of `id` use exactly these (rule 45). Nil for an engine that cannot (a real engine needs a
+  /// permission and a device for tests).
+  public let useMedia: UseMedia?
+  /// Makes the page of `id` play a video that can go into its own window (rule 45). Nil: not applicable.
+  public let playVideo: EngineTabAction?
   /// Makes an extension close the window (rule 11, #401).
   public let engineCloseWindow: EngineWindowAction?
   /// Shows the page of `id` on screen at a real size, as the shell mounts a window's active tab (rule 18). An engine
@@ -169,7 +176,9 @@ public struct EngineHarness {
               enterFullScreen: EngineTabAction? = nil,
               notifications: NotificationDrivers? = nil,
               raisePagePrompt: RaisePagePrompt? = nil,
-              siteData: SiteDataDrivers? = nil) {
+              siteData: SiteDataDrivers? = nil,
+              useMedia: UseMedia? = nil,
+              playVideo: EngineTabAction? = nil) {
     self.makeEngine = makeEngine; self.pageURL = pageURL; self.settle = settle
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
     self.engineCreateTab = engineCreateTab; self.engineCloseTab = engineCloseTab
@@ -193,6 +202,7 @@ public struct EngineHarness {
     self.notifications = notifications
     self.raisePagePrompt = raisePagePrompt
     self.siteData = siteData
+    self.useMedia = useMedia; self.playVideo = playVideo
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
@@ -298,7 +308,11 @@ public struct EngineHarness {
           throw ContractViolation(description: "no page prompt raised in \(id)")
         }
       },
-      siteData: .inMemory()
+      siteData: .inMemory(),
+      useMedia: { engine, id, use in try inMemory(engine).setMediaUse(id, use) },
+      playVideo: { engine, id in
+        try inMemory(engine).setPlayback(id, TabPlayback(state: .playing, pictureInPicture: .available))
+      }
     )
   }
 
@@ -536,6 +550,14 @@ public struct EngineHarness {
 ///     `openNetworkInspector` opens that tab's tools, in a window of their own where docking is refused, and leaves
 ///     open ones as and where they are; a closed tab opens nothing. That needs `dockedTools`, and which panel is shown
 ///     is for a check by hand. Not applicable to an engine whose `developerCommands` is nil.
+///
+/// 45. Media (#117). A page that starts or stops using the camera, the microphone or a shared screen is reported once
+///     with `.mediaUseChanged` carrying all it uses now, also in `mediaUse`; a new document and a crashed
+///     page use and play nothing.
+///     `media` pauses and continues the page's player and moves its video into its own window and back, each reported
+///     with `.playbackChanged`; a page without a player ignores the commands. A muted page keeps
+///     its state and can be paused. Needs `useMedia`, `playVideo` (one video with sound, over 5 seconds) and
+///     `crashTab`; the commands are not applicable to an engine whose `media` is nil.
 ///     (Rules 30, 40 and 42 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except

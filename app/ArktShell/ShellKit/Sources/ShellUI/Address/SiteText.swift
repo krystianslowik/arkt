@@ -85,6 +85,21 @@ struct SiteText: Equatable {
     fitted(keepsScheme: keepsScheme) { Self.width(of: $0, font: font) <= width }
   }
 
+  /// The width of the name without scheme and path, and of the shortest form that still has the whole domain. 0 for
+  /// text that names no site.
+  func nameWidths(font: NSFont) -> (whole: CGFloat, least: CGFloat) {
+    guard !host.isEmpty else { return (0, 0) }
+    let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+    let domain = domainLabels
+    let whole = Self.width(of: host + port, font: font)
+    guard domain < labels.count else { return (whole, whole) }
+    return (whole, Self.width(of: Self.ellipsis + labels.suffix(domain).joined(separator: ".") + port, font: font))
+  }
+
+  private var domainLabels: Int {
+    PeekRouting.registrableDomain(host).split(separator: ".").count + (host.hasSuffix(".") ? 1 : 0)
+  }
+
   /// The width a one-line label needs for `text`, with the cell's 2 pt inset per side.
   static func width(of text: String, font: NSFont) -> CGFloat {
     ceil((text as NSString).size(withAttributes: [.font: font]).width) + 4
@@ -113,7 +128,7 @@ struct SiteText: Equatable {
     if prefix == scheme, fits(scheme + host + port) { return marked(scheme + host + port) }
 
     let labels = host.split(separator: ".", omittingEmptySubsequences: false)
-    let domain = PeekRouting.registrableDomain(host).split(separator: ".").count + (host.hasSuffix(".") ? 1 : 0)
+    let domain = domainLabels
     func name(_ count: Int) -> String { scheme + Self.ellipsis + labels.suffix(count).joined(separator: ".") + port }
     let most = prefix == scheme ? labels.count - 1 : labels.count
     if let count = Self.largest(from: domain, through: most, where: { fits(name($0)) }) { return marked(name(count)) }

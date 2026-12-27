@@ -13,6 +13,9 @@ extension ShellWindowController {
   func wireTabActions() {
     sidebarController.onMenuAction = { [weak self] action in self?.perform(action) }
     sidebarController.pageURLProvider = { [weak self] node in self?.pageURL(of: node) }
+    sidebarController.pictureInPictureProvider = { [weak self] node in                              // #117
+      self?.pictureInPicture(of: self?.engineTab(of: node)).map { $0 == .active }
+    }
     sidebarController.onEmptyAreaDoubleClick = { [weak self] in self?.newTab(nil) }
     wireTodayBarMenu()                                    // BH-033: the bottom bar's Clear menu (#110)
   }
@@ -69,6 +72,7 @@ extension ShellWindowController {
     case .newTab: newTab(nil)
     case .clearToday(let space): clearToday(space)
     case .toggleMute(let id): toggleMute(id)
+    case .togglePictureInPicture(let id): engineTab(of: id).map(togglePictureInPicture(of:))
     }
   }
 

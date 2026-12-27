@@ -1,4 +1,5 @@
 import AppKit
+import EngineAPI
 import Motion
 
 /// What one window's sidebar draws. The shared source stays as it is: blank and incognito draw no items of it.
@@ -75,6 +76,10 @@ public final class SidebarController {
   public var pinnedNavigatedProvider: (@MainActor (NodeID) -> Bool)?
   /// The address a tab's open page shows, nil without one; the menus' Share goes by it (#362).
   var pageURLProvider: (@MainActor (NodeID) -> URL?)?
+  /// Tabs whose page plays or records (BH-076, #117): a Favorite among them stays loaded past the limit.
+  var nodesInUse: (@MainActor () -> Set<NodeID>)?
+  /// A row menu's Picture in Picture item (#117), as `SidebarOutlineController` asks.
+  var pictureInPictureProvider: (@MainActor (NodeID) -> Bool?)?
   /// A loaded Favorite past the recency limit should unload (BH-049); the window closes its page like the X does.
   public var onFavoriteUnload: (@MainActor (NodeID) -> Void)?
   /// A context menu action of any Space page that has no callback of its own (#105); the window runs it.
@@ -182,6 +187,7 @@ public final class SidebarController {
     view.favorites.faviconProvider = { [weak self] id in self?.favicons[id] }
     view.favorites.onClose = { [weak self] id in self?.onClose?(id) }
     view.favorites.onMenuAction = { [weak self] action in self?.onMenuAction?(action) }
+    view.favorites.mediaUseProvider = { [weak self] id in self?.mediaUse[id] ?? [] }
     view.favorites.pageLoadedProvider = { [weak self] id in self?.loadedNodes.contains(id) ?? false }
     view.favorites.pageURLProvider = { [weak self] id in self?.pageURLProvider?(id) }
     view.favorites.onNodeDragBegan = { [weak self] id in self?.nodeDragBegan(id) }
@@ -596,6 +602,8 @@ public final class SidebarController {
     page.outlineController.faviconProvider = { [weak self] node in self?.favicons[node] }
     page.outlineController.closingProvider = { [weak self] node in self?.closingNodes.contains(node) ?? false }
     page.outlineController.audioProvider = { [weak self] node in self?.audio[node] ?? .silent }
+    page.outlineController.pictureInPictureProvider = { [weak self] node in self?.pictureInPictureProvider?(node) }
+    page.outlineController.mediaUseProvider = { [weak self] node in self?.mediaUse[node] ?? [] }
     page.outlineController.loadedProvider = { [weak self] node in self?.loadedNodes.contains(node) ?? false }
     page.outlineController.pageURLProvider = { [weak self] node in self?.pageURLProvider?(node) }
     page.outlineController.onFolderHover = { [weak self, weak page] folder, hovered in
@@ -826,11 +834,22 @@ public final class SidebarController {
     for page in pages.values { page.outlineController.audioChanged(node: node) }
   }
 
+  /// What each tab's page uses now (#117); a page that uses nothing has no entry.
+  private(set) var mediaUse: [NodeID: TabMediaUse] = [:]
+
+  func setMediaUse(_ use: TabMediaUse, for node: NodeID) {
+    guard (mediaUse[node] ?? []) != use else { return }
+    mediaUse[node] = use.isEmpty ? nil : use
+    for page in pages.values { page.outlineController.mediaUseChanged(node: node) }
+    view.favorites.reload(node: node)
+  }
+
   /// Forgets a node that no longer has a tab (engine tab closed): its loaded state, any current/previous role, its
   /// closing state and sound, and its favicon only when the node itself is gone from the source.
   public func deactivate(node: NodeID) {
     setClosing(node, false)
     setAudio(.silent, for: node)
+    setMediaUse([], for: node)
     if source.node(node) == nil {
       faviconLoader.cancel(node)
       favicons[node] = nil
@@ -907,9 +926,9 @@ public final class SidebarController {
   // MARK: Unloading (BH-049)
 
   /// After an activation loaded a Favorite past the recency limit, asks the window to unload the least recently
-  /// used ones. The current tab, visible panes and held closes never unload. Entries that left Favorites since
-  /// they loaded (dropped on the page, moved into a split) are dropped first, so only Favorites are ever closed;
-  /// held closes are already on their way out and do not count toward the limit.
+  /// used ones. The current tab, visible panes, held closes and pages in use (`nodesInUse`) never unload. Entries
+  /// that left Favorites since they loaded (dropped on the page, moved into a split) are dropped first, so only
+  /// Favorites are ever closed; held closes are already on their way out and do not count toward the limit.
   private func unloadOverflowFavorites() {
     favoriteLoadOrder.removeAll { id in
       if case .favorites? = source.section(containing: id) { false } else { true }
@@ -917,6 +936,7 @@ public final class SidebarController {
     let counted = favoriteLoadOrder.filter { !closingNodes.contains($0) }
     var exempt = visible
     if let current { exempt.insert(current) }
+    if counted.count > FavoritesUnloadPolicy.maximumLoadedFavorites { exempt.formUnion(nodesInUse?() ?? []) }
     for id in FavoritesUnloadPolicy.evictions(loadedOrder: counted, exempt: exempt) {
       onFavoriteUnload?(id)
     }
@@ -953,9 +973,13 @@ public final class SidebarController {
     }
   }
 
+  /// A favicon was decoded or dropped (the media tray shows some of them, #117).
+  var onFaviconDrawn: (@MainActor () -> Void)?
+
   private func reloadFavicon(of node: NodeID) {
     for page in pages.values { page.outlineController.reload(node: node) }
     view.favorites.reload(node: node)
+    onFaviconDrawn?()
   }
 
   /// Tests: returns once every favicon set so far is decoded and shown.
@@ -968,6 +992,7 @@ public final class SidebarController {
     faviconLoader.cancel { source.node($0) == nil }
     loadedNodes = loadedNodes.filter { source.node($0) != nil }
     audio = audio.filter { source.node($0.key) != nil }
+    mediaUse = mediaUse.filter { source.node($0.key) != nil }
     favoriteLoadOrder = favoriteLoadOrder.filter { source.node($0) != nil }
     editPin?.sourceDidChange()                                                       // #363: its node went away
   }

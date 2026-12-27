@@ -252,6 +252,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// Capture (#646); see `+Capture`.
   private(set) lazy var capture = makeCapture()
   private(set) lazy var statusPill = makeStatusPillPresenter()
+  private(set) lazy var mediaTray = makeMediaTray()                 // #117; see `+Media`
   /// The crashed tab view over a page whose process went away (#578).
   private(set) lazy var crashedTabs = makeCrashedTabPresenter()
   /// The loading line on the cards (#649); see `+PageLoading`.
@@ -997,7 +998,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// Events of the tabs of `slot`'s engine window (`observe(window:)`); nil: the one in front.
   func handle(_ event: EngineEvent, in slot: EngineWindowSlot? = nil) {
     let slot = slot ?? frontSlot
-    defer { refreshEmptyPage() }                                    // #1198: once a successor is shown
+    defer { refreshEmptyPage(); refreshMediaTray() }                // #1198: once a successor is shown
     pageLoading.handle(event)                                       // #649: before the map, as a private page has no row
     boosts?.handle(event)                                           // #645
     capture.handle(event)                                           // #646
@@ -1056,6 +1057,9 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     case .pageReplaced:
       refreshBoosts()                                               // #645: its site; the address changed before it
       return
+    case .mediaUseChanged(let tab, _), .playbackChanged(let tab, _):
+      mediaChanged(tab)                                             // #117: before the map: Peeks, private pages
+      return
     default:
       break
     }
@@ -1112,6 +1116,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       break                                                         // routed above, before the row lookup (#581)
     case .pagePromptRequested, .pagePromptChanged, .pagePromptEnded:
       break                                                         // routed above, before the row lookup (#122)
+    case .mediaUseChanged, .playbackChanged:
+      break                                                         // routed above, before the row lookup (#117)
     }
   }
 
@@ -1264,6 +1270,7 @@ extension ShellWindowController: NSMenuItemValidation {
     if let enabled = developerCommands.validate(menuItem) { return enabled }           // #630
     if let enabled = validateCopyLinkMenuItem(menuItem) { return enabled }
     if let enabled = validateShareMenuItem(menuItem) { return enabled }                 // #1171
+    if let enabled = validateMediaMenuItem(menuItem) { return enabled }                 // #117
     if let enabled = validateSplitMenuItem(menuItem) { return enabled }
     if let enabled = validateSpaceMenuItem(menuItem) { return enabled }
     if let enabled = validateSidebarMenuItem(menuItem) { return enabled }

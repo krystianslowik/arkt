@@ -113,11 +113,12 @@ extension SidebarContainerView {
     needsLayout = true
   }
 
-  /// The banner row's frame in this view: tab-row width, `bottomGap` above the bottom bar.
+  /// The banner row's frame in this view: tab-row width, `bottomGap` above the bottom bar or the media tray (#117).
   var bannerRowFrame: NSRect {
     let padding = SidebarMetrics.horizontalPadding
     let height = SidebarBannerMetrics.rowHeight
-    return NSRect(x: padding, y: bottomBar.frame.minY - SidebarBannerMetrics.bottomGap - height,
+    let bottom = bottomBar.frame.minY - mediaTrayReservedHeight - SidebarBannerMetrics.bottomGap
+    return NSRect(x: padding, y: bottom - height,
                   width: max(0, bounds.width - 2 * padding), height: height)
   }
 

@@ -20,6 +20,7 @@ extension ShellWindowController {
       bar.siteDescription = pill?.description
       bar.siteSymbol = pill?.symbol
     }
+    refreshAddressMediaUse()                                        // #117
     refreshPaneSiteGlyphs()                                         // #698: inert while a Peek shows, as these are
     pageInfo.pageDidChange(currentTab: info == nil ? nil : currentTab)
     refreshBoosts()                                                 // #645: the same page, the same Peek

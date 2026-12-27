@@ -182,7 +182,8 @@ struct ShortcutOwnershipTests {
     #expect(readOnly == ["Undo", "Redo", "Cut", "Copy", "Paste", "Select All"])
     #expect(families == [.sidebarItem: 8, .lastSidebarItem: 1, .splitPane: 4])
     #expect(hidden.sorted() == ["Back", SettingsWindowController.cycleTitle, "Developer Tools", "Forward",
-                                "Next Tab", "Previous Tab", "Zoom In"].sorted())
+                                "Next Tab", "Previous Tab", "Zoom In",
+                                "Enter Picture in Picture"].sorted())     // until the engine can (#117)
     #expect(ShortcutCatalog.definitions(from: menu).map(\.id.rawValue) == rebindable)
   }
 
