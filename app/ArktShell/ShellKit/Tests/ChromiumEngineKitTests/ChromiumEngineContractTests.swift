@@ -47,7 +47,7 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 70)
+    #expect(names.count == 72)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
     #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...28).union([32, 34, 39, 43]))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))

@@ -26,6 +26,10 @@ final class GatedHistory: EngineBrowsingHistory {
     for reader in waiting { reader.resume() }
   }
 
+  func releaseFirst() {
+    if !held.isEmpty { held.removeFirst().resume() }
+  }
+
   private func hold() async { await withCheckedContinuation { held.append($0) } }
 
   func visits(matching query: BrowsingHistoryQuery, after: BrowsingVisit?, limit: Int) async throws
@@ -44,10 +48,10 @@ final class GatedHistory: EngineBrowsingHistory {
     if failsDeletions { throw BrowsingHistoryError.unavailable }
     try await memory.delete(visits, source: source)
   }
-  func delete(matching query: BrowsingHistoryQuery) async throws {
+  func delete(matching query: BrowsingHistoryQuery, listedAt: Date?) async throws {
     if holdsDeletions { await hold() }
     if failsDeletions { throw BrowsingHistoryError.unavailable }
-    try await memory.delete(matching: query)
+    try await memory.delete(matching: query, listedAt: listedAt)
   }
   func favicons(of pages: [URL]) async -> [URL: Data] {
     iconRequests += pages
@@ -574,6 +578,94 @@ final class HistoryInLibraryTests: XCTestCase {
     let left = try await memory.visits(matching: .init(), after: nil, limit: 9).visits.map(\.title)
     XCTAssertEqual(left, ["a", "b", "d", "e"])
     XCTAssertTrue(said.contains("1 page deleted"), "\(said)")
+  }
+
+  /// Asks to delete the day `title` names and confirms; `beforeYes` runs while the sheet asks.
+  private func deleteDay(_ title: String, beforeYes: () async throws -> Void = {}) async throws -> String {
+    let index = try row(title)
+    let day: HistoryDay? = if case .day(let day) = section.entries[index] { day } else { nil }
+    section.askToDelete(try XCTUnwrap(day))
+    await section.pendingCount?.value
+    let view = try XCTUnwrap(section.deleteDaySheet?.sheet.view)
+    let words = view.paragraphFields[0].stringValue
+    try await beforeYes()
+    view.primaryButton.performClick(nil)
+    await suspendUntil("the day is deleted") { section.deleteDaySheet == nil && section.isSettled }
+    await section.pendingLoad?.value
+    return words
+  }
+
+  /// Another window opens pages after the list was read: before the user asks, and while the sheet asks.
+  func testDeleteDayLeavesVisitsMadeAfterTheListWasRead() async throws {
+    visit("a", hoursAgo: 1)
+    visit("b", hoursAgo: 2)
+    visit("c", hoursAgo: 17)
+    await open()
+    history.holdsReads = true
+    visit("a", hoursAgo: -0.1)
+    visit("new", hoursAgo: -0.1)
+    await suspendUntil("the list is read again") { history.held.count == 1 }
+    let words = try await deleteDay("Today") {
+      history.holdsReads = false
+      history.release()
+      await section.pendingLoad?.value
+      XCTAssertEqual(Set(lines), ["Today", "a", "new", "b", "Yesterday", "c"], "the new list is on screen")
+      visit("newer", hoursAgo: -0.2)
+    }
+    XCTAssertTrue(words.hasPrefix("2 pages "), words)
+    XCTAssertTrue(said.contains("2 pages deleted"), "\(said)")
+    XCTAssertEqual(Set(lines), ["Today", "a", "new", "newer", "Yesterday", "c"])
+    let old = DateInterval(start: ArchiveRow.sampleNow.addingTimeInterval(-3 * 3_600), end: ArchiveRow.sampleNow)
+    let left = try await memory.count(matching: .init(interval: old))
+    XCTAssertEqual(left, 0, "the visits the user saw are gone, also the one to a page visited again")
+  }
+
+  /// The time counts from which the list was asked for, not from which it came.
+  func testDeleteDayLeavesAVisitMadeWhileTheListWasRead() async throws {
+    visit("a", hoursAgo: 1)
+    await open()
+    var clock = ArchiveRow.sampleNow
+    section.now = { clock }
+    history.holdsReads = true
+    visit("b", hoursAgo: 0.5)
+    await suspendUntil("the list is read") { history.held.count == 1 }
+    visit("new", hoursAgo: -0.01)
+    clock += 60
+    history.releaseFirst()
+    await suspendUntil("the list came") { lines == ["Today", "b", "a"] }
+    let words = try await deleteDay("Today") {
+      history.holdsReads = false
+      history.release()
+      await section.pendingLoad?.value
+    }
+    XCTAssertTrue(words.hasPrefix("2 pages "), words)
+    XCTAssertEqual(lines, ["Today", "new"])
+  }
+
+  /// Visits made while the clock ran ahead: the user sees them on the day and wants them gone.
+  func testDeleteDayTakesVisitsDatedInTheFuture() async throws {
+    visit("a", hoursAgo: 1)
+    visit("ahead", hoursAgo: -1)
+    visit("tomorrow", hoursAgo: -24)
+    visit("c", hoursAgo: 17)
+    await open()
+    let titles = lines
+    let words = try await deleteDay("Today")
+    XCTAssertTrue(words.hasPrefix("2 pages "), words)
+    XCTAssertEqual(lines, titles.filter { !["Today", "a", "ahead"].contains($0) })
+    _ = try await deleteDay(try XCTUnwrap(lines.first))
+    XCTAssertEqual(lines, ["Yesterday", "c"], "a day that has not come yet")
+  }
+
+  /// A search finds and marks a title by its plain letters.
+  func testASearchByPlainLettersFindsATitleWithOthers() async throws {
+    visit("a", title: "Trams of \u{141}\u{F3}d\u{17A}")
+    visit("b", title: "Trams")
+    await open()
+    section.setSearchText("lodz")
+    await section.pendingLoad?.value
+    XCTAssertEqual(lines, ["Today", "Trams of \u{141}\u{F3}d\u{17A}"])
+    XCTAssertEqual(section.resultsLabel.stringValue, "1 result")
   }
 
   /// One page visited here and imported on the same day: deleted under Imported, the visit made here stays.

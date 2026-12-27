@@ -44,6 +44,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case uninstallRemovesTheExtensionFromEveryWindow
   // Rule 28 (#631)
   case loadedPagesAreListedNewestFirst, privatePagesNeverReachTheHistory, deletingTakesOnlyWhatWasNamed
+  case deletingLeavesWhatCameAfterTheList, titlesAreFoundByPlainLetters
   // Rule 32 (#616, #629)
   case cookieBlockingIsReadBackAndResetForgetsTheChoice, safeBrowsingIsReadBackAndResetForgetsTheChoice
   case defaultPermissionsAreReadBackAndRefuseAllow
@@ -109,7 +110,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .pageInfoNamesTheSiteItShows, .permissionChangeIsReadBackAndResetRestoresTheDefault,
          .permissionChangeRaisesTheReloadInfobarOnce: 26
     case .uninstallRemovesTheExtensionFromEveryWindow: 27
-    case .loadedPagesAreListedNewestFirst, .privatePagesNeverReachTheHistory, .deletingTakesOnlyWhatWasNamed: 28
+    case .loadedPagesAreListedNewestFirst, .privatePagesNeverReachTheHistory, .deletingTakesOnlyWhatWasNamed,
+         .deletingLeavesWhatCameAfterTheList, .titlesAreFoundByPlainLetters: 28
     case .cookieBlockingIsReadBackAndResetForgetsTheChoice, .safeBrowsingIsReadBackAndResetForgetsTheChoice,
          .defaultPermissionsAreReadBackAndRefuseAllow: 32
     case .selectionIsReported: 34
@@ -192,6 +194,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .loadedPagesAreListedNewestFirst: try await EngineContract.loadedPagesAreListedNewestFirst(h)
     case .privatePagesNeverReachTheHistory: try await EngineContract.privatePagesNeverReachTheHistory(h)
     case .deletingTakesOnlyWhatWasNamed: try await EngineContract.deletingTakesOnlyWhatWasNamed(h)
+    case .deletingLeavesWhatCameAfterTheList: try await EngineContract.deletingLeavesWhatCameAfterTheList(h)
+    case .titlesAreFoundByPlainLetters: try await EngineContract.titlesAreFoundByPlainLetters(h)
     case .cookieBlockingIsReadBackAndResetForgetsTheChoice:
       try await EngineContract.cookieBlockingIsReadBackAndResetForgetsTheChoice(h)
     case .safeBrowsingIsReadBackAndResetForgetsTheChoice:
