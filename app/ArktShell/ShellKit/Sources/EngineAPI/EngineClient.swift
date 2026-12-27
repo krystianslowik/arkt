@@ -247,6 +247,10 @@ public protocol EngineClient: AnyObject {
   /// Browser debug URLs (`chrome://gpucrash` and the like) stay unreachable unless the engine runs with
   /// `--arkt-engine-test-api`. Default: `navigate(_:to:)`, for an engine with no address-bar transition.
   func navigateFromAddressBar(_ id: TabID, to url: URL)
+  /// `navigateFromAddressBar(_:to:)`, telling a web search from a typed address (#819). `isSearch`: the user typed
+  /// words or picked a suggestion and `url` is the search made from them, which Chrome's omnibox records as generated,
+  /// not as an address the user typed. Default: the call without the flag.
+  func navigateFromAddressBar(_ id: TabID, to url: URL, isSearch: Bool)
   func reload(_ id: TabID)
   /// Moves one entry back in the tab's history (Toolbar Back); no-op when there is none (contract rule 7).
   func goBack(_ id: TabID)
@@ -340,6 +344,12 @@ public protocol EngineClient: AnyObject {
   /// panel. Default: nil.
   var siteSettings: (any EngineSiteSettings)? { get }
 
+  // MARK: Browsing history (#631, EngineBrowsingHistory.swift)
+
+  /// The profile's history; nil for an engine whose history the shell cannot read: the Library's History section then
+  /// shows its placeholder. Default: nil.
+  var browsingHistory: (any EngineBrowsingHistory)? { get }
+
   /// Ordered, main-thread delivery of every event. Delivery is synchronous, except that an
   /// event emitted from inside a handler is queued behind the event being delivered, so it
   /// arrives after the call that caused it returns. During queued delivery `snapshot(of:)`
@@ -375,6 +385,7 @@ public protocol EngineClient: AnyObject {
 
 extension EngineClient {
   public func navigateFromAddressBar(_ id: TabID, to url: URL) { navigate(id, to: url) }
+  public func navigateFromAddressBar(_ id: TabID, to url: URL, isSearch: Bool) { navigateFromAddressBar(id, to: url) }
 
   public func focusPage(of id: TabID) {
     guard let view = contentView(for: id) else { return }

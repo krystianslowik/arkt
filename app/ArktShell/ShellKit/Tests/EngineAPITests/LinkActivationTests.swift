@@ -13,6 +13,7 @@ struct LinkActivationTests {
     let cardView = NSView()
     var forward: EngineCommandForwarding?
     var onCloseRequested: (@MainActor () -> Void)?
+    let isPrivate = false
     var decision: EngineLinkDecision = .navigate
     var activations: [EngineLinkActivation] = []
     var keys: [(UInt16, TabID?)] = []

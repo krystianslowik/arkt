@@ -142,8 +142,10 @@ moving to it. Its history comes with it. The source tab stays where it was in th
 
 The source tab and the Peek become a Split View: the source on the left, the Peek on the right, focus in the Peek
 (BH-117, BH-148). Both cards slide into their panes together. The sidebar row becomes a split row. If the source tab
-is already in a split with room, the Peek joins that split to the right of the source pane. If the split is full
-(four panes, BH-116), the control is disabled and its tooltip reads "Split View is full".
+is already in a split with room, the Peek joins that split to the right of the source pane, and every pane makes room.
+A pane narrower than its new share keeps its width on the way and gets the rest when the split shows: its page is not
+resized before that. If the split is full (four panes, BH-116), the control is disabled and its tooltip reads "Split
+View is full".
 
 ### Drag to dismiss (GS-022)
 
@@ -178,7 +180,8 @@ with the Peek over the whole content area.
   shown. Coming back puts back the mute it had, so a Peek the user muted stays muted. Video keeps running muted
   (pausing it would need the page). PARITY(NEEDS-RUNTIME-CHECK).
 - The source tab closing or archived while its Peek is hidden closes the Peek too; Cmd-Shift-T brings both back
-  together.
+  together. While the hidden page plays, muted as it is, auto-archive, Clear and Close Oldest spare the source, as if it
+  played itself (BH-076, #117). An extension that activates the hidden page shows its source with the Peek over it.
 - Tab Handoff (#300) moving the source's page to another window closes its Peek, shown or hidden, in the window it
   was in, onto that window's reopen stack; the Peek does not move with the page.
 - Window resize while a Peek is open: the Peek frame follows the layout directly, without animation.
@@ -199,7 +202,9 @@ the card's mask bounds (Core Animation, on the render server), never through the
 keeps its old size during the motion, anchored at the top center, and is resized once, at rest. Where the card grows,
 the plate behind the page (the page's background color) fills the new space. The Toolbar strip stays with the page and
 has no motion of its own; turning the Toolbar on or off under an open Peek resizes its page at once. Springs are retargeted, never restarted:
-an Esc during the open picks up the card's current position and velocity (prototype: Play > Interrupt).
+an Esc during the open picks up the card's current position and velocity (prototype: Play > Interrupt). An Esc while the
+Peek moves into its tab or pane turns every card around from where it is: the Peek is open again and nothing was added
+(#563).
 
 | Transition | Card | Around it | Preset |
 |---|---|---|---|
@@ -233,7 +238,7 @@ at 120 ms) at 150.
 
 | Key | Action | Rule |
 |---|---|---|
-| Esc | Goes to the page first; when the page uses it, the next Esc closes the Peek; otherwise it closes the Peek | KB-039, KB-078 |
+| Esc | Goes to the page first; when the page uses it, the next Esc closes the Peek; otherwise it closes the Peek. On the way into a tab or a pane it brings the Peek back | KB-039, KB-078 |
 | Cmd-W | Close the Peek | KB-078 |
 | Cmd-O | Open as Tab | KB-076 |
 | Cmd-Shift-T, Cmd-Z | Reopen the last closed Peek | KB-010, KB-011, KB-079 |

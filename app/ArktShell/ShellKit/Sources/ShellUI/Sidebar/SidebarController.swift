@@ -1,4 +1,5 @@
 import AppKit
+import Motion
 
 /// What one window's sidebar draws. The shared source stays as it is: blank and incognito draw no items of it.
 public enum SidebarPresentation: Equatable, Sendable {
@@ -484,12 +485,13 @@ public final class SidebarController {
 
   /// The sidebar chrome's flavor. While the theme creator is open, a tone flip that is not a live drag (a preset,
   /// adding or removing a colour) cross-fades the sidebar 0.2 s (#410); Reduce Motion flips at once.
-  private func setChromeFlavor(_ flavor: ThemeFlavor) {
-    if flavor != view.flavor, themeCreator != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+  func setChromeFlavor(_ flavor: ThemeFlavor) {
+    if flavor != view.flavor, themeCreator != nil, !themeCreatorReducesMotion(),
        let layer = view.layer {
       let fade = CATransition()
       fade.type = .fade
       fade.duration = ThemeCreatorMotion.toneFlipDuration
+      fade.timingFunction = MotionCurve.strongEaseOut.timingFunction
       layer.add(fade, forKey: kCATransition)
     }
     view.setFlavor(flavor)

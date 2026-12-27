@@ -18,7 +18,10 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public func importCookies(_ batch: [ArcCookie]) async -> ImportWriteResult { imports.record(batch) }
   public func importPasswords(_ batch: [ArcLogin]) async -> ImportWriteResult { imports.record(batch) }
   public func importHistory(_ batch: [ImportedHistoryEntry], after watermark: Date?) async -> ImportWriteResult {
-    imports.record(batch, after: watermark)
+    let held = imports.visits.count
+    let result = imports.record(batch, after: watermark)
+    pageHistory.record(imports.visits[held...])
+    return result
   }
   public func importBookmarks(_ batch: [BookmarkRecord]) async -> ImportWriteResult { imports.record(batch) }
   /// Pretend Web Store ids the stub reports as "not available from the Web Store" (#513).
@@ -75,6 +78,9 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Page info (#582, InMemoryEngine+PageInfo.swift): each origin's permission exceptions, the connections and site
   /// data tests set, and each `openSiteSettings` call.
   var siteExceptions: [String: [SitePermissionKind: PermissionSetting]] = [:]
+  /// Test hook: the browser's default for Auto Picture in Picture (#651); nil for an engine without that setting.
+  public var defaultAutoPictureInPicture: Bool?
+  var autoPictureInPictureExceptions: [String: Bool] = [:]
   var connectionOverrides: [TabID: (connection: PageConnection, certificate: CertificateSummary?)] = [:]
   var siteDataByOrigin: [String: SiteData?] = [:]
   /// Tabs whose page info changed a setting since their panel last closed: each gets the reload infobar on close.
@@ -82,6 +88,11 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public internal(set) var openedSiteSettings: [(origin: String, tab: TabID)] = []
   /// Test hook: false for an engine without page info, whose `siteSettings` is nil.
   public var offersSiteSettings = true
+  /// The history (#631, contract rule 28); a test may seed it and set its clock.
+  public let pageHistory = MemoryBrowsingHistory()
+  /// Test hook: true for an engine whose history the shell can read. Off, as in Chromium until its half exists (#631).
+  public var offersBrowsingHistory = false
+  public var browsingHistory: (any EngineBrowsingHistory)? { offersBrowsingHistory ? pageHistory : nil }
   /// Tabs whose page info panel is open, from `pageInfoDidOpen(tab:)` until `pageInfoDidClose(tab:)` (#782).
   public internal(set) var openPageInfoPanels: Set<TabID> = []
 
@@ -197,14 +208,18 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   }
 
   /// Address-bar navigations (#784), in order.
-  public private(set) var addressBarNavigations: [(tab: TabID, url: URL)] = []
+  public private(set) var addressBarNavigations: [(tab: TabID, url: URL, isSearch: Bool)] = []
 
   /// Loads as `navigate(_:to:)` does and records the call in `addressBarNavigations`. This engine has no history
   /// service and no debug URLs, so the transition changes nothing else: the same URL leaves the history alone either
   /// way (Chromium replaces the entry), a new one drops the forward list.
   public func navigateFromAddressBar(_ id: TabID, to url: URL) {
+    navigateFromAddressBar(id, to: url, isSearch: false)
+  }
+
+  public func navigateFromAddressBar(_ id: TabID, to url: URL, isSearch: Bool) {
     guard snapshots[id] != nil else { return }
-    addressBarNavigations.append((id, url))
+    addressBarNavigations.append((id, url, isSearch))
     navigate(id, to: url)
   }
 
@@ -627,12 +642,14 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public func setDocumentTitle(_ id: TabID, _ title: String) {
     guard let current = snapshots[id], current.title != title else { return }
     snapshots[id]?.title = title
+    noteInHistory(id, title: title)
     hub.emit(.titleChanged(id, title))
   }
 
   /// Test hook: completes the pending load the way a real engine would.
   public func finishLoad(_ id: TabID, title: String, favicon: Data? = nil) {
     guard let current = snapshots[id] else { return }
+    noteInHistory(id, title: title, favicon: favicon)
     if current.title != title {
       snapshots[id]?.title = title
       hub.emit(.titleChanged(id, title))
@@ -786,6 +803,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     snapshots[id]?.url = url
     if let title, !title.isEmpty { snapshots[id]?.title = title }
     snapshots[id]?.isLoading = true
+    if reachesHistory(id) { pageHistory.record(url, title: title ?? "") }
     hub.emit(.urlChanged(id, url))
     if !previous.isLoading { hub.emit(.loadingChanged(id, isLoading: true)) }
     if previous.url?.host() != url.host(), previous.faviconData != nil {
@@ -793,6 +811,18 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
       hub.emit(.faviconChanged(id, nil))
     }
     reportHistory(id)
+  }
+
+  /// Not a page of a private window (rule 28).
+  private func reachesHistory(_ id: TabID) -> Bool {
+    snapshots[id]?.window.flatMap { hosts[$0] }?.isPrivate == false
+  }
+
+  /// The page's title or icon for its visits.
+  private func noteInHistory(_ id: TabID, title: String? = nil, favicon: Data? = nil) {
+    guard reachesHistory(id), let url = snapshots[id]?.url else { return }
+    if let title { pageHistory.setTitle(title, of: url) }
+    if let favicon { pageHistory.setFavicon(favicon, of: url) }
   }
 
   /// Syncs `canGoBack` / `canGoForward` with the history and emits `.historyChanged` only on a change (rule 8).

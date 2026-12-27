@@ -71,10 +71,10 @@ final class LittleArktQuitTests: XCTestCase {
 
   /// The steps of a quit up to its question, as both builds take them.
   private func askToQuit(warns: Bool = false) async -> QuitWarningGate.Decision {
-    let decision = gate.begin(warns: warns, hasUnsaved: quit.hasUnsavedEntries)
+    let decision = gate.begin(.init(warns: warns, hasUnsaved: quit.hasUnsavedEntries))
     guard decision == .save else { return decision }
     await quit.saveBeforeQuestion()
-    return gate.saved(isUnsaved: archive.hasFailedSave, warns: warns)
+    return gate.saved(isUnsaved: archive.hasFailedSave, .init(warns: warns))
   }
 
   private func cancel() {
@@ -110,7 +110,7 @@ final class LittleArktQuitTests: XCTestCase {
 
     let decision = await askToQuit()
 
-    XCTAssertEqual(decision, .ask(.unsavedChanges), "nothing else is unsaved")
+    XCTAssertEqual(decision, .ask(.unsavedChanges(downloads: 0)), "nothing else is unsaved")
   }
 
   func testCancelLeavesNoEntryAndTheNextQuitAsksAgain() async throws {
@@ -129,7 +129,7 @@ final class LittleArktQuitTests: XCTestCase {
 
     await store.setFailsAdds(true)
     let decision = await askToQuit()
-    XCTAssertEqual(decision, .ask(.unsavedChanges))
+    XCTAssertEqual(decision, .ask(.unsavedChanges(downloads: 0)))
     XCTAssertEqual(archive.pendingItems.count, 1)
   }
 
@@ -156,11 +156,11 @@ final class LittleArktQuitTests: XCTestCase {
     var saved: Sidebar?
     _ = try source.addTab(url: URL(string: "arkt-test://page/New")!, title: "New", in: .today(space))
 
-    XCTAssertEqual(gate.begin(warns: false, hasUnsaved: quit.hasUnsavedEntries), .save)
+    XCTAssertEqual(gate.begin(.init(hasUnsaved: quit.hasUnsavedEntries)), .save)
     await quit.saveBeforeQuestion()
     if await archive.flushPendingAdds() { saved = source.sidebar }         // `SidebarAutosaver.beforeSave`
     XCTAssertEqual(saved, source.sidebar)
-    XCTAssertEqual(gate.saved(isUnsaved: archive.hasFailedSave, warns: false), .ask(.unsavedChanges))
+    XCTAssertEqual(gate.saved(isUnsaved: archive.hasFailedSave, .init()), .ask(.unsavedChanges(downloads: 0)))
     XCTAssertEqual(gate.reply(confirmed: true), .proceed)
 
     _ = try source.addTab(url: URL(string: "arkt-test://page/Newer")!, title: "Newer", in: .today(space))
@@ -208,7 +208,7 @@ final class LittleArktQuitTests: XCTestCase {
   func testCancelOnTheQuitWarningTakesTheEntryOutOfTheStore() async throws {
     let (little, _, _) = try openPopup()
     let decision = await askToQuit(warns: true)
-    XCTAssertEqual(decision, .ask(.quit))
+    XCTAssertEqual(decision, .ask(.quit(windowIsOpen: true)))
     var stored = await storedURLs()
     XCTAssertEqual(stored, [popupURL], "fixture: written before the question")
 

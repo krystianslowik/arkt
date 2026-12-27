@@ -80,6 +80,18 @@ final class ArcImportTests: ArktUITestCase {
     try assertArcCopyUnchanged(checksums, in: sandbox)
   }
 
+  func test_E_launchRemovesTheCopyOfAnImportThatWasCutShort() throws {
+    let sandbox = try Sandbox()
+    let scratch = sandbox.root.appendingPathComponent("scratch", isDirectory: true)
+    // Named as the app names it (`ArcProfileSnapshot`), by a process number that nobody has.
+    let leftover = scratch
+      .appendingPathComponent("arkt-arc-snapshot-\(Int32.max)-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: true)
+    try Data("x".utf8).write(to: leftover.appendingPathComponent("History"))
+    _ = try launch(sandbox, extraEnv: ["ARKT_SCRATCH_DIR": scratch.path])
+    XCTAssertTrue(Waits.until("the leftover copy to go") { !FileManager.default.fileExists(atPath: leftover.path) })
+  }
+
   /// With an empty Arc directory the availability check can only answer false, and the launch default is false,
   /// so the menu item the app validates is disabled whichever answer it read; the empty state offers no import.
   func test_E_importMenuDisabledWithoutArcData() throws {

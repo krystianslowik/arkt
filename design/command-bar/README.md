@@ -214,7 +214,8 @@ Hold Control alone, type the name of a menu command, press Return. The maintaine
   before the bar opened, not for the bar's own field, so it is read before that field takes the focus. It is asked again just before
   the command runs: one that cannot be used any more (Stop, when the page has loaded) beeps and does nothing. The bar closes and gives the focus back first; then the command runs,
   exactly as from the menu, with its own question if it has one.
-- **Matching**: every typed word starts a word of the name, ignoring case and diacritics. The names of menus do not match.
+- **Matching**: every typed word starts a word of the name, ignoring case and diacritics, and "zolw" finds "żółw" (#1262: ł, ø, đ, ħ, ı, æ, œ and ß count as l, o, d, h, i, ae, oe
+  and ss; never in an address). The names of menus do not match.
 - **Order**: names that begin with the text, then names last used, then the order in the menu bar.
 - **At most 3 rows.** Further matches are not shown and nothing says so: one more word is faster than a longer list, as in every other group.
 - **Row**: the `command` symbol, the name with the match in 600, the menus it is in as secondary text, and its shortcut in 12
@@ -362,7 +363,9 @@ Settled while building, where this document was silent:
 - **Removed with the hybrid.** The search-suggestion privacy notice (BH-113) and its dismissed setting, decided in the
   build for the maintainer to confirm: nothing is sent to a search engine yet. The notice returns with a real
   suggestion fetcher.
-- **Right to left.** The row layout does not mirror yet (#1001); CJK truncates correctly.
+- **Right to left** (#1001). In a right-to-left interface the whole bar mirrors: the field row, the rows, the group
+  headers, the scroller and Little Arkt's lookup. An address always reads from left to right. A right-to-left title in
+  a left-to-right interface moves nothing and is cut at its own end. Built: `screens/built-rtl-*`.
 - **History times.** "Now", "12 min", "3 h" today, then "Yesterday", the weekday within the last week, then a short date
   (decided in the review of #1000).
 - **Reload row and remove button** (decided in the review of #1000): Cmd-L leads with a Reload row instead of a hidden

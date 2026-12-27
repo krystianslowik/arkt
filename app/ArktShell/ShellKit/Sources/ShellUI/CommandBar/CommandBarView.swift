@@ -175,6 +175,7 @@ class CommandBarView: NSView {
     scrollView.contentView.postsBoundsChangedNotifications = true
     NotificationCenter.default.addObserver(self, selector: #selector(listDidScroll(_:)),
                                            name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
+    applyDirection()
     apply(flavor: .dark)
   }
 
@@ -232,9 +233,13 @@ class CommandBarView: NSView {
     if let shown = shownPlaceholder, shown == (text, flavor, drawsIncreasedContrast) { return }
     shownPlaceholder = (text, flavor, drawsIncreasedContrast)
     let color = drawsIncreasedContrast ? ShellTokens.commandBarSecondaryText : ShellTokens.commandBarTertiaryText
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.alignment = field.alignment
+    paragraph.lineBreakMode = .byClipping
     field.placeholderAttributedString = NSAttributedString(string: text, attributes: [
       .font: ShellType.commandInput.font,
       .foregroundColor: color.resolve(flavor).nsColor(),
+      .paragraphStyle: paragraph,
     ])
   }
 
@@ -296,13 +301,14 @@ class CommandBarView: NSView {
     innerEdge.frame = bounds
     CATransaction.commit()
 
-    magnifier.frame = NSRect(x: g.edgeInset, y: (g.inputHeight - g.iconSize) / 2, width: g.iconSize, height: g.iconSize)
+    magnifier.frame = placed(NSRect(x: g.edgeInset, y: (g.inputHeight - g.iconSize) / 2, width: g.iconSize,
+                                    height: g.iconSize))
     let fieldX = fieldTextStart - g.labelInset
     let baseline = ControlStyle.baseline(height: g.inputHeight, capHeight: ShellType.commandInput.font.capHeight,
                                          scale: scale)
-    field.frame = NSRect(x: fieldX, y: baseline - field.firstBaselineOffsetFromTop,
-                         width: max(0, bounds.width - g.edgeInset + g.labelInset - fieldX),
-                         height: ceil(field.intrinsicContentSize.height))
+    field.frame = placed(NSRect(x: fieldX, y: baseline - field.firstBaselineOffsetFromTop,
+                                width: max(0, bounds.width - g.edgeInset + g.labelInset - fieldX),
+                                height: ceil(field.intrinsicContentSize.height)))
 
     let hasResults = bounds.height > g.inputHeight
     divider.isHidden = !hasResults
@@ -315,6 +321,26 @@ class CommandBarView: NSView {
     placeScroller()
   }
 
+  /// A right-to-left interface mirrors the bar (#1001): the field starts at the right, after the magnifier, and the
+  /// scroller goes to the left. The rows take the bar's direction when they are filled.
+  override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+    didSet { if userInterfaceLayoutDirection != oldValue { applyDirection() } }
+  }
+
+  /// The field starts at the side the bar starts on; what is typed keeps its own direction.
+  private func applyDirection() {
+    field.alignment = userInterfaceLayoutDirection == .rightToLeft ? .right : .left
+    field.baseWritingDirection = .natural
+    shownPlaceholder = nil
+    refreshPlaceholder()
+    needsLayout = true
+  }
+
+  /// `rect`, measured from the left edge of the panel, or its mirror image in a right-to-left interface.
+  func placed(_ rect: CGRect) -> CGRect {
+    CommandBarGeometry.placed(rect, in: bounds.width, direction: userInterfaceLayoutDirection)
+  }
+
   /// Where the field's text starts from the panel's edge.
   var fieldTextStart: CGFloat { CommandBarGeometry.textStart }
 
@@ -324,6 +350,7 @@ class CommandBarView: NSView {
   func placeScroller() {
     let clip = scrollView.contentView.bounds
     scroller.place(scrollView.isHidden ? nil : CommandBarGeometry.scroller(
-      panel: bounds.size, contentHeight: table.frame.height, visibleHeight: clip.height, offset: clip.minY))
+      panel: bounds.size, contentHeight: table.frame.height, visibleHeight: clip.height, offset: clip.minY)
+      .map(placed))
   }
 }
