@@ -396,6 +396,8 @@ final class CaptureTests: XCTestCase {
     let work = try XCTUnwrap(capture.work)
     engine.crash(try XCTUnwrap(controller.currentTab), status: .crashed)
     XCTAssertFalse(capture.isCapturing)
+    engine.holdsFullPageParts = false              // a capture that went on would come to its end here
+    engine.finishFullPagePart()
     await work.value
     XCTAssertNil(pasteboard.data(forType: .png))
     XCTAssertTrue(files().isEmpty)
