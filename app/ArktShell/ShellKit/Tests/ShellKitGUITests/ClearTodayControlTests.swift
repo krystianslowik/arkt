@@ -369,7 +369,7 @@ final class ClearTodayControlTests: XCTestCase {
       controller.onArchive = { ids in _ = source.archive(ids, reason: .manual, at: ClearTodayControlTests.now) }
     }
     let controller = set.openWindow(opensFirstTab: false)
-    defer { controller.window?.orderOut(nil) }
+    defer { controller.close() }
     controller.showWindow(nil)
     controller.activate(node: today[2])
     let motion = try XCTUnwrap(controller.sidebarController.currentPage?.outlineController.todayClear)
