@@ -46,7 +46,8 @@ tinted with a mustard fill at 35 % (`accent` 0.35, radius 3). It is a fill, neve
 
 ## Delete
 
-- Delete (the key) removes the selected rows.
+- Delete (the key) removes the selected rows: every visit to those pages on that day, also one made after the list was
+  read, because the user named the page.
 - Nothing goes that the search or the Show filter hides (decided 2026-12-26). Under Imported, a visit to the same page
   made on this Mac stays; Delete Day during a search removes the day's results only, and its sheet counts those and adds
   "Pages that the current search or filter hides stay."

@@ -154,7 +154,8 @@ This matches the `EngineBrowsingHistory` protocol being built for #631, once its
   unless `matching_algorithm` is set to [`ALWAYS_PREFIX_SEARCH`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/query_parser/query_parser.h#34); set it, because the
   list filters while the user types. Case is ignored, accents are not. In titles they have to be, as in every search of
   the app (`SearchText.fold`, rule 28), so the engine folds titles and the typed text itself; addresses stay as they
-  are. (read in source)
+  are. (read in source) Chromium compares titles as they are, so this can mean going through all of them, for the list and
+  again for each count. Measure it on a long history (50,000 visits) before it ships.
 - **A list grows old.** `delete(matching:listedAt:)` leaves visits from `listedAt` on. A delete by page and day has to
   cut the day there.
 - **A dropped task never answers.** If the database could not be opened, the task is deleted without
