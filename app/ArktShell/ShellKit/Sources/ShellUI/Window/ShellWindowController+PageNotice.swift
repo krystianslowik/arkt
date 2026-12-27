@@ -22,6 +22,7 @@ extension ShellWindowController {
       case .reload, .closeTab: break                       // the crashed tab presenter's
       }
     }
+    view.onStep = { [weak self] step in self?.firstPage?.press(step) }
   }
 
   // MARK: Nothing open
@@ -32,12 +33,17 @@ extension ShellWindowController {
           lifecycle.nodeToReshow == nil, !isClosed, !isWindowCloseRequested else { return nil }
     if isPrivateWindow { return .privateWindow(sidebarController.presentation) }
     if let profileWait { return profileWait.hasFailed ? profileFailure(of: profileWait) : nil }      // #101
-    return currentSpace.flatMap { sidebar.space($0) }.map { .emptySpace(name: $0.title) }
+    let space = currentSpace.flatMap { sidebar.space($0) }
+    if let firstPage, !firstPage.state.rows.isEmpty {
+      return space.map { .firstPage(space: $0.title, isFinished: firstPage.state.isFinished) }
+    }
+    return space.map { .emptySpace(name: $0.title) }
   }
 
   /// Shows the page of an empty Space or private window while the card is blank, and takes it away with the first
   /// page. Does nothing while a change of pages is under way: its end asks again.
   func refreshEmptyPage() {
+    if firstPage != nil, hasOpenPage { firstPage = nil }              // #1050: gone for good
     guard pageChangeDepth == 0 else { return }
     let card = rootView.card
     let shown = (card.pageOverlayView as? PageNoticeView).flatMap { $0.tab == nil ? $0 : nil }
@@ -47,14 +53,22 @@ extension ShellWindowController {
     }
     let theme = noticeTheme(for: nil)
     if let shown {
+      let wasFirstPage = shown.stepList != nil
       shown.kind = kind
       shown.show(theme: theme)
+      showSteps(on: shown, animated: wasFirstPage)
     } else {
       let view = PageNoticeView(kind, theme: theme)
       emptyPagesMade += 1
       wireNotice(view)
+      showSteps(on: view, animated: false)
       card.setPageOverlay(view)
     }
+  }
+
+  private func showSteps(on view: PageNoticeView, animated: Bool) {
+    guard case .firstPage = view.kind, let firstPage else { return }
+    view.showSteps(firstPage.state, canImport: firstPage.canImport, animated: animated)
   }
 
   // MARK: Theme

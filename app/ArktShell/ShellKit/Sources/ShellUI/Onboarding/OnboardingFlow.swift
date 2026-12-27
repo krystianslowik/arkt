@@ -124,6 +124,8 @@ public struct OnboardingFlow: Equatable, Sendable {
   public private(set) var conditions: Conditions
   public private(set) var step: OnboardingStep = .welcome
   public private(set) var importPhase: OnboardingImportPhase = .counting
+  /// The Extensions step ended with Continue and leaves nothing to do; Skip takes it back (#1050).
+  public private(set) var isExtensionsDone = false
   /// Steps left with Back (or Left), most recent last; Right returns to them. Moving on any other way clears it.
   private var forward: [OnboardingStep] = []
 
@@ -248,6 +250,22 @@ public struct OnboardingFlow: Equatable, Sendable {
     if availability == .notFound, step == .importData { step = .theme }
   }
 
+  /// Continue (true) or Skip on the Extensions step; false too while the store has yet to open. The last choice counts.
+  public mutating func setExtensionsDone(_ done: Bool) {
+    isExtensionsDone = done
+  }
+
+  /// What the first page offers when setup ends now (#1050): every step that was skipped, failed or never reached.
+  var skippedSteps: Set<FirstPageState.Step> {
+    var steps: Set<FirstPageState.Step> = []
+    if conditions.arc == .found, !isImported { steps.insert(.importData) }
+    if !conditions.isDefaultBrowser { steps.insert(.defaultBrowser) }
+    if conditions.includesExtensions, !isExtensionsDone { steps.insert(.extensions) }
+    return steps
+  }
+
+  private var isImported: Bool { if case .imported = importPhase { true } else { false } }
+
   public mutating func setDefaultBrowser(_ isDefault: Bool) {
     conditions.isDefaultBrowser = isDefault
     dropForwardStepsLeftOut()
@@ -287,6 +305,9 @@ public struct OnboardingFlow: Equatable, Sendable {
     /// `space` came from the import; false when the run made it or there is none, for example after an import without
     /// Spaces (#1140). Nil in progress from an older version, which does not tell.
     public var isSpaceImported: Bool?
+    /// The Extensions step ended with Continue and its store option off (#1050). Nil in progress from an older version,
+    /// which does not tell.
+    public var isExtensionsDone: Bool?
 
     public init(step: String, imported: Bool, importSkipped: Int, space: SpaceID? = nil) {
       self.step = step; self.imported = imported; self.importSkipped = importSkipped; self.space = space
@@ -294,18 +315,20 @@ public struct OnboardingFlow: Equatable, Sendable {
   }
 
   public var snapshot: Snapshot {
+    var snapshot = Snapshot(step: step.identifier, imported: false, importSkipped: 0)
     if case .imported(let skipped, let isPartial) = importPhase {
-      var snapshot = Snapshot(step: step.identifier, imported: true, importSkipped: skipped)
+      snapshot = Snapshot(step: step.identifier, imported: true, importSkipped: skipped)
       snapshot.importIsPartial = isPartial
-      return snapshot
     }
-    return Snapshot(step: step.identifier, imported: false, importSkipped: 0)
+    snapshot.isExtensionsDone = isExtensionsDone
+    return snapshot
   }
 
   /// Resumes at the saved step (or the next step of this branch when it is left out now), without the Welcome
   /// reveal. An import that did not finish counts again.
   public init(resuming snapshot: Snapshot, conditions: Conditions) {
     self.conditions = conditions
+    isExtensionsDone = snapshot.isExtensionsDone ?? false
     if snapshot.imported {
       importPhase = .imported(skipped: snapshot.importSkipped, isPartial: snapshot.importIsPartial ?? false)
     }

@@ -15,6 +15,7 @@ enum ExtensionsPanelMotion {
 /// The row's main button: the icon, name and status area. Clicking it runs the extension's action, anchored to the
 /// row. A real `NSButton` that always takes keyboard focus (the panel is a keyboard surface even without Full Keyboard
 /// Access), with the ink focus ring on its inside edge: the list clips what lies outside a row.
+/// The page info panel's Cookies and site data row uses it too.
 @MainActor
 final class ExtensionsRowButton: NSButton {
   var onFocusChange: (@MainActor (Bool) -> Void)?
@@ -106,8 +107,16 @@ final class ExtensionsPinToggle: ShellIconButton {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  override var acceptsFirstResponder: Bool { true }
-  override var canBecomeKeyView: Bool { true }
+  /// Off, a pinned toggle still looks pressed, dimmed like its glyph (#917).
+  override var displayedFill: RGBA? {
+    guard !isEnabled, isLit else { return super.displayedFill }
+    var fill = ControlStyle.iconFill(hovering: false, pressing: false, isOn: true)?.resolve(drawnFlavor)
+    fill?.alpha *= Double(ControlStyle.iconOffOpacity)
+    return fill
+  }
+
+  override var acceptsFirstResponder: Bool { isEnabled }
+  override var canBecomeKeyView: Bool { isEnabled }
   override func accessibilityValue() -> Any? { isOn }
   override func menu(for event: NSEvent) -> NSMenu? { superview?.menu(for: event) }
 }

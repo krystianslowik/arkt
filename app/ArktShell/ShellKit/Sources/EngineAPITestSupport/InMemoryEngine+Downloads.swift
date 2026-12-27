@@ -7,6 +7,7 @@ struct DownloadSpec {
   var filename: String
   var totalBytes: Int64?
   var mimeType: String
+  var isOffTheRecord = false
 }
 
 /// Downloads of the in-memory engine (rule 24). Bytes arrive only when a test calls `deliverDownloadBytes`, so every
@@ -65,12 +66,14 @@ extension InMemoryEngine {
   // MARK: Test drivers: what the network, the disk and the safety check do
 
   /// The engine starts a download. In `.ask` mode with a chooser the item is listed once the chooser answers (never,
-  /// when it answers nil). Returns the id the item will have.
+  /// when it answers nil). `isOffTheRecord`: it starts in an Incognito window. Returns the id the item will have.
   @discardableResult
   public func beginDownload(url: URL, filename: String, totalBytes: Int64?,
-                            mimeType: String = "application/octet-stream") -> DownloadID {
+                            mimeType: String = "application/octet-stream",
+                            isOffTheRecord: Bool = false) -> DownloadID {
     let id = DownloadID()
-    startDownload(id, DownloadSpec(url: url, filename: filename, totalBytes: totalBytes, mimeType: mimeType))
+    startDownload(id, DownloadSpec(url: url, filename: filename, totalBytes: totalBytes, mimeType: mimeType,
+                                   isOffTheRecord: isOffTheRecord))
     return id
   }
 
@@ -111,7 +114,7 @@ extension InMemoryEngine {
   public func addScriptedDownload(_ item: DownloadItem) {
     downloadItems.append(item)
     downloadSpecs[item.id] = DownloadSpec(url: item.url, filename: item.filename, totalBytes: item.totalBytes,
-                                          mimeType: item.mimeType)
+                                          mimeType: item.mimeType, isOffTheRecord: item.isOffTheRecord)
     hub.emit(DownloadEvent.downloadCreated(item))
   }
 
@@ -168,7 +171,8 @@ extension InMemoryEngine {
     FileManager.default.createFile(atPath: target.path(), contents: Data())
     downloadSpecs[id] = spec
     let item = DownloadItem(id: id, url: spec.url, filename: target.lastPathComponent, targetPath: target,
-                            totalBytes: spec.totalBytes, mimeType: spec.mimeType, startTime: downloadClock())
+                            totalBytes: spec.totalBytes, mimeType: spec.mimeType, startTime: downloadClock(),
+                            isOffTheRecord: spec.isOffTheRecord)
     downloadItems.append(item)
     hub.emit(DownloadEvent.downloadCreated(item))
     if spec.totalBytes == 0 { deliverDownloadBytes(id, 1) }       // an empty file is complete at once

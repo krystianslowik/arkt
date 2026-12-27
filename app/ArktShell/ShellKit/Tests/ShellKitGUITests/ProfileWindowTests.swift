@@ -860,6 +860,33 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertNotNil(f.engine.snapshot(of: page))
   }
 
+  /// An extension of Work brings a hidden Peek's page forward while Home is on screen (#117): the screen stays, and the
+  /// Peek is there over its page when Office is shown next.
+  func testAHiddenPeekActivatedAtTheBackDoesNotTakeTheScreen() throws {
+    let f = try makeFixture()
+    let peek = f.window.peek
+    peek.reduceMotion = { false }
+    peek.animator.drivesDisplayLink = false
+    let source = try f.load(f.officeTabs[0])
+    peek.open(EngineWorld.url("peek"), from: source)
+    peek.animator.settleNow()
+    let page = try XCTUnwrap(peek.session?.tab)
+    try f.load(f.officeTabs[1])
+    let home = try f.load(f.homeTabs[0])
+    XCTAssertEqual(peek.hiddenPeeks[source]?.tab, page, "the case under test")
+
+    f.engine.engineActivate(page)
+    peek.animator.settleNow()
+    XCTAssertEqual(f.window.currentTab, home)
+    XCTAssertNil(peek.session)
+    XCTAssertEqual(f.window.engineWindow, f.engineWindow(.default))
+
+    f.window.sidebarController.showSpace(f.office)
+    waitUntil("the Peek's page is shown") { f.window.currentTab == source }
+    peek.animator.settleNow()
+    XCTAssertEqual(peek.session?.tab, page)
+  }
+
   /// A Peek of a Favorite becomes a tab while the user goes to a Space of Work: its row goes to a Space of Default.
   func testAPeekOfAFavoriteBecomesATabInItsOwnProfile() throws {
     let f = try makeFixture()

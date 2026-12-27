@@ -6,7 +6,7 @@ enum AboutMetrics {
   /// The text column, from the left and the bottom edge.
   static let margin: CGFloat = 28
   static let columnWidth: CGFloat = 216
-  /// The mark's drawn part. The room around it stays free: its motions will reach past it.
+  /// The mark's drawn part. The room around it stays free: its motions reach past it.
   static let mark = NSSize(width: 176, height: 167)
   static let markMargin: CGFloat = 44
   static let wordmarkHeight: CGFloat = 34
@@ -64,6 +64,10 @@ public final class AboutWindowController: NSWindowController, NSWindowDelegate {
       window.setFrameOrigin(NSPoint(x: (visible.midX - size.width / 2).rounded(),
                                     y: (visible.midY - size.height / 2).rounded()))
     }
+    if !wasVisible {
+      content.layoutSubtreeIfNeeded()
+      content.markView.playClose()
+    }
     showWindow(nil)
     window.makeKeyAndOrderFront(nil)
     // No control takes the focus on opening; Tab starts the key view loop.
@@ -99,8 +103,8 @@ final class AboutWindow: NSWindow {
 /// Right to left, the two change sides.
 @MainActor
 final class AboutView: NSView {
-  /// Still for now: a motion takes this view's place, without a change to the rest of the window.
-  let markView = ArktMarkView(frame: .zero)
+  /// Plays Close when the window opens and Press when it is clicked.
+  let markView = ArktMarkMotionView(frame: .zero)
   let wordmarkView = NSImageView(frame: .zero)
   let versionLabel: TokenLabel
   let chromiumLabel: TokenLabel
@@ -117,6 +121,7 @@ final class AboutView: NSView {
     websiteButton = ArchivePillButton(style: .primary, title: HostDisplay.hostOrAddress(AboutWindowController.website))
     super.init(frame: NSRect(origin: .zero, size: AboutMetrics.content))
     wantsLayer = true
+    markView.playsPressOnClick = true
     wordmarkView.image = Self.wordmark
     wordmarkView.imageScaling = .scaleAxesIndependently
     wordmarkView.setAccessibilityLabelWithCell("Arkt")

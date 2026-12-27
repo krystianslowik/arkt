@@ -1,4 +1,5 @@
 import AppKit
+import ArcImport
 import CoreBridge
 import EngineAPI
 import OSLog
@@ -24,6 +25,11 @@ final class AppComposition {
     defaults: AppEnvironment.userDefaults)
 
   private let launchLinks = LaunchLinks()
+
+  /// The Dock menu of both builds (#356, #658), with the Little Arkt windows of now.
+  func dockMenu() -> NSMenu {
+    MainMenu.dockMenu(commands: commands, littleArkts: session?.windows.littleArktMenus)
+  }
 
   func installMenu() { MainMenu.install(commands: commands, shortcutEditor: shortcutEditor) }
   /// How the app quits once everything is asked: `NSApp.terminate` in both builds, in the Engine build through
@@ -80,9 +86,13 @@ final class AppComposition {
 
   /// Restart in the update banner (#722) counts as the one open question, and asks about unsaved changes too (#928).
   private func connectRestart(to session: AppSession) {
+    let isQuitAsking = { @MainActor [quitWarning] in quitWarning.isAsking || quitWarning.isQuitWaiting() }
+    let incognitoClose = session.windows.incognitoClose                                               // #557
+    incognitoClose.isQuitAsking = isQuitAsking
+    quitWarning.withdrawCloseQuestion = { [weak incognitoClose] in incognitoClose?.withdraw() }
     guard let banner = session.windows.sidebarBanner else { return }
     quitWarning.restart = banner
-    banner.isQuitAsking = { [quitWarning] in quitWarning.isAsking || quitWarning.isQuitWaiting() }
+    banner.isQuitAsking = isQuitAsking
     banner.hasUnsavedChanges = { [weak session] in session?.hasUnsavedChanges ?? false }
     banner.saveBeforeRestart = { [weak self] done in self?.saveBeforeQuit(then: done) }
     banner.onRestartDeclined = { [weak session] in session?.quitDeclined() }
@@ -124,6 +134,10 @@ final class AppComposition {
   /// window to `finishLaunch(opensWindow:)` (Chromium, after `embedderReady`).
   func start(engine: any EngineClient, hostLookup: ShellWindowSet.HostLookup? = nil,
              defersWindows: Bool = false) async throws {
+    // The copies of an import that a crash cut short hold history, cookies and logins.
+    Task.detached(priority: .utility) {
+      ArcProfileSnapshot.sweepStale(scratchParent: AppEnvironment.scratchDirectory)
+    }
     while true {
       do {
         let location = try await AppEnvironment.databaseLocation()

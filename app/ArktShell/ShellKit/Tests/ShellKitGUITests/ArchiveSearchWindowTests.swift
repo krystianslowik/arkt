@@ -32,6 +32,19 @@ final class ArchiveSearchWindowTests: XCTestCase {
     return controller
   }
 
+  /// The search fields of the Library and Settings: an x has gaps between its arms, a filled dot has none.
+  func testTheClearButtonOfASearchFieldIsAnX() throws {
+    let field = ArchiveSearchField(frame: NSRect(x: 0, y: 0, width: 200, height: 32))
+    let image = try XCTUnwrap((field.cell as? NSSearchFieldCell)?.cancelButtonCell?.image)
+    let rep = try XCTUnwrap(image.representations.first as? NSBitmapImageRep)
+    let middle = rep.pixelsWide / 2, side = rep.pixelsWide / 6
+    XCTAssertGreaterThan(rep.colorAt(x: middle, y: middle)?.alphaComponent ?? 0, 0.3, "the arms meet")
+    let far = rep.pixelsWide - 1 - side
+    for (x, y) in [(middle, side), (side, middle), (far, middle), (middle, far)] {
+      XCTAssertLessThan(rep.colorAt(x: x, y: y)?.alphaComponent ?? 1, 0.05, "a gap at \(x), \(y)")
+    }
+  }
+
   private static func row(_ title: String, kind: ArchiveRowKind = .tab(URL(string: "https://a.example")),
                           children: [ArchiveChildRow] = []) -> ArchiveRow {
     .sample(title, kind: kind, children: children)
@@ -408,7 +421,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
     await controller.pendingLoad?.value
 
     XCTAssertFalse(controller.emptyState.isHidden)
-    XCTAssertEqual(controller.emptyState.titleField.stringValue, "No Results")
+    XCTAssertEqual(controller.emptyState.titleField.stringValue, "No results")
     XCTAssertEqual(controller.emptyState.detailField.stringValue, "Nothing in the Archive matches \u{201C}zebra\u{201D}.")
     XCTAssertFalse(controller.restoreButton.isEnabled)
     XCTAssertTrue(controller.footerLabel.isHidden)
@@ -419,7 +432,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
     source.pages = [Self.page([], total: 0, matching: 0)]
     let controller = try await shown(source)
 
-    XCTAssertEqual(controller.emptyState.titleField.stringValue, "No Archived Tabs")
+    XCTAssertEqual(controller.emptyState.titleField.stringValue, "No archived tabs")
     XCTAssertFalse(controller.clearLink.isEnabled)
   }
 
@@ -451,7 +464,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
     XCTAssertEqual(source.clearCount, 1)
     XCTAssertNil(controller.clearSheet)
     XCTAssertEqual(controller.toasts.current?.text, "The Archive has been cleared.")
-    XCTAssertEqual(controller.emptyState.titleField.stringValue, "No Archived Tabs")
+    XCTAssertEqual(controller.emptyState.titleField.stringValue, "No archived tabs")
   }
 
   func testTheClearArchiveTextFitsOneItemAndAnUnknownCount() {
