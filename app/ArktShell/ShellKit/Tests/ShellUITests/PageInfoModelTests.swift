@@ -336,5 +336,11 @@ struct PageInfoModelTests {
     #expect(try canReset([camera(managed: false)]))
     #expect(try canReset([camera(managed: true),
                           SitePermission(kind: .location, title: "Location", setting: .allow, isDefault: false)]))
+    // Auto Picture in Picture is the user's own too (#651).
+    for isDefault in [true, false] {
+      var page = info(.secure, permissions: [camera(managed: true)])
+      page.autoPictureInPicture = SiteSwitch(isOn: false, isDefault: isDefault)
+      #expect(try #require(PageInfoModel(page)).canResetSite == !isDefault)
+    }
   }
 }

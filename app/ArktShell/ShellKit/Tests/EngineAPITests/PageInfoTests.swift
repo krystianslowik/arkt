@@ -373,6 +373,13 @@ struct PageInfoTests {
     #expect(recorder.events(for: id).count == 1, "only the managed one is left, so nothing changes")
     #expect(settings.sitesWithPermissions().first?.permissions.map(\.isManaged) == [true])
 
+    // Reset Site beside it puts Auto Picture in Picture back all the same (#651).
+    engine.defaultAutoPictureInPicture = true
+    settings.setAutoPictureInPicture(false, forOrigin: origin, from: id)
+    settings.resetPermissions(forOrigin: origin, from: id)
+    #expect(settings.pageInfo(of: id)?.autoPictureInPicture == SiteSwitch(isOn: true, isDefault: true))
+    #expect(try permission(.camera).setting == .block)
+
     engine.setManagedPermission(.camera, to: nil, forOrigin: origin)
     #expect(try permission(.camera).setting == .allow, "the site's own setting is back")
   }

@@ -158,7 +158,8 @@ struct PageInfoModel: Equatable {
     rows = info.permissions.map { Row($0, deniedInMacOS: deniedInMacOS[$0.kind]) }
     autoPictureInPicture = info.autoPictureInPicture?.isOn
     canResetSite = !isReadOnly
-      && (info.permissions.contains { !$0.isDefault && !$0.isManaged } || info.autoPictureInPicture?.isDefault == false)
+      && (info.permissions.contains { !$0.isDefault && !$0.isManaged }
+        || info.autoPictureInPicture?.isDefault == false)
   }
 
   /// The address pill's glyph and its spoken security state for a page: nil for a page of the browser itself, whose
