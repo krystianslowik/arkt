@@ -59,7 +59,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   // Rule 34 (#568)
   case selectionIsReported
   // Rule 35 (#639)
-  case bookmarksAreFoundByWordStarts, bookmarksNameTheirFoldersAndKeepTheLimit
+  case bookmarksAreFoundByWordStarts, bookmarksNameTheirFoldersAndKeepTheLimit, bookmarksStayInTheirProfile
   // Rule 36 (#645)
   case boostsNameTheSiteOfAPage, noBoostInAWindowAnExcludedOneOpens, pickingEndsOnceWithItsPage
   // Rule 37 (#612)
@@ -151,7 +151,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
          .defaultPermissionsAreReadBackAndRefuseAllow: 32
     case .fullScreenIsReportedAndLeftOnce: 33
     case .selectionIsReported: 34
-    case .bookmarksAreFoundByWordStarts, .bookmarksNameTheirFoldersAndKeepTheLimit: 35
+    case .bookmarksAreFoundByWordStarts, .bookmarksNameTheirFoldersAndKeepTheLimit,
+         .bookmarksStayInTheirProfile: 35
     case .boostsNameTheSiteOfAPage, .noBoostInAWindowAnExcludedOneOpens, .pickingEndsOnceWithItsPage: 36
     case .aTabOpensWithItsSavedList, .aListWithoutACurrentEntryOpensNoTab: 37
     case .notificationNamesItsSiteAndLeavesOnce, .notificationClickIsTheShellsFirst,
@@ -262,6 +263,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .bookmarksAreFoundByWordStarts: try await EngineContract.bookmarksAreFoundByWordStarts(h)
     case .bookmarksNameTheirFoldersAndKeepTheLimit:
       try await EngineContract.bookmarksNameTheirFoldersAndKeepTheLimit(h)
+    case .bookmarksStayInTheirProfile: try await EngineContract.bookmarksStayInTheirProfile(h)
     case .boostsNameTheSiteOfAPage: try await EngineContract.boostsNameTheSiteOfAPage(h)
     case .noBoostInAWindowAnExcludedOneOpens: try await EngineContract.noBoostInAWindowAnExcludedOneOpens(h)
     case .pickingEndsOnceWithItsPage: try await EngineContract.pickingEndsOnceWithItsPage(h)

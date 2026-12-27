@@ -472,6 +472,7 @@ public struct EngineHarness {
 ///     without case. Never more than the limit. Each has its address, its own title and its folders, the outermost
 ///     first, an imported one under `BookmarkMatch.importFolder`. The name of that folder is not searched, and what
 ///     matches only by it does not count for the limit. Needs `EngineImporting`.
+///     `bookmarks(matching:limit:of:)` finds those of one profile (#101): an import into Default adds none to another.
 ///
 /// 36. Boosts (#645). Every settled page on a host has that host's one site name, another host another; an unknown or
 ///     closed tab has none, and neither has a tab of an excluded window, where picking does not start, nor a tab of a

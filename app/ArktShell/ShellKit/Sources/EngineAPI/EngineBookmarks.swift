@@ -22,6 +22,10 @@ public struct BookmarkMatch: Hashable, Sendable {
 extension EngineClient {
   /// Default: none, for an engine whose bookmarks the shell cannot read.
   public func bookmarks(matching text: String, limit: Int) async -> [BookmarkMatch] { [] }
+
+  public func bookmarks(matching text: String, limit: Int, of profile: EngineProfileID) async -> [BookmarkMatch] {
+    profile == .default ? await bookmarks(matching: text, limit: limit) : []
+  }
 }
 
 extension ImportRecording {

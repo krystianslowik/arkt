@@ -654,6 +654,14 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     lifecycle.attach(bookmarks: task)
   }
 
+  /// The bar searches another profile's bookmarks now (#101): the ones shown go at once.
+  func searchOtherBookmarks() {
+    bookmarkAnswer = CommandBarBookmarkAnswer()
+    guard isVisible else { return }
+    refreshSuggestions()
+    requestBookmarks()
+  }
+
   /// "<n> results" once typing settles; a later keystroke replaces it.
   private func scheduleCountAnnouncement() {
     typingGeneration += 1

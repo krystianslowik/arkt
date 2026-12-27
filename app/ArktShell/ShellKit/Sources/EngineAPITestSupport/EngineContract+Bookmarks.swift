@@ -51,4 +51,19 @@ extension EngineContract {
       try require(found == count, "at most \(limit) bookmarks: \(found)")
     }
   }
+
+  /// #101: the import writes into Default.
+  public static func bookmarksStayInTheirProfile(_ h: EngineHarness) async throws {
+    let engine = try await engineWithBookmarks(h)
+    let ofDefault = await engine.bookmarks(matching: "qu", limit: 10)
+    let named = await engine.bookmarks(matching: "qu", limit: 10, of: .default)
+    try require(ofDefault.count == 3 && named == ofDefault, "Default's are the ones without a profile: \(named)")
+    guard engine.offersProfiles else { throw ContractNotApplicable(driver: "profiles (only Default is offered)") }
+    let other = EngineProfileID("contract-\(UUID().uuidString.lowercased())")
+    let isThere = await engine.openProfile(other)
+    try require(isThere, "the other profile opens")
+    let found = await engine.bookmarks(matching: "qu", limit: 10, of: other)
+    try require(found.isEmpty, "no bookmark of Default in another profile: \(found)")
+    try require(await engine.deleteProfile(other), "the profile goes again")
+  }
 }

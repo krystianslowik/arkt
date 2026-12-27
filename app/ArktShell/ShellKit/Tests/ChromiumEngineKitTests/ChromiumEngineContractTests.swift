@@ -15,8 +15,8 @@ enum FacadeScript: String, CaseIterable, Sendable {
 /// The shared contract against `ChromiumEngine` over the scripted facade, in plain `swift test` (no Chromium). Every
 /// harness driver of a rule it runs is present, so no rule is reported as not applicable.
 /// Rule 28 waits for #631, rule 29 for #646, rule 31 for #122, rule 32 for #616, rule 33 for #613, rule 34 for #568,
-/// rule 35 for #639, rule 36 for #645, rule 37 for #612, rule 38 for #627, rule 39 for #996, rule 41 for #101,
-/// rule 43 for #629, rule 44 for #630, rule 45 for #117.
+/// rule 35 for #639, rule 36 for #645, rule 37 for #612, rule 38 for #627, rule 39 for #996, rules 41 and 42 for
+/// #101, rule 43 for #629, rule 44 for #630, rule 45 for #117.
 @MainActor
 struct ChromiumEngineContractTests {
   @Test(arguments: ContractCheck.chromiumChecks, FacadeScript.allCases)
@@ -49,7 +49,7 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 103)
+    #expect(names.count == 104)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
     #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...29).union([41, 42, 43, 44, 45]).union(31...39))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
@@ -77,7 +77,8 @@ struct ChromiumEngineContractTests {
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 613 }.map(\.check)
       == [.fullScreenIsReportedAndLeftOnce])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 639 }.map(\.check)
-      == [.bookmarksAreFoundByWordStarts, .bookmarksNameTheirFoldersAndKeepTheLimit])
+      == [.bookmarksAreFoundByWordStarts, .bookmarksNameTheirFoldersAndKeepTheLimit,
+          .bookmarksStayInTheirProfile])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 627 }.map(\.check)
       == [.notificationNamesItsSiteAndLeavesOnce, .notificationClickIsTheShellsFirst, .notificationKeepsItsPrivateMark])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 645 }.map(\.check)

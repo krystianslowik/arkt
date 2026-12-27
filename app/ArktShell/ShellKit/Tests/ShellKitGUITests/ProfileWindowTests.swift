@@ -4,7 +4,7 @@ import EngineAPI
 @testable import EngineAPITestSupport
 import SidebarModel
 import XCTest
-@testable import ShellUI
+@_spi(Smoke) @testable import ShellUI
 
 /// #101: one window with Spaces of two profiles. "Home" uses Default, "Office" the profile Work; each profile has an
 /// engine window of its own, and the current Space's is in front.
@@ -179,6 +179,26 @@ final class ProfileWindowTests: XCTestCase {
     f.window.sidebarController.showSpace(f.home)
     let back = await suggested()
     XCTAssertEqual(back, ["Seen at home"])
+  }
+
+  /// The same for bookmarks (#639): Default's are not offered in Work, also when the bar stays open meanwhile.
+  func testTheCommandBarFindsBookmarksOfTheProfileInFront() async throws {
+    let f = try makeFixture()
+    _ = await f.engine.importBookmarks([EngineImportContract.bookmark("Quarry map", url: "https://maps.example/quarry")])
+    let bar = f.window.commandBar
+    func titles() -> [String] { bar.results.map(\.title) }
+    f.window.sidebarController.showSpace(f.home)
+    let atHome = await bar.bookmarksProvider?("quarry", 10) ?? []
+    XCTAssertEqual(atHome.map(\.title), ["Quarry map"])
+    bar.toggle(.newTab)
+    bar.setQueryForTesting("quarry")
+    await suspendUntil("the bookmark") { titles().contains("Quarry map") }
+    f.window.sidebarController.showSpace(f.empty)
+    XCTAssertFalse(titles().contains("Quarry map"))
+    let atWork = await bar.bookmarksProvider?("quarry", 10) ?? []
+    XCTAssertTrue(atWork.isEmpty)
+    f.window.sidebarController.showSpace(f.home)
+    await suspendUntil("the bookmark again") { titles().contains("Quarry map") }
   }
 
   /// An Incognito window the engine opened in Work keeps Default's slot, but suggests Work's pages.

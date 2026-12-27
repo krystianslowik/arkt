@@ -125,6 +125,12 @@ struct InMemoryEngineContractTests {
   @Test func bookmarksNameTheirFoldersAndKeepTheLimit() async throws {
     try await EngineContract.bookmarksNameTheirFoldersAndKeepTheLimit(harness)
   }
+  @Test func bookmarksStayInTheirProfile() async throws {
+    try await EngineContract.bookmarksStayInTheirProfile(offering)
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.bookmarksStayInTheirProfile(harness)
+    }
+  }
   // Rule 27 (#721)
   @Test func uninstallRemovesTheExtensionFromEveryWindow() async throws {
     try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(harness)
