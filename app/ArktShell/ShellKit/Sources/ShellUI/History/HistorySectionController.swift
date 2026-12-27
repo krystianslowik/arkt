@@ -21,6 +21,9 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   let searchField = ArchiveSearchField(frame: .zero)
   private var undoReporter: FieldUndoReporter?
   let sourcePopUp = ShellPopUpButton(size: ControlStyle.normal)
+  /// "Profile: Work", in the Library's title bar beside `searchField`, which places it and hides it without
+  /// `shownProfile`.
+  let profilePopUp = ShellPopUpButton(size: ControlStyle.normal)
   /// "3 results", beside the pop-up.
   let resultsLabel = TokenLabel(labelWithString: "")
   let openPill = ArchivePillButton(style: .primary, title: "Open", metrics: .small)
@@ -42,6 +45,16 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
       view.needsLayout = true
     }
   }
+  /// The profiles to choose from (#101); without them the section shows the history it was made with.
+  public var profiles: HistoryProfiles? {
+    didSet {
+      profileObservation = profiles?.observe { [weak self] in self?.profilesDidChange() }
+    }
+  }
+  /// The profile whose history shows; nil while there is only one, which nothing names.
+  public private(set) var shownProfile: HistoryProfile?
+  /// `shownProfile` changed, so `profilePopUp` has another width, or comes or goes.
+  var onProfileChange: (@MainActor () -> Void)?
   /// The views Tab reaches changed.
   var onKeyViewsChange: (@MainActor () -> Void)?
   /// Has VoiceOver say something; tests replace it.
@@ -67,8 +80,14 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   private lazy var clock = ArchiveClock(calendar: calendar())
   private var clockObservers: [NSObjectProtocol] = []
 
-  private let history: any EngineBrowsingHistory
+  /// The history of `profileID`; nil until that profile is open.
+  private var history: (any EngineBrowsingHistory)?
   private var observation: EngineObservation?
+  private var profileObservation: SidebarObservation?
+  private var profileID = EngineProfileID.default
+  private var listedProfiles: [HistoryProfile] = []
+  /// The profile is chosen until the Library closes, by the user or by the Space that was in front.
+  private var keepsProfile = false
 
   /// The pages on screen, newest first, and the table's lines for them.
   private(set) var visits: [BrowsingVisit] = []
@@ -131,7 +150,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     table.axProxyRows.performCustomAction = { [weak self] row, _ in
       self?.performAccessibilityAction(row: row) ?? false
     }
-    observation = history.observe { [weak self] in self?.historyDidChange() }
+    observe(history)
     // Midnight, another time zone, another language or clock: the days and times are other ones.
     for name in [Notification.Name.NSCalendarDayChanged, .NSSystemTimeZoneDidChange, .NSSystemClockDidChange,
                  NSLocale.currentLocaleDidChangeNotification] {
@@ -152,6 +171,8 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   /// The Library shows the section. `startsOver`: it was not on screen before, so it starts with every page and an
   /// empty search.
   func open(startsOver: Bool) {
+    updateProfiles(showing: keepsProfile ? profileID : profiles?.front() ?? .default)
+    keepsProfile = true
     if startsOver {
       searchTask?.cancel()
       searchField.stringValue = ""
@@ -175,6 +196,9 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     tryAgainPill.isHidden = true
     scrollView.isHidden = false
   }
+
+  /// The Library opens its window: the next `open` starts with the profile of the Space in front.
+  func forgetProfile() { keepsProfile = false }
 
   /// Another section shows now: a search that waits for the end of the typing does not start any more.
   func leave() { searchTask?.cancel() }
@@ -226,7 +250,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   }
 
   private func read(after: BrowsingVisit?, limit: Int) async -> BrowsingHistoryPage? {
-    try? await history.visits(matching: query, after: after, limit: limit)
+    try? await openHistory()?.visits(matching: query, after: after, limit: limit)
   }
 
   /// The history changed: on screen, read the list again at the loaded depth; otherwise nothing, `open(startsOver:)`
@@ -270,6 +294,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
 
   /// Counts the history, what matches, and the imported pages. The newest call wins.
   private func count() async {
+    guard let history else { return }
     countGeneration += 1
     let generation = countGeneration
     let query = query
@@ -280,6 +305,86 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     guard generation == countGeneration, query == self.query else { return }
     (self.total, importedCount, self.matching) = (total, imported, matching)
     updateCounts()
+  }
+
+  // MARK: Profiles (#101)
+
+  private func observe(_ history: any EngineBrowsingHistory) {
+    observation = history.observe { [weak self] in self?.historyDidChange() }
+  }
+
+  /// The history of the shown profile; nil when that could not be opened, or another one was chosen meanwhile.
+  private func openHistory() async -> (any EngineBrowsingHistory)? {
+    if let history { return history }
+    let id = profileID
+    guard let found = await profiles?.history(id), id == profileID else { return nil }
+    if history == nil {
+      history = found
+      observe(found)
+    }
+    return history
+  }
+
+  /// Lists the profiles again and shows `id`, or Default when there is no such profile to choose. True when that is
+  /// another one than before: the list is empty then, and has to be read.
+  @discardableResult
+  private func updateProfiles(showing id: EngineProfileID) -> Bool {
+    guard let profiles else { return false }
+    let all = profiles.all(), next = all.count > 1 && all.contains { $0.id == id } ? id : .default
+    let isOther = next != profileID
+    if isOther { leaveHistory(for: next) }
+    listedProfiles = all.count > 1 ? all : []
+    let shown = listedProfiles.first { $0.id == next }
+    updateProfilePopUp(shown)
+    if shown != shownProfile {
+      shownProfile = shown
+      onProfileChange?()
+    }
+    return isOther
+  }
+
+  private func updateProfilePopUp(_ shown: HistoryProfile?) {
+    guard let shown, let menu = profilePopUp.menu else { return }
+    if menu.items.map(\.title) != listedProfiles.map(\.name) {
+      menu.removeAllItems()
+      for profile in listedProfiles { menu.addItem(NSMenuItem(title: profile.name, action: nil, keyEquivalent: "")) }
+    }
+    profilePopUp.selectItem(at: listedProfiles.firstIndex(of: shown) ?? 0)
+    let title = profilePopUp.titlePrefix + shown.name
+    profilePopUp.toolTip = title
+    profilePopUp.setAccessibilityLabelWithCell(title)
+    profilePopUp.needsLayout = true
+  }
+
+  /// Nothing of the old profile stays: its rows, counts and icons, and what is being deleted there, which goes on. The
+  /// search and the filter do.
+  private func leaveHistory(for next: EngineProfileID) {
+    profileID = next
+    history = nil
+    observation = nil
+    (deletions, refreshIsDue) = ([:], false)
+    (favicons, requestedFavicons) = ([:], [])
+    countGeneration += 1
+    (total, matching, importedCount) = (nil, nil, nil)
+    clearList()
+    updateCounts()
+  }
+
+  /// A profile was added, renamed or deleted. While another section shows, `open(startsOver:)` sees to it.
+  private func profilesDidChange() {
+    guard isOnScreen else { return }
+    if updateProfiles(showing: profileID) { startOver(isNewQuery: true) }
+  }
+
+  @objc private func profileChosen(_ sender: Any?) {
+    let index = profilePopUp.indexOfSelectedItem
+    guard listedProfiles.indices.contains(index) else { return }
+    showProfile(listedProfiles[index].id)
+  }
+
+  /// Shows the history of another profile, from its top.
+  func showProfile(_ id: EngineProfileID) {
+    if updateProfiles(showing: id) { startOver(isNewQuery: true) }
   }
 
   // MARK: Search and filter
@@ -573,19 +678,22 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   /// Delete Day...: asks first, with the number of pages that go: the day's, as far as the search and the filter show
   /// them.
   func askToDelete(_ day: HistoryDay) {
-    guard deleteDaySheet == nil, window != nil else { return }
+    guard deleteDaySheet == nil, window != nil, let history else { return }
     var gone = shownQuery
     gone.interval = day.interval
     let isFiltered = shownQuery != BrowsingHistoryQuery()
-    pendingCount = Task { [weak self, history] in
+    pendingCount = Task { [weak self] in
       let count = try? await history.count(matching: gone)
-      guard let self, self.deleteDaySheet == nil, self.isOnScreen, let window = self.window else { return }
+      guard let self, self.history === history, self.deleteDaySheet == nil, self.isOnScreen,
+            let window = self.window else { return }
       let sheet = HistoryDeleteDaySheet(content: HistoryDeleteDaySheet.content(
         day: day.heading.title, date: HistoryText.fullDate(day, now: self.now(), calendar: self.calendar()),
         count: count, isFiltered: isFiltered))
       sheet.onFinish = { [weak self] confirmed in
-        self?.deleteDaySheet = nil
-        if confirmed { self?.deleteDay(matching: gone, count: count) }
+        guard let self else { return }
+        self.deleteDaySheet = nil
+        // The profile it asked about may have been deleted meanwhile: nothing goes from the one shown now.
+        if confirmed, self.history === history { self.deleteDay(matching: gone, count: count) }
       }
       self.deleteDaySheet = sheet
       sheet.begin(on: window)
@@ -604,11 +712,12 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   /// Takes the rows off the list and has the engine delete them. When it cannot, the list is read again with them.
   private func delete(_ deletion: Deletion, rows gone: IndexSet, selecting next: PageID?, saying text: String,
                       _ run: @escaping @MainActor (any EngineBrowsingHistory) async throws -> Void) {
+    guard let history else { return }
     let key = nextDeletion
     nextDeletion += 1
     deletions[key] = deletion
     removeRows(gone, selecting: next)
-    pendingDeletions[key] = Task { [weak self, history] in
+    pendingDeletions[key] = Task { [weak self] in
       var isDone = true
       do { try await run(history) } catch { isDone = false }
       guard let self else { return }
@@ -716,13 +825,13 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   /// Asks once for the icons of the pages listed; a row shows its letter until its icon arrives.
   private func loadFavicons() {
     let wanted = Set(visits.map(\.url)).subtracting(requestedFavicons)
-    guard !wanted.isEmpty else { return }
+    guard !wanted.isEmpty, let history else { return }
     requestedFavicons.formUnion(wanted)
-    Task { [weak self, history] in
+    Task { [weak self] in
       let found = await history.favicons(of: Array(wanted))
-      guard let self, !found.isEmpty else { return }
+      guard let self, self.history === history, !found.isEmpty else { return }
       self.faviconLoader.load(found) { [weak self] images in
-        guard let self else { return }
+        guard let self, self.history === history else { return }
         for (url, image) in images { self.favicons[url] = image }
         self.redrawCells()
       }
@@ -930,6 +1039,11 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     sourcePopUp.action = #selector(sourceChosen(_:))
     sourcePopUp.setAccessibilityIdentifierWithCell(AXID.History.source)
     sourceDidChange()
+
+    profilePopUp.titlePrefix = "Profile: "
+    profilePopUp.target = self
+    profilePopUp.action = #selector(profileChosen(_:))
+    profilePopUp.setAccessibilityIdentifierWithCell(AXID.History.profile)
 
     openPill.target = self
     openPill.action = #selector(openPressed(_:))

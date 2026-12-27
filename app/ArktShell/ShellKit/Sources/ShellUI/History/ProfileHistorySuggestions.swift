@@ -24,6 +24,11 @@ public final class ProfileHistorySuggestions {
   }
 }
 
+extension ShellWindowSet {
+  /// The profile of the Space in front: the most recent regular window's.
+  public var profileInFront: EngineProfileID { primaryRegular?.frontProfile ?? .default }
+}
+
 extension ShellWindowController {
   /// The command bar suggests pages from the history of this window's profile (#993).
   public func suggestHistory(from suggestions: ProfileHistorySuggestions) {

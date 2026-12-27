@@ -107,6 +107,8 @@ enum HistoryMetrics {
   /// The row of the Show pop-up.
   static let filterRow: CGFloat = 32
   static let filterToResults: CGFloat = 10
+  /// The profile picker is not wider; a longer name ends in "...".
+  static let profileWidth: CGFloat = 208
   /// How many pages of history one read asks for.
   static let pageSize = 100
 }

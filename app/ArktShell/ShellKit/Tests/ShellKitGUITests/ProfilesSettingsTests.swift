@@ -150,6 +150,32 @@ final class ProfilesSettingsTests: XCTestCase {
 
   // MARK: What shows
 
+  /// What the Library's History chooses from (#631): the profiles in the order here, each with its own history.
+  func testTheHistoryGetsTheProfilesOfTheEngine() async throws {
+    let f = try makeFixture()
+    f.engine.offersBrowsingHistory = true
+    let profiles = f.model.forHistory, work = EngineProfileID(f.work)
+    XCTAssertEqual(profiles.all().map(\.name), ["Default", "Work", "Old"])
+    XCTAssertEqual(profiles.front(), .default, "no window")
+    let window = f.set.openWindow(opensFirstTab: false)
+    window.sidebarController.showSpace(f.office)
+    XCTAssertEqual(profiles.front(), work)
+
+    f.engine.openProfiles = [.default]
+    let history = await profiles.history(work)
+    XCTAssertTrue(f.engine.isProfileOpen(work), "opened for it")
+    XCTAssertTrue(history === f.engine.browsingHistory(of: work))
+    var changes = 0
+    let observation = profiles.observe { changes += 1 }
+    f.model.rename(f.work, to: "Client")
+    XCTAssertGreaterThan(changes, 0)
+    XCTAssertEqual(profiles.all().map(\.name), ["Default", "Client", "Old"])
+    observation.cancel()
+
+    f.engine.offersProfiles = false
+    XCTAssertTrue(profiles.all().isEmpty, "nothing about profiles while the engine has one")
+  }
+
   func testNothingAboutProfilesWhileTheEngineHasOne() throws {
     let f = try make(offers: false)
     XCTAssertFalse(f.has("newProfile"))

@@ -39,6 +39,18 @@ public final class ProfilesModel: SettingsProfiles {
     }
   }
 
+  /// The profiles for the Library's History (#631); none to choose while the engine offers only Default.
+  public var forHistory: HistoryProfiles {
+    HistoryProfiles(
+      all: { [weak self] in
+        guard let self, self.isOffered else { return [] }
+        return self.profiles.map { HistoryProfile(id: EngineProfileID($0.id), name: $0.name) }
+      },
+      front: { [weak windows] in windows?.profileInFront ?? .default },
+      history: { [engine] profile in await engine.openProfile(profile) ? engine.browsingHistory(of: profile) : nil },
+      observe: { [source] handler in source.observe { _ in handler() } })
+  }
+
   private var downloads: (any EngineDownloads)? { engine as? any EngineDownloads }
 
   /// Asks the sidebar itself, on a copy, so there is one rule.

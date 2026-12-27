@@ -421,12 +421,12 @@ final class AppSession {
     return section
   }
 
-  /// The Library's History (#631), made with its window; nil for an engine without one to read. It shows Default's
-  /// until a profile can be chosen there (#101). Its Clear browsing data link stays hidden until that sheet exists
-  /// (#637).
+  /// The Library's History (#631), made with its window; nil for an engine without one to read. Its Clear browsing data
+  /// link stays hidden until that sheet exists (#637).
   private func makeHistorySection() -> HistorySectionController? {
     guard let history = engine.browsingHistory else { return nil }
     let section = HistorySectionController(history: history)
+    section.profiles = profiles.forHistory                                             // #101
     section.onOpen = { [weak self] visit, inBackground in
       guard let self else { return }
       if inBackground, let window = self.windows.primaryRegular {
