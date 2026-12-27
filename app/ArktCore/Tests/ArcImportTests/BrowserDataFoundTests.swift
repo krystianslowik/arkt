@@ -42,6 +42,36 @@ struct BrowserDataFoundTests {
     }
   }
 
+  /// What the import does not offer is not opened: files that can't be read are no problem then.
+  @Test(arguments: [OtherBrowser.chrome, .firefox]) func bookmarksAreNotReadUnlessAskedFor(
+    _ browser: OtherBrowser
+  ) async throws {
+    try await OtherBrowserFolder.with { folder in
+      if browser == .firefox {
+        try folder.database(
+          "P/places.sqlite",
+          OtherBrowserSchema.firefox + """
+            INSERT INTO moz_places VALUES (1, 'https://a.example/', 'A', 1, 0, 0, 0, 'a');
+            INSERT INTO moz_historyvisits VALUES (1, 0, 1, \(OtherBrowserSchema.firefox(10)), 1);
+            INSERT INTO moz_bookmarks VALUES (10, 1, 1, 3, 0, 'A', 0, 0, 'bmA_________');
+            """)
+      } else {
+        try folder.database("P/History", Self.visits)
+        try folder.write(Self.bookmark("https://a.example/"), to: "P/Bookmarks")
+        try folder.write("", to: "P/EncryptedAccountBookmarks2")
+        let copy = try BrowserProfileCopy.make(
+          of: folder.profile(browser, "P"), scratchParent: folder.scratch, includesBookmarks: false)
+        #expect(throws: BrowserReadProblem.couldNotCopy) { try copy.bookmarks() }   // no copy was made
+        copy.remove()
+        try folder.forbid("P/Bookmarks")
+      }
+      let found = try BrowserDataOrigin.profile(folder.profile(browser, "P"))
+        .read(since: OtherBrowserSchema.date(0), scratchParent: folder.scratch, includesBookmarks: false)
+      #expect(found.bookmarks == .init([]))
+      #expect(found.visits == (browser == .firefox ? 1 : 3) && found.history.problem == nil)
+    }
+  }
+
   @Test func aProfileWithNothingSavedHasNothingAndNoProblem() async throws {
     try await OtherBrowserFolder.with { folder in
       try folder.write("{}", to: "P/Preferences")

@@ -28,10 +28,12 @@ public struct BrowserProfileCopy: Sendable {
   static let maxBookmarksFileSize = BookmarksFile.maxSize
 
   /// Throws only when the private folder cannot be made; a file that cannot be copied is reported when it is read.
+  /// Without `includesBookmarks` the bookmark files are not touched (Firefox keeps them in the history's database).
   public static func make(
     of profile: BrowserProfile, scratchParent: URL = FileManager.default.temporaryDirectory,
-    operations: ArcProfileSnapshot.Operations = .live
+    includesBookmarks: Bool = true, operations: ArcProfileSnapshot.Operations = .live
   ) throws -> BrowserProfileCopy {
+    let bookmarkFiles = includesBookmarks ? bookmarkFiles : []
     let databases = [profile.browser == .firefox ? FirefoxProfiles.database : "History"]
     let documents = profile.browser == .firefox ? [] : bookmarkFiles.map(\.1)
     let entries = databases.map { ArcProfileSnapshot.Entry(label: $0, candidates: [$0], hasCompanions: true) }

@@ -206,9 +206,12 @@ final class OnboardingStepView: NSView {
     case .counts:
       guard let countsView else { break }
       y += 2
-      stageRect = CGRect(x: midX - stageSize.width / 2, y: y, width: stageSize.width, height: countsView.blockHeight)
-      y = place(countsView, y: y, size: NSSize(width: 640, height: countsView.blockHeight))
-      if countsView.blockHeight > 0 { y += compact ? 22 : 30 }
+      // Without numbers the mark stands in their place, as on the steps that have it.
+      let showsMark = countsView.blockHeight == 0
+      let height = showsMark ? stageSize.height : countsView.blockHeight
+      stageRect = CGRect(x: midX - stageSize.width / 2, y: y, width: stageSize.width, height: height)
+      _ = place(countsView, y: y, size: NSSize(width: 640, height: countsView.blockHeight))
+      y += height + (showsMark ? 16 : compact ? 22 : 30)
       y = place(title, y: y, size: title.textSize)
       y += 12
       y = place(ledeLabel, y: y, size: ledeLabel.textSize)
@@ -324,7 +327,7 @@ final class CountsView: NSView {
   var drawsDigits = true { didSet { refreshColors() } }
   private var values = OnboardingCounts()
   private var state: OnboardingCopy.CountState = .counting
-  private var failed = false
+  private var hidesNumbers = false
 
   static let rowGap: CGFloat = 64
 
@@ -416,11 +419,11 @@ final class CountsView: NSView {
     }
   }
 
-  func update(_ counts: OnboardingCounts, state: OnboardingCopy.CountState, failed: Bool) {
+  func update(_ counts: OnboardingCounts, state: OnboardingCopy.CountState, hidesNumbers: Bool) {
     if counts.kinds != values.kinds { superview?.needsLayout = true }         // the block's height follows the kinds
     values = counts
     self.state = state
-    self.failed = failed
+    self.hidesNumbers = hidesNumbers
     for kind in OnboardingCounts.Kind.allCases {
       numbers[kind]?.text = counts[kind].formatted()
       let isCounted = counts.kinds.contains(kind), isLarge = kind == counts.kinds.first
@@ -430,9 +433,9 @@ final class CountsView: NSView {
       labels[kind]?.text = OnboardingCopy.countLabel(kind, counts[kind])
       let element = elements[kind]
       element?.setAccessibilityLabel(OnboardingCopy.countAccessibility(kind, value: counts[kind], state: state))
-      element?.isHiddenForFailure = failed
+      element?.isHiddenWithNumbers = hidesNumbers
     }
-    isHidden = failed
+    isHidden = hidesNumbers
     needsLayout = true
   }
 
@@ -503,9 +506,9 @@ final class CountsView: NSView {
 /// One count for VoiceOver: "37 pinned tabs", "Pinned tabs, counting", "37 pinned tabs, imported".
 @MainActor
 final class CountElement: NSView {
-  var isHiddenForFailure = false
+  var isHiddenWithNumbers = false
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
-  override func isAccessibilityElement() -> Bool { !isHiddenForFailure }
+  override func isAccessibilityElement() -> Bool { !isHiddenWithNumbers }
   override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
 }
 

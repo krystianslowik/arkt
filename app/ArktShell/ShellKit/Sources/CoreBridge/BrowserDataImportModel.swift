@@ -119,9 +119,10 @@ public final class BrowserDataImportModel: BrowserDataImportSource {
 
   public func start() {
     guard runTask == nil, state.phase == .counting else { return }
-    runTask = Task { [weak self, previous] in
+    // It holds this model, so the next one can wait for it too, also when this one was closed while it waited.
+    runTask = Task { [previous] in
       await previous?.ended()
-      await self?.runFlow()
+      await self.runFlow()
     }
     previous = nil
   }

@@ -130,6 +130,23 @@ final class BrowserDataImportSourcesTests: XCTestCase {
       }]), visits: visits, histories: 1)
   }
 
+  /// The first run's consent: short content in the middle, long content from the top.
+  func testTheFirstRunsImportStandsInTheMiddle() async throws {
+    let rig = await open()
+    let hero = ImportHeroView(source: rig.picker, appearance: OnboardingAppearance(flavor: .light, reduceMotion: true),
+                              compact: false)
+    hero.frame = NSRect(x: 0, y: 0, width: 1120, height: 2000)
+    hero.layoutSubtreeIfNeeded()
+    let content = try XCTUnwrap(hero.content.enclosingScrollView)
+    let above = content.frame.minY - 58
+    let below = hero.bounds.height - 28 - ControlStyle.Size.firstRunFooter.height - hero.primaryButton.frame.maxY
+    XCTAssertGreaterThan(above, 100)
+    XCTAssertEqual(above, below, accuracy: 1)
+    hero.setFrameSize(NSSize(width: 1120, height: 300))
+    hero.layoutSubtreeIfNeeded()
+    XCTAssertEqual(content.frame.minY, 46, "no room to spare in a low window")
+  }
+
   /// Finding an app's icon reads the disk: the list is there first, and the icons follow.
   func testTheIconsFollowTheList() async throws {
     let icon = NSImage(size: NSSize(width: 18, height: 18))

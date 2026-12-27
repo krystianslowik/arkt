@@ -125,6 +125,22 @@ final class LateFoldStage: OnboardingStage {
   }
 }
 
+/// A stage that keeps the shapes it was asked for.
+@MainActor
+final class RecordingStage: OnboardingStage {
+  let view = NSView()
+  var drawsCounts: Bool { true }
+  private(set) var shown: [OnboardingFormation] = []
+
+  func show(_ formation: OnboardingFormation, appearance: OnboardingAppearance, animated: Bool) {
+    shown.append(formation)
+  }
+  func finish(onto card: CGRect, appearance: OnboardingAppearance, completion: @escaping @MainActor () -> Void) {
+    completion()
+  }
+  func setVisible(_ visible: Bool) {}
+}
+
 /// A stage that reports what the footer looked like the moment the fold began.
 @MainActor
 final class FoldWatchStage: OnboardingStage {
@@ -456,7 +472,7 @@ final class OnboardingTests: XCTestCase {
 
     // Without bookmarks (#639) the pages are the large number, and nothing else is there.
     let large = counts.numberFrames()[0].size
-    counts.update(OnboardingCounts(bookmarks: nil, visits: 7), state: .ready, failed: false)
+    counts.update(OnboardingCounts(bookmarks: nil, visits: 7), state: .ready, hidesNumbers: false)
     XCTAssertEqual(counts.numberFrames().map(\.text), ["7"])
     XCTAssertEqual(counts.numberFrames()[0].size, large)
     let step = try stepView(onboarding)
@@ -474,7 +490,8 @@ final class OnboardingTests: XCTestCase {
     let window = makeWindow(stub)
     let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
     services.countsToSend = [OnboardingCounts(browser: "Google Chrome")]
-    let onboarding = present(window, services)
+    let stage = RecordingStage()
+    let onboarding = present(window, services, stage: stage)
     onboarding.performPrimary()                                           // Get started
     XCTAssertTrue(spin { onboarding.flow.importPhase == .ready })
     let step = try stepView(onboarding), counts = try XCTUnwrap(step.countsView)
@@ -484,6 +501,13 @@ final class OnboardingTests: XCTestCase {
     XCTAssertTrue(counts.numberFrames().isEmpty && counts.accessibilityOrder.isEmpty)
     XCTAssertEqual(counts.subviews.filter { !$0.isHidden }.count, 0)
     XCTAssertEqual(counts.frame.height, 0)
+    // The mark stands where the numbers would, so the text is not stuck at the top.
+    XCTAssertEqual(step.stageRect.height, step.stageSize.height)
+    XCTAssertEqual(step.title.frame.minY, step.stageRect.maxY + 16, accuracy: 1)
+    let mark = try XCTUnwrap(stage.shown.last.flatMap { if case .welcome(let rect) = $0 { rect } else { nil } })
+    XCTAssertEqual(mark.midY, step.convert(step.stageRect, to: onboarding.view).midY, accuracy: 1)
+    XCTAssertEqual(step.readingOrder.first { $0 is StageAccessibilityView }?.accessibilityLabel(),
+                   OnboardingCopy.markLabel)
     XCTAssertEqual(OnboardingCopy.foundAnnouncement(onboarding.counts), "Found Google Chrome.")
     XCTAssertEqual(OnboardingCopy.importNote(.ready, mode: .reentry, browser: "Google Chrome"),
                    "From Google Chrome. Arkt adds what's new.")
@@ -491,6 +515,29 @@ final class OnboardingTests: XCTestCase {
     step.secondaryButton?.onPress?()                                      // Start fresh
     XCTAssertTrue(spin { onboarding.flow.step == .theme })
     XCTAssertEqual(services.importStepLefts, left + 1, "what was read for the numbers is let go")
+    window.close()
+  }
+
+  /// Before the first answer there is nothing to show: no "0 pinned tabs" that turns into a browser's name.
+  func testNoZeroShowsBeforeTheBrowsersNameArrives() throws {
+    let stub = StubSidebar()
+    let window = makeWindow(stub)
+    let services = FakeOnboardingServices(sidebar: stub, arcFound: true)
+    services.holdsArcCheck = true
+    services.countsToSend = [OnboardingCounts(browser: "Google Chrome")]
+    presentedServices.append(services)
+    let stage = RecordingStage()
+    let onboarding = window.presentOnboarding(
+      services: services, options: .init(mode: .firstRun, includesExtensions: false), stage: stage)
+    handoff.install(on: onboarding)
+    XCTAssertTrue(spin { services.arcChecks == 1 })
+    onboarding.performPrimary()                                           // Get started, before the check answers
+    XCTAssertEqual(onboarding.flow.importPhase, .counting)
+    XCTAssertEqual(try stepView(onboarding).countsView?.isHidden, true)
+    services.answerArcCheck()
+    XCTAssertTrue(spin { onboarding.flow.importPhase == .ready })
+    XCTAssertFalse(stage.shown.contains { if case .counts(let counts) = $0 { !counts.numbers.isEmpty } else { false } })
+    XCTAssertEqual(try stepView(onboarding).content.lede, "From Google Chrome. It stays as it is.")
     window.close()
   }
 

@@ -239,6 +239,33 @@ struct BrowserDataImportModelTests {
     }
   }
 
+  /// The app holds the last one weakly: the second sheet closes while it waits, and a third one opens.
+  @Test func aRunWaitsThroughOneThatWasClosedWhileWaiting() async {
+    let importer = FakeProfileImporter()
+    func model(after previous: BrowserDataImportModel?) -> BrowserDataImportModel {
+      BrowserDataImportModel(coordinator: importer, root: URL(fileURLWithPath: "/nonexistent"), spaces: nil,
+                             after: previous)
+    }
+    let first = model(after: nil)
+    first.start()
+    #expect(await settle { importer.runs == 1 })
+    first.cancel()
+    weak var last: BrowserDataImportModel?
+    do {
+      let second = model(after: first)
+      second.start()
+      second.cancel()
+      last = second
+    }
+    for _ in 0..<50 { await Task.yield() }
+    let third = model(after: last)
+    third.start()
+    for _ in 0..<50 { await Task.yield() }
+    #expect(importer.runs == 1 && third.state.phase == .counting)
+    importer.finish(Self.summary([:], cancelled: true))
+    #expect(await settle { importer.runs == 2 })
+  }
+
   @Test func startingTwiceStartsOneRun() async {
     let rig = Rig()
     rig.model.start()

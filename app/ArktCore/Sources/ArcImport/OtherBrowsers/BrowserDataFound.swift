@@ -58,32 +58,37 @@ public enum BrowserDataOrigin: Sendable, Equatable {
   /// A page of bookmarks that any browser exports.
   case bookmarksPage(URL)
 
-  /// Reads the bookmarks and the visits since `oldest`. `scratchParent` takes the short-lived copy of a profile.
+  /// Reads the bookmarks and the visits since `oldest`. Without `includesBookmarks` those of a profile or an export are
+  /// neither copied nor read. `scratchParent` takes the short-lived copy of a profile.
   /// Throws `BrowserReadProblem` when nothing can be read at all, or `CancellationError`. Blocks on the disk: call it
   /// off the main actor.
   public func read(
-    since oldest: Date, scratchParent: URL, limits: HistoryReader.Limits = .init()
+    since oldest: Date, scratchParent: URL, includesBookmarks: Bool = true, limits: HistoryReader.Limits = .init()
   ) throws -> BrowserDataFound {
     var found = BrowserDataFound()
     switch self {
     case .profile(let profile):
       let copy: BrowserProfileCopy
-      do { copy = try .make(of: profile, scratchParent: scratchParent) } catch {
+      do { copy = try .make(of: profile, scratchParent: scratchParent, includesBookmarks: includesBookmarks) } catch {
         throw BrowserReadProblem(opening: error)
       }
       defer { copy.remove() }
       try Task.checkCancellation()
-      do {
-        let read = try copy.bookmarks()
-        found.bookmarks = .init(read.found.bookmarks, problem: read.problems[.local] ?? read.problems[.account])
-      } catch let problem as BrowserReadProblem {
-        if problem != .missing { found.bookmarks.problem = problem }
+      if includesBookmarks {
+        do {
+          let read = try copy.bookmarks()
+          found.bookmarks = .init(read.found.bookmarks, problem: read.problems[.local] ?? read.problems[.account])
+        } catch let problem as BrowserReadProblem {
+          if problem != .missing { found.bookmarks.problem = problem }
+        }
       }
       try found.addHistory { try copy.history(since: oldest, limits: limits, handle: $0) }
     case .safariExport(let file):
       let export = try SafariExport(file: file)
-      do { found.bookmarks.value = try export.bookmarks().bookmarks } catch let problem as BrowserReadProblem {
-        if problem != .missing { found.bookmarks.problem = problem }
+      if includesBookmarks {
+        do { found.bookmarks.value = try export.bookmarks().bookmarks } catch let problem as BrowserReadProblem {
+          if problem != .missing { found.bookmarks.problem = problem }
+        }
       }
       for index in export.histories.indices {
         try found.addHistory { try export.history(index, since: oldest, limits: limits, handle: $0) }

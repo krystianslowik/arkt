@@ -48,12 +48,15 @@ public final class OtherBrowserImportModel: BrowserDataImportSource {
     self.state = state
   }
 
-  /// The reading of the app: visits of the last 90 days, in batches as the sidebar browser's import writes them.
-  public static func reading(scratchParent: URL) -> Reading {
+  /// The reading of the app: visits of the last 90 days, in batches as the sidebar browser's import writes them, and
+  /// bookmarks if they are offered.
+  public static func reading(
+    scratchParent: URL, includesBookmarks: Bool = BrowserDataSources.offersBookmarks
+  ) -> Reading {
     { @concurrent origin in
       try origin.read(
         since: Date(timeIntervalSinceNow: -ImportRecording.historyRetention), scratchParent: scratchParent,
-        limits: .init(batchSize: 500, maxVisitsPerBatch: 2_000))
+        includesBookmarks: includesBookmarks, limits: .init(batchSize: 500, maxVisitsPerBatch: 2_000))
     }
   }
 

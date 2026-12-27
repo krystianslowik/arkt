@@ -104,6 +104,9 @@ public final class OnboardingController {
   private var themeOpened: OnboardingTheme?
   private var countTask: Task<Void, Never>?
   private var pendingCounts: OnboardingCounts?
+  private var hasCounts = false
+  /// Nothing is known yet, not even what will be counted: no zeros, and room for the numbers or the mark.
+  private var awaitsCounts: Bool { flow.importPhase == .counting && !hasCounts }
   private var countTimer: Timer?
   private var lastCountApply: TimeInterval = 0
   private var landed: Set<OnboardingCounts.Kind> = []
@@ -319,7 +322,8 @@ public final class OnboardingController {
                    lede: C.importNote(phase, mode: options.mode, browser: counts.browser), ledeRole: .note,
                    extra: .counts, secondary: secondary,
                    primary: B(title: C.importPrimaryTitle(phase), identifier: primaryID,
-                              isEnabled: phase != .counting && phase != .importing))
+                              isEnabled: phase != .counting && phase != .importing),
+                   stageLabel: counts.kinds.isEmpty ? C.markLabel : nil)
     case .theme:
       let lede = importedSpace != nil ? C.themeLedeImported : C.themeLedeFresh
       return .init(step: step, eyebrow: C.themeEyebrow, title: theme?.resolvedName ?? "", titleRole: .nameField,
@@ -359,7 +363,7 @@ public final class OnboardingController {
     stepView.secondaryButton?.onPress = { [weak self] in self?.secondary() }
     if let countsView = stepView.countsView {
       countsView.drawsDigits = !view.stage.drawsCounts
-      countsView.update(counts, state: countState, failed: flow.importPhase == .failed)
+      countsView.update(counts, state: countState, hidesNumbers: flow.importPhase == .failed || awaitsCounts)
       if case .imported = flow.importPhase { countsView.landAll() } else { countsView.land(landed, reduceMotion: true) }
     }
     if stepView.nameField != nil { configureTheme(stepView) }
@@ -384,7 +388,7 @@ public final class OnboardingController {
     case .welcome:
       return .welcome(mark: CGRect(x: rect.minX + rect.width * 0.04, y: rect.minY + rect.height * 0.04,
                                    width: rect.width * 0.92, height: rect.height * 0.92))
-    case .importData: return .counts(countFormation(stepView))
+    case .importData: return counts.kinds.isEmpty ? .welcome(mark: mark(150)) : .counts(countFormation(stepView))
     case .theme:
       let preview = stepView.preview.map { stepView.convert($0.frame, to: view) } ?? rect
       return .theme(preview: preview, theme: theme?.resolvedTheme ?? SpaceThemeCatalog.defaultFamily.light,
@@ -397,7 +401,7 @@ public final class OnboardingController {
   }
 
   private func countFormation(_ stepView: OnboardingStepView) -> OnboardingCountFormation {
-    let numbers = stepView.countsView?.numberFrames().map { item in
+    let numbers = awaitsCounts ? [] : stepView.countsView?.numberFrames().map { item in
       OnboardingCountFormation.Number(kind: item.kind, text: item.text,
                                       frame: stepView.countsView.map { $0.convert(item.frame, to: view) } ?? item.frame,
                                       fontSize: item.size)
@@ -515,13 +519,15 @@ public final class OnboardingController {
     pendingCounts = nil
     lastCountApply = ProcessInfo.processInfo.systemUptime
     counts = pending
+    hasCounts = true
     refreshCounts()
   }
 
   private func refreshCounts() {
     guard flow.step == .importData, let stepView = view.stepView, let countsView = stepView.countsView else { return }
-    countsView.update(counts, state: countState, failed: flow.importPhase == .failed)
-    view.stage.show(.counts(countFormation(stepView)), appearance: view.appearanceModel, animated: true)
+    countsView.update(counts, state: countState, hidesNumbers: flow.importPhase == .failed || awaitsCounts)
+    stepView.layoutSubtreeIfNeeded()
+    view.stage.show(formation(for: stepView), appearance: view.appearanceModel, animated: true)
   }
 
   private func countingFinished(failed: Bool) {

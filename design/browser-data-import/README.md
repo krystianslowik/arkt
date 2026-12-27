@@ -192,8 +192,9 @@ The same sheet and the same step of the first run, with a list on top. Not picke
 - **First run**: the Import step names the browser it found ("From Google Chrome. It stays as it is.") and shows no
   numbers: history and bookmarks are read only after the click on Import, which opens the consent with the list. With
   `BrowserDataSources.countsBeforeImport` on, they are read before it and the step shows bookmarks in the large number
-  and pages under it. The count of Spaces and tabs stays as it was. The step is skipped, as before, when no browser
-  with readable files is on the Mac.
+  and pages under it. Without numbers the mark stands in their place, with the spacing of the default browser step. The
+  consent and Safari's step stand in the middle of the window when they are short. The count of
+  Spaces and tabs stays as it was. The step is skipped, as before, when no browser with readable files is on the Mac.
 - **When Arkt becomes active**, the first page only looks whether a browser's folder is there. Profile names are read
   when the first run starts and when the sheet opens.
 - **Left out**: visits and bookmark dates more than a day in the future, and a Safari export of more than 512 MB.
