@@ -158,8 +158,8 @@ final class DeveloperCommandsTests: XCTestCase {
     XCTAssertEqual(commands.calls, [.clearCookies(tab), .clearCache(tab), .networkInspector(tab)])
   }
 
-  /// The window's active tab in the engine, not the sidebar's current one. `PeekWindowTests` has the Peek case.
-  func testTheTabIsTheOneTheEngineHasActive() throws {
+  /// A tab the engine has active and the shell does not show is left alone. `PeekWindowTests` has the Peek case.
+  func testATabTheShellDoesNotShowIsLeftAlone() throws {
     let (controller, engine, nodes) = try makeWindow(["https://fieldguide.example/"])
     let commands = InMemoryDeveloperCommands(engine: engine)
     engine.developerCommands = commands
@@ -167,7 +167,10 @@ final class DeveloperCommandsTests: XCTestCase {
     let window = try XCTUnwrap(controller.engineWindow)
     let other = engine.createTab(url: URL(string: "https://atlas.example/"), in: window)
     engine.activateTab(other)
+    XCTAssertEqual(engine.latestActiveTab(in: window), other, "fixture: the engine has it active")
+    XCTAssertNotEqual(controller.frontPage, other, "fixture: the shell does not show it")
+    XCTAssertEqual(try developerMenu(true).items.suffix(3).map(controller.validateMenuItem), [false, false, false])
     controller.openNetworkInspector(nil)
-    XCTAssertEqual(commands.calls, [.networkInspector(other)])
+    XCTAssertEqual(commands.calls, [])
   }
 }
